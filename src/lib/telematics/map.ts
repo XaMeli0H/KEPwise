@@ -310,3 +310,14 @@ function compareFleet(a: string | null, b: string | null): number {
   if (b === null) return -1;
   return a.localeCompare(b, undefined, { numeric: true });
 }
+
+/**
+ * Подпись маркера — всё, что меняет его вид (аудит 27.09). Минутное обновление
+ * пересоздавало ВСЕ маркеры парка: на сотне машин — сотня DOM-узлов в минуту и
+ * мигание. Теперь маркер с той же подписью только переезжает (`setLngLat`), а
+ * пересоздаётся лишь тот, у кого сменился вид.
+ */
+export function markerSignature(p: Pick<MapPoint, "state" | "unmatched" | "fleetNumber" | "plate" | "courseDeg">, picked: boolean): string {
+  const arrow = p.state === "moving" && p.courseDeg !== null && !p.unmatched ? Math.round(p.courseDeg) : "";
+  return [p.unmatched ? "u" : p.state, p.fleetNumber ?? p.plate, p.plate, arrow, picked ? 1 : 0].join("|");
+}

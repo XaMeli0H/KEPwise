@@ -23,6 +23,7 @@ import {
   generationLabel,
 } from "@/lib/fleet/vehicle-catalog";
 import type { Vehicle, VehicleFuelType } from "@/types/database";
+import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 
 const OTHER = "__other__";
 const MAKES = listMakes();
@@ -39,10 +40,13 @@ export function VehicleForm({
   /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
   occupiedBy?: Record<string, string>;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useGuardedSubmit();
   const [error, setError] = useState<string | null>(null);
+  // Пробег ниже текущего чинят аннулированием ошибочной точки на карточке обхода
+  // (M5): туда ведёт ссылка из окна отказа.
+  const [errorHref, setErrorHref] = useState<string | null>(null);
   const fmt = (key: string, vars: Record<string, string>) =>
     Object.entries(vars).reduce((s, [k, val]) => s.replace(`{${k}}`, val), t(key));
 
@@ -108,7 +112,9 @@ export function VehicleForm({
       current_odometer: Number(formData.get("current_odometer") ?? 0),
       last_service_odometer: Number(formData.get("last_service_odometer") ?? 0),
       service_interval_km: Number(formData.get("service_interval_km") ?? 15000),
-      status: String(formData.get("status")) as VehicleFormInput["status"],
+      // У существующей машины статус меняется только через «Изменить статус»
+      // (событие в истории); форма шлёт прежний, сервер его всё равно не пишет.
+      status: (vehicle ? vehicle.status : String(formData.get("status"))) as VehicleFormInput["status"],
       fuel_type: String(formData.get("fuel_type") || "diesel") as VehicleFuelType,
       avg_fuel_consumption: formData.get("avg_fuel_consumption")
         ? Number(formData.get("avg_fuel_consumption"))
@@ -142,6 +148,7 @@ export function VehicleForm({
     }
 
     setError(null);
+    setErrorHref(null);
     startTransition(async () => {
       const res = vehicle ? await updateVehicle(vehicle.id, input) : await createVehicle(input);
       if (res.ok) {
@@ -152,7 +159,9 @@ export function VehicleForm({
       const occupied = msg.match(/^DRIVER_OCCUPIED::(.+)$/);
       // Понятную причину показываем только для распознанных кодов; сырые ошибки БД
       // (constraint/RLS) не выводим — это утечка схемы и текст не локализован.
-      setError(occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : t("saveFailed"));
+      // tError: известный код → объяснение, всё прочее → общий текст (сырое не течёт).
+      setError(occupied ? fmt("driverOccupied", { fleet: occupied[1] }) : tError(msg || "saveFailed"));
+      if (msg === "odoBelowCurrent" && vehicle) setErrorHref(`/inspection/${vehicle.id}`);
     });
   }
 
@@ -300,20 +309,26 @@ export function VehicleForm({
             <option value="other">{t("optionOther")}</option>
           </Select>
         </div>
-        <div>
-          <Label htmlFor="status">{t("status")}</Label>
-          <Select id="status" name="status" defaultValue={vehicle?.status ?? "at_base"}>
-            <option value="active">{t("active")}</option>
-            <option value="at_base">{t("atBase")}</option>
-            <option value="in_maintenance">{t("inMaintenance")}</option>
-            <option value="out_of_service">{t("outOfService")}</option>
-            <option value="reserved">{t("reserved")}</option>
-          </Select>
-        </div>
+        {/* Статус задаётся при заведении машины; дальше — только «⋯ → Изменить
+            статус», чтобы смена попала в историю (M5, 27.09). */}
+        {vehicle ? (
+          <p className="text-xs text-muted-foreground">{t("vehStatusViaMenu")}</p>
+        ) : (
+          <div>
+            <Label htmlFor="status">{t("status")}</Label>
+            <Select id="status" name="status" defaultValue="at_base">
+              <option value="active">{t("active")}</option>
+              <option value="at_base">{t("atBase")}</option>
+              <option value="in_maintenance">{t("inMaintenance")}</option>
+              <option value="out_of_service">{t("outOfService")}</option>
+              <option value="reserved">{t("reserved")}</option>
+            </Select>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="current_odometer">{t("odometer")}</Label>
-            <Input id="current_odometer" name="current_odometer" type="number" min={0} defaultValue={vehicle?.current_odometer ?? 0} />
+            <Input id="current_odometer" name="current_odometer" type="number" min={0} max={MAX_ODOMETER} defaultValue={vehicle?.current_odometer ?? 0} />
           </div>
           <div>
             <Label htmlFor="last_service_odometer">{t("lastServiceKm")}</Label>
@@ -431,6 +446,11 @@ export function VehicleForm({
                 <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t("saveFailed")}
               </p>
               <p className="mt-2 break-words text-sm text-foreground">{error}</p>
+              {errorHref && (
+                <Link href={errorHref} className="mt-2 inline-block text-sm font-medium text-accent underline">
+                  {t("odoOpenJournal")}
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setError(null)}

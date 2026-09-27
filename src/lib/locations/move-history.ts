@@ -9,6 +9,7 @@
 // отъезде — в прежней. Человек видит историю той локации, где объект сейчас, и
 // это честно: «приехал оттуда-то» — как раз то, что он спрашивает.
 import { createClient } from "@/lib/supabase/server";
+import { readEntityEvents } from "@/lib/audit/entity-events";
 import { tFormat, t, type Locale } from "@/lib/i18n/messages";
 
 export type MoveHistoryRow = {
@@ -30,15 +31,14 @@ export async function getMoveHistory(
   locale: Locale,
 ): Promise<MoveHistoryRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("audit_log")
-    .select("created_at, payload")
-    .eq("organization_id", orgId)
-    .eq("entity_type", entityType)
-    .eq("entity_id", entityId)
-    .eq("action", "moved_location")
-    .order("created_at", { ascending: false })
-    .limit(50);
+  // Через функцию базы (197): сам `audit_log` с 28.09 читают только админы, а
+  // историю переездов видит каждый, кому открыта карточка машины или сотрудника.
+  const { data, error } = await readEntityEvents(
+    supabase,
+    orgId,
+    { entityType, entityId, action: "moved_location" },
+    50,
+  );
   // История — подсказка, а не данные: не прочитали, значит молчим, но след в логе.
   if (error) {
     console.error("[move-history]", error.message);

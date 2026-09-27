@@ -50,6 +50,22 @@ export type PolicyRow = {
 };
 export type CheckRow = { inspected_on: string; odometer: number | null; condition: number | null; notes: string };
 export type StatusEventRow = { previous_status: string | null; new_status: string; event_type: string; created_at: string };
+/**
+ * ДТП машины (решение 28.09). Данных второй стороны нет, как и в досье сотрудника:
+ * имя, адрес и страховщик чужой машины — дело о страховом случае (карточка ДТП,
+ * Unfallbericht), а досье машины уходит покупателю и лизингу.
+ */
+export type VehicleAccidentRow = {
+  id: string; occurred_at: string; driver_id: string | null; fault: string;
+  insurer_reported_on: string | null; settled_on: string | null; report_path: string | null;
+  voided_at: string | null;
+};
+/** Штраф машины (решение 28.09). */
+export type VehicleFineRow = {
+  id: string; occurred_at: string; kind: string; amount: number | null; authority: string; case_number: string;
+  driver_id: string | null; driver_unresolved: boolean; forwarded_on: string | null; paid_on: string | null;
+  appealed_on: string | null; voided_at: string | null;
+};
 /** Переезд между локациями: from/to — id организаций из ответа move_vehicle_to_location. */
 export type MoveRow = { created_at: string; from: string | null; to: string | null };
 
@@ -84,5 +100,12 @@ export type VehicleDossierData = {
   checks: CheckRow[];
   statusEvents: StatusEventRow[];
   moves: MoveRow[];
+  /**
+   * Есть ли у запрашивающего право «ДТП и штрафы» в локации машины. false — строк
+   * ДТП и штрафов не читали вовсе, разделы печатают пометку «нет права».
+   */
+  incidentsAllowed: boolean;
+  accidents: VehicleAccidentRow[];
+  fines: VehicleFineRow[];
   importRolledBack: boolean;
 };

@@ -40,3 +40,14 @@ export function computeOdometerUpdates(
 export function metersToKm(value: number): number {
   return value / 1000;
 }
+
+/**
+ * Почему ручной синк не забрал слот (0 строк у условного UPDATE, аудит 27.09).
+ * Отметка прошлого запуска свежее кулдауна — честный «слишком часто»; старая
+ * или пустая — UPDATE отказала политика (RLS молчит нулём строк), и человеку
+ * нельзя говорить «подожди».
+ */
+export function manualClaimRefusal(lastManualAt: string | null, nowMs: number, cooldownMs: number): "telemRateLimit" | "forbidden" {
+  const last = lastManualAt ? Date.parse(lastManualAt) : Number.NaN;
+  return Number.isFinite(last) && nowMs - last < cooldownMs ? "telemRateLimit" : "forbidden";
+}

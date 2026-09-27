@@ -1,10 +1,16 @@
-// Карточка топливной карты: реквизиты и срок, передача под подпись, PIN
-// с журналом просмотров, история передач, правка.
+// Карточка топливной карты (решение владельца 27.09): шапка, держатель и лимит,
+// заправки и одна лента «История» (передачи + просмотры PIN). Правка, PIN и
+// статус — из меню «⋯» панелями (?edit=1, ?pin=1, ?status=1).
+import { lineNet } from "@/lib/fuel-audit/line-net";
 import { redirect, notFound } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasModuleEditRight, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { getCard } from "@/lib/cards/query";
+import { getCard, getCardMoveTargets, getTakenCardLabels } from "@/lib/cards/query";
+import { restorableLabel, VOID_BLOCK_KEY } from "@/lib/cards/corrections";
+import { depotLabel } from "@/lib/auth/active-org";
+import { CardMoveForm } from "@/components/cards/card-move-form";
+import { CardVoidForm } from "@/components/cards/card-void-form";
 import { daysUntilExpiry, limitProgress, limitTone } from "@/lib/cards/logic";
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import { CardForm } from "@/components/cards/card-form";
@@ -13,34 +19,70 @@ import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
 import { productUnitKey } from "@/lib/fuel-audit/labels";
 import { CardPinBox } from "@/components/cards/card-pin-box";
 import { CardStatusButtons } from "@/components/cards/card-status-buttons";
+import { CardActionsMenu } from "@/components/cards/card-actions-menu";
+import { CardHistoryList } from "@/components/cards/card-history-list";
+import { CardSheet } from "@/components/cards/card-sheet";
+import { CardRefuelsEmpty } from "@/components/fuel-audit/card-refuels-empty";
+import { cardMenuMode } from "@/lib/cards/history";
 
-export default async function FuelCardPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function FuelCardPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string; pin?: string; status?: string; move?: string; void?: string }>;
+}) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/cards");
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
+  const menu = cardMenuMode(canEdit, hasModuleEditRight(session, "fuel"));
   const tz = session.organization.timezone;
   const today = todayIn(session.organization.timezone);
 
-  const { id } = await params;
-  const data = await getCard(session.organization.id, id, today);
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const base = `/cards/registry/${id}`;
+  // Куда переносить (198) — одной волной с карточкой: у одной локации это пустой список без запроса.
+  const [data, moveTargets] = await Promise.all([
+    getCard(session.organization.id, id, today, tz),
+    menu === "menu" ? getCardMoveTargets(session.userId, session.organization.id, session.depots) : Promise.resolve([]),
+  ]);
   if (!data) notFound();
-  const { card, handovers, pinAccess, hasPin, refuels } = data;
+  const { card, history, historyMore, hasPin, refuels, voidable, latestMove } = data;
+  // Метки при переносе (QA 28.09, U4) — только когда открыта панель переноса: занята ли метка
+  // карты в целевой локации (снимут) и можно ли вернуть снятую прошлым переносом.
+  const moveOpen = menu === "menu" && sp.move === "1" && moveTargets.length > 0;
+  const restorable = new Map(
+    moveTargets.map((d) => [d.id, restorableLabel(latestMove, d.id, card.label)] as const),
+  );
+  const takenLabels = moveOpen
+    ? await getTakenCardLabels(
+        moveTargets.map((d) => d.id),
+        [card.status !== "archived" ? (card.label ?? "") : "", ...[...restorable.values()].map((l) => l ?? "")],
+      )
+    : new Set<string>();
   const tone = FC_HEALTH_TONE[card.health];
   const days = daysUntilExpiry(card.valid_until, today);
   const limitPct = card.metricsApply ? limitProgress(card.spentInMonth, card.monthly_limit_liters) : null;
   const unit = card.unit;
-  const canHandOver = canEdit && card.status === "active";
 
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="text-xl font-semibold">{card.card_number}</h1>
-        <p className="text-sm text-muted-foreground">
-          {card.provider}
-          {cardBadgeVisible(card.fuel_type) && ` · ${t(locale, CARD_FUEL_KEY[card.fuel_type])}`}
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-xl font-semibold">{card.card_number}</h1>
+          <p className="text-sm text-muted-foreground">
+            {card.provider}
+            {cardBadgeVisible(card.fuel_type) && ` · ${t(locale, CARD_FUEL_KEY[card.fuel_type])}`}
+          </p>
+        </div>
+        {menu === "menu" && <CardActionsMenu cardId={card.id} canMove={moveTargets.length > 0} />}
+        {menu === "readOnly" && (
+          <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+            {t(locale, "fcReadOnly")}
+          </span>
+        )}
       </div>
 
       <div className="rounded-2xl bg-card p-4 shadow-sm">
@@ -86,25 +128,14 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-2 text-sm font-medium">{t(locale, "fuelTransactionsTitle")}</p>
         {refuels.length === 0 ? (
-          <>
-            <p className="text-sm text-muted-foreground">{t(locale, "fcNoRefuels")}</p>
-            {canEdit && (
-              <Link
-                href="/fuel/transactions/import"
-                className="mt-2 inline-block text-sm font-medium text-accent underline"
-              >
-                {t(locale, "fuelStatementUpload")}
-              </Link>
-            )}
-          </>
+          // Выписки фирмы уже есть (в любой локации компании, 201) — «в них этой карты нет»,
+          // а не «появятся, когда загрузишь»: второй раз грузить тот же файл незачем.
+          <CardRefuelsEmpty orgId={session.organization.id} canEdit={canEdit} locale={locale} />
         ) : (
           <ul className="divide-y divide-border">
-            {refuels.map((r) => (
-              <li key={r.id}>
-                <Link prefetch={false}
-                  href={`/fuel/transactions/${r.id}`}
-                  className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}
-                >
+            {refuels.map((r) => {
+              const row = (
+                <>
                   <span className="min-w-0">
                     <span className={`block text-sm tabular-nums ${r.voided_at ? "line-through" : ""}`}>
                       {formatDateTime(r.occurred_at, tz, locale)}
@@ -120,99 +151,107 @@ export default async function FuelCardPage({ params }: { params: Promise<{ id: s
                       {formatNumber(r.liters, locale, 1)} {t(locale, productUnitKey(r.product))}
                     </span>
                     {/* Без цены — не «ноль евро», а «ещё не посчитано». */}
-                    {r.net_amount == null ? (
+                    {lineNet(r) == null ? (
                       <span className="block text-xs text-warning">{t(locale, "fuelNoPrice")}</span>
                     ) : (
-                      <span className="block text-xs tabular-nums">{formatNumber(r.net_amount, locale, 2)} €</span>
+                      <span className="block text-xs tabular-nums">{formatNumber(lineNet(r) as number, locale, 2)} €</span>
                     )}
                   </span>
-                </Link>
-              </li>
-            ))}
+                </>
+              );
+              // Заправка из выписки, загруженной в другой локации компании (201): её
+              // карточка открывается там, где лежит выписка, — здесь строка без ссылки.
+              return (
+                <li key={r.id}>
+                  {r.here ? (
+                    <Link prefetch={false} href={`/fuel/transactions/${r.id}`} className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}>
+                      {row}
+                    </Link>
+                  ) : (
+                    <div className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}>{row}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
 
-      {/* Передачи делаются с реестра (меню «Передача карт»); отсюда — только
-          ссылка на тот же экран с этой картой. Заблокированной/утерянной нет. */}
-      {canHandOver && (
-        <Link
-          href={`/cards/handover?mode=${card.current_holder_id ? "return" : "issue"}&card=${card.id}`}
-          className="flex items-center justify-center rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
-        >
-          {t(locale, "fcTransferThis")}
-        </Link>
-      )}
-
+      {/* «История» одной лентой: передачи под подпись и просмотры PIN (решение
+          владельца 27.09). Передачи оформляются только с реестра («Передача карт»),
+          здесь — кто, когда и чьими подписями. Смен статуса в ленте нет: их пока
+          не журналируют (qa/decisions.md). */}
       <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "fcPin")}</p>
-        <CardPinBox cardId={card.id} hasPin={hasPin} canEdit={canEdit} />
-      </div>
-
-      <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "fcHandovers")}</p>
-        {handovers.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t(locale, "fcNoHandovers")}</p>
+        <p className="mb-3 text-sm font-medium">{t(locale, "vehicleHistory")}</p>
+        <CardHistoryList
+          events={history}
+          locale={locale}
+          tz={tz}
+          voidableId={voidable?.id ?? null}
+          voidHref={menu === "menu" && !voidable?.blocked ? `${base}?void=1` : null}
+          voidBlockedNote={menu === "menu" && voidable?.blocked ? t(locale, VOID_BLOCK_KEY[voidable.blocked]) : null}
+        />
+        {historyMore && (
+          <Link
+            prefetch={false}
+            href={`${base}/history`}
+            className="mt-3 inline-block text-sm font-medium text-accent"
+          >
+            {t(locale, "fcHistoryAll")} →
+          </Link>
         )}
-        <ul className="divide-y divide-border">
-          {handovers.map((h) => (
-            <li key={h.id} className="flex items-center gap-3 py-2 text-sm">
-              <span
-                className={`shrink-0 text-xs font-medium ${h.action === "issued" ? "text-warning" : "text-success"}`}
-              >
-                {h.action === "issued" ? t(locale, "fcIssue") : t(locale, "fcReturn")}
-              </span>
-              <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-                {formatDate(h.occurred_on, null, locale)}
-                {h.employeeName && ` · ${h.employeeName}`}
-                {/* Две подписи (181): водитель и кто выдал/принял; у старых строк — одна. */}
-                {h.signature_path && ` · ✓ ${t(locale, "handoverRoleDriver")}`}
-                {h.company_signature_path && ` · ✓ ${h.company_signer_name || t(locale, "handoverRoleCompany")}`}
-                {/* У системной записи автора нет по устройству (161): показываем,
-                    ЧТО её оформило, иначе на месте подписи было бы пустое место —
-                    «неизвестно кто» в документе, который живёт 10 лет. */}
-                {h.source === "system"
-                  ? ` · ${t(locale, "cardHandoverBySystem")}`
-                  : h.authorName && ` · ${h.authorName}`}
-                {h.note && ` · ${h.note}`}
-              </span>
-            </li>
-          ))}
-        </ul>
       </div>
 
-      <details className="group rounded-2xl bg-card p-4 shadow-sm">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-          {t(locale, "fcPinLog")} · {pinAccess.length}
-          <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-        </summary>
-        <div className="mt-2">
-          {pinAccess.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t(locale, "fcPinNoViews")}</p>
+      {/* Панели меню «⋯» — только с правом записи; адрес без права ничего не открывает. */}
+      {menu === "menu" && sp.edit === "1" && (
+        <CardSheet title={t(locale, "edit")} basePath={base}>
+          <CardForm card={card} returnTo={base} />
+        </CardSheet>
+      )}
+      {menu === "menu" && sp.pin === "1" && (
+        <CardSheet title={t(locale, "fcPin")} basePath={base}>
+          <CardPinBox cardId={card.id} hasPin={hasPin} canEdit />
+        </CardSheet>
+      )}
+      {menu === "menu" && sp.status === "1" && (
+        <CardSheet title={t(locale, "changeStatus")} basePath={base}>
+          <p className="mb-3 text-sm text-muted-foreground">
+            {t(locale, "status")}: {t(locale, FC_HEALTH_KEY[card.health])}
+          </p>
+          <CardStatusButtons cardId={card.id} status={card.status} holderName={card.holderName} basePath={base} />
+        </CardSheet>
+      )}
+      {moveOpen && (
+        <CardSheet title={t(locale, "fcMoveToDepot")} basePath={base}>
+          <CardMoveForm
+            cardId={card.id}
+            holderName={card.current_holder_id ? (card.holderName ?? "—") : null}
+            cardLabel={card.status !== "archived" ? (card.label ?? "") : ""}
+            targets={moveTargets.map((d) => {
+              const back = restorable.get(d.id) ?? null;
+              return {
+                id: d.id,
+                label: depotLabel(d, t(locale, "depotHead")),
+                labelTaken: !!card.label && takenLabels.has(`${d.id}|${card.label}`),
+                restoreLabel: back && !takenLabels.has(`${d.id}|${back}`) ? back : null,
+              };
+            })}
+          />
+        </CardSheet>
+      )}
+      {menu === "menu" && sp.void === "1" && voidable && (
+        <CardSheet title={t(locale, "fcVoidHandover")} basePath={base}>
+          {/* Прямой адрес ?void=1 к записи, которую отменить нельзя, — причина, а не форма. */}
+          {voidable.blocked ? (
+            <p className="text-sm text-muted-foreground">{t(locale, VOID_BLOCK_KEY[voidable.blocked])}</p>
           ) : (
-            <ul className="divide-y divide-border">
-              {pinAccess.map((a) => (
-                <li key={a.id} className="py-1.5 text-xs text-muted-foreground">
-                  {formatDateTime(a.occurred_at, tz, locale)}
-                  {a.userName && ` · ${a.userName}`}
-                </li>
-              ))}
-            </ul>
+            <CardVoidForm
+              handover={voidable}
+              basePath={base}
+              dateLabel={formatDate(voidable.occurred_on, null, locale)}
+            />
           )}
-        </div>
-      </details>
-
-      {canEdit && (
-        <details className="group rounded-2xl bg-card p-4 shadow-sm">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            {t(locale, "edit")}
-            <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
-          </summary>
-          <div className="mt-3 space-y-3">
-            <CardForm card={card} />
-            <CardStatusButtons cardId={card.id} status={card.status} />
-          </div>
-        </details>
+        </CardSheet>
       )}
     </div>
   );

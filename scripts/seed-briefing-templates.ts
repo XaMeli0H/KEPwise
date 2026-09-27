@@ -1,5 +1,5 @@
 /**
- * Материалы инструктажей в библиотеку: 24 бланка из scripts/assets в бакет
+ * Материалы инструктажей в библиотеку: 28 бланков из scripts/assets в бакет
  * `briefing-templates` и реестр `briefing_templates` (миграция 166).
  * Usage: npm run seed:briefing-templates
  *
@@ -44,9 +44,20 @@ const supabase = createClient(url, serviceKey, {
 const BUCKET = "briefing-templates";
 const ASSETS = resolve(process.cwd(), "scripts/assets/briefing-templates");
 
-/** Редакция, которую дал владелец: одна на все 24 файла. */
+/** Редакция, которую дал владелец 20.09: первые 24 файла (шесть тем). */
 const EDITION_DATE = "2026-09-20";
 const VERSION_LABEL = "2026.1";
+
+/**
+ * Своя дата редакции у темы, выложенной позже. Тема 8 (ежегодный инструктаж
+ * водителя доставки) пришла 27.09 — поставить ей 20.09 значило бы напечатать в
+ * карточке и в имени объекта дату чужой редакции (спек 28.09, § 3.3). В облако
+ * эти файлы загружают из платформенного кабинета — там дата ставится днём
+ * загрузки сама.
+ */
+const EDITION: Record<string, string> = {
+  "fahrer_jahresunterweisung:driver": "2026-09-27",
+};
 
 /**
  * Имя файла при скачивании — по-немецки, как его ждёт человек на печати.
@@ -59,6 +70,7 @@ const FILE_STEM: Record<string, string> = {
   "datenschutz:": "Datenschutzvereinbarung",
   "gleichbehandlung:": "Gleichbehandlung_AGG",
   "ausweispflicht:": "Unterweisung_Ausweispflicht",
+  "fahrer_jahresunterweisung:driver": "Jahresunterweisung_Paketzusteller",
 };
 
 interface Asset {
@@ -69,6 +81,7 @@ interface Asset {
   storagePath: string;
   fileName: string;
   lawNote: string;
+  editionDate: string;
 }
 
 /**
@@ -103,14 +116,17 @@ function asset(category: string, variant: string, locale: string, localPath: str
   if (!TEMPLATE_LOCALES.includes(locale as (typeof TEMPLATE_LOCALES)[number])) {
     throw new Error(`Бланк на языке без поддержки: ${key}/${locale}`);
   }
+  const editionDate = EDITION[key] ?? EDITION_DATE;
   return {
     category: topic.category,
     variant: topic.variant,
     locale,
     localPath,
-    storagePath: `${category}/${variant || "-"}/${locale}/${EDITION_DATE}-v${VERSION_LABEL}.pdf`,
+    storagePath: `${category}/${variant || "-"}/${locale}/${editionDate}-v${VERSION_LABEL}.pdf`,
     fileName: `${stem}_2026_${locale.toUpperCase()}_KEPwise.pdf`,
+    // Основание — своё у каждой темы (у темы 8 — из слайда «Rechtsrahmen»).
     lawNote: topic.lawNote,
+    editionDate,
   };
 }
 
@@ -144,7 +160,7 @@ async function main() {
       category: a.category,
       variant: a.variant,
       locale: a.locale,
-      edition_date: EDITION_DATE,
+      edition_date: a.editionDate,
       version_label: VERSION_LABEL,
       storage_path: a.storagePath,
       file_name: a.fileName,

@@ -80,7 +80,7 @@ export function RetireEquipmentButton({
   equipmentId: string;
   retired: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
 
@@ -93,6 +93,8 @@ export function RetireEquipmentButton({
         start(async () => {
           const r = await setEquipmentStatus(equipmentId, retired ? "active" : "retired");
           if (r.ok) router.refresh();
+          // Отказ — словами, а не тишиной (L, 27.09).
+          else window.alert(tError(r.error));
         });
       }}
       className="min-h-9 w-full rounded-xl border border-border px-3 text-sm text-muted-foreground disabled:opacity-50"

@@ -23,25 +23,26 @@ import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
 import {
+  cardAmountClears,
+  cardAmountFromFile,
   cardValues,
+  employeeUpdatePatch,
   employeeValues,
   policyValues,
   premiumFromRow,
+  vehicleUpdatePatch,
   vehicleValues,
 } from "@/lib/import/insert-values";
+import { splitTourNumbers } from "@/lib/import/tour-list";
 import { clearPatch } from "@/lib/import/clearing";
 import { cardUniqueError } from "@/lib/cards/unique-error";
+import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, changedCardNumbers, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { loadCompanyCards, type CompanyCard } from "@/lib/fuel-audit/query";
+import { cardNumberElsewhere } from "@/lib/fuel-audit/company-check";
 import { explainDbError } from "./explain-error";
-import { isJobRole } from "@/lib/personnel/job-roles";
-import {
-  normalizeIban,
-  normalizeSvNumber,
-  normalizeTaxId,
-} from "@/lib/personnel/ids";
-import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
 import { seqCounter, snapshotBefore, snapshotCreated } from "@/lib/import/archive-writer";
 import type {
   ImportPayload,
@@ -174,8 +175,9 @@ async function importEmployees(
   const orgId = session.organization!.id;
   const existing = await employeeMap(supabase, orgId);
   const seen = new Set<string>();
-  // Тур — свойство водителя: номер из строки сотрудника ведёт к tours.
-  const tourOf = new Map<string, string>();
+  // Тур — свойство водителя: номера из строки сотрудника ведут к tours. Туров у
+  // человека может быть несколько («6402, 6403»), поэтому список пар, а не Map.
+  const tourOf: TourClaim[] = [];
 
   for (const r of rows) {
     const name = r.full_name?.trim();
@@ -184,48 +186,25 @@ async function importEmployees(
       continue;
     }
     if (r.update && r.record_id) {
-      const err = await updateRow(supabase, "employees", orgId, r.record_id, {
-        full_name: name,
-        first_name: r.first_name,
-        last_name: r.last_name,
-        employee_code: r.employee_code,
-        phone: r.phone,
-        address: r.address,
-        birth_date: r.birth_date,
-        employed_since: r.employed_since,
-        internship_started_on: r.internship_started_on,
-        employment_type: r.employment_type,
-        job_role: isJobRole(r.job_role) ? r.job_role : undefined,
-        is_flex: r.is_flex,
-        // Маршрут и километры вне тура (159). updateRow выбрасывает из патча
-        // undefined/null/"" — ноль километров проходит и записывается нулём, а
-        // опустевшую ячейку закроет clearPatch ниже.
-        route_type: r.route_type,
-        extra_km: r.extra_km,
-        vacation_days_per_year: r.vacation_days_per_year,
-        vacation_prorated: r.vacation_prorated,
-        notes: r.notes,
-        tax_id: r.tax_id ? normalizeTaxId(r.tax_id) : undefined,
-        social_security_number: r.social_security_number
-          ? normalizeSvNumber(r.social_security_number)
-          : undefined,
-        health_insurance: r.health_insurance,
-        iban: r.iban ? normalizeIban(r.iban) : undefined,
-        children_count: r.children_count,
-        licence_categories: r.licence_categories
-          ? parseLicenceCategories(r.licence_categories)
-          : undefined,
-        licence_country: r.licence_country
-          // Непонятая страна не пишется, но строку не роняет — см. insert-values.
-          ? licenceCountryCode(r.licence_country)
-          : undefined,
-      }, clearPatch("employees", r.cleared ?? []), archive);
+      // Те же колонки, что у вставки (employeeUpdatePatch): свой список полей
+      // здесь однажды уже разъехался — правка почты в файле пропадала молча.
+      // updateRow выбрасывает из патча пустое; опустевшую ячейку закроет clearPatch.
+      const err = await updateRow(
+        supabase, "employees", orgId, r.record_id,
+        employeeUpdatePatch(r, name),
+        clearPatch("employees", r.cleared ?? []), archive,
+      );
       if (err) {
         out.errors.push(`${name}: ${err}`);
         out.skipped++;
       } else {
         out.updated = (out.updated ?? 0) + 1;
         out.created?.push({ id: r.record_id, label: name });
+        // Туры водителя — и при обновлении: раньше колонка «Тур» работала только
+        // для новых людей, и тур, вписанный в выгрузку, не доезжал никуда.
+        for (const number of splitTourNumbers(r.tour_number)) {
+          tourOf.push({ number, employeeId: r.record_id, label: name });
+        }
       }
       continue;
     }
@@ -251,7 +230,9 @@ async function importEmployees(
     // Созданную строку тоже отмечаем: при откате она уходит в архив.
     const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "employees", inserted.id, archive.seq());
     if (snapErr) out.errors.push(`${name}: ${snapErr}`);
-    if (r.tour_number?.trim()) tourOf.set(r.tour_number.trim(), inserted.id);
+    for (const number of splitTourNumbers(r.tour_number)) {
+      tourOf.push({ number, employeeId: inserted.id, label: name });
+    }
   }
 
   // Туры — не кадровый модуль: RLS требует fleet или scheduling, а секция
@@ -259,23 +240,10 @@ async function importEmployees(
   // отчёт сырое сообщение RLS вместо честного «нет прав на туры».
   const canTours =
     canEditModule(session, "fleet") || canEditModule(session, "scheduling");
-  if (tourOf.size && !canTours) {
+  if (tourOf.length && !canTours) {
     out.errors.push(t(resolveLocale(session.profile?.locale), "forbidden"));
-  } else if (tourOf.size) {
-    const tours = await ensureTours(supabase, session, orgId, [...tourOf.keys()], out.errors, archive);
-    for (const [number, employeeId] of tourOf) {
-      const tourId = tours.get(norm(number));
-      if (!tourId) continue;
-      // Ответственный за тур — один; занятый тур не перехватываем.
-      const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "tours", tourId, archive.seq());
-      if (snapErr) out.errors.push(`Tour ${number}: ${snapErr}`);
-      const { error } = await supabase
-        .from("tours")
-        .update({ assigned_employee_id: employeeId })
-        .eq("id", tourId)
-        .is("assigned_employee_id", null);
-      if (error) out.errors.push(`Tour ${number}: ${why(session, error)}`);
-    }
+  } else if (tourOf.length) {
+    await attachTours(supabase, session, orgId, tourOf, out.errors, archive);
   }
   return out;
 }
@@ -334,6 +302,136 @@ async function saveWarranty(
   if (wDoc) {
     const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", wDoc.id, archive.seq());
     if (snapErr) errors.push(`${label}: ${snapErr}`);
+  }
+}
+
+/**
+ * TÜV/HU — документ `tuv_hu`, не поле машины. Та же схема, что у гарантии:
+ * у существующей машины правим её последний по сроку документ TÜV (как правка
+ * в карточке), нет документа — заводим. Обе ветки под снимком архива, чтобы
+ * откат загрузки вернул и срок TÜV. Раньше ветка обновления колонку не читала
+ * вовсе: новая дата HU в вернувшейся выгрузке пропадала молча, и напоминание
+ * о просроченном TÜV продолжало гореть.
+ */
+async function saveTuv(
+  supabase: Db,
+  session: SessionContext,
+  orgId: string,
+  vehicleId: string,
+  tuvUntil: string | null | undefined,
+  errors: string[],
+  label: string,
+  archive: { runId: string | null | undefined; seq: () => number },
+) {
+  if (!tuvUntil) return;
+  const { data: current, error: readErr } = await supabase
+    .from("vehicle_documents")
+    .select("id, expires_on")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .eq("doc_type", "tuv_hu")
+    .order("expires_on", { ascending: false, nullsFirst: false })
+    .limit(1)
+    .maybeSingle();
+  if (readErr) return void errors.push(`${label} (TÜV): ${why(session, readErr)}`);
+  if (current) {
+    // Та же дата — писать нечего: иначе каждая повторная загрузка файла давала бы
+    // снимок и «правку после импорта» на пустом месте.
+    if (current.expires_on === tuvUntil) return;
+    const err = await updateRow(supabase, "vehicle_documents", orgId, current.id, {
+      expires_on: tuvUntil,
+    }, undefined, archive);
+    if (err) errors.push(`${label} (TÜV): ${err}`);
+    return;
+  }
+  const { data: created, error } = await supabase
+    .from("vehicle_documents")
+    .insert({
+      organization_id: orgId,
+      vehicle_id: vehicleId,
+      doc_type: "tuv_hu",
+      expires_on: tuvUntil,
+    })
+    .select("id")
+    .single();
+  if (error) errors.push(`${label} (TÜV): ${why(session, error)}`);
+  if (created) {
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", created.id, archive.seq());
+    if (snapErr) errors.push(`${label}: ${snapErr}`);
+  }
+}
+
+/**
+ * Водитель существующей машины из колонки «Водитель». Машина следует за
+ * водителем: смена водителя в файле — это смена закрепления, с историей
+ * (syncVehicleAssignment), как в форме. Один водитель — одна машина: если у
+ * человека уже есть другая, не перехватываем, а объясняем. Пустая ячейка
+ * водителя не снимает — как и всё в импорте.
+ */
+async function setVehicleDriver(
+  supabase: Db,
+  session: SessionContext,
+  orgId: string,
+  vehicleId: string,
+  driverId: string,
+  driverRef: string,
+  errors: string[],
+  label: string,
+  archive: { runId: string | null | undefined; seq: () => number },
+  fuelTouch: FuelTouch,
+): Promise<void> {
+  const locale = resolveLocale(session.profile?.locale);
+  const { data: current, error: readErr } = await supabase
+    .from("vehicles")
+    .select("assigned_employee_id")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (readErr || !current) return void errors.push(`${label}: ${why(session, readErr)}`);
+  const before = (current.assigned_employee_id as string | null) ?? null;
+  if (before === driverId) return;
+  // Уволенному машину не закрепляют — как и в форме.
+  const { data: person } = await supabase
+    .from("employees")
+    .select("archived_at")
+    .eq("id", driverId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!person || person.archived_at) {
+    return void errors.push(`${label}: ${t(locale, person ? "importEmployeeDismissed" : "errEmployeeNotFound")} — ${driverRef}`);
+  }
+  const { data: other } = await supabase
+    .from("vehicles")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("assigned_employee_id", driverId)
+    .eq("is_archived", false)
+    .neq("id", vehicleId)
+    .limit(1);
+  if (other?.length) {
+    return void errors.push(`${label}: ${t(locale, "importDriverHasVehicle").replace("{n}", driverRef)}`);
+  }
+  const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "vehicles", vehicleId, archive.seq());
+  if (snapErr) errors.push(`${label}: ${snapErr}`);
+  const { data: moved, error } = await supabase
+    .from("vehicles")
+    .update({ assigned_employee_id: driverId })
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) {
+    const busy = error.message.includes("vehicles_unique_active_driver");
+    return void errors.push(`${label}: ${busy ? t(locale, "importDriverHasVehicle").replace("{n}", driverRef) : why(session, error)}`);
+  }
+  if (!moved?.length) return void errors.push(`${label}: ${t(locale, "errNoRightsHere")}`);
+  try {
+    if (await syncVehicleAssignment(supabase, orgId, vehicleId, driverId, session.userId)) {
+      fuelTouch.vehicleIds.add(vehicleId);
+      fuelTouch.employeeIds.add(driverId);
+      if (before) fuelTouch.employeeIds.add(before);
+    }
+  } catch (e) {
+    errors.push(`${label}: ${e instanceof Error ? e.message : "error"}`);
   }
 }
 
@@ -428,6 +526,89 @@ async function saveInsurance(
   if (createdPrem) {
     const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "insurance_premiums", createdPrem.id, archive.seq());
     if (snapErr) errors.push(`${label}: ${snapErr}`);
+  }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Строка файла говорит: тур `number` — у этого человека. */
+type TourClaim = { number: string; employeeId: string; label: string };
+
+/**
+ * Туры водителя из листа сотрудников — и для новых, и для обновлённых строк.
+ *
+ * Водитель — якорь: тур закрепляется за человеком (`tours.assigned_employee_id`),
+ * машина следует за ним сама. Правила:
+ * - тур уже у этого человека — ничего не пишем (повторная загрузка не плодит снимков);
+ * - тур свободен (или в архиве) — закрепляем и возвращаем в работу, как кнопка
+ *   в карточке (createTourForEmployee);
+ * - тур у ДРУГОГО человека — не перехватываем, а говорим об этом: перевесить тур
+ *   файлом по ошибке в одной ячейке слишком легко, для этого есть карточка;
+ * - тура нет вовсе — заводим сразу закреплённым. Отдельного «сначала завести,
+ *   потом закрепить» нет: тур, который не удалось закрепить, остался бы сиротой.
+ * Пустая ячейка ничего не снимает — как и везде в импорте.
+ */
+async function attachTours(
+  supabase: Db,
+  session: SessionContext,
+  orgId: string,
+  claims: TourClaim[],
+  errors: string[],
+  archive: { runId: string | null | undefined; seq: () => number },
+): Promise<void> {
+  const locale = resolveLocale(session.profile?.locale);
+  const { data: existing, error: readErr } = await supabase
+    .from("tours")
+    .select("id, tour_number, assigned_employee_id, is_active")
+    .eq("organization_id", orgId);
+  if (readErr) {
+    errors.push(why(session, readErr));
+    return;
+  }
+  type TourRow = { id: string; tour_number: string; assigned_employee_id: string | null; is_active: boolean };
+  const byNumber = new Map<string, TourRow>();
+  for (const tr of (existing ?? []) as TourRow[]) byNumber.set(norm(tr.tour_number), tr);
+
+  for (const { number, employeeId, label } of claims) {
+    // id идёт в строку фильтра `.or(...)` ниже — только настоящий uuid.
+    if (!UUID_RE.test(employeeId)) continue;
+    const tour = byNumber.get(norm(number));
+    if (tour?.assigned_employee_id === employeeId && tour.is_active) continue;
+    if (tour?.assigned_employee_id && tour.assigned_employee_id !== employeeId) {
+      errors.push(`${label}: ${t(locale, "importTourTakenByOther").replace("{n}", number)}`);
+      continue;
+    }
+    if (tour) {
+      const snapErr = await snapshotBefore(supabase, archive.runId, orgId, "tours", tour.id, archive.seq());
+      if (snapErr) errors.push(`Tour ${number}: ${snapErr}`);
+      // Условие на «свободен или уже наш»: между чтением и записью тур мог уйти
+      // другому — чужое закрепление не перетираем.
+      const { data: taken, error } = await supabase
+        .from("tours")
+        .update({ assigned_employee_id: employeeId, is_active: true })
+        .eq("id", tour.id)
+        .eq("organization_id", orgId)
+        .or(`assigned_employee_id.is.null,assigned_employee_id.eq.${employeeId}`)
+        .select("id");
+      if (error) errors.push(`Tour ${number}: ${why(session, error)}`);
+      else if (!taken?.length) errors.push(`${label}: ${t(locale, "importTourTakenByOther").replace("{n}", number)}`);
+      else byNumber.set(norm(number), { ...tour, assigned_employee_id: employeeId, is_active: true });
+      continue;
+    }
+    const { data: created, error } = await supabase
+      .from("tours")
+      .insert({ organization_id: orgId, tour_number: number, is_active: true, assigned_employee_id: employeeId })
+      .select("id")
+      .single();
+    if (error || !created) {
+      errors.push(`Tour ${number}: ${why(session, error)}`);
+      continue;
+    }
+    byNumber.set(norm(number), { id: created.id, tour_number: number, assigned_employee_id: employeeId, is_active: true });
+    // Созданный импортом тур — под откат: иначе после отката сотрудник уходил
+    // в архив, а его тур оставался активным и закреплённым за архивным.
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "tours", created.id, archive.seq());
+    if (snapErr) errors.push(`Tour ${number}: ${snapErr}`);
   }
 }
 
@@ -557,14 +738,21 @@ async function importVehiclesSection(
     .eq("organization_id", orgId);
   const taken = new Set((existing ?? []).map((v) => norm(v.plate_number ?? "")));
   const seen = new Set<string>();
+  // Туры заводим только под НОВЫЕ машины и только первый из ячейки — ровно тот,
+  // что ляжет в `vehicles.tour_id`. У обновляемой машины колонка «Тур» — производная
+  // от водителя (выгрузка берёт её с его туров), закрепляют тур в листе сотрудников.
+  // Раньше сюда шли номера всех строк, и тур из обновлённой строки заводился, ни к
+  // кому не прикреплённый.
+  const firstTour = (r: VehicleCandidate) => splitTourNumbers(r.tour_number)[0];
   const tours = await ensureTours(
     supabase,
     session,
     orgId,
-    rows.map((r) => r.tour_number ?? ""),
+    rows.filter((r) => !(r.update && r.record_id)).map((r) => firstTour(r) ?? ""),
     out.errors,
     archive,
   );
+  const locale = resolveLocale(session.profile?.locale);
 
   for (const r of rows) {
     // fleet — ярлык строки для ошибок/дублей (госномер или номер из файла).
@@ -580,37 +768,15 @@ async function importVehiclesSection(
     const make = r.make ? mm.make : r.make;
     const model = mm.model || r.model;
     if (r.update && r.record_id) {
-      const err = await updateRow(supabase, "vehicles", orgId, r.record_id, {
-        plate_number: r.plate_number,
-        make,
-        model,
-        year: r.year,
-        vin: r.vin,
-        tank_liters: r.tank_liters,
-        adblue_tank_liters: r.adblue_tank_liters,
-        battery_kwh: r.battery_kwh,
-        vehicle_class: r.vehicle_class,
-        fuel_type: r.fuel_type,
-        // Пробег колонкой отсюда не пишем: `current_odometer` — производная от
-        // журнала (триггер 157). Он уходит точкой ниже, иначе число из файла
-        // невидимо расчёту расхода и стирается первым же аннулированием.
-        last_service_odometer: r.last_service_odometer,
-        service_interval_km: r.service_interval_km,
-        avg_fuel_consumption: r.avg_fuel_consumption,
-        avg_kwh_consumption: r.avg_kwh_consumption,
-        avg_adblue_consumption: r.avg_adblue_consumption,
-        status: r.status,
-        postal_code: r.postal_code,
-        trim: r.trim,
-        has_fire_extinguisher: r.has_fire_extinguisher,
-        has_cargo_net: r.has_cargo_net,
-        has_blaue_mappe: r.has_blaue_mappe,
-        has_warning_triangle: r.has_warning_triangle,
-        has_first_aid_kit: r.has_first_aid_kit,
-        has_hand_truck: r.has_hand_truck,
-        has_safety_shoes: r.has_safety_shoes,
-        has_safety_vest: r.has_safety_vest,
-      }, clearPatch("vehicles", r.cleared ?? []), archive);
+      // Колонки — те же, что у вставки (vehicleUpdatePatch), кроме осознанных
+      // отличий: пробег уходит точкой журнала ниже, статус — только из файла.
+      const patch = vehicleUpdatePatch(r);
+      patch.make = make;
+      patch.model = model;
+      const err = await updateRow(
+        supabase, "vehicles", orgId, r.record_id, patch,
+        clearPatch("vehicles", r.cleared ?? []), archive,
+      );
       if (err) {
         out.errors.push(`${fleet}: ${err}`);
         out.skipped++;
@@ -623,6 +789,17 @@ async function importVehiclesSection(
         );
         await saveInsurance(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
         await saveWarranty(supabase, session, orgId, r.record_id, r, out.errors, fleet, archive);
+        await saveTuv(supabase, session, orgId, r.record_id, r.tuv_until, out.errors, fleet, archive);
+        if (r.driver_ref) {
+          const driverId = employees.get(norm(r.driver_ref));
+          if (!driverId) {
+            out.errors.push(`${fleet}: ${t(locale, "errEmployeeNotFound")} — ${r.driver_ref}`);
+          } else {
+            await setVehicleDriver(
+              supabase, session, orgId, r.record_id, driverId, r.driver_ref, out.errors, fleet, archive, fuelTouch,
+            );
+          }
+        }
       }
       continue;
     }
@@ -641,7 +818,7 @@ async function importVehiclesSection(
       .insert({
         ...values,
         assigned_employee_id: driverId ?? null,
-        tour_id: r.tour_number ? (tours.get(norm(r.tour_number)) ?? null) : null,
+        tour_id: firstTour(r) ? (tours.get(norm(firstTour(r)!)) ?? null) : null,
       })
       .select("id")
       .single();
@@ -649,7 +826,7 @@ async function importVehiclesSection(
       // Один водитель — одна машина: конфликт уникального индекса не должен
       // валить всю строку — пробуем без закрепления.
       if (driverId && error?.message.includes("vehicles_unique_active_driver")) {
-        out.errors.push(`${fleet}: driver already assigned elsewhere`);
+        out.errors.push(`${fleet}: ${t(locale, "importDriverHasVehicle").replace("{n}", r.driver_ref ?? "")}`);
         // `.select("id")` не ради данных, а ради точки одометра: без id машины
         // пробег из файла остался бы только в колонке — невидимым расчёту расхода.
         const { data: retried, error: retryErr } = await supabase
@@ -698,24 +875,7 @@ async function importVehiclesSection(
       supabase, orgId, session.userId, inserted.id as string, r.current_odometer, fleet, out.errors,
     );
     await saveWarranty(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
-    if (r.tuv_until) {
-      // TÜV/HU — срок в документах ТС; ошибка не валит импорт.
-      const { data: createdDoc, error: docErr } = await supabase
-        .from("vehicle_documents")
-        .insert({
-          organization_id: orgId,
-          vehicle_id: inserted.id,
-          doc_type: "tuv_hu",
-          expires_on: r.tuv_until,
-        })
-        .select("id")
-        .single();
-      if (docErr) out.errors.push(`${fleet} (TÜV): ${why(session, docErr)}`);
-      if (createdDoc) {
-        const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "vehicle_documents", createdDoc.id, archive.seq());
-        if (snapErr) out.errors.push(`${fleet}: ${snapErr}`);
-      }
-    }
+    await saveTuv(supabase, session, orgId, inserted.id, r.tuv_until, out.errors, fleet, archive);
     await saveInsurance(supabase, session, orgId, inserted.id, r, out.errors, fleet, archive);
   }
 
@@ -757,6 +917,20 @@ async function importCardsSection(
     out.skipped += rows.length;
     return out;
   }
+  // Карты ВСЕЙ компании (201, ревью S6): номер уникален по компании, а не по локации —
+  // резолвер узнаёт карту по номеру во всей компании, и дубль из файла забрал бы заправки
+  // карты соседнего депо. Не прочитали — карты не пишем: дубль номера молча переписал бы
+  // привязку заправок.
+  let companyCards: CompanyCard[];
+  try {
+    companyCards = await loadCompanyCards(orgId);
+  } catch (e) {
+    console.error("[import] company cards:", e);
+    out.errors.push(t(locale, "error"));
+    out.skipped += rows.length;
+    return out;
+  }
+  const elsewhereError = (number: string) => `${number}: ${t(locale, "errCardNumberInOtherLocation")}`;
   const taken = new Set(existing.map((c) => norm(c.card_number ?? "")));
   const holderOf = new Map(existing.map((c) => [c.id, c.current_holder_id]));
   const statusOf = new Map(existing.map((c) => [c.id, c.status]));
@@ -770,11 +944,15 @@ async function importCardsSection(
    * false — журнал не записался; вызывающий обязан вернуть держателя как было.
    */
   const writeHandovers = async (cardId: string, number: string, list: HolderHandoverRow[]) => {
+    // Дата — не раньше последней записи журнала карты (195): выдачу в мастере могли
+    // датировать завтрашним днём, и возврат файлом «сегодня» встал бы в ленту перед ней.
+    const occurredOn = list.length ? await systemHandoverDate(supabase, orgId, cardId, today) : today;
     for (const h of list) {
       const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
         organization_id: orgId,
         card_id: cardId,
         ...h,
+        occurred_on: occurredOn,
         recorded_by: session.userId,
       });
       if (hoErr) {
@@ -797,6 +975,16 @@ async function importCardsSection(
       continue;
     }
     if (r.update && r.record_id) {
+      // Новый номер, живущий в другой локации компании, — отказ строки, как у новой карты.
+      // Прежний номер и архивная карта — не дубль.
+      if (
+        number !== (numberOf.get(r.record_id) ?? "") && (r.status ?? statusOf.get(r.record_id)) !== "archived" &&
+        cardNumberElsewhere(companyCards, orgId, r.provider?.trim() || "Hoyer", number)
+      ) {
+        out.errors.push(elsewhereError(number));
+        out.skipped++;
+        continue;
+      }
       // Держатель — и при обновлении: раньше колонка «Водитель» работала только
       // для новых карт, и повторная загрузка оставляла все карты без держателя.
       let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
@@ -820,13 +1008,15 @@ async function importCardsSection(
         provider: r.provider,
         valid_until: r.valid_until,
         status: r.status,
-        consumption_norm: r.consumption_norm,
-        monthly_limit_liters: r.monthly_limit_liters,
+        // 0 — «нормы/лимита нет» (как в форме): уходит в очистку ниже, а не в схему `> 0`.
+        consumption_norm: cardAmountFromFile(r.consumption_norm),
+        monthly_limit_liters: cardAmountFromFile(r.monthly_limit_liters),
         fuel_type: r.fuel_type,
         current_holder_id: holderId,
         note: r.note,
       }, {
         ...clearPatch("cards", r.cleared ?? []),
+        ...cardAmountClears(r),
         // Держателя стираем через `clear`: в patch `undefined`/`null` отбрасываются.
         ...(clearsHolder ? { current_holder_id: null } : {}),
       }, archive);
@@ -894,6 +1084,11 @@ async function importCardsSection(
       continue;
     }
     seen.add(key);
+    if (r.status !== "archived" && cardNumberElsewhere(companyCards, orgId, r.provider?.trim() || "Hoyer", number)) {
+      out.errors.push(elsewhereError(number));
+      out.skipped++;
+      continue;
+    }
     let holderId = r.holder_ref ? employees.get(norm(r.holder_ref)) : undefined;
     if (r.holder_ref && !holderId) {
       out.errors.push(`${number}: ${holderRefError(r.holder_ref)}`);

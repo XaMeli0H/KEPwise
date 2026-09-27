@@ -5,6 +5,7 @@
 // принадлежит этой организации. Без проверки можно привязать дочернюю запись к
 // чужому/несуществующему id (целостность). Здесь подтверждаем родителя в орг.
 import type { createClient } from "@/lib/supabase/server";
+import { ActionError } from "./action-error";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -22,5 +23,6 @@ export async function assertOwned(
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (!data) throw new Error(errorCode);
+  // ActionError: код доходит до клиента и в прод-сборке (Next стирает message).
+  if (!data) throw new ActionError(errorCode);
 }

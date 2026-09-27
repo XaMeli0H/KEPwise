@@ -6,6 +6,8 @@ import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { addComplaint, updateComplaint, deleteComplaint } from "@/lib/actions/complaints";
 import type {
   Complaint,
@@ -29,9 +31,10 @@ export function ComplaintForm({
   tours?: Tour[];
   complaint?: Complaint;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
+  const { confirm, dialog } = useConfirm();
   const editing = Boolean(complaint);
 
   const [parcel, setParcel] = useState(complaint?.parcel_number ?? "");
@@ -49,7 +52,8 @@ export function ComplaintForm({
   const [newTourMode, setNewTourMode] = useState(false);
   const [newTourNumber, setNewTourNumber] = useState("");
   const [value, setValue] = useState(complaint ? String(complaint.value) : "");
-  const [error, setError] = useState(false);
+  // Текст причины, а не флаг: раньше любая ошибка показывала «Нет жалоб».
+  const [error, setError] = useState<string | null>(null);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
   const label = "space-y-1 text-xs text-muted-foreground";
@@ -57,7 +61,7 @@ export function ComplaintForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!date || !description.trim()) return;
-    setError(false);
+    setError(null);
     start(async () => {
       try {
         const payload = {
@@ -80,20 +84,24 @@ export function ComplaintForm({
           const id = await addComplaint(payload);
           router.push(`/complaints/${id}`);
         }
-      } catch {
-        setError(true);
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   };
 
-  const remove = () => {
+  // Удаление насовсем (архива у жалоб нет) и вместе с фото бумаг — поэтому
+  // только после подтверждения: кнопка стоит сразу под «Сохранить».
+  const remove = async () => {
     if (!complaint) return;
+    if (!(await confirm(t("complaintDeleteConfirm")))) return;
+    setError(null);
     start(async () => {
       try {
         await deleteComplaint(complaint.id);
         router.push("/complaints");
-      } catch {
-        setError(true);
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   };
@@ -201,15 +209,16 @@ export function ComplaintForm({
         {t("complaintValue")} €
         <input type="number" inputMode="decimal" step="0.01" value={value} onChange={(e) => setValue(e.target.value)} className={field} />
       </label>
-      {error && <p className="text-xs text-danger">{t("complaintNone")}</p>}
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <button type="submit" disabled={pending} className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50">
         {t("save")}
       </button>
       {editing && (
-        <button type="button" onClick={remove} disabled={pending} className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50">
+        <button type="button" onClick={() => void remove()} disabled={pending} className="min-h-11 w-full rounded-xl border border-danger px-3 text-sm font-medium text-danger disabled:opacity-50">
           {t("delete")}
         </button>
       )}
+      {dialog}
     </form>
   );
 }

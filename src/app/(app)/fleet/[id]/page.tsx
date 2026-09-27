@@ -13,15 +13,18 @@ import { ArchiveVehicleButton } from "@/components/fleet/archive-vehicle-button"
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
+import { canViewVehicleDamage } from "@/lib/fleet/damage-rights";
 import { MoveToLocation } from "@/components/locations/move-to-location";
 import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
+import { visibleVehicleTasks } from "@/lib/vehicle-tasks/visible";
+import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { VehicleServicePlan } from "@/components/workshop/vehicle-service-plan";
-import { todayIn } from "@/lib/i18n/datetime";
+import { todayIn, formatDate } from "@/lib/i18n/datetime";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
 import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
@@ -35,6 +38,7 @@ import { PERIODS, DEFAULT_PERIOD, isPeriod, periodRange, monthLabel, type Period
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import { getSignedUrls } from "@/lib/storage/client";
+import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@/types/database";
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
@@ -75,47 +79,38 @@ export default async function VehicleDetailPage({
     redirect(homePath(session));
   }
   // Права на редактирование (иначе — только просмотр, кнопки скрыты).
-  const canEditFleet = canEditModule(session, "fleet");
+  const canEditFleetRight = canEditModule(session, "fleet");
   const canEditMaint = canEditModule(session, "maintenance");
-  const canEditDocs = canEditFleet || canEditMaint;
+  const canEditDocs = canEditFleetRight || canEditMaint;
+  // Экран повреждений открыт и зрителю (28.09) — только для чтения, с актами и PDF.
+  const canSeeDamage = canViewVehicleDamage(session);
   // Перемещение между локациями (132): владелец/админ компании, локаций больше одной.
   // Под read-only подпиской переезд закрыт, как и любая запись (панель по ?move=1 тоже).
   const canMove = isAdmin(session) && canWrite(session) && session.depots.length > 1;
 
   const supabase = await createClient();
   const orgId = session.organization.id;
-  const repairsData = tab === "repairs" ? await getVehicleRepairs(orgId, id) : null;
-
-  const [{ data: vehicle }, { data: health }, { data: employees }] = await Promise.all([
-    supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).single(),
-    supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
-    // Только id и имя — строки уходят в клиентский VehicleForm (см. scheduling).
-    supabase
-      .from("employees")
-      .select("id, full_name, photo_path")
-      .eq("organization_id", orgId)
-      .eq("is_active", true),
-  ]);
-
-  let replacement = null;
-  if (vehicle?.replacement_suggested_vehicle_id) {
-    const { data } = await supabase
-      .from("vehicles")
-      .select("fleet_number, plate_number, make, model")
-      .eq("id", vehicle.replacement_suggested_vehicle_id)
-      .maybeSingle();
-    replacement = data;
-  }
-
-  if (!vehicle) notFound();
-
+  // Ремонты читает только право «Мастерская» (RLS). Без него вкладка сказала бы
+  // «ремонтов нет» там, где их десять (M3, 27.09), — поэтому ни вкладки, ни запроса.
+  const canSeeRepairs = isAdmin(session) || hasModuleAccess(session, "maintenance");
   const companyId = session.company?.id ?? orgId;
   // Штрафы машины видит только право «ДТП и штрафы»: без него строки не читаются
   // (RLS), и счётчик показал бы ноль там, где штрафов три. Поэтому не строка с
   // нулём, а отсутствие строки (спек § 6, находка A2).
   const canSeeIncidents = isAdmin(session) || hasModuleAccess(session, "incidents");
-  // Одной волной, не ступенями: каждое ожидание здесь платит вся страница.
+  // Чем застрахована машина: свой полис, а если его нет — флотский.
+  // Заводят полисы в разделе «Страховки», здесь только показываем.
+  // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
+  // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
+  const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
+  const locale = resolveLocale(session.profile?.locale);
+
+  // ОДНОЙ волной всё, что зависит только от id машины (M9, 27.09): раньше карточка
+  // ждала девять запросов ступенями, и каждая ступень — это круг до базы.
   const [
+    { data: vehicle },
+    { data: health },
+    { data: employees },
     occupiedBy,
     tasks,
     { data: vehicleDocs },
@@ -123,7 +118,19 @@ export default async function VehicleDetailPage({
     planPoints,
     { data: fineRows, error: finesError },
     { count: accidentCount, error: accidentsError },
+    { data: policyRows },
+    handovers,
+    history,
+    repairsData,
   ] = await Promise.all([
+    supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
+    supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
+    // Только id и имя — строки уходят в клиентский VehicleForm (см. scheduling).
+    supabase
+      .from("employees")
+      .select("id, full_name, photo_path")
+      .eq("organization_id", orgId)
+      .eq("is_active", true),
     getDriverOccupancy(orgId, id),
     getVehicleTasks(orgId, id),
     supabase
@@ -158,7 +165,26 @@ export default async function VehicleDetailPage({
           .eq("vehicle_id", id)
           .is("voided_at", null)
       : Promise.resolve({ count: null, error: null }),
+    canSeeInsurance
+      ? supabase
+          .from("insurance_policies")
+          .select("*")
+          .eq("organization_id", orgId)
+          .in("scope", ["fleet", "vehicle"])
+      : Promise.resolve({ data: null }),
+    getHandoverHistory(orgId, { vehicleId: id }),
+    // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
+    tab === "vehicle" ? getVehicleHistory(orgId, id, locale, session.organization.timezone) : Promise.resolve(null),
+    tab === "repairs" && canSeeRepairs ? getVehicleRepairs(orgId, id) : Promise.resolve(null),
   ]);
+
+  if (!vehicle) notFound();
+  const v = vehicle as Vehicle;
+  const h = health as VehicleHealth | null;
+  // Архивная машина — только для чтения (L2, 27.09): статус, поломка, пробег и
+  // задачи у выведенной из парка машины не меняют; вернуть её — кнопкой ниже.
+  const canEditFleet = canEditFleetRight && !v.is_archived;
+
   // Не посчитали — говорим «—», а не «0 открытых»: ноль читается как факт
   // «штрафов нет», и человек на него сошлётся.
   const openFines = finesError
@@ -166,35 +192,16 @@ export default async function VehicleDetailPage({
     : String(((fineRows as FineStatusInput[] | null) ?? []).filter((f) => fineBucket(f) !== "closed").length);
   // То же правило для ДТП: не посчитали — «—», а не «0».
   const accidentsLabel = accidentsError ? "—" : String(accidentCount ?? 0);
-  const locale = resolveLocale(session.profile?.locale);
 
-  // Чем застрахована машина: свой полис, а если его нет — флотский.
-  // Заводят полисы в разделе «Страховки», здесь только показываем.
-  // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
-  // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
-  const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
-  const { data: policyRows } = canSeeInsurance
-    ? await supabase
-        .from("insurance_policies")
-        .select("*")
-        .eq("organization_id", orgId)
-        .in("scope", ["fleet", "vehicle"])
-    : { data: null };
-  const handovers = await getHandoverHistory(orgId, { vehicleId: id });
   const coverage = coverageForVehicle(
     ((policyRows as InsurancePolicy[] | null) ?? []).map((p) => ({ ...p })),
     id,
   );
   // Пояс фирмы, не UTC: с полуночи до двух ночи по Берлину UTC — это вчера.
   const today = todayIn(session.organization.timezone);
-  const v = vehicle as Vehicle;
-  const h = health as VehicleHealth | null;
   const docFilePaths = ((vehicleDocs as VehicleDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => !!p);
-  const docFileUrls = Object.fromEntries(await getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths));
-  // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
-  const history = tab === "vehicle" ? await getVehicleHistory(orgId, id, locale) : null;
 
   const driver = v.assigned_employee_id
     ? (employees as EmployeeRef[] | null)?.find(
@@ -203,26 +210,39 @@ export default async function VehicleDetailPage({
     : null;
   const driverName = driver?.full_name ?? null;
 
+  // Вторая (последняя) волна — то, что зависит от машины и водителя.
   // Тур машины НЕ хранится на машине — подтягивается от закреплённого водителя
   // (водитель — якорь: сменил машину — тур и индекс уехали с ним).
-  let driverTourLabel: string | null = null;
-  if (driver) {
-    const { data: driverTours } = await supabase
-      .from("tours")
-      .select("tour_number, zone")
-      .eq("organization_id", orgId)
-      .eq("assigned_employee_id", driver.id)
-      .eq("is_active", true)
-      .order("tour_number");
-    if (driverTours?.length) {
-      driverTourLabel = driverTours
+  const [{ data: replacement }, { data: driverTours }, signedUrls, driverPhotoUrls] = await Promise.all([
+    v.replacement_suggested_vehicle_id
+      ? supabase
+          .from("vehicles")
+          .select("fleet_number, plate_number, make, model")
+          .eq("id", v.replacement_suggested_vehicle_id)
+          .eq("organization_id", orgId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    driver
+      ? supabase
+          .from("tours")
+          .select("tour_number, zone")
+          .eq("organization_id", orgId)
+          .eq("assigned_employee_id", driver.id)
+          .eq("is_active", true)
+          .order("tour_number")
+      : Promise.resolve({ data: null }),
+    getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths),
+    // Фото водителя — служебным ключом после гарда, по его папке под локациями компании:
+    // после переезда файл лежит под старой локацией (employeePhotoSignedUrls).
+    driver ? employeePhotoSignedUrls(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
+  ]);
+  const docFileUrls = Object.fromEntries(docFilePaths.map((p) => [p, signedUrls.get(p)]).filter(([, u]) => u));
+  const driverTourLabel: string | null = driverTours?.length
+    ? (driverTours as { tour_number: string; zone: string | null }[])
         .map((tr) => `${tr.tour_number}${tr.zone ? ` (${tr.zone})` : ""}`)
-        .join(", ");
-    }
-  }
-  const driverPhotoUrl = driver?.photo_path
-    ? (await getSignedUrls(STORAGE_BUCKETS.documents, [driver.photo_path])).get(driver.photo_path) ?? null
+        .join(", ")
     : null;
+  const driverPhotoUrl = driver?.photo_path ? driverPhotoUrls.get(driver.photo_path) ?? null : null;
 
   // Аккуратная сводка ключевых фактов (без «100500 пунктов»).
   // Первая регистрация — самая ранняя Zulassung (перерегистрация не сдвигает).
@@ -334,6 +354,7 @@ export default async function VehicleDetailPage({
         )}
         {focusAddDoc && (
           <VehicleDocumentsSection
+            orgId={session.organization!.id}
             vehicleId={id}
             documents={(vehicleDocs as VehicleDocument[]) ?? []}
             fileUrls={docFileUrls}
@@ -360,7 +381,9 @@ export default async function VehicleDetailPage({
   return (
     <div>
       <div className="mb-3 flex items-center justify-end gap-2">
-        {(canEditFleet || canEditMaint) && (
+        {/* Повреждения вносят только отсюда (из списка автопарка кнопка убрана
+            27.09): право — как у самого экрана, не «мастерская». */}
+        {canSeeDamage && (
           <Link
             href={`/fleet/${id}/damage`}
             className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium"
@@ -368,8 +391,17 @@ export default async function VehicleDetailPage({
             <AppIcon name="wrench" className="inline size-3.5 -translate-y-px" /> {t(locale, "damageInspection")}
           </Link>
         )}
-        {(canEditFleet || canEditDocs) && (
-          <VehicleActionsMenu vehicleId={id} canEditFleet={canEditFleet} canEditDocs={canEditDocs} canMove={canMove} />
+        {(canEditFleet || canEditDocs || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "inspection")) && (
+          <VehicleActionsMenu
+            vehicleId={id}
+            canEditFleet={canEditFleet}
+            canEditDocs={canEditDocs}
+            canMove={canMove && !v.is_archived}
+            // Обход и история открываются только со своими правами (L3): мастер
+            // цеха без «Автопарка» получал пункт, который уводил его на главную.
+            canSeeInspection={isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet")}
+            canSeeHistory={isAdmin(session) || hasModuleAccess(session, "fleet")}
+          />
         )}
       </div>
       {/* Смена статуса — из меню «⋯», адрес ?status=1; только с правом записи в автопарк. */}
@@ -385,12 +417,20 @@ export default async function VehicleDetailPage({
         <Link replace href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>
           {t(locale, "vehicleTab")}
         </Link>
-        <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(tab === "repairs")}>
-          {t(locale, "maintenance")}
-        </Link>
+        {canSeeRepairs && (
+          <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(tab === "repairs")}>
+            {t(locale, "maintenance")}
+          </Link>
+        )}
       </div>
 
-      {tab === "repairs" ? (
+      {tab === "repairs" && !canSeeRepairs ? (
+        // Адрес вкладки открыли напрямую без права «Мастерская»: объясняем, а не
+        // показываем «ремонтов нет» (RLS отдала бы пустоту).
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {t(locale, "repairsNoRight")}
+        </p>
+      ) : tab === "repairs" ? (
         <div className="space-y-4">
           <div className="flex gap-2">
             <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
@@ -508,6 +548,13 @@ export default async function VehicleDetailPage({
               )}
               <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
               <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
+              {v.is_archived && (
+                <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                  <AppIcon name="archive" className="mr-1 inline size-3 translate-y-px" />
+                  {t(locale, "archivedLabel")}
+                  {v.archived_at ? ` · ${formatDate(v.archived_at, session.organization.timezone, locale)}` : ""}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -546,13 +593,26 @@ export default async function VehicleDetailPage({
           </Link>
           {!v.is_archived && (
             <div className="flex-1">
-              <ArchiveVehicleButton vehicleId={id} />
+              <ArchiveVehicleButton vehicleId={id} driverName={driverName} />
             </div>
           )}
         </div>
       )}
 
-      {canEditFleet && v.replacement_suggested_vehicle_id && replacement && v.assigned_employee_id && (
+      {v.is_archived && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
+        <div className="mb-4 flex justify-end">
+          <ArchivedVehicleActions
+            vehicleId={id}
+            plate={v.plate_number}
+            canDelete={isAdmin(session) && canWrite(session)}
+            canRestore={canEditFleetRight}
+            afterDeleteHref="/fleet"
+            returnsWithoutDriver={!v.assigned_employee_id}
+          />
+        </div>
+      )}
+
+      {canEditFleetRight && v.replacement_suggested_vehicle_id && replacement && v.assigned_employee_id && (
         <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
           <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
@@ -571,7 +631,28 @@ export default async function VehicleDetailPage({
         </div>
       )}
 
-      {canEditFleet && !v.is_archived && (
+      {/* «Авто сломалось» создаёт ремонт — это право «Мастерская» (M2, 27.09). У
+          автопарка без него кнопка ведёт на смену статуса: машину вывести из
+          работы можно, а ремонт заведёт мастерская. */}
+      {!v.is_archived && !canEditMaint && canEditFleet && (
+        <div className="mb-4">
+          <Link href={`/fleet/${id}?status=1`} className="block">
+            <Button variant="danger" className="w-full">
+              <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
+            </Button>
+          </Link>
+        </div>
+      )}
+      {/* Мастерская без автопарка (F-R1, 27.09): ремонт она заведёт, а вывести машину
+          из работы не может — политика `vehicles update` только для автопарка, и
+          UPDATE молча давал ноль строк. Объясняем, кто ставит статус, вместо формы. */}
+      {!v.is_archived && canEditMaint && !canEditFleetRight && (
+        <p className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
+          {t(locale, "breakdownNeedsFleet")}
+        </p>
+      )}
+      {!v.is_archived && canEditMaint && canEditFleetRight && (
         <div className="mb-4">
           {showBreakdown ? (
             <div>
@@ -603,7 +684,8 @@ export default async function VehicleDetailPage({
       <div className="mb-4">
         <VehicleTasksSection
           vehicleId={id}
-          tasks={tasks.filter((tk) => tk.status === "open")}
+          // Открытые и недавно закрытые (M6): промах «Готово» можно вернуть.
+          tasks={visibleVehicleTasks(tasks)}
           showAdd={false}
           canEdit={canEditFleet}
         />
@@ -671,6 +753,7 @@ export default async function VehicleDetailPage({
 
       <div className="mb-4">
         <VehicleDocumentsSection
+          orgId={session.organization!.id}
           vehicleId={id}
           documents={(vehicleDocs as VehicleDocument[]) ?? []}
           fileUrls={docFileUrls}

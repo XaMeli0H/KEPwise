@@ -203,6 +203,28 @@ describe("buildBriefingDocument", () => {
     expect(scopeOf(hire)).not.toContain("все, кто работал");
   });
 
+  it("поимённая ведомость говорит «выбраны поимённо», а не «все, кто работал» (находка F1)", () => {
+    const scopeOf = (doc: Doc) => rosterNotes(doc).join(" ");
+    const people = buildBriefingDocument(
+      data({ briefing: { ...data().briefing, participant_mode: "people" } }),
+      "ru",
+    );
+    expect(scopeOf(people)).toContain("выбраны поимённо");
+    expect(scopeOf(people)).not.toContain("все, кто работал");
+    // Документ для немецкого проверяющего — формулировка спека.
+    const de = buildBriefingDocument(
+      data({ briefing: { ...data().briefing, participant_mode: "people" } }),
+      "de",
+    );
+    expect(scopeOf(de)).toContain("namentlich ausgewählte Beschäftigte");
+  });
+
+  it("подписи на одном бумажном листе названы пометкой, а не встроены в каждую клетку", () => {
+    const doc = buildBriefingDocument(data({ paperSheetSigned: 3 }), "ru");
+    const text = JSON.stringify(doc.sections);
+    expect(text).toContain("Подписи 3 участников стоят на бумажном листе");
+  });
+
   it("подпись позже даты инструктажа помечается, иначе расхождение дат выглядит подделкой", () => {
     const doc = buildBriefingDocument(
       data({ participants: [participant({ signed_at: "2026-10-08T06:00:00Z" })] }),
@@ -436,5 +458,62 @@ describe("buildBriefingDocument", () => {
     // В клетке — «На бумаге», а не пустота: строка сама объясняет, где подпись.
     expect(signatureCell(doc).image).toBeNull();
     expect(signatureCell(doc).text).toBe("На бумаге");
+  });
+
+  it("DT2: подпись на бумажном листе печатается моментом проведения, без «подписано позже», день загрузки — служебной пометкой", () => {
+    const doc = buildBriefingDocument(
+      data({
+        briefing: {
+          ...data().briefing,
+          briefing_date: "2024-03-05",
+          held_at: "2024-03-05T08:00:00Z",
+          instructor_signed_at: "2026-09-28T10:00:00Z",
+          instructorSignatureKey: signatureImageKey("instructor"),
+        },
+        participants: [
+          participant({ status: "paper", signatureKey: null, onSheet: true, confirm_locale: null, signed_at: "2026-09-28T09:00:00Z" }),
+        ],
+        paperSheetSigned: 1,
+      }),
+      "de",
+    );
+    const date = String(rosterTable(doc).rows[0][COL.date]);
+    expect(date).toContain("05.03.2024");
+    expect(date).toContain("09:00");
+    expect(date).not.toContain("nachgeholt");
+    const notes = rosterNotes(doc).join(" | ");
+    expect(notes).toContain("Servicevermerk");
+    expect(notes).toContain("28.09.2026");
+    // Подпись проводившего — картинкой, а не пустой линией; и время подписи.
+    const roster = doc.sections.find((s) => s.id === "roster")!.blocks;
+    expect(roster.some((b) => b.kind === "images" && b.images[0].key === signatureImageKey("instructor"))).toBe(true);
+    expect(roster.some((b) => b.kind === "signline")).toBe(false);
+    expect(notes).toContain("Elektronisch unterschrieben am");
+  });
+
+  it("DT2: без момента проведения (старая ведомость) лист печатается как раньше — с пометкой «позже»", () => {
+    const doc = buildBriefingDocument(
+      data({
+        participants: [participant({ status: "paper", signatureKey: null, onSheet: true, signed_at: "2026-09-20T09:00:00Z" })],
+      }),
+      "de",
+    );
+    expect(String(rosterTable(doc).rows[0][COL.date])).toContain("nachgeholt");
+  });
+
+  it("§ 16: id выгрузки и отпечаток печатаются; совпадение — подтверждение, расхождение — плашка на первом листе", () => {
+    const h = "a".repeat(64);
+    const ok = buildBriefingDocument(data({ seal: { exportId: "exp-1", current: h, sealed: h } }), "de");
+    const kv = ok.sections.find((s) => s.id === "roster")!.blocks.filter((b) => b.kind === "kv").pop();
+    expect(kv?.kind === "kv" && kv.rows.map((r) => r.value)).toEqual(["exp-1", h]);
+    expect(rosterNotes(ok).join(" ")).toContain("stimmt mit dem Stand beim Abschluss");
+    expect(ok.summary.tiles).toEqual([]);
+
+    const bad = buildBriefingDocument(data({ seal: { exportId: "exp-2", current: h, sealed: "b".repeat(64) } }), "de");
+    expect(rosterNotes(bad).join(" ")).toContain("weichen vom Stand beim Abschluss ab");
+    expect(bad.summary.tiles.some((t) => t.tone === "alert")).toBe(true);
+
+    const legacy = buildBriefingDocument(data({ seal: { exportId: "exp-3", current: h, sealed: null } }), "de");
+    expect(rosterNotes(legacy).join(" ")).toContain("keine Prüfsumme erfasst");
   });
 });

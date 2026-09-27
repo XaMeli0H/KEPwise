@@ -18,8 +18,11 @@
 // трекеров и блокировки; `error` — только сбой. Зона — сущность фирмы, а не
 // машины, поэтому `external_id` пустой, кроме привязки/отвязки, где это
 // машина; что именно сделали — в `message`.
+//
+// Кэш страниц не сбрасываем (27.09): зоны — вкладка шторки /kepgeo, панель
+// после каждой записи сама перечитывает список `listZones`, а сброс /kepgeo
+// заставил бы сервер заново собрать всю карту ради одного круга.
 
-import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -157,7 +160,6 @@ export async function createZone(input: ZoneInput): Promise<KepgeoZone> {
     // Провайдер ответил 201 без тела — список подтянет её при следующем чтении.
     return created ?? { id: "", ...v.value, vehicleIds: [] };
   });
-  revalidatePath("/kepgeo/zones");
   return zone;
 }
 
@@ -169,7 +171,6 @@ export async function updateZone(id: string, input: ZoneInput): Promise<void> {
   await loggedZone(ctx, `update ${v.value.name} r=${v.value.radiusM}`, zid, null, async () => {
     refuse(await ctx.call("PUT", `/v1/zones/${zid}`, v.value));
   });
-  revalidatePath("/kepgeo/zones");
 }
 
 export async function deleteZone(id: string): Promise<void> {
@@ -178,7 +179,6 @@ export async function deleteZone(id: string): Promise<void> {
   await loggedZone(ctx, `delete ${id}`, zid, null, async () => {
     refuse(await ctx.call("DELETE", `/v1/zones/${zid}`));
   });
-  revalidatePath("/kepgeo/zones");
 }
 
 export async function attachZoneVehicle(id: string, externalId: string): Promise<void> {
@@ -188,7 +188,6 @@ export async function attachZoneVehicle(id: string, externalId: string): Promise
   await loggedZone(ctx, `attach ${id}`, zid, vehicle, async () => {
     refuse(await ctx.call("POST", `/v1/zones/${zid}/vehicles`, { vehicleId: vehicle.external_id }));
   });
-  revalidatePath("/kepgeo/zones");
 }
 
 export async function detachZoneVehicle(id: string, externalId: string): Promise<void> {
@@ -198,5 +197,4 @@ export async function detachZoneVehicle(id: string, externalId: string): Promise
   await loggedZone(ctx, `detach ${id}`, zid, vehicle, async () => {
     refuse(await ctx.call("DELETE", `/v1/zones/${zid}/vehicles`, { vehicleId: vehicle.external_id }));
   });
-  revalidatePath("/kepgeo/zones");
 }

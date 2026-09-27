@@ -19,7 +19,8 @@ import { recomputeAll } from "@/lib/actions/fuel-statements";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 
-export type VehicleOption = { id: string; fleet_number: string; plate_number: string };
+/** `location` — имя другой локации компании (201): машина депо; своя локация — null. */
+export type VehicleOption = { id: string; fleet_number: string; plate_number: string; location?: string | null };
 
 /** «Пересчитать»: догоняет привязку и цену после заведения карты, передачи или новой цены. */
 export function RecomputeButton() {
@@ -193,6 +194,7 @@ function OverrideForm({
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
               {v.plate_number} · № {v.fleet_number}
+              {v.location ? ` · ${v.location}` : ""}
             </option>
           ))}
         </Select>

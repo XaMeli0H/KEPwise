@@ -83,6 +83,9 @@ export async function insertOdometerPoint(
     recordedAt?: string;
   },
 ): Promise<string | null> {
+  // Потолок — здесь, на общем входе (M5, 27.09): форма машины, «Внести пробег» и
+  // точка из обхода раньше проходили без него, и опечатка поднимала пробег навсегда.
+  if (!Number.isFinite(p.odometer) || p.odometer > MAX_ODOMETER) return "odoBadReading";
   const { data, error } = await supabase
     .from("vehicle_odometer_entries")
     .insert({

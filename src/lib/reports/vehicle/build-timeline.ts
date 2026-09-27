@@ -10,6 +10,7 @@ import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from
 import { conditionText } from "./build-checks";
 import { inspectionMoment } from "./build-damage";
 import { docTypeText } from "./build-documents";
+import { handoverSignerLabel } from "./build-drivers";
 import { fuelAmount } from "./build-fuel";
 import { fleetPolicyCoversDay, isVehiclePolicy, locationSpans } from "./build-insurance";
 import { repairStatusText } from "./build-repairs";
@@ -57,8 +58,15 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
       const hash = hashes.get(h.id);
       if (hash) item.hash = hash;
       if (params.showNames && params.attachments !== "none") {
-        const sig = data.handoverSignatures.find((x) => x.parent_id === h.id && !ctx.people.isDeleted(x.signer_employee_id));
-        if (sig) item.signature = sig.signer_employee_id ? { key: `hsig:${sig.id}`, caption: ctx.people.name(sig.signer_employee_id) } : { key: `hsig:${sig.id}` };
+        // В хронологии место под одну подпись — водителя: событие про него. Подпись
+        // фирмы идёт, только если водитель не расписался, и тогда с ролью, а не
+        // голой картинкой (все подписи акта — в разделе «Водители и передачи»).
+        const sigs = data.handoverSignatures.filter((x) => x.parent_id === h.id && !ctx.people.isDeleted(x.signer_employee_id));
+        const sig = sigs.find((x) => x.role !== "company") ?? sigs[0];
+        if (sig) {
+          const caption = handoverSignerLabel(ctx, sig);
+          item.signature = caption ? { key: `hsig:${sig.id}`, caption } : { key: `hsig:${sig.id}` };
+        }
       }
       return item;
     });

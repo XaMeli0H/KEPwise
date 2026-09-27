@@ -123,6 +123,17 @@ describe("loadTourDays — период любой длины", () => {
     expect(driverOn(days, "t1", "2026-09-17")).toBe("stamm");
   });
 
+  it("FLEX-водитель, ушедший позже, за прошлый период остаётся водителем дня (OPS M3)", async () => {
+    // Уволен 30.09 и в архиве с 01.10: аудит за середину сентября не теряет его дни.
+    const { client } = fakeDb({
+      tours: [tour("t2", "6402", null)],
+      employees: [emp("flexy", { is_flex: true, employed_until: "2026-09-30", archived_at: "2026-10-01T08:00:00Z" })],
+      tour_plan_entries: [entry({ plan_date: "2026-09-15", employee_id: "flexy", kind: "flex", tour_id: "t2" })],
+    });
+    const days = await loadTourDays(client, "org", "2026-09-14", "2026-09-18", "2026-10-05");
+    expect(driverOn(days, "t2", "2026-09-15")).toBe("flexy");
+  });
+
   it("FLEX-водитель на туре без хозяина: день его, остальные дни тура ничьи", async () => {
     const { client } = fakeDb({
       tours: [tour("t2", "6402", null)],

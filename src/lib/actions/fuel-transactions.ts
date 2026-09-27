@@ -17,7 +17,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
-import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { halvesForDates, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 const NOTE_MAX = 300;
@@ -43,15 +43,17 @@ export async function overrideVehicle(
   const supabase = await createClient();
 
   if (vehicleId) {
-    // Архивная машина привязку не принимает: её нет ни в списках, ни в отчётах — привязка к ней
-    // спрятала бы заправку из сумм так же, как отсутствие привязки.
-    const { data: vehicle, error } = await supabase.from("vehicles").select("id, is_archived")
-      .eq("id", vehicleId).eq("organization_id", orgId).maybeSingle();
+    // Машина — из парка КОМПАНИИ (201): выписку фирмы разбирают в одной локации, а машина
+    // может стоять в депо. Тот же список, что у формы (`fuel_company_vehicles`), — он же
+    // отсекает архивные: привязка к архивной спрятала бы заправку из сумм так же, как
+    // отсутствие привязки. Машина чужой фирмы в списке не бывает.
+    const { data: fleet, error } = await supabase.rpc("fuel_company_vehicles", { p_org: orgId });
     if (error) {
       console.error("[fuel-transactions] vehicle read:", error.message);
       return { ok: false, error: "error" };
     }
-    if (!vehicle || vehicle.is_archived) return { ok: false, error: "notFound" };
+    const known = Array.isArray(fleet) && (fleet as { id: string }[]).some((v) => v.id === vehicleId);
+    if (!known) return { ok: false, error: "notFound" };
   }
 
   const { data: before, error: readErr } = await supabase.from("fuel_transactions")
@@ -119,7 +121,7 @@ export async function overrideVehicle(
   // Машина у строки сменилась: правила по машине (бак, статус, расход) считаются заново —
   // только в половине счёта этой заправки.
   await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-transactions: override", {
-    halves: halvesForDates([before.occurred_local as string]),
+    halves: withNeighbourHalves(halvesForDates([before.occurred_local as string])),
   });
   await trackAction(session, "overrideFuelVehicle", "ok");
   revalidatePath("/fuel", "layout");
@@ -161,7 +163,7 @@ export async function voidTransaction(txId: string, reason: string): Promise<{ o
   // Для правил этой строки больше нет (решение 15): её находки уходят в resolved_gone, а
   // соседние по карте и по машине считаются уже без неё.
   await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-transactions: void", {
-    halves: halvesForDates([data[0].occurred_local as string]),
+    halves: withNeighbourHalves(halvesForDates([data[0].occurred_local as string])),
   });
   await trackAction(session, "voidFuelTransaction", "ok");
   revalidatePath("/fuel", "layout");

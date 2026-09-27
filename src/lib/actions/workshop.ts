@@ -9,6 +9,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
+import { explainDbError } from "./explain-error";
 import type {
   CompatibleModel,
   WorkshopCheckResult,
@@ -22,6 +23,12 @@ async function requireMaintenanceAccess() {
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "maintenance")) throw new ActionError("Forbidden");
   return session;
+}
+
+/** Сырой текст Postgres наружу не отдаём: ключ словаря с объяснением, текст — в лог. */
+function dbError(error: { message: string; code?: string }): string {
+  console.error("[workshop]", error.message);
+  return explainDbError(error);
 }
 
 function cleanModels(models: CompatibleModel[]): CompatibleModel[] {
@@ -47,7 +54,7 @@ export async function addStockItem(
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
   const session = await requireMaintenanceAccess();
   const name = input.name.trim();
-  if (!name) return { ok: false, error: "error" };
+  if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_items")
@@ -63,7 +70,7 @@ export async function addStockItem(
     })
     .select("id")
     .single();
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: dbError(error) };
   revalidatePath("/workshop", "layout");
   return { ok: true, id: data.id as string };
 }
@@ -74,9 +81,9 @@ export async function updateStockItem(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
   const name = input.name.trim();
-  if (!name) return { ok: false, error: "error" };
+  if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from("workshop_items")
     .update({
       name,
@@ -88,8 +95,11 @@ export async function updateStockItem(
       note: input.note?.trim() ?? "",
     })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -98,12 +108,15 @@ export async function updateStockItem(
 export async function archiveStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from("workshop_items")
     .update({ archived_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -111,12 +124,15 @@ export async function archiveStockItem(id: string): Promise<{ ok: boolean; error
 export async function restoreStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from("workshop_items")
     .update({ archived_at: null })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -137,7 +153,7 @@ export async function addMovement(
   input: MovementInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
-  if (!(input.quantity > 0)) return { ok: false, error: "error" };
+  if (!(input.quantity > 0)) return { ok: false, error: "errAmountInvalid" };
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "workshop_items", input.itemId, orgId, "notFound");
@@ -154,7 +170,7 @@ export async function addMovement(
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
   });
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: dbError(error) };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -189,14 +205,14 @@ export async function addEquipment(
   input: EquipmentInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
   const session = await requireMaintenanceAccess();
-  if (!input.name.trim()) return { ok: false, error: "error" };
+  if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_equipment")
     .insert({ organization_id: session.organization!.id, ...equipmentRow(input) })
     .select("id")
     .single();
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: dbError(error) };
   revalidatePath("/workshop", "layout");
   return { ok: true, id: data.id as string };
 }
@@ -206,14 +222,17 @@ export async function updateEquipment(
   input: EquipmentInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
-  if (!input.name.trim()) return { ok: false, error: "error" };
+  if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from("workshop_equipment")
     .update(equipmentRow(input))
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -224,12 +243,15 @@ export async function setEquipmentStatus(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireMaintenanceAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from("workshop_equipment")
     .update({ status })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) return { ok: false, error: dbError(error) };
+  // Ноль строк без ошибки — отказ политики, а не «сохранено» (L, 27.09).
+  if (!changed?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }
@@ -258,7 +280,7 @@ export async function addEquipmentCheck(
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
   });
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: dbError(error) };
   revalidatePath("/workshop", "layout");
   return { ok: true };
 }

@@ -1,9 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { setEmployeePhoto, removeEmployeePhoto } from "@/lib/actions/employee-photo";
 import { Button } from "@/components/ui/button";
+import { FILE_INPUT_CLASS, useUploadErrorText } from "@/components/ui/direct-upload-form";
 import { useI18n } from "@/lib/i18n/context";
+import { uploadThenSave } from "@/lib/storage/direct-upload";
+import { checkUploadFile, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
+import { cropPhotoToJpeg } from "@/lib/personnel/photo-crop-client";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -12,30 +17,78 @@ function initials(name: string): string {
 
 /**
  * Фото сотрудника: выбор файла → квадратное превью с двумя ползунками
- * (снизу — влево/вправо, справа — вверх/вниз) для кадрирования. Позиция уезжает
- * на сервер как focus_x/focus_y и совпадает с object-position превью.
+ * (снизу — влево/вправо, справа — вверх/вниз) для кадрирования. Квадрат по
+ * этой позиции вырезает сам браузер (совпадает с object-position превью),
+ * ужимает до 400×400 JPEG и кладёт в бакет; действию уходит только путь —
+ * у server action лимит тела 2 МБ, а фото с телефона весит 2–6 МБ.
  */
 export function EmployeePhotoForm({
+  orgId,
   employeeId,
   currentUrl,
   fullName,
 }: {
+  /** Организация — первый сегмент папки фото в бакете. */
+  orgId: string;
   employeeId: string;
   currentUrl: string | null;
   fullName: string;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
+  const errorText = useUploadErrorText();
   const [preview, setPreview] = useState<string | null>(null);
   const [x, setX] = useState(50);
   const [y, setY] = useState(50);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0] ?? null;
+    let f = e.target.files?.[0] ?? null;
+    setError(null);
+    const problem = f ? checkUploadFile(f, "image") : null;
+    if (problem) {
+      setError(t(problem === "file_too_large" ? "errFileTooLarge" : "docFileUnsupported"));
+      e.target.value = "";
+      f = null;
+    }
     if (preview) URL.revokeObjectURL(preview);
     setPreview(f ? URL.createObjectURL(f) : null);
     setX(50);
     setY(50);
+  }
+
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const file = fileRef.current?.files?.[0] ?? null;
+    if (!file || pending) return;
+    setError(null);
+    startTransition(async () => {
+      try {
+        await uploadThenSave({
+          file,
+          folder: `${orgId}/employees/${employeeId}/`,
+          accept: "image",
+          target: "employee_photo",
+          entityId: employeeId,
+          prepare: async (f) => ({
+            body: await cropPhotoToJpeg(f, x, y),
+            objectName: "photo.jpg",
+            contentType: "image/jpeg",
+          }),
+          save: async (uploaded) => {
+            await setEmployeePhoto({ employee_id: employeeId, path: uploaded?.path ?? "" });
+          },
+        });
+        if (fileRef.current) fileRef.current.value = "";
+        if (preview) URL.revokeObjectURL(preview);
+        setPreview(null);
+        router.refresh();
+      } catch (e) {
+        setError(errorText(e));
+      }
+    });
   }
 
   return (
@@ -50,18 +103,16 @@ export function EmployeePhotoForm({
       )}
 
       <div className="min-w-0 flex-1 space-y-3">
-        <form action={setEmployeePhoto} className="space-y-3">
-          <input type="hidden" name="employee_id" value={employeeId} />
-          <input type="hidden" name="focus_x" value={x} />
-          <input type="hidden" name="focus_y" value={y} />
+        <form onSubmit={onSubmit} className="space-y-3">
+          {/* Без name — намеренно: сам файл в действие не уходит, только путь. */}
           <input
             ref={fileRef}
             type="file"
-            name="photo"
-            accept="image/*,.heic,.heif"
+            accept={UPLOAD_ACCEPT_ATTR.image}
             required
             onChange={onPick}
-            className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+            aria-label={t("uploadPhoto")}
+            className={FILE_INPUT_CLASS}
           />
 
           {preview && (
@@ -100,7 +151,12 @@ export function EmployeePhotoForm({
             </div>
           )}
 
-          <Button type="submit" variant="secondary" className="w-full">
+          {error && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+            </p>
+          )}
+          <Button type="submit" variant="secondary" className="w-full" loading={pending} disabled={pending}>
             {t("uploadPhoto")}
           </Button>
         </form>

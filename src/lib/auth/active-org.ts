@@ -75,3 +75,33 @@ export function depotsFor(orgs: OrgLite[], memberships: MembershipLite[], compan
     }))
     .sort((a, b) => (a.isHead === b.isHead ? a.name.localeCompare(b.name) : a.isHead ? -1 : 1));
 }
+
+/**
+ * В какую организацию входить при смене ФИРМЫ (H1, прогон 27.09). Cookie
+ * активной организации принимает только собственное членство человека
+ * (`resolveActiveOrg`), поэтому ставить в неё id головной фирмы можно, лишь
+ * если человек состоит в основной локации. Кто работает только в локации фирмы
+ * B, получал cookie с id головной — её молча отбрасывали, и человек оставался
+ * в фирме A без единого слова.
+ *
+ * Правило: основная локация, если в ней есть членство; иначе первая своя
+ * локация по названию (как в списке переключателя), при равных названиях —
+ * по дате членства и id. Нет членства в фирме вовсе — `null`.
+ */
+export function entryOrgInCompany(
+  orgs: OrgLite[],
+  memberships: MembershipLite[],
+  companyId: string,
+): string | null {
+  const since = new Map(memberships.map((m) => [m.organization_id, m.created_at]));
+  const mine = orgs.filter((o) => since.has(o.id) && companyIdOf(o) === companyId);
+  const head = mine.find((o) => o.parent_id === null);
+  if (head) return head.id;
+  const sorted = [...mine].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      (since.get(a.id) ?? "").localeCompare(since.get(b.id) ?? "") ||
+      a.id.localeCompare(b.id),
+  );
+  return sorted[0]?.id ?? null;
+}

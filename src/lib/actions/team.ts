@@ -6,12 +6,50 @@ import { explainDbError } from "./explain-error";
 import { siteUrl } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, isAdmin, isOwner, canEditModule, assertCanWrite } from "@/lib/auth/session";
+import {
+  getSessionContext,
+  isAdmin,
+  isOwner,
+  canEditModule,
+  assertCanWrite,
+  SubscriptionReadOnlyError,
+} from "@/lib/auth/session";
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
 import { normalizeViewOnly } from "@/lib/team/module-access";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { findUserIdByEmail, probeEmailRegistered } from "@/lib/auth/admin-users";
+import { recordAuditEvent } from "@/lib/audit/log";
+import { changedModuleKeys } from "@/lib/audit/access-payload";
 import type { ModuleAccess, SessionContext } from "@/types/database";
+
+/**
+ * Журнал изменений доступа (M7, прогон 27.09). Кто кому выдал или снял права,
+ * сменил почту входа, сбросил 2FA, отключил или удалил аккаунт — раньше не
+ * оставляло следа нигде. Пишется ПОСЛЕ сделанного изменения: сбой журнала не
+ * повод сказать человеку «не получилось», когда доступ уже изменён, — поэтому
+ * громко в лог, но без отказа. Ни паролей, ни адресов почты в запись не кладём:
+ * журнал читают участники фирмы.
+ */
+async function auditAccess(
+  session: SessionContext,
+  action: string,
+  targetUserId: string,
+  payload: Record<string, unknown> = {},
+): Promise<void> {
+  if (!session.organization) return;
+  try {
+    await recordAuditEvent({
+      organizationId: session.organization.id,
+      actorId: session.userId,
+      entityType: "account",
+      entityId: targetUserId,
+      action,
+      payload,
+    });
+  } catch (e) {
+    console.error("[team/audit]", action, e instanceof Error ? e.message : String(e));
+  }
+}
 
 async function requireAdmin() {
   const session = await getSessionContext();
@@ -37,6 +75,20 @@ async function requireAdmin() {
   // Гейт биллинга: в read-only орг управление аккаунтами/правами закрыто (запись).
   assertCanWrite(session);
   return session;
+}
+
+/**
+ * `requireAdmin` для действий, которые отвечают результатом `{ ok, error }`, а не
+ * исключением (F-R2, 27.09): read-only фирма получает код `subscription_read_only`
+ * текстом в форме, а не экран ошибки вместо карточки сотрудника.
+ */
+async function requireAdminOrRefusal(): Promise<SessionContext | { refused: string }> {
+  try {
+    return await requireAdmin();
+  } catch (e) {
+    if (e instanceof SubscriptionReadOnlyError) return { refused: "subscription_read_only" };
+    throw e;
+  }
 }
 
 /**
@@ -172,6 +224,11 @@ export async function updateMemberAccess(memberId: string, moduleAccess: ModuleA
   });
   // Причину базы — словами: лимит выдачи, своя строка, защищённый админ (149).
   if (error) throw new ActionError(explainDbError(error));
+  // Только названия изменённых модулей — не полные наборы прав до и после (журнал читают все члены).
+  await auditAccess(session, "access_changed", target.user_id as string, {
+    modules: changedModuleKeys(cur, next),
+    depots,
+  });
   revalidatePath("/settings/team");
   revalidatePath("/", "layout");
 }
@@ -208,21 +265,27 @@ function companyOf(session: SessionContext): { id: string; depotIds: string[] } 
   return { id: session.company!.id, depotIds: session.depots.map((d) => d.id) };
 }
 
-/** Есть ли у пользователя с таким адресом членство в депо этой компании. */
-async function isEmailInCompany(
+/**
+ * Есть ли у аккаунта членство в депо этой компании. `null` — проверить не
+ * удалось: вызывающий отказывает, а не идёт веткой «чужой аккаунт» (M8, 27.09 —
+ * раньше адрес искали по первой тысяче аккаунтов платформы, и человек своей же
+ * фирмы за её пределами попадал в «чужие», где ему переписывали права).
+ */
+async function isUserInCompany(
   admin: ReturnType<typeof createAdminClient>,
-  email: string,
+  userId: string,
   depotIds: string[],
-): Promise<boolean> {
-  const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-  const user = (list?.users ?? []).find((u) => (u.email ?? "").toLowerCase() === email.toLowerCase());
-  if (!user) return false;
-  const { data } = await admin
+): Promise<boolean | null> {
+  const { data, error } = await admin
     .from("organization_members")
     .select("id")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .in("organization_id", depotIds)
     .limit(1);
+  if (error) {
+    console.error("[team/isUserInCompany]", error.message);
+    return null;
+  }
   return Boolean(data?.length);
 }
 
@@ -268,15 +331,17 @@ async function inviteToOrg(
   if (probe === "exists") {
     // Адрес уже в команде этой компании (в другом депо) — не второй аккаунт, а
     // галочка депо в «Команде и правах».
-    const inCompany = await isEmailInCompany(admin, email, company.depotIds);
+    // Аккаунт ищем точным адресом (findUserIdByEmail), не первой страницей всех.
+    const userId = await findUserIdByEmail(email);
+    if (!userId) return { ok: false, error: "error" };
+    const inCompany = await isUserInCompany(admin, userId, company.depotIds);
+    if (inCompany === null) return { ok: false, error: "error" };
     if (inCompany) return { ok: false, error: "errAlreadyInCompany" };
     // 23.09: человек работает в двух фирмах ОДНИМ аккаунтом. Письма нет —
     // аккаунт у него уже есть, войдёт прежним паролем и выберет фирму в шапке.
     // Пускать или нет, решает база (175): добавить существующий аккаунт может
     // только тот, кто админ КАЖДОЙ фирмы, где этот аккаунт уже состоит. Здесь
     // не дублируем правило, чтобы оно не разошлось с тем, что реально стоит.
-    const userId = await findUserIdByEmail(email);
-    if (!userId) return { ok: false, error: "emailExists" };
     const supabase = await createClient();
     const { error: attachErr } = await supabase.rpc("company_set_member_access", {
       p_company: company.id,
@@ -356,12 +421,18 @@ export async function inviteAccount(input: {
 }): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
   const session = await requireAdmin();
   // userId — внутренняя деталь, клиенту его не сериализуем.
-  const { ok, error, invited } = await inviteToOrg(
+  const { ok, error, invited, userId } = await inviteToOrg(
     companyOf(session),
     { ...input, depotIds: input.depotIds ?? [session.organization!.id] },
     isOwner(session) || Boolean(session.isPlatformAdmin),
     granterOf(session),
   );
+  if (ok && userId) {
+    await auditAccess(session, invited ? "account_invited" : "account_attached", userId, {
+      access: input.moduleAccess,
+      depots: input.depotIds ?? [session.organization!.id],
+    });
+  }
   return { ok, error, invited };
 }
 
@@ -372,7 +443,9 @@ export async function grantEmployeeAccess(input: {
   email: string;
   moduleAccess: ModuleAccess;
 }): Promise<{ ok: boolean; error?: string; invited?: boolean }> {
-  const session = await requireAdmin();
+  const gate = await requireAdminOrRefusal();
+  if ("refused" in gate) return { ok: false, error: gate.refused };
+  const session = gate;
   const orgId = session.organization!.id;
   const supabase = await createClient();
 
@@ -415,6 +488,11 @@ export async function grantEmployeeAccess(input: {
   }
   // Гонка: сотрудника успели связать параллельно — не перезаписываем чужую связь.
   if (!linked?.length) return { ok: false, invited: true, error: "alreadyLinked" };
+  await auditAccess(session, "employee_access_granted", res.userId, {
+    employeeId: input.employeeId,
+    access: input.moduleAccess,
+    invited: res.invited ?? false,
+  });
   revalidatePath(`/employees/${input.employeeId}`);
   revalidatePath("/settings/team");
   return { ok: true, invited: true };
@@ -425,7 +503,9 @@ export async function linkEmployeeAccount(
   employeeId: string,
   memberId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireAdmin();
+  const gate = await requireAdminOrRefusal();
+  if ("refused" in gate) return { ok: false, error: gate.refused };
+  const session = gate;
   const orgId = session.organization!.id;
   const supabase = await createClient();
 
@@ -471,6 +551,7 @@ export async function linkEmployeeAccount(
     return { ok: false, error: error.code === "23505" ? "alreadyLinked" : "error" };
   }
   if (!updated?.length) return { ok: false, error: "alreadyLinked" }; // сотрудник уже связан
+  await auditAccess(session, "employee_access_linked", member.user_id as string, { employeeId });
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/settings/team");
   return { ok: true };
@@ -480,18 +561,29 @@ export async function linkEmployeeAccount(
 export async function unlinkEmployeeAccess(
   employeeId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const session = await requireAdmin();
+  const gate = await requireAdminOrRefusal();
+  if ("refused" in gate) return { ok: false, error: gate.refused };
+  const session = gate;
   const orgId = session.organization!.id;
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: before } = await supabase
+    .from("employees")
+    .select("user_id")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const { data: unlinked, error } = await supabase
     .from("employees")
     .update({ user_id: null })
     .eq("id", employeeId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
   if (error) {
     console.error("[team/unlinkEmployeeAccess]", error.message);
     return { ok: false, error: "error" };
   }
+  if (!unlinked?.length) return { ok: false, error: "errNoRightsHere" };
+  if (before?.user_id) await auditAccess(session, "employee_access_unlinked", before.user_id as string, { employeeId });
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/settings/team");
   return { ok: true };
@@ -569,8 +661,11 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
     return { ok: false, error: "serviceKeyMissing" };
   }
   const session = await requireAdmin();
+  // Аккаунт живёт и в другой фирме (или это провайдер): его защиту админ этой
+  // фирмы не снимает — сбрасывает поддержка в кабинете платформы (U1, /qa 28.09).
+  // Код говорит, к кому идти, а не общее «нет доступа».
   if (!(await userConfinedToCompany(admin, userId, session.depots.map((d) => d.id)))) {
-    return { ok: false, error: "forbidden" };
+    return { ok: false, error: "errTwoFaResetViaSupport" };
   }
   const { data, error: lErr } = await admin.auth.admin.mfa.listFactors({ userId });
   if (lErr) return { ok: false, error: authErrorKey(lErr.message) };
@@ -578,6 +673,7 @@ export async function resetMemberTwoFa(memberId: string): Promise<{ ok: boolean;
     const { error: dErr } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
     if (dErr) return { ok: false, error: authErrorKey(dErr.message) };
   }
+  await auditAccess(session, "two_fa_reset", userId, { factors: (data?.factors ?? []).length });
   return { ok: true };
 }
 
@@ -608,6 +704,8 @@ export async function changeMemberEmail(
   // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
   // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
   if (uErr) return { ok: false, error: authErrorKey(uErr.message) };
+  // Адресов в журнал не кладём — только факт смены (журнал читают участники фирмы).
+  await auditAccess(session, "login_email_changed", userId);
   revalidatePath("/settings/team");
   return { ok: true };
 }
@@ -644,15 +742,44 @@ export async function deleteMember(memberId: string): Promise<{ ok: boolean; err
     .update({ user_id: null })
     .in("organization_id", session.depots.map((d) => d.id))
     .eq("user_id", userId);
-  const { data: others } = await admin
-    .from("organization_members")
-    .select("id")
-    .eq("user_id", userId)
-    .limit(1);
+  const [{ data: others, error: othersErr }, { data: platform, error: platformErr }] = await Promise.all([
+    admin.from("organization_members").select("id").eq("user_id", userId).limit(1),
+    admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle(),
+  ]);
+  // Fail-closed (L, 27.09): упавшая проверка — не «других фирм нет». Раньше
+  // ошибка читалась как пустой ответ, и аккаунт человека, работающего ещё в
+  // одной фирме или на платформе, сносился целиком. Членство здесь уже снято,
+  // поэтому это полусделанное удаление — называем его прямо.
+  if (othersErr || platformErr) {
+    console.error("[team/deleteMember] others check failed:", (othersErr ?? platformErr)?.message);
+    await auditAccess(session, "account_removed_from_company", userId, { authDeleted: false });
+    revalidatePath("/settings/team");
+    return { ok: false, error: "errAccountDeleteHalfDone" };
+  }
   // Auth-аккаунт сносим только за «нашим» человеком: платформенный или
   // состоящий в другой компании остаётся (128).
-  const { data: platform } = await admin.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
-  if ((!others || others.length === 0) && !platform) {
+  let deleteAuth = (!others || others.length === 0) && !platform;
+  // Что держит учётную запись (200): журналы, где автор — часть доказательства
+  // (пробег, передачи карт, ремонты, жалобы, склад), стоят на `restrict`, и
+  // удаление в Auth откатилось бы — экран говорил «удалить не удалось, пиши в
+  // поддержку», хотя делать нечего. Спрашиваем ДО удаления: такую запись
+  // оставляем (в фирму она уже не войдёт) и говорим это прямо (стыки 28.09, п. 4).
+  let keptFor: string[] = [];
+  if (deleteAuth) {
+    const { data: blockers, error: blockErr } = await admin.rpc("account_delete_blockers", { p_user: userId });
+    if (blockErr) console.error("[team/deleteMember] blockers check failed:", blockErr.message);
+    keptFor = ((blockers ?? []) as string[]).filter(Boolean);
+    if (keptFor.length) deleteAuth = false;
+  }
+  await auditAccess(session, deleteAuth ? "account_deleted" : "account_removed_from_company", userId, {
+    authDeleted: deleteAuth,
+    ...(keptFor.length ? { keptFor } : {}),
+  });
+  if (keptFor.length) {
+    revalidatePath("/settings/team");
+    return { ok: false, error: "errAccountKeptForRecords" };
+  }
+  if (deleteAuth) {
     // Без проверки ответа отказ GoTrue (например, триггер в БД) терялся: экран
     // говорил «удалено», а аккаунт оставался и мог войти. Членство к этому
     // моменту уже снято — строки в списке больше нет, повторить нечего, поэтому
@@ -697,5 +824,6 @@ export async function setMemberActive(memberId: string, active: boolean) {
     p_active: active,
   });
   if (error) throw new ActionError(explainDbError(error));
+  await auditAccess(session, active ? "account_reactivated" : "account_disabled", target.user_id as string);
   revalidatePath("/settings/team");
 }

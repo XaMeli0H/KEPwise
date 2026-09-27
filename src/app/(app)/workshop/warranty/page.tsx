@@ -4,7 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { getWarrantyOverview, type WarrantyEntry } from "@/lib/workshop/query";
 import { daysUntil } from "@/lib/workshop/logic";
 import type { Locale } from "@/lib/i18n/messages";
@@ -41,8 +41,10 @@ function WarrantyList({
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{e.title}</span>
-                {e.detail && (
-                  <span className="block truncate text-xs text-muted-foreground">{e.detail}</span>
+                {(e.detail || e.detailKey) && (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {[e.detailKey ? t(locale, e.detailKey) : "", e.detail].filter(Boolean).join(" · ")}
+                  </span>
                 )}
               </span>
               <span
@@ -71,7 +73,8 @@ export default async function WorkshopWarrantyPage() {
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
   const locale = resolveLocale(session.profile?.locale);
-  const today = new Date().toISOString().slice(0, 10);
+  // Пояс фирмы, не UTC (L, 27.09).
+  const today = todayIn(session.organization.timezone);
 
   const { works, equipment, vehicles } = await getWarrantyOverview(session.organization.id);
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  markerSignature,
   LONG_SILENCE_HOURS,
   MOVING_SILENCE_MIN,
   ageMinutes,
@@ -222,5 +223,21 @@ describe("сшивка при чтении", () => {
       NOW,
     );
     expect(data.points.map((p) => p.fleetNumber)).toEqual(["B-2", "B-10"]);
+  });
+});
+
+// Аудит 27.09: минутное обновление пересоздавало все маркеры парка.
+describe("подпись маркера — пересоздаём только изменившийся вид", () => {
+  const base = { state: "parked" as const, unmatched: null, fleetNumber: "12", plate: "B-KW 1", courseDeg: 90 };
+  it("новые координаты и курс стоящей машины — вид тот же, маркер только переезжает", () => {
+    expect(markerSignature({ ...base, courseDeg: 180 }, false)).toBe(markerSignature(base, false));
+  });
+  it("смена состояния, выбора, подписи или курса едущей — новый вид", () => {
+    const s = markerSignature(base, false);
+    expect(markerSignature({ ...base, state: "moving" }, false)).not.toBe(s);
+    expect(markerSignature(base, true)).not.toBe(s);
+    expect(markerSignature({ ...base, fleetNumber: "13" }, false)).not.toBe(s);
+    const moving = { ...base, state: "moving" as const };
+    expect(markerSignature({ ...moving, courseDeg: 10 }, false)).not.toBe(markerSignature(moving, false));
   });
 });

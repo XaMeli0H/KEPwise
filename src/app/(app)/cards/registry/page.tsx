@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getCards } from "@/lib/cards/query";
-import { needsAttention, overspendPct } from "@/lib/cards/logic";
+import { needsAttention } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
@@ -15,14 +15,19 @@ import { MonthSwitcher } from "@/components/cards/month-switcher";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { FC_HEALTH_KEY } from "@/lib/cards/labels";
 
-type Filter = "all" | "overspend" | "expiring" | "blocked";
+type Filter = "all" | "overspend" | "expiring" | "blocked" | "archived";
 
 export default async function CardsRegistryPage({
   searchParams,
 }: {
   // `new` — вход с предпросмотра выписки: `?new=1&number=…&label=…` (номер и метку
   // подставляет сама форма, читая адрес). `add` — кнопка «Добавить карту» в реестре.
-  searchParams: Promise<{ f?: string; m?: string; add?: string; new?: string }>;
+  // `moved` (+ `labelDropped` / `labelRestored` / `labelKept`) — возврат после переноса карты в
+  // другую локацию (198): карточки здесь больше нет, итог и судьбу метки говорит плашка.
+  searchParams: Promise<{
+    f?: string; m?: string; add?: string; new?: string;
+    moved?: string; labelDropped?: string; labelRestored?: string; labelKept?: string;
+  }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -33,21 +38,24 @@ export default async function CardsRegistryPage({
 
   const sp = await searchParams;
   const filter: Filter =
-    sp.f === "overspend" || sp.f === "expiring" || sp.f === "blocked" ? sp.f : "all";
+    sp.f === "overspend" || sp.f === "expiring" || sp.f === "blocked" || sp.f === "archived" ? sp.f : "all";
   // Месяц из адреса — только строгий «YYYY-MM», иначе текущий.
   const requested = /^\d{4}-\d{2}$/.test(sp.m ?? "") ? sp.m : undefined;
 
   const { cards, months, month } = await getCards(session.organization.id, today, requested);
   const attention = cards.filter((c) => needsAttention(c.health)).length;
-  const isOver = (c: (typeof cards)[number]) => {
-    const pct = overspendPct(c.actualConsumption, c.consumption_norm);
-    return pct != null && pct > 0;
-  };
+  // Счётчик в шапке — без архивных: «Все» их не показывает, и число расходилось со списком.
+  const liveCount = cards.filter((c) => c.status !== "archived").length;
+  const archivedCount = cards.length - liveCount;
 
   const visible = cards.filter((c) => {
-    if (filter === "overspend") return isOver(c);
+    // Перерасход — тем же порогом, что «Учёт по машинам» и аудит (решение 32).
+    if (filter === "overspend") return c.overspend && c.status !== "archived";
     if (filter === "expiring") return c.health === "expiring" || c.health === "expired";
     if (filter === "blocked") return c.status === "blocked" || c.status === "lost";
+    // Архивные — своим чипом (ночной аудит 27.09): без него архивную карту было не
+    // найти, и «Вернуть в работу» в её карточке был недостижим.
+    if (filter === "archived") return c.status === "archived";
     return c.status !== "archived";
   });
 
@@ -60,7 +68,10 @@ export default async function CardsRegistryPage({
     `/cards/registry?${new URLSearchParams(f === "all" ? { m: month } : { f, m: month })}`;
   // Литры и кВт·ч не складываем: сумма по реестру — только жидкое топливо,
   // электро отдельной строкой.
-  const monthLiters = visible.filter((c) => c.fuel_type !== "electric").reduce((sum, c) => sum + c.spentInMonth, 0);
+  // AdBlue — не топливо (решение 1): мочевину в литры дизеля не складываем.
+  const monthLiters = visible
+    .filter((c) => c.fuel_type !== "electric" && c.fuel_type !== "adblue")
+    .reduce((sum, c) => sum + c.spentInMonth, 0);
   const monthKwh = visible.filter((c) => c.fuel_type === "electric").reduce((sum, c) => sum + c.spentInMonth, 0);
 
   // Новая карта — отдельным экраном: реестр остаётся на своей странице, а после
@@ -80,10 +91,31 @@ export default async function CardsRegistryPage({
       <div>
         <h1 className="text-xl font-semibold">{t(locale, "fcTitle")}</h1>
         <p className="text-sm text-muted-foreground">
-          {tFormat(locale, "fcCardsCount", { count: String(cards.length) })}
+          {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
           {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
         </p>
       </div>
+
+      {/* Итог переноса карты (QA 28.09, U4): метку перенос не снимает и не возвращает молча.
+          Текст из адреса — только имя локации и метка, обрезанные; вставляются как текст. */}
+      {sp.moved && (
+        <div className="space-y-1 rounded-xl bg-success/10 p-3 text-sm" role="status">
+          <p>{tFormat(locale, "fcMoveDone", { to: sp.moved.slice(0, 80) })}</p>
+          {sp.labelDropped && (
+            <p className="text-warning">
+              {tFormat(locale, "fcMoveLabelDropped", { label: sp.labelDropped.slice(0, 40), to: sp.moved.slice(0, 80) })}
+            </p>
+          )}
+          {sp.labelRestored && (
+            <p>{tFormat(locale, "fcMoveLabelRestored", { label: sp.labelRestored.slice(0, 40) })}</p>
+          )}
+          {sp.labelKept && (
+            <p className="text-warning">
+              {tFormat(locale, "fcMoveLabelNotRestored", { label: sp.labelKept.slice(0, 40), to: sp.moved.slice(0, 80) })}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Действия сверху, в ряд: передача карт (меню как у машин) и синяя
           «Добавить карту». Внизу списка кнопки больше нет — неудобно. */}
@@ -114,6 +146,11 @@ export default async function CardsRegistryPage({
         <Link replace href={href("blocked")} className={chip(filter === "blocked")}>
           {t(locale, "fcFilterBlocked")}
         </Link>
+        {(archivedCount > 0 || filter === "archived") && (
+          <Link replace href={href("archived")} className={chip(filter === "archived")}>
+            {t(locale, "fcFilterArchived")} · {archivedCount}
+          </Link>
+        )}
       </div>
 
       {(monthLiters > 0 || monthKwh > 0) && (

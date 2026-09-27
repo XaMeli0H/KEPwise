@@ -7,19 +7,36 @@
 // старая остаётся. Удаления нет намеренно: на прежнюю редакцию ссылаются
 // копии, уже вшитые в закрытые ведомости фирм.
 //
-// Файл уходит не через server action, а на /api/platform/briefing-templates:
-// у действий тело ограничено 2 МБ, бланк бывает до 20 МБ.
+// Файл не идёт ни через server action (тело до 2 МБ), ни через маршрут (тело
+// функции Vercel до 4,5 МБ), а бланк бывает до 20 МБ. Поэтому три шага:
+// маршрут /api/platform/briefing-templates выдаёт подписанную ссылку на путь
+// редакции (prepare), браузер кладёт файл по ней прямо в бакет, маршрут
+// сверяет файл и пишет строку (register). Сорвалось — объект убирается (discard).
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate } from "@/lib/i18n/datetime";
 import { LIBRARY_TOPICS, TEMPLATE_LOCALES } from "@/lib/briefings/template-library";
+import { createClient } from "@/lib/supabase/client";
 import type { BriefingTemplateListRow } from "@/lib/actions/platform";
 
 /** Ключ строки реестра: тема + вариант + язык. Редакции внутри — по дате. */
 function key(category: string, variant: string, locale: string): string {
   return `${category}:${variant}:${locale}`;
+}
+
+/** Потолок бакета briefing-templates (166): отказ — словами, до загрузки. */
+const TEMPLATE_MAX_BYTES = 20 * 1024 * 1024;
+
+async function callRoute(body: Record<string, unknown>): Promise<{ ok: boolean; json: Record<string, unknown> }> {
+  const res = await fetch("/api/platform/briefing-templates", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { ok: res.ok && !json.error, json };
 }
 
 // Приходит не вся строка реестра: ни пути в бакете, ни автора загрузки — их
@@ -47,17 +64,49 @@ export function BriefingTemplatesSection({ templates }: { templates: BriefingTem
     // Тема и вариант приходят одним полем — так в списке не собрать пару,
     // которой в библиотеке нет.
     const [category, variant = ""] = String(data.get("topic") ?? "").split(":");
-    data.set("category", category);
-    data.set("variant", variant);
-    data.delete("topic");
-    setBusy(true);
+    const file = data.get("file");
     setError(null);
     setDone(false);
+    if (!(file instanceof File) || file.size === 0 || !file.name.toLowerCase().endsWith(".pdf")) {
+      setError("briefTplErrFile");
+      return;
+    }
+    if (file.size > TEMPLATE_MAX_BYTES) {
+      setError("briefTplErrTooBig");
+      return;
+    }
+    const meta = {
+      category,
+      variant,
+      locale: String(data.get("locale") ?? ""),
+      edition_date: String(data.get("edition_date") ?? ""),
+      version_label: String(data.get("version_label") ?? ""),
+      file_name: file.name,
+      file_size: file.size,
+    };
+    setBusy(true);
+    let uploaded = false;
     try {
-      const res = await fetch("/api/platform/briefing-templates", { method: "POST", body: data });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok || json.error) {
-        setError(json.error ?? "error");
+      const prepared = await callRoute({ ...meta, step: "prepare" });
+      if (!prepared.ok) {
+        setError(String(prepared.json.error ?? "error"));
+        return;
+      }
+      const { error: upErr } = await createClient()
+        .storage.from("briefing-templates")
+        .uploadToSignedUrl(String(prepared.json.path), String(prepared.json.token), file, {
+          contentType: "application/pdf",
+        });
+      if (upErr) {
+        console.error("briefing-templates upload:", upErr.message);
+        setError("briefTplErrSave");
+        return;
+      }
+      uploaded = true;
+      const registered = await callRoute({ ...meta, step: "register" });
+      if (!registered.ok) {
+        setError(String(registered.json.error ?? "error"));
+        await callRoute({ ...meta, step: "discard" }).catch(() => undefined);
         return;
       }
       setDone(true);
@@ -65,6 +114,7 @@ export function BriefingTemplatesSection({ templates }: { templates: BriefingTem
       router.refresh();
     } catch {
       setError("error");
+      if (uploaded) await callRoute({ ...meta, step: "discard" }).catch(() => undefined);
     } finally {
       setBusy(false);
     }

@@ -18,6 +18,7 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { PlatePicker } from "@/components/kepgeo-shared/plate-picker";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDateTime, formatTime } from "@/lib/i18n/datetime";
 import { agoParts } from "@/lib/telematics/ago";
@@ -30,6 +31,7 @@ import {
   rotateOrgKepgeoKey,
   setRoomEnabled,
   setRoomLimits,
+  syncOrgRoomName,
   setTrackerPlate,
   unassignTracker,
   unblockTracker,
@@ -55,8 +57,10 @@ export interface HostOrgRow {
   syncErrorAt: string | null;
   syncedAt: string | null;
   vehicles: number;
-  /** Номера машин компании без трекера — подсказка при назначении. */
+  /** Номера машин компании (с депо) без трекера — подсказки при назначении. */
   freePlates: string[];
+  /** Все номера автопарка компании — пометка «такой машины нет». */
+  fleetPlates: string[];
 }
 
 export interface HostState {
@@ -78,6 +82,8 @@ const btn = "min-h-9 rounded-lg border border-border px-3 text-xs disabled:opaci
 const btnPrimary = "min-h-9 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground disabled:opacity-50";
 const btnDanger = "min-h-9 rounded-lg border border-danger/40 px-3 text-xs text-danger hover:bg-danger/10 disabled:opacity-50";
 const input = "min-h-9 rounded-lg border border-border bg-card px-2 text-sm";
+// Поле номера в формах трекера — под палец: рядом крупные кнопки подсказок.
+const plateInput = "min-h-11 w-full rounded-lg border border-border bg-card px-2 text-sm sm:w-56";
 
 export function KepgeoHostScreen({
   locale,
@@ -472,6 +478,12 @@ function OrgCard({
             >
               {t("kgHostUnlink")}
             </button>
+            {/* Имя комнаты = имя фирмы (28.09). Кнопка видна, только пока они расходятся. */}
+            {room.name.trim() !== org.name.trim() && (
+              <button type="button" disabled={pending || !hostOk} onClick={() => act(() => syncOrgRoomName(org.id))} className={btn}>
+                {t("kgHostSyncName")}
+              </button>
+            )}
             <button type="button" disabled={pending} onClick={() => setLimitsOpen((v) => !v)} className={btn}>
               {t("kgHostLimits")}
             </button>
@@ -548,7 +560,15 @@ function OrphanRoomRow({
         onClick={async () => {
           // Привязка открывает фирме трекеры комнаты — подтверждение называет обе стороны (U1).
           const target = candidates.find((o) => o.id === orgId);
-          if (!target || !(await confirm(tf("kgHostLinkConfirm", { room: `#${room.id} ${room.name}`, org: target.name })))) return;
+          if (!target) return;
+          // Привязка переименовывает комнату в имя фирмы (28.09) — говорим заранее
+          // и что «Отвязать» вернёт прежнее имя (U2, /qa 28.09).
+          const renames = target.name.trim() !== "" && room.name.trim() !== target.name.trim();
+          const text = [
+            tf("kgHostLinkConfirm", { room: `#${room.id} ${room.name}`, org: target.name }),
+            renames ? tf("kgHostLinkRenameWarn", { name: room.name, org: target.name }) : "",
+          ].filter(Boolean).join(" ");
+          if (!(await confirm(text))) return;
           setMsg(null);
           start(async () => {
             const r = await linkOrgRoom(orgId, room.id);
@@ -715,7 +735,7 @@ function DevicesBlock({
         >
           <option value="">{t("kgHostFilterFirm")}</option>
           {rooms.map((r) => (
-            <option key={r.id} value={`room:${r.id}`}>{orgByRoomId.get(r.id)?.name ?? r.name}</option>
+            <option key={r.id} value={`room:${r.id}`}>{roomOptionLabel(tf, r, orgByRoomId.get(r.id))}</option>
           ))}
         </select>
       </div>}
@@ -791,8 +811,10 @@ function DeviceCard({
   const online = d.status === "online";
   const relay = relayText(d, t, tf, locale);
   const firm = d.roomId != null ? orgByRoomId.get(d.roomId)?.name ?? d.roomName ?? `#${d.roomId}` : null;
+  // Подсказки номеров — из автопарка фирмы, КУДА ставим (назначить/перенести),
+  // и из текущей фирмы трекера, когда меняем только номер.
   const targetOrg = roomId ? orgByRoomId.get(Number(roomId)) : undefined;
-  const listId = `kg-plates-${d.id}`;
+  const currentOrg = d.roomId != null ? orgByRoomId.get(d.roomId) : undefined;
 
   return (
     <li className={`${card} space-y-2`}>
@@ -867,24 +889,25 @@ function DeviceCard({
             act(() => assignTracker(d.id, Number(roomId), plate));
           }}
         >
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <label className="flex basis-full flex-col gap-1 text-xs text-muted-foreground sm:basis-auto">
             {t("kgHostFirm")}
-            <select value={roomId} onChange={(e) => setRoomId(e.target.value)} className={`${input} max-w-[220px]`}>
+            <select value={roomId} onChange={(e) => setRoomId(e.target.value)} className="min-h-11 w-full max-w-full rounded-lg border border-border bg-card px-2 text-sm sm:w-auto sm:max-w-[260px]">
               <option value="">—</option>
               {rooms.filter((r) => r.id !== d.roomId).map((r) => (
-                <option key={r.id} value={String(r.id)}>{orgByRoomId.get(r.id)?.name ?? r.name}{r.disabled ? ` (${t("kgHostStateRoomDisabled")})` : ""}</option>
+                <option key={r.id} value={String(r.id)}>{roomOptionLabel(tf, r, orgByRoomId.get(r.id))}{r.disabled ? ` (${t("kgHostStateRoomDisabled")})` : ""}</option>
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t("kgHostPlate")}
-            <input value={plate} onChange={(e) => setPlate(e.target.value)} list={listId} placeholder="B-KW 1234" className={`${input} w-36`} />
-            <datalist id={listId}>
-              {(targetOrg?.freePlates ?? []).map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
-          </label>
+          <PlatePicker
+            label={t("kgHostPlate")}
+            value={plate}
+            onChange={setPlate}
+            suggestions={targetOrg?.freePlates ?? []}
+            fleetPlates={targetOrg?.fleetPlates ?? null}
+            placeholder="B-KW 1234"
+            inputClassName={plateInput}
+            className="basis-full"
+          />
           <button type="submit" disabled={pending || !roomId || !plate.trim()} className={btnPrimary}>
             {d.roomId != null ? t("kgHostMove") : t("kgHostAssign")}
           </button>
@@ -902,10 +925,15 @@ function DeviceCard({
             act(() => setTrackerPlate(d.id, plate));
           }}
         >
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            {t("kgHostPlate")}
-            <input value={plate} onChange={(e) => setPlate(e.target.value)} className={`${input} w-36`} />
-          </label>
+          <PlatePicker
+            label={t("kgHostPlate")}
+            value={plate}
+            onChange={setPlate}
+            suggestions={currentOrg?.freePlates ?? []}
+            fleetPlates={currentOrg?.fleetPlates ?? null}
+            inputClassName={plateInput}
+            className="basis-full"
+          />
           <button type="submit" disabled={pending || !plate.trim()} className={btnPrimary}>{t("save")}</button>
         </form>
       )}
@@ -944,4 +972,15 @@ function JournalBlock({ journal, rooms, locale }: { journal: HostJournalEntry[] 
       </ul>
     </section>
   );
+}
+
+// Номер комнаты виден всегда: у пустой комнаты, созданной KEPwise, имя
+// совпадает с фирмой, и без номера и пометки «без фирмы» список показывал
+// «одну фирму дважды» (27.09).
+function roomOptionLabel(
+  tf: (key: string, vars: Record<string, string | number>) => string,
+  r: { id: number; name: string },
+  o: HostOrgRow | undefined,
+): string {
+  return o ? tf("kgHostRoomOption", { name: o.name, id: r.id }) : tf("kgHostRoomOrphanOption", { name: r.name, id: r.id });
 }

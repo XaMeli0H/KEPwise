@@ -140,7 +140,10 @@ export interface PerfHourRow {
 
 export interface HealthSummary {
   db: { samples: number; p50_ms: number | null; p95_ms: number | null; failures: number } | null;
+  /** Последний прогон НОЧНОГО задания (196). */
   cron: { ok: boolean; duration_ms: number; detail: Record<string, unknown>; created_at: string } | null;
+  /** Прочие задания (минутный крон карты) за окно: сбои и время последнего (196). */
+  otherCrons: { job: string; failures: number; last_failure_at: string | null }[];
 }
 
 export interface DbStats {
@@ -173,9 +176,13 @@ export async function getPerfHours(hours: number): Promise<PerfHourRow[]> {
 export async function getHealth(hours: number): Promise<HealthSummary> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("health_summary", { p_hours: hours });
-  if (error) { console.error("[activity/query] health:", error.message); return { db: null, cron: null }; }
-  const j = (data ?? {}) as Partial<HealthSummary>;
-  return { db: j.db ?? null, cron: j.cron ?? null };
+  if (error) { console.error("[activity/query] health:", error.message); return { db: null, cron: null, otherCrons: [] }; }
+  const j = (data ?? {}) as Partial<HealthSummary> & { other_crons?: HealthSummary["otherCrons"] };
+  return {
+    db: j.db ?? null,
+    cron: j.cron ?? null,
+    otherCrons: (j.other_crons ?? []).map((c) => ({ ...c, failures: Number(c.failures) })),
+  };
 }
 
 export async function getDbStats(): Promise<DbStats> {

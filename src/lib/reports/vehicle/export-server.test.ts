@@ -182,7 +182,7 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     expect(await body(r)).toEqual({ url: "https://s.example/signed", fileName: "Fahrzeugakte_B-KP-1001_2026-09-15.pdf" });
     expect(order).toEqual(["collect", "images", "audit", "track", "render"]);
 
-    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.objectContaining({ vehicleId: VEH }));
+    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.objectContaining({ vehicleId: VEH }), { incidents: false });
     const fixture = dossierFixture();
     expect(d.loadImages).toHaveBeenCalledWith(storage.db, ["org1", "org2"], expect.any(Array), fixture.marks);
     expect(d.track).toHaveBeenCalledWith(expect.anything(), "reportExported", "ok");
@@ -215,7 +215,7 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     const { d } = deps({ collect: vi.fn(async () => dossierFixture({ vehicle: { ...base.vehicle, organization_id: "org2" } })) }, storage);
     const r = await exportVehicleDossier(session({ depots: [{ id: "org1" }, { id: "org2" }] as never }), q(), d);
     expect(r.status).toBe(200);
-    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1", "org2"], companyId: "org1" }, expect.anything());
+    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1", "org2"], companyId: "org1" }, expect.anything(), { incidents: false });
     expect(String(storage.calls.upload[0][0]).startsWith("org2/dossier/")).toBe(true);
     expect(storage.calls.list[0][0]).toBe("org2/dossier");
     expect((d.audit as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({ organizationId: "org2" });
@@ -228,7 +228,7 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     const r = await exportVehicleDossier(s, q(), d);
     expect(r.status).toBe(200);
     expect(d.reportOrgIds).toHaveBeenCalledWith(storage.db, s);
-    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.anything());
+    expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.anything(), { incidents: false });
   });
 
   it("граница не прочиталась — 500 с кодом, сборщик не вызывается", async () => {

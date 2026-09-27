@@ -118,3 +118,25 @@ describe("summarizeFleetFuel", () => {
     expect(s).toEqual({ tracked: 0, anomalies: 0, avgLPer100: null, worst: null, best: null });
   });
 });
+
+import { summarizeFleetFuelByEnergy } from "./calc";
+
+describe("summarizeFleetFuelByEnergy — литры и кВт·ч не усредняются вместе (ночной аудит 27.09, M2)", () => {
+  const rows = [
+    { vehicleId: "d1", fleetNumber: "1", plateNumber: "D-1", lPer100: 11, anomaly: false, electric: false },
+    { vehicleId: "d2", fleetNumber: "2", plateNumber: "D-2", lPer100: 13, anomaly: true, electric: false },
+    { vehicleId: "e1", fleetNumber: "3", plateNumber: "E-1", lPer100: 22, anomaly: false, electric: true },
+  ];
+  it("среднее и «худшая» — внутри своей группы", () => {
+    const s = summarizeFleetFuelByEnergy(rows);
+    expect(s.liquid.avgLPer100).toBe(12);
+    expect(s.liquid.worst?.vehicleId).toBe("d2");
+    // Электромашина с 22 кВт·ч больше не «худшая по литрам».
+    expect(s.electric.worst?.vehicleId).toBe("e1");
+    expect(s.electric.avgLPer100).toBe(22);
+  });
+  it("аномалии считаются в каждой группе", () => {
+    const s = summarizeFleetFuelByEnergy(rows);
+    expect(s.liquid.anomalies + s.electric.anomalies).toBe(1);
+  });
+});

@@ -9,7 +9,7 @@ import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
-import { RUN_QUERY_TOOL, TOOLS, filterTools } from "@/lib/assistant/tools";
+import { toolsForUser } from "@/lib/assistant/tools";
 import { catalogText, closedModulesFor, datasetsFor } from "@/lib/assistant/datasets";
 import { executeReadTool, buildProposal } from "@/lib/assistant/execute";
 import { systemPrompt, volatileContext } from "@/lib/assistant/prompt";
@@ -107,11 +107,11 @@ export async function POST(req: Request) {
   const MODEL = await getFeatureModel("chat");
   const access = session.membership?.module_access ?? {};
   const adminBypass = canAdmin(session);
-  // run_query добавляется ПОСЛЕ фильтра: его права — это каталог витрин, а не
-  // строка в module_access (см. RUN_QUERY_TOOL).
+  // run_query и list_reminders добавляются ПОСЛЕ фильтра: права у них не
+  // модульные (каталог витрин / своя лента) — см. toolsForUser.
   // Провайдеру больничные закрыты самой базой (038): инструмент, который их
   // пишет, ему не предлагаем — иначе карточка «вот что запишу» кончалась отказом.
-  const tools = [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL].filter(
+  const tools = toolsForUser(access, adminBypass).filter(
     (tool) => !(session.isPlatformAdmin && /sick_leave/.test(tool.name)),
   );
   const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
@@ -210,6 +210,7 @@ export async function POST(req: Request) {
             adminBypass,
             userId: session.userId,
             locale,
+            viewer: session,
           });
           if (tu.name === "run_query" && r.ok) {
             const j = r.json as { sql?: string; row_count?: number };

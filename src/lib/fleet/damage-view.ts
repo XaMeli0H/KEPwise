@@ -76,18 +76,18 @@ async function openMarkRows(
 export async function getOpenVehicleDamageMarks(orgId: string, vehicleId: string): Promise<HubMark[]> {
   const supabase = await createClient();
   const rows = await openMarkRows(supabase, orgId, vehicleId);
-  return Promise.all(
-    rows.map(async (m) => {
-      const mark: HubMark = { id: m.id, ...toMark(m) };
-      if (m.photo_url) {
-        const { data: signed } = await supabase.storage
-          .from("damage-photos")
-          .createSignedUrl(m.photo_url, 60 * 60);
-        mark.photoUrl = signed?.signedUrl ?? null;
-      }
-      return mark;
-    }),
-  );
+  // Одним пакетом, не запросом на метку (M9, 27.09).
+  const paths = [...new Set(rows.map((m) => m.photo_url).filter((p): p is string => !!p))];
+  const urlByPath = new Map<string, string>();
+  if (paths.length) {
+    const { data } = await supabase.storage.from("damage-photos").createSignedUrls(paths, 60 * 60);
+    for (const item of data ?? []) if (item.path && item.signedUrl) urlByPath.set(item.path, item.signedUrl);
+  }
+  return rows.map((m) => {
+    const mark: HubMark = { id: m.id, ...toMark(m) };
+    if (m.photo_url) mark.photoUrl = urlByPath.get(m.photo_url) ?? null;
+    return mark;
+  });
 }
 
 /** Для отчёта (перманентный снапшот): фото — сырой путь в Storage, для photoDataUrls. */

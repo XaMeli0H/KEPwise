@@ -67,15 +67,19 @@ describe("briefingReminders", () => {
       coverage: [],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual([
+    const red = out.filter((r) => r.severity === "red");
+    expect(red.map((r) => r.key)).toEqual([
       "briefing-gesamtunterweisung-never",
       "briefing-datenschutz-never",
       "briefing-gleichbehandlung-never",
       "briefing-ausweispflicht-never",
     ]);
-    expect(out.every((r) => r.severity === "red")).toBe(true);
     // Оба работающих сотрудника, а не должность: тема касается каждого.
-    expect(out.every((r) => r.detail === "2")).toBe(true);
+    expect(red.every((r) => r.detail === "2")).toBe(true);
+    // Тема 8 у водителей до 31.12.2026 — жёлтая строка, не красная (28.09, п. 5).
+    expect(own(out, "fahrer_jahresunterweisung").map((r) => [r.key, r.severity])).toEqual([
+      ["briefing-fahrer_jahresunterweisung-due-soon", "yellow"],
+    ]);
   });
 
   it("обязательная тема спрашивается и с должности, по которой ведомостей не было", () => {
@@ -111,7 +115,7 @@ describe("briefingReminders", () => {
       ],
       today,
     });
-    expect(out.map((r) => r.key)).toEqual(["briefing-gesamtunterweisung-never"]);
+    expect(out.filter((r) => r.severity === "red").map((r) => r.key)).toEqual(["briefing-gesamtunterweisung-never"]);
   });
 
   it("общий инструктаж через год краснеет: он единственный из обязательных повторяется", () => {
@@ -370,5 +374,60 @@ describe("briefingReminders", () => {
       today,
     });
     expect(own(out, "fahrer_uvv").map((r) => r.key)).toEqual(["briefing-fahrer_uvv-overdue"]);
+  });
+
+  describe("тема 8 — ежегодный инструктаж водителя доставки", () => {
+    it("красная строка после 31.12.2026 считает только водителей", () => {
+      const out = briefingReminders({
+        staff: [
+          employee(),
+          employee({ id: "e2" }),
+          employee({ id: "office", job_role: "office" }),
+          // Vorarbeiter — не водитель: тема 8 только водителям (28.09, п. 4).
+          employee({ id: "foreman", job_role: "foreman" }),
+        ],
+        briefings: [],
+        coverage: [],
+        today: "2027-01-01",
+      });
+      const rows = own(out, "fahrer_jahresunterweisung");
+      expect(rows.map((r) => r.key)).toEqual(["briefing-fahrer_jahresunterweisung-never"]);
+      expect(rows[0].severity).toBe("red");
+      expect(rows[0].detail).toBe("2");
+    });
+
+    it("до срока — жёлтая строка по тем же водителям", () => {
+      const out = briefingReminders({
+        staff: [employee(), employee({ id: "office", job_role: "office" })],
+        briefings: [],
+        coverage: [],
+        today: "2026-12-31",
+      });
+      const rows = own(out, "fahrer_jahresunterweisung");
+      expect(rows.map((r) => [r.key, r.severity, r.titleParams?.count])).toEqual([
+        ["briefing-fahrer_jahresunterweisung-due-soon", "yellow", "1"],
+      ]);
+    });
+
+    it("своя тема, проведённая поимённо, не расширяет область на должность", () => {
+      const out = briefingReminders({
+        staff: [employee(), employee({ id: "e2" })],
+        briefings: [
+          { category: "brandschutz", job_roles: ["driver"], status: "closed", participant_mode: "people" },
+        ],
+        coverage: [
+          {
+            employee_id: "e1",
+            category: "brandschutz",
+            briefing_date: "2026-09-01",
+            cycle_months: 12,
+            participant_status: "signed",
+            briefing_status: "closed",
+          },
+        ],
+        today,
+      });
+      expect(own(out, "brandschutz")).toEqual([]);
+    });
   });
 });

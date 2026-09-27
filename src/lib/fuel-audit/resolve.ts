@@ -3,14 +3,26 @@
 import { findPrice, type PriceRow } from "./prices";
 import type { FuelCardStatus, FuelTransaction, FuelTransactionResolution } from "@/types/database";
 
-/** Карта уникальна по (организация, провайдер, номер) — решение 15. */
-export type ResolveCard = { id: string; provider: string; card_number: string; status: FuelCardStatus; created_at: string };
+/**
+ * Карта уникальна по (организация, провайдер, номер) — решение 15. Контекст несёт карты ВСЕЙ
+ * компании (201): выписку получает фирма, а карта могла переехать в другое депо (198).
+ * `organization_id` — локация карты сейчас; пусто — старый контекст одной локации.
+ */
+export type ResolveCard = {
+  id: string; provider: string; card_number: string; status: FuelCardStatus; created_at: string;
+  organization_id?: string;
+};
 export type ResolveHandover = { card_id: string; action: "issued" | "returned"; employee_id: string | null; occurred_on: string; created_at: string };
 export type ResolveAssignment = { employee_id: string; vehicle_id: string; assigned_at: string; released_at: string | null; start_known: boolean };
 /** Цены всех провайдеров организации; резолвер сам отбирает провайдера заправки (findPrice его не знает). */
 export type ResolvePrice = PriceRow & { provider: string };
 export type ResolveContext = {
   cards: ResolveCard[]; handovers: ResolveHandover[]; assignments: ResolveAssignment[]; prices: ResolvePrice[];
+  /**
+   * Локация, куда загружена выписка. При двух живых картах с одним номером в разных
+   * локациях компании (ошибка ввода — физически номер один) побеждает карта этой локации.
+   */
+  home?: string;
   /** Пояс организации. Сейчас намеренно не используется: календарь берётся из occurred_local.
    *  Оставлен для будущих правил по времени суток в поясе организации (интерфейс брифа). */
   tz: string;
@@ -49,13 +61,19 @@ export function multiplyLitersByPrice(liters: number, netPrice: number): number 
  * (`import-plan.ts`, `active`). Иначе предпросмотр показывал бы карту знакомой, а резолвер
  * той же строки — `no_card`: один номер, два разных ответа, и человек не поймёт, какой верен.
  */
-function pickCard(cards: ResolveCard[], provider: string, number: string): ResolveCard | null {
+function pickCard(cards: ResolveCard[], provider: string, number: string, home?: string): ResolveCard | null {
   const p = provider.trim().toLowerCase();
   const n = number.trim();
   const same = cards.filter((c) => c.card_number.trim() === n && c.provider.trim().toLowerCase() === p);
-  const live = same.find((c) => c.status !== "archived");
+  // Своя локация раньше чужой, затем заведённая последней, затем id — ответ не зависит от
+  // порядка строк, в котором база отдала карты компании.
+  const order = (a: ResolveCard, b: ResolveCard) =>
+    Number(b.organization_id === home) - Number(a.organization_id === home) ||
+    instant(b.created_at) - instant(a.created_at) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const live = same.filter((c) => c.status !== "archived").sort(order)[0];
   if (live) return live;
-  return [...same].sort((a, b) => instant(b.created_at) - instant(a.created_at))[0] ?? null;
+  return [...same].sort(order)[0] ?? null;
 }
 
 /**
@@ -110,7 +128,7 @@ export function resolveTransaction(tx: ResolveInput, ctx: ResolveContext): Resol
     ? { price_id: price.id, net_price: price.net_price, net_amount: multiplyLitersByPrice(tx.liters, price.net_price) }
     : { price_id: null, net_price: null, net_amount: null };
 
-  const card = pickCard(ctx.cards, tx.provider, tx.card_number_raw);
+  const card = pickCard(ctx.cards, tx.provider, tx.card_number_raw, ctx.home);
   if (!card) {
     // Ручная привязка (решение 10) фиксирует машину и для незнакомой карты — не теряем её.
     if (tx.vehicle_override_id) return { card_id: null, employee_id: null, vehicle_id: tx.vehicle_override_id, resolution: "override", ...priced };

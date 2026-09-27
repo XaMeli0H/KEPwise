@@ -1,14 +1,15 @@
 // src/components/scheduling/leave-manager.tsx
 import { redirect } from "next/navigation";
 import { addLeave } from "@/lib/actions/scheduling";
+import { ActionError } from "@/lib/actions/action-error";
+import { LeaveAddForm, type LeaveAddResult } from "./leave-add-form";
 import { LeaveDeleteButton } from "./leave-delete-button";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
 import type { VacationWeek } from "@/lib/scheduling/vacation";
-import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, formatDays } from "@/lib/i18n/datetime";
 import type { Leave, LeaveType } from "@/types/database";
 
 const TYPE_KEY: Record<LeaveType, string> = {
@@ -53,15 +54,22 @@ export function LeaveManager({
   const visible = filterEmployeeId ? sorted : sorted.slice(0, 5);
   const rest = filterEmployeeId ? [] : sorted.slice(5);
 
-  async function add(formData: FormData) {
+  async function add(formData: FormData): Promise<LeaveAddResult> {
     "use server";
-    await addLeave({
-      employee_id: String(formData.get("employee_id")),
-      leave_type: String(formData.get("leave_type")) as LeaveType,
-      starts_on: String(formData.get("starts_on")),
-      ends_on: String(formData.get("ends_on")),
-      status: "approved",
-    });
+    try {
+      await addLeave({
+        employee_id: String(formData.get("employee_id") ?? ""),
+        leave_type: String(formData.get("leave_type")) as LeaveType,
+        starts_on: String(formData.get("starts_on") ?? ""),
+        ends_on: String(formData.get("ends_on") ?? ""),
+        status: "approved",
+      });
+    } catch (e) {
+      // Отказ с кодом — строкой под кнопкой, ввод остаётся (S1-M4). Прочее —
+      // как раньше, на экран ошибки: там не код, а сбой.
+      if (e instanceof ActionError) return { error: e.digest };
+      throw e;
+    }
     if (returnTo) redirect(returnTo);
   }
 
@@ -116,7 +124,11 @@ export function LeaveManager({
       )}
 
       {showAddForm && (
-      <form action={add} className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>
+      <LeaveAddForm
+        action={add}
+        submitLabel={t(locale, "save")}
+        className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}
+      >
         <div className="flex items-center justify-between">
           {showList && (
             <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addLeave")}</p>
@@ -136,7 +148,7 @@ export function LeaveManager({
                     здесь, а цифра до сих пор жила только в карточке. */}
                 {e.remaining == null
                   ? e.full_name
-                  : `${e.full_name} · ${tFormat(locale, "vacationLeft", { days: e.remaining })}`}
+                  : `${e.full_name} · ${tFormat(locale, "vacationLeft", { days: formatDays(e.remaining, locale) })}`}
               </option>
             ))}
           </Select>
@@ -165,10 +177,7 @@ export function LeaveManager({
           week={vacationWeek}
           holidays={holidays}
         />
-        <SubmitButton className="w-full">
-          {t(locale, "save")}
-        </SubmitButton>
-      </form>
+      </LeaveAddForm>
       )}
     </section>
   );

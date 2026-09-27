@@ -8,6 +8,7 @@
 // Чип «в этот день карта передана» (решение 17) стоит рядом с привязкой: передача
 // действует с 00:00, и заправка в день передачи законно может относиться и к прежнему
 // держателю — без этой пометки спорную строку не отличить от обычной.
+import { isDocPriced, lineNet } from "@/lib/fuel-audit/line-net";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -81,10 +82,10 @@ export default async function FuelTransactionCardPage({
             <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(tx.product))}</p>
           </div>
           <div className="shrink-0 text-right">
-            {tx.net_amount == null ? (
+            {lineNet(tx) == null ? (
               <p className="text-base font-medium text-warning">{t(locale, "fuelNoPrice")}</p>
             ) : (
-              <p className="text-2xl font-semibold tabular-nums">{formatNumber(tx.net_amount, locale, 2)} €</p>
+              <p className="text-2xl font-semibold tabular-nums">{formatNumber(lineNet(tx) as number, locale, 2)} €</p>
             )}
             <p className="text-xs text-muted-foreground">{t(locale, "fuelTotalNet")}</p>
           </div>
@@ -99,7 +100,10 @@ export default async function FuelTransactionCardPage({
             </Pair>
           )}
           <Pair label={t(locale, "fuelTxNetPrice")}>
-            {tx.net_price == null ? (
+            {tx.net_price == null && isDocPriced(tx) ? (
+              // Договорной цены нет, а сумму назвал счёт — это не «без цены».
+              <span className="text-muted-foreground">{t(locale, "fuelPricedByInvoice")}</span>
+            ) : tx.net_price == null ? (
               <span className="text-warning">
                 {t(locale, "fuelNoPrice")}
                 {canEdit && (

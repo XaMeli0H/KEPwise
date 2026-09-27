@@ -51,7 +51,7 @@ export type BriefingRow = {
 };
 
 export type VehicleLabelRow = { id: string; fleet_number: string; plate_number: string };
-export type CardLabelRow = { id: string; card_number: string; label: string };
+export type CardLabelRow = { id: string; card_number: string };
 export type TourRow = { id: string; tour_number: string; zone: string | null; is_active: boolean };
 
 export type EmployeeDossierData = {

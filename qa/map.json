@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-26T08:44:02.003Z",
+  "generatedAt": "2026-09-27T10:09:51.934Z",
   "routes": [
     {
       "route": "/cards",
@@ -35,6 +35,21 @@
     {
       "route": "/cards/registry/[id]",
       "file": "src/app/(app)/cards/registry/[id]/page.tsx",
+      "params": [
+        "move",
+        "edit",
+        "pin",
+        "status",
+        "void"
+      ],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/cards/registry/[id]/history",
+      "file": "src/app/(app)/cards/registry/[id]/history/page.tsx",
       "params": [],
       "modules": [
         "fuel"
@@ -125,12 +140,24 @@
       "redirects": true
     },
     {
+      "route": "/compliance-management/briefings/einarbeitung",
+      "file": "src/app/(app)/compliance-management/briefings/einarbeitung/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/compliance-management/briefings/jaehrlich",
+      "file": "src/app/(app)/compliance-management/briefings/jaehrlich/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
       "route": "/compliance-management/briefings/library",
       "file": "src/app/(app)/compliance-management/briefings/library/page.tsx",
       "params": [],
-      "modules": [
-        "compliance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -183,7 +210,8 @@
       "params": [
         "edit",
         "add",
-        "move"
+        "move",
+        "leave"
       ],
       "modules": [
         "hr",
@@ -210,8 +238,7 @@
       "file": "src/app/(app)/fleet/page.tsx",
       "params": [],
       "modules": [
-        "fleet",
-        "inspection"
+        "fleet"
       ],
       "redirects": true
     },
@@ -231,7 +258,8 @@
         "fleet",
         "maintenance",
         "incidents",
-        "insurance"
+        "insurance",
+        "inspection"
       ],
       "redirects": true
     },
@@ -309,7 +337,8 @@
         "tab"
       ],
       "modules": [
-        "fuel"
+        "fuel",
+        "fleet"
       ],
       "redirects": true
     },
@@ -551,12 +580,7 @@
       "route": "/kepgeo/[id]/history",
       "file": "src/app/(app)/kepgeo/[id]/history/page.tsx",
       "params": [],
-      "modules": [
-        "kepgeo",
-        "telematics",
-        "fleet",
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -565,43 +589,38 @@
       "params": [
         "vehicle"
       ],
-      "modules": [
-        "kepgeo"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/kepgeo/journal",
       "file": "src/app/(app)/kepgeo/journal/page.tsx",
       "params": [],
-      "modules": [
-        "kepgeo"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/kepgeo/reports",
       "file": "src/app/(app)/kepgeo/reports/page.tsx",
       "params": [],
-      "modules": [
-        "kepgeo"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/kepgeo/zones",
       "file": "src/app/(app)/kepgeo/zones/page.tsx",
       "params": [],
-      "modules": [
-        "kepgeo"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/maintenance",
       "file": "src/app/(app)/maintenance/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "fleet",
+        "maintenance"
+      ],
       "redirects": true
     },
     {
@@ -788,7 +807,9 @@
       "file": "src/app/(app)/settings/depots/page.tsx",
       "params": [],
       "modules": [
-        "depots"
+        "depots",
+        "fleet",
+        "hr"
       ],
       "redirects": true
     },
@@ -1111,8 +1132,7 @@
         "ma_documents"
       ],
       "ops": [
-        "insert",
-        "update"
+        "insert"
       ],
       "guard": "requireComplianceAccess",
       "helper": false
@@ -1181,7 +1201,8 @@
       "name": "addSickLeave",
       "file": "personnel.ts",
       "tables": [
-        "sick_leaves"
+        "sick_leaves",
+        "sick_leave_certificates"
       ],
       "ops": [
         "insert"
@@ -1347,15 +1368,29 @@
       "helper": false
     },
     {
-      "name": "assignVehicleTour",
-      "file": "scheduling.ts",
+      "name": "attachPaperSheet",
+      "file": "briefings.ts",
       "tables": [
-        "vehicles"
+        "staff_briefings",
+        "staff_briefing_participants"
       ],
       "ops": [
         "update"
       ],
-      "guard": "requireSchedulingAccess",
+      "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "attachSickNote",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves",
+        "sick_leave_certificates"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireSickLeaveAccess",
       "helper": false
     },
     {
@@ -1399,7 +1434,6 @@
       "name": "cancelScheduledDismissal",
       "file": "personnel.ts",
       "tables": [
-        "audit_log",
         "employees"
       ],
       "ops": [
@@ -1419,7 +1453,9 @@
     {
       "name": "changeOwnEmail",
       "file": "auth.ts",
-      "tables": [],
+      "tables": [
+        "profiles"
+      ],
       "ops": [],
       "guard": null,
       "helper": false
@@ -1506,15 +1542,21 @@
       "helper": false
     },
     {
+      "name": "completeLoginConsent",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
       "name": "completeRepair",
       "file": "maintenance.ts",
       "tables": [
         "repairs",
-        "vehicles",
-        "vehicle_status_events"
+        "vehicles"
       ],
       "ops": [
-        "insert",
         "update"
       ],
       "guard": "requireMaintenanceAccess",
@@ -1605,7 +1647,8 @@
         "staff_briefing_participants"
       ],
       "ops": [
-        "insert"
+        "insert",
+        "delete"
       ],
       "guard": "requireBriefingAccess",
       "helper": false
@@ -1664,7 +1707,8 @@
       ],
       "ops": [
         "insert",
-        "update"
+        "update",
+        "delete"
       ],
       "guard": "requireBriefingAccess",
       "helper": false
@@ -1773,6 +1817,14 @@
       "helper": false
     },
     {
+      "name": "deleteCardPin",
+      "file": "cards.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
       "name": "deleteComplaint",
       "file": "complaints.ts",
       "tables": [
@@ -1804,10 +1856,7 @@
         "employees",
         "employee_documents",
         "employee_ausweis_notices",
-        "vehicle_handovers",
-        "vehicle_assignments",
-        "fines",
-        "accidents"
+        "audit_log"
       ],
       "ops": [
         "update",
@@ -1862,18 +1911,6 @@
         "delete"
       ],
       "guard": "requireFuelAccess",
-      "helper": false
-    },
-    {
-      "name": "deleteInspection",
-      "file": "inspection.ts",
-      "tables": [
-        "vehicle_inspections"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireInspectionAccess",
       "helper": false
     },
     {
@@ -1968,6 +2005,7 @@
       "tables": [
         "organizations",
         "organization_members",
+        "platform_admins",
         "platform_access_log"
       ],
       "ops": [
@@ -2044,6 +2082,7 @@
       "name": "deleteSickLeave",
       "file": "personnel.ts",
       "tables": [
+        "sick_leave_certificates",
         "sick_leaves"
       ],
       "ops": [
@@ -2128,6 +2167,18 @@
       "helper": false
     },
     {
+      "name": "detachSickNote",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leave_certificates"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireSickLeaveAccess",
+      "helper": false
+    },
+    {
       "name": "detachZoneVehicle",
       "file": "kepgeo-zones.ts",
       "tables": [],
@@ -2136,11 +2187,19 @@
       "helper": false
     },
     {
+      "name": "discardDirectUpload",
+      "file": "uploads.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "discardUploadedEmployeeFile",
       "file": "personnel.ts",
       "tables": [
         "employee_documents",
-        "sick_leaves"
+        "sick_leave_certificates"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -2165,6 +2224,16 @@
       "ops": [
         "update"
       ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "employeeErasurePreview",
+      "file": "employee-data.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [],
       "guard": "getSessionContext",
       "helper": false
     },
@@ -2325,7 +2394,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireAdmin",
+      "guard": "requireAdminOrRefusal",
       "helper": false
     },
     {
@@ -2363,8 +2432,6 @@
         "fuel_stations",
         "fuel_statements",
         "fuel_transactions",
-        "fuel_invoices",
-        "fuel_invoice_parts",
         "imports"
       ],
       "ops": [
@@ -2421,19 +2488,28 @@
       "ops": [
         "update"
       ],
-      "guard": "requireAdmin",
+      "guard": "requireAdminOrRefusal",
       "helper": false
     },
     {
       "name": "linkOrgRoom",
       "file": "platform-kepgeo.ts",
       "tables": [
+        "platform_access_log",
         "organization_secrets"
       ],
       "ops": [
         "delete"
       ],
       "guard": "делегирует:run",
+      "helper": false
+    },
+    {
+      "name": "linkSessionStatus",
+      "file": "auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
       "helper": false
     },
     {
@@ -2452,6 +2528,16 @@
       ],
       "ops": [],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "listCommandJournal",
+      "file": "kepgeo-journal.ts",
+      "tables": [
+        "kepgeo_command_log"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -2582,6 +2668,14 @@
       "helper": false
     },
     {
+      "name": "moveCardToLocation",
+      "file": "cards.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
       "name": "moveEmployeeToLocation",
       "file": "depots.ts",
       "tables": [],
@@ -2634,13 +2728,35 @@
       "name": "overrideVehicle",
       "file": "fuel-transactions.ts",
       "tables": [
-        "vehicles",
         "fuel_transactions"
       ],
       "ops": [
         "update"
       ],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "platformResetTwoFa",
+      "file": "platform-accounts.ts",
+      "tables": [
+        "platform_access_log",
+        "audit_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "platformTwoFaLookup",
+      "file": "platform-accounts.ts",
+      "tables": [
+        "platform_admins"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -2780,6 +2896,19 @@
         "update"
       ],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "removePendingParticipant",
+      "file": "briefings.ts",
+      "tables": [
+        "staff_briefings",
+        "staff_briefing_participants"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireBriefingAccess",
       "helper": false
     },
     {
@@ -3008,6 +3137,7 @@
       "file": "fleet.ts",
       "tables": [
         "vehicles",
+        "employees",
         "vehicle_status_events"
       ],
       "ops": [
@@ -3031,8 +3161,8 @@
       "tables": [
         "vehicles",
         "fuel_cards",
-        "fuel_card_handovers",
         "employees",
+        "fuel_card_handovers",
         "tours"
       ],
       "ops": [
@@ -3078,6 +3208,17 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "saveEmployeeCard",
+      "file": "employees.ts",
+      "tables": [
+        "employees",
+        "leaves"
+      ],
+      "ops": [],
+      "guard": "requireEmployeeAccess",
       "helper": false
     },
     {
@@ -3142,8 +3283,7 @@
       "tables": [
         "repairs",
         "repair_parts",
-        "vehicles",
-        "vehicle_status_events"
+        "vehicles"
       ],
       "ops": [
         "insert",
@@ -3255,6 +3395,19 @@
       "file": "accidents.ts",
       "tables": [],
       "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "setAccidentOccurredAt",
+      "file": "accidents.ts",
+      "tables": [
+        "accidents",
+        "accident_signatures"
+      ],
+      "ops": [
+        "update"
+      ],
       "guard": "requireIncidentsEdit",
       "helper": false
     },
@@ -3761,6 +3914,18 @@
       "helper": false
     },
     {
+      "name": "setSickLeaveNoCertificate",
+      "file": "personnel.ts",
+      "tables": [
+        "sick_leaves"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSickLeaveAccess",
+      "helper": false
+    },
+    {
       "name": "setStyle",
       "file": "theme.ts",
       "tables": [
@@ -3855,9 +4020,9 @@
       "name": "signIn",
       "file": "auth.ts",
       "tables": [
+        "platform_admins",
         "organization_members",
-        "organizations",
-        "platform_admins"
+        "organizations"
       ],
       "ops": [
         "update"
@@ -3890,11 +4055,9 @@
       "file": "maintenance.ts",
       "tables": [
         "repairs",
-        "vehicles",
-        "vehicle_status_events"
+        "vehicles"
       ],
       "ops": [
-        "insert",
         "update"
       ],
       "guard": "requireMaintenanceAccess",
@@ -3971,7 +4134,10 @@
     {
       "name": "switchCompany",
       "file": "depots.ts",
-      "tables": [],
+      "tables": [
+        "organization_members",
+        "organizations"
+      ],
       "ops": [],
       "guard": "getSessionContext",
       "helper": false
@@ -3982,6 +4148,14 @@
       "tables": [],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "syncOrgRoomName",
+      "file": "platform-kepgeo.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:run",
       "helper": false
     },
     {
@@ -4052,7 +4226,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireAdmin",
+      "guard": "requireAdminOrRefusal",
       "helper": false
     },
     {
@@ -4364,6 +4538,14 @@
       "helper": false
     },
     {
+      "name": "voidCardHandover",
+      "file": "cards.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
       "name": "voidFine",
       "file": "fines.ts",
       "tables": [
@@ -4373,6 +4555,18 @@
         "update"
       ],
       "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "voidInspection",
+      "file": "inspection.ts",
+      "tables": [
+        "vehicle_inspections"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireInspectionAccess",
       "helper": false
     },
     {
@@ -4527,6 +4721,11 @@
     {
       "name": "fuel_card_handovers",
       "migration": "20260905120000_080_fuel_cards.sql",
+      "rls": true
+    },
+    {
+      "name": "fuel_card_moves",
+      "migration": "20260928030000_198_fuel_card_move_and_void.sql",
       "rls": true
     },
     {
@@ -4770,6 +4969,11 @@
       "rls": true
     },
     {
+      "name": "sick_leave_certificates",
+      "migration": "20260926040000_186_sick_leave_certificates.sql",
+      "rls": true
+    },
+    {
       "name": "sick_leaves",
       "migration": "20260614130000_010_personnel.sql",
       "rls": true
@@ -4777,6 +4981,11 @@
     {
       "name": "staff_briefing_participants",
       "migration": "20260916150000_153_annual_briefing.sql",
+      "rls": true
+    },
+    {
+      "name": "staff_briefing_report_hashes",
+      "migration": "20260928050000_200_briefings_groups.sql",
       "rls": true
     },
     {
@@ -4956,6 +5165,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/activity/cron-health.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/activity/event-labels.ts",
       "tested": true
     },
@@ -5064,6 +5277,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/audit/access-payload.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/audit/entity-events.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/audit/event.ts",
       "tested": true
     },
@@ -5100,12 +5321,20 @@
       "tested": true
     },
     {
+      "file": "src/lib/auth/place-switch.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/platform-guard.ts",
       "tested": false
     },
     {
       "file": "src/lib/auth/platform-page.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/auth/recent-auth.ts",
+      "tested": true
     },
     {
       "file": "src/lib/auth/report-access-server.ts",
@@ -5121,6 +5350,18 @@
     },
     {
       "file": "src/lib/auth/session.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/auth/support-request.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/auth/user-emails.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/verify-password.ts",
       "tested": false
     },
     {
@@ -5160,7 +5401,23 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/employee-row.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/briefings/export-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/group-status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/groups.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/held-at.ts",
       "tested": true
     },
     {
@@ -5192,6 +5449,18 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/seal-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/briefings/seal.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/briefings/sheet-scan-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/briefings/template-copy-server.ts",
       "tested": false
     },
@@ -5200,7 +5469,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/cards/corrections.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/cards/history.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/cards/holder-change.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/cards/journal-date.ts",
       "tested": true
     },
     {
@@ -5238,6 +5519,10 @@
     {
       "file": "src/lib/complaints/labels.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/complaints/photo-paths.ts",
+      "tested": true
     },
     {
       "file": "src/lib/complaints/photo.ts",
@@ -5284,11 +5569,23 @@
       "tested": false
     },
     {
+      "file": "src/lib/fleet/archive-rules.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/fleet/assignment-server.ts",
       "tested": true
     },
     {
+      "file": "src/lib/fleet/damage-date.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/fleet/damage-marks.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/damage-rights.ts",
       "tested": true
     },
     {
@@ -5310,10 +5607,6 @@
     {
       "file": "src/lib/fleet/handover-history.ts",
       "tested": false
-    },
-    {
-      "file": "src/lib/fleet/handover-rules.ts",
-      "tested": true
     },
     {
       "file": "src/lib/fleet/handover.ts",
@@ -5346,6 +5639,10 @@
     {
       "file": "src/lib/fleet/odometer-point.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fleet/odometer-rules.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fleet/photo-upload.ts",
@@ -5394,6 +5691,22 @@
     {
       "file": "src/lib/fuel-audit/audit-settings.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/company-check.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/company-fuel.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/company-labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/company-overview.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/consumption.ts",
@@ -5457,6 +5770,10 @@
     },
     {
       "file": "src/lib/fuel-audit/labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/line-net.ts",
       "tested": true
     },
     {
@@ -5552,11 +5869,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel/month-point.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel/query.ts",
       "tested": true
     },
     {
       "file": "src/lib/fuel/reset-notice.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/reset-points.ts",
       "tested": true
     },
     {
@@ -5688,6 +6013,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/import/tour-list.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/import/value-words.ts",
       "tested": true
     },
@@ -5722,6 +6051,10 @@
     {
       "file": "src/lib/incidents/exif-time.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/incidents/file-paths.ts",
+      "tested": false
     },
     {
       "file": "src/lib/incidents/fine-deadlines.ts",
@@ -5760,6 +6093,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/inspection/date-rules.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/inspection/odometer.ts",
       "tested": false
     },
@@ -5785,7 +6122,7 @@
     },
     {
       "file": "src/lib/landing/copy.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/landing/shots-version.ts",
@@ -5805,6 +6142,10 @@
     },
     {
       "file": "src/lib/maintenance/labels.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/maintenance/parts-label.ts",
       "tested": false
     },
     {
@@ -5856,8 +6197,16 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/card-form.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/celebrations.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/personnel/dismissal-access-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/personnel/dismissal-sweep-server.ts",
@@ -5877,6 +6226,14 @@
     },
     {
       "file": "src/lib/personnel/employee-history.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/employee-paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/erasure.ts",
       "tested": true
     },
     {
@@ -5920,7 +6277,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/photo-crop-client.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/personnel/photo-crop.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/release-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/sick-certificate.ts",
       "tested": true
     },
     {
@@ -5928,8 +6297,12 @@
       "tested": true
     },
     {
-      "file": "src/lib/personnel/sick-notes-sweep-server.ts",
+      "file": "src/lib/personnel/sick-notes-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/personnel/sick-notes-sweep-server.ts",
+      "tested": true
     },
     {
       "file": "src/lib/personnel/termination.ts",
@@ -6188,6 +6561,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/reports/vehicle/build-incidents.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reports/vehicle/build-insurance.ts",
       "tested": false
     },
@@ -6260,6 +6637,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reports/vehicle/rights-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reports/vehicle/sketch-marks.ts",
       "tested": false
     },
@@ -6296,12 +6677,16 @@
       "tested": true
     },
     {
+      "file": "src/lib/scheduling/week-workdays.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/scheduling/year-plan.ts",
       "tested": true
     },
     {
       "file": "src/lib/site.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/stats/quantiles.ts",
@@ -6312,11 +6697,27 @@
       "tested": false
     },
     {
+      "file": "src/lib/storage/direct-upload.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/storage/owned-path.ts",
       "tested": true
     },
     {
       "file": "src/lib/storage/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/storage/upload-rules.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/storage/uploaded-object-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/team/dismissed-access.ts",
       "tested": true
     },
     {
@@ -6329,6 +6730,10 @@
     },
     {
       "file": "src/lib/telematics/ago.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/budget.ts",
       "tested": true
     },
     {
@@ -6384,6 +6789,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-view.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo-zones.ts",
       "tested": true
     },
@@ -6398,6 +6807,14 @@
     {
       "file": "src/lib/telematics/map.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/telematics/plate-picker.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/positions-cron.ts",
+      "tested": false
     },
     {
       "file": "src/lib/telematics/positions-query.ts",
@@ -6468,7 +6885,19 @@
       "tested": false
     },
     {
+      "file": "src/lib/ui/sheet-drag.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/ui/use-sheet-drag.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/vehicle-tasks/query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/vehicle-tasks/visible.ts",
       "tested": false
     },
     {
@@ -6505,7 +6934,9 @@
       "organization.ts:approveSupportRequest",
       "auth.ts:changeOwnEmail",
       "auth.ts:changeOwnPassword",
+      "auth.ts:completeLoginConsent",
       "auth.ts:establishInviteSession",
+      "auth.ts:linkSessionStatus",
       "depots.ts:moveEmployeeToLocation",
       "depots.ts:moveVehicleToLocation",
       "organization.ts:rejectSupportRequest",
@@ -6524,11 +6955,15 @@
       "src/lib/assistant/model.ts",
       "src/lib/assistant/prompt.ts",
       "src/lib/assistant/suggestions.ts",
+      "src/lib/audit/access-payload.ts",
+      "src/lib/audit/entity-events.ts",
       "src/lib/audit/log.ts",
       "src/lib/auth/authors.ts",
       "src/lib/auth/platform-guard.ts",
       "src/lib/auth/platform-page.ts",
       "src/lib/auth/session.ts",
+      "src/lib/auth/support-request.ts",
+      "src/lib/auth/verify-password.ts",
       "src/lib/billing/alert-server.ts",
       "src/lib/billing/mutate-server.ts",
       "src/lib/billing/provider.ts",
@@ -6536,6 +6971,7 @@
       "src/lib/billing/vehicle-days-server.ts",
       "src/lib/briefings/labels.ts",
       "src/lib/briefings/material-upload.ts",
+      "src/lib/briefings/seal-server.ts",
       "src/lib/briefings/template-copy-server.ts",
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
@@ -6548,16 +6984,23 @@
       "src/lib/export/send.ts",
       "src/lib/export/workbook.ts",
       "src/lib/feedback/photo.ts",
+      "src/lib/fleet/archive-rules.ts",
+      "src/lib/fleet/damage-date.ts",
       "src/lib/fleet/damage-view.ts",
       "src/lib/fleet/geozone.ts",
       "src/lib/fleet/handover-history.ts",
       "src/lib/fleet/note-backfill.ts",
       "src/lib/fleet/occupancy.ts",
+      "src/lib/fleet/odometer-rules.ts",
       "src/lib/fleet/photo-upload.ts",
       "src/lib/fleet/replacement.ts",
       "src/lib/fuel-audit/analytics-query.ts",
       "src/lib/fuel-audit/archive-path.ts",
       "src/lib/fuel-audit/audit-export-server.ts",
+      "src/lib/fuel-audit/company-check.ts",
+      "src/lib/fuel-audit/company-fuel.ts",
+      "src/lib/fuel-audit/company-labels.ts",
+      "src/lib/fuel-audit/company-overview.ts",
       "src/lib/fuel-audit/export-request.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
@@ -6578,26 +7021,30 @@
       "src/lib/import/logo.ts",
       "src/lib/import/schema.ts",
       "src/lib/incidents/accident-labels.ts",
+      "src/lib/incidents/file-paths.ts",
       "src/lib/incidents/fine-labels.ts",
       "src/lib/incidents/form-input.ts",
       "src/lib/incidents/lookup-server.ts",
+      "src/lib/inspection/date-rules.ts",
       "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
-      "src/lib/landing/copy.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
       "src/lib/maintenance/labels.ts",
+      "src/lib/maintenance/parts-label.ts",
       "src/lib/maintenance/query.ts",
       "src/lib/maintenance/service-counter-server.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
+      "src/lib/personnel/dismissal-access-server.ts",
       "src/lib/personnel/dismissal-sweep-server.ts",
       "src/lib/personnel/document-upload.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
-      "src/lib/personnel/sick-notes-sweep-server.ts",
+      "src/lib/personnel/photo-crop-client.ts",
+      "src/lib/personnel/sick-notes-server.ts",
       "src/lib/platform/provider-alert.ts",
       "src/lib/platform/secrets.ts",
       "src/lib/pwa/install-prompt-store.ts",
@@ -6634,6 +7081,7 @@
       "src/lib/reports/vehicle/build-documents.ts",
       "src/lib/reports/vehicle/build-drivers.ts",
       "src/lib/reports/vehicle/build-fuel.ts",
+      "src/lib/reports/vehicle/build-incidents.ts",
       "src/lib/reports/vehicle/build-insurance.ts",
       "src/lib/reports/vehicle/build-odometer.ts",
       "src/lib/reports/vehicle/build-repairs.ts",
@@ -6648,13 +7096,15 @@
       "src/lib/reports/vehicle/fixtures.ts",
       "src/lib/reports/vehicle/fuel.ts",
       "src/lib/reports/vehicle/mark-numbers.ts",
+      "src/lib/reports/vehicle/rights-server.ts",
       "src/lib/reports/vehicle/sketch-marks.ts",
       "src/lib/responsibilities/query.ts",
-      "src/lib/site.ts",
       "src/lib/storage/client.ts",
+      "src/lib/storage/direct-upload.ts",
       "src/lib/telematics/driver.ts",
       "src/lib/telematics/geotab.ts",
       "src/lib/telematics/kepgeo-guard.ts",
+      "src/lib/telematics/positions-cron.ts",
       "src/lib/telematics/positions-query.ts",
       "src/lib/telematics/reveal.ts",
       "src/lib/telematics/stub.ts",
@@ -6666,7 +7116,9 @@
       "src/lib/tourenplanung/week.ts",
       "src/lib/tours/query.ts",
       "src/lib/tours/resolve.ts",
+      "src/lib/ui/use-sheet-drag.ts",
       "src/lib/vehicle-tasks/query.ts",
+      "src/lib/vehicle-tasks/visible.ts",
       "src/lib/workshop/labels.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/workshop/query.ts",
@@ -6674,11 +7126,10 @@
     ],
     "tablesWithoutUndo": [
       "accident_signatures",
+      "accidents",
       "ai_feedback",
-      "audit_log",
       "coupons",
       "feedback_messages",
-      "fuel_invoice_parts",
       "fuel_statements",
       "fuel_stations",
       "fuel_transactions",
@@ -6688,6 +7139,7 @@
       "notifications",
       "organization_members",
       "platform_access_requests",
+      "platform_admins",
       "platform_support_sessions",
       "profiles",
       "service_plan_items",
@@ -6697,6 +7149,8 @@
       "tour_plan_entries",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
+      "vehicle_inspections",
+      "vehicle_status_events",
       "workshop_equipment",
       "workshop_equipment_checks",
       "workshop_items",

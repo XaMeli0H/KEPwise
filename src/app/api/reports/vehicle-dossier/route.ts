@@ -9,6 +9,7 @@ import { trackAction } from "@/lib/activity/track-server";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { collectVehicleDossier } from "@/lib/reports/vehicle/collect-server";
 import { loadDossierImages } from "@/lib/reports/vehicle/attachments-server";
+import { vehicleDossierRights } from "@/lib/reports/vehicle/rights-server";
 import { exportVehicleDossier } from "@/lib/reports/vehicle/export-server";
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { renderXlsx } from "@/lib/reports/render/xlsx";
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
     adminDb: createAdminClient,
     reportOrgIds: reportOrgIdsForUser,
     collect: collectVehicleDossier,
+    incidentsRights: vehicleDossierRights,
     loadImages: loadDossierImages,
     audit: recordReportExport,
     track: trackAction,

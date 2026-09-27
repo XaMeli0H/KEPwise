@@ -5,6 +5,7 @@
 // машину вообще отдали» и «на каком пробеге он её сдал». Один загрузчик на обе
 // карточки, чтобы список выглядел одинаково с любой стороны.
 import { createClient } from "@/lib/supabase/server";
+import { dateIn } from "@/lib/i18n/datetime";
 
 export interface HandoverHistoryRow {
   id: string;
@@ -23,17 +24,24 @@ type Scope = { vehicleId: string } | { employeeId: string };
 
 /** Свежие сверху. Лимит небольшой: карточка — не журнал, полный список в отчётах. */
 export async function getHandoverHistory(
-  orgId: string,
+  /**
+   * Организация — или список локаций (карточка сотрудника): акты едут вместе с
+   * МАШИНОЙ, и после переезда человека или машины акт лежит в другой локации
+   * компании (ночной аудит 27.09, S3-M5). Чтение — пользовательским клиентом,
+   * RLS отдаёт только локации, где у человека есть право.
+   */
+  orgId: string | string[],
   scope: Scope,
   limit = 10,
 ): Promise<HandoverHistoryRow[]> {
   const supabase = await createClient();
+  const orgIds = Array.isArray(orgId) ? orgId : [orgId];
   let query = supabase
     .from("vehicle_handovers")
     .select(
       "id, vehicle_id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_at, status",
     )
-    .eq("organization_id", orgId)
+    .in("organization_id", orgIds)
     .eq("status", "submitted");
 
   if ("vehicleId" in scope) {
@@ -56,13 +64,13 @@ export async function getHandoverHistory(
       ? supabase
           .from("employees")
           .select("id, full_name")
-          .eq("organization_id", orgId)
+          .in("organization_id", orgIds)
           .in("id", employeeIds)
       : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
     supabase
       .from("vehicles")
       .select("id, fleet_number, plate_number")
-      .eq("organization_id", orgId)
+      .in("organization_id", orgIds)
       .in("id", vehicleIds),
   ]);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
@@ -74,7 +82,9 @@ export async function getHandoverHistory(
     const issued = Boolean(r.to_employee_id);
     return {
       id: r.id,
-      date: (r.submitted_at ?? r.created_at ?? "").slice(0, 10),
+      // День передачи — не UTC-срез (L1, 27.09): в 00:30 по Берлину он показывал
+      // вчерашнюю дату. Пояс по умолчанию — берлинский, как у всех форматтеров дат.
+      date: (r.submitted_at ?? r.created_at) ? dateIn((r.submitted_at ?? r.created_at) as string) : "",
       direction: issued ? ("issued" as const) : ("returned" as const),
       vehicleId: r.vehicle_id,
       vehicleLabel: labelById.get(r.vehicle_id) ?? "",

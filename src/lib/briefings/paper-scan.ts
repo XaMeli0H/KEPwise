@@ -28,7 +28,7 @@ const FORMATS: PaperScanFormat[] = [
   { prefix: "data:application/pdf;base64,", ext: "pdf", contentType: "application/pdf", magic: [0x25, 0x50, 0x44, 0x46] },
 ];
 
-function hasMagic(buf: Buffer, magic: number[]): boolean {
+function hasMagic(buf: Uint8Array, magic: number[]): boolean {
   if (buf.length < magic.length) return false;
   return magic.every((byte, i) => buf[i] === byte);
 }
@@ -71,4 +71,33 @@ export function parsePaperScanDataUrl(dataUrl: string): ParsePaperScanResult {
   if (!hasMagic(buf, match.magic)) return { ok: false, code: "invalid" };
 
   return { ok: true, buf, ext: match.ext, contentType: match.contentType };
+}
+
+/**
+ * Потолок скана бумажного ЛИСТА на всю ведомость (200). Лист грузится прямо в
+ * бакет, мимо тела server action, поэтому 2 МБ здесь не действуют; потолок —
+ * как у документов прямой загрузки (upload-rules.ts, PDF до 15 МБ): скан листа
+ * на 40 подписей в PDF со сканера весит 3–10 МБ.
+ */
+export const PAPER_SHEET_MAX_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Что это за файл по первым байтам: PDF, JPEG или PNG — ровно то, что годится
+ * сканом подписи. Заявленному типу и расширению верить нельзя: объект в бакет
+ * клал браузер, и подделанный клиент положил бы туда что угодно под именем
+ * «scan.pdf». `null` — не скан.
+ */
+export function sniffPaperScan(head: Uint8Array): { ext: string; contentType: string } | null {
+  const match = FORMATS.find((f) => hasMagic(head, f.magic));
+  return match ? { ext: match.ext, contentType: match.contentType } : null;
+}
+
+/**
+ * Путь скана листа на всю ведомость (`<org>/briefing/<id>/sheet/<имя>`) — в
+ * отличие от скана на одного (`paper-<участник>.<ext>`) и подписи пальцем.
+ * По нему карточка показывает лист один раз, а Nachweis не встраивает его в
+ * клетку каждого участника.
+ */
+export function isSheetScanPath(path: string | null | undefined): boolean {
+  return typeof path === "string" && /^[^/]+\/briefing\/[^/]+\/sheet\/[^/]+$/.test(path);
 }

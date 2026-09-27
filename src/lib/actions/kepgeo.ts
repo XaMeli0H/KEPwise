@@ -25,7 +25,7 @@ import { getSessionContext, hasModuleAccess, hasModuleEditRight, assertCanWrite 
 import { logged, toActionError, vehicleContext, type VehicleContext } from "@/lib/telematics/kepgeo-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { KepgeoBlockResult, KepgeoRefreshResult, KepgeoShare } from "@/lib/telematics/kepgeo";
-import { isShareHours, validCoord } from "@/lib/telematics/kepgeo-card";
+import { isShareHours, shareKeyTail, validCoord } from "@/lib/telematics/kepgeo-card";
 import { MANUAL_REFRESH_COOLDOWN_MS, syncOrgPositions } from "@/lib/telematics/positions-sync";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import type { KepgeoCommandOutcome } from "@/types/database";
@@ -172,7 +172,7 @@ export async function createVehicleShare(externalId: string, hours: number): Pro
   const ctx = await vehicleContext(externalId, "edit");
   return logged(ctx, "share", async () => {
     const share = await ctx.commands.createShare(ctx.row.external_id, hours);
-    return { result: share, outcome: "ok" as const, message: `${hours}h ${share.key}` };
+    return { result: share, outcome: "ok" as const, message: `${hours}h ${shareKeyTail(share.key)}` };
   });
 }
 
@@ -192,6 +192,6 @@ export async function revokeVehicleShare(externalId: string, key: string): Promi
   if (!shares.some((s) => s.key === key)) throw new ActionError("notFound");
   await logged(ctx, "share_revoke", async () => {
     await ctx.commands.deleteShare(key);
-    return { result: undefined, outcome: "ok" as const, message: key };
+    return { result: undefined, outcome: "ok" as const, message: shareKeyTail(key) };
   });
 }

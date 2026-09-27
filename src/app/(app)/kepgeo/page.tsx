@@ -1,15 +1,21 @@
 import { redirect } from "next/navigation";
 import { canEditModule, canWrite, getSessionContext, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { kepgeoEnabledFor, readKepgeoMap, readKepgeoStatus } from "@/lib/telematics/positions-query";
-import { canQueryProvider } from "@/lib/telematics/kepgeo-guard";
+import { canQueryProvider, isDepotScope, scopePositions } from "@/lib/telematics/kepgeo-guard";
 import { KepgeoScreen } from "@/components/kepgeo/kepgeo-screen";
 
 // Живая карта парка (спек 2026-09-25-kepgeo-map-design) и лист машины с
 // командами (спек 2026-09-26, этап 2). Право — «KEPgeo» (просмотр = карта и
 // лист, «изменять» = команды); настройки подключения — «Телематика». Точки —
 // из своей таблицы (крон раз в минуту), не с VPS при каждом открытии.
+//
+// С 27.09 здесь же — все разделы KEPgeo вкладками шторки (события, зоны,
+// отчёты, журнал, история машины: /kepgeo?tab=…, ?history=veh_N). Старые
+// адреса разделов ведут сюда. Гард у всех вкладок — этот: право «KEPgeo» и
+// флаг платформы; что можно внутри вкладки — решают её действия, как раньше.
 
 // Команды листа ждут подтверждения реле до 45 с (таймаут драйвера): лимит
 // сегмента должен быть больше, иначе Vercel оборвёт action раньше ответа.
@@ -40,24 +46,34 @@ export default async function KepgeoPage() {
     redirect(home === "/kepgeo" ? "/tools" : home);
   }
 
-  const [status, map] = await Promise.all([readKepgeoStatus(connOrgId, isEditor), readKepgeoMap(orgId)]);
+  // Поле зрения (фильтр событий, привязка к зонам) — сервисным ключом после
+  // гарда страницы: у компании это машины и её депо, RLS точек пускает только
+  // в свою организацию. Одна волна с картой — без лишней ступени.
+  const [status, map, scope] = await Promise.all([readKepgeoStatus(connOrgId, isEditor), readKepgeoMap(orgId), scopePositions(orgId, connOrgId)]);
+  const canRead = canQueryProvider(session);
+  const depot = isDepotScope(orgId, connOrgId);
 
   return (
     <KepgeoScreen
       locale={locale}
       timezone={session.organization.timezone}
+      today={todayIn(session.organization.timezone)}
       status={status}
       map={map}
+      scopeVehicles={scope.map((p) => ({ externalId: p.external_id, plate: p.plate || p.external_id }))}
       isEditor={isEditor}
       readOnly={!canWrite(session)}
       // Наблюдатель платформы без сессии поддержки только смотрит (решение 7).
-      canRefresh={canQueryProvider(session)}
+      canRefresh={canRead}
       // Команды: «KEPgeo: изменять» + подписка пишет (canEditModule); разблокировка —
       // то же право без биллинга (решение 9). Наблюдатель без поддержки — ни того, ни другого.
       canCommand={canEditModule(session, "kepgeo")}
       canUnblock={hasModuleEditRight(session, "kepgeo")}
       canOpenVehicle={hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance")}
-      isDepot={orgId !== connOrgId}
+      // Зоны: смотреть — любой с правом; писать — «изменять» + подписка + компания (не депо) + не наблюдатель.
+      hasZoneEditRight={hasModuleEditRight(session, "kepgeo")}
+      canEditZones={canEditModule(session, "kepgeo") && canRead && !depot}
+      isDepot={depot}
     />
   );
 }

@@ -23,6 +23,7 @@ import type { trackAction } from "@/lib/activity/track-server";
 import type { recordReportExport } from "@/lib/reports/audit-server";
 import type { SessionContext } from "@/types/database";
 import type { loadDossierImages } from "./attachments-server";
+import type { vehicleDossierRights } from "./rights-server";
 import { buildVehicleDossier } from "./build";
 import { DossierScopeError, type AdminDb, type collectVehicleDossier } from "./collect-server";
 import { makeContext } from "./context";
@@ -43,6 +44,11 @@ export type DossierExportDeps = {
   /** Локации с правом «Отчёты» в каждом членстве — читается сервисным ключом после гарда. */
   reportOrgIds: typeof reportOrgIdsForUser;
   collect: typeof collectVehicleDossier;
+  /**
+   * Право «ДТП и штрафы» в локации машины. Не передано — прав нет: разделы ДТП и
+   * штрафов выйдут с пометкой «нет права», а не с чужими строками (fail-closed).
+   */
+  incidentsRights?: typeof vehicleDossierRights;
   loadImages: typeof loadDossierImages;
   audit: typeof recordReportExport;
   track: typeof trackAction;
@@ -81,7 +87,13 @@ export async function exportVehicleDossier(
   try {
     // Граница — локации, где у членства человека есть право, а не все его депо (SG3).
     const orgIds = await deps.reportOrgIds(db, session);
-    data = await deps.collect(db, { orgIds, companyId: session.company.id }, params);
+    // ДТП и штрафы (28.09) — по праву в локации МАШИНЫ, и спрашиваем только когда
+    // разделы отмечены: без них лишнего запроса прав нет.
+    const wantsIncidents = params.sections.includes("accidents") || params.sections.includes("fines");
+    const rights = wantsIncidents && deps.incidentsRights
+      ? await deps.incidentsRights(db, session, params.vehicleId, orgIds)
+      : { incidents: false };
+    data = await deps.collect(db, { orgIds, companyId: session.company.id }, params, rights);
   } catch (e) {
     // Машина вне компании сессии — такой же «не найдено», как машина вне локаций:
     // подробности границы наружу не отдаём.

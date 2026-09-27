@@ -11,7 +11,7 @@ const MAX_DIM = 1600
 const TARGET_BYTES = 500 * 1024
 const QUALITIES = [0.82, 0.7, 0.58, 0.45]
 
-async function toBitmap(file: File): Promise<ImageBitmap> {
+export async function toBitmap(file: File): Promise<ImageBitmap> {
   // Сначала пробуем нативное декодирование (Safari умеет HEIC сам).
   try {
     return await createImageBitmap(file)

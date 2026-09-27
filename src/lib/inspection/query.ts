@@ -61,11 +61,19 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
         .eq("organization_id", orgId)
         .eq("is_archived", false)
         .order("fleet_number"),
-      supabase
-        .from("vehicle_inspections")
-        .select("vehicle_id, inspected_on, condition, odometer")
-        .eq("organization_id", orgId)
-        .order("inspected_on", { ascending: false }),
+      // Журнал обходов растёт годами: страницами (L8, 27.09), иначе за тысячей
+      // строк «последний обход» части машин молча пропадал. Аннулированные по
+      // ошибке (191) срок не двигают.
+      readAll((from, to) =>
+        supabase
+          .from("vehicle_inspections")
+          .select("vehicle_id, inspected_on, condition, odometer")
+          .eq("organization_id", orgId)
+          .is("voided_at", null)
+          .order("inspected_on", { ascending: false })
+          .order("id")
+          .range(from, to),
+      ),
       supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
       supabase
         .from("organizations")
@@ -111,7 +119,8 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       due: isInspectionDue(last, today, interval),
       nextDue,
       daysUntil: nextDue ? daysBetween(today, nextDue) : null,
-      mileageThisMonth: withMileage.has(v.id),
+      // Не смогли прочитать показания — не красим парк в «нет пробега» (L9).
+      mileageThisMonth: withMileage ? withMileage.has(v.id) : true,
     };
   });
 }

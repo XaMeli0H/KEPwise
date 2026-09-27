@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+/**
+ * Ветки записи импорта читаем по исходнику — тот же приём, что в
+ * fuel-invoices.guard.test.ts: поднимать Supabase ради порядка вызовов дорого, а
+ * все четыре находки ночного QA 27.09 (H1, H2, M3, M9) были именно про то, КАКОЙ
+ * вызов стоит в ветке, а не про чистую логику.
+ */
+const src = readFileSync("src/lib/actions/import.ts", "utf8");
+const archiveSrc = readFileSync("src/lib/actions/import-archive.ts", "utf8");
+
+/** Тело функции от её объявления до следующего объявления верхнего уровня. */
+function body(source: string, fn: string): string {
+  const from = source.indexOf(`async function ${fn}(`);
+  expect(from, fn).toBeGreaterThan(-1);
+  const rest = source.slice(from + 1);
+  const next = rest.search(/\n(export )?(async )?function |\ntype |\nconst /);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+describe("импорт: ветка обновления не теряет колонки файла", () => {
+  it("сотрудник обновляется тем же набором полей, что вставка (H1: почта)", () => {
+    const emp = body(src, "importEmployees");
+    expect(emp).toContain("employeeUpdatePatch(r, name)");
+    // Свой список колонок в ветке обновления — ровно то, что однажды разъехалось.
+    expect(emp).not.toMatch(/updateRow\(supabase, "employees", orgId, r\.record_id, \{/);
+  });
+
+  it("машина обновляется тем же набором полей, что вставка", () => {
+    const veh = body(src, "importVehiclesSection");
+    expect(veh).toContain("vehicleUpdatePatch(r)");
+    expect(veh).not.toMatch(/updateRow\(supabase, "vehicles", orgId, r\.record_id, \{/);
+  });
+
+  it("TÜV пишется и у обновляемой машины, под снимком архива (H2)", () => {
+    const veh = body(src, "importVehiclesSection");
+    const update = veh.slice(veh.indexOf("if (r.update && r.record_id)"), veh.indexOf("const key = norm(fleet)"));
+    expect(update).toContain("saveTuv(");
+    const tuv = body(src, "saveTuv");
+    // Правка — через updateRow с archive (снимок ДО), новый документ — snapshotCreated.
+    expect(tuv).toMatch(/updateRow\([^)]*"vehicle_documents"[\s\S]*archive\)/);
+    expect(tuv).toContain("snapshotCreated(");
+  });
+
+  it("водитель из файла доезжает и до существующей машины, с историей закрепления (M3)", () => {
+    const veh = body(src, "importVehiclesSection");
+    const update = veh.slice(veh.indexOf("if (r.update && r.record_id)"), veh.indexOf("const key = norm(fleet)"));
+    expect(update).toContain("setVehicleDriver(");
+    const driver = body(src, "setVehicleDriver");
+    expect(driver).toContain("snapshotBefore(");
+    expect(driver).toContain("syncVehicleAssignment(");
+    expect(driver).toContain('.select("id")');
+  });
+
+  it("туры сотрудника — и у обновлённых строк, и списком (M3)", () => {
+    const emp = body(src, "importEmployees");
+    const update = emp.slice(emp.indexOf("if (r.update && r.record_id)"), emp.indexOf("const key = norm(name)"));
+    expect(update).toContain("splitTourNumbers(r.tour_number)");
+    expect(emp).toContain("attachTours(");
+  });
+
+  it("тур заводится сразу закреплённым — сирот не бывает (M3)", () => {
+    const attach = body(src, "attachTours");
+    expect(attach).toMatch(/insert\(\{[^}]*assigned_employee_id: employeeId/);
+    // Чужой тур не перехватывается молча.
+    expect(attach).toContain("importTourTakenByOther");
+  });
+
+  it("лист машин не заводит туры из обновляемых строк (M3)", () => {
+    const veh = body(src, "importVehiclesSection");
+    expect(veh).toMatch(/ensureTours\([\s\S]*?rows\.filter\(\(r\) => !\(r\.update && r\.record_id\)\)/);
+  });
+});
+
+describe("откат импорта: «возвращено» считает только реально записанные строки (M9)", () => {
+  const rollback = archiveSrc.slice(archiveSrc.indexOf("export async function rollbackImport"));
+
+  it("каждый UPDATE отката проверяет число строк", () => {
+    const updates = rollback.split(".update(").slice(1);
+    expect(updates.length).toBeGreaterThan(3);
+    for (const tail of updates) {
+      // До конца цепочки (`;`) обязан стоять .select("id").
+      expect(tail.slice(0, tail.indexOf(";"))).toContain('.select("id")');
+    }
+  });
+
+  it("счётчик восстановленных растёт только по rowWrite === written", () => {
+    expect(rollback).toContain("rowWrite(written, error)");
+    expect(rollback).toContain("ROW_MISSING_KEY");
+  });
+});

@@ -45,3 +45,24 @@ export function dueForArchive(e: LeavingDates, today: string): boolean {
   if (!e.termination_type || !e.employed_until) return false;
   return e.employed_until < today;
 }
+
+/** Календарный день YYYY-MM-DD плюс один — без пояса, в пространстве дат. */
+function nextDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const at = new Date(Date.UTC(y, m - 1, d + 1));
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * С какого дня за уволенным ничего не числится (T3, /qa 28.09): день ПОСЛЕ
+ * последнего рабочего. Увольнение задним числом — в прошлом, а не сегодня:
+ * иначе журнал карты и история «кто за рулём» считали бы человека держателем
+ * и водителем все дни между уходом и оформлением. Не позже сегодня — будущей
+ * датой возврат не пишется (назначенное увольнение архивирует ночная задача).
+ * Нечитаемая дата — сегодня.
+ */
+export function releaseOnFor(employedUntil: string | null, today: string): string {
+  if (!employedUntil || !/^\d{4}-\d{2}-\d{2}$/.test(employedUntil)) return today;
+  const next = nextDay(employedUntil);
+  return next < today ? next : today;
+}

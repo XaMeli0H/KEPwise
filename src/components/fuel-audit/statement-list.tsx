@@ -111,12 +111,11 @@ export function StatementList({
           // Выписку держат разобранные находки — человеку важно ЧИСЛО: оно говорит,
           // сколько разбора он потеряет, и объясняет, почему кнопка отказала. Общий
           // `tError` подстановку не делает, и «{n}» осталось бы в тексте.
-          // `reviewed` есть только у отказа выписки — у счёта такого отказа нет
-          // (разобранные находки его не держат, откат снимает подтверждения сам).
+          // С 187 так же держат и счёт: строки, которые он привёз, уже разобраны.
           const reviewed = "reviewed" in r ? (r.reviewed ?? 0) : 0;
           const code = r.error ?? "error";
-          const text = code === "fuelStatementHasFindings"
-            ? interpolate(t("fuelStatementHasFindings"), { n: reviewed })
+          const text = code === "fuelStatementHasFindings" || code === "fuelInvoiceHasFindings"
+            ? interpolate(t(code), { n: reviewed })
             : tError(code);
           setMessage({ text: `${row.file_name}: ${text}`, warn: true });
           return;

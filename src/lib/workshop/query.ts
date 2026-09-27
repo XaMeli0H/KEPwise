@@ -4,7 +4,8 @@ import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
-import { nextCheckDate, stockBalance } from "./logic";
+import { stockBalance, uvvState, type UvvState } from "./logic";
+import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import type {
   CompatibleModel,
   WorkshopEquipment,
@@ -56,11 +57,18 @@ export async function getStockOverview(orgId: string): Promise<{
       .select("*")
       .eq("organization_id", orgId)
       .order("name"),
-    supabase
-      .from("workshop_movements")
-      .select("item_id, kind, quantity, unit_price, occurred_on")
-      .eq("organization_id", orgId)
-      .order("occurred_on", { ascending: false }),
+    // Журнал движений — растущая таблица: без страниц остаток после тысячной
+    // строки считался бы неверно, выглядя целым (M7, 27.09).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("item_id, kind, quantity, unit_price, occurred_on")
+        .eq("organization_id", orgId)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("vehicles")
       .select("id, fleet_number, plate_number, make, model")
@@ -161,12 +169,16 @@ export async function getStockItem(
 
 export type EquipmentRow = WorkshopEquipment & {
   lastCheck: WorkshopEquipmentCheck | null;
+  /** Срок следующей проверки — от последней ПРОЙДЕННОЙ (M4, 27.09). */
   nextCheckOn: string | null;
+  /** Пройдена / дефект открыт / срок — одно правило с напоминаниями (`uvvState`). */
+  uvv: UvvState;
   checks: (WorkshopEquipmentCheck & { authorName: string })[];
 };
 
-export async function getEquipmentList(orgId: string): Promise<EquipmentRow[]> {
+export async function getEquipmentList(orgId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
+  const today = todayIn(tz);
   const [{ data: equipment }, { data: checks }] = await Promise.all([
     supabase
       .from("workshop_equipment")
@@ -174,11 +186,17 @@ export async function getEquipmentList(orgId: string): Promise<EquipmentRow[]> {
       .eq("organization_id", orgId)
       .order("status")
       .order("name"),
-    supabase
-      .from("workshop_equipment_checks")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("checked_on", { ascending: false }),
+    // Журнал проверок растёт годами: страницами, иначе за тысячей строк у части
+    // оборудования «последняя проверка» молча пропадала бы (M7, 27.09).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_equipment_checks")
+        .select("*")
+        .eq("organization_id", orgId)
+        .order("checked_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    ),
   ]);
   const allChecks = (checks ?? []) as WorkshopEquipmentCheck[];
   const authors = await authorNames(supabase, allChecks.map((c) => c.recorded_by));
@@ -187,11 +205,13 @@ export async function getEquipmentList(orgId: string): Promise<EquipmentRow[]> {
       .filter((c) => c.equipment_id === eq.id)
       .map((c) => ({ ...c, authorName: authors.get(c.recorded_by) ?? "" }));
     const last = own[0] ?? null;
+    const uvv = uvvState(own, eq.uvv_interval_months, today, eq.created_at ? dateIn(eq.created_at, tz) : null);
     return {
       ...eq,
       purchase_cost: eq.purchase_cost == null ? null : Number(eq.purchase_cost),
       lastCheck: last,
-      nextCheckOn: nextCheckDate(last?.checked_on ?? null, eq.uvv_interval_months),
+      nextCheckOn: uvv.nextCheckOn,
+      uvv,
       checks: own,
     };
   });
@@ -201,6 +221,8 @@ export type WarrantyEntry = {
   key: string;
   title: string;
   detail: string;
+  /** Ключ словаря вида записи; экран ставит его перед `detail`. */
+  detailKey?: string;
   until: string;
   href: string;
 };
@@ -268,7 +290,10 @@ export async function getWarrantyOverview(orgId: string): Promise<{
       .map((d) => ({
         key: `vdoc-${d.id}`,
         title: d.vehicles ? `${d.vehicles.plate_number} · ${d.vehicles.make} ${d.vehicles.model}` : "",
-        detail: [d.doc_type === "warranty" ? "Werksgarantie" : "Wartungspaket", d.provider].filter(Boolean).join(" · "),
+        // Вид документа — ключом словаря (L, 27.09): немецкое слово на всех
+        // локалях было захардкожено; экран переводит `detailKey`.
+        detail: d.provider ?? "",
+        detailKey: d.doc_type === "warranty" ? "vdocWarranty" : "vdocMaintenancePackage",
         until: d.expires_on,
         href: `/fleet/${d.vehicle_id}`,
       })),

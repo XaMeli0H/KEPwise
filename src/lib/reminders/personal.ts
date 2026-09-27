@@ -1,16 +1,32 @@
 // Персональные напоминания зрителя: общий сборщик для страницы /reminders и
 // бейджа на колокольчике в шапке — чтобы цифра всегда совпадала со страницей.
 import { createClient } from "@/lib/supabase/server";
-import { getReminders, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { getReminders, isHealthReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { applyDismissals } from "./dismiss";
 import { todayIn } from "@/lib/i18n/datetime";
 
-type SessionLike = {
-  organization: { id: string; timezone?: string | null } | null;
-  membership?: { id: string } | null;
+export type ReminderViewer = {
+  organization: { id: string; timezone?: string | null; parent_id?: string | null } | null;
+  membership?: { id: string; is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
   isPlatformAdmin: boolean;
+  userId?: string;
 };
+
+/**
+ * Право на больничные у зрителя (hr|scheduling) — как hasModuleAccess, но без
+ * платформенного байпаса: больничные провайдеру закрыты всегда (038).
+ */
+export function viewerCanSeeHealth(session: ReminderViewer): boolean {
+  if (session.isPlatformAdmin) return false;
+  const m = session.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return ["hr", "scheduling"].some((k) => {
+    const level = m.module_access?.[k];
+    return level === "view" || level === "edit";
+  });
+}
 
 /**
  * Напоминания, адресованные зрителю (роутинг по ответственным; платформенный
@@ -18,7 +34,7 @@ type SessionLike = {
  * pseudo-напоминание «настройте 2FA»).
  */
 export async function routedReminders(
-  session: SessionLike,
+  session: ReminderViewer,
 ): Promise<{ reminders: Reminder[]; has2fa: boolean; responsiblesCount: number }> {
   if (!session.organization) return { reminders: [], has2fa: true, responsiblesCount: 0 };
   const orgId = session.organization.id;
@@ -27,9 +43,21 @@ export async function routedReminders(
   // напоминание надо вернуть владельцу (visibleReminders). Одним запросом вместо
   // двух — владелец находится в этом же списке.
   const today = todayIn(session.organization.timezone);
-  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }] =
+  // Уволенные с открытым входом (197) — только админу фирмы: закрыть вход может
+  // лишь он, в «Команде и правах». По СВОЕМУ членству: провайдеру в чужой фирме
+  // (членства там нет) не шлём — это дело фирмы; в своей фирме он такой же админ.
+  const viewerIsAdmin = Boolean(
+    session.membership?.is_owner || session.membership?.module_access?.admin === "edit",
+  );
+  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }, { data: openAccess }] =
     await Promise.all([
-      getReminders(orgId),
+      // Пояс и компания — из сессии: колокольчик спрашивает раз в минуту, и
+      // перечитывать строку организации на каждый опрос незачем.
+      getReminders(
+        orgId,
+        session.organization.timezone ?? null,
+        session.organization.parent_id === undefined ? undefined : (session.organization.parent_id ?? orgId),
+      ),
       getResponsibilities(orgId),
       supabase
         .from("organization_members")
@@ -41,6 +69,9 @@ export async function routedReminders(
         .from("reminder_dismissals")
         .select("reminder_key, expires_on")
         .gte("expires_on", today),
+      viewerIsAdmin
+        ? supabase.rpc("dismissed_with_open_access", { p_org: orgId })
+        : Promise.resolve({ data: null }),
     ]);
   const members: RoutingMember[] = (memberRows ?? []).map((m) => ({
     id: m.id as string,
@@ -51,16 +82,41 @@ export async function routedReminders(
   const ownerRow = members.find((m) => m.is_owner) ?? null;
 
   const routed = session.isPlatformAdmin
-    ? allReminders
+    ? allReminders.filter((r) => !isHealthReminder(r.category))
     : visibleReminders(allReminders, {
         responsibilities,
         viewerMemberId: session.membership?.id ?? null,
         ownerMemberId: ownerRow?.id ?? null,
         members,
+        viewerUserId: session.userId ?? null,
+        viewerCanSeeHealth: viewerCanSeeHealth(session),
       });
-  const reminders = applyDismissals(routed, hidden ?? [], today);
+  const reminders = [
+    ...dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
+    ...applyDismissals(routed, hidden ?? [], today),
+  ];
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую
   // страницу без объяснения — страница показывает подсказку.
   return { reminders, has2fa, responsiblesCount: responsibilities.length };
+}
+
+type DismissedWithAccess = { employee_id: string; full_name: string; user_id: string };
+
+/**
+ * Уволен, а вход в фирму открыт (197): уволен до 28.09, когда вход ещё не
+ * закрывался, или закрыть не удалось. Требует действия — красная строка, и
+ * крестиком не прячется: пока вход открыт, уволенный читает фирму.
+ */
+export function dismissedAccessReminders(rows: readonly DismissedWithAccess[]): Reminder[] {
+  return rows.map((r) => ({
+    key: `dismissed-access-${r.employee_id}`,
+    category: "security",
+    title: r.full_name,
+    detail: "",
+    detailKey: "remDismissedAccessOpen",
+    href: "/settings/team",
+    severity: "red",
+    actionRequired: true,
+  }));
 }

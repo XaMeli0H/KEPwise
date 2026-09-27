@@ -24,6 +24,7 @@ export function dossierFixture(over: Partial<VehicleDossierData> = {}): VehicleD
     inspections: [], marks: [], completions: [], damageSignatures: [], damageRepairs: [], damageHashes: [],
     odometer: [], repairs: [], repairParts: [], servicePlanItems: [], servicePoints: [], fuel: [], fuelBefore: null,
     documents: [], policies: [], checks: [], statusEvents: [], moves: [], importRolledBack: false,
+    incidentsAllowed: false, accidents: [], fines: [],
     ...over,
   };
 }

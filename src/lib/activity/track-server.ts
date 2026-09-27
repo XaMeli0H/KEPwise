@@ -113,15 +113,53 @@ export async function recordDbRoundtrip(durationMs: number, ok: boolean, sampleE
   }
 }
 
-/** Результат ночного крона в журнал здоровья (131). */
-export async function recordCronRun(ok: boolean, durationMs: number, detail: Record<string, unknown>): Promise<void> {
+/**
+ * Результат ночного крона в журнал здоровья (131). Возвращает id строки, чтобы
+ * телематика, идущая последней, дописала свой итог в ту же строку
+ * (`updateCronRun`): запись прогона делается ДО телематики и переживает её
+ * гибель по maxDuration (аудит 27.09, M3). Никогда не кидает.
+ */
+export async function recordCronRun(
+  ok: boolean,
+  durationMs: number,
+  detail: Record<string, unknown>,
+): Promise<string | null> {
+  try {
+    const { data, error } = await createAdminClient()
+      .from("health_samples")
+      .insert({ kind: "cron", ok, duration_ms: Math.max(0, Math.round(durationMs)), detail })
+      .select("id")
+      .single();
+    if (error) {
+      console.error("[activity] cron sample failed:", error.message);
+      return null;
+    }
+    return (data?.id as string | undefined) ?? null;
+  } catch (e) {
+    console.error("[activity] cron sample failed:", e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+/** Дописать итог в уже записанный прогон крона. Нет id — пишем новую строку. Никогда не кидает. */
+export async function updateCronRun(
+  id: string | null,
+  ok: boolean,
+  durationMs: number,
+  detail: Record<string, unknown>,
+): Promise<void> {
+  if (!id) {
+    await recordCronRun(ok, durationMs, detail);
+    return;
+  }
   try {
     const { error } = await createAdminClient()
       .from("health_samples")
-      .insert({ kind: "cron", ok, duration_ms: Math.max(0, Math.round(durationMs)), detail });
-    if (error) console.error("[activity] cron sample failed:", error.message);
+      .update({ ok, duration_ms: Math.max(0, Math.round(durationMs)), detail })
+      .eq("id", id);
+    if (error) console.error("[activity] cron sample update failed:", error.message);
   } catch (e) {
-    console.error("[activity] cron sample failed:", e instanceof Error ? e.message : String(e));
+    console.error("[activity] cron sample update failed:", e instanceof Error ? e.message : String(e));
   }
 }
 

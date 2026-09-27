@@ -34,6 +34,8 @@ function fakeDb() {
 }
 
 const recordAuditEvent = vi.fn();
+/** Увольняет админ (по умолчанию) или кадровик без админ-области (SEC1a/R2). */
+let callerIsAdmin = true;
 const releaseEmployeeHoldings = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
@@ -47,6 +49,7 @@ vi.mock("@/lib/auth/session", () => ({
   }),
   hasOrgContext: () => true,
   canEditModule: () => true,
+  isAdmin: () => callerIsAdmin,
 }));
 vi.mock("@/lib/audit/log", () => ({ recordAuditEvent: (...a: unknown[]) => recordAuditEvent(...a) }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {} }));
@@ -54,6 +57,15 @@ vi.mock("@/lib/personnel/release-server", () => ({
   releaseEmployeeHoldings: (...a: unknown[]) => releaseEmployeeHoldings(...a),
 }));
 vi.mock("./ownership", () => ({ assertOwned: async () => {} }));
+const checkDismissalAccess = vi.fn();
+const closeDismissalAccess = vi.fn();
+const dismissalAccessHold = vi.fn();
+vi.mock("@/lib/personnel/dismissal-access-server", async (orig) => ({
+  ...(await orig<typeof import("@/lib/personnel/dismissal-access-server")>()),
+  checkDismissalAccess: (...a: unknown[]) => checkDismissalAccess(...a),
+  closeDismissalAccess: (...a: unknown[]) => closeDismissalAccess(...a),
+  dismissalAccessHold: (...a: unknown[]) => dismissalAccessHold(...a),
+}));
 
 const { archiveEmployee } = await import("./personnel");
 
@@ -64,6 +76,10 @@ beforeEach(() => {
   calls.length = 0;
   recordAuditEvent.mockReset();
   releaseEmployeeHoldings.mockReset().mockResolvedValue({ failed: [] });
+  checkDismissalAccess.mockReset().mockResolvedValue("will_close");
+  closeDismissalAccess.mockReset().mockResolvedValue("closed");
+  dismissalAccessHold.mockReset().mockResolvedValue(null);
+  callerIsAdmin = true;
   updateResult = { data: [{ id: EMP }], error: null };
   insertResult = { data: { id: "doc-1" }, error: null };
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -97,7 +113,7 @@ describe("archiveEmployee со сканом", () => {
       id: EMP, termination_type: "employee", employed_until: "2026-09-30", document_path: OWN_PATH,
     });
     // Дата 30.09 — будущая, поэтому увольнение назначено, а не проведено.
-    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: false });
+    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: false, accessNotClosed: false });
     expect(calls.map((c) => `${c.table}:${c.op}`)).toEqual(["employees:update", "employee_documents:insert"]);
     const payload = recordAuditEvent.mock.calls[0][0].payload;
     expect(payload.dismissal_document).toEqual({ path: OWN_PATH, saved: false, document_id: null });
@@ -127,7 +143,7 @@ describe("archiveEmployee со сканом", () => {
     const r = await archiveEmployee({
       id: EMP, termination_type: "mutual_agreement", employed_until: "2026-09-30", document_path: OWN_PATH,
     });
-    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: true });
+    expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: true, accessNotClosed: false });
     const update = calls.find((c) => c.op === "update")!.payload as Record<string, unknown>;
     const insert = calls.find((c) => c.op === "insert")!.payload as Record<string, unknown>;
     expect(insert).toMatchObject({
@@ -147,5 +163,112 @@ describe("archiveEmployee со сканом", () => {
     expect(r.documentSaved).toBe(false);
     expect(calls.some((c) => c.op === "insert")).toBe(false);
     expect(recordAuditEvent.mock.calls[0][0].payload).not.toHaveProperty("dismissal_document");
+  });
+});
+
+// Вход в фирму при увольнении (решение владельца 28.09, 197).
+describe("archiveEmployee: вход уволенного", () => {
+  it("увольнение «сегодня/прошло» закрывает вход ПОСЛЕ архива", async () => {
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(closeDismissalAccess).toHaveBeenCalledWith({ kind: "service" }, EMP, "u1");
+    expect(r.accessNotClosed).toBe(false);
+    expect(recordAuditEvent.mock.calls[0][0].payload.access).toBe("closed");
+  });
+
+  it("назначенное увольнение вход сегодня НЕ закрывает — закроет ночь в день архива", async () => {
+    await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-12-31" });
+    expect(checkDismissalAccess).toHaveBeenCalledTimes(1);
+    expect(closeDismissalAccess).not.toHaveBeenCalled();
+  });
+
+  it("владелец и последний админ — отказ ДО архива, ничего не записано", async () => {
+    for (const [status, code] of [["owner", "errDismissOwnerAccount"], ["last_admin", "errDismissLastAdmin"]] as const) {
+      calls.length = 0;
+      checkDismissalAccess.mockResolvedValue(status);
+      await expect(
+        archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" }),
+      ).rejects.toMatchObject({ digest: code });
+      expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+    }
+    expect(closeDismissalAccess).not.toHaveBeenCalled();
+  });
+
+  it("архив без основания (откат импорта) — не увольнение, вход не трогаем", async () => {
+    await archiveEmployee({ id: EMP, employed_until: "2025-01-31" });
+    expect(checkDismissalAccess).not.toHaveBeenCalled();
+    expect(closeDismissalAccess).not.toHaveBeenCalled();
+  });
+
+  it("вход закрыть не удалось — увольнение проведено, карточка получает флаг", async () => {
+    closeDismissalAccess.mockResolvedValue("error");
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(r.scheduled).toBe(false);
+    expect(r.accessNotClosed).toBe(true);
+  });
+});
+
+// SEC1a / R2 (/qa 28.09): не-админ не закрывает вход тому, кого сам в «Команде
+// и правах» тронуть не может; отказ владельцу/последнему админу — со своим советом.
+describe("archiveEmployee: увольняет не-админ", () => {
+  beforeEach(() => {
+    callerIsAdmin = false;
+  });
+
+  it("цель под правилом 149 — увольнение проходит, вход НЕ закрывается, карточка и журнал это знают", async () => {
+    dismissalAccessHold.mockResolvedValue("errAdminProtected");
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(r.scheduled).toBe(false);
+    expect(closeDismissalAccess).not.toHaveBeenCalled();
+    expect(r.accessNotClosed).toBe(true);
+    const payload = recordAuditEvent.mock.calls[0][0].payload;
+    expect(payload.access).toBe("held");
+    expect(payload.access_hold).toBe("errAdminProtected");
+  });
+
+  it("назначенное — решение уходит в событие назначения для ночной задачи", async () => {
+    dismissalAccessHold.mockResolvedValue("errTeamHolderProtected");
+    await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-12-31" });
+    const ev = recordAuditEvent.mock.calls[0][0];
+    expect(ev.action).toBe("dismissal_scheduled");
+    expect(ev.payload.access_hold).toBe("errTeamHolderProtected");
+  });
+
+  it("обычного сотрудника закрывает как админ", async () => {
+    const r = await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(closeDismissalAccess).toHaveBeenCalledTimes(1);
+    expect(r.accessNotClosed).toBe(false);
+  });
+
+  it("правило цели спрашивается только когда вход вообще закрывался бы", async () => {
+    checkDismissalAccess.mockResolvedValue("no_account");
+    await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    expect(dismissalAccessHold).not.toHaveBeenCalled();
+  });
+
+  it("владелец и последний админ — отказ с советом «попроси админа»", async () => {
+    for (const [status, code] of [["owner", "errDismissOwnerAccountAsk"], ["last_admin", "errDismissLastAdminAsk"]] as const) {
+      calls.length = 0;
+      checkDismissalAccess.mockResolvedValue(status);
+      await expect(
+        archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" }),
+      ).rejects.toMatchObject({ digest: code });
+      expect(calls.filter((c) => c.op !== "select")).toEqual([]);
+    }
+  });
+});
+
+// T3 (/qa 28.09): увольнение задним числом снимает технику днём после ухода.
+describe("archiveEmployee: дата освобождения", () => {
+  it("дата ухода в прошлом — освобождение со дня после неё и пометкой на случай «сегодня»", async () => {
+    await archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2025-01-31" });
+    const args = releaseEmployeeHoldings.mock.calls[0];
+    expect(args[7]).toMatchObject({ releaseOn: "2025-02-01" });
+    expect(typeof args[7].lateNote).toBe("string");
+    expect(args[7].lateNote.length).toBeGreaterThan(0);
+  });
+
+  it("архив без основания (откат импорта) — как раньше, сегодня", async () => {
+    await archiveEmployee({ id: EMP, employed_until: "2025-01-31" });
+    expect(releaseEmployeeHoldings.mock.calls[0][7]).toBeUndefined();
   });
 });

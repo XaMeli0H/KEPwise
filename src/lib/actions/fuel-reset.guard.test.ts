@@ -48,8 +48,23 @@ describe("обнуление топлива: границы", () => {
     expect(body).not.toContain("storage");
   });
 
-  it("одометр не наш: показания снимал человек на обходе", () => {
-    expect(body).not.toContain("vehicle_odometer_entries");
+  it("одометр: только аннулируем точки месячных строк, ничего не удаляем (решение 28.09)", () => {
+    // Показания обходов, актов и телематики снимал человек или прибор — их не трогаем.
+    // Точки, которые породили удаляемые месячные строки, аннулируются помощником
+    // voidMonthPointsForReset ДО удаления строк: после — не с чем сверять метки.
+    expect(body).not.toContain('"vehicle_odometer_entries"');
+    expect(body).toContain("voidMonthPointsForReset(");
+    expect(body.indexOf("voidMonthPointsForReset(")).toBeLessThan(body.indexOf("const r = await wipe(table, extra)"));
+    const helper = readFileSync("src/lib/fuel/reset-points.ts", "utf8");
+    expect(helper).not.toMatch(/\.delete\(/);
+    expect(helper).toContain('.eq("source", "manual")');
+    expect(helper).toContain("fuelEntryPointTag");
+    expect(helper).toContain("legacyMonthEndMoment");
+    expect(helper).toContain('"обнуление топлива"');
+    // S5 (QA 28.09): пробег машин запоминаем ДО аннулирования и возвращаем, если упал.
+    expect(helper.indexOf("const before = await readOdometers()")).toBeGreaterThan(0);
+    expect(helper.indexOf("const before = await readOdometers()")).toBeLessThan(helper.indexOf("void_reason: FUEL_RESET_POINT_REASON"));
+    expect(helper).toContain("odometerRestores(before.rows, after.rows)");
   });
 
   it("порядок удаления — от зависимых к главным (внешние ключи restrict)", () => {

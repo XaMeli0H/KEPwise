@@ -6,6 +6,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
+import { explainDbError } from "./explain-error";
 import type { VehicleTaskType } from "@/types/database";
 
 async function requireFleetAccess() {
@@ -59,7 +60,7 @@ export async function createVehicleTask(input: {
     assigned_to: assignedTo || null,
     created_by: session.userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath(`/fleet/${input.vehicleId}`);
   revalidatePath("/reminders");
 }
@@ -72,7 +73,7 @@ export async function completeVehicleTask(id: string, vehicleId: string) {
     .update({ status: "done", done_at: new Date().toISOString(), done_by: session.userId })
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/reminders");
 }
@@ -85,7 +86,7 @@ export async function reopenVehicleTask(id: string, vehicleId: string) {
     .update({ status: "open", done_at: null, done_by: null })
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/reminders");
 }
@@ -93,12 +94,15 @@ export async function reopenVehicleTask(id: string, vehicleId: string) {
 export async function deleteVehicleTask(id: string, vehicleId: string) {
   const session = await requireFleetAccess();
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: removed, error } = await supabase
     .from("vehicle_tasks")
     .delete()
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — отказ политики, а не «удалено» (правило .delete()).
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath("/reminders");
 }

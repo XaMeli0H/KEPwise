@@ -11,6 +11,7 @@
 //
 // Имя водителя проходит через `person` (решение 47): без галочки «Имена водителей» в
 // файле стоит «Водитель 1…N». Файл уходит внешнему бухгалтеру и не отзывается.
+import { lineNet } from "./line-net";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "./labels";
 import type { TransactionListRow } from "./query";
 import type { Totals } from "./totals";
@@ -54,7 +55,9 @@ export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): S
         l.t(productUnitKey(r.product)),
         r.pump_amount_gross,
         r.net_price,
-        r.net_amount,
+        // Нетто строки — одно правило с итогом (lineNet): иначе сумма колонки не сходилась
+        // с листом итогов у периода, закрытого счётом.
+        lineNet(r),
         r.voided_at ? l.t("fuelExportVoided") : resolution ? l.t(resolution) : "",
         // Причина аннулирования обязательна при отмене, но у строк старше правила её
         // может не быть — тогда хотя бы слово, а не пустая ячейка рядом со статусом.
@@ -113,7 +116,7 @@ export function voidedTotalsSheet(rows: readonly TransactionListRow[], l: Export
     if (!r.voided_at) continue;
     const cur = acc.get(r.product) ?? { liters: 0, net: 0, gross: 0, grossRows: 0, count: 0 };
     cur.liters += toHundredths(r.liters);
-    cur.net += toHundredths(r.net_amount ?? 0);
+    cur.net += toHundredths(lineNet(r) ?? 0);
     // Цена на колонке есть не у всех строк: счёт её не печатает вовсе (168). Считаем
     // только то, что названо, и отдельно помним, было ли названо хоть раз — иначе
     // «0,00 €» в файле прочтут как «заправка досталась даром».

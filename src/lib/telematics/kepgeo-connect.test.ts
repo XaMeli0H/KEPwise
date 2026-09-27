@@ -1,7 +1,18 @@
 // Порядок «Подключить» и «Ротировать ключ» (спек 2026-09-26 § 7, решение 11):
 // без комнаты-дубля и без отозванного единственного ключа.
 import { describe, expect, it, vi } from "vitest";
-import { assertLinkedBothWays, connectRoom, ownRoomOrThrow, rotateKey, type ConnectHost, type ConnectStore } from "./kepgeo-connect";
+import {
+  assertLinkedBothWays,
+  connectRoom,
+  ownRoomOrThrow,
+  parseRenamedFrom,
+  restoreNameOnUnlink,
+  roomLogReason,
+  roomNamePatch,
+  rotateKey,
+  type ConnectHost,
+  type ConnectStore,
+} from "./kepgeo-connect";
 import { KepgeoHostError, type HostRoom } from "./kepgeo-host";
 
 const room = (over: Partial<HostRoom> = {}): HostRoom => ({
@@ -180,5 +191,76 @@ describe("ownRoomOrThrow / assertLinkedBothWays — защита ключа (U1)
     expect(() => assertLinkedBothWays({ id: 67, kepwiseOrgId: null }, "org-1", 67)).toThrow(expect.objectContaining({ code: "kgHostRoomMismatch" }));
     expect(() => assertLinkedBothWays({ id: 67, kepwiseOrgId: "org-1" }, "org-1", 80)).toThrow(expect.objectContaining({ code: "kgHostRoomMismatch" }));
     expect(() => assertLinkedBothWays({ id: 67, kepwiseOrgId: "org-1" }, "org-1", null)).toThrow(expect.objectContaining({ code: "kgHostRoomMismatch" }));
+  });
+});
+
+// Решение владельца 28.09: имя комнаты = имя фирмы, к которой она подключена.
+describe("имя комнаты = имя фирмы", () => {
+  it("roomNamePatch: совпадает (с точностью до пробелов) — ничего; пустое имя фирмы комнату не затирает", () => {
+    expect(roomNamePatch(room({ name: "GLS Pilot" }), " GLS Pilot ")).toBeNull();
+    expect(roomNamePatch(room({ name: "Test 5" }), "GLS Pilot")).toBe("GLS Pilot");
+    expect(roomNamePatch(room({ name: "Test 5" }), "   ")).toBeNull();
+  });
+
+  it("подключение к комнате с чужим именем переименовывает её одним PUT вместе со связкой", async () => {
+    const { host } = хост([room({ name: "Kunde #5", kepwiseOrgId: null })]);
+    const store = склад({ roomId: 67, hasKey: true });
+    await connectRoom(host, store, org);
+    expect(host.updateRoom).toHaveBeenCalledTimes(1);
+    expect(host.updateRoom).toHaveBeenCalledWith(67, { kepwiseOrgId: "org-1", name: "GLS Pilot" });
+  });
+
+  it("связка есть, имя расходится — только имя", async () => {
+    const { host } = хост([room({ name: "old" })]);
+    (host.updateRoom as ReturnType<typeof vi.fn>).mockImplementation(async (id: number, patch: { name?: string }) => room({ id, name: patch.name ?? "old" }));
+    await connectRoom(host, склад({ roomId: 67, hasKey: true }), org);
+    expect(host.updateRoom).toHaveBeenCalledWith(67, { name: "GLS Pilot" });
+  });
+
+  it("новая комната создаётся сразу с именем фирмы", async () => {
+    const { host } = хост([]);
+    await connectRoom(host, склад(), org);
+    expect(host.createRoom).toHaveBeenCalledWith(expect.objectContaining({ name: "GLS Pilot" }));
+  });
+
+  it("platform-kepgeo: привязка и кнопка ставят имя фирмы через updateRoom", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/lib/actions/platform-kepgeo.ts", "utf8");
+    const link = src.slice(src.indexOf("export async function linkOrgRoom"), src.indexOf("async function dropOrgKepgeoKey"));
+    expect(link).toMatch(/roomNamePatch\(room, org\.name\)/);
+    const sync = src.slice(src.indexOf("export async function syncOrgRoomName"));
+    expect(sync).toMatch(/ownRoomOrThrow\(/);
+    expect(sync).toMatch(/host\.updateRoom\(room\.id, \{ name \}\)/);
+  });
+});
+
+describe("U2 (/qa 28.09): прежнее имя комнаты в журнале и возврат при отвязке", () => {
+  it("имя с кавычками и «ёлочками» читается обратно из строки журнала", () => {
+    const reason = roomLogReason(67, ", key issued", 'GLS "Nord" «Pilot»');
+    expect(reason.startsWith("room 67, key issued")).toBe(true);
+    expect(parseRenamedFrom(reason)).toBe('GLS "Nord" «Pilot»');
+  });
+  it("без переименования пометки нет; старые строки журнала — null", () => {
+    expect(parseRenamedFrom(roomLogReason(67, "", null))).toBeNull();
+    expect(parseRenamedFrom("room 67, key issued")).toBeNull();
+    expect(parseRenamedFrom(null)).toBeNull();
+  });
+  it("возвращаем имя, только если комната всё ещё зовётся именем фирмы", () => {
+    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", "GLS Pilot")).toBe("GLS Pilot");
+    expect(restoreNameOnUnlink(room({ name: "Handname" }), "Falsche GmbH", "GLS Pilot")).toBeNull();
+    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", "  ")).toBeNull();
+    expect(restoreNameOnUnlink(room({ name: "Falsche GmbH" }), "Falsche GmbH", null)).toBeNull();
+  });
+  it("«Подключить» переименовывает комнату пилота и сообщает прежнее имя", async () => {
+    const host: ConnectHost = {
+      listRooms: vi.fn(async () => [room({ name: "Test 5", kepwiseOrgId: "org-1" })]),
+      createRoom: vi.fn(),
+      updateRoom: vi.fn(async (id, patch) => room({ id, ...patch, kepwiseOrgId: "org-1" })),
+      issueKey: vi.fn(async () => ({ id: 1, key: "kg_live_x" })),
+      revokeKey: vi.fn(),
+    } as unknown as ConnectHost;
+    const store: ConnectStore = { roomId: 67, hasKey: true, saveRoomId: vi.fn(), saveKey: vi.fn() } as unknown as ConnectStore;
+    const r = await connectRoom(host, store, { id: "org-1", name: "GLS Pilot", contact: null, deviceLimit: 10, userLimit: 3 });
+    expect(r.renamedFrom).toBe("Test 5");
   });
 });

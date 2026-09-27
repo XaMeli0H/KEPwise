@@ -10,9 +10,10 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Input, Label } from "@/components/ui/input";
-import { SubmitButton } from "@/components/ui/submit-button";
+import { Button } from "@/components/ui/button";
+import { DirectFileInput, useDirectFile, useUploadErrorText } from "@/components/ui/direct-upload-form";
+import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { addMaDocument, deleteMaDocument, markMaNotApplicable } from "@/lib/actions/marktzugang";
-import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate } from "@/lib/i18n/datetime";
 import { downloadUrl } from "@/lib/marktzugang/files";
@@ -33,6 +34,7 @@ export type NachweisEntry = {
 type Sheet = "add" | "history" | null;
 
 export function NachweisMenu({
+  orgId,
   docType,
   title,
   showValidUntil,
@@ -42,6 +44,8 @@ export function NachweisMenu({
   notApplicable,
   entries,
 }: {
+  /** Организация — первый сегмент папки файла в бакете (прямая загрузка). */
+  orgId: string;
   docType: MaDocumentType;
   title: string;
   /** Срок вводится вручную (лицензии, страховки, PQ). */
@@ -55,7 +59,7 @@ export function NachweisMenu({
   /** Все записи типа, свежайшая первой (latest: true). */
   entries: NachweisEntry[];
 }) {
-  const { t, tError, locale } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   // Меню — порталом в body с фиксированной позицией от кнопки: в стиле glass
   // у .bg-card стоит backdrop-filter, карточка становится контекстом наложения,
@@ -66,6 +70,8 @@ export function NachweisMenu({
   const [sheet, setSheet] = useState<Sheet>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const filePicker = useDirectFile("image_or_pdf", `file-${docType}`);
+  const uploadErrorText = useUploadErrorText();
   const item = "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-medium hover:bg-muted";
 
   useEffect(() => {
@@ -80,6 +86,7 @@ export function NachweisMenu({
   const close = () => {
     setSheet(null);
     setError(null);
+    filePicker.clear();
   };
 
   if (!canEdit && entries.length === 0) return null;
@@ -92,9 +99,32 @@ export function NachweisMenu({
         close();
         router.refresh();
       } catch (e) {
-        setError(tError(errorCode(e)));
+        setError(uploadErrorText(e));
       }
     });
+  }
+
+  /**
+   * Новая запись с файлом: файл браузер кладёт в бакет сам (`uploadThenSave`) —
+   * у server action лимит тела 2 МБ, а скан PDF тяжелее; действию уходит путь.
+   * Запись отказала — загруженный файл убирается, строки без файла нет.
+   */
+  function addDocument(formData: FormData) {
+    const file = filePicker.file();
+    run(() =>
+      uploadThenSave({
+        file,
+        folder: `${orgId}/pq/`,
+        target: "ma_document",
+        save: async (uploaded) => {
+          if (uploaded) {
+            formData.set("file_path", uploaded.path);
+            formData.set("file_name", uploaded.name);
+          }
+          await addMaDocument(formData);
+        },
+      }),
+    );
   }
 
   return (
@@ -174,7 +204,14 @@ export function NachweisMenu({
               {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
               {sheet === "add" && (
-                <form action={(fd) => run(() => addMaDocument(fd))} className="mt-3 space-y-2">
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (pending) return;
+                    addDocument(new FormData(event.currentTarget));
+                  }}
+                  className="mt-3 space-y-2"
+                >
                   <input type="hidden" name="doc_type" value={docType} />
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -194,20 +231,16 @@ export function NachweisMenu({
                     <Label htmlFor={`note-${docType}`}>{t("note")}</Label>
                     <Input id={`note-${docType}`} name="note" />
                   </div>
-                  <div>
-                    <Label htmlFor={`file-${docType}`}>{t("maDocFileLabel")}</Label>
-                    <input
-                      id={`file-${docType}`}
-                      type="file"
-                      name="file"
-                      accept="application/pdf,image/*"
-                      className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-                    />
-                  </div>
+                  <DirectFileInput
+                    id={`file-${docType}`}
+                    label={t("maDocFileLabel")}
+                    hint={t("docScanHint")}
+                    picker={filePicker}
+                  />
                   {conventionHint && <p className="text-[11px] text-muted-foreground">{t("maCycleConvention")}</p>}
-                  <SubmitButton variant="secondary" className="w-full" disabled={pending}>
+                  <Button type="submit" variant="secondary" className="w-full" loading={pending} disabled={pending}>
                     {t("maDocUpload")}
-                  </SubmitButton>
+                  </Button>
                 </form>
               )}
 

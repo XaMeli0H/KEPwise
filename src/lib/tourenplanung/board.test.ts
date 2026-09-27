@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBoard, candidatesFor, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
 import { tourSegments, personSegments } from "./segments";
-import { buildSheet } from "./sheet";
+import { buildSheet, stammLabel } from "./sheet";
 import { addDays, defaultWeek, isoWeekNumber, mondayOf, resolveDay, resolveWeek, weekDays, weekday } from "./week";
 import type { TourPlanEntry } from "@/types/database";
 
@@ -222,6 +222,22 @@ describe("buildBoard — отсутствия и замены", () => {
 });
 
 describe("buildBoard — через время", () => {
+  it("прошлая неделя: уволенный и архивированный позже ещё Stammfahrer, а не «уволен» (OPS M3)", () => {
+    // Ушёл 30.09 и в архиве с 01.10 — неделя 14–19.09 показывает его на туре и в «Людях».
+    const employees = [
+      emp("left-later", { employed_until: "2026-09-30", archived_at: "2026-10-01T08:00:00Z" }),
+      emp("arch-later", { archived_at: "2026-10-01T08:00:00Z" }),
+    ];
+    const tours = [tour("t1", "6402", "left-later"), tour("t2", "6403", "arch-later")];
+    const b = buildBoard(input({ tours, employees, today: "2026-10-05" }));
+    expect(b.tours.map((r) => r.cells[0].kind)).toEqual(["stamm", "stamm"]);
+    expect(b.people.map((p) => p.employee.id).sort()).toEqual(["arch-later", "left-later"]);
+  });
+  it("архив без даты ухода действует со дня архивации", () => {
+    const employees = [emp("arch", { archived_at: "2026-09-16T10:00:00Z" })];
+    const b = buildBoard(input({ tours: [tour("t1", "6402", "arch")], employees }));
+    expect(b.tours[0].cells.map((c) => c.kind)).toEqual(["stamm", "stamm", "no_owner", "no_owner", "no_owner", "no_owner"]);
+  });
   it("уволенный Stammfahrer — тур без ответственного, не дыра; в «Людях» его нет", () => {
     const employees = [emp("gone", { employed_until: "2026-09-10" }), emp("arch", { archived_at: "2026-09-01T00:00:00Z" })];
     const tours = [tour("t1", "6402", "gone"), tour("t2", "6403", "arch")];
@@ -348,5 +364,44 @@ describe("счётчик туров без ответственного", () => 
     const later = emp("later", { employed_until: "2026-10-31" });
     const board = buildBoard(input({ tours: [tour("t2", "T-2", "later")], employees: [later] }));
     expect(board.no_owner_tours).toBe(0);
+  });
+});
+
+describe("лист на стену — уходящий Stammfahrer (OPS M10)", () => {
+  const dl = (idx: number[]) => idx.join(",");
+  it("уходит в среду: дни после ухода помечены ✗, тур не «его» на всю неделю", () => {
+    const employees = [emp("leaving", { employed_until: "2026-09-16" })];
+    const sheet = buildSheet(buildBoard(input({ tours: [tour("t1", "6402", "leaving")], employees })));
+    expect(sheet.rows[0].gone_days).toEqual([3, 4, 5]);
+    expect(sheet.rows[0].no_owner).toBe(false);
+    expect(stammLabel(sheet.rows[0], dl)).toEqual({ text: "leaving (✗ 3,4,5)", struck: false });
+  });
+  it("ушёл до недели: зачёркнут, а не напечатан водителем", () => {
+    const employees = [emp("left", { employed_until: "2026-09-10" })];
+    const sheet = buildSheet(buildBoard(input({ tours: [tour("t1", "6402", "left")], employees })));
+    expect(stammLabel(sheet.rows[0], dl)).toEqual({ text: "✗ left", struck: true });
+  });
+  it("тур без хозяина — flex, живой Stammfahrer — просто имя", () => {
+    const sheet = buildSheet(buildBoard(input({ tours: [tour("t1", "6402", null), tour("t2", "6403", "ok")], employees: [emp("ok")] })));
+    expect(stammLabel(sheet.rows[0], dl).text).toBe("flex");
+    expect(stammLabel(sheet.rows[1], dl)).toEqual({ text: "ok", struck: false });
+  });
+});
+
+describe("стажёр без водителя на туре (OPS L12)", () => {
+  it("замену водителя сняли — стажёр больше не «едет с X»", () => {
+    // flexy стоит FLEX-ом только в понедельник; стажёр записан «с flexy» на пн и вт.
+    const employees = [emp("flexy", { is_flex: true }), emp("rusu", { internship_started_on: "2026-09-01", employed_since: null })];
+    const tours = [tour("t1", "6402", null)];
+    const entries = [
+      entry({ plan_date: DAYS6[0], employee_id: "flexy", kind: "flex", tour_id: "t1" }),
+      entry({ plan_date: DAYS6[0], employee_id: "rusu", kind: "intern", with_employee_id: "flexy" }),
+      entry({ plan_date: DAYS6[1], employee_id: "rusu", kind: "intern", with_employee_id: "flexy" }),
+    ];
+    const b = buildBoard(input({ tours, employees, entries }));
+    const rusu = b.people.find((p) => p.employee.id === "rusu")!;
+    expect(rusu.cells[0].kind).toBe("intern_ok");
+    expect(rusu.cells[1].kind).toBe("intern_none");
+    expect(rusu.cells[1].with).toMatchObject({ employee_id: "flexy", off_tour: true });
   });
 });

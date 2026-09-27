@@ -26,7 +26,9 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { todayIn } from "@/lib/i18n/datetime";
 import { LOCALES, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
+import { isSheetScanPath } from "@/lib/briefings/paper-scan";
 import { listTemplates } from "@/lib/briefings/template-copy-server";
+import { briefingFileFolder, computeSeal, recordExportHash, sealedHash } from "@/lib/briefings/seal-server";
 import {
   buildBriefingDocument,
   signatureImageKey,
@@ -89,6 +91,11 @@ export async function GET(request: Request) {
   // завтра будет другим.
   if (briefing.status === "draft") return fail(400, "briefingProofIncomplete");
 
+  // id этой выгрузки: печатается на документе и идёт в хэш-журнал вместе с
+  // SHA-256 готового PDF — копию, изменённую после выдачи, опознаёт
+  // несовпадение хэша по этому id (спек § 16).
+  const exportId = crypto.randomUUID();
+
   const logged = await recordReportExport(session, {
     organizationId: orgId,
     entityType: "staff_briefing",
@@ -100,6 +107,7 @@ export async function GET(request: Request) {
       status: briefing.status,
       participants: roster.filter((r) => r.status !== "voided").length,
       locale,
+      export_id: exportId,
     },
   });
   if (!logged) return fail(503, "errReportAuditFailed");
@@ -114,8 +122,27 @@ export async function GET(request: Request) {
   // на PDF-скане рендерер падал с «Unknown image format», и ведомость с такой
   // строкой не выгружалась ВООБЩЕ, то есть инструктаж лишался доказательства.
   const paperPdf = new Set<string>();
+  // Подписи на одном бумажном листе, приложенном сканом на всю ведомость (200):
+  // лист не встраивается в клетку каждого из сорока человек (сорок копий
+  // страницы в документе), в клетке стоит «на бумаге», а пометка говорит, что
+  // лист хранится в системе.
+  const onSheet = new Set<string>();
+  // Файлы читаем служебным ключом — значит, только из папки ЭТОЙ ведомости
+  // своей организации (BS2): путь в строке мог быть записан в обход действий,
+  // и без сверки выгрузка вшила бы в документ чужой файл.
+  const folder = briefingFileFolder(orgId, briefingId);
+  const ownPath = (path: string) => path.startsWith(folder) && !path.includes("..");
   for (const row of roster) {
     if (!row.signature_path || row.status === "voided") continue;
+    if (!ownPath(row.signature_path)) {
+      missingSignatures++;
+      console.error("[reports/briefing] путь подписи вне папки ведомости", row.id);
+      continue;
+    }
+    if (isSheetScanPath(row.signature_path)) {
+      onSheet.add(row.id);
+      continue;
+    }
     const mime = SIGNATURE_MIME[row.signature_path.split(".").pop()?.toLowerCase() ?? ""];
     if (!mime) {
       paperPdf.add(row.id);
@@ -151,10 +178,28 @@ export async function GET(request: Request) {
     // Ключ у каждого, чья подпись должна быть в документе, — даже если файл не
     // скачался: тогда рендерер печатает плашку «нет файла» под его именем.
     signatureKey:
-      row.signature_path && row.status !== "voided" && !paperPdf.has(row.id)
+      row.signature_path && row.status !== "voided" && !paperPdf.has(row.id) && !onSheet.has(row.id)
         ? signatureImageKey(row.id)
         : null,
+    onSheet: onSheet.has(row.id),
   }));
+
+  // Подпись проводившего (DT2) — тем же приёмом и с той же сверкой папки.
+  let instructorSignatureKey: string | null = null;
+  if (briefing.instructor_signature_path) {
+    instructorSignatureKey = signatureImageKey("instructor");
+    const path = briefing.instructor_signature_path;
+    const file = ownPath(path) ? await admin.storage.from(STORAGE_BUCKETS.signatures).download(path) : null;
+    if (file && !file.error && file.data) {
+      images[instructorSignatureKey] = { mime: "image/png", data: Buffer.from(await file.data.arrayBuffer()) };
+    } else {
+      missingSignatures++;
+      console.error("[reports/briefing] подпись проводившего не скачалась", briefingId);
+    }
+  }
+
+  // Отпечаток содержания по текущим данным и записанный при закрытии.
+  const [currentSeal, closedSeal] = await Promise.all([computeSeal(orgId, briefingId), sealedHash(orgId, briefingId)]);
 
   // Редакция образца — только когда след есть: у своего материала спрашивать
   // нечего, а лишний поход в базу платит каждая выгрузка.
@@ -185,6 +230,7 @@ export async function GET(request: Request) {
         instructor_role: briefing.instructor_role,
         job_roles: briefing.job_roles,
         hire_employee_id: briefing.hire_employee_id,
+        participant_mode: briefing.participant_mode,
         material_name: briefing.material_name,
         material_template_version: templateVersion,
         delivery_mode: briefing.delivery_mode,
@@ -195,12 +241,17 @@ export async function GET(request: Request) {
         closed_at: briefing.closed_at,
         annulled_at: briefing.annulled_at,
         annul_reason: briefing.annul_reason,
+        held_at: briefing.held_at ?? null,
+        instructor_signed_at: briefing.instructor_signed_at ?? null,
+        instructorSignatureKey,
       },
       participants,
+      seal: { exportId, current: currentSeal, sealed: closedSeal },
       generatedAt: new Date().toISOString(),
       timeZone: session.organization.timezone,
       missingSignatures,
       paperPdfScans: paperPdf.size,
+      paperSheetSigned: onSheet.size,
     },
     locale,
   );
@@ -211,6 +262,12 @@ export async function GET(request: Request) {
   } catch (e) {
     console.error("[reports/briefing] render:", e instanceof Error ? e.message : e);
     return fail(500, "rptErrBuild");
+  }
+
+  // SHA-256 выданного файла — в журнал ДО того, как файл уйдёт человеку:
+  // незаписанная выгрузка не выдаётся (fail-closed, как журнал выгрузки).
+  if (!(await recordExportHash(orgId, briefingId, exportId, file, session.userId))) {
+    return fail(503, "errReportAuditFailed");
   }
 
   const name = fileName(briefing.briefing_date, briefing.category);

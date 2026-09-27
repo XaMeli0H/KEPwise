@@ -56,6 +56,9 @@ function tablesAppDeletesFrom() {
     for (const t of adminTypes) {
       const esc = t.replace(/[.*+?^${}()|[\]\\<>]/g, "\\$&");
       for (const m of src.matchAll(new RegExp(`[(,]\\s*(\\w+)\\s*:\\s*${esc}\\s*[,)]`, "g"))) adminVars.add(m[1]);
+      // И объявление с типом до присваивания: `let admin: ReturnType<typeof createAdminClient>;`
+      // (employee-data.ts — клиент создаётся в try, чтобы без ключа ответить словами).
+      for (const m of src.matchAll(new RegExp(`(?:const|let)\\s+(\\w+)\\s*:\\s*${esc}\\s*[;=]`, "g"))) adminVars.add(m[1]);
     }
     // Цепочка пишется в несколько строк, поэтому смотрим окно после .from(...)
     // до ближайшего `;` — внутри него и должен встретиться .delete().

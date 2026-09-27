@@ -5,21 +5,23 @@
 // утопила бы сроки ТО и страховок (тот же урок, что у блока приёма на работу).
 // Поимённо — на экране инструктажей.
 //
-// Обязательные темы годового цикла (четыре — `MANDATORY_CATEGORIES`) напоминают
-// о себе ВСЕГДА и по всем работающим: § 12 ArbSchG требует инструктаж до начала
-// работы, поэтому фирма, не проводившая их ни разу, должна увидеть это сразу, а
-// не молчать до первой проверки.
+// Обязательные темы (`BRIEFING_PRESETS`) напоминают о себе ВСЕГДА и по всем
+// работающим, КОМУ ОНИ ПОЛОЖЕНЫ (`audience` пресета: четыре — всем, тема 8 —
+// водителям): § 12 ArbSchG требует инструктаж до начала работы, поэтому фирма,
+// не проводившая их ни разу, должна увидеть это сразу, а не молчать до первой
+// проверки. Тема 8 до 31.12.2026 (и в первый год работы водителя) — жёлтая,
+// правило в `topicStatus`.
 //
 // Свои темы — по прежнему правилу: считаем только по должностям, которые хоть
 // раз попадали в ЗАКРЫТЫЙ инструктаж этой темы, иначе новая компания краснеет
 // ещё и по тому, чего никогда не планировала проводить. Обратная сторона —
 // должность, не инструктированная ни разу, по своим темам молчит, поэтому о
 // таких говорит экран (§ 7.6 спека).
-import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
+import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { coverageMap, dueWithin } from "@/lib/briefings/coverage";
-import { briefingStatus, lastCoverage, worksOn, type CoverageCandidate } from "@/lib/briefings/rules";
+import { coversRoles, topicStatus, worksOn, type CoverageCandidate } from "@/lib/briefings/rules";
 import { BRIEFING_CATEGORY_KEY } from "@/lib/briefings/labels";
-import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
+import type { BriefingCategory, BriefingParticipantMode, BriefingStatus, JobRole } from "@/types/database";
 import type { Reminder } from "./query";
 
 export interface BriefingReminderInput {
@@ -40,6 +42,8 @@ export interface BriefingReminderInput {
     status: BriefingStatus;
     /** Приёмная ведомость — на одного человека (миграция 155). */
     hire_employee_id?: string | null;
+    /** Поимённая ведомость (200) — область своих тем не расширяет. */
+    participant_mode?: BriefingParticipantMode;
   }[];
   /** Строки охвата (участник × родительская ведомость) — фильтрует rules.ts. */
   coverage: CoverageCandidate[];
@@ -55,21 +59,25 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
   const coveredRoles = new Map<BriefingCategory, Set<JobRole>>();
   for (const b of input.briefings) {
     if (b.status !== "closed") continue;
-    // Приёмная ведомость заведена на одного человека, и её должность в этот
-    // счёт не идёт: иначе своя тема, проведённая одному новичку, начнёт
-    // спрашиваться со всех сотрудников его должности.
-    if (b.hire_employee_id) continue;
+    // Приёмная ведомость заведена на одного человека, поимённая (200) — на
+    // выбранных по имени, и их должности в этот счёт не идут: иначе своя тема,
+    // проведённая двум людям, начнёт спрашиваться со всех сотрудников их
+    // должности.
+    if (!coversRoles(b)) continue;
     const set = coveredRoles.get(b.category) ?? new Set<JobRole>();
     for (const role of b.job_roles) set.add(role);
     coveredRoles.set(b.category, set);
   }
 
-  // Что считаем и по кому: `null` — по всем работающим (обязательная тема),
-  // множество должностей — только по ним (своя тема). Обязательные идут первыми
-  // и перекрывают запись из closed-ведомостей: тема обязательна для всех, даже
-  // если прошлая ведомость по ней собирала одних водителей.
+  // Что считаем и по кому: `null` — по всем работающим (обязательная тема для
+  // всех), множество должностей — только по ним (тема 8 — водителям; своя
+  // тема — должностям её закрытых ведомостей). Обязательные идут первыми и
+  // перекрывают запись из closed-ведомостей: тема обязательна для своей
+  // аудитории, даже если прошлая ведомость по ней собирала других.
   const scope = new Map<BriefingCategory, Set<JobRole> | null>();
-  for (const category of MANDATORY_CATEGORIES) scope.set(category, null);
+  for (const preset of BRIEFING_PRESETS) {
+    scope.set(preset.category, preset.audience === "everyone" ? null : new Set(preset.audience));
+  }
   for (const [category, roles] of coveredRoles) {
     if (!scope.has(category)) scope.set(category, roles);
   }
@@ -104,8 +112,7 @@ export function briefingReminders(input: BriefingReminderInput): Reminder[] {
       if (roles && !roles.has(person.job_role)) continue;
 
       const rows = input.coverage.filter((r) => r.employee_id === person.id);
-      const last = lastCoverage(rows, category);
-      const state = briefingStatus(last, input.today);
+      const { status: state } = topicStatus(person, rows, category, input.today);
       if (state === "overdue") buckets.overdue++;
       else if (state === "never") buckets.never++;
       else if (state === "due_soon") buckets.dueSoon++;

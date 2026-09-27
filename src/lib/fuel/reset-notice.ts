@@ -3,34 +3,34 @@
 // Обнуление топлива делает провайдер из кабинета, а наутро в раздел заходит
 // бухгалтер фирмы. Без этой строки он видит обычное пустое состояние «заправок
 // нет» — неотличимое от «ещё не грузили» — и идёт искать, что сломалось.
-// Событие пишет `resetFuelData`: `audit_log` читает любой член фирмы (116).
+// Событие пишет `resetFuelData` в журнал обнулённой локации; читаем по всей компании.
 //
 // Показываем 30 дней: дальше это уже не новость, а к тому времени тестировщик
 // успел залить файлы заново.
-import { createClient } from "@/lib/supabase/server";
+import { getCompanyFuelOverview, type CompanyFuelOverview } from "@/lib/fuel-audit/company-overview";
 
 export const FUEL_RESET_NOTICE_DAYS = 30;
 
-/** ISO последнего обнуления, если оно было недавно; иначе null. */
-export async function getFuelResetNotice(orgId: string, now = new Date()): Promise<string | null> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("audit_log")
-    .select("created_at")
-    .eq("organization_id", orgId)
-    .eq("entity_type", "fuel")
-    .eq("action", "fuel_reset")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  // Плашка — подсказка, а не данные: не прочитали, значит молчим, но в логе след.
-  if (error) {
-    console.error("[fuel/reset-notice]", error.message);
-    return null;
-  }
-  const iso = (data?.created_at as string | null) ?? null;
-  if (!iso) return null;
-  return isRecentReset(iso, now) ? iso : null;
+/** Недавнее обнуление: когда и где. `location` — null, если обнуляли саму эту локацию. */
+export type FuelResetNotice = { at: string; location: string | null };
+
+/**
+ * Последнее обнуление топлива В КОМПАНИИ, если оно было недавно; иначе null.
+ *
+ * Компании, а не локации (ревью RC 0.46, S10): выписку получает фирма, обнуляет поддержка
+ * ту локацию, где лежат заправки, — а в депо после этого пустые «Заправки» стояли без
+ * объяснения. Читаем функцией 201 `fuel_company_overview` (право «Топливо» здесь): сам
+ * `audit_log` с 28.09 читают только админы, и чужой локации он не отдаёт вовсе.
+ */
+export async function getFuelResetNotice(orgId: string, now = new Date()): Promise<FuelResetNotice | null> {
+  return resetNoticeOf(await getCompanyFuelOverview(orgId), now);
+}
+
+/** То же по уже прочитанному обзору — экран «Заправки» читает его один раз на оба вопроса. */
+export function resetNoticeOf(overview: CompanyFuelOverview, now = new Date()): FuelResetNotice | null {
+  const r = overview.reset;
+  if (!r || !isRecentReset(r.at, now)) return null;
+  return { at: r.at, location: r.self ? null : r.location };
 }
 
 /** Отдельно от запроса — чтобы граница 30 дней проверялась тестом без базы. */

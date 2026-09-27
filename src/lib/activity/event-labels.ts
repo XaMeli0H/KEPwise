@@ -34,6 +34,8 @@ export const ACTION_NAME_CONSTANTS: Record<string, string> = { REPORT_EXPORTED_A
 export const ACTION_LABEL_KEYS: Record<string, string> = {
   addCardHandover: "actAddCardHandover",
   addCard: "actAddCard",
+  updateCard: "actUpdateCard",
+  setCardStatus: "actSetCardStatus",
   replaceFuelCard: "actReplaceFuelCard",
   addEmployeeDocument: "actAddEmployeeDocument",
   setOnboardingItem: "actSetOnboardingItem",
@@ -52,6 +54,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   saveFuelAuditSettings: "actSaveFuelAuditSettings",
   recomputeFuelAudit: "actRecomputeFuelAudit",
   addFuelEntry: "actAddFuelEntry",
+  deleteFuelEntry: "actDeleteFuelEntry",
   saveRepair: "actSaveRepair",
   completeRepair: "actCompleteRepair",
   addInspection: "actAddInspection",

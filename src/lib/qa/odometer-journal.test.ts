@@ -33,12 +33,22 @@ function walk(dir: string, out: string[] = []): string[] {
 // и правилу не противоречит.
 const UPDATES_ODOMETER = /from\("vehicles"\)[\s\S]{0,200}?\.update\(\{[\s\S]{0,400}?(?<![\w.])current_odometer\s*:/;
 
+/**
+ * Исключения — только ВОЗВРАТ прежнего пробега после массового аннулирования, которое
+ * пробег опустило (не новое число мимо журнала, а то, что было до шага). Каждое — с причиной.
+ */
+const ALLOWED: Record<string, string> = {
+  "src/lib/fuel/reset-points.ts":
+    "обнуление топлива (QA 28.09, S5): аннулирование точек месячных строк не должно опускать пробег — возвращаем прежний, как миграция 196",
+};
+
 describe("пробег машины считает триггер, а не код", () => {
   it("ни один файл не правит vehicles.current_odometer своим update", () => {
     const files = [...walk("src"), ...walk("scripts")];
     const offenders = files
       .filter((f) => UPDATES_ODOMETER.test(readFileSync(f, "utf8")))
-      .map((f) => f.replace(/^.*?(src|scripts)\//, "$1/"));
+      .map((f) => f.replace(/^.*?(src|scripts)\//, "$1/"))
+      .filter((f) => !ALLOWED[f]);
     expect(
       offenders,
       `правят пробег мимо журнала (нужна точка vehicle_odometer_entries):\n${offenders.join("\n")}`,

@@ -24,6 +24,13 @@ describe("authErrorKey", () => {
     expect(authErrorKey("Error sending invite email")).toBe("emailSendFailed");
   });
 
+  it("смена пароля: английский GoTrue не доезжает до экрана (L14)", () => {
+    expect(authErrorKey("New password should be different from the old password.")).toBe("errPasswordSame");
+    expect(authErrorKey("Password should be at least 6 characters.")).toBe("passwordTooShort");
+    expect(authErrorKey("Auth session missing!")).toBe("errSessionExpired");
+    expect(authErrorKey("AAL2 session is required to update email or password when MFA is enabled.")).toBe("errTwoFaCodeRequired");
+  });
+
   it("неизвестное и пустое → error", () => {
     expect(authErrorKey("boom")).toBe("error");
     expect(authErrorKey(undefined)).toBe("error");

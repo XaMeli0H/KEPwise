@@ -5,6 +5,8 @@ import { ActionError } from "@/lib/actions/action-error";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { voidMonthPointsForReset } from "@/lib/fuel/reset-points";
+import { recomputeCompanySiblingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
@@ -174,29 +176,42 @@ export async function requestSupportAccess(
   const supabase = await createClient();
   const { data: org } = await supabase
     .from("organizations")
-    .select("id, name, support_access_enabled")
+    .select("id, name, support_access_enabled, parent_id")
     .eq("id", orgId)
     .maybeSingle();
   if (!org) return { ok: false, error: "notFound" };
   // Клиент уже дал согласие (гонка с тумблером) — запрос не нужен, можно входить.
-  if (org.support_access_enabled) return { ok: true, alreadyEnabled: true };
+  // Согласие — свойство КОМПАНИИ (L13, 27.09): у локации читаем головную, а не
+  // её собственный флаг, который никто не ставит.
+  if (await supportEnabledFor(supabase, org)) return { ok: true, alreadyEnabled: true };
+  // Запрос кладём на компанию: одобряет его админ фирмы из любой локации, и
+  // включает он тоже флаг компании.
+  const companyId = (org.parent_id as string | null) ?? orgId;
+  let companyName = org.name as string;
+  if (org.parent_id) {
+    const { data: head } = await supabase.from("organizations").select("name").eq("id", companyId).maybeSingle();
+    if (head?.name) companyName = head.name as string;
+  }
 
   const { error } = await supabase.from("platform_access_requests").insert({
-    organization_id: orgId,
+    organization_id: companyId,
     requested_by: session.userId,
     reason: why,
   });
   // 23505 (partial unique «один pending на орг») — запрос уже висит: идемпотентный успех.
-  if (error && error.code !== "23505") return { ok: false, error: error.message };
+  if (error && error.code !== "23505") {
+    console.error("[platform/requestSupportAccess]", error.message);
+    return { ok: false, error: "error" };
+  }
   if (!error) {
     await supabase.from("platform_access_log").insert({
       admin_user_id: session.userId,
-      organization_id: orgId,
+      organization_id: companyId,
       action: "request_access",
       reason: why,
     });
     // Письмо владельцу — best-effort: баннер он увидит только открыв приложение.
-    notifySupportRequest(orgId, org.name as string, why).catch(() => {});
+    notifySupportRequest(companyId, companyName, why).catch(() => {});
   }
   revalidatePath("/platform");
   return { ok: true };
@@ -447,11 +462,18 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   if (children?.length) return { ok: false, error: "error" };
 
   // Соберём участников до удаления, чтобы потом подчистить их auth-аккаунты.
-  const { data: members } = await admin
-    .from("organization_members")
-    .select("user_id")
-    .eq("organization_id", orgId);
-  const userIds = [...new Set((members ?? []).map((m) => m.user_id as string))];
+  // Платформенных среди них не трогаем никогда (L, 27.09): владелец платформы,
+  // состоящий в тестовой фирме, при её удалении терял бы свой вход в кабинет.
+  const [{ data: members, error: membersErr }, { data: platformRows, error: platformErr }] = await Promise.all([
+    admin.from("organization_members").select("user_id").eq("organization_id", orgId),
+    admin.from("platform_admins").select("user_id"),
+  ]);
+  if (membersErr || platformErr) {
+    console.error("[platform/deleteOrganization] members check failed:", (membersErr ?? platformErr)?.message);
+    return { ok: false, error: "error" };
+  }
+  const platformIds = new Set((platformRows ?? []).map((p) => p.user_id as string));
+  const userIds = [...new Set((members ?? []).map((m) => m.user_id as string))].filter((id) => !platformIds.has(id));
 
   // Удаляем через `delete_organization_cascade` (164), а не прямым delete.
   // Стражи удаления держат записи от человека: ДТП не удаляется никогда (164),
@@ -462,17 +484,27 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   // каскад, ставит ТОЛЬКО эта функция, и execute у неё есть лишь у служебного
   // ключа — того самого, которым мы сюда и пришли после `requirePlatform()`.
   const { error } = await admin.rpc("delete_organization_cascade", { p_org: orgId });
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.error("[platform/deleteOrganization]", error.message);
+    return { ok: false, error: "error" };
+  }
 
   // Отказ GoTrue раньше терялся: компания удалена, а аккаунты-сироты оставались
   // без единой строки в логе. Считаем неудачи и говорим о них честно.
   let authFailed = 0;
   for (const uid of userIds) {
-    const { data: others } = await admin
+    const { data: others, error: othersErr } = await admin
       .from("organization_members")
       .select("id")
       .eq("user_id", uid)
       .limit(1);
+    // Fail-closed: упавшая проверка — не «других фирм нет»; аккаунт оставляем
+    // и считаем неудачей, чтобы экран не сказал «удалено целиком».
+    if (othersErr) {
+      authFailed++;
+      console.error("[platform/deleteOrganization] others check failed:", uid, othersErr.message);
+      continue;
+    }
     if (!others || others.length === 0) {
       const { error: dErr } = await admin.auth.admin.deleteUser(uid);
       if (dErr) {
@@ -602,10 +634,12 @@ export async function resetFuelData(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { data: org } = await admin.from("organizations").select("id").eq("id", orgId).maybeSingle();
+  const { data: org } = await admin.from("organizations").select("id, timezone").eq("id", orgId).maybeSingle();
   if (!org) return { ok: false, error: "error" };
 
   const deleted: FuelResetCounts = { ...ZERO_COUNTS };
+  let pointsVoided = 0;
+  let odometersRestored = 0;
   // `count: "exact"` вместо `.select("id")`: PostgREST отдаёт не больше тысячи
   // строк, и у фирмы с годом заправок отчёт врал бы «удалено 1000».
   const wipe = async (
@@ -639,6 +673,26 @@ export async function resetFuelData(
   steps.push(["entries", "fuel_entries"]);
 
   for (const [key, table, extra] of steps) {
+    // Точки пробега месячных строк (решение владельца 28.09) — аннулируем ДО удаления строк:
+    // после удаления меток уже не с чем сверять, а точка осталась бы считать километры.
+    // Точки обходов, актов и телематики не трогаем — только метка строки и её конец месяца.
+    if (table === "fuel_entries") {
+      const tz = ((org.timezone as string | null) ?? "") || "Europe/Berlin";
+      const pts = await voidMonthPointsForReset(admin, orgId, tz, session.userId);
+      if (!pts.ok) {
+        console.error("[platform/fuelReset] month points:", pts.error);
+        await admin.from("platform_access_log").insert({
+          admin_user_id: session.userId,
+          organization_id: orgId,
+          action: "reset_fuel_failed",
+          reason: `vehicle_odometer_entries: ${pts.error} | снесено ${JSON.stringify(deleted)}`,
+        });
+        return { ok: false, error: "error", counts: deleted };
+      }
+      pointsVoided = pts.voided;
+      // Пробег машин, опущенный аннулированием, помощник уже вернул (QA 28.09, S5).
+      odometersRestored = pts.odometersRestored;
+    }
     const r = await wipe(table, extra);
     if (!r.ok) {
       // Полдороги хуже, чем ничего, только если об этом молчать: пишем в оба
@@ -663,7 +717,7 @@ export async function resetFuelData(
       actorId: session.userId,
       entityType: "fuel",
       action: "fuel_reset",
-      payload: { ...deleted, withInvoices: opts.withInvoices, by: "platform" },
+      payload: { ...deleted, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform" },
     }),
   );
   if (auditErr) console.error("[platform/fuelReset] audit_log:", auditErr.message);
@@ -672,8 +726,12 @@ export async function resetFuelData(
     admin_user_id: session.userId,
     organization_id: orgId,
     action: "reset_fuel",
-    reason: `заправок ${deleted.transactions}, выписок ${deleted.statements}, находок ${deleted.findings}, записей ${deleted.entries}, счетов ${opts.withInvoices ? deleted.invoices : 0}`,
+    reason: `заправок ${deleted.transactions}, выписок ${deleted.statements}, находок ${deleted.findings}, записей ${deleted.entries}, точек пробега аннулировано ${pointsVoided}, пробег возвращён машинам ${odometersRestored}, счетов ${opts.withInvoices ? deleted.invoices : 0}`,
   });
+  // Находки депо считаются и по заправкам его машин в головной (201): после сноса строк здесь
+  // они устарели. Пересчёт, а не удаление: находки производные, «ушло» — тоже результат.
+  // Провал только в лог — обнуление уже случилось, кнопка «Пересчитать аудит» догонит.
+  await recomputeCompanySiblingsQuietly(orgId, "platform/fuelReset");
   revalidatePath("/platform");
   return { ok: true, counts: deleted };
 }
@@ -689,7 +747,7 @@ export async function setOwnerEmail(
   orgId: string,
   email: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePlatform();
+  const session = await requirePlatform();
   if (!email.trim()) return { ok: false, error: "error" };
   let admin;
   try {
@@ -711,6 +769,9 @@ export async function setOwnerEmail(
   // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
   // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
   if (error) return { ok: false, error: authErrorKey(error.message) };
+  // Журнал (M7, 27.09): смена почты входа владельца — ключ ко всей фирме.
+  // Адрес в журнал не кладём, только факт.
+  await logPlatformAction(session.userId, await headOrgId(admin, orgId), "owner_email_changed");
   revalidatePath("/platform");
   return { ok: true };
 }
@@ -721,7 +782,7 @@ export async function setOwnerEmail(
 export async function resendOwnerInvite(
   orgId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  await requirePlatform();
+  const session = await requirePlatform();
   let admin;
   try {
     admin = createAdminClient();
@@ -744,6 +805,7 @@ export async function resendOwnerInvite(
     redirectTo: `${siteUrl}/auth/callback`,
   });
   if (error) return { ok: false, error: authErrorKey(error.message) };
+  await logPlatformAction(session.userId, await headOrgId(admin, orgId), "owner_invite_resent");
   return { ok: true };
 }
 
@@ -752,7 +814,11 @@ export async function markFeedbackHandled(id: string, handled: boolean) {
   await requirePlatform();
   const admin = createAdminClient();
   const { error } = await admin.from("feedback_messages").update({ handled }).eq("id", id);
-  if (error) throw new Error(error.message);
+  // Код, а не текст базы: Error стирается в прод-сборке (L14, 27.09).
+  if (error) {
+    console.error("[platform/markFeedbackHandled]", error.message);
+    throw new ActionError("error");
+  }
   revalidatePath("/platform");
   revalidatePath("/", "layout");
 }

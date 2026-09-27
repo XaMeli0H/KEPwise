@@ -32,7 +32,14 @@ import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { ImageMap, ReportBlock, ReportDocument, ReportSection, TableCell } from "@/lib/reports/document";
 import { BRIEFING_CATEGORY_KEY, BRIEFING_PARTICIPANT_STATUS_KEY } from "./labels";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
-import type { BriefingCategory, BriefingDeliveryMode, BriefingParticipantStatus, BriefingStatus, JobRole } from "@/types/database";
+import type {
+  BriefingCategory,
+  BriefingDeliveryMode,
+  BriefingParticipantMode,
+  BriefingParticipantStatus,
+  BriefingStatus,
+  JobRole,
+} from "@/types/database";
 
 const DELIVERY_MODE_KEY: Record<BriefingDeliveryMode, string> = {
   praesenz: "briefingModePraesenz",
@@ -59,6 +66,12 @@ export interface NachweisParticipant {
    * человека. Пропуск строки означал бы документ, который выглядит полным.
    */
   signatureKey: string | null;
+  /**
+   * Подпись стоит на бумажном ЛИСТЕ, приложенном одним сканом (200). При
+   * `held_at` ведомости дата такой строки — момент проведения (DT2), а не день
+   * загрузки скана.
+   */
+  onSheet?: boolean;
 }
 
 export interface NachweisData {
@@ -88,6 +101,12 @@ export interface NachweisData {
      * неправда, опровергаемая соседним документом той же фирмы.
      */
     hire_employee_id: string | null;
+    /**
+     * Поимённая ведомость (200) — третья формулировка охвата: «все N,
+     * работавших по должностям X» для людей, выбранных по имени, была бы
+     * неправдой в документе для проверяющего (находка F1).
+     */
+    participant_mode?: BriefingParticipantMode;
     material_name: string | null;
     /**
      * Метка версии образца KEPwise, если материал взят из библиотеки (166).
@@ -104,8 +123,20 @@ export interface NachweisData {
     closed_at: string | null;
     annulled_at: string | null;
     annul_reason: string | null;
+    /** Бумажный лист (DT2): когда инструктаж прошёл — ставит проводивший при закрытии. */
+    held_at?: string | null;
+    /** Когда проводивший подписал закрытие (часы базы). */
+    instructor_signed_at?: string | null;
+    /** Ключ картинки подписи проводившего в ImageMap; нет — линия для подписи от руки. */
+    instructorSignatureKey?: string | null;
   };
   participants: NachweisParticipant[];
+  /**
+   * Неизменность (спек § 16): id этой выгрузки (печатается и пишется в журнал
+   * вместе с SHA-256 PDF), отпечаток содержания по текущим данным и отпечаток,
+   * записанный при закрытии. `sealed: null` — ведомость закрыта до журнала.
+   */
+  seal?: { exportId: string; current: string | null; sealed: string | null };
   generatedAt: string;
   /** Часовой пояс организации: в нём печатаются все отметки времени. */
   timeZone: string | null;
@@ -121,6 +152,12 @@ export interface NachweisData {
    * лежит сам файл.
    */
   paperPdfScans?: number;
+  /**
+   * Сколько подписей стоит на одном бумажном ЛИСТЕ, приложенном сканом на всю
+   * ведомость (200). Сам лист в документ не встраивается — в клетке каждого
+   * «на бумаге», а пометка говорит, что лист хранится в системе.
+   */
+  paperSheetSigned?: number;
 }
 
 /**
@@ -155,6 +192,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   const tz = data.timeZone;
   const missing = data.missingSignatures ?? 0;
   const paperPdf = data.paperPdfScans ?? 0;
+  const paperSheet = data.paperSheetSigned ?? 0;
   const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
   /**
    * Порядок ведомости — по ФАМИЛИИ, а не по времени добавления: проверяющий
@@ -204,9 +242,14 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
    *   • табельный номер и полугодовой цикл JArbSchG — к имени (это про человека);
    *   • язык листа и пометка «подписано позже» — к дате (это про подтверждение).
    */
+  // Подпись на бумажном листе получает момент проведения, который поставил
+  // проводивший при закрытии (DT2): «nachgeholt am <день загрузки>» у неё было
+  // бы неправдой — люди расписались на беседе, а позже только загрузили скан.
+  const heldFor = (p: NachweisParticipant) => (p.onSheet && b.held_at ? b.held_at : null);
   const rosterRows: TableCell[][] = alive.map((p, i) => {
+    const held = heldFor(p);
     const later =
-      p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
+      !held && p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
         ? ` · ${tFormat(locale, "briefingNachweisSignedLater", { date: stampDate(p.signed_at, tz, locale) })}`
         : "";
     const code = p.employee_code ? ` · ${p.employee_code}` : "";
@@ -219,7 +262,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       `${p.employee_name}${code}${cycle}`,
       // Дата И ВРЕМЯ подтверждения: юридически важно, когда именно человек
       // подписал, а не только в какой день.
-      p.signed_at ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}` : "—",
+      held ? `${stamp(held, tz, locale)}${sheet}` : p.signed_at ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}` : "—",
       p.signatureKey
         ? { image: { key: p.signatureKey }, text: "" }
         : // Не подписал — в клетке подписи стоит состояние с причиной, серым.
@@ -279,11 +322,16 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
         ? tFormat(locale, "briefingNachweisScopeHire", {
             date: plainDate(b.briefing_date, locale),
           })
-        : tFormat(locale, "briefingNachweisScope", {
-            n: alive.length,
-            date: plainDate(b.briefing_date, locale),
-            roles,
-          }),
+        : b.participant_mode === "people"
+          ? tFormat(locale, "briefingNachweisScopePeople", {
+              n: alive.length,
+              date: plainDate(b.briefing_date, locale),
+            })
+          : tFormat(locale, "briefingNachweisScope", {
+              n: alive.length,
+              date: plainDate(b.briefing_date, locale),
+              roles,
+            }),
     },
   ];
   // Двухбуквенный код языка в колонке даты без объяснения — загадка в документе
@@ -304,13 +352,64 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       }),
     });
   }
-  // Подпись инструктирующего: система её не собирает, он подписывает распечатку —
-  // как подписывал бумажный бланк.
-  rosterBlocks.push({
-    kind: "signline",
-    label: t(locale, "briefingNachweisInstructorSignature"),
-    name: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
-  });
+  // День загрузки скана листа — служебная пометка (DT2), отдельно от момента
+  // проведения, который стоит в строках.
+  const uploads = [
+    ...new Set(
+      alive
+        .filter((p) => heldFor(p) && p.signed_at)
+        .map((p) => stampDate(p.signed_at, tz, locale)),
+    ),
+  ];
+  if (uploads.length > 0) {
+    rosterBlocks.push({
+      kind: "note",
+      text: tFormat(locale, "briefingNachweisSheetUploaded", { dates: uploads.join(", ") }),
+    });
+  }
+  // Подпись проводившего. Закрыл ведомость подписью в системе (бумажный лист,
+  // DT2) — печатаем саму подпись и время; иначе — линия для подписи от руки на
+  // распечатке, как на бумажном бланке.
+  const instructorName = b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name;
+  if (b.instructorSignatureKey) {
+    rosterBlocks.push({
+      kind: "images",
+      title: t(locale, "briefingNachweisInstructorSignature"),
+      images: [{ key: b.instructorSignatureKey, caption: instructorName }],
+    });
+    if (b.instructor_signed_at) {
+      rosterBlocks.push({
+        kind: "note",
+        text: tFormat(locale, "briefingNachweisInstructorSigned", { date: stamp(b.instructor_signed_at, tz, locale) }),
+      });
+    }
+  } else {
+    rosterBlocks.push({
+      kind: "signline",
+      label: t(locale, "briefingNachweisInstructorSignature"),
+      name: instructorName,
+    });
+  }
+  // Неизменность (спек § 16): id выгрузки и отпечаток содержания — на листе с
+  // подписями, который отрывают и показывают отдельно. Расхождение с
+  // отпечатком при закрытии печатается прямо, а не прячется.
+  if (data.seal) {
+    rosterBlocks.push({
+      kind: "kv",
+      rows: [
+        { label: t(locale, "briefingNachweisDocId"), value: data.seal.exportId },
+        { label: t(locale, "briefingNachweisDataHash"), value: data.seal.current ?? "—" },
+      ],
+    });
+    rosterBlocks.push({
+      kind: "note",
+      text: !data.seal.sealed
+        ? t(locale, "briefingNachweisSealMissing")
+        : data.seal.current === data.seal.sealed
+          ? t(locale, "briefingNachweisSealOk")
+          : tFormat(locale, "briefingNachweisSealMismatch", { hash: data.seal.sealed }),
+    });
+  }
 
   sections.push({
     id: "roster",
@@ -332,7 +431,10 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   if (paperPdf > 0) {
     signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperPdf", { n: paperPdf }) });
   }
-  if (signed.length === 0 && missing === 0 && paperPdf === 0) {
+  if (paperSheet > 0) {
+    signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperSheet", { n: paperSheet }) });
+  }
+  if (signed.length === 0 && missing === 0 && paperPdf === 0 && paperSheet === 0) {
     signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
   }
 
@@ -382,17 +484,30 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     summary: {
       // Плашка аннулирования на титульной странице (§ 8 спека): раздела на
       // втором листе недостаточно — первый лист и есть то, что смотрят.
-      tiles:
-        b.status === "annulled"
+      tiles: [
+        ...(b.status === "annulled"
           ? [
               {
                 label: t(locale, "briefingStatusAnnulled"),
                 value: stampDate(b.annulled_at, tz, locale),
                 note: b.annul_reason ?? "—",
-                tone: "alert",
+                tone: "alert" as const,
               },
             ]
-          : [],
+          : []),
+        // Данные разошлись с отпечатком при закрытии — плашкой на первом листе
+        // (спек § 16): проверяющий смотрит первый лист.
+        ...(data.seal?.sealed && data.seal.current !== data.seal.sealed
+          ? [
+              {
+                label: t(locale, "briefingNachweisDataHash"),
+                value: "≠",
+                note: tFormat(locale, "briefingNachweisSealMismatch", { hash: data.seal.sealed }),
+                tone: "alert" as const,
+              },
+            ]
+          : []),
+      ],
       facts: [
         { label: t(locale, "briefingFormDate"), value: plainDate(b.briefing_date, locale) },
         // Продолжительность печатается, только если её кто-то указал. Подставить

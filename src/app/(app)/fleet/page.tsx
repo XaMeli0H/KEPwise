@@ -1,4 +1,5 @@
 import { AppIcon } from "@/components/ui/app-icon";
+import { formatDate } from "@/lib/i18n/datetime";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -6,10 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, canEditModule, isAdmin , canWrite } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
-import { VehiclePickerDialog, type PickerVehicle } from "@/components/fleet/vehicle-picker-dialog";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
-import { Button } from "@/components/ui/button";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { hasServiceBase } from "@/lib/maintenance/calc";
@@ -20,8 +19,7 @@ import {
   STAGE_FILTER_LABEL_KEY,
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
-import { getSignedUrls } from "@/lib/storage/client";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import type {
   Employee,
   Vehicle,
@@ -58,7 +56,7 @@ export default async function FleetPage({
       supabase.from("employees").select("id, full_name, photo_path").eq("organization_id", orgId).eq("is_active", true),
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, archived_at")
+        .select("id, fleet_number, plate_number, make, model, archived_at, assigned_employee_id")
         .eq("organization_id", orgId)
         .eq("is_archived", true)
         .order("archived_at", { ascending: false }),
@@ -69,7 +67,15 @@ export default async function FleetPage({
         .eq("is_active", true),
     ]);
   const archived = (archivedRows as
-    | { id: string; fleet_number: string; plate_number: string; make: string; model: string; archived_at: string | null }[]
+    | {
+        id: string;
+        fleet_number: string;
+        plate_number: string;
+        make: string;
+        model: string;
+        archived_at: string | null;
+        assigned_employee_id: string | null;
+      }[]
     | null) ?? [];
 
   const healthMap = new Map(
@@ -82,12 +88,11 @@ export default async function FleetPage({
   const assignedIds = new Set(
     ((vehicles as Vehicle[] | null) ?? []).map((v) => v.assigned_employee_id).filter(Boolean),
   );
-  const photoUrls = await getSignedUrls(
-    STORAGE_BUCKETS.documents,
-    employeeRows
-      .filter((e) => assignedIds.has(e.id))
-      .map((e) => e.photo_path)
-      .filter((p): p is string => Boolean(p)),
+  // Служебным ключом после гарда, по папке водителя под локациями компании: после
+  // переезда фото лежит под старой локацией (employeePhotoSignedUrls).
+  const photoUrls = await employeePhotoSignedUrls(
+    session.organization,
+    employeeRows.filter((e) => assignedIds.has(e.id)),
   );
 
   const stageFilter = VEHICLE_STAGE_FILTERS.includes(
@@ -156,18 +161,6 @@ export default async function FleetPage({
     const path = driverOf(v)?.photo_path;
     return path ? photoUrls.get(path) ?? null : null;
   };
-  // Пикер для «Добавить повреждения»: все машины (без учёта фильтров списка),
-  // гейт — как у целевой страницы /fleet/[id]/damage (edit fleet или inspection).
-  const canAddDamage = canEdit || canEditModule(session, "inspection");
-  const pickerVehicles: PickerVehicle[] = allVehicles.map((v) => ({
-    id: v.id,
-    title: `${v.plate_number} · ${[v.make, v.model].filter(Boolean).join(" ")}`,
-    subtitle: `№ ${v.fleet_number}${driverNameOf(v) ? ` · ${driverNameOf(v)}` : ""}`,
-    haystack: [v.fleet_number, v.plate_number, v.make, v.model, driverNameOf(v), tourOf(v)]
-      .join(" ")
-      .toLowerCase(),
-  }));
-
   const cards: FleetCard[] = filtered.map((v) => ({
     key: v.id,
     haystack: [
@@ -207,27 +200,18 @@ export default async function FleetPage({
 
   return (
     <div>
-      {(canAddDamage || canEdit) && (
-        <div className="mb-3 grid grid-cols-2 items-stretch gap-2">
-          {/* items-stretch + h-full: обе кнопки одной высоты, даже когда длинная
-              подпись переносится на две строки — симметрично на любой ширине. */}
-          {canAddDamage && (
-            <VehiclePickerDialog
-              vehicles={pickerVehicles}
-              buttonLabel={t(locale, "dmgAddDamages")}
-              buttonClassName={canEdit ? "h-full w-full" : "col-span-2 w-full"}
-              title={t(locale, "pickVehicleTitle")}
-              placeholder={t(locale, "search")}
-              empty={t(locale, "noVehicles")}
-              noResults={t(locale, "nothingFound")}
-            />
-          )}
-          {canEdit && (
-            <Link href="/fleet/new" className={canAddDamage ? "h-full" : "col-span-2"}>
-              <Button className="h-full w-full px-3">＋ {t(locale, "addVehicle")}</Button>
-            </Link>
-          )}
-          {canEdit && <HandoverMenu />}
+      {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
+          «Добавить». Повреждения вносят в карточке машины (решение 27.09):
+          пикер машины здесь был лишним шагом перед той же карточкой. */}
+      {canEdit && (
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <HandoverMenu />
+          <Link
+            href="/fleet/new"
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+          >
+            ＋ {t(locale, "addVehicle")}
+          </Link>
         </div>
       )}
 
@@ -311,13 +295,17 @@ export default async function FleetPage({
                   <p className="truncate text-sm font-extrabold tracking-wide">{a.plate_number}</p>
                   <p className="truncate text-xs text-muted-foreground">
                     {[a.make, a.model].filter(Boolean).join(" ")} · № {a.fleet_number}
-                    {a.archived_at ? ` · ${a.archived_at.slice(0, 10)}` : ""}
+                    {a.archived_at ? ` · ${formatDate(a.archived_at, session.organization!.timezone, locale)}` : ""}
                   </p>
                 </Link>
                 <ArchivedVehicleActions
                   vehicleId={a.id}
                   plate={a.plate_number}
                   canDelete={isAdmin(session) && canWrite(session)}
+                  // «Вернуть в парк» пишет в автопарк: без права записи (или под
+                  // read-only подпиской) кнопка только отказала бы (M4, 27.09).
+                  canRestore={canEdit}
+                  returnsWithoutDriver={!a.assigned_employee_id}
                 />
               </div>
             ))}

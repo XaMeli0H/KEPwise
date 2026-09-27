@@ -4,8 +4,19 @@ import type { ImageRef, ReportBlock, ReportSection } from "@/lib/reports/documen
 import { HANDOVER_REASON_KEY } from "@/lib/reports/labels";
 import { eventInPeriod, stateIntersects } from "@/lib/reports/period";
 import { emptyBlock, emptyReason, kmCell, numCell, sectionShell, type BuildContext, type ImageRequest } from "./context";
-import type { AssignmentRow, VehicleDossierData } from "./data";
+import type { AssignmentRow, SignatureRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
+
+/**
+ * Подпись под подписью в акте передачи: водитель — именем, представитель фирмы —
+ * ролью («Übergeber») и именем, если он есть в списке сотрудников. Без роли
+ * подпись фирмы печаталась голой картинкой, и в досье было не понять, чья она.
+ */
+export function handoverSignerLabel(ctx: BuildContext, sg: Pick<SignatureRow, "role" | "signer_employee_id">): string | null {
+  const name = sg.signer_employee_id ? ctx.people.name(sg.signer_employee_id) : null;
+  if (sg.role === "company") return name ? `${ctx.tr("handoverRoleCompany")}: ${name}` : ctx.tr("handoverRoleCompany");
+  return name;
+}
 
 /**
  * Текущий водитель машины без открытого закрепления (старые данные до § 6.5):
@@ -120,7 +131,8 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
             if (ctx.people.isDeleted(sg.signer_employee_id)) continue;
             const key = `hsig:${sg.id}`;
             images.push({ kind: "signature", bucket: "signatures", key, path: sg.signature_path });
-            sigs.push({ key, caption: sg.signer_employee_id ? `${when} — ${ctx.people.name(sg.signer_employee_id)}` : when });
+            const who = handoverSignerLabel(ctx, sg);
+            sigs.push({ key, caption: who ? `${when} — ${who}` : when });
           }
         }
       }

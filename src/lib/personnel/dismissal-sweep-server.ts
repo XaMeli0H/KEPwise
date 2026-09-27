@@ -26,9 +26,67 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { todayIn } from "@/lib/i18n/datetime";
 import { buildAuditEvent } from "@/lib/audit/event";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { dueForArchive } from "./leaving";
+import { formatDate } from "@/lib/i18n/datetime";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { dueForArchive, releaseOnFor } from "./leaving";
 import { releaseEmployeeHoldings } from "./release-server";
+import { accessLeftOpen, closeDismissalAccess, type DismissalAccessStatus } from "./dismissal-access-server";
+
+/**
+ * Последнее событие «увольнение назначено» этого человека — по ВСЕЙ компании,
+ * ключ — id сотрудника. Событие пишется в локацию, где назначали; после
+ * переезда человека (`move_employee_to_location`) текущая локация другая, и
+ * фильтр по ней терял решение: ночная задача закрывала вход, который
+ * назначавший закрыть не вправе, а отмена обнуляла конец срочного договора
+ * (стыки 28.09, п. 6). `error` — не прочитали (ни компанию, ни журнал).
+ */
+export async function latestDismissalScheduled(
+  db: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  employeeId: string,
+): Promise<{ payload: Record<string, unknown> | null; error: string | null }> {
+  const { data: org, error: orgErr } = await db
+    .from("organizations")
+    .select("id, parent_id")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (orgErr || !org) return { payload: null, error: orgErr?.message ?? "organization_not_found" };
+  const companyId = (org.parent_id as string | null) ?? (org.id as string);
+  const { data: ids, error: idsErr } = await db.rpc("company_org_ids", { p_company: companyId });
+  const companyOrgIds = (ids ?? []) as string[];
+  if (idsErr || companyOrgIds.length === 0) return { payload: null, error: idsErr?.message ?? "company_empty" };
+  const { data, error } = await db
+    .from("audit_log")
+    .select("payload")
+    .in("organization_id", companyOrgIds)
+    .eq("entity_type", "employee")
+    .eq("entity_id", employeeId)
+    .eq("action", "dismissal_scheduled")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return { payload: null, error: error.message };
+  return { payload: ((data as { payload?: Record<string, unknown> | null } | null)?.payload ?? null), error: null };
+}
+
+/**
+ * Решил ли назначавший, что вход он закрыть не вправе (`access_hold` в последнем
+ * событии `dismissal_scheduled` — в любой локации компании). Сбой чтения — «да,
+ * держим»: отключить админа по ошибке хуже, чем оставить вход открытым, — его
+ * админ увидит в напоминаниях.
+ */
+export async function accessHeldAtScheduling(
+  db: ReturnType<typeof createAdminClient>,
+  orgId: string,
+  employeeId: string,
+): Promise<boolean> {
+  const { payload, error } = await latestDismissalScheduled(db, orgId, employeeId);
+  if (error) {
+    console.error("[dismissal-sweep] hold read failed:", error);
+    return true;
+  }
+  return Boolean(payload?.access_hold);
+}
 
 export type DismissalSweepResult = {
   /** Сколько человек ушло в архив этой ночью. */
@@ -37,6 +95,10 @@ export type DismissalSweepResult = {
   notReleased: number;
   /** Сколько сорвалось до архива: строка не обновилась или запрос упал. */
   failed: number;
+  /** У скольких ушедших в архив закрыт вход в фирму (197). */
+  accessClosed: number;
+  /** У скольких вход остался открытым (сбой, владелец, последний админ) — их видит админ в напоминаниях. */
+  accessNotClosed: number;
 };
 
 type OrgRow = { id: string; timezone: string | null };
@@ -52,7 +114,7 @@ type PersonRow = {
 
 export async function sweepDueDismissals(now: Date = new Date()): Promise<DismissalSweepResult> {
   const db = createAdminClient();
-  const out: DismissalSweepResult = { archived: 0, notReleased: 0, failed: 0 };
+  const out: DismissalSweepResult = { archived: 0, notReleased: 0, failed: 0, accessClosed: 0, accessNotClosed: 0 };
 
   // Одной волной: организации нужны ради пояса, владельцы — ради языка, люди — сами
   // по себе. Язык нужен, потому что запись в журнал передач карты и причину архива
@@ -115,6 +177,9 @@ export async function sweepDueDismissals(now: Date = new Date()): Promise<Dismis
     out.archived++;
 
     // Автора у ночной записи нет: журнал передач пометит строку системной (161).
+    // Пропущенная ночь (сбой крона) не сдвигает возврат: день после ухода, а не
+    // день прогона (T3, /qa 28.09) — если журнал позже него пуст.
+    const releaseOn = releaseOnFor(p.employed_until, today);
     const released = await releaseEmployeeHoldings(
       db,
       p.organization_id,
@@ -123,8 +188,26 @@ export async function sweepDueDismissals(now: Date = new Date()): Promise<Dismis
       today,
       t(locale, "cardReturnedOnArchive"),
       tz,
+      releaseOn < today
+        ? {
+            releaseOn,
+            lateNote: tFormat(locale, "releaseDatedTodayNote", { date: formatDate(p.employed_until, tz, locale) }),
+          }
+        : undefined,
     );
     if (released.failed.length) out.notReleased++;
+
+    // Вход в фирму — в тот же момент, что и архив (решение владельца 28.09, 197).
+    // Владельца и последнего админа функция не отключит: действие увольнения
+    // отказало бы им ещё при назначении, но за две недели права могли смениться.
+    // Назначал увольнение не-админ, а цель — человек, которого он в «Команде и
+    // правах» тронуть не вправе (SEC1a, правило 149): решение записано в событии
+    // назначения. Вход не закрываем — админ увидит человека в напоминаниях.
+    const access: DismissalAccessStatus = (await accessHeldAtScheduling(db, p.organization_id, p.id))
+      ? "held"
+      : await closeDismissalAccess(db, p.id, null);
+    if (access === "closed") out.accessClosed++;
+    else if (accessLeftOpen(access)) out.accessNotClosed++;
 
     const { error: auditError } = await db.from("audit_log").insert(
       buildAuditEvent({
@@ -133,7 +216,7 @@ export async function sweepDueDismissals(now: Date = new Date()): Promise<Dismis
         entityType: "employee",
         entityId: p.id,
         action: "archived",
-        payload: { auto: true, employed_until: p.employed_until, termination_type: p.termination_type, released },
+        payload: { auto: true, employed_until: p.employed_until, termination_type: p.termination_type, released, access },
       }),
     );
     if (auditError) console.error("[dismissal-sweep] audit failed:", auditError.message);

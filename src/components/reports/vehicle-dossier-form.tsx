@@ -20,10 +20,17 @@ import { Input, Label, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ATTACH_DESC_KEY, summaryLine } from "@/lib/reports/vehicle/summary-line";
 import { canDownload, defaultSections, dossierQuery, PERIOD_ISSUE_KEY, periodIssue } from "@/lib/reports/vehicle/dossier-query";
-import type { AttachmentLevel, VehicleSectionId } from "@/lib/reports/vehicle/params";
+import type { AttachmentLevel, VehicleDossierRights, VehicleSectionId } from "@/lib/reports/vehicle/params";
 import type { ReportVehicleOption } from "@/lib/reports/vehicle/vehicles-server";
 
-type SectionOption = { id: VehicleSectionId; titleKey: string; descKey: string; internal: boolean; personal: boolean };
+type SectionOption = {
+  id: VehicleSectionId;
+  titleKey: string;
+  descKey: string;
+  internal: boolean;
+  personal: boolean;
+  needs?: keyof VehicleDossierRights;
+};
 
 /** Сегменты — нативные радио в fieldset: группа, стрелки и чтение экранным диктором из коробки. */
 function Segmented<T extends string>({
@@ -64,6 +71,18 @@ function Segmented<T extends string>({
   );
 }
 
+/**
+ * Права для формы: локации выбранной машины; машина не выбрана — есть ли право
+ * хоть где-то (раздел не прячем заранее). Нет строки локации — прав нет.
+ */
+export function dossierRightsFor(
+  rightsByOrg: Record<string, VehicleDossierRights>,
+  orgId: string | null,
+): VehicleDossierRights {
+  if (orgId) return rightsByOrg[orgId] ?? { incidents: false };
+  return { incidents: Object.values(rightsByOrg).some((r) => r.incidents) };
+}
+
 export function VehicleDossierForm({
   title,
   vehicles,
@@ -72,6 +91,7 @@ export function VehicleDossierForm({
   sections,
   languages,
   timezone,
+  rightsByOrg,
 }: {
   title: string;
   vehicles: ReportVehicleOption[];
@@ -81,6 +101,12 @@ export function VehicleDossierForm({
   sections: readonly SectionOption[];
   languages: { value: string; label: string }[];
   timezone: string | null;
+  /**
+   * Права по локациям (id → права). Берутся права локации выбранной машины — той
+   * же, что спросит выгрузка (R5, /qa 28.09). Раздел без права (ДТП и штрафы) виден,
+   * но выключен с пояснением — человек знает, что он есть и кого попросить.
+   */
+  rightsByOrg: Record<string, VehicleDossierRights>;
 }) {
   const { t, tError, locale } = useI18n();
   const fmt = (key: string, params: Record<string, string | number>) => interpolate(t(key), params);
@@ -102,12 +128,15 @@ export function VehicleDossierForm({
 
   const today = localToday();
   const selected = vehicles.find((v) => v.id === vehicleId) ?? null;
+  const rights = dossierRightsFor(rightsByOrg, selected?.organizationId ?? null);
   const issue = periodIssue(periodMode, from, to, today);
   const dateInvalid = issue === "conflict" || issue === "future";
   const downloadable = canDownload(vehicleId, issue);
   // Дата из поля — календарный день без часов: форматируем в UTC, иначе пояс сдвинул бы её на сутки.
   const shownDate = (d: string) => (d ? formatDate(`${d}T00:00:00Z`, "UTC", locale) : null);
-  const allChecked = sections.every((s) => checked.has(s.id));
+  const blocked = (s: SectionOption) => Boolean(s.needs && !rights[s.needs]);
+  const available = sections.filter((s) => !blocked(s));
+  const allChecked = available.every((s) => checked.has(s.id));
 
   const filtered = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -149,7 +178,7 @@ export function VehicleDossierForm({
     setBuilding(true);
     setError(null);
     const qs = dossierQuery(
-      { vehicleId, periodMode, from, to, locale: docLocale, format, attachments, names, sections: [...checked] },
+      { vehicleId, periodMode, from, to, locale: docLocale, format, attachments, names, sections: [...checked].filter((id) => available.some((s) => s.id === id)) },
       sections,
     );
     try {
@@ -355,7 +384,7 @@ export function VehicleDossierForm({
             </h2>
             <button
               type="button"
-              onClick={() => setChecked(allChecked ? new Set() : new Set(sections.map((s) => s.id)))}
+              onClick={() => setChecked(allChecked ? new Set() : new Set(available.map((s) => s.id)))}
               className="-mr-2 min-h-11 rounded-xl px-2 text-sm font-medium text-accent hover:bg-muted"
             >
               {allChecked ? t("rptSelectNone") : t("rptSelectAll")}
@@ -381,10 +410,18 @@ export function VehicleDossierForm({
               </span>
             </div>
             {sections.map((s) => (
-              <label key={s.id} className="flex min-h-11 cursor-pointer items-start gap-3 px-3 py-3 hover:bg-muted/50 has-focus-visible:bg-muted">
+              <label
+                key={s.id}
+                className={
+                  blocked(s)
+                    ? "flex min-h-11 cursor-not-allowed items-start gap-3 px-3 py-3 opacity-60"
+                    : "flex min-h-11 cursor-pointer items-start gap-3 px-3 py-3 hover:bg-muted/50 has-focus-visible:bg-muted"
+                }
+              >
                 <input
                   type="checkbox"
-                  checked={checked.has(s.id)}
+                  checked={!blocked(s) && checked.has(s.id)}
+                  disabled={blocked(s)}
                   onChange={() => toggle(s.id)}
                   className="mt-0.5 size-5 shrink-0 rounded accent-blue-600"
                   aria-describedby={`rpt-sec-${s.id}-desc`}
@@ -401,6 +438,7 @@ export function VehicleDossierForm({
                   </span>
                   <span id={`rpt-sec-${s.id}-desc`} className="mt-0.5 block text-xs text-muted-foreground">
                     {t(s.descKey)}
+                    {blocked(s) && <span className="mt-0.5 block font-medium text-foreground">{t("rptSecNeedsIncidents")}</span>}
                   </span>
                 </span>
               </label>

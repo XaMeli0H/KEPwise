@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readEntityEvents } from "@/lib/audit/entity-events";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { getSignedUrls } from "@/lib/storage/client";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { setFineCharge } from "@/lib/actions/fines";
-import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { incidentsFileUrls, incidentsLookup } from "@/lib/incidents/lookup-server";
 import { fineStatus } from "@/lib/incidents/fine-status";
 import { fineDeadlines } from "@/lib/incidents/fine-deadlines";
 import { FINE_KIND_KEY, FINE_STATUS_KEY } from "@/lib/incidents/fine-labels";
@@ -108,24 +107,21 @@ export default async function FinePage({
       .order("created_at")
       .range(0, 199),
     incidentsLookup(session),
-    // `audit_log` — растущая таблица; последние полсотни событий одного штрафа
-    // это и вся его история, а границу ставим явно.
-    supabase
-      .from("audit_log")
-      .select("id, action, created_at, payload")
-      .eq("organization_id", orgId)
-      .eq("entity_type", "fine")
-      .eq("entity_id", id)
-      .order("created_at", { ascending: false })
-      .range(0, 49),
+    // Последние полсотни событий одного штрафа — это и вся его история. Через
+    // функцию базы (197): сам `audit_log` с 28.09 читают только админы.
+    readEntityEvents(supabase, orgId, { entityType: "fine", entityId: id }, 50),
   ]);
 
   if (!fineRes.data) notFound();
   const fine = fineRes.data as unknown as FineRow;
   const files = (filesRes.data as FileRow[] | null) ?? [];
   const events = (eventsRes.data as EventRow[] | null) ?? [];
-  const fileUrls = await getSignedUrls(
-    STORAGE_BUCKETS.documents,
+  // Служебным ключом после гарда (M6, 27.09): после переезда машины файлы штрафа
+  // остаются под префиксом старого депо, и пользовательская подпись ссылки не давала.
+  const fileUrls = await incidentsFileUrls(
+    session,
+    "fines",
+    fine.id,
     files.map((f) => f.file_path),
   );
 
@@ -294,7 +290,7 @@ export default async function FinePage({
         )}
       </section>
 
-      <FineFiles fineId={fine.id} files={files} urls={fileUrls} locale={locale} canEdit={editable} />
+      <FineFiles orgId={orgId} fineId={fine.id} files={files} urls={fileUrls} locale={locale} canEdit={editable} />
 
       {/* Правка свёрнута: карточку открывают, чтобы посмотреть штраф, а не
           переписывать его. Развернул — та же форма, что и при заведении. */}

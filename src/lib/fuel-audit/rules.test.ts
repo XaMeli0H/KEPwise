@@ -614,6 +614,10 @@ describe("A10 — нет договорной цены", () => {
     expect(only(runRules(ctx(), S), "A10")).toEqual([]);
   });
 
+  it("строку подтвердил счёт — сумму назвал документ, «нет цены» не выпадает (ночной аудит 27.09)", () => {
+    expect(only(runRules(ctx({ transactions: [tx({ priceId: null, docPriced: true })] }), S), "A10")).toEqual([]);
+  });
+
   it("цены нет у двух строк — две находки, по строке на каждую", () => {
     const out = only(
       runRules(

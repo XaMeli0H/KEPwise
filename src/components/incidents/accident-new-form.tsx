@@ -122,6 +122,8 @@ export function AccidentNewForm({
           type="datetime-local"
           value={occurredAt}
           onChange={(e) => setPicked(e.target.value)}
+          // Будущее — опечатка (M3, 27.09); сервер откажет тем же правилом.
+          max={nowDefault || undefined}
           required
         />
       </div>

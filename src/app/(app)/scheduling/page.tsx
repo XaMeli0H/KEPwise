@@ -20,6 +20,7 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
 import { vacationBase } from "@/lib/personnel/internship";
 import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { weekWorkdays } from "@/lib/scheduling/week-workdays";
 import { holidayLabels, holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 
 function pad(n: number): string {
@@ -39,15 +40,22 @@ export default async function SchedulingPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "scheduling")) {
-    redirect(homePath(session));
-  }
   const sp = await searchParams;
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
   const showAddLeave = canEdit && sp.add === "1";
+  const canSeeCalendar = isAdmin(session) || hasModuleAccess(session, "scheduling");
+  // Экран «Добавить отсутствие» открыт и кадровику без планирования (ночной
+  // аудит 27.09, S1-M3): запись отпуска ему разрешают и действие (addLeave:
+  // scheduling|hr edit), и RLS таблицы leaves, а остаток отпуска живёт в его же
+  // карточке сотрудника. Раньше пункт меню вёл сюда, и страница молча уводила
+  // на главную. Сам календарь по-прежнему только для права «Планирование».
+  if (!canSeeCalendar && !showAddLeave) {
+    redirect(homePath(session));
+  }
   const filterEmp = sp.emp ?? "";
   // Из карточки сотрудника («⋯ → Добавить отсутствие») после записи возвращаемся в неё.
-  const returnTo = safeNextPath(sp.back, "/scheduling");
+  // Без календаря возвращаться в /scheduling некуда — только к сотрудникам.
+  const returnTo = safeNextPath(sp.back, canSeeCalendar ? "/scheduling" : "/employees");
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -150,12 +158,11 @@ export default async function SchedulingPage({
   // Monday of the current calendar week, so "this/next week" mean Mon–Sun.
   const monday = addDays(today, -(((today.getUTCDay() + 6) % 7)));
 
-  // Per-employee absence days within the Mon–Sun week (so each person shows how
-  // many days they'll be off that week).
+  // Сколько РАБОЧИХ дней недели человек отсутствует — по правилам отпуска фирмы
+  // (пн–пт или пн–сб, без праздников земли), а не по семи календарным (OPS L17).
   function weekPeople(from: Date): { id: string; name: string; days: number }[] {
     const counts = new Map<string, number>();
-    for (let i = 0; i < 7; i++) {
-      const d = iso(addDays(from, i));
+    for (const d of weekWorkdays(iso(from), vacationWeek, holidayMap)) {
       for (const id of absentEmployeesInRange(absences, d, d)) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }

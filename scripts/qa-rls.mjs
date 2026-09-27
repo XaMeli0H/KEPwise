@@ -97,6 +97,50 @@ for (const table of checked) {
   if (visible > 0) problems.push(`${table}: анонимному видно ${visible} строк`);
 }
 
+// 3. Второй фактор держит и база (197, SEC2). Тот же сотрудник в трёх
+// состояниях, каждое — в своей транзакции с откатом (фактор ставим и снимаем
+// прямо в auth.mfa_factors, в базе ничего не остаётся):
+//   а) фактора нет, сессия aal1 — видит своё (контроль: иначе проверка пустая);
+//   б) фактор подтверждён, сессия aal1 (пароль без кода) — ноль строк везде,
+//      включая Storage и ответ корневого хелпера;
+//   в) фактор подтверждён, сессия aal2 — видит ровно то же, что в (а).
+const probe = [...checked.map((t) => `select '${t}' as t, count(*) as n from public.${t}`),
+  "select 'storage.objects', count(*) from storage.objects",
+  "select 'member_org_ids()', count(*) from public.member_org_ids()"].join("\nunion all\n");
+const asSession = (factor, aal) => {
+  const out = psql(`begin;
+    delete from auth.mfa_factors where user_id = '${userId}';
+    ${factor ? `insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+      values (gen_random_uuid(), '${userId}', 'qa-rls', 'totp', 'verified', now(), now(), 'QA');` : ""}
+    set local role authenticated;
+    set local request.jwt.claims to '{"sub":"${userId}","role":"authenticated","aal":"${aal}"}';
+    ${probe};
+    rollback;`);
+  return new Map(out.split("\n").filter((l) => l.includes("|")).map((l) => { const [t, n] = l.split("|"); return [t, Number(n)]; }));
+};
+const noFactor = asSession(false, "aal1");
+const pending = asSession(true, "aal1");
+const verified = asSession(true, "aal2");
+const seen = [...noFactor.values()].reduce((a, b) => a + b, 0);
+if (seen === 0) problems.push("2FA: сотрудник без фактора не видит ни строки — проверке не на чем стоять (сид?)");
+// Намеренные исключения 197: до ввода кода человек видит только СВОИ строки этих
+// таблиц (присутствие «я онлайн» пишется и на экране кода). Чужих строк быть не может —
+// это проверяем отдельно: на aal1 видно не больше, чем его собственных.
+const OWN_ONLY_AT_AAL1 = new Map([["presence", "user_id"]]);
+const ownCount = (t, col) => Number(psql(`select count(*) from public.${t} where ${col} = '${userId}';`).trim() || 0);
+for (const [t, n] of pending) {
+  if (OWN_ONLY_AT_AAL1.has(t)) {
+    const own = ownCount(t, OWN_ONLY_AT_AAL1.get(t));
+    if (n > own) problems.push(`2FA: ${t} — на aal1 при включённом факторе видно ${n} строк, своих только ${own}`);
+    continue;
+  }
+  if (n > 0) problems.push(`2FA: ${t} — на aal1 при включённом факторе видно ${n} строк (ждали 0)`);
+}
+for (const [t, n] of noFactor) {
+  if (verified.get(t) !== n) problems.push(`2FA: ${t} — на aal2 видно ${verified.get(t)}, без фактора ${n}; должно совпасть`);
+}
+console.log(`2FA в базе: без фактора видно ${seen} строк; aal1 с фактором — ${[...pending.values()].reduce((a, b) => a + b, 0)}; aal2 — ${[...verified.values()].reduce((a, b) => a + b, 0)}`);
+
 const byCompany = checked.filter((t) => tenantColumns.get(t) === "company_id").length;
 console.log(`Проверено таблиц с привязкой к арендатору: ${checked.length} (из них только к компании: ${byCompany})`);
 if (problems.length) {

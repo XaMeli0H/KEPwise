@@ -45,6 +45,7 @@ export default async function NewFinePage() {
         </div>
       ) : (
       <FineForm
+        orgId={session.organization.id}
         vehicles={lookup.vehicles.map((v) => ({
           id: v.id,
           label: [v.plate_number, v.fleet_number].filter(Boolean).join(" · "),

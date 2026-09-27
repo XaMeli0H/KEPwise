@@ -12,35 +12,82 @@ import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./acti
 // page it renders share ONE session lookup instead of querying Supabase twice.
 /** Организация + её подписка одним запросом (см. блок биллинга ниже). */
 const ORG_WITH_SUB = "*, subscriptions(*)";
+/** Строки компании и её депо для переключателя локаций. */
+const DEPOT_COLS = "id, name, parent_id, location_name, federal_state";
+type DepotRow = {
+  id: string; name: string; parent_id: string | null; location_name: string | null; federal_state: string | null;
+};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Второй фактор включён, а код в этой сессии не введён (aal1). Решение владельца
+ * 28.09: у кого аутентификатор есть — без кода в приложение не пускаем; у кого
+ * нет — 2FA остаётся рекомендацией (20.09), им это правило ничего не меняет.
+ */
+export function secondFactorPending(currentLevel: string | null | undefined, hasVerifiedFactor: boolean): boolean {
+  return hasVerifiedFactor && currentLevel !== "aal2";
+}
+
+type AuthState = { userId: string | null; email: string; pending: boolean };
+
+// Кто вошёл и введён ли второй фактор — один раз на запрос (React cache):
+// getSessionContext, оболочка и /login спрашивают одно и то же.
+const readAuthState = cache(async (): Promise<AuthState> => {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  // Обычный путь — сетевой getUser(): сервер авторизации знает об отзыве
+  // доступа мгновенно (уволенный, отключённый провайдер), JWT — нет.
+  // Запасной путь — только когда сервер авторизации НЕ ОТВЕТИЛ (500 под
+  // нагрузкой, сеть), а кука с сессией есть: подпись проверяется локально
+  // (getClaims; с ES256 без сети), и человек продолжает работать — PostgREST
+  // проверяет JWT сам. Окно отзыва при этом ограничено сроком токена (час)
+  // и длится ровно столько, сколько лежит сервер авторизации. Ответ «сессии
+  // нет» (AuthSessionMissingError, невалидный refresh token) запасной путь
+  // не открывает — это честный выход на /login.
+  let userId = user?.id ?? null;
+  let email = user?.email ?? "";
+  if (!userId && userError && !isAuthSessionMissingError(userError)) {
+    const { data: verified } = await supabase.auth.getClaims();
+    const sub = verified?.claims?.sub;
+    if (typeof sub === "string" && sub) {
+      userId = sub;
+      email = typeof verified?.claims?.email === "string" ? verified.claims.email : "";
+    }
+  }
+  if (!userId) return { userId: null, email: "", pending: false };
+
+  // Уровень сессии — из JWT в куке, без сети. Факторы — из свежего ответа
+  // getUser (включил 2FA на другом устройстве — действует сразу); в запасном
+  // пути без сервера авторизации — из сессии в куке (aal.nextLevel).
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const hasFactor = user
+    ? (user.factors ?? []).some((f) => f.status === "verified")
+    : aal?.nextLevel === "aal2";
+  return { userId, email, pending: secondFactorPending(aal?.currentLevel ?? null, hasFactor) };
+});
+
+/**
+ * Вошёл по паролю, а код 2FA не ввёл. Такому `getSessionContext` отдаёт null —
+ * страницы, действия и выгрузки отказывают как без входа, — а /login и оболочка
+ * ведут его на /login/2fa, а не на форму пароля.
+ */
+export async function isSecondFactorPending(): Promise<boolean> {
+  return (await readAuthState()).pending;
+}
 
 export const getSessionContext = cache(
   async (): Promise<SessionContext | null> => {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: userError,
-    } = await supabase.auth.getUser();
+    const { userId, email: userEmail, pending } = await readAuthState();
+    // 2FA у человека включена, а код в этой сессии не введён: ни страниц, ни
+    // server actions, ни выгрузок (до 28.09 гейт стоял только в оболочке, и
+    // действие, вызванное напрямую, проходило на aal1).
+    if (!userId || pending) return null;
 
-    // Обычный путь — сетевой getUser(): сервер авторизации знает об отзыве
-    // доступа мгновенно (уволенный, отключённый провайдер), JWT — нет.
-    // Запасной путь — только когда сервер авторизации НЕ ОТВЕТИЛ (500 под
-    // нагрузкой, сеть), а кука с сессией есть: подпись проверяется локально
-    // (getClaims; с ES256 без сети), и человек продолжает работать — PostgREST
-    // проверяет JWT сам. Окно отзыва при этом ограничено сроком токена (час)
-    // и длится ровно столько, сколько лежит сервер авторизации. Ответ «сессии
-    // нет» (AuthSessionMissingError, невалидный refresh token) запасной путь
-    // не открывает — это честный выход на /login.
-    let userId = user?.id ?? null;
-    let userEmail = user?.email ?? "";
-    if (!userId && userError && !isAuthSessionMissingError(userError)) {
-      const { data: verified } = await supabase.auth.getClaims();
-      const sub = verified?.claims?.sub;
-      if (typeof sub === "string" && sub) {
-        userId = sub;
-        userEmail = typeof verified?.claims?.email === "string" ? verified.claims.email : "";
-      }
-    }
-    if (!userId) return null;
 
     // profile / membership / platform-admin — все зависят только от userId.
     // Членств может быть несколько (депо, 127): читаем все активные в
@@ -115,13 +162,33 @@ export const getSessionContext = cache(
     // Головная организация активного депо: подписка, AVV и доступ провайдера
     // живут на ней. Для головной — она сама.
     let head: WithSub | null = null;
+    // Строки компании и её депо. Раньше это была третья ступень ПОСЛЕ
+    // организации и головной (ночной аудит 27.09, L8), а сборку сессии платит
+    // каждая страница и каждое сохранение. Теперь список читается в одной волне
+    // с организацией — в расчёте на то, что она сама головная (обычный случай);
+    // если она депо, список компании идёт в одной волне с головной.
+    let depotRows: DepotRow[] | null = null;
+    const orgById = (id: string) => supabase.from("organizations").select(ORG_WITH_SUB).eq("id", id).maybeSingle();
+    // Идентификатор уходит в строку фильтра `or`: из куки — только настоящий uuid.
+    const companyRows = async (id: string): Promise<DepotRow[] | null> =>
+      UUID_RE.test(id)
+        ? (((await supabase.from("organizations").select(DEPOT_COLS).or(`id.eq.${id},parent_id.eq.${id}`)).data ??
+            null) as DepotRow[] | null)
+        : null;
+    /** Головная организация и строки компании для найденной организации. */
+    const headAndRows = async (
+      data: WithSub,
+      speculative: DepotRow[] | null,
+    ): Promise<[WithSub | null, DepotRow[] | null]> => {
+      if (!data.parent_id) return [data, speculative];
+      const [h, rows] = await Promise.all([orgById(data.parent_id), companyRows(data.parent_id)]);
+      return [h.data as WithSub | null, rows];
+    };
     if (isPlatformAdmin) {
       if (cookieOrg) {
-        const { data } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", cookieOrg).maybeSingle();
+        const [{ data }, speculative] = await Promise.all([orgById(cookieOrg), companyRows(cookieOrg)]);
         if (data) {
-          head = data.parent_id
-            ? (await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", data.parent_id).maybeSingle()).data
-            : data;
+          [head, depotRows] = await headAndRows(data as WithSub, speculative);
           // Клиент вправе отозвать доступ в любой момент, а кука активной орг живёт
           // 30 дней. Без этой проверки оператор, вошедший ДО отключения, продолжал
           // бы открывать страницы клиента — обещание «выключил и всё» не работало.
@@ -135,13 +202,11 @@ export const getSessionContext = cache(
         }
       }
     } else if (activeOrgId) {
-      const { data, error: orgErr } = await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", activeOrgId).maybeSingle();
+      const [{ data, error: orgErr }, speculative] = await Promise.all([orgById(activeOrgId), companyRows(activeOrgId)]);
       // Та же причина, что выше: упавший запрос организации — сбой, а не «нет доступа».
       if (orgErr) throw new Error(`session_unavailable: ${orgErr.message}`);
-      organization = data;
-      head = data?.parent_id
-        ? (await supabase.from("organizations").select(ORG_WITH_SUB).eq("id", data.parent_id).maybeSingle()).data
-        : data;
+      organization = data as WithSub | null;
+      if (data) [head, depotRows] = await headAndRows(data as WithSub, speculative);
     }
     // Членство релевантно только для своей орг; в чужой (для платформенного админа) — null.
     const effectiveMembership = memberships.find((m) => m.organization_id === activeOrgId) ?? null;
@@ -163,13 +228,8 @@ export const getSessionContext = cache(
         federal_state: head.federal_state ?? null,
       };
       const companyId = companyIdOf(organization);
-      const { data: orgRows } = await supabase
-        .from("organizations")
-        .select("id, name, parent_id, location_name, federal_state")
-        .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
-      const rows = (orgRows ?? []) as {
-        id: string; name: string; parent_id: string | null; location_name: string | null; federal_state: string | null;
-      }[];
+      // Прочитаны в одной волне с организацией/головной (см. выше).
+      const rows = depotRows ?? [];
       depots = effectiveMembership
         ? depotsFor(rows, memberships, companyId)
         : depotsFor(rows, rows.map((r) => ({ organization_id: r.id, created_at: "" })), companyId);

@@ -106,6 +106,28 @@ export function InvoiceForm({
     });
   };
 
+  // Итог из загруженного PDF — только для чтения (ночной аудит 27.09): сервер правку
+  // откажет (`fuelInvoiceSaveIsDoc`), а форма с «Сохранить» обещала бы обратное.
+  // Предсказуемый отказ лучше отказа после нажатия — как у «Убрать» ниже.
+  const fromDoc = invoice?.source === "invoice_pdf";
+  if (fromDoc) {
+    return (
+      <div className="mt-3 space-y-2 border-t border-border pt-3">
+        <dl className="grid grid-cols-2 gap-2">
+          <div>
+            <dt className="text-xs text-muted-foreground">{t("fuelInvoiceNet")}</dt>
+            <dd className="text-sm font-medium tabular-nums">{net || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">{t("fuelInvoiceGross")}</dt>
+            <dd className="text-sm font-medium tabular-nums">{gross || "—"}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-muted-foreground">{t("fuelInvoiceSaveIsDoc")}</p>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="mt-3 space-y-3 border-t border-border pt-3">
       <div className="grid grid-cols-2 gap-2">

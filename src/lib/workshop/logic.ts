@@ -69,3 +69,60 @@ export function stockValue(
 export function modelKey(m: CompatibleModel): string {
   return `${m.make}|${m.model}`.toLowerCase();
 }
+
+/**
+ * Состояние UVV-проверки оборудования (M4, 27.09).
+ *
+ * Проверка с «Mängel» — это НЕ пройденная проверка. До 27.09 любая последняя
+ * запись двигала срок следующей и печатала «UVV пройден»: подъёмник с найденным
+ * дефектом выглядел исправным ещё год, а напоминание замолкало. Теперь:
+ * - срок следующей считается от последней ПРОЙДЕННОЙ проверки;
+ * - последняя запись с замечаниями = открытый дефект: жёлтое предупреждение,
+ *   которое держится, пока не будет записана пройденная проверка;
+ * - просроченный срок важнее дефекта (красное);
+ * - пройденной проверки нет — срок от первой записи журнала или дня заведения
+ *   (T4, 27.09), иначе просрочка была недостижима.
+ *
+ * `checks` — журнал одной единицы, новые сверху (порядок запроса).
+ */
+export type UvvState = {
+  kind: "none" | "first_due" | "defect_open" | "overdue" | "due_soon" | "ok";
+  /** Последняя пройденная проверка. */
+  lastPassedOn: string | null;
+  /** Дата последней проверки с замечаниями, если после неё не было пройденной. */
+  defectOn: string | null;
+  /** Срок следующей проверки — от последней пройденной. */
+  nextCheckOn: string | null;
+};
+
+export const UVV_WARN_DAYS = 30;
+
+export function uvvState(
+  checks: { checked_on: string; result: string }[],
+  intervalMonths: number | null,
+  today: string,
+  /**
+   * С какого дня единица в работе (дата заведения в поясе фирмы). Нужна, когда
+   * пройденной проверки ещё нет (T4, 27.09): иначе срока не было вовсе, и подъёмник
+   * без единой пройденной проверки оставался «нужна первая проверка» годами —
+   * просрочка была недостижима, «просрочено важнее дефекта» не срабатывало никогда.
+   */
+  sinceOn: string | null = null,
+): UvvState {
+  const passed = checks.find((c) => c.result === "passed") ?? null;
+  const latest = checks[0] ?? null;
+  const lastPassedOn = passed?.checked_on ?? null;
+  const defectOn = latest && latest.result !== "passed" ? latest.checked_on : null;
+  // Пройденной нет — срок первой считаем от САМОЙ РАННЕЙ записи журнала (проверку
+  // провели, но с замечаниями), а без записей — от дня заведения единицы.
+  const firstCheckOn = checks.length ? checks[checks.length - 1].checked_on : null;
+  const base = lastPassedOn ?? firstCheckOn ?? sinceOn;
+  const nextCheckOn = nextCheckDate(base, intervalMonths);
+  if (!intervalMonths) return { kind: "none", lastPassedOn, defectOn, nextCheckOn: null };
+  // Просрочено важнее дефекта и важнее «первой проверки».
+  if (nextCheckOn && nextCheckOn < today) return { kind: "overdue", lastPassedOn, defectOn, nextCheckOn };
+  if (defectOn) return { kind: "defect_open", lastPassedOn, defectOn, nextCheckOn };
+  if (!lastPassedOn || !nextCheckOn) return { kind: "first_due", lastPassedOn, defectOn, nextCheckOn };
+  if (daysUntil(nextCheckOn, today) <= UVV_WARN_DAYS) return { kind: "due_soon", lastPassedOn, defectOn, nextCheckOn };
+  return { kind: "ok", lastPassedOn, defectOn, nextCheckOn };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyIdOf, depotLabel, depotsFor, resolveActiveOrg } from "./active-org";
+import { companyIdOf, depotLabel, depotsFor, entryOrgInCompany, resolveActiveOrg } from "./active-org";
 
 const m = (org: string, at: string) => ({ organization_id: org, created_at: at });
 const HEAD = { id: "head", name: "GLS Pilot", parent_id: null };
@@ -63,5 +63,37 @@ describe("depotLabel — имя основной локации (133)", () => {
   });
   it("дочерняя локация всегда под своим именем", () => {
     expect(depotLabel({ name: "Depot Süd", isHead: false }, "Основная")).toBe("Depot Süd");
+  });
+});
+
+describe("entryOrgInCompany — куда входить при смене фирмы (H1, 27.09)", () => {
+  // Фирма A — основная локация; фирма B — только локация «Depot Süd».
+  const B_HEAD = { id: "b-head", name: "B GmbH", parent_id: null };
+  const B_SUED = { id: "b-sued", name: "Depot Süd", parent_id: "b-head" };
+  const B_NORD = { id: "b-nord", name: "Depot Nord", parent_id: "b-head" };
+  const orgs = [HEAD, OTHER, B_HEAD, B_SUED, B_NORD];
+
+  it("членства [A-основная, B-локация]: входим в локацию B, и cookie её принимает", () => {
+    const memberships = [m("head", "2026-01-01"), m("b-sued", "2026-03-01")];
+    const target = entryOrgInCompany(orgs, memberships, "b-head");
+    expect(target).toBe("b-sued");
+    // Ровно то, что сессия потом прочтёт из cookie: не откат в фирму A.
+    expect(resolveActiveOrg(memberships, target)).toBe("b-sued");
+    // А вот id головной B cookie отбрасывала — это и был баг.
+    expect(resolveActiveOrg(memberships, "b-head")).toBe("head");
+    // В шапке после смены — локации фирмы B, куда человек может войти.
+    expect(depotsFor(orgs, memberships, "b-head").map((d) => d.id)).toEqual(["b-sued"]);
+  });
+
+  it("есть членство в основной локации — входим в неё", () => {
+    expect(entryOrgInCompany(orgs, [m("b-sued", "2026-01-01"), m("b-head", "2026-05-01")], "b-head")).toBe("b-head");
+  });
+
+  it("несколько локаций без основной — первая по названию, как в списке", () => {
+    expect(entryOrgInCompany(orgs, [m("b-sued", "2026-01-01"), m("b-nord", "2026-05-01")], "b-head")).toBe("b-nord");
+  });
+
+  it("нет членства в фирме — null, а не чужая локация", () => {
+    expect(entryOrgInCompany(orgs, [m("head", "2026-01-01")], "b-head")).toBeNull();
   });
 });

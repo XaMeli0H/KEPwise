@@ -28,7 +28,7 @@ export interface ConnectHost {
     deviceLimit: number;
     userLimit: number;
   }): Promise<HostRoom>;
-  updateRoom(roomId: number, patch: { kepwiseOrgId?: string | null }): Promise<HostRoom>;
+  updateRoom(roomId: number, patch: { kepwiseOrgId?: string | null; name?: string }): Promise<HostRoom>;
   issueKey(roomId: number, name: string): Promise<{ id: number | string; key: string }>;
   revokeKey(roomId: number, keyId: number | string): Promise<void>;
 }
@@ -55,6 +55,8 @@ export interface ConnectResult {
   room: HostRoom;
   roomCreated: boolean;
   keyIssued: boolean;
+  /** Прежнее имя комнаты, если подключение её переименовало (U2) — в журнал, чтобы «Отвязать» вернуло. */
+  renamedFrom: string | null;
 }
 
 /** Комната этой фирмы среди всех: по атрибуту `kepwiseOrgId`, иначе по сохранённому id. */
@@ -91,6 +93,52 @@ export function assertLinkedBothWays(room: Pick<HostRoom, "id" | "kepwiseOrgId">
   }
 }
 
+/**
+ * Имя комнаты = имя фирмы, к которой она подключена (решение владельца 28.09):
+ * в кабинете и в журнале Telematic комната читается по фирме, а не «#5 Test».
+ * Новое имя, если комнату надо переименовать; null — уже совпадает или имени
+ * у фирмы нет (пустым именем комнату не затираем).
+ */
+export function roomNamePatch(room: Pick<HostRoom, "name">, orgName: string): string | null {
+  const want = orgName.trim();
+  if (!want) return null;
+  return room.name.trim() === want ? null : want;
+}
+
+/**
+ * Прежнее имя комнаты — в строке журнала платформы (U2, /qa 28.09). Привязка к не
+ * той фирме переименовывала комнату, и «Отвязать» имя не возвращал: комната пилота
+ * оставалась подписанной чужой фирмой. Журнал хранит имя независимо от фирмы и
+ * переживает отвязку; формат — `room <id> · was <JSON>`, чтобы имя с любыми
+ * символами читалось обратно без догадок.
+ */
+export function roomLogReason(roomId: number, extra: string, renamedFrom: string | null): string {
+  return `room ${roomId}${extra}${renamedFrom !== null ? ` · was ${JSON.stringify(renamedFrom)}` : ""}`;
+}
+
+/** Прежнее имя из строки журнала (`roomLogReason`); нет пометки или она битая — null. */
+export function parseRenamedFrom(reason: string | null | undefined): string | null {
+  const m = /· was ("(?:[^"\\]|\\.)*")$/.exec(reason ?? "");
+  if (!m) return null;
+  try {
+    const v = JSON.parse(m[1]);
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Какое имя вернуть комнате при «Отвязать»: прежнее, если комната всё ещё
+ * называется именем фирмы (её не переименовали руками после привязки) и прежнее
+ * имя непустое и другое. Иначе — ничего не трогаем.
+ */
+export function restoreNameOnUnlink(room: Pick<HostRoom, "name">, orgName: string, renamedFrom: string | null): string | null {
+  if (!renamedFrom || !renamedFrom.trim()) return null;
+  if (room.name.trim() !== orgName.trim()) return null;
+  return renamedFrom === room.name ? null : renamedFrom;
+}
+
 /** Имя ключа в KEPgeo — видно в списке ключей комнаты, чтобы отличать ротации. */
 export function keyName(now: Date = new Date()): string {
   return `kepwise ${now.toISOString().slice(0, 16).replace("T", " ")}`;
@@ -102,10 +150,19 @@ export async function connectRoom(host: ConnectHost, store: ConnectStore, org: C
   // связи — сшивать нельзя (`ownRoomOrThrow`).
   let room = ownRoomOrThrow(rooms, org.id, store.roomId);
   let roomCreated = false;
-  if (room && !room.kepwiseOrgId) {
+  let renamedFrom: string | null = null;
+  if (room) {
     // Комната пилота, заведённая руками до этого экрана: дописываем связку,
-    // чтобы обе стороны могли проверить друг друга (спек, решение 4).
-    room = await host.updateRoom(room.id, { kepwiseOrgId: org.id });
+    // чтобы обе стороны могли проверить друг друга (спек, решение 4). Имя —
+    // имя фирмы (28.09); обе правки — одним PUT.
+    const patch: { kepwiseOrgId?: string; name?: string } = {};
+    if (!room.kepwiseOrgId) patch.kepwiseOrgId = org.id;
+    const name = roomNamePatch(room, org.name);
+    if (name) {
+      patch.name = name;
+      renamedFrom = room.name;
+    }
+    if (patch.kepwiseOrgId !== undefined || patch.name !== undefined) room = await host.updateRoom(room.id, patch);
   }
   if (!room) {
     room = await host.createRoom({
@@ -136,7 +193,7 @@ export async function connectRoom(host: ConnectHost, store: ConnectStore, org: C
     }
     keyIssued = true;
   }
-  return { room, roomCreated, keyIssued };
+  return { room, roomCreated, keyIssued, renamedFrom };
 }
 
 export interface RotateResult {

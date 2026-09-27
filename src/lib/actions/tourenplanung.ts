@@ -94,7 +94,8 @@ export async function setPlanEntries(input: {
   // законно захватывает день ухода, и человека надо поставить на те дни, когда он
   // ещё работает. А вот если не осталось ни одного — это ошибка, и человек должен
   // её увидеть, иначе нажатие «Поставить» молча не сделает ничего.
-  const dates = asked.filter((d) => !isGone(asBoardEmployee, d) && !notStarted(asBoardEmployee, d));
+  const tz = session.organization!.timezone;
+  const dates = asked.filter((d) => !isGone(asBoardEmployee, d, tz) && !notStarted(asBoardEmployee, d));
   if (!dates.length) throw new ActionError("errNotWorkingThen");
   if (input.kind === "intern") {
     if (!input.withEmployeeId || input.withEmployeeId === input.employeeId) throw new ActionError("error");

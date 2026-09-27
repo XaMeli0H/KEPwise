@@ -19,6 +19,7 @@ import { buildGroups, effectiveDriverId, groupKeyOf, type GroupMember } from "./
 import { boundWithin, type GroupExportStat, type GroupExportVehicle } from "./groups-export-rows";
 import { localToUtcIso } from "./normalize";
 import { addDays, type Period } from "./period";
+import { mergeRefuels, vehicleRefuelsElsewhere } from "./company-fuel";
 import { toNum } from "./recompute-diff";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
 
@@ -97,7 +98,7 @@ export async function loadGroupsExport(
   const periodToAt = localToUtcIso(`${addDays(period.to, 1)}T00:00`, tz);
 
   // Волной, а не ступенями: запросы друг от друга не зависят.
-  const [vehiclesRes, pointsRes, txRes, assignmentsRes, settingsRow, doubtRes] = await Promise.all([
+  const [vehiclesRes, pointsRes, txRes, assignmentsRes, settingsRow, doubtRes, elsewhere] = await Promise.all([
     readAll<VehicleRow>((from, to) =>
       db
         .from("vehicles")
@@ -159,6 +160,9 @@ export async function loadGroupsExport(
         .order("id")
         .range(from, to),
     ),
+    // Заправки машин этой локации из выписок фирмы в других локациях (201) — как у экрана
+    // «Аналитика»: файл и экран не расходятся в медиане. Только чужие локации — без двойного счёта.
+    vehicleRefuelsElsewhere(db, orgId, fromAt, toAt),
   ]);
   failed("vehicles", vehiclesRes.error);
   failed("odometer", pointsRes.error);
@@ -177,7 +181,7 @@ export async function loadGroupsExport(
     pointsByVehicle.set(p.vehicle_id, list);
   }
   const rowsByVehicle = new Map<string, FuelRow[]>();
-  for (const r of txRes.data) {
+  for (const r of mergeRefuels(txRes.data, elsewhere)) {
     if (!r.vehicle_id) continue;
     const list = rowsByVehicle.get(r.vehicle_id) ?? [];
     list.push({ occurredAt: r.occurred_at, liters: toNum(r.liters), product: r.product });

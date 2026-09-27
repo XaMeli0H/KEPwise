@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_FORWARD_JUMP_KM, computeOdometerUpdates, metersToKm } from "./logic";
+import { MAX_FORWARD_JUMP_KM, computeOdometerUpdates, manualClaimRefusal, metersToKm } from "./logic";
 
 const vehicles = [
   { id: "v1", currentOdometer: 50_000 },
@@ -49,5 +49,18 @@ describe("computeOdometerUpdates", () => {
 describe("metersToKm", () => {
   it("переводит метры в километры", () => {
     expect(metersToKm(123_456_000)).toBe(123_456);
+  });
+});
+
+// Аудит 27.09: отказ RLS у кулдауна ручного синка выглядел как «слишком часто».
+describe("почему ручной синк не забрал слот", () => {
+  const now = Date.parse("2026-09-27T10:00:00Z");
+  const cd = 10 * 60_000;
+  it("прошлый запуск свежее кулдауна — «слишком часто»", () => {
+    expect(manualClaimRefusal("2026-09-27T09:55:00Z", now, cd)).toBe("telemRateLimit");
+  });
+  it("прошлый запуск давно или не было — это отказ, а не кулдаун", () => {
+    expect(manualClaimRefusal("2026-09-27T09:00:00Z", now, cd)).toBe("forbidden");
+    expect(manualClaimRefusal(null, now, cd)).toBe("forbidden");
   });
 });

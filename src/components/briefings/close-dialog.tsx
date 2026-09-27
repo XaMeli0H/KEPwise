@@ -11,6 +11,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { closeBriefing, markRemainingAbsent } from "@/lib/actions/briefings";
 import { canClose } from "@/lib/briefings/rules";
+import { SignaturePad } from "@/components/fleet/signature-pad";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { BriefingCategory, BriefingDeliveryMode } from "@/types/database";
@@ -30,6 +31,13 @@ export interface CloseDialogLabels {
   reasonPlaceholder: string;
   submit: string;
   cancel: string;
+  /** Бумажный лист (DT2): «Когда прошёл инструктаж», подсказка, поля и подпись. */
+  heldTitle: string;
+  heldHint: string;
+  heldDate: string;
+  heldTime: string;
+  instructorSign: string;
+  heldRequired: string;
 }
 
 export function CloseDialog({
@@ -37,6 +45,9 @@ export function CloseDialog({
   category,
   pendingCount,
   aliveCount,
+  paperSheet = false,
+  briefingDate,
+  today,
   labels,
   onClose,
 }: {
@@ -51,6 +62,15 @@ export function CloseDialog({
    * и без этого числа кнопка предлагала закрыть то, что сервер отвергнет.
    */
   aliveCount: number;
+  /**
+   * В ведомости есть подписи на бумажном листе (DT2): закрывает её подпись
+   * проводившего, и он же ставит дату и время, когда инструктаж прошёл.
+   */
+  paperSheet?: boolean;
+  /** Дата ведомости — начальное значение даты проведения. */
+  briefingDate: string;
+  /** «Сегодня» организации — потолок даты (DT7). */
+  today: string;
   labels: CloseDialogLabels;
   onClose: () => void;
 }) {
@@ -63,6 +83,10 @@ export function CloseDialog({
   const [questions, setQuestions] = useState(false);
   const [note, setNote] = useState("");
   const [restReason, setRestReason] = useState("");
+  const [heldDate, setHeldDate] = useState(briefingDate > today ? today : briefingDate);
+  const [heldTime, setHeldTime] = useState("");
+  const [signature, setSignature] = useState<string | null>(null);
+  const heldReady = !paperSheet || (Boolean(heldDate) && heldDate <= today && Boolean(heldTime) && Boolean(signature));
 
   const modes: { value: BriefingDeliveryMode; label: string }[] = [
     { value: "praesenz", label: labels.modePraesenz },
@@ -93,7 +117,7 @@ export function CloseDialog({
       })),
     ],
   );
-  const blockedReason = verdict.ok ? null : tError(verdict.code);
+  const blockedReason = verdict.ok ? (heldReady ? null : labels.heldRequired) : tError(verdict.code);
 
   function run(fn: () => Promise<unknown>, close: boolean) {
     setError(null);
@@ -162,6 +186,39 @@ export function CloseDialog({
         />
       </label>
 
+      {/* Бумажный лист (DT2): ведомость закрывает подпись проводившего — в
+          этот момент он ставит дату и время, когда инструктаж прошёл (для
+          истории до KEPwise — прошлые). Подписи на листе получат этот момент. */}
+      {paperSheet && (
+        <div className="space-y-2 rounded-xl border border-border p-3">
+          <p className="text-sm font-medium">{labels.heldTitle}</p>
+          <p className="text-xs text-muted-foreground">{labels.heldHint}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-xs text-muted-foreground">{labels.heldDate}</span>
+              <input
+                type="date"
+                value={heldDate}
+                max={today}
+                onChange={(e) => setHeldDate(e.target.value)}
+                className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs text-muted-foreground">{labels.heldTime}</span>
+              <input
+                type="time"
+                value={heldTime}
+                onChange={(e) => setHeldTime(e.target.value)}
+                className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
+              />
+            </label>
+          </div>
+          <p className="text-xs font-medium">{labels.instructorSign}</p>
+          <SignaturePad value={signature} onChange={setSignature} />
+        </div>
+      )}
+
       {/* Остаток нельзя оставить «не отмеченным»: одна подпись из 47 закрывала
           бы Nachweis, в котором 46 строк без подтверждения. Поэтому одно
           действие на всех — с общей причиной. */}
@@ -206,7 +263,7 @@ export function CloseDialog({
         </button>
         <button
           type="button"
-          disabled={pending || !verdict.ok}
+          disabled={pending || !verdict.ok || !heldReady}
           onClick={() =>
             // Один вызов: формат и отметки уходят вместе с закрытием, и сервер
             // проверяет их ДО записи. Двумя шагами при отказе оставался
@@ -221,6 +278,7 @@ export function CloseDialog({
                     comprehensionNote: note.trim(),
                     questionsLogged: questions,
                   },
+                  ...(paperSheet ? { held: { date: heldDate, time: heldTime }, instructorSignature: signature } : {}),
                 }),
               true,
             )

@@ -20,7 +20,7 @@ import {
 } from "@/lib/actions/vehicle-tasks";
 import { addRepair, startRepairWork, completeRepair } from "@/lib/actions/maintenance";
 import { addComplaint, updateComplaint } from "@/lib/actions/complaints";
-import { addLeave, setLeaveStatus, createTour, assignVehicleTour } from "@/lib/actions/scheduling";
+import { addLeave, setLeaveStatus, createTour } from "@/lib/actions/scheduling";
 import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
 import { addVehicleDocument } from "@/lib/actions/vehicle-documents";
@@ -52,7 +52,6 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   end_sick_leave: (p) => endSickLeave(p),
   set_leave_status: (p) => setLeaveStatus(p),
   create_tour: (p) => createTour(p),
-  assign_tour: (p) => assignVehicleTour(p),
   add_vehicle_document: (p) => addVehicleDocument(p),
   add_employee_document: (p) => addEmployeeDocument(p),
 };

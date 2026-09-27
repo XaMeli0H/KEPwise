@@ -43,11 +43,14 @@ const point = (relay: boolean | null): MapPoint => ({
   telemetry: { relay, powerV: null, fuelPercent: null, chargePercent: null, charging: null, online: true, lastUpdateAt: null, odometerKm: null, blockedByScheduleAt: null, can: null },
 });
 
+const onOpenEvents = vi.fn();
+const onOpenHistory = vi.fn();
+
 function show(props: { relay?: boolean | null; canCommand: boolean; canUnblock: boolean; readOnly: boolean; canQuery?: boolean }) {
   return render(
     <I18nProvider locale="ru" messages={ru}>
       <VehicleSheet
-        p={point(props.relay ?? false)}
+        p={point(props.relay === undefined ? false : props.relay)}
         now={Date.parse("2026-09-26T10:00:00Z")}
         time={(iso) => iso ?? "—"}
         canCommand={props.canCommand}
@@ -55,6 +58,8 @@ function show(props: { relay?: boolean | null; canCommand: boolean; canUnblock: 
         readOnly={props.readOnly}
         canQuery={props.canQuery}
         canOpenVehicle={false}
+        onOpenEvents={onOpenEvents}
+        onOpenHistory={onOpenHistory}
       />
     </I18nProvider>,
   );
@@ -79,6 +84,42 @@ describe("T3: read_only — реле устарело, «Разблокиров�
     expect(screen.getByText(ru.kgRelayOpen)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: ru.kgBlock })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: ru.kgUnblock })).toBeNull();
+  });
+});
+
+describe("M1 (аудит 27.09): реле «нет данных» — «Разблокировать» рядом с «Блокировать»", () => {
+  it("реле неизвестно, подписка пишет — видны обе кнопки", () => {
+    show({ relay: null, canCommand: true, canUnblock: true, readOnly: false });
+    expect(screen.getByText(ru.kgRelayUnknown)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ru.kgBlock })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ru.kgUnblock })).toBeInTheDocument();
+  });
+
+  it("реле заблокировано — только «Разблокировать»", () => {
+    show({ relay: true, canCommand: true, canUnblock: true, readOnly: false });
+    expect(screen.getByRole("button", { name: ru.kgUnblock })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ru.kgBlock })).toBeNull();
+  });
+});
+
+describe("повтор команды — интервал по одним часам (аудит 27.09)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("телефон отстаёт от сервера на 10 минут — повтор через секунды всё равно предупреждается", async () => {
+    const { blockVehicle } = await import("@/lib/actions/kepgeo");
+    vi.mocked(blockVehicle).mockResolvedValue({ outcome: "ok", relay: true, confirmedAt: null });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Сервер (проп `now`) — 10:00, телефон — 09:50.
+    vi.setSystemTime(new Date("2026-09-26T09:50:00Z"));
+    show({ relay: false, canCommand: true, canUnblock: true, readOnly: false });
+    fireEvent.click(screen.getByRole("button", { name: ru.kgBlock }));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    await waitFor(() => expect(blockVehicle).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(new Date("2026-09-26T09:50:10Z"));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgBlock }));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    expect(await screen.findByText(ru.kgRepeatSoon)).toBeInTheDocument();
+    expect(blockVehicle).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -114,5 +155,16 @@ describe("R1: наблюдатель без сессии поддержки", ()
     expect(screen.queryByRole("button", { name: ru.kgEta })).toBeNull();
     expect(screen.queryByRole("button", { name: ru.kgPlanTitle })).toBeNull();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
+  });
+});
+
+describe("27.09: события и история машины — в той же шторке, без перехода", () => {
+  it("«События» и «История» — кнопки, отдают veh_N экрану", () => {
+    show({ relay: false, canCommand: false, canUnblock: false, readOnly: false });
+    expect(screen.queryByRole("link", { name: ru.kgEventsTitle })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: ru.kgEventsTitle }));
+    expect(onOpenEvents).toHaveBeenCalledWith("veh_1");
+    fireEvent.click(screen.getByRole("button", { name: ru.kgHistTitle }));
+    expect(onOpenHistory).toHaveBeenCalledWith("veh_1");
   });
 });

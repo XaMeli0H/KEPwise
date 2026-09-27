@@ -105,16 +105,19 @@ export function StatementImport({
   };
 
   /** Отказ действия: код ошибки в человеческую строку, расхождения — в свой список. */
-  const fail = (r: { error: string; issues?: VerifyIssue[]; expected?: string[] }) => {
+  const fail = (r: { error: string; issues?: VerifyIssue[]; expected?: string[]; location?: string }) => {
     if (r.error === "fuelInvoiceNotVerified") {
       setIssues(r.issues ?? []);
       return;
     }
     // Неверный формат объясняем тем, чего ждали: человек сравнит это с файлом.
+    // Выписка уже в другой локации компании (201) — называем её: грузить надо туда.
     setError(
       r.error === "fuelStatementFormat"
         ? interpolate(t("fuelStatementFormat"), { expected: (r.expected ?? []).join(", ") })
-        : tError(r.error),
+        : r.error === "fuelStatementInOtherLocation"
+          ? interpolate(t("fuelStatementInOtherLocation"), { location: r.location ?? "—" })
+          : tError(r.error),
     );
   };
 

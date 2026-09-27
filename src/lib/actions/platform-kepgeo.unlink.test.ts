@@ -12,7 +12,9 @@ type Op = { table: string; op: string; payload?: unknown; filters: [string, unkn
 const ops: Op[] = [];
 const hostCalls: string[] = [];
 let orgRow: { id: string; name: string; parent_id: string | null; kepgeo_enabled: boolean; kepgeo_room_id: number | null };
-let rooms: { id: number; kepwiseOrgId: string | null }[];
+let rooms: { id: number; kepwiseOrgId: string | null; name?: string }[];
+/** Последняя строка журнала привязки этой комнаты (U2: там прежнее имя). */
+let logRow: { reason: string } | null;
 
 function fakeDb() {
   return {
@@ -29,11 +31,23 @@ function fakeDb() {
         upsert: (payload: unknown) => { op.op = "upsert"; op.payload = payload; ops.push(op); return builder; },
         delete: () => { op.op = "delete"; ops.push(op); return builder; },
         eq: (col: string, v: unknown) => { op.filters.push([col, v]); return builder; },
+        in: (col: string, v: unknown) => { op.filters.push([col, v]); return builder; },
+        like: (col: string, v: unknown) => { op.filters.push([col, v]); return builder; },
+        order: () => builder,
+        limit: () => builder,
         maybeSingle: () => { one = true; return builder; },
         single: () => { one = true; return builder; },
         then: (resolve: (r: { data: unknown; error: null }) => unknown) =>
           resolve({
-            data: one ? (table === "organizations" ? orgRow : null) : op.op === "delete" ? [{ id: "s1" }] : [],
+            data: one
+              ? table === "organizations"
+                ? orgRow
+                : table === "platform_access_log"
+                  ? logRow
+                  : null
+              : op.op === "delete"
+                ? [{ id: "s1" }]
+                : [],
             error: null,
           }),
       };
@@ -78,6 +92,7 @@ beforeEach(() => {
   hostCalls.length = 0;
   orgRow = { id: "org-wrong", name: "Falsche GmbH", parent_id: null, kepgeo_enabled: true, kepgeo_room_id: 67 };
   rooms = [{ id: 67, kepwiseOrgId: "org-wrong" }];
+  logRow = null;
 });
 
 describe("unlinkOrgRoom — обратный путь «привязал не той фирме»", () => {
@@ -113,6 +128,22 @@ describe("unlinkOrgRoom — обратный путь «привязал не т
     expect(r.ok).toBe(true);
     expect(hostCalls).toEqual([]);
     expect(ops.some((o) => o.table === "organizations" && o.op === "update" && (o.payload as { kepgeo_room_id?: unknown }).kepgeo_room_id === null)).toBe(true);
+  });
+
+  it("U2: привязка переименовала комнату — «Отвязать» возвращает прежнее имя тем же PUT", async () => {
+    rooms = [{ id: 67, kepwiseOrgId: "org-wrong", name: "Falsche GmbH" }];
+    logRow = { reason: `room 67 · was ${JSON.stringify("GLS Pilot «Nord»")}` };
+    const r = await unlinkOrgRoom("org-wrong");
+    expect(r).toEqual({ ok: true, info: "kgHostUnlinkedNameRestored" });
+    expect(hostCalls).toEqual([`update:67:${JSON.stringify({ kepwiseOrgId: "", name: "GLS Pilot «Nord»" })}`]);
+  });
+
+  it("U2: комнату после привязки переименовали руками — имя не трогаем", async () => {
+    rooms = [{ id: 67, kepwiseOrgId: "org-wrong", name: "Handname" }];
+    logRow = { reason: `room 67 · was ${JSON.stringify("GLS Pilot")}` };
+    const r = await unlinkOrgRoom("org-wrong");
+    expect(r).toEqual({ ok: true, info: "kgHostUnlinked" });
+    expect(hostCalls).toEqual([`update:67:${JSON.stringify({ kepwiseOrgId: "" })}`]);
   });
 
   it("фирма без комнаты — отказ словами, ничего не гасит", async () => {

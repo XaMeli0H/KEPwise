@@ -63,7 +63,7 @@ export function monthStartIso(tz: string | null | undefined, today?: string): st
 export async function vehiclesWithReadingThisMonth(
   orgId: string,
   tz: string | null | undefined,
-): Promise<Set<string>> {
+): Promise<Set<string> | null> {
   const supabase = await createClient();
   const { data, error } = await readAll<{ vehicle_id: string; odometer: number; voided_at: string | null }>(
     (from, to) =>
@@ -78,10 +78,11 @@ export async function vehiclesWithReadingThisMonth(
         .range(from, to),
   );
   // Отказ выборки — не «показаний нет»: пустое множество покрасило бы весь парк в
-  // «нет пробега». Молчим о месяце, а не врём (список обходов от этого не ломается).
+  // «нет пробега». Молчим о месяце, а не врём: `null` = «не знаем», и список обходов
+  // не помечает машины (L9, 27.09 — раньше здесь возвращалось пустое множество).
   if (error) {
     console.error("[inspection-odometer] month readings:", error.message);
-    return new Set();
+    return null;
   }
   const out = new Set<string>();
   for (const row of data) if (isUsableReading(row.odometer)) out.add(row.vehicle_id);

@@ -43,6 +43,7 @@ const STATUS_LABEL_KEY: Record<NachweisStatus, string> = {
 };
 
 export function NachweisCard({
+  orgId,
   locale,
   docType,
   entries,
@@ -52,6 +53,8 @@ export function NachweisCard({
   canEdit,
   isAdmin,
 }: {
+  /** Организация — первый сегмент папки файла в бакете (прямая загрузка). */
+  orgId: string;
   locale: Locale;
   docType: ActiveMaDocumentType;
   /** Все записи организации этого doc_type, свежие первыми (issued_on desc, created_at desc). */
@@ -102,6 +105,7 @@ export function NachweisCard({
           {t(locale, STATUS_LABEL_KEY[cardStatus])}
         </span>
         <NachweisMenu
+          orgId={orgId}
           docType={docType}
           title={nachweisTitle(docType)}
           showValidUntil={rule.cycle === "until_expiry"}

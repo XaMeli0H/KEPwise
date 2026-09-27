@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess, isSecondFactorPending } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { AppShell } from "@/components/layout/app-shell";
 import { BirthdayBanner } from "@/components/personnel/birthday-banner";
 import { WhatsNewBanner } from "@/components/layout/whats-new-banner";
@@ -30,7 +31,10 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const session = await getSessionContext();
-  if (!session) redirect("/login");
+  // Нет сессии — либо не вошёл, либо вошёл по паролю без кода 2FA (тогда
+  // getSessionContext тоже отдаёт null, 28.09): второму — сразу экран кода.
+  // Проверка только на этой ветке: у вошедшего она ничего не стоит оболочке.
+  if (!session) redirect((await isSecondFactorPending()) ? "/login/2fa?next=/fleet" : "/login");
   // На админском хосте живёт только платформа. Прерываем здесь, а не на /login:
   // приглашение и сброс пароля ставят сессию без формы входа.
   if (!session.isPlatformAdmin && isAdminHost(requestHost(await headers()), adminHost())) redirect("/not-here");
@@ -46,14 +50,14 @@ export default async function AppLayout({
     !session.isPlatformAdmin &&
     Boolean(session.membership) &&
     Boolean(session.membership?.is_owner || session.membership?.module_access?.admin === "edit") &&
-    !session.organization?.support_access_enabled;
+    // Согласие — свойство компании (L13, 27.09): у локации смотрим головную.
+    !(session.company?.support_access_enabled ?? session.organization?.support_access_enabled);
 
   // Всё, что оболочке нужно до первого байта, — ОДНОЙ волной. До 12.09 шесть
   // независимых ожиданий шли по очереди, и каждая страница платила за них
   // сложением, а не максимумом; на облаке это сотни миллисекунд на ровном
   // месте. Колокольчика здесь нет нарочно — он стримится ниже.
   const [
-    { data: aal },
     feedbackCountRes,
     lastEnterRes,
     supportRequestRes,
@@ -61,7 +65,6 @@ export default async function AppLayout({
     assistantOn,
     kepgeoOn,
   ] = await Promise.all([
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     session.isPlatformAdmin
       ? supabase.from("feedback_messages").select("id", { count: "exact", head: true }).eq("handled", false)
       : Promise.resolve({ count: 0 }),
@@ -80,16 +83,19 @@ export default async function AppLayout({
       ? supabase
           .from("platform_access_requests")
           .select("id, reason, created_at")
-          .eq("organization_id", session.organization.id)
+          // Запрос лежит на компании (с 27.09) или, по-старому, на локации —
+          // баннер находит его из любой своей локации фирмы.
+          .in("organization_id", supportRequestOrgIds(session))
           .eq("status", "pending")
+          .order("created_at", { ascending: false })
+          .limit(1)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    // Только сегодняшние именинники и юбиляры (193): раньше здесь на каждом
+    // переходе читались все действующие сотрудники, и после 1000 PostgREST
+    // молча обрезал список. Правами вызывающего — RLS employees как прежде.
     seesPeople && session.organization
-      ? supabase
-          .from("employees")
-          .select("id, full_name, birth_date, employed_since")
-          .eq("organization_id", session.organization.id)
-          .is("archived_at", null)
+      ? supabase.rpc("celebrations_today", { p_org: session.organization.id, p_today: orgToday })
       : Promise.resolve({ data: null }),
     session.organization && hasAiAccess(session)
       ? orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
@@ -101,11 +107,8 @@ export default async function AppLayout({
       : Promise.resolve(false),
   ]);
 
-  // 2FA-гейт: у пользователя включён аутентификатор, но код в этой сессии не
-  // введён (aal1) — пропуск челленджа не должен открывать приложение.
-  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
-    redirect("/login/2fa?next=/fleet");
-  }
+  // 2FA-гейт живёт в getSessionContext (28.09): сессия на aal1 при включённом
+  // факторе — это null выше, и для страниц, и для действий, и для выгрузок.
   // Права разделов внутри «Инструментов» проверяет сама страница /tools;
   // шеллу нужен только доступ к топливу — от него зависит вкладка «Карты».
   const canFuel = isAdmin(session) || hasModuleAccess(session, "fuel");
@@ -147,7 +150,14 @@ export default async function AppLayout({
 
   // Именинники: плашка видна на любом экране, поэтому список читаем в оболочке.
   // Видят её только те, кому вообще открыт раздел сотрудников.
-  const people = peopleRes.data ?? [];
+  // База отдаёт уже отобранных по месяцу и дню; окончательно (29 февраля в
+  // невисокосный год) решают birthdayPeople/anniversaryPeople.
+  const people = (peopleRes.data ?? []) as {
+    id: string;
+    full_name: string;
+    birth_date: string | null;
+    employed_since: string | null;
+  }[];
   const birthdayNames = birthdayPeople(people, orgToday).map((e) => e.full_name);
   const anniversaries = anniversaryPeople(people, orgToday).map(({ person, years }) => ({
     name: person.full_name,
@@ -188,6 +198,7 @@ export default async function AppLayout({
         supportReasonPrefill={lastEnterReason}
         depots={session.depots}
         companyName={session.company?.name ?? session.organization?.name ?? null}
+        companyId={session.company?.id ?? null}
         companies={session.companies}
         feedbackCount={feedbackCount}
         bell={

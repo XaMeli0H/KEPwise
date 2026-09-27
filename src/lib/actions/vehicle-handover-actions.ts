@@ -1,5 +1,6 @@
 "use server";
 
+import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -63,7 +64,7 @@ function signatureOk(sig: { name?: unknown; dataUrl?: unknown } | null | undefin
  * отказу: показание одометра. Остальное («подделали форму») человеку объяснить нечем,
  * и оно остаётся общим `invalid_payload`.
  */
-type LegProblem = "odometer_zero" | "invalid_payload";
+type LegProblem = "odometer_zero" | "odometer_too_high" | "invalid_payload";
 
 function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProblem | null {
   if (!leg) return null;
@@ -76,7 +77,11 @@ function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProb
   // Округляем до целого, как и сама запись: 0,4 км тоже станет нулём.
   const km = Math.round(leg.odometerKm);
   if (!Number.isFinite(leg.odometerKm) || km <= 0) return "odometer_zero";
-  if (km > 5_000_000) return "invalid_payload";
+  // Потолок — общий для всех путей показания (`MAX_ODOMETER`, обход, импорт, месячная
+  // строка). Раньше здесь стояло 5 000 000 и общее «invalid_payload»: опечатка
+  // «2 500 000» в подписанном акте ложилась неснимаемой точкой (решение 31) и навсегда
+  // поднимала пробег машины (ночной аудит 27.09). Код свой — человек слышит причину.
+  if (km > MAX_ODOMETER) return "odometer_too_high";
   if (!noteOk(leg.note)) return "invalid_payload";
   const photos = leg.photos ?? [];
   if (photos.length > MAX_PHOTOS) return "invalid_payload";
@@ -512,6 +517,20 @@ export async function replaceDriverVehicle(
     .maybeSingle();
   if (!employee) return { success: false, error: "employee_not_found" };
 
+  // Архивная машина из адреса обязана быть архивной и своей (L5, 27.09) — ДО
+  // актов: иначе подделанный `archived=` снимал бы водителя и флаг замены с
+  // живой машины, а отказ после подписанных актов оставил бы их висеть.
+  if (reason === "archive_replacement" && archivedVehicleId) {
+    const { data: archivedRow } = await supabase
+      .from("vehicles")
+      .select("id, is_archived")
+      .eq("id", archivedVehicleId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!archivedRow) return { success: false, error: "vehicle_not_found" };
+    if (!archivedRow.is_archived) return { success: false, error: "not_archived" };
+  }
+
   const { data: currentVehicle } = await supabase
     .from("vehicles")
     .select("id, fleet_number, plate_number")
@@ -593,6 +612,7 @@ export async function replaceDriverVehicle(
       .update({ replacement_suggested_vehicle_id: null, assigned_employee_id: null })
       .eq("id", archivedVehicleId)
       .eq("organization_id", orgId)
+      .eq("is_archived", true)
       .select("id");
     // Ноль строк без ошибки — отказ политики/гонка, а не «уже снято»: молчать
     // нельзя, иначе архивная машина осталась бы висеть на водителе, которого

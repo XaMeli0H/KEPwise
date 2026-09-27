@@ -40,7 +40,22 @@ describe("аккаунт в двух фирмах", () => {
     expect(fn.slice(0, 900)).toContain("Forbidden");
   });
 
+  it("смена фирмы ставит в cookie своё членство внутри фирмы, а не id головной (H1)", () => {
+    const fn = depots.slice(depots.indexOf("export async function switchCompany"), depots.indexOf("export async function switchDepot"));
+    expect(fn).toContain("entryOrgInCompany(");
+    expect(fn).toContain("store.set(ACTIVE_ORG_COOKIE, entry");
+    expect(fn).not.toContain("store.set(ACTIVE_ORG_COOKIE, orgId");
+  });
+
+  it("наблюдатель платформы не меняет локацию по cookie — ни в шапке, ни в «Инструментах» (L12)", () => {
+    const fn = depots.slice(depots.indexOf("export async function switchDepot"));
+    expect(fn.slice(0, 900)).toContain("session.observerMode");
+    expect(shell).toMatch(/pathname === "\/tools" && !observerMode/);
+  });
+
   it("переключатель в шапке появляется только при двух фирмах", () => {
-    expect(shell).toContain("companies.length > 1");
+    // С 27.09 правило живёт в placeSwitchOptions (фирмы и локации), шапка его зовёт.
+    expect(shell).toContain("placeSwitchOptions(");
+    expect(readFileSync("src/lib/auth/place-switch.ts", "utf8")).toContain("companies: i.companies.length > 1");
   });
 });

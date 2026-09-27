@@ -5,6 +5,7 @@
 // (там «none» = телематика не подключена).
 import type { VehicleCan } from "./can";
 import type { TelematicsReading } from "./readings";
+import type { Deadline } from "./budget";
 
 export type { TelematicsReading };
 
@@ -87,8 +88,12 @@ export interface TelematicsDriver {
   listVehicles(): Promise<TelematicsVehicle[]>;
   /** Машины, выпавшие из связи, с причинами — умеет KEPgeo; у остальных нет. */
   listProblems?(): Promise<TelematicsProblem[]>;
-  /** Текущие пробеги по внешним id, в километрах. Нет данных → нет ключа. */
-  getOdometers(externalIds: string[]): Promise<Map<string, number>>;
+  /**
+   * Текущие пробеги по внешним id, в километрах. Нет данных → нет ключа.
+   * `deadline` — бюджет ночного крона: вышло время — драйвер отдаёт то, что
+   * успел, и следующую машину не начинает.
+   */
+  getOdometers(externalIds: string[], opts?: { deadline?: Deadline }): Promise<Map<string, number>>;
   /**
    * Полное показание: пробег, топливо и время замера. Нужно передаче авто —
    * там в акт попадает не только пробег, но и уровень бака.

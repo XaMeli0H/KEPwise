@@ -4,6 +4,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { updateComplaint } from "@/lib/actions/complaints";
 import type { ComplaintGlsStatus, ComplaintInternalStatus } from "@/types/database";
 
@@ -16,22 +17,26 @@ export function StatusForm({
   gls: ComplaintGlsStatus;
   internal: ComplaintInternalStatus;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [g, setG] = useState<ComplaintGlsStatus>(gls);
   const [i, setI] = useState<ComplaintInternalStatus>(internal);
+  // Отказ сохранения раньше глотался (`catch {}`): статус на экране менялся,
+  // а в базе нет — человек уходил уверенным, что жалоба закрыта.
+  const [error, setError] = useState<string | null>(null);
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
   const label = "space-y-1 text-xs text-muted-foreground";
 
   const save = () => {
+    setError(null);
     start(async () => {
       try {
         await updateComplaint({ id, glsStatus: g, internalStatus: i });
         router.refresh();
-      } catch {
-        /* no-op */
+      } catch (e) {
+        setError(tError(errorCode(e)));
       }
     });
   };
@@ -65,6 +70,7 @@ export function StatusForm({
       >
         {t("save")}
       </button>
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
     </div>
   );
 }

@@ -1,9 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
-import { parsePersonalIds, pickPersonalIds, type PersonalIds } from "@/lib/personnel/ids";
+import { checkPersonalIdsPatch, parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
+import { parseFormNumber, vacationAdjustmentPatch } from "@/lib/personnel/card-form";
+import { vacationBase } from "@/lib/personnel/internship";
+import { readAll } from "@/lib/supabase/paged";
+import type { VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
@@ -68,7 +74,7 @@ export async function createEmployee(input: {
     job_role: jobRole,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   await trackAction(session, "createEmployee", "ok");
   revalidatePath("/employees");
   revalidatePath("/fleet");
@@ -226,7 +232,13 @@ export async function setEmployeeDetails(input: {
   // Белый список, а не расплющивание объекта: действие зовут и мимо формы, а
   // через `personal_ids` иначе записывалась бы любая колонка — включая user_id,
   // который в «Команде и правах» закрыт админским гардом с 2FA.
-  if (input.personal_ids !== undefined) Object.assign(patch, pickPersonalIds(input.personal_ids));
+  // И проверяем здесь же: действие зовут и мимо формы, а браузерная проверка
+  // снимается подделанным запросом (ночной аудит 27.09, L12).
+  if (input.personal_ids !== undefined) {
+    const ids = checkPersonalIdsPatch(input.personal_ids);
+    if (!ids.valid) throw new ActionError("personalIdsInvalid");
+    Object.assign(patch, ids.values);
+  }
   if (input.is_flex !== undefined) patch.is_flex = input.is_flex;
   // Действие зовут и мимо формы: значение вне списка — «не задано», а не отказ
   // всей карточке; километры приводим к разрешённому диапазону тем же образом,
@@ -277,12 +289,16 @@ export async function setEmployeeDetails(input: {
       .maybeSingle();
     before = data ?? null;
   }
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("employees")
     .update(patch)
     .eq("id", input.employee_id)
-    .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
+    .eq("organization_id", session.organization!.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — политика отказала или человек переехал в другую
+  // локацию, пока форма была открыта: «Сохранено» здесь было бы враньём.
+  if (!saved?.length) throw new ActionError("errNoRightsHere");
   if (
     before &&
     ((patch.route_type !== undefined && patch.route_type !== before.route_type) ||
@@ -298,6 +314,102 @@ export async function setEmployeeDetails(input: {
   }
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/employees");
+}
+
+/**
+ * Форма «Редактировать сотрудника» (карточка). До 27.09 жила server action'ом
+ * внутри страницы: там ошибки кидались `new Error` и терялись в прод-сборке, а
+ * пустое поле остатка обнуляло поправку отпуска при любом сохранении (S1-H1).
+ * Теперь остаток пересчитывается здесь, от свежих строк базы, и только если
+ * человек его изменил (vacationAdjustmentPatch).
+ */
+export async function saveEmployeeCard(employeeId: string, formData: FormData) {
+  const session = await requireEmployeeAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const tz = session.organization!.timezone;
+  const year = Number(todayIn(tz).slice(0, 4));
+
+  // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
+  // можно и подделать — проверяем ещё раз, отказ доезжает кодом.
+  const personalIds = parsePersonalIds(formData);
+  if (!personalIds.valid) throw new ActionError("personalIdsInvalid");
+
+  const read = (name: string) => String(formData.get(name) ?? "").trim();
+  const [{ data: current, error: readError }, leaves] = await Promise.all([
+    supabase
+      .from("employees")
+      .select("employed_until, job_role")
+      .eq("id", employeeId)
+      .eq("organization_id", orgId)
+      .maybeSingle(),
+    readAll<VacationLeaveLite>((from, to) =>
+      supabase
+        .from("leaves")
+        .select("leave_type, status, starts_on, ends_on")
+        .eq("organization_id", orgId)
+        .eq("employee_id", employeeId)
+        .order("starts_on")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  if (readError) throw new ActionError(explainDbError(readError));
+  if (!current) throw new ActionError("errNoRightsHere");
+  if (leaves.error) throw new ActionError("errSaveFailed");
+
+  const vacationRaw = read("vacation_days_per_year");
+  const entitlement = vacationRaw ? parseFormNumber(vacationRaw) : null;
+  const employedSince = read("employed_since") || null;
+  const internshipStartedOn = read("internship_started_on") || null;
+  const prorated = formData.get("vacation_prorated") !== null;
+  const adjustmentPatch = vacationAdjustmentPatch({
+    balanceRaw: read("vacation_balance"),
+    // Что показывали в поле на момент открытия формы. Не менял — поправку не
+    // трогаем: иначе предзаполненный «0» стажёра при появлении контракта
+    // превращался в отрицательную поправку.
+    shownRaw: read("vacation_balance_shown"),
+    entitlement,
+    leaves: leaves.data,
+    year,
+    opts: {
+      week: session.company?.vacation_week ?? session.organization!.vacation_week,
+      holidays: holidaysBetween(year - 1, year + 1, resolveFederalState(session.organization, session.company)),
+      // Дату увольнения форма не присылает — берём ту, что в записи.
+      employedUntil: (current.employed_until as string | null) ?? null,
+      employedSince,
+      contractSince: vacationBase({ employed_since: employedSince, internship_started_on: internshipStartedOn }),
+      prorated,
+    },
+  });
+  const childrenRaw = read("children_count");
+  // Пустое поле километров — «не заполнили», «0» — ноль километров вне тура.
+  const extraKmRaw = read("extra_km");
+  await setEmployeeDetails({
+    employee_id: employeeId,
+    employment_type: read("employment_type") as EmploymentType,
+    first_name: read("first_name"),
+    last_name: read("last_name"),
+    phone: read("phone"),
+    email: read("email"),
+    address: read("address"),
+    birth_date: read("birth_date") || null,
+    employed_since: employedSince,
+    internship_started_on: internshipStartedOn,
+    notes: read("notes"),
+    is_flex: formData.get("is_flex") === "on",
+    route_type: routeTypeOrNull(read("route_type")),
+    extra_km: extraKmRaw ? (parseFormNumber(extraKmRaw) ?? null) : null,
+    personal_ids: personalIds.values,
+    job_role: (read("job_role") || current.job_role) as JobRole,
+    // Пустое поле — «не указано», а не ноль детей.
+    children_count: childrenRaw ? (parseFormNumber(childrenRaw) ?? null) : null,
+    vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
+    vacation_prorated: prorated,
+    ...adjustmentPatch,
+  });
+  // Правка — отдельный экран, и «Сохранить» его закрывает.
+  redirect(`/employees/${employeeId}`);
 }
 
 export async function updateEmployee(
@@ -317,6 +429,6 @@ export async function updateEmployee(
     .eq("id", id)
     .eq("organization_id", session.organization!.id);
 
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   revalidatePath("/employees");
 }

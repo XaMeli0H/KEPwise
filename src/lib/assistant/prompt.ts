@@ -75,8 +75,9 @@ export function systemPrompt(opts: {
   закрыть или заново открыть задачу авто (propose_set_task_status), сменить статус
   жалобы (propose_update_complaint_status), добавить сотрудника (propose_add_employee),
   больничный открыть/закрыть (propose_add_sick_leave / propose_end_sick_leave),
-  согласовать отпуск (propose_set_leave_status), создать тур и привязать его к авто
-  (propose_create_tour / propose_assign_tour), записать документ авто или сотрудника
+  согласовать отпуск (propose_set_leave_status), создать тур (propose_create_tour;
+  тур за машиной не закрепляют — водитель якорь, тур закрепляют за сотрудником в его
+  карточке, машина следует за водителем), записать документ авто или сотрудника
   без файла (propose_add_vehicle_document / propose_add_employee_document).
 - Вопросы о регистрации в Anbieterverzeichnis / Marktzugang / PostG / преквалификации /
   PQ KEP / Nachweise / § 2a / Ausweis-обязанность / Mindestlohn для KEP — СНАЧАЛА вызови

@@ -653,7 +653,26 @@ async function main() {
       });
       if (sickError) throw sickError;
 
-      console.log("Inserted personnel docs, onboarding and a sick leave");
+      // Больничный без скана (186), четвёртый день и дальше: жёлтое «Krankenschein
+      // fehlt» в карточке и строка в ленте ответственного за кадры. ЗАКРЫТЫЙ и
+      // раньше позавчера — открытый больничный ниже (Tourenplanung, с
+      // позавчера) остаётся единственным: блок штрафов ищет Stammfahrer по
+      // первому открытому больничному, и второй открытый увёл бы его к другому
+      // человеку. Тот, «с позавчера», и показывает серое «ждём скан»; первая
+      // запись выше (−10…−7 дней, заведена сегодня задним числом) — третье
+      // состояние: история, скан не ждём.
+      if (allEmployees.length > 1) {
+        const { error: overdueSickError } = await supabase.from("sick_leaves").insert({
+          organization_id: orgId,
+          employee_id: allEmployees[1].id,
+          starts_on: plusDays(-6),
+          ends_on: plusDays(-3),
+          note: "",
+        });
+        if (overdueSickError) throw overdueSickError;
+      }
+
+      console.log("Inserted personnel docs, onboarding and sick leaves (history + one without Krankenschein)");
     }
   }
 
@@ -2782,6 +2801,8 @@ async function main() {
         const twoMonthsAgo = new Date(Date.now() - 60 * 86_400_000);
         const general = await draftBriefing({
           category: "gesamtunterweisung",
+          // Бланк Gesamt по должности состава (200): водительский.
+          variant: "driver",
           title: "Jährliche Gesamtunterweisung",
           content_summary:
             "Arbeitsschutz am Arbeitsplatz, Brandschutz und Fluchtwege, sicheres Arbeiten mit Geräten, Erste Hilfe",
@@ -2802,6 +2823,43 @@ async function main() {
           .eq("id", general.id)
           .select("id");
         if (generalCloseErr) throw new Error(`briefing close failed: ${generalCloseErr.message}`);
+
+        // 4. Поимённая ведомость (200): тема 8 — ежегодный инструктаж водителя
+        // доставки — двум водителям по имени, черновик. Остальные водители без
+        // темы 8 (жёлтое «скоро срок» до 31.12.2026), а у этих двоих в мастере
+        // виден чип «в незакрытой ведомости».
+        {
+          const pair = roster.slice(0, 2);
+          const { data: made, error } = await supabase
+            .from("staff_briefings")
+            .insert({
+              organization_id: orgId,
+              created_by: adminId,
+              category: "fahrer_jahresunterweisung",
+              variant: "driver",
+              participant_mode: "people",
+              job_roles: ["driver"],
+              title: "Jährliche Unterweisung Paketzusteller und Kurierfahrer",
+              content_summary: "Abfahrtkontrolle, Ladungssicherung, Parken am Zustellstopp, Heben und Tragen",
+              briefing_date: iso(recent),
+              instructor_name: "Petru Rusu",
+              instructor_role: "Fuhrparkleiter",
+              delivery_mode: "praesenz",
+            })
+            .select("id")
+            .single();
+          if (error || !made) throw new Error(`people briefing insert failed: ${error?.message}`);
+          const { error: pErr } = await supabase.from("staff_briefing_participants").insert(
+            pair.map((e) => ({
+              organization_id: orgId,
+              briefing_id: made.id,
+              employee_id: e.id,
+              job_role: "driver",
+              cycle_months: 12,
+            })),
+          );
+          if (pErr) throw new Error(`people briefing participants failed: ${pErr.message}`);
+        }
 
         /**
          * Приёмная ведомость — на ОДНОГО человека (миграция 155). Отдельная

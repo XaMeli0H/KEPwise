@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Next 16.3 при `next dev` под ИИ-агентом переписывает блок
+  // <!-- BEGIN:nextjs-agent-rules --> в AGENTS.md своим текстом (upsert,
+  // node_modules/next/dist/server/lib/generate-agent-files.js). AGENTS.md —
+  // конвенции проекта, их правят люди и агенты по делу; фреймворк их трогать
+  // не должен. Блок остаётся в файле как есть. Сторож — src/lib/qa/agent-rules.test.ts.
+  agentRules: false,
   // Шрифты отчётов читаются с диска (src/lib/reports/render/fonts.ts, process.cwd()).
   // Трассировка их не видит — путь собирается строкой, поэтому явно кладём в функцию
   // маршрута досье. Проверка: .next/server/app/api/reports/vehicle-dossier/route.js.nft.json.
@@ -37,8 +43,14 @@ const nextConfig: NextConfig = {
     // Writes still bust it via revalidatePath() in the server actions, so data
     // stays fresh after add/edit/delete.
     staleTimes: { dynamic: 30, static: 180 },
-    // Файлы через server actions не гоняем (фото — напрямую в Storage);
-    // 2mb — страховка для длинного текста и множества полей формы.
+    // 2mb — потолок тела ЛЮБОГО server action, и файл в нём не пройдёт: фото с
+    // телефона весит 2–6 МБ, скан PDF — до 15 МБ. Поэтому файлы браузер кладёт
+    // в Storage сам, а действие получает только путь и сверяет его: общий
+    // загрузчик `src/lib/storage/direct-upload.ts` + `DirectUploadForm`,
+    // серверная сверка — `assertUploadedObject`. Бланки платформы (до 20 МБ) —
+    // по подписанной ссылке (/api/platform/briefing-templates): у маршрута тело
+    // тоже ограничено, на Vercel 4,5 МБ. Лимит не поднимать ради файла — он
+    // общий для всего приложения.
     serverActions: { bodySizeLimit: "2mb" },
   },
   images: {

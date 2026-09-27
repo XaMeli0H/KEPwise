@@ -140,13 +140,6 @@ export const TOOLS: AssistantTool[] = [
     input_schema: { type: "object", properties: {} },
   },
   {
-    name: "list_reminders",
-    module: "fleet",
-    mode: "read",
-    description: "Лента «что требует внимания»: сервис, документы, обходы, задачи.",
-    input_schema: { type: "object", properties: {} },
-  },
-  {
     name: "list_leaves",
     module: "scheduling",
     mode: "read",
@@ -437,7 +430,7 @@ export const TOOLS: AssistantTool[] = [
     module: "hr",
     mode: "write",
     description:
-      "Больничный сотрудника («X заболел / на больничном»). С 25.09 запись требует скан Krankenschein, который через чат не приложить: инструмент вернёт ссылку на форму в карточке сотрудника, где скан обязателен.",
+      "Больничный сотрудника («X заболел / на больничном»). Больничный заводится только в форме карточки сотрудника: инструмент проверит даты и вернёт ссылку на форму. Скан Krankenschein с 26.09 необязателен — его можно приложить сразу или позже в строке больничного; о пропавшем скане с четвёртого дня напоминает лента (закрытый больничный до трёх дней скана не требует).",
     input_schema: {
       type: "object",
       properties: {
@@ -492,21 +485,6 @@ export const TOOLS: AssistantTool[] = [
         zone: { type: "string", description: "Зона/район (необязательно)" },
       },
       required: ["tourNumber"],
-    },
-  },
-  {
-    name: "propose_assign_tour",
-    module: "scheduling",
-    mode: "write",
-    description:
-      "Предложить привязку существующего тура к авто (или снятие тура, если tourNumber не указан). Нет такого тура — сначала предложи создать его через propose_create_tour.",
-    input_schema: {
-      type: "object",
-      properties: {
-        ...vehicleRef,
-        tourNumber: { type: "string", description: "Номер тура; не указан — снять тур с авто" },
-      },
-      required: ["vehicle"],
     },
   },
   {
@@ -590,6 +568,31 @@ export const RUN_QUERY_TOOL: AssistantTool = {
     required: ["sql"],
   },
 };
+
+/**
+ * Лента напоминаний. Живёт ОТДЕЛЬНО от TOOLS, как run_query: права у неё не
+ * модульные. Страница /reminders и колокольчик открыты любому участнику фирмы,
+ * а лента у каждого своя (маршрутизация по ответственным и правам — см.
+ * routedReminders). Пока инструмент был привязан к автопарку, кадровик не мог
+ * спросить ассистента о своих же напоминаниях, а автопарк получал ленту всей
+ * фирмы вместо своей (ночной прогон 27.09, M7).
+ */
+export const LIST_REMINDERS_TOOL: AssistantTool = {
+  name: "list_reminders",
+  module: "chat",
+  mode: "read",
+  description:
+    "Мои напоминания — та же лента, что на странице «Уведомления» и в колокольчике: сроки ТО и документов, обходы, задачи, рекламации, инструктажи, приём на работу и прочее, что адресовано именно этому человеку.",
+  input_schema: { type: "object", properties: {} },
+};
+
+/**
+ * Весь набор инструментов человека: модульные по правам + два с собственными
+ * правилами (run_query — каталог витрин, list_reminders — своя лента).
+ */
+export function toolsForUser(access: ModuleAccess, adminBypass: boolean): AssistantTool[] {
+  return [...filterTools(TOOLS, access, adminBypass), RUN_QUERY_TOOL, LIST_REMINDERS_TOOL];
+}
 
 /**
  * Инструменты, доступные пользователю: чтение при view|edit, запись при edit.

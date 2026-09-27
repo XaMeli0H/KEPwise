@@ -51,25 +51,37 @@ export async function clearCardPin(orgId: string, cardId: string): Promise<boole
   return !error;
 }
 
-/** Показать PIN и тут же записать просмотр в журнал. */
+/**
+ * Показать PIN и тут же записать просмотр в журнал.
+ *
+ * FAIL-CLOSED (ночной аудит 27.09): запись в `fuel_card_pin_access` проверяется, и
+ * если она не легла — PIN не отдаётся. Раньше ошибка вставки игнорировалась, и PIN
+ * уходил без следа, а комментарий «пишем до возврата» создавал видимость гарантии.
+ */
 export async function revealCardPin(
   orgId: string,
   cardId: string,
   userId: string,
-): Promise<string | null> {
+): Promise<{ pin: string } | { error: "notFound" | "errPinLogFailed" | "error" }> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error: readErr } = await admin
     .from("fuel_card_pins")
     .select("pin")
     .eq("organization_id", orgId)
     .eq("card_id", cardId)
     .maybeSingle();
-  if (!data) return null;
-  // Журнал — часть контракта «каждый просмотр виден»; пишем до возврата значения.
-  await admin.from("fuel_card_pin_access").insert({
-    organization_id: orgId,
-    card_id: cardId,
-    user_id: userId,
-  });
-  return data.pin as string;
+  if (readErr) {
+    console.error("[cards] pin read:", readErr.message);
+    return { error: "error" };
+  }
+  if (!data) return { error: "notFound" };
+  const { data: logged, error } = await admin
+    .from("fuel_card_pin_access")
+    .insert({ organization_id: orgId, card_id: cardId, user_id: userId })
+    .select("id");
+  if (error || !logged?.length) {
+    console.error("[cards] pin access log:", error?.message ?? "0 rows");
+    return { error: "errPinLogFailed" };
+  }
+  return { pin: data.pin as string };
 }

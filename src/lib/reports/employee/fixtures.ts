@@ -25,7 +25,7 @@ export function employeeFixture(over: Partial<EmployeeDossierData> = {}): Employ
     locationNames: new Map([["org1", "Berlin"], ["org2", "Hamburg"]]),
     people: fixturePeople,
     vehicles: [{ id: "veh", fleet_number: "K-001", plate_number: "B-KP 1001" }],
-    cards: [{ id: "card", card_number: "7003", label: "Hoyer" }],
+    cards: [{ id: "card", card_number: "7003" }],
     currentVehicleIds: [],
     tours: [],
     leaves: [], sickLeaves: [], fines: [], accidents: [],

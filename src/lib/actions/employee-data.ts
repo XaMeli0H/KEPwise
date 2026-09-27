@@ -5,7 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
+import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
+import { employeeFolders } from "@/lib/personnel/employee-paths";
+import { ERASURE_KEEP_REFS, erasedEmployeePatch, mustKeepEmployeeRow } from "@/lib/personnel/erasure";
+import { explainDbError } from "./explain-error";
+import {
+  checkDismissalAccess,
+  closeDismissalAccess,
+  dismissalAccessHold,
+  type DismissalAccessStatus,
+} from "@/lib/personnel/dismissal-access-server";
+import { erasureAccessPlan, type ErasureAccessPlan } from "@/lib/personnel/erasure";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17):
@@ -30,16 +40,23 @@ export async function exportEmployeeData(
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
-      supabase.from("sick_leaves").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
+      // Сканы (186) — вложением: RLS отдаёт их только hr|scheduling.
+      supabase
+        .from("sick_leaves")
+        .select("*, certificates:sick_leave_certificates(file_path, kind, created_at)")
+        .eq("employee_id", employeeId)
+        .eq("organization_id", orgId),
       supabase.from("leaves").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
 
-  // Ключ скана Krankenschein (182) — только кадрам: редактор автопарка видит
-  // строки больничных (RLS), но не файл, а имя файла может нести диагноз.
+  // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
+  // больничных (RLS), но не файлы, а имя файла может нести диагноз.
   const sickRows = (sickLeaves ?? []).map((row) =>
-    isAdmin(session) || canEditModule(session, "hr") ? row : { ...row, certificate_path: undefined },
+    isAdmin(session) || canEditModule(session, "hr")
+      ? row
+      : { ...row, certificate_path: undefined, certificates: undefined },
   );
 
   return {
@@ -75,91 +92,170 @@ export async function exportEmployeeData(
  *
  * Возвращаем `mode`, чтобы интерфейс сказал человеку, что именно произошло.
  */
+/**
+ * Что стирание сделает со входом человека в фирму — для текста подтверждения
+ * (стыки 28.09, п. 3). Стирание отвязывает аккаунт от карточки, и дальше
+ * «уволенные с открытым входом» его уже не видят. Поэтому:
+ *  • уволенный/архивный с открытым входом — вход закрываем тем же путём, что
+ *    увольнение (`close`); закрыть нельзя — стирание откажет (`blocked`);
+ *  • действующий сотрудник с открытым входом — вход остаётся, и админ должен
+ *    знать это ДО подтверждения (`stays`).
+ */
+export async function employeeErasurePreview(
+  employeeId: string,
+): Promise<{ ok: boolean; error?: string; access?: ErasureAccessPlan }> {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
+  const supabase = await createClient();
+  const { data: employee } = await supabase
+    .from("employees")
+    .select("id, archived_at, termination_type")
+    .eq("id", employeeId)
+    .eq("organization_id", session.organization.id)
+    .maybeSingle();
+  if (!employee) return { ok: false, error: "not_found" };
+  let admin: ReturnType<typeof createAdminClient>;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const status = await checkDismissalAccess(admin, employeeId);
+  const dismissed = Boolean(employee.archived_at || employee.termination_type);
+  return { ok: true, access: erasureAccessPlan(dismissed, status) };
+}
+
 export async function deleteEmployeeData(
   employeeId: string,
-): Promise<{ ok: boolean; error?: string; mode?: "deleted" | "anonymized" }> {
+): Promise<{ ok: boolean; error?: string; mode?: "deleted" | "anonymized"; accountLeftOpen?: boolean }> {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
   if (!canWrite(session)) return { ok: false, error: "subscription_read_only" };
 
   const orgId = session.organization.id;
   const supabase = await createClient();
+  // Служебный ключ — ПОСЛЕ гарда выше: ссылки на человека (акты, штрафы,
+  // ведомости) после его переезда лежат и в других локациях компании, и
+  // пользовательский счётчик с фильтром по текущей их не видел — удаление
+  // упиралось в ключ (ночной аудит 27.09, H2). Файлы — тоже по всем локациям.
+  let admin: ReturnType<typeof createAdminClient>;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
 
-  // Сначала собираем пути файлов, пока строки ещё существуют.
-  const [
-    { data: employee },
-    { data: documents },
-    { data: notices },
-    { count: acts },
-    { count: assignments },
-    { count: fines },
-    { count: accidents },
-  ] =
+  // Сначала собираем пути файлов, пока строки ещё существуют. Сама строка —
+  // пользовательским клиентом: это и проверка, что человек из этой локации.
+  const [{ data: employee }, { data: documents }, { data: notices }, companyOrgIds, ...refCounts] =
     await Promise.all([
-      supabase.from("employees").select("photo_path").eq("id", employeeId).eq("organization_id", orgId).single(),
+      supabase
+        .from("employees")
+        .select("photo_path, user_id, archived_at, termination_type")
+        .eq("id", employeeId)
+        .eq("organization_id", orgId)
+        .maybeSingle(),
       supabase.from("employee_documents").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
       // HTML-снимок уведомления § 2a содержит полное имя — его тоже стираем.
       supabase.from("employee_ausweis_notices").select("file_path").eq("employee_id", employeeId).eq("organization_id", orgId),
-      supabase
-        .from("vehicle_handovers")
-        .select("*", { count: "exact", head: true })
-        .eq("organization_id", orgId)
-        .eq("to_employee_id", employeeId),
-      supabase
-        .from("vehicle_assignments")
-        .select("*", { count: "exact", head: true })
-        .eq("organization_id", orgId)
-        .eq("employee_id", employeeId),
-      // Штраф (162) и ДТП (164) держат водителя внешним ключом `on delete restrict`:
-      // оплаченный штраф — расход фирмы, по ДТП ушёл Unfallbericht страховой.
-      // Без этих счётчиков ветка «удалить» упиралась бы в ключ сырой ошибкой,
-      // а обезличивание не запускалось вовсе.
-      supabase
-        .from("fines")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", orgId)
-        .eq("driver_id", employeeId),
-      supabase
-        .from("accidents")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", orgId)
-        .eq("driver_id", employeeId),
+      companyOrgIdsOf(session.organization as { id: string; parent_id?: string | null }),
+      // Ссылки, из-за которых строку держим (erasure.ts): внешний ключ глобален,
+      // поэтому и счёт — по id человека, без фильтра по организации.
+      ...ERASURE_KEEP_REFS.map((ref) =>
+        admin.from(ref.table).select("id", { count: "exact", head: true }).eq(ref.column, employeeId),
+      ),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
+  // Не узнали, есть ли ссылки, — не угадываем: удаление упёрлось бы в ключ.
+  const counts = (refCounts as { count: number | null; error: { message: string } | null }[]);
+  if (counts.some((c) => c.error)) {
+    console.error("[employee-data] erase: reference count failed");
+    return { ok: false, error: "errSaveFailed" };
+  }
+
+  // Вход в фирму — ДО того, как стирание отвяжет аккаунт (стыки 28.09, п. 3).
+  // Раньше `user_id: null` прятал уволенного с открытым входом из списка
+  // «уволенные с открытым входом», а сам аккаунт оставался активным — вход без
+  // карточки, которого никто уже не видел. Уволенному закрываем тем же путём,
+  // что и увольнение (правило цели SEC1a — через dismissalAccessHold; стирает
+  // только админ, так что оно пропустит, но правило одно). Не закрылось —
+  // стирание не проводим: пусть сначала закроют вход в «Команде и правах».
+  let accountLeftOpen = false;
+  if (employee.user_id) {
+    const dismissed = Boolean(employee.archived_at || employee.termination_type);
+    if (dismissed) {
+      const hold = await dismissalAccessHold(admin, session, employeeId);
+      const status: DismissalAccessStatus = hold
+        ? "held"
+        : await closeDismissalAccess(admin, employeeId, session.userId);
+      if (erasureAccessPlan(true, status) === "blocked") return { ok: false, error: "errEraseCloseAccessFirst" };
+    } else {
+      // Действующий: вход не трогаем (человек может работать дальше), но и не
+      // молчим — экран подтверждения предупредил, результат скажет ещё раз.
+      accountLeftOpen = erasureAccessPlan(false, await checkDismissalAccess(admin, employeeId)) === "stays";
+    }
+  }
 
   const paths: string[] = [];
-  if (employee.photo_path) paths.push(employee.photo_path);
+  if (employee.photo_path) paths.push(employee.photo_path as string);
   for (const d of documents ?? []) {
-    if (d.file_path) paths.push(d.file_path);
+    if (d.file_path) paths.push(d.file_path as string);
   }
   for (const n of notices ?? []) {
     if (n.file_path) paths.push(n.file_path as string);
   }
 
-  const mustKeepRow = (acts ?? 0) > 0 || (assignments ?? 0) > 0 || (fines ?? 0) > 0 || (accidents ?? 0) > 0;
+  // След больничных в журнале — тоже данные ст. 9 о стёртом человеке: старые записи
+  // «даты изменены» несли даты болезни до и после, а журнал читает любой член фирмы (116).
+  // Снимаем все строки `sick_leave` этого человека по всем локациям компании служебным
+  // ключом — у пользователя права удалять из журнала нет (append-only), а гард выше уже
+  // пройден. ДО удаления строк: сбой здесь оставляет всё как было, повтор доделает.
+  const { error: auditErr } = await admin
+    .from("audit_log")
+    .delete()
+    .in("organization_id", companyOrgIds)
+    .eq("entity_type", "sick_leave")
+    .eq("payload->>employee_id", employeeId)
+    .select("id");
+  if (auditErr) {
+    console.error("[employee-data] erase: sick leave audit rows:", auditErr.message);
+    return { ok: false, error: "errSaveFailed" };
+  }
+
   let mode: "deleted" | "anonymized";
 
-  if (!mustKeepRow) {
+  if (!mustKeepEmployeeRow(counts.map((c) => c.count))) {
     // `.select("id")` обязателен: отказ политики — не ошибка, а ноль строк.
+    // Больничные уходят каскадом — триггер журнала их не пишет (глубина > 1).
     const { data: removed, error: delErr } = await supabase
       .from("employees")
       .delete()
       .eq("id", employeeId)
       .eq("organization_id", orgId)
       .select("id");
-    if (delErr) return { ok: false, error: delErr.message };
+    if (delErr) return { ok: false, error: explainDbError(delErr) };
     if (!removed?.length) return { ok: false, error: "forbidden" };
     mode = "deleted";
   } else {
+    // Больничные — функцией с отметкой «стирание по ст. 17» (186): прямое
+    // удаление записало бы в журнал даты болезни стёртого человека — ровно то,
+    // что стирание обязано убрать (ночной аудит 27.09, M1).
+    const { error: sickErr } = await admin.rpc("sick_leaves_delete_quiet", {
+      p_org: orgId,
+      p_employee: employeeId,
+      p_ids: null,
+      p_reason: "dsgvo_erase",
+    });
+    if (sickErr) return { ok: false, error: explainDbError(sickErr) };
     // Дочерние таблицы — явно: каскад срабатывает только при удалении строки.
     // `employee_ausweis_notices` в списке нет намеренно: у таблицы нет политики на
     // удаление (070, append-only как доказательство вручения), `.delete()`
     // вернул бы ноль строк молча. Строка остаётся — после обезличивания она
     // ссылается на «Gelöschte Person» и никого не называет; файл с именем
-    // стирается из бакета выше.
-    for (const table of ["employee_documents", "sick_leaves", "leaves", "employment_periods"] as const) {
-      // Ноль строк здесь законен (у человека могло не быть больничных), поэтому
+    // стирается из бакета ниже.
+    for (const table of ["employee_documents", "leaves", "employment_periods"] as const) {
+      // Ноль строк здесь законен (у человека могло не быть отпусков), поэтому
       // по результату не отказываем — но ошибку политики видим и не глотаем.
       const { error } = await supabase
         .from(table)
@@ -167,62 +263,33 @@ export async function deleteEmployeeData(
         .eq("employee_id", employeeId)
         .eq("organization_id", orgId)
         .select("id");
-      if (error) return { ok: false, error: error.message };
+      if (error) return { ok: false, error: explainDbError(error) };
     }
     const { data: scrubbed, error: updErr } = await supabase
       .from("employees")
-      .update({
-        full_name: "Gelöschte Person",
-        first_name: "",
-        last_name: "",
-        employee_code: null,
-        phone: "",
-        address: "",
-        birth_date: null,
-        tax_id: "",
-        social_security_number: "",
-        health_insurance: "",
-        iban: "",
-        notes: "",
-        photo_path: null,
-        licence_categories: [],
-        licence_country: null,
-        children_count: null,
-        onboarding: {},
-        user_id: null,
-        is_active: false,
-        archived_at: new Date().toISOString(),
-        archived_by: session.userId,
-        archive_reason: DSGVO_DELETED_REASON,
-      })
+      .update(erasedEmployeePatch(session.userId, new Date().toISOString()))
       .eq("id", employeeId)
       .eq("organization_id", orgId)
       .select("id");
-    if (updErr) return { ok: false, error: updErr.message };
+    if (updErr) return { ok: false, error: explainDbError(updErr) };
     if (!scrubbed?.length) return { ok: false, error: "forbidden" };
     mode = "anonymized";
   }
 
-  // Удаляем файлы из Storage — best-effort, ошибка не валит операцию.
+  // Файлы — best-effort, ошибка не валит операцию: строки уже стёрты.
+  // По путям строк — пользовательским клиентом, как раньше (своя локация); всё,
+  // что в папках человека, — служебным ключом под КАЖДОЙ локацией компании:
+  // после переезда документы, фото и сканы лежат под старым депо, а файл,
+  // выбранный в форме и не сохранённый, — без строки (сирота).
   if (paths.length > 0) {
     await supabase.storage.from(STORAGE_BUCKETS.documents).remove(paths);
   }
-  // Папка документов сотрудника целиком: файл, выбранный в форме и не
-  // сохранённый, лежит там без строки (сирота) и иначе пережил бы удаление по
-  // ст. 17 — сервисным ключом, как removeEmployeeFile.
-  try {
-    const admin = createAdminClient();
-    // Та же папка у сканов Krankenschein (182): данные о здоровье, стираем целиком.
-    for (const prefix of ["employee-docs", "sick-notes"] as const) {
-      const folder = `${orgId}/${prefix}/${employeeId}`;
-      const { data: files } = await admin.storage.from(STORAGE_BUCKETS.documents).list(folder, { limit: 1000 });
-      const names = (files ?? []).map((f) => `${folder}/${f.name}`);
-      if (names.length) await admin.storage.from(STORAGE_BUCKETS.documents).remove(names);
-    }
-  } catch {
-    // нет сервисного ключа — строки уже стёрты, файлы по путям выше сняты
+  for (const folder of employeeFolders(companyOrgIds, employeeId)) {
+    const { data: files } = await admin.storage.from(STORAGE_BUCKETS.documents).list(folder, { limit: 1000 });
+    const names = (files ?? []).map((f) => `${folder}/${f.name}`);
+    if (names.length) await admin.storage.from(STORAGE_BUCKETS.documents).remove(names);
   }
 
   revalidatePath("/employees");
-  return { ok: true, mode };
+  return { ok: true, mode, ...(accountLeftOpen ? { accountLeftOpen } : {}) };
 }

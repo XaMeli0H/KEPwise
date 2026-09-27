@@ -86,3 +86,79 @@ describe("limitTone", () => {
     expect(limitTone(101)).toBe("danger");
   });
 });
+
+import {
+  cardConsumptionVerdict,
+  cardPositiveOrNull,
+  handoverBeforeLast,
+  isValidPin,
+  monthRange,
+  statusTransitionAllowed,
+  vehicleOfCardMonth,
+} from "./logic";
+
+describe("ночной аудит 27.09 — топливные карты", () => {
+  it("H1: передача раньше последней записи журнала — отказ; тот же день — можно", () => {
+    expect(handoverBeforeLast("2026-09-18", "2026-09-20")).toBe(true);
+    expect(handoverBeforeLast("2026-09-20", "2026-09-20")).toBe(false);
+    expect(handoverBeforeLast("2026-09-21", "2026-09-20")).toBe(false);
+    expect(handoverBeforeLast("2026-09-01", null)).toBe(false);
+  });
+
+  it("M2: PIN — 4–8 цифр; пустое поле не сохраняется (и не стирает PIN)", () => {
+    expect(isValidPin("1234")).toBe(true);
+    expect(isValidPin("12345678")).toBe(true);
+    expect(isValidPin("")).toBe(false);
+    expect(isValidPin("123")).toBe(false);
+    expect(isValidPin("123456789")).toBe(false);
+    expect(isValidPin("12a4")).toBe(false);
+  });
+
+  it("M4: архивная карта — только «в работу»; утерянная — прямо в работу", () => {
+    expect(statusTransitionAllowed("archived", "blocked")).toBe(false);
+    expect(statusTransitionAllowed("archived", "lost")).toBe(false);
+    expect(statusTransitionAllowed("archived", "active")).toBe(true);
+    expect(statusTransitionAllowed("lost", "active")).toBe(true);
+    expect(statusTransitionAllowed("active", "active")).toBe(false);
+  });
+
+  it("M4 (решение 32): перерасход — тем же допуском, что /fuel; +5 % при 15 % — не перерасход", () => {
+    const small = cardConsumptionVerdict(10.5, 10, null, 15);
+    expect(small.pct).toBe(5);
+    expect(small.over).toBe(false);
+    const big = cardConsumptionVerdict(12, 10, null, 15);
+    expect(big.over).toBe(true);
+  });
+
+  it("M4: без нормы карты — норма машины, как на /fuel, и это подписано", () => {
+    const v = cardConsumptionVerdict(12, null, 10, 15);
+    expect(v.norm).toBe(10);
+    expect(v.source).toBe("vehicle");
+    expect(v.over).toBe(true);
+    expect(cardConsumptionVerdict(12, 11, 10, 15).source).toBe("card");
+    expect(cardConsumptionVerdict(12, null, null, 15)).toEqual({ norm: null, source: null, pct: null, over: false });
+  });
+
+  it("M4: машина прошлого месяца — по заправкам самой карты, а не держатель сейчас", () => {
+    expect(
+      vehicleOfCardMonth([
+        { vehicle_id: "old", liters: 300 },
+        { vehicle_id: "new", liters: 40 },
+        { vehicle_id: null, liters: 999 },
+      ]),
+    ).toBe("old");
+    expect(vehicleOfCardMonth([])).toBeNull();
+  });
+
+  it("M6: 0 в норме или лимите — «без лимита», минус — ошибка ввода", () => {
+    expect(cardPositiveOrNull(0)).toBeNull();
+    expect(cardPositiveOrNull(null)).toBeNull();
+    expect(cardPositiveOrNull(250)).toBe(250);
+    expect(cardPositiveOrNull(-1)).toBe("invalid");
+  });
+
+  it("M5: переключатель месяцев — сплошной ряд, новые первыми", () => {
+    expect(monthRange("2025-11", "2026-02")).toEqual(["2026-02", "2026-01", "2025-12", "2025-11"]);
+    expect(monthRange("2026-09", "2026-09")).toEqual(["2026-09"]);
+  });
+});

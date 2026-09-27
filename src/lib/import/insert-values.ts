@@ -103,6 +103,84 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   return out;
 }
 
+/**
+ * Патч обновления сотрудника из вернувшейся выгрузки — те же колонки и та же
+ * нормализация, что у вставки. Отдельный список полей в ветке обновления уже
+ * разъехался однажды молча: почта (178) доезжала до новой карточки, но правка
+ * почты в файле пропадала без следа. Теперь список один.
+ */
+export function employeeUpdatePatch(r: EmployeeCandidate, fullName: string): Values {
+  const patch = employeeValues("", r, fullName);
+  delete patch.organization_id;
+  return patch;
+}
+
+/**
+ * Патч обновления машины. Отличия от вставки осознанные:
+ * - `current_odometer` колонкой не пишем — это производная журнала (157), число
+ *   уходит точкой пробега;
+ * - госномер — только из самой колонки, без подстановки ярлыка строки;
+ * - статус — только если он в файле: умолчание «активна» хорошо для новой машины,
+ *   а у существующей оно молча вывело бы её из ремонта.
+ */
+export function vehicleUpdatePatch(r: VehicleCandidate): Values {
+  const patch = vehicleValues("", r, r.plate_number ?? "");
+  delete patch.organization_id;
+  delete patch.current_odometer;
+  delete patch.plate_number;
+  delete patch.status;
+  put(patch, "plate_number", r.plate_number);
+  put(patch, "status", r.status);
+  return patch;
+}
+
+/**
+ * Колонки листа, которые пишутся НЕ патчем строки, а своей дорогой — и где
+ * именно. Сторож `insert-values.test.ts` требует, чтобы каждая колонка шаблона
+ * была либо в патче, либо здесь: новая колонка, забытая в ветке обновления,
+ * уронит тест, а не пропадёт молча у клиента.
+ */
+export const EMPLOYEE_SIDE_COLUMNS = {
+  record_id: "ключ строки",
+  tour_number: "import.ts attachTours — туры водителя (tours.assigned_employee_id)",
+  vehicle_ref: "import.ts assignVehicles — машина следует за водителем",
+} as const;
+
+export const VEHICLE_SIDE_COLUMNS = {
+  record_id: "ключ строки",
+  current_odometer: "import.ts writeVehicleOdometer — точка журнала пробега",
+  driver_ref: "import.ts setVehicleDriver / вставка — закрепление водителя",
+  tour_number: "производная от водителя; тур закрепляют в листе сотрудников",
+  tuv_until: "import.ts saveTuv — документ tuv_hu",
+  warranty_until: "import.ts saveWarranty — документ warranty",
+  insurer: "import.ts saveInsurance — реестр полисов",
+  policy_number: "import.ts saveInsurance",
+  insurance_kind: "import.ts saveInsurance",
+  insurance_until: "import.ts saveInsurance",
+  deductible: "import.ts saveInsurance",
+  premium: "import.ts saveInsurance — ступень взноса",
+  premium_period: "import.ts saveInsurance — ступень взноса",
+} as const;
+
+/**
+ * Норма и лимит карты из файла. 0 — «нормы/лимита нет», как в форме (`cardPositiveOrNull`):
+ * схема (080) требует `> 0`, и ноль из файла падал строкой «не сошлись даты». Пустая ячейка —
+ * undefined (ничего не пишем); 0 — null. При обновлении null идёт в очистку поля
+ * (`cardAmountClears`), а не отбрасывается: 0 в ячейке — явное «убрать норму».
+ */
+export function cardAmountFromFile(value: number | null | undefined): number | null | undefined {
+  if (value == null) return undefined;
+  return value === 0 ? null : value;
+}
+
+/** Поля карты, которые файл обнуляет явным 0 — для очистки при обновлении строки. */
+export function cardAmountClears(r: Pick<FuelCardCandidate, "consumption_norm" | "monthly_limit_liters">): Record<string, null> {
+  const out: Record<string, null> = {};
+  if (r.consumption_norm === 0) out.consumption_norm = null;
+  if (r.monthly_limit_liters === 0) out.monthly_limit_liters = null;
+  return out;
+}
+
 export function cardValues(
   orgId: string,
   r: FuelCardCandidate,
@@ -114,8 +192,8 @@ export function cardValues(
   put(out, "fuel_type", r.fuel_type);
   put(out, "valid_until", r.valid_until);
   put(out, "status", r.status);
-  put(out, "consumption_norm", r.consumption_norm);
-  put(out, "monthly_limit_liters", r.monthly_limit_liters);
+  put(out, "consumption_norm", cardAmountFromFile(r.consumption_norm));
+  put(out, "monthly_limit_liters", cardAmountFromFile(r.monthly_limit_liters));
   put(out, "current_holder_id", holderId);
   put(out, "note", r.note);
   return out;

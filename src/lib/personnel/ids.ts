@@ -145,3 +145,25 @@ export function pickPersonalIds(value: unknown): Partial<PersonalIds> | undefine
   }
   return out;
 }
+
+/**
+ * Серверная проверка блока номеров на границе действия (ночной аудит 27.09,
+ * L12): `setEmployeeDetails` зовут и мимо формы, а браузерная проверка
+ * снимается подделанным запросом. Белый список (pickPersonalIds), затем та же
+ * нормализация и те же правила, что у формы; незаданный ключ не трогаем.
+ */
+export function checkPersonalIdsPatch(value: unknown): { values: Partial<PersonalIds>; valid: boolean } {
+  const picked = pickPersonalIds(value) ?? {};
+  const values: Partial<PersonalIds> = {};
+  if (picked.tax_id !== undefined) values.tax_id = normalizeTaxId(picked.tax_id);
+  if (picked.social_security_number !== undefined) {
+    values.social_security_number = normalizeSvNumber(picked.social_security_number);
+  }
+  if (picked.health_insurance !== undefined) values.health_insurance = picked.health_insurance.trim();
+  if (picked.iban !== undefined) values.iban = normalizeIban(picked.iban);
+  const valid =
+    isValidTaxId(values.tax_id ?? "") &&
+    isValidSvNumber(values.social_security_number ?? "") &&
+    isValidIban(values.iban ?? "");
+  return { values, valid };
+}

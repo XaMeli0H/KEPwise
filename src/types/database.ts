@@ -58,18 +58,25 @@ export const JOB_ROLES: JobRole[] = [
 ];
 
 /**
- * Тема инструктажа. Первые четыре — обязательный годовой цикл фирмы
- * (см. BRIEFING_PRESETS), остальные остаются для «своего» инструктажа и для
- * ведомостей, созданных до миграции 154.
+ * Тема инструктажа. Первые четыре и `fahrer_jahresunterweisung` (200, только
+ * водителям) — обязательные темы фирмы (см. BRIEFING_PRESETS), остальные
+ * остаются для «своего» инструктажа и для ведомостей, созданных до миграции 154.
  */
 export type BriefingCategory =
   | "gesamtunterweisung" | "datenschutz" | "gleichbehandlung" | "ausweispflicht"
+  | "fahrer_jahresunterweisung"
   | "arbeitsschutz" | "fahrer_uvv"
   | "ladungssicherung" | "brandschutz" | "gefahrstoffe";
 export const BRIEFING_CATEGORIES: BriefingCategory[] = [
-  "gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht",
+  "gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht", "fahrer_jahresunterweisung",
   "arbeitsschutz", "fahrer_uvv", "ladungssicherung", "brandschutz", "gefahrstoffe",
 ];
+/**
+ * Как собран состав ведомости (200): `roles` — по должностям на дату
+ * (`participantsFor`), `people` — поимённо. Неизменен после создания: от него
+ * зависят пересборка, охват должностей и фраза охвата в Nachweis.
+ */
+export type BriefingParticipantMode = "roles" | "people";
 export type BriefingStatus = "draft" | "closed" | "annulled";
 export type BriefingDeliveryMode = "praesenz" | "video_live" | "material_plus_gespraech";
 export const BRIEFING_DELIVERY_MODES: BriefingDeliveryMode[] = ["praesenz", "video_live", "material_plus_gespraech"];
@@ -103,6 +110,14 @@ export interface StaffBriefing {
    * всей фирмы и навязывал свою тему её сотрудникам.
    */
   hire_employee_id: string | null;
+  /** Как собран состав (200): по должностям или поимённо. */
+  participant_mode: BriefingParticipantMode;
+  /**
+   * Какой бланк Gesamtunterweisung проводили (200): `driver`/`workshop`/`office`,
+   * `''` — тема без вариантов или вариант неизвестен (старые ведомости). По нему
+   * подпись засчитывается только должности этого бланка (решение владельца 28.09).
+   */
+  variant: BriefingTemplateVariant;
   material_path: string | null;
   material_name: string | null;
   /**
@@ -124,6 +139,17 @@ export interface StaffBriefing {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * Бумажный лист (200, DT2): когда инструктаж прошёл на самом деле — ставит
+   * проводивший при закрытии. Подписи «на бумаге» печатаются с этим моментом.
+   */
+  held_at?: string | null;
+  /** Подпись проводившего при закрытии (200) — путь в бакете signatures. */
+  instructor_signature_path?: string | null;
+  /** Когда проводивший подписал закрытие — ставит страж базы. */
+  instructor_signed_at?: string | null;
+  /** Кто закрыл — ставит страж базы (200). */
+  closed_by?: string | null;
 }
 
 /**
@@ -145,6 +171,9 @@ export interface StaffBriefingParticipant {
   void_reason: string | null;
   signed_at: string | null;
   created_at: string;
+  /** Кто и когда отменил подпись — ставит страж базы (200). */
+  voided_at?: string | null;
+  voided_by?: string | null;
 }
 
 /**
@@ -851,6 +880,29 @@ export interface FuelCardHandover {
   created_at: string;
   /** Замена карты: две строки одной операции (124). */
   operation_id: string | null;
+  /** Запись отменена как ошибочная (198): остаётся в журнале, держателя не определяет. */
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+}
+
+/** Перенос карты в другую локацию компании (198); имена локаций — снимком текста. */
+export interface FuelCardMove {
+  id: string;
+  organization_id: string;
+  card_id: string;
+  from_org_id: string | null;
+  to_org_id: string | null;
+  /** Пусто — основная локация без своего имени («Основная»). */
+  from_name: string;
+  to_name: string;
+  /** Метка, снятая из-за занятости в целевой локации; пусто — не снимали. */
+  label_before: string;
+  /** Метка, возвращённая при переносе обратно (198, QA 28.09 U4); пусто — не возвращали. */
+  label_restored?: string;
+  /** null — учётную запись переносившего удалили (198: on delete set null). */
+  moved_by: string | null;
+  created_at: string;
 }
 
 export interface FuelCardPinAccess {
@@ -1030,6 +1082,10 @@ export interface VehicleInspection {
   notes: string;
   inspected_by: string | null;
   created_at: string;
+  /** Аннулирование по ошибке (191): строка остаётся в истории, из сроков выпадает. */
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string;
 }
 
 export interface OrgResponsibility {
@@ -1130,10 +1186,36 @@ export interface SickLeave {
   starts_on: string;
   ends_on: string | null;
   note: string;
-  /** Скан Krankenschein (182); null только у записей до 182. */
+  /**
+   * @deprecated Скан Krankenschein (182). С 186 сканы — в `sick_leave_certificates`;
+   * код колонку не читает и не пишет (мост-триггер переносит пути старого кода).
+   */
   certificate_path: string | null;
+  /** Отметка «Скана не будет» (186): гасит напоминание «Krankenschein fehlt». */
+  no_certificate_at: string | null;
+  no_certificate_by: string | null;
+  no_certificate_reason: SickNoCertificateReason | null;
+  /** Пояснение только к `other`, 1–300 знаков. Не диагноз. */
+  no_certificate_note: string | null;
   created_at: string;
   created_by: string | null;
+}
+
+/** Почему скана не будет (186). */
+export type SickNoCertificateReason = "eau" | "original_in_office" | "not_required" | "other";
+
+/** Первичный Krankenschein или продление (Folgebescheinigung), 186. */
+export type SickCertificateKind = "initial" | "follow_up";
+
+/** Скан Krankenschein у больничного (186). Данные о здоровье: hr|scheduling. */
+export interface SickLeaveCertificate {
+  id: string;
+  organization_id: string;
+  sick_leave_id: string;
+  file_path: string;
+  kind: SickCertificateKind;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface Vehicle {

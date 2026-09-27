@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { assertCanWrite, canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { UNTIL_EXPIRY_TYPES } from "@/lib/marktzugang/nachweise";
 import { MA_DOCUMENT_TYPES } from "@/types/database";
@@ -178,9 +179,6 @@ export async function archiveMaSubcontractor(input: { id: string }) {
 
 // ——— Marktzugang: документы листа заказчика (32 позиции, 137) ———
 
-// Максимум 15 МБ — как у фото-загрузчиков; PDF/изображения.
-const MA_DOC_MAX_BYTES = 15 * 1024 * 1024;
-
 export async function addMaDocument(formData: FormData) {
   const session = await requireComplianceAccess();
   const supabase = await createClient();
@@ -198,11 +196,18 @@ export async function addMaDocument(formData: FormData) {
   // это через required на клиенте (NachweisCard); экшен — последняя линия защиты.
   if (UNTIL_EXPIRY_TYPES.includes(docType) && !validUntil) throw new ActionError("valid_until_required");
 
-  // Файл валидируем ДО insert: отказ по размеру не должен оставлять
-  // осиротевшую запись без file_path (ретрай наплодил бы дубли в реестре).
-  const file = formData.get("file");
-  const hasFile = file instanceof File && file.size > 0;
-  if (hasFile && file.size > MA_DOC_MAX_BYTES) throw new ActionError("file_too_large");
+  // Файл уже в бакете: браузер кладёт его сам (`direct-upload.ts`) — у server
+  // action лимит тела 2 МБ, а скан PDF тяжелее. Путь — только в папке
+  // `<org>/pq/` своей организации (RLS storage.objects авторизует по первому
+  // сегменту), и объект обязан быть на месте. Проверяем ДО insert, а путь
+  // пишем В ТУ ЖЕ строку: запись без файла, которую реестр засчитал бы как
+  // предъявленный документ, при сбое не появляется (раньше файл привязывался
+  // вторым запросом, и его отказ оставлял «документ» без файла).
+  const filePath = String(formData.get("file_path") ?? "").trim() || null;
+  if (filePath) await assertUploadedObject(filePath, `${orgId}/pq/`);
+  // file_name хранит исходное имя: в пути кириллица и умляуты уже превращены в
+  // подчёркивания, а скачивать пользователь должен под человеческим именем.
+  const fileName = filePath ? cleanFileName(formData.get("file_name")) || null : null;
 
   const { data: row, error } = await supabase
     .from("ma_documents")
@@ -213,36 +218,15 @@ export async function addMaDocument(formData: FormData) {
       issued_on: issuedOn,
       valid_until: validUntil,
       note,
+      file_path: filePath,
+      file_name: fileName,
       created_by: session.userId,
     })
     .select("id")
     .single();
-  if (error) throw new ActionError(explainDbError(error));
-
-  // Файл опционален; путь: <org>/pq/<doc_id>-<имя> — orgId ОБЯЗАН быть первым
-  // сегментом (RLS storage.objects авторизует по нему, см. storage/paths.ts).
-  if (hasFile) {
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const path = `${orgId}/pq/${row.id}-${safeName}`;
-    const { error: uploadError } = await supabase.storage
-      .from(STORAGE_BUCKETS.documents)
-      .upload(path, file, { upsert: false });
-    // Ошибка стораджа тоже уходит кодом словаря: голый Error на проде стирается в «Ошибка».
-    if (uploadError) throw new ActionError(explainDbError(uploadError));
-    // file_name хранит исходное имя ДО санитизации: в пути кириллица и умляуты
-    // уже превращены в подчёркивания, а скачивать пользователь должен под
-    // человеческим именем.
-    // .select("id") подтверждает, что путь реально привязался к строке — иначе
-    // при промахе RLS файл повис бы в бакете без ссылки, а в реестре осталась
-    // бы справка без file_path без единой ошибки где-либо.
-    const { data: linked, error: linkError } = await supabase
-      .from("ma_documents")
-      .update({ file_path: path, file_name: file.name })
-      .eq("id", row.id)
-      .eq("organization_id", orgId)
-      .select("id");
-    if (linkError) throw new ActionError(explainDbError(linkError));
-    if (!linked?.length) throw new ActionError("document_link_denied");
+  if (error) {
+    if (filePath) await removeUploadedObject(filePath);
+    throw new ActionError(explainDbError(error));
   }
 
   await recordAuditEvent({

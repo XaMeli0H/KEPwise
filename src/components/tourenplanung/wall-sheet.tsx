@@ -3,7 +3,7 @@
 // локалях — это документ для стены в немецкой компании. Печать и Excel.
 import type { Locale } from "@/lib/i18n/messages";
 import { t } from "@/lib/i18n/messages";
-import type { Sheet } from "@/lib/tourenplanung/sheet";
+import { stammLabel, type Sheet } from "@/lib/tourenplanung/sheet";
 import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
 import { PrintButton } from "./print-button";
 
@@ -47,10 +47,16 @@ export function WallSheet({
               <tr key={r.tour_number}>
                 <td className="border border-black px-1.5 py-0.5 text-center">{r.tour_number}{r.zone ? ` (${r.zone})` : ""}</td>
                 <td className="border border-black px-1.5 py-0.5 text-center">{r.fleet_number ? `#${r.fleet_number}` : ""}</td>
-                <td className={`border border-black px-1.5 py-0.5 text-center ${r.absent_days.length ? "bg-[#e53935] text-white" : ""}`}>
-                  {r.no_owner && !r.stamm_name ? "flex" : r.stamm_name ?? ""}
-                  {r.absent_days.length > 0 && <span className="ml-1 text-[9px]">({dl(r.absent_days)})</span>}
-                </td>
+                {(() => {
+                  const stamm = stammLabel(r, dl);
+                  return (
+                    <td
+                      className={`border border-black px-1.5 py-0.5 text-center ${r.absent_days.length || r.gone_days.length ? "bg-[#e53935] text-white" : ""} ${stamm.struck ? "line-through" : ""}`}
+                    >
+                      {stamm.text}
+                    </td>
+                  );
+                })()}
                 <td className="border border-black px-1.5 py-0.5 text-center">
                   {r.ersatz.map((e) => (
                     <span key={e.name} className={`block ${e.struck ? "line-through opacity-60" : ""}`}>{e.name} <span className="text-[9px]">{dl(e.days)}</span></span>

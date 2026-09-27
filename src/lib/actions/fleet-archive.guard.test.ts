@@ -1,0 +1,182 @@
+// Ночной аудит 27.09, автопарк: архив/возврат машины (H2), пробег из формы (M5),
+// статус из формы (M5), «Вернуть в парк» без права (M4).
+//
+// Supabase — записывающая заглушка: каждая таблица отдаёт настроенные строки, а
+// каждое update/insert запоминается с полезной нагрузкой. Так видно не только
+// «отказал ли экшен», но и ЧТО он попытался записать — именно там жила ошибка:
+// возврат из архива оставлял на машине водителя, который уже ездит на другой.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Call = { table: string; op: string; payload?: unknown; filters: [string, unknown][] };
+const calls: Call[] = [];
+/** Что отдаёт select по таблице: одна строка (maybeSingle/single) или список. */
+const rows: Record<string, unknown> = {};
+let canEdit = true;
+const syncCalls: unknown[][] = [];
+const pointCalls: unknown[] = [];
+
+function fakeDb() {
+  return {
+    from(table: string) {
+      const call: Call = { table, op: "select", filters: [] };
+      let one = false;
+      const builder = {
+        select: () => builder,
+        insert: (payload: unknown) => { call.op = "insert"; call.payload = payload; return builder; },
+        update: (payload: unknown) => { call.op = "update"; call.payload = payload; return builder; },
+        delete: () => { call.op = "delete"; return builder; },
+        eq: (k: string, v: unknown) => { call.filters.push([k, v]); return builder; },
+        neq: (k: string, v: unknown) => { call.filters.push([`!${k}`, v]); return builder; },
+        is: () => builder,
+        in: () => builder,
+        order: () => builder,
+        limit: () => builder,
+        range: () => builder,
+        single: () => { one = true; return builder; },
+        maybeSingle: () => { one = true; return builder; },
+        then: (resolve: (r: { data: unknown; error: null }) => unknown) => {
+          calls.push(call);
+          if (call.op === "update" || call.op === "insert") return resolve({ data: [{ id: "row" }], error: null });
+          const r = rows[call.op === "select" ? table : ""];
+          // Поиск «занят ли водитель другой машиной» узнаём по фильтру водителя.
+          if (table === "vehicles" && call.filters.some(([k]) => k === "assigned_employee_id")) {
+            return resolve({ data: rows["vehicles:busy"] ?? null, error: null });
+          }
+          return resolve({ data: one ? (Array.isArray(r) ? r[0] : r) ?? null : r ?? [], error: null });
+        },
+      };
+      return builder;
+    },
+    rpc: async () => ({ data: rows["rpc:replacement"] ?? null, error: null }),
+  };
+}
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
+vi.mock("@/lib/activity/track-server", () => ({ trackAction: vi.fn(), errorResult: (c: string) => c }));
+vi.mock("@/lib/fleet/assignment-server", () => ({
+  syncVehicleAssignment: vi.fn(async (...args: unknown[]) => { syncCalls.push(args); return true; }),
+}));
+vi.mock("@/lib/fleet/odometer-point", async (orig) => ({
+  ...(await orig<typeof import("@/lib/fleet/odometer-point")>()),
+  insertOdometerPoint: vi.fn(async (_db: unknown, p: unknown) => { pointCalls.push(p); return null; }),
+}));
+vi.mock("@/lib/import/catalog", () => ({ recordVehicleCatalog: vi.fn() }));
+vi.mock("@/lib/auth/session", () => ({
+  getSessionContext: async () => ({
+    userId: "u1",
+    profile: { locale: "ru" },
+    organization: { id: "org-1", timezone: "Europe/Berlin" },
+    membership: { module_access: {} },
+    isPlatformAdmin: false,
+  }),
+  hasOrgContext: () => true,
+  canEditModule: () => canEdit,
+  isAdmin: () => false,
+}));
+
+const { archiveVehicle, restoreVehicle, updateVehicle, recordOdometer } = await import("./fleet");
+
+const updatesOf = (table: string) => calls.filter((c) => c.table === table && c.op === "update");
+
+beforeEach(() => {
+  calls.length = 0;
+  syncCalls.length = 0;
+  pointCalls.length = 0;
+  for (const k of Object.keys(rows)) delete rows[k];
+  canEdit = true;
+});
+
+describe("вывод из парка (H2)", () => {
+  it("без предложенной замены водитель снимается и с колонки, как в журнале", async () => {
+    rows.vehicles = { assigned_employee_id: "e1", fleet_number: "7" };
+    rows["rpc:replacement"] = null;
+    await archiveVehicle("v1");
+    const [upd] = updatesOf("vehicles");
+    expect(upd.payload).toMatchObject({ is_archived: true, assigned_employee_id: null });
+    expect(syncCalls[0]?.[3]).toBeNull();
+  });
+
+  it("с предложенной заменой имя остаётся «ожидает пересадки»", async () => {
+    rows.vehicles = { assigned_employee_id: "e1", fleet_number: "7" };
+    rows["rpc:replacement"] = "v2";
+    await archiveVehicle("v1");
+    const [upd] = updatesOf("vehicles");
+    expect(upd.payload).not.toHaveProperty("assigned_employee_id");
+  });
+});
+
+describe("возврат в парк (H2, M4)", () => {
+  it("водитель уже ездит на другой машине — снимается, индекс 025 не роняет возврат", async () => {
+    rows.vehicles = { id: "v1", is_archived: true, assigned_employee_id: "e1" };
+    rows.employees = { is_active: true };
+    rows["vehicles:busy"] = { fleet_number: "9" };
+    const r = await restoreVehicle("v1");
+    expect(r).toEqual({ ok: true });
+    expect(updatesOf("vehicles")[0].payload).toMatchObject({ is_archived: false, assigned_employee_id: null });
+    expect(syncCalls).toEqual([]);
+  });
+
+  it("свободный работающий водитель возвращается С открытой строкой журнала", async () => {
+    rows.vehicles = { id: "v1", is_archived: true, assigned_employee_id: "e1" };
+    rows.employees = { is_active: true };
+    rows["vehicles:busy"] = null;
+    const r = await restoreVehicle("v1");
+    expect(r).toEqual({ ok: true });
+    expect(updatesOf("vehicles")[0].payload).not.toHaveProperty("assigned_employee_id");
+    expect(syncCalls).toHaveLength(1);
+    expect(syncCalls[0][3]).toBe("e1");
+  });
+
+  it("уволенный водитель снимается", async () => {
+    rows.vehicles = { id: "v1", is_archived: true, assigned_employee_id: "e1" };
+    rows.employees = { is_active: false };
+    await restoreVehicle("v1");
+    expect(updatesOf("vehicles")[0].payload).toMatchObject({ assigned_employee_id: null });
+  });
+
+  it("без права записи в автопарк — отказ словами и ни одного запроса (M4)", async () => {
+    canEdit = false;
+    const r = await restoreVehicle("v1");
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe("Forbidden");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("форма машины и «Внести пробег» (M5)", () => {
+  const form = {
+    plate_number: "B-KW 1", vehicle_type: "van", vehicle_class: "N1", make: "Ford", model: "Transit",
+    current_odometer: 90_000, last_service_odometer: 0, service_interval_km: 15000,
+    status: "out_of_service", fuel_type: "diesel",
+    has_fire_extinguisher: true, has_cargo_net: true, has_blaue_mappe: true,
+  } as unknown as Parameters<typeof updateVehicle>[1];
+
+  it("статус из формы не пишется: смена статуса — только с событием в истории", async () => {
+    rows.vehicles = { current_odometer: 90_000 };
+    await updateVehicle("v1", form);
+    const [upd] = updatesOf("vehicles");
+    expect(upd.payload).not.toHaveProperty("status");
+  });
+
+  it("пробег ниже текущего — отказ с объяснением, точка не пишется", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    const r = await updateVehicle("v1", form);
+    expect(r).toEqual({ ok: false, error: "odoBelowCurrent" });
+    expect(pointCalls).toEqual([]);
+    expect(updatesOf("vehicles")).toEqual([]);
+  });
+
+  it("пробег выше потолка — отказ до записи", async () => {
+    rows.vehicles = { current_odometer: 1000 };
+    const r = await updateVehicle("v1", { ...form, current_odometer: 123_456_789 });
+    expect(r).toEqual({ ok: false, error: "odoBadReading" });
+    expect(pointCalls).toEqual([]);
+  });
+
+  it("«Внести пробег» ниже текущего кидает ActionError с кодом, а не сырой Error", async () => {
+    rows.vehicles = { current_odometer: 120_000 };
+    await expect(recordOdometer("v1", 100_000)).rejects.toMatchObject({ digest: "odoBelowCurrent" });
+    expect(pointCalls).toEqual([]);
+  });
+});

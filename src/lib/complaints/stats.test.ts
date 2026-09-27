@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { complaintStatsByDriver, monthlyComplaintStats } from "./stats";
+import { complaintStatsByDriver, monthlyComplaintStats, monthsBetween, recentWindowStart } from "./stats";
 
 const c = (driver_id: string | null, driverName: string, value: number) => ({
   driver_id,
@@ -45,11 +45,49 @@ describe("monthlyComplaintStats", () => {
     ]);
     expect(out).toEqual([
       { month: "2026-01", count: 1, totalValue: 50 },
+      { month: "2026-02", count: 0, totalValue: 0 },
       { month: "2026-03", count: 2, totalValue: 120 },
+    ]);
+  });
+
+  // Ночной прогон 27.09 (L18): месяц без жалоб пропадал из графика и таблицы,
+  // и «Δ к прошлому месяцу» сравнивала март с январём.
+  it("fills empty months inside the selected period with zeros", () => {
+    const out = monthlyComplaintStats(
+      [{ occurred_on: "2026-08-15", value: 30 }],
+      { from: "2026-07-01", to: "2026-09-27" },
+    );
+    expect(out).toEqual([
+      { month: "2026-07", count: 0, totalValue: 0 },
+      { month: "2026-08", count: 1, totalValue: 30 },
+      { month: "2026-09", count: 0, totalValue: 0 },
+    ]);
+  });
+
+  it("a period without complaints is a row of zeros, not nothing", () => {
+    expect(monthlyComplaintStats([], { from: "2026-09-01", to: "2026-09-30" })).toEqual([
+      { month: "2026-09", count: 0, totalValue: 0 },
     ]);
   });
 
   it("returns empty for no items", () => {
     expect(monthlyComplaintStats([])).toEqual([]);
+  });
+});
+
+describe("monthsBetween", () => {
+  it("crosses the year boundary", () => {
+    expect(monthsBetween("2025-11", "2026-02")).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
+  });
+  it("returns nothing when the end is before the start", () => {
+    expect(monthsBetween("2026-03", "2026-02")).toEqual([]);
+  });
+});
+
+describe("recentWindowStart", () => {
+  // L23: окно дублей считалось от UTC-«сегодня»; теперь от календарной даты фирмы.
+  it("counts days back from the company's calendar date", () => {
+    expect(recentWindowStart("2026-03-01", 90)).toBe("2025-12-01");
+    expect(recentWindowStart("2026-09-27", 0)).toBe("2026-09-27");
   });
 });

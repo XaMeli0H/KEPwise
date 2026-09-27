@@ -10,6 +10,7 @@ import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { PersonRow } from "@/lib/reports/people";
 import type { FindingRow } from "./findings-query";
 import type { Period } from "./period";
+import { companyLabels } from "./company-labels";
 
 const FINDING_COLUMNS =
   "id, rule, severity, subject_kind, transaction_id, vehicle_id, card_id, period_from, period_to, " +
@@ -104,21 +105,33 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
     : { data: [] as PersonRow[], error: null };
   failed("employees", employeesRes.error);
 
-  return {
-    findings,
-    vehicles: new Map(
-      ((vehicleRows.data ?? []) as (VehicleLabelRow & { id: string })[]).map((v) => [
-        v.id,
-        { fleet_number: v.fleet_number, plate_number: v.plate_number },
-      ]),
-    ),
-    cards: new Map(
-      ((cardRows.data ?? []) as (CardLabelRow & { id: string })[]).map((c) => [
-        c.id,
-        { card_number: c.card_number, label: c.label },
-      ]),
-    ),
-    people: (employeesRes.data ?? []) as PersonRow[],
-    driverByFinding,
-  };
+  const vehicles = new Map(
+    ((vehicleRows.data ?? []) as (VehicleLabelRow & { id: string })[]).map((v) => [
+      v.id,
+      { fleet_number: v.fleet_number, plate_number: v.plate_number },
+    ]),
+  );
+  const cards = new Map(
+    ((cardRows.data ?? []) as (CardLabelRow & { id: string })[]).map((c) => [
+      c.id,
+      { card_number: c.card_number, label: c.label },
+    ]),
+  );
+  const people = (employeesRes.data ?? []) as PersonRow[];
+
+  // Машина, карта и водитель из ДРУГОЙ локации компании (201): выписка фирмы лежит здесь, а
+  // привязка ведёт в депо. Фильтр по организации выше их отрезал — дочитываем функцией
+  // компании (она пускает и сервисный ключ выгрузки, и сессию с правом «Топливо») только
+  // то, чего не хватило, и только uuid, на которые ссылаются находки и заправки этой локации.
+  const known = new Set(people.map((p) => p.id));
+  const rest = await companyLabels(db, orgId, {
+    vehicles: vehicleIds.filter((id) => !vehicles.has(id)),
+    cards: cardIds.filter((id) => !cards.has(id)),
+    employees: employeeIds.filter((id) => !known.has(id)),
+  });
+  for (const [id, v] of rest.vehicles) vehicles.set(id, { fleet_number: v.fleet_number, plate_number: v.plate_number });
+  for (const [id, c] of rest.cards) cards.set(id, { card_number: c.card_number, label: c.label });
+  for (const e of rest.employees.values()) people.push({ id: e.id, full_name: e.full_name, archive_reason: e.archive_reason });
+
+  return { findings, vehicles, cards, people, driverByFinding };
 }

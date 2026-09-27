@@ -6,6 +6,9 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { formatDate } from "@/lib/i18n/datetime";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   createVehicleTask,
   completeVehicleTask,
@@ -40,22 +43,44 @@ export function VehicleTasksSection({
   showAdd?: boolean;
   canEdit?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tError, locale } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+
+  // Каждое действие — с ответом словами (M6, 27.09): раньше отказ ронял переход
+  // молча, и человек не понимал, записалось ли.
+  function act(fn: () => Promise<unknown>) {
+    setError(null);
+    startTransition(async () => {
+      try {
+        await fn();
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  }
   const [title, setTitle] = useState("");
   const [taskType, setTaskType] = useState<VehicleTaskType>("tires");
   const [dueDate, setDueDate] = useState("");
 
   function add() {
     if (!title.trim()) return;
+    setError(null);
     startTransition(async () => {
-      await createVehicleTask({
-        vehicleId,
-        title: title.trim(),
-        taskType,
-        dueDate: dueDate || null,
-      });
+      try {
+        await createVehicleTask({
+          vehicleId,
+          title: title.trim(),
+          taskType,
+          dueDate: dueDate || null,
+        });
+      } catch (e) {
+        setError(tError(errorCode(e)));
+        return;
+      }
       setTitle("");
       setDueDate("");
       setTaskType("tires");
@@ -86,7 +111,8 @@ export function VehicleTasksSection({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {t(TYPE_KEY[task.task_type])}
-                    {task.due_date ? ` · ${task.due_date}` : ""}
+                    {task.due_date ? ` · ${formatDate(task.due_date, null, locale)}` : ""}
+                    {done && task.done_at ? ` · ✓ ${formatDate(task.done_at, null, locale)}` : ""}
                     {task.assigneeName ? ` · ${task.assigneeName}` : ""}
                     {task.authorName ? <> · <AppIcon name="user" className="inline size-3 -translate-y-px" /> {task.authorName}</> : ""}
                   </p>
@@ -96,7 +122,7 @@ export function VehicleTasksSection({
                     type="button"
                     disabled={pending}
                     onClick={() =>
-                      startTransition(() =>
+                      act(() =>
                         done
                           ? reopenVehicleTask(task.id, vehicleId)
                           : completeVehicleTask(task.id, vehicleId),
@@ -109,7 +135,12 @@ export function VehicleTasksSection({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => startTransition(() => deleteVehicleTask(task.id, vehicleId))}
+                    onClick={async () => {
+                      // Удаление без следа — спрашиваем (M6); «Готово» по ошибке
+                      // возвращается «Открыть снова», удалённое — нет.
+                      if (!(await confirm(t("taskDeleteConfirm").replace("{title}", task.title)))) return;
+                      act(() => deleteVehicleTask(task.id, vehicleId));
+                    }}
                     className="text-xs text-muted-foreground hover:text-danger"
                     aria-label={t("delete")}
                   >
@@ -123,6 +154,13 @@ export function VehicleTasksSection({
       )}
         </>
       )}
+
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
+      {dialog}
 
       {showAdd && (
       <div className={`space-y-3 ${showList ? "border-t border-border pt-3" : ""}`}>

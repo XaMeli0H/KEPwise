@@ -19,6 +19,7 @@ describe("toCoverageCandidate", () => {
       cycle_months: 12,
       participant_status: "pending",
       briefing_status: "draft",
+      variant: "",
     });
   });
 
@@ -58,6 +59,45 @@ describe("toCoverageCandidate", () => {
       cycle_months: 12,
       participant_status: "paper",
       briefing_status: "closed",
+      variant: "",
     });
+  });
+
+  it("бланк Gesamtunterweisung: вариант ведомости, а у старой без него — по должности участника тогда", () => {
+    const base = {
+      employee_id: "e5",
+      status: "signed" as const,
+      cycle_months: 12 as const,
+    };
+    // Вариант записан в ведомости (200) — он и есть бланк.
+    expect(
+      toCoverageCandidate({
+        ...base,
+        job_role: "office",
+        staff_briefings: {
+          category: "gesamtunterweisung",
+          briefing_date: "2026-03-01",
+          status: "closed",
+          variant: "driver",
+        },
+      }).variant,
+    ).toBe("driver");
+    // Старая ведомость без варианта: учили по бланку должности, которая была у
+    // человека в тот день (строка участника хранит её).
+    expect(
+      toCoverageCandidate({
+        ...base,
+        job_role: "office",
+        staff_briefings: { category: "gesamtunterweisung", briefing_date: "2026-03-01", status: "closed", variant: "" },
+      }).variant,
+    ).toBe("office");
+    // У темы без вариантов бланк один — вариант не выдумываем.
+    expect(
+      toCoverageCandidate({
+        ...base,
+        job_role: "driver",
+        staff_briefings: { category: "datenschutz", briefing_date: "2026-03-01", status: "closed", variant: "" },
+      }).variant,
+    ).toBe("");
   });
 });

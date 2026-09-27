@@ -148,12 +148,24 @@ interface DamageHubProps {
   preselectMarkIds?: string[]
   /** Стартовый экран: 'inspect' — сразу мастер осмотра (переход из пикера автопарка). */
   initialScreen?: 'hub' | 'inspect' | 'repair'
+  /**
+   * Только просмотр (решение владельца 28.09): акты и их PDF видны, а внести
+   * повреждения, завести ремонт и дозаполнить акт — нет. Сервер откажет и сам,
+   * но кнопка, которая ведёт к отказу после подписей, хуже её отсутствия.
+   */
+  readOnly?: boolean
+  /**
+   * Почему только просмотр (R3, /qa 28.09): `subscription` — право «изменять» у
+   * человека есть, закрыла запись подписка «только чтение». Совет «нужно право
+   * изменять» тогда посылал бы его к админу за правом, которое у него уже есть.
+   */
+  readOnlyReason?: 'rights' | 'subscription'
 }
 
-export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, accidentId = null, repairAccidentId = null, preselectMarkIds, initialScreen = 'hub' }: DamageHubProps) {
+export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history, drivers, currentDriverId, inspectorName, aiEnabled = false, accidentId = null, repairAccidentId = null, preselectMarkIds, initialScreen = 'hub', readOnly = false, readOnlyReason = 'rights' }: DamageHubProps) {
   const { t } = useI18n()
   const router = useRouter()
-  const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(initialScreen)
+  const [screen, setScreen] = useState<'hub' | 'inspect' | 'repair'>(readOnly ? 'hub' : initialScreen)
   // Закрытые только что ремонтом: вычёркиваем сразу, не дожидаясь refresh с сервера,
   // чтобы их нельзя было выбрать для «повторного ремонта».
   const [locallyClosed, setLocallyClosed] = useState<Set<string>>(new Set())
@@ -227,6 +239,11 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
           <span>{openMarks.length}</span>
         </div>
         <MarksList marks={openMarks} readonly />
+        {readOnly ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            {t(readOnlyReason === 'subscription' ? 'dmgReadOnlySubscription' : 'dmgViewOnlyHint')}
+          </p>
+        ) : (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
@@ -244,6 +261,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
             <AppIcon name="wrench" className="inline size-4 -translate-y-px" /> {t('dmgBodyRepair')}
           </button>
         </div>
+        )}
       </div>
 
       <div className="rounded-2xl bg-card p-4 shadow-sm">
@@ -253,7 +271,7 @@ export function DamageHub({ vehicleId, orgId, openMarks: openMarksProp, history,
         ) : (
           history.map((h) =>
             h.kind === 'inspection' ? (
-              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} vehicleId={vehicleId} drivers={drivers} inspectorName={inspectorName} />
+              <InspectionCard key={`i-${h.inspection.id}`} inspection={h.inspection} vehicleId={vehicleId} drivers={drivers} inspectorName={inspectorName} readOnly={readOnly} />
             ) : (
               <RepairCard key={`r-${h.repair.id}`} repair={h.repair} vehicleId={vehicleId} />
             ),
@@ -304,11 +322,13 @@ function InspectionCard({
   vehicleId,
   drivers,
   inspectorName,
+  readOnly = false,
 }: {
   inspection: HubInspection
   vehicleId: string
   drivers: DriverOption[]
   inspectorName: string
+  readOnly?: boolean
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -389,7 +409,7 @@ function InspectionCard({
               )}
             </div>
           ))}
-          {inspection.needsCompletion && !completing && (
+          {inspection.needsCompletion && !completing && !readOnly && (
             <button
               type="button"
               onClick={(e) => {

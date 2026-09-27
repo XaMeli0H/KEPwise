@@ -118,6 +118,13 @@ export function zonesGeoJson(zones: readonly KepgeoZone[]): { type: "FeatureColl
   };
 }
 
+/** Зум, при котором круг заданного радиуса занимает примерно треть экрана карты. */
+export function zoomForRadius(radiusM: number, lat: number): number {
+  // Метров на пиксель на зуме 0 по экватору — 156 543; хотим круг ~120 px радиуса.
+  const mpp = radiusM / 120 / Math.cos((lat * Math.PI) / 180);
+  return Math.max(8, Math.min(17, Math.log2(156_543 / mpp)));
+}
+
 /** Ползунок радиуса — логарифмический: 0…1000 → 50 м…100 км, иначе первые 2 км сжаты в один пиксель. */
 export const RADIUS_SLIDER_MAX = 1000;
 

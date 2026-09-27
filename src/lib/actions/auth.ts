@@ -8,6 +8,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { authErrorKey } from "@/lib/auth/auth-errors";
+import { amrOf, isFreshLinkSession, isRecentLogin } from "@/lib/auth/recent-auth";
+import { verifyOwnPassword } from "@/lib/auth/verify-password";
+import { sendEmail } from "@/lib/email/send";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 
@@ -55,44 +59,22 @@ export async function signIn(formData: FormData) {
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   const needsTwoFa = aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2";
 
-  // Галочка согласия на входе = акцепт AVV. Фиксируем для ВЛАДЕЛЬЦА его компании
-  // (дата/кто/IP), если ещё не принято. Электронная форма по ст. 28(9).
+  // Галочка согласия на входе = акцепт AVV (ст. 28(9)). У кого включён второй
+  // фактор, сессия сейчас на aal1, а с 197 база на aal1 ему не отдаёт и не
+  // пишет ни строки фирмы — запись молча потерялась бы. Поэтому ему согласие
+  // откладываем в короткую httpOnly-куку, а пишем после кода
+  // (`completeLoginConsent`, зовёт экран кода). Без фактора — сразу, как было.
   if (consent) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      const { data: owned } = await supabase
-        .from("organization_members")
-        .select("organization_id")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .eq("is_owner", true);
-      const ownedIds = (owned ?? []).map((r) => r.organization_id as string);
-      // AVV принимает компания, а не депо (127): владелец есть и в дочерних
-      // строках, но юридическая запись ложится на головную.
-      const { data: org } = ownedIds.length
-        ? await supabase
-            .from("organizations")
-            .select("id, avv_accepted_at")
-            .in("id", ownedIds)
-            .is("parent_id", null)
-            .limit(1)
-            .maybeSingle()
-        : { data: null };
-      if (org) {
-        if (!org.avv_accepted_at) {
-          const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-          await supabase
-            .from("organizations")
-            .update({
-              avv_accepted_at: new Date().toISOString(),
-              avv_accepted_by: user.id,
-              avv_accepted_ip: ip,
-            })
-            .eq("id", org.id);
-        }
-      }
+    if (needsTwoFa) {
+      (await cookies()).set(AVV_PENDING_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 15 * 60,
+      });
+    } else {
+      await recordAvvConsent(supabase);
     }
   }
 
@@ -115,6 +97,64 @@ export async function signIn(formData: FormData) {
 
   if (needsTwoFa && target.startsWith("/")) redirect(`/login/2fa?next=${encodeURIComponent(target)}`);
   redirect(target);
+}
+
+/** Согласие с AVV, отложенное до второго фактора (signIn → /login/2fa). */
+const AVV_PENDING_COOKIE = "kepwise-avv-pending";
+
+/**
+ * Фиксирует AVV для ВЛАДЕЛЬЦА его компании (дата/кто/IP), если ещё не принято.
+ * AVV принимает компания, а не депо (127): владелец есть и в дочерних строках,
+ * но юридическая запись ложится на головную. `false` — записать не удалось.
+ */
+async function recordAvvConsent(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return false;
+  const { data: owned, error: ownedErr } = await supabase
+    .from("organization_members")
+    .select("organization_id")
+    .eq("user_id", user.id)
+    .eq("is_active", true)
+    .eq("is_owner", true);
+  if (ownedErr) return false;
+  const ownedIds = (owned ?? []).map((r) => r.organization_id as string);
+  if (!ownedIds.length) return true; // не владелец — принимать нечего
+  const { data: org, error: orgErr } = await supabase
+    .from("organizations")
+    .select("id, avv_accepted_at")
+    .in("id", ownedIds)
+    .is("parent_id", null)
+    .limit(1)
+    .maybeSingle();
+  if (orgErr) return false;
+  if (!org || org.avv_accepted_at) return true;
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  // `.select("id")`: ноль строк без ошибки = отказ RLS, а не «записано».
+  const { data: written, error } = await supabase
+    .from("organizations")
+    .update({ avv_accepted_at: new Date().toISOString(), avv_accepted_by: user.id, avv_accepted_ip: ip })
+    .eq("id", org.id)
+    .select("id");
+  return !error && Boolean(written?.length);
+}
+
+/**
+ * Второй шаг входа пройден: дописать согласие с AVV, отложенное в `signIn`.
+ * Зовёт экран кода сразу после успешной проверки. Без куки — ничего не делает.
+ */
+export async function completeLoginConsent(): Promise<{ ok: boolean }> {
+  const store = await cookies();
+  if (store.get(AVV_PENDING_COOKIE)?.value !== "1") return { ok: true };
+  const supabase = await createClient();
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.currentLevel !== "aal2") return { ok: false };
+  const ok = await recordAvvConsent(supabase);
+  // Не записалось — куку оставляем: следующий вход с галочкой повторит.
+  if (ok) store.delete(AVV_PENDING_COOKIE);
+  else console.error("[auth] AVV consent after 2FA not recorded");
+  return { ok };
 }
 
 export async function signOut() {
@@ -186,31 +226,81 @@ export async function requestPasswordReset(formData: FormData) {
 }
 
 // Установить сессию из ссылки-приглашения СЕРВЕРНО (куки те же, что при логине — без мигания).
+//
+// M5 (прогон 27.09): результат раньше не проверялся, и по устаревшей ссылке
+// человек видел форму пароля — а если в браузере уже был вошедший ДРУГОЙ
+// человек, форма ставила пароль ЕМУ. Теперь: отказ ссылки — код для экрана
+// «ссылка устарела»; чужая сессия, которую заменила ссылка, гасится (только
+// она, `local`) вместе с cookie активной фирмы — та принадлежала прежнему.
 export async function establishInviteSession(input: {
   accessToken?: string;
   refreshToken?: string;
   tokenHash?: string;
   type?: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; error?: string; email?: string }> {
   const supabase = await createClient();
+  const { data: prev } = await supabase.auth.getSession();
+  const prevUserId = prev.session?.user?.id ?? null;
+  const prevToken = prev.session?.access_token ?? null;
+
+  let userId: string | null = null;
+  let email: string | null = null;
   if (input.accessToken && input.refreshToken) {
-    const { error } = await supabase.auth.setSession({
+    const { data, error } = await supabase.auth.setSession({
       access_token: input.accessToken,
       refresh_token: input.refreshToken,
     });
-    return error ? { ok: false, error: error.message } : { ok: true };
+    if (error || !data.user) return { ok: false, error: "inviteLinkInvalid" };
+    userId = data.user.id;
+    email = data.user.email ?? null;
+  } else if (input.tokenHash && input.type) {
+    const allowed = ["invite", "recovery", "email", "signup", "magiclink"] as const;
+    const type = allowed.find((a) => a === input.type);
+    if (!type) return { ok: false, error: "inviteLinkInvalid" };
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: input.tokenHash, type });
+    if (error || !data.user) return { ok: false, error: "inviteLinkInvalid" };
+    userId = data.user.id;
+    email = data.user.email ?? null;
+  } else {
+    return { ok: false, error: "inviteLinkInvalid" };
   }
-  if (input.tokenHash && input.type) {
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: input.tokenHash,
-      type: input.type as "invite" | "recovery" | "email" | "signup",
-    });
-    return error ? { ok: false, error: error.message } : { ok: true };
+
+  if (prevUserId && prevUserId !== userId) {
+    // Куки уже заменены сессией из ссылки; прежнюю сессию гасим на сервере,
+    // чтобы её refresh-токен не жил дальше в этом браузере.
+    (await cookies()).delete("kepwise-active-org");
+    if (prevToken) {
+      try {
+        const { error } = await createAdminClient().auth.admin.signOut(prevToken, "local");
+        if (error) console.warn("[establishInviteSession] previous session not revoked:", error.message);
+      } catch {
+        // без сервисного ключа — прежняя сессия просто истечёт сама
+      }
+    }
   }
-  return { ok: false, error: "error" };
+  return { ok: true, email: email ?? undefined };
 }
 
-// Задать СВОЙ пароль без проверки старого — для приглашённых (первый вход по ссылке).
+/**
+ * Можно ли в этой сессии задать пароль без старого (страница открыта повторно,
+ * токена в адресе уже нет). Та же проверка, что в `setInitialPassword`, —
+ * экран не показывает форму, которую сервер всё равно отклонит.
+ */
+export async function linkSessionStatus(): Promise<{ ok: boolean; email?: string }> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false };
+  const { data } = await supabase.auth.getClaims();
+  if (!isFreshLinkSession(amrOf(data?.claims), Math.floor(Date.now() / 1000))) return { ok: false };
+  return { ok: true, email: user.email ?? undefined };
+}
+
+// Задать СВОЙ пароль без проверки старого — только сессии из письма
+// (приглашение или «Забыли пароль?»), не старше часа (M3, 27.09). Раньше —
+// любой сессии: кто сел за чужой открытый браузер, открывал /auth/callback и
+// ставил владельцу свой пароль.
 export async function setInitialPassword(password: string): Promise<{ ok: boolean; error?: string }> {
   if (password.trim().length < 6) return { ok: false, error: "passwordTooShort" };
   const supabase = await createClient();
@@ -218,9 +308,33 @@ export async function setInitialPassword(password: string): Promise<{ ok: boolea
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "unauthorized" };
+  const { data } = await supabase.auth.getClaims();
+  if (!isFreshLinkSession(amrOf(data?.claims), Math.floor(Date.now() / 1000))) {
+    return { ok: false, error: "errPasswordLinkOnly" };
+  }
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: authErrorKey(error.message) };
   return { ok: true };
+}
+
+/**
+ * Подтвердить, что за экраном — владелец аккаунта: текущий пароль проверяется
+ * на сервере (капча к такой проверке не применяется, см. verify-password.ts).
+ * Проверить не удалось — пускаем только только что вошедшего (10 минут), иначе
+ * просим войти заново. Пропуска проверки, как до 27.09, больше нет.
+ */
+async function confirmOwnPassword(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  email: string,
+  password: string,
+): Promise<string | null> {
+  const check = await verifyOwnPassword(email, password);
+  if (check === "ok") return null;
+  if (check === "wrong") return "wrongPassword";
+  if (check === "rate_limited") return "loginErrorTooMany";
+  const { data } = await supabase.auth.getClaims();
+  if (isRecentLogin(amrOf(data?.claims), Math.floor(Date.now() / 1000))) return null;
+  return "errReauthRequired";
 }
 
 // Сменить СВОЙ пароль: проверяем текущий пароль, затем ставим новый. Без почты/SMTP.
@@ -234,54 +348,68 @@ export async function changeOwnPassword(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user?.email) return { ok: false, error: "unauthorized" };
+  // Без кода 2FA у того, кто фактор включил, — ничего (28.09): угнанный пароль
+  // не должен сам себя менять, оставляя хозяина без входа.
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") return { ok: false, error: "errTwoFaCodeRequired" };
 
-  // Проверка текущего пароля — вход отдельным клиентом, не трогая сессию.
-  const verify = createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    { auth: { persistSession: false } },
-  );
-  const { error: vErr } = await verify.auth.signInWithPassword({
-    email: user.email,
-    password: oldPassword,
-  });
-  if (vErr) {
-    // При включённой CAPTCHA (Turnstile) этот внутренний вход отклоняется без
-    // токена — проверку старого пароля мягко пропускаем: пользователь уже
-    // аутентифицирован активной сессией, а виджета на этой форме нет.
-    if (/captcha/i.test(vErr.message)) {
-      console.warn("[changeOwnPassword] captcha enabled — old-password check skipped");
-    } else {
-      // Только реальный неверный пароль → понятный текст; иное (лимит и т.п.) — как есть.
-      return { ok: false, error: /invalid login|invalid cred/i.test(vErr.message) ? "wrongPassword" : vErr.message };
-    }
-  }
+  const refusal = await confirmOwnPassword(supabase, user.email, oldPassword);
+  if (refusal) return { ok: false, error: refusal };
 
   const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: authErrorKey(error.message) };
   return { ok: true };
 }
 
-// Сменить СВОЙ email (логин) — мгновенно через admin API (без подтверждения по почте).
-export async function changeOwnEmail(email: string): Promise<{ ok: boolean; error?: string }> {
-  if (!email.trim()) return { ok: false, error: "error" };
+// Сменить СВОЙ email (логин) — мгновенно через admin API (без подтверждения по
+// почте). С 27.09 (M3): текущий пароль, код 2FA у тех, кто его включил, и
+// письмо на СТАРЫЙ адрес — иначе угнанная сессия меняла почту входа, а с ней и
+// «Забыли пароль?», и хозяин узнавал об этом, только не сумев войти.
+export async function changeOwnEmail(email: string, currentPassword = ""): Promise<{ ok: boolean; error?: string }> {
+  const next = email.trim();
+  if (!next) return { ok: false, error: "error" };
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "unauthorized" };
+  if (!user?.email) return { ok: false, error: "unauthorized" };
+  if (next.toLowerCase() === user.email.toLowerCase()) return { ok: true };
+
+  const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") return { ok: false, error: "errTwoFaCodeRequired" };
+  if (!currentPassword) return { ok: false, error: "wrongPassword" };
+  const refusal = await confirmOwnPassword(supabase, user.email, currentPassword);
+  if (refusal) return { ok: false, error: refusal };
+
   let admin;
   try {
     admin = createAdminClient();
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  const oldEmail = user.email;
   const { error } = await admin.auth.admin.updateUserById(user.id, {
-    email: email.trim(),
+    email: next,
     email_confirm: true,
   });
   // Сырой текст GoTrue пользователю не показываем — сопоставляем через общий
   // маппер (см. auth-errors.ts), иначе UI замаскирует его в generic "Ошибка".
   if (error) return { ok: false, error: authErrorKey(error.message) };
+
+  // Письмо на старый адрес — best-effort: почта уже сменена, и отказ почтового
+  // сервиса не повод говорить человеку «не получилось».
+  const { data: prof } = await supabase.from("profiles").select("locale").eq("id", user.id).maybeSingle();
+  const locale = resolveLocale(prof?.locale as string | null | undefined);
+  const sent = await sendEmail(
+    oldEmail,
+    t(locale, "mailEmailChangedSubject"),
+    `<p>${escapeHtml(tFormat(locale, "mailEmailChangedBody", { email: next }))}</p>` +
+      `<p>${escapeHtml(t(locale, "mailEmailChangedNotYou"))}</p>`,
+  );
+  if (!sent) console.warn("[changeOwnEmail] notice to the old address not sent (mail not configured or refused)");
   return { ok: true };
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

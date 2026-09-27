@@ -137,3 +137,18 @@ export function summarizeFleetFuel(rows: FuelStatRow[]): FleetFuelStats {
   }
   return { tracked, anomalies, avgLPer100, worst, best };
 }
+
+/**
+ * Сводка парка раздельно по роду энергии (ночной аудит 27.09). Литры на сотню и кВт·ч на
+ * сотню — разные величины: их среднее ничего не значит, а «худшей» по сырому числу
+ * почти всегда выходила электромашина (22 кВт·ч против 11 л) — и подписывалась литрами.
+ * Аномалии считаются в обеих группах (перерасход к своей норме — сравнимый смысл).
+ */
+export function summarizeFleetFuelByEnergy(
+  rows: (FuelStatRow & { electric: boolean })[],
+): { liquid: FleetFuelStats; electric: FleetFuelStats } {
+  return {
+    liquid: summarizeFleetFuel(rows.filter((r) => !r.electric)),
+    electric: summarizeFleetFuel(rows.filter((r) => r.electric)),
+  };
+}

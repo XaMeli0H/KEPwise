@@ -18,7 +18,7 @@ export default async function VehicleHistoryPage({
   // hasModuleAccess ссылка дала бы 403, поэтому её не показываем без права.
   const showReportLinks = canEditModule(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
-  const data = await getVehicleHistory(session.organization.id, id, locale);
+  const data = await getVehicleHistory(session.organization.id, id, locale, session.organization.timezone);
   if (!data) notFound();
 
   const sub = [

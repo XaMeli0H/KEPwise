@@ -28,7 +28,7 @@ import { parseAmount } from "@/lib/insurance/amount";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { trackAction } from "@/lib/activity/track-server";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
-import { coordPair, dateOrNull, driverSourceOf, momentToUtcIso } from "@/lib/incidents/form-input";
+import { coordPair, dateOrNull, driverSourceOf, isFutureMoment, momentToUtcIso } from "@/lib/incidents/form-input";
 import {
   assertOwnEmployee,
   assertOwnVehicle,
@@ -136,7 +136,7 @@ async function saveBlock(
     .eq("organization_id", orgId)
     .is("voided_at", null)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throwDbError(error.message);
   if (!data?.length) throw new ActionError("accident_not_found");
   return before;
 }
@@ -162,7 +162,7 @@ async function stepState(
     .eq("id", accidentId)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) throwDbError(error.message);
   if (!data) throw new ActionError("accident_not_found");
   const row = data as unknown as {
     no_own_damage_at: string | null;
@@ -230,7 +230,12 @@ function throwDbError(message: string): never {
   // Страж 185: снимок, вшитый в бланк, — улика; путь не своей организации.
   if (message.includes("accident_photo_in_report")) throw new ActionError("accident_photo_in_report");
   if (message.includes("accident_photo_path")) throw new ActionError("Forbidden");
-  throw new Error(message);
+  // Страж 191: момент ДТП правится только до подписей и собранного бланка.
+  if (message.includes("accident_moment_locked")) throw new ActionError("accMomentLocked");
+  // Сырой текст Postgres в прод-сборке всё равно стёрся бы (Next), а в dev утёк бы
+  // на экран: в лог — сервером, наружу — код словаря (L, 27.09).
+  console.error("[accidents] db:", message);
+  throw new ActionError("errSaveFailed");
 }
 
 /**
@@ -251,6 +256,9 @@ export async function createAccident(form: FormData): Promise<string> {
   if (!vehicleId) throw new ActionError("vehicle_required");
   await assertOwnVehicle(orgId, vehicleId);
   const occurredAt = momentToUtcIso(String(form.get("occurred_at") ?? ""), tz);
+  // Будущий момент — опечатка (M3, 27.09): ДТП «через год» выпадало из сроков
+  // страховой, а дата сообщения страховой отказывала как «раньше ДТП».
+  if (isFutureMoment(occurredAt)) throw new ActionError("date_in_future");
 
   const driverId = String(form.get("driver_id") ?? "").trim() || null;
   if (driverId) await assertOwnEmployee(orgId, driverId);
@@ -502,7 +510,10 @@ export async function signAccident(
   const { error: upErr } = await supabase.storage
     .from(STORAGE_BUCKETS.signatures)
     .upload(path, png, { contentType: "image/png", upsert: false });
-  if (upErr) throw new Error(upErr.message);
+  if (upErr) {
+    console.error("[accidents] signature upload:", upErr.message);
+    throw new ActionError("errUploadFailed");
+  }
 
   const { error } = await supabase.from("accident_signatures").insert({
     organization_id: orgId,
@@ -803,6 +814,78 @@ export async function setAccidentDates(
 }
 
 /**
+ * Момент ДТП — исправление опечатки (M3, 27.09).
+ *
+ * Раньше момент ставился один раз, на обочине, и не правился вовсе: ошибка в
+ * часе или годе оставалась навсегда — водитель подставлялся не тот, срок
+ * сообщения страховой считался от чужой даты. Править можно, пока по ДТП ничего
+ * не ушло наружу: бланк не собран и НИ ОДНОЙ подписи нет. Подпись ставят под
+ * конкретным моментом, собранный бланк мог уйти страховой — после этого дата
+ * становится частью документа, и менять её задним числом нельзя.
+ *
+ * Прежнее значение уходит в журнал: «когда было на самом деле» — вопрос,
+ * который задаёт страховая, и ответ «поправили, было так» должен быть виден.
+ * Момент — не ПДн третьего лица, писать его можно.
+ */
+export async function setAccidentOccurredAt(id: string, value: string) {
+  const session = await requireIncidentsEdit();
+  const orgId = session.organization.id;
+  const tz = session.organization.timezone;
+  const occurredAt = momentToUtcIso(String(value ?? ""), tz);
+  if (isFutureMoment(occurredAt)) throw new ActionError("date_in_future");
+  const supabase = await createClient();
+
+  const [{ data: before }, { count: signatureCount, error: sigErr }] = await Promise.all([
+    supabase
+      .from("accidents")
+      .select("id, vehicle_id, driver_id, occurred_at, voided_at, report_built_at, insurer_reported_on, settled_on")
+      .eq("id", id)
+      .eq("organization_id", orgId)
+      .maybeSingle(),
+    supabase
+      .from("accident_signatures")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", orgId)
+      .eq("accident_id", id),
+  ]);
+  if (!before) throw new ActionError("accident_not_found");
+  if (before.voided_at) throw new ActionError("accident_voided");
+  // Не посчитали подписи — не правим: «подписей нет» по сбою чтения разрешило бы
+  // сдвинуть момент под уже подписанным бланком.
+  if (sigErr) throw new ActionError("lookupFailed");
+  if (before.report_built_at || (signatureCount ?? 0) > 0) throw new ActionError("accMomentLocked");
+  // Даты исхода не бывают раньше дня ДТП (правило setAccidentDates) — и сдвиг
+  // момента вперёд не должен сделать уже стоящую дату «раньше ДТП».
+  const newDay = dateIn(occurredAt, tz);
+  for (const d of [before.insurer_reported_on, before.settled_on] as (string | null)[]) {
+    if (d && d < newDay) throw new ActionError("date_before_offence");
+  }
+  if (occurredAt === before.occurred_at) return;
+
+  const { data, error } = await supabase
+    .from("accidents")
+    .update({ occurred_at: occurredAt })
+    .eq("id", id)
+    .eq("organization_id", orgId)
+    .is("voided_at", null)
+    .is("report_built_at", null)
+    .select("id");
+  if (error) throwDbError(error.message);
+  if (!data?.length) throw new ActionError("accident_not_found");
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "accident",
+    entityId: id,
+    action: "accident_moment_changed",
+    payload: { previous: before.occurred_at, next: occurredAt },
+  });
+  await trackAction(session, "updateAccident", "ok");
+  revalidateAccident(id, before.vehicle_id as string, before.driver_id as string | null);
+}
+
+/**
  * Ошибочное ДТП помечается с причиной — и только так.
  *
  * Экшена `deleteAccident` в этом файле НЕТ вовсе: страж 164 удаление не
@@ -918,7 +1001,7 @@ export async function buildUnfallbericht(accidentId: string) {
       .eq("accident_id", accidentId)
       .in("id", built.photoIds)
       .is("in_report_at", null);
-    if (markErr) throw new Error(markErr.message);
+    if (markErr) throwDbError(markErr.message);
   }
 
   const { data, error } = await supabase

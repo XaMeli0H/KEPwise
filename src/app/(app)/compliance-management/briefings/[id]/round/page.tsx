@@ -4,7 +4,13 @@
 // делается уже в браузере, на самом листе.
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import {
+  getSessionContext,
+  hasModuleAccess,
+  hasModuleEditRight,
+  isAdmin,
+  canEditModule,
+} from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { LOCALES, resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
@@ -82,7 +88,16 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
     statusPaper: t(locale, "briefingStatusPaper"),
     statusAbsent: t(locale, "briefingStatusAbsent"),
     statusPending: t(locale, "briefingStatusPending"),
-    closed: t(locale, "briefingStatusClosed"),
+    // Почему обход только для чтения (BS7): «Закрыта» у черновика без права
+    // было неправдой — называем настоящую причину.
+    closed:
+      briefing.status === "closed"
+        ? t(locale, "briefingStatusClosed")
+        : briefing.status === "annulled"
+          ? t(locale, "briefingStatusAnnulled")
+          : hasModuleEditRight(session, "compliance")
+            ? t(locale, "briefingSubReadOnly")
+            : t(locale, "briefingViewOnly"),
     scanTooLarge: t(locale, "briefingScanTooLarge"),
   };
 

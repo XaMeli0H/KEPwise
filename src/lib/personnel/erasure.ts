@@ -1,0 +1,122 @@
+// Стирание сотрудника по ст. 17 DSGVO — что держит строку и что из неё
+// вычищается. Без I/O: оба списка сверяет тест со схемой из миграций
+// (erasure.test.ts), и новая колонка или новая ссылка на сотрудника без решения
+// здесь роняет тесты, а не проходит мимо стирания молча.
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
+
+/**
+ * Ссылки на сотрудника, из-за которых строку нельзя удалить — только обезличить.
+ *
+ * Два рода причин:
+ *  • `restrict` — внешний ключ не даст удалить строку: без счётчика удаление
+ *    упиралось в ключ, и запрос по ст. 17 падал «Ошибка» (ночной аудит 27.09, H2);
+ *  • `journal` — ключ `on delete set null`, но строка — запись append-only
+ *    журнала: удаление человека стёрло бы в ней «кому выдали / кто сдал», то
+ *    есть испортило бы доказательство, которое фирма хранит 10 лет.
+ */
+export const ERASURE_KEEP_REFS: readonly { table: string; column: string; why: "restrict" | "journal" }[] = [
+  { table: "vehicle_handovers", column: "to_employee_id", why: "restrict" },
+  { table: "vehicle_handovers", column: "from_employee_id", why: "journal" },
+  { table: "vehicle_assignments", column: "employee_id", why: "restrict" },
+  { table: "fines", column: "driver_id", why: "restrict" },
+  { table: "accidents", column: "driver_id", why: "restrict" },
+  { table: "staff_briefing_participants", column: "employee_id", why: "restrict" },
+  { table: "staff_briefings", column: "hire_employee_id", why: "restrict" },
+  { table: "fuel_card_handovers", column: "employee_id", why: "journal" },
+] as const;
+
+/** Строку удалить нельзя, если хоть одна из ссылок выше есть. */
+export function mustKeepEmployeeRow(counts: readonly (number | null | undefined)[]): boolean {
+  return counts.some((n) => (n ?? 0) > 0);
+}
+
+/**
+ * Что пишется в строку при обезличивании. Каждая колонка `employees` обязана
+ * быть либо здесь, либо в `EMPLOYEE_COLUMNS_KEPT_ON_ERASURE` — это сверяет тест.
+ */
+export function erasedEmployeePatch(actorId: string, now: string): Record<string, unknown> {
+  return {
+    full_name: "Gelöschte Person",
+    first_name: "",
+    last_name: "",
+    employee_code: null,
+    phone: "",
+    // Контактная почта (178) — личные данные, до 27.09 переживала стирание (S3-M3).
+    email: "",
+    address: "",
+    birth_date: null,
+    tax_id: "",
+    social_security_number: "",
+    health_insurance: "",
+    iban: "",
+    notes: "",
+    photo_path: null,
+    licence_categories: [],
+    licence_country: null,
+    children_count: null,
+    // Маршрут и километры от дома до депо — косвенно адрес.
+    route_type: null,
+    extra_km: null,
+    // Отметки приёма хранят автора и время — это уже не про стёртого, но и не нужно.
+    onboarding: {},
+    user_id: null,
+    is_active: false,
+    archived_at: now,
+    archived_by: actorId,
+    archive_reason: DSGVO_DELETED_REASON,
+  };
+}
+
+/**
+ * Колонки, которые остаются: служебные, и то, без чего не сходятся учёт и
+ * отчёты за прошлые периоды (среднегодовая численность PQ-KEP по датам и виду
+ * занятости, отпускной расчёт закрытых лет). Ни одна из них сама по себе
+ * человека не называет.
+ */
+export const EMPLOYEE_COLUMNS_KEPT_ON_ERASURE = [
+  "id",
+  "organization_id",
+  "created_at",
+  "updated_at",
+  "is_driver",
+  "employment_type",
+  "job_role",
+  "is_flex",
+  "employed_since",
+  "employed_until",
+  "internship_started_on",
+  // С какого дня в должности (200) — такая же служебная дата, как начало
+  // работы: человека не называет, а первый год темы 8 считается по ней.
+  "job_role_since",
+  "termination_type",
+  "vacation_days_per_year",
+  "vacation_days_adjustment",
+  "vacation_adjustment_year",
+  "vacation_prorated",
+] as const;
+
+/**
+ * Вход человека в фирму при стирании (стыки 28.09, п. 3). Вход — ответ
+ * `close_access_on_dismissal` (197): для уволенного — после попытки закрыть,
+ * для действующего — проверка без изменений.
+ *  • `none`    — открытого входа нет или он не про эту карточку (другая
+ *                действующая карточка того же аккаунта, провайдер, владелец —
+ *                их вход кадрами не закрывается и в списке уволенных их нет);
+ *  • `close`   — уволенному вход закрыт (или будет закрыт);
+ *  • `blocked` — уволенному закрыть не вышло: стирание отказывает, иначе
+ *                аккаунт остался бы открытым и пропал бы из напоминаний;
+ *  • `stays`   — действующий сотрудник с открытым входом: вход останется.
+ */
+export type ErasureAccessPlan = "none" | "close" | "blocked" | "stays";
+
+export function erasureAccessPlan(dismissed: boolean, status: string): ErasureAccessPlan {
+  if (dismissed) {
+    if (status === "closed" || status === "will_close") return "close";
+    if (status === "last_admin" || status === "held" || status === "error" || status === "not_found") return "blocked";
+    return "none";
+  }
+  // Действующему функция отвечает «что будет при увольнении»: will_close,
+  // last_admin и owner — открытый вход в фирму, который стирание оставит.
+  if (status === "will_close" || status === "last_admin" || status === "owner") return "stays";
+  return "none";
+}

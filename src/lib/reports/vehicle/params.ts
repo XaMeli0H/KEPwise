@@ -4,7 +4,7 @@ import { LOCALES, type Locale } from "@/lib/i18n/messages";
 import type { ReportPeriod } from "@/lib/reports/period";
 
 export type VehicleSectionId =
-  | "timeline" | "drivers" | "damage" | "odometer" | "repairs" | "service_plan"
+  | "timeline" | "drivers" | "damage" | "accidents" | "fines" | "odometer" | "repairs" | "service_plan"
   | "fuel" | "documents" | "insurance" | "inspections" | "statuses";
 export type AttachmentLevel = "none" | "sketches" | "all";
 export type DossierParams = {
@@ -17,6 +17,14 @@ export type DossierParams = {
   sections: VehicleSectionId[];
 };
 
+/**
+ * Права, от которых зависит состав досье машины. «Отчёты» открывают досье целиком,
+ * но ДТП и штрафы машины — только при праве «ДТП и штрафы» (решение владельца 28.09),
+ * как и в карточке машины. Данные читаются сервисным ключом, в обход RLS: это
+ * ограничение — единственное. Право считается в локации САМОЙ машины.
+ */
+export type VehicleDossierRights = { incidents: boolean };
+
 /** Порядок в документе = порядок здесь (спек § 6.2). Сводка не раздел: она всегда. */
 export const VEHICLE_SECTIONS: readonly {
   id: VehicleSectionId;
@@ -24,10 +32,20 @@ export const VEHICLE_SECTIONS: readonly {
   descKey: string;
   internal: boolean;
   personal: boolean;
+  /**
+   * Раздел заполняется только при этом праве. Без права раздел НЕ падает ошибкой
+   * и не печатает «0»: на экране он недоступен с пояснением, а в файле вместо
+   * строк стоит пометка «нет права» (ноль у машины с тремя ДТП был бы ложью).
+   */
+  needs?: keyof VehicleDossierRights;
 }[] = [
   { id: "timeline", titleKey: "rptSecTimeline", descKey: "rptSecTimelineDesc", internal: false, personal: false },
   { id: "drivers", titleKey: "rptSecDrivers", descKey: "rptSecDriversDesc", internal: false, personal: true },
   { id: "damage", titleKey: "rptSecDamage", descKey: "rptSecDamageDesc", internal: false, personal: true },
+  // ДТП и штрафы — внутреннее (как ремонты и топливо): суммы и вина уходят наружу
+  // только осознанной галочкой. Личное: в строках — водитель.
+  { id: "accidents", titleKey: "incAccidents", descKey: "rptSecVehAccidentsDesc", internal: true, personal: true, needs: "incidents" },
+  { id: "fines", titleKey: "incFines", descKey: "rptSecVehFinesDesc", internal: true, personal: true, needs: "incidents" },
   { id: "odometer", titleKey: "rptSecOdometer", descKey: "rptSecOdometerDesc", internal: false, personal: false },
   { id: "repairs", titleKey: "rptSecRepairs", descKey: "rptSecRepairsDesc", internal: true, personal: false },
   { id: "service_plan", titleKey: "rptSecServicePlan", descKey: "rptSecServicePlanDesc", internal: false, personal: false },

@@ -15,9 +15,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertCanWrite, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { stayPathAfterSwitch } from "@/lib/auth/place-switch";
+import { entryOrgInCompany } from "@/lib/auth/active-org";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
+import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { MOVED_NOTE_KEY, movedCardReturns, type MovedCard } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -154,9 +157,12 @@ async function journalMovedCards(
   const doneByOrg = new Map<string, string[]>();
   let missing = 0;
   for (const r of returns) {
+    // Дата — не раньше последней записи журнала карты (195): иначе база откажет, а возврат
+    // «сегодня» после выдачи завтрашним днём встал бы в ленту перед ней.
+    const occurredOn = await systemHandoverDate(db, r.orgId, r.cardId, r.row.occurred_on);
     const { data, error } = await db
       .from("fuel_card_handovers")
-      .insert({ organization_id: r.orgId, card_id: r.cardId, ...r.row, recorded_by: session.userId })
+      .insert({ organization_id: r.orgId, card_id: r.cardId, ...r.row, occurred_on: occurredOn, recorded_by: session.userId })
       .select("id");
     // `.select("id")` с проверкой длины: ноль строк без ошибки — тоже провал, и без него
     // переезд отрапортовал бы чистый успех, оставив карту снятой без записи в журнале.
@@ -408,18 +414,39 @@ export async function moveImpactPreview(
  * до сих пор попасть во вторую можно было только выйдя и войдя заново: и
  * `switchDepot`, и переключатель знали лишь локации ТЕКУЩЕЙ компании.
  *
- * Права в каждой фирме свои, поэтому после смены уводим в домашний раздел новой
- * фирмы, а не оставляем на текущем экране: на него права могло и не быть, и
- * человек упёрся бы в отказ сразу после переключения.
+ * Куда после смены (27.09, из шапки): на ту же страницу, если она есть и в новой
+ * фирме (`stayOn` — список раздела, без id записи; см. `stayPathAfterSwitch`).
+ * Права в каждой фирме свои, но проверять их здесь нельзя (сессия ниже — ещё
+ * старая), и не нужно: каждая страница без права сама уводит на `homePath` уже
+ * новой фирмы. Без `stayOn` (кнопка в «Инструментах») — как раньше, в «Инструменты».
  */
-export async function switchCompany(orgId: string) {
+export async function switchCompany(orgId: string, stayOn?: string) {
   const session = await getSessionContext();
   if (!session) throw new ActionError("Forbidden");
   // Членство проверяем по СПИСКУ ФИРМ сессии: он собран из собственных членств
   // человека, поэтому cookie от чужой фирмы сюда не пройдёт.
   if (!session.companies.some((c) => c.id === orgId)) throw new ActionError("Forbidden");
+  // В cookie — СОБСТВЕННОЕ членство внутри выбранной фирмы (H1, 27.09): сессия
+  // принимает из cookie только его. Человек лишь из локации фирмы B раньше
+  // получал id головной B, сессия его отбрасывала — и он молча оставался в A.
+  const supabase = await createClient();
+  const [{ data: mine, error: mErr }, { data: orgRows, error: oErr }] = await Promise.all([
+    supabase
+      .from("organization_members")
+      .select("organization_id, created_at")
+      .eq("user_id", session.userId)
+      .eq("is_active", true),
+    supabase.from("organizations").select("id, name, parent_id").or(`id.eq.${orgId},parent_id.eq.${orgId}`),
+  ]);
+  if (mErr || oErr) throw new ActionError("error");
+  const entry = entryOrgInCompany(
+    (orgRows ?? []) as { id: string; name: string; parent_id: string | null }[],
+    (mine ?? []) as { organization_id: string; created_at: string }[],
+    orgId,
+  );
+  if (!entry) throw new ActionError("Forbidden");
   const store = await cookies();
-  store.set(ACTIVE_ORG_COOKIE, orgId, {
+  store.set(ACTIVE_ORG_COOKIE, entry, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
@@ -431,12 +458,21 @@ export async function switchCompany(orgId: string) {
   // правами. Уводим в «Инструменты» — раздел, открытый всем (тот же запасной
   // выход, что у `homePath`), и там же виден переключатель: человек сразу
   // убеждается, куда попал.
-  redirect("/tools");
+  redirect(stayPathAfterSwitch(stayOn) ?? "/tools");
 }
 
-export async function switchDepot(orgId: string) {
+/**
+ * Сменить локацию. `stayOn` (шапка, 27.09) — текущая страница: список раздела
+ * остаётся открытым уже в новой локации, карточка записи прежней локации — нет
+ * (там был бы «не найдено»), тогда домой по правам. Без `stayOn` — как раньше.
+ */
+export async function switchDepot(orgId: string, stayOn?: string) {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Forbidden");
+  // Наблюдатель платформы (и в режиме поддержки) локации по cookie не меняет —
+  // так же, как шапка (`placeSwitchOptions`): в чужую локацию он входит из
+  // кабинета, с причиной и записью в журнал (L12, 27.09).
+  if (session.observerMode) throw new ActionError("Forbidden");
   if (!session.depots.some((d) => d.id === orgId)) throw new ActionError("Forbidden");
   const store = await cookies();
   store.set(ACTIVE_ORG_COOKIE, orgId, {
@@ -448,7 +484,7 @@ export async function switchDepot(orgId: string) {
   });
   revalidatePath("/", "layout");
   // Права одни на компанию, поэтому домашний раздел тот же, что и в текущем депо.
-  redirect(homePath(session));
+  redirect(stayPathAfterSwitch(stayOn) ?? homePath(session));
 }
 
 /** Владелец или админ компании — управляет депо и командой всей компании. */

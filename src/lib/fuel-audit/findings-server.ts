@@ -13,7 +13,12 @@
 //
 // РАЗ КЛЮЧ СЛУЖЕБНЫЙ — ТА ЖЕ УЗОСТЬ, ЧТО У `recomputeQuietly` (recompute-server.ts):
 //   • звать только ПОСЛЕ гарда вызывающего действия и подтверждённой записи;
-//   • каждый запрос адресован ОДНОЙ организации (`organization_id` во всех запросах);
+//   • каждый запрос адресован ОДНОЙ организации (`organization_id` во всех запросах) —
+//     кроме объектов, которые живут по всей компании (201, ревью RC 0.46 S1): машины,
+//     одометр, закрепления, статусы, акты и сотрудники читаются по локациям КОМПАНИИ
+//     вызова (`in organization_id`), потому что выписку получает фирма, а машина стоит
+//     в депо. Граница — список локаций компании из `organizations`, не ввод человека;
+//     находки пишутся только в свою организацию;
 //   • пишутся только производные колонки находки, произвольного патча нет;
 //   • `status`, `note`, `status_by`, `status_at`, `first_seen_at` не пишутся НИКОГДА —
 //     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
@@ -125,6 +130,36 @@ export function halvesBetween(from: string, to: string): string[] {
     cursor = addDays(invoicePeriodFor(cursor).to, 1);
   }
   return out;
+}
+
+/**
+ * Половины вместе с соседями по обе стороны (ночной аудит 27.09). Интервал одометра почти
+ * всегда пересекает 15-е число (обход месячный), и `consumption.ts` разносит его литры
+ * пропорционально по обе стороны границы: импорт, аннулирование или перепривязка заправки
+ * 14-го меняют перерасход и правдоподобие (P, N) и в СОСЕДНЕЙ половине. Без соседей её
+ * находки оставались на старых литрах до кнопки «Пересчитать аудит».
+ */
+export function withNeighbourHalves(halves: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const h of halves) {
+    const m = HALF_RE.exec(h);
+    if (!m) continue;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const part = m[3];
+    const key = (yy: number, mm: number, p: string) => `${yy}-${String(mm).padStart(2, "0")}-H${p}`;
+    const prevMonth = mo === 1 ? [y - 1, 12] : [y, mo - 1];
+    const nextMonth = mo === 12 ? [y + 1, 1] : [y, mo + 1];
+    out.add(h);
+    if (part === "1") {
+      out.add(key(prevMonth[0], prevMonth[1], "2"));
+      out.add(key(y, mo, "2"));
+    } else {
+      out.add(key(y, mo, "1"));
+      out.add(key(nextMonth[0], nextMonth[1], "1"));
+    }
+  }
+  return [...out].sort();
 }
 
 /** Окно чтения точек одометра и заправок под интервалы расхода — шире периода (см. запас). */
@@ -386,7 +421,7 @@ export function keysToMarkGone(
 // ── Серверная часть: сборка контекста и запись ───────────────────────────────
 
 const TX_COLUMNS =
-  "id, tx_key, card_number_raw, card_id, employee_id, vehicle_id, resolution, occurred_at, occurred_local, liters, product, price_id";
+  "id, tx_key, card_number_raw, card_id, employee_id, vehicle_id, resolution, occurred_at, occurred_local, liters, product, price_id, doc_statement_id";
 
 type TxRow = {
   id: string;
@@ -401,10 +436,13 @@ type TxRow = {
   liters: number | string;
   product: FuelProduct;
   price_id: string | null;
+  doc_statement_id: string | null;
 };
 
 type VehicleRow = {
   id: string;
+  /** Локация машины: своя — правила периода, соседняя — только построчные (201). */
+  organization_id: string;
   status: string;
   make: string | null;
   model: string | null;
@@ -574,7 +612,78 @@ async function odometerSpan(db: AdminDb, orgId: string): Promise<{ from: string;
   return { from: first.slice(0, 10), to: last.slice(0, 10) };
 }
 
-export type RecomputeFindingsResult = { written: number; gone: number; failed: number };
+/**
+ * Локации компании организации (она сама первой): головная и её депо. Список строится из
+ * `organizations`, а не из ввода — это и есть граница чтений по компании ниже.
+ */
+async function companyOrgIds(db: AdminDb, orgId: string): Promise<string[]> {
+  const { data: self, error } = await db.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
+  failed("company", error);
+  if (!self) return [orgId];
+  const company = (self.parent_id as string | null) ?? (self.id as string);
+  const { data: orgs, error: listErr } = await db.from("organizations").select("id")
+    .or(`id.eq.${company},parent_id.eq.${company}`).limit(100);
+  failed("company locations", listErr);
+  const ids = ((orgs ?? []) as { id: string }[]).map((o) => o.id).filter((id) => id !== orgId);
+  return [orgId, ...ids];
+}
+
+/**
+ * Машины компании → машины локации и машины других локаций, на которые ссылаются заправки
+ * этой (201). Первые идут во все правила, вторые — только в построчные (`transactionVehicles`).
+ */
+export function splitCompanyVehicles<T extends { id: string; organization_id: string }>(
+  rows: readonly T[],
+  orgId: string,
+  referenced: ReadonlySet<string>,
+): { own: T[]; foreign: T[] } {
+  const own: T[] = [];
+  const foreign: T[] = [];
+  for (const v of rows) {
+    if (v.organization_id === orgId) own.push(v);
+    else if (referenced.has(v.id)) foreign.push(v);
+  }
+  return { own, foreign };
+}
+
+/**
+ * Заправки машин локации, лежащие в ДРУГИХ локациях компании (201): выписку фирмы грузят в
+ * головной, а машина стоит в депо — без этих строк интервалы расхода депо были пусты, и N,
+ * A11, P молчали. Только живые, только окно, только по uuid машин локации (кусками).
+ */
+async function fuelOfVehiclesElsewhere(
+  db: AdminDb,
+  otherOrgIds: readonly string[],
+  vehicleIds: readonly string[],
+  window: { from: string; to: string },
+): Promise<{ data: (FuelTxRow & { organization_id: string })[]; error: { message: string } | null }> {
+  if (otherOrgIds.length === 0 || vehicleIds.length === 0) return { data: [], error: null };
+  const out: (FuelTxRow & { organization_id: string })[] = [];
+  for (const part of chunk([...vehicleIds], KEYS_PER_QUERY)) {
+    const res = await readAll<FuelTxRow & { organization_id: string }>((from, to) =>
+      db.from("fuel_transactions").select("organization_id, vehicle_id, occurred_at, liters, product")
+        .in("organization_id", [...otherOrgIds]).in("vehicle_id", part).is("voided_at", null)
+        .gte("occurred_local", `${window.from}T00:00`).lt("occurred_local", `${addDays(window.to, 1)}T00:00`)
+        .order("occurred_at").order("id").range(from, to),
+    );
+    if (res.error) return { data: [], error: res.error };
+    out.push(...res.data);
+  }
+  return { data: out, error: null };
+}
+
+export type RecomputeFindingsResult = {
+  written: number;
+  gone: number;
+  failed: number;
+  /**
+   * Другие локации компании, связанные с этой по топливу (201): чьи машины стоят в
+   * заправках этой и где лежат заправки машин этой. Их находки после прохода устарели —
+   * `recomputeFindingsQuietly` досчитывает их по тем же половинам (один уровень).
+   */
+  siblings?: string[];
+  halves?: string[];
+};
 
 /**
  * Пересчёт находок организации. `halves` — половины счёта («2026-09-H2»), которых коснулось
@@ -595,6 +704,10 @@ export async function recomputeFindings(
   if (scoped !== null && scoped.length === 0) return empty;
   const db = createAdminClient();
   const scopedWindow = scoped ? contextWindow(scoped, tz) : null;
+  // Локации компании (201): машина, её одометр, закрепления и статусы могут жить в депо,
+  // а заправки — здесь, куда фирма грузит выписку. Читаем по компании, пишем только сюда.
+  const companyIds = await companyOrgIds(db, orgId);
+  const otherIds = companyIds.filter((id) => id !== orgId);
 
   // Первая волна: всё, что не зависит от состава половин.
   const [txs, stored, settingsRow, vehicles, statusEvents, tours, employees, assignments, orgSettings] = await Promise.all([
@@ -620,14 +733,14 @@ export async function recomputeFindings(
     // Марка, модель и тип машины — признаки группы сравнения (A11, § 5.5); закрепление —
     // запасной ответ на «кто вёл её в этот день», когда журнала закреплений нет.
     readAll<VehicleRow>((from, to) =>
-      db.from("vehicles").select("id, status, make, model, vehicle_type, assigned_employee_id, fuel_type, tank_liters, adblue_tank_liters, battery_kwh, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption")
-        .eq("organization_id", orgId).order("id").range(from, to),
+      db.from("vehicles").select("id, organization_id, status, make, model, vehicle_type, assigned_employee_id, fuel_type, tank_liters, adblue_tank_liters, battery_kwh, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption")
+        .in("organization_id", companyIds).order("id").range(from, to),
     ),
     // Вся история статусов, а не окно: правилу A7 нужен ПОСЛЕДНИЙ статус до момента
     // заправки, и он может быть выставлен задолго до периода.
     readAll<StatusRow>((from, to) =>
       db.from("vehicle_status_events").select("vehicle_id, previous_status, new_status, created_at")
-        .eq("organization_id", orgId).order("vehicle_id").order("created_at").order("id").range(from, to),
+        .in("organization_id", companyIds).order("vehicle_id").order("created_at").order("id").range(from, to),
     ),
     // Нормы туров и километры вне тура — числа ожидаемого пробега (§ 5.7). Архивные туры
     // берём тоже: закрытый заказчиком тур не должен стирать историю находок (решение 51).
@@ -635,13 +748,13 @@ export async function recomputeFindings(
       db.from("tours").select("id, km_norm").eq("organization_id", orgId).order("id").range(from, to),
     ),
     readAll<EmpRow>((from, to) =>
-      db.from("employees").select("id, route_type, extra_km").eq("organization_id", orgId).order("id").range(from, to),
+      db.from("employees").select("id, route_type, extra_km").in("organization_id", companyIds).order("id").range(from, to),
     ),
     // Кто вёл машину в конкретный день: за полмесяца водитель у машины меняется, и туры
     // прежнего нельзя приписывать новому.
     readAll<AssignmentRow>((from, to) =>
       db.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at, start_known")
-        .eq("organization_id", orgId).order("vehicle_id").order("assigned_at").order("id").range(from, to),
+        .in("organization_id", companyIds).order("vehicle_id").order("assigned_at").order("id").range(from, to),
     ),
     loadOrgSettings(db, orgId),
   ]);
@@ -653,6 +766,12 @@ export async function recomputeFindings(
   failed("tours", tours.error);
   failed("employees", employees.error);
   failed("assignments", assignments.error);
+
+  // Машины локации — во все правила; машины депо, к которым привязаны заправки этой
+  // локации, — только в построчные (A2 бак, A7 статус и акт, A8 бак за день).
+  const referenced = new Set(txs.data.map((r) => r.vehicle_id).filter((id): id is string => Boolean(id)));
+  const { own: ownVehicles, foreign: foreignVehicles } = splitCompanyVehicles(vehicles.data, orgId, referenced);
+  const ownIds = new Set(ownVehicles.map((v) => v.id));
 
   // Половины: заданные вызывающим либо все, где есть данные. Находки сохранённых половин
   // добавляем к полному проходу: половина, из которой выписку откатили, иначе осталась бы
@@ -696,17 +815,18 @@ export async function recomputeFindings(
   const noRows = <T,>() => Promise.resolve({ data: [] as T[], error: null });
 
   // Вторая волна: то, что читается по окну половин.
-  const [odometer, handovers, lastYearOdo, lastYearTx, planDays] = await Promise.all([
+  const [odometer, handovers, lastYearOdo, lastYearTx, planDays, fuelElsewhere, lastYearElsewhere] = await Promise.all([
     readAll<OdoRow>((from, to) =>
       db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
         // Аннулированную точку одометра правила не видят так же, как аннулированную
-        // заправку: фильтр здесь, у движка вход уже чистый (решения 12 и 15).
-        .eq("organization_id", orgId).is("voided_at", null)
+        // заправку: фильтр здесь, у движка вход уже чистый (решения 12 и 15). По компании:
+        // точки машины, переехавшей из другого депо, остаются в журнале прежней локации.
+        .in("organization_id", companyIds).is("voided_at", null)
         .gte("recorded_at", window.fromAt).lt("recorded_at", window.toAt)
         .order("vehicle_id").order("recorded_at").order("id").range(from, to),
     ),
     readAll<HandoverRow>((from, to) =>
-      db.from("vehicle_handovers").select("vehicle_id, submitted_at").eq("organization_id", orgId)
+      db.from("vehicle_handovers").select("vehicle_id, submitted_at").in("organization_id", companyIds)
         .eq("status", "submitted").not("submitted_at", "is", null)
         .gte("submitted_at", window.fromAt).lt("submitted_at", window.toAt)
         .order("submitted_at").order("id").range(from, to),
@@ -714,7 +834,7 @@ export async function recomputeFindings(
     lastYearWindow
       ? readAll<OdoRow>((from, to) =>
           db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
-            .eq("organization_id", orgId).is("voided_at", null)
+            .in("organization_id", companyIds).is("voided_at", null)
             .gte("recorded_at", lastYearWindow.fromAt).lt("recorded_at", lastYearWindow.toAt)
             .order("vehicle_id").order("recorded_at").order("id").range(from, to),
         )
@@ -730,7 +850,13 @@ export async function recomputeFindings(
     planWindow
       ? loadPlanDays(db, orgId, planWindow.from, planWindow.to, today, orgSettings.week)
       : Promise.resolve([] as TourDay[]),
+    // Заправки машин ЭТОЙ локации из выписок, загруженных в другой (201): без них у депо
+    // интервалы расхода пусты, и N, A11, P по его машинам молчат.
+    fuelOfVehiclesElsewhere(db, otherIds, [...ownIds], window),
+    lastYearWindow ? fuelOfVehiclesElsewhere(db, otherIds, [...ownIds], lastYearWindow) : noRows<FuelTxRow>(),
   ]);
+  failed("fuel elsewhere", fuelElsewhere.error);
+  failed("last year fuel elsewhere", lastYearElsewhere.error);
   failed("odometer", odometer.error);
   failed("handovers", handovers.error);
   failed("last year odometer", lastYearOdo.error);
@@ -744,16 +870,17 @@ export async function recomputeFindings(
       : new Map<string, string>();
 
   const settings = parseAuditSettings(settingsRow.data);
-  const vehicleIds = vehicles.data.map((v) => v.id);
+  const vehicleIds = ownVehicles.map((v) => v.id);
 
   // Заправки окна как топливные строки интервалов: интервал может начинаться до периода,
-  // и заправка внутри него тоже.
-  const intervals = intervalsByVehicle(vehicleIds, odometer.data, txs.data);
+  // и заправка внутри него тоже. Точки одометра — только машин локации (прочитаны по
+  // компании), заправки — свои и из выписок фирмы в других локациях (201).
+  const intervals = intervalsByVehicle(vehicleIds, odometer.data, [...txs.data, ...fuelElsewhere.data]);
   // Тот же расклад за прошлый год — только ради одного числа: «расход того же периода
   // год назад» (запасная граница A11, решение 53).
-  const lastYearIntervals = intervalsByVehicle(vehicleIds, lastYearOdo.data, lastYearTx.data);
+  const lastYearIntervals = intervalsByVehicle(vehicleIds, lastYearOdo.data, [...lastYearTx.data, ...lastYearElsewhere.data]);
 
-  const ruleVehicles: RuleVehicle[] = vehicles.data.map((v) => ({
+  const toRuleVehicle = (v: VehicleRow): RuleVehicle => ({
     id: v.id,
     status: v.status,
     fuelType: v.fuel_type,
@@ -763,13 +890,15 @@ export async function recomputeFindings(
     avgFuelConsumption: toNumOrNull(v.avg_fuel_consumption),
     avgKwhConsumption: toNumOrNull(v.avg_kwh_consumption),
     avgAdblueConsumption: toNumOrNull(v.avg_adblue_consumption),
-    // Признаки группы сравнения (A11, § 5.5). Локация — организация машины, а пересчёт
-    // адресован ОДНОЙ организации (решение 46), поэтому она у всех одна и та же.
+    // Признаки группы сравнения (A11, § 5.5). Локация — организация машины: у машин
+    // локации она одна (решение 46), машины депо в группы не входят (только построчные).
     make: v.make,
     model: v.model,
     vehicleType: v.vehicle_type,
-    locationId: orgId,
-  }));
+    locationId: v.organization_id,
+  });
+  const ruleVehicles: RuleVehicle[] = ownVehicles.map(toRuleVehicle);
+  const transactionVehicles: RuleVehicle[] = foreignVehicles.map(toRuleVehicle);
 
   // Дни машины: кто вёл её по закреплению и какие туры этот человек вёл в этот день.
   const tourIndex = tourDayIndex(planDays);
@@ -785,7 +914,7 @@ export async function recomputeFindings(
   }
   const vehicleDays: Record<string, VehicleDay[]> = {};
   const driverDays: Record<string, DriverDay[]> = {};
-  for (const v of vehicles.data) {
+  for (const v of ownVehicles) {
     const spans: AssignmentSpan[] = (spansByVehicle[v.id] ?? []).map((a) => ({
       employeeId: a.employee_id,
       assignedAt: a.assigned_at,
@@ -841,6 +970,7 @@ export async function recomputeFindings(
       liters: toNum(r.liters),
       product: r.product,
       priceId: r.price_id,
+      docPriced: r.doc_statement_id != null,
     });
     // Строки половины и отдельно день разбега для A1. Окно чтения заправок шире
     // периода на `WINDOW_MARGIN_DAYS`, поэтому разбег уже прочитан — лишнего
@@ -864,6 +994,7 @@ export async function recomputeFindings(
         // Видит эти строки ТОЛЬКО A1 (см. `RuleContext.lookbackTransactions`).
         lookbackTransactions,
         vehicles: vehiclesOfHalf,
+        transactionVehicles,
         statusEvents: events,
         handovers: acts,
         holidays,
@@ -913,7 +1044,14 @@ export async function recomputeFindings(
     }
   }
 
-  return { written, gone, failed: failedRows };
+  // Соседи в обе стороны: локации машин, стоящих в заправках этой (их правила периода), и
+  // локации, где лежат заправки машин этой (их построчные правила — A7 по акту, бак, статус:
+  // акт или показание, записанные в депо, меняют находки на строках выписки в головной).
+  const siblings = [...new Set([
+    ...foreignVehicles.map((v) => v.organization_id),
+    ...fuelElsewhere.data.map((r) => r.organization_id),
+  ])].filter((id) => id !== orgId).sort();
+  return { written, gone, failed: failedRows, siblings, halves };
 }
 
 /**
@@ -927,12 +1065,56 @@ export async function recomputeFindingsQuietly(
   tz: string,
   /** Откуда позвали — попадает в лог: «[fuel-prices] fuel findings…». */
   where: string,
-  opts: { halves?: string[] } = {},
+  /** `siblings: false` — не досчитывать другие локации (так зовёт себя сам проход по ним). */
+  opts: { halves?: string[]; siblings?: boolean } = {},
 ): Promise<void> {
+  let result: RecomputeFindingsResult;
   try {
-    const { failed: failedRows } = await recomputeFindings(orgId, tz, opts);
-    if (failedRows > 0) console.error(`[${where}] fuel findings: failed rows`, failedRows);
+    result = await recomputeFindings(orgId, tz, { halves: opts.halves });
+    if (result.failed > 0) console.error(`[${where}] fuel findings: failed rows`, result.failed);
   } catch (e) {
     console.error(`[${where}] fuel findings:`, e);
+    return;
+  }
+  if (opts.siblings === false || !result.siblings?.length || !result.halves?.length) return;
+  // Заправки машин депо лежат здесь (201): их расход и пробег считает депо, и после
+  // загрузки выписки или правки строки здесь правила периода там устарели. Те же половины,
+  // один уровень, без обратного прохода.
+  try {
+    const { data: orgs, error } = await createAdminClient().from("organizations").select("id, timezone")
+      .in("id", result.siblings);
+    if (error) throw new Error(error.message);
+    for (const org of (orgs ?? []) as { id: string; timezone: string | null }[]) {
+      await recomputeFindingsQuietly(org.id, org.timezone || "Europe/Berlin", `${where}: sibling`, {
+        halves: result.halves,
+        siblings: false,
+      });
+    }
+  } catch (e) {
+    console.error(`[${where}] fuel findings in siblings:`, e);
+  }
+}
+
+/**
+ * Полный пересчёт находок ДРУГИХ локаций компании — после того, как у этой исчезли заправки
+ * целиком (обнуление топлива с платформы). С 201 правила периода депо читают заправки его
+ * машин из головной (`fuelOfVehiclesElsewhere`); без пересчёта депо держало бы находки,
+ * посчитанные по уже снесённым строкам. Соседей по связи из прохода самой локации здесь не
+ * узнать — её заправок больше нет, — поэтому идём по всем локациям компании и полным
+ * проходом: снесённые строки могли лежать в любой половине. Находки производные: устаревшие
+ * пересчёт пометит ушедшими, а не удалит (права delete у находок нет).
+ */
+export async function recomputeCompanySiblingsQuietly(orgId: string, where: string): Promise<void> {
+  try {
+    const db = createAdminClient();
+    const others = (await companyOrgIds(db, orgId)).filter((id) => id !== orgId);
+    if (others.length === 0) return;
+    const { data: orgs, error } = await db.from("organizations").select("id, timezone").in("id", others);
+    if (error) throw new Error(error.message);
+    for (const org of (orgs ?? []) as { id: string; timezone: string | null }[]) {
+      await recomputeFindingsQuietly(org.id, org.timezone || "Europe/Berlin", `${where}: sibling`, { siblings: false });
+    }
+  } catch (e) {
+    console.error(`[${where}] fuel findings in company locations:`, e);
   }
 }

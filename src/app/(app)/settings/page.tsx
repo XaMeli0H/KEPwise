@@ -105,11 +105,11 @@ export default async function SettingsPage() {
       const nameById = new Map((profiles ?? []).map((p) => [p.id as string, p.full_name as string]));
       try {
         const { createAdminClient } = await import("@/lib/supabase/admin");
-        const admin = createAdminClient();
-        const { data: list } = await admin.auth.admin.listUsers({ perPage: 200 });
-        for (const u of list?.users ?? []) {
-          if (ids.includes(u.id) && !nameById.get(u.id)) nameById.set(u.id, u.email ?? "");
-        }
+        const { emailsByUserIds } = await import("@/lib/auth/user-emails");
+        // Почты ровно тех, кто без имени (M8): первая страница listUsers теряла людей.
+        const nameless = ids.filter((id) => !nameById.get(id));
+        const accounts = await emailsByUserIds(createAdminClient(), nameless);
+        for (const [id, a] of accounts) nameById.set(id, a.email);
       } catch {
         // нет сервисного ключа — показываем без email-фолбэка
       }
@@ -141,7 +141,7 @@ export default async function SettingsPage() {
       <h1 className="text-xl font-semibold">{t(locale, "settings")}</h1>
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
-        <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} action={changeOwnEmail} />
+        <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword action={changeOwnEmail} />
         <ChangePasswordForm />
       </section>
       <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">

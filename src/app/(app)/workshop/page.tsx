@@ -19,8 +19,10 @@ export default async function WorkshopPage() {
         <h1 className="text-xl font-semibold">{t(locale, "workshopNav")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "workshopSubtitle")}</p>
       </div>
+      {/* /maintenance, а не /fleet (M5, 27.09): мастер без «Автопарка» список
+          автопарка не открывает, и ссылка молча уводила его на главную. */}
       <HubLink
-        href="/fleet"
+        href="/maintenance"
         icon="wrench"
         title={t(locale, "workshopRepairs")}
         desc={t(locale, "workshopRepairsDesc")}

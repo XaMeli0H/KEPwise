@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  photoErrorKey,
   validateCard,
   duplicateParcels,
   findSameComplaint,
@@ -125,5 +126,18 @@ describe("duplicateParcels", () => {
     ];
     const dup = duplicateParcels(cards, new Set(["222"]));
     expect(dup).toEqual(new Set(["a", "b", "c"]));
+  });
+});
+
+// L19 (27.09): ИИ, выключенный человеку, и ненастроенный ключ показывались как
+// «Не распозналось» — человек жал «Повторить» без конца.
+describe("photoErrorKey", () => {
+  it("names the reason instead of «not recognized»", () => {
+    expect(photoErrorKey("forbidden")).toBe("aiNoAccess");
+    expect(photoErrorKey("not_configured")).toBe("aiUnavailable");
+    expect(photoErrorKey("ai_limit_reached")).toBe("aiLimitReached");
+    expect(photoErrorKey("provider_limit")).toBe("aiProviderLimit");
+    expect(photoErrorKey("failed")).toBe("cbatchFail");
+    expect(photoErrorKey(undefined)).toBe("cbatchFail");
   });
 });

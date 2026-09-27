@@ -5,6 +5,7 @@
 // на момент показа (спек 2026-09-13-tourenplanung). Чистая логика без I/O:
 // страница собирает входы одной волной, доска считается здесь и тестируется.
 import { isIntern } from "@/lib/personnel/internship";
+import { dateIn } from "@/lib/i18n/datetime";
 import type { TourPlanEntry, TourPlanKind } from "@/types/database";
 
 export interface BoardTour {
@@ -49,6 +50,8 @@ export interface BoardInput {
   vehicles: BoardVehicle[];
   absences: BoardLeave[];
   entries: TourPlanEntry[];
+  /** Пояс фирмы: день архивации — дата момента `archived_at` в нём, не UTC (T5, 27.09). */
+  tz?: string | null;
 }
 
 /** Почему человека нет в этот день. */
@@ -127,7 +130,20 @@ export interface PersonCell {
    * день отсутствует, ушёл или переехал (absent / gone / moved), клетка всё равно
    * intern_none — но запись видна и её можно убрать, а не ждать, пока всплывёт.
    */
-  with: { employee_id: string; name: string; entry_id: string; absent: Absence | null; gone: boolean; moved: boolean } | null;
+  with: {
+    employee_id: string;
+    name: string;
+    entry_id: string;
+    absent: Absence | null;
+    gone: boolean;
+    moved: boolean;
+    /**
+     * Водитель на месте, но в этот день ни на одном туре (его замену сняли или его
+     * вытеснили): стажёру не с кем ехать. До 27.09 клетка оставалась «едет с X»
+     * (OPS L12).
+     */
+    off_tour: boolean;
+  } | null;
 }
 
 export type PersonGroup = "flex" | "intern" | "absent" | "driver";
@@ -167,10 +183,19 @@ export function absenceOn(absences: BoardLeave[], employeeId: string, date: stri
   return best;
 }
 
-/** Ушёл (employed_until в прошлом) или в архиве — ставить нельзя, а как Stammfahrer — тур без хозяина. */
-export function isGone(e: BoardEmployee, date: string): boolean {
-  if (e.archived_at) return true;
-  return Boolean(e.employed_until && e.employed_until < date);
+/**
+ * Ушёл к этому дню — ставить нельзя, а как Stammfahrer — тур без хозяина.
+ *
+ * Считаем от даты, а не от флага: прошлые недели доски, период аудита топлива и
+ * подсказка водителя к штрафу смотрят в прошлое, где уволенный ещё работал
+ * (ночной QA 27.09, OPS M3). Последний рабочий день — `employed_until`; без него
+ * архив действует со дня архивации (`archived_at` — момент, берём его дату В ПОЯСЕ
+ * ФИРМЫ: архивация 00:30 по Берлину — это UTC-«вчера», и человек пропадал с доски на
+ * день раньше; T5, 27.09).
+ */
+export function isGone(e: BoardEmployee, date: string, tz?: string | null): boolean {
+  if (e.employed_until) return e.employed_until < date;
+  return Boolean(e.archived_at && dateIn(e.archived_at, tz) <= date);
 }
 
 /** Ещё не вышел: ни контракт, ни практика не начались к этому дню. */
@@ -180,8 +205,8 @@ export function notStarted(e: BoardEmployee, date: string): boolean {
 }
 
 /** Кого вообще можно ставить: водитель, не ушёл, уже вышел. */
-export function placeable(e: BoardEmployee, date: string): boolean {
-  return e.is_driver && !isGone(e, date) && !notStarted(e, date);
+export function placeable(e: BoardEmployee, date: string, tz?: string | null): boolean {
+  return e.is_driver && !isGone(e, date, tz) && !notStarted(e, date);
 }
 
 /**
@@ -251,7 +276,7 @@ export function buildBoard(input: BoardInput): Board {
     // понедельник ещё работает, и счётчик по первому дню отвечал «ответственный
     // есть», пока половина клеток недели уже была пустой. Счётчик существует ради
     // вопроса «что останется без водителя», поэтому смотрит на конец периода.
-    const ownerGone = stamm ? isGone(stamm, days[days.length - 1]) : false;
+    const ownerGone = stamm ? isGone(stamm, days[days.length - 1], input.tz) : false;
     if (!stamm || ownerGone) noOwnerTours++;
     const cells: TourCell[] = days.map((date) => {
       const planned = entriesByTourDate.get(`${tour.id}|${date}`) ?? [];
@@ -259,7 +284,7 @@ export function buildBoard(input: BoardInput): Board {
       let stammAbsent: TourCell["stamm_absent"] = null;
       let stammPerson: CellPerson | null = null;
       let kind: CellKind;
-      if (!stamm || isGone(stamm, date)) {
+      if (!stamm || isGone(stamm, date, input.tz)) {
         kind = stamm ? "no_owner" : "flex";
       } else {
         const abs = absenceOn(absences, stamm.id, date);
@@ -276,7 +301,7 @@ export function buildBoard(input: BoardInput): Board {
         const emp = empById.get(e.employee_id);
         const abs = absenceOn(absences, e.employee_id, date);
         // Нет в списке локации (переехал в другое депо) — как ушедший: дыра остаётся дырой.
-        const gone = emp ? isGone(emp, date) : true;
+        const gone = emp ? isGone(emp, date, input.tz) : true;
         people.push({ employee_id: e.employee_id, name: name(e.employee_id), absent: abs, gone, moved: !emp, displaced: false, entry_id: e.id, kind: e.kind });
         if (!abs && !gone) {
           // Живая замена при присутствующем Stammfahrer вытесняет его на день.
@@ -305,7 +330,7 @@ export function buildBoard(input: BoardInput): Board {
       if (!e.with_employee_id) continue;
       const withEmp = empById.get(e.with_employee_id);
       const withAbsent = absenceOn(absences, e.with_employee_id, date);
-      const withGone = withEmp ? isGone(withEmp, date) : true;
+      const withGone = withEmp ? isGone(withEmp, date, input.tz) : true;
       internCells.set(`${e.employee_id}|${date}`, {
         employee_id: e.with_employee_id,
         name: name(e.with_employee_id),
@@ -313,6 +338,7 @@ export function buildBoard(input: BoardInput): Board {
         absent: withAbsent,
         gone: withGone,
         moved: !withEmp,
+        off_tour: !(toursOfPersonDay.get(`${e.with_employee_id}|${date}`)?.length),
       });
       // Водитель выпал — стажёр без водителя; запись остаётся в клетке, чтобы её было чем убрать.
       if (withAbsent || withGone) continue;
@@ -328,10 +354,11 @@ export function buildBoard(input: BoardInput): Board {
   // Люди: водители локации, группы FLEX / стажёры / отсутствуют / остальные.
   const people: PersonRow[] = [];
   for (const emp of employees) {
-    if (!emp.is_driver || emp.archived_at) continue;
+    // Архивный — только если на показанных днях он уже ушёл: в прошлых неделях он ещё работал.
+    if (!emp.is_driver || (emp.archived_at && days.every((d) => isGone(emp, d, input.tz)))) continue;
     const intern = isIntern(emp, input.today);
     const cells: PersonCell[] = days.map((date) => {
-      const gone = isGone(emp, date);
+      const gone = isGone(emp, date, input.tz);
       const abs = absenceOn(absences, emp.id, date);
       const tours = toursOfPersonDay.get(`${emp.id}|${date}`) ?? [];
       if (gone) return { employee_id: emp.id, date, kind: "gone", tours, absence: null, with: null };
@@ -339,7 +366,7 @@ export function buildBoard(input: BoardInput): Board {
       if (abs) return { employee_id: emp.id, date, kind: "absent", tours, absence: abs, with: null };
       if (isIntern(emp, date)) {
         const w = internCells.get(`${emp.id}|${date}`) ?? null;
-        const withLive = Boolean(w && !w.absent && !w.gone);
+        const withLive = Boolean(w && !w.absent && !w.gone && !w.off_tour);
         return { employee_id: emp.id, date, kind: withLive ? "intern_ok" : "intern_none", tours, absence: null, with: w };
       }
       return { employee_id: emp.id, date, kind: tours.length ? "tour" : "free", tours, absence: null, with: null };

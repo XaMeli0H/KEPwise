@@ -15,10 +15,10 @@ const listEvents = vi.fn(async () => ({ events: [], plates: {}, since: "", until
 const fleetSummary = vi.fn(async () => ({ rows: [], plates: {}, clamped: null, since: "2026-09-20", until: "2026-09-26" }));
 vi.mock("@/lib/actions/kepgeo-events", () => ({ listEvents: (...a: unknown[]) => listEvents(...(a as [])) }));
 vi.mock("@/lib/actions/kepgeo-reports", () => ({ fleetSummary: (...a: unknown[]) => fleetSummary(...(a as [])) }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/kepgeo/events", useRouter: () => ({ refresh: () => {} }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/kepgeo", useRouter: () => ({ refresh: () => {} }) }));
 
-const { EventsScreen } = await import("./events-screen");
-const { ReportsScreen } = await import("./reports-screen");
+const { EventsPanel } = await import("./events-panel");
+const { ReportsPanel } = await import("./reports-panel");
 const ru = messagesFor("ru");
 const wrap = (node: React.ReactNode) => render(<I18nProvider locale="ru" messages={ru}>{node}</I18nProvider>);
 
@@ -29,19 +29,19 @@ afterEach(() => {
 
 describe("R1: наблюдатель без сессии поддержки не спрашивает провайдера", () => {
   it("события: ни одного запроса, строка «открой режим поддержки»", () => {
-    wrap(<EventsScreen locale="ru" timezone="Europe/Berlin" vehicles={[]} initialVehicle={null} initialRange="24h" canRead={false} />);
+    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" onChange={() => {}} canRead={false} />);
     expect(listEvents).not.toHaveBeenCalled();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
   });
 
   it("отчёты: первая сводка не уходит сама", () => {
-    wrap(<ReportsScreen locale="ru" timezone="Europe/Berlin" today="2026-09-26" canRead={false} />);
+    wrap(<ReportsPanel locale="ru" timezone="Europe/Berlin" today="2026-09-26" canRead={false} />);
     expect(fleetSummary).not.toHaveBeenCalled();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
   });
 
   it("обычный человек — события грузятся сразу, как раньше", () => {
-    wrap(<EventsScreen locale="ru" timezone="Europe/Berlin" vehicles={[]} initialVehicle={null} initialRange="24h" />);
+    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" onChange={() => {}} />);
     expect(listEvents).toHaveBeenCalledTimes(1);
   });
 });
@@ -49,10 +49,8 @@ describe("R1: наблюдатель без сессии поддержки не
 describe("страницы передают экрану правильные права", () => {
   const read = (p: string) => readFileSync(join(process.cwd(), "src/app/(app)/kepgeo", p), "utf8");
 
-  it("R2: «isEditor» карты и истории — «Телематика: изменять» + пишущая подписка, не просмотр", () => {
-    for (const page of ["page.tsx", "[id]/history/page.tsx"]) {
-      expect(read(page)).toMatch(/const isEditor = canEditModule\(session, "telematics"\)/);
-    }
+  it("R2: «isEditor» карты (и истории в её шторке) — «Телематика: изменять» + пишущая подписка, не просмотр", () => {
+    expect(read("page.tsx")).toMatch(/const isEditor = canEditModule\(session, "telematics"\)/);
   });
 
   it("R2: сырой текст провайдера после «Обновить» — только держателю «Телематика: изменять»", () => {
@@ -60,9 +58,22 @@ describe("страницы передают экрану правильные п
     expect(src).toMatch(/message: hasModuleEditRight\(session, "telematics"\) \? result\.message : undefined/);
   });
 
-  it("R1: история, события, отчёты и зоны решают «можно спрашивать провайдера» одним правилом", () => {
-    for (const page of ["[id]/history/page.tsx", "events/page.tsx", "reports/page.tsx", "zones/page.tsx", "page.tsx"]) {
-      expect(read(page)).toMatch(/canQueryProvider\(session\)/);
+  it("R1: история, события, отчёты и зоны — вкладки одной страницы, одно правило «можно спрашивать провайдера»", () => {
+    const page = read("page.tsx");
+    expect(page).toMatch(/const canRead = canQueryProvider\(session\)/);
+    expect(page).toMatch(/canRefresh=\{canRead\}/);
+    const screen = readFileSync(join(process.cwd(), "src/components/kepgeo/kepgeo-screen.tsx"), "utf8");
+    // Каждая вкладка, которая ходит к провайдеру, получает то же правило.
+    for (const panel of ["EventsPanel", "ZonesPanel", "ReportsPanel", "HistoryPanel"]) {
+      const at = screen.indexOf(`<${panel}`);
+      expect(at, panel).toBeGreaterThan(0);
+      expect(screen.slice(at, screen.indexOf("/>", at)), panel).toMatch(/canRead=\{canRefresh\}/);
     }
+  });
+
+  it("старые адреса разделов ведут в шторку, а не в 404", () => {
+    expect(read("events/page.tsx")).toMatch(/tab: "events"/);
+    for (const tab of ["zones", "reports", "journal"]) expect(read(`${tab}/page.tsx`)).toContain(`/kepgeo?tab=${tab}`);
+    expect(read("[id]/history/page.tsx")).toMatch(/history: id/);
   });
 });

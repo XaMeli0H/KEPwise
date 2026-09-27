@@ -5,13 +5,20 @@
 // границу ошибок страницы, даты пропадали, скан оставался сиротой (ревью
 // обратимости 25.09). Здесь кнопка заперта, пока файл грузится, а отказ
 // показывается словами на месте.
+//
+// С 26.09 (186) скан необязателен: больничный записывают в тот же час, когда
+// водитель позвонил, а Krankenschein прикладывают потом — в строке больничного.
+// Над формой — записи этого человека без скана: второй больничный на те же дни
+// почти всегда дубль «скан пришёл — завели заново» (прогулка 26.09, B1), и
+// сервер его всё равно отобьёт (`sickLeaveOverlap`).
+import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addSickLeave } from "@/lib/actions/personnel";
 import { Input, Label } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import {
   DOCUMENT_FILE_ACCEPT,
   DOCUMENT_FILE_INPUT_CLASS,
@@ -23,15 +30,18 @@ export function SickLeaveAddForm({
   employeeId,
   returnTo,
   showTitle,
+  withoutScan = [],
 }: {
   orgId: string;
   employeeId: string;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
   returnTo?: string;
   showTitle: boolean;
+  /** Недавние больничные человека без скана: приложить к ним, а не заводить новый. */
+  withoutScan?: { id: string; label: string }[];
 }) {
-  const { t, tError } = useI18n();
-  const router = useRouter();
+  const { t, tf, tError } = useI18n();
+  const { refresh } = useSettledRefresh();
   const [pending, start] = useTransition();
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
@@ -45,7 +55,6 @@ export function SickLeaveAddForm({
     if (!startsOn) return setError(t("errFieldMissing"));
     if (endsOn && endsOn < startsOn) return setError(t("errDatesConflict"));
     if (upload.state === "uploading") return setError(t("docFileUploadingBlock"));
-    if (!upload.path) return setError(t("sickCertRequired"));
     const path = upload.path;
     start(async () => {
       try {
@@ -54,14 +63,13 @@ export function SickLeaveAddForm({
           starts_on: startsOn,
           ends_on: endsOn || null,
           note: note.trim(),
-          certificate_path: path,
+          certificate_path: path ?? null,
         });
         // Скан закреплён строкой — и поле пустеет: второй больничный подряд из
         // той же формы требует НОВЫЙ скан, а не тот же путь (QA 26.09, R4).
         upload.commit();
         upload.reset();
-        if (returnTo) router.push(returnTo);
-        router.refresh();
+        refresh(returnTo);
         setStartsOn("");
         setEndsOn("");
         setNote("");
@@ -72,7 +80,11 @@ export function SickLeaveAddForm({
           // Скан закреплён ею, убирать его нельзя; страница подтянет запись.
           upload.commit();
           upload.reset();
-          router.refresh();
+          refresh();
+        } else if (code === "sickLeaveOverlap") {
+          // Повтор после потерянного ответа (или дубль): запись на эти дни уже
+          // есть — страница подтянет её, а список над формой предложит её.
+          refresh();
         } else if (code === "sickCertGone") {
           // Скан снят ночной уборкой (форма была открыта больше суток) —
           // поле пустеет, человек прикладывает файл заново.
@@ -86,6 +98,14 @@ export function SickLeaveAddForm({
   return (
     <form onSubmit={submit} className="space-y-3">
       {showTitle && <p className="text-xs font-semibold text-muted-foreground">{t("addSickLeave")}</p>}
+      {withoutScan.map((l) => (
+        <p key={l.id} role="status" className="rounded-xl bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          {tf("sickOpenWithoutScan", { date: l.label })}{" "}
+          <Link href={`/employees/${employeeId}?leave=${l.id}#leave-${l.id}`} prefetch={false} className="font-medium underline">
+            {t("sickOpenWithoutScanLink")}
+          </Link>
+        </p>
+      ))}
       <div className="grid grid-cols-2 gap-2">
         <div>
           <Label htmlFor="starts_on">{t("sickFrom")}</Label>
@@ -110,7 +130,7 @@ export function SickLeaveAddForm({
           {upload.state === "error" ? (
             <span className="text-danger">{upload.error}</span>
           ) : (
-            upload.statusText(t("docFileHint"))
+            upload.statusText(t("sickCertLater"))
           )}
         </p>
       </div>
@@ -119,12 +139,9 @@ export function SickLeaveAddForm({
         <Input id="note" name="note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("sickNoteHint")} />
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}
-      {!upload.path && upload.state !== "uploading" && !error && (
-        <p className="text-xs text-muted-foreground">{t("sickCertPickFirst")}</p>
-      )}
       <button
         type="submit"
-        disabled={pending || upload.state === "uploading" || !upload.path}
+        disabled={pending || upload.state === "uploading"}
         aria-busy={pending || undefined}
         className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
       >

@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { AppIcon } from "@/components/ui/app-icon";
+import { PlatePicker } from "@/components/kepgeo-shared/plate-picker";
 import { agoParts } from "@/lib/telematics/ago";
 import { KEPGEO_BRANDS, plateHintKey } from "@/lib/telematics/kepgeo-trackers";
 import {
@@ -54,7 +55,9 @@ export function KepgeoTrackers({ initial, initialError, canEdit, serverNow }: Ke
   const [adding, setAdding] = useState(Boolean(initial && initial.trackers.length === 0 && canEdit));
   // Итог возврата живёт у блока, не у карточки: карточка после возврата исчезает.
   const [sectionNote, setSectionNote] = useState<Note>(null);
-  const now = new Date(serverNow);
+  // «Сейчас» — от последнего пришедшего списка: после «Обновить» и записи
+  // «N минут назад» считается от новых данных, а не от загрузки страницы.
+  const now = new Date(list?.serverNow ?? serverNow);
 
   const ago = (iso: string | null): string => {
     const p = agoParts(iso, now);
@@ -80,8 +83,12 @@ export function KepgeoTrackers({ initial, initialError, canEdit, serverNow }: Ke
       const r = await fn();
       const err = explain(r);
       if (r.ok) {
-        setList(r.list);
-        setListError(null);
+        // Запись удалась, а список не перечитался (M4) — прежний список
+        // остаётся, строка просит обновить; «Ошибка» здесь была бы враньём.
+        if (r.list) {
+          setList(r.list);
+          setListError(null);
+        } else setListError("kgTrkListStale");
       }
       return { err, unchanged: r.ok && Boolean(r.unchanged) };
     } catch (e) {
@@ -135,6 +142,7 @@ export function KepgeoTrackers({ initial, initialError, canEdit, serverNow }: Ke
       {canEdit && adding && (
         <AddForm
           freePlates={list?.freePlates ?? []}
+          fleetPlates={list?.fleetPlates ?? null}
           onDone={() => setAdding(false)}
           perform={perform}
         />
@@ -152,6 +160,7 @@ export function KepgeoTrackers({ initial, initialError, canEdit, serverNow }: Ke
               v={v}
               canEdit={canEdit}
               freePlates={list.freePlates}
+              fleetPlates={list.fleetPlates}
               ago={ago}
               perform={perform}
               onReleased={() => setSectionNote({ tone: "ok", text: t("kgTrkReleased") })}
@@ -191,7 +200,7 @@ function PassportFields({
   model,
   setModel,
   freePlates,
-  listId,
+  fleetPlates,
   editing = false,
 }: {
   plate: string;
@@ -203,7 +212,8 @@ function PassportFields({
   model: string;
   setModel: (v: string) => void;
   freePlates: string[];
-  listId: string;
+  /** Все номера автопарка фирмы; `null` — список не загружен, пометку не показываем. */
+  fleetPlates: string[] | null;
   /** Правка: стереть заполненные название, марку и модель KEPgeo не даёт — «—» у марки закрыт, подпись под полями. */
   editing?: boolean;
 }) {
@@ -211,23 +221,16 @@ function PassportFields({
   return (
     <>
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {t("kgTrkPlate")}
-        <input
-          value={plate}
-          onChange={(e) => setPlate(e.target.value)}
-          list={listId}
-          autoCapitalize="characters"
-          autoComplete="off"
-          required
-          className={input}
-        />
-        <datalist id={listId}>
-          {freePlates.map((p) => (
-            <option key={p} value={p} />
-          ))}
-        </datalist>
-      </label>
+      <PlatePicker
+        label={t("kgTrkPlate")}
+        value={plate}
+        onChange={setPlate}
+        suggestions={freePlates}
+        fleetPlates={fleetPlates}
+        required
+        inputClassName={input}
+        className="sm:col-span-2"
+      />
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
         {t("kgTrkName")}
         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" className={input} />
@@ -255,10 +258,12 @@ function PassportFields({
 
 function AddForm({
   freePlates,
+  fleetPlates,
   onDone,
   perform,
 }: {
   freePlates: string[];
+  fleetPlates: string[] | null;
   onDone: () => void;
   perform: (fn: () => Promise<TrackerWriteResult>) => Promise<Outcome>;
 }) {
@@ -313,7 +318,7 @@ function AddForm({
         model={model}
         setModel={setModel}
         freePlates={freePlates}
-        listId="kg-trk-plates-new"
+        fleetPlates={fleetPlates}
       />
       {/* Подсказок нет — не пустой список под «подсказки», а напоминание сверить номер с парком (E2). */}
       <p className="text-xs text-muted-foreground">{t(plateHintKey(freePlates))}</p>
@@ -334,6 +339,7 @@ function TrackerCard({
   v,
   canEdit,
   freePlates,
+  fleetPlates,
   ago,
   perform,
   onReleased,
@@ -341,6 +347,7 @@ function TrackerCard({
   v: FirmTrackerRow;
   canEdit: boolean;
   freePlates: string[];
+  fleetPlates: string[] | null;
   ago: (iso: string | null) => string;
   perform: (fn: () => Promise<TrackerWriteResult>) => Promise<Outcome>;
   /** Возврат удался — карточки больше нет, итог показывает блок. */
@@ -442,7 +449,7 @@ function TrackerCard({
             model={model}
             setModel={setModel}
             freePlates={freePlates}
-            listId={`kg-trk-plates-${v.id}`}
+            fleetPlates={fleetPlates}
             editing
           />
           <div className="flex flex-wrap items-center gap-2">

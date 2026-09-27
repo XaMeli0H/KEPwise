@@ -13,6 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
 import { VEHICLE_SECTIONS } from "@/lib/reports/vehicle/params";
 import { loadReportVehicles } from "@/lib/reports/vehicle/vehicles-server";
+import { vehicleDossierRightsByOrg } from "@/lib/reports/vehicle/rights-server";
 import { VehicleDossierForm } from "@/components/reports/vehicle-dossier-form";
 
 export default async function VehicleDossierPage({
@@ -30,7 +31,10 @@ export default async function VehicleDossierPage({
   const locale = resolveLocale(session.profile?.locale);
   const db = createAdminClient();
   const [orgIds, sp] = await Promise.all([reportOrgIdsForUser(db, session), searchParams]);
-  const vehicles = await loadReportVehicles(db, orgIds);
+  const [vehicles, rightsByOrg] = await Promise.all([
+    loadReportVehicles(db, orgIds),
+    vehicleDossierRightsByOrg(db, session, orgIds),
+  ]);
 
   const wanted = Array.isArray(sp.vehicle) ? sp.vehicle[0] : sp.vehicle;
   const initialVehicleId = wanted && vehicles.some((v) => v.id === wanted) ? wanted : null;
@@ -51,6 +55,9 @@ export default async function VehicleDossierPage({
       sections={VEHICLE_SECTIONS}
       languages={LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
       timezone={session.organization.timezone ?? null}
+      // Право «ДТП и штрафы» — в локации ВЫБРАННОЙ машины, как у выгрузки
+      // (rights-server.ts): экран и файл отвечают одинаково (R5).
+      rightsByOrg={rightsByOrg}
     />
   );
 }

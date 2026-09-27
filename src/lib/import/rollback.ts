@@ -97,3 +97,19 @@ export function rollbackBlock(
   const ageDays = (now.getTime() - createdMs) / 86_400_000;
   return ageDays > ROLLBACK_DAYS ? "expired" : null;
 }
+
+/**
+ * Чем кончилась запись одной строки отката. UPDATE без `.select("id")` не
+ * отличает «вернул» от «не нашёл»: отказ RLS или удалённая после импорта строка —
+ * это ноль строк без ошибки, и откат рапортовал «возвращено: N», вернув меньше.
+ * Считать можно только `written`.
+ */
+export type RowWrite = "written" | "missing" | "failed";
+
+export function rowWrite(data: readonly unknown[] | null | undefined, error: unknown): RowWrite {
+  if (error) return "failed";
+  return data?.length ? "written" : "missing";
+}
+
+/** Ключ объяснения для строки, которую откат не нашёл (ноль строк без ошибки). */
+export const ROW_MISSING_KEY = "importRollbackRowNotRestored";

@@ -3,14 +3,14 @@ import { homePath } from "@/lib/auth/home";
 import { requestHost } from "@/lib/auth/admin-host";
 import { redirect } from "next/navigation";
 import Script from "next/script";
-import { signIn } from "@/lib/actions/auth";
-import { getSessionContext } from "@/lib/auth/session";
+import { signIn, signOut } from "@/lib/actions/auth";
+import { getSessionContext, isSecondFactorPending } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { LoginSubmit } from "@/components/auth/login-submit";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
-import { t, resolveRequestLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale, resolveRequestLocale } from "@/lib/i18n/messages";
 
 // /login — единственная индексируемая «витрина» до появления лендинга, поэтому
 // позиционирование в title живёт здесь (в app-разделах остаётся короткий «KEPwise»).
@@ -37,11 +37,43 @@ export default async function LoginPage({
   // Уже вошедшему форма не нужна: явный безопасный ?next= уважаем, иначе
   // платформенный админ без компании — в кабинет, остальные — в приложение
   // (гейт 2FA в (app)-layout отработает сам).
-  // Юзер без организации (деактивированное членство) видит форму как раньше —
-  // иначе /login ↔ /fleet зациклятся (fleet без организации шлёт на /login).
+  // Юзер без организации (деактивированное членство) остаётся на /login — иначе
+  // /login ↔ /fleet зациклятся (fleet без организации шлёт на /login); с 27.09
+  // он видит не форму, а причину и кнопку «Выйти» (ниже).
   // Публичная страница спрашивает сессию только «вошёл ли человек». Сбой базы
   // (session_unavailable) здесь не повод для экрана ошибки — показываем как гостю.
   const session = await getSessionContext().catch(() => null);
+  // Пароль введён, а код 2FA нет (28.09): сессии для приложения нет, но и форма
+  // пароля ему не нужна — только экран кода, с тем же безопасным ?next=.
+  if (!session && (await isSecondFactorPending().catch(() => false))) {
+    const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
+    redirect(safeNext ? `/login/2fa?next=${encodeURIComponent(safeNext)}` : "/login/2fa");
+  }
+  // Вошёл, но ни одной активной фирмы (отключили во всех) — M6, 27.09. Раньше
+  // тут молча показывалась пустая форма входа: человек вводил пароль снова,
+  // попадал сюда же и думал, что сломан пароль. Говорим причину и даём выйти.
+  if (session && !session.isPlatformAdmin && !session.organization) {
+    const noAccessLocale = resolveLocale(session.profile?.locale);
+    return (
+      <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
+        <div className="rounded-3xl bg-card p-6 shadow-sm">
+          <KepwiseLogo size={36} />
+          <h1 className="mt-4 text-lg font-semibold">{t(noAccessLocale, "loginNoAccessTitle")}</h1>
+          <p role="alert" className="mt-2 break-words text-sm text-muted-foreground">
+            {tFormat(noAccessLocale, "loginNoAccessBody", { email: session.email })}
+          </p>
+          <form action={signOut} className="mt-6">
+            <button
+              type="submit"
+              className="min-h-11 w-full rounded-full bg-accent px-3 text-sm font-medium text-accent-foreground"
+            >
+              {t(noAccessLocale, "logout")}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
   if (session) {
     const safeNext = params.next ? safeNextPath(params.next, "") || null : null;
     if (safeNext) redirect(safeNext);

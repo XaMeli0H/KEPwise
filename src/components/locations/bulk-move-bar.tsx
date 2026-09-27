@@ -99,12 +99,8 @@ export function BulkMoveBar({
     });
   };
 
-  const reason = (raw: string) => {
-    // Причина с деталью: `errTourNumberTaken:T-101`.
-    const at = raw.indexOf(":");
-    if (at > 0) return fill(tError(raw.slice(0, at)), { n: raw.slice(at + 1) });
-    return tError(raw);
-  };
+  // Причина с деталью (`errTourNumberTaken:T-101`) разбирает сам tError.
+  const reason = (raw: string) => tError(raw);
 
   const finished = moved !== null;
 

@@ -2,16 +2,26 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { exportEmployeeData, deleteEmployeeData } from "@/lib/actions/employee-data";
+import { exportEmployeeData, deleteEmployeeData, employeeErasurePreview } from "@/lib/actions/employee-data";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17): выгрузка всех данных сотрудника в JSON
- * и безвозвратное удаление. Только для админов (рендерится при canEdit).
+ * и безвозвратное удаление. Какие кнопки видны — решает карточка по тем же
+ * правилам, что и действия: выгрузка — админ или редактор кадров/автопарка
+ * (админу и под read-only подпиской), удаление — только админ с правом записи.
  */
-export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
+export function EmployeeDataActions({
+  employeeId,
+  canExport = true,
+  canErase = false,
+}: {
+  employeeId: string;
+  canExport?: boolean;
+  canErase?: boolean;
+}) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -21,8 +31,13 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
 
   function onExport() {
     startTransition(async () => {
+      setError(null);
       const res = await exportEmployeeData(employeeId);
-      if (!res.ok || !res.data) return;
+      // Отказ раньше глотался молча: кнопка «ничего не делала» (LM7).
+      if (!res.ok || !res.data) {
+        setError(tError(res.error));
+        return;
+      }
       const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -36,8 +51,25 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
   }
 
   async function onDelete() {
-    if (!(await confirm(t("deletePermanentlyConfirm")))) return;
     setError(null);
+    // Что станет со входом человека в фирму — ДО подтверждения (стыки 28.09, п. 3):
+    // стирание отвязывает аккаунт, и открытый вход без карточки иначе никто бы не увидел.
+    const preview = await employeeErasurePreview(employeeId);
+    if (!preview.ok) {
+      setError(tError(preview.error));
+      return;
+    }
+    if (preview.access === "blocked") {
+      setError(t("errEraseCloseAccessFirst"));
+      return;
+    }
+    const note =
+      preview.access === "stays"
+        ? ` ${t("eraseAccountStaysWarning")}`
+        : preview.access === "close"
+          ? ` ${t("eraseAccountWillClose")}`
+          : "";
+    if (!(await confirm(`${t("deletePermanentlyConfirm")}${note}`))) return;
     startTransition(async () => {
       const res = await deleteEmployeeData(employeeId);
       // Раньше отказ просто игнорировался: человек подтверждал «безвозвратно»,
@@ -45,6 +77,12 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
       // выполненным, не будучи выполненным.
       if (!res.ok) {
         setError(tError(res.error));
+        return;
+      }
+      // Вход остался открытым (действующий сотрудник) — говорим об этом и после,
+      // а не уводим молча в список.
+      if (res.accountLeftOpen) {
+        setDone(t("eraseDoneAccountOpen"));
         return;
       }
       if (res.mode === "anonymized") {
@@ -72,12 +110,16 @@ export function EmployeeDataActions({ employeeId }: { employeeId: string }) {
       {/* Редкие действия — мелкими вторичными кнопками в один ряд: карточка не
           должна заканчиваться тремя крупными кнопками. «Безвозвратно» — красным
           текстом, но без заливки; настоящий шлагбаум — диалог подтверждения. */}
-      <Button type="button" variant="secondary" onClick={onExport} disabled={pending} className="min-h-9 px-3 text-xs">
-        {t("exportData")}
-      </Button>
-      <Button type="button" variant="secondary" onClick={onDelete} disabled={pending} className="min-h-9 px-3 text-xs text-danger!">
-        {t("deletePermanently")}
-      </Button>
+      {canExport && (
+        <Button type="button" variant="secondary" onClick={onExport} disabled={pending} className="min-h-9 px-3 text-xs">
+          {t("exportData")}
+        </Button>
+      )}
+      {canErase && (
+        <Button type="button" variant="secondary" onClick={onDelete} disabled={pending} className="min-h-9 px-3 text-xs text-danger!">
+          {t("deletePermanently")}
+        </Button>
+      )}
       {dialog}
     </div>
   );

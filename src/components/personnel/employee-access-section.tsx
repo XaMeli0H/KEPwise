@@ -10,7 +10,6 @@ import {
 } from "@/lib/actions/team";
 import { type ModuleAccess } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
-import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 
 export function EmployeeAccessSection({
@@ -18,6 +17,8 @@ export function EmployeeAccessSection({
   employeeName,
   employeeEmail,
   linked,
+  archived = false,
+  linkedElsewhere = null,
   unlinkedMembers,
   canManage,
 }: {
@@ -26,10 +27,17 @@ export function EmployeeAccessSection({
   /** Контактная почта из карточки (178) — подставляется в форму, но не решает за человека. */
   employeeEmail: string;
   linked: { email: string; isActive: boolean; accessSummary: string } | null;
+  /** Сотрудник в архиве: отключённый вход там — норма, подсказка о возврате не нужна. */
+  archived?: boolean;
+  /**
+   * Аккаунт привязан, но членство — в другой локации (человек переехал, S2-M3).
+   * `location` — её имя, если смотрящий в ней состоит; иначе null.
+   */
+  linkedElsewhere?: { email: string; location: string | null } | null;
   unlinkedMembers: { memberId: string; email: string; fullName: string }[];
   canManage: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [pending, start] = useTransition();
   const [mode, setMode] = useState<null | "create" | "link">(null);
   const [name, setName] = useState(employeeName);
@@ -43,8 +51,10 @@ export function EmployeeAccessSection({
   const [sentTo, setSentTo] = useState("");
 
   // Неизвестную ошибку маскируем generic-текстом, но не теряем — в консоль.
+  // Через `tError`: коды вроде `subscription_read_only` переводятся псевдонимом
+  // (F-R2, 27.09); прежний путь через белый список показывал бы сам код.
   function showError(key?: string) {
-    setError(t(reportActionError(key)));
+    setError(tError(key ?? "error"));
   }
 
   const suggestion = !linked
@@ -112,6 +122,12 @@ export function EmployeeAccessSection({
           {linked.accessSummary && (
             <p className="text-xs text-muted-foreground">{linked.accessSummary}</p>
           )}
+          {/* Человек снова в штате, а вход отключён — чаще всего закрыт при
+              увольнении (197). Восстановление доступ не возвращает (решение
+              владельца 28.09): говорим, где вернуть, а не молчим. */}
+          {!linked.isActive && !archived && (
+            <p className="text-xs text-warning">{t("accountClosedRestoreHint")}</p>
+          )}
           {canManage && (
             <div className="flex items-center gap-4 pt-1">
               <Link href="/settings/team" className="text-xs text-accent hover:underline">
@@ -127,6 +143,28 @@ export function EmployeeAccessSection({
               </button>
             </div>
           )}
+        </div>
+      ) : linkedElsewhere ? (
+        <div className="space-y-1">
+          {linkedElsewhere.email && <p className="text-sm font-medium">{linkedElsewhere.email}</p>}
+          <p className="text-xs text-muted-foreground">
+            {linkedElsewhere.location
+              ? t("accountOtherLocation").replace("{location}", linkedElsewhere.location)
+              : t("accountOtherLocationUnknown")}
+          </p>
+          <div className="flex items-center gap-4 pt-1">
+            <Link href="/settings/team" className="text-xs text-accent hover:underline">
+              {t("team")} →
+            </Link>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={runUnlink}
+              className="text-xs text-danger hover:underline disabled:opacity-50"
+            >
+              {t("unlinkAccountBtn")}
+            </button>
+          </div>
         </div>
       ) : !canManage ? (
         <p className="text-sm text-muted-foreground">{t("noAppAccess")}</p>

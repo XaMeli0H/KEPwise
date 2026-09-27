@@ -13,10 +13,10 @@ import {
   assertCanWrite,
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { isInsuranceKind, kindFitsScope, type InsuranceScope } from "@/lib/insurance/kinds";
 import { parseAmount } from "@/lib/insurance/amount";
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_NOTE = 2000;
 const SCOPES: InsuranceScope[] = ["company", "fleet", "vehicle"];
 const PERIODS = ["month", "quarter", "half_year", "year"] as const;
@@ -211,15 +211,20 @@ export async function deleteInsurancePremium(id: string, policyId: string) {
   revalidatePath(`/insurance/${policyId}`);
 }
 
-/** Файл полиса: сам полис, условия, счёт, подтверждение для заказчика. */
+/**
+ * Файл полиса: сам полис, условия, счёт, подтверждение для заказчика.
+ *
+ * Файл уже в бакете: браузер кладёт его сам (`direct-upload.ts`), у server
+ * action лимит тела 2 МБ. Сюда приходят `file_path` (папка этого полиса) и
+ * `file_name` — путь сверяется с папкой и с тем, что объект на месте.
+ */
 export async function addInsuranceFile(policyId: string, form: FormData) {
   const session = await requireInsuranceEdit();
   const orgId = session.organization!.id;
   const supabase = await createClient();
 
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) throw new ActionError("no_file");
-  if (file.size > MAX_FILE_BYTES) throw new ActionError("file_too_large");
+  const path = String(form.get("file_path") ?? "").trim();
+  if (!path) throw new ActionError("no_file");
 
   const { data: own } = await supabase
     .from("insurance_policies")
@@ -229,21 +234,21 @@ export async function addInsuranceFile(policyId: string, form: FormData) {
     .maybeSingle();
   if (!own) throw new ActionError("policy_not_found");
 
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "police";
-  const path = `${orgId}/insurance/${policyId}/${Date.now()}-${safeName}`;
-  const { error: upErr } = await supabase.storage
-    .from(STORAGE_BUCKETS.documents)
-    .upload(path, file, { contentType: file.type || undefined, upsert: false });
-  if (upErr) throw new Error(upErr.message);
+  await assertUploadedObject(path, `${orgId}/insurance/${policyId}/`);
 
+  const title = String(form.get("title") ?? "").trim() || cleanFileName(form.get("file_name"));
   const { error } = await supabase.from("insurance_files").insert({
     organization_id: orgId,
     policy_id: policyId,
     file_path: path,
-    title: String(form.get("title") ?? "").trim().slice(0, 200),
+    title: title.slice(0, 200),
     created_by: session.userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Строки не будет — файл без неё никто не найдёт; путь сверен выше.
+    await removeUploadedObject(path);
+    throw new Error(error.message);
+  }
   revalidatePath(`/insurance/${policyId}`);
 }
 

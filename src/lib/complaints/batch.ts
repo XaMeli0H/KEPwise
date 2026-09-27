@@ -118,3 +118,24 @@ export function duplicateParcels(
   }
   return dup;
 }
+
+/**
+ * Код отказа маршрута распознавания → ключ текста. «ИИ выключен для тебя» и
+ * «ключ ИИ не настроен» — не «Не распозналось»: повтор тут не поможет, и
+ * человек должен знать, к кому идти.
+ */
+export function photoErrorKey(code: unknown): string {
+  switch (code) {
+    case "ai_limit_reached":
+      return "aiLimitReached";
+    case "provider_limit":
+      return "aiProviderLimit";
+    case "forbidden":
+      return "aiNoAccess";
+    case "not_configured":
+    case "usage_unavailable":
+      return "aiUnavailable";
+    default:
+      return "cbatchFail";
+  }
+}

@@ -2,7 +2,10 @@
 // (ТО/ремонт/поломка), обходы, повреждения, ремонты, пробег — с автором каждого
 // действия. Источник для «кто был за рулём в дату X» (для пересылки штрафов)
 // и общей картины по авто.
+import { isFuelEntryTag } from "@/lib/fuel/month-point";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
+import { dateIn } from "@/lib/i18n/datetime";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
@@ -40,7 +43,11 @@ export type VehicleHistory = {
   events: VehicleHistoryEvent[];
 };
 
-const day = (iso: string) => (iso ?? "").slice(0, 10);
+/**
+ * День события в поясе ФИРМЫ (L1, 27.09): `slice(0, 10)` — это UTC, и событие,
+ * записанное в 00:30 по Берлину, стояло в ленте вчерашним днём.
+ */
+const day = (iso: string, tz?: string | null) => (iso ? dateIn(iso, tz) : "");
 
 export type AssignmentRow = {
   employee_id: string | null;
@@ -63,12 +70,13 @@ export function assignmentEvents(
   nameById: Map<string, string>,
   authorOf: (userId: unknown) => string | undefined,
   locale: Locale,
+  tz?: string | null,
 ): VehicleHistoryEvent[] {
   return rows.map((a) => {
     const name = nameById.get(a.employee_id as string) ?? "—";
-    const from = a.start_known === false ? t(locale, "rptStartNotRecorded") : day(a.assigned_at);
+    const from = a.start_known === false ? t(locale, "rptStartNotRecorded") : day(a.assigned_at, tz);
     const to = a.released_at
-      ? a.end_known === false ? t(locale, "rptEndNotRecorded") : day(a.released_at)
+      ? a.end_known === false ? t(locale, "rptEndNotRecorded") : day(a.released_at, tz)
       : t(locale, "historyNow");
     return {
       sort: a.assigned_at,
@@ -86,6 +94,8 @@ export async function getVehicleHistory(
   orgId: string,
   vehicleId: string,
   locale: Locale,
+  /** Пояс организации — им режутся дни событий. */
+  tz?: string | null,
 ): Promise<VehicleHistory | null> {
   const supabase = await createClient();
 
@@ -97,23 +107,37 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, employees, handovers] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by, start_known, end_known")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .order("assigned_at", { ascending: false }),
-    supabase
-      .from("vehicle_status_events")
-      .select("new_status, event_type, comment, created_at, actor_id")
-      .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId),
-    supabase
-      .from("vehicle_inspections")
-      .select("inspected_on, condition, notes, inspected_by")
-      .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId),
+    // Растущие журналы машины — страницами и в порядке (M9, 27.09): за тысячей строк
+    // PostgREST молча обрезал бы ленту, выглядя целой.
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_status_events")
+        .select("new_status, event_type, comment, created_at, actor_id")
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    // Аннулированный по ошибке обход (191) в ленте не показываем — как и точку одометра.
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_inspections")
+        .select("inspected_on, condition, notes, inspected_by")
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .is("voided_at", null)
+        .order("inspected_on", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("vehicle_damage_inspections")
       .select("created_at, submitted_at, created_by, culprit_employee_id, marks:vehicle_damage_marks(id)")
@@ -127,12 +151,31 @@ export async function getVehicleHistory(
       .eq("organization_id", orgId),
     // Аннулированное показание (157) в ленте не показываем: человек аннулировал именно
     // опечатку, и оставить её рядом с верной значит снова заставить гадать, какая из двух.
+    //
+    // Точки телематики (ночной синк, по одной-две в сутки) в ленту по одной НЕ идут
+    // (M9, 27.09): за год это сотни строк «Пробег: … km», за которыми не видно ни
+    // передач, ни поломок. Вместо них — одна строка с последним показанием прибора.
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_odometer_entries")
+        .select("odometer, comment, recorded_at, recorded_by")
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .is("voided_at", null)
+        .neq("source", "telematics")
+        .order("recorded_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("vehicle_odometer_entries")
-      .select("odometer, comment, recorded_at, recorded_by")
+      .select("odometer, recorded_at")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
-      .is("voided_at", null),
+      .is("voided_at", null)
+      .eq("source", "telematics")
+      .order("recorded_at", { ascending: false })
+      .limit(1),
     supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
     supabase
       .from("vehicle_handovers")
@@ -176,7 +219,7 @@ export async function getVehicleHistory(
   // Назначения водителей — периоды (для «кто был за рулём в дату X»). После миграции 150
   // у каждой машины с водителем есть открытая запись закрепления, поэтому отдельной
   // строки «текущий водитель» больше нет — иначе водитель показывался бы дважды.
-  events.push(...assignmentEvents(assignments.data ?? [], nameById, authorOf, locale));
+  events.push(...assignmentEvents(assignments.data ?? [], nameById, authorOf, locale, tz));
 
   // Переезд между локациями (23.09): лежит в audit_log с самого начала, но до сих
   // пор был виден только в досье PDF. «Почему сменился номер в парке» — вопрос,
@@ -184,7 +227,7 @@ export async function getVehicleHistory(
   for (const m of await getMoveHistory(orgId, "vehicle", vehicleId, locale)) {
     events.push({
       sort: m.at,
-      date: (m.at ?? "").slice(0, 10),
+      date: day(m.at, tz),
       icon: "truck",
       title: t(locale, "historyMovedLocation"),
       detail: [m.fromName ? `← ${m.fromName}` : "", m.detail].filter(Boolean).join(" · "),
@@ -217,7 +260,7 @@ export async function getVehicleHistory(
       .join(" · ");
     events.push({
       sort: s.created_at as string,
-      date: day(s.created_at as string),
+      date: day(s.created_at as string, tz),
       icon,
       title,
       detail,
@@ -243,7 +286,7 @@ export async function getVehicleHistory(
     const culprit = d.culprit_employee_id ? nameById.get(d.culprit_employee_id as string) : null;
     events.push({
       sort: at,
-      date: day(at),
+      date: day(at, tz),
       icon: "warn",
       title: t(locale, "damageInspection"),
       detail: [
@@ -272,11 +315,24 @@ export async function getVehicleHistory(
   for (const o of odo.data ?? []) {
     events.push({
       sort: o.recorded_at as string,
-      date: day(o.recorded_at as string),
+      date: day(o.recorded_at as string, tz),
       icon: "gauge",
       title: `${t(locale, "odometer")}: ${o.odometer} km`,
-      detail: (o.comment as string) || "",
+      // Метка месячной строки топлива (`fuel-entry:<id>`) — служебная связь, не текст
+      // человека: по ней правка строки находит свою точку. В ленте её не показываем.
+      detail: isFuelEntryTag(o.comment as string) ? "" : (o.comment as string) || "",
       author: authorOf(o.recorded_by),
+    });
+  }
+
+  const lastTelematics = (telematicsLast.data ?? [])[0] as { odometer: number; recorded_at: string } | undefined;
+  if (lastTelematics) {
+    events.push({
+      sort: lastTelematics.recorded_at,
+      date: day(lastTelematics.recorded_at, tz),
+      icon: "gauge",
+      title: `${t(locale, "odometer")}: ${lastTelematics.odometer} km`,
+      detail: t(locale, "historyTelematicsLatest"),
     });
   }
 
@@ -287,7 +343,7 @@ export async function getVehicleHistory(
     const at = h.submitted_at as string;
     events.push({
       sort: at,
-      date: day(at),
+      date: day(at, tz),
       icon: "key",
       title: t(locale, "handoverHistoryEntry"),
       detail: `${fromName} → ${toName} · ${h.odometer_km} km`,

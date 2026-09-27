@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueForArchive, isLeaving, type LeavingDates } from "./leaving";
+import { dueForArchive, isLeaving, releaseOnFor, type LeavingDates } from "./leaving";
 
 const TODAY = "2026-09-20";
 
@@ -51,5 +51,23 @@ describe("dueForArchive — пора архивировать", () => {
     // Иначе первая же ночь после выката убрала бы в архив всех, у кого стоит
     // конец срочного договора, — у всех клиентов сразу и без обратного пути.
     expect(dueForArchive(person({ employed_until: "2025-01-31", termination_type: null }), TODAY)).toBe(false);
+  });
+});
+
+// T3 (/qa 28.09): увольнение задним числом — техника снимается днём после ухода.
+describe("releaseOnFor", () => {
+  it("дата ухода в прошлом — день после неё", () => {
+    expect(releaseOnFor("2026-09-10", "2026-09-28")).toBe("2026-09-11");
+    expect(releaseOnFor("2026-02-28", "2026-09-28")).toBe("2026-03-01");
+    expect(releaseOnFor("2024-12-31", "2026-09-28")).toBe("2025-01-01");
+  });
+  it("вчера, сегодня или будущее — сегодня", () => {
+    expect(releaseOnFor("2026-09-27", "2026-09-28")).toBe("2026-09-28");
+    expect(releaseOnFor("2026-09-28", "2026-09-28")).toBe("2026-09-28");
+    expect(releaseOnFor("2026-10-05", "2026-09-28")).toBe("2026-09-28");
+  });
+  it("нет даты или она нечитаема — сегодня", () => {
+    expect(releaseOnFor(null, "2026-09-28")).toBe("2026-09-28");
+    expect(releaseOnFor("28.09.2026", "2026-09-28")).toBe("2026-09-28");
   });
 });

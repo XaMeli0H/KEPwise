@@ -117,7 +117,7 @@ export function dueFor(
   }
   if (point.last_done_odometer == null) return { state: "not_set", ...NOT_DUE };
   // Ноль — законный пробег (новая машина), поэтому сравниваем соотношение, а не
-  // ищем ноль: как `odometer_back` в handover-rules.
+  // ищем ноль.
   if (point.last_done_odometer > currentOdometer) return { state: "ahead", ...NOT_DUE };
 
   const kmLeft = point.last_done_odometer + item.interval_km - currentOdometer;

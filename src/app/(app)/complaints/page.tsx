@@ -2,9 +2,10 @@ import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
+import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
@@ -35,10 +36,23 @@ export default async function ComplaintsPage({
   const tab = sp.tab === "stats" ? "stats" : "log";
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
   const driver = sp.driver ?? "";
-  const today = new Date().toISOString().slice(0, 10);
+  // «Сегодня» — по календарю фирмы: с полуночи до двух по Берлину UTC ещё вчера.
+  const today = todayIn(session.organization.timezone);
+  const orgId = session.organization.id;
+  const canEdit = canEditModule(session, "claims");
+  // «С фото» — распознавание ИИ: без права на ИИ или без ключа фирмы пункт вёл
+  // на экран, где каждая бумага падала с «Не распозналось». Ключ проверяем,
+  // только когда пункт вообще может появиться.
+  const aiPossible = canEdit && hasAiAccess(session);
 
   // Берём всё разом — фильтруем по периоду/водителю в памяти (объёмы пилота малы).
-  const all = await getComplaints(session.organization.id);
+  // Независимые чтения — одной волной. strict: сбой чтения — граница ошибок,
+  // а не «Нет жалоб».
+  const [all, drivers, aiKey] = await Promise.all([
+    getComplaints(orgId, null, undefined, { strict: true }),
+    tab === "stats" ? getComplaintDrivers(orgId) : Promise.resolve([]),
+    aiPossible ? orgSecretConfigured(orgId, "ANTHROPIC_API_KEY") : Promise.resolve(false),
+  ]);
 
   const tabCls = (active: boolean) =>
     `flex-1 rounded-full px-3 py-2 text-center text-sm font-medium transition ${
@@ -51,11 +65,11 @@ export default async function ComplaintsPage({
         <h1 className="text-xl font-semibold">{t(locale, "claims")}</h1>
         <SectionMenu
           items={[
-            ...(canEditModule(session, "claims")
-              ? [
-                  { label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "plus" as const },
-                  { label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "camera" as const },
-                ]
+            ...(canEdit
+              ? [{ label: t(locale, "complaintAdd"), href: "/complaints/new", icon: "plus" as const }]
+              : []),
+            ...(aiPossible && aiKey
+              ? [{ label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "camera" as const }]
               : []),
             { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "chart" as const },
           ]}
@@ -76,7 +90,7 @@ export default async function ComplaintsPage({
       ) : (
         <StatsTab
           all={all}
-          drivers={await getComplaintDrivers(session.organization.id)}
+          drivers={drivers}
           period={period}
           driver={driver}
           reqYear={Number(sp.year)}
@@ -178,7 +192,11 @@ function StatsTab({
   const scoped = all.filter(
     (c) => (!driver || c.driver_id === driver) && inRange(c.occurred_on, range),
   );
-  const monthly = monthlyComplaintStats(scoped);
+  // Пустые месяцы — нулями; будущие месяцы текущего года не рисуем.
+  const monthly = monthlyComplaintStats(
+    scoped,
+    range ? { from: range.from, to: range.to < today ? range.to : today } : null,
+  );
   const totalCount = scoped.length;
   const totalValue = scoped.reduce((s, c) => s + c.value, 0);
   const chartPoints = monthly.map((m) => ({ label: m.month.slice(5, 7), value: m.count }));

@@ -18,7 +18,10 @@ import { addDays } from "@/lib/fuel-audit/period";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES, MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
-import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { loadCompanyCards } from "@/lib/fuel-audit/query";
+import { companyDuplicate } from "@/lib/fuel-audit/company-check";
+import { txKey } from "@/lib/fuel-audit/normalize";
+import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 
 /** Строк в одной вставке заправок. */
 const INSERT_CHUNK = 200;
@@ -26,7 +29,8 @@ const SHORT_NAME_MAX = 40;
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Fail = { ok: false; error: string };
+/** `location` — локация компании, где эта выписка уже лежит (fuelStatementInOtherLocation). */
+type Fail = { ok: false; error: string; location?: string };
 type FormatFail = Fail & { expected?: string[]; got?: string[] };
 
 async function requireFuelEdit() {
@@ -80,6 +84,22 @@ async function alreadyLoaded(orgId: string, sha: string): Promise<boolean | null
   return (data ?? []).length > 0;
 }
 
+/**
+ * Та же выписка (файл или её строки) уже загружена в ДРУГОЙ локации компании (201, решение
+ * владельца 28.09: выписку получает фирма). Своя локация ловится отпечатком и tx_key как
+ * раньше; соседнюю отсюда по RLS не видно — спрашиваем функцией компании. Совпадение —
+ * отказ с именем локации: выписку фирмы грузят в одном месте, иначе заправки и лимит карт
+ * задваиваются.
+ */
+async function companyGuard(orgId: string, sha: string, parsed: ParsedStatement): Promise<Fail | null> {
+  const found = await companyDuplicate(orgId, {
+    sha,
+    keys: parsed.rows.map((r) => txKey(parsed.provider, r.cardNumber, r.occurredLocal, r.liters)),
+  });
+  if (found === undefined) return { ok: false, error: "error" };
+  return found ? { ok: false, error: found.error, location: found.location } : null;
+}
+
 async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<ImportPlan | null> {
   const supabase = await createClient();
   const provider = parsed.provider;
@@ -96,8 +116,12 @@ async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<Import
           .gte("occurred_local", days[0]).lt("occurred_local", `${addDays(days[days.length - 1], 1)}T00:00`)
           .order("id").range(from, to))
       : Promise.resolve({ data: [] as { tx_key: string }[], error: null }),
-    readAll<PlanCard>((from, to) => supabase.from("fuel_cards").select("provider, card_number, status, current_holder_id")
-      .eq("organization_id", orgId).order("id").range(from, to)),
+    // Карты ВСЕЙ компании (201): выписка фирмы, а карта могла переехать в другое депо (198).
+    // Тот же источник, что у резолвера, — иначе предпросмотр и привязка разошлись бы.
+    loadCompanyCards(orgId).then(
+      (data): { data: PlanCard[]; error: null } => ({ data, error: null }),
+      (e: unknown) => ({ data: [] as PlanCard[], error: { message: e instanceof Error ? e.message : String(e) } }),
+    ),
     readAll<{ name_raw: string }>((from, to) => supabase.from("fuel_stations").select("name_raw")
       .eq("organization_id", orgId).eq("provider", provider).order("id").range(from, to)),
   ]);
@@ -131,6 +155,8 @@ export async function previewStatement(
   const parsed = await parse(provider, file.buffer);
   if (isFail(parsed)) return parsed;
   if (parsed.rows.length === 0) return { ok: false, error: "fuelStatementEmpty" };
+  const elsewhere = await companyGuard(orgId, file.sha, parsed);
+  if (elsewhere) return elsewhere;
 
   const full = await buildPlan(orgId, parsed);
   if (!full) return { ok: false, error: "error" };
@@ -161,6 +187,8 @@ export async function importStatement(
   const parsed = await parse(provider, file.buffer);
   if (isFail(parsed)) return { ok: false, error: parsed.error };
   if (parsed.rows.length === 0) return { ok: false, error: "fuelStatementEmpty" };
+  const elsewhere = await companyGuard(orgId, file.sha, parsed);
+  if (elsewhere) return elsewhere;
 
   const plan = await buildPlan(orgId, parsed);
   if (!plan) return { ok: false, error: "error" };
@@ -278,7 +306,7 @@ export async function importStatement(
   // Находки — ПОСЛЕ привязки (правила читают пересчитанные колонки строки) и только по
   // половинам счёта, которых коснулась выписка.
   await recomputeFindingsQuietly(orgId, tz, "fuel-statements: import", {
-    halves: halvesBetween(plan.periodFrom, plan.periodTo),
+    halves: withNeighbourHalves(halvesBetween(plan.periodFrom, plan.periodTo)),
   });
 
   await trackAction(session, "importFuelStatement", "ok");
@@ -291,18 +319,25 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   const orgId = session.organization.id;
   if (typeof id !== "string" || !UUID_RE.test(id)) return { ok: false, error: "notFound" };
   const supabase = await createClient();
-  const { data: st, error: readErr } = await supabase.from("fuel_statements").select("id, archive_path, period_from, period_to")
+  const { data: st, error: readErr } = await supabase.from("fuel_statements").select("id, archive_path, period_from, period_to, source_kind")
     .eq("id", id).eq("organization_id", orgId).maybeSingle();
   if (readErr) {
     console.error("[fuel-statements] delete read:", readErr.message);
     return { ok: false, error: "error" };
   }
   if (!st) return { ok: false, error: "notFound" };
+  // Счёт убирают своим откатом (rollbackInvoice → delete_fuel_invoice): он снимает
+  // подтверждения с чужих строк и своё слагаемое итога. Здесь это ушло бы мимо —
+  // база (187) тоже откажет, но причину лучше назвать до запроса.
+  if (st.source_kind === "invoice_pdf") return { ok: false, error: "fuelStatementIsInvoice" };
 
   const { data, error } = await supabase.rpc("delete_fuel_statement", { p_statement: id });
   if (error) {
     await trackAction(session, "deleteFuelStatement", errorResult(error.code));
     if (error.message.includes("statement_too_old")) return { ok: false, error: "fuelStatementTooOld" };
+    // 187: строки выписки уже подтвердил счёт — сначала откатывают его.
+    if (error.message.includes("fuel_statement_confirmed_by_invoice")) return { ok: false, error: "fuelStatementConfirmedByInvoice" };
+    if (error.message.includes("statement_is_invoice")) return { ok: false, error: "fuelStatementIsInvoice" };
     if (error.message.includes("not_found")) return { ok: false, error: "notFound" };
     // Разобранные находки держат выписку (158). Число приходит в тексте отказа —
     // человеку нужно знать, СКОЛЬКО разбора он потеряет, иначе голое «Ошибка»
@@ -332,7 +367,7 @@ export async function deleteStatement(id: string): Promise<{ ok: boolean; delete
   // Строк этой выписки больше нет: их находки обязаны уйти в resolved_gone, а соседние —
   // пересчитаться без них. Статусы разобранных находок при этом остаются (158).
   await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-statements: rollback", {
-    halves: halvesBetween(String(st.period_from ?? ""), String(st.period_to ?? "")),
+    halves: withNeighbourHalves(halvesBetween(String(st.period_from ?? ""), String(st.period_to ?? ""))),
   });
   await trackAction(session, "deleteFuelStatement", "ok");
   revalidatePath("/fuel", "layout");

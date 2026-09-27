@@ -6,6 +6,8 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
+import { explainDbError } from "./explain-error";
+import { inspectionDateRefusal } from "@/lib/inspection/date-rules";
 import { insertOdometerPoint, needsOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { addDays } from "@/lib/fuel-audit/period";
@@ -48,6 +50,10 @@ export async function addInspection(input: {
   if (typeof input.odometer === "number" && input.odometer > MAX_ODOMETER) {
     throw new ActionError("odoBadReading");
   }
+  // Дата обхода — настоящий день и не в будущем (M1, 27.09): опечатка «2062» делала
+  // обход «последним» на десятилетия, и машина пропадала из «Нужен обход».
+  const dateRefusal = inspectionDateRefusal(input.inspectedOn, todayIn(session.organization!.timezone));
+  if (dateRefusal) throw new ActionError(dateRefusal);
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
@@ -62,7 +68,10 @@ export async function addInspection(input: {
     notes: input.notes ?? "",
     inspected_by: session.userId,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[inspection] insert:", error.message);
+    throw new ActionError(explainDbError(error));
+  }
 
   // Пробег из обхода — такая же точка журнала, как внесённая руками: число
   // назвал человек. Своя колонка `vehicle_inspections.odometer` остаётся — это
@@ -86,7 +95,10 @@ export async function addInspection(input: {
       recordedBy: session.userId,
       source: "manual",
     });
-    if (pointError) throw new Error(pointError);
+    if (pointError) {
+      console.error("[inspection] odometer point:", pointError);
+      throw new ActionError(pointError === "odoBadReading" ? pointError : "errSaveFailed");
+    }
     wroteReading = true;
   }
 
@@ -117,15 +129,48 @@ export async function addInspection(input: {
   if (wroteReading) revalidatePath("/fuel", "layout");
 }
 
-export async function deleteInspection(id: string, vehicleId: string) {
-  const session = await requireInspectionAccess();
+/**
+ * Обход, внесённый по ошибке (не та машина, опечатка в дате), — аннулируется с
+ * причиной, а не удаляется (M1, 27.09; миграция 191). Строка остаётся в истории
+ * обходов с пометкой «аннулирован: причина», но выпадает из сроков, ленты машины
+ * и досье. Снять аннулирование нельзя — страж 191.
+ *
+ * Точку одометра, записанную тем же обходом, это НЕ трогает: у неё свой путь
+ * аннулирования в журнале пробега на той же карточке (решение 157: пробег чинят
+ * там, где он виден вместе с источником).
+ */
+export async function voidInspection(
+  id: string,
+  vehicleId: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireInspectionAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof ActionError ? e.digest : "Forbidden" };
+  }
+  const cleanReason = typeof reason === "string" ? reason.trim().slice(0, 300) : "";
+  if (!cleanReason) return { ok: false, error: "fuelVoidReasonRequired" };
   const supabase = await createClient();
-  const { error } = await supabase
+  const orgId = session.organization!.id;
+  const { data, error } = await supabase
     .from("vehicle_inspections")
-    .delete()
+    .update({ voided_at: new Date().toISOString(), voided_by: session.userId, void_reason: cleanReason })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
-  revalidatePath("/inspection");
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .is("voided_at", null)
+    .select("id");
+  if (error) {
+    console.error("[inspection] void:", error.message);
+    if (error.message.includes("inspection_void_cannot_be_undone")) return { ok: false, error: "inspAlreadyVoided" };
+    return { ok: false, error: explainDbError(error) };
+  }
+  // Ноль строк без ошибки: уже аннулирован соседней вкладкой — или отказ политики.
+  if (!data?.length) return { ok: false, error: "inspAlreadyVoided" };
+  revalidatePath("/inspection", "layout");
   revalidatePath(`/fleet/${vehicleId}`);
+  revalidatePath("/reminders");
+  return { ok: true };
 }

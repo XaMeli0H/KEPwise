@@ -27,23 +27,23 @@ export default async function ComplaintDetailPage({
   const { complaint, driverName, overdue } = data;
   const canEdit = canEditModule(session, "claims");
 
-  // Номер тура — по связке (Vision предзаполняет из Tour-Nr на бумаге).
-  let tourNumber: string | null = null;
-  if (complaint.tour_id) {
-    const supabase = await createClient();
-    const { data: tour } = await supabase
-      .from("tours")
-      .select("tour_number")
-      .eq("id", complaint.tour_id)
-      .maybeSingle();
-    if (tour) tourNumber = tour.tour_number;
-  }
-
-  // Фото бумаг-первоисточников (жалоба из фото — их может быть несколько);
-  // битые ключи не роняют страницу, просто пропускаются.
-  const photoUrls = complaint.source_photo_paths.length
-    ? await getSignedUrls("documents", complaint.source_photo_paths, 3600)
-    : new Map<string, string>();
+  // Номер тура (Vision предзаполняет из Tour-Nr на бумаге) и ссылки на фото
+  // бумаг независимы — одной волной. Битые ключи фото не роняют страницу.
+  const [tourNumber, photoUrls] = await Promise.all([
+    complaint.tour_id
+      ? createClient().then(async (supabase) => {
+          const { data: tour } = await supabase
+            .from("tours")
+            .select("tour_number")
+            .eq("id", complaint.tour_id!)
+            .maybeSingle();
+          return (tour?.tour_number as string | undefined) ?? null;
+        })
+      : Promise.resolve(null),
+    complaint.source_photo_paths.length
+      ? getSignedUrls("documents", complaint.source_photo_paths, 3600)
+      : Promise.resolve(new Map<string, string>()),
+  ]);
   const photos = complaint.source_photo_paths
     .map((p) => ({ path: p, url: photoUrls.get(p) }))
     .filter((p): p is { path: string; url: string } => Boolean(p.url));

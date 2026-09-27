@@ -11,7 +11,7 @@ import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onbo
 import { readAll } from "@/lib/supabase/paged";
 import { dueFor, itemAppliesTo } from "@/lib/workshop/service-plan";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
-import { getComplaints } from "@/lib/complaints/query";
+import { isOverdue, isResolved } from "@/lib/complaints/calc";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { fuelUnitKeys } from "@/lib/fuel/units";
@@ -33,13 +33,14 @@ import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { todayIn, dateIn } from "@/lib/i18n/datetime";
-import { toCoverageCandidate } from "@/lib/briefings/query";
+import { COVERAGE_SELECT, toCoverageCandidate } from "@/lib/briefings/query";
 import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
 import { newcomerSince } from "@/lib/personnel/internship";
+import { SICK_CERT_RULE_SINCE, sickCertState } from "@/lib/personnel/sick-certificate";
 import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
-import { daysUntil as wsDaysUntil, nextCheckDate as wsNextCheckDate } from "@/lib/workshop/logic";
+import { daysUntil as wsDaysUntil, uvvState as wsUvvState } from "@/lib/workshop/logic";
 import {
   MA_DOCUMENT_TYPES,
   type MaDocumentType,
@@ -67,7 +68,8 @@ export type ReminderCategory =
   | "insurance"
   | "incident"
   | "onboarding"
-  | "briefing";
+  | "briefing"
+  | "sick_note";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`).
@@ -124,6 +126,14 @@ export type Reminder = {
    * и слать оба кадровику значит слать их в никуда.
    */
   memberId?: string | null;
+  /**
+   * Дополнительные адресаты по учётной записи (auth user id) — ВДОБАВОК к
+   * маршруту категории, а не вместо него. Нужен больничному без скана (186):
+   * напоминание получают и тот, кто завёл больничный, и ответственный за кадры;
+   * одна строка на двоих, поэтому один и тот же человек не увидит её дважды, а
+   * скрытие у одного (reminder_dismissals — по участнику) не прячет у другого.
+   */
+  alsoUserIds?: string[];
 };
 
 const SERVICE_SOON = 2000; // km
@@ -193,7 +203,22 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Годовой инструктаж — раздел Compliance: у просроченного инструктажа один
   // хозяин, в отличие от дня рождения, который идёт всем.
   briefing: "compliance",
+  // Больничный без скана Krankenschein (186) — кадровое дело; заведший его
+  // получает строку дополнительно, через `alsoUserIds`.
+  sick_note: "hr",
 };
+
+/**
+ * Категории с данными о здоровье: зритель обязан сам иметь право на больничные
+ * (hr|scheduling), иначе строку не видит — даже как владелец маршрута. Автопарк
+ * читает sick_leaves (кто болен), но не сканы: движок под его правами посчитал
+ * бы «скана нет» у всех, и такая строка — и утечка, и враньё.
+ */
+const HEALTH_REMINDER_CATEGORIES = new Set<ReminderCategory>(["sick_note"]);
+
+export function isHealthReminder(category: ReminderCategory): boolean {
+  return HEALTH_REMINDER_CATEGORIES.has(category);
+}
 
 // Категории, которые идут ВСЕМ, а не одному адресату. Это не задача, а новость
 // о коллеге: маршрутизация по ответственным оставляла день рождения одному
@@ -291,11 +316,17 @@ export function visibleReminders(
     ownerMemberId: string | null;
     /** Участники организации; пусто — проверка прав пропускается (как было). */
     members?: RoutingMember[];
+    /** Учётная запись зрителя — для адресатов `alsoUserIds`. */
+    viewerUserId?: string | null;
+    /** Есть ли у зрителя право на больничные (hr|scheduling, не провайдер). */
+    viewerCanSeeHealth?: boolean;
   },
 ): Reminder[] {
   if (!opts.viewerMemberId) return [];
   const byId = new Map((opts.members ?? []).map((m) => [m.id, m]));
   return reminders.filter((r) => {
+    if (isHealthReminder(r.category) && !opts.viewerCanSeeHealth) return false;
+    if (opts.viewerUserId && r.alsoUserIds?.includes(opts.viewerUserId)) return true;
     // Поимённый адресат сильнее категории: если напоминание завели на кладовщика,
     // кадровику оно не нужно, даже если категория его.
     if (r.memberId != null) return r.memberId === opts.viewerMemberId;
@@ -316,32 +347,384 @@ export function visibleReminders(
   });
 }
 
+/**
+ * Помечает промис обработанным, не меняя его: запрос стартует в первой волне,
+ * а ждут его ниже, в своём блоке. Без пометки отказ, случившийся раньше, чем до
+ * блока дошла очередь, Node счёл бы «необработанным» — хотя блок его поймает.
+ */
+function early<T>(p: PromiseLike<T>): Promise<T> {
+  const q = Promise.resolve(p);
+  q.catch(() => {});
+  return q;
+}
+
 // React cache(): страница /reminders и колокольчик в оболочке — один рендер,
 // один прогон движка, а не два.
-export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => {
+//
+// Пояс и компания приходят из сессии (там уже прочитана строка организации):
+// колокольчик спрашивает ленту раз в минуту у каждого, кто работает, и два
+// лишних чтения organizations на каждый опрос — чистые потери. Без них (старые
+// вызовы) движок дочитывает сам, одним запросом.
+//
+// Запросы идут ВОЛНАМИ, а не ступенями (ночной прогон 27.09, M4): до этого
+// ~25 ожиданий подряд, и лента стоила 25 сетевых оборотов к базе. Теперь всё
+// независимое стартует разом, а ниже каждый блок ждёт только свой запрос —
+// порядок строк в ленте прежний. Держит `query.engine.test.ts`.
+export const getReminders = cache(
+  async (orgId: string, timezone?: string | null, companyIdIn?: string | null): Promise<Reminder[]> => {
   const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
+  // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
+  // UTC-дата — вчера, и сроки, истекающие сегодня, выглядели бы вчерашними (186:
+  // долг из `qa/utc-date-debt.txt` закрыт для всего движка, а не для одного блока).
+  let orgTimezone: string | null = timezone ?? null;
+  let companyId: string = companyIdIn ?? orgId;
+  if (timezone === undefined || companyIdIn === undefined) {
+    const { data: orgRow } = await supabase
+      .from("organizations")
+      .select("timezone, parent_id")
+      .eq("id", orgId)
+      .maybeSingle();
+    const row = orgRow as { timezone?: string | null; parent_id?: string | null } | null;
+    if (timezone === undefined) orgTimezone = row?.timezone ?? null;
+    // Регламент живёт на компании: у локации своего нет (миграция 143).
+    if (companyIdIn === undefined) companyId = row?.parent_id ?? orgId;
+  }
+  const todayLocal = todayIn(orgTimezone);
+  const today = todayLocal;
   const ONBOARDING_WINDOW = addDays(today, -ONBOARDING_WINDOW_DAYS);
   const out: Reminder[] = [];
 
+  // ── Первая волна: всё, что не зависит от других ответов. ──
+  //
   // Сотрудники организации — ОДИН запрос на весь движок. До 12.09 их было три
   // с разными колонками (удостоверения, дни рождения, приём на работу), и
   // вместе с оболочкой employees читались четыре раза на каждую страницу.
-  const { data: staffRows } = await supabase
-    .from("employees")
-    .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since, internship_started_on, employed_until")
-    .eq("organization_id", orgId)
-    .is("archived_at", null);
+  const staffP = early(
+    supabase
+      .from("employees")
+      .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since, internship_started_on, employed_until, job_role_since")
+      .eq("organization_id", orgId)
+      .is("archived_at", null),
+  );
+  // Живые машины — тоже один запрос: раньше их читали трижды (ТО, документы,
+  // класс для Marktzugang) с одним и тем же фильтром.
+  const vehiclesP = early(
+    supabase
+      .from("vehicles")
+      .select(
+        "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km, vehicle_class",
+      )
+      .eq("organization_id", orgId)
+      .eq("is_archived", false),
+  );
+  const servicePlanP = early(
+    Promise.all([
+      supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
+      supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
+      readAll<{ vehicle_id: string; service_item_id: string }>((from, to) =>
+        supabase
+          .from("repairs")
+          .select("vehicle_id, service_item_id")
+          .eq("organization_id", orgId)
+          .neq("status", "done")
+          .not("service_item_id", "is", null)
+          .order("vehicle_id")
+          .range(from, to),
+      ),
+    ]),
+  );
+  // Рекламации: в ленту идут только нерешённые, которые не трогали дольше трёх
+  // дней (isOverdue: целых дней > 3, то есть от четырёх). Решённые и свежие
+  // отсекаем в запросе — раньше движок читал ВСЮ историю рекламаций со всеми
+  // колонками и авторами ради пары строк. Окончательную проверку делает тот
+  // же isOverdue, что у списка, так что граница не расходится со страницей.
+  const complaintCutoff = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  const complaintsP = early(
+    readAll<{
+      id: string;
+      parcel_number: string | null;
+      driver_id: string | null;
+      occurred_on: string;
+      updated_at: string;
+      internal_status: string;
+    }>((from, to) =>
+      supabase
+        .from("complaints")
+        .select("id, parcel_number, driver_id, occurred_on, updated_at, internal_status")
+        .eq("organization_id", orgId)
+        .neq("internal_status", "resolved")
+        .lte("updated_at", complaintCutoff)
+        .order("occurred_on", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  // Окно 13 месяцев: колокольчик считается на каждой странице, вся история
+  // ему не нужна (последний месяц и предыдущий для тренда).
+  const fuelP = early(getFuelOverview(orgId, { sinceIso: fuelWindowStart(today, FUEL_OVERVIEW_MONTHS) }));
+  const tasksP = early(getOpenVehicleTasks(orgId));
+  const vDocsP = early(
+    readAll((from, to) =>
+      supabase
+        .from("vehicle_documents")
+        .select("id, vehicle_id, doc_type, expires_on")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  const policiesP = early(
+    supabase
+      .from("insurance_policies")
+      .select("id, scope, vehicle_id, kind, kind_note, insurer, expires_on, main_due_on, notice_months, status")
+      .eq("organization_id", orgId),
+  );
+  const finesP = early(
+    readAll<{
+      id: string;
+      vehicle_id: string;
+      hearing_due_on: string | null;
+      payment_due_on: string | null;
+      forwarded_on: string | null;
+      paid_on: string | null;
+      appealed_on: string | null;
+      voided_at: string | null;
+    }>((from, to) =>
+      supabase
+        .from("fines")
+        .select(
+          "id, vehicle_id, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
+        )
+        .eq("organization_id", orgId)
+        .is("voided_at", null)
+        .is("paid_on", null)
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  const accidentsP = early(
+    readAll<{
+      id: string;
+      vehicle_id: string;
+      occurred_at: string;
+      insurer_reported_on: string | null;
+      voided_at: string | null;
+    }>((from, to) =>
+      supabase
+        .from("accidents")
+        .select("id, vehicle_id, occurred_at, insurer_reported_on, voided_at")
+        .eq("organization_id", orgId)
+        .is("voided_at", null)
+        .is("insurer_reported_on", null)
+        .order("id")
+        .range(from, to),
+    ),
+  );
+  // Пояс фирмы и сюда: без него «сегодня» обхода считалось по UTC, и с полуночи
+  // до двух ночи по Берлину лента расходилась со списком обходов на день.
+  const inspectionsP = early(getInspectionOverview(orgId, orgTimezone));
+  const maP = early(
+    Promise.all([
+      supabase
+        .from("ma_documents")
+        .select("doc_type, state, issued_on, valid_until, created_at")
+        .eq("organization_id", orgId)
+        // Свежайшая запись на тип — как в buildReadinessInput/latestByType:
+        // при двух записях одного дня совпадает со страницей /marktzugang/documents.
+        // created_at нужен latestByType: документ, загруженный позже отметки
+        // «Nicht zutreffend», её вытесняет — без колонки напоминание разошлось бы
+        // со страницей.
+        .order("issued_on", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("ma_company_profiles")
+        .select("bnetza_status, bnetza_provisional_until")
+        .eq("organization_id", orgId)
+        .maybeSingle(),
+    ]),
+  );
+  // Осмотры повреждений: окно 90 дней — см. блок 10.
+  const inspectionCutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const damageP = early(
+    supabase
+      .from("vehicle_damage_inspections")
+      .select(
+        "id, vehicle_id, vehicle:vehicles(plate_number, make, model, is_archived), " +
+          "signatures:vehicle_damage_signatures(role)",
+      )
+      .eq("organization_id", orgId)
+      .eq("status", "submitted")
+      .gte("submitted_at", inspectionCutoff),
+  );
+  const wsItemsP = early(
+    supabase
+      .from("workshop_items")
+      .select("id, name, unit, min_quantity")
+      .eq("organization_id", orgId)
+      .is("archived_at", null)
+      .gt("min_quantity", 0),
+  );
+  const warrantyCutoff = addDays(today, 30);
+  const warrantyP = early(
+    Promise.all([
+      supabase
+        .from("repairs")
+        .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
+        .eq("organization_id", orgId)
+        .gte("work_warranty_until", today)
+        .lte("work_warranty_until", warrantyCutoff),
+      supabase
+        .from("workshop_equipment")
+        .select("id, name, warranty_until, uvv_interval_months, status, created_at")
+        .eq("organization_id", orgId)
+        .eq("status", "active"),
+    ]),
+  );
+  const wsChecksP = early(
+    readAll((from, to) =>
+      supabase
+        .from("workshop_equipment_checks")
+        .select("equipment_id, checked_on, result")
+        .eq("organization_id", orgId)
+        .order("checked_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
+    ),
+  );
+  const cardsP = early(
+    supabase
+      .from("fuel_cards")
+      .select("id, card_number, valid_until, status")
+      .eq("organization_id", orgId)
+      .in("status", ["active", "lost", "blocked"]),
+  );
+  const onboardingP = early(
+    Promise.all([
+      supabase
+        .from("onboarding_items")
+        .select("key, item_group")
+        .eq("organization_id", orgId)
+        .eq("is_active", true),
+      supabase.from("onboarding_group_roles").select("item_group, roles").eq("organization_id", orgId),
+    ]),
+  );
+  // Инструктажи: движку нужны только ЗАКРЫТЫЕ ролевые ведомости и засчитанные
+  // подписи в закрытых (isCountedCoverage) — остальное briefing-block всё равно
+  // отбрасывает. Обе таблицы растут из года в год, поэтому фильтр в запросе, а
+  // не в памяти.
+  const briefingsP = early(
+    Promise.all([
+      readAll<{
+        category: BriefingCategory;
+        job_roles: JobRole[];
+        status: BriefingStatus;
+        hire_employee_id: string | null;
+      }>((a, b) =>
+        supabase
+          .from("staff_briefings")
+          // Без `hire_employee_id` приёмная ведомость считалась бы ролевой, и её
+          // тема начала бы спрашиваться со всех сотрудников этой должности.
+          // Поимённая (200) — так же: людей выбрали по имени, а не по должности.
+          .select("category, job_roles, status, hire_employee_id")
+          .eq("organization_id", orgId)
+          .eq("status", "closed")
+          .is("hire_employee_id", null)
+          .eq("participant_mode", "roles")
+          .order("id")
+          .range(a, b),
+      ),
+      readAll<Parameters<typeof toCoverageCandidate>[0]>((a, b) =>
+        supabase
+          .from("staff_briefing_participants")
+          // Одна строка select'а с экранами (COVERAGE_SELECT): бланк ведомости
+          // (200) решает, засчитана ли подпись после смены должности.
+          .select(COVERAGE_SELECT)
+          .eq("organization_id", orgId)
+          .in("status", ["signed", "paper"])
+          .eq("staff_briefings.status", "closed")
+          .order("id")
+          .range(a, b),
+      ),
+    ]),
+  );
+  const sickP = early(
+    readAll<{
+      id: string;
+      employee_id: string;
+      starts_on: string;
+      ends_on: string | null;
+      created_at: string;
+      created_by: string | null;
+      no_certificate_at: string | null;
+    }>((from, to) =>
+      supabase
+        .from("sick_leaves")
+        .select("id, employee_id, starts_on, ends_on, created_at, created_by, no_certificate_at, sick_leave_certificates!left(id)")
+        .eq("organization_id", orgId)
+        .gte("created_at", SICK_CERT_RULE_SINCE)
+        .is("no_certificate_at", null)
+        .is("sick_leave_certificates", null)
+        .order("id")
+        .range(from, to),
+    ),
+  );
+
+  const [{ data: staffRows }, { data: vehicles }] = await Promise.all([staffP, vehiclesP]);
   const staff = staffRows ?? [];
 
+  // ── Вторая волна: запросы по id из первой. ──
+  //
+  // Госномера АРХИВНЫХ машин для штрафов и ДТП — одним точечным запросом по
+  // конкретным id (см. блок 6b). Имена водителей просроченных рекламаций — тоже
+  // точечно: водитель мог уйти в архив, а staff выше только действующие.
+  // Остаток склада — движения только по позициям с минимумом.
+  const liveIds = new Set((vehicles ?? []).map((v) => v.id as string));
+  const [fineRowsEarly, accidentRowsEarly, complaintRowsEarly, wsItemsEarly] = await Promise.all([
+    finesP,
+    accidentsP,
+    complaintsP,
+    wsItemsP,
+  ]);
+  const archivedIds = [
+    ...new Set([
+      ...fineRowsEarly.data.map((f) => f.vehicle_id),
+      ...accidentRowsEarly.data.map((a) => a.vehicle_id),
+    ]),
+  ].filter((id) => !liveIds.has(id));
+  const nowIsoForComplaints = new Date().toISOString();
+  const overdueComplaints = complaintRowsEarly.data.filter((c) =>
+    isOverdue(c.updated_at, nowIsoForComplaints, isResolved(c.internal_status)),
+  );
+  const driverIds = [...new Set(overdueComplaints.map((c) => c.driver_id).filter(Boolean) as string[])];
+  const stockItemIds = (wsItemsEarly.data ?? []).map((i) => i.id as string);
+  type Rows<T> = { data: T[] | null; error: { message: string } | null };
+  const archivedPlatesP = early<Rows<{ id: string; plate_number: string }>>(
+    archivedIds.length
+      ? supabase.from("vehicles").select("id, plate_number").eq("organization_id", orgId).in("id", archivedIds)
+      : Promise.resolve({ data: [], error: null }),
+  );
+  const driversP = early<Rows<{ id: string; full_name: string }>>(
+    driverIds.length
+      ? supabase.from("employees").select("id, full_name").eq("organization_id", orgId).in("id", driverIds)
+      : Promise.resolve({ data: [], error: null }),
+  );
+  // Журнал движений растёт бесконечно; остаток — сумма по нему. Без страниц
+  // лента и карточка позиции считали три разных числа для одного остатка.
+  const wsMovesP = early(
+    stockItemIds.length
+      ? readAll<{ item_id: string; kind: string; quantity: number }>((from, to) =>
+          supabase
+            .from("workshop_movements")
+            .select("item_id, kind, quantity")
+            .eq("organization_id", orgId)
+            .in("item_id", stockItemIds)
+            .order("id")
+            .range(from, to),
+        )
+      : Promise.resolve({ data: [] as { item_id: string; kind: string; quantity: number }[], error: null }),
+  );
+
   // 1. Service due (km until service <= threshold).
-  const { data: vehicles } = await supabase
-    .from("vehicles")
-    .select(
-      "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km",
-    )
-    .eq("organization_id", orgId)
-    .eq("is_archived", false);
   for (const v of vehicles ?? []) {
     // Без первого ТО напоминания нет: счётчик считался бы от нулевого пробега последнего
     // ТО, и у каждой машины из импорта в ленте висело бы «скоро ТО» на пустом месте
@@ -366,27 +749,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // сроки одной машины должны приходить в ОДНУ голову, иначе тот, кто ставит
   // её в тур, не знает, что её ждут в сервисе (решение владельца 14.09).
   try {
-    // Регламент живёт на компании: у локации своего нет (миграция 143).
-    const { data: org } = await supabase
-      .from("organizations")
-      .select("parent_id")
-      .eq("id", orgId)
-      .maybeSingle();
-    const companyId = (org?.parent_id as string | null) ?? orgId;
-    const [{ data: planItems }, { data: planPoints }, { data: openRepairs }] = await Promise.all([
-      supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
-      supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
-      readAll<{ vehicle_id: string; service_item_id: string }>((from, to) =>
-        supabase
-          .from("repairs")
-          .select("vehicle_id, service_item_id")
-          .eq("organization_id", orgId)
-          .neq("status", "done")
-          .not("service_item_id", "is", null)
-          .order("vehicle_id")
-          .range(from, to),
-      ),
-    ]);
+    // Регламент живёт на компании (companyId выше): у локации своего нет (143).
+    const [{ data: planItems }, { data: planPoints }, { data: openRepairs }] = await servicePlanP;
     const items = (planItems ?? []) as ServicePlanItem[];
     if (items.length) {
       const pointOf = new Map(
@@ -426,12 +790,13 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // 2. (KEP-Ausweis как документ убран 12.09, миграция 126.)
 
   // 3. Complaints overdue (>3 days without update, not resolved).
-  const complaints = await getComplaints(orgId);
-  for (const c of complaints.filter((x) => x.overdue)) {
+  const { data: driverRows } = await driversP;
+  const driverName = new Map((driverRows ?? []).map((d) => [d.id as string, d.full_name as string]));
+  for (const c of overdueComplaints) {
     out.push({
       key: `complaint-${c.id}`,
       category: "complaint",
-      title: c.parcel_number || c.driverName,
+      title: c.parcel_number || (c.driver_id ? (driverName.get(c.driver_id) ?? "") : ""),
       detail: "",
       detailDate: c.occurred_on,
       href: `/complaints/${c.id}`,
@@ -441,9 +806,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   }
 
   // 4. Fuel over-consumption (latest month flagged).
-  // Окно 13 месяцев: колокольчик считается на каждой странице, вся история
-  // ему не нужна (последний месяц и предыдущий для тренда).
-  const fuel = await getFuelOverview(orgId, { sinceIso: fuelWindowStart(today, FUEL_OVERVIEW_MONTHS) });
+  // Окно 13 месяцев — см. fuelP в первой волне.
+  const fuel = await fuelP;
   for (const f of fuel) {
     if (f.latest?.anomaly) {
       out.push({
@@ -463,7 +827,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   }
 
   // 5. Открытые задачи на авто (просроченные — красные).
-  const tasks = await getOpenVehicleTasks(orgId);
+  const tasks = await tasksP;
   for (const tk of tasks) {
     const overdue = tk.due_date != null && tk.due_date < today;
     out.push({
@@ -495,24 +859,10 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   const SERVICE_DOC_TYPES = new Set(["warranty", "maintenance_package"]);
   const serviceSoonCutoff = addDays(today, 30);
 
-  const [{ data: vDocs }, { data: activeVehicles }] = await Promise.all([
-    readAll((from, to) =>
-      supabase
-        .from("vehicle_documents")
-        .select("id, vehicle_id, doc_type, expires_on")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
-  ]);
+  const { data: vDocs } = await vDocsP;
   const docSoonCutoff = addDays(today, DOC_SOON_DAYS);
   const fleetById = new Map(
-    (activeVehicles ?? []).map((v) => [v.id, vehicleTitle(v.plate_number, v.make, v.model)]),
+    (vehicles ?? []).map((v) => [v.id, vehicleTitle(v.plate_number, v.make, v.model)]),
   );
   const hasRegistration = new Set<string>();
   for (const d of vDocs ?? []) {
@@ -556,10 +906,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // для немецкого рынка важнее: пропустил — платишь ещё год.
   //
   // Запрос RLS-scoped: у кого нет модуля «Страховки», тот и строк не увидит.
-  const { data: policies } = await supabase
-    .from("insurance_policies")
-    .select("id, scope, vehicle_id, kind, kind_note, insurer, expires_on, main_due_on, notice_months, status")
-    .eq("organization_id", orgId);
+  const { data: policies } = await policiesP;
 
   for (const p of policies ?? []) {
     // Полис на архивную машину не тревожит: сама машина уже вне работы.
@@ -594,61 +941,23 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // 6b. Штрафы: срок ответа органу и срок оплаты (162). Запрос RLS-scoped —
   // у кого нет модуля «ДТП и штрафы», тот и строк не увидит.
   //
-  // «Сегодня» здесь берём В ПОЯСЕ ФИРМЫ, а не UTC: срок Anhörungsbogen
-  // календарный, и с полуночи до двух ночи по Берлину UTC-дата — это вчера,
-  // то есть срок, истекающий сегодня, показался бы просроченным. Остальной
-  // движок живёт на `today` выше (UTC — долг, записанный в
-  // `qa/utc-date-debt.txt`); наследовать этот долг новому блоку нельзя, а
-  // переписывать движок целиком — отдельная работа.
-  const { data: orgTz } = await supabase
-    .from("organizations")
-    .select("timezone")
-    .eq("id", orgId)
-    .maybeSingle();
-  const orgTimezone = (orgTz as { timezone?: string | null } | null)?.timezone ?? null;
-  const todayLocal = todayIn(orgTimezone);
+  // Срок Anhörungsbogen календарный — «сегодня» в поясе фирмы (todayLocal выше).
   // `fines` — растущая таблица (письма приходят месяцами), поэтому только
   // `readAll`: PostgREST режет выборку на тысяче строк со статусом 200.
   // Заведомо закрытые (ошибочные и оплаченные) отсекаем уже в запросе — их
   // `fineDeadlines` всё равно гасит, но возить их через сеть незачем.
-  const fineRows = await readAll<{
-    id: string;
-    vehicle_id: string;
-    hearing_due_on: string | null;
-    payment_due_on: string | null;
-    forwarded_on: string | null;
-    paid_on: string | null;
-    appealed_on: string | null;
-    voided_at: string | null;
-  }>((from, to) =>
-    supabase
-      .from("fines")
-      .select(
-        "id, vehicle_id, hearing_due_on, payment_due_on, forwarded_on, paid_on, appealed_on, voided_at",
-      )
-      .eq("organization_id", orgId)
-      .is("voided_at", null)
-      .is("paid_on", null)
-      .order("id")
-      .range(from, to),
-  );
+  const fineRows = fineRowsEarly;
   if (fineRows.error) console.error("[reminders] штрафы не прочитаны", fineRows.error.message);
-  // Номера АРХИВНЫХ машин — отдельным точечным запросом по конкретным id.
-  // `fleetById` собран только из живых: остальным блокам архивные не нужны, и
-  // снимать там фильтр значило бы тащить проданный парк во все напоминания. А у
-  // штрафа машина бывает уже продана — письмо приходит месяцами позже, срок
-  // ответа органу при этом живой. Строка «ответь до пятницы» без госномера
-  // бесполезна: по какой машине отвечать, человек не узнает.
-  const unknownVehicleIds = [...new Set(fineRows.data.map((f) => f.vehicle_id))].filter(
-    (id) => !fleetById.has(id),
-  );
+  // Номера АРХИВНЫХ машин — отдельным точечным запросом по конкретным id (вторая
+  // волна выше, общий для штрафов и ДТП). `fleetById` собран только из живых:
+  // остальным блокам архивные не нужны, и снимать там фильтр значило бы тащить
+  // проданный парк во все напоминания. А у штрафа машина бывает уже продана —
+  // письмо приходит месяцами позже, срок ответа органу при этом живой. Строка
+  // «ответь до пятницы» без госномера бесполезна: по какой машине отвечать,
+  // человек не узнает.
   const archivedPlates = new Map<string, string>();
-  if (unknownVehicleIds.length) {
-    const { data: archived, error: archivedError } = await supabase
-      .from("vehicles")
-      .select("id, plate_number")
-      .eq("organization_id", orgId)
-      .in("id", unknownVehicleIds);
+  {
+    const { data: archived, error: archivedError } = await archivedPlatesP;
     if (archivedError) console.error("[reminders] номера архивных машин не прочитаны", archivedError.message);
     for (const v of archived ?? []) archivedPlates.set(v.id as string, v.plate_number as string);
   }
@@ -668,39 +977,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // Пояс фирмы, не UTC: день ДТП считается тем же todayLocal/dateIn, что и
   // сроки штрафов выше. Машина после ДТП часто уже в архиве (списали), поэтому
   // госномер добирается тем же точечным запросом, что у штрафов.
-  const accidentRows = await readAll<{
-    id: string;
-    vehicle_id: string;
-    occurred_at: string;
-    insurer_reported_on: string | null;
-    voided_at: string | null;
-  }>((from, to) =>
-    supabase
-      .from("accidents")
-      .select("id, vehicle_id, occurred_at, insurer_reported_on, voided_at")
-      .eq("organization_id", orgId)
-      .is("voided_at", null)
-      .is("insurer_reported_on", null)
-      .order("id")
-      .range(from, to),
-  );
+  const accidentRows = accidentRowsEarly;
   if (accidentRows.error) console.error("[reminders] ДТП не прочитаны", accidentRows.error.message);
-  // Госномера архивных машин: дополняем ту же карту `archivedPlates`, добирая
-  // только id, которых там ещё нет (штраф и ДТП могут ссылаться на разные
-  // списанные машины).
-  const unknownAccidentVehicleIds = [...new Set(accidentRows.data.map((a) => a.vehicle_id))].filter(
-    (id) => !fleetById.has(id) && !archivedPlates.has(id),
-  );
-  if (unknownAccidentVehicleIds.length) {
-    const { data: archived, error: archivedError } = await supabase
-      .from("vehicles")
-      .select("id, plate_number")
-      .eq("organization_id", orgId)
-      .in("id", unknownAccidentVehicleIds);
-    if (archivedError)
-      console.error("[reminders] номера архивных машин (ДТП) не прочитаны", archivedError.message);
-    for (const v of archived ?? []) archivedPlates.set(v.id as string, v.plate_number as string);
-  }
   out.push(
     ...accidentReminders({
       accidents: accidentRows.data.map((a) => ({
@@ -749,7 +1027,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   }
 
   // 8. Обход авто: просрочен или подходит срок — напоминания за 10/5/1 день.
-  const inspections = await getInspectionOverview(orgId);
+  const inspections = await inspectionsP;
   for (const r of inspections) {
     const upcoming = r.daysUntil != null && r.daysUntil > 0 && r.daysUntil <= 10;
     if (!r.due && !upcoming) continue;
@@ -773,29 +1051,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // в Anbieterverzeichnis Bundesnetzagentur. Требование действует на любую
   // организацию — «активности» профиля здесь не проверяем (см. buildReadinessInput).
   {
-    const [{ data: maDocs }, { data: maProfile }, { data: maActiveVehicles }] = await Promise.all([
-      supabase
-        .from("ma_documents")
-        .select("doc_type, state, issued_on, valid_until, created_at")
-        .eq("organization_id", orgId)
-        // Свежайшая запись на тип — как в buildReadinessInput/latestByType:
-        // при двух записях одного дня совпадает со страницей /marktzugang/documents.
-        // created_at нужен latestByType: документ, загруженный позже отметки
-        // «Nicht zutreffend», её вытесняет — без колонки напоминание разошлось бы
-        // со страницей.
-        .order("issued_on", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("ma_company_profiles")
-        .select("bnetza_status, bnetza_provisional_until")
-        .eq("organization_id", orgId)
-        .maybeSingle(),
-      supabase
-        .from("vehicles")
-        .select("vehicle_class")
-        .eq("organization_id", orgId)
-        .eq("is_archived", false),
-    ]);
+    const [{ data: maDocs }, { data: maProfile }] = await maP;
+    const maActiveVehicles = vehicles;
     const gueterkraftNeeded = isGueterkraftRequired(
       (maActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
     );
@@ -879,16 +1136,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // layout.tsx на КАЖДОЙ странице — без окна по дате запрос тянул бы все
   // submitted-осмотры вложенными подписями за всю историю парка (078-ревью).
   // Окно 90 дней заодно убирает вечно висящие напоминания по старым осмотрам.
-  const inspectionCutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
-  const { data: incompleteInspRaw } = await supabase
-    .from("vehicle_damage_inspections")
-    .select(
-      "id, vehicle_id, vehicle:vehicles(plate_number, make, model, is_archived), " +
-        "signatures:vehicle_damage_signatures(role)",
-    )
-    .eq("organization_id", orgId)
-    .eq("status", "submitted")
-    .gte("submitted_at", inspectionCutoff);
+  // Окно считается в первой волне (inspectionCutoff).
+  const { data: incompleteInspRaw } = await damageP;
   for (const insp of (incompleteInspRaw ?? []) as unknown as {
     id: string;
     vehicle_id: string;
@@ -911,24 +1160,8 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // Red first.
   // 11. Мастерская: остаток ниже минимума. Подпись здесь языконезависимая —
   // «3 / min 5», — поэтому ключей словаря ей не нужно.
-  const [{ data: wsItems }, { data: wsMoves }] = await Promise.all([
-    supabase
-      .from("workshop_items")
-      .select("id, name, unit, min_quantity")
-      .eq("organization_id", orgId)
-      .is("archived_at", null)
-      .gt("min_quantity", 0),
-    // Журнал движений растёт бесконечно; остаток — сумма по нему. Без страниц
-    // лента и карточка позиции считали три разных числа для одного остатка.
-    readAll((from, to) =>
-      supabase
-        .from("workshop_movements")
-        .select("item_id, kind, quantity")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
+  // Движения — только по позициям с минимумом (вторая волна, wsMovesP).
+  const [{ data: wsItems }, { data: wsMoves }] = [wsItemsEarly, await wsMovesP];
   if (wsItems?.length) {
     const byItem = new Map<string, number>();
     for (const m of wsMoves ?? []) {
@@ -953,20 +1186,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
 
   // 12. Гарантии: истекают в ближайшие 30 дней (работы из ремонтов + активное
   // оборудование). Уже истёкшие в колокольчик не сыпем — для них есть сводка.
-  const warrantyCutoff = addDays(today, 30);
-  const [{ data: warrRepairs }, { data: wsEquip }] = await Promise.all([
-    supabase
-      .from("repairs")
-      .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
-      .eq("organization_id", orgId)
-      .gte("work_warranty_until", today)
-      .lte("work_warranty_until", warrantyCutoff),
-    supabase
-      .from("workshop_equipment")
-      .select("id, name, warranty_until, uvv_interval_months, status")
-      .eq("organization_id", orgId)
-      .eq("status", "active"),
-  ]);
+  const [{ data: warrRepairs }, { data: wsEquip }] = await warrantyP;
   for (const r of (warrRepairs ?? []) as unknown as {
     id: string;
     vehicle_id: string;
@@ -989,17 +1209,14 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   }
 
   // 13. UVV-проверки оборудования: первая не проведена / скоро / просрочена.
-  const { data: wsChecks } = await readAll((from, to) =>
-    supabase
-      .from("workshop_equipment_checks")
-      .select("equipment_id, checked_on")
-      .eq("organization_id", orgId)
-      .order("checked_on", { ascending: false })
-      .range(from, to),
-  );
-  const lastCheckByEq = new Map<string, string>();
-  for (const c of wsChecks ?? []) {
-    if (!lastCheckByEq.has(c.equipment_id)) lastCheckByEq.set(c.equipment_id, c.checked_on);
+  const { data: wsChecks } = await wsChecksP;
+  // Журнал одной единицы, новые сверху: срок — от последней ПРОЙДЕННОЙ проверки,
+  // последняя с замечаниями — открытый дефект (M4, 27.09; правило `uvvState`).
+  const checksByEq = new Map<string, { checked_on: string; result: string }[]>();
+  for (const c of (wsChecks ?? []) as { equipment_id: string; checked_on: string; result: string }[]) {
+    const list = checksByEq.get(c.equipment_id) ?? [];
+    list.push(c);
+    checksByEq.set(c.equipment_id, list);
   }
   for (const eq of (wsEquip ?? []) as {
     id: string;
@@ -1007,6 +1224,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     warranty_until: string | null;
     uvv_interval_months: number | null;
     status: string;
+    created_at: string;
   }[]) {
     if (eq.warranty_until && eq.warranty_until >= today && eq.warranty_until <= warrantyCutoff) {
       out.push({
@@ -1023,20 +1241,18 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
       });
     }
     if (!eq.uvv_interval_months) continue;
-    const last = lastCheckByEq.get(eq.id) ?? null;
-    const next = wsNextCheckDate(last, eq.uvv_interval_months);
-    if (!next) {
-      out.push({
-        key: `uvv-${eq.id}`,
-        category: "uvv",
-        title: eq.name,
-        detail: "",
-        detailKey: "wsCheckFirstDue",
-        href: "/workshop/equipment",
-        severity: "yellow",
-        actionRequired: true,
-      });
-    } else if (next < today) {
+    const uvv = wsUvvState(
+      checksByEq.get(eq.id) ?? [],
+      eq.uvv_interval_months,
+      today,
+      eq.created_at ? dateIn(eq.created_at, orgTimezone) : null,
+    );
+    const next = uvv.nextCheckOn;
+    // По виду состояния, а не по наличию срока (T4, 27.09): у единицы без пройденной
+    // проверки срок теперь есть (от первой записи или дня заведения), и проверка
+    // `!next` перестала бы звать на первую проверку. Просрочка — красным и важнее
+    // дефекта; дефект держит напоминание до пройденной проверки.
+    if (uvv.kind === "overdue" && next) {
       out.push({
         key: `uvv-${eq.id}`,
         category: "uvv",
@@ -1049,7 +1265,30 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         actionRequired: true,
         daysUntil: wsDaysUntil(next, today),
       });
-    } else if (next <= addDays(today, 30)) {
+    } else if (uvv.kind === "defect_open" && uvv.defectOn) {
+      out.push({
+        key: `uvv-${eq.id}`,
+        category: "uvv",
+        title: eq.name,
+        detail: "",
+        detailKey: "wsUvvDefectReminder",
+        detailDate: uvv.defectOn,
+        href: "/workshop/equipment",
+        severity: "yellow",
+        actionRequired: true,
+      });
+    } else if (uvv.kind === "first_due") {
+      out.push({
+        key: `uvv-${eq.id}`,
+        category: "uvv",
+        title: eq.name,
+        detail: "",
+        detailKey: "wsCheckFirstDue",
+        href: "/workshop/equipment",
+        severity: "yellow",
+        actionRequired: true,
+      });
+    } else if (uvv.kind === "due_soon" && next) {
       out.push({
         key: `uvv-${eq.id}`,
         category: "uvv",
@@ -1067,11 +1306,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
 
   // 14. Топливные карты: срок истекает в ближайшие 30 дней или уже вышел, а
   // также утерянные/заблокированные — их надо перевыпустить.
-  const { data: cards } = await supabase
-    .from("fuel_cards")
-    .select("id, card_number, valid_until, status")
-    .eq("organization_id", orgId)
-    .in("status", ["active", "lost", "blocked"]);
+  const { data: cards } = await cardsP;
   for (const c of (cards ?? []) as {
     id: string; card_number: string; valid_until: string | null; status: string;
   }[]) {
@@ -1128,14 +1363,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // «не закрыто N», уходит владельцу компании. Колонка, ограниченная
   // должностями (171), считается только людям этих должностей — как в карточке:
   // иначе бухгалтеру капало бы «не закрыто 7» по списку, которого он не видит.
-  const [{ data: obItems, error: obItemsErr }, { data: obGroups, error: obGroupsErr }] = await Promise.all([
-    supabase
-      .from("onboarding_items")
-      .select("key, item_group")
-      .eq("organization_id", orgId)
-      .eq("is_active", true),
-    supabase.from("onboarding_group_roles").select("item_group, roles").eq("organization_id", orgId),
-  ]);
+  const [{ data: obItems, error: obItemsErr }, { data: obGroups, error: obGroupsErr }] = await onboardingP;
   // Отказ любой из двух выборок — молчим про приём целиком, а не считаем по половине
   // данных. Пустая настройка колонок значит «положено всем», и на сбое чтения лента
   // насчитала бы бухгалтеру «не закрыто 7» по списку, которого в его карточке нет:
@@ -1200,31 +1428,7 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
   // Обе таблицы растут из года в год (ведомости — append-only улика), поэтому
   // readAll: голый select молча отдал бы первую тысячу строк, и охват части
   // людей выглядел бы отсутствующим.
-  const [briefingRows, coverageRows] = await Promise.all([
-    readAll<{
-      category: BriefingCategory;
-      job_roles: JobRole[];
-      status: BriefingStatus;
-      hire_employee_id: string | null;
-    }>((a, b) =>
-      supabase
-        .from("staff_briefings")
-        // Без `hire_employee_id` приёмная ведомость считалась бы ролевой, и её
-        // тема начала бы спрашиваться со всех сотрудников этой должности.
-        .select("category, job_roles, status, hire_employee_id")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(a, b),
-    ),
-    readAll<Parameters<typeof toCoverageCandidate>[0]>((a, b) =>
-      supabase
-        .from("staff_briefing_participants")
-        .select("employee_id, status, cycle_months, staff_briefings!inner(category, briefing_date, status)")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(a, b),
-    ),
-  ]);
+  const [briefingRows, coverageRows] = await briefingsP;
   if (briefingRows.error) console.error("[reminders] инструктажи не прочитаны", briefingRows.error.message);
   if (coverageRows.error) console.error("[reminders] охват не прочитан", coverageRows.error.message);
   out.push(
@@ -1238,6 +1442,9 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
         internship_started_on: e.internship_started_on as string | null,
         employed_until: e.employed_until as string | null,
         archived_at: e.archived_at as string | null,
+        // С какого дня в должности (200): первый год темы 8 у переведённого в
+        // водители считается от смены должности (DT5).
+        job_role_since: (e.job_role_since as string | null | undefined) ?? null,
       })),
       briefings: briefingRows.data,
       coverage: coverageRows.data.map(toCoverageCandidate),
@@ -1245,5 +1452,46 @@ export const getReminders = cache(async (orgId: string): Promise<Reminder[]> => 
     }),
   );
 
+  // 17. Больничный без скана Krankenschein (186). Только записи после выпуска
+  // правила и не задним числом (sickCertState), только действующие сотрудники —
+  // у архивного человека бумаги дособирать некому (qa/decisions.md). Сканы —
+  // анти-соединением «строк сканов нет»: под правами автопарка RLS их не
+  // отдаёт, и строка родилась бы у каждого больничного — такие строки режет
+  // маршрутизация (isHealthReminder), до зрителя без права они не доходят.
+  const staffName = new Map(staff.map((e) => [e.id as string, e.full_name as string]));
+  const sickRows = await sickP;
+  if (sickRows.error) console.error("[reminders] больничные без скана не прочитаны", sickRows.error.message);
+  for (const s of sickRows.data) {
+    const name = staffName.get(s.employee_id);
+    if (!name) continue;
+    const state = sickCertState(
+      {
+        starts_on: s.starts_on,
+        // Закрытый за три дня — скан не нужен, напоминать не о чем (M2).
+        ends_on: s.ends_on,
+        created_at: s.created_at,
+        createdDay: dateIn(s.created_at, orgTimezone),
+        certificates: 0,
+        no_certificate_at: s.no_certificate_at,
+      },
+      todayLocal,
+    );
+    if (state !== "overdue") continue;
+    out.push({
+      key: `sick-note-${s.id}`,
+      category: "sick_note",
+      title: "",
+      titleKey: "remSickCertMissing",
+      titleParams: { name },
+      titleDate: s.starts_on,
+      detail: "",
+      href: `/employees/${s.employee_id}?leave=${s.id}#leave-${s.id}`,
+      severity: "yellow",
+      actionRequired: true,
+      alsoUserIds: s.created_by ? [s.created_by] : undefined,
+    });
+  }
+
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
-});
+  },
+);

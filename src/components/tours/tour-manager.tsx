@@ -27,6 +27,7 @@ import { errorCode } from '@/lib/i18n/action-errors'
 import { useGuardedSubmit } from '@/lib/hooks/use-guarded-submit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useConfirm } from '@/components/ui/confirm-dialog'
 // Только тип: сам модуль серверный (читает базу), в браузер он не уезжает.
 import type { ManagedTour } from '@/lib/tours/query'
 
@@ -34,10 +35,13 @@ export function TourManager({
   tours,
   archived,
   canEdit,
+  subscriptionReadOnly = false,
 }: {
   tours: ManagedTour[]
   archived: ManagedTour[]
   canEdit: boolean
+  /** Запись закрыла подписка, а не право: текст про «право изменять» соврал бы. */
+  subscriptionReadOnly?: boolean
 }) {
   const { t, tError } = useI18n()
   const router = useRouter()
@@ -51,6 +55,10 @@ export function TourManager({
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [pending, run] = useGuardedSubmit()
+  const { confirm, dialog } = useConfirm()
+  // Номер из архива при создании: второй тур с тем же номером завести нельзя
+  // (unique в локации), поэтому рядом с ошибкой — кнопка вернуть старый.
+  const [restoreOffer, setRestoreOffer] = useState<ManagedTour | null>(null)
 
   const shown = (tr: ManagedTour) => edits[tr.id] ?? (tr.km_norm != null ? String(tr.km_norm) : '')
 
@@ -75,20 +83,35 @@ export function TourManager({
     setError(null)
     setStatus(null)
     run(async () => {
+      setRestoreOffer(null)
       try {
         await createTour({ tour_number: number, zone: newZone.trim() || null })
         setNewNumber('')
         setNewZone('')
         router.refresh()
       } catch (e) {
-        setError(tError(errorCode(e)))
+        const code = errorCode(e)
+        setError(tError(code))
+        if (code?.startsWith('errTourInArchive:')) {
+          setRestoreOffer(archived.find((a) => a.tour_number === number) ?? null)
+        }
       }
     })
+  }
+
+  async function archiveTour(tour: ManagedTour) {
+    // Архив снимает ответственного: одним случайным касанием водитель терял тур.
+    const text = tour.holder
+      ? interpolate(t('tourArchiveConfirmHolder'), { n: tour.tour_number, name: tour.holder })
+      : interpolate(t('tourArchiveConfirm'), { n: tour.tour_number })
+    if (!(await confirm(text))) return
+    setActive(tour.id, false)
   }
 
   function setActive(tourId: string, isActive: boolean) {
     setError(null)
     setStatus(null)
+    setRestoreOffer(null)
     run(async () => {
       const res = await setTourActive({ tour_id: tourId, is_active: isActive })
       if (res.ok) {
@@ -141,8 +164,9 @@ export function TourManager({
 
   return (
     <div className="space-y-3">
+      {dialog}
       {!canEdit && (
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t('toursViewOnly')}</p>
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(subscriptionReadOnly ? 'billingReadOnlyBanner' : 'toursViewOnly')}</p>
       )}
 
       {tours.length === 0 ? (
@@ -159,7 +183,7 @@ export function TourManager({
                 disabled={pending}
                 onChange={(text) => setEdits((prev) => ({ ...prev, [tr.id]: text }))}
                 onToggleClear={() => toggleClear(tr.id)}
-                onArchive={() => setActive(tr.id, false)}
+                onArchive={() => void archiveTour(tr)}
               />
             </li>
           ))}
@@ -170,6 +194,11 @@ export function TourManager({
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
+      )}
+      {restoreOffer && canEdit && (
+        <Button variant="secondary" disabled={pending} onClick={() => setActive(restoreOffer.id, true)} className="w-full">
+          {t('tourRestore')} · {restoreOffer.tour_number}
+        </Button>
       )}
       {status && (
         <p role="status" className="text-sm text-muted-foreground">

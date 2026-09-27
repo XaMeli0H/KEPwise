@@ -24,6 +24,11 @@ export type HandoverCardOption = {
   label: string;
   /** Текущий держатель — для возврата и замены. */
   holderId: string | null;
+  /**
+   * Нижняя граница даты: последняя запись журнала карты или день её переноса в эту локацию
+   * (198), что позже. Раньше неё передачу не датируют.
+   */
+  lastHandoverOn?: string | null;
 };
 
 export type CardHandoverMode = "issue" | "return" | "replace";
@@ -68,6 +73,11 @@ export function CardHandoverWizard({
   // Возврат и замена: водитель — это держатель карты, спрашивать незачем.
   const driverId = mode === "issue" ? employeeId : (selected?.holderId ?? "");
   const driverName = drivers.find((d) => d.id === driverId)?.full_name ?? "";
+  // Нижняя граница даты — последняя запись журнала выбранной карты (и новой — при замене).
+  const newCard = mode === "replace" ? (freeCards.find((c) => c.id === newCardId) ?? null) : null;
+  const minDate = [selected?.lastHandoverOn, newCard?.lastHandoverOn]
+    .filter((d): d is string => !!d)
+    .reduce<string | undefined>((max, d) => (!max || d > max ? d : max), undefined);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -176,7 +186,7 @@ export function CardHandoverWizard({
 
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("repairDate")}
-        <input type="date" value={occurredOn} max={localToday()} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
+        <input type="date" value={occurredOn} min={minDate} max={localToday()} onChange={(e) => setOccurredOn(e.target.value)} className={field} required />
       </label>
 
       <div className="space-y-1">

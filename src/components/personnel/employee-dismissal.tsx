@@ -10,7 +10,8 @@
 // архива.
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { archiveEmployee } from "@/lib/actions/personnel";
+import { archiveEmployee, discardUploadedEmployeeFile } from "@/lib/actions/personnel";
+import { localToday } from "@/lib/i18n/local-date";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
@@ -23,18 +24,27 @@ import {
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
 
+/**
+ * Что увольнение сделает со входом этого человека (R2/SEC1a, /qa 28.09) — карточка
+ * узнаёт заранее: `owner` / `last_admin` — увольнение откажет, `held` — пройдёт,
+ * но вход закроет только админ.
+ */
+export type DismissalAccessNotice = "owner" | "last_admin" | "held" | null;
+
 export function EmployeeDismissal({
   orgId,
   employeeId,
-  defaultDate,
-  today,
+  presetDate,
+  accessNotice = null,
+  callerIsAdmin = false,
 }: {
   orgId: string;
   employeeId: string;
-  /** Уже заданная дата увольнения или сегодня в поясе фирмы. */
-  defaultDate: string;
-  /** Сегодня в поясе ФИРМЫ: по нему видно, увольнение назначается или проводится. */
-  today: string;
+  /** Уже заданная дата увольнения (конец срочного договора); нет — сегодня. */
+  presetDate: string | null;
+  accessNotice?: DismissalAccessNotice;
+  /** Советы «отвяжи аккаунт», «дай права админа» — только тому, кто это может. */
+  callerIsAdmin?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -61,30 +71,55 @@ export function EmployeeDismissal({
         {t("dismissEmployee")}
       </Button>
       {open && (
-        <DismissalStep orgId={orgId} employeeId={employeeId} defaultDate={defaultDate} today={today} onCancel={close} />
+        <DismissalStep
+          orgId={orgId}
+          employeeId={employeeId}
+          presetDate={presetDate}
+          accessNotice={accessNotice}
+          callerIsAdmin={callerIsAdmin}
+          onCancel={close}
+        />
       )}
     </div>
   );
 }
 
+/** Текст заранее о входе; `blocks` — увольнение откажет, кнопку не даём. */
+export function dismissalAccessText(
+  notice: DismissalAccessNotice,
+  callerIsAdmin: boolean,
+): { key: string; blocks: boolean } | null {
+  if (notice === "owner") return { key: callerIsAdmin ? "errDismissOwnerAccount" : "errDismissOwnerAccountAsk", blocks: true };
+  if (notice === "last_admin") return { key: callerIsAdmin ? "errDismissLastAdmin" : "errDismissLastAdminAsk", blocks: true };
+  if (notice === "held") return { key: "dismissalAccessWillStayOpen", blocks: false };
+  return null;
+}
+
 function DismissalStep({
   orgId,
   employeeId,
-  defaultDate,
-  today,
+  presetDate,
+  accessNotice,
+  callerIsAdmin,
   onCancel,
 }: {
   orgId: string;
   employeeId: string;
-  defaultDate: string;
-  today: string;
+  presetDate: string | null;
+  accessNotice: DismissalAccessNotice;
+  callerIsAdmin: boolean;
   onCancel: () => void;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const uid = useId();
+  // «Сегодня» — с часов устройства в момент раскрытия шага (T5, /qa 28.09): день
+  // сервера, пришедший с карточкой, устаревает, если её открыли до полуночи, и
+  // увольнение «сегодня» уходило бы вчерашней датой.
+  const [today] = useState(() => localToday());
   const [type, setType] = useState<TerminationType | null>(null);
-  const [until, setUntil] = useState(defaultDate);
+  const [until, setUntil] = useState(presetDate ?? today);
+  const access = dismissalAccessText(accessNotice, callerIsAdmin);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const upload = useDocumentUpload(orgId, employeeId);
@@ -95,7 +130,7 @@ function DismissalStep({
   }, []);
 
   const uploading = upload.state === "uploading";
-  const canSubmit = !!type && !!until && !uploading && !pending;
+  const canSubmit = !!type && !!until && !uploading && !pending && !access?.blocks;
   // Дата в будущем — в архив человек сегодня не уходит: он работает до
   // последнего дня, а убирает его ночной проход. Кнопка, обещающая архив,
   // обещала бы то, чего не произойдёт. Сравниваем с СЕГОДНЯ в поясе фирмы, а не
@@ -119,6 +154,7 @@ function DismissalStep({
         const params = new URLSearchParams();
         if (result?.notReleased?.length) params.set("notReleased", "1");
         if (upload.path && result && !result.documentSaved) params.set("scanNotSaved", "1");
+        if (result?.accessNotClosed) params.set("accessNotClosed", "1");
         if (params.size) router.push(`/employees/${employeeId}?${params}`);
         else router.refresh();
         // Дата в будущем — карточка НЕ станет архивной, и форма сама не исчезнет.
@@ -127,6 +163,13 @@ function DismissalStep({
         if (result?.scheduled) onCancel();
       } catch (e) {
         setError(tError(errorCode(e)));
+        // Отказ пришёл до архива (владелец, последний админ, нет права): скан,
+        // загруженный в этой форме, ни к чему не привязан — убираем, иначе он
+        // лежал бы в бакете без строки (R2). Сервер сам сверит, что ссылок нет.
+        if (upload.path) {
+          void discardUploadedEmployeeFile(upload.path);
+          upload.reset();
+        }
       }
     });
   };
@@ -174,6 +217,7 @@ function DismissalStep({
       <div>
         <Label htmlFor={`${uid}-scan`}>{t("dismissalScan")}</Label>
         <input
+          key={upload.inputKey}
           id={`${uid}-scan`}
           type="file"
           accept={DOCUMENT_FILE_ACCEPT}
@@ -186,6 +230,15 @@ function DismissalStep({
       </div>
 
       <p className="text-[11px] leading-snug text-muted-foreground">{t("terminateHint")}</p>
+      {/* Вход в фирму закрывается вместе с архивом (197) — говорим ДО нажатия.
+          Если закрыть его увольнением нельзя или не этому человеку — тоже заранее. */}
+      {access ? (
+        <p role={access.blocks ? "alert" : "status"} className={access.blocks ? "text-sm text-danger" : "text-[11px] leading-snug text-amber-800 dark:text-amber-200"}>
+          {t(access.key)}
+        </p>
+      ) : (
+        <p className="text-[11px] leading-snug text-muted-foreground">{t("terminateAccessHint")}</p>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-danger">

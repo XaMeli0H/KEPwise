@@ -3,6 +3,7 @@
 // диагностикой DiagnosticOdometerAdjustmentId (значение в метрах); запрос
 // точкой во времени (fromDate = toDate = сейчас) отдаёт актуальное значение.
 
+import { TELEMATICS_FETCH_TIMEOUT_MS } from "./budget";
 import { metersToKm } from "./logic";
 import type { TelematicsConfig, TelematicsCredentials, TelematicsDriver, TelematicsVehicle } from "./types";
 
@@ -33,6 +34,8 @@ export function createGeotabDriver(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ method, params }),
       cache: "no-store",
+      // Зависший провайдер не должен съесть бюджет крона (аудит 27.09, M3).
+      signal: AbortSignal.timeout(TELEMATICS_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Geotab ${method}: HTTP ${res.status}`);
     const body = (await res.json()) as { result?: unknown; error?: { message?: string } };
@@ -92,9 +95,11 @@ export function createGeotabDriver(
         .filter((v) => v.externalId);
     },
 
-    async getOdometers(externalIds) {
+    async getOdometers(externalIds, opts) {
       const now = new Date().toISOString();
       const out = new Map<string, number>();
+      // Бюджет крона: один multicall на все машины — вышло время, не начинаем.
+      if (opts?.deadline?.expired()) return out;
       // multicall: один HTTP-запрос на все юниты.
       const calls = externalIds.map((id) => [
         "Get",

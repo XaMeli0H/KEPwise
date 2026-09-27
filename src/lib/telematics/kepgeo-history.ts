@@ -384,3 +384,20 @@ export function historyFileName(kind: "trips" | "stops", plate: string, range: H
   const safe = plate.replace(/[^A-Za-z0-9ÄÖÜäöüß-]+/g, "-").replace(/^-+|-+$/g, "") || "vehicle";
   return `kepgeo-${kind}-${safe}-${range}-${today}.csv`;
 }
+
+/**
+ * Куда вести камеру для трека истории (аудит 27.09, M3). Раньше вписывание
+ * трека повторялось на каждом минутном обновлении страницы (в зависимостях был
+ * центр машины, а он двигается): человек приближал участок — через минуту
+ * карта прыгала обратно. Теперь камера двигается один раз на загруженный трек
+ * (новый массив точек — новый период) и один раз к машине, пока трека нет.
+ * `done` — чем камера уже была подвинута: массив точек, «center» или null.
+ */
+export function trackCameraMove(
+  done: readonly unknown[] | "center" | null,
+  points: readonly unknown[] | null,
+  hasCenter: boolean,
+): "fit" | "fly" | null {
+  if (points && points.length > 0) return done === points ? null : "fit";
+  return hasCenter && done === null ? "fly" : null;
+}

@@ -9,6 +9,7 @@
 import { readOnlyOrgIds, type SubscriptionAccessRow } from "@/lib/billing/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createDriver } from "./driver";
+import { KEPGEO_TIMEOUT_MS, KepgeoApiError } from "./kepgeo";
 import type { VehicleCan } from "./can";
 import { assignVehicles } from "./map";
 import { parseCreds, trimMessage } from "./sync-server";
@@ -23,8 +24,56 @@ export interface PositionsSyncResult {
 
 /** Не чаще — иначе кнопка «Обновить» у десяти диспетчеров стала бы DoS на KEPgeo. */
 export const MANUAL_REFRESH_COOLDOWN_MS = 20_000;
-/** Сколько крон тратит на обход всех фирм; лимит функции — 55 с. */
-export const SWEEP_BUDGET_MS = 45_000;
+/** Лимит функции крона (`maxDuration` роута `/api/telematics/positions`). */
+export const SWEEP_FUNCTION_LIMIT_MS = 55_000;
+/**
+ * Запас на одну фирму: худший запрос к провайдеру (таймаут драйвера) плюс
+ * запись в базу. Новую фирму крон начинает, только если она успеет целиком
+ * ДО лимита функции, — иначе функцию убьют посреди синка, статус фирмы не
+ * запишется, а в базе останется прежнее «ok» (аудит 27.09, L6).
+ */
+export const SWEEP_ORG_HEADROOM_MS = KEPGEO_TIMEOUT_MS + 5_000;
+
+/** Успеет ли следующая фирма до лимита функции. Чистая — правило под тестом. */
+export function canStartNextOrg(elapsedMs: number): boolean {
+  return elapsedMs + SWEEP_ORG_HEADROOM_MS <= SWEEP_FUNCTION_LIMIT_MS;
+}
+
+/**
+ * Порядок обхода со сдвигом по минуте: при повисшем провайдере бюджет
+ * кончается на одних и тех же первых фирмах, и хвост списка без сдвига не
+ * синкался бы никогда. Сдвиг `минута mod N` проводит каждую фирму в начало
+ * списка раз в N минут. Сначала сортировка — порядок базы не гарантирован.
+ */
+export function rotateTargets(targets: string[], now: Date): string[] {
+  if (targets.length < 2) return [...targets];
+  const sorted = [...targets].sort();
+  const shift = Math.floor(now.getTime() / 60_000) % sorted.length;
+  return [...sorted.slice(shift), ...sorted.slice(0, shift)];
+}
+
+/**
+ * Реле провайдер знает не в каждой точке (трекер не прислал io179 в этом
+ * пакете). Раньше крон затирал известное «заблокирована» на «нет данных», и
+ * лист машины прятал «Разблокировать» (аудит 27.09, M1). Теперь «не знаю» от
+ * провайдера не стирает последнее известное состояние: берём его из прежней
+ * строки вместе с пометкой графика. Чистая — правило под тестом.
+ */
+export function carryKnownRelay(
+  rows: PositionRow[],
+  prev: ReadonlyMap<string, { relay: boolean | null; blocked_by_schedule_at: string | null }>,
+): PositionRow[] {
+  return rows.map((r) => {
+    if (r.relay !== null) return r;
+    const old = prev.get(r.external_id);
+    if (!old || old.relay == null) return r;
+    return {
+      ...r,
+      relay: old.relay,
+      blocked_by_schedule_at: old.relay ? (r.blocked_by_schedule_at ?? old.blocked_by_schedule_at) : r.blocked_by_schedule_at,
+    };
+  });
+}
 
 /** Строка `vehicle_positions` к записи. */
 export interface PositionRow {
@@ -200,12 +249,31 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
       .select("id, plate_number, organization_id")
       .in("organization_id", orgIds)
       .eq("is_archived", false);
-    const rows = buildPositionRows(
+    const fresh = buildPositionRows(
       positions,
       (vehicles ?? []).map((v) => ({ id: v.id as string, plate_number: v.plate_number as string, organization_id: v.organization_id as string })),
       organizationId,
       new Date(),
     );
+    // Последнее известное реле — только для машин, о реле которых провайдер
+    // сейчас молчит; выборка ограничена ими (не больше машин в ответе).
+    const unknownRelay = fresh.filter((r) => r.relay === null).map((r) => r.external_id);
+    const prevRelay = new Map<string, { relay: boolean | null; blocked_by_schedule_at: string | null }>();
+    if (unknownRelay.length > 0) {
+      const { data: prevRows } = await admin
+        .from("vehicle_positions")
+        .select("external_id, relay, blocked_by_schedule_at")
+        .in("organization_id", orgIds)
+        .in("external_id", unknownRelay)
+        .not("relay", "is", null);
+      for (const r of prevRows ?? []) {
+        prevRelay.set(r.external_id as string, {
+          relay: r.relay as boolean | null,
+          blocked_by_schedule_at: (r.blocked_by_schedule_at as string | null) ?? null,
+        });
+      }
+    }
+    const rows = carryKnownRelay(fresh, prevRelay);
 
     // Запись — тремя идемпотентными шагами, чтобы наложение крона и кнопки
     // (окно в один round-trip) не роняло ни одну сторону дублем ключа:
@@ -254,6 +322,11 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
     }
     return finish({ ok: true, written: rows.length, message: "" });
   } catch (e) {
+    // Отказ ключа или комнаты — в лог отдельной строкой: статус фирмы его
+    // покажет, но владелец платформы ищет такие случаи по логам (L6).
+    if (e instanceof KepgeoApiError && (e.status === 401 || e.status === 403)) {
+      console.error(`[telematics/positions] org ${organizationId}: auth refused ${e.status}${e.reason ? ` (${e.reason})` : ""}`);
+    }
     return finish({ ok: false, written: 0, message: trimMessage(e) });
   }
 }
@@ -274,7 +347,7 @@ export function sweepTargets(
     .filter((id) => kepgeoEnabled.has(id) && !readOnly.has(id));
 }
 
-export async function runPositionsSweep(): Promise<{ orgs: number; written: number; errors: number }> {
+export async function runPositionsSweep(): Promise<{ orgs: number; written: number; errors: number; skipped: number }> {
   const admin = createAdminClient();
   const [{ data: connections }, { data: enabledOrgs }, { data: subs }] = await Promise.all([
     admin.from("telematics_connections").select("organization_id").eq("enabled", true).eq("provider", "kepgeo"),
@@ -290,21 +363,24 @@ export async function runPositionsSweep(): Promise<{ orgs: number; written: numb
     const { data: depots } = await admin.from("organizations").select("id").in("parent_id", [...readOnly]);
     for (const d of depots ?? []) readOnly.add(d.id as string);
   }
-  const targets = sweepTargets((connections ?? []) as { organization_id: string }[], enabled, readOnly);
+  const targets = rotateTargets(sweepTargets((connections ?? []) as { organization_id: string }[], enabled, readOnly), new Date());
   let written = 0;
   let errors = 0;
-  // Бюджет обхода меньше лимита функции (55 с): одна повисшая фирма не должна
-  // оставить остальные без синка и без записи статуса. Запрос к KEPgeo сам
-  // ограничен таймаутом драйвера, здесь — страховка на несколько повисших.
+  let skipped = 0;
+  // Проверка ПЕРЕД каждой фирмой, с запасом на её худший запрос: одна
+  // повисшая фирма не должна оставить остальные без синка, а начатая —
+  // оборваться лимитом функции без записи статуса. Пропущенные этой минутой
+  // фирмы из-за сдвига порядка пойдут первыми в следующие.
   const started = Date.now();
   for (const orgId of targets) {
-    if (Date.now() - started > SWEEP_BUDGET_MS) {
-      errors += 1;
+    if (!canStartNextOrg(Date.now() - started)) {
+      skipped += 1;
       continue;
     }
     const result = await syncOrgPositions(orgId);
     if (result.ok) written += result.written;
     else if (result.message !== "disabled") errors += 1;
   }
-  return { orgs: targets.length, written, errors };
+  if (skipped > 0) console.error(`[telematics/positions] budget: ${skipped} of ${targets.length} firms skipped this minute`);
+  return { orgs: targets.length, written, errors, skipped };
 }

@@ -12,18 +12,21 @@
 import { readAll } from "@/lib/supabase/paged";
 import type { createClient } from "@/lib/supabase/server";
 import {
-  briefingStatus,
+  isStaleDraft,
   coverageGaps,
-  lastCoverage,
+  topicStatus,
   type BriefingEmployee,
   type CoverageCandidate,
 } from "./rules";
-import { MANDATORY_CATEGORIES } from "./presets";
+import { MANDATORY_CATEGORIES, mandatoryFor } from "./presets";
+import { variantForJobRole } from "./template-library";
 import type {
   BriefingCategory,
   BriefingDeliveryMode,
+  BriefingParticipantMode,
   BriefingParticipantStatus,
   BriefingStatus,
+  BriefingTemplateVariant,
   JobRole,
   StaffBriefing,
 } from "@/types/database";
@@ -38,10 +41,11 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 const BRIEFING_COLUMNS = `id, organization_id, category, title, content_summary, briefing_date, duration_minutes,
   instructor_name, instructor_role, job_roles, material_path, material_name, material_template_id, delivery_mode,
   comprehension_checked, comprehension_note, questions_logged, status, closed_at, annulled_at,
-  annulled_by, annul_reason, created_by, created_at, updated_at, hire_employee_id`;
+  annulled_by, annul_reason, created_by, created_at, updated_at, hire_employee_id, participant_mode, variant,
+  held_at, instructor_signature_path, instructor_signed_at, closed_by`;
 
 const BRIEFING_EMPLOYEE_COLUMNS =
-  "id, job_role, is_active, birth_date, employed_since, internship_started_on, employed_until, archived_at";
+  "id, job_role, is_active, birth_date, employed_since, internship_started_on, employed_until, archived_at, job_role_since";
 
 /** Активные и архивные сотрудники организации в форме, которую понимает rules.ts. */
 export async function getBriefingEmployees(supabase: Db, orgId: string): Promise<BriefingEmployee[]> {
@@ -173,6 +177,9 @@ export interface BriefingListRow {
   annulled_at: string | null;
   /** Приёмная ведомость — на одного человека; в списке они идут отдельной группой. */
   hire_employee_id: string | null;
+  /** Как собран состав (200): «Незакрытая ведомость · Продолжить» на карточке темы. */
+  participant_mode: BriefingParticipantMode;
+  variant: BriefingTemplateVariant;
   counts: { pending: number; signed: number; paper: number; absent: number; voided: number };
 }
 
@@ -191,7 +198,7 @@ export async function listBriefings(supabase: Db, orgId: string): Promise<Briefi
       supabase
         .from("staff_briefings")
         .select(
-          "id, category, title, briefing_date, job_roles, status, delivery_mode, closed_at, annulled_at, hire_employee_id",
+          "id, category, title, briefing_date, job_roles, status, delivery_mode, closed_at, annulled_at, hire_employee_id, participant_mode, variant",
         )
         .eq("organization_id", orgId)
         .order("briefing_date", { ascending: false })
@@ -225,15 +232,41 @@ export async function listBriefings(supabase: Db, orgId: string): Promise<Briefi
   return briefings.data.map((b) => ({ ...b, counts: counts.get(b.id) ?? emptyCounts() }));
 }
 
+type RawCoverageParent = {
+  category: BriefingCategory;
+  briefing_date: string;
+  status: BriefingStatus;
+  /** Нет у старых выборок — тогда вариант считается по должности участника. */
+  variant?: BriefingTemplateVariant;
+};
+
 /** Сырая строка join'а `staff_briefing_participants` × родитель `staff_briefings`. */
 interface RawCoverageRow {
   employee_id: string;
   status: BriefingParticipantStatus;
   cycle_months: 6 | 12;
-  staff_briefings:
-    | { category: BriefingCategory; briefing_date: string; status: BriefingStatus }
-    | { category: BriefingCategory; briefing_date: string; status: BriefingStatus }[]
-    | null;
+  /** Должность участника на момент инструктажа — бланк старой ведомости по ней. */
+  job_role?: JobRole;
+  staff_briefings: RawCoverageParent | RawCoverageParent[] | null;
+}
+
+/**
+ * Одна строка select'а охвата — общая для экранов и напоминаний: стоит в
+ * одном месте, чтобы новый признак (бланк, 200) не доехал до одного
+ * потребителя и не доехал до другого.
+ */
+export const COVERAGE_SELECT =
+  "employee_id, status, cycle_months, job_role, staff_briefings!inner(category, briefing_date, status, variant)" as const;
+
+/**
+ * Бланк, по которому учили: вариант ведомости (200), а у старой ведомости без
+ * него — вариант по должности участника на момент инструктажа. Только у
+ * Gesamtunterweisung: у остальных тем бланк один на всех.
+ */
+function effectiveVariant(parent: RawCoverageParent, jobRole: JobRole | undefined): BriefingTemplateVariant {
+  if (parent.category !== "gesamtunterweisung") return parent.variant ?? "";
+  if (parent.variant) return parent.variant;
+  return jobRole ? variantForJobRole(jobRole) : "";
 }
 
 /**
@@ -251,6 +284,7 @@ export function toCoverageCandidate(row: RawCoverageRow): CoverageCandidate {
     cycle_months: row.cycle_months,
     participant_status: row.status,
     briefing_status: parent!.status,
+    variant: effectiveVariant(parent!, row.job_role),
   };
 }
 
@@ -267,6 +301,11 @@ export interface EmployeeBriefingRow {
    */
   state: "ok" | "due_soon" | "overdue" | "never";
   /**
+   * До какого дня действует подпись — или, у темы 8 без подписи, до какого дня
+   * её надо провести впервые (отсрочка до 31.12.2026 / первый год работы).
+   */
+  dueOn: string | null;
+  /**
    * Незакрытая приёмная ведомость по этой теме, если она есть. По ней поток
    * продолжают, а не заводят вторую: иначе прерванный приём (человек ушёл на
    * смену на третьей теме) оставлял бы в доказательной папке дубли, которые
@@ -275,24 +314,41 @@ export interface EmployeeBriefingRow {
   openBriefingId: string | null;
   openParticipantId: string | null;
   openParticipantStatus: BriefingParticipantStatus | null;
+  /** Подписан бланк другой должности (DT3): «Подписан другой бланк — провести по своему». */
+  otherForm: boolean;
+  /** Тема 8 в первый год: спокойное «провести до …» (DT5). */
+  firstDue: boolean;
 }
+
+type RawEmployeeBriefingParent = {
+  id: string;
+  category: BriefingCategory;
+  briefing_date: string;
+  status: BriefingStatus;
+  hire_employee_id: string | null;
+  participant_mode: BriefingParticipantMode;
+  variant: BriefingTemplateVariant;
+};
 
 interface RawEmployeeBriefingRow {
   id: string;
   status: BriefingParticipantStatus;
   /** Цикл зафиксирован в строке ведомости на момент инструктажа (6 у несовершеннолетних). */
   cycle_months: 6 | 12;
-  staff_briefings:
-    | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }
-    | { id: string; category: BriefingCategory; briefing_date: string; status: BriefingStatus; hire_employee_id: string | null }[]
-    | null;
+  job_role: JobRole;
+  staff_briefings: RawEmployeeBriefingParent | RawEmployeeBriefingParent[] | null;
 }
 
 /**
- * Четыре обязательные темы глазами одного человека: что подписано и когда, и не
- * остался ли незаконченный приёмный инструктаж. Порядок строк — как в
- * справочнике (`MANDATORY_CATEGORIES`), чтобы номера тем на карточке совпадали
- * с номерами в форме создания.
+ * Обязательные темы ЕГО должности (`mandatoryFor`: четыре общие, у водителя
+ * ещё тема 8) глазами одного человека: что подписано и когда, и не остался ли
+ * незаконченный приёмный инструктаж. Порядок строк — как в справочнике, чтобы
+ * номера тем на карточке совпадали с номерами в форме создания.
+ *
+ * Сотрудника читает сама (одной волной с подписями): от его должности зависит
+ * список тем и бланк, от даты начала — срок первой темы 8. Не найден (чужой id,
+ * RLS) — пустой список, а не четыре «не проведён»: говорить о чужом человеке
+ * нечего.
  *
  * Читает ВСЕ ведомости этого человека, а не только приёмные: подпись, собранная
  * общей ведомостью фирмы, засчитывается точно так же — иначе карточка требовала
@@ -304,20 +360,33 @@ export async function getEmployeeBriefings(
   employeeId: string,
   today: string,
 ): Promise<EmployeeBriefingRow[]> {
-  const result = await readAll<RawEmployeeBriefingRow>((a, b) =>
+  const [result, employeeRes] = await Promise.all([
+    readAll<RawEmployeeBriefingRow>((a, b) =>
+      supabase
+        .from("staff_briefing_participants")
+        .select(
+          "id, status, cycle_months, job_role, staff_briefings!inner(id, category, briefing_date, status, hire_employee_id, participant_mode, variant)",
+        )
+        .eq("organization_id", orgId)
+        .eq("employee_id", employeeId)
+        .order("id")
+        .range(a, b),
+    ),
     supabase
-      .from("staff_briefing_participants")
-      .select(
-        "id, status, cycle_months, staff_briefings!inner(id, category, briefing_date, status, hire_employee_id)",
-      )
+      .from("employees")
+      .select(BRIEFING_EMPLOYEE_COLUMNS)
       .eq("organization_id", orgId)
-      .eq("employee_id", employeeId)
-      .order("id")
-      .range(a, b),
-  );
+      .eq("id", employeeId)
+      .maybeSingle(),
+  ]);
   if (result.error) {
     console.error("getEmployeeBriefings: чтение не удалось", result.error.message);
   }
+  if (employeeRes.error) {
+    console.error("getEmployeeBriefings: сотрудник не прочитан", employeeRes.error.message);
+  }
+  const employee = (employeeRes.data as BriefingEmployee | null) ?? null;
+  if (!employee) return [];
 
   // Кандидаты отдаём в rules.ts НЕОТФИЛЬТРОВАННЫМИ — что считается охватом,
   // решает там `isCountedCoverage`, и дублировать это правило здесь нельзя:
@@ -330,14 +399,15 @@ export async function getEmployeeBriefings(
     const parent = Array.isArray(parentRaw) ? parentRaw[0] : parentRaw;
     if (!parent) continue;
 
-    candidates.push({
-      employee_id: employeeId,
-      category: parent.category,
-      briefing_date: parent.briefing_date,
-      cycle_months: row.cycle_months,
-      participant_status: row.status,
-      briefing_status: parent.status,
-    });
+    candidates.push(
+      toCoverageCandidate({
+        employee_id: employeeId,
+        status: row.status,
+        cycle_months: row.cycle_months,
+        job_role: row.job_role,
+        staff_briefings: parent,
+      }),
+    );
 
     // Незаконченным считаем только приёмную ведомость этого человека: чужой
     // общий черновик фирмы — не его незаконченное дело, и вести человека в него
@@ -347,16 +417,19 @@ export async function getEmployeeBriefings(
     }
   }
 
-  return MANDATORY_CATEGORIES.map((category) => {
+  return mandatoryFor(employee.job_role).map((category) => {
     const openRow = open.get(category) ?? null;
-    const last = lastCoverage(candidates, category);
+    const { status, last, dueOn, otherForm, firstDue } = topicStatus(employee, candidates, category, today);
     return {
       category,
       lastDate: last?.briefing_date ?? null,
-      state: briefingStatus(last, today),
+      state: status,
+      dueOn,
       openBriefingId: openRow?.briefingId ?? null,
       openParticipantId: openRow?.participantId ?? null,
       openParticipantStatus: openRow?.status ?? null,
+      otherForm: Boolean(otherForm),
+      firstDue: Boolean(firstDue),
     };
   });
 }
@@ -427,7 +500,7 @@ export async function getCoverage(supabase: Db, orgId: string, today: string): P
     readAll<RawCoverageRow>((a, b) =>
       supabase
         .from("staff_briefing_participants")
-        .select("employee_id, status, cycle_months, staff_briefings!inner(category, briefing_date, status)")
+        .select(COVERAGE_SELECT)
         .eq("organization_id", orgId)
         .order("id")
         .range(a, b),
@@ -437,12 +510,14 @@ export async function getCoverage(supabase: Db, orgId: string, today: string): P
       job_roles: JobRole[];
       status: BriefingStatus;
       hire_employee_id: string | null;
+      participant_mode: BriefingParticipantMode;
     }>((a, b) =>
       supabase
         .from("staff_briefings")
-        // `hire_employee_id` нужен именно здесь: без него приёмная ведомость
-        // считается ролевой и портит обе цифры охвата (см. coverageGaps).
-        .select("category, job_roles, status, hire_employee_id")
+        // `hire_employee_id` и `participant_mode` нужны именно здесь: без них
+        // приёмная или поимённая ведомость считается ролевой и портит обе
+        // цифры охвата (см. coverageGaps / coversRoles).
+        .select("category, job_roles, status, hire_employee_id, participant_mode")
         .eq("organization_id", orgId)
         .order("id")
         .range(a, b),
@@ -454,4 +529,62 @@ export async function getCoverage(supabase: Db, orgId: string, today: string): P
   const rows = rawRows.data.map(toCoverageCandidate);
   const gaps = coverageGaps(employees, rows, briefings.data, today);
   return { today, employees, rows, gaps };
+}
+
+/** Человек, у которого тема стоит в незакрытой ведомости (строка `pending` в черновике). */
+export interface OpenDraftSeat {
+  employee_id: string;
+  category: BriefingCategory;
+  variant: BriefingTemplateVariant;
+  briefing_id: string;
+  briefing_date: string;
+}
+
+type RawOpenSeatParent = {
+  id: string;
+  category: BriefingCategory;
+  variant: BriefingTemplateVariant;
+  briefing_date: string;
+};
+
+/**
+ * Все незакрытые места в ведомостях фирмы: кто в каком черновике ждёт подписи.
+ * По ним мастер рисует чип «в незакрытой ведомости от … → открыть» и не даёт
+ * выбрать человека второй раз (находка F6) — сервер откажет тем же правилом
+ * (`briefingAlreadyOpen`). Черновики живут недолго, но таблица участников
+ * растёт годами — поэтому `readAll` с фильтром в запросе, а не в памяти.
+ */
+export async function listOpenDraftSeats(supabase: Db, orgId: string, today?: string): Promise<OpenDraftSeat[]> {
+  const result = await readAll<{
+    employee_id: string;
+    staff_briefings: RawOpenSeatParent | RawOpenSeatParent[] | null;
+  }>((a, b) =>
+    supabase
+      .from("staff_briefing_participants")
+      .select("employee_id, staff_briefings!inner(id, category, variant, briefing_date)")
+      .eq("organization_id", orgId)
+      .eq("status", "pending")
+      .eq("staff_briefings.status", "draft")
+      .order("id")
+      .range(a, b),
+  );
+  if (result.error) {
+    console.error("listOpenDraftSeats: чтение не удалось", result.error.message);
+    return [];
+  }
+  const out: OpenDraftSeat[] = [];
+  for (const row of result.data) {
+    const parent = Array.isArray(row.staff_briefings) ? row.staff_briefings[0] : row.staff_briefings;
+    if (!parent) continue;
+    // Забытый черновик (DT1) людей не держит — то же правило, что у сервера.
+    if (today && isStaleDraft(parent.briefing_date, today)) continue;
+    out.push({
+      employee_id: row.employee_id,
+      category: parent.category,
+      variant: parent.variant,
+      briefing_id: parent.id,
+      briefing_date: parent.briefing_date,
+    });
+  }
+  return out;
 }

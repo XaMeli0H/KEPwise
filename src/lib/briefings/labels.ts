@@ -9,6 +9,7 @@ export const BRIEFING_CATEGORY_KEY: Record<BriefingCategory, string> = {
   gesamtunterweisung: "briefingCatGesamtunterweisung",
   gleichbehandlung: "briefingCatGleichbehandlung",
   ausweispflicht: "briefingCatAusweispflicht",
+  fahrer_jahresunterweisung: "briefingCatFahrerJahres",
   arbeitsschutz: "briefingCatArbeitsschutz",
   datenschutz: "briefingCatDatenschutz",
   fahrer_uvv: "briefingCatFahrerUvv",

@@ -40,6 +40,8 @@
 //   • меняются ровно три поля и одна отметка истории, без произвольного патча.
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { releasedAtFor } from "@/lib/fleet/assignment-server";
+import { systemHandoverDate } from "@/lib/cards/journal-date";
+import { localMidnightUtc } from "@/lib/telematics/kepgeo-history";
 import { recomputeQuietly, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
@@ -65,6 +67,19 @@ export interface ReleasedHoldings {
   cards: number;
   /** Пусто — всё, что числилось, снято. */
   failed: ReleaseFailure[];
+  /**
+   * Увольнение задним числом (T3): что пришлось снять СЕГОДНЯ, а не днём после
+   * ухода, — позже в журнале уже были записи (195). Поле есть, только если такое было.
+   */
+  datedToday?: ("vehicles" | "cards")[];
+}
+
+/** Увольнение задним числом (T3, /qa 28.09). */
+export interface BackdatedRelease {
+  /** День после последнего рабочего, раньше `today`. */
+  releaseOn: string;
+  /** Пометка в журнал карты, если снять пришлось сегодня (на языке того, кто увольняет). */
+  lateNote: string;
 }
 
 export async function releaseEmployeeHoldings(
@@ -81,16 +96,31 @@ export async function releaseEmployeeHoldings(
   note: string,
   /** Пояс компании — для пересчёта заправок после возврата карт. */
   tz: string,
+  /**
+   * Увольнение задним числом: снять днём после последнего рабочего, если это не
+   * раньше последней записи журнала карты / начала закрепления машины (правило
+   * 195); иначе — сегодня с пометкой. Без него всё снимается сегодня, как раньше.
+   */
+  backdated?: BackdatedRelease,
 ): Promise<ReleasedHoldings> {
   const released: ReleasedHoldings = { vehicles: 0, tours: 0, cards: 0, failed: [] };
   const fail = (step: ReleaseFailure) => {
     if (!released.failed.includes(step)) released.failed.push(step);
   };
+  const datedToday = (what: "vehicles" | "cards") => {
+    released.datedToday ??= [];
+    if (!released.datedToday.includes(what)) released.datedToday.push(what);
+  };
+  const releaseOn = backdated && backdated.releaseOn < today ? backdated.releaseOn : null;
+  // Полночь дня после ухода в поясе компании — момент, с которого машина не за ним.
+  const releaseMoment = releaseOn ? localMidnightUtc(releaseOn, tz).toISOString() : null;
+  let backdatedVehicle = false;
   // Что реально освободили — область для пересчёта заправок (см. конец функции).
   // Копим id по ходу: после освобождения держателя и водителя их уже не найти теми же
   // запросами, а полный проход по таблице заправок здесь не нужен и не разрешён.
   const releasedVehicleIds: string[] = [];
   const returnedCardIds: string[] = [];
+  const journalDates = new Set<string>();
 
   // Последний рубеж сервисного ключа: человек этой организации и уже в архиве.
   // Без него функция, позванная не по назначению, сняла бы всё с работающего.
@@ -149,9 +179,21 @@ export async function releaseEmployeeHoldings(
       continue;
     }
     for (const row of openRows ?? []) {
+      // Задним числом — полночь после ухода, если закрепление началось не позже
+      // (сервисный ключ страж 150 «закрытие = сейчас» не держит, порядок — держим сами).
+      // Закрепили уже после ухода — такой даты история не примет: закрываем сейчас.
+      let releasedAt = releasedAtFor(row.assigned_at);
+      if (releaseMoment) {
+        if (Date.parse(releaseMoment) >= Date.parse(row.assigned_at as string)) {
+          releasedAt = releaseMoment;
+          backdatedVehicle = true;
+        } else {
+          datedToday("vehicles");
+        }
+      }
       const { error: historyError } = await db
         .from("vehicle_assignments")
-        .update({ released_at: releasedAtFor(row.assigned_at) })
+        .update({ released_at: releasedAt })
         .eq("id", row.id)
         .eq("organization_id", orgId)
         .eq("vehicle_id", v.id)
@@ -193,26 +235,54 @@ export async function releaseEmployeeHoldings(
     }
     if (!changed?.length) continue;
 
-    const { data: entry, error: journalError } = await db
-      .from("fuel_card_handovers")
-      .insert({
-        organization_id: orgId,
-        card_id: c.id,
-        action: "returned",
-        employee_id: employeeId,
-        occurred_on: today,
-        note,
-        // Автора нет — значит освобождает ночная задача по наступившей дате
-        // увольнения, и строка помечается системной (161). Ограничение в схеме
-        // требует согласия этих двух полей, поэтому источник считается здесь, а не
-        // угадывается на экране.
-        recorded_by: actorId,
-        source: actorId ? "human" : "system",
-      })
-      .select("id");
+    // Не раньше последней записи журнала карты (195): выдачу могли датировать завтрашним днём.
+    // Задним числом (T3): день после ухода, если журнал позже него пуст; иначе — как
+    // обычно (сегодня или последняя запись) и пометка, почему не день ухода.
+    let occurredOn: string;
+    let rowNote = note;
+    if (releaseOn) {
+      const floor = await systemHandoverDate(db, orgId, c.id as string, releaseOn);
+      if (floor === releaseOn) {
+        occurredOn = releaseOn;
+      } else {
+        occurredOn = floor > today ? floor : today;
+        rowNote = `${note} · ${backdated!.lateNote}`;
+        datedToday("cards");
+      }
+    } else {
+      occurredOn = await systemHandoverDate(db, orgId, c.id as string, today);
+    }
+    const insertReturn = (on: string, text: string) =>
+      db
+        .from("fuel_card_handovers")
+        .insert({
+          organization_id: orgId,
+          card_id: c.id,
+          action: "returned",
+          employee_id: employeeId,
+          occurred_on: on,
+          note: text,
+          // Автора нет — значит освобождает ночная задача по наступившей дате
+          // увольнения, и строка помечается системной (161). Ограничение в схеме
+          // требует согласия этих двух полей, поэтому источник считается здесь, а не
+          // угадывается на экране.
+          recorded_by: actorId,
+          source: actorId ? "human" : "system",
+        })
+        .select("id");
+    let { data: entry, error: journalError } = await insertReturn(occurredOn, rowNote);
+    // Прошлую дату база могла не принять по своей нижней границе (перенос карты
+    // между локациями, 198) — тогда сегодня с пометкой, а не карта за уволенным.
+    if (journalError && releaseOn && occurredOn < today) {
+      occurredOn = await systemHandoverDate(db, orgId, c.id as string, today);
+      rowNote = `${note} · ${backdated!.lateNote}`;
+      ({ data: entry, error: journalError } = await insertReturn(occurredOn, rowNote));
+      if (!journalError && entry?.length) datedToday("cards");
+    }
     if (!journalError && entry?.length) {
       released.cards++;
       returnedCardIds.push(c.id as string);
+      journalDates.add(occurredOn);
       continue;
     }
 
@@ -239,17 +309,19 @@ export async function releaseEmployeeHoldings(
   // увольнения — и под сервисным ключом, то есть без возможности проверить право (ревью
   // безопасности, пункт 2). Освобождение знает всё, что нужно: сам сотрудник (его строки
   // могли сменить машину), карты, по которым записан возврат, и машины, которые сняли.
-  if (released.cards > 0) {
+  // Машина, снятая задним числом, меняет водителя и на прошлые заправки — пересчёт нужен и без карт.
+  if (backdatedVehicle && releaseOn) journalDates.add(releaseOn);
+  if (released.cards > 0 || backdatedVehicle) {
     try {
       await recomputeQuietly(orgId, tz, "release", {
         scope: { employeeIds: [employeeId], cardIds: returnedCardIds, vehicleIds: releasedVehicleIds },
         client: db as unknown as RecomputeClient,
       });
-      // Возврат карты датирован `today` — держатель на прошлые числа не меняется
+      // Возврат карты датирован `today` (или датой последней записи журнала, если та позже) — держатель на прошлые числа не меняется
       // (`holderAt` берёт последнюю запись журнала с occurred_on <= дата заправки), поэтому
       // A9 и находки по снятым машинам хватает пересчитать за половину этой даты: полный
       // проход на каждое увольнение читал бы всю историю организации без нужды.
-      await recomputeFindingsQuietly(orgId, tz, "release", { halves: halvesForDates([today]) });
+      await recomputeFindingsQuietly(orgId, tz, "release", { halves: halvesForDates([today, ...journalDates]) });
     } catch (e) {
       // `recomputeQuietly` гасит свои ошибки сам; ловим второй раз намеренно — обещание
       // «увольнение не отменяется из-за пересчёта» не должно зависеть от чужих внутренностей.

@@ -3,6 +3,7 @@
 // Abs. 3 i.V.m. Abs. 2). Zahlen zu Personal/Umsatz gehören NICHT hierher — Umsatz
 // ist keine PostG-Pflichtangabe mehr (siehe readiness.ts), Personal-Kategorien
 // werden direkt in "Mitarbeiter" gepflegt (/employees).
+import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
@@ -48,6 +49,7 @@ export default async function MaSubcontractorsPage() {
           ✕ {t(locale, "cancel")}
         </Link>
       </div>
+      <MaReadOnlyNotice session={session} locale={locale} />
 
       {headcount.unknownCount > 0 && (
         <Link

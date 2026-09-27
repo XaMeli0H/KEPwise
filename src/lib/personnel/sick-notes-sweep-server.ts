@@ -2,7 +2,7 @@
 //
 // Загрузка идёт при выборе файла, до «Сохранить»: закрыл форму, упала запись,
 // выбрал другой файл — объект остаётся в `documents/<org>/sick-notes/<emp>/`
-// без строки в sick_leaves. Это данные о здоровье без цели хранения (ст. 5 и
+// без строки в sick_leave_certificates (186). Это данные о здоровье без цели хранения (ст. 5 и
 // 9 DSGVO), и удалить их из приложения некому: delete-политика бакета для
 // sick-notes закрыта (182). Поэтому раз в сутки сервисный ключ снимает всё,
 // что старше суток и на что не ссылается ни одна строка. Сутки — чтобы не
@@ -19,11 +19,48 @@ import { readAll } from "@/lib/supabase/paged";
 
 const MIN_AGE_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Все пути сканов, на которые ссылается хоть одна строка — ВО ВСЕЙ базе, а не
+ * в организации папки. До 186 уборка сверяла папку депо со строками ЭТОГО же
+ * депо, а переезд человека (move_employee_to_location) уносит строки
+ * больничного в другое депо, оставляя файл под старым префиксом: через сутки
+ * уборка снимала живой скан (баг на проде с 182). Путь уникален глобально,
+ * поэтому общий список безопасен и прост. Колонка 182 — страховкой: мост-триггер
+ * переносит её в таблицу, но уборка не должна зависеть от того, успел ли он.
+ * Не прочитали хоть одну из двух — не удаляем ничего.
+ */
+export async function referencedSickNotePaths(
+  admin: ReturnType<typeof createAdminClient>,
+): Promise<Set<string> | null> {
+  const [certs, legacy] = await Promise.all([
+    readAll<{ file_path: string }>((from, to) =>
+      admin.from("sick_leave_certificates").select("file_path").order("id").range(from, to),
+    ),
+    readAll<{ certificate_path: string | null }>((from, to) =>
+      admin
+        .from("sick_leaves")
+        .select("certificate_path")
+        .not("certificate_path", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  if (certs.error || legacy.error) return null;
+  const set = new Set<string>();
+  for (const r of certs.data) set.add(r.file_path);
+  for (const r of legacy.data) if (r.certificate_path) set.add(r.certificate_path);
+  return set;
+}
+
 export async function sweepOrphanSickNotes(now = Date.now()): Promise<{ orgs: number; removed: number; errors: number }> {
   const admin = createAdminClient();
   const bucket = admin.storage.from(STORAGE_BUCKETS.documents);
   const { data: orgs, error: orgErr } = await admin.from("organizations").select("id");
   if (orgErr) throw new Error(orgErr.message);
+  // Список ссылок — ОДИН раз и до первого удаления: не знаем, на что ссылаются
+  // строки, — не трогаем ничего.
+  const referenced = await referencedSickNotePaths(admin);
+  if (!referenced) return { orgs: (orgs ?? []).length, removed: 0, errors: 1 };
   let removed = 0;
   let errors = 0;
   for (const org of orgs ?? []) {
@@ -34,21 +71,6 @@ export async function sweepOrphanSickNotes(now = Date.now()): Promise<{ orgs: nu
       continue;
     }
     if (!folders?.length) continue;
-    const { data: rows, error: rowsErr } = await readAll<{ certificate_path: string | null }>((from, to) =>
-      admin
-        .from("sick_leaves")
-        .select("certificate_path")
-        .eq("organization_id", orgId)
-        .not("certificate_path", "is", null)
-        .order("id")
-        .range(from, to),
-    );
-    if (rowsErr) {
-      // Не знаем, на что ссылаются строки, — ничего не удаляем в этой организации.
-      errors += 1;
-      continue;
-    }
-    const referenced = new Set(rows.map((r) => r.certificate_path).filter(Boolean) as string[]);
     const stale: string[] = [];
     for (const folder of folders) {
       // В списке папки лежат подпапки сотрудников (без id у папок) — в них файлы.

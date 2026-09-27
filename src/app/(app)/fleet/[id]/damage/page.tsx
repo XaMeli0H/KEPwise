@@ -1,6 +1,7 @@
 import { redirect, notFound } from "next/navigation";
+import { damageDateStr } from "@/lib/fleet/damage-date";
 import { homePath } from "@/lib/auth/home";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, canWrite, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { damageAiConfigured } from "@/lib/ai/damage-vision";
@@ -19,7 +20,7 @@ import {
   type HubMark,
   type HubRepair,
 } from "@/components/fleet/damage-hub";
-import { formatDate, intlLocale } from "@/lib/i18n/datetime";
+import { formatDate } from "@/lib/i18n/datetime";
 import { incidentsOpenMarkIds } from "@/lib/incidents/lookup-server";
 import type {
   DamageResolution,
@@ -43,7 +44,13 @@ export default async function VehicleDamagePage({
   if (!session?.organization) redirect("/login");
   const orgId = session.organization.id;
   // Право на сам экран. Обычное — осмотры или автопарк.
+  // Держать в согласии с canRecordVehicleDamage (кнопка в карточке машины);
+  // литералами, а не вызовом — по ним qa:map видит модули экрана.
   const canFleet = canEditModule(session, "inspection") || canEditModule(session, "fleet");
+  // Просмотр (решение владельца 28.09): акты и их PDF видят все с просмотром
+  // автопарка или осмотров; заводят и подписывают — только с правом изменять.
+  // Литералами, как и строка выше: по ним qa:map видит модули экрана.
+  const canView = hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
   // Право связать акт с ДТП — отдельное и живёт у другого модуля: служебную
   // связь ставит только `incidents: edit` (см. submitVehicleInspection).
   const canIncidents = canEditModule(session, "incidents");
@@ -52,13 +59,13 @@ export default async function VehicleDamagePage({
   // ДТП на дороге, права на автопарк может не быть вовсе. Без этой ветки он не
   // мог бы закрыть собственный обязательный шаг честно. `?repair=` сюда НЕ
   // входит: ремонт — дело мастерской.
-  if (!canFleet && !(accident && canIncidents)) {
+  if (!canFleet && !canView && !(accident && canIncidents)) {
     redirect(homePath(session));
   }
 
   const locale = resolveLocale(session.profile?.locale);
-  const dateStr = (iso: string) =>
-    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  // Пояс фирмы, не сервера (M7, 27.09): на Vercel сервер живёт в UTC.
+  const dateStr = (iso: string) => damageDateStr(iso, locale, session.organization!.timezone);
 
   // Пришли из карточки ДТП: мастер осмотра должен знать, к чему привязывать акт.
   //
@@ -95,7 +102,9 @@ export default async function VehicleDamagePage({
   // или ошибочным — делать здесь нечего. Проверка ПОСЛЕ чтения намеренно:
   // раньше её негде было сделать, и битый параметр открыл бы человеку без прав
   // на автопарк весь экран повреждений машины.
-  if (!canFleet && !accidentLink) redirect(homePath(session));
+  if (!canFleet && !canView && !accidentLink) redirect(homePath(session));
+  // Только смотреть: нет права изменять и не пришёл оформлять шаг своего ДТП.
+  const readOnly = !canFleet && !(accidentLink && canIncidents);
 
   const supabase = await createClient();
   // Вход «с дороги»: права на автопарк нет, но ДТП своё, этой машины и не
@@ -115,7 +124,9 @@ export default async function VehicleDamagePage({
   // Границы те же, что у `src/lib/incidents/lookup-server.ts`: гард — потом
   // узкий запрос. Каждый запрос несёт `organization_id` сессии и эту машину,
   // колонки те же, что и в обычном режиме; чужой организации сюда не видно.
-  const viaAccident = !canFleet;
+  // Зритель с просмотром читает своим клиентом: политики чтения повреждений
+  // открывают `fleet`/`inspection` и на уровне view.
+  const viaAccident = !canFleet && !canView;
   const db = viaAccident
     ? (createAdminClient() as unknown as typeof supabase)
     : supabase;
@@ -260,42 +271,44 @@ export default async function VehicleDamagePage({
     points: m.points,
   });
 
+  // Ссылки на фото и подписи — двумя пакетами на весь экран, а не запросом на
+  // каждую метку (M9, 27.09): у машины с десятком актов это были десятки кругов.
+  const signMany = async (bucket: string, paths: string[]): Promise<Map<string, string>> => {
+    const map = new Map<string, string>();
+    const unique = [...new Set(paths.filter(Boolean))];
+    if (!unique.length) return map;
+    const { data } = await supabase.storage.from(bucket).createSignedUrls(unique, 60 * 60);
+    for (const item of data ?? []) if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+    return map;
+  };
+  const [photoUrlByPath, signatureUrlByPath] = await Promise.all([
+    signMany("damage-photos", inspections.flatMap((i) => (i.marks ?? []).map((m) => m.photo_url ?? ""))),
+    signMany("signatures", inspections.flatMap((i) => (i.signatures ?? []).map((sg) => sg.signature_path ?? ""))),
+  ]);
+
   const marksById = new Map<string, HubMark>();
   const hubInspections: HubInspection[] = [];
   for (const insp of inspections) {
-    const marks = await Promise.all(
-      (insp.marks ?? []).map(async (m) => {
-        const mark = toHubMark(m);
-        if (m.photo_url) {
-          const { data: signed } = await supabase.storage
-            .from("damage-photos")
-            .createSignedUrl(m.photo_url, 60 * 60);
-          mark.photoUrl = signed?.signedUrl ?? null;
-        }
-        return mark;
-      }),
-    );
+    const marks = (insp.marks ?? []).map((m) => {
+      const mark = toHubMark(m);
+      if (m.photo_url) mark.photoUrl = photoUrlByPath.get(m.photo_url) ?? null;
+      return mark;
+    });
     marks.forEach((m) => marksById.set(m.id, m));
     // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
     // В режиме ДТП не дозаполняем вовсе: RPC (048) требует правки `inspection`
     // или `fleet` и отказала бы — а перевод DeepL к тому моменту уже оплачен, и
     // так на каждом открытии экрана. Показываем, что в кэше есть.
-    const noteI18n = viaAccident
+    // Зрителю (только просмотр) — тоже: у него RPC откажет так же.
+    const noteI18n = viaAccident || readOnly
       ? { culprit: insp.culprit_note_i18n, estimate: insp.estimate_note_i18n }
       : await backfillInspectionNoteTranslations(supabase, insp);
-    const signatures = await Promise.all(
-      (insp.signatures ?? []).map(async (s) => {
-        const { data: signedUrl } = await supabase.storage
-          .from("signatures")
-          .createSignedUrl(s.signature_path, 60 * 60);
-        return {
-          role: s.role as SignatureRole,
-          name: s.signer_name,
-          employeeId: s.signer_employee_id,
-          url: signedUrl?.signedUrl ?? null,
-        };
-      }),
-    );
+    const signatures = (insp.signatures ?? []).map((s) => ({
+      role: s.role as SignatureRole,
+      name: s.signer_name,
+      employeeId: s.signer_employee_id,
+      url: signatureUrlByPath.get(s.signature_path) ?? null,
+    }));
     // «Лёгкий» осмотр из мастера замены авто дозаполняется отдельной append-only
     // записью (077) — сама submitted-строка не редактируется. Раз дозаполнена,
     // на неё же переносится подпись «проверяющего» в vehicle_damage_signatures.
@@ -350,7 +363,7 @@ export default async function VehicleDamagePage({
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
       // То же, что у осмотров: в режиме ДТП дозаполнять нечем и некому.
-      const noteI18n = viaAccident ? r.note_i18n : await backfillRepairNoteTranslation(supabase, r);
+      const noteI18n = viaAccident || readOnly ? r.note_i18n : await backfillRepairNoteTranslation(supabase, r);
       return {
         id: r.id,
         dateStr: dateStr(r.created_at),
@@ -445,7 +458,16 @@ export default async function VehicleDamagePage({
         accidentId={canIncidents ? (accidentLink?.id ?? null) : null}
         repairAccidentId={repairLink?.id ?? null}
         preselectMarkIds={preselectMarkIds}
-        initialScreen={accidentLink || add === "1" ? "inspect" : repairLink ? "repair" : "hub"}
+        initialScreen={readOnly ? "hub" : accidentLink || add === "1" ? "inspect" : repairLink ? "repair" : "hub"}
+        readOnly={readOnly}
+        // Право «изменять» есть, запись закрыла подписка (R3): текст про подписку, а не про право.
+        readOnlyReason={
+          readOnly && !canWrite(session) &&
+          (hasModuleEditRight(session, "inspection") || hasModuleEditRight(session, "fleet") ||
+            (Boolean(accidentLink) && hasModuleEditRight(session, "incidents")))
+            ? "subscription"
+            : "rights"
+        }
       />
     </div>
   );

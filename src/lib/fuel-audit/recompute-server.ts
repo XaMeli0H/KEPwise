@@ -7,6 +7,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { loadResolveContext } from "./query";
 import { chunk, derivedChanged, scopeQueries, toNum, toNumOrNull, type ScopeInput } from "./recompute-diff";
 import { resolveTransaction, type ResolveInput } from "./resolve";
+import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "./findings-server";
 import type { FuelTransactionResolution } from "@/types/database";
 
 type Row = ResolveInput & {
@@ -119,20 +120,58 @@ export type RecomputeScope = ScopeInput;
  * Каждый — со своей организацией и со списком значений: чужую строку сюда не притащить
  * даже сервисным ключом.
  */
-async function scopedIds(client: RecomputeClient, orgId: string, scope: RecomputeScope): Promise<string[]> {
-  const found = new Set<string>();
+async function scopedRows(client: RecomputeClient, orgId: string, scope: RecomputeScope): Promise<{ id: string; day: string }[]> {
+  const found = new Map<string, string>();
   for (const { column, values } of scopeQueries(scope)) {
     for (const group of chunk(values, IDS_PER_QUERY)) {
-      const { data, error } = await readAll<{ id: string }>((from, to) =>
-        client.from("fuel_transactions").select("id")
+      const { data, error } = await readAll<{ id: string; occurred_local: string }>((from, to) =>
+        client.from("fuel_transactions").select("id, occurred_local")
           .eq("organization_id", orgId).in(column, group).order("id").range(from, to),
       );
       // Неполный список = тихо недосчитанный пересчёт; пусть вызывающий узнает (он логирует).
       if (error) throw new Error(`fuel-audit recompute scope ${column}: ${error.message}`);
-      for (const r of data) found.add(r.id);
+      for (const r of data) found.set(r.id, String(r.occurred_local).slice(0, 10));
     }
   }
-  return [...found];
+  return [...found].map(([id, day]) => ({ id, day }));
+}
+
+/**
+ * Пересчёт тех же карт, людей и машин в ДРУГИХ локациях компании (201).
+ *
+ * Выписку Hoyer получает фирма: заправки лежат в локации загрузки, а карта и её держатель —
+ * в депо (198). Передача карты или закрепление машины в депо меняет привязку заправок,
+ * лежащих в головной локации, — без этого прохода они держали бы прежнего водителя до
+ * ручного «Пересчитать» там, куда у человека депо может и не быть доступа.
+ *
+ * Сервисным ключом по той же узости, что `recomputeQuietly` (см. выше): зовётся после гарда
+ * и записи действия в своей локации; каждая соседняя локация — отдельный проход со своим
+ * `organization_id`; строки выбираются только по uuid/номерам из области вызывающего, а
+ * пишутся лишь производные поля привязки и цены, которые резолвер считает из данных
+ * компании, а не из ввода человека. Ничего из прочитанного вызывающему не возвращается.
+ */
+async function recomputeSiblings(orgId: string, where: string, scope: RecomputeScope): Promise<void> {
+  const admin = createAdminClient() as unknown as RecomputeClient;
+  const { data: self, error: selfErr } = await admin.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
+  if (selfErr) throw new Error(`fuel-audit siblings: ${selfErr.message}`);
+  if (!self) return;
+  const company = (self.parent_id as string | null) ?? (self.id as string);
+  // Локаций у компании единицы — граница выборки задана самой компанией.
+  const { data: orgs, error } = await admin.from("organizations").select("id, timezone")
+    .or(`id.eq.${company},parent_id.eq.${company}`).neq("id", orgId).limit(100);
+  if (error) throw new Error(`fuel-audit siblings list: ${error.message}`);
+  for (const org of (orgs ?? []) as { id: string; timezone: string | null }[]) {
+    const tz = org.timezone || "Europe/Berlin";
+    const rows = await scopedRows(admin, org.id, scope);
+    if (rows.length === 0) continue;
+    const { updated, failed } = await recomputeTransactions(org.id, tz, { ids: rows.map((r) => r.id), client: admin });
+    if (failed > 0) console.error(`[${where}] fuel recompute in sibling ${org.id}: failed rows`, failed);
+    if (updated === 0) continue;
+    const days = rows.map((r) => r.day).sort();
+    await recomputeFindingsQuietly(org.id, tz, `${where}: sibling`, {
+      halves: withNeighbourHalves(halvesBetween(days[0], days[days.length - 1])),
+    });
+  }
 }
 
 /**
@@ -163,13 +202,19 @@ export async function recomputeQuietly(
 ): Promise<void> {
   try {
     const client = opts.client ?? (createAdminClient() as unknown as RecomputeClient);
-    const ids = await scopedIds(client, orgId, opts.scope);
-    // Область пустая — пересчитывать нечего: ни одной заправки этого водителя,
-    // машины или карты в организации нет.
-    if (ids.length === 0) return;
-    const { failed } = await recomputeTransactions(orgId, tz, { ids, client });
-    if (failed > 0) console.error(`[${where}] fuel recompute: failed rows`, failed);
+    const ids = (await scopedRows(client, orgId, opts.scope)).map((r) => r.id);
+    // Область пустая — в своей локации пересчитывать нечего: ни одной заправки этого
+    // водителя, машины или карты здесь нет. Соседние локации это не отменяет.
+    if (ids.length > 0) {
+      const { failed } = await recomputeTransactions(orgId, tz, { ids, client });
+      if (failed > 0) console.error(`[${where}] fuel recompute: failed rows`, failed);
+    }
   } catch (e) {
     console.error(`[${where}] fuel recompute:`, e);
+  }
+  try {
+    await recomputeSiblings(orgId, where, opts.scope);
+  } catch (e) {
+    console.error(`[${where}] fuel recompute in siblings:`, e);
   }
 }

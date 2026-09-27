@@ -33,6 +33,10 @@ export const KNOWN_ACTION_ERRORS = new Set([
   // называем прямо, иначе экран врал бы «Ошибка» при уже снятом доступе.
   "errDeleteAccountAdminOnly",
   "errAccountDeleteHalfDone",
+  // Вход снят, а учётная запись осталась ради журналов (restrict, 200) — не сбой.
+  "errAccountKeptForRecords",
+  // Стирание по ст. 17 уволенного с открытым входом: закрыть вход не вышло — сначала руками.
+  "errEraseCloseAccessFirst",
   "errOwnerProtected",
   "errAdminProtected",
   "errMemberOtherLocation",
@@ -162,9 +166,6 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   rollback_expired: "errRollbackExpired",
   nothing_to_rollback: "errRollbackNothing",
   file_gone: "errFileGone",
-  // Периоды занятости.
-  employmentNoStart: "errPeriodNoStart",
-  employmentNoEnd: "errPeriodNoEnd",
 
   // Незаполненное обязательное — говорим, чего именно не хватает по смыслу,
   // а не «проверьте форму».
@@ -198,6 +199,13 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   premium_not_found: "errRecordGone",
 
   delete_denied: "errNoRightsHere",
+
+  // Жалобы: запись пропала (удалили в соседней вкладке) или водитель/тур из
+  // формы не этой фирмы; фото не из папки жалоб фирмы — подделанная форма.
+  complaint_not_found: "errRecordGone",
+  driver_not_found: "errEmployeeNotFound",
+  tour_not_found: "errRecordGone",
+  invalid_photo_path: "errValueUnsupported",
   document_link_denied: "errNoRightsHere",
   file_delete_denied: "errNoRightsHere",
   profile_save_denied: "errNoRightsHere",
@@ -224,6 +232,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // Общее «Ошибка» здесь особенно дорого: человек перезаходит в мастер и подписывает
   // акт заново, а нужно вписать одно число — и без него месяц учёта топлива слепой.
   odometer_zero: "odoZeroReading",
+  // Показание выше MAX_ODOMETER (2 000 000 км) — опечатка лишней цифрой (27.09).
+  odometer_too_high: "odoTooHigh",
   invalid_photo: "dmgPhotoError",
   invalid_signatures: "errSignatureInvalid",
   invalid_signature_image: "errSignatureInvalid",
@@ -236,6 +246,25 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   telemRateLimit: "telemRateLimitMsg",
   failed: "error",
 };
+
+/**
+ * Текст ошибки server action по словарю активной локали. Код с деталью
+ * (`errTourNumberTaken:6402`) переводится по коду, а деталь встаёт в `{n}` —
+ * до 27.09 такой код разбирал только экран переезда, а одиночный переезд
+ * показывал «Ошибка» (ночной QA, OPS M9). Неизвестное — `null`: вызывающий
+ * маскирует общим «Ошибка» и пишет сырой текст в консоль.
+ */
+export function translateActionError(dict: Record<string, string>, raw: string): string | null {
+  const key = ACTION_ERROR_ALIASES[raw] ?? raw;
+  if (dict[key] !== undefined) return dict[key];
+  const m = /^([A-Za-z][\w]*):(.+)$/s.exec(raw);
+  if (!m) return null;
+  const codeKey = ACTION_ERROR_ALIASES[m[1]] ?? m[1];
+  const template = dict[codeKey];
+  if (template === undefined) return null;
+  const detail = m[2].trim();
+  return template.split("{n}").join(detail).split("{detail}").join(detail);
+}
 
 /**
  * Код ошибки, выброшенной server action. В прод-сборке Next стирает `message`

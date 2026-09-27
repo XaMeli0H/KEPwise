@@ -5,7 +5,9 @@
 // чтения открытие страницы молча отказывало бы.
 //
 // Цифры — ТОЛЬКО по этой локации (решение 46): депо у нас отдельная организация, и всё,
-// что читается, ограничено `organization_id` активной организации. Поэтому же локация
+// что читается, ограничено `organization_id` активной организации. Одно исключение (201):
+// расход машины локации считается и по её заправкам из выписок фирмы, загруженных в
+// другую локацию компании (`company-fuel.ts`) — выписку получает фирма. Поэтому же локация
 // входит в ключ группы одним и тем же значением — вкладки «площадка» на экране нет,
 // внутри одного депо она дала бы одну строку.
 //
@@ -17,6 +19,7 @@
 // Растущие таблицы (заправки, точки одометра) — только `readAll` с `.order()`/`.range()`:
 // PostgREST отдаёт первую тысячу строк со статусом 200, и год «Динамики» молча потерял
 // бы половину.
+import { lineNet } from "./line-net";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { median } from "@/lib/stats/quantiles";
@@ -27,6 +30,7 @@ import { effectiveDriverId, groupKeyOf, buildGroups, type GroupMember } from "./
 import { localToUtcIso } from "./normalize";
 import { addDays, invoicePeriodFor, previousPeriod, sameLastYear, type Period } from "./period";
 import { getTransactions } from "./query";
+import { mergeRefuels, vehicleRefuelsElsewhere } from "./company-fuel";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import { summarize, type Totals } from "./totals";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
@@ -170,6 +174,8 @@ type SeriesTxRow = {
   liters: number | string;
   product: FuelProduct;
   net_amount: number | string | null;
+  doc_statement_id: string | null;
+  doc_net_amount: number | string | null;
   voided_at: string | null;
 };
 
@@ -219,7 +225,7 @@ async function consumptionByVehicle(
   const periodFromAt = localToUtcIso(`${period.from}T00:00`, tz);
   const periodToAt = localToUtcIso(`${addDays(period.to, 1)}T00:00`, tz);
 
-  const [points, txs] = await Promise.all([
+  const [points, txs, elsewhere] = await Promise.all([
     readAll<OdoRow>((from, to) =>
       supabase
         .from("vehicle_odometer_entries")
@@ -247,6 +253,9 @@ async function consumptionByVehicle(
         .order("id")
         .range(from, to),
     ),
+    // Заправки машин этой локации из выписок фирмы в других локациях (201): иначе у депо
+    // интервалы без литров. Только чужие локации — свои строки прочитаны выше.
+    vehicleRefuelsElsewhere(supabase, orgId, fromAt, toAt),
   ]);
   failed("odometer", points.error);
   failed("window transactions", txs.error);
@@ -258,7 +267,7 @@ async function consumptionByVehicle(
     pointsByVehicle.set(p.vehicle_id, list);
   }
   const rowsByVehicle = new Map<string, FuelRow[]>();
-  for (const r of txs.data) {
+  for (const r of mergeRefuels(txs.data, elsewhere)) {
     if (!r.vehicle_id) continue;
     const list = rowsByVehicle.get(r.vehicle_id) ?? [];
     list.push({ occurredAt: r.occurred_at, liters: toNum(r.liters), product: r.product });
@@ -359,7 +368,7 @@ export async function getAnalytics(
       readAll<SeriesTxRow>((from, to) =>
         supabase
           .from("fuel_transactions")
-          .select("occurred_local, liters, product, net_amount, voided_at")
+          .select("occurred_local, liters, product, net_amount, doc_statement_id, doc_net_amount, voided_at")
           .eq("organization_id", orgId)
           .gte("occurred_local", `${seriesFrom}T00:00`)
           .lt("occurred_local", `${addDays(seriesTo, 1)}T00:00`)
@@ -483,7 +492,15 @@ export async function getAnalytics(
     if (r.voided_at) continue;
     const half = invoicePeriodFor(r.occurred_local.slice(0, 10));
     const acc = byHalf.get(half.from) ?? { net: 0, liters: 0 };
-    acc.net += Math.round((toNumOrNull(r.net_amount) ?? 0) * 100);
+    // Нетто строки — тем же правилом, что KPI периода (lineNet): иначе последняя половина
+    // на графике была меньше итога того же периода, закрытого счётом.
+    acc.net += Math.round(
+      (lineNet({
+        net_amount: toNumOrNull(r.net_amount),
+        doc_statement_id: r.doc_statement_id,
+        doc_net_amount: toNumOrNull(r.doc_net_amount),
+      }) ?? 0) * 100,
+    );
     if (r.product === product) acc.liters += Math.round(toNum(r.liters) * 100);
     byHalf.set(half.from, acc);
   }

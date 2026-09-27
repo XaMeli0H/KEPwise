@@ -16,7 +16,8 @@ export async function GET() {
   if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
-  const rows = await getComplaints(start.orgId, null, start.db);
+  // strict: сбой чтения — ошибка, а не молча неполный файл.
+  const rows = await getComplaints(start.orgId, null, start.db, { strict: true });
 
   const headers = [
     t(locale, "repairDate"),

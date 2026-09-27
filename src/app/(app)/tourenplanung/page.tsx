@@ -44,9 +44,11 @@ export default async function TourenplanungPage({
   const subscriptionReadOnly = !canWrite(session);
   // «Сотрудники» пускают admin / fleet / hr (employees/page.tsx); роли только-scheduling ссылку не даём.
   const canOpenEmployees = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "hr");
+  // Заводить туры в «Операции → Туры» — то же право, что у createTour: scheduling или hr «изменять».
+  const canManageTours = canEditModule(session, "scheduling") || canEditModule(session, "hr");
 
   const supabase = await createClient();
-  const { input, earlier } = await loadWeek(supabase, org.id, days, today);
+  const { input, earlier } = await loadWeek(supabase, org.id, days, today, org.timezone);
   const board = buildBoard(input);
   const sheet = view === "sheet" ? buildSheet(board) : null;
 
@@ -137,21 +139,21 @@ export default async function TourenplanungPage({
 
       {board.tours.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
-          <p>{t(locale, "tpNoTours")}</p>
-          {canOpenEmployees ? (
-            <Link href="/employees" className="mt-2 inline-flex items-center gap-1 text-accent">
-              <AppIcon name="users" className="size-4" /> {t(locale, "employees")} ›
-            </Link>
-          ) : (
-            <p className="mt-2 text-xs">{t(locale, "tpAskHr")}</p>
-          )}
+          {/* Туры заводят в «Операции → Туры» (решение 50), не в карточке: до 27.09 текст
+              и ссылка вели в «Сотрудники», где кнопки создания тура нет (OPS M6). Экран
+              туров открыт любому с доступом к этой доске; заводить — праву «изменять». */}
+          <p>{t(locale, "tpNoToursOps")}</p>
+          <Link href="/daily/tours" className="mt-2 inline-flex items-center gap-1 text-accent">
+            <AppIcon name="package" className="size-4" /> {t(locale, "toursTitle")} ›
+          </Link>
+          {!canManageTours && <p className="mt-2 text-xs">{t(locale, "tpAskToursEdit")}</p>}
         </section>
       ) : (
         <>
           {board.no_owner_tours > 0 && view !== "sheet" && (
             <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
               {tFormat(locale, "tpNoOwnerHint", { n: board.no_owner_tours })}
-              {!canOpenEmployees && ` ${t(locale, "tpAskHr")}`}
+              {!canOpenEmployees && ` ${t(locale, "tpAskOwnerAssign")}`}
             </p>
           )}
           {view === "sheet" && sheet ? (

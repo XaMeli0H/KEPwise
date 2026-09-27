@@ -2,20 +2,54 @@
 // (Jahresunterweisung, § 12 ArbSchG, § 4 DGUV Vorschrift 1). Чистая логика,
 // без I/O: даты приходят параметром, часы никто не читает. ISO-строки
 // YYYY-MM-DD сравниваются лексикографически — совпадает с календарём.
-import { MANDATORY_CATEGORIES, repeatsAnnually } from "./presets";
+import { mandatoryFor, repeatsAnnually } from "./presets";
+import { variantForJobRole } from "./template-library";
 import type {
   BriefingCategory,
+  BriefingParticipantMode,
   BriefingParticipantStatus,
   BriefingStatus,
+  BriefingTemplateVariant,
   Employee,
   JobRole,
   StaffBriefing,
 } from "@/types/database";
 
+/**
+ * Отсрочка темы 8 (ежегодный инструктаж водителя доставки) — ответ владельца
+ * 28.09, п. 5. Тема появилась в программе 28.09.2026, и у всех водителей её
+ * ещё нет: красная строка с первого дня значила бы «вы нарушили закон» у
+ * каждой фирмы разом, хотя провести новый инструктаж всем водителям за день
+ * нельзя. Поэтому до этой даты ВКЛЮЧИТЕЛЬНО отсутствие темы 8 — жёлтое («скоро
+ * срок»), со следующего дня — красное. Дата сравнивается с «сегодня» в поясе
+ * организации (`todayIn`), а не UTC: в Берлине 1 января наступает в 23:00 UTC.
+ * Поменять срок — поменять эту строку; больше она нигде не записана.
+ */
+export const FAHRER_JAHR_DEFERRAL_UNTIL = "2026-12-31";
+
 export type BriefingEmployee = Pick<
   Employee,
   "id" | "job_role" | "is_active" | "birth_date" | "employed_since" | "internship_started_on" | "employed_until" | "archived_at"
->;
+> & {
+  /**
+   * С какого дня человек в нынешней должности (200, триггер при смене
+   * `job_role`). `null`/нет — смены не было после выпуска: первый год темы 8
+   * считается от начала работы.
+   */
+  job_role_since?: string | null;
+};
+
+/**
+ * Черновик старше этого числа дней (по дате ведомости) — «забытый» (DT1): его
+ * не предлагают «Продолжить», люди из него не блокируются чипом «в незакрытой
+ * ведомости», а экран подсказывает аннулировать его. Два месяца — дольше любой
+ * честной паузы между беседой и сбором подписей.
+ */
+export const STALE_DRAFT_DAYS = 60;
+
+export function isStaleDraft(briefingDate: string, today: string): boolean {
+  return briefingDate < addDays(today, -STALE_DRAFT_DAYS);
+}
 
 /**
  * Сырая строка-кандидат от слоя данных: join `StaffBriefingParticipant` ×
@@ -33,6 +67,14 @@ export interface CoverageCandidate {
   cycle_months: 6 | 12;
   participant_status: BriefingParticipantStatus;
   briefing_status: BriefingStatus;
+  /**
+   * Бланк, по которому учили (200): у Gesamtunterweisung — вариант ведомости,
+   * а если он неизвестен (старая ведомость без образца) — вариант по должности
+   * участника НА МОМЕНТ инструктажа (`toCoverageCandidate`). `''`/нет поля —
+   * вариант не важен или не известен: такая подпись засчитывается любой
+   * должности.
+   */
+  variant?: BriefingTemplateVariant;
 }
 
 /**
@@ -45,6 +87,7 @@ export interface CoverageRow {
   category: BriefingCategory;
   briefing_date: string;
   cycle_months: 6 | 12;
+  variant?: BriefingTemplateVariant;
 }
 
 /**
@@ -104,6 +147,25 @@ export function worksOn(e: BriefingEmployee, date: string): boolean {
   const start = earliest(e.employed_since, e.internship_started_on);
   if (start && start > date) return false;
   return true;
+}
+
+/**
+ * «Можно выбрать поимённо» на дату ведомости (режим «Сотрудники», § 4.4 спека):
+ * не в архиве, активен, не уволен раньше этой даты. В отличие от `worksOn`,
+ * дата начала работы в будущем НЕ исключает: § 12 ArbSchG требует инструктажа
+ * ДО начала работы, и новичка, принятого с первого числа следующего месяца,
+ * проводят заранее (тот же довод, что у приёмного потока).
+ */
+export function eligibleFor(e: BriefingEmployee, date: string): boolean {
+  if (!e.is_active || e.archived_at) return false;
+  if (e.employed_until && e.employed_until < date) return false;
+  return true;
+}
+
+/** Начал ли человек работать к этой дате — для чипа «выходит с …». */
+export function startsAfter(e: BriefingEmployee, date: string): string | null {
+  const start = earliest(e.employed_since, e.internship_started_on);
+  return start && start > date ? start : null;
 }
 
 /**
@@ -185,6 +247,123 @@ export function briefingStatus(last: CoverageRow | null, today: string): "ok" | 
 }
 
 /**
+ * Какой бланк засчитывается человеку этой должности по теме. Сейчас варианты
+ * есть только у Gesamtunterweisung (доставка / мастерская / офис): ответ
+ * владельца 28.09, п. 6 — сменил должность, и подпись под бланком прежней
+ * должности уже не в счёт (§ 12 Abs. 1 ArbSchG, «Veränderungen im
+ * Aufgabenbereich»). `''` — вариант не важен (тема без вариантов или должность
+ * «другое», для которой бланк выбирают руками).
+ */
+export function requiredVariant(category: BriefingCategory, role: JobRole): BriefingTemplateVariant {
+  return category === "gesamtunterweisung" ? variantForJobRole(role) : "";
+}
+
+/**
+ * Последняя засчитанная подпись по теме для человека этой должности — то же,
+ * что `lastCoverage`, плюс правило бланка (`requiredVariant`). Подпись с
+ * неизвестным вариантом (`''`) засчитывается: у старой ведомости его не узнать,
+ * и отбирать у человека подпись из-за нашего незнания нельзя.
+ */
+export function lastCoverageFor(
+  rows: CoverageCandidate[],
+  category: BriefingCategory,
+  role: JobRole,
+): CoverageRow | null {
+  const need = requiredVariant(category, role);
+  if (!need) return lastCoverage(rows, category);
+  return lastCoverage(
+    rows.filter((r) => !r.variant || r.variant === need),
+    category,
+  );
+}
+
+export type TopicStatus = "ok" | "due_soon" | "overdue" | "never";
+
+/**
+ * Состояние одной обязательной темы у одного человека — единое правило для
+ * карты покрытия, долгов, напоминаний и карточки сотрудника.
+ *
+ * Сверх `briefingStatus` здесь два правила, которым нужен сам человек:
+ *   • бланк по должности (`lastCoverageFor`);
+ *   • тема 8 без подписи — не сразу красная: первый раз её проводят в течение
+ *     первого года работы (ответ владельца 28.09, п. 3), а у всех, кто работал
+ *     до выпуска, — до `FAHRER_JAHR_DEFERRAL_UNTIL` (п. 5). До срока она
+ *     жёлтая («скоро срок» с датой), после — красная, как любая тема без
+ *     подписи.
+ *
+ * `dueOn` — до какого дня действует подпись (или когда истекает срок первого
+ * проведения у темы 8); у разовой темы и у «никогда» — `null`.
+ */
+export interface TopicState {
+  status: TopicStatus;
+  last: CoverageRow | null;
+  dueOn: string | null;
+  /**
+   * Подпись есть, но под бланком ДРУГОЙ должности (DT3, ответ владельца 6):
+   * «Подписан другой бланк — провести по своему». Считается как годовой долг
+   * (`overdue`), не как «никогда» и не как новичок: `last` несёт ту подпись,
+   * поэтому приёмный поток её не заводит заново.
+   */
+  otherForm?: boolean;
+  /**
+   * Тема 8 без подписи в первый год работы в должности водителя (DT5): до 30
+   * дней до конца года — спокойное «провести до …» (`ok`, без цвета), потом
+   * жёлтое, после — красное.
+   */
+  firstDue?: boolean;
+}
+
+/**
+ * С какого дня считается первый год темы 8: начало работы, а у переведённого в
+ * водители — день смены должности (`job_role_since`), если он позже.
+ */
+export function firstYearStart(e: BriefingEmployee): string | null {
+  const start = earliest(e.employed_since, e.internship_started_on);
+  const since = e.job_role_since ?? null;
+  if (start && since) return since > start ? since : start;
+  return since ?? start;
+}
+
+export function topicStatus(
+  e: BriefingEmployee,
+  rows: CoverageCandidate[],
+  category: BriefingCategory,
+  today: string,
+): TopicState {
+  const mine = rows.filter((r) => r.employee_id === e.id);
+  const last = lastCoverageFor(mine, category, e.job_role);
+  if (last) {
+    const dueOn = repeatsAnnually(category) ? nextDueOn(last.briefing_date, last.cycle_months) : null;
+    return { status: briefingStatus(last, today), last, dueOn };
+  }
+  // Подпись под бланком другой должности: не «никогда» (человек этот
+  // инструктаж проходил), но и не в счёт — провести по своему бланку.
+  if (requiredVariant(category, e.job_role)) {
+    const other = lastCoverage(mine, category);
+    if (other) return { status: "overdue", last: other, dueOn: null, otherForm: true };
+  }
+  if (category === "fahrer_jahresunterweisung") {
+    const start = firstYearStart(e);
+    const firstYear = start ? nextDueOn(start, 12) : null;
+    if (firstYear && firstYear > FAHRER_JAHR_DEFERRAL_UNTIL) {
+      // Первый год в должности кончается позже отсрочки: до последних 30 дней
+      // — спокойно, потом жёлтое, после срока — красное.
+      if (today > firstYear) return { status: "never", last: null, dueOn: firstYear };
+      if (today >= addDays(firstYear, -30)) return { status: "due_soon", last: null, dueOn: firstYear };
+      return { status: "ok", last: null, dueOn: firstYear, firstDue: true };
+    }
+    // Работал до выпуска темы (или первый год кончается раньше отсрочки):
+    // жёлтое до 31.12.2026 включительно (ответ владельца 5), потом красное.
+    return {
+      status: today > FAHRER_JAHR_DEFERRAL_UNTIL ? "never" : "due_soon",
+      last: null,
+      dueOn: FAHRER_JAHR_DEFERRAL_UNTIL,
+    };
+  }
+  return { status: "never", last: null, dueOn: null };
+}
+
+/**
  * Можно ли закрыть инструктаж. Порядок проверок: формат выбран → опасные
  * вещества требуют очного формата (§ 14 Abs. 2 GefStoffV) → дистанционный
  * формат требует обеих галочек понимания → ни одного `pending` → хотя бы
@@ -233,6 +412,8 @@ export function coverageGaps(
     status: BriefingStatus;
     /** Приёмная ведомость — на одного человека (миграция 155). */
     hire_employee_id?: string | null;
+    /** Поимённая ведомость (200) — о должностях не говорит, как приёмная. */
+    participant_mode?: BriefingParticipantMode;
   }[],
   today: string,
 ): { never: string[]; overdue: string[]; dueSoon: string[]; uncoveredRoles: JobRole[] } {
@@ -245,7 +426,9 @@ export function coverageGaps(
   // неверные цифры в разные стороны в том самом отчёте, которым фирма
   // отчитывается на проверке. Сама подпись новичка при этом не теряется: охват
   // считается по строкам участников (`rows`), а не по этому списку.
-  const closed = briefings.filter((b) => b.status === "closed" && !b.hire_employee_id);
+  // Поимённая ведомость (200) — то же самое: людей выбрали по имени, и их
+  // должности попали в запись только потому, что колонка обязательна.
+  const closed = briefings.filter((b) => b.status === "closed" && coversRoles(b));
 
   const rolesCovered = new Set<JobRole>();
   for (const b of closed) for (const r of b.job_roles) rolesCovered.add(r);
@@ -263,12 +446,15 @@ export function coverageGaps(
     // которой не было ни одного инструктажа, выпадала из счёта целиком. Для
     // своих тем это верно (о них говорит uncoveredRoles), для обязательных —
     // нет: фирма, не проводившая AGG ни разу, выглядела бы чистой.
-    const categories = new Set<BriefingCategory>(MANDATORY_CATEGORIES);
+    //
+    // «Обязательные» — это обязательные ДЛЯ ЕГО ДОЛЖНОСТИ (`mandatoryFor`):
+    // тему 8 с офиса не спрашивают.
+    const categories = new Set<BriefingCategory>(mandatoryFor(e.job_role));
     for (const b of closed) if (b.job_roles.includes(e.job_role)) categories.add(b.category);
 
+    const empRows = rows.filter((r) => r.employee_id === e.id);
     for (const category of categories) {
-      const empRows = rows.filter((r) => r.employee_id === e.id && r.category === category);
-      const status = briefingStatus(lastCoverage(empRows, category), today);
+      const { status } = topicStatus(e, empRows, category, today);
       if (status === "never") never.add(e.id);
       else if (status === "overdue") overdue.add(e.id);
       else if (status === "due_soon") dueSoon.add(e.id);
@@ -276,4 +462,18 @@ export function coverageGaps(
   }
 
   return { never: [...never], overdue: [...overdue], dueSoon: [...dueSoon], uncoveredRoles };
+}
+
+/**
+ * Говорит ли закрытая ведомость что-то о ДОЛЖНОСТЯХ фирмы. Приёмная (155) и
+ * поимённая (200) — нет: в них людей выбрали по одному, а `job_roles` заполнен
+ * только потому, что колонка обязательна. Одно правило на долги, карту и
+ * напоминания — иначе своя тема, проведённая двум людям поимённо, начала бы
+ * спрашиваться со всей их должности в одном месте и не спрашиваться в другом.
+ */
+export function coversRoles(b: {
+  hire_employee_id?: string | null;
+  participant_mode?: BriefingParticipantMode;
+}): boolean {
+  return !b.hire_employee_id && b.participant_mode !== "people";
 }

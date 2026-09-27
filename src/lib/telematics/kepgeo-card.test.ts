@@ -4,6 +4,8 @@
 // человеку, что случится утром.
 import { describe, expect, it } from "vitest";
 import {
+  shareKeyTail,
+  unblockVisible,
   canFuelText,
   canRows,
   cardOdometer,
@@ -199,5 +201,36 @@ describe("canRows", () => {
   it("двери: 0 — всё закрыто, иначе код маски", () => {
     expect(doorsRow(0).value).toEqual({ key: "kgCanDoorsClosed", v: "" });
     expect(doorsRow(5).value).toEqual({ key: "kgCanDoorsOpen", v: "5" });
+  });
+});
+
+// Аудит 27.09, M1: при «нет данных» о реле «Блокировать» видна — «Разблокировать» тоже.
+describe("видимость «Разблокировать»", () => {
+  it("реле неизвестно — видна (обратный путь рядом с «Блокировать»)", () => {
+    expect(unblockVisible(relayState({ relay: null, blockedByScheduleAt: null }), false)).toBe(true);
+  });
+  it("заблокирована — видна; известно «открыта» — нет; read_only — всегда", () => {
+    expect(unblockVisible(relayState({ relay: true, blockedByScheduleAt: null }), false)).toBe(true);
+    expect(unblockVisible(relayState({ relay: false, blockedByScheduleAt: null }), false)).toBe(false);
+    expect(unblockVisible(relayState({ relay: false, blockedByScheduleAt: null }), true)).toBe(true);
+  });
+});
+
+// Аудит 27.09: ключ ссылки клиенту — это доступ к машине без входа; в журнал
+// команд (его читают все с просмотром KEPgeo) идёт только хвост.
+describe("ключ ссылки клиенту в журнале", () => {
+  it("только последние четыре знака", () => {
+    expect(shareKeyTail("aB3dE5fG7hJ9")).toBe("…7hJ9");
+    expect(shareKeyTail("abc")).toBe("…");
+  });
+
+  it("действия не пишут полный ключ в message", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const src = readFileSync(join(process.cwd(), "src/lib/actions/kepgeo.ts"), "utf8");
+    expect(src).not.toMatch(/message:\s*`[^`]*\$\{share\.key\}/);
+    expect(src).not.toMatch(/message:\s*key\b/);
+    expect(src).toMatch(/shareKeyTail\(share\.key\)/);
+    expect(src).toMatch(/shareKeyTail\(key\)/);
   });
 });

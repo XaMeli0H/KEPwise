@@ -1,14 +1,37 @@
 // Справочник обязательных инструктажей: состав годового цикла не должен
 // разъехаться с типами и словарём при добавлении темы.
 import { describe, it, expect } from "vitest";
-import { BRIEFING_PRESETS, MANDATORY_CATEGORIES, isMandatory, presetFor, repeatsAnnually } from "./presets";
+import {
+  BRIEFING_PRESETS,
+  HIRING_CATEGORIES,
+  MANDATORY_CATEGORIES,
+  isHiringTopic,
+  isMandatory,
+  mandatoryFor,
+  presetFor,
+  repeatsAnnually,
+} from "./presets";
 import { BRIEFING_CATEGORY_KEY } from "./labels";
 import { BRIEFING_CATEGORIES } from "@/types/database";
 
 describe("BRIEFING_PRESETS", () => {
-  it("годовой цикл — ровно четыре обязательных инструктажа", () => {
-    expect(BRIEFING_PRESETS).toHaveLength(4);
-    expect(BRIEFING_PRESETS.map((p) => p.no)).toEqual([1, 2, 3, 4]);
+  it("обязательных тем пять: четыре для всех и тема 8 для водителей", () => {
+    expect(BRIEFING_PRESETS).toHaveLength(5);
+    expect(BRIEFING_PRESETS.map((p) => p.no)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("mandatoryFor: водителю 5, офису и «другому» — 4, Vorarbeiter — 4 (28.09, п. 4)", () => {
+    expect(mandatoryFor("driver")).toHaveLength(5);
+    expect(mandatoryFor("driver")).toContain("fahrer_jahresunterweisung");
+    expect(mandatoryFor("office")).toHaveLength(4);
+    expect(mandatoryFor("other")).toHaveLength(4);
+    expect(mandatoryFor("foreman")).not.toContain("fahrer_jahresunterweisung");
+  });
+
+  it("тема 8 — годовая и в приём не входит (28.09, п. 3)", () => {
+    expect(repeatsAnnually("fahrer_jahresunterweisung")).toBe(true);
+    expect(isHiringTopic("fahrer_jahresunterweisung")).toBe(false);
+    expect(HIRING_CATEGORIES).toEqual(["gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht"]);
   });
 
   it("каждая тема существует в типах и имеет подпись в словаре", () => {

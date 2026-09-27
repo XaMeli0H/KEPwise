@@ -73,6 +73,7 @@ const GERMAN_TITLE: Record<string, string> = {
   "datenschutz:": "Datenschutzvereinbarung",
   "gleichbehandlung:": "Gleichbehandlungsunterweisung (AGG)",
   "ausweispflicht:": "Unterweisung Ausweispflicht",
+  "fahrer_jahresunterweisung:driver": "Jährliche Unterweisung Paketzusteller und Kurierfahrer",
 };
 
 export function germanTitle(category: BriefingCategory, variant: BriefingTemplateVariant): string {
@@ -82,9 +83,10 @@ export function germanTitle(category: BriefingCategory, variant: BriefingTemplat
 /**
  * Тема библиотеки: карточка на экране и правило, кому она положена.
  *
- * Шесть штук — ровно те материалы, которые дал владелец. `recurrence` берётся
- * из того же решения, что и в BRIEFING_PRESETS: годовой цикл только у первой
- * темы, три разовые проводятся при приёме.
+ * Семь штук — ровно те материалы, которые дал владелец (шесть 20.09 и тема 8
+ * 28.09). `recurrence` берётся из того же решения, что и в BRIEFING_PRESETS:
+ * годовой цикл у Gesamtunterweisung и темы 8, три разовые проводятся при приёме.
+ * Какая тема в какой группе экрана (Einarbeitung / Jährliche) — `groups.ts`.
  */
 export interface LibraryTopic {
   category: BriefingCategory;
@@ -111,6 +113,16 @@ export const LIBRARY_TOPICS: LibraryTopic[] = [
     lawNote: "§ 12 ArbSchG · § 4 DGUV Vorschrift 1 · § 35 DGUV V 70 · § 22 StVO · ASR A2.2 · § 10 ArbSchG",
     recurrence: "annual",
     audience: ["driver", "foreman"],
+  },
+  {
+    // Тема 8 (28.09): ежегодный инструктаж водителя доставки. Только водителям
+    // (ответ владельца 28.09, п. 4) — у Vorarbeiter свой годовой Gesamt.
+    category: "fahrer_jahresunterweisung",
+    variant: "driver",
+    titleKey: "briefingLibFahrerJahr",
+    lawNote: "§ 12 ArbSchG · § 4 DGUV Vorschrift 1 · §§ 35, 36 DGUV Vorschrift 70 · §§ 22, 23 StVO · LasthandhabV",
+    recurrence: "annual",
+    audience: ["driver"],
   },
   {
     category: "gesamtunterweisung",

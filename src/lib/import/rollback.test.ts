@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { planRollback, rollbackBlock, type SnapshotRow } from "./rollback";
+import { planRollback, rollbackBlock, rowWrite, ROW_MISSING_KEY, type SnapshotRow } from "./rollback";
+import { t } from "@/lib/i18n/messages";
 
 const IMPORTED_AT = "2026-09-10T10:00:00.000Z";
 
@@ -185,5 +186,24 @@ describe("rollbackBlock — можно ли ещё откатывать", () => 
 
   it("нечитаемая дата загрузки закрывает откат, а не открывает", () => {
     expect(rollbackBlock({ created_at: "не дата", rolled_back_at: null }, now)).toBe("expired");
+  });
+});
+
+describe("rowWrite: ноль строк без ошибки — не «возвращено» (M9, 27.09)", () => {
+  it("строка записана", () => {
+    expect(rowWrite([{ id: "a" }], null)).toBe("written");
+  });
+
+  it("ноль строк без ошибки — отказ политики или строку удалили", () => {
+    expect(rowWrite([], null)).toBe("missing");
+    expect(rowWrite(null, null)).toBe("missing");
+  });
+
+  it("ошибка базы важнее пустого ответа", () => {
+    expect(rowWrite(null, { message: "boom" })).toBe("failed");
+  });
+
+  it("ключ объяснения есть в словаре", () => {
+    expect(t("ru", ROW_MISSING_KEY)).not.toBe(ROW_MISSING_KEY);
   });
 });

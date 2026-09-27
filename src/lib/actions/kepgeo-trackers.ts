@@ -31,6 +31,7 @@ import {
   cleanPassport,
   freePlateSuggestions,
   limitFromDetail,
+  listAfterWrite,
   normalizeImei,
   normalizePlate,
   parseFirmTracker,
@@ -66,11 +67,21 @@ export interface FirmTrackerList {
   problems: FirmTrackerProblem[];
   /** Машины фирмы (с депо), чьего номера нет ни на одном трекере — подсказка формы. */
   freePlates: string[];
+  /** Все номера автопарка фирмы (с депо) — пометка «такой машины в автопарке нет». */
+  fleetPlates: string[];
+  /** «Сейчас» сервера на момент списка: «N минут назад» считается от него, а не от загрузки страницы. */
+  serverNow: string;
 }
 
 /** Исход записи: отказ по правилу — значением, с ключом словаря; всё прочее — исключением. */
 export type TrackerWriteResult =
-  | { ok: true; list: FirmTrackerList; /** Правка ничего не меняла — провайдеру не писали, «Сохранено» не говорим. */ unchanged?: boolean }
+  | {
+      ok: true;
+      /** null — запись удалась, а свежий список не прочитался (M4): экран держит прежний и просит «Обновить». */
+      list: FirmTrackerList | null;
+      /** Правка ничего не меняла — провайдеру не писали, «Сохранено» не говорим. */
+      unchanged?: boolean;
+    }
   | { ok: false; error: string; /** Предел из текста отказа `device-limit`, если Telematic его назвал. */ limit?: number; /** Сырая причина — рядом с общим «KEPgeo отказал». */ reason?: string };
 
 interface TrackerContext {
@@ -137,6 +148,7 @@ async function buildList(ctx: TrackerContext): Promise<FirmTrackerList> {
           .in("external_id", trackers.map((v) => v.id))
       : Promise.resolve({ data: [] as { external_id: string; online: boolean | null; last_update_at: string | null; relay: boolean | null }[] }),
   ]);
+  const fleetPlates = (vehicles ?? []).map((v) => v.plate_number as string).filter(Boolean);
   const liveById = new Map(
     (points ?? []).map((p) => [
       p.external_id as string,
@@ -146,10 +158,9 @@ async function buildList(ctx: TrackerContext): Promise<FirmTrackerList> {
   return {
     trackers: trackers.map((v) => ({ ...v, live: liveById.get(v.id) ?? null })),
     problems,
-    freePlates: freePlateSuggestions(
-      (vehicles ?? []).map((v) => v.plate_number as string),
-      trackers.map((v) => v.plate),
-    ),
+    freePlates: freePlateSuggestions(fleetPlates, trackers.map((v) => v.plate)),
+    fleetPlates,
+    serverNow: new Date().toISOString(),
   };
 }
 
@@ -224,8 +235,14 @@ function refusal(r: KepgeoCallResult): TrackerWriteResult {
   };
 }
 
-/** После записи: точки — сразу (best-effort), экраны — заново. Синк не должен ронять удавшуюся запись. */
-async function afterWrite(ctx: TrackerContext): Promise<FirmTrackerList> {
+/**
+ * После записи: точки — сразу (best-effort), экраны — заново. Ни синк, ни
+ * чтение списка не должны ронять удавшуюся запись: раньше отказ провайдера на
+ * `GET /v1/vehicles` превращал сохранённое в «Ошибка», и человек повторял
+ * запись (аудит 27.09, M4). Список не прочитался — `null`, экран оставит
+ * прежний и попросит «Обновить».
+ */
+async function afterWrite(ctx: TrackerContext): Promise<FirmTrackerList | null> {
   try {
     await syncOrgPositions(ctx.connOrgId);
   } catch (e) {
@@ -233,7 +250,7 @@ async function afterWrite(ctx: TrackerContext): Promise<FirmTrackerList> {
   }
   revalidatePath("/settings/telematics");
   revalidatePath("/kepgeo");
-  return buildList(ctx);
+  return listAfterWrite(() => buildList(ctx));
 }
 
 function externalId(raw: unknown): string {

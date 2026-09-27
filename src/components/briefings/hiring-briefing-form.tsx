@@ -319,6 +319,8 @@ export function HiringBriefingForm({
           <input
             type="date"
             value={date}
+            // Дата беседы — не позже сегодня (DT7): сервер откажет будущей.
+            max={today}
             onChange={(e) => setDate(e.target.value)}
             className={`${field} tabular-nums`}
           />

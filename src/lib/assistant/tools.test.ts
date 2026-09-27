@@ -61,3 +61,13 @@ describe("filterTools", () => {
     }
   });
 });
+
+// «Водитель — якорь»: тур закрепляют за сотрудником, машина следует за ним.
+// Ассистент писал vehicles.tour_id под правом scheduling, а RLS машин требует fleet —
+// ноль строк и «Сохранено» (ночной QA 27.09, OPS H1). Инструмент убран насовсем.
+describe("туры за машиной не закрепляются", () => {
+  it("нет инструмента привязки тура к авто", () => {
+    expect(TOOLS.some((t) => t.name === "propose_assign_tour")).toBe(false);
+    expect(TOOLS.some((t) => /тур\S* к авто/i.test(t.description))).toBe(false);
+  });
+});

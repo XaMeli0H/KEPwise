@@ -1,7 +1,12 @@
-// Обзор раздела «Инструктажи» (§ 3.1 спека библиотеки). Экран отвечает на три
-// вопроса подряд, в этом порядке: что горит (долги) → кто чем не закрыт (карта
-// покрытия) → что нажать (две кнопки и тихая ссылка на библиотеку). Список
-// ведомостей — последним: он про прошлое, а человек приходит сюда за будущим.
+// Обзор раздела «Инструктажи» (спек 28.09, § 4.1). Первым экраном — две крупные
+// кнопки групп: «Einarbeitung» (при приёме) и «Jährliche Unterweisung»
+// (ежегодно), у каждой одна строка-счётчик из той же карты покрытия, что и
+// долги ниже. Дальше, как раньше: что горит (долги) → кто чем не закрыт (карта
+// покрытия) → «Свой инструктаж» → список ведомостей (он про прошлое).
+//
+// Кнопки групп видны и праву «просмотр»: внутри групп есть «Скачать».
+// Библиотека отдельной ссылкой ушла — всё, что она давала, теперь в группах
+// (маршрут /library отвечает редиректом).
 import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -21,6 +26,8 @@ import {
 } from "@/lib/briefings/coverage";
 import { MANDATORY_CATEGORIES } from "@/lib/briefings/presets";
 import { BRIEFING_CATEGORY_KEY as CATEGORY_KEY, BRIEFING_STATUS_KEY as STATUS_KEY } from "@/lib/briefings/labels";
+import { groupCounters } from "@/lib/briefings/group-status";
+import { BriefingGroupTiles } from "@/components/briefings/group-tiles";
 
 /** Короткие имена колонок карты покрытия — полные названия тем не влезают. */
 const COLUMN_KEY: Partial<Record<string, string>> = {
@@ -28,6 +35,7 @@ const COLUMN_KEY: Partial<Record<string, string>> = {
   datenschutz: "briefingColDatenschutz",
   gleichbehandlung: "briefingColAgg",
   ausweispflicht: "briefingColAusweis",
+  fahrer_jahresunterweisung: "briefingColFahrerJahr",
 };
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { JobRole } from "@/types/database";
@@ -47,6 +55,7 @@ const CELL_LABEL_KEY: Record<CoverageCell["status"], string> = {
   due_soon: "empBriefingDueSoon",
   overdue: "empBriefingOverdue",
   never: "empBriefingNotDone",
+  n_a: "briefingCoverageNa",
 };
 
 // Цвета — общие для всего приложения: красный «надо сейчас», жёлтый «скоро»,
@@ -57,6 +66,8 @@ const CELL_TONE: Record<CoverageCell["status"], string> = {
   due_soon: "bg-warning/15 text-warning",
   overdue: "bg-danger/15 text-danger",
   never: "bg-danger/15 text-danger",
+  // Тема этому человеку не положена (тема 8 у не-водителя): тихий прочерк.
+  n_a: "text-muted-foreground",
 };
 
 function rolesLine(roles: JobRole[], locale: Locale): string {
@@ -79,11 +90,18 @@ function CellBody({ cell, locale }: { cell: CoverageCell; locale: Locale }) {
   // Вторая строка — то, что человек на самом деле спрашивает у клетки: у
   // годовой темы «до какого числа действует», у разовой — «когда подписал».
   const day = cell.nextDueOn ?? cell.lastOn;
+  // Подпись под бланком другой должности (DT3) — своими словами, красным как
+  // годовой долг; тема 8 в первый год (DT5) — спокойное «провести до» без
+  // цвета, пока до срока больше 30 дней.
+  const label = cell.otherForm
+    ? "briefingOtherForm"
+    : (cell.status === "due_soon" && !cell.lastOn) || cell.firstDue
+      ? "briefingFirstDue"
+      : CELL_LABEL_KEY[cell.status];
+  const tone = cell.firstDue ? "bg-muted text-muted-foreground" : CELL_TONE[cell.status];
   return (
     <>
-      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${CELL_TONE[cell.status]}`}>
-        {t(locale, CELL_LABEL_KEY[cell.status])}
-      </span>
+      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{t(locale, label)}</span>
       {day && (
         <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
           {formatDate(day, DAY_TZ, locale)}
@@ -106,7 +124,7 @@ function Cell({
 }) {
   // Без права на изменение клетка остаётся видимой, но не кликается: обещать
   // кнопку, которая откажет, хуже, чем её не показывать.
-  if (!canEdit || cell.status === "ok") {
+  if (!canEdit || (cell.status === "ok" && !cell.firstDue) || cell.status === "n_a") {
     return (
       <span className="block">
         <CellBody cell={cell} locale={locale} />
@@ -186,6 +204,7 @@ export default async function BriefingsPage() {
   // людей, а не строк, иначе цифра на свёрнутом заголовке разойдётся с долгами выше.
   const gapCount = new Set([...never, ...overdue, ...dueSoon]).size;
   const map = coverageMap(coverage.employees, coverage.rows, today);
+  const counters = groupCounters(map);
   const groups = COVERAGE_BUCKET_ORDER.map(
     (bucket) => [bucket, map.rows.filter((r) => r.bucket === bucket)] as const,
   ).filter(([, list]) => list.length > 0);
@@ -194,8 +213,13 @@ export default async function BriefingsPage() {
   // год их сто двадцать против десятка настоящих годовых. В общем списке они
   // похоронили бы именно то, что спрашивает проверка, поэтому стоят отдельной
   // свёрнутой группой — не спрятаны, но и не мешают.
-  const ordinary = rows.filter((r) => !r.hire_employee_id);
+  // Поимённые ведомости на одного человека (DT8) — такие же «одиночки», как
+  // приёмные: сворачиваются в свою группу, иначе похоронили бы общие.
+  const isSingle = (r: BriefingListRow) =>
+    r.participant_mode === "people" && r.counts.pending + r.counts.signed + r.counts.paper + r.counts.absent === 1;
+  const ordinary = rows.filter((r) => !r.hire_employee_id && !isSingle(r));
   const hire = rows.filter((r) => r.hire_employee_id);
+  const single = rows.filter((r) => !r.hire_employee_id && isSingle(r));
   const hasDebts =
     never.length > 0 || overdue.length > 0 || dueSoon.length > 0 || uncoveredRoles.length > 0;
 
@@ -204,6 +228,10 @@ export default async function BriefingsPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "briefingsSection")}</h1>
+
+      {/* Две группы — первым экраном, две колонки даже на 390 px. Строка под
+          названием — из той же карты покрытия, что долги ниже. */}
+      <BriefingGroupTiles locale={locale} counters={counters} />
 
       {hasDebts && (
         <section className="space-y-1 rounded-2xl border border-border bg-card p-4 shadow-sm">
@@ -337,34 +365,17 @@ export default async function BriefingsPage() {
         )}
       </details>
 
-      {/* Два действия и тихая третья ссылка — ровно то, что человек может
-          сделать дальше. Приём на работу начинается в карточке человека (там
-          подставляется его язык и должность), поэтому кнопка ведёт в список
-          сотрудников и говорит об этом прямо, а не молча уводит не туда. */}
+      {/* Своя тема, которой нет в группах, — мастер без темы. Кнопки, которая
+          откажет, без права записи не рисуем. Приём на работу — в группе
+          Einarbeitung («Оформить новичка целиком»). */}
       {canEdit && (
-        <section className="space-y-2">
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/compliance-management/briefings/new"
-              className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground"
-            >
-              {t(locale, "briefingCoverageRunMain")}
-            </Link>
-            <Link href="/employees" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">
-              {t(locale, "briefingCoverageHireMain")}
-            </Link>
-          </div>
-          <p className="text-xs text-muted-foreground">{t(locale, "briefingCoverageHireHint")}</p>
-        </section>
+        <Link
+          href="/compliance-management/briefings/new"
+          className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline"
+        >
+          {t(locale, "briefingCustomLink")}
+        </Link>
       )}
-      {/* Библиотека открыта праву на просмотр (спек § 6): смотреть и скачивать
-          бланки может и тот, кто инструктажи не заводит. */}
-      <Link
-        href="/compliance-management/briefings/library"
-        className="inline-block text-sm text-muted-foreground underline"
-      >
-        {t(locale, "briefingLibraryLink")}
-      </Link>
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
@@ -375,6 +386,20 @@ export default async function BriefingsPage() {
           {ordinary.map((row) => (
             <BriefingRow key={row.id} row={row} locale={locale} />
           ))}
+
+          {single.length > 0 && (
+            <details className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+                <span>{t(locale, "briefingsSingleGroup")}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{single.length}</span>
+              </summary>
+              <div className="mt-3 space-y-2">
+                {single.map((row) => (
+                  <BriefingRow key={row.id} row={row} locale={locale} />
+                ))}
+              </div>
+            </details>
+          )}
 
           {hire.length > 0 && (
             <details className="rounded-2xl border border-border bg-card p-4 shadow-sm">

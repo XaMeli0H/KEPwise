@@ -125,7 +125,7 @@ describe("машины, карты и передачи", () => {
   });
   it("карта: дата, подпись карты и действие", () => {
     const section = buildHandovers(data, paramsFixture(["handovers"]), ctx);
-    expect(rowsOf(section, 2)).toEqual([["2025-04-02", "7003 · Hoyer", "rptEvCardIssued", "—"]]);
+    expect(rowsOf(section, 2)).toEqual([["2025-04-02", "7003", "rptEvCardIssued", "—"]]);
   });
 });
 

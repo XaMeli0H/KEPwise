@@ -13,6 +13,7 @@ import {
   duplicateParcels,
   findSameComplaint,
   mergeExtractions,
+  photoErrorKey,
   type BatchCardData,
 } from "@/lib/complaints/batch";
 import type { ComplaintType } from "@/types/database";
@@ -80,12 +81,7 @@ export function PhotoBatch({
       if (!res.ok || json.error) {
         patch(card.id, {
           status: "fail",
-          errorKey:
-            json.error === "ai_limit_reached"
-              ? "aiLimitReached"
-              : json.error === "provider_limit"
-                ? "aiProviderLimit"
-                : "cbatchFail",
+          errorKey: photoErrorKey(json.error),
         });
         return;
       }

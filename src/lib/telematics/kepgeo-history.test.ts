@@ -2,6 +2,7 @@
 // ответов провайдера, зажим `clampedTo`, CSV в европейском формате.
 import { describe, expect, it } from "vitest";
 import {
+  trackCameraMove,
   durationParts,
   historyFileName,
   isHistoryRange,
@@ -277,5 +278,29 @@ describe("CSV", () => {
   it("имя файла без пробелов и чужих знаков", () => {
     expect(historyFileName("trips", "B-KEP 1011", "7d", "2026-09-26")).toBe("kepgeo-trips-B-KEP-1011-7d-2026-09-26.csv");
     expect(historyFileName("stops", " /// ", "24h", "2026-09-26")).toBe("kepgeo-stops-vehicle-24h-2026-09-26.csv");
+  });
+});
+
+// Аудит 27.09, M3: трек вписывался заново на каждом минутном обновлении.
+describe("камера трека — один раз на загруженный трек", () => {
+  const pts = [{ lat: 52.5, lon: 13.4 }, { lat: 52.6, lon: 13.5 }];
+
+  it("новый трек — вписать; тот же массив после обновления страницы — не трогать", () => {
+    expect(trackCameraMove(null, pts, true)).toBe("fit");
+    expect(trackCameraMove(pts, pts, true)).toBeNull();
+  });
+
+  it("другой период — новый массив — вписать снова", () => {
+    expect(trackCameraMove(pts, [...pts], true)).toBe("fit");
+  });
+
+  it("трека нет — к машине один раз, дальше машина едет без прыжков карты", () => {
+    expect(trackCameraMove(null, null, true)).toBe("fly");
+    expect(trackCameraMove("center", null, true)).toBeNull();
+    expect(trackCameraMove(null, null, false)).toBeNull();
+  });
+
+  it("трек пришёл после подлёта к машине — вписать", () => {
+    expect(trackCameraMove("center", pts, true)).toBe("fit");
   });
 });

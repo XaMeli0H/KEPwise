@@ -1,6 +1,7 @@
 "use server";
 
 import { todayIn } from "@/lib/i18n/datetime";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -9,10 +10,13 @@ import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
 import { insertOdometerPoint, needsOdometerPoint } from "@/lib/fleet/odometer-point";
+import { odometerRefusal } from "@/lib/fleet/odometer-rules";
+import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-rules";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
+import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import type {
   VehicleStatus,
   VehicleType,
@@ -101,6 +105,22 @@ async function findDriverConflict(
   return (data?.fleet_number as string) ?? null;
 }
 
+/** Текущий пробег машины (производная от журнала, триггер 157); null — машины нет. */
+async function currentOdometerOf(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  vehicleId: string,
+): Promise<number | null> {
+  const { data } = await supabase
+    .from("vehicles")
+    .select("current_odometer")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!data) throw new ActionError("notFound");
+  return (data.current_odometer as number | null) ?? null;
+}
+
 // Тур пишем в ОБА поля (dual-write): структурный tour_id и легаси-текст
 // gls_tour_number — списки/CSV/Vision пока читают текст (снос — по ROADMAP).
 // Возвращает патч колонок; {} — форма тур не трогала. new_tour_number и
@@ -168,7 +188,7 @@ export async function releaseVehicleFromEmployee(
     .update({ assigned_employee_id: null })
     .eq("id", current.id)
     .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: explainDbError(error) };
   // Пояс организации — просьба пересчитать привязку заправок: машина заправки
   // производна от того, кто был за рулём (спек § 5.1).
   await syncVehicleAssignment(supabase, orgId, current.id, null, session.userId, {
@@ -196,6 +216,12 @@ export async function createVehicle(
   if (input.assigned_employee_id) {
     const occ = await findDriverConflict(supabase, session.organization!.id, input.assigned_employee_id);
     if (occ) return { ok: false, error: `DRIVER_OCCUPIED::${occ}` };
+  }
+  // Потолок показания — ДО вставки: иначе машина заводится, а точка отказывает, и
+  // человек видит «не сохранено» у уже созданной машины.
+  if (needsOdometerPoint(input.current_odometer)) {
+    const refusal = odometerRefusal(input.current_odometer, null);
+    if (refusal) return { ok: false, error: refusal };
   }
 
   let geoZone = input.geo_zone ?? null;
@@ -226,7 +252,9 @@ export async function createVehicle(
 
   if (error) {
     await trackAction(session, "createVehicle", errorResult(error.code));
-    return { ok: false, error: error.message };
+    // Сырой текст Postgres наружу не отдаём (L6): ключ словаря с объяснением.
+    console.error("[createVehicle]", error.message);
+    return { ok: false, error: explainDbError(error) };
   }
   // Марка и модель, заведённые руками, тоже пополняют общий справочник —
   // подсказки в шаблоне импорта растут от любого способа ввода.
@@ -258,7 +286,8 @@ export async function createVehicle(
     });
     if (pointError) {
       await trackAction(session, "createVehicle", errorResult("odometer_point"));
-      return { ok: false, id: data.id, error: pointError };
+      console.error("[createVehicle] odometer point:", pointError);
+      return { ok: false, id: data.id, error: pointError === "odoBadReading" ? pointError : "errSaveFailed" };
     }
   }
   await trackAction(session, "createVehicle", "ok");
@@ -301,6 +330,10 @@ export async function updateVehicle(
   delete cols.tour_id;
   delete cols.gls_tour_number;
   delete cols.assigned_employee_id;
+  // Статус из формы не пишем (находка M5, 27.09): голая правка колонки проходила мимо
+  // журнала `vehicle_status_events`, и история машины не знала, кто и когда вывел её
+  // из работы. Статус меняется только через «⋯ → Изменить статус» (setVehicleStatus).
+  delete cols.status;
   // Пробег колонкой отсюда больше не пишется: `current_odometer` — производная
   // от журнала (триггер 157). Голая правка колонки была невидима истории машины,
   // обходу одометра и расчёту расхода, а первое же аннулирование чужой точки
@@ -316,7 +349,12 @@ export async function updateVehicle(
     .eq("id", id)
     .eq("organization_id", session.organization!.id)
     .maybeSingle();
+  if (!before) return { ok: false, error: "notFound" };
   if (needsOdometerPoint(input.current_odometer, (before?.current_odometer as number | undefined) ?? null)) {
+    // Правка вниз — не новая точка (триггер счётчик не опустит), а аннулирование
+    // ошибочной на карточке обхода; форма покажет туда ссылку.
+    const refusal = odometerRefusal(input.current_odometer, (before.current_odometer as number | null) ?? null);
+    if (refusal) return { ok: false, error: refusal };
     const pointError = await insertOdometerPoint(supabase, {
       orgId: session.organization!.id,
       vehicleId: id,
@@ -324,16 +362,25 @@ export async function updateVehicle(
       recordedBy: session.userId,
       source: "manual",
     });
-    if (pointError) return { ok: false, error: pointError };
+    if (pointError) {
+      console.error("[updateVehicle] odometer point:", pointError);
+      return { ok: false, error: pointError === "odoBadReading" ? pointError : "errSaveFailed" };
+    }
   }
 
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("vehicles")
     .update({ ...cols, ...tourCols, ...geoPatch })
     .eq("id", id)
-    .eq("organization_id", session.organization!.id);
+    .eq("organization_id", session.organization!.id)
+    .select("id");
 
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    console.error("[updateVehicle]", error.message);
+    return { ok: false, error: explainDbError(error) };
+  }
+  // Ноль строк без ошибки — отказ политики, а не «сохранено».
+  if (!saved?.length) return { ok: false, error: "errNoRightsHere" };
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${id}`);
   return { ok: true, id };
@@ -352,6 +399,8 @@ export async function recordOdometer(
   // 157 по живым точкам, и только вверх. Ручная правка спорила с ним — вводом
   // за прошлый месяц она тянула пробег назад, и `km_until_service` вместе с
   // напоминанием о ТО прыгали без видимой причины.
+  const refusal = odometerRefusal(odometer, await currentOdometerOf(supabase, orgId, vehicleId));
+  if (refusal) throw new ActionError(refusal);
   const pointError = await insertOdometerPoint(supabase, {
     orgId,
     vehicleId,
@@ -360,7 +409,8 @@ export async function recordOdometer(
     source: "manual",
     comment,
   });
-  if (pointError) throw new Error(pointError);
+  // Сырой текст базы наружу не отдаём: код словаря или общий отказ сохранения.
+  if (pointError) throw new ActionError(pointError === "odoBadReading" ? pointError : "errSaveFailed");
 
   await trackAction(session, "recordOdometer", "ok");
   revalidatePath("/fleet");
@@ -394,7 +444,7 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
     .update({ status: input.status })
     .eq("id", input.vehicleId)
     .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
 
   const { error: eventError } = await supabase.from("vehicle_status_events").insert({
     organization_id: orgId,
@@ -405,7 +455,15 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
     actor_id: session.userId,
     comment,
   });
-  if (eventError) throw new Error(eventError.message);
+  if (eventError) throw new ActionError(explainDbError(eventError));
+
+  // Правило «заправка, когда машина не на ходу» (A7) читает статусы: после смены статуса
+  // находки текущей и прошлой половины пересчитываются — и в соседних локациях компании,
+  // если выписка с заправками этой машины лежит там (находка 28.09, стык 201 × автопарк).
+  if (previous !== input.status) {
+    const tz = session.organization!.timezone;
+    await recomputeFindingsQuietly(orgId, tz, "fleet: status", { halves: currentAndPreviousHalves(todayIn(tz)) });
+  }
 
   await trackAction(session, "setVehicleStatus", "ok");
   revalidatePath("/fleet");
@@ -414,24 +472,78 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
 }
 
 // Вернуть выведенную машину обратно в парк (из архива).
-export async function restoreVehicle(vehicleId: string) {
-  const session = await requireFleetAccess();
+//
+// Водитель (находка H2, 27.09). Если на архивной машине осталось имя водителя
+// (замена не подтверждена, либо машина архивирована до 27.09), просто снять флаг
+// архива было нельзя: человек, уже ездящий на другой машине, ронял возврат уникальным
+// индексом 025, а свободный молча возвращался за руль без строки в журнале
+// закреплений. Теперь решение — `restoreDriverDecision`: свободного и работающего
+// возвращаем С открытием строки журнала, остальных снимаем.
+export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireFleetAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Forbidden" };
+  }
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { error } = await supabase
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, is_archived, assigned_employee_id")
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!vehicle) return { ok: false, error: "notFound" };
+  if (!vehicle.is_archived) return { ok: true };
+
+  const driverId = (vehicle.assigned_employee_id as string | null) ?? null;
+  let decision: "none" | "keep" | "clear" = "none";
+  if (driverId) {
+    const [{ data: employee }, busyFleet] = await Promise.all([
+      supabase.from("employees").select("is_active").eq("id", driverId).eq("organization_id", orgId).maybeSingle(),
+      findDriverConflict(supabase, orgId, driverId, vehicleId),
+    ]);
+    decision = restoreDriverDecision({
+      driverId,
+      driverActive: Boolean(employee?.is_active),
+      driverBusyElsewhere: busyFleet != null,
+    });
+  }
+
+  const { data: restored, error } = await supabase
     .from("vehicles")
     .update({
       is_archived: false,
       archived_at: null,
       status: "at_base",
       replacement_suggested_vehicle_id: null,
+      ...(decision === "clear" ? { assigned_employee_id: null } : {}),
     })
     .eq("id", vehicleId)
-    .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+    .eq("organization_id", orgId)
+    .eq("is_archived", true)
+    .select("id");
+  if (error) {
+    console.error("[restoreVehicle]", error.message);
+    return { ok: false, error: explainDbError(error) };
+  }
+  if (!restored?.length) return { ok: false, error: "errNoRightsHere" };
 
-  await supabase.from("vehicle_status_events").insert({
+  // Водитель вернулся на машину — журнал обязан это знать, иначе «кто был за рулём
+  // в дату X» молчал бы до следующей передачи.
+  if (decision === "keep" && driverId) {
+    try {
+      await syncVehicleAssignment(supabase, orgId, vehicleId, driverId, session.userId, {
+        tz: session.organization!.timezone,
+      });
+    } catch (e) {
+      return { ok: false, error: e instanceof ActionError ? e.digest : "errVehicleHistory" };
+    }
+  }
+
+  const { error: eventError } = await supabase.from("vehicle_status_events").insert({
     organization_id: orgId,
     vehicle_id: vehicleId,
     previous_status: null,
@@ -440,9 +552,12 @@ export async function restoreVehicle(vehicleId: string) {
     actor_id: session.userId,
     comment: "",
   });
+  if (eventError) console.error("[restoreVehicle] status event:", eventError.message);
 
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
+  if (driverId) revalidatePath(`/employees/${driverId}`);
+  return { ok: true };
 }
 
 // Безвозвратное удаление машины ИЗ АРХИВА. Только админ организации; активную
@@ -494,7 +609,7 @@ export async function deleteVehiclePermanently(
     if (blocked && /accidents_vehicle_id_fkey/i.test(`${error.message} ${error.details ?? ""}`)) {
       return { ok: false, error: "vehicleHasAccidents" };
     }
-    return { ok: false, error: blocked ? "vehicleHasSignedDocs" : error.message };
+    return { ok: false, error: blocked ? "vehicleHasSignedDocs" : explainDbError(error) };
   }
 
   revalidatePath("/fleet");
@@ -527,6 +642,9 @@ export async function archiveVehicle(vehicleId: string) {
       archived_at: new Date().toISOString(),
       status: "out_of_service",
       replacement_suggested_vehicle_id: replacementId,
+      // Без предложенной замены водитель снимается и с колонки, как и в журнале ниже
+      // (H2, 27.09). С заменой имя остаётся «ожидает пересадки» — см. archive-rules.ts.
+      ...(keepDriverOnArchive(replacementId as string | null) ? {} : { assigned_employee_id: null }),
     })
     .eq("id", vehicleId)
     .eq("organization_id", orgId);
@@ -560,8 +678,9 @@ export async function archiveVehicle(vehicleId: string) {
       organization_id: orgId,
       vehicle_id: vehicleId,
       kind: "replacement_suggested",
-      title: `Replacement suggested for ${vehicle.fleet_number}`,
-      body: "A replacement vehicle is available. Confirm to assign the driver.",
+      // Язык того, кто вывел машину, а не английская строка на всех локалях (L7).
+      title: `${t(resolveLocale(session.profile?.locale), "replacementSuggested")} · № ${vehicle.fleet_number}`,
+      body: t(resolveLocale(session.profile?.locale), "replacementHint"),
     });
   }
 
@@ -622,13 +741,14 @@ export async function reportBreakdown(input: {
     vehicle_id: input.vehicleId,
     occurred_on: todayIn(session.organization!.timezone),
     severity: "major",
+    // Описание по умолчанию — словами языка того, кто сообщил (L7): склейка
+    // «Поломка / Breakdown» читалась одинаково чужой на всех шести локалях.
     description:
       input.comment?.trim() ||
-      (reason === "accident"
-        ? "ДТП / Accident"
-        : reason === "scheduled"
-          ? "Плановый ремонт / Scheduled"
-          : "Поломка / Breakdown"),
+      t(
+        resolveLocale(session.profile?.locale),
+        reason === "accident" ? "reasonAccident" : reason === "scheduled" ? "reasonScheduled" : "reasonBreakdown",
+      ),
     is_external: false,
     service_name: "",
     under_warranty: false,

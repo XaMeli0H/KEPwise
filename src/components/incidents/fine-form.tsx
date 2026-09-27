@@ -21,6 +21,8 @@ import { FINE_KIND_KEY, FINE_KINDS } from "@/lib/incidents/fine-labels";
 import { localToday } from "@/lib/i18n/local-date";
 import { DriverSuggestion, type PersonOption } from "@/components/incidents/driver-suggestion";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { DirectFileInput, useDirectFile } from "@/components/ui/direct-upload-form";
+import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { Input, Label, Select } from "@/components/ui/input";
 import type { FineKind } from "@/types/database";
 
@@ -47,10 +49,13 @@ export interface FineFormValues {
 }
 
 export function FineForm({
+  orgId,
   vehicles,
   people,
   fine,
 }: {
+  /** Организация — первый сегмент папки скана в бакете; нужна только при заведении. */
+  orgId?: string;
   vehicles: VehicleOption[];
   people: PersonOption[];
   /** Задан — форма правит этот штраф, иначе заводит новый. */
@@ -67,6 +72,7 @@ export function FineForm({
   // любым, и перезатирать введённое значит спорить с бумагой.
   const touched = useRef(Boolean(fine?.hearing_due_on));
   const [error, setError] = useState<string | null>(null);
+  const scanPicker = useDirectFile("image_or_pdf", "scan");
 
   useEffect(() => {
     if (!isHearing || touched.current) return;
@@ -81,10 +87,10 @@ export function FineForm({
     <form
       action={async (formData: FormData) => {
         setError(null);
-        // Скан не отправляем вместе с записью: лимит тела server action — 2 МБ,
-        // и тяжёлый снимок уронил бы заведение штрафа целиком.
-        const scan = formData.get("scan");
-        formData.delete("scan");
+        // Скан не отправляем вместе с записью: лимит тела server action — 2 МБ.
+        // Сначала штраф, потом браузер кладёт скан прямо в папку штрафа в бакете
+        // и отдаёт действию только путь (`uploadThenSave`).
+        const scan = scanPicker.file();
         try {
           if (fine) {
             await updateFine(fine.id, formData);
@@ -92,11 +98,20 @@ export function FineForm({
             return;
           }
           const id = await createFine(formData);
-          if (scan instanceof File && scan.size > 0) {
-            const fd = new FormData();
-            fd.set("file", scan);
+          if (scan && orgId) {
             try {
-              await addFineFile(id, fd);
+              await uploadThenSave({
+                file: scan,
+                folder: `${orgId}/incidents/fines/${id}/`,
+                target: "fine_file",
+                entityId: id,
+                save: async (uploaded) => {
+                  const fd = new FormData();
+                  fd.set("file_path", uploaded?.path ?? "");
+                  fd.set("file_name", uploaded?.name ?? "");
+                  await addFineFile(id, fd);
+                },
+              });
             } catch {
               // Штраф уже заведён — молчать нельзя, но и терять запись из-за
               // скана тоже: карточка скажет, что снимок не прикрепился.
@@ -249,17 +264,8 @@ export function FineForm({
         <Input id="note" name="note" defaultValue={val(fine?.note)} />
       </div>
 
-      {!fine && (
-        <div>
-          <Label htmlFor="scan">{t("fineScan")}</Label>
-          <input
-            id="scan"
-            name="scan"
-            type="file"
-            accept="image/*,application/pdf"
-            className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-          />
-        </div>
+      {!fine && orgId && (
+        <DirectFileInput id="scan" label={t("fineScan")} hint={t("docScanHint")} picker={scanPicker} />
       )}
 
       {error && (

@@ -1,7 +1,8 @@
 "use client";
 
 import { DepotSwitcher } from "@/components/layout/depot-switcher";
-import { CompanySheet } from "@/components/layout/company-switcher";
+import { PlaceSheet } from "@/components/layout/place-switcher";
+import { placeSwitchOptions } from "@/lib/auth/place-switch";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -68,6 +69,7 @@ export function AppShell({
   bell = null,
   depots = [],
   companyName = null,
+  companyId = null,
   companies = [],
 }: {
   children: React.ReactNode;
@@ -92,6 +94,8 @@ export function AppShell({
   depots?: DepotInfo[];
   /** Название компании над переключателем локаций (в «Инструментах»). */
   companyName?: string | null;
+  /** Компания активной локации — отмечается текущей в панели шапки. */
+  companyId?: string | null;
   /** Фирмы человека (23.09): две и больше — название в шапке становится кнопкой. */
   companies?: { id: string; name: string }[];
 }) {
@@ -222,10 +226,18 @@ export function AppShell({
   // с одной подпись «Основная» ничего не говорит). В кабинете без компании — нет.
   const activeDepot = depots.find((d) => d.id === activeOrgId) ?? null;
   const headerCompany = cabinetOnly ? null : companyName;
-  // Переключение фирм — по названию в шапке (просьба владельца 23.09): там
-  // человек и так смотрит, где он сейчас.
-  const canSwitchCompany = Boolean(headerCompany) && companies.length > 1;
-  const [companyOpen, setCompanyOpen] = useState(false);
+  // Смена фирмы (23.09) и локации (27.09) — по названию в шапке: там человек
+  // и так смотрит, где он сейчас. Фирмы и локации — каждые при двух и больше;
+  // правила в placeSwitchOptions.
+  const placeShow = placeSwitchOptions({ cabinetOnly, observerMode, companyName: headerCompany, activeOrgId, companies, depots });
+  const canSwitchPlace = placeShow.companies || placeShow.depots;
+  const [placeOpen, setPlaceOpen] = useState(false);
+  // Смена прошла — активная организация другая: панель закрывается сама.
+  const [placeFor, setPlaceFor] = useState(activeOrgId);
+  if (placeFor !== activeOrgId) {
+    setPlaceFor(activeOrgId);
+    setPlaceOpen(false);
+  }
   const headerLocation = depots.length > 1 && activeDepot ? depotLabel(activeDepot, t("depotHead")) : null;
 
   const tabBase =
@@ -235,6 +247,9 @@ export function AppShell({
 
   return (
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background">
+      {/* На карте KEPgeo шапки нет: весь экран под карту (просьба владельца 27.09).
+          Фирма/локация и колокольчик доступны на любой другой вкладке. */}
+      {!fullBleed && (
       <header className="app-header z-10 shrink-0 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
         {/* С компанией шапка — сетка из трёх колонок с РАВНЫМИ краями
             (minmax(0,1fr)): середина стоит по центру экрана, а не по центру
@@ -282,23 +297,38 @@ export function AppShell({
           {headerCompany && (
             <div className="min-w-0 text-center">
               {/* Название всегда целиком: по месту — крупнее, где тесно — мельче и в две строки, а не обрезается (решение 13.09). */}
-              {canSwitchCompany ? (
+              {canSwitchPlace ? (
                 <button
                   type="button"
-                  onClick={() => setCompanyOpen(true)}
-                  aria-label={t("companySwitch")}
-                  className="w-full rounded-lg px-1 hover:bg-muted"
+                  onClick={() => setPlaceOpen(true)}
+                  aria-label={
+                    placeShow.companies && placeShow.depots
+                      ? t("placeSwitch")
+                      : placeShow.companies
+                        ? t("companySwitch")
+                        : t("depotSwitch")
+                  }
+                  aria-haspopup="dialog"
+                  aria-expanded={placeOpen}
+                  className="w-full rounded-lg px-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+                  {/* Локация — внутри кнопки: по ней тоже тянутся, когда хотят
+                      сменить. Разметка та же, что без кнопки, — шапка не прыгает. */}
+                  {headerLocation && (
+                    <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">{headerLocation}</span>
+                  )}
                   {/* Стрелка снизу — единственный знак, что название нажимается;
                       без неё кнопку не находят. */}
-                  <span className="ml-1 text-[10px] text-muted-foreground">▾</span>
+                  <span aria-hidden="true" className="ml-1 text-[10px] text-muted-foreground">▾</span>
                 </button>
               ) : (
-                <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
-              )}
-              {headerLocation && (
-                <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{headerLocation}</p>
+                <>
+                  <FitText text={headerCompany} max={17} min={11} className="font-semibold leading-tight text-foreground" />
+                  {headerLocation && (
+                    <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{headerLocation}</p>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -307,16 +337,23 @@ export function AppShell({
           <div className={headerCompany ? "flex justify-end" : "contents"}>{bell}</div>
         </div>
       </header>
+      )}
 
-      <CompanySheet
+      <PlaceSheet
+        open={placeOpen}
+        onClose={() => setPlaceOpen(false)}
+        show={placeShow}
         companies={companies}
+        depots={depots}
         activeId={activeOrgId}
-        open={companyOpen}
-        onClose={() => setCompanyOpen(false)}
+        companyId={companyId}
+        companyName={companyName}
+        pathname={pathname}
       />
 
-      {/* Переключатель локаций — только в «Инструментах» (просьба владельца 13.09). */}
-      {pathname === "/tools" && activeOrgId && depots.length > 1 && (
+      {/* Переключатель локаций в «Инструментах» (13.09) остаётся; с 27.09 то же
+          самое — по названию компании в шапке. */}
+      {pathname === "/tools" && !observerMode && activeOrgId && depots.length > 1 && (
         <div className="shrink-0 px-4 pt-3">
           <DepotSwitcher depots={depots} activeId={activeOrgId} companyName={companyName} />
         </div>
@@ -414,6 +451,8 @@ export function AppShell({
         // прокручивается её шторка. Обёртка вкладки на ней — absolute inset-0:
         // h-full у ребёнка flex-1 без явной высоты main схлопывается в ноль.
         className={`relative flex-1 overscroll-contain ${fullBleed ? "overflow-hidden" : "overflow-y-auto px-4 pt-4 pb-20"}`}
+        // Без шапки верх карты сам отступает от «чёлки» и часов телефона.
+        style={fullBleed ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
       >
         {switching && (
           <div className="tab-switch-overlay absolute inset-0 z-20 flex items-center justify-center bg-background" aria-hidden="true">

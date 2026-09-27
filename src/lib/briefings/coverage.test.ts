@@ -32,12 +32,16 @@ const signed = (
   ...over,
 });
 
-/** Все четыре обязательные темы одним днём — «у человека всё подписано». */
+/**
+ * Все обязательные темы одним днём — «у человека всё подписано»: четыре общие и
+ * тема 8 (у не-водителя её подпись просто не нужна — клетка `n_a`).
+ */
 const allFour = (employee_id: string, date: string): CoverageCandidate[] => [
   signed(employee_id, "gesamtunterweisung", date),
   signed(employee_id, "datenschutz", date),
   signed(employee_id, "gleichbehandlung", date),
   signed(employee_id, "ausweispflicht", date),
+  signed(employee_id, "fahrer_jahresunterweisung", date),
 ];
 
 const cell = (map: ReturnType<typeof coverageMap>, employeeId: string, category: BriefingCategory) =>
@@ -53,14 +57,15 @@ describe("coverageMap", () => {
       "datenschutz",
       "gleichbehandlung",
       "ausweispflicht",
+      "fahrer_jahresunterweisung",
     ]);
     expect(map.totals.every((t) => t.ok + t.due_soon + t.overdue + t.never === 0)).toBe(true);
   });
 
-  it("у кого всё подписано — четыре зелёные клетки, дата последней и срок только у годовой", () => {
+  it("у кого всё подписано — зелёные клетки, дата последней и срок только у годовой", () => {
     const map = coverageMap([employee()], allFour("e1", "2026-06-01"), today);
     const row = map.rows[0];
-    expect(row.cells.map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok"]);
+    expect(row.cells.map((c) => c.status)).toEqual(["ok", "ok", "ok", "ok", "ok"]);
     expect(row.worst).toBe("ok");
     expect(cell(map, "e1", "gesamtunterweisung").lastOn).toBe("2026-06-01");
     // Годовая тема истекает через год; разовая срока не имеет вовсе — подписал
@@ -70,13 +75,58 @@ describe("coverageMap", () => {
     expect(map.totals.every((t) => t.ok === 1)).toBe(true);
   });
 
-  it("ни разу не инструктированный — четыре «никогда», без выдуманного срока", () => {
-    const map = coverageMap([employee()], [], today);
+  it("ни разу не инструктированный офисный — четыре «никогда» без выдуманного срока, тема 8 не положена", () => {
+    const map = coverageMap([employee({ job_role: "office" })], [], today);
     const row = map.rows[0];
-    expect(row.cells.map((c) => c.status)).toEqual(["never", "never", "never", "never"]);
+    expect(row.cells.map((c) => c.status)).toEqual(["never", "never", "never", "never", "n_a"]);
     expect(row.cells.every((c) => c.lastOn === null && c.nextDueOn === null)).toBe(true);
     expect(row.worst).toBe("never");
-    expect(map.totals.every((t) => t.never === 1)).toBe(true);
+    // `n_a` в итоги не идёт: по теме 8 у фирмы из одного офисного — ноль людей.
+    const topic8 = map.totals.find((t) => t.category === "fahrer_jahresunterweisung")!;
+    expect(topic8.ok + topic8.due_soon + topic8.overdue + topic8.never).toBe(0);
+    expect(map.totals.filter((t) => t.category !== "fahrer_jahresunterweisung").every((t) => t.never === 1)).toBe(
+      true,
+    );
+  });
+
+  it("водитель без темы 8 до 31.12.2026 — жёлтая клетка со сроком, а не красная", () => {
+    const map = coverageMap([employee()], [], today);
+    const c = cell(map, "e1", "fahrer_jahresunterweisung");
+    expect(c.status).toBe("due_soon");
+    expect(c.lastOn).toBeNull();
+    expect(c.nextDueOn).toBe("2026-12-31");
+    expect(map.totals.find((t) => t.category === "fahrer_jahresunterweisung")!.due_soon).toBe(1);
+  });
+
+  it("худшее по строке не учитывает n_a: у офисного со всем подписанным — «в порядке»", () => {
+    const map = coverageMap([employee({ job_role: "office" })], allFour("e1", "2026-06-01"), today);
+    expect(cell(map, "e1", "fahrer_jahresunterweisung").status).toBe("n_a");
+    expect(map.rows[0].worst).toBe("ok");
+  });
+
+  it("сменил должность офис → водитель: Gesamt по офисному бланку не засчитан (ответ владельца 28.09, п. 6)", () => {
+    const map = coverageMap(
+      [employee()],
+      [signed("e1", "gesamtunterweisung", "2026-06-01", { variant: "office" })],
+      today,
+    );
+    // DT3: не «никогда» — годовой долг «Подписан другой бланк — провести по
+    // своему»; проводят общей ведомостью, не приёмом.
+    expect(cell(map, "e1", "gesamtunterweisung")).toMatchObject({
+      status: "overdue",
+      otherForm: true,
+      lastOn: "2026-06-01",
+      action: "run",
+    });
+    // Подпись под водительским бланком — засчитана; неизвестный бланк — тоже.
+    const ok = coverageMap(
+      [employee()],
+      [signed("e1", "gesamtunterweisung", "2026-06-01", { variant: "driver" })],
+      today,
+    );
+    expect(cell(ok, "e1", "gesamtunterweisung").status).toBe("ok");
+    const legacy = coverageMap([employee()], [signed("e1", "gesamtunterweisung", "2026-06-01")], today);
+    expect(cell(legacy, "e1", "gesamtunterweisung").status).toBe("ok");
   });
 
   it("действие по клетке: годовую проводят, разовые оформляют при приёме", () => {
@@ -170,7 +220,9 @@ describe("coverageMap", () => {
       today,
     );
     expect(map.rows.map((r) => r.employeeId)).toEqual(["e1"]);
-    expect(map.totals.every((t) => t.never === 1)).toBe(true);
+    expect(map.totals.filter((t) => t.category !== "fahrer_jahresunterweisung").every((t) => t.never === 1)).toBe(
+      true,
+    );
   });
 
   it("стажёр без контракта считается работающим: инструктируют того, кто работает", () => {

@@ -1,9 +1,8 @@
 // src/components/fleet/vehicle-documents-section.tsx
-import { redirect } from "next/navigation";
 import { addVehicleDocument, updateVehicleDocument, deleteVehicleDocument } from "@/lib/actions/vehicle-documents";
 import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
-import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
+import { DirectUploadForm } from "@/components/ui/direct-upload-form";
 import { VehicleDocTypeFields } from "./doc-type-fields";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
@@ -48,6 +47,7 @@ const STATUS_BADGE: Record<DocumentStatus, string> = {
 
 
 export function VehicleDocumentsSection({
+  orgId,
   vehicleId,
   documents,
   fileUrls = {},
@@ -58,6 +58,8 @@ export function VehicleDocumentsSection({
   showAdd = true,
   canEdit = true,
 }: {
+  /** Организация — первый сегмент папки скана в бакете (прямая загрузка). */
+  orgId: string;
   vehicleId: string;
   documents: VehicleDocument[];
   /** Подписанные (signed) URL по file_path — для просмотра/скачивания скана. */
@@ -70,10 +72,13 @@ export function VehicleDocumentsSection({
   showAdd?: boolean;
   canEdit?: boolean;
 }) {
+  // Скан браузер кладёт в бакет сам (DirectUploadForm): сюда приходит только
+  // путь `file_path` — у server action лимит тела 2 МБ, а фото и PDF тяжелее.
+  const folder = `${orgId}/${vehicleId}/`;
+
   async function addDoc(formData: FormData) {
     "use server";
     const field = (key: string) => String(formData.get(key) ?? "").trim() || null;
-    const file = formData.get("file");
     const docType = String(formData.get("doc_type"));
     await addVehicleDocument({
       vehicle_id: vehicleId,
@@ -82,9 +87,8 @@ export function VehicleDocumentsSection({
       number: field("number"),
       issued_on: field("issued_on"),
       expires_on: field("expires_on"),
-      file: file instanceof File ? file : null,
+      file_path: field("file_path"),
     });
-    if (returnTo) redirect(returnTo);
   }
 
   const byType = new Map<VehicleDocumentType, VehicleDocument[]>();
@@ -140,11 +144,10 @@ export function VehicleDocumentsSection({
             editLabel={t(locale, "edit")}
             edit={canEdit ? (
           <div className="space-y-3">
-            <form
+            <DirectUploadForm
               action={async (formData: FormData) => {
                 "use server";
                 const field = (k: string) => String(formData.get(k) ?? "").trim() || null;
-                const file = formData.get("file");
                 const docType = String(formData.get("doc_type"));
                 await updateVehicleDocument({
                   id: doc.id,
@@ -154,9 +157,18 @@ export function VehicleDocumentsSection({
                   number: field("number"),
                   issued_on: field("issued_on"),
                   expires_on: field("expires_on"),
-                  file: file instanceof File ? file : null,
+                  file_path: field("file_path"),
                 });
               }}
+              folder={folder}
+              target="vehicle_document"
+              entityId={vehicleId}
+              fileId={`file-${doc.id}`}
+              fileLabel={t(locale, "docScanLabel")}
+              fileHint={scanUrl ? t(locale, "docScanReplaceHint") : t(locale, "docScanHint")}
+              submitLabel={t(locale, "save")}
+              submitVariant="secondary"
+              resetOnSuccess={false}
               className="space-y-2"
             >
               <VehicleDocTypeFields
@@ -173,21 +185,7 @@ export function VehicleDocumentsSection({
                   <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
                 </div>
               </div>
-              <div>
-                <Label htmlFor={`file-${doc.id}`}>{t(locale, "docScanLabel")}</Label>
-                <input
-                  id={`file-${doc.id}`}
-                  name="file"
-                  type="file"
-                  accept="image/*,application/pdf"
-                  className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-                />
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {scanUrl ? t(locale, "docScanReplaceHint") : t(locale, "docScanHint")}
-                </p>
-              </div>
-              <SubmitButton variant="secondary" className="w-full">{t(locale, "save")}</SubmitButton>
-            </form>
+            </DirectUploadForm>
             <DocumentDeleteButton
               onDelete={async () => {
                 "use server";
@@ -231,7 +229,18 @@ export function VehicleDocumentsSection({
       )}
 
       {showAdd && canEdit && (
-        <form action={addDoc} className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}>
+        <DirectUploadForm
+          action={addDoc}
+          folder={folder}
+          target="vehicle_document"
+          entityId={vehicleId}
+          fileId="file"
+          fileLabel={t(locale, "docScanLabel")}
+          fileHint={t(locale, "docScanHint")}
+          submitLabel={t(locale, "save")}
+          successHref={returnTo}
+          className={`space-y-3 ${showList ? "mt-4 border-t border-border pt-4" : ""}`}
+        >
           {showList && (
             <p className="text-xs font-semibold text-muted-foreground">{t(locale, "addDocument")}</p>
           )}
@@ -247,21 +256,7 @@ export function VehicleDocumentsSection({
               <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docExpiryHint")}</p>
             </div>
           </div>
-          <div>
-            <Label htmlFor="file">{t(locale, "docScanLabel")}</Label>
-            <input
-              id="file"
-              name="file"
-              type="file"
-              accept="image/*,application/pdf"
-              className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-            />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "docScanHint")}</p>
-          </div>
-          <SubmitButton className="w-full">
-            {t(locale, "save")}
-          </SubmitButton>
-        </form>
+        </DirectUploadForm>
       )}
     </section>
   );

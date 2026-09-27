@@ -65,6 +65,8 @@ const {
   annulBriefing,
   deleteDraftBriefing,
   recomposeParticipants,
+  removePendingParticipant,
+  attachPaperSheet,
   listBriefings,
   getBriefing,
   getRoundList,
@@ -93,6 +95,12 @@ describe("отказ без права compliance не трогает данны
       () => annulBriefing({ briefingId: "b1", reason: "ошибка" }),
       () => deleteDraftBriefing({ briefingId: "b1" }),
       () => recomposeParticipants({ briefingId: "b1" }),
+      () => removePendingParticipant({ briefingId: "b1", participantId: "p1" }),
+      () => attachPaperSheet({ briefingId: "b1", path: "org-1/briefing/b1/sheet/x.pdf", participantIds: ["p1"] }),
+      () => createBriefing({
+        category: "datenschutz", title: "t", briefing_date: "2026-09-16", instructor_name: "i",
+        job_roles: [], participant_mode: "people", employee_ids: ["e1"],
+      }),
     ];
     for (const call of writeCalls) {
       await expect(call()).rejects.toMatchObject({ digest: "Forbidden" });

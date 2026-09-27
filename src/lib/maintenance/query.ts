@@ -31,10 +31,15 @@ export type VehicleOption = {
   warranty_dealer_name: string | null;
 };
 
+/** Сколько id ремонтов кладём в один `in(...)`: длинный список упирается в длину URL. */
+const REPAIR_ID_CHUNK = 150;
+
 export async function getRepairs(
   orgId: string,
   range?: DateRange | null,
   db?: ReportDb,
+  /** Только одна машина: карточка авто не должна читать ремонты всей фирмы (M3/M9, 27.09). */
+  vehicleId?: string,
 ): Promise<RepairListItem[]> {
   const supabase = db ?? (await createClient());
   const { data: repairs } = await readAll((from, to) => {
@@ -43,29 +48,50 @@ export async function getRepairs(
       .select("*")
       .eq("organization_id", orgId)
       .order("occurred_on", { ascending: false })
+      .order("id")
       .range(from, to);
+    if (vehicleId) query = query.eq("vehicle_id", vehicleId);
     if (range) query = query.gte("occurred_on", range.from).lte("occurred_on", range.to);
     return query;
   });
+  const repairIds = ((repairs ?? []) as { id: string }[]).map((r) => r.id);
+  const chunks: string[][] = [];
+  for (let i = 0; i < repairIds.length; i += REPAIR_ID_CHUNK) chunks.push(repairIds.slice(i, i + REPAIR_ID_CHUNK));
   // Запчасти и машины — растущие таблицы: страницами, иначе за тысячей строк сумма
   // запчастей и номер машины молча пропадали бы из списка ремонтов.
-  const [{ data: parts }, { data: vehicles }] = await Promise.all([
-    readAll((from, to) =>
-      supabase
-        .from("repair_parts")
-        .select("repair_id, cost")
-        .eq("organization_id", orgId)
-        .order("id")
-        .range(from, to),
-    ),
-    readAll((from, to) =>
-      supabase
+  const [parts, { data: vehicles }] = await Promise.all([
+    vehicleId
+      ? Promise.all(
+          chunks.map((ids) =>
+            readAll((from, to) =>
+              supabase
+                .from("repair_parts")
+                .select("repair_id, cost")
+                .eq("organization_id", orgId)
+                .in("repair_id", ids)
+                .order("id")
+                .range(from, to),
+            ).then((r) => (r.data ?? []) as { repair_id: string; cost: number }[]),
+          ),
+        ).then((all) => all.flat())
+      : readAll((from, to) =>
+          supabase
+            .from("repair_parts")
+            .select("repair_id, cost")
+            .eq("organization_id", orgId)
+            .order("id")
+            .range(from, to),
+        ).then((r) => (r.data ?? []) as { repair_id: string; cost: number }[]),
+    readAll((from, to) => {
+      let q = supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, make, model, year")
         .eq("organization_id", orgId)
         .order("id")
-        .range(from, to),
-    ),
+        .range(from, to);
+      if (vehicleId) q = q.eq("id", vehicleId);
+      return q;
+    }),
   ]);
 
   const vMap = new Map((vehicles ?? []).map((v) => [v.id, v]));
@@ -246,7 +272,6 @@ export async function getVehicleRepairs(
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!vehicle) return null;
-  const all = await getRepairs(orgId, range);
-  const rows = all.filter((r) => r.vehicle_id === vehicleId);
+  const rows = await getRepairs(orgId, range, undefined, vehicleId);
   return { vehicle, rows };
 }

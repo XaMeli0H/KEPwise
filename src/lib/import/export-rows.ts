@@ -13,6 +13,7 @@ import { formatLicenceCategories } from "@/lib/personnel/licence";
 import type { TemplateRows } from "./template-file";
 import type { TemplateSheetKey } from "./template-schema";
 import { splitFullName } from "./values";
+import { joinTourNumbers } from "./tour-list";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -68,9 +69,17 @@ export async function exportRows(
   const tours = needVehicles
     ? ((await supabase.from("tours").select("tour_number, assigned_employee_id").eq("organization_id", orgId)).data ?? [])
     : [];
-  const tourByEmployee = new Map(
-    tours.filter((t) => t.assigned_employee_id).map((t) => [t.assigned_employee_id!, t.tour_number]),
-  );
+  // У водителя туров бывает несколько — в файл уходят ВСЕ, одной ячейкой через
+  // запятую: разбор делит её обратно (splitTourNumbers). Раньше Map держал
+  // последний тур человека, и возврат файла терял остальные.
+  const toursOf = new Map<string, string[]>();
+  for (const tr of tours) {
+    if (!tr.assigned_employee_id) continue;
+    const list = toursOf.get(tr.assigned_employee_id) ?? [];
+    list.push(tr.tour_number);
+    toursOf.set(tr.assigned_employee_id, list);
+  }
+  const tourByEmployee = new Map([...toursOf].map(([id, list]) => [id, joinTourNumbers(list)]));
 
   if (wants("employees")) {
     // Закреплённая машина живёт в соседней таблице — подтягиваем, иначе

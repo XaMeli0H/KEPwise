@@ -52,10 +52,11 @@ export async function loadTourDays(
   to: string,
   today: string,
   week: VacationWeek = "mon_fri",
+  tz?: string | null,
 ): Promise<TourDay[]> {
   const days = planDays(from, to, week);
   if (!days.length) return [];
-  const { input } = await loadPeriod(supabase, orgId, days, today, { includeArchived: from <= today });
+  const { input } = await loadPeriod(supabase, orgId, days, today, { includeArchived: from <= today, tz });
   const board = buildBoard(input);
 
   const out: TourDay[] = [];

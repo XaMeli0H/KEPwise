@@ -7,7 +7,7 @@ import Link from "next/link";
 import { t, tFormat } from "@/lib/i18n/messages";
 import type { Locale } from "@/lib/i18n/messages";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
-import { daysUntilExpiry, limitProgress, limitTone, overspendPct } from "@/lib/cards/logic";
+import { daysUntilExpiry, limitProgress, limitTone } from "@/lib/cards/logic";
 import { FC_HEALTH_KEY, FC_HEALTH_TONE, TONE_PILL, TONE_RAIL } from "@/lib/cards/labels";
 import type { CardRow } from "@/lib/cards/query";
 import { CARD_FUEL_KEY, cardBadgeVisible } from "@/lib/cards/units";
@@ -29,8 +29,10 @@ export function CardLine({
   today: string;
 }) {
   const dim = card.status === "blocked" || card.status === "lost" || card.status === "archived";
-  const pct = overspendPct(card.actualConsumption, card.consumption_norm);
-  const over = pct != null && pct > 0;
+  // Вердикт посчитан слоем данных тем же порогом, что `/fuel` и аудит (решение 32):
+  // «+5 %» при допуске 15 % — не перерасход, и строку в красное не красим.
+  const pct = card.overspendPct;
+  const over = card.overspend;
   const days = daysUntilExpiry(card.valid_until, today);
   // AdBlue и карта не того рода топлива, что машина: цифр нет, полосу не рисуем.
   const limitPct = card.metricsApply ? limitProgress(card.spentInMonth, card.monthly_limit_liters) : null;
@@ -113,9 +115,9 @@ export function CardLine({
       {!dim && card.metricsApply && (
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span className="truncate text-xs text-muted-foreground">
-            {card.consumption_norm != null && card.actualConsumption != null
-              ? tFormat(locale, "fcNormOnly", {
-                  norm: formatNumber(card.consumption_norm, locale, 1),
+            {card.norm != null && card.actualConsumption != null
+              ? tFormat(locale, card.normSource === "vehicle" ? "fcNormVehicle" : "fcNormOnly", {
+                  norm: formatNumber(card.norm, locale, 1),
                   unit: t(locale, card.unit.per100),
                 })
               : t(locale, "fcNoNormData")}
@@ -123,7 +125,7 @@ export function CardLine({
           {pct != null && (
             <span
               className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
-                over ? TONE_PILL.danger : TONE_PILL.success
+                over ? TONE_PILL.danger : pct > 0 ? TONE_PILL.warning : TONE_PILL.success
               }`}
             >
               {over ? "+" : ""}

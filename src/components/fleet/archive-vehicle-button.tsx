@@ -11,8 +11,15 @@ import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-export function ArchiveVehicleButton({ vehicleId }: { vehicleId: string }) {
-  const { t } = useI18n();
+export function ArchiveVehicleButton({
+  vehicleId,
+  driverName = null,
+}: {
+  vehicleId: string;
+  /** Закреплённый водитель: подтверждение называет цену — он снимается (F-U2, 27.09). */
+  driverName?: string | null;
+}) {
+  const { t, tf } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
@@ -26,7 +33,12 @@ export function ArchiveVehicleButton({ vehicleId }: { vehicleId: string }) {
         loading={pending}
         disabled={pending}
         onClick={async () => {
-          if (!(await confirm(t("archiveVehicleConfirm")))) return;
+          // Цену называем до нажатия (F-U2): водитель снимается, и возврат машины в
+          // парк его не вернёт — закрепить снова можно только в карточке сотрудника.
+          const question = driverName
+            ? tf("archiveVehicleConfirmDriver", { name: driverName })
+            : t("archiveVehicleConfirm");
+          if (!(await confirm(question))) return;
           start(async () => {
             await archiveVehicle(vehicleId);
             router.refresh();

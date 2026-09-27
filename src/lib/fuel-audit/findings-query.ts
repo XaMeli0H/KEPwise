@@ -12,6 +12,7 @@
 //   • серверная — только выборки, `readAll` с `.order()`/`.range()`.
 // Экран НИЧЕГО не пишет (решение 26): здесь нет ни одной записи, пересчёт — по кнопке.
 import { createClient } from "@/lib/supabase/server";
+import { companyLabels } from "./company-labels";
 import { readAll } from "@/lib/supabase/paged";
 import { HOLIDAY_LABEL_KEY, type HolidayKey } from "@/lib/scheduling/holidays";
 import { parseAuditSettings, type AuditSettings, type RuleWeights } from "./audit-settings";
@@ -624,10 +625,20 @@ export async function getSubjectLabels(
   ]);
   failed("vehicles", vehicleRows.error);
   failed("cards", cardRows.error);
-  return {
+  const out: SubjectLabels = {
     vehicles: new Map((vehicleRows.data ?? []).map((v) => [v.id, { fleet_number: v.fleet_number, plate_number: v.plate_number }])),
     cards: new Map((cardRows.data ?? []).map((c) => [c.id, { card_number: c.card_number }])),
   };
+  // Машина и карта из ДРУГОЙ локации компании (201): выписка фирмы лежит здесь, а резолвер
+  // привязал строку к машине и карте депо — RLS их отсюда не отдаёт, и находка стояла бы
+  // без подписи. Дочитываем функцией компании только то, чего не хватило.
+  const rest = await companyLabels(supabase, orgId, {
+    vehicles: vehicles.filter((id) => !out.vehicles.has(id)),
+    cards: cards.filter((id) => !out.cards.has(id)),
+  });
+  for (const [id, v] of rest.vehicles) out.vehicles.set(id, { fleet_number: v.fleet_number, plate_number: v.plate_number });
+  for (const [id, c] of rest.cards) out.cards.set(id, { card_number: c.card_number });
+  return out;
 }
 
 /**

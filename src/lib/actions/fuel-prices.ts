@@ -222,6 +222,14 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     console.error("[fuel-prices] invoice before read:", oldErr.message);
     return { ok: false, error: "error" };
   }
+  // Итог из ЗАГРУЖЕННОГО счёта руками не правится (ночной аудит 27.09): upsert оставлял
+  // `source = 'invoice_pdf'` со старыми слагаемыми, и следующий пересчёт (второй счёт
+  // периода, откат одного из двух) молча возвращал сумму документа — правка пропадала
+  // без следа, а номера счетов «A, B» затирались введённым текстом.
+  if ((old as { source?: string | null } | null)?.source === "invoice_pdf") {
+    await trackAction(session, "saveFuelInvoice", errorResult("isDoc"));
+    return { ok: false, error: "fuelInvoiceSaveIsDoc" };
+  }
 
   const after = {
     period_from: input.periodFrom, period_to: input.periodTo,

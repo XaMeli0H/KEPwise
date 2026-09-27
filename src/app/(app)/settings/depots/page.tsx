@@ -23,17 +23,25 @@ export default async function DepotsPage() {
   const ids = session.depots.map((d) => d.id);
 
   // Счётчики — по RLS: админ компании член всех депо, поэтому видит их строки.
-  const [{ data: vehicles }, { data: employees }] = await Promise.all([
-    supabase.from("vehicles").select("organization_id").in("organization_id", ids).eq("is_archived", false),
-    supabase.from("employees").select("organization_id").in("organization_id", ids).is("archived_at", null),
-  ]);
-  const count = (rows: { organization_id: string }[] | null) => {
-    const m = new Map<string, number>();
-    for (const r of rows ?? []) m.set(r.organization_id, (m.get(r.organization_id) ?? 0) + 1);
-    return m;
-  };
-  const vCount = count(vehicles);
-  const eCount = count(employees);
+  // Счёт головой (`count: "exact", head: true`), а не строками: PostgREST отдаёт не
+  // больше 1000 строк, и у крупной фирмы счётчик упирался в потолок (OPS L20). Без
+  // права видеть машины/людей RLS вернул бы ноль — вместо вранья «0» показываем «—».
+  const seesVehicles = isAdmin(session) || hasModuleAccess(session, "fleet");
+  const seesEmployees = isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");
+  const counted = await Promise.all(
+    ids.map(async (id) => {
+      const [v, e] = await Promise.all([
+        seesVehicles
+          ? supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("organization_id", id).eq("is_archived", false)
+          : Promise.resolve({ count: null }),
+        seesEmployees
+          ? supabase.from("employees").select("id", { count: "exact", head: true }).eq("organization_id", id).is("archived_at", null)
+          : Promise.resolve({ count: null }),
+      ]);
+      return [id, { vehicles: v.count ?? null, employees: e.count ?? null }] as const;
+    }),
+  );
+  const counts = new Map(counted);
 
   return (
     <div>
@@ -52,8 +60,8 @@ export default async function DepotsPage() {
           canEdit={canEdit}
           depots={session.depots.map((d) => ({
             ...d,
-            vehicles: vCount.get(d.id) ?? 0,
-            employees: eCount.get(d.id) ?? 0,
+            vehicles: counts.get(d.id)?.vehicles ?? null,
+            employees: counts.get(d.id)?.employees ?? null,
           }))}
           activeId={session.organization.id}
         />

@@ -1,3 +1,4 @@
+import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { adminHost, adminUrl, hostRule, requestHost } from "@/lib/auth/admin-host";
@@ -21,9 +22,11 @@ import { AiModelsSection } from "@/components/platform/ai-models-section";
 import { ReportsSection } from "@/components/platform/reports-section";
 import { BriefingTemplatesSection } from "@/components/platform/briefing-templates-section";
 import { CouponsSection } from "@/components/platform/coupons-section";
+import { TwoFaResetSection } from "@/components/platform/two-fa-reset-section";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { markFeedbackHandled, listBriefingTemplates } from "@/lib/actions/platform";
 import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
+import { companySupportState } from "@/lib/platform/support-request";
 
 // Коды действий журнала доступа → человекочитаемые ключи.
 const ACCESS_ACTION_KEY: Record<string, string> = {
@@ -64,6 +67,12 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   kepgeo_tracker_plate: "accessKepgeoTrackerPlate",
   kepgeo_tracker_unblock: "accessKepgeoTrackerUnblock",
   kepgeo_tracker_delete: "accessKepgeoTrackerDelete",
+  kepgeo_room_rename: "accessKepgeoRoomRename",
+  // Сброс второго фактора поддержкой (platform-accounts.ts).
+  two_fa_reset: "accessTwoFaReset",
+  // Обнуление данных по топливу фирмы (resetFuelData) и его сбой.
+  reset_fuel: "accessResetFuel",
+  reset_fuel_failed: "accessResetFuelFailed",
 };
 import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
@@ -100,7 +109,12 @@ export default async function PlatformPage() {
   // решение записано в реестр, чтобы его не приняли за упущение.
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
-  const [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }] = await Promise.all([
+  // Всё независимое — ОДНОЙ волной (L, 27.09): до этого после первой волны
+  // шли ещё восемь ожиданий ступенями, и кабинет платил их сложением.
+  const [
+    [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }],
+    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates],
+  ] = await Promise.all([Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
     // естественно ограничено, а кабинет читает все фирмы сразу: при тысяче
@@ -149,7 +163,31 @@ export default async function PlatformPage() {
         .order("day")
         .range(from, to),
     ),
-  ]);
+  ]), Promise.all([
+    // Еженедельные отчёты (fail-soft: до миграции 068 придёт ошибка → null).
+    supabase
+      .from("platform_reports")
+      .select("id, period_start, period_end, content_md, model, created_at")
+      .order("period_start", { ascending: false })
+      .limit(12),
+    getOrgSecretMasks("ANTHROPIC_API_KEY"),
+    // KEPgeo по фирмам (180): флаг, есть ли ключ, живо ли подключение — для кнопки в карточке.
+    // «Ключ есть» — именно ключ KEPgeo в секрете, не логин Reveal; провайдер —
+    // чтобы кнопка не перебивала чужую телематику молча (прогон 25.09).
+    // Сервисным ключом: политика подключений — админ своей фирмы, и платформа
+    // под своим аккаунтом видела бы только фирмы, где сама состоит (25.09:
+    // Demo Nord выглядела «выключенной фирмой» при живом подключении).
+    kepgeoKeyOrgs(),
+    createAdminClient().from("telematics_connections").select("organization_id, provider, enabled"),
+    // Версии ИИ по функциям — глобальная настройка платформы.
+    getFeatureModelSettings(),
+    // Владелец каждой компании (для хоста): owner member → auth-почта ниже.
+    supabase.from("organization_members").select("organization_id, user_id").eq("is_owner", true),
+    getSecretStatuses(),
+    // Реестр общих материалов инструктажей (166). Ошибку не роняем на всю
+    // страницу: кабинет нужен и без библиотеки (например, без сервисного ключа).
+    listBriefingTemplates().catch(() => []),
+  ])]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
   );
@@ -162,12 +200,6 @@ export default async function PlatformPage() {
     list.push(c);
     chargesByOrg.set(c.organization_id, list);
   }
-  // Еженедельные отчёты (fail-soft: до миграции 068 придёт ошибка → null).
-  const { data: reports } = await supabase
-    .from("platform_reports")
-    .select("id, period_start, period_end, content_md, model, created_at")
-    .order("period_start", { ascending: false })
-    .limit(12);
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
   // Дерево: компания — карточка, её локации — внутри неё (127).
   const allOrgs = (orgs as Organization[] | null) ?? [];
@@ -191,10 +223,21 @@ export default async function PlatformPage() {
   const monthOfCompany = (tz: string | null | undefined) => todayIn(tz).slice(0, 7);
   const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
-  const photoUrls = await getSignedUrls(
-    STORAGE_BUCKETS.documents,
-    feedbackRows.flatMap((f) => f.photo_paths),
-  );
+  // Вторая (последняя) волна: то, что зависит от первой — ссылки на фото
+  // обращений и почты владельцев. Почты — по id (M8): первая страница
+  // listUsers({ perPage: 1000 }) с ростом платформы теряла владельцев.
+  const ownerIds = [...new Set(((owners ?? []) as { user_id: string }[]).map((o) => o.user_id))];
+  const [photoUrls, ownerAccounts] = await Promise.all([
+    getSignedUrls(STORAGE_BUCKETS.documents, feedbackRows.flatMap((f) => f.photo_paths)),
+    (async () => {
+      try {
+        return await emailsByUserIds(createAdminClient(), ownerIds);
+      } catch {
+        /* без сервисного ключа email владельца не покажем */
+        return new Map<string, AccountEmail>();
+      }
+    })(),
+  ]);
 
   const count = (rows: { organization_id: string }[] | null) => {
     const m = new Map<string, number>();
@@ -228,48 +271,17 @@ export default async function PlatformPage() {
       },
     ]),
   );
-  const anthropicMasks = await getOrgSecretMasks("ANTHROPIC_API_KEY");
-  // KEPgeo по фирмам (180): флаг, есть ли ключ, живо ли подключение — для кнопки в карточке.
-  // «Ключ есть» — именно ключ KEPgeo в секрете, не логин Reveal; провайдер —
-  // чтобы кнопка не перебивала чужую телематику молча (прогон 25.09).
-  // Сервисным ключом: политика подключений — админ своей фирмы, и платформа
-  // под своим аккаунтом видела бы только фирмы, где сама состоит (25.09:
-  // Demo Nord выглядела «выключенной фирмой» при живом подключении).
-  const [kepgeoKeys, telemConns] = await Promise.all([
-    kepgeoKeyOrgs(),
-    createAdminClient().from("telematics_connections").select("organization_id, provider, enabled"),
-  ]);
   const kepgeoConnected = new Set(
     (telemConns.data ?? []).filter((c) => c.provider === "kepgeo" && c.enabled).map((c) => c.organization_id as string),
   );
   const telemProvider = new Map((telemConns.data ?? []).map((c) => [c.organization_id as string, c.provider as string]));
   const orgName = new Map((orgs as Organization[] | null)?.map((o) => [o.id, o.name]) ?? []);
 
-  // Версии ИИ по функциям — глобальная настройка платформы.
-  const aiModelSettings = await getFeatureModelSettings();
-
-  // Email владельца каждой компании (для хоста): owner member → auth-почта через admin.
-  const { data: owners } = await supabase
-    .from("organization_members")
-    .select("organization_id, user_id")
-    .eq("is_owner", true);
+  // Email владельца каждой компании (для хоста).
   const ownerEmailByOrg = new Map<string, string>();
-  try {
-    const admin = createAdminClient();
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-    const emailById = new Map((list?.users ?? []).map((u) => [u.id, u.email ?? ""]));
-    for (const o of owners ?? []) {
-      ownerEmailByOrg.set(o.organization_id as string, emailById.get(o.user_id as string) ?? "");
-    }
-  } catch {
-    /* без сервисного ключа email владельца не покажем */
+  for (const o of owners ?? []) {
+    ownerEmailByOrg.set(o.organization_id as string, ownerAccounts.get(o.user_id as string)?.email ?? "");
   }
-
-  const secretStatuses = await getSecretStatuses();
-
-  // Реестр общих материалов инструктажей (166). Ошибку не роняем на всю
-  // страницу: кабинет нужен и без библиотеки (например, без сервисного ключа).
-  const briefingTemplates = await listBriefingTemplates().catch(() => []);
 
   return (
     <div className="space-y-4">
@@ -302,6 +314,9 @@ export default async function PlatformPage() {
 
       <CouponsSection coupons={(coupons as Coupon[] | null) ?? []} locale={locale} />
 
+      {/* Потерян телефон при 2FA: владелец, человек из двух фирм, провайдер (U1). */}
+      <TwoFaResetSection />
+
       <ReportsSection reports={reports ?? []} />
 
       <BriefingTemplatesSection templates={briefingTemplates} />
@@ -321,7 +336,11 @@ export default async function PlatformPage() {
                     ? null
                     : (depotsOf.get(o.id) ?? []).map((d) => row(d, o.name))
                 }
-                requestPending={pendingReqOrgIds.has(o.id)}
+                {...companySupportState({
+                  headSupportEnabled: head.support_access_enabled,
+                  companyOrgIds: [head.id, ...(depotsOf.get(head.id) ?? []).map((d) => d.id)],
+                  pendingOrgIds: pendingReqOrgIds,
+                })}
                 vehicles={depotOfName ? (vCount.get(o.id) ?? 0) : (companyVehicles.get(o.id) ?? 0)}
                 members={depotOfName ? (mCount.get(o.id) ?? 0) : (companyUsers.get(o.id)?.size ?? 0)}
                 aiUsed={aiUsageByOrg.get(o.id)?.count ?? 0}

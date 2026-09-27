@@ -37,6 +37,17 @@ export function relayState(t: Pick<PointTelemetry, "relay" | "blockedByScheduleA
 }
 
 /**
+ * Видна ли «Разблокировать» (аудит 27.09, M1). Прячется только при ИЗВЕСТНОМ
+ * «не заблокирована»: при «нет данных» (реле null) «Блокировать» видна, и
+ * обратный путь должен быть виден рядом — иначе человек может запереть машину
+ * и не найти, чем открыть. При read_only сохранённое реле устарело (крон фирму
+ * не тянет) — кнопка видна всегда (T3).
+ */
+export function unblockVisible(relay: { key: RelayStateKey; blocked: boolean }, readOnly: boolean): boolean {
+  return relay.blocked || readOnly || relay.key === "kgRelayUnknown";
+}
+
+/**
  * С известным ночным графиком (этап 4) «по графику» получает момент открытия
  * (спек § 7: «заблокирована по графику, откроется в HH:MM»). Правило — как у
  * планировщика Telematic (`schedule.py`, `should_be_blocked`): машина свободна
@@ -251,4 +262,15 @@ export function canRows(can: VehicleCan, locale: string): { main: CanRow[]; more
   if (can.vin) more.push({ labelKey: "vin", value: { text: can.vin }, copy: can.vin });
 
   return { main, more };
+}
+
+/**
+ * Ключ ссылки клиенту в журнале команд — только хвост (аудит 27.09). Ключ и
+ * есть доступ: по нему `kepgeo.de/s/<ключ>` показывает машину без входа, а
+ * журнал читают все с «KEPgeo: просмотр» и хранят годами. Хвоста хватает,
+ * чтобы сопоставить выпуск и отзыв одной ссылки.
+ */
+export function shareKeyTail(key: string): string {
+  const k = key.trim();
+  return k.length <= 4 ? "…" : `…${k.slice(-4)}`;
 }

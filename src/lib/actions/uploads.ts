@@ -1,0 +1,141 @@
+// src/lib/actions/uploads.ts — уборка файла прямой загрузки, который так и не
+// лёг в строку.
+//
+// Браузер кладёт файл в бакет сам (`direct-upload.ts`) и только потом зовёт
+// действие записи. Если запись отказала (нет прав, запись уже удалена, сеть
+// оборвалась на ответе) — объект остался бы в приватном бакете без строки:
+// его никто не видит и никто не удалит (удалять в бакете вправе только
+// администратор, 008). Форма после отказа зовёт `discardDirectUpload`.
+//
+// Что держит это действие от злоупотребления:
+//   • право — то же, что у действия записи этой папки, но БЕЗ биллинг-гейта
+//     (`hasModuleEditRight`, а не `canEditModule`): подписку могли перевести в
+//     «только чтение» между загрузкой и записью, запись отказала — и убрать свой
+//     только что загруженный объект надо и тогда. Это уборка, не запись данных:
+//     объект не закреплён ни за одной строкой (см. ниже), иначе он не трогается;
+//   • путь — ровно в папке своей сущности своей организации (`isOwnedObjectPath`),
+//     сущность должна принадлежать организации;
+//   • файл, на который ссылается хоть одна строка, НЕ трогается никогда —
+//     иначе этим действием стирали бы сохранённые документы.
+// Отказ тихий (`{ ok: false }`): лучше сирота, чем потерянный документ.
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getSessionContext, hasModuleEditRight, hasOrgContext } from "@/lib/auth/session";
+import type { SessionContext } from "@/types/database";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+
+export type DirectUploadTarget =
+  | "vehicle_document"
+  | "insurance_file"
+  | "fine_file"
+  | "ma_document"
+  | "employee_photo"
+  | "briefing_sheet";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type TargetRule = {
+  /** Право на модуль — то же, что у гарда действия этой папки (без биллинг-гейта, см. шапку). */
+  canEdit: (session: SessionContext) => boolean;
+  /** Таблица сущности, которой принадлежит папка; `null` — папка общая (pq). */
+  owner: string | null;
+  folder: (orgId: string, entityId: string) => string;
+  /** Где путь мог бы уже быть записан — такой файл не трогаем. */
+  ref: { table: string; column: string };
+  /** Бакет папки; по умолчанию documents. */
+  bucket?: string;
+};
+
+const TARGETS: Record<DirectUploadTarget, TargetRule> = {
+  vehicle_document: {
+    canEdit: (s) => hasModuleEditRight(s, "fleet") || hasModuleEditRight(s, "maintenance"),
+    owner: "vehicles",
+    folder: (org, id) => `${org}/${id}/`,
+    ref: { table: "vehicle_documents", column: "file_path" },
+  },
+  insurance_file: {
+    canEdit: (s) => hasModuleEditRight(s, "insurance"),
+    owner: "insurance_policies",
+    folder: (org, id) => `${org}/insurance/${id}/`,
+    ref: { table: "insurance_files", column: "file_path" },
+  },
+  fine_file: {
+    canEdit: (s) => hasModuleEditRight(s, "incidents"),
+    owner: "fines",
+    folder: (org, id) => `${org}/incidents/fines/${id}/`,
+    ref: { table: "fine_files", column: "file_path" },
+  },
+  ma_document: {
+    canEdit: (s) => hasModuleEditRight(s, "compliance"),
+    owner: null,
+    folder: (org) => `${org}/pq/`,
+    ref: { table: "ma_documents", column: "file_path" },
+  },
+  employee_photo: {
+    canEdit: (s) => hasModuleEditRight(s, "fleet") || hasModuleEditRight(s, "hr"),
+    owner: "employees",
+    folder: (org, id) => `${org}/employees/${id}/`,
+    ref: { table: "employees", column: "photo_path" },
+  },
+  // Скан бумажного подписного листа на всю ведомость (200). Бакет подписей:
+  // удалять в нём не может никто по обычной политике (улика), поэтому уборка
+  // несвязанного листа — только здесь, служебным ключом после тех же проверок.
+  briefing_sheet: {
+    canEdit: (s) => hasModuleEditRight(s, "compliance"),
+    owner: "staff_briefings",
+    folder: (org, id) => `${org}/briefing/${id}/sheet/`,
+    ref: { table: "staff_briefing_participants", column: "signature_path" },
+    bucket: STORAGE_BUCKETS.signatures,
+  },
+};
+
+export async function discardDirectUpload(input: {
+  target: DirectUploadTarget;
+  entityId?: string | null;
+  path: string;
+}): Promise<{ ok: boolean }> {
+  const rule = TARGETS[input?.target];
+  if (!rule || typeof input.path !== "string") return { ok: false };
+  const session = await getSessionContext();
+  if (!hasOrgContext(session) || !rule.canEdit(session)) return { ok: false };
+  const orgId = session.organization!.id;
+  const entityId = String(input.entityId ?? "");
+  // Папка сущности — только по настоящему id: иначе `entityId = "briefings"`
+  // превращал бы `<org>/<id>/` в папку чужого модуля.
+  if (rule.owner && !UUID_RE.test(entityId)) return { ok: false };
+  if (!isOwnedObjectPath(input.path, rule.folder(orgId, entityId))) return { ok: false };
+
+  const supabase = await createClient();
+  if (rule.owner) {
+    const { data: own } = await supabase
+      .from(rule.owner)
+      .select("id")
+      .eq("id", entityId)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (!own) return { ok: false };
+  }
+
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false };
+  }
+  // Ссылку ищем служебным ключом: строка могла лечь и стать невидимой для
+  // этого человека по RLS — «не вижу» не значит «нет».
+  const { data: used, error } = await admin
+    .from(rule.ref.table)
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq(rule.ref.column, input.path)
+    .limit(1);
+  if (error || used?.length) return { ok: false };
+  const { error: rmError } = await admin.storage
+    .from(rule.bucket ?? STORAGE_BUCKETS.documents)
+    .remove([input.path]);
+  return { ok: !rmError };
+}

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { explainDbError } from "./explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
@@ -75,7 +76,8 @@ async function decideSupportRequest(
       decided_at: new Date().toISOString(),
     })
     .eq("id", requestId)
-    .eq("organization_id", session.organization.id)
+    // Запрос лежит на компании или на любой своей локации (L13, 27.09).
+    .in("organization_id", supportRequestOrgIds(session))
     .eq("status", "pending")
     .select("id");
   if (error) return { ok: false, error: explainDbError(error) };

@@ -260,16 +260,22 @@ describe("копия образца делается при создании в�
     expect(row.material_template_id).toBe(ROW.id);
   });
 
-  it("длинные название и имя материала режутся до 200 знаков", async () => {
-    await createBriefing(
-      draft({
-        title: "я".repeat(400),
-        material_path: "org-1/briefings/eigene-unterweisung.pdf",
-        material_name: "ф".repeat(400),
-      }),
-    );
+  it("длинные название и имя материала — отказ, а не молчаливая обрезка (BS6, спек § 16)", async () => {
+    // Поле печатается в доказательном документе: тихо укороченная фраза —
+    // изменённое доказательство. Человек получает причину и сокращает сам.
+    await expect(
+      createBriefing(
+        draft({
+          title: "я".repeat(400),
+          material_path: "org-1/briefings/eigene-unterweisung.pdf",
+          material_name: "ф".repeat(400),
+        }),
+      ),
+    ).rejects.toMatchObject({ digest: "briefingTextTooLong" });
+    expect(inserted.find((x) => x.table === "staff_briefings")).toBeUndefined();
+    // Ровно 200 — ещё можно.
+    await createBriefing(draft({ title: "я".repeat(200) }));
     const row = inserted.find((x) => x.table === "staff_briefings")?.payload ?? {};
     expect(String(row.title)).toHaveLength(200);
-    expect(String(row.material_name)).toHaveLength(200);
   });
 });

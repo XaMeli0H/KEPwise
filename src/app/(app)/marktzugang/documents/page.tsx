@@ -2,6 +2,7 @@
 // заказчика «Dokument / Unterlagen — Unternehmer» (GLS/DPD, 137) в порядке бумаги:
 // 1–14 нужны для договора и ad-hoc, 15–32 — только для договора. Загрузка
 // PDF/сканов, история версий, статусы, «Nicht zutreffend».
+import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
@@ -65,6 +66,7 @@ export default async function MaDocumentsPage() {
       <p className="rounded-2xl bg-card p-3 text-xs text-muted-foreground shadow-sm">
         Dokument / Unterlagen — Unternehmer (GLS / DPD)
       </p>
+      <MaReadOnlyNotice session={session} locale={locale} />
 
       {/* Карточки короткие; формы — в меню «⋯» каждой карточки (само знает canEdit/isAdmin). */}
       <div className="space-y-3">
@@ -77,6 +79,7 @@ export default async function MaDocumentsPage() {
               return (
                 <NachweisCard
                   key={docType}
+                  orgId={session.organization!.id}
                   locale={locale}
                   docType={docType}
                   entries={entries}

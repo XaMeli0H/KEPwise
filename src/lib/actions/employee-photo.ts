@@ -1,11 +1,19 @@
 "use server";
 
-import sharp from "sharp";
+// Фото сотрудника. С 27.09 файл сюда не приходит: браузер сам вырезает квадрат
+// 400×400 по выбранному фокусу, ужимает в JPEG и кладёт в бакет
+// (`photo-crop-client.ts`) — у server action лимит тела 2 МБ, а фото с телефона
+// весит 2–6 МБ и раньше просто не доходило. Здесь только сверка пути (папка
+// этого сотрудника своей организации, объект на месте, JPEG до 1 МБ) и запись.
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { companyOrgIdsOf, removeEmployeeFiles } from "@/lib/personnel/sick-notes-server";
+import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
+import { PHOTO_STORED_MAX_BYTES } from "@/lib/personnel/photo-crop";
+import { assertOwned } from "./ownership";
+import { explainDbError } from "./explain-error";
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -17,95 +25,76 @@ async function requireEmployeeAccess() {
   return session;
 }
 
-/** HEIC/HEIF (айфоновские фото) → JPEG, чтобы sharp смог их прочитать. */
-async function heicToJpeg(buf: Buffer): Promise<Buffer> {
-  const heicConvert = (await import("heic-convert")).default;
-  return Buffer.from(await heicConvert({ buffer: buf, format: "JPEG", quality: 0.92 }));
+function photoFolder(orgId: string, employeeId: string): string {
+  return `${orgId}/employees/${employeeId}/`;
 }
 
-const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 50);
-
 /**
- * Любое фото (вкл. iPhone HEIC, PNG, JPEG, WebP) → квадрат 400×400 WebP.
- * focusX/focusY (0..100) — точка кадрирования: куда «сдвинуть» квадрат по горизонтали
- * (0=влево, 100=вправо) и вертикали (0=вверх, 100=вниз). Совпадает с object-position
- * в превью на клиенте.
+ * Прежнее фото — служебным ключом ПОСЛЕ гарда: удалять в бакете вправе только
+ * администратор (008), и у кадровика без админства старый снимок молча
+ * оставался бы сиротой. Путь сверяем с папкой `employees` ЭТОГО сотрудника под
+ * локациями компании (`removeEmployeeFiles`): после переезда фото лежит под
+ * прежней локацией, и сверка только с текущей оставляла его сиротой навсегда.
+ * Путь чужой компании или чужого человека не трогаем.
  */
-async function compressPhoto(file: File, focusX = 50, focusY = 50): Promise<Buffer> {
-  const raw = Buffer.from(await file.arrayBuffer());
-  const looksHeic = /heic|heif/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
-  const fx = clampPct(focusX) / 100;
-  const fy = clampPct(focusY) / 100;
-
-  const toWebp = async (input: Buffer) => {
-    // Запекаем EXIF-ориентацию в пиксели, чтобы размеры были «как видно».
-    const { data, info } = await sharp(input).rotate().toBuffer({ resolveWithObject: true });
-    const side = Math.min(info.width, info.height);
-    const left = Math.round((info.width - side) * fx);
-    const top = Math.round((info.height - side) * fy);
-    return sharp(data)
-      .extract({ left, top, width: side, height: side })
-      .resize(400, 400, { fit: "cover" })
-      .webp({ quality: 80 })
-      .toBuffer();
-  };
-
-  if (looksHeic) return toWebp(await heicToJpeg(raw));
+async function removeOldPhoto(
+  path: string,
+  org: { id: string; parent_id?: string | null },
+  employeeId: string,
+) {
   try {
-    return await toWebp(raw);
-  } catch (err) {
-    // Вдруг это HEIC без явного типа/расширения — последняя попытка через конвертер.
-    try {
-      return await toWebp(await heicToJpeg(raw));
-    } catch {
-      throw err;
-    }
+    const companyOrgIds = await companyOrgIdsOf(org);
+    const { error } = await removeEmployeeFiles(companyOrgIds, employeeId, "employees", [path]);
+    if (error) console.error("[employee-photo] old photo not removed:", error);
+  } catch (e) {
+    console.error("[employee-photo] old photo not removed:", e instanceof Error ? e.message : e);
   }
 }
 
-/** Загрузить фото сотрудника: ужать до 400×400 WebP и положить в приватный bucket. */
-export async function setEmployeePhoto(formData: FormData) {
+/** Записать фото сотрудника: путь уже загруженного браузером квадрата 400×400. */
+export async function setEmployeePhoto(input: { employee_id: string; path: string }) {
   const session = await requireEmployeeAccess();
-  const employeeId = String(formData.get("employee_id") ?? "").trim();
-  const file = formData.get("photo");
-  if (!employeeId || !(file instanceof File) || file.size === 0) return;
+  const employeeId = String(input?.employee_id ?? "").trim();
+  const path = String(input?.path ?? "").trim();
+  if (!employeeId || !path) throw new ActionError("no_file");
 
   const orgId = session.organization!.id;
   const supabase = await createClient();
+  await assertOwned(supabase, "employees", employeeId, orgId, "employee_not_found");
+  await assertUploadedObject(path, photoFolder(orgId, employeeId), {
+    accept: "image",
+    maxBytes: PHOTO_STORED_MAX_BYTES,
+  });
 
-  const focusX = Number(formData.get("focus_x"));
-  const focusY = Number(formData.get("focus_y"));
-  const webp = await compressPhoto(file, focusX, focusY);
-
-  const path = `${orgId}/employees/${employeeId}/photo-${Date.now()}.webp`;
-  const { error } = await supabase.storage
-    .from(STORAGE_BUCKETS.documents)
-    .upload(path, webp, { contentType: "image/webp", upsert: false });
-  if (error) throw new Error(`photo upload failed: ${error.message}`);
-
-  // Старый файл — на удаление (политика delete = admin; для остальных просто осиротеет).
   const { data: prev } = await supabase
     .from("employees")
     .select("photo_path")
     .eq("id", employeeId)
     .eq("organization_id", orgId)
-    .single();
+    .maybeSingle();
 
-  await supabase
+  // `.select` ради счётчика: отказ RLS — ноль строк без ошибки, и «фото
+  // сохранено» без сохранения было бы худшим ответом.
+  const { data: updated, error } = await supabase
     .from("employees")
     .update({ photo_path: path })
     .eq("id", employeeId)
-    .eq("organization_id", orgId);
-
-  if (prev?.photo_path && prev.photo_path !== path) {
-    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([prev.photo_path]);
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error || !updated?.length) {
+    await removeUploadedObject(path);
+    if (error) throw new ActionError(explainDbError(error));
+    throw new ActionError("errNoRightsHere");
   }
+
+  const oldPath = prev?.photo_path as string | null | undefined;
+  if (oldPath && oldPath !== path) await removeOldPhoto(oldPath, session.organization!, employeeId);
 
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/employees");
 }
 
-/** Убрать фото: обнулить ссылку и попытаться удалить файл. */
+/** Убрать фото: обнулить ссылку и удалить файл. */
 export async function removeEmployeePhoto(formData: FormData) {
   const session = await requireEmployeeAccess();
   const employeeId = String(formData.get("employee_id") ?? "").trim();
@@ -118,17 +107,18 @@ export async function removeEmployeePhoto(formData: FormData) {
     .select("photo_path")
     .eq("id", employeeId)
     .eq("organization_id", orgId)
-    .single();
+    .maybeSingle();
 
-  await supabase
+  const { data: updated, error } = await supabase
     .from("employees")
     .update({ photo_path: null })
     .eq("id", employeeId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!updated?.length) throw new ActionError("errNoRightsHere");
 
-  if (prev?.photo_path) {
-    await supabase.storage.from(STORAGE_BUCKETS.documents).remove([prev.photo_path]);
-  }
+  if (prev?.photo_path) await removeOldPhoto(prev.photo_path as string, session.organization!, employeeId);
 
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/employees");

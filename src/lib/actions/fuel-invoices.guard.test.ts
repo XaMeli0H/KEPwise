@@ -79,4 +79,26 @@ describe("fuel-invoices: гарды", () => {
     // поэтому запрет выписки сюда не переносим.
     expect(src).not.toContain("fuelStatementNothingNew");
   });
+  it("итог и слагаемое пишет одна функция базы, не код (187)", () => {
+    // Два запроса подряд оставляли щель: сбой второго откатом уносил итог вместе
+    // со слагаемым первого счёта периода. А прямая запись в слагаемые позволяла
+    // переписать «документные» суммы мимо журнала — у пользователя её больше нет.
+    expect(src).toContain("apply_fuel_invoice_totals");
+    expect(src).not.toContain('from("fuel_invoice_parts")');
+    expect(src).not.toMatch(/from\("fuel_invoices"\)[\s\S]{0,80}\.(upsert|insert|update|delete)\(/);
+    expect(src).not.toContain('rpc("recalc_fuel_invoice"');
+  });
+
+  it("сбой записи итога откатывает счёт целиком", () => {
+    const apply = src.slice(src.indexOf('rpc("apply_fuel_invoice_totals"'));
+    const branch = apply.slice(0, apply.indexOf("auditInvoice("));
+    expect(branch).toContain("rollback(statementId)");
+    expect(branch).toContain("fuelStatementRollbackFailed");
+  });
+
+  it("разобранные находки по строкам счёта называют число, а не «Ошибка» (187)", () => {
+    const body = src.slice(src.indexOf("export async function rollbackInvoice"));
+    expect(body).toContain("statement_has_reviewed_findings");
+    expect(body).toContain("fuelInvoiceHasFindings");
+  });
 });

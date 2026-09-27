@@ -35,7 +35,7 @@ import {
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { KepgeoBlockResult, KepgeoShare } from "@/lib/telematics/kepgeo";
-import { canFuelText, canRows, cardOdometer, etaParts, isRepeatTooSoon, refusalKey, relayOpensAt, relayState, routeLinks, SHARE_HOUR_OPTIONS, type CanRow } from "@/lib/telematics/kepgeo-card";
+import { canFuelText, canRows, cardOdometer, etaParts, isRepeatTooSoon, refusalKey, relayOpensAt, relayState, routeLinks, SHARE_HOUR_OPTIONS, unblockVisible, type CanRow } from "@/lib/telematics/kepgeo-card";
 import { weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -64,6 +64,8 @@ export function VehicleSheet({
   readOnly,
   canQuery = true,
   canOpenVehicle,
+  onOpenEvents,
+  onOpenHistory,
 }: {
   p: MapPoint;
   /** «Сейчас» по часам сервера — от экрана, не Date.now(). */
@@ -77,6 +79,10 @@ export function VehicleSheet({
   /** Можно спрашивать провайдера от имени фирмы: не наблюдатель без сессии поддержки. */
   canQuery?: boolean;
   canOpenVehicle: boolean;
+  /** Лента событий этой машины — вкладка той же шторки (27.09), без перехода. */
+  onOpenEvents: (externalId: string) => void;
+  /** История этой машины — в той же шторке, трек на той же карте. */
+  onOpenHistory: (externalId: string) => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const [busy, setBusy] = useState<Busy>(null);
@@ -110,7 +116,8 @@ export function VehicleSheet({
   // При read_only реле в базе не обновляется (крон фирму не тянет) — кнопку не
   // прячем за устаревшим «не заблокирована»: провайдер ответит сам (T3).
   const relayStale = readOnly && !relay.blocked;
-  const canUnblockNow = canUnblock && (relay.blocked || readOnly);
+  // «Нет данных» о реле — «Разблокировать» видна рядом с «Блокировать» (M1).
+  const canUnblockNow = canUnblock && unblockVisible(relay, readOnly);
   // Ссылки клиенту: смотреть и отзывать — `undo` (и при read_only), выпускать — только с биллингом.
   const canSeeShares = canUnblock;
   // Шина CAN (184): пробег со щитка сильнее плоского поля, топливо — литры и %.
@@ -177,13 +184,18 @@ export function VehicleSheet({
     setConfirm(cmd);
   };
   const sendCommand = (cmd: "block" | "unblock") => {
-    if (!forceRepeat && isRepeatTooSoon(lastCommandAt.get(p.externalId) ?? null, now)) {
+    // Интервал меряется ОДНИМИ часами — телефона, в обработчике нажатия (не в
+    // рендере): раньше отметка ставилась по часам телефона, а сравнивалась с
+    // `now` сервера, и телефон, отстающий на пару минут, не предупреждал о
+    // повторе никогда, а спешащий — всегда (аудит 27.09).
+    const clickedAt = Date.now();
+    if (!forceRepeat && isRepeatTooSoon(lastCommandAt.get(p.externalId) ?? null, clickedAt)) {
       setForceRepeat(true);
       return;
     }
     setConfirm(null);
     setForceRepeat(false);
-    lastCommandAt.set(p.externalId, Date.now());
+    lastCommandAt.set(p.externalId, clickedAt);
     setNote({ tone: "warn", text: t("kgWaitingRelay") });
     run(cmd, async () => {
       const r = await (cmd === "block" ? blockVehicle(p.externalId) : unblockVehicle(p.externalId));
@@ -456,10 +468,10 @@ export function VehicleSheet({
           </button>
         )}
         {/* Лента событий этой машины (этап 4). */}
-        <Link href={`/kepgeo/events?vehicle=${encodeURIComponent(p.externalId)}`} prefetch={false} className={btn}>
+        <button type="button" onClick={() => onOpenEvents(p.externalId)} className={btn}>
           <AppIcon name="bell" className="size-4" />
           {t("kgEventsTitle")}
-        </Link>
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-3 text-sm">
@@ -470,9 +482,9 @@ export function VehicleSheet({
           </Link>
         )}
         {/* История (этап 3) — по veh_N точки, поэтому есть и у точки без машины в парке. */}
-        <Link href={`/kepgeo/${encodeURIComponent(p.externalId)}/history`} prefetch={false} className="text-accent underline">
+        <button type="button" onClick={() => onOpenHistory(p.externalId)} className="text-accent underline">
           {t("kgHistTitle")}
-        </Link>
+        </button>
       </div>
     </div>
   );

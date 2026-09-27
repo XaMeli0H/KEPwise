@@ -7,8 +7,13 @@
 // он всё равно нарисован — человек должен видеть, что впереди, иначе «Создать»
 // в конце второго шага выглядит как конец дела, а подписей ещё нет.
 //
-// Состав ведомости решает не эта форма, а `participantsFor` внутри
-// `RolePicker` — здесь только поля записи и отправка.
+// Состав ведомости решает не эта форма: по должностям — `participantsFor`
+// внутри `RolePicker`, поимённо (спек 28.09, § 4.4) — `PeoplePicker` с
+// `eligibleFor`; окончательно — сервер при создании.
+//
+// Из группы («Провести» у темы) форма приходит с темой, бланком и языком в
+// адресе: выбор темы свёрнут в одну строку, редакция уже взята, режим «Кто» —
+// «Сотрудники» у Einarbeitung и «Должности» у Jährliche.
 //
 // Главный путь — четыре обязательные темы годового цикла: их выбирают
 // карточкой, и название с содержанием подставляются сами. Свой инструктаж
@@ -39,9 +44,22 @@ import {
   type TemplateBrowserRow,
   type TemplateLocale,
 } from "@/lib/briefings/template-library";
+import { eligibleFor, participantsFor } from "@/lib/briefings/rules";
 import { InstructorField } from "./instructor-field";
 import { RolePicker, type RolePickerLabels, type RosterPerson } from "./role-picker";
-import type { BriefingCategory, BriefingTemplateVariant, JobRole } from "@/types/database";
+import {
+  PeoplePicker,
+  pickBlocked,
+  type OpenSeat,
+  type PeoplePickerLabels,
+  type PersonTopicState,
+} from "./people-picker";
+import type {
+  BriefingCategory,
+  BriefingParticipantMode,
+  BriefingTemplateVariant,
+  JobRole,
+} from "@/types/database";
 
 /** Готовая тема из справочника — уже переведённая страницей. */
 export interface PresetOption {
@@ -61,9 +79,24 @@ export interface LibraryTopicOption {
   category: BriefingCategory;
   variant: BriefingTemplateVariant;
   title: string;
+  /** Кому тема положена — аудитория списка «Сотрудники». */
+  audience: JobRole[];
+  annual: boolean;
 }
 
-export interface BriefingFormLabels extends RolePickerLabels {
+export interface BriefingFormLabels extends RolePickerLabels, PeoplePickerLabels {
+  /** «Кого инструктируем» */
+  whoTitle: string;
+  modePeople: string;
+  modeRoles: string;
+  /** «из них уже есть: {n} — подпишут повторно» */
+  pickAlreadyHave: string;
+  /** «Выбери хотя бы одного человека» */
+  pickRequired: string;
+  /** «Тема» — строка вместо выбора, когда тема пришла из группы. */
+  topicLocked: string;
+  /** «Сменить тему» */
+  topicChange: string;
   presetsTitle: string;
   presetsHint: string;
   customTitle: string;
@@ -127,6 +160,10 @@ export function BriefingForm({
   initialEmployeeId,
   templateLocale,
   debtsByCategory,
+  initialMode = "roles",
+  topicLocked = false,
+  topicStates = {},
+  openSeats = {},
   labels,
 }: {
   roster: RosterPerson[];
@@ -150,6 +187,17 @@ export function BriefingForm({
   templateLocale: TemplateLocale;
   /** У кого долг по теме: id сотрудников, имена берутся из `roster`. */
   debtsByCategory: Partial<Record<BriefingCategory, string[]>>;
+  /** Режим «Кто» при открытии: из группы, из карточки человека или по умолчанию. */
+  initialMode?: BriefingParticipantMode;
+  /** Тема пришла из группы — выбор темы свёрнут в строку. */
+  topicLocked?: boolean;
+  /**
+   * Что у кого подписано по обязательным темам — из той же карты покрытия, что
+   * на обзоре: `категория → сотрудник → последняя подпись и срок`.
+   */
+  topicStates?: Partial<Record<BriefingCategory, Record<string, PersonTopicState>>>;
+  /** Незакрытые места в ведомостях: `категория → сотрудник → черновик`. */
+  openSeats?: Partial<Record<BriefingCategory, Record<string, OpenSeat>>>;
   labels: BriefingFormLabels;
 }) {
   const { t, tError, locale } = useI18n();
@@ -187,14 +235,18 @@ export function BriefingForm({
   const [topics, setTopics] = useState(start?.content ?? "");
   const [briefingDate, setBriefingDate] = useState(today);
   const [instructor, setInstructor] = useState("");
-  // Должность человека из ссылки отмечена сразу: за ним и пришли, а снять
-  // галочку дешевле, чем догадаться её поставить.
-  const [roles, setRoles] = useState<JobRole[]>(preselected ? [preselected.job_role] : []);
   // Свой файл: он грузится в хранилище сразу, до создания записи.
   const [material, setMaterial] = useState<UploadedMaterial | null>(null);
   // Образец библиотеки: ВЫБОР, а не копия. Копию делает сервер при создании
   // ведомости — иначе каждое раздумье оставляло бы файл-сироту в бакете фирмы.
-  const [picked, setPicked] = useState<TemplateBrowserRow | null>(null);
+  // Пришли из группы с выбранной редакцией — она уже взята: человек нажал
+  // «Провести» у этой темы на этом языке, второй раз «Взять» — лишний шаг.
+  const [picked, setPicked] = useState<TemplateBrowserRow | null>(
+    topicLocked && linkTemplate && linkTemplate.category === (start?.category ?? initialCategory)
+      ? linkTemplate
+      : null,
+  );
+  const [lockedView, setLockedView] = useState(topicLocked && Boolean(start));
   const [uploading, setUploading] = useState(false);
 
   // Источник материала. По умолчанию библиотека — ради неё эта фаза и делалась;
@@ -208,6 +260,50 @@ export function BriefingForm({
   const [libLocale, setLibLocale] = useState<TemplateLocale>(
     linkTemplate ? templateLocaleFor(linkTemplate.locale) : templateLocale,
   );
+
+  /** Аудитория темы (кому положена) — по теме и бланку; `null` — всем. */
+  function audienceOf(cat: BriefingCategory, v: BriefingTemplateVariant): JobRole[] | null {
+    const own = topicOptions.filter((x) => x.category === cat);
+    if (own.length === 0) return null;
+    const exact = own.find((x) => x.variant === v) ?? (own.length === 1 ? own[0] : null);
+    return exact ? exact.audience : null;
+  }
+
+  /**
+   * Кого отметить при открытии «Сотрудников»: пришли за человеком — ровно его
+   * (а не всю его должность — это и есть заказ владельца); иначе — работающих
+   * и будущих из аудитории темы без засчитанной подписи и без незакрытой
+   * ведомости по ней.
+   */
+  function defaultPeople(cat: BriefingCategory, v: BriefingTemplateVariant, date: string = today): string[] {
+    if (preselected) return [preselected.id];
+    if (initialMode !== "people") return [];
+    const aud = audienceOf(cat, v);
+    const states = topicStates[cat] ?? {};
+    const seats = openSeats[cat] ?? {};
+    const yearly = topicOptions.find((x) => x.category === cat)?.annual ?? true;
+    // На дату ВЕДОМОСТИ, а не на сегодня (DT6): ведомость задним числом
+    // отмечает тех, кто тогда работал.
+    return roster
+      .filter((p) => (!aud || aud.includes(p.job_role)) && (!states[p.id]?.lastOn || states[p.id]?.otherForm))
+      .filter((p) => !pickBlocked(states[p.id], seats[p.id], yearly))
+      .filter((p) => eligibleFor(p, date))
+      .map((p) => p.id);
+  }
+
+  const [mode, setMode] = useState<BriefingParticipantMode>(preselected ? "people" : initialMode);
+  // Должность человека из ссылки отмечена сразу: за ним и пришли, а снять
+  // галочку дешевле, чем догадаться её поставить. Из Jährliche — должности
+  // аудитории темы.
+  const [roles, setRoles] = useState<JobRole[]>(() => {
+    if (preselected) return [preselected.job_role];
+    if (initialMode === "roles" && topicLocked) {
+      const aud = audienceOf(start?.category ?? category, variant);
+      return aud ?? [];
+    }
+    return [];
+  });
+  const [people, setPeople] = useState<string[]>(() => defaultPeople(start?.category ?? category, variant));
 
   const field = "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm";
   const card = (active: boolean) =>
@@ -259,8 +355,14 @@ export function BriefingForm({
     setTopics(p.content);
     // Тема сменилась — прежний вариант к ней не относится: водительский бланк
     // под «защитой данных» был бы материалом не по теме.
-    setVariant(preselected ? variantOf(topicOptions, p.category, preselected.job_role) : "");
+    const nextVariant = preselected
+      ? variantOf(topicOptions, p.category, preselected.job_role)
+      : singleVariant(topicOptions, p.category);
+    setVariant(nextVariant);
     resetMaterial();
+    // Состав «Сотрудников» — заново под новую тему: отметки прежней темы к ней
+    // не относятся (у кого-то она уже подписана).
+    setPeople(defaultPeople(p.category, nextVariant));
   }
 
   function chooseCustom() {
@@ -276,10 +378,33 @@ export function BriefingForm({
     setSource("file");
   }
 
+  const seats = openSeats[category] ?? {};
+  const states = useMemo(() => topicStates[category] ?? {}, [topicStates, category]);
+  const annualTopic = topicOptions.find((x) => x.category === category)?.annual ?? true;
+  // Уходит на сервер ровно то, что видно выбранным: не в незакрытой ведомости,
+  // не подписавший разовую тему и работающий на дату ведомости (DT6).
+  const peopleToSend = people.filter((id) => {
+    const person = roster.find((p) => p.id === id);
+    return Boolean(person && eligibleFor(person, briefingDate) && !pickBlocked(states[id], seats[id], annualTopic));
+  });
+  const topicAudience = audienceOf(category, variant);
+  const annual = topicOptions.find((x) => x.category === category)?.annual ?? true;
+  // «Из них уже есть» в режиме «Должности»: тот же состав, что покажет
+  // RolePicker, и те же строки охвата, что у карты покрытия.
+  const alreadyHave = useMemo(() => {
+    if (mode !== "roles") return 0;
+    const { included } = participantsFor(roster, roles, briefingDate);
+    return included.filter((r) => states[r.employee_id]?.lastOn).length;
+  }, [mode, roster, roles, briefingDate, states]);
+
   function submit() {
     setError(null);
-    if (roles.length === 0) {
+    if (mode === "roles" && roles.length === 0) {
       setError(labels.rolesRequired);
+      return;
+    }
+    if (mode === "people" && peopleToSend.length === 0) {
+      setError(labels.pickRequired);
       return;
     }
     startTransition(async () => {
@@ -290,7 +415,9 @@ export function BriefingForm({
           content_summary: topics.trim(),
           briefing_date: briefingDate,
           instructor_name: instructor.trim(),
-          job_roles: roles,
+          participant_mode: mode,
+          job_roles: mode === "roles" ? roles : [],
+          employee_ids: mode === "people" ? peopleToSend : undefined,
           material_path: material?.path ?? null,
           material_name: material?.name ?? null,
           // Копию образца делает сервер: отсюда уезжает только id редакции и
@@ -299,6 +426,12 @@ export function BriefingForm({
           material_template_id: picked?.id ?? null,
           material_variant: picked ? variant : null,
         });
+        // Отказ с именами (DT6): «кто-то из выбранных» заставлял перебирать
+        // все галочки, чтобы найти одну — называем людей прямо.
+        if (!created.ok) {
+          setError(tError(created.code).replace("{names}", created.names.join(", ")));
+          return;
+        }
         // createBriefing возвращает { id, participants } — уводим сразу в карточку.
         router.push(`/compliance-management/briefings/${created.id}`);
       } catch (e) {
@@ -331,6 +464,32 @@ export function BriefingForm({
 
       {step === 1 && (
         <>
+          {lockedView ? (
+            /* Тема пришла из группы: выбор свёрнут в одну строку. Сменить можно —
+               кнопка раскрывает прежний выбор тем. */
+            <section className="flex items-start justify-between gap-2 rounded-2xl bg-card p-4 shadow-sm">
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">{labels.topicLocked}</p>
+                <p className="text-sm font-medium">
+                  {variants.length > 1
+                    ? (variants.find((v) => v.variant === variant)?.title ?? title)
+                    : (presetOptions.find((p) => p.no === presetNo)?.title ?? title)}
+                </p>
+                {presetOptions.find((p) => p.no === presetNo)?.law && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {presetOptions.find((p) => p.no === presetNo)?.law}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLockedView(false)}
+                className="min-h-11 shrink-0 rounded-xl border border-border px-3 text-sm"
+              >
+                {labels.topicChange}
+              </button>
+            </section>
+          ) : (
           <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
             <div className="space-y-1">
               <h2 className="text-sm font-semibold">{labels.presetsTitle}</h2>
@@ -389,6 +548,7 @@ export function BriefingForm({
               </label>
             )}
           </section>
+          )}
 
           <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
             <label className="block space-y-1">
@@ -401,7 +561,23 @@ export function BriefingForm({
               <input
                 type="date"
                 value={briefingDate}
-                onChange={(e) => setBriefingDate(e.target.value)}
+                // Дата ведомости — не позже сегодня (DT7): это день, когда
+                // инструктаж прошёл, а не план.
+                max={today}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setBriefingDate(next);
+                  // Сменилась дата — выбранные, кого на эту дату уже нет
+                  // (уволен раньше), снимаются сразу, а не отказом сервера (DT6).
+                  if (next) {
+                    setPeople((prev) =>
+                      prev.filter((id) => {
+                        const person = roster.find((p) => p.id === id);
+                        return Boolean(person && eligibleFor(person, next));
+                      }),
+                    );
+                  }
+                }}
                 className={`${field} tabular-nums`}
               />
             </label>
@@ -607,15 +783,56 @@ export function BriefingForm({
 
       {step === 2 && (
         <>
-          <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-            <RolePicker
-              roster={roster}
-              roleOptions={roleOptions}
-              selected={roles}
-              onChange={setRoles}
-              briefingDate={briefingDate}
-              labels={labels}
-            />
+          <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+            <p className="text-sm font-semibold">{labels.whoTitle}</p>
+            {/* Сотрудники | Должности (§ 4.4). Переключение не теряет выбор
+                другого режима: вернулся — отметки на месте. */}
+            <div className="flex gap-2" role="group" aria-label={labels.whoTitle}>
+              {(["people", "roles"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  onClick={() => setMode(m)}
+                  className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-medium ${
+                    mode === m ? "bg-accent text-accent-foreground" : "border border-border text-muted-foreground"
+                  }`}
+                >
+                  {m === "people" ? labels.modePeople : labels.modeRoles}
+                </button>
+              ))}
+            </div>
+
+            {mode === "people" ? (
+              <PeoplePicker
+                roster={roster}
+                roleLabel={(r) => roleOptions.find((o) => o.value === r)?.label ?? r}
+                briefingDate={briefingDate}
+                audience={topicAudience}
+                annual={annual}
+                stateOf={states}
+                openOf={seats}
+                selected={people}
+                onChange={setPeople}
+                labels={labels}
+              />
+            ) : (
+              <>
+                <RolePicker
+                  roster={roster}
+                  roleOptions={roleOptions}
+                  selected={roles}
+                  onChange={setRoles}
+                  briefingDate={briefingDate}
+                  labels={labels}
+                />
+                {alreadyHave > 0 && (
+                  <p className="text-xs tabular-nums text-muted-foreground">
+                    {labels.pickAlreadyHave.replace("{n}", String(alreadyHave))}
+                  </p>
+                )}
+              </>
+            )}
 
             {/* Ради кого открыли форму — вслух: должность отмечена сама, но
                 человек должен видеть, что в ведомость попал именно он. */}
@@ -626,8 +843,9 @@ export function BriefingForm({
             )}
 
             {/* Кто по этой теме должен — из той же карты покрытия, что на
-                обзоре: чтобы не забыть никого и не звать лишних. */}
-            {debtNames.length > 0 && (
+                обзоре: чтобы не забыть никого и не звать лишних. В режиме
+                «Сотрудники» то же самое видно чипами у каждого имени. */}
+            {mode === "roles" && debtNames.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 {labels.debts.replace("{names}", debtNames.join(", "))}
               </p>
@@ -647,7 +865,7 @@ export function BriefingForm({
             <button
               type="button"
               onClick={submit}
-              disabled={pending}
+              disabled={pending || (mode === "people" && peopleToSend.length === 0)}
               className="min-h-11 flex-1 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
             >
               {labels.submit}
@@ -672,6 +890,12 @@ export function BriefingForm({
  * доставке посылок, не заметив подмены. Так же поступает приём на работу
  * (`needsVariant` в hiring-briefing-form).
  */
+/** Вариант темы, у которой бланк один (тема 8 — `driver`), иначе пусто. */
+function singleVariant(topicOptions: LibraryTopicOption[], category: BriefingCategory): BriefingTemplateVariant {
+  const own = topicOptions.filter((x) => x.category === category);
+  return own.length === 1 ? own[0].variant : "";
+}
+
 function variantOf(
   topicOptions: LibraryTopicOption[],
   category: BriefingCategory,

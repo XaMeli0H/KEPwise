@@ -14,5 +14,7 @@ export function cardLabel(data: EmployeeDossierData, cardId: string | null): str
   if (!cardId) return "—";
   const c = data.cards.find((x) => x.id === cardId);
   if (!c) return "—";
-  return [c.card_number, c.label || null].filter(Boolean).join(" · ");
+  // Карта называется номером: метку убрали отовсюду 21.09 — она дублировала
+  // держателя и расходилась с ним после передачи карты.
+  return c.card_number || "—";
 }

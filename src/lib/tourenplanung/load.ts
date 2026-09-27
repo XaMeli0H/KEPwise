@@ -26,11 +26,19 @@ export interface LoadOptions {
    * историю находок — перепробег в июне был, а правило его больше не видит.
    */
   includeArchived?: boolean;
+  /** Пояс фирмы — в `BoardInput.tz` (день архивации сотрудника, T5). */
+  tz?: string | null;
 }
 
 /** Неделя доски: активные туры плюс архивные с живыми записями. Поведение не менялось. */
-export async function loadWeek(supabase: Db, orgId: string, days: string[], today: string): Promise<WeekData> {
-  return loadPeriod(supabase, orgId, days, today);
+export async function loadWeek(
+  supabase: Db,
+  orgId: string,
+  days: string[],
+  today: string,
+  tz?: string | null,
+): Promise<WeekData> {
+  return loadPeriod(supabase, orgId, days, today, { tz });
 }
 
 /** Те же входы за любое окно дней — не только за неделю (аудит топлива берёт полмесяца). */
@@ -154,6 +162,7 @@ export async function loadPeriod(
       vehicles: (vehicles.data ?? []) as BoardInput["vehicles"],
       absences,
       entries: weekEntries,
+      tz: opts.tz ?? null,
     },
     earlier,
   };

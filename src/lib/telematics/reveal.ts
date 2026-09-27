@@ -6,6 +6,7 @@
 // Авторизация: GET {base}/token с Basic-auth API-пользователя → токен;
 // дальше заголовки `Authorization: Atmosphere atmosphere_app_id=..., Bearer ...`.
 
+import { TELEMATICS_FETCH_TIMEOUT_MS } from "./budget";
 import type { TelematicsConfig, TelematicsCredentials, TelematicsDriver, TelematicsVehicle } from "./types";
 
 const DEFAULT_BASE_URL = "https://fim.api.eu.fleetmatics.com";
@@ -33,6 +34,8 @@ export function createRevealDriver(
         Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`,
       },
       cache: "no-store",
+      // Зависший провайдер не должен съесть бюджет крона (аудит 27.09, M3).
+      signal: AbortSignal.timeout(TELEMATICS_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Reveal token: HTTP ${res.status}`);
     token = (await res.text()).trim().replace(/^"|"$/g, "");
@@ -48,6 +51,8 @@ export function createRevealDriver(
         Authorization: `Atmosphere atmosphere_app_id=${appId ?? ""}, Bearer ${t}`,
       },
       cache: "no-store",
+      // Зависший провайдер не должен съесть бюджет крона (аудит 27.09, M3).
+      signal: AbortSignal.timeout(TELEMATICS_FETCH_TIMEOUT_MS),
     });
     if (res.status === 401) {
       if (retried) throw new Error(`Reveal ${path}: HTTP 401 (nach Token-Refresh)`);
@@ -74,11 +79,13 @@ export function createRevealDriver(
         .filter((v) => v.externalId);
     },
 
-    async getOdometers(externalIds) {
+    async getOdometers(externalIds, opts) {
       const out = new Map<string, number>();
       // Отдельный статус на юнит; для флота до ~60 машин при суточном цикле
       // это заведомо ниже лимитов Reveal.
       for (const extId of externalIds) {
+        // Бюджет крона: время вышло — отдаём то, что успели.
+        if (opts?.deadline?.expired()) break;
         try {
           const status = (await apiGet(
             `/rad/v1/vehicles/${encodeURIComponent(extId)}/status`,

@@ -6,8 +6,8 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { getFuelOverview, type FuelMonthRow } from "@/lib/fuel/query";
 import { getFuelResetNotice } from "@/lib/fuel/reset-notice";
-import { summarizeFleetFuel, MILEAGE_GAP_KEY } from "@/lib/fuel/calc";
-import { fuelUnitKeys } from "@/lib/fuel/units";
+import { summarizeFleetFuelByEnergy, MILEAGE_GAP_KEY, type FleetFuelStats } from "@/lib/fuel/calc";
+import { fuelUnitKeys, isElectric } from "@/lib/fuel/units";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { AppIcon } from "@/components/ui/app-icon";
 import { FuelBadge } from "@/components/fleet/fuel-badge";
@@ -65,15 +65,22 @@ export default async function FuelPage() {
     getFuelOverview(session.organization.id),
     getFuelResetNotice(session.organization.id),
   ]);
-  const stats = summarizeFleetFuel(
+  // Литры и кВт·ч не усредняем вместе: две группы, у каждой своя единица.
+  const byEnergy = summarizeFleetFuelByEnergy(
     vehicles.map((v) => ({
       vehicleId: v.vehicleId,
       fleetNumber: v.fleetNumber,
       plateNumber: v.plateNumber,
       lPer100: v.latest?.lPer100 ?? null,
       anomaly: v.latest?.anomaly ?? false,
+      electric: isElectric(v.fuelType),
     })),
   );
+  const groups: { stats: FleetFuelStats; per100: string; avgKey: string }[] = [
+    { stats: byEnergy.liquid, per100: fuelUnitKeys("diesel").per100, avgKey: "fuelAvg" },
+    { stats: byEnergy.electric, per100: fuelUnitKeys("electric").per100, avgKey: "fuelAvgElectric" },
+  ].filter((g) => g.stats.tracked > 0 || g.stats.anomalies > 0);
+  const anomalies = byEnergy.liquid.anomalies + byEnergy.electric.anomalies;
 
   return (
     <div className="space-y-4">
@@ -89,42 +96,50 @@ export default async function FuelPage() {
           Пустой список без объяснения читается как «программа потеряла данные». */}
       {resetAt && (
         <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
-          {t(locale, "fuelResetBanner").replace(
-            "{date}",
-            formatDate(resetAt, session.organization.timezone, locale),
-          )}
+          {/* Обнуляли другую локацию компании (там лежат выписки фирмы) — называем её. */}
+          {t(locale, resetAt.location ? "fuelResetBannerCompany" : "fuelResetBanner")
+            .replace("{date}", formatDate(resetAt.at, session.organization.timezone, locale))
+            .replace("{location}", resetAt.location ?? "")}
         </p>
       )}
 
-      {stats.tracked > 0 && (
+      {groups.length > 0 && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
+            {groups.map((g) => (
+              <div key={g.avgKey} className="rounded-2xl bg-card p-3 text-center shadow-sm">
+                <p className="text-2xl font-semibold">
+                  {g.stats.avgLPer100 != null ? formatNumber(g.stats.avgLPer100, locale, 1) : "—"}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">{t(locale, g.per100)}</span>
+                </p>
+                <p className="text-xs text-muted-foreground">{t(locale, g.avgKey)}</p>
+              </div>
+            ))}
             <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-              <p className="text-2xl font-semibold">{stats.avgLPer100 != null ? formatNumber(stats.avgLPer100, locale, 1) : "—"}</p>
-              <p className="text-xs text-muted-foreground">{t(locale, "fuelAvg")}</p>
-            </div>
-            <div className="rounded-2xl bg-card p-3 text-center shadow-sm">
-              <p className={`text-2xl font-semibold ${stats.anomalies ? "text-danger" : ""}`}>
-                {stats.anomalies}
-              </p>
+              <p className={`text-2xl font-semibold ${anomalies ? "text-danger" : ""}`}>{anomalies}</p>
               <p className="text-xs text-muted-foreground">{t(locale, "fuelAnomalies")}</p>
             </div>
           </div>
-          {stats.worst && (
-            <Link
-              href={`/fuel/${stats.worst.vehicleId}`}
-              className="flex items-center justify-between gap-3 rounded-2xl bg-danger/10 p-3 shadow-sm"
-            >
-              <span className="min-w-0 truncate text-sm">
-                <span className="text-danger"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "fuelWorst")}: </span>
-                <span className="font-extrabold tracking-wide">{stats.worst.plateNumber}</span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1.5">
-                <span className="font-semibold">{formatNumber(stats.worst.lPer100, locale, 1)}</span>
-                <span className="text-xs text-muted-foreground">{t(locale, fuelUnitKeys("diesel").per100)}</span>
-                <span className="text-muted-foreground">›</span>
-              </span>
-            </Link>
+          {groups.map((g) =>
+            g.stats.worst ? (
+              <Link
+                prefetch={false}
+                key={`worst-${g.avgKey}`}
+                href={`/fuel/${g.stats.worst.vehicleId}`}
+                className="flex items-center justify-between gap-3 rounded-2xl bg-danger/10 p-3 shadow-sm"
+              >
+                <span className="min-w-0 truncate text-sm">
+                  <span className="text-danger"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "fuelWorst")}: </span>
+                  <span className="font-extrabold tracking-wide">{g.stats.worst.plateNumber}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <span className="font-semibold">{formatNumber(g.stats.worst.lPer100, locale, 1)}</span>
+                  {/* Единица — рода энергии этой машины, а не всегда «л/100 км». */}
+                  <span className="text-xs text-muted-foreground">{t(locale, g.per100)}</span>
+                  <span className="text-muted-foreground">›</span>
+                </span>
+              </Link>
+            ) : null,
           )}
         </div>
       )}

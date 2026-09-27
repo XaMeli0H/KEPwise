@@ -16,9 +16,11 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { parseAmount } from "@/lib/insurance/amount";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { trackAction } from "@/lib/activity/track-server";
@@ -34,7 +36,6 @@ import {
 import type { DriverSuggestion } from "@/lib/incidents/suggest";
 import type { FineDriverSource, FineKind, FineStatusDateField } from "@/types/database";
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_NOTE = 2000;
 const MAX_TEXT = 200;
 const KINDS: FineKind[] = ["speed", "parking", "phone", "distance", "red_light", "other"];
@@ -42,6 +43,20 @@ const STATUS_FIELDS: FineStatusDateField[] = ["forwarded_on", "paid_on", "appeal
 const DRIVER_SOURCES: FineDriverSource[] = ["plan", "assignment", "current", "manual"];
 
 /** Поля постановления из формы. Пустое остаётся пустым — выдумывать нечего. */
+/**
+ * Сырой текст Postgres наружу не отдаём (L, 27.09): в прод-сборке Next всё равно
+ * стёр бы `message`, и человек видел «Ошибка»; в dev утекала бы схема. Коды стражей
+ * 162 доносим как есть — у них свои объяснения в словаре, остальное через
+ * `explainDbError` (даты, права, связи), текст — в лог сервера.
+ */
+function throwFineDbError(message: string): never {
+  for (const code of ["fine_has_outcome", "fine_has_files"]) {
+    if (message.includes(code)) throw new ActionError(code);
+  }
+  console.error("[fines] db:", message);
+  throw new ActionError(explainDbError({ message }));
+}
+
 function fineFields(form: FormData, orgId: string, tz: string) {
   const text = (name: string) => String(form.get(name) ?? "").trim();
   const kind = text("kind") as FineKind;
@@ -109,7 +124,7 @@ export async function createFine(form: FormData): Promise<string> {
       created_by: session.userId,
     })
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   const id = data?.[0]?.id as string | undefined;
   if (!id) throw new ActionError("notSaved");
   await trackAction(session, "createFine", "ok");
@@ -147,8 +162,10 @@ export async function updateFine(id: string, form: FormData) {
     .update(values)
     .eq("id", id)
     .eq("organization_id", orgId)
+    // Между чтением и записью соседняя вкладка могла пометить штраф ошибочным (L, 27.09).
+    .is("voided_at", null)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
 
   // Сумма меняется законно (35 € превращаются в 60 € с пошлинами) — прежнюю
@@ -214,7 +231,7 @@ export async function setFineDriver(
     .eq("organization_id", orgId)
     .is("voided_at", null)
     .select("id, vehicle_id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "setFineDriver", "ok");
   revalidateFine(id, data[0].vehicle_id as string, employeeId, (before?.driver_id as string | null) ?? null);
@@ -266,8 +283,9 @@ export async function setFineStatusDate(
     .update({ [field]: date })
     .eq("id", id)
     .eq("organization_id", orgId)
+    .is("voided_at", null)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
 
   if (date === null) {
@@ -302,7 +320,7 @@ export async function setFineCharge(id: string, form: FormData) {
     .eq("organization_id", orgId)
     .is("voided_at", null)
     .select("id, vehicle_id, driver_id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "setFineCharge", "ok");
   revalidateFine(id, data[0].vehicle_id as string, data[0].driver_id as string | null);
@@ -324,7 +342,7 @@ export async function voidFine(id: string, reason: string) {
     .eq("organization_id", orgId)
     .is("voided_at", null)
     .select("id, vehicle_id, driver_id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_found");
   await recordAuditEvent({
     organizationId: orgId,
@@ -364,7 +382,7 @@ export async function unvoidFine(id: string) {
     // человек должен прочитать причину, а не нажимать ещё раз.
     .not("voided_at", "is", null)
     .select("id, vehicle_id, driver_id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("fine_not_voided");
   await recordAuditEvent({
     organizationId: orgId,
@@ -401,7 +419,7 @@ export async function deleteFine(id: string) {
     // простая и поправимая, и человек должен прочитать её, а не гадать.
     if (error.message.includes("fine_has_outcome")) throw new ActionError("fine_has_outcome");
     if (error.message.includes("fine_has_files")) throw new ActionError("fine_has_files");
-    throw new Error(error.message);
+    throwFineDbError(error.message);
   }
   if (!data?.length) throw new ActionError("fine_not_found");
   await trackAction(session, "deleteFine", "ok");
@@ -414,9 +432,14 @@ export async function addFineFile(fineId: string, form: FormData) {
   const orgId = session.organization.id;
   const supabase = await createClient();
 
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) throw new ActionError("no_file");
-  if (file.size > MAX_FILE_BYTES) throw new ActionError("file_too_large");
+  // Файл уже в бакете: браузер кладёт его сам (`direct-upload.ts`) — у server
+  // action лимит тела 2 МБ, а снимок письма с телефона и PDF тяжелее. Сюда
+  // приходит путь; он обязан лежать в папке ЭТОГО штрафа своей организации.
+  // Второй сегмент `incidents` — по нему политика бакета и отличает эти файлы
+  // от общего documents: Bußgeldbescheid несёт имя водителя и фото с камеры, и
+  // читать его вправе только модуль (162).
+  const path = String(form.get("file_path") ?? "").trim();
+  if (!path) throw new ActionError("no_file");
 
   const { data: own } = await supabase
     .from("fines")
@@ -426,30 +449,22 @@ export async function addFineFile(fineId: string, form: FormData) {
     .maybeSingle();
   if (!own) throw new ActionError("fine_not_found");
 
-  // Путь строит сервер из organization_id сессии, никогда из формы. Второй сегмент
-  // `incidents` — по нему политика бакета и отличает эти файлы от общего documents:
-  // Bußgeldbescheid несёт имя водителя и фото с камеры, и читать его вправе только
-  // модуль (162).
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_") || "bescheid";
-  const path = `${orgId}/incidents/fines/${fineId}/${Date.now()}-${safeName}`;
-  const { error: upErr } = await supabase.storage
-    .from(STORAGE_BUCKETS.documents)
-    .upload(path, file, { contentType: file.type || undefined, upsert: false });
-  if (upErr) throw new Error(upErr.message);
+  await assertUploadedObject(path, `${orgId}/incidents/fines/${fineId}/`);
 
+  const title = String(form.get("title") ?? "").trim() || cleanFileName(form.get("file_name"));
   const { error } = await supabase.from("fine_files").insert({
     organization_id: orgId,
     fine_id: fineId,
     file_path: path,
-    title: String(form.get("title") ?? "").trim().slice(0, MAX_TEXT),
+    title: title.slice(0, MAX_TEXT),
     created_by: session.userId,
   });
   if (error) {
     // Строки не будет — значит файл в приватном бакете уже никто не найдёт и не
     // удалит: в самом бакете удаление разрешено только админу организации (008).
-    // Прибираем служебным ключом сразу, иначе мусор остаётся навсегда.
-    await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove([path]);
-    throw new Error(error.message);
+    // Прибираем служебным ключом сразу (путь сверен выше).
+    await removeUploadedObject(path);
+    throwFineDbError(error.message);
   }
   await trackAction(session, "addFineFile", "ok");
   revalidatePath(`/incidents/fines/${fineId}`);
@@ -484,7 +499,10 @@ export async function deleteFineFile(id: string, fineId: string) {
     const { error: rmErr } = await createAdminClient()
       .storage.from(STORAGE_BUCKETS.documents)
       .remove([row.file_path]);
-    if (rmErr) throw new Error(rmErr.message);
+    if (rmErr) {
+      console.error("[fines] storage remove:", rmErr.message);
+      throw new ActionError("storage_remove_failed");
+    }
   }
   const { data, error } = await supabase
     .from("fine_files")
@@ -492,7 +510,7 @@ export async function deleteFineFile(id: string, fineId: string) {
     .eq("id", id)
     .eq("organization_id", orgId)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throwFineDbError(error.message);
   if (!data?.length) throw new ActionError("notFound");
   await trackAction(session, "deleteFineFile", "ok");
   revalidatePath(`/incidents/fines/${fineId}`);

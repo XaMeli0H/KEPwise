@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
 import { canWrite, canEditModule, getSessionContext, isAdmin, isOwner, hasModuleAccess } from "@/lib/auth/session";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { checkTarget } from "@/lib/team/grant-limits";
@@ -12,6 +13,7 @@ import { MemberAccessForm } from "@/components/team/member-access-form";
 import { AddAccountForm } from "@/components/team/add-account-form";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
+import { dismissedWithOpenAccess } from "@/lib/team/dismissed-access";
 import { kepgeoFlagFor } from "@/lib/telematics/positions-query";
 import type { OrganizationMember, Profile } from "@/types/database";
 
@@ -82,43 +84,44 @@ export default async function TeamSettingsPage() {
   // Отключённые — отдельным списком с кнопкой «Включить снова» (128).
   const inactive = allRows.filter((r) => !r.is_active).map(toMember);
 
-  const profiles = await Promise.all(
-    members.map(async (m) => {
-      const { data } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", m.user_id)
-        .maybeSingle();
-      return { member: m, profile: data as Profile | null };
-    }),
-  );
-
-  // Привязки к сотрудникам: user_id → сотрудник (для метки «Сотрудник: {name}»),
-  // по всем депо компании.
-  const { data: linkedEmployees } = await supabase
-    .from("employees")
-    .select("id, user_id, full_name")
-    .in("organization_id", depotIds)
-    .not("user_id", "is", null);
+  // Профили, привязки к сотрудникам и почты — одной волной (L, 27.09): раньше
+  // профиль читался отдельным запросом на КАЖДОГО человека, ступенями.
+  const userIds = allRows.map((r) => r.user_id);
+  const [{ data: profileRows }, { data: linkedEmployees }, accounts] = await Promise.all([
+    supabase.from("profiles").select("*").in("id", userIds),
+    // Привязки к сотрудникам: user_id → сотрудник (для метки «Сотрудник: {name}»),
+    // по всем депо компании.
+    supabase
+      .from("employees")
+      .select("id, user_id, full_name, archived_at, termination_type")
+      .in("organization_id", depotIds)
+      .not("user_id", "is", null),
+    // Логины (email) и статус приглашения — из auth.users через сервисный клиент,
+    // ровно по людям команды (M8): первая страница listUsers теряла людей.
+    // confirmed_at === null означает «приглашение ещё не принято»: именно по этому
+    // признаку GoTrue решает, сработает ли повторный invite.
+    (async () => {
+      try {
+        return await emailsByUserIds(createAdminClient(), userIds);
+      } catch {
+        // нет service-role ключа — просто не показываем email и статус
+        return new Map<string, AccountEmail>();
+      }
+    })(),
+  ]);
+  const profileById = new Map(((profileRows ?? []) as Profile[]).map((p) => [p.id, p]));
+  const profiles = members.map((m) => ({ member: m, profile: profileById.get(m.user_id) ?? null }));
   const employeeByUserId = new Map(
     (linkedEmployees ?? []).map((e) => [e.user_id as string, e]),
   );
-
-  // Логины (email) и статус приглашения — из auth.users через сервисный клиент.
-  // confirmed_at === null означает «приглашение ещё не принято»: именно по этому
-  // признаку GoTrue решает, сработает ли повторный invite.
-  const emailById = new Map<string, string>();
-  const acceptedById = new Map<string, boolean>();
-  try {
-    const admin = createAdminClient();
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 200 });
-    for (const u of list?.users ?? []) {
-      emailById.set(u.id, u.email ?? "");
-      acceptedById.set(u.id, Boolean(u.confirmed_at));
-    }
-  } catch {
-    // нет service-role ключа — просто не показываем email и статус
-  }
+  // Уволен, а вход открыт (197): уволен до 28.09 или закрыть не удалось. Метка
+  // только если ни одной действующей записи в компании у аккаунта нет — человек,
+  // переехавший в другую локацию, работает и вход ему нужен.
+  const dismissedOpen = dismissedWithOpenAccess(
+    (linkedEmployees ?? []) as { user_id: string; archived_at: string | null; termination_type: string | null }[],
+  );
+  const emailById = new Map([...accounts].map(([id, a]) => [id, a.email]));
+  const acceptedById = new Map([...accounts].map(([id, a]) => [id, a.confirmed]));
 
   const viewerIsOwner = isOwner(session);
 
@@ -172,6 +175,11 @@ export default async function TeamSettingsPage() {
                 {!accepted && (
                   <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                     {t(locale, "inviteNotAccepted")}
+                  </span>
+                )}
+                {dismissedOpen.has(member.user_id) && !member.is_owner && (
+                  <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">
+                    {t(locale, "teamDismissedAccessOpen")}
                   </span>
                 )}
                 {session.depots.length > 1 && (

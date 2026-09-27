@@ -7,6 +7,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { reportChromeHtml } from "@/lib/report/damage-report-html";
@@ -39,7 +40,29 @@ export async function GET(
     .maybeSingle();
   if (!handover) return new NextResponse("not found", { status: 404 });
 
-  const { data: blob } = await supabase.storage.from("reports").download(`${orgId}/${reportId}.html`);
+  // Снимок лежит под префиксом локации, где акт подписали. После переезда
+  // машины акт переезжает (move_vehicle_to_location), а файл остаётся на месте
+  // и пути в журнале хэшей нет — ищем по локациям СВОЕЙ компании: сначала
+  // текущая, потом остальные; ключом человека, а где у него нет права —
+  // служебным, только ПОСЛЕ проверки выше (акт этой машины в этой локации).
+  const companyOrgs = [
+    ...new Set([...session.depots.map((d) => d.id), ...(session.company?.id ? [session.company.id] : [])]),
+  ].filter((id) => id !== orgId);
+  let { data: blob } = await supabase.storage.from("reports").download(`${orgId}/${reportId}.html`);
+  let admin: ReturnType<typeof createAdminClient> | null = null;
+  for (const other of companyOrgs) {
+    if (blob) break;
+    const path = `${other}/${reportId}.html`;
+    ({ data: blob } = await supabase.storage.from("reports").download(path));
+    if (blob) break;
+    try {
+      admin ??= createAdminClient();
+      ({ data: blob } = await admin.storage.from("reports").download(path));
+    } catch (e) {
+      console.error("[handover-report] snapshot via service key failed:", e instanceof Error ? e.message : e);
+      break;
+    }
+  }
   if (!blob) return new NextResponse("not found", { status: 404 });
 
   const url = new URL(request.url);

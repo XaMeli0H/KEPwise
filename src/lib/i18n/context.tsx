@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { Locale } from "./locales";
-import { ACTION_ERROR_ALIASES } from "./action-errors";
+import { translateActionError } from "./action-errors";
 import { interpolate } from "./interpolate";
 
 // Type-only import of Locale above is erased at compile time, so this client
@@ -38,8 +38,9 @@ export function I18nProvider({
   // неизвестный код), маскируем общим "error" и логируем — на любой локали
   // пользователь никогда не видит snake_case или английские внутренности.
   const tError = (raw?: string | null): string => {
-    const key = raw ? (ACTION_ERROR_ALIASES[raw] ?? raw) : "error";
-    if (messages[key] !== undefined) return messages[key];
+    // Код с деталью (`errTourNumberTaken:6402`) — перевод кода + деталь в `{n}`.
+    const text = raw ? translateActionError(messages, raw) : null;
+    if (text !== null) return text;
     if (raw) console.error("[action error]", raw);
     return messages["error"] ?? "Error";
   };

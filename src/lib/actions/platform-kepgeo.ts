@@ -18,7 +18,17 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrgSecret, invalidateOrgSecretCache } from "@/lib/platform/secrets";
 import { hasKepgeoKey } from "@/lib/telematics/kepgeo-key";
 import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
-import { assertLinkedBothWays, connectRoom, findOrgRoom, ownRoomOrThrow, rotateKey } from "@/lib/telematics/kepgeo-connect";
+import {
+  assertLinkedBothWays,
+  connectRoom,
+  findOrgRoom,
+  ownRoomOrThrow,
+  parseRenamedFrom,
+  restoreNameOnUnlink,
+  roomLogReason,
+  roomNamePatch,
+  rotateKey,
+} from "@/lib/telematics/kepgeo-connect";
 import {
   KepgeoHostError,
   hostErrorParts,
@@ -116,8 +126,12 @@ async function enableLocally(admin: Admin, orgId: string): Promise<void> {
       provider: "kepgeo",
       enabled: true,
       config: { baseUrl: kepgeoBaseUrl() },
-      positions_status: null,
-      positions_message: null,
+      // Колонки 179 — `text not null default ''`: сброс статуса — пустая
+      // строка, не null. С null upsert падал, и «Подключить»/«Включить»
+      // не работали ни у одной фирмы (аудит 27.09, H1). Сторож —
+      // platform-kepgeo.connect.test.ts.
+      positions_status: "",
+      positions_message: "",
       positions_error_at: null,
     },
     { onConflict: "organization_id" },
@@ -237,7 +251,7 @@ export async function connectOrgKepgeo(
       session,
       orgId,
       result.roomCreated ? "kepgeo_room_create" : input.replace ? "kepgeo_replace" : "kepgeo_enable",
-      `room ${result.room.id}${result.keyIssued ? ", key issued" : ""}`,
+      roomLogReason(result.room.id, result.keyIssued ? ", key issued" : "", result.renamedFrom),
     );
     return { ok: true, info: result.roomCreated ? "kgHostRoomCreated" : result.keyIssued ? "kgHostKeyIssued" : "kgHostConnected" };
   });
@@ -259,11 +273,41 @@ export async function linkOrgRoom(orgId: string, roomId: number): Promise<Kepgeo
     // Своя прежняя комната у фирмы — не теряем молча: сначала связка в базе
     // (уникальный индекс 183 откажет, если комната чужая), потом атрибут в KEPgeo.
     if (org.kepgeo_room_id !== roomId) await saveRoomId(admin, orgId, roomId);
-    if (room.kepwiseOrgId !== orgId) await host.updateRoom(roomId, { kepwiseOrgId: orgId });
-    await logAction(admin, session, orgId, "kepgeo_room_link", `room ${roomId}`);
+    // Атрибут фирмы и имя комнаты = имя фирмы (28.09) — одним PUT.
+    const name = roomNamePatch(room, org.name);
+    if (room.kepwiseOrgId !== orgId || name) {
+      await host.updateRoom(roomId, {
+        ...(room.kepwiseOrgId !== orgId ? { kepwiseOrgId: orgId } : {}),
+        ...(name ? { name } : {}),
+      });
+    }
+    // Прежнее имя — в журнал: «Отвязать» вернёт его (U2, /qa 28.09).
+    await logAction(admin, session, orgId, "kepgeo_room_link", roomLogReason(roomId, "", name ? room.name : null));
     const hasKey = hasKepgeoKey(await getOrgSecret(orgId, "TELEMATICS_CREDENTIALS"));
     return { ok: true, info: hasKey ? "kgHostLinked" : "kgHostLinkedNoKey" };
   });
+}
+
+/**
+ * Прежнее имя комнаты из журнала платформы: последняя привязка / подключение этой
+ * комнаты к этой фирме, переименовавшие её (`roomLogReason`). Сбой чтения — null:
+ * имя не вернём, но отвязка важнее имени и не падает.
+ */
+async function renamedFromLog(admin: Admin, orgId: string, roomId: number): Promise<string | null> {
+  const { data, error } = await admin
+    .from("platform_access_log")
+    .select("reason")
+    .eq("organization_id", orgId)
+    .in("action", ["kepgeo_room_link", "kepgeo_enable", "kepgeo_replace"])
+    .like("reason", `room ${roomId}%`)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error("[kepgeo] renamed-from read:", error.message);
+    return null;
+  }
+  return parseRenamedFrom((data as { reason?: string | null } | null)?.reason);
 }
 
 /** Ключ KEPgeo фирмы из её секрета — стереть (логин Reveal/Geotab не трогаем). */
@@ -306,16 +350,25 @@ export async function unlinkOrgRoom(orgId: string): Promise<KepgeoHostResult> {
     if (!room && !org.kepgeo_room_id) return { ok: false, error: "kgHostNoRoom" };
     await disableLocally(admin, orgId);
     const keyDropped = await dropOrgKepgeoKey(admin, orgId);
-    if (room && room.kepwiseOrgId === orgId) await host.updateRoom(room.id, { kepwiseOrgId: "" });
+    // Имя, которое комната носила до привязки к этой фирме (U2): привязка
+    // переименовала её в имя фирмы, отвязка возвращает прежнее — если комнату с
+    // тех пор не переименовали руками.
+    const restoreName =
+      room && room.kepwiseOrgId === orgId
+        ? restoreNameOnUnlink(room, org.name, await renamedFromLog(admin, orgId, room.id))
+        : null;
+    if (room && room.kepwiseOrgId === orgId) {
+      await host.updateRoom(room.id, { kepwiseOrgId: "", ...(restoreName ? { name: restoreName } : {}) });
+    }
     if (org.kepgeo_room_id !== null) await saveRoomId(admin, orgId, null);
     await logAction(
       admin,
       session,
       orgId,
       "kepgeo_room_unlink",
-      `room ${room?.id ?? org.kepgeo_room_id}${keyDropped ? ", key dropped" : ""}`,
+      `room ${room?.id ?? org.kepgeo_room_id}${keyDropped ? ", key dropped" : ""}${restoreName ? ", name restored" : ""}`,
     );
-    return { ok: true, info: "kgHostUnlinked" };
+    return { ok: true, info: restoreName ? "kgHostUnlinkedNameRestored" : "kgHostUnlinked" };
   });
 }
 
@@ -366,6 +419,27 @@ export async function setRoomEnabled(orgId: string, enabled: boolean): Promise<K
     await disableLocally(admin, orgId);
     await logAction(admin, session, orgId, "kepgeo_disable", room ? `room ${room.id}` : undefined);
     return { ok: true, info: "kgHostDisconnected" };
+  });
+}
+
+/**
+ * «Синхронизировать название»: имя комнаты в KEPgeo = имя фирмы (28.09).
+ * Подключение и привязка делают это сами; кнопка — для комнат, подключённых
+ * раньше, и после переименования фирмы. Только своя комната (U1): чужую или
+ * расходящуюся связь не трогаем.
+ */
+export async function syncOrgRoomName(orgId: string): Promise<KepgeoHostResult> {
+  // `await` здесь — для карты QA: гард `requirePlatform()` внутри `run`, и
+  // разбор `qa:map` видит делегирование только по `await run(`.
+  return await run(async ({ session, admin, host }) => {
+    const org = await companyOrThrow(admin, orgId);
+    const room = ownRoomOrThrow(await host.listRooms(), orgId, org.kepgeo_room_id);
+    if (!room) return { ok: false, error: "kgHostNoRoom" };
+    const name = roomNamePatch(room, org.name);
+    if (!name) return { ok: true, info: "kgHostNameSynced" };
+    await host.updateRoom(room.id, { name });
+    await logAction(admin, session, orgId, "kepgeo_room_rename", `room ${room.id}`);
+    return { ok: true, info: "kgHostNameSynced" };
   });
 }
 

@@ -10,6 +10,7 @@
 //
 // Аннулированная строка (решение 15) остаётся видимой, но приглушена и перечёркнута:
 // она не в суммах, и по внешнему виду это ясно до чтения чипа.
+import { lineNet } from "@/lib/fuel-audit/line-net";
 import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
@@ -73,10 +74,12 @@ export function TransactionList({
                     </span>
                   </p>
                   <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(r.product))}</p>
-                  {r.net_amount == null ? (
+                  {/* Нетто строки — из счёта, если он её подтвердил (lineNet): иначе строка
+                      из PDF-счёта была «без цены» при полном итоге периода. */}
+                  {lineNet(r) == null ? (
                     <p className="text-xs text-warning">{t(locale, "fuelNoPrice")}</p>
                   ) : (
-                    <p className="text-xs tabular-nums">{formatNumber(r.net_amount, locale, 2)} €</p>
+                    <p className="text-xs tabular-nums">{formatNumber(lineNet(r) as number, locale, 2)} €</p>
                   )}
                 </div>
               </div>

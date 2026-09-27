@@ -1,0 +1,312 @@
+// Движок напоминаний целиком — на подставной базе.
+//
+// Зачем: колокольчик спрашивает ленту раз в минуту у каждого, кто работает, и
+// до 27.09 движок ходил в базу ступеньками (~25 ожиданий подряд), дважды читал
+// организацию и трижды — машины, тащил все рекламации ради просроченных и весь
+// журнал склада ради пары позиций с минимумом (ночной прогон 27.09, M4).
+// Переделка на волны не должна была поменять НИ ОДНОЙ строки ленты — этот тест
+// держит результат на наборе данных, который задевает почти все блоки, и
+// заодно форму запросов: пояс и компания из сессии, рекламации без решённых.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+type Row = Record<string, unknown>;
+type Call = { table: string; ops: [string, unknown[]][] };
+
+const calls: Call[] = [];
+let tables: Record<string, Row[]> = {};
+
+// Подставной PostgREST: простые фильтры по колонкам, которые есть в строке,
+// применяются; всё остальное (вложенные связи, анти-join) — пропускается.
+function fakeClient() {
+  return {
+    from(table: string) {
+      const call: Call = { table, ops: [] };
+      calls.push(call);
+      const filters: ((r: Row) => boolean)[] = [];
+      let single = false;
+      const has = (r: Row, c: string) => !c.includes(".") && c in r;
+      const b: Record<string, unknown> = {};
+      const chain = (name: string, fn?: (...a: unknown[]) => void) => {
+        b[name] = (...a: unknown[]) => {
+          call.ops.push([name, a]);
+          fn?.(...a);
+          return b;
+        };
+      };
+      chain("select");
+      chain("order");
+      chain("range");
+      chain("limit");
+      chain("or");
+      chain("eq", (c, v) => filters.push((r) => !has(r, c as string) || r[c as string] === v));
+      chain("neq", (c, v) => filters.push((r) => !has(r, c as string) || r[c as string] !== v));
+      chain("is", (c, v) => filters.push((r) => !has(r, c as string) || (r[c as string] ?? null) === v));
+      chain("in", (c, v) =>
+        filters.push((r) => !has(r, c as string) || (v as unknown[]).includes(r[c as string])),
+      );
+      chain("gte", (c, v) => filters.push((r) => !has(r, c as string) || String(r[c as string]) >= String(v)));
+      chain("lte", (c, v) => filters.push((r) => !has(r, c as string) || String(r[c as string]) <= String(v)));
+      chain("gt", (c, v) => filters.push((r) => !has(r, c as string) || Number(r[c as string]) > Number(v)));
+      chain("not", (c, op, v) =>
+        filters.push((r) => !has(r, c as string) || !(op === "is" && (r[c as string] ?? null) === v)),
+      );
+      chain("maybeSingle", () => {
+        single = true;
+      });
+      b.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
+        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+        return Promise.resolve({ data: single ? (rows[0] ?? null) : rows, error: null }).then(resolve, reject);
+      };
+      return b;
+    },
+  };
+}
+
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
+const inspectionSpy = vi.fn();
+vi.mock("@/lib/inspection/query", () => ({
+  getInspectionOverview: (...a: unknown[]) => {
+    inspectionSpy(...a);
+    return Promise.resolve([
+      {
+        vehicleId: "v1",
+        plateNumber: "B-1",
+        make: "Ford",
+        model: "Transit",
+        due: true,
+        daysUntil: null,
+        nextDue: null,
+        lastInspectedOn: null,
+      },
+    ]);
+  },
+}));
+vi.mock("@/lib/fuel/query", () => ({
+  getFuelOverview: async () => [
+    {
+      vehicleId: "v1",
+      plateNumber: "B-1",
+      make: "Ford",
+      model: "Transit",
+      fuelType: "diesel",
+      latest: { anomaly: true, lPer100: 12.3 },
+    },
+  ],
+}));
+vi.mock("@/lib/vehicle-tasks/query", () => ({
+  getOpenVehicleTasks: async () => [
+    { id: "t1", vehicle_id: "v1", plate_number: "B-1", make: "Ford", model: "Transit", title: "Reifen", due_date: "2026-09-01" },
+  ],
+}));
+
+import { getReminders } from "./query";
+
+function fixtures(): Record<string, Row[]> {
+  return {
+    organizations: [{ id: "org", timezone: "Europe/Berlin", parent_id: null }],
+    employees: [
+      {
+        id: "e1", full_name: "Anna", is_driver: true, archived_at: null, birth_date: "1990-09-30",
+        job_role: "driver", onboarding: {}, employed_since: "2026-09-01", internship_started_on: null,
+        employed_until: null, organization_id: "org",
+      },
+      {
+        id: "e2", full_name: "Bob", is_driver: true, archived_at: null, birth_date: null,
+        job_role: "driver", onboarding: {}, employed_since: "2020-01-01", internship_started_on: null,
+        employed_until: null, organization_id: "org",
+      },
+      {
+        // Уволенный водитель: его имя всё ещё нужно рекламации.
+        id: "e3", full_name: "Carl", is_driver: true, archived_at: "2026-01-01T00:00:00Z", birth_date: null,
+        job_role: "driver", onboarding: {}, employed_since: "2020-01-01", internship_started_on: null,
+        employed_until: null, organization_id: "org",
+      },
+    ],
+    vehicles: [
+      {
+        id: "v1", fleet_number: "1", plate_number: "B-1", make: "Ford", model: "Transit", year: 2020,
+        current_odometer: 100000, last_service_odometer: 90000, service_interval_km: 10300,
+        vehicle_class: "N1", is_archived: false, organization_id: "org",
+      },
+      {
+        id: "v2", fleet_number: "2", plate_number: "B-2", make: "VW", model: "Crafter", year: 2021,
+        current_odometer: 5000, last_service_odometer: null, service_interval_km: 15000,
+        vehicle_class: "N2", is_archived: false, organization_id: "org",
+      },
+      {
+        id: "v3", fleet_number: "3", plate_number: "B-3", make: "MB", model: "Sprinter", year: 2018,
+        current_odometer: 250000, last_service_odometer: 240000, service_interval_km: 15000,
+        vehicle_class: "N1", is_archived: true, organization_id: "org",
+      },
+    ],
+    complaints: [
+      { id: "c1", parcel_number: "P-1", driver_id: "e3", occurred_on: "2026-09-10", updated_at: "2026-09-20T08:00:00Z", internal_status: "open", recorded_by: null, value: 10, organization_id: "org" },
+      { id: "c2", parcel_number: "P-2", driver_id: "e2", occurred_on: "2026-09-01", updated_at: "2026-09-02T08:00:00Z", internal_status: "resolved", recorded_by: null, value: 5, organization_id: "org" },
+      { id: "c3", parcel_number: "P-3", driver_id: "e2", occurred_on: "2026-09-25", updated_at: "2026-09-26T08:00:00Z", internal_status: "in_progress", recorded_by: null, value: 5, organization_id: "org" },
+      { id: "c4", parcel_number: "", driver_id: "e3", occurred_on: "2026-08-25", updated_at: "2026-09-01T08:00:00Z", internal_status: "in_progress", recorded_by: null, value: 5, organization_id: "org" },
+    ],
+    vehicle_documents: [
+      { id: "d1", vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-10-10", organization_id: "org" },
+      { id: "d2", vehicle_id: "v1", doc_type: "registration", expires_on: null, organization_id: "org" },
+      { id: "d3", vehicle_id: "v2", doc_type: "warranty", expires_on: "2026-10-15", organization_id: "org" },
+    ],
+    insurance_policies: [],
+    fines: [
+      { id: "f1", vehicle_id: "v3", hearing_due_on: "2026-09-30", payment_due_on: null, forwarded_on: null, paid_on: null, appealed_on: null, voided_at: null, organization_id: "org" },
+    ],
+    accidents: [
+      { id: "a1", vehicle_id: "v3", occurred_at: "2026-09-25T22:30:00Z", insurer_reported_on: null, voided_at: null, organization_id: "org" },
+    ],
+    ma_documents: [],
+    ma_company_profiles: [],
+    vehicle_damage_inspections: [],
+    workshop_items: [
+      { id: "w1", name: "Öl", unit: "l", min_quantity: 5, archived_at: null, organization_id: "org" },
+      { id: "w2", name: "Filter", unit: "pc", min_quantity: 0, archived_at: null, organization_id: "org" },
+    ],
+    workshop_movements: [
+      { id: "m1", item_id: "w1", kind: "in", quantity: 4, organization_id: "org" },
+      { id: "m2", item_id: "w1", kind: "out", quantity: 1, organization_id: "org" },
+      { id: "m3", item_id: "w2", kind: "out", quantity: 9, organization_id: "org" },
+    ],
+    repairs: [],
+    workshop_equipment: [
+      { id: "eq1", name: "Hebebühne", warranty_until: "2026-10-05", uvv_interval_months: 12, status: "active", organization_id: "org" },
+    ],
+    workshop_equipment_checks: [],
+    fuel_cards: [{ id: "card1", card_number: "7001", valid_until: null, status: "lost", organization_id: "org" }],
+    onboarding_items: [{ key: "k1", item_group: "field", is_active: true, organization_id: "org" }],
+    onboarding_group_roles: [],
+    staff_briefings: [
+      { id: "b1", category: "gesamtunterweisung", job_roles: ["driver"], status: "closed", hire_employee_id: null, organization_id: "org" },
+      { id: "b2", category: "fahrer_uvv", job_roles: ["driver"], status: "closed", hire_employee_id: null, organization_id: "org" },
+      { id: "b3", category: "brandschutz", job_roles: ["driver"], status: "draft", hire_employee_id: null, organization_id: "org" },
+    ],
+    staff_briefing_participants: [
+      { id: "p1", employee_id: "e2", status: "signed", cycle_months: 12, organization_id: "org",
+        staff_briefings: { category: "gesamtunterweisung", briefing_date: "2025-09-01", status: "closed" } },
+      { id: "p2", employee_id: "e1", status: "paper", cycle_months: 12, organization_id: "org",
+        staff_briefings: { category: "fahrer_uvv", briefing_date: "2025-10-20", status: "closed" } },
+      { id: "p3", employee_id: "e2", status: "pending", cycle_months: 12, organization_id: "org",
+        staff_briefings: { category: "fahrer_uvv", briefing_date: "2026-09-01", status: "draft" } },
+      { id: "p4", employee_id: "e1", status: "signed", cycle_months: 12, organization_id: "org",
+        staff_briefings: { category: "datenschutz", briefing_date: "2026-09-02", status: "draft" } },
+    ],
+    sick_leaves: [
+      { id: "s1", employee_id: "e1", starts_on: "2026-09-22", created_at: "2026-09-26T10:00:00Z", created_by: "u1", no_certificate_at: null, organization_id: "org" },
+    ],
+    service_plan_items: [],
+    vehicle_service_points: [],
+  };
+}
+
+// Лента, которую движок отдавал ДО переделки на волны (27.09) на этих данных:
+// ключ, заголовок, подпись, цвет, день в подписи.
+const EXPECTED: [string, string, string, string, string | null][] = [
+  ["service-v1", "B-1 · Ford Transit", "300 km", "red", null],
+  ["complaint-c1", "P-1", "", "red", "2026-09-10"],
+  ["complaint-c4", "Carl", "", "red", "2026-08-25"],
+  ["task-t1", "B-1 · Ford Transit", "Reifen", "red", null],
+  ["vdoc-missing-reg", "Zulassung", "1", "red", null],
+  ["inspection-v1", "B-1 · Ford Transit", "", "red", null],
+  ["ma-doc-briefbogen", "", "", "red", null],
+  ["ma-doc-gewerbeanmeldung", "", "", "red", null],
+  ["ma-doc-bonitaet", "", "", "red", null],
+  ["ma-doc-eu_lizenz", "", "", "red", null],
+  ["ma-doc-handelsregister", "", "", "red", null],
+  ["ma-doc-gzr", "", "", "red", null],
+  ["ma-doc-fuehrungszeugnis", "", "", "red", null],
+  ["ma-doc-vorsteuerabzug", "", "", "red", null],
+  ["ma-doc-ubb_bg", "", "", "red", null],
+  ["ma-doc-ihk", "", "", "red", null],
+  ["ma-doc-pq", "", "", "red", null],
+  ["ma-doc-finanzamt_unbedenklichkeit", "", "", "red", null],
+  ["ma-doc-krankenkasse_unbedenklichkeit", "", "", "red", null],
+  ["ma-registration-not-submitted", "", "", "red", null],
+  ["briefing-gesamtunterweisung-overdue", "", "1", "red", null],
+  ["briefing-gesamtunterweisung-never", "", "1", "red", null],
+  ["briefing-datenschutz-never", "", "2", "red", null],
+  ["briefing-gleichbehandlung-never", "", "2", "red", null],
+  ["briefing-ausweispflicht-never", "", "2", "red", null],
+  ["briefing-fahrer_uvv-never", "", "1", "red", null],
+  ["fuel-v1", "B-1 · Ford Transit", "", "yellow", null],
+  ["vdoc-d1", "B-1 · Ford Transit", "", "yellow", "2026-10-10"],
+  ["vdoc-d3", "B-2 · VW Crafter", "", "yellow", "2026-10-15"],
+  ["fine-hearing-f1", "B-3", "", "yellow", "2026-09-30"],
+  ["accident-insurer_report-a1", "B-3", "", "yellow", "2026-10-03"],
+  ["birthday-e1", "Anna", "", "yellow", "1990-09-30"],
+  ["stock-w1", "Öl", "3 / min 5", "yellow", null],
+  ["warranty-equipment-eq1", "Hebebühne", "", "yellow", "2026-10-05"],
+  ["uvv-eq1", "Hebebühne", "", "yellow", null],
+  ["card-card1", "7001", "", "yellow", null],
+  ["onboarding-open-e1", "Anna", "", "yellow", null],
+  // Тема 8 (200): водители без неё — жёлтые до 31.12.2026, не красные. Новичок
+  // e1 (с 01.09.2026) — в первом году, до его конца больше 30 дней: спокойно,
+  // без строки (DT5); жёлтый — только e2, работавший до выпуска темы.
+  ["briefing-fahrer_jahresunterweisung-due-soon", "", "1", "yellow", null],
+  ["briefing-fahrer_uvv-due-soon", "", "1", "yellow", null],
+  ["sick-note-s1", "", "", "yellow", null],
+];
+
+const opsOf = (table: string) => calls.filter((c) => c.table === table);
+const hasOp = (c: Call, name: string, ...args: unknown[]) =>
+  c.ops.some(([n, a]) => n === name && args.every((x, i) => JSON.stringify(a[i]) === JSON.stringify(x)));
+
+describe("getReminders — движок целиком", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-27T10:00:00Z"));
+    calls.length = 0;
+    inspectionSpy.mockClear();
+    tables = fixtures();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("лента на наборе данных не меняется", async () => {
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    expect(out.map((r) => [r.key, r.title, r.detail, r.severity, r.detailDate ?? null])).toEqual(EXPECTED);
+    // Поля, которых нет в таблице выше, но на которых держится маршрутизация.
+    const sick = out.find((r) => r.key === "sick-note-s1")!;
+    expect(sick).toMatchObject({ category: "sick_note", titleParams: { name: "Anna" }, alsoUserIds: ["u1"] });
+  });
+
+  it("без пояса и компании дочитывает организацию сам — одним запросом", async () => {
+    const out = await getReminders("org-legacy");
+    expect(opsOf("organizations")).toHaveLength(1);
+    expect(Array.isArray(out)).toBe(true);
+  });
+
+  it("пояс и компания из сессии: организацию не перечитывает, пояс доходит до обходов", async () => {
+    await getReminders("org", "Europe/Bucharest", "company-1");
+    expect(opsOf("organizations")).toHaveLength(0);
+    expect(inspectionSpy).toHaveBeenCalledWith("org", "Europe/Bucharest");
+    // Регламент — по компании, а не по локации.
+    expect(hasOp(opsOf("service_plan_items")[0], "eq", "company_id", "company-1")).toBe(true);
+    // Машины — один запрос на весь движок, плюс точечный за госномерами архивных.
+    const vehicleCalls = opsOf("vehicles");
+    expect(vehicleCalls).toHaveLength(2);
+    expect(hasOp(vehicleCalls[1], "in", "id", ["v3"])).toBe(true);
+  });
+
+  it("не тащит лишнее: решённые рекламации, чужие движения склада, незасчитанные подписи", async () => {
+    await getReminders("org", "Europe/Berlin", "org");
+    const complaints = opsOf("complaints")[0];
+    expect(hasOp(complaints, "neq", "internal_status", "resolved")).toBe(true);
+    expect(complaints.ops.some(([n, a]) => n === "lte" && a[0] === "updated_at")).toBe(true);
+    // Имена водителей — только по просроченным рекламациям.
+    const drivers = opsOf("employees").find((c) => c.ops.some(([n]) => n === "in"))!;
+    expect(hasOp(drivers, "in", "id", ["e3"])).toBe(true);
+    expect(hasOp(opsOf("workshop_movements")[0], "in", "item_id", ["w1"])).toBe(true);
+    const participants = opsOf("staff_briefing_participants")[0];
+    expect(hasOp(participants, "in", "status", ["signed", "paper"])).toBe(true);
+    expect(hasOp(participants, "eq", "staff_briefings.status", "closed")).toBe(true);
+    // Профили авторов рекламаций ленте не нужны.
+    expect(opsOf("profiles")).toHaveLength(0);
+  });
+
+  it("журнал склада не читается вовсе, когда позиций с минимумом нет", async () => {
+    tables.workshop_items = [];
+    await getReminders("org", "Europe/Berlin", "org");
+    expect(opsOf("workshop_movements")).toHaveLength(0);
+  });
+});

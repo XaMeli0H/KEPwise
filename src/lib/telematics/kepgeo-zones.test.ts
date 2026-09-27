@@ -196,3 +196,14 @@ describe("buildSummaryCsv", () => {
     expect(lines[4]).toBe("Gesamt;150,5;98;36;7;12,3;");
   });
 });
+
+describe("zoomForRadius — подлёт к зоне на общей карте", () => {
+  it("маленький круг — ближе, большой — дальше, в пределах 8…17", async () => {
+    const { zoomForRadius } = await import("./kepgeo-zones");
+    const small = zoomForRadius(100, 52.5);
+    const big = zoomForRadius(20_000, 52.5);
+    expect(small).toBeGreaterThan(big);
+    expect(zoomForRadius(1, 52.5)).toBe(17);
+    expect(zoomForRadius(100_000_000, 52.5)).toBe(8);
+  });
+});

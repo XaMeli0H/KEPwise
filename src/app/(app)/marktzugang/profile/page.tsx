@@ -3,6 +3,7 @@
 // Zwei getrennte Formulare/Server Actions (saveMaProfile, saveMaRegistration) — die
 // Registrierung ändert sich unabhängig von den Stammdaten und braucht ihre eigene
 // Validierung (Frist ist Pflicht bei Status "provisional", siehe readiness.ts).
+import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
@@ -84,6 +85,7 @@ export default async function MaProfilePage() {
           ✕ {t(locale, "cancel")}
         </Link>
       </div>
+      <MaReadOnlyNotice session={session} locale={locale} />
       <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
       <fieldset disabled={!canEdit} className="space-y-3">
         <div>

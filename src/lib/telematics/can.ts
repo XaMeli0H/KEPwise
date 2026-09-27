@@ -9,6 +9,8 @@
 // которое потом перепишут в акт передачи. Неизвестные ключи отбрасываются —
 // колонка jsonb не должна стать свалкой всего, что однажды пришлёт провайдер.
 
+import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+
 /** Откуда пробег: со щитка (AVL 87) или насчитан трекером с установки (AVL 105). */
 export type CanOdometerSource = "can" | "counted";
 
@@ -53,7 +55,8 @@ export interface VehicleCan {
 const RANGES = {
   fuelLiters: [0, 2000],
   fuelPercent: [0, 100],
-  odometerKm: [0, 5_000_000],
+  // Потолок пробега — общий с формами и импортом (odometer-point.ts).
+  odometerKm: [0, MAX_ODOMETER],
   rpm: [0, 10_000],
   fuelUsedLiters: [0, 10_000_000],
   fuelRateLph: [0, 500],

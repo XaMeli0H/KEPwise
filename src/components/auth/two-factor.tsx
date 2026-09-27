@@ -10,6 +10,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { completeLoginConsent } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
 
 // GoTrue отдаёт QR как SVG: либо data-URL с неэкранированным «#» (fill="#000"
@@ -239,8 +240,11 @@ export function TwoFactorChallenge({
         return;
       }
       if (onSuccess) onSuccess();
-      else if (redirectTo) router.push(redirectTo);
-      else router.refresh();
+      else if (redirectTo) {
+        // Вход: согласие с AVV, отложенное до кода (signIn на aal1 его не пишет, 197).
+        await completeLoginConsent().catch(() => null);
+        router.push(redirectTo);
+      } else router.refresh();
     });
   }
 

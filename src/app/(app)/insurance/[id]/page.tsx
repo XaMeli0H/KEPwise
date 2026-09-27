@@ -166,6 +166,7 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
       </section>
 
       <PolicyFiles
+        orgId={session.organization!.id}
         policyId={p.id}
         files={fileRows}
         urls={fileUrls}

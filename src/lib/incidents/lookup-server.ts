@@ -31,6 +31,7 @@ import { pickDriver, type DriverSuggestion } from "./suggest";
 import { openMarkIds } from "@/lib/fleet/damage-sessions";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isAccidentPhotoPath } from "./accident-photos";
+import { incidentFileOrg, type IncidentFileKind } from "./file-paths";
 import type { SessionContext } from "@/types/database";
 
 export interface IncidentVehicle {
@@ -224,7 +225,7 @@ export async function suggestDriverAt(
   // должен pickDriver, а не подмена внутри driverOfVehicleOnDay.
   const assignmentDriver = spans.length ? driverOfVehicleOnDay(spans, occurredAt, occurredAt, null) : null;
 
-  const { input } = await loadPeriod(db as unknown as Db, orgId, [day], today, { includeArchived: day <= today });
+  const { input } = await loadPeriod(db as unknown as Db, orgId, [day], today, { includeArchived: day <= today, tz });
   const board = buildBoard(input);
   const fleetNumber = (vehicleRes.data.fleet_number as string | null) ?? null;
   const planCandidates: { employeeId: string; tourNumber: string }[] = [];
@@ -505,6 +506,39 @@ export async function incidentsPhotoUrls(
     // id организации; сверяем его со списком локаций компании.
     (p) => isAccidentPhotoPath(p, accidentId) && orgIds.includes(p.split("/")[0]),
   );
+  if (!allowed.length) return map;
+  const { data } = await createAdminClient()
+    .storage.from(STORAGE_BUCKETS.documents)
+    .createSignedUrls(allowed, 3600);
+  for (const item of data ?? []) {
+    if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
+  }
+  return map;
+}
+
+/**
+ * Подписанные ссылки на файлы штрафа и собранный Unfallbericht (M6, 27.09).
+ *
+ * Та же схема, что у снимков ДТП (`incidentsPhotoUrls`): строки вызывающий уже
+ * прочитал пользовательским клиентом под RLS модуля, а ссылку подписывает
+ * служебный ключ — после переезда машины файл лежит под префиксом старого депо,
+ * и политика бакета не давала ссылку людям нового. Граница ключа — путь в папке
+ * ЭТОЙ записи (`incidentFileOrg`) и организация из списка локаций своей
+ * компании; остальное молча пропускается.
+ */
+export async function incidentsFileUrls(
+  session: SessionContext | null,
+  kind: IncidentFileKind,
+  entityId: string,
+  paths: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (!paths.length) return map;
+  const orgIds = await incidentsCompanyOrgIds(session);
+  const allowed = [...new Set(paths)].filter((p) => {
+    const org = incidentFileOrg(p, kind, entityId);
+    return org != null && orgIds.includes(org);
+  });
   if (!allowed.length) return map;
   const { data } = await createAdminClient()
     .storage.from(STORAGE_BUCKETS.documents)

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { visibleReminders, type Reminder } from "./query";
+import { visibleReminders, type Reminder, type RoutingMember } from "./query";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -217,5 +217,50 @@ describe("маршруты напоминаний после разбора QA 1
   it("повреждения — за повреждения, срок проверки машины — за парк", () => {
     expect(to("damage", "inspection")).toBe(1);
     expect(to("inspection", "fleet")).toBe(1);
+  });
+});
+
+describe("больничный без скана (186): заведший + ответственный за кадры", () => {
+  const sick: Reminder = { ...r("sick_note"), key: "sick-note-1", actionRequired: true, alsoUserIds: ["u-creator"] };
+  const members: RoutingMember[] = [
+    { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "edit" } },
+    { id: "m-disp", is_owner: false, is_active: true, module_access: { scheduling: "edit" } },
+    { id: "owner", is_owner: true, is_active: true, module_access: {} },
+  ];
+  const see = (viewerMemberId: string, viewerUserId: string, viewerCanSeeHealth: boolean) =>
+    visibleReminders([sick], {
+      responsibilities: [{ category: "hr", member_id: "m-hr" }],
+      viewerMemberId,
+      ownerMemberId: "owner",
+      members,
+      viewerUserId,
+      viewerCanSeeHealth,
+    }).length;
+
+  it("видят оба: ответственный за кадры и диспетчер, который завёл", () => {
+    expect(see("m-hr", "u-hr", true)).toBe(1);
+    expect(see("m-disp", "u-creator", true)).toBe(1);
+  });
+
+  it("один человек в обеих ролях видит строку один раз", () => {
+    const out = visibleReminders([sick], {
+      responsibilities: [{ category: "hr", member_id: "m-hr" }],
+      viewerMemberId: "m-hr",
+      ownerMemberId: "owner",
+      members,
+      viewerUserId: "u-creator",
+      viewerCanSeeHealth: true,
+    });
+    expect(out).toHaveLength(1);
+  });
+
+  it("посторонний и владелец при назначенном кадровике — не видят", () => {
+    expect(see("m-disp", "u-other", true)).toBe(0);
+    expect(see("owner", "u-owner", true)).toBe(0);
+  });
+
+  it("без права на больничные не видит даже заведший (право отозвали)", () => {
+    expect(see("m-disp", "u-creator", false)).toBe(0);
+    expect(see("m-hr", "u-hr", false)).toBe(0);
   });
 });

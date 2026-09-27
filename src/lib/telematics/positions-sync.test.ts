@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildPositionRows, inList, rowsByOrg, sweepTargets, syncOrgPositions } from "./positions-sync";
+import { buildPositionRows, canStartNextOrg, carryKnownRelay, inList, rotateTargets, rowsByOrg, SWEEP_FUNCTION_LIMIT_MS, SWEEP_ORG_HEADROOM_MS, sweepTargets, syncOrgPositions } from "./positions-sync";
+import { positionsCronFailed } from "./positions-cron";
+import { KEPGEO_TIMEOUT_MS } from "./kepgeo";
 import type { TelematicsPosition } from "./types";
 
 // Поддельная база и драйвер — только для теста гонки с отключением (внизу);
@@ -234,5 +236,69 @@ describe("гонка синка с отключением фирмы", () => {
     const r = await syncOrgPositions("company");
     expect(r.message).toBe("disabled");
     expect(db.positions).toEqual([]);
+  });
+});
+
+// Аудит 27.09, M1: трекер прислал пакет без io179 — провайдер «не знает» реле.
+// Раньше крон затирал известное «заблокирована» на null, и лист машины прятал
+// «Разблокировать». Последнее известное состояние не стирается молчанием.
+describe("реле: «не знаю» не стирает известное", () => {
+  const prev = new Map([["veh_1", { relay: true, blocked_by_schedule_at: "2026-09-24T20:00:00Z" }]]);
+
+  it("провайдер молчит о реле — остаётся прежнее «заблокирована» с пометкой графика", () => {
+    const [row] = carryKnownRelay(buildPositionRows([pos()], [], "company", AT), prev);
+    expect(row.relay).toBe(true);
+    expect(row.blocked_by_schedule_at).toBe("2026-09-24T20:00:00Z");
+  });
+
+  it("провайдер знает реле — его ответ сильнее прежнего", () => {
+    const [row] = carryKnownRelay(buildPositionRows([pos({ relay: false })], [], "company", AT), prev);
+    expect(row.relay).toBe(false);
+    expect(row.blocked_by_schedule_at).toBeNull();
+  });
+
+  it("прежнего нет — честное null", () => {
+    const [row] = carryKnownRelay(buildPositionRows([pos()], [], "company", AT), new Map());
+    expect(row.relay).toBeNull();
+  });
+
+  it("синк целиком: строка с relay=true переживает точку без реле", async () => {
+    db.conn = { provider: "kepgeo", enabled: true, config: {} };
+    db.org = { kepgeo_enabled: true };
+    db.duringFetch = () => {};
+    db.positions = [{ organization_id: "company", external_id: "veh_1", relay: true, blocked_by_schedule_at: null } as never];
+    const r = await syncOrgPositions("company");
+    expect(r.ok).toBe(true);
+    expect((db.positions[0] as unknown as { relay: boolean | null }).relay).toBe(true);
+  });
+});
+
+// Аудит 27.09, L6: бюджет — перед КАЖДОЙ фирмой и с запасом на её худший
+// запрос; порядок сдвигается по минуте, чтобы хвост списка не голодал.
+describe("бюджет и порядок минутного крона", () => {
+  it("запас на фирму — не меньше таймаута драйвера", () => {
+    expect(SWEEP_ORG_HEADROOM_MS).toBeGreaterThanOrEqual(KEPGEO_TIMEOUT_MS);
+  });
+
+  it("фирму начинаем, только если она успеет до лимита функции", () => {
+    expect(canStartNextOrg(0)).toBe(true);
+    expect(canStartNextOrg(SWEEP_FUNCTION_LIMIT_MS - SWEEP_ORG_HEADROOM_MS)).toBe(true);
+    expect(canStartNextOrg(SWEEP_FUNCTION_LIMIT_MS - SWEEP_ORG_HEADROOM_MS + 1)).toBe(false);
+    // Старое правило «> 45 с» пускало фирму на 44-й секунде — она не успевала.
+    expect(canStartNextOrg(44_000)).toBe(false);
+  });
+
+  it("каждая фирма раз в N минут оказывается первой", () => {
+    const ids = ["c", "a", "b"];
+    const firsts = new Set([0, 1, 2].map((m) => rotateTargets(ids, new Date(Date.UTC(2026, 8, 27, 10, m)))[0]));
+    expect(firsts).toEqual(new Set(["a", "b", "c"]));
+    // Сдвиг не теряет и не дублирует фирм.
+    expect(rotateTargets(ids, new Date(Date.UTC(2026, 8, 27, 10, 7))).sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("сбой прогона — упавшая или пропущенная фирма", () => {
+    expect(positionsCronFailed({ errors: 0, skipped: 0 })).toBe(false);
+    expect(positionsCronFailed({ errors: 1, skipped: 0 })).toBe(true);
+    expect(positionsCronFailed({ errors: 0, skipped: 2 })).toBe(true);
   });
 });

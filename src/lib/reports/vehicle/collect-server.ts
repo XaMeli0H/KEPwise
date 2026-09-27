@@ -13,11 +13,11 @@ import { readAll } from "@/lib/supabase/paged";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { PersonRow } from "@/lib/reports/people";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
-import type { DossierParams } from "./params";
+import type { DossierParams, VehicleDossierRights } from "./params";
 import type {
   AssignmentRow, CheckRow, CompletionRow, DamageInspectionRow, DamageMarkRow, DocumentRow, FuelRow,
   HandoverPhotoRow, HandoverRow, MoveRow, OdometerRow, PolicyRow, RepairPartRow, RepairRow, SignatureRow,
-  StatusEventRow, VehicleDossierData, VehicleRow,
+  StatusEventRow, VehicleAccidentRow, VehicleDossierData, VehicleFineRow, VehicleRow,
 } from "./data";
 
 export type AdminDb = ReturnType<typeof createAdminClient>;
@@ -55,7 +55,27 @@ export function dedupeMoves(rows: { created_at: string; payload: Row | null }[])
   return out;
 }
 
-export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, params: DossierParams): Promise<VehicleDossierData | null> {
+/**
+ * Локация машины внутри границы запрашивающего — отдельным дешёвым запросом ДО
+ * сборки: право «ДТП и штрафы» считается в локации МАШИНЫ, и узнать её надо
+ * раньше, чем читать хоть одну строку ДТП. `null` — машины в границе нет.
+ */
+export async function findDossierVehicleOrg(db: AdminDb, vehicleId: string, orgIds: string[]): Promise<string | null> {
+  if (orgIds.length === 0) return null;
+  const { data, error } = await db.from("vehicles").select("organization_id").eq("id", vehicleId).in("organization_id", orgIds).maybeSingle();
+  if (error) throw new Error(`dossier: vehicle org: ${error.message}`);
+  return (data?.organization_id as string | undefined) ?? null;
+}
+
+/** Права по умолчанию — ничего лишнего: забытый аргумент не открывает ДТП и штрафы. */
+const NO_RIGHTS: VehicleDossierRights = { incidents: false };
+
+export async function collectVehicleDossier(
+  db: AdminDb,
+  scope: DossierScope,
+  params: DossierParams,
+  rights: VehicleDossierRights = NO_RIGHTS,
+): Promise<VehicleDossierData | null> {
   // Нет разрешённых локаций — нечего и искать; `in.()` PostgREST не разобрал бы.
   if (scope.orgIds.length === 0) return null;
   const { data: vehicle, error: vehicleError } = await db
@@ -90,7 +110,7 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     // Полисы машины и полисы парка разрешённых локаций; какие из них относятся к
     // машине по времени и локации — решает построитель раздела.
     page((f, t) => db.from("insurance_policies").select("id, organization_id, scope, vehicle_id, kind, insurer, policy_number, starts_on, expires_on, status, coverage_amount, deductible").in("organization_id", scope.orgIds).or(`vehicle_id.eq.${vid},scope.eq.fleet`).order("starts_on").order("id").range(f, t)),
-    page((f, t) => db.from("vehicle_inspections").select("inspected_on, odometer, condition, notes").eq("organization_id", org).eq("vehicle_id", vid).order("inspected_on").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_inspections").select("inspected_on, odometer, condition, notes").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).order("inspected_on").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_status_events").select("previous_status, new_status, event_type, created_at").eq("organization_id", org).eq("vehicle_id", vid).order("created_at").order("id").range(f, t)),
     // Регламент живёт на компании (143): точки машины — по company_id, у переезда не переносятся.
     page((f, t) => db.from("vehicle_service_points").select("*").eq("company_id", scope.companyId).eq("vehicle_id", vid).order("item_id").range(f, t)),
@@ -111,6 +131,19 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
   // Регламент и имя компании читаются по scope.companyId — он обязан быть компанией
   // проверенной машины. Иначе чужой регламент и «пустое имя, Берлин» молча попали бы в досье.
   if (!company || !companyOrgIds.includes(org)) throw new DossierScopeError();
+
+  // ДТП и штрафы — только при праве в локации машины и только если раздел отмечен.
+  // Едут за машиной при переезде (162, 164) — поэтому по организации машины.
+  const wantIncidents = (id: "accidents" | "fines") => rights.incidents && params.sections.includes(id);
+  // Запрос стартует вместе со вторым кругом (одной волной), ждём его после.
+  const incidentsWave = Promise.all([
+    wantIncidents("accidents")
+      ? page((f, t) => db.from("accidents").select("id, occurred_at, driver_id, fault, insurer_reported_on, settled_on, report_path, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_at").order("id").range(f, t))
+      : none,
+    wantIncidents("fines")
+      ? page((f, t) => db.from("fines").select("id, occurred_at, kind, amount, authority, case_number, driver_id, driver_unresolved, forwarded_on, paid_on, appealed_on, voided_at").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_at").order("id").range(f, t))
+      : none,
+  ]);
 
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
   // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
@@ -138,6 +171,8 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     // Переезд пишется в журнал ОБЕИХ локаций (depots.ts moveTo), поэтому — по всей компании, с дедупликацией ниже.
     page((f, t) => db.from("audit_log").select("created_at, payload").in("organization_id", companyOrgIds).eq("entity_type", "vehicle").eq("entity_id", vid).eq("action", "moved_location").order("created_at").order("id").range(f, t)),
   ]);
+
+  const [accidents, fines] = await incidentsWave;
 
   // Откат импорта: машина создана загрузкой (снимок «до» пуст), которую потом откатили.
   const runIds = [...new Set(must<{ run_id: string }>("import_row_snapshots", snaps).map((s) => s.run_id))];
@@ -184,6 +219,9 @@ export async function collectVehicleDossier(db: AdminDb, scope: DossierScope, pa
     checks: must<CheckRow>("vehicle_inspections", checks),
     statusEvents: must<StatusEventRow>("vehicle_status_events", statusEvents),
     moves: dedupeMoves(must<{ created_at: string; payload: Row | null }>("audit_log", moves)),
+    incidentsAllowed: rights.incidents,
+    accidents: must<VehicleAccidentRow>("accidents", accidents),
+    fines: must<VehicleFineRow>("fines", fines),
     importRolledBack,
   };
 }

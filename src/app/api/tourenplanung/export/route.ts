@@ -8,7 +8,7 @@ import { beginReportExport } from "@/lib/reports/export-db-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { t } from "@/lib/i18n/messages";
 import { buildBoard } from "@/lib/tourenplanung/board";
-import { buildSheet } from "@/lib/tourenplanung/sheet";
+import { buildSheet, stammLabel } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { isoWeekNumber, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
 import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     details: { format: "xlsx", week },
   });
   if (!start.ok) return start.response;
-  const { input } = await loadWeek(start.db, start.orgId, days, today);
+  const { input } = await loadWeek(start.db, start.orgId, days, today, org.timezone);
   // Больничные провайдеру не отдаются никогда (038, ст. 9 DSGVO). Сейчас его читатель —
   // обычный клиент и RLS их не вернёт; фильтр — второй замок на случай смены читателя.
   if (session.isPlatformAdmin) input.absences = input.absences.filter((a) => a.reason !== "sick");
@@ -65,7 +65,7 @@ export async function GET(req: Request) {
         ? [
             `${r.tour_number}${r.zone ? ` (${r.zone})` : ""}`,
             r.fleet_number ? `#${r.fleet_number}` : "",
-            `${r.no_owner && !r.stamm_name ? "flex" : r.stamm_name ?? ""}${r.absent_days.length ? ` (${dl(r.absent_days)})` : ""}`,
+            stammLabel(r, dl).text,
             r.ersatz.map((e) => `${e.name} ${dl(e.days)}${e.struck ? " ✗" : ""}`).join("; "),
             r.start_ab != null ? dl([r.start_ab]) : "",
             r.interns.join(", "),
@@ -73,9 +73,10 @@ export async function GET(req: Request) {
           ]
         : ["", "", "", "", "", "", pools[i] ?? ""],
     );
-    if (r?.absent_days.length) {
+    if (r && (r.absent_days.length || r.gone_days.length)) {
       row.getCell(3).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE53935" } };
-      row.getCell(3).font = { color: { argb: "FFFFFFFF" } };
+      // Ушедший на всю неделю — зачёркнут: водителем этой недели он не напечатан.
+      row.getCell(3).font = { color: { argb: "FFFFFFFF" }, strike: stammLabel(r, dl).struck };
     }
     if (pools[i] && ["Urlaub / Krank", "Flex", "Praktikanten"].includes(pools[i])) row.getCell(7).font = { bold: true };
   }

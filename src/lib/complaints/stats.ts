@@ -26,9 +26,17 @@ export function complaintStatsByDriver(
 
 export type MonthlyComplaintStat = { month: string; count: number; totalValue: number };
 
-/** Помесячная агрегация жалоб (по occurred_on), хронологически (старые → новые). */
+/**
+ * Помесячная агрегация жалоб (по occurred_on), хронологически (старые → новые).
+ *
+ * Пустые месяцы внутри диапазона — нулями, а не пропуском: иначе график и
+ * таблица «Δ к прошлому месяцу» склеивали март с январём, и месяц без жалоб
+ * (лучший результат!) просто исчезал. Диапазон — `range` (выбранный период),
+ * без него — от первого до последнего месяца с жалобами.
+ */
 export function monthlyComplaintStats(
   items: { occurred_on: string; value: number }[],
+  range?: { from: string; to: string } | null,
 ): MonthlyComplaintStat[] {
   const map = new Map<string, MonthlyComplaintStat>();
   for (const c of items) {
@@ -38,5 +46,35 @@ export function monthlyComplaintStats(
     cur.totalValue += Number(c.value) || 0;
     map.set(month, cur);
   }
-  return [...map.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+  const known = [...map.keys()].sort();
+  const first = range ? range.from.slice(0, 7) : known[0];
+  const last = range ? range.to.slice(0, 7) : known[known.length - 1];
+  if (!first || !last) return [];
+  return monthsBetween(first, last).map((m) => map.get(m) ?? { month: m, count: 0, totalValue: 0 });
+}
+
+/** Все месяцы `YYYY-MM` от `first` до `last` включительно. */
+export function monthsBetween(first: string, last: string): string[] {
+  const out: string[] = [];
+  let y = Number(first.slice(0, 4));
+  let m = Number(first.slice(5, 7));
+  const endY = Number(last.slice(0, 4));
+  const endM = Number(last.slice(5, 7));
+  // Потолок — страховка от кривой даты в данных (год 20260 и т.п.).
+  while ((y < endY || (y === endY && m <= endM)) && out.length < 1200) {
+    out.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return out;
+}
+
+/** Начало окна «последние N дней» от календарной даты `today` (YYYY-MM-DD). */
+export function recentWindowStart(today: string, days: number): string {
+  const [y, m, d] = today.split("-").map(Number);
+  const start = new Date(Date.UTC(y, m - 1, d - days));
+  return `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}-${String(start.getUTCDate()).padStart(2, "0")}`;
 }

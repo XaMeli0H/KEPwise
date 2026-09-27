@@ -1,10 +1,12 @@
 // Файл-отчёт по сессии осмотра или ремонта: печатный HTML со схемой, метками
 // и подписями. По умолчанию открывается в браузере (печать → PDF);
-// ?download=1 отдаёт как файл. Доступ — как у модуля повреждений.
+// ?download=1 отдаёт как файл. Доступ — просмотр автопарка или осмотров (28.09).
 
 import { NextResponse } from "next/server";
+import { damageDateStr } from "@/lib/fleet/damage-date";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getSessionContext, canEditModule, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { pickNoteTranslation, type NoteTranslations } from "@/lib/i18n/note-translations";
 import {
@@ -16,7 +18,6 @@ import {
   buildRepairReportFile,
   type ReportSignature,
 } from "@/lib/report/damage-report-html";
-import { intlLocale } from "@/lib/i18n/datetime";
 import type {
   DamageMark,
   DamageType,
@@ -85,9 +86,16 @@ export async function GET(
   }
   const session = await getSessionContext();
   if (!session?.organization) return new NextResponse("unauthorized", { status: 401 });
-  if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
+  // Акт видят и скачивают все с ПРОСМОТРОМ автопарка или осмотров (решение
+  // владельца 28.09); заводят и подписывают — с правом изменять (экран и
+  // действия). Просмотр, а не canEditModule: в режиме «только чтение» подписки
+  // акт тоже нужен — его отдают страховой.
+  if (!hasModuleAccess(session, "inspection") && !hasModuleAccess(session, "fleet")) {
     return new NextResponse("forbidden", { status: 403 });
   }
+  // Кэш перевода заметок дописывает функция с правом `inspection: edit` (048);
+  // у зрителя она откажет, а перевод DeepL на каждом открытии — трата ключа.
+  const canBackfill = canEditModule(session, "inspection") || canEditModule(session, "fleet");
   const orgId = session.organization.id;
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
@@ -100,16 +108,54 @@ export async function GET(
     .maybeSingle();
   if (!vehicle) return new NextResponse("not found", { status: 404 });
 
-  const dateStr = (iso: string) =>
-    new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  // Пояс фирмы, не сервера (M7, 27.09): на Vercel сервер живёт в UTC.
+  const dateStr = (iso: string) => damageDateStr(iso, locale, session.organization!.timezone);
   const vehicleLabel = `${vehicle.fleet_number} · ${vehicle.plate_number}`;
   const orgName = session.organization.name;
 
   const url = new URL(request.url);
   if (url.searchParams.get("snapshot") === "1") {
-    const { data: blob } = await supabase.storage
-      .from("reports")
-      .download(`${orgId}/${reportId}.html`);
+    // SEC3 (28.09): снимок отдаём, только если reportId — осмотр или ремонт
+    // ИМЕННО этой машины в этой локации. До этого путь собирался из одного
+    // reportId, и по ссылке любой машины скачивался любой снимок бакета
+    // `reports/<локация>/…` — в том числе акт передачи с подписями.
+    const [{ data: ownInspection }, { data: ownRepair }] = await Promise.all([
+      supabase
+        .from("vehicle_damage_inspections")
+        .select("id")
+        .eq("id", reportId)
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .maybeSingle(),
+      supabase
+        .from("vehicle_damage_repairs")
+        .select("id")
+        .eq("id", reportId)
+        .eq("vehicle_id", vehicleId)
+        .eq("organization_id", orgId)
+        .maybeSingle(),
+    ]);
+    if (!ownInspection && !ownRepair) return new NextResponse("not found", { status: 404 });
+    // Путь — из журнала хэшей: после переезда машины снимок остаётся под
+    // префиксом старой локации, а строка журнала переезжает вместе с актом.
+    const { data: hashPath } = await supabase
+      .from("vehicle_damage_report_hashes")
+      .select("snapshot_path")
+      .eq("organization_id", orgId)
+      .eq(ownInspection ? "inspection_id" : "repair_id", reportId)
+      .maybeSingle();
+    const path = (hashPath?.snapshot_path as string | null) ?? `${orgId}/${reportId}.html`;
+    const prefix = path.split("/")[0];
+    let { data: blob } = await supabase.storage.from("reports").download(path);
+    // Старая локация той же компании, где у человека нет права: служебным
+    // ключом — ПОСЛЕ проверки выше и только внутри своей компании.
+    if (!blob && prefix !== orgId && session.depots.some((d) => d.id === prefix)) {
+      try {
+        ({ data: blob } = await createAdminClient().storage.from("reports").download(path));
+      } catch (e) {
+        console.error("[damage-report] snapshot via service key failed:", e instanceof Error ? e.message : e);
+      }
+    }
     if (!blob) return new NextResponse("not found", { status: 404 });
     return new NextResponse(await blob.text(), {
       headers: {
@@ -171,7 +217,9 @@ export async function GET(
       } | null;
     };
     // Старые сессии без кэша перевода — дозаполняем лениво (только пустой кэш).
-    const noteI18n = await backfillInspectionNoteTranslations(supabase, insp);
+    const noteI18n = canBackfill
+      ? await backfillInspectionNoteTranslations(supabase, insp)
+      : { culprit: insp.culprit_note_i18n, estimate: insp.estimate_note_i18n };
     const completion = insp.completion ?? null;
     const signatures: ReportSignature[] = await Promise.all(
       insp.signatures.map(async (s) => {
@@ -261,7 +309,7 @@ export async function GET(
           resolutionLabel: t(locale, it.resolution === "repaired" ? "resolutionRepaired" : "resolutionReplaced"),
         })),
         note: rep.note,
-        noteTr: pickNoteTranslation(await backfillRepairNoteTranslation(supabase, rep), locale, rep.note),
+        noteTr: pickNoteTranslation(canBackfill ? await backfillRepairNoteTranslation(supabase, rep) : rep.note_i18n, locale, rep.note),
         sessionId: rep.id,
       }, buildOpts);
     }

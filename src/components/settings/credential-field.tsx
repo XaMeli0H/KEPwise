@@ -2,24 +2,30 @@
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { reportActionError } from "@/lib/i18n/action-errors";
 
 // Аккуратное поле смены логина/пароля: подпись + инпут + Сохранить + ✓/ошибка.
+// `confirmPassword` (M3, 27.09): смена почты входа спрашивает текущий пароль —
+// поле появляется, как только адрес изменён.
 export function CredentialField({
   label,
   type,
   initial = "",
   placeholder,
+  confirmPassword = false,
   action,
 }: {
   label: string;
   type: "email" | "password";
   initial?: string;
   placeholder?: string;
-  action: (value: string) => Promise<{ ok: boolean; error?: string }>;
+  confirmPassword?: boolean;
+  action: (value: string, currentPassword: string) => Promise<{ ok: boolean; error?: string }>;
 }) {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [val, setVal] = useState(initial);
+  const [pw, setPw] = useState("");
+  const [saved, setSaved] = useState(initial);
+  const askPassword = confirmPassword && val.trim() !== saved;
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -39,11 +45,15 @@ export function CredentialField({
         />
         <button
           type="button"
-          disabled={pending || !val.trim()}
+          disabled={pending || !val.trim() || (askPassword && !pw)}
           onClick={() =>
             start(async () => {
-              const r = await action(val);
-              setMsg({ ok: r.ok, text: r.ok ? "✓" : t(reportActionError(r.error)) });
+              const r = await action(val, pw);
+              setMsg({ ok: r.ok, text: r.ok ? "✓" : tError(r.error) });
+              if (r.ok) {
+                setPw("");
+                setSaved(val.trim());
+              }
               if (r.ok && type === "password") setVal("");
             })
           }
@@ -52,6 +62,20 @@ export function CredentialField({
           {t("save")}
         </button>
       </div>
+      {askPassword && (
+        <input
+          type="password"
+          value={pw}
+          onChange={(e) => {
+            setPw(e.target.value);
+            setMsg(null);
+          }}
+          placeholder={t("confirmWithPassword")}
+          aria-label={t("confirmWithPassword")}
+          autoComplete="current-password"
+          className="mt-2 min-h-10 w-full rounded-lg border border-border bg-card px-2 text-sm"
+        />
+      )}
       {msg && <p className={`mt-0.5 text-xs ${msg.ok ? "text-success" : "text-danger"}`}>{msg.text}</p>}
     </div>
   );

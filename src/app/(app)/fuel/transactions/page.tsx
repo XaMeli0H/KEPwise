@@ -13,10 +13,12 @@ import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
 import { getInvoice, getTransactions } from "@/lib/fuel-audit/query";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
+import { getCompanyFuelOverview, statementsElsewhere } from "@/lib/fuel-audit/company-overview";
+import { resetNoticeOf } from "@/lib/fuel/reset-notice";
 // Карта «версия причины → ключ словаря» лежит рядом с самими кодами
 // (`explain-diff.ts`): там её сверяет тест со словарём.
 import { DIFF_CAUSE_KEY, explainDiff, type DiffCause } from "@/lib/fuel-audit/explain-diff";
@@ -70,12 +72,17 @@ export default async function FuelTransactionsPage({
   const query = parseQuery(sp.q);
   const isInvoicePreset = period.preset === "invoice_1_15" || period.preset === "invoice_16_end";
 
-  const [rows, invoice] = await Promise.all([
+  const [rows, invoice, company] = await Promise.all([
     getTransactions(session.organization.id, period),
     isInvoicePreset
       ? getInvoice(session.organization.id, PROVIDER, period.from, period.to)
       : Promise.resolve(null),
+    // Где компания грузит выписки и когда обнуляли топливо (201): пустой экран депо без
+    // этого читается как «ещё не грузили» или поломка — а заправки лежат в головной.
+    getCompanyFuelOverview(session.organization.id),
   ]);
+  const loadedAt = statementsElsewhere(company);
+  const reset = resetNoticeOf(company);
   const totals = summarize(rows);
   const rec = reconcile(totals, invoice);
   // Версии о причине расхождения. Разбор опирается на те же итоги и на брутто
@@ -151,9 +158,24 @@ export default async function FuelTransactionsPage({
       {rows.length === 0 ? (
         // Пусто — это не «список закончился», а вопрос «а что теперь делать»: одно
         // действие рядом с объяснением (спек § 8).
-        <div className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="text-sm text-muted-foreground">{t(locale, "fuelEmptyTransactions")}</p>
-          {canEdit && (
+        <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          {/* Обнулила поддержка (здесь или там, где лежат выписки фирмы) — причина первой. */}
+          {reset && (
+            <p className="text-sm text-muted-foreground">
+              {t(locale, reset.location ? "fuelResetBannerCompany" : "fuelResetBanner")
+                .replace("{date}", formatDate(reset.at, tz, locale))
+                .replace("{location}", reset.location ?? "")}
+            </p>
+          )}
+          {/* Выписки фирмы грузят в другой локации — заправки там, а не «ещё не грузили».
+              Кнопку «Загрузи первую» тогда не зовём: выписку фирмы грузят в одном месте, и
+              та же выписка здесь получит отказ с именем локации (кнопка в шапке остаётся). */}
+          <p className="text-sm text-muted-foreground">
+            {loadedAt
+              ? t(locale, "fuelEmptyTransactionsElsewhere").replace("{location}", loadedAt)
+              : t(locale, "fuelEmptyTransactions")}
+          </p>
+          {canEdit && !loadedAt && (
             <Link
               href="/fuel/transactions/import"
               className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"

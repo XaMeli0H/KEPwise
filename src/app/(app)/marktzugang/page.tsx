@@ -3,6 +3,7 @@
 // экране: без записи в реестре почтовые услуги запрещены, § 4 PostG). Ниже — кольцо
 // готовности + «Требует действий» (ampel-задачи) + «Разделы» со статусами + компактная
 // строка сотрудников/водителей. Индекс считает computeReadiness (readiness.ts).
+import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
@@ -74,6 +75,7 @@ export default async function MarktzugangPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "marktzugang")}</h1>
+      <MaReadOnlyNotice session={session} locale={locale} />
 
       {/* Регистрация в Anbieterverzeichnis — главное на экране: § 4 PostG запрещает
           оказание почтовых услуг без записи в реестре, штраф до 500 000 €. */}

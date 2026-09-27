@@ -124,3 +124,21 @@ export function planInvoice(
     existingInvoiceNo: knownNumbers.join(", "),
   };
 }
+
+/**
+ * Прежний итог периода из строки `fuel_invoices` — в том виде, в каком его ждёт
+ * `planInvoice`. ВСЕ четыре поля (ночной аудит 27.09): до этого действие передавало
+ * только суммы, `addsToInvoice` никогда не срабатывал, и законный второй счёт за ту же
+ * половину (176) пугал рамкой «загрузка перезапишет сумму» с суммой первого счёта.
+ */
+export function existingInvoiceForPlan(
+  row: { net_total: number | string; gross_total: number | string | null; source?: string | null; invoice_no?: string | null } | null,
+): { net_total: number; gross_total: number | null; source: string | null; invoice_no: string | null } | null {
+  if (!row) return null;
+  return {
+    net_total: Number(row.net_total),
+    gross_total: row.gross_total === null ? null : Number(row.gross_total),
+    source: row.source ?? null,
+    invoice_no: row.invoice_no ?? null,
+  };
+}

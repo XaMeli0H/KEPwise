@@ -14,6 +14,7 @@ import { annulBriefing, deleteDraftBriefing, recomposeParticipants } from "@/lib
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { CloseDialog, type CloseDialogLabels } from "./close-dialog";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { BriefingCategory, BriefingStatus } from "@/types/database";
 
 export interface CardActionLabels {
@@ -40,6 +41,9 @@ export function BriefingCardActions({
   pendingCount,
   aliveCount,
   hasSignatures,
+  paperSheet = false,
+  briefingDate,
+  today,
   labels,
 }: {
   briefingId: string;
@@ -57,9 +61,15 @@ export function BriefingCardActions({
   pendingCount: number;
   /** Есть ли хоть одна подпись, бумага, отметка отсутствия или отмена. */
   hasSignatures: boolean;
+  /** В ведомости есть подписи на бумажном листе — закрытие с датой, временем и подписью (DT2). */
+  paperSheet?: boolean;
+  briefingDate: string;
+  today: string;
   labels: CardActionLabels;
 }) {
-  const { tError } = useI18n();
+  const { t, tError } = useI18n();
+  // Удаление черновика необратимо — спрашиваем, как и у всех удалений (L, 27.09).
+  const { confirm, dialog } = useConfirm();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -163,11 +173,12 @@ export function BriefingCardActions({
             type="button"
             className={`${btn} text-danger`}
             disabled={pending}
-            onClick={() =>
+            onClick={async () => {
+              if (!(await confirm(t("briefingDeleteDraftConfirm")))) return;
               run(() => deleteDraftBriefing({ briefingId }), () =>
                 router.push("/compliance-management/briefings"),
-              )
-            }
+              );
+            }}
           >
             {labels.delete}
           </button>
@@ -175,6 +186,7 @@ export function BriefingCardActions({
       </div>
 
       {error && <p className="text-sm text-danger">{error}</p>}
+      {dialog}
 
       {annulling && (
         <div className="flex items-center gap-2 rounded-2xl border border-dashed border-border p-3">
@@ -203,6 +215,9 @@ export function BriefingCardActions({
           category={category}
           pendingCount={pendingCount}
           aliveCount={aliveCount}
+          paperSheet={paperSheet}
+          briefingDate={briefingDate}
+          today={today}
           labels={labels.closeDialog}
           onClose={() => setClosing(false)}
         />

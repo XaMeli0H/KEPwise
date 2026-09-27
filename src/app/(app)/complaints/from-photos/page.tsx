@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaintDrivers, getRecentParcelNumbers } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
@@ -15,13 +16,18 @@ export default async function ComplaintsFromPhotosPage() {
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
 
-  // Без ИИ-ключа страница не имеет смысла — назад к жалобам.
-  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) redirect("/complaints");
+  // Без права на ИИ (module_access.ai = "none") каждая бумага падала бы отказом
+  // маршрута распознавания — назад к жалобам, где пункта «С фото» и нет.
+  if (!hasAiAccess(session)) redirect("/complaints");
 
-  const [drivers, parcels] = await Promise.all([
+  // Ключ, водители и номера посылок независимы — одной волной.
+  const [aiKey, drivers, parcels] = await Promise.all([
+    orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"),
     getComplaintDrivers(orgId),
-    getRecentParcelNumbers(orgId),
+    getRecentParcelNumbers(orgId, todayIn(session.organization.timezone)),
   ]);
+  // Без ИИ-ключа страница не имеет смысла — назад к жалобам.
+  if (!aiKey) redirect("/complaints");
 
   const keys = [
     "cbatchPick",
@@ -38,6 +44,8 @@ export default async function ComplaintsFromPhotosPage() {
     "complaintParcel",
     "aiLimitReached",
     "aiProviderLimit",
+    "aiNoAccess",
+    "aiUnavailable",
     "error",
   ] as const;
   const labels: Record<string, string> = {};

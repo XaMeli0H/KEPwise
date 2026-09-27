@@ -2,10 +2,15 @@
 // Сервисный ключ, ПОСЛЕ гарда canExportReports. Граница — только здесь: RLS обойдён,
 // и других защит у этих запросов нет.
 // - Человек ищется в разрешённых локациях (scope.orgIds) — первым запросом.
-// - Дочерние строки человека фильтруются по организации САМОГО человека: переезд между
-//   локациями переписывает organization_id у всех его таблиц, поэтому его история
-//   целиком живёт в его текущей локации.
-// - Исключения: имена коллег, подписи машин и карт, имена локаций — по организациям
+// - Кадровые строки человека (отпуска, больничные, документы, туры, инструктажи)
+//   фильтруются по организации САМОГО человека: переезд между локациями
+//   переписывает у них organization_id.
+// - Штрафы, ДТП, закрепления, акты передач и передачи карт с человеком НЕ едут:
+//   штраф и ДТП остаются в локации, где случились, акт и закрепление — едут с
+//   машиной, передача карты — с картой. Они читаются по всем локациям компании по
+//   id человека (ночной аудит 27.09, S3-M5): после переезда досье иначе теряло их.
+//   Право на них считается в локации человека (решение «Личное дело…»).
+// - Имена коллег, подписи машин и карт, имена локаций — тоже по организациям
 //   компании (машина из штрафа могла переехать раньше человека).
 // - Больничные читаются, только когда право на них есть (rights.sickLeave, ст. 9 DSGVO):
 //   не «прочитали и не показали», а не прочитали вовсе.
@@ -103,12 +108,15 @@ export async function collectEmployeeDossier(
 ): Promise<EmployeeDossierData | null> {
   // Нет разрешённых локаций — нечего и искать; `in.()` PostgREST не разобрал бы.
   if (scope.orgIds.length === 0) return null;
-  const { data: employee, error: employeeError } = await db
-    .from("employees")
-    .select(EMPLOYEE_COLUMNS)
-    .eq("id", params.employeeId)
-    .in("organization_id", scope.orgIds)
-    .maybeSingle();
+  const [{ data: employee, error: employeeError }, companyOrgs] = await Promise.all([
+    db
+      .from("employees")
+      .select(EMPLOYEE_COLUMNS)
+      .eq("id", params.employeeId)
+      .in("organization_id", scope.orgIds)
+      .maybeSingle(),
+    db.from("organizations").select("id, name, location_name, parent_id, timezone, vacation_week, federal_state").or(`id.eq.${scope.companyId},parent_id.eq.${scope.companyId}`),
+  ]);
   if (employeeError) throw new Error(`dossier: employees: ${employeeError.message}`);
   if (!employee) return null;
   const org = employee.organization_id as string;
@@ -129,13 +137,20 @@ export async function collectEmployeeDossier(
   const needDocuments = timeline || want("documents");
   const needBriefings = timeline || want("briefings");
 
+  const orgRows = must<Row>("organizations", companyOrgs);
+  const companyOrgIds = orgRows.map((o) => o.id as string);
+  const company = orgRows.find((o) => o.id === scope.companyId);
+  // Имя компании и настройки отпуска читаются по scope.companyId — он обязан быть
+  // компанией проверенного человека. Иначе чужая настройка недели молча попала бы в досье.
+  // Проверка ДО чтения строк человека: их фильтр — локации этой компании.
+  if (!company || !companyOrgIds.includes(org)) throw new EmployeeDossierScopeError();
+
   // Первый круг: компания, справочники подписей и сами строки человека.
-  const [companyOrgs, vehicles, cards, tours, currentVehicles, leaves, sick, fines, accidents, assignments, handovers, cardHandovers, documents, briefings] =
+  const [vehicles, cards, tours, currentVehicles, leaves, sick, fines, accidents, assignments, handovers, cardHandovers, documents, briefings] =
     await Promise.all([
-      db.from("organizations").select("id, name, location_name, parent_id, timezone, vacation_week, federal_state").or(`id.eq.${scope.companyId},parent_id.eq.${scope.companyId}`),
       // Подписи машин и карт — по всей компании: машина из штрафа могла переехать.
-      page((f, t) => db.from("vehicles").select("id, fleet_number, plate_number").eq("organization_id", org).order("fleet_number").order("id").range(f, t)),
-      page((f, t) => db.from("fuel_cards").select("id, card_number, label").eq("organization_id", org).order("card_number").order("id").range(f, t)),
+      page((f, t) => db.from("vehicles").select("id, fleet_number, plate_number").in("organization_id", companyOrgIds).order("fleet_number").order("id").range(f, t)),
+      page((f, t) => db.from("fuel_cards").select("id, card_number").in("organization_id", companyOrgIds).order("card_number").order("id").range(f, t)),
       page((f, t) => db.from("tours").select("id, tour_number, zone, is_active").eq("organization_id", org).eq("assigned_employee_id", eid).order("tour_number").order("id").range(f, t)),
       page((f, t) => db.from("vehicles").select("id").eq("organization_id", org).eq("assigned_employee_id", eid).eq("is_archived", false).order("id").range(f, t)),
       needAbsences
@@ -145,20 +160,20 @@ export async function collectEmployeeDossier(
         ? page((f, t) => db.from("sick_leaves").select("id, starts_on, ends_on, note").eq("organization_id", org).eq("employee_id", eid).order("starts_on").order("id").range(f, t))
         : none,
       needFines
-        ? page((f, t) => db.from("fines").select("id, vehicle_id, occurred_at, kind, amount, authority, case_number, forwarded_on, paid_on, appealed_on, driver_id, driver_unresolved, voided_at, void_reason").eq("organization_id", org).eq("driver_id", eid).order("occurred_at").order("id").range(f, t))
+        ? page((f, t) => db.from("fines").select("id, vehicle_id, occurred_at, kind, amount, authority, case_number, forwarded_on, paid_on, appealed_on, driver_id, driver_unresolved, voided_at, void_reason").in("organization_id", companyOrgIds).eq("driver_id", eid).order("occurred_at").order("id").range(f, t))
         : none,
       needAccidents
-        ? page((f, t) => db.from("accidents").select("id, vehicle_id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at, location_text").eq("organization_id", org).eq("driver_id", eid).order("occurred_at").order("id").range(f, t))
+        ? page((f, t) => db.from("accidents").select("id, vehicle_id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at, location_text").in("organization_id", companyOrgIds).eq("driver_id", eid).order("occurred_at").order("id").range(f, t))
         : none,
       needHandovers
-        ? page((f, t) => db.from("vehicle_assignments").select("id, vehicle_id, assigned_at, released_at, start_known, end_known").eq("organization_id", org).eq("employee_id", eid).order("assigned_at").order("id").range(f, t))
+        ? page((f, t) => db.from("vehicle_assignments").select("id, vehicle_id, assigned_at, released_at, start_known, end_known").in("organization_id", companyOrgIds).eq("employee_id", eid).order("assigned_at").order("id").range(f, t))
         : none,
       // Человек мог и получать машину, и сдавать её — обе стороны его истории.
       needHandovers
-        ? page((f, t) => db.from("vehicle_handovers").select("id, vehicle_id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, submitted_at").eq("organization_id", org).eq("status", "submitted").or(`from_employee_id.eq.${eid},to_employee_id.eq.${eid}`).order("submitted_at").order("id").range(f, t))
+        ? page((f, t) => db.from("vehicle_handovers").select("id, vehicle_id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, submitted_at").in("organization_id", companyOrgIds).eq("status", "submitted").or(`from_employee_id.eq.${eid},to_employee_id.eq.${eid}`).order("submitted_at").order("id").range(f, t))
         : none,
       needHandovers
-        ? page((f, t) => db.from("fuel_card_handovers").select("id, card_id, action, occurred_on, note").eq("organization_id", org).eq("employee_id", eid).order("occurred_on").order("id").range(f, t))
+        ? page((f, t) => db.from("fuel_card_handovers").select("id, card_id, action, occurred_on, note").in("organization_id", companyOrgIds).eq("employee_id", eid).is("voided_at", null).order("occurred_on").order("id").range(f, t))
         : none,
       needDocuments
         ? page((f, t) => db.from("employee_documents").select("id, doc_type, number, issued_on, expires_on, file_path").eq("organization_id", org).eq("employee_id", eid).order("issued_on").order("id").range(f, t))
@@ -168,13 +183,6 @@ export async function collectEmployeeDossier(
         ? page((f, t) => db.from("staff_briefing_participants").select("id, status, signed_at, cycle_months, staff_briefings!inner(id, category, title, briefing_date, status)").eq("organization_id", org).eq("employee_id", eid).order("id").range(f, t))
         : none,
     ]);
-
-  const orgRows = must<Row>("organizations", companyOrgs);
-  const companyOrgIds = orgRows.map((o) => o.id as string);
-  const company = orgRows.find((o) => o.id === scope.companyId);
-  // Имя компании и настройки отпуска читаются по scope.companyId — он обязан быть
-  // компанией проверенного человека. Иначе чужая настройка недели молча попала бы в досье.
-  if (!company || !companyOrgIds.includes(org)) throw new EmployeeDossierScopeError();
 
   // Второй круг: имена людей — только когда в документе есть чужая сторона.
   const people = await readAll<PersonRow>((f, t) =>

@@ -7,11 +7,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { cancelScheduledDismissal, restoreEmployee } from "@/lib/actions/personnel";
-import { isLeaving } from "@/lib/personnel/leaving";
-import { setEmployeeDetails } from "@/lib/actions/employees";
+import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
+import {
+  checkDismissalAccess,
+  dismissalAccessHold,
+  type DismissalAccessStatus,
+} from "@/lib/personnel/dismissal-access-server";
+import { saveEmployeeCard } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
-import { getSignedUrl, getSignedUrls } from "@/lib/storage/client";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
 import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
 
@@ -40,7 +43,11 @@ import { DocumentsSection } from "@/components/personnel/documents-section";
 import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
-import { SickLeaveSection } from "@/components/personnel/sick-leave-section";
+import { SickLeaveSection, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
+import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
+import { employeeFileSignedUrls, sickNoteSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
+import { roundDays } from "@/lib/personnel/card-form";
 import { MoveToLocation } from "@/components/locations/move-to-location";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { getHandoverHistory } from "@/lib/fleet/handover-history";
@@ -62,14 +69,13 @@ import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
-import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
+import { formatDate, formatDateTime, formatDays, todayIn } from "@/lib/i18n/datetime";
 import { monthsBack } from "@/lib/incidents/period";
 import { authorNames } from "@/lib/auth/authors";
 import { parseMark } from "@/lib/personnel/onboarding-marks";
-import { formatIban, formatSvNumber, formatTaxId, parsePersonalIds } from "@/lib/personnel/ids";
-import { adjustmentForBalance, remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
+import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
-import { parseNumber } from "@/lib/import/values";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -78,7 +84,6 @@ import type {
   EmployeeDocument,
   DocumentType,
   EmploymentType,
-  JobRole,
   SickLeave,
   BriefingCategory,
 } from "@/types/database";
@@ -122,7 +127,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string; add?: string; type?: string; move?: string; notReleased?: string; scanNotSaved?: string }>;
+  searchParams: Promise<{ leave?: string; edit?: string; add?: string; type?: string; move?: string; notReleased?: string; scanNotSaved?: string; accessNotClosed?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -154,6 +159,11 @@ export default async function EmployeeDetailPage({
   // Провайдеру больничные закрыты политикой БД — кнопку не показываем, иначе
   // она обещает действие, которое отобьётся отказом.
   const canSeeSickLeave = !session.isPlatformAdmin;
+  // Сканы Krankenschein (186) — данные о здоровье: только hr|scheduling. Автопарк
+  // видит, кто болен, но не есть ли скан: у него строки сканов RLS не отдаёт, и
+  // «скан ожидается» у каждой записи было бы враньём.
+  const canSeeSickNotes =
+    canSeeSickLeave && (hasModuleAccess(session, "hr") || hasModuleAccess(session, "scheduling"));
   const canEditSickLeave =
     canSeeSickLeave && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   const showEdit = canEdit && sp.edit === "1";
@@ -164,7 +174,18 @@ export default async function EmployeeDetailPage({
 
   const supabase = await createClient();
   const orgId = session.organization.id;
-  const canManageAccess = isAdmin(session);
+  // Выдать, привязать или отвязать доступ — запись: read-only фирма кнопок не видит
+  // (F-R2, 27.09; раньше кнопки были, а действие роняло карточку в экран ошибки).
+  // Читать аккаунты может админ и в read-only; кнопки — только с записью.
+  const canReadAccess = isAdmin(session);
+  const canManageAccess = canReadAccess && canWrite(session);
+  // Штрафы, ДТП и акты передач не переезжают вместе с человеком (штраф и ДТП
+  // остаются в локации, где случились; акт едет с машиной). Лента карточки
+  // читает их по всем локациям компании, где у смотрящего есть членство, —
+  // пользовательским клиентом, то есть RLS каждой локации решает сама
+  // (ночной аудит 27.09, S3-M5). Досье — служебным ключом по правам в локации
+  // человека (решение «Личное дело…», qa/decisions.md).
+  const readableOrgIds = [...new Set([orgId, ...session.depots.map((d) => d.id)])];
 
   // Три волны вместо десяти ступеней (12.09): сначала всё, что не зависит от
   // строки сотрудника, потом то, что зависит от неё, потом то, что зависит от
@@ -198,7 +219,8 @@ export default async function EmployeeDetailPage({
         .order("created_at"),
       supabase
         .from("sick_leaves")
-        .select("*")
+        // Сканы — вложением (186): RLS отдаёт их только hr|scheduling, остальным [].
+        .select("*, certificates:sick_leave_certificates(id, file_path, kind, created_at)")
         .eq("employee_id", id)
         .eq("organization_id", orgId)
         .order("starts_on", { ascending: false }),
@@ -241,7 +263,7 @@ export default async function EmployeeDetailPage({
         ? listTemplates(supabase)
         : Promise.resolve([] as TemplateRegistryRow[]),
       // История передач: и то, что человек получал, и то, что сдавал.
-      getHandoverHistory(orgId, { employeeId: id }),
+      getHandoverHistory(readableOrgIds, { employeeId: id }),
       supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, assigned_employee_id, employee:employees(full_name)")
@@ -267,7 +289,7 @@ export default async function EmployeeDetailPage({
             supabase
               .from("fines")
               .select("id, occurred_at, kind, amount, case_number, voided_at")
-              .eq("organization_id", orgId)
+              .in("organization_id", readableOrgIds)
               .eq("driver_id", id)
               .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
               .order("occurred_at", { ascending: false })
@@ -289,7 +311,7 @@ export default async function EmployeeDetailPage({
               .select(
                 "id, occurred_at, fault, insurer_reported_on, settled_on, report_path, voided_at, vehicle:vehicles(plate_number)",
               )
-              .eq("organization_id", orgId)
+              .in("organization_id", readableOrgIds)
               .eq("driver_id", id)
               .gte("occurred_at", `${monthsBack(todayIn(session.organization!.timezone), 12)}T00:00:00Z`)
               .order("occurred_at", { ascending: false })
@@ -319,41 +341,40 @@ export default async function EmployeeDetailPage({
   const docFilePaths = ((documents as EmployeeDocument[] | null) ?? [])
     .map((d) => d.file_path)
     .filter((p): p is string => Boolean(p));
-  // Сканы Krankenschein (182): ссылки получают только права на больничные —
-  // политика бакета отобьёт остальных, ссылок просто не будет.
-  const sickCertPaths = canSeeSickLeave
-    ? ((sickLeaves as SickLeave[] | null) ?? []).map((s) => s.certificate_path).filter((p): p is string => Boolean(p))
-    : [];
-  const [photoUrl, docFileUrls, membersRes, linkedRes, authUsers, employeeProfileRes, markAuthors, sickCertUrls] =
+  // Сканы Krankenschein (186): строки прочитаны пользовательским клиентом (RLS
+  // hr|scheduling), ссылки подписывает служебный ключ — после переезда человека
+  // файл лежит под старым депо, и политика бакета новому кадровику ссылку не дала бы.
+  const sickLeaveList = ((sickLeaves as SickLeaveWithCertificates[] | null) ?? []).map((l) => ({
+    ...l,
+    certificates: canSeeSickNotes ? (l.certificates ?? []) : [],
+  }));
+  const sickCertPaths = sickLeaveList.flatMap((l) => l.certificates.map((c) => c.file_path));
+  const companyOrg = session.organization as { id: string; parent_id?: string | null };
+  const [photoUrl, docFileUrls, membersRes, linkedRes, employeeProfileRes, markAuthors, sickCertUrls] =
     await Promise.all([
-    e.photo_path ? getSignedUrl(STORAGE_BUCKETS.documents, e.photo_path).catch(() => null) : null,
-    // Ссылки «Открыть» у документов с файлом; политика 121: только кадровик.
+    // Фото и файлы документов подписывает служебный ключ ПОСЛЕ гарда страницы
+    // (строки прочитаны пользовательским клиентом): после переезда человека
+    // файлы лежат под старым депо, и политика бакета новому кадровику ссылки
+    // не дала бы (ночной аудит 27.09, S2-M2). Путь сверяется с папкой именно
+    // этого сотрудника под локациями компании.
+    e.photo_path
+      ? employeeFileSignedUrls(companyOrg, id, "employees", [e.photo_path]).then((m) => m[e.photo_path!] ?? null)
+      : null,
     docFilePaths.length
-      ? getSignedUrls(STORAGE_BUCKETS.documents, docFilePaths).then((m) => Object.fromEntries(m)).catch(() => ({} as Record<string, string>))
+      ? employeeFileSignedUrls(companyOrg, id, "employee-docs", docFilePaths)
       : Promise.resolve({} as Record<string, string>),
     // Доступ в приложение. Не-админу без привязки секция показывает только
     // «Без доступа» — данные не нужны.
-    canManageAccess || e.user_id
+    canReadAccess || e.user_id
       ? supabase
           .from("organization_members")
           .select("id, user_id, is_active, module_access, is_owner")
           .eq("organization_id", orgId)
       : Promise.resolve({ data: null }),
     // Занятые аккаунты нужны только админу (селект/подсказка привязки).
-    canManageAccess
+    canReadAccess
       ? supabase.from("employees").select("user_id").eq("organization_id", orgId).not("user_id", "is", null)
       : Promise.resolve({ data: null }),
-    // Email'ы — через сервисный клиент; без ключа секция работает без email/подсказки.
-    (async () => {
-      if (!(canManageAccess || e.user_id)) return [];
-      try {
-        const admin = createAdminClient();
-        const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-        return list?.users ?? [];
-      } catch {
-        return []; // нет service-role ключа — fail-soft
-      }
-    })(),
     // Язык САМОГО сотрудника — им подставляется бланк на экране приёма:
     // подписывает он, а не кадровик. Привязанного аккаунта нет — немецкий
     // (спек § 3.3), и «Другой язык» рядом это поправит.
@@ -366,23 +387,38 @@ export default async function EmployeeDetailPage({
       Object.values((e.onboarding as Record<string, unknown>) ?? {}).map((v) => parseMark(v)?.by),
     ),
     sickCertPaths.length
-      ? getSignedUrls(STORAGE_BUCKETS.documents, sickCertPaths).then((m) => Object.fromEntries(m)).catch(() => ({} as Record<string, string>))
+      ? sickNoteSignedUrls(companyOrg, id, sickCertPaths)
       : Promise.resolve({} as Record<string, string>),
   ]);
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
-  const emailByUserId = new Map<string, string>();
-  for (const u of authUsers) emailByUserId.set(u.id, u.email ?? "");
   const linkedUserIds = new Set(linkedEmps.map((r) => r.user_id));
-  const unlinkedRows = canManageAccess
+  const unlinkedRows = canReadAccess
     ? memberRows.filter((m) => !m.is_owner && m.is_active && !linkedUserIds.has(m.user_id))
     : [];
 
   // --- волна C: зависит от результата волны B ---
-  const { data: profileRows } =
+  // Почты — ровно тех аккаунтов, что показываем (свой и непривязанные члены), по id:
+  // первая страница listUsers({ perPage: 1000 }) с ростом платформы теряла людей (M8).
+  const emailIds = [e.user_id, ...unlinkedRows.map((m) => m.user_id as string)].filter(
+    (x): x is string => Boolean(x),
+  );
+  const [{ data: profileRows }, accountEmails] = await Promise.all([
     unlinkedRows.length > 0
-      ? await supabase.from("profiles").select("id, full_name").in("id", unlinkedRows.map((m) => m.user_id as string))
-      : { data: null };
+      ? supabase.from("profiles").select("id, full_name").in("id", unlinkedRows.map((m) => m.user_id as string))
+      : Promise.resolve({ data: null }),
+    (async () => {
+      if (!(canReadAccess || e.user_id) || emailIds.length === 0) return new Map<string, AccountEmail>();
+      try {
+        // Сервисный клиент — после гарда страницы; без ключа секция работает без почты.
+        return await emailsByUserIds(createAdminClient(), emailIds);
+      } catch {
+        return new Map<string, AccountEmail>();
+      }
+    })(),
+  ]);
+  const emailByUserId = new Map<string, string>();
+  for (const [uid, acc] of accountEmails) emailByUserId.set(uid, acc.email);
   const nameByUserId = new Map<string, string>();
   for (const pr of profileRows ?? []) nameByUserId.set(pr.id as string, (pr.full_name as string) ?? "");
   const locale = resolveLocale(session.profile?.locale);
@@ -393,6 +429,10 @@ export default async function EmployeeDetailPage({
   // Увольнение оформлено, но дата не наступила: человек работает, машина, тур и
   // карта за ним, в архив он уйдёт ночью после своего последнего дня.
   const leaving = isLeaving(e, today);
+  // Последний день позади, а ночной архив ещё не прошёл (T4, /qa 28.09): до этой
+  // ночи карточка молчала — ни полосы, ни формы, ни отмены. Увольнение уже в
+  // силе; в архив человек уйдёт ночью, а отменить его ещё можно.
+  const dueTonight = dueForArchive(e, today);
   // Основание ухода — только тому, кто вправе увольнять: письмо человеку могут
   // вручить вечером, и до этого причина не должна идти по фирме (решение 20.09).
   const canSeeDismissal = canEditModule(session, "hr");
@@ -462,93 +502,37 @@ export default async function EmployeeDetailPage({
     contractSince: vacationBase(e),
     prorated: e.vacation_prorated,
   };
-  const remaining = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
+  const remainingRaw = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
     ...vacationOpts,
     adjustment: e.vacation_days_adjustment,
     adjustmentYear: e.vacation_adjustment_year,
   });
+  // Пропорциональный отпуск дробный (8,33): в поле и на карточке — не больше
+  // двух знаков, словами — в формате локали (S1-M2).
+  const remaining = remainingRaw == null ? null : roundDays(remainingRaw);
   const age = ageYears(e.birth_date, today);
+  // Стёрт по ст. 17 DSGVO (обезличен, строка держится ради актов и ведомостей).
+  const erased = e.archive_reason === DSGVO_DELETED_REASON;
+  const canExportData = isAdmin(session) || canEdit;
+  // Что увольнение сделает со входом — ЗАРАНЕЕ, на карточке (R2, /qa 28.09): отказ
+  // «владелец / последний админ» раньше приходил после загрузки скана, а то, что
+  // вход останется открытым (увольняет не-админ, SEC1a), не говорилось вовсе.
+  // Только когда форма увольнения на экране и у человека есть аккаунт.
+  let dismissalAccess: "owner" | "last_admin" | "held" | null = null;
+  if (canEdit && !e.archived_at && !leaving && !dueTonight && e.user_id) {
+    try {
+      const db = createAdminClient();
+      const status: DismissalAccessStatus = await checkDismissalAccess(db, id);
+      if (status === "owner" || status === "last_admin") dismissalAccess = status;
+      else if (status === "will_close" && (await dismissalAccessHold(db, session, id))) dismissalAccess = "held";
+    } catch {
+      // Без служебного ключа подсказки нет — действие проверит всё само.
+    }
+  }
+  const canEraseData = isAdmin(session) && canWrite(session);
   const seniority = tenure(e.employed_since, today);
   const birthDateLabel = formatDate(e.birth_date, session.organization.timezone, locale);
   const employedSinceLabel = formatDate(e.employed_since, session.organization.timezone, locale);
-
-  async function updateDetails(formData: FormData) {
-    "use server";
-    const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
-    const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
-    // Что показывали в поле на момент открытия формы. Не менял — поправку не
-    // считаем: иначе предзаполненный «0» стажёра при появлении контракта
-    // превращался в отрицательную поправку, и человек с 10 днями видел ноль.
-    const shownRaw = String(formData.get("vacation_balance_shown") ?? "").trim();
-    const childrenRaw = String(formData.get("children_count") ?? "").trim();
-    // Пустое поле километров — «не заполнили», «0» — ноль километров вне тура:
-    // разные вещи (решение 49), поэтому пустоту не превращаем в ноль.
-    const extraKmRaw = String(formData.get("extra_km") ?? "").trim();
-    const prorated = formData.get("vacation_prorated") !== null;
-    // Через parseNumber, а не Number(): «12,5» и «двадцать» иначе дают NaN,
-    // а колонка integer not null — запись падает пятисоткой.
-    const entitlement = vacationRaw ? (parseNumber(vacationRaw) ?? null) : null;
-    // Форма спрашивает готовый остаток — служебную поправку считаем сами,
-    // от лимита и уже заведённых отпусков этого года.
-    // Колонка поправки — целая: половинных дней система не знает (см. отчёт
-    // ночного прогона). Округляем на границе, чтобы не ронять запись.
-    const balance = balanceRaw && balanceRaw !== shownRaw ? parseNumber(balanceRaw) : null;
-    const adjustment = balance != null
-      ? adjustmentForBalance(balance, entitlement, leavesThisYear, year, {
-          week,
-          holidays: holidaySet,
-          // Дату увольнения форма больше не присылает — берём ту, что уже в
-          // записи. Иначе у уволенного она читалась бы как «пусто», и остаток
-          // отпуска пересчитался бы так, будто человек работает до конца года.
-          employedUntil: e.employed_until,
-          employedSince: String(formData.get("employed_since") ?? "").trim() || null,
-          contractSince: vacationBase({
-            employed_since: String(formData.get("employed_since") ?? "").trim() || null,
-            internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
-          }),
-          prorated,
-        })
-      : 0;
-    const adjustmentDays = Math.round(adjustment);
-    // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
-    // можно и подделать — на сервере проверяем ещё раз и падаем громко.
-    const personalIds = parsePersonalIds(formData);
-    if (!personalIds.valid) throw new Error("personalIdsInvalid");
-    await setEmployeeDetails({
-      employee_id: id,
-      employment_type: String(formData.get("employment_type")) as EmploymentType,
-      first_name: String(formData.get("first_name") ?? "").trim(),
-      last_name: String(formData.get("last_name") ?? "").trim(),
-      phone: String(formData.get("phone") ?? "").trim(),
-      email: String(formData.get("email") ?? "").trim(),
-      address: String(formData.get("address") ?? "").trim(),
-      birth_date: String(formData.get("birth_date") ?? "").trim() || null,
-      employed_since: String(formData.get("employed_since") ?? "").trim() || null,
-      internship_started_on: String(formData.get("internship_started_on") ?? "").trim() || null,
-      // Не из формы, а из записи: поля больше нет, и пустое значение стёрло бы
-      // дату увольнения при любой правке карточки уволенного.
-      employed_until: e.employed_until,
-      notes: String(formData.get("notes") ?? "").trim(),
-      is_flex: formData.get("is_flex") === "on",
-      route_type:
-        (String(formData.get("route_type") ?? "").trim() || null) as
-          | "via_depot"
-          | "direct_home"
-          | null,
-      extra_km: extraKmRaw ? (parseNumber(extraKmRaw) ?? null) : null,
-      personal_ids: personalIds.values,
-      job_role: String(formData.get("job_role") ?? e.job_role) as JobRole,
-      // Пустое поле — «не указано», а не ноль детей: разница существенная.
-      children_count: childrenRaw ? (parseNumber(childrenRaw) ?? null) : null,
-      vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
-      vacation_prorated: prorated,
-      vacation_days_adjustment: adjustmentDays,
-      vacation_adjustment_year: adjustmentDays === 0 ? null : year,
-    });
-    // Правка — отдельный экран, и «Сохранить» его закрывает: человек хочет
-    // увидеть карточку с новыми данными, а не ту же форму ещё раз.
-    redirect(`/employees/${id}`);
-  }
 
   // У старых записей first_name/last_name пустые, но есть full_name — разбираем его,
   // чтобы форма редактирования была заполнена, а не пустая.
@@ -595,7 +579,7 @@ export default async function EmployeeDetailPage({
     ...(e.email ? [{ label: t(locale, "email"), value: e.email, copy: e.email }] : []),
     // Ушедший: дата и основание (146) одним фактом — «14.09.2026 · Kündigung durch AG».
     // У работающего дата ухода живёт в форме, на карточке её нет.
-    ...((e.archived_at || leaving) && (e.employed_until || e.termination_type)
+    ...((e.archived_at || leaving || dueTonight) && (e.employed_until || e.termination_type)
       ? [{
           label: t(locale, "employedUntil"),
           value: [
@@ -645,7 +629,10 @@ export default async function EmployeeDetailPage({
       : remaining !== null
         ? [{
             label: t(locale, "vacationEntitlement"),
-            value: tFormat(locale, "vacationRemaining", { remaining, total: e.vacation_days_per_year ?? 0 }),
+            value: tFormat(locale, "vacationRemaining", {
+              remaining: formatDays(remaining, locale),
+              total: formatDays(e.vacation_days_per_year ?? 0, locale),
+            }),
           }]
         // Норма не задана — говорим об этом, а не молчим: «остатка нет» и
         // «не заполнили» выглядят одинаково только для того, кто заполнял.
@@ -718,6 +705,26 @@ export default async function EmployeeDetailPage({
               .join(", "),
       }
     : null;
+  // Привязка есть, а членства в ЭТОЙ локации нет — человек переехал, а аккаунт
+  // остался в прежней (ночной аудит 27.09, S2-M3). Раньше секция показывала
+  // «Создать аккаунт», и попытка падала «уже привязан» без пути назад. Теперь —
+  // где аккаунт и кнопка «Отвязать» (unlinkEmployeeAccess правит только строку
+  // сотрудника этой локации).
+  let linkedElsewhere: { email: string; location: string | null } | null = null;
+  if (e.user_id && !linkedMember && canReadAccess) {
+    const { data: elsewhere } = await supabase
+      .from("organization_members")
+      .select("organization_id")
+      .eq("user_id", e.user_id)
+      .in("organization_id", readableOrgIds)
+      .neq("organization_id", orgId)
+      .limit(1);
+    const otherOrg = (elsewhere as { organization_id: string }[] | null)?.[0]?.organization_id ?? null;
+    linkedElsewhere = {
+      email: emailByUserId.get(e.user_id) ?? "",
+      location: otherOrg ? (session.depots.find((d) => d.id === otherOrg)?.name ?? null) : null,
+    };
+  }
   const unlinkedMembers = unlinkedRows.map((m) => ({
     memberId: m.id as string,
     email: emailByUserId.get(m.user_id) ?? "",
@@ -761,7 +768,8 @@ export default async function EmployeeDetailPage({
           <SickLeaveSection
             orgId={orgId}
             employeeId={id}
-            leaves={(sickLeaves as SickLeave[]) ?? []}
+            leaves={sickLeaveList}
+            canSeeSickNotes={canSeeSickNotes}
             today={today}
             locale={locale}
             timezone={session.organization.timezone}
@@ -776,8 +784,10 @@ export default async function EmployeeDetailPage({
             employeeId={id}
             // Только недостающие темы: подписанное заново не предлагаем, иначе
             // в доказательной папке появится вторая ведомость по тому же поводу.
+            // Тема 8 (ежегодный инструктаж водителя) в приём не входит — её
+            // проводят в течение первого года обычной ведомостью (28.09, п. 3).
             options={BRIEFING_PRESETS.filter(
-              (p) => !briefingRows.find((r) => r.category === p.category)?.lastDate,
+              (p) => p.inHiring && !briefingRows.find((r) => r.category === p.category)?.lastDate,
             ).map<HiringTopicOption>((p) => {
               const own = briefingTexts.get(p.category);
               return {
@@ -829,9 +839,9 @@ export default async function EmployeeDetailPage({
         {showEdit && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <div className="mb-4">
-          <EmployeePhotoForm employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
+          <EmployeePhotoForm orgId={orgId} employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
         </div>
-        <form action={updateDetails} className="space-y-3">
+        <form action={saveEmployeeCard.bind(null, id)} className="space-y-3">
           <div>
             <Label htmlFor="job_role">{t(locale, "jobRole")}</Label>
             <Select id="job_role" name="job_role" defaultValue={e.job_role}>
@@ -943,7 +953,10 @@ export default async function EmployeeDetailPage({
                 id="vacation_balance"
                 name="vacation_balance"
                 type="number"
-                inputMode="numeric"
+                // Дробный остаток (8,33 при пропорции) без step="any" браузер
+                // считал неверным и молча не отправлял форму (S1-M2).
+                step="any"
+                inputMode="decimal"
                 defaultValue={remaining ?? ""}
               />
               <input type="hidden" name="vacation_balance_shown" value={remaining ?? ""} />
@@ -966,8 +979,8 @@ export default async function EmployeeDetailPage({
           {remaining !== null && (
             <p className="text-xs text-muted-foreground">
               {tFormat(locale, "vacationRemaining", {
-                remaining,
-                total: e.vacation_days_per_year ?? 0,
+                remaining: formatDays(remaining, locale),
+                total: formatDays(e.vacation_days_per_year ?? 0, locale),
               })}
             </p>
           )}
@@ -1130,6 +1143,8 @@ export default async function EmployeeDetailPage({
         employeeName={e.full_name}
         employeeEmail={e.email}
         linked={linkedAccount}
+        archived={Boolean(e.archived_at)}
+        linkedElsewhere={linkedElsewhere}
         unlinkedMembers={unlinkedMembers}
         canManage={canManageAccess}
       />
@@ -1164,8 +1179,10 @@ export default async function EmployeeDetailPage({
         <SickLeaveSection
           orgId={orgId}
           employeeId={id}
-          leaves={(sickLeaves as SickLeave[]) ?? []}
+          leaves={sickLeaveList}
           certificateUrls={sickCertUrls}
+          canSeeSickNotes={canSeeSickNotes}
+          focusLeaveId={typeof sp.leave === "string" ? sp.leave : undefined}
           today={today}
           locale={locale}
           timezone={session.organization.timezone}
@@ -1186,15 +1203,25 @@ export default async function EmployeeDetailPage({
           {t(locale, "archiveReleaseIncomplete")}
         </p>
       )}
+      {sp.accessNotClosed && e.archived_at && (
+        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+          {/* Не-админ «Команду и права» не откроет: говорим, кто закроет вход (SEC1a). */}
+          {t(locale, isAdmin(session) ? "dismissalAccessNotClosed" : "dismissalAccessNotClosedAsk")}
+        </p>
+      )}
       {sp.scanNotSaved && e.archived_at && (
         <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
           {t(locale, "dismissalScanNotSaved")}
         </p>
       )}
 
-      {canEdit && (
+      {(canEdit || canExportData) && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
-          {e.archived_at ? (
+          {!canEdit ? null : e.archived_at && erased ? (
+            // Стёртого по ст. 17 DSGVO не возвращаем (S2-M5): действие откажет,
+            // а кнопка обещала бы то, чего не будет.
+            <p className="text-sm text-muted-foreground">{t(locale, "employeeErasedNoRestore")}</p>
+          ) : e.archived_at ? (
             <form
               action={async () => {
                 "use server";
@@ -1205,6 +1232,34 @@ export default async function EmployeeDetailPage({
                 {t(locale, "restoreEmployee")}
               </SubmitButton>
             </form>
+          ) : dueTonight ? (
+            // Дата прошла, ночной архив ещё впереди (T4). Отмена — тем же
+            // действием, что и до даты: человек ещё не в архиве.
+            <div className="space-y-3">
+              <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
+                <p className="text-sm font-semibold text-danger">
+                  {tFormat(locale, canSeeDismissal ? "empDismissalInEffect" : "empWorkedUntilBadge", {
+                    date: formatDate(e.employed_until, session.organization.timezone, locale),
+                  })}
+                  {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
+                </p>
+                <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                  {t(locale, "empDismissalInEffectHint")}
+                </p>
+              </div>
+              {canEdit && (
+                <form
+                  action={async () => {
+                    "use server";
+                    await cancelScheduledDismissal({ id });
+                  }}
+                >
+                  <SubmitButton variant="secondary" className="w-full">
+                    {t(locale, "cancelDismissal")}
+                  </SubmitButton>
+                </form>
+              )}
+            </div>
           ) : leaving ? (
             // Увольнение назначено: формы здесь больше нет. Повторное нажатие
             // перезаписало бы дату, добавив второй скан и второе событие в журнал,
@@ -1246,11 +1301,22 @@ export default async function EmployeeDetailPage({
             </div>
           ) : (
             // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
-            <EmployeeDismissal orgId={orgId} employeeId={id} defaultDate={e.employed_until ?? today} today={today} />
+            // «Сегодня» форма берёт с часов устройства в момент раскрытия (T5): день
+            // сервера устаревает, если карточку открыли до полуночи.
+            <EmployeeDismissal
+              orgId={orgId}
+              employeeId={id}
+              presetDate={e.employed_until}
+              accessNotice={dismissalAccess}
+              callerIsAdmin={isAdmin(session)}
+            />
           )}
-          {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление. */}
-          <div className="mt-3 border-t border-border pt-3">
-            <EmployeeDataActions employeeId={id} />
+          {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление.
+              Выгрузка — и под read-only подпиской (ответ по ст. 15 фирма обязана
+              дать и тогда); удаление — только админу с правом записи: действие
+              пускает только их, и кнопка у редактора обещала бы отказ (LM7). */}
+          <div className={canEdit ? "mt-3 border-t border-border pt-3" : ""}>
+            <EmployeeDataActions employeeId={id} canExport={canExportData} canErase={canEraseData} />
           </div>
         </section>
       )}

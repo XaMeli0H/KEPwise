@@ -30,7 +30,6 @@ export type AssistantProposal = {
     | "end_sick_leave"
     | "set_leave_status"
     | "create_tour"
-    | "assign_tour"
     | "add_vehicle_document"
     | "add_employee_document";
   /** Локализованные пары «подпись → значение» для карточки (сервер собирает). */

@@ -12,6 +12,7 @@ import { getOpenVehicleDamageMarks } from "@/lib/fleet/damage-view";
 import { getVehicleInspections } from "@/lib/inspection/query";
 import { getVehicleOdometerState } from "@/lib/inspection/odometer";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
+import { InspectionVoid } from "@/components/inspection/inspection-void";
 import {
   INSPECTION_EQUIPMENT,
   type InspectionEquipmentKey,
@@ -129,11 +130,14 @@ export default async function InspectionRecordPage({
               const present = INSPECTION_EQUIPMENT.filter((k) => h.equipment?.[k]).length;
               // Время показываем из created_at, но только если обход не внесён задним числом.
               const sameDay = dateIn(h.created_at, tz) === h.inspected_on;
+              // Аннулированный по ошибке обход (M1, 27.09) виден с причиной, но
+              // приглушён и срок не двигает.
+              const voided = Boolean(h.voided_at);
               return (
                 <li key={h.id}>
-                  <details className="group rounded-xl border border-border text-sm">
+                  <details className={`group rounded-xl border border-border text-sm ${voided ? "opacity-60" : ""}`}>
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-3 [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0 font-medium">
+                      <span className={`min-w-0 font-medium ${voided ? "line-through" : ""}`}>
                         {formatDate(h.inspected_on, tz, locale)}
                         {sameDay && (
                           <span className="text-muted-foreground"> · {formatTime(h.created_at, tz, locale)}</span>
@@ -143,6 +147,7 @@ export default async function InspectionRecordPage({
                         ) : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                        {voided && <span className="font-medium text-danger">{t(locale, "fuelTxVoided")}</span>}
                         {h.condition != null && <span>{h.condition}/10</span>}
                         <span>
                           ✓ {present}/{INSPECTION_EQUIPMENT.length}
@@ -181,6 +186,15 @@ export default async function InspectionRecordPage({
                       <p className="text-[11px] text-muted-foreground/70">
                         {t(locale, "inspectionRecordedAt")}: {formatDateTime(h.created_at, tz, locale)}
                       </p>
+                      {voided ? (
+                        <p className="text-xs font-medium text-danger">
+                          {t(locale, "fuelTxVoided")}
+                          {h.voided_at ? ` ${formatDate(h.voided_at, tz, locale)}` : ""}
+                          {h.void_reason ? `: ${h.void_reason}` : ""}
+                        </p>
+                      ) : (
+                        canEditInspection && <InspectionVoid id={h.id} vehicleId={id} />
+                      )}
                     </div>
                   </details>
                 </li>

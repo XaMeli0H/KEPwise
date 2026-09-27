@@ -10,6 +10,7 @@ import { DismissButton } from "@/components/reminders/dismiss-button";
 import { ReminderBadgeSync } from "@/components/layout/reminder-bell";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
   switch (c) {
@@ -49,6 +50,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatOnboarding");
     case "briefing":
       return t(l, "remCatBriefing");
+    case "sick_note":
+      return t(l, "remCatSickNote");
   }
 }
 
@@ -84,7 +87,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
             </p>
           </div>
         </div>
-        {r.category === "security" ? (
+        {r.key === "security-2fa" ? (
           <span className="shrink-0 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-accent-foreground">
             {t(locale, "twoFaSetup")}
           </span>
@@ -102,6 +105,7 @@ export default async function RemindersPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
+  const orgTimezone = session.organization.timezone;
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
   const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([
@@ -205,7 +209,9 @@ export default async function RemindersPage() {
                   <span className="truncate">
                     {tk.plate_number || tk.fleet_number} · {tk.title}
                   </span>
-                  <span className="shrink-0 text-xs">✓ {tk.done_at?.slice(0, 10) ?? ""}</span>
+                  <span className="shrink-0 text-xs">
+                    ✓ {formatDate(tk.done_at, orgTimezone, locale)}
+                  </span>
                 </Link>
               </li>
             ))}

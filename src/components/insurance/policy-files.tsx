@@ -2,12 +2,13 @@
 // Подтверждение Verkehrshaftung водитель по закону обязан возить с собой —
 // поэтому важно, чтобы его можно было открыть с телефона за два нажатия.
 import { addInsuranceFile, deleteInsuranceFile } from "@/lib/actions/insurance";
-import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
+import { DirectUploadForm } from "@/components/ui/direct-upload-form";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { InsuranceFile } from "@/types/database";
 
 export function PolicyFiles({
+  orgId,
   policyId,
   files,
   urls,
@@ -15,6 +16,8 @@ export function PolicyFiles({
   canEdit,
   canDelete,
 }: {
+  /** Организация — первый сегмент папки файла в бакете (прямая загрузка). */
+  orgId: string;
   policyId: string;
   files: InsuranceFile[];
   urls: Map<string, string>;
@@ -65,32 +68,29 @@ export function PolicyFiles({
       )}
 
       {canEdit && (
-        <form
+        // Файл браузер кладёт в бакет сам, действию уходит только путь: у server
+        // action лимит тела 2 МБ, а скан полиса в PDF тяжелее.
+        <DirectUploadForm
           action={async (formData: FormData) => {
             "use server";
             await addInsuranceFile(policyId, formData);
           }}
+          folder={`${orgId}/insurance/${policyId}/`}
+          target="insurance_file"
+          entityId={policyId}
+          fileId="policy_file"
+          fileLabel={t(locale, "insFileAdd")}
+          fileHint={t(locale, "docScanHint")}
+          fileRequired
+          submitLabel={t(locale, "save")}
+          submitVariant="secondary"
           className="mt-4 space-y-2 border-t border-border pt-4"
         >
           <div>
             <Label htmlFor="file_title">{t(locale, "insFileTitle")}</Label>
             <Input id="file_title" name="title" placeholder={t(locale, "insFileTitlePlaceholder")} />
           </div>
-          <div>
-            <Label htmlFor="policy_file">{t(locale, "insFileAdd")}</Label>
-            <input
-              id="policy_file"
-              name="file"
-              type="file"
-              accept="image/*,application/pdf"
-              required
-              className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-            />
-          </div>
-          <SubmitButton variant="secondary" className="w-full">
-            {t(locale, "save")}
-          </SubmitButton>
-        </form>
+        </DirectUploadForm>
       )}
     </section>
   );

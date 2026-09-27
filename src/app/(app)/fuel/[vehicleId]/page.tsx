@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { getVehicleFuelHistory } from "@/lib/fuel/query";
+import { getManualOdometerPoints, getVehicleFuelHistory } from "@/lib/fuel/query";
+import { OdometerJournal } from "@/components/inspection/odometer-journal";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelEntryForm } from "@/components/fuel/fuel-entry-form";
 import { FuelHistoryRow } from "@/components/fuel/fuel-history-row";
@@ -32,13 +33,22 @@ export default async function VehicleFuelPage({
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const data = await getVehicleFuelHistory(session.organization.id, vehicleId);
+  const tab = sp.tab === "stats" ? "stats" : "log";
+  // Одной волной: ручные показания пробега не зависят от месячных строк.
+  const [data, manualPoints] = await Promise.all([
+    getVehicleFuelHistory(session.organization.id, vehicleId),
+    tab === "log" ? getManualOdometerPoints(session.organization.id, vehicleId) : Promise.resolve([]),
+  ]);
   if (!data) notFound();
 
   const fuelType = data.vehicle.fuel_type ?? "diesel";
   const per100 = t(locale, fuelUnitKeys(fuelType).per100);
-  const canEdit = canEditModule(session, "fuel");
-  const tab = sp.tab === "stats" ? "stats" : "log";
+  // Машина в архиве: её учёт открывается (история — часть учёта по HGB), но только на
+  // чтение — месяц за списанную машину не заводят и не правят.
+  const archived = data.vehicle.is_archived === true;
+  const canEdit = canEditModule(session, "fuel") && !archived;
+  // Аннулировать показание пускают те же два права, что и update-политика 157.
+  const canVoidReading = (canEditModule(session, "fuel") || canEditModule(session, "fleet")) && !archived;
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
 
   // Статистика за период. «Всё» — браузер по годам (12 столбцов/год + стрелки ◂▸).
@@ -95,6 +105,11 @@ export default async function VehicleFuelPage({
         <p className="text-xs text-muted-foreground">
           {[data.vehicle.make, data.vehicle.model].filter(Boolean).join(" ")} · № {data.vehicle.fleet_number}
         </p>
+        {archived && (
+          <p className="mt-2 rounded-xl border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
+            {t(locale, "fuelVehicleArchivedNote")}
+          </p>
+        )}
       </div>
 
       <div className="flex gap-2">
@@ -145,7 +160,7 @@ export default async function VehicleFuelPage({
                       key={r.id}
                       className="space-y-1 border-b border-border pb-2 last:border-0 last:pb-0"
                     >
-                      <FuelHistoryRow row={r} fuelType={fuelType} />
+                      <FuelHistoryRow row={r} fuelType={fuelType} canEdit={canEdit} />
                       {fromStatements != null && (
                         <p className={`text-xs ${differs ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                           {t(locale, "fuelFromStatements")}:{" "}
@@ -165,6 +180,17 @@ export default async function VehicleFuelPage({
               </div>
             )}
           </section>
+
+          {/* Ручные показания пробега — здесь же их и аннулируют: опечатку в месячной
+              строке человек с правом «Топливо» чинит там, где ошибся (ночной аудит 27.09). */}
+          {manualPoints.length > 0 && (
+            <OdometerJournal
+              entries={manualPoints}
+              canVoid={canVoidReading}
+              tz={session.organization.timezone}
+              title="fuelManualReadings"
+            />
+          )}
         </>
       ) : (
         <section className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">

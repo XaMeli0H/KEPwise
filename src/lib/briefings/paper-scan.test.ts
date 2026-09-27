@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePaperScanDataUrl } from "./paper-scan";
+import { PAPER_SHEET_MAX_BYTES, isSheetScanPath, parsePaperScanDataUrl, sniffPaperScan } from "./paper-scan";
 
 const png1x1 =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -61,5 +61,29 @@ describe("parsePaperScanDataUrl", () => {
     const atCap = dataUrl("image/png", [0x89, 0x50, 0x4e, 0x47], 2 * 1024 * 1024 - 4);
     const r = parsePaperScanDataUrl(atCap);
     expect(r.ok).toBe(true);
+  });
+});
+
+describe("sniffPaperScan / isSheetScanPath", () => {
+  it("узнаёт PDF, JPEG и PNG по первым байтам, остальное — нет", () => {
+    expect(sniffPaperScan(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]))?.contentType).toBe("application/pdf");
+    expect(sniffPaperScan(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))?.contentType).toBe("image/jpeg");
+    expect(sniffPaperScan(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]))?.contentType).toBe("image/png");
+    // «scan.pdf», внутри которого zip/exe — не скан.
+    expect(sniffPaperScan(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBeNull();
+    expect(sniffPaperScan(new Uint8Array([0x4d, 0x5a]))).toBeNull();
+    expect(sniffPaperScan(new Uint8Array([]))).toBeNull();
+  });
+
+  it("лист на всю ведомость отличается от скана на одного и подписи пальцем", () => {
+    expect(isSheetScanPath("org/briefing/b1/sheet/1727-ab12cd34-scan.pdf")).toBe(true);
+    expect(isSheetScanPath("org/briefing/b1/paper-p1.pdf")).toBe(false);
+    expect(isSheetScanPath("org/briefing/b1/p1-1727.png")).toBe(false);
+    expect(isSheetScanPath("org/briefing/b1/sheet/../x.pdf")).toBe(false);
+    expect(isSheetScanPath(null)).toBe(false);
+  });
+
+  it("потолок листа — 15 МБ, а не 2 МБ тела server action", () => {
+    expect(PAPER_SHEET_MAX_BYTES).toBe(15 * 1024 * 1024);
   });
 });

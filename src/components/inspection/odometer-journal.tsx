@@ -28,8 +28,11 @@ export function OdometerJournal({
   entries,
   canVoid,
   tz,
+  title,
 }: {
   entries: OdometerJournalEntry[];
+  /** Ключ подписи списка; по умолчанию «Последние показания» (карточка обхода). */
+  title?: string;
   /**
    * Право аннулировать: запись в «Топливе» ИЛИ в «Автопарке» — ровно то, что пускает
    * update-политика 157. У человека с одним правом «Обходы» кнопки нет: она бы отказала,
@@ -44,7 +47,7 @@ export function OdometerJournal({
 
   return (
     <div className="rounded-xl border border-border p-2">
-      <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t("odoRecentReadings")}</p>
+      <p className="mb-1 text-[11px] font-medium text-muted-foreground">{t(title ?? "odoRecentReadings")}</p>
       <ul className="space-y-1.5">
         {entries.map((e) => (
           <li key={e.id}>

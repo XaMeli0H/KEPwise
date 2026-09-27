@@ -17,6 +17,7 @@ import { buildInsurance } from "./build-insurance";
 import { buildChecks } from "./build-checks";
 import { buildStatuses } from "./build-statuses";
 import { buildTimeline } from "./build-timeline";
+import { buildAccidents, buildFines } from "./build-incidents";
 
 export function buildVehicleDossier(data: VehicleDossierData, params: DossierParams, ctx: BuildContext): { document: ReportDocument; images: ImageRequest[] } {
   const images: ImageRequest[] = [];
@@ -28,6 +29,8 @@ export function buildVehicleDossier(data: VehicleDossierData, params: DossierPar
     timeline: () => buildTimeline(data, params, ctx),
     drivers: () => withImages(buildDrivers(data, params, ctx)),
     damage: () => withImages(buildDamage(data, params, ctx)),
+    accidents: () => buildAccidents(data, params, ctx),
+    fines: () => buildFines(data, params, ctx),
     odometer: () => buildOdometer(data, params, ctx),
     repairs: () => buildRepairs(data, params, ctx),
     service_plan: () => buildServicePlan(data, params, ctx),

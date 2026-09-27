@@ -53,3 +53,22 @@ export function shouldRenewSupport(opts: {
   if (!opts.observerMode || !opts.supportEnabled) return false;
   return opts.minutesLeft <= SUPPORT_RENEW_THRESHOLD_MIN;
 }
+
+/**
+ * Согласие и запрос для строки кабинета — по КОМПАНИИ, а не по самой строке (стык 27.09).
+ * Согласие на доступ провайдера — свойство компании (127/128), флаг лежит на головной
+ * организации, и вход в локацию его и проверяет (`platform.ts`). Строка локации брала
+ * свой собственный флаг — «Запросить доступ» у локации открытой компании и «Войти» у
+ * локации закрытой. Запрос мог лечь и на компанию, и на локацию (`supportRequestOrgIds`),
+ * поэтому «ждём ответа» — если pending висит на любой организации компании.
+ */
+export function companySupportState(opts: {
+  headSupportEnabled: boolean | null | undefined;
+  companyOrgIds: readonly string[];
+  pendingOrgIds: ReadonlySet<string>;
+}): { supportEnabled: boolean; requestPending: boolean } {
+  return {
+    supportEnabled: Boolean(opts.headSupportEnabled),
+    requestPending: opts.companyOrgIds.some((id) => opts.pendingOrgIds.has(id)),
+  };
+}

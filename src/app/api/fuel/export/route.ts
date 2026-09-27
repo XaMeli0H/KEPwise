@@ -36,6 +36,8 @@ export async function GET() {
     t(locale, "fuelAmountPer100"),
     t(locale, "exportDeltaPct"),
     t(locale, "fuelAnomaly"),
+    // Машины в архиве в выгрузке есть (учёт по HGB — 10 лет), и видно, какие именно.
+    t(locale, "fuelExportVehicleStatus"),
   ];
 
   const data = rows.map((r) => [
@@ -51,6 +53,7 @@ export async function GET() {
     r.lPer100 != null ? Number(r.lPer100.toFixed(1)) : "",
     r.trend ? Number(r.trend.deltaPct.toFixed(1)) : "",
     r.anomaly ? "!" : "",
+    r.isArchived ? t(locale, "rptArchivedNoDate") : "",
   ]);
 
   const buffer = await buildWorkbook({

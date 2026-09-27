@@ -4,18 +4,21 @@
 // Серверный компонент: ссылки на файлы приватные и подписываются на сервере, а
 // в браузер уезжает только готовый адрес с коротким сроком жизни.
 import { addFineFile, deleteFineFile } from "@/lib/actions/fines";
-import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label } from "@/components/ui/input";
+import { DirectUploadForm } from "@/components/ui/direct-upload-form";
 import { t, type Locale } from "@/lib/i18n/messages";
 import type { FineFile } from "@/types/database";
 
 export function FineFiles({
+  orgId,
   fineId,
   files,
   urls,
   locale,
   canEdit,
 }: {
+  /** Организация — первый сегмент папки файла в бакете (прямая загрузка). */
+  orgId: string;
   fineId: string;
   files: Pick<FineFile, "id" | "file_path" | "title">[];
   urls: Map<string, string>;
@@ -64,32 +67,29 @@ export function FineFiles({
       )}
 
       {canEdit && (
-        <form
+        // Файл браузер кладёт в бакет сам, действию уходит только путь: у server
+        // action лимит тела 2 МБ, а снимок письма с телефона тяжелее.
+        <DirectUploadForm
           action={async (formData: FormData) => {
             "use server";
             await addFineFile(fineId, formData);
           }}
+          folder={`${orgId}/incidents/fines/${fineId}/`}
+          target="fine_file"
+          entityId={fineId}
+          fileId="fine_file"
+          fileLabel={t(locale, "insFileAdd")}
+          fileHint={t(locale, "docScanHint")}
+          fileRequired
+          submitLabel={t(locale, "save")}
+          submitVariant="secondary"
           className="mt-4 space-y-2 border-t border-border pt-4"
         >
           <div>
             <Label htmlFor="fine_file_title">{t(locale, "insFileTitle")}</Label>
             <Input id="fine_file_title" name="title" />
           </div>
-          <div>
-            <Label htmlFor="fine_file">{t(locale, "insFileAdd")}</Label>
-            <input
-              id="fine_file"
-              name="file"
-              type="file"
-              accept="image/*,application/pdf"
-              required
-              className="block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
-            />
-          </div>
-          <SubmitButton variant="secondary" className="w-full">
-            {t(locale, "save")}
-          </SubmitButton>
-        </form>
+        </DirectUploadForm>
       )}
     </section>
   );

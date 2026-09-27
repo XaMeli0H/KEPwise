@@ -22,13 +22,17 @@ import {
   rollbackBlock,
   type RollbackBlock,
   type SnapshotRow,
+  rowWrite,
+  ROW_MISSING_KEY,
 } from "@/lib/import/rollback";
 import type { ImportRun } from "@/types/database";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
+import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { IMPORT_ROLLBACK_NOTE_KEY, changedCardNumbers, holderChangeHandovers } from "@/lib/cards/holder-change";
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { companyCardNumberTaken } from "@/lib/fuel-audit/company-check";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -68,6 +72,9 @@ type TrackedTable = keyof typeof MODULE_BY_TABLE;
  * в журнале нет, — и оно стёрлось бы при первом же аннулировании точки этой
  * машины, а до тех пор врало бы напоминанию о ТО и расчёту расхода. Пробег
  * возвращают аннулированием точки, а не откатом загрузки.
+ * `user_id` — связь карточки с аккаунтом входа: импорт её не пишет, а менять её
+ * может только админ фирмы (триггер 197, SEC1). Вернув её из снимка, откат у
+ * кадровика упал бы на строке, а у админа молча перепривязал бы вход.
  */
 const SKIP_COLUMNS = new Set([
   "id",
@@ -76,6 +83,7 @@ const SKIP_COLUMNS = new Set([
   "updated_at",
   "is_driver",
   "current_odometer",
+  "user_id",
 ]);
 
 export interface RollbackPreview {
@@ -305,7 +313,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     if (touchesHolder || touchesNumber) {
       const { data: current, error: currentErr } = await supabase
         .from("fuel_cards")
-        .select("current_holder_id, card_number")
+        .select("current_holder_id, card_number, provider, status")
         .eq("id", row.record_id)
         .eq("organization_id", orgId)
         .maybeSingle();
@@ -313,17 +321,61 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       if (currentErr) console.error("[import rollback] card pre-read:", currentErr.message);
       currentHolder = (current?.current_holder_id as string | null) ?? null;
       currentNumber = (current?.card_number as string | null) ?? null;
+      // Снимок возвращает СТАРЫЙ номер (или выводит карту из архива) — а его за это время
+      // могли завести живой картой в другой локации компании. Уникальность номера — по
+      // компании (201, S6), как у addCard: два живых номера — заправки уйдут не той карте.
+      // Эту строку не возвращаем, остальные откатываются.
+      if (touchesNumber) {
+        const str = (v: unknown) => (typeof v === "string" ? v : "");
+        const nextNumber = str(patch.card_number);
+        const nextProvider = "provider" in patch ? str(patch.provider) : str(current?.provider);
+        const nextStatus = "status" in patch ? str(patch.status) : str(current?.status);
+        const becomesLive =
+          nextStatus !== "archived" &&
+          (str(current?.status) === "archived" ||
+            nextNumber.trim() !== (currentNumber ?? "").trim() ||
+            nextProvider.trim().toLowerCase() !== str(current?.provider).trim().toLowerCase());
+        if (becomesLive && nextNumber.trim()) {
+          const taken = await companyCardNumberTaken(orgId, nextProvider, nextNumber);
+          if (taken !== false) {
+            // В список — только ключ: экран переводит errors[0] через t().
+            errors.push(taken ? "errCardNumberInOtherLocation" : "error");
+            continue;
+          }
+        }
+      }
     }
-    const { error } = await supabase
+    // `.select("id")` — ради счётчика: ноль строк без ошибки (отказ политики или
+    // строку удалили после импорта) раньше считался «возвращено».
+    const { data: written, error } = await supabase
       .from(row.table)
       .update(patch)
       .eq("id", row.record_id)
-      .eq("organization_id", orgId);
+      .eq("organization_id", orgId)
+      .select("id");
+    const outcome = rowWrite(written, error);
     // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
-    if (error) {
-      errors.push(explainDbError(error));
+    if (outcome === "failed") {
+      errors.push(explainDbError(error!));
+    } else if (outcome === "missing") {
+      errors.push(ROW_MISSING_KEY);
     } else {
       restored += 1;
+      // День в должности (200) ставит триггер при смене `job_role` — «сегодня».
+      // Снимок новее 200 несёт `job_role_since`, и триггер переданную дату не
+      // перетирает. Снимок старше 200 колонки не знает: тогда дня смены не было
+      // вовсе, и возвращаем пусто отдельной правкой (без смены должности триггер
+      // молчит) — иначе откат начинал первый год темы 8 с сегодняшнего дня
+      // (стыки 28.09, п. 5). Сбой не валит откат: строка уже возвращена.
+      if (row.table === "employees" && "job_role" in patch && !("job_role_since" in patch)) {
+        const { error: sinceErr } = await supabase
+          .from("employees")
+          .update({ job_role_since: null })
+          .eq("id", row.record_id)
+          .eq("organization_id", orgId)
+          .select("id");
+        if (sinceErr) console.error("[import rollback] job_role_since:", sinceErr.message);
+      }
       if (touchesDriver) {
         const nextDriver = (patch.assigned_employee_id as string | null) ?? null;
         if (nextDriver !== currentDriver) {
@@ -344,7 +396,9 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       if (touchesHolder) {
         const nextHolder = (patch.current_holder_id as string | null) ?? null;
         // Строки журнала — по одной и по порядку: в один день резолвер берёт созданную последней.
-        for (const h of holderChangeHandovers(currentHolder, nextHolder, rollbackToday, rollbackNote)) {
+        // Дата — не раньше последней записи журнала карты (195), иначе база откажет.
+        const holderDate = await systemHandoverDate(supabase, orgId, row.record_id, rollbackToday);
+        for (const h of holderChangeHandovers(currentHolder, nextHolder, holderDate, rollbackNote)) {
           const { error: hoErr } = await supabase.from("fuel_card_handovers").insert({
             organization_id: orgId,
             card_id: row.record_id,
@@ -376,6 +430,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   const now = new Date().toISOString();
   for (const row of plan.archive) {
     let error: { message: string } | null = null;
+    // Строк, которые реально ушли в архив; `null` — ветка не считает сама.
+    let archivedData: { id: string }[] | null = null;
     if (row.table === "employees") {
       const { data: archivedRows, error: archiveError } = await supabase
         .from("employees")
@@ -411,11 +467,16 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         if (released.failed.length) errors.push("archiveReleaseIncomplete");
       }
     } else if (row.table === "vehicles") {
-      ({ error } = await supabase
+      ({ data: archivedData, error } = await supabase
         .from("vehicles")
         .update({ is_archived: true, archived_at: now, status: "out_of_service" })
         .eq("id", row.record_id)
-        .eq("organization_id", orgId));
+        .eq("organization_id", orgId)
+        .select("id"));
+      if (!error && !archivedData?.length) {
+        errors.push(ROW_MISSING_KEY);
+        continue;
+      }
       // Машина заведена этим же импортом — в архив, как и archiveVehicle:
       // открытое закрепление закрываем, иначе история держала бы висящую
       // строку у машины, которой в парке больше нет. Машина уже архивирована
@@ -433,19 +494,29 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     } else if (row.table === "fuel_cards") {
       // Строки журнала передач, записанные импортом (issued при заведении), остаются: журнал
       // append-only, а архивная карта вне сумм и правил аудита (решение контролёра 21).
-      ({ error } = await supabase
+      ({ data: archivedData, error } = await supabase
         .from("fuel_cards")
         .update({ status: "archived" })
         .eq("id", row.record_id)
-        .eq("organization_id", orgId));
+        .eq("organization_id", orgId)
+        .select("id"));
+      if (!error && !archivedData?.length) {
+        errors.push(ROW_MISSING_KEY);
+        continue;
+      }
     } else if (row.table === "tours") {
       // Тур не удаляем, а гасим: за ним могли появиться отметки. Закрепление
       // снимаем — сотрудник, за которым он числился, уходит в архив тем же откатом.
-      ({ error } = await supabase
+      ({ data: archivedData, error } = await supabase
         .from("tours")
         .update({ is_active: false, assigned_employee_id: null })
         .eq("id", row.record_id)
-        .eq("organization_id", orgId));
+        .eq("organization_id", orgId)
+        .select("id"));
+      if (!error && !archivedData?.length) {
+        errors.push(ROW_MISSING_KEY);
+        continue;
+      }
     } else if (DELETE_ON_ROLLBACK.has(row.table)) {
       const { data: removed, error: delErr } = await supabase
         .from(row.table)

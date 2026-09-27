@@ -7,13 +7,10 @@
 // у `rules.ts` (`lastCoverage` / `briefingStatus` / `cycleMonths` /
 // `nextDueOn`). Разойдись эти два места, экран начнёт спорить с блоком долгов
 // и с напоминаниями о судьбе одного и того же человека.
-import { MANDATORY_CATEGORIES, repeatsAnnually } from "./presets";
+import { BRIEFING_PRESETS, MANDATORY_CATEGORIES, isOwedBy, repeatsAnnually } from "./presets";
 import {
   addDays,
-  briefingStatus,
-  cycleMonths,
-  lastCoverage,
-  nextDueOn,
+  topicStatus,
   worksOn,
   type BriefingEmployee,
   type CoverageCandidate,
@@ -37,7 +34,12 @@ export function bucketOf(role: JobRole): CoverageBucket {
   return "office";
 }
 
-export type CoverageStatus = "ok" | "due_soon" | "overdue" | "never";
+/**
+ * `n_a` — тема этому человеку не положена (тема 8 у не-водителя): клетка есть,
+ * чтобы колонки совпадали у всех строк, но в итоги, в «худшее» по строке и в
+ * долги она не идёт.
+ */
+export type CoverageStatus = "ok" | "due_soon" | "overdue" | "never" | "n_a";
 
 /** Одна клетка таблицы: одна тема у одного человека. */
 export interface CoverageCell {
@@ -56,6 +58,10 @@ export interface CoverageCell {
    * заводятся приёмным потоком в карточке человека, а не общей ведомостью.
    */
   action: "run" | "hire";
+  /** Подписан бланк другой должности (DT3): «провести по своему». */
+  otherForm?: boolean;
+  /** Тема 8 в первый год: спокойное «провести до …» (DT5). */
+  firstDue?: boolean;
 }
 
 /** Строка таблицы: один работающий сотрудник и четыре клетки. */
@@ -69,7 +75,7 @@ export interface CoverageRowOut {
   worst: CoverageStatus;
 }
 
-/** Итог по колонке: сколько человек в каждом состоянии. */
+/** Итог по колонке: сколько человек в каждом состоянии (кому тема не положена — не в счёт). */
 export interface CoverageTotal {
   category: BriefingCategory;
   ok: number;
@@ -86,7 +92,9 @@ export interface CoverageMap {
 }
 
 /** Порядок «сначала то, что горит»: просрочен → никогда → скоро → в порядке. */
-const SEVERITY: Record<CoverageStatus, number> = { overdue: 0, never: 1, due_soon: 2, ok: 3 };
+const SEVERITY: Record<CoverageStatus, number> = { overdue: 0, never: 1, due_soon: 2, ok: 3, n_a: 4 };
+
+const PRESET_OF = new Map(BRIEFING_PRESETS.map((p) => [p.category, p]));
 
 /**
  * Карта покрытия на дату `today`.
@@ -126,18 +134,25 @@ export function coverageMap(
   const rows: CoverageRowOut[] = working.map((e) => {
     const mine = byEmployee.get(e.id) ?? [];
     const cells = MANDATORY_CATEGORIES.map<CoverageCell>((category) => {
-      const last = lastCoverage(mine, category);
-      const status = briefingStatus(last, today);
-      // Цикл берём из строки ведомости (он зафиксирован на момент инструктажа —
-      // у несовершеннолетнего там 6), а без подписи — из возраста на сегодня.
-      const months = last?.cycle_months ?? cycleMonths(e, today);
-      totalOf.get(category)![status] += 1;
+      const action = repeatsAnnually(category) ? "run" : "hire";
+      const preset = PRESET_OF.get(category);
+      if (preset && !isOwedBy(preset, e.job_role)) {
+        return { category, status: "n_a", lastOn: null, nextDueOn: null, action };
+      }
+      // Статус, бланк по должности, отсрочка темы 8 и срок — одним правилом
+      // (`topicStatus`), тем же, что у долгов, напоминаний и карточки.
+      const { status, last, dueOn, otherForm, firstDue } = topicStatus(e, mine, category, today);
+      totalOf.get(category)![status as Exclude<CoverageStatus, "n_a">] += 1;
       return {
         category,
         status,
         lastOn: last?.briefing_date ?? null,
-        nextDueOn: last && repeatsAnnually(category) ? nextDueOn(last.briefing_date, months) : null,
-        action: repeatsAnnually(category) ? "run" : "hire",
+        nextDueOn: dueOn,
+        // Подпись под чужим бланком — годовой долг: проводят общей ведомостью
+        // (Jährliche), а не приёмным потоком (DT3).
+        action: otherForm ? "run" : action,
+        ...(otherForm ? { otherForm } : {}),
+        ...(firstDue ? { firstDue } : {}),
       };
     });
     const worst = cells.reduce<CoverageStatus>(

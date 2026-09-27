@@ -1,26 +1,47 @@
 "use client";
 
-// Экран карты KEPgeo: карта во весь экран, поверх — пометка свежести и две
-// круглые кнопки, снизу — шторка с чипами, поиском и списком (макет 24.09,
-// структура «Отделений» Nova Poshta в нашем дизайне).
+// Экран KEPgeo: карта во весь экран, поверх — пометка свежести и две круглые
+// кнопки, снизу — шторка. В шторке все разделы (просьба владельца 27.09 —
+// «не выкидывать на другие страницы»): вкладки Машины · События · Зоны ·
+// Отчёты · Журнал и история машины. Карта одна и не пересоздаётся: зоны и
+// трек истории рисуются её слоями, строки вкладок ведут к машине на ней.
 //
-// Данные приходят с сервера готовыми (`MapData`), экран их только фильтрует и
-// показывает. Обновление: раз в 60 с `router.refresh()`, пока вкладка видима;
-// кнопка — server action с кулдауном 20 с на фирму.
+// Шторка — со свободной высотой (use-sheet-drag.ts): тянут за ручку, шапку
+// или список у верха, отпускают — она остаётся там; стрелки на ручке меняют
+// высоту шагами, нажатие сворачивает/раскрывает. Высота помнится на сессию.
+//
+// Что открыто — в адресе (kepgeo-view.ts): вкладки меняют его pushState,
+// «назад» возвращает прежнюю вкладку, старые адреса разделов ведут сюда.
+//
+// Данные карты приходят с сервера готовыми (`MapData`), экран их только
+// фильтрует и показывает. Обновление: раз в 60 с `router.refresh()`, пока
+// вкладка видима; кнопка — server action с кулдауном 20 с на фирму.
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { refreshPositionsNow } from "@/lib/actions/kepgeo";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
+import type { TrackPoint } from "@/lib/telematics/kepgeo-history";
+import type { EventsRange } from "@/lib/telematics/kepgeo-events";
+import { KEPGEO_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
+import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
 import type { MapData, MapPoint, MapPointState } from "@/lib/telematics/map";
 import type { KepgeoStatus } from "@/lib/telematics/positions-query";
+import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
+import { EventsPanel } from "./events-panel";
+import { HistoryPanel } from "./history-panel";
+import { JournalPanel } from "./journal-panel";
+import { KepgeoTabs } from "./kepgeo-tabs";
+import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
+import { ReportsPanel } from "./reports-panel";
 import { VehicleSheet } from "./vehicle-sheet";
+import { ZonesPanel, type ZoneVehicle } from "./zones-panel";
 
 // MapLibre трогает window: только на клиенте, и не в первом байте страницы.
 const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
@@ -31,9 +52,10 @@ const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
 const AUTO_REFRESH_MS = 60_000;
 /** Синк старше этого — жёлтая строка «данные не обновлялись с …». */
 const SYNC_STALE_MS = 3 * 60_000;
+const SHEET_STORAGE_KEY = "kepgeo.sheet.v1";
+const BODY_ID = "kg-sheet-body";
 
 type Filter = "all" | MapPointState | "none";
-type Detent = "peek" | "half" | "full";
 
 const CHIP_DOT: Record<Exclude<Filter, "all">, string> = {
   moving: "bg-success",
@@ -45,20 +67,31 @@ const CHIP_DOT: Record<Exclude<Filter, "all">, string> = {
 export function KepgeoScreen({
   locale,
   timezone,
+  today,
   status,
   map,
+  scopeVehicles,
   isEditor,
   readOnly,
   canRefresh,
   canCommand,
   canUnblock,
   canOpenVehicle,
+  hasZoneEditRight,
+  canEditZones,
   isDepot,
 }: {
   locale: Locale;
   timezone: string | null;
+  /** Сегодня по поясу фирмы (пресеты отчётов, имя файла истории) — с сервера. */
+  today: string;
   status: KepgeoStatus;
   map: MapData;
+  /**
+   * Машины в поле зрения для фильтра событий и привязки к зонам: компания —
+   * все её организации, депо — только свои (одно правило, стыки 26.09).
+   */
+  scopeVehicles: ZoneVehicle[];
   /**
    * «Телематика: изменять» + подписка пишет (R2): только он может что-то
    * сделать в настройках подключения — ему подсказка «Подключи в Настройки →
@@ -66,7 +99,7 @@ export function KepgeoScreen({
    */
   isEditor: boolean;
   readOnly: boolean;
-  /** Не наблюдатель без сессии поддержки: обновление и запросы листа к провайдеру. */
+  /** Не наблюдатель без сессии поддержки: обновление и запросы к провайдеру (R1). */
   canRefresh: boolean;
   /** «KEPgeo: изменять» + подписка пишет: команды в листе машины (183). */
   canCommand: boolean;
@@ -74,16 +107,22 @@ export function KepgeoScreen({
   canUnblock: boolean;
   /** Есть право открыть карточку машины (автопарк или мастерская) — иначе ссылку не рисуем. */
   canOpenVehicle: boolean;
-  /** Активная организация — депо: пустая карта объясняется локацией, а не провайдером. */
+  /** «KEPgeo: изменять» без биллинга — какая подпись под зонами. */
+  hasZoneEditRight: boolean;
+  /** Право + подписка пишет + компания (не депо) + не наблюдатель: запись зон. */
+  canEditZones: boolean;
+  /** Активная организация — депо: пустая карта объясняется локацией, зоны — только смотреть. */
   isDepot: boolean;
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const view = parseKepgeoView(searchParams);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const [detent, setDetent] = useState<Detent>("half");
   const [locateAt, setLocateAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
   const [tick, setTick] = useState(() => Date.now());
   const [note, setNote] = useState<string | null>(null);
   // Свежесть считаем часами сервера: телефон с часами «+4 мин» иначе всегда
@@ -97,7 +136,62 @@ export function KepgeoScreen({
   const serverNow = Date.parse(seen.serverNow);
   const now = Number.isNaN(serverNow) ? tick : serverNow + (tick - seen.tick);
   const [refreshing, startRefresh] = useTransition();
-  const listRef = useRef<HTMLDivElement>(null);
+
+  const areaRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const peekRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const sheet = useSheetDrag({ areaRef, sheetRef, scrollRef: bodyRef, peekRef, storageKey: SHEET_STORAGE_KEY });
+  const { animateToFraction } = sheet;
+  // Высота шторки для решений в обработчиках — без перерисовки обработчиков.
+  const sheetState = useRef({ height: sheet.height, area: sheet.areaHeight, collapsed: sheet.collapsed });
+  useEffect(() => {
+    sheetState.current = { height: sheet.height, area: sheet.areaHeight, collapsed: sheet.collapsed };
+  });
+
+  // ── Адрес: вкладки и история ───────────────────────────────────────────
+  // Вкладки кладут новый адрес в историю браузера — «назад» возвращает
+  // прежнюю; фильтр событий адрес заменяет (его «назад» не листает).
+  const cameFromList = useRef(false);
+  const navigate = useCallback((next: Partial<KepgeoView>, mode: "push" | "replace" = "push") => {
+    const href = kepgeoHref(next);
+    if (href === window.location.pathname + window.location.search) return;
+    if (mode === "push") window.history.pushState(null, "", href);
+    else window.history.replaceState(null, "", href);
+  }, []);
+
+  // Последний фильтр событий (M2, аудит 27.09): вне вкладки лента держит его,
+  // а не умолчания адреса, и возврат на вкладку его восстанавливает.
+  const [lastEvents, setLastEvents] = useState<EventsFilter>(() => ({ vehicle: view.vehicle, range: view.range }));
+  const nextEvents = rememberEventsFilter(view, lastEvents);
+  if (nextEvents !== lastEvents) setLastEvents(nextEvents);
+
+  const tabs: readonly KepgeoTab[] = KEPGEO_TABS;
+  const currentTab: KepgeoTab = view.tab;
+  const onSelectTab = (tab: KepgeoTab) => {
+    // Нажали «Машины» из истории — к списку; ту же вкладку — ничего.
+    if (tab === currentTab && !view.history) return;
+    cameFromList.current = false;
+    navigate(tab === "events" ? { tab, ...nextEvents } : { tab });
+    // Свёрнутую шторку при смене вкладки приоткрываем: иначе вкладку не видно.
+    if (sheetState.current.collapsed) animateToFraction(0.5);
+  };
+
+  // Открытые вкладки остаются смонтированными (скрытыми): вернулся — ни
+  // повторного запроса к провайдеру, ни потерянной формы зоны или периода.
+  const [visited, setVisited] = useState<ReadonlySet<KepgeoTab>>(() => new Set([view.tab]));
+  if (!visited.has(view.tab)) setVisited(new Set([...visited, view.tab]));
+
+  // Прокрутка — своя у каждой вкладки: вернулся к списку — там же, где был.
+  const viewKey = view.history ? `history:${view.history}` : view.tab;
+  const scrollByView = useRef(new Map<string, number>());
+  const onBodyScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    scrollByView.current.set(viewKey, e.currentTarget.scrollTop);
+  };
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body) body.scrollTop = scrollByView.current.get(viewKey) ?? 0;
+  }, [viewKey]);
 
   // Часы экрана: давность «обновлено N с назад» тикает без запросов.
   useEffect(() => {
@@ -142,15 +236,132 @@ export function KepgeoScreen({
     );
   };
 
-  const onPick = useCallback((externalId: string) => {
-    setPicked((cur) => (cur === externalId ? null : externalId));
-    setDetent((d) => (d === "full" ? "half" : d));
-    // Список прокручивается к строке — нажали маркер, строка должна быть видна.
-    requestAnimationFrame(() => {
-      listRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(externalId)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
-  }, []);
+  /**
+   * Карта должна быть видна: шторка почти во весь экран — опустить до
+   * половины, свёрнутая — приоткрыть (выбранная строка должна быть видна).
+   */
+  const revealMap = useCallback(
+    (opts: { openIfCollapsed?: boolean } = {}) => {
+      const { height, area, collapsed } = sheetState.current;
+      if (!area || height === null) return;
+      if (height > area * 0.62) animateToFraction(0.5);
+      else if (collapsed && opts.openIfCollapsed) animateToFraction(0.45);
+    },
+    [animateToFraction],
+  );
 
+  const pointById = useMemo(() => new Map(map.points.map((p) => [p.externalId, p])), [map.points]);
+  const canShow = useCallback((id: string) => pointById.has(id), [pointById]);
+
+  // Маркер или строка списка: выбрать машину, показать её строку в списке.
+  const onPick = useCallback(
+    (externalId: string) => {
+      const inList = parseKepgeoView(new URLSearchParams(window.location.search));
+      if (inList.tab !== "map" || inList.history) {
+        // Маркер нажали из другой вкладки — к списку, машина раскрыта.
+        cameFromList.current = false;
+        navigate({ tab: "map" });
+        setPicked(externalId);
+      } else {
+        setPicked((cur) => (cur === externalId ? null : externalId));
+      }
+      revealMap({ openIfCollapsed: true });
+      // Список прокручивается к строке — нажали маркер, строка должна быть видна.
+      requestAnimationFrame(() => {
+        bodyRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(externalId)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      });
+    },
+    [navigate, revealMap],
+  );
+
+  // Строка события, отчёта, журнала: машину — на карте, вкладка остаётся.
+  const onShowVehicle = useCallback(
+    (externalId: string) => {
+      const p = pointById.get(externalId);
+      if (!p) return;
+      setPicked(externalId);
+      setFocus({ lat: p.lat, lon: p.lon, at: Date.now() });
+      revealMap();
+    },
+    [pointById, revealMap],
+  );
+
+  const openEvents = useCallback(
+    (externalId: string) => {
+      cameFromList.current = false;
+      navigate({ tab: "events", vehicle: externalId });
+    },
+    [navigate],
+  );
+  const openHistory = useCallback(
+    (externalId: string) => {
+      cameFromList.current = true;
+      navigate({ tab: "map", history: externalId });
+    },
+    [navigate],
+  );
+  const closeHistory = () => {
+    // Пришли из списка — «назад» браузера (история не копится); по прямой
+    // ссылке — заменить адрес списком.
+    if (cameFromList.current) {
+      cameFromList.current = false;
+      window.history.back();
+    } else navigate({ tab: "map" }, "replace");
+  };
+
+  // ── События: фильтр — в адресе ─────────────────────────────────────────
+  const eventVehicles = useMemo(() => scopeVehicles.map((v) => ({ id: v.externalId, plate: v.plate })), [scopeVehicles]);
+  // Машина из адреса — только из поля зрения (иначе действие отказало бы «не найдено»).
+  const eventVehicle = nextEvents.vehicle && eventVehicles.some((v) => v.id === nextEvents.vehicle) ? nextEvents.vehicle : null;
+  const onEventsChange = useCallback(
+    (next: { vehicle: string | null; range: EventsRange }) => navigate({ tab: "events", ...next }, "replace"),
+    [navigate],
+  );
+
+  // ── Зоны: слой на общей карте ──────────────────────────────────────────
+  const [zonesOverlay, setZonesOverlay] = useState<ZonesOverlay | null>(null);
+  const [zonePickAt, setZonePickAt] = useState<{ lat: number; lon: number; at: number } | null>(null);
+  const onZoneMapClick = useCallback((lat: number, lon: number) => setZonePickAt({ lat, lon, at: Date.now() }), []);
+  const onFocusZone = useCallback(
+    (z: KepgeoZone) => {
+      setFocus({ lat: z.lat, lon: z.lon, zoom: zoomForRadius(z.radiusM, z.lat), at: Date.now() });
+      revealMap();
+    },
+    [revealMap],
+  );
+  // «Укажи на карте» — шторку вниз, чтобы было куда нажать.
+  const onZonePickMode = useCallback(
+    (on: boolean) => {
+      const { height, area } = sheetState.current;
+      if (on && area && height !== null && height > area * 0.45) animateToFraction(0.4);
+    },
+    [animateToFraction],
+  );
+  const zonesOnMap = currentTab === "zones" ? zonesOverlay : null;
+
+  // ── История: трек на общей карте ───────────────────────────────────────
+  const [track, setTrack] = useState<{ id: string | null; points: TrackPoint[] | null }>({ id: view.history, points: null });
+  if (track.id !== view.history) setTrack({ id: view.history, points: null });
+  const historyId = view.history;
+  const onTrack = useCallback((points: TrackPoint[] | null) => setTrack({ id: historyId, points }), [historyId]);
+  const onHistoryFocus = useCallback(
+    (lat: number, lon: number) => {
+      setFocus({ lat, lon, at: Date.now() });
+      revealMap();
+    },
+    [revealMap],
+  );
+  const historyPoint = view.history ? (pointById.get(view.history) ?? null) : null;
+  const trackLabels = useMemo(() => ({ start: t("kgHistColStart"), end: t("kgHistColEnd"), now: t("kgRowFix") }), [t]);
+  const trackOnMap: TrackOverlay | null = useMemo(
+    () =>
+      historyId
+        ? { points: track.points, center: historyPoint ? { lat: historyPoint.lat, lon: historyPoint.lon } : null, labels: trackLabels }
+        : null,
+    [historyId, track.points, historyPoint, trackLabels],
+  );
+
+  // ── Список машин ───────────────────────────────────────────────────────
   const q = query.trim().toLowerCase();
   const matches = (plate: string, driver: string | null) =>
     !q || plate.toLowerCase().includes(q) || (driver ?? "").toLowerCase().includes(q);
@@ -163,6 +374,16 @@ export function KepgeoScreen({
   // До первого удачного обмена «без трекера» — не диагноз, а отсутствие
   // данных: список и счётчик появляются только после первого синка.
   const firstSyncPending = status.connected && !status.syncedAt;
+  // Одна карточка «не подключено» на «Машины» и вкладки событий, зон и отчётов (F-E2).
+  const notConnectedCard = (
+    <EmptyCard title={t("kgNotConnectedTitle")} text={isEditor ? t("kgNotConnectedAdmin") : t("kgNotConnectedAsk")}>
+      {isEditor && (
+        <Link href="/settings/telematics" prefetch={false} className="mt-2 inline-block text-sm text-accent underline">
+          {t("kgSettingsLink")}
+        </Link>
+      )}
+    </EmptyCard>
+  );
   const without = useMemo(
     () =>
       !firstSyncPending && (filter === "all" || filter === "none")
@@ -194,19 +415,33 @@ export function KepgeoScreen({
     { key: "none", label: t("kgChipNone"), n: counts.none },
   ];
 
+  const onList = currentTab === "map" && !view.history;
+
   return (
     // Оболочка на /kepgeo отдаёт main без полей и колонкой на всю высоту
     // (app-shell.tsx, fullBleed): плашки «Что нового» и праздников остаются
-    // сверху в потоке, карта занимает всё, что под ними. Размеры шторки — в
-    // процентах от этой области, а не в пикселях: с плашкой места меньше.
-    <div className="relative min-h-0 flex-1 overflow-hidden">
+    // сверху в потоке, карта занимает всё, что под ними. Высота шторки — от
+    // этой области: с плашкой места меньше, доля та же.
+    <div ref={areaRef} className="relative min-h-0 flex-1 overflow-clip">
       <div className="absolute inset-0 bg-background">
-        {status.connected && <LiveMap points={points} picked={picked} onPick={onPick} locateAt={locateAt} />}
+        {status.connected && (
+          <LiveMap
+            points={points}
+            picked={picked}
+            onPick={onPick}
+            locateAt={locateAt}
+            bottomInset={sheet.height ?? 0}
+            zones={zonesOnMap}
+            track={trackOnMap}
+            focus={focus}
+            onMapClick={onZoneMapClick}
+          />
+        )}
       </div>
 
       {/* Свежесть — одна пилюля сверху по центру. */}
       {/* top-11: под строкой атрибуции OSM в левом верхнем углу карты. */}
-      <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex justify-center px-4">
+      <div className="pointer-events-none absolute inset-x-0 top-11 z-[5] flex flex-col items-center gap-2 px-4">
         <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-muted-foreground">
           {!status.connected ? (
             <span className="truncate">{t("kgNotConnectedTitle")}</span>
@@ -240,196 +475,261 @@ export function KepgeoScreen({
             <span className="truncate">{t("kgWaitingFirst")}</span>
           )}
         </span>
-      </div>
-
-      {/* Круглые кнопки: обновить, где я. */}
-      <div className="absolute right-3 z-[5] flex flex-col gap-2" style={{ bottom: `calc(${detentBottom(detent)}% + 12px)` }}>
-        {canRefresh && status.connected && !readOnly && (
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-label={t("kgRefresh")}
-            className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95 disabled:opacity-60"
-          >
-            <AppIcon name="refresh" className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
-          </button>
+        {/* Режим «укажи центр зоны» — подсказка на самой карте. */}
+        {zonesOnMap?.pick && (
+          <span className="bg-card inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[11.5px] text-foreground">
+            <AppIcon name="target" className="size-3.5 shrink-0 text-success" />
+            <span className="truncate">{t("kgZonePickHint")}</span>
+          </span>
         )}
-        <button type="button" onClick={onLocate} aria-label={t("kgLocate")} className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95">
-          <AppIcon name="target" className="size-5" />
-        </button>
       </div>
 
-      {/* Шторка. */}
+      {/* Шторка. Высоту ставит use-sheet-drag (px); до замера — половина области. */}
       <section
-        className="app-sheet absolute inset-x-0 bottom-0 z-[6] flex flex-col rounded-t-3xl transition-[height] duration-300"
-        style={{ height: `${detentBottom(detent)}%` }}
+        ref={sheetRef}
+        className="app-sheet absolute inset-x-0 bottom-0 z-[6] flex flex-col rounded-t-3xl"
+        style={{ height: sheet.height ?? "50%" }}
         aria-label={t("kepgeoNav")}
+        onClickCapture={sheet.onClickCapture}
       >
-        <button
-          type="button"
-          className="shrink-0 py-2.5"
-          aria-label={detent === "full" ? "▾" : "▴"}
-          onClick={() => setDetent((d) => (d === "peek" ? "half" : d === "half" ? "full" : "peek"))}
-        >
-          <span className="mx-auto block h-1 w-11 rounded-full bg-foreground/25" />
-        </button>
-
-        {(readOnly || note || (isEditor && status.message && status.status === "error")) && (
-          <p className="mx-4 mb-2 shrink-0 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
-            {readOnly ? t("kgReadOnly") : (note ?? status.message)}
-          </p>
-        )}
-
-        {status.connected && (
-        <>
-        <div className="flex shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none]">
-          {chips.map((c) => (
+        {/* Круглые кнопки — над шторкой и едут вместе с ней. */}
+        <div className="absolute bottom-full right-3 mb-3 flex flex-col gap-2">
+          {canRefresh && status.connected && !readOnly && (
             <button
-              key={c.key}
               type="button"
-              aria-pressed={filter === c.key}
-              onClick={() => setFilter(c.key)}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] ${
-                filter === c.key ? "border-accent/60 bg-accent/20 text-foreground" : "border-transparent bg-foreground/[0.07] text-muted-foreground"
-              }`}
+              onClick={onRefresh}
+              disabled={refreshing}
+              aria-label={t("kgRefresh")}
+              className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95 disabled:opacity-60"
             >
-              {c.key !== "all" && <i className={`size-2 rounded-full ${CHIP_DOT[c.key]}`} />}
-              {c.label} <b className="tabular-nums font-semibold">{c.n}</b>
+              <AppIcon name="refresh" className={`size-5 ${refreshing ? "animate-spin" : ""}`} />
             </button>
-          ))}
-          {/* Лента событий (этап 4) — вход рядом с чипами, той же формы. */}
-          <Link
-            href="/kepgeo/events"
-            prefetch={false}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-muted-foreground"
-          >
-            <AppIcon name="bell" className="size-3.5" />
-            {t("kgEventsTitle")}
-          </Link>
-          {/* Зоны и отчёты (этап 5) — те же пилюли-ссылки. */}
-          <Link
-            href="/kepgeo/zones"
-            prefetch={false}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-muted-foreground"
-          >
-            <AppIcon name="target" className="size-3.5" />
-            {t("kgTabZones")}
-          </Link>
-          <Link
-            href="/kepgeo/reports"
-            prefetch={false}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-muted-foreground"
-          >
-            <AppIcon name="chart" className="size-3.5" />
-            {t("kgTabReports")}
-          </Link>
-          {/* Журнал команд (стыки 26.09) — у журнала появился экран. */}
-          <Link
-            href="/kepgeo/journal"
-            prefetch={false}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-muted-foreground"
-          >
-            <AppIcon name="list" className="size-3.5" />
-            {t("kgTabJournal")}
-          </Link>
+          )}
+          <button type="button" onClick={onLocate} aria-label={t("kgLocate")} className="bg-card grid size-11 place-items-center rounded-full text-foreground active:scale-95">
+            <AppIcon name="target" className="size-5" />
+          </button>
         </div>
 
-        <label className="mx-4 mb-2.5 flex shrink-0 items-center gap-2 rounded-2xl border border-foreground/15 bg-background/55 px-3 py-2 text-sm text-muted-foreground">
-          <AppIcon name="search" className="size-4 shrink-0" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("kgSearchPlaceholder")}
-            autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
-          />
-        </label>
-
-        {!firstSyncPending && (
-          <p className="shrink-0 px-4 pb-1.5 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
-            {tf("kgCount", { n: counts.matched, m: counts.none })}
-          </p>
-        )}
-        </>
-        )}
-
-        <div ref={listRef} className="flex-1 space-y-2 overflow-y-auto px-3 pb-5 [scrollbar-width:none]">
-          {/* Пустые состояния — словами и без противоречий (прогон 25.09):
-              «не подключено» достижимо (гейт страницы — флаг, не подключение),
-              упавший первый синк не выглядит как ожидание, депо не обвиняет
-              провайдера, а поиск и чипы с нулём говорят, что нашли ноль. */}
-          {!status.connected ? (
-            <EmptyCard title={t("kgNotConnectedTitle")} text={isEditor ? t("kgNotConnectedAdmin") : t("kgNotConnectedAsk")}>
-              {isEditor && (
-                <Link href="/settings/telematics" prefetch={false} className="mt-2 inline-block text-sm text-accent underline">
-                  {t("kgSettingsLink")}
-                </Link>
-              )}
-            </EmptyCard>
-          ) : status.status === "error" && !status.syncedAt ? (
-            <EmptyCard title={t("kgSyncFirstFailed")} text={isEditor ? (status.message ?? undefined) : t("kgNotConnectedAsk")}>
-              {isEditor && (
-                <Link href="/settings/telematics" prefetch={false} className="mt-2 inline-block text-sm text-accent underline">
-                  {t("kgSettingsLink")}
-                </Link>
-              )}
-            </EmptyCard>
-          ) : map.points.length === 0 && map.withoutPosition.length === 0 ? (
-            <EmptyCard title={t("noVehicles")} />
-          ) : firstSyncPending ? (
-            <EmptyCard title={t("kgWaitingFirst")} />
-          ) : map.points.length === 0 && status.status === "ok" ? (
-            <EmptyCard title={t(isDepot ? "kgNoPointsHere" : "kgNoPoints")} text={isEditor ? (status.message ?? undefined) : undefined} />
-          ) : filtered && points.length === 0 && without.length === 0 ? (
-            <EmptyCard title={t(q ? "nothingFound" : "kgChipEmpty")} />
-          ) : null}
-
-          {status.connected && points.map((p) => (
-            <PointRow
-              key={p.externalId}
-              p={p}
-              picked={picked === p.externalId}
-              onPick={onPick}
-              time={time}
-              t={t}
-              tf={tf}
-              now={now}
-              canOpenVehicle={canOpenVehicle}
-              canCommand={canCommand}
-              canUnblock={canUnblock}
-              readOnly={readOnly}
-              canQuery={canRefresh}
-            />
-          ))}
-
-          {status.connected && without.length > 0 && (filter === "all" || filter === "none") && (
-            <p className="px-1 pt-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{t("kgChipNone")}</p>
-          )}
-          {status.connected && without.map((w) => (
-            <div key={w.vehicle.id} className="bg-card rounded-2xl p-3 opacity-70">
-              <div className="flex items-baseline gap-2">
-                <span className="text-[15.5px] font-semibold">{w.vehicle.plate_number}</span>
-                {w.vehicle.fleet_number && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{w.vehicle.fleet_number}</span>}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {w.reason === "fleet_dup" ? t("kgFleetDup") : t("kgNoTracker")}
-                {w.vehicle.driver_name ? ` · ${w.vehicle.driver_name}` : ""}
-              </p>
+        {/* Шапка: тянется вверх-вниз (указатель), листается вбок (лента вкладок и чипов). */}
+        <div className="shrink-0 select-none [touch-action:pan-x]" {...sheet.headerHandlers}>
+          <div ref={peekRef} className="pb-2">
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label={t("kgSheetHandle")}
+              aria-orientation="vertical"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={sheet.percent}
+              aria-valuetext={`${sheet.percent} %`}
+              {...sheet.handleProps}
+              className="cursor-grab py-2.5 outline-none active:cursor-grabbing focus-visible:[&>span]:bg-accent"
+            >
+              <span className="mx-auto block h-1 w-11 rounded-full bg-foreground/25 transition-colors" />
             </div>
-          ))}
+            <KepgeoTabs tabs={tabs} current={currentTab} onSelect={onSelectTab} panelId={BODY_ID} />
+          </div>
+
+          {onList && (readOnly || note || (isEditor && status.message && status.status === "error")) && (
+            <p className="mx-4 mb-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+              {readOnly ? t("kgReadOnly") : (note ?? status.message)}
+            </p>
+          )}
+
+          {onList && status.connected && (
+            <>
+              <div className="flex gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none]">
+                {chips.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    aria-pressed={filter === c.key}
+                    onClick={() => setFilter(c.key)}
+                    className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] ${
+                      filter === c.key ? "border-accent/60 bg-accent/20 text-foreground" : "border-transparent bg-foreground/[0.07] text-muted-foreground"
+                    }`}
+                  >
+                    {c.key !== "all" && <i className={`size-2 rounded-full ${CHIP_DOT[c.key]}`} />}
+                    {c.label} <b className="tabular-nums font-semibold">{c.n}</b>
+                  </button>
+                ))}
+              </div>
+
+              <label className="mx-4 mb-2.5 flex items-center gap-2 rounded-2xl border border-foreground/15 bg-background/55 px-3 py-2 text-sm text-muted-foreground">
+                <AppIcon name="search" className="size-4 shrink-0" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("kgSearchPlaceholder")}
+                  autoComplete="off"
+                  className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
+                />
+              </label>
+
+              {!firstSyncPending && (
+                <p className="px-4 pb-1.5 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">
+                  {tf("kgCount", { n: counts.matched, m: counts.none })}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Тело: своя прокрутка без цепочки к странице; жест вниз у верха — шторка. */}
+        <div
+          ref={bodyRef}
+          id={BODY_ID}
+          role="tabpanel"
+          aria-labelledby={`kg-tab-${currentTab}`}
+          onScroll={onBodyScroll}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 [scrollbar-width:none]"
+        >
+          {view.history && (
+            <HistoryPanel
+              key={view.history}
+              locale={locale}
+              timezone={timezone}
+              externalId={view.history}
+              vehicle={
+                historyPoint
+                  ? {
+                      plate: historyPoint.plate,
+                      fleetNumber: historyPoint.fleetNumber,
+                      driverName: historyPoint.driverName,
+                      vehicleId: historyPoint.unmatched ? null : historyPoint.vehicleId,
+                      lat: historyPoint.lat,
+                      lon: historyPoint.lon,
+                      at: historyPoint.at,
+                      lastUpdateAt: historyPoint.telemetry.lastUpdateAt,
+                      online: historyPoint.telemetry.online,
+                    }
+                  : null
+              }
+              connected={status.connected}
+              today={today}
+              canOpenVehicle={canOpenVehicle}
+              canRead={canRefresh}
+              onBack={closeHistory}
+              onTrack={onTrack}
+              onFocus={onHistoryFocus}
+            />
+          )}
+
+          <div hidden={!onList} className="space-y-2">
+            {/* Пустые состояния — словами и без противоречий (прогон 25.09):
+                «не подключено» достижимо (гейт страницы — флаг, не подключение),
+                упавший первый синк не выглядит как ожидание, депо не обвиняет
+                провайдера, а поиск и чипы с нулём говорят, что нашли ноль. */}
+            {!status.connected ? (
+              notConnectedCard
+            ) : status.status === "error" && !status.syncedAt ? (
+              <EmptyCard title={t("kgSyncFirstFailed")} text={isEditor ? (status.message ?? undefined) : t("kgNotConnectedAsk")}>
+                {isEditor && (
+                  <Link href="/settings/telematics" prefetch={false} className="mt-2 inline-block text-sm text-accent underline">
+                    {t("kgSettingsLink")}
+                  </Link>
+                )}
+              </EmptyCard>
+            ) : map.points.length === 0 && map.withoutPosition.length === 0 ? (
+              <EmptyCard title={t("noVehicles")} />
+            ) : firstSyncPending ? (
+              <EmptyCard title={t("kgWaitingFirst")} />
+            ) : map.points.length === 0 && status.status === "ok" ? (
+              <EmptyCard title={t(isDepot ? "kgNoPointsHereSwitch" : "kgNoPoints")} text={isEditor ? (status.message ?? undefined) : undefined} />
+            ) : filtered && points.length === 0 && without.length === 0 ? (
+              <EmptyCard title={t(q ? "nothingFound" : "kgChipEmpty")} />
+            ) : null}
+
+            {status.connected && points.map((p) => (
+              <PointRow
+                key={p.externalId}
+                p={p}
+                picked={picked === p.externalId}
+                onPick={onPick}
+                time={time}
+                t={t}
+                tf={tf}
+                now={now}
+                canOpenVehicle={canOpenVehicle}
+                canCommand={canCommand}
+                canUnblock={canUnblock}
+                readOnly={readOnly}
+                canQuery={canRefresh}
+                onOpenEvents={openEvents}
+                onOpenHistory={openHistory}
+              />
+            ))}
+
+            {status.connected && without.length > 0 && (filter === "all" || filter === "none") && (
+              <p className="px-1 pt-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-muted-foreground">{t("kgChipNone")}</p>
+            )}
+            {status.connected && without.map((w) => (
+              <div key={w.vehicle.id} className="bg-card rounded-2xl p-3 opacity-70">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[15.5px] font-semibold">{w.vehicle.plate_number}</span>
+                  {w.vehicle.fleet_number && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{w.vehicle.fleet_number}</span>}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {w.reason === "fleet_dup" ? t("kgFleetDup") : t("kgNoTracker")}
+                  {w.vehicle.driver_name ? ` · ${w.vehicle.driver_name}` : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Не подключено (F-E2, 27.09): вкладки событий, зон и отчётов говорят то же, что
+              «Машины», — с дорогой в настройки или «спроси администратора». Без этого
+              зоны предлагали «Повторить» и «Новую зону», а события — голую ошибку. */}
+          {!status.connected && (currentTab === "events" || currentTab === "zones" || currentTab === "reports") && (
+            notConnectedCard
+          )}
+          {status.connected && visited.has("events") && (
+            <div hidden={currentTab !== "events"}>
+              <EventsPanel
+                locale={locale}
+                timezone={timezone}
+                vehicles={eventVehicles}
+                vehicle={eventVehicle}
+                range={nextEvents.range}
+                onChange={onEventsChange}
+                canRead={canRefresh}
+                onShowVehicle={onShowVehicle}
+                canShow={canShow}
+              />
+            </div>
+          )}
+          {status.connected && visited.has("zones") && (
+            <div hidden={currentTab !== "zones"}>
+              <ZonesPanel
+                locale={locale}
+                vehicles={scopeVehicles}
+                hasEditRight={hasZoneEditRight}
+                canEdit={canEditZones}
+                readOnly={readOnly}
+                canRead={canRefresh}
+                depot={isDepot}
+                pickedAt={zonePickAt}
+                onOverlay={setZonesOverlay}
+                onFocusZone={onFocusZone}
+                onPickMode={onZonePickMode}
+              />
+            </div>
+          )}
+          {status.connected && visited.has("reports") && (
+            <div hidden={currentTab !== "reports"}>
+              <ReportsPanel locale={locale} timezone={timezone} today={today} canRead={canRefresh} onShowVehicle={onShowVehicle} canShow={canShow} />
+            </div>
+          )}
+          {visited.has("journal") && (
+            <div hidden={currentTab !== "journal"}>
+              <JournalPanel locale={locale} timezone={timezone} onShowVehicle={onShowVehicle} canShow={canShow} />
+            </div>
+          )}
         </div>
       </section>
     </div>
   );
-}
-
-/** Высота шторки по положению, в процентах области карты; кнопки стоят над ней. */
-function detentBottom(d: Detent): number {
-  if (d === "peek") return 24;
-  if (d === "half") return 50;
-  return 84;
 }
 
 function EmptyCard({ title, text, children }: { title: string; text?: string; children?: React.ReactNode }) {
@@ -455,6 +755,8 @@ function PointRow({
   canUnblock,
   readOnly,
   canQuery,
+  onOpenEvents,
+  onOpenHistory,
 }: {
   p: MapPoint;
   picked: boolean;
@@ -469,6 +771,8 @@ function PointRow({
   readOnly: boolean;
   /** Не наблюдатель без сессии поддержки: лист может спрашивать провайдера. */
   canQuery: boolean;
+  onOpenEvents: (externalId: string) => void;
+  onOpenHistory: (externalId: string) => void;
 }) {
   const stateText =
     p.state === "moving"
@@ -518,6 +822,8 @@ function PointRow({
           readOnly={readOnly}
           canQuery={canQuery}
           canOpenVehicle={canOpenVehicle}
+          onOpenEvents={onOpenEvents}
+          onOpenHistory={onOpenHistory}
         />
       )}
     </div>

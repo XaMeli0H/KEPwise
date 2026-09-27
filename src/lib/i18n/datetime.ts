@@ -176,3 +176,14 @@ export function formatNumber(n: number, locale = "de", digits = 0): string {
     maximumFractionDigits: digits,
   }).format(n);
 }
+
+// Дни отпуска в формате локали: целые — без запятой («24»), дробные — не больше
+// двух знаков («8,33» в de/ru/pl/ro/tr, «8.33» в en). Пропорциональный отпуск
+// (§ 5 BUrlG) даёт дробные дни, и сырое `String(8.333…)` с точкой в немецкой
+// карточке читается как «восемь тысяч» (ночной аудит 27.09, S1-M2).
+export function formatDays(n: number, locale = "de"): string {
+  return new Intl.NumberFormat(intlLocale(locale), {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(n);
+}

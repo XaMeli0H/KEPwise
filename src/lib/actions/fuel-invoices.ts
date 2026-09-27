@@ -32,14 +32,17 @@ import {
   type ParsedInvoice,
   type VerifyIssue,
 } from "@/lib/fuel-audit/providers";
-import { planInvoice, type InvoicePlan } from "@/lib/fuel-audit/invoice-plan";
+import { existingInvoiceForPlan, planInvoice, type InvoicePlan } from "@/lib/fuel-audit/invoice-plan";
 import type { PlanCard } from "@/lib/fuel-audit/import-plan";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { addDays, invoicePeriodFor } from "@/lib/fuel-audit/period";
 import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
-import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
+import { loadCompanyCards } from "@/lib/fuel-audit/query";
+import { companyDuplicate } from "@/lib/fuel-audit/company-check";
+import { txKey } from "@/lib/fuel-audit/normalize";
+import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 import type { SessionContext } from "@/types/database";
 
 /** Строк в одной вставке заправок. */
@@ -55,7 +58,9 @@ const PDF_TYPE = "application/pdf";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Отказ. `issues` — расхождения шлагбаума, `expected`/`got` — колонки шапки. */
-export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[] };
+/** `reviewed` — сколько разобранных находок держит счёт от отката (187). */
+/** `location` — локация компании, где этот счёт или его строки уже лежат (201). */
+export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[]; reviewed?: number; location?: string };
 
 async function requireFuelEdit() {
   const session = await getSessionContext();
@@ -131,6 +136,21 @@ async function invoiceNoLoaded(orgId: string, invoiceNo: string): Promise<boolea
   return (data ?? []).length > 0;
 }
 
+/**
+ * Этот счёт (файл, номер) или его заправки уже лежат в ДРУГОЙ локации компании (201). Счёт
+ * подтверждает строки выписки там, где она загружена, — загруженный в депо, он завёл бы
+ * те же заправки второй раз. Отказ с именем локации: грузить туда же, где выписка фирмы.
+ */
+async function companyGuard(orgId: string, sha: string, parsed: ParsedInvoice): Promise<InvoiceFail | null> {
+  const found = await companyDuplicate(orgId, {
+    sha,
+    invoiceNo: parsed.invoiceNo,
+    keys: parsed.rows.map((r) => txKey(parsed.provider, r.cardNumber, r.occurredLocal, r.liters)),
+  });
+  if (found === undefined) return { ok: false, error: "error" };
+  return found ? { ok: false, error: found.error, location: found.location } : null;
+}
+
 async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoicePlan | null> {
   const supabase = await createClient();
   const provider = parsed.provider;
@@ -147,8 +167,12 @@ async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoiceP
           .gte("occurred_local", days[0]).lt("occurred_local", `${addDays(days[days.length - 1], 1)}T00:00`)
           .order("id").range(from, to))
       : Promise.resolve({ data: [] as { tx_key: string }[], error: null }),
-    readAll<PlanCard>((from, to) => supabase.from("fuel_cards").select("provider, card_number, status, current_holder_id")
-      .eq("organization_id", orgId).order("id").range(from, to)),
+    // Карты ВСЕЙ компании (201), как у выписки и резолвера: карта могла переехать в депо, и
+    // предпросмотр называл её «неизвестной», а после загрузки те же строки привязывались.
+    loadCompanyCards(orgId).then(
+      (data): { data: PlanCard[]; error: null } => ({ data, error: null }),
+      (e: unknown) => ({ data: [] as PlanCard[], error: { message: e instanceof Error ? e.message : String(e) } }),
+    ),
     readAll<{ name_raw: string }>((from, to) => supabase.from("fuel_stations").select("name_raw")
       .eq("organization_id", orgId).eq("provider", provider).order("id").range(from, to)),
     // `source` и номер нужны, чтобы отличить ДОБАВЛЕНИЕ второго счёта за тот же
@@ -163,9 +187,9 @@ async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoiceP
     console.error("[fuel-invoices] plan read:", failed.message);
     return null;
   }
-  const existing = invoice.data
-    ? { net_total: Number(invoice.data.net_total), gross_total: invoice.data.gross_total === null ? null : Number(invoice.data.gross_total) }
-    : null;
+  // Все четыре поля: без `source` и номера второй счёт за ту же половину (176) читался
+  // как перезапись, а не как новое слагаемое (ночной аудит 27.09).
+  const existing = existingInvoiceForPlan(invoice.data);
   return planInvoice(
     parsed,
     new Set(keys.data.map((k) => k.tx_key)),
@@ -224,6 +248,8 @@ export async function previewInvoice(form: FormData): Promise<{ ok: true; plan: 
   const byNo = await invoiceNoLoaded(orgId, parsed.invoiceNo);
   if (byNo === null) return { ok: false, error: "error" };
   if (byNo) return { ok: false, error: "fuelStatementAlreadyLoaded" };
+  const elsewhere = await companyGuard(orgId, file.sha, parsed);
+  if (elsewhere) return elsewhere;
 
   const full = await buildPlan(orgId, parsed);
   if (!full) return { ok: false, error: "error" };
@@ -266,6 +292,8 @@ export async function importInvoice(
   const byNo = await invoiceNoLoaded(orgId, parsed.invoiceNo);
   if (byNo === null) return { ok: false, error: "error" };
   if (byNo) return { ok: false, error: "fuelStatementAlreadyLoaded" };
+  const elsewhere = await companyGuard(orgId, file.sha, parsed);
+  if (elsewhere) return elsewhere;
 
   const plan = await buildPlan(orgId, parsed);
   if (!plan) return { ok: false, error: "error" };
@@ -392,66 +420,36 @@ export async function importInvoice(
 
   // ── Итог счёта. Ручной итог за тот же период перезаписывается (ключ
   // organization_id+provider+period_from+period_to из 151) — на это человек
-  // согласился выше, иначе сюда бы не дошли. Но upsert меняет строку ЦЕЛИКОМ,
-  // поэтому заметку бухгалтера и автора первой записи переносим: суммы счёт
-  // знает лучше человека, а его пометку — нет.
-  const { data: oldTotals, error: oldErr } = await supabase.from("fuel_invoices").select("created_by, note")
-    .eq("organization_id", orgId).eq("provider", parsed.provider)
-    .eq("period_from", plan.periodFrom).eq("period_to", plan.periodTo).maybeSingle();
-  // Прежнюю строку не прочитали — сам счёт из-за этого не теряем, но пометку
-  // могли бы стереть молча: пусть след останется в логе.
-  if (oldErr) console.error("[fuel-invoices] totals before read:", oldErr.message);
+  // согласился выше, иначе сюда бы не дошли. Заметку бухгалтера и автора
+  // первой записи база не трогает.
+  // 176: за половину месяца приходит и ДВА счёта — итог периода есть сумма
+  // слагаемых, по одному на документ. 187: итог, слагаемое и пересчёт пишет
+  // ОДНА функция базы (`apply_fuel_invoice_totals`) в одной транзакции.
+  // Прямой записи в слагаемые у пользователя больше нет: иначе «документные»
+  // суммы можно было переписать мимо журнала, а сбой между двумя запросами
+  // откатом уносил итог вместе со слагаемым первого счёта периода.
+  // Реквизиты (период, провайдер, номер) база берёт из строки счёта сама.
+  const liters = Object.fromEntries(Object.entries(plan.litersByProduct).map(([p, v]) => [p, Number(v)]));
   const totals = {
-    organization_id: orgId, provider: parsed.provider,
-    period_from: plan.periodFrom, period_to: plan.periodTo, invoice_no: plan.invoiceNo,
-    net_total: plan.totals.net, gross_total: plan.totals.gross,
-    statement_id: statementId, source: "invoice_pdf", fee_total: plan.feeTotal,
-    // Литры — не деньги: в jsonb кладём числами, как объявлено типом FuelInvoice.
-    liters_by_product: Object.fromEntries(Object.entries(plan.litersByProduct).map(([p, v]) => [p, Number(v)])),
-    note: (oldTotals?.note as string | null) ?? "",
-    created_by: (oldTotals?.created_by as string | null) ?? session.userId,
+    provider: parsed.provider, period_from: plan.periodFrom, period_to: plan.periodTo,
+    invoice_no: plan.invoiceNo, net_total: plan.totals.net, gross_total: plan.totals.gross,
+    fee_total: plan.feeTotal, liters_by_product: liters,
   };
-  // 176: за половину месяца приходит и ДВА счёта. Итог периода — сумма
-  // слагаемых, по одному на документ; в саму строку пишем суммы этого счёта
-  // лишь как начальные, а окончательные проставит `recalc_fuel_invoice` после
-  // вставки слагаемого. Иначе второй счёт затирал бы первый.
-  const { data: inv, error: invErr } = await supabase.from("fuel_invoices")
-    .upsert(totals, { onConflict: "organization_id,provider,period_from,period_to", ignoreDuplicates: false })
-    .select("id");
-  if (invErr || !(inv ?? []).length) {
-    console.error("[fuel-invoices] totals upsert:", invErr?.message ?? "0 rows");
+  const { data: invoiceIdRaw, error: applyErr } = await supabase.rpc("apply_fuel_invoice_totals", {
+    p_statement: statementId,
+    p_net: plan.totals.net,
+    p_gross: plan.totals.gross,
+    p_fee: plan.feeTotal,
+    // Литры — не деньги: в jsonb кладём числами, как объявлено типом FuelInvoice.
+    p_liters: liters,
+  });
+  if (applyErr || typeof invoiceIdRaw !== "string") {
+    console.error("[fuel-invoices] totals apply:", applyErr?.message ?? "no id");
     const rolledBack = await rollback(statementId);
-    await trackAction(session, "importFuelInvoice", errorResult(rolledBack ? invErr?.code : "rollbackFailed"));
+    await trackAction(session, "importFuelInvoice", errorResult(rolledBack ? applyErr?.code ?? "applyNoId" : "rollbackFailed"));
     return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
   }
-  const invoiceId = inv![0].id as string;
-  // Слагаемое этого документа. Ключ — сам документ, поэтому повторная загрузка
-  // того же счёта не удваивает сумму, а обновляет своё слагаемое.
-  const { error: partErr } = await supabase.from("fuel_invoice_parts").upsert(
-    {
-      organization_id: orgId,
-      invoice_id: invoiceId,
-      statement_id: statementId,
-      invoice_no: plan.invoiceNo,
-      net_total: plan.totals.net,
-      gross_total: plan.totals.gross,
-      fee_total: plan.feeTotal,
-      liters_by_product: Object.fromEntries(
-        Object.entries(plan.litersByProduct).map(([p, v]) => [p, Number(v)]),
-      ),
-    },
-    { onConflict: "statement_id" },
-  );
-  if (partErr) {
-    console.error("[fuel-invoices] part upsert:", partErr.message);
-    const rolledBack = await rollback(statementId);
-    await trackAction(session, "importFuelInvoice", errorResult(rolledBack ? partErr.code : "rollbackFailed"));
-    return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
-  }
-  // Итог периода = сумма всех слагаемых. Считает база: то же правило работает и
-  // при откате одного из двух счетов.
-  const { error: recalcErr } = await supabase.rpc("recalc_fuel_invoice", { p_invoice: invoiceId });
-  if (recalcErr) console.error("[fuel-invoices] recalc:", recalcErr.message);
+  const invoiceId = invoiceIdRaw;
   await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals });
 
   // ── Архив исходника. Провал не откатывает загрузку: archive_path остаётся пустым.
@@ -486,10 +484,11 @@ export async function importInvoice(
   // Находки — после привязки и по половинам, которых коснулся счёт: документ мог
   // задеть и соседнюю половину, если его период шире календарной.
   await recomputeFindingsQuietly(orgId, tz, "fuel-invoices: import", {
-    halves: halvesBetween(
+    // С соседними половинами: интервал одометра через 15-е делит литры на обе (27.09).
+    halves: withNeighbourHalves(halvesBetween(
       plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom,
       plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo,
-    ),
+    )),
   });
 
   await trackAction(session, "importFuelInvoice", "ok");
@@ -526,6 +525,10 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
     if (error.message.includes("statement_too_old")) return { ok: false, error: "fuelInvoiceTooOld" };
     if (error.message.includes("not_an_invoice")) return { ok: false, error: "fuelInvoiceNotInvoice" };
     if (error.message.includes("statement_not_found")) return { ok: false, error: "notFound" };
+    // 187: строки, которые привёз счёт, держат разобранные находки — как у выписки
+    // (158). Число — человеку: оно говорит, сколько разбора он потеряет.
+    const reviewed = /statement_has_reviewed_findings:(\d+)/.exec(error.message);
+    if (reviewed) return { ok: false, error: "fuelInvoiceHasFindings", reviewed: Number(reviewed[1]) };
     if (error.code === "42501") return { ok: false, error: "forbidden" };
     console.error("[fuel-invoices] rollback:", error.message);
     return { ok: false, error: "error" };
@@ -555,7 +558,7 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
   const docFrom = String(st.doc_period_from ?? from);
   const docTo = String(st.doc_period_to ?? to);
   await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-invoices: rollback", {
-    halves: halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to),
+    halves: withNeighbourHalves(halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to)),
   });
   await trackAction(session, "deleteFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");

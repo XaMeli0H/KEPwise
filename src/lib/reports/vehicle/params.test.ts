@@ -37,8 +37,8 @@ describe("parseDossierParams", () => {
     const p = parseDossierParams(q(`vehicle=${V}&locale=fr`), "pl");
     expect("error" in p ? null : p.locale).toBe("pl");
   });
-  it("реестр разделов: внутренние — ремонты и топливо, личные — водители и ДТП", () => {
-    expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["repairs", "fuel"]);
-    expect(VEHICLE_SECTIONS.filter((s) => s.personal).map((s) => s.id)).toEqual(["drivers", "damage"]);
+  it("реестр разделов: внутренние — ДТП, штрафы, ремонты и топливо; личные — водители, повреждения, ДТП и штрафы", () => {
+    expect(VEHICLE_SECTIONS.filter((s) => s.internal).map((s) => s.id)).toEqual(["accidents", "fines", "repairs", "fuel"]);
+    expect(VEHICLE_SECTIONS.filter((s) => s.personal).map((s) => s.id)).toEqual(["drivers", "damage", "accidents", "fines"]);
   });
 });

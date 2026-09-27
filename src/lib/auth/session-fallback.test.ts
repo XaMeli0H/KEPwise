@@ -4,7 +4,8 @@
 import { AuthApiError, AuthSessionMissingError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = { getUser: vi.fn(), getClaims: vi.fn() };
+const aal = vi.fn();
+const auth = { getUser: vi.fn(), getClaims: vi.fn(), mfa: { getAuthenticatorAssuranceLevel: aal } };
 
 // Любая цепочка .from().select().eq()… разрешается в { data: null }.
 function chain(): unknown {
@@ -32,6 +33,8 @@ describe("getSessionContext: запасной путь при сбое Auth", ()
   beforeEach(() => {
     auth.getUser.mockReset();
     auth.getClaims.mockReset();
+    aal.mockReset();
+    aal.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal1" }, error: null });
   });
 
   it("сервер авторизации упал, кука жива → сессия из локально проверенных claims", async () => {
@@ -60,5 +63,39 @@ describe("getSessionContext: запасной путь при сбое Auth", ()
     const s = await getSessionContext();
     expect(s?.userId).toBe("u-2");
     expect(auth.getClaims).not.toHaveBeenCalled();
+  });
+
+  // 28.09: у кого 2FA включена, без кода не работает ничего — ни страниц, ни действий.
+  it("фактор включён, код не введён (aal1) → null", async () => {
+    auth.getUser.mockResolvedValue({
+      data: { user: { id: "u-3", email: "f@k.local", factors: [{ status: "verified" }] } },
+      error: null,
+    });
+    aal.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal2" }, error: null });
+    expect(await getSessionContext()).toBeNull();
+  });
+
+  it("фактор включён, код введён (aal2) → сессия", async () => {
+    auth.getUser.mockResolvedValue({
+      data: { user: { id: "u-3", email: "f@k.local", factors: [{ status: "verified" }] } },
+      error: null,
+    });
+    aal.mockResolvedValue({ data: { currentLevel: "aal2", nextLevel: "aal2" }, error: null });
+    expect((await getSessionContext())?.userId).toBe("u-3");
+  });
+
+  it("фактор только начат (не подтверждён) — рекомендация, пускаем на aal1", async () => {
+    auth.getUser.mockResolvedValue({
+      data: { user: { id: "u-4", email: "g@k.local", factors: [{ status: "unverified" }] } },
+      error: null,
+    });
+    expect((await getSessionContext())?.userId).toBe("u-4");
+  });
+
+  it("запасной путь: фактор из куки, код не введён → null", async () => {
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthApiError("upstream", 500, "server_error") });
+    auth.getClaims.mockResolvedValue({ data: { claims: { sub: "u-5", email: "h@k.local" } }, error: null });
+    aal.mockResolvedValue({ data: { currentLevel: "aal1", nextLevel: "aal2" }, error: null });
+    expect(await getSessionContext()).toBeNull();
   });
 });

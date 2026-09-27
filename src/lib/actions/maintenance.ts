@@ -1,7 +1,9 @@
 // src/lib/actions/maintenance.ts
 "use server";
 
+import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { todayIn } from "@/lib/i18n/datetime";
+import { t, resolveLocale } from "@/lib/i18n/messages";
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -27,6 +29,45 @@ async function requireMaintenanceAccess() {
 
 type Session = Awaited<ReturnType<typeof requireMaintenanceAccess>>;
 type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Смена статуса машины из ремонта (F-R1, 27.09). Статус машины — право автопарка:
+ * политика `vehicles update` пускает только `fleet: edit`, а у мастерской без
+ * автопарка UPDATE молча давал ноль строк — ремонт заведён, машина «в работе».
+ * Поэтому: без права автопарка статус не трогаем вовсе (его ставит автопарк, экран
+ * это объясняет), а с правом — сверяем число строк и отказ показываем.
+ */
+async function setVehicleStatusFromRepair(
+  supabase: Supabase,
+  session: Session,
+  vehicleId: string,
+  previous: string,
+  next: string,
+  eventType: string,
+  comment: string,
+): Promise<boolean> {
+  if (!canEditModule(session, "fleet")) return false;
+  const orgId = session.organization!.id;
+  const { data: updated, error } = await supabase
+    .from("vehicles")
+    .update({ status: next })
+    .eq("id", vehicleId)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!updated || updated.length === 0) throw new ActionError("errNoRightsHere");
+  const { error: evErr } = await supabase.from("vehicle_status_events").insert({
+    organization_id: orgId,
+    vehicle_id: vehicleId,
+    previous_status: previous,
+    new_status: next,
+    event_type: eventType,
+    actor_id: session.userId,
+    comment,
+  });
+  if (evErr) throw new Error(evErr.message);
+  return true;
+}
 
 /** Регламент живёт на компании, не на локации (143). */
 function companyOf(session: Session): string {
@@ -54,7 +95,8 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function checkOdometer(value: number | null | undefined): void {
   if (value == null) return;
-  if (!Number.isInteger(value) || value < 0 || value > 5_000_000) throw new ActionError("invalid_amount");
+  // Потолок один на всё приложение (odometer-point.ts): форма, импорт, передачи, CAN.
+  if (!Number.isInteger(value) || value < 0 || value > MAX_ODOMETER) throw new ActionError("invalid_amount");
 }
 
 export type RepairInput = {
@@ -198,20 +240,7 @@ export async function startRepairWork(input: { id: string }) {
     .eq("organization_id", orgId)
     .single();
   if (v && v.status !== "in_maintenance") {
-    await supabase
-      .from("vehicles")
-      .update({ status: "in_maintenance" })
-      .eq("id", vehicleId)
-      .eq("organization_id", orgId);
-    await supabase.from("vehicle_status_events").insert({
-      organization_id: orgId,
-      vehicle_id: vehicleId,
-      previous_status: v.status,
-      new_status: "in_maintenance",
-      event_type: "repair_started",
-      actor_id: session.userId,
-      comment: "",
-    });
+    await setVehicleStatusFromRepair(supabase, session, vehicleId, v.status, "in_maintenance", "repair_started", "");
   }
 
   revalidatePath("/maintenance", "layout");
@@ -273,20 +302,7 @@ export async function completeRepair(input: { id: string; laborCost?: number }) 
       .eq("organization_id", orgId)
       .single();
     if (v && (v.status === "out_of_service" || v.status === "in_maintenance")) {
-      await supabase
-        .from("vehicles")
-        .update({ status: "at_base" })
-        .eq("id", vehicleId)
-        .eq("organization_id", orgId);
-      await supabase.from("vehicle_status_events").insert({
-        organization_id: orgId,
-        vehicle_id: vehicleId,
-        previous_status: v.status,
-        new_status: "at_base",
-        event_type: "repaired",
-        actor_id: session.userId,
-        comment: "",
-      });
+      await setVehicleStatusFromRepair(supabase, session, vehicleId, v.status, "at_base", "repaired", "");
     }
   }
 
@@ -325,6 +341,10 @@ export async function saveRepair(input: {
   const orgId = session.organization!.id;
   if (input.occurredOn !== undefined && !ISO_DATE.test(input.occurredOn)) throw new ActionError("invalid_date");
   checkOdometer(input.odometer);
+  // «Авто сломалось» — это ремонт И вывод машины из работы. Второе — право автопарка:
+  // без него ремонт заводился, а машина молча оставалась «в работе» (F-R1, 27.09).
+  // Отказываем ДО записи, чтобы не было половины действия.
+  if (input.breakdown && !canEditModule(session, "fleet")) throw new ActionError("breakdownNeedsFleet");
 
   let repairId = input.id ?? "";
   // Прежнее состояние — ДО записи: иначе переход «не готов → готов» не виден.
@@ -425,7 +445,8 @@ export async function saveRepair(input: {
       await supabase.from("repair_parts").insert({
         organization_id: orgId,
         repair_id: repairId,
-        name: "Запчасти",
+        // Язык сохранившего, не русская константа на всех локалях (L7, parts-label.ts).
+        name: t(resolveLocale(session.profile?.locale), "repairParts"),
         part_number: "",
         supplier: "",
         cost: input.partsCost,
@@ -448,20 +469,15 @@ export async function saveRepair(input: {
       .eq("organization_id", orgId)
       .single();
     if (v && (v.status === "active" || v.status === "at_base" || v.status === "reserved")) {
-      await supabase
-        .from("vehicles")
-        .update({ status: "out_of_service" })
-        .eq("id", input.vehicleId)
-        .eq("organization_id", orgId);
-      await supabase.from("vehicle_status_events").insert({
-        organization_id: orgId,
-        vehicle_id: input.vehicleId,
-        previous_status: v.status,
-        new_status: "out_of_service",
-        event_type: "breakdown",
-        actor_id: session.userId,
-        comment: input.description || "",
-      });
+      await setVehicleStatusFromRepair(
+        supabase,
+        session,
+        input.vehicleId,
+        v.status,
+        "out_of_service",
+        "breakdown",
+        input.description || "",
+      );
     }
   }
 

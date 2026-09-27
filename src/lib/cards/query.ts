@@ -2,17 +2,27 @@
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
-import { getFuelMonthsByVehicle, getFuelOverview } from "@/lib/fuel/query";
-import { cardHealth, type CardHealth } from "./logic";
+import { earliestFuelEntryMonth, getFuelMonthForVehicles } from "@/lib/fuel/query";
+import {
+  cardConsumptionVerdict,
+  cardHealth,
+  monthRange,
+  vehicleOfCardMonth,
+  type CardHealth,
+  type CardNormSource,
+} from "./logic";
 import type {
   FuelCard,
   FuelCardHandover,
+  FuelCardMove,
   FuelCardPinAccess,
   FuelProduct,
   FuelTransaction,
   VehicleFuelType,
 } from "@/types/database";
 import { cardMetricsApply, cardProduct, cardUnitKeys } from "./units";
+import { CARD_HISTORY_PREVIEW, mergeCardHistory, type CardHistoryEvent } from "./history";
+import { cardMoveTargets, holderAfterVoid, voidBlocker, type FuelMembership, type VoidBlock } from "./corrections";
 import type { FuelUnitKeys } from "@/lib/fuel/units";
 
 export type DriverOption = { id: string; full_name: string };
@@ -20,10 +30,20 @@ export type DriverOption = { id: string; full_name: string };
 export type CardRow = FuelCard & {
   holderName: string | null;
   health: CardHealth;
-  /** Машина держателя — расход считаем по ней. */
+  /** Машина, по которой судится расход карты за выбранный месяц. */
   plateNumber: string | null;
   /** Факт л/100 км за ВЫБРАННЫЙ месяц; null — за этот месяц данных нет. */
   actualConsumption: number | null;
+  /**
+   * Норма, с которой сравнивается факт: своя у карты, иначе норма машины (как на `/fuel`).
+   * `normSource` — откуда она, экран это подписывает.
+   */
+  norm: number | null;
+  normSource: CardNormSource | null;
+  /** Отклонение факта от нормы, % (округлено) — для бейджа. */
+  overspendPct: number | null;
+  /** Перерасход тем же порогом, что `/fuel` и аудит (решение 32). */
+  overspend: boolean;
   /**
    * Литры (или кВт·ч) по САМОЙ карте за ВЫБРАННЫЙ месяц — счётчик месячного лимита.
    * Считается по заправкам из выписок (151), по продукту карты: лимит поставлен на
@@ -37,109 +57,125 @@ export type CardRow = FuelCard & {
   metricsApply: boolean;
 };
 
+type VehicleLite = {
+  id: string;
+  plate_number: string;
+  fuel_type: VehicleFuelType;
+  assigned_employee_id: string | null;
+};
+
 export async function getCards(
   orgId: string,
   today: string,
   /** Месяц «YYYY-MM», за который показываем цифры. По умолчанию текущий. */
   month?: string,
-): Promise<{ cards: CardRow[]; drivers: DriverOption[]; months: string[]; month: string }> {
+): Promise<{ cards: CardRow[]; months: string[]; month: string }> {
   const supabase = await createClient();
   const selected = month ?? today.slice(0, 7);
+  const isCurrent = selected === today.slice(0, 7);
   const bounds = monthBounds(selected);
-  const [{ data: cards }, { data: employees }, { data: vehicles }, fuel, spent, txMonths] = await Promise.all([
+  const [{ data: cards }, { data: employees }, { data: vehicles }, fuel, spent, firstTx, firstEntry] = await Promise.all([
     supabase
       .from("fuel_cards")
       .select("*")
       .eq("organization_id", orgId)
       .order("status")
       .order("card_number"),
-    supabase
-      .from("employees")
-      .select("id, full_name")
-      .eq("organization_id", orgId)
-      .is("archived_at", null)
-      .order("full_name"),
+    // Имена держателей — вместе с архивными: держатель, уволенный без возврата карты,
+    // иначе показывался «На базе» при непустом current_holder_id.
+    supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
+    // Машины — тоже с архивными: в прошлом месяце карта могла ездить на списанной.
     supabase
       .from("vehicles")
-      .select("id, plate_number, fuel_type, assigned_employee_id")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
-    getFuelMonthsByVehicle(orgId),
-    // Заправки самих карт за выбранный месяц — счётчик лимита. Календарь берём из
-    // occurred_local (текст «YYYY-MM-DDTHH:MM»), как на экране «Заправки»: полночь по
-    // Берлину не равна полуночи UTC. Аннулированные вне сумм (решение 15).
-    readAll<{ card_id: string | null; product: FuelProduct; liters: number | string }>((from, to) =>
-      supabase
-        .from("fuel_transactions")
-        .select("card_id, product, liters")
-        .eq("organization_id", orgId)
-        .is("voided_at", null)
-        .gte("occurred_local", bounds.from)
-        .lt("occurred_local", bounds.toExclusive)
-        .order("id")
-        .range(from, to),
-    ),
-    // Месяцы, за которые есть заправки: переключатель месяцев обязан их предлагать.
-    // Иначе месяц с заправками, но без строки месячного учёта, выбрать нельзя — а
-    // показанные за месяц литры теперь берутся именно из заправок. Колонка одна и
-    // короткая; страницами, как любая растущая таблица.
-    readAll<{ occurred_local: string }>((from, to) =>
-      supabase
-        .from("fuel_transactions")
-        .select("occurred_local")
-        .eq("organization_id", orgId)
-        .order("occurred_local")
-        .range(from, to),
-    ),
+      .select("id, plate_number, fuel_type, assigned_employee_id, is_archived")
+      .eq("organization_id", orgId),
+    // Только выбранный месяц (и предыдущий как база), а не вся история парка
+    // (ночной аудит 27.09, перф).
+    getFuelMonthForVehicles(orgId, selected),
+    // Заправки самих карт за выбранный месяц — счётчик лимита и машина месяца. Календарь
+    // берём из occurred_local (текст «YYYY-MM-DDTHH:MM»), как на экране «Заправки»:
+    // полночь по Берлину не равна полуночи UTC. Аннулированные вне сумм (решение 15).
+    // Из любой локации компании (201): выписку грузит фирма, карта может жить в депо.
+    companyCardRefuels(supabase, orgId, { from: bounds.from, to: bounds.toExclusive, liveOnly: true }),
+    // Начало переключателя месяцев — самая ранняя заправка и самая ранняя месячная
+    // строка. Одна строка каждая: раньше ради списка месяцев читались ВСЕ заправки
+    // фирмы за всю историю, страницами по 500 последовательно.
+    companyCardRefuels(supabase, orgId, { limit: 1, ascending: true }).then((r) => ({
+      data: r.data[0] ? { occurred_local: r.data[0].occurred_local } : null,
+      error: r.error,
+    })),
+    earliestFuelEntryMonth(orgId),
   ]);
   // Неполный список занизил бы счётчик лимита — молчать нельзя.
   if (spent.error) console.error("[cards] month refuels:", spent.error.message);
-  if (txMonths.error) console.error("[cards] refuel months:", txMonths.error.message);
+  if (firstTx.error) console.error("[cards] first refuel month:", firstTx.error.message);
   const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
+  const vehicleList = (vehicles ?? []) as (VehicleLite & { is_archived: boolean })[];
+  const vehicleById = new Map(vehicleList.map((v) => [v.id, v]));
   // Карта у водителя, а расход считается по машине — связываем через закрепление.
   const vehicleByDriver = new Map(
-    (vehicles ?? [])
-      .filter((v) => v.assigned_employee_id)
-      .map((v) => [v.assigned_employee_id as string, v as { id: string; plate_number: string; fuel_type: VehicleFuelType }]),
+    vehicleList.filter((v) => v.assigned_employee_id && !v.is_archived).map((v) => [v.assigned_employee_id as string, v]),
   );
-  // Текущий месяц всегда в списке, даже если заправок ещё нет: именно с него
-  // начинается новый лимит, и его пустая полоса — валидное состояние.
-  // Список месяцев — объединение двух источников: месячный учёт по машинам и сами
-  // заправки. Один без другого врёт: у месяца бывают заправки без строки учёта.
-  const refuelMonths = [...new Set(txMonths.data.map((r) => r.occurred_local.slice(0, 7)))];
-  const months = [...new Set([today.slice(0, 7), selected, ...fuel.months, ...refuelMonths])]
-    .sort()
-    .reverse();
+  // Переключатель месяцев: сплошной ряд от самого раннего месяца с данными до текущего.
+  // Текущий месяц всегда в списке, даже если заправок ещё нет: с него начинается новый
+  // лимит, и его пустая полоса — валидное состояние.
+  const starts = [
+    firstTx.data ? String(firstTx.data.occurred_local).slice(0, 7) : null,
+    firstEntry,
+    selected,
+    today.slice(0, 7),
+  ].filter((m): m is string => !!m);
+  const earliest = starts.reduce((min, m) => (m < min ? m : min));
+  const latest = selected > today.slice(0, 7) ? selected : today.slice(0, 7);
+  const months = monthRange(earliest, latest);
   // Литры по карте и продукту: дизель и AdBlue по одной карте не складываются (решение 1).
   const spentByCard = new Map<string, Map<string, number>>();
+  const rowsByCard = new Map<string, { vehicle_id: string | null; liters: number | string; product: FuelProduct }[]>();
   for (const r of spent.data) {
     if (!r.card_id) continue;
     const perProduct = spentByCard.get(r.card_id) ?? new Map<string, number>();
     perProduct.set(r.product, (perProduct.get(r.product) ?? 0) + Number(r.liters));
     spentByCard.set(r.card_id, perProduct);
+    const list = rowsByCard.get(r.card_id) ?? [];
+    list.push(r);
+    rowsByCard.set(r.card_id, list);
   }
   return {
     cards: ((cards ?? []) as FuelCard[]).map((c) => {
-      const vehicle = c.current_holder_id ? vehicleByDriver.get(c.current_holder_id) : undefined;
+      // Машина месяца — по заправкам самой карты (привязка «на момент»). Нет заправок —
+      // для ТЕКУЩЕГО месяца берём машину держателя сейчас; для прошлого — не гадаем.
+      const product = cardProduct(c.fuel_type);
+      const monthVehicleId = vehicleOfCardMonth((rowsByCard.get(c.id) ?? []).filter((r) => r.product === product));
+      const vehicle =
+        (monthVehicleId ? vehicleById.get(monthVehicleId) : undefined) ??
+        (isCurrent && c.current_holder_id ? vehicleByDriver.get(c.current_holder_id) : undefined);
       const metricsApply = cardMetricsApply(c.fuel_type, vehicle?.fuel_type ?? null);
-      const row = vehicle && metricsApply ? (fuel.byVehicle.get(vehicle.id)?.get(selected) ?? null) : null;
+      const row = vehicle && metricsApply ? (fuel.byVehicle.get(vehicle.id) ?? null) : null;
+      const cardNorm = c.consumption_norm == null ? null : Number(c.consumption_norm);
+      const verdict = cardConsumptionVerdict(
+        row?.lPer100 ?? null,
+        cardNorm,
+        vehicle && metricsApply ? (fuel.norms.get(vehicle.id) ?? null) : null,
+        fuel.thresholdPct,
+      );
       return {
         ...c,
-        consumption_norm: c.consumption_norm == null ? null : Number(c.consumption_norm),
+        consumption_norm: cardNorm,
         monthly_limit_liters:
           c.monthly_limit_liters == null ? null : Number(c.monthly_limit_liters),
         holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
         health: cardHealth(c.status, c.valid_until, today),
         plateNumber: vehicle?.plate_number ?? null,
         actualConsumption: row?.lPer100 ?? null,
-        spentInMonth: roundTenth(spentByCard.get(c.id)?.get(cardProduct(c.fuel_type)) ?? 0),
+        norm: verdict.norm,
+        normSource: verdict.source,
+        overspendPct: verdict.pct,
+        overspend: verdict.over,
+        spentInMonth: roundTenth(spentByCard.get(c.id)?.get(product) ?? 0),
         unit: cardUnitKeys(c.fuel_type),
         metricsApply,
       };
     }),
-    // Карту получает любой сотрудник, не только водитель: у управляющего тоже
-    // есть машина и заправки (решение владельца 14.09.2026).
-    drivers: ((employees ?? []) as { id: string; full_name: string }[]).map((e) => ({ id: e.id, full_name: e.full_name })),
     months,
     month: selected,
   };
@@ -149,18 +185,50 @@ export async function getCards(
 export type CardRefuel = Pick<
   FuelTransaction,
   "id" | "occurred_at" | "occurred_local" | "liters" | "product" | "net_amount" | "price_id" | "voided_at"
+  | "doc_statement_id" | "doc_net_amount"
 > & {
   station: { short_name: string; name_raw: string } | null;
   vehicle: { fleet_number: string; plate_number: string } | null;
+  /**
+   * Строка лежит в этой же локации (201). Выписку грузит фирма, и заправка карты депо
+   * может лежать в головной локации — её карточка открывается только там.
+   */
+  here: boolean;
 };
 
-// Без select("*"): в payload карточки уходит только то, что она показывает (AGENTS.md).
-// Машина встраивается по ИМЕНИ ключа: у fuel_transactions два внешних ключа на vehicles
-// (vehicle_id и vehicle_override_id), и без подсказки PostgREST отвечает PGRST201.
-const REFUEL_COLUMNS =
-  "id, occurred_at, occurred_local, liters, product, net_amount, price_id, voided_at, " +
-  "station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw), " +
-  "vehicle:vehicles!fuel_transactions_vehicle_id_fkey(fleet_number, plate_number)";
+/**
+ * Заправки КАРТ локации `orgId` — из любой локации компании (функция 201 `fuel_card_refuels`).
+ *
+ * Почему не таблицей. Выписку Hoyer получает фирма, и заправки лежат в локации загрузки;
+ * карта же живёт в депо и может туда переехать (198). RLS `fuel_transactions` пускает только
+ * в локации, где человек состоит, и в депо карточка карты показывала бы пустые «Заправки» и
+ * «0 из 200» по лимиту.
+ *
+ * Почему это не утечка. Функция пускает только право чтения «Топливо» (или админа) в `orgId` —
+ * в локации, где карта СЕЙЧАС, — и отдаёт строки только её карт и только колонки карточки.
+ * Заправки принадлежат карте: кто видит карту, видит, что по ней заправлено, где бы ни лежала
+ * выписка. У кого «Топлива» в этой локации нет, получает отказ, а не чужие строки; остальные
+ * заправки выписки фирмы сюда не попадают. Одним jsonb: набор строк PostgREST резал бы на 1000.
+ */
+export async function companyCardRefuels(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  opts: { cardId?: string; from?: string; to?: string; liveOnly?: boolean; limit?: number; ascending?: boolean },
+): Promise<{ data: CompanyCardRefuel[]; error: { message: string } | null }> {
+  const { data, error } = await supabase.rpc("fuel_card_refuels", {
+    p_org: orgId,
+    p_card: opts.cardId ?? null,
+    p_from: opts.from ?? null,
+    p_to: opts.to ?? null,
+    p_live_only: opts.liveOnly ?? false,
+    p_limit: opts.limit ?? null,
+    p_ascending: opts.ascending ?? false,
+  });
+  if (error) return { data: [], error };
+  return { data: Array.isArray(data) ? (data as CompanyCardRefuel[]) : [], error: null };
+}
+
+export type CompanyCardRefuel = CardRefuel & Pick<FuelTransaction, "card_id" | "vehicle_id">;
 
 /** Сколько последних заправок карты показываем: карточка отвечает «что по ней было», не «всё». */
 const REFUEL_LIMIT = 10;
@@ -180,35 +248,70 @@ function roundTenth(n: number): number {
 export type HandoverRow = FuelCardHandover & {
   employeeName: string | null;
   authorName: string;
+  authorIsSupport: boolean;
+  voidedByName: string;
+  voidedBySupport: boolean;
 };
+
+/**
+ * Запись, которую можно отменить (198): последняя неотменённая. Экран показывает, к кому
+ * вернётся карта, ДО нажатия.
+ */
+export type VoidableHandover = {
+  id: string;
+  action: "issued" | "returned";
+  occurred_on: string;
+  employeeName: string | null;
+  /** Держатель после отмены; null — карта на базе. */
+  holderAfterName: string | null;
+  /** Замена карты: отменятся обе строки операции. */
+  isReplacement: boolean;
+  /**
+   * Почему отменить нельзя (QA 28.09, R4) — та же проверка, что сделает база; null — можно.
+   * Экран не показывает ссылку «Отменить запись», а сразу говорит причину.
+   */
+  blocked: VoidBlock | null;
+};
+
+/** Последний перенос карты — для предложения вернуть метку при переносе обратно (U4). */
+export type CardLatestMove = Pick<FuelCardMove, "from_org_id" | "label_before" | "created_at">;
 
 export async function getCard(
   orgId: string,
   cardId: string,
   today: string,
+  tz: string | null | undefined,
 ): Promise<{
   card: CardRow;
-  handovers: HandoverRow[];
-  pinAccess: (FuelCardPinAccess & { userName: string })[];
+  /** Последние события «Истории» (передачи + просмотры PIN), новые сверху. */
+  history: CardHistoryEvent[];
+  /** Событий больше, чем показано, — карточка ведёт на «Вся история». */
+  historyMore: boolean;
   hasPin: boolean;
-  drivers: DriverOption[];
+  /** Последняя неотменённая передача — её одну можно отменить (198); null — нечего. */
+  voidable: VoidableHandover | null;
+  /** Последний перенос карты между локациями (198); null — не переносили. */
+  latestMove: CardLatestMove | null;
   /**
    * Последние заправки САМОЙ карты (спек § 7, экран 7). До выписок здесь стоял расход
    * машины держателя — подмена: он про машину, а карточка отвечает за карту.
    */
   refuels: CardRefuel[];
 } | null> {
+  // Только то, что карточка рисует (ночной аудит 27.09, перф): раньше на каждом открытии
+  // и на каждом пункте меню «⋯» (?edit=1, ?pin=1, ?status=1 — новый рендер страницы)
+  // читались журнал топлива всей фирмы, все сотрудники и все машины, а экран давно не
+  // показывает ни расхода машины, ни списка водителей.
   const supabase = await createClient();
   const month = monthBounds(today.slice(0, 7));
   const [
     { data: card },
     { data: handovers },
     { data: access },
-    { data: employees },
-    { data: vehicles },
-    fuel,
     { data: refuelRows, error: refuelErr },
     spent,
+    { data: moves, error: movesErr },
+    { data: latestLive, error: latestErr },
   ] = await Promise.all([
       supabase
         .from("fuel_cards")
@@ -222,71 +325,113 @@ export async function getCard(
         .eq("organization_id", orgId)
         .eq("card_id", cardId)
         .order("occurred_on", { ascending: false })
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        // Карточка показывает только начало «Истории», а на одну строку больше —
+        // чтобы знать, есть ли что открыть на «Вся история».
+        .limit(CARD_HISTORY_PREVIEW + 1),
       supabase
         .from("fuel_card_pin_access")
         .select("*")
         .eq("organization_id", orgId)
         .eq("card_id", cardId)
         .order("occurred_at", { ascending: false })
-        .limit(20),
-      supabase
-        .from("employees")
-        .select("id, full_name")
-        .eq("organization_id", orgId)
-        .is("archived_at", null)
-        .order("full_name"),
-      supabase
-        .from("vehicles")
-        .select("id, plate_number, fuel_type, assigned_employee_id")
-        .eq("organization_id", orgId)
-        .eq("is_archived", false),
-      getFuelOverview(orgId),
+        .limit(CARD_HISTORY_PREVIEW + 1),
       // Заправки этой карты: последние сверху. Граница — limit, а не весь журнал.
+      // Из любой локации компании (201) — см. `companyCardRefuels`.
+      companyCardRefuels(supabase, orgId, { cardId, limit: REFUEL_LIMIT }),
+      // Счётчик месячного лимита — по заправкам самой карты за текущий месяц.
+      companyCardRefuels(supabase, orgId, { cardId, from: month.from, to: month.toExclusive, liveOnly: true }),
+      // Переносы между локациями (198) — третий источник «Истории».
       supabase
-        .from("fuel_transactions")
-        .select(REFUEL_COLUMNS)
+        .from("fuel_card_moves")
+        .select("*")
         .eq("organization_id", orgId)
         .eq("card_id", cardId)
-        .order("occurred_at", { ascending: false })
-        .limit(REFUEL_LIMIT)
-        .overrideTypes<CardRefuel[], { merge: false }>(),
-      // Счётчик месячного лимита — по заправкам самой карты за текущий месяц.
-      readAll<{ product: FuelProduct; liters: number | string }>((from, to) =>
-        supabase
-          .from("fuel_transactions")
-          .select("product, liters")
-          .eq("organization_id", orgId)
-          .eq("card_id", cardId)
-          .is("voided_at", null)
-          .gte("occurred_local", month.from)
-          .lt("occurred_local", month.toExclusive)
-          .order("id")
-          .range(from, to),
-      ),
+        .order("created_at", { ascending: false })
+        .limit(CARD_HISTORY_PREVIEW + 1),
+      // Последняя НЕотменённая передача — в порядке функции отмены (дата, момент, id).
+      supabase
+        .from("fuel_card_handovers")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("card_id", cardId)
+        .is("voided_at", null)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
   if (!card) return null;
+  if (movesErr) console.error("[cards] card moves:", movesErr.message);
+  if (latestErr) console.error("[cards] latest live handover:", latestErr.message);
   if (refuelErr) console.error("[cards] card refuels:", refuelErr.message);
   if (spent.error) console.error("[cards] card month refuels:", spent.error.message);
 
-  const names = new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string]));
+  const c = card as FuelCard;
   const hs = (handovers ?? []) as FuelCardHandover[];
   const acc = (access ?? []) as FuelCardPinAccess[];
-  const authors = await authorNames(supabase, [
-    ...hs.map((h) => h.recorded_by),
-    ...acc.map((a) => a.user_id),
-  ]);
-
-  // Наличие PIN проверяем сервис-ролью: таблица закрыта от API.
+  const mv = (moves ?? []) as FuelCardMove[];
+  const live = (latestLive ?? null) as FuelCardHandover | null;
+  // Авторы журнала, имена держателей (с архивными: уволенный водитель в «Сотрудниках»
+  // уже архивный — и держатель тоже), машина держателя и наличие PIN — одной волной.
   const { hasCardPin } = await import("./pins");
-  const hasPin = await hasCardPin(orgId, cardId);
-
-  const c = card as FuelCard;
-  const vehicle = c.current_holder_id
-    ? ((vehicles ?? []).find((v) => v.assigned_employee_id === c.current_holder_id) ?? null)
+  // К кому вернётся карта, если отменить последнюю запись: в штате ли он ЭТОЙ локации и не в
+  // архиве — ровно проверка `holder_unavailable` функции отмены (R4).
+  const holderAfter = live ? holderAfterVoid(live) : null;
+  const [authors, names, holderVehicle, hasPin, holderAfterRow] = await Promise.all([
+    journalAuthors(supabase, orgId, cardId, [
+      ...hs.flatMap((h) => [h.recorded_by, h.voided_by]),
+      ...acc.map((a) => a.user_id),
+      ...mv.map((m) => m.moved_by),
+    ]),
+    employeeNames(supabase, orgId, cardId, [...hs.map((h) => h.employee_id), c.current_holder_id, live?.employee_id ?? null]),
+    c.current_holder_id
+      ? supabase
+          .from("vehicles")
+          .select("id, plate_number, fuel_type")
+          .eq("organization_id", orgId)
+          .eq("assigned_employee_id", c.current_holder_id)
+          .eq("is_archived", false)
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    // Наличие PIN проверяем сервис-ролью: таблица закрыта от API.
+    hasCardPin(orgId, cardId),
+    holderAfter ? employeeActiveHere(supabase, orgId, holderAfter) : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (holderAfterRow.error) console.error("[cards] holder after void:", holderAfterRow.error.message);
+  if (holderVehicle.error) console.error("[cards] holder vehicle:", holderVehicle.error.message);
+  const merged = mergeCardHistory(
+    toHandoverRows(hs, names, authors),
+    acc.map((a) => pinRow(a, authors)),
+    tz,
+    mv.map((m) => moveRow(m, authors)),
+  );
+  const latestMove: CardLatestMove | null = mv[0]
+    ? { from_org_id: mv[0].from_org_id, label_before: mv[0].label_before, created_at: mv[0].created_at }
     : null;
-  const metricsApply = cardMetricsApply(c.fuel_type, (vehicle?.fuel_type as VehicleFuelType | undefined) ?? null);
-  const latest = vehicle && metricsApply ? (fuel.find((f) => f.vehicleId === vehicle.id)?.latest ?? null) : null;
+  const voidable: VoidableHandover | null = live
+    ? {
+        id: live.id,
+        action: live.action,
+        occurred_on: live.occurred_on,
+        employeeName: live.employee_id ? (names.get(live.employee_id) ?? null) : null,
+        holderAfterName: holderAfter ? (names.get(holderAfter) ?? null) : null,
+        isReplacement: !!live.operation_id,
+        blocked: voidBlocker({
+          handoverCreatedAt: live.created_at,
+          lastMoveAt: latestMove?.created_at ?? null,
+          holderAfterId: holderAfter,
+          cardStatus: c.status,
+          // Отказ чтения — не «уволен»: ссылку оставляем, база ответит сама.
+          holderAfterAvailable: !!holderAfterRow.data || !!holderAfterRow.error,
+        }),
+      }
+    : null;
+
+  const vehicle = holderVehicle.data as { id: string; plate_number: string; fuel_type: VehicleFuelType } | null;
+  const metricsApply = cardMetricsApply(c.fuel_type, vehicle?.fuel_type ?? null);
 
   // Расход за месяц — по САМОЙ карте, по её продукту (литры разных продуктов не
   // складываются, решение 1). Числа, которые были здесь до выписок, считались по
@@ -294,38 +439,296 @@ export async function getCard(
   const spentInMonth = roundTenth(
     spent.data.filter((r) => r.product === cardProduct(c.fuel_type)).reduce((sum, r) => sum + Number(r.liters), 0),
   );
-  const refuels = (refuelRows ?? []).map((r) => ({
-    ...r,
+  // Только колонки карточки (AGENTS.md: без лишнего в payload) — card_id и vehicle_id
+  // функции нужны реестру, карточке нет.
+  const refuels: CardRefuel[] = (refuelRows ?? []).map((r) => ({
+    id: r.id,
+    occurred_at: r.occurred_at,
+    occurred_local: r.occurred_local,
+    product: r.product,
+    price_id: r.price_id,
+    voided_at: r.voided_at,
+    doc_statement_id: r.doc_statement_id,
+    station: r.station,
+    vehicle: r.vehicle,
+    here: r.here === true,
     liters: Number(r.liters),
     net_amount: r.net_amount == null ? null : Number(r.net_amount),
+    doc_net_amount: r.doc_net_amount == null ? null : Number(r.doc_net_amount),
   }));
+  const cardNorm = c.consumption_norm == null ? null : Number(c.consumption_norm);
 
   return {
     card: {
       ...c,
-      consumption_norm: c.consumption_norm == null ? null : Number(c.consumption_norm),
+      consumption_norm: cardNorm,
       monthly_limit_liters:
         c.monthly_limit_liters == null ? null : Number(c.monthly_limit_liters),
       holderName: c.current_holder_id ? (names.get(c.current_holder_id) ?? null) : null,
       health: cardHealth(c.status, c.valid_until, today),
       plateNumber: vehicle?.plate_number ?? null,
-      actualConsumption: latest?.lPer100 ?? null,
+      // Расход машины карточка карты не показывает (он живёт в реестре и на `/fuel`).
+      actualConsumption: null,
+      norm: cardNorm,
+      normSource: cardNorm != null ? "card" : null,
+      overspendPct: null,
+      overspend: false,
       spentInMonth,
       unit: cardUnitKeys(c.fuel_type),
       metricsApply,
     },
-    handovers: hs.map((h) => ({
-      ...h,
-      employeeName: h.employee_id ? (names.get(h.employee_id) ?? null) : null,
-      // Автора нет только у системной записи (161) — что писать вместо него,
-      // решает экран: перевод не место в слое данных.
-      authorName: h.recorded_by ? (authors.get(h.recorded_by) ?? "") : "",
-    })),
-    pinAccess: acc.map((a) => ({ ...a, userName: authors.get(a.user_id) ?? "" })),
+    history: merged.slice(0, CARD_HISTORY_PREVIEW),
+    historyMore: merged.length > CARD_HISTORY_PREVIEW,
     hasPin,
-    // Карту получает любой сотрудник, не только водитель: у управляющего тоже
-    // есть машина и заправки (решение владельца 14.09.2026).
-    drivers: ((employees ?? []) as { id: string; full_name: string }[]).map((e) => ({ id: e.id, full_name: e.full_name })),
+    voidable,
+    latestMove,
     refuels,
   };
+}
+
+/** Автор строки журнала: имя и признак «это поддержка KEPwise». */
+export type JournalAuthor = { name: string; support: boolean };
+
+/**
+ * Авторы журнала карты — функцией 189 (`fuel_card_journal_authors`), а не чтением
+ * `profiles`: RLS профилей пускает только имена АКТИВНЫХ коллег, и в «Истории» терялись
+ * имя того, чьё членство потом деактивировали, и поддержка KEPwise, смотревшая PIN
+ * (ночной аудит 27.09). Отказ функции — запасной путь через профили, и строка в лог.
+ */
+async function journalAuthors(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  cardId: string,
+  ids: (string | null)[],
+): Promise<Map<string, JournalAuthor>> {
+  const wanted = [...new Set(ids.filter(Boolean) as string[])];
+  if (!wanted.length) return new Map();
+  const { data, error } = await supabase.rpc("fuel_card_journal_authors", { p_org: orgId, p_card: cardId });
+  if (!error && Array.isArray(data)) {
+    return new Map(
+      (data as { user_id: string; full_name: string | null; is_support: boolean }[]).map((r) => [
+        r.user_id,
+        { name: r.full_name ?? "", support: r.is_support === true },
+      ]),
+    );
+  }
+  console.error("[cards] journal authors:", error?.message ?? "no data");
+  const fallback = await authorNames(supabase, wanted);
+  return new Map([...fallback].map(([id, name]) => [id, { name, support: false }]));
+}
+
+function pinRow(a: FuelCardPinAccess, authors: Map<string, JournalAuthor>) {
+  const who = authors.get(a.user_id);
+  return { ...a, userName: who?.name ?? "", userIsSupport: who?.support ?? false };
+}
+
+function moveRow(m: FuelCardMove, authors: Map<string, JournalAuthor>) {
+  const who = m.moved_by ? authors.get(m.moved_by) : undefined;
+  return { ...m, authorName: who?.name ?? "", authorIsSupport: who?.support ?? false };
+}
+
+/** Строки передач для ленты: имя держателя и автора. */
+function toHandoverRows(
+  hs: FuelCardHandover[],
+  names: Map<string, string>,
+  authors: Map<string, JournalAuthor>,
+): HandoverRow[] {
+  return hs.map((h) => {
+    const who = h.recorded_by ? authors.get(h.recorded_by) : undefined;
+    const voider = h.voided_by ? authors.get(h.voided_by) : undefined;
+    return {
+      ...h,
+      voidedByName: voider?.name ?? "",
+      voidedBySupport: voider?.support ?? false,
+      employeeName: h.employee_id ? (names.get(h.employee_id) ?? null) : null,
+      // Автора нет только у системной записи (161) — что писать вместо него,
+      // решает экран: перевод не место в слое данных. Так же и «поддержка KEPwise».
+      authorName: who?.name ?? "",
+      authorIsSupport: who?.support ?? false,
+    };
+  });
+}
+
+/**
+ * Имена сотрудников по id — включая архивных: в истории карты стоят и те, кто
+ * давно уволен, и без имени строка «Выдана» ничего не говорила бы.
+ *
+ * Сначала — функцией 198 `fuel_card_journal_employees`: после переноса карты держатели
+ * старых передач числятся в прежней локации, и RLS этой их имён не отдаёт. Отказ функции —
+ * запасной путь чтением своей локации (как у авторов журнала).
+ */
+async function employeeNames(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  cardId: string,
+  ids: (string | null)[],
+): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter(Boolean) as string[])];
+  if (!unique.length) return new Map();
+  const journal = await supabase.rpc("fuel_card_journal_employees", { p_org: orgId, p_card: cardId });
+  const out = new Map<string, string>();
+  if (!journal.error && Array.isArray(journal.data)) {
+    for (const r of journal.data as { employee_id: string; full_name: string | null }[]) {
+      out.set(r.employee_id, r.full_name ?? "");
+    }
+  } else {
+    console.error("[cards] journal employees:", journal.error?.message ?? "no data");
+  }
+  const missing = unique.filter((id) => !out.has(id));
+  if (!missing.length) return out;
+  const { data, error } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("organization_id", orgId)
+    .in("id", missing);
+  if (error) console.error("[cards] history employee names:", error.message);
+  for (const e of data ?? []) out.set(e.id as string, e.full_name as string);
+  return out;
+}
+
+/**
+ * Вся история карты — для экрана «Вся история». Журналы растут без потолка,
+ * поэтому страницами (readAll), с порядком для стабильной пагинации.
+ */
+export async function getCardHistory(
+  orgId: string,
+  cardId: string,
+  tz: string | null | undefined,
+): Promise<{
+  card: Pick<FuelCard, "id" | "card_number" | "provider" | "fuel_type">;
+  events: CardHistoryEvent[];
+  /** Часть журнала не прочиталась — экран обязан сказать, что лента неполная. */
+  incomplete: boolean;
+} | null> {
+  const supabase = await createClient();
+  const [{ data: card }, handovers, pins, moves] = await Promise.all([
+    supabase
+      .from("fuel_cards")
+      .select("id, card_number, provider, fuel_type")
+      .eq("organization_id", orgId)
+      .eq("id", cardId)
+      .maybeSingle(),
+    readAll<FuelCardHandover>((from, to) =>
+      supabase
+        .from("fuel_card_handovers")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("card_id", cardId)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    readAll<FuelCardPinAccess>((from, to) =>
+      supabase
+        .from("fuel_card_pin_access")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("card_id", cardId)
+        .order("occurred_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    readAll<FuelCardMove>((from, to) =>
+      supabase
+        .from("fuel_card_moves")
+        .select("*")
+        .eq("organization_id", orgId)
+        .eq("card_id", cardId)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  if (!card) return null;
+  if (moves.error) console.error("[cards] history moves:", moves.error.message);
+  // Неполная история — не «история»: молчать об обрыве нельзя.
+  if (handovers.error) console.error("[cards] history handovers:", handovers.error.message);
+  if (pins.error) console.error("[cards] history pin views:", pins.error.message);
+  const [authors, names] = await Promise.all([
+    journalAuthors(supabase, orgId, cardId, [
+      ...handovers.data.flatMap((h) => [h.recorded_by, h.voided_by]),
+      ...pins.data.map((a) => a.user_id),
+      ...moves.data.map((m) => m.moved_by),
+    ]),
+    employeeNames(supabase, orgId, cardId, handovers.data.map((h) => h.employee_id)),
+  ]);
+  return {
+    card: card as Pick<FuelCard, "id" | "card_number" | "provider" | "fuel_type">,
+    events: mergeCardHistory(
+      toHandoverRows(handovers.data, names, authors),
+      pins.data.map((a) => pinRow(a, authors)),
+      tz,
+      moves.data.map((m) => moveRow(m, authors)),
+    ),
+    incomplete: !!handovers.error || !!pins.error || !!moves.error,
+  };
+}
+
+/**
+ * Один сотрудник: в штате этой локации и не в архиве (R4, отмена передачи). Отдельной функцией,
+ * а не в `getCard`: карточка не читает список сотрудников (перф, ночной аудит 27.09) — только
+ * одну строку по id.
+ */
+async function employeeActiveHere(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  employeeId: string,
+) {
+  return supabase
+    .from("employees")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("id", employeeId)
+    .is("archived_at", null)
+    .maybeSingle();
+}
+
+/**
+ * Локации, куда человек может перенести карту (198): другие локации своей компании, где у
+ * него есть право записи «Топливо». Членства — свои строки (RLS пускает к своим). Одна
+ * локация — пустой список без похода в базу.
+ */
+export async function getCardMoveTargets<T extends { id: string }>(
+  userId: string,
+  currentOrgId: string,
+  depots: T[],
+): Promise<T[]> {
+  const others = depots.filter((d) => d.id !== currentOrgId);
+  if (!others.length) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organization_members")
+    .select("organization_id, is_owner, module_access")
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .in("organization_id", others.map((d) => d.id));
+  if (error) {
+    console.error("[cards] move targets:", error.message);
+    return [];
+  }
+  return cardMoveTargets(others, currentOrgId, (data ?? []) as FuelMembership[]);
+}
+
+/**
+ * Какие метки заняты живыми (не архивными) картами в локациях переноса (QA 28.09, U4): форма
+ * заранее говорит, что метку снимут, и предлагает вернуть прежнюю, только если та свободна.
+ * Читает под RLS человека — в целевых локациях у него право «Топливо» (иначе их нет в списке).
+ * Ключ — `${локация}|${метка}`. Отказ чтения — пустое множество: база всё равно решит сама.
+ */
+export async function getTakenCardLabels(orgIds: string[], labels: string[]): Promise<Set<string>> {
+  const wanted = [...new Set(labels.map((l) => l.trim()).filter(Boolean))];
+  if (!orgIds.length || !wanted.length) return new Set();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("fuel_cards")
+    .select("organization_id, label")
+    .in("organization_id", orgIds)
+    .in("label", wanted)
+    .neq("status", "archived");
+  if (error) {
+    console.error("[cards] taken labels:", error.message);
+    return new Set();
+  }
+  return new Set((data ?? []).map((r) => `${r.organization_id as string}|${r.label as string}`));
 }

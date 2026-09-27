@@ -19,8 +19,9 @@ interface DepotRow {
   isHead: boolean;
   /** Своя земля (148); null у депо — земля компании. */
   federal_state: string | null;
-  vehicles: number;
-  employees: number;
+  /** null — права видеть машины/людей нет: «—», а не ложный ноль. */
+  vehicles: number | null;
+  employees: number | null;
 }
 
 export function DepotsForm({
@@ -51,7 +52,7 @@ export function DepotsForm({
   };
 
   const counts = (d: DepotRow) =>
-    t("depotCounts").replace("{vehicles}", String(d.vehicles)).replace("{employees}", String(d.employees));
+    t("depotCounts").replace("{vehicles}", d.vehicles == null ? "—" : String(d.vehicles)).replace("{employees}", d.employees == null ? "—" : String(d.employees));
 
   return (
     <div className="space-y-3">

@@ -18,6 +18,7 @@ import { assertCanWrite, canEditModule, getSessionContext } from "@/lib/auth/ses
 import { getOrgSecret, invalidateOrgSecretCache } from "@/lib/platform/secrets";
 import { createDriver } from "@/lib/telematics/driver";
 import { syncOrgTelematics } from "@/lib/telematics/sync-server";
+import { manualClaimRefusal } from "@/lib/telematics/logic";
 import { validGeotabServer, validKepgeoBaseUrl, validRevealBaseUrl } from "@/lib/telematics/hosts";
 import type {
   TelematicsConfig,
@@ -307,7 +308,7 @@ export async function syncTelematicsNow(): Promise<{
   const supabase = await createClient();
   const { data: conn } = await supabase
     .from("telematics_connections")
-    .select("enabled")
+    .select("enabled, last_manual_sync_at")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!conn || !conn.enabled) return { ok: false, updated: 0, error: "notFound" };
@@ -315,14 +316,25 @@ export async function syncTelematicsNow(): Promise<{
   // Кулдаун атомарно: update с условием «прошлый запуск старше cutoff» — при
   // параллельных вызовах слот забирает ровно один (0 строк = отказ).
   const cutoff = new Date(Date.now() - MANUAL_SYNC_COOLDOWN_MS).toISOString();
-  const { data: claimed } = await supabase
+  const { data: claimed, error: claimError } = await supabase
     .from("telematics_connections")
     .update({ last_manual_sync_at: new Date().toISOString() })
     .eq("organization_id", orgId)
     .or(`last_manual_sync_at.is.null,last_manual_sync_at.lt.${cutoff}`)
     .select("id");
+  // Ошибка базы — не «слишком часто» (аудит 27.09): раньше любой сбой записи
+  // отметки выглядел для человека как кулдаун, и он ждал впустую.
+  if (claimError) {
+    console.error("[telematics] manual sync claim failed:", claimError.message);
+    return { ok: false, updated: 0, error: "error" };
+  }
   if (!claimed || claimed.length === 0) {
-    return { ok: false, updated: 0, error: "telemRateLimit" };
+    // Ноль строк — либо слот забрал другой (кулдаун), либо RLS молча отказал в
+    // UPDATE. Различаем по отметке, прочитанной до попытки: она свежая —
+    // кулдаун; старая или пустой — это отказ, и «подожди» было бы враньём.
+    const refusal = manualClaimRefusal(conn.last_manual_sync_at as string | null, Date.now(), MANUAL_SYNC_COOLDOWN_MS);
+    if (refusal === "forbidden") console.error("[telematics] manual sync claim refused (0 rows, no cooldown)");
+    return { ok: false, updated: 0, error: refusal };
   }
 
   const result = await syncOrgTelematics(orgId);

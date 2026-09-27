@@ -33,6 +33,39 @@ describe("коды ошибок доезжают до прод-клиента", 
     expect(bad, 'Код ошибки через new Error теряется в прод-сборке. Кидай new ActionError("код").').toEqual([]);
   });
 
+  it("server actions внутри страниц (\"use server\" в page.tsx) — тоже без new Error(\"код\")", () => {
+    // Ночной аудит 27.09 (L12): карточка сотрудника кидала
+    // `throw new Error("personalIdsInvalid")` из действия внутри страницы, и
+    // сторож его не видел — он смотрел только src/lib/actions.
+    const bad: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/^(page|layout)\.tsx$/.test(entry.name)) {
+          const src = readFileSync(full, "utf8");
+          if (!src.includes('"use server"')) continue;
+          for (const m of src.matchAll(/throw new Error\("([A-Za-z0-9_ ]+)"\)/g)) bad.push(`${full}: ${m[1]}`);
+          for (const m of src.matchAll(/throw new Error\(explainDbError\(/g)) bad.push(`${full}: explainDbError@${m.index}`);
+        }
+      }
+    };
+    walk("src/app");
+    expect(bad, 'Код ошибки через new Error теряется в прод-сборке. Кидай new ActionError("код").').toEqual([]);
+  });
+
+  it("действия раздела «Сотрудники» не кидают new Error вовсе", () => {
+    // Сырой текст базы в них больше не нужен: explainDbError даёт ключ с
+    // объяснением, и отказ доезжает до прод-клиента (ночной аудит 27.09, L12).
+    const STRICT = ["personnel.ts", "employees.ts", "employee-data.ts"];
+    const bad: string[] = [];
+    for (const name of STRICT) {
+      const src = readFileSync(join("src/lib/actions", name), "utf8");
+      for (const m of src.matchAll(/throw new Error\(/g)) bad.push(`${name}@${m.index}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   it("ActionError несёт код в digest, errorCode читает его и после стирания message", () => {
     const e = new ActionError("errDatesConflict");
     expect(e.digest).toBe("errDatesConflict");

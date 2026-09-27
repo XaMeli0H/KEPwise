@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { partDisplayName } from "@/lib/maintenance/parts-label";
 import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { notFound, redirect } from "next/navigation";
@@ -203,7 +204,7 @@ export default async function RepairDetailPage({
               {parts.map((p) => (
                 <div key={p.id} className="flex items-center justify-between gap-2 border-b border-border pb-2 text-sm last:border-0 last:pb-0">
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{p.name}</p>
+                    <p className="truncate font-medium">{partDisplayName(p.name, locale)}</p>
                     <p className="truncate text-xs text-muted-foreground">
                       {[p.part_number, p.supplier].filter(Boolean).join(" · ") || "—"}
                     </p>

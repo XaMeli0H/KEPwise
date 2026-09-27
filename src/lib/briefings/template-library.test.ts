@@ -145,10 +145,36 @@ describe("templateDisplayName", () => {
 });
 
 describe("LIBRARY_TOPICS", () => {
-  it("шесть тем владельца: три годовых варианта и три разовых", () => {
-    expect(LIBRARY_TOPICS).toHaveLength(6);
-    expect(LIBRARY_TOPICS.filter((x) => x.recurrence === "annual")).toHaveLength(3);
+  it("семь тем владельца: три годовых варианта Gesamt, тема 8 и три разовых", () => {
+    expect(LIBRARY_TOPICS).toHaveLength(7);
+    expect(LIBRARY_TOPICS.filter((x) => x.recurrence === "annual")).toHaveLength(4);
     expect(LIBRARY_TOPICS.filter((x) => x.recurrence === "on_hire")).toHaveLength(3);
+  });
+
+  it("тема 8: немецкое название для Nachweis и выбор бланка с отступлением на DE", () => {
+    expect(germanTitle("fahrer_jahresunterweisung", "driver")).toBe(
+      "Jährliche Unterweisung Paketzusteller und Kurierfahrer",
+    );
+    expect(topicFor("fahrer_jahresunterweisung", "driver")?.audience).toEqual(["driver"]);
+    const row = (locale: "de" | "ru", edition = "2026-09-27") => ({
+      category: "fahrer_jahresunterweisung" as const,
+      variant: "driver" as const,
+      locale,
+      edition_date: edition,
+      created_at: `${edition}T10:00:00Z`,
+    });
+    const list = [row("de"), row("ru")];
+    expect(pickTemplate(list, { category: "fahrer_jahresunterweisung", variant: "driver", locale: "ru" })?.locale).toBe("ru");
+    // Польского бланка нет — немецкий, а не пусто и не чужая тема.
+    expect(pickTemplate(list, { category: "fahrer_jahresunterweisung", variant: "driver", locale: "pl" })?.locale).toBe("de");
+    // Водительский Gesamt-бланк теме 8 не подсовывается.
+    expect(
+      pickTemplate([{ ...row("de"), category: "gesamtunterweisung" as const }], {
+        category: "fahrer_jahresunterweisung",
+        variant: "driver",
+        locale: "de",
+      }),
+    ).toBeNull();
   });
 
   it("у каждой темы есть категория из схемы, основание и адресат", () => {
@@ -160,12 +186,12 @@ describe("LIBRARY_TOPICS", () => {
     }
   });
 
-  it("годовая тема покрывает каждую должность ровно одним вариантом", () => {
+  it("годовой Gesamt покрывает каждую должность ровно одним вариантом", () => {
     for (const role of JOB_ROLES) {
       const variant = variantForJobRole(role);
       if (variant === "") continue;
       const hit = LIBRARY_TOPICS.filter(
-        (x) => x.recurrence === "annual" && x.audience.includes(role),
+        (x) => x.category === "gesamtunterweisung" && x.audience.includes(role),
       );
       expect(hit).toHaveLength(1);
       expect(hit[0].variant).toBe(variant);

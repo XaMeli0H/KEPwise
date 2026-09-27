@@ -98,7 +98,8 @@ export function InspectionForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor="insp_date">{t("inspectionDate")}</Label>
-          <Input id="insp_date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          {/* Будущее — опечатка (M1, 27.09); сервер откажет тем же правилом. */}
+          <Input id="insp_date" type="date" value={date} max={localToday()} onChange={(e) => setDate(e.target.value)} />
         </div>
         <div>
           <Label htmlFor="insp_odo">{t("odometer")}</Label>

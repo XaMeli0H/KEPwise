@@ -7,6 +7,9 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { updateFuelEntry, deleteFuelEntry } from "@/lib/actions/fuel";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { MILEAGE_GAP_KEY } from "@/lib/fuel/calc";
 import { Spinner } from "@/components/ui/spinner";
@@ -20,11 +23,20 @@ const grp = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 export function FuelHistoryRow({
   row,
   fuelType,
+  canEdit,
 }: {
   row: FuelMonthRow;
   fuelType: VehicleFuelType;
+  /**
+   * Право записи в «Топливе» (права и подписка вместе, canEditModule). Без него строка —
+   * не кнопка: форма с «Сохранить» и «Удалить», которые откажут, хуже её отсутствия
+   * (ночной аудит 27.09: у «просмотра» и в read_only отказ глотался молча).
+   */
+  canEdit: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, tError, locale } = useI18n();
+  const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
   const units = fuelUnitKeys(fuelType);
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -40,28 +52,35 @@ export function FuelHistoryRow({
     dir === "up" ? "text-danger" : dir === "down" ? "text-success" : "text-muted-foreground";
 
   const save = () => {
+    setError(null);
     start(async () => {
       try {
         await updateFuelEntry({
           id: row.id,
-          odometer: Number(odometer) || 0,
+          // Пустое поле — «пробег не трогаем», а не «пробег 0»: у строки из импорта без
+          // одометра `Number("") || 0` превращал «не вводили» в «ввели ноль».
+          odometer: odometer.trim() === "" ? null : Number(odometer),
           liters: Number(liters) || 0,
         });
         setEditing(false);
         router.refresh();
-      } catch {
-        /* no-op */
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
     });
   };
 
-  const remove = () => {
+  const remove = async () => {
+    // Подтверждение ДО перехода: окно внутри перехода ждало бы само себя (см. журнал
+    // одометра). Удаление месяца снимает и его показание пробега — это надо знать заранее.
+    if (!(await confirm(t("fuelDeleteMonthConfirm")))) return;
+    setError(null);
     start(async () => {
       try {
         await deleteFuelEntry(row.id);
         router.refresh();
-      } catch {
-        /* no-op */
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
     });
   };
@@ -75,13 +94,14 @@ export function FuelHistoryRow({
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1 text-xs text-muted-foreground">
             {t("fuelOdometer")}
-            <input type="number" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={field} />
+            <input type="number" inputMode="numeric" min={0} max={MAX_ODOMETER} step={1} value={odometer} onChange={(e) => setOdometer(e.target.value)} className={field} />
           </label>
           <label className="space-y-1 text-xs text-muted-foreground">
             {t(units.quantity)}
-            <input type="number" step="0.01" value={liters} onChange={(e) => setLiters(e.target.value)} className={field} />
+            <input type="number" inputMode="decimal" min={0} step="0.01" value={liters} onChange={(e) => setLiters(e.target.value)} className={field} />
           </label>
         </div>
+        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         <div className="flex gap-2">
           <button type="button" onClick={save} disabled={pending} aria-busy={pending || undefined} className="inline-flex min-h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-2 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50">
             {pending && <Spinner className="size-3.5" />}
@@ -94,16 +114,13 @@ export function FuelHistoryRow({
             {t("delete")}
           </button>
         </div>
+        {dialog}
       </div>
     );
   }
 
-  return (
-    <button
-      type="button"
-      onClick={() => setEditing(true)}
-      className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm transition-transform duration-100 last:border-0 last:pb-0 active:scale-[0.99]"
-    >
+  const body = (
+    <>
       <div>
         <p className="font-medium">{row.periodMonth.slice(0, 7)}</p>
         <p className="text-xs text-muted-foreground">
@@ -134,6 +151,28 @@ export function FuelHistoryRow({
           </p>
         )}
       </div>
-    </button>
+    </>
+  );
+
+  if (!canEdit) {
+    return (
+      <div className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm last:border-0 last:pb-0">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        className="flex w-full items-center justify-between border-b border-border pb-2 text-left text-sm transition-transform duration-100 last:border-0 last:pb-0 active:scale-[0.99]"
+      >
+        {body}
+      </button>
+      {/* Ошибка удаления видна и после закрытия формы. */}
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+    </>
   );
 }

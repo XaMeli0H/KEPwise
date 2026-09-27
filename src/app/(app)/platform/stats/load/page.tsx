@@ -1,5 +1,7 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
 import { getDbStats, getHealth, getPerfPages } from "@/lib/activity/query";
+import { isCronStale } from "@/lib/activity/cron-health";
+import { POSITIONS_CRON_JOB } from "@/lib/telematics/positions-cron";
 import { pathLabelKey } from "@/lib/activity/aggregate";
 import { CRONS_USED, LIMITS_VERIFIED_ON, MIN_PERF_SAMPLES, NORMS, PLANS, formatBytes } from "@/lib/platform/limits";
 import { formatDateTime } from "@/lib/i18n/datetime";
@@ -27,6 +29,7 @@ export default async function StatsLoadPage({
   const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
   const card = "rounded-2xl bg-card px-4 py-2 shadow-sm divide-y divide-border";
   const cacheMiss = db.cache_hit == null ? null : Math.max(0, 1 - db.cache_hit);
+  const cronStale = health.cron ? isCronStale(health.cron.created_at) : false;
 
   return (
     <div className="space-y-4">
@@ -177,14 +180,33 @@ export default async function StatsLoadPage({
           <div className="flex items-baseline justify-between gap-3 py-2 text-sm">
             <span>{t(locale, "loadCronLast")}</span>
             {health.cron ? (
-              <span className="tabular-nums">
-                <span className={`font-semibold ${health.cron.ok ? "text-success" : "text-danger"}`}>{health.cron.ok ? "✓" : "✕"}</span>{" "}
-                {formatDateTime(health.cron.created_at, "Europe/Berlin", locale)} · {ms(health.cron.duration_ms)}
+              <span className="text-right tabular-nums">
+                <span className={`font-semibold ${health.cron.ok && !cronStale ? "text-success" : "text-danger"}`}>{health.cron.ok && !cronStale ? "✓" : "✕"}</span>{" "}
+                <span className={cronStale ? "text-danger" : undefined}>
+                  {formatDateTime(health.cron.created_at, "Europe/Berlin", locale)}
+                </span>{" "}
+                · {ms(health.cron.duration_ms)}
+                {/* Последний прогон старше 26 ч — крон пропустил ночь (аудит 27.09, M3):
+                    зелёная галочка позавчерашнего прогона иначе выглядела бы как «всё хорошо». */}
+                {cronStale && <span className="block text-xs text-danger">{t(locale, "loadCronStale")}</span>}
               </span>
             ) : (
-              <span className="text-muted-foreground">{t(locale, "loadCronNever")}</span>
+              <span className="text-danger">{t(locale, "loadCronNever")}</span>
             )}
           </div>
+          {/* Сбои прочих заданий (минутный крон карты) — своей строкой (196): раньше они
+              становились «последним прогоном» и закрывали собой ночной крон. */}
+          {health.otherCrons
+            .filter((c) => c.failures > 0)
+            .map((c) => (
+              <p key={c.job} className="py-1.5 text-xs text-danger">
+                {tFormat(locale, "loadCronJobFailures", {
+                  job: c.job === POSITIONS_CRON_JOB ? t(locale, "loadCronJobKepgeo") : c.job,
+                  n: c.failures,
+                  at: c.last_failure_at ? formatDateTime(c.last_failure_at, "Europe/Berlin", locale) : "—",
+                })}
+              </p>
+            ))}
         </div>
       </section>
 

@@ -1,18 +1,19 @@
 import Link from "next/link";
+import { AccidentMoment } from "@/components/incidents/accident-moment";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readEntityEvents } from "@/lib/audit/entity-events";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { dateIn, formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { getSignedUrls } from "@/lib/storage/client";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { setAccidentDriver, suggestAccidentDriver } from "@/lib/actions/accidents";
 import {
   incidentsDamageActs,
   incidentsLookup,
   incidentsOpenMarkIds,
   incidentsPhotoUrls,
+  incidentsFileUrls,
   incidentsPolicies,
 } from "@/lib/incidents/lookup-server";
 import { accidentStatus } from "@/lib/incidents/accident-status";
@@ -73,8 +74,8 @@ type EventRow = { id: string; action: string; created_at: string; payload: Recor
 
 /**
  * Что человек увидит в истории. Персональных данных второй стороны и свидетелей
- * в журнале НЕТ по построению (`accidents.ts`): `audit_log` читает любой член
- * фирмы, поэтому событие говорит только о факте правки.
+ * в журнале НЕТ по построению (`accidents.ts`): историю ДТП читает любой, у кого
+ * право `incidents` (197), поэтому событие говорит только о факте правки.
  */
 const EVENT_KEY: Record<string, string> = {
   accident_party_changed: "accEvtPartyChanged",
@@ -111,6 +112,9 @@ function eventText(e: EventRow, locale: Locale): string {
   return key ? t(locale, key) : e.action;
 }
 
+/** Потолок функции `audit_entity_events` (197) — больше одним вызовом не отдаёт. */
+const ACCIDENT_HISTORY_LIMIT = 200;
+
 export default async function AccidentPage({
   params,
   searchParams,
@@ -143,16 +147,11 @@ export default async function AccidentPage({
       .order("signed_at")
       .range(0, 99),
     incidentsLookup(session),
-    // `audit_log` — растущая таблица; последние полсотни событий одного ДТП это
-    // и вся его история, а границу ставим явно.
-    supabase
-      .from("audit_log")
-      .select("id, action, created_at, payload")
-      .eq("organization_id", orgId)
-      .eq("entity_type", "accident")
-      .eq("entity_id", id)
-      .order("created_at", { ascending: false })
-      .range(0, 49),
+    // История одного ДТП целиком — до потолка функции базы (197: 200 событий).
+    // Раньше читались последние 50, и у долгого дела (страховая, ремонт, правки)
+    // начало пропадало молча (T7, /qa 28.09). Упёрлись в потолок — экран говорит,
+    // что показаны последние N. Через функцию базы: `audit_log` читают только админы.
+    readEntityEvents(supabase, orgId, { entityType: "accident", entityId: id }, ACCIDENT_HISTORY_LIMIT),
     // Снимки ДТП (185) — пользовательским клиентом: RLS модуля incidents и есть
     // граница. Потолок снимков у ДТП задан действием, он же и граница выборки.
     supabase
@@ -182,7 +181,9 @@ export default async function AccidentPage({
     // Открытые отметки связанных актов: «Завести ремонт» показываем, только
     // когда чинить есть что — иначе кнопка обещает работу, которой нет.
     incidentsOpenMarkIds(session, acc.id),
-    getSignedUrls(STORAGE_BUCKETS.documents, acc.report_path ? [acc.report_path] : []),
+    // Служебным ключом после гарда (M6): после переезда машины бланк лежит под
+    // префиксом старого депо, и пользовательская подпись ссылки не давала.
+    incidentsFileUrls(session, "accidents", acc.id, acc.report_path ? [acc.report_path] : []),
     incidentsPhotoUrls(session, acc.id, photoRows.map((p) => p.file_path)),
   ]);
 
@@ -323,7 +324,15 @@ export default async function AccidentPage({
         <div className="mb-2 flex items-start justify-between gap-2">
           <div>
             <h1 className="text-lg font-semibold">{plate}</h1>
-            <p className="text-xs text-muted-foreground">{formatDateTime(acc.occurred_at, tz, locale)}</p>
+            <AccidentMoment
+              accidentId={acc.id}
+              label={formatDateTime(acc.occurred_at, tz, locale)}
+              value={momentInTz(acc.occurred_at, tz)}
+              // Момент правится, пока по ДТП ничего не ушло наружу (M3, 27.09):
+              // ни подписи, ни собранного бланка. Сервер держит то же правило.
+              canEdit={editable && !acc.report_built_at && signatures.length === 0}
+              lockedHint={editable && (acc.report_built_at || signatures.length > 0) ? t(locale, "accMomentLocked") : null}
+            />
           </div>
           <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
             {t(locale, ACCIDENT_STATUS_KEY[status])}
@@ -500,6 +509,11 @@ export default async function AccidentPage({
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-3 text-sm font-semibold">{t(locale, "dmgHistory")}</p>
+        {events.length >= ACCIDENT_HISTORY_LIMIT && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            {tFormat(locale, "historyShownLatest", { n: ACCIDENT_HISTORY_LIMIT })}
+          </p>
+        )}
         {events.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t(locale, "historyNone")}</p>
         ) : (
@@ -509,7 +523,11 @@ export default async function AccidentPage({
                 <span className="text-xs text-muted-foreground">
                   {formatDateTime(e.created_at, tz, locale)}
                 </span>
-                <span>{eventText(e, locale)}</span>
+                <span>
+                  {e.action === "accident_moment_changed" && typeof e.payload?.previous === "string"
+                    ? tFormat(locale, "accEvtMomentChanged", { from: formatDateTime(e.payload.previous, tz, locale) })
+                    : eventText(e, locale)}
+                </span>
               </li>
             ))}
           </ul>

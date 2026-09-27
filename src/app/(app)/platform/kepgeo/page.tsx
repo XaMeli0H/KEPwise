@@ -4,6 +4,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { secretConfigured } from "@/lib/platform/secrets";
 import { kepgeoKeyOrgs } from "@/lib/telematics/positions-query";
 import { plateKey } from "@/lib/telematics/map";
+import { freePlateSuggestions } from "@/lib/telematics/kepgeo-trackers";
 import {
   hostErrorParts,
   hostLastOkAt,
@@ -98,16 +99,29 @@ export default async function PlatformKepgeoPage() {
   type OrgRow = { id: string; name: string; parent_id: string | null; kepgeo_enabled: boolean; kepgeo_room_id: number | null };
   const all = (orgRows ?? []) as OrgRow[];
   const headOf = new Map(all.map((o) => [o.id, o.parent_id ?? o.id]));
-  // Номера, которые уже стоят на трекерах хоста: подсказка предлагает только
-  // машины без трекера, чтобы сшивка по номеру не ломалась об опечатку.
-  const takenPlates = new Set((devices ?? []).map((d) => plateKey(d.plate)).filter(Boolean));
+  // Номера, которые уже стоят на трекерах фирмы: подсказка предлагает только
+  // машины без трекера, чтобы сшивка по номеру не ломалась об опечатку. Считаем
+  // по компании (комната → фирма), не по всему хосту: трекер чужой фирмы с тем
+  // же номером не должен прятать машину этой (27.09).
+  const companyByRoom = new Map(all.filter((o) => !o.parent_id && o.kepgeo_room_id != null).map((o) => [o.kepgeo_room_id as number, o.id]));
+  const takenByCompany = new Map<string, Set<string>>();
+  for (const d of devices ?? []) {
+    const company = d.roomId != null ? companyByRoom.get(d.roomId) : undefined;
+    const key = plateKey(d.plate);
+    if (!company || !key) continue;
+    takenByCompany.set(company, (takenByCompany.get(company) ?? new Set()).add(key));
+  }
   const platesByCompany = new Map<string, string[]>();
+  const freeByCompany = new Map<string, string[]>();
   const vehiclesByCompany = new Map<string, number>();
   for (const v of vehicleRows ?? []) {
     const head = headOf.get(v.organization_id) ?? v.organization_id;
     vehiclesByCompany.set(head, (vehiclesByCompany.get(head) ?? 0) + 1);
-    if (!v.plate_number || takenPlates.has(plateKey(v.plate_number))) continue;
+    if (!v.plate_number) continue;
     platesByCompany.set(head, [...(platesByCompany.get(head) ?? []), v.plate_number]);
+  }
+  for (const [head, plates] of platesByCompany) {
+    freeByCompany.set(head, freePlateSuggestions(plates, [...(takenByCompany.get(head) ?? [])]));
   }
   const connByOrg = new Map((connRows ?? []).map((c) => [c.organization_id as string, c]));
   const orgs: HostOrgRow[] = all
@@ -127,7 +141,8 @@ export default async function PlatformKepgeoPage() {
         syncErrorAt: (c?.positions_error_at as string | null | undefined) ?? null,
         syncedAt: (c?.positions_synced_at as string | null | undefined) ?? null,
         vehicles: vehiclesByCompany.get(o.id) ?? 0,
-        freePlates: (platesByCompany.get(o.id) ?? []).sort(),
+        freePlates: freeByCompany.get(o.id) ?? [],
+        fleetPlates: platesByCompany.get(o.id) ?? [],
       };
     });
 

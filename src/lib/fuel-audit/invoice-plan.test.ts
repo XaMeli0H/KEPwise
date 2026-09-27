@@ -122,3 +122,26 @@ describe("два счёта за один период (176)", () => {
     expect(plan.invoiceConflict).not.toBeNull();
   });
 });
+
+import { existingInvoiceForPlan } from "./invoice-plan";
+
+describe("второй счёт за ту же половину (ночной аудит 27.09, M2)", () => {
+  it("прежний итог из PDF с другим номером — новое слагаемое, а не «перезапишет сумму»", () => {
+    // Ровно то, что действие читает из fuel_invoices: без source и номера план видел
+    // «конфликт» у любого второго законного счёта.
+    const existing = existingInvoiceForPlan({ net_total: "500.00", gross_total: "595.00", source: "invoice_pdf", invoice_no: "D800000" });
+    const plan = planInvoice(invoice([row()]), new Set(), [card], new Set(["Großbeeren"]), noOverlap, existing);
+    expect(plan.addsToInvoice).toBe(true);
+    expect(plan.invoiceConflict).toBeNull();
+  });
+
+  it("ручной итог с другой суммой — по-прежнему предупреждение о перезаписи", () => {
+    const existing = existingInvoiceForPlan({ net_total: 500, gross_total: null, source: "manual", invoice_no: "" });
+    const plan = planInvoice(invoice([row()]), new Set(), [card], new Set(["Großbeeren"]), noOverlap, existing);
+    expect(plan.invoiceConflict).not.toBeNull();
+  });
+
+  it("строки нет — нет и прежнего итога", () => {
+    expect(existingInvoiceForPlan(null)).toBeNull();
+  });
+});

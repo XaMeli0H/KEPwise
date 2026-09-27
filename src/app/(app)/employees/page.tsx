@@ -17,8 +17,7 @@ import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/p
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
-import { getSignedUrls } from "@/lib/storage/client";
-import { STORAGE_BUCKETS } from "@/lib/storage/paths";
+import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
@@ -98,10 +97,10 @@ export default async function EmployeesPage({
 
   const locale = resolveLocale(session.profile?.locale);
   const all = (employees as Employee[] | null) ?? [];
-  const photoUrls = await getSignedUrls(
-    STORAGE_BUCKETS.documents,
-    all.map((e) => e.photo_path).filter((p): p is string => Boolean(p)),
-  );
+  // Фото — служебным ключом после гарда страницы, по папке каждого сотрудника под
+  // локациями компании: после переезда файл лежит под старой локацией, и подпись
+  // пользовательским клиентом его не находила.
+  const photoUrls = await employeePhotoSignedUrls(session.organization, all);
   const active = all.filter((e) => !e.archived_at);
   const archived = all.filter((e) => e.archived_at);
 

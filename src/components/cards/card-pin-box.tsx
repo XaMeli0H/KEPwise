@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { saveCardPin, showCardPin } from "@/lib/actions/cards";
+import { deleteCardPin, saveCardPin, showCardPin } from "@/lib/actions/cards";
+import { isValidPin } from "@/lib/cards/logic";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
 
 export function CardPinBox({
@@ -25,6 +27,9 @@ export function CardPinBox({
   const [pin, setPin] = useState<string | null>(null);
   const [newPin, setNewPin] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
+  // Пустое поле не сохраняется (ночной аудит 27.09: «Сохранить» без ввода стирало PIN).
+  const pinReady = isValidPin(newPin.trim());
 
   const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
 
@@ -40,11 +45,30 @@ export function CardPinBox({
       router.refresh(); // журнал просмотров пополнился
     });
 
+  const remove = async () => {
+    // Подтверждение ДО перехода — окно внутри перехода ждало бы само себя.
+    if (!(await confirm(t("fcPinDeleteConfirm")))) return;
+    start(async () => {
+      setError(null);
+      const r = await deleteCardPin(cardId).catch((e: unknown) => ({ ok: false as const, error: errorCode(e) }));
+      if (!r.ok) {
+        setError(tError(r.error));
+        return;
+      }
+      setPin(null);
+      router.refresh();
+    });
+  };
+
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!pinReady) {
+      setError(t("errPinFormat"));
+      return;
+    }
     start(async () => {
-      const r = await saveCardPin(cardId, newPin);
+      const r = await saveCardPin(cardId, newPin).catch((e: unknown) => ({ ok: false as const, error: errorCode(e) }));
       if (!r.ok) {
         setError(tError(r.error));
         return;
@@ -93,21 +117,36 @@ export function CardPinBox({
         <form onSubmit={save} className="flex gap-2">
           <input
             value={newPin}
-            onChange={(e) => setNewPin(e.target.value)}
+            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 8))}
             inputMode="numeric"
+            pattern="\d{4,8}"
+            maxLength={8}
+            autoComplete="off"
             placeholder="••••"
+            aria-label={t("fcPinSet")}
             className={field}
           />
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || !pinReady}
             className="shrink-0 rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
           >
             {t("fcPinSet")}
           </button>
         </form>
       )}
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {canEdit && hasPin && (
+        <button
+          type="button"
+          onClick={remove}
+          disabled={pending}
+          className="min-h-11 text-sm font-medium text-danger underline disabled:opacity-50"
+        >
+          {t("fcPinDelete")}
+        </button>
+      )}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {dialog}
     </div>
   );
 }

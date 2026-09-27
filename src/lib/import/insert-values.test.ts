@@ -183,3 +183,33 @@ describe("полис из строки файла", () => {
     expect(policyValues({ policy_number: "VS-1" })).toEqual({ policy_number: "VS-1" });
   });
 });
+
+describe("норма и лимит карты: 0 — «нет», как в форме (стык 27.09)", () => {
+  it("вставка: 0 не пишется (схема требует > 0), число пишется, пусто — не пишется", async () => {
+    const { cardValues: cv } = await import("./insert-values");
+    const zero = cv("org-1", { consumption_norm: 0, monthly_limit_liters: 0 } as never, "C1");
+    expect(zero).not.toHaveProperty("consumption_norm");
+    expect(zero).not.toHaveProperty("monthly_limit_liters");
+    expect(cv("org-1", { consumption_norm: 9.5, monthly_limit_liters: 300 } as never, "C1")).toMatchObject({
+      consumption_norm: 9.5,
+      monthly_limit_liters: 300,
+    });
+  });
+
+  it("обновление: 0 уходит в очистку поля, пусто и число — нет", async () => {
+    const { cardAmountClears, cardAmountFromFile } = await import("./insert-values");
+    expect(cardAmountFromFile(0)).toBeNull();
+    expect(cardAmountFromFile(undefined)).toBeUndefined();
+    expect(cardAmountFromFile(12)).toBe(12);
+    expect(cardAmountClears({ consumption_norm: 0, monthly_limit_liters: 250 })).toEqual({ consumption_norm: null });
+    expect(cardAmountClears({})).toEqual({});
+  });
+
+  it("импорт обновления карты проводит 0 через очистку", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/lib/actions/import.ts", "utf8");
+    expect(src).toContain("cardAmountFromFile(r.consumption_norm)");
+    expect(src).toContain("cardAmountFromFile(r.monthly_limit_liters)");
+    expect(src).toContain("...cardAmountClears(r)");
+  });
+});

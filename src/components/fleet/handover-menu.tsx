@@ -35,10 +35,10 @@ export function HandoverMenu() {
   const item = "flex min-h-11 items-center gap-2 rounded-xl px-3 py-2 text-sm hover:bg-muted";
 
   return (
-    <div ref={box} className="relative col-span-2">
+    <div ref={box} className="relative h-full">
       <Button
         variant="secondary"
-        className="w-full px-3"
+        className="h-full w-full px-3"
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}

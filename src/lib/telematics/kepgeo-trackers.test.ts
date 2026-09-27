@@ -1,7 +1,8 @@
 // Трекеры фирмы (этап 6): IMEI как у Telematic, госномер к единому виду,
 // разбор списка машин, причины отказа словами, подсказка номеров.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  listAfterWrite,
   cleanPassport,
   freePlateSuggestions,
   limitFromDetail,
@@ -139,5 +140,20 @@ describe("plateHintKey", () => {
   it("свободных нет — напоминание, что номер должен совпасть с автопарком", () => {
     expect(plateHintKey([])).toBe("kgTrkPlateHintNone");
     expect(messages.ru[plateHintKey([])]).toMatch(/автопарк/);
+  });
+});
+
+// Аудит 27.09, M4: запись удалась, а `GET /v1/vehicles` после неё отказал —
+// раньше человек видел «Ошибка» и повторял запись.
+describe("список после записи", () => {
+  it("список прочитался — отдаём его", async () => {
+    expect(await listAfterWrite(async () => ({ n: 1 }))).toEqual({ n: 1 });
+  });
+
+  it("чтение упало — null, а не исключение: запись уже случилась", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(listAfterWrite(async () => { throw new Error("KEPgeo: /v1/vehicles 502"); })).resolves.toBeNull();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });

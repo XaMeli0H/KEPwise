@@ -27,6 +27,8 @@ const RAISED: [string, string][] = [
   ["forbidden_org_settings", "errNoRightsHere"],
   ["forbidden_depot_settings", "errNoRightsHere"],
   ["forbidden_consent", "errConsentMemberOnly"],
+  // Журнал передач карты: дата раньше последней записи (триггер 195, функция 189).
+  ["handover_before_last", "errHandoverBeforeLast"],
   // Стражи инструктажа (153). Приложение проверяет то же самое ДО отправки
   // (canClose/явные гарды в briefings.ts) — сюда попадает только гонка
   // (два человека закрывают/подписывают одновременно), и текст обязан
@@ -48,6 +50,10 @@ const RAISED: [string, string][] = [
   // лично на одного сотрудника.
   ["briefing_hire_target_immutable", "briefingHireTargetImmutable"],
   ["briefing_hire_single_employee", "briefingHireSingleEmployee"],
+  // Стражи 200: режим состава неизменен (у черновика «закрытую не правят» было
+  // бы неправдой) и момент проведения бумажного листа не в будущем.
+  ["briefing_mode_immutable", "briefingModeImmutable"],
+  ["briefing_held_invalid", "briefingHeldInvalid"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

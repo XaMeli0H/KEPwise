@@ -15,10 +15,16 @@ export function VehicleActionsMenu({
   canEditFleet,
   canEditDocs,
   canMove = false,
+  canSeeInspection = true,
+  canSeeHistory = true,
 }: {
   vehicleId: string;
   canEditFleet: boolean;
   canEditDocs: boolean;
+  /** Карточка обхода открывается с правом «Обходы» или «Автопарк» (L3, 27.09). */
+  canSeeInspection?: boolean;
+  /** История машины — только с правом «Автопарк»: без него пункт уводил на главную. */
+  canSeeHistory?: boolean;
   /** Перемещение в другую локацию (132): владелец/админ, локаций больше одной. Последним — редкое действие. */
   canMove?: boolean;
 }) {
@@ -56,12 +62,16 @@ export function VehicleActionsMenu({
                 <AppIcon name="file" className="size-4.5 shrink-0" /> {t("addDocument")}
               </Link>
             )}
-            <Link prefetch={false} href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="inspection" className="size-4.5 shrink-0" /> {t("inspectionRecord")}
-            </Link>
-            <Link prefetch={false} href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
-              <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("vehicleHistory")}
-            </Link>
+            {canSeeInspection && (
+              <Link prefetch={false} href={`/inspection/${vehicleId}`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="inspection" className="size-4.5 shrink-0" /> {t("inspectionRecord")}
+              </Link>
+            )}
+            {canSeeHistory && (
+              <Link prefetch={false} href={`${base}/history`} className={item} onClick={() => setOpen(false)}>
+                <AppIcon name="clock" className="size-4.5 shrink-0" /> {t("vehicleHistory")}
+              </Link>
+            )}
             {canEditFleet && (
               <Link prefetch={false} href={`${base}?edit=1`} className={item} onClick={() => setOpen(false)}>
                 <AppIcon name="pencil" className="size-4.5 shrink-0" /> {t("editVehicle")}

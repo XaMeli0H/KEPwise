@@ -3,6 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -47,21 +48,58 @@ async function recomputeExpectedKm(
   });
 }
 
+/** Номер тура для хранения: без пробелов по краям — « 6402» и «6402» один тур. */
+function normalizeTourNumber(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+/**
+ * Новый тур в «Операциях → Туры» и из ассистента.
+ *
+ * Номер уникален в локации (`unique (organization_id, tour_number)`), и до 27.09 повтор
+ * падал сырым 23505 через `throw new Error` — в прод-сборке это «Ошибка» без причины
+ * (ночной QA, OPS M7). Теперь повтор называется прямо, а номер из архива — с подсказкой
+ * вернуть его: второй тур с тем же номером завести нельзя, а вернуть старый можно.
+ */
 export async function createTour(input: {
   tour_number: string;
   zone?: string | null;
 }) {
   const session = await requireSchedulingAccess();
+  const tourNumber = normalizeTourNumber(input.tour_number);
+  if (!tourNumber) throw new ActionError("errTourNumberEmpty");
+  const zone = typeof input.zone === "string" && input.zone.trim() ? input.zone.trim() : null;
   const supabase = await createClient();
-  const { error } = await supabase.from("tours").insert({
-    organization_id: session.organization!.id,
-    tour_number: input.tour_number,
-    zone: input.zone ?? null,
+  const orgId = session.organization!.id;
+  const { data: existing } = await supabase
+    .from("tours")
+    .select("id, is_active")
+    .eq("organization_id", orgId)
+    .eq("tour_number", tourNumber)
+    .maybeSingle();
+  if (existing) {
+    throw new ActionError(`${existing.is_active ? "errTourExists" : "errTourInArchive"}:${tourNumber}`);
+  }
+  const { data, error } = await supabase
+    .from("tours")
+    .insert({ organization_id: orgId, tour_number: tourNumber, zone })
+    .select("id")
+    .single();
+  // Гонка двух вкладок: номер успели занять между проверкой и вставкой.
+  if (error?.code === "23505") throw new ActionError(`errTourExists:${tourNumber}`);
+  if (error || !data) throw new ActionError("errTourCreateFailed");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "tour",
+    entityId: data.id,
+    action: "created",
+    payload: { tour_number: tourNumber, zone },
   });
-  if (error) throw new Error(error.message);
   await recomputeExpectedKm(session, "tour created");
   revalidatePath("/scheduling");
   revalidatePath("/daily/tours");
+  revalidatePath("/tourenplanung");
 }
 
 /** Строка таблицы норм: пусто — пропуск, `clear` — снять уже заданную норму. */
@@ -238,15 +276,22 @@ export async function createTourForEmployee(input: {
   if (!number) return { ok: false, error: "empty" };
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  try {
+    await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+  } catch {
+    return { ok: false, error: "employee_not_found" };
+  }
   const tour = await findOrCreateTour(supabase, orgId, number, input.zone);
   if (!tour) return { ok: false, error: "create_failed" };
   // Номер мог существовать в архиве — возвращаем тур в работу.
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("tours")
     .update({ assigned_employee_id: input.employee_id, is_active: true })
     .eq("id", tour.id)
-    .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) return { ok: false, error: "errSaveFailed" };
+  if (!updated?.length) return { ok: false, error: "errRecordGone" };
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
@@ -278,7 +323,16 @@ export async function setTourActive(input: {
   }
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  const { error } = await supabase
+  // Кого снимает архив — читаем ДО записи (F-U3, 27.09): журнал должен сказать, с кого
+  // сняли тур, иначе «кто вёл тур до архива» после архивации не восстановить.
+  const { data: before } = await supabase
+    .from("tours")
+    .select("assigned_employee_id")
+    .eq("id", input.tour_id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const removedEmployeeId = input.is_active ? null : ((before?.assigned_employee_id as string | null) ?? null);
+  const { data: updated, error } = await supabase
     .from("tours")
     .update({
       is_active: input.is_active,
@@ -286,15 +340,18 @@ export async function setTourActive(input: {
       ...(input.is_active ? {} : { assigned_employee_id: null }),
     })
     .eq("id", input.tour_id)
-    .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) return { ok: false, error: "errSaveFailed" };
+  // Ноль строк — тур чужой, удалён или политика отказала: «Сохранено» было бы враньём.
+  if (!updated?.length) return { ok: false, error: "errRecordGone" };
   await recordAuditEvent({
     organizationId: orgId,
     actorId: session.userId,
     entityType: "tour",
     entityId: input.tour_id,
     action: input.is_active ? "restored" : "archived",
-    payload: {},
+    payload: removedEmployeeId ? { removed_employee_id: removedEmployeeId } : {},
   });
   // Архив тура снимает закрепление, а значит и ожидание по этой машине; возврат в
   // работу — наоборот. Прошедшие дни архивный тур из ожидания НЕ убирает (решение 51).
@@ -320,12 +377,20 @@ export async function assignTourToEmployee(input: {
   }
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  const { error } = await supabase
+  try {
+    // Клиентский id сотрудника: RLS проверяет только организацию тура, не человека.
+    await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+  } catch {
+    return { ok: false, error: "employee_not_found" };
+  }
+  const { data: updated, error } = await supabase
     .from("tours")
     .update({ assigned_employee_id: input.employee_id })
     .eq("id", input.tour_id)
-    .eq("organization_id", orgId);
-  if (error) return { ok: false, error: error.message };
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) return { ok: false, error: "errSaveFailed" };
+  if (!updated?.length) return { ok: false, error: "errRecordGone" };
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -343,22 +408,6 @@ export async function assignTourToEmployee(input: {
   return { ok: true };
 }
 
-export async function assignVehicleTour(input: {
-  vehicle_id: string;
-  tour_id: string | null;
-}) {
-  const session = await requireSchedulingAccess();
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("vehicles")
-    .update({ tour_id: input.tour_id })
-    .eq("id", input.vehicle_id)
-    .eq("organization_id", session.organization!.id);
-  if (error) throw new Error(error.message);
-  revalidatePath("/scheduling");
-  revalidatePath(`/fleet/${input.vehicle_id}`);
-}
-
 export async function addLeave(input: {
   employee_id: string;
   leave_type: LeaveType;
@@ -370,10 +419,24 @@ export async function addLeave(input: {
   const session = await requireSchedulingAccess();
   // Порядок дат: БД не имеет CHECK (ends_on >= starts_on) — валидируем здесь.
   // Даты в формате YYYY-MM-DD → лексикографическое сравнение корректно.
+  if (!input.starts_on || !input.ends_on) throw new ActionError("errFieldMissing");
   if (input.ends_on < input.starts_on) throw new ActionError("invalid_date_range");
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
+  // Второй отпуск на те же дни списал бы их из остатка дважды (ночной аудит
+  // 27.09, L8/S1-M4): почти всегда это повторное нажатие или забытая запись.
+  // Отказ словами — поправить или удалить существующий.
+  const { data: overlap, error: overlapError } = await supabase
+    .from("leaves")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("employee_id", input.employee_id)
+    .lte("starts_on", input.ends_on)
+    .gte("ends_on", input.starts_on)
+    .limit(1);
+  if (overlapError) throw new ActionError(explainDbError(overlapError));
+  if (overlap?.length) throw new ActionError("leaveOverlap");
 
   const { data, error } = await supabase
     .from("leaves")
@@ -389,7 +452,7 @@ export async function addLeave(input: {
     })
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
 
   await recordAuditEvent({
     organizationId: orgId,

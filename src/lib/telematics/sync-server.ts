@@ -5,6 +5,7 @@
 import { readOnlyOrgIds, type SubscriptionAccessRow } from "@/lib/billing/access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrgSecret } from "@/lib/platform/secrets";
+import type { Deadline } from "./budget";
 import { createDriver } from "./driver";
 import { computeOdometerUpdates } from "./logic";
 import { isLiveProvider } from "./types";
@@ -31,7 +32,10 @@ export async function parseCreds(organizationId: string): Promise<TelematicsCred
 }
 
 /** Синк одной организации: тянем пробеги, пишем выросшие, обновляем статус. */
-export async function syncOrgTelematics(organizationId: string): Promise<OrgSyncResult> {
+export async function syncOrgTelematics(
+  organizationId: string,
+  opts: { deadline?: Deadline } = {},
+): Promise<OrgSyncResult> {
   const admin = createAdminClient();
   const { data: conn } = await admin
     .from("telematics_connections")
@@ -83,7 +87,10 @@ export async function syncOrgTelematics(organizationId: string): Promise<OrgSync
       (conn.config ?? {}) as TelematicsConfig,
       await parseCreds(organizationId),
     );
-    const readings = await driver.getOdometers(mapping.map((m) => m.externalId));
+    const readings = await driver.getOdometers(
+      mapping.map((m) => m.externalId),
+      { deadline: opts.deadline },
+    );
     const updates = computeOdometerUpdates(
       (vehicles ?? []).map((v) => ({
         id: v.id as string,
@@ -124,11 +131,16 @@ export async function syncOrgTelematics(organizationId: string): Promise<OrgSync
   }
 }
 
-/** Ночной обход всех организаций с включённой телематикой. */
-export async function runTelematicsSweep(): Promise<{
+/**
+ * Ночной обход всех организаций с включённой телематикой. `deadline` — бюджет
+ * крона (аудит 27.09, M3): вышло время — оставшиеся фирмы не начинаем и
+ * считаем в `skipped`, чтобы «Здоровье» покраснело, а не молчало.
+ */
+export async function runTelematicsSweep(opts: { deadline?: Deadline } = {}): Promise<{
   orgs: number;
   updated: number;
   errors: number;
+  skipped: number;
 }> {
   const admin = createAdminClient();
   const { data: connections } = await admin
@@ -155,12 +167,17 @@ export async function runTelematicsSweep(): Promise<{
   }
   let updated = 0;
   let errors = 0;
+  let skipped = 0;
   for (const c of connections ?? []) {
     if (readOnly.has(c.organization_id as string)) continue;
     if (c.provider === "kepgeo" && !kepgeoAllowed.has(c.organization_id as string)) continue;
-    const result = await syncOrgTelematics(c.organization_id as string);
+    if (opts.deadline?.expired()) {
+      skipped += 1;
+      continue;
+    }
+    const result = await syncOrgTelematics(c.organization_id as string, { deadline: opts.deadline });
     if (result.ok) updated += result.updated;
     else if (result.message !== "disabled") errors += 1;
   }
-  return { orgs: (connections ?? []).length, updated, errors };
+  return { orgs: (connections ?? []).length, updated, errors, skipped };
 }

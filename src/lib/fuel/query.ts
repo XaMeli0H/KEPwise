@@ -19,8 +19,10 @@ import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { parseAuditSettings } from "@/lib/fuel-audit/audit-settings";
 import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
-import { DEFAULT_TIMEZONE, dateIn } from "@/lib/i18n/datetime";
+import { DEFAULT_TIMEZONE, dateIn, todayIn } from "@/lib/i18n/datetime";
 import { isElectric } from "./units";
+import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
+import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
 import type { FuelProduct, VehicleFuelType } from "@/types/database";
 import {
   isUsableReading,
@@ -79,6 +81,42 @@ export type VehicleFuel = {
   latest: FuelMonthRow | null;
 };
 
+/**
+ * Окна журнала для списка машин (ночной аудит 27.09, перф).
+ *
+ * Список считает у каждой машины только последние месяцы, и раньше окно журнала было
+ * одно на весь парк — от самого раннего из этих месяцев. Одна машина, чья последняя
+ * месячная строка из 2024 года, тянула журнал ВСЕГО парка с 2024-го (телематика пишет
+ * по точке в сутки на машину). Теперь машины с недавними месяцами (не раньше `cutoff`)
+ * делят одно окно, а отставшие читаются каждая своим узким окном [since, until).
+ */
+export function pointWindows(
+  entries: EntryRow[],
+  lastPerVehicle: number,
+  cutoffMonth: string,
+): { shared: string | null; separate: { vehicleId: string; since: string; until: string }[] } {
+  const byVehicle = new Map<string, EntryRow[]>();
+  for (const e of entries) {
+    const list = byVehicle.get(e.vehicle_id) ?? [];
+    list.push(e);
+    byVehicle.set(e.vehicle_id, list);
+  }
+  let shared = null as string | null;
+  const separate: { vehicleId: string; since: string; until: string }[] = [];
+  for (const [vehicleId, list] of byVehicle) {
+    const months = monthsNeeded(list, lastPerVehicle);
+    const since = pointsSinceMonth(months);
+    if (!since) continue;
+    if (since >= shiftMonth(cutoffMonth, -1)) {
+      if (shared === null || since < shared) shared = since;
+    } else {
+      const last = months.reduce((max, m) => (m > max ? m : max));
+      separate.push({ vehicleId, since, until: shiftMonth(last, 1) });
+    }
+  }
+  return { shared, separate };
+}
+
 type VehicleRow = {
   id: string;
   fleet_number: string;
@@ -89,6 +127,7 @@ type VehicleRow = {
   current_odometer: number;
   avg_fuel_consumption: number | null;
   avg_kwh_consumption: number | null;
+  is_archived: boolean;
 };
 
 type EntryRow = {
@@ -263,6 +302,7 @@ async function readOrgPoints(
   supabase: ReportDb,
   orgId: string,
   sinceAt: string,
+  untilAt = "9999-12-31T00:00:00Z",
 ): Promise<OdometerPointRow[]> {
   const { data, error } = await readAll<OdometerPointRow>((from, to) =>
     supabase
@@ -271,6 +311,7 @@ async function readOrgPoints(
       .eq("organization_id", orgId)
       .is("voided_at", null)
       .gte("recorded_at", sinceAt)
+      .lt("recorded_at", untilAt)
       .order("vehicle_id")
       .order("recorded_at")
       .order("id")
@@ -288,6 +329,7 @@ async function readVehiclePoints(
   orgId: string,
   vehicleId: string,
   sinceAt: string,
+  untilAt = "9999-12-31T00:00:00Z",
 ): Promise<OdometerPointRow[]> {
   const { data, error } = await readAll<OdometerPointRow>((from, to) =>
     supabase
@@ -297,6 +339,7 @@ async function readVehiclePoints(
       .eq("vehicle_id", vehicleId)
       .is("voided_at", null)
       .gte("recorded_at", sinceAt)
+      .lt("recorded_at", untilAt)
       .order("recorded_at")
       .order("id")
       .range(from, to),
@@ -307,8 +350,15 @@ async function readVehiclePoints(
 
 type LoadOpts = {
   sinceIso?: string;
+  /** Верхняя граница месяцев строк (исключая) — реестр карт считает один месяц. */
+  untilIso?: string;
   db?: ReportDb;
   vehicleId?: string;
+  /**
+   * Архивные машины тоже. Их месячные строки — часть учёта (HGB, 10 лет): выгрузка и
+   * экран машины обязаны их показывать, список машин на `/fuel` — нет.
+   */
+  includeArchived?: boolean;
   /** Сколько последних месяцев машины реально считаются (список — последний и предыдущий). */
   lastMonthsPerVehicle?: number;
 };
@@ -319,10 +369,11 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
     supabase
       .from("vehicles")
       .select(
-        "id, fleet_number, plate_number, make, model, fuel_type, current_odometer, avg_fuel_consumption, avg_kwh_consumption",
+        "id, fleet_number, plate_number, make, model, fuel_type, current_odometer, avg_fuel_consumption, avg_kwh_consumption, is_archived",
       )
       .eq("organization_id", orgId)
-      .eq("is_archived", false)
+      // Одна машина — одна строка при любом архиве; парк — только живые, если не просили архив.
+      .match(opts.vehicleId ? { id: opts.vehicleId } : opts.includeArchived ? {} : { is_archived: false })
       .order("fleet_number"),
     // Окно (см. src/lib/fuel/window.ts): только движку напоминаний, который
     // считается на каждой загрузке страницы. Без границы запрос рос с историей
@@ -334,7 +385,10 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
         .from("fuel_entries")
         .select("id, vehicle_id, period_month, odometer, liters, comment, recorded_by")
         .eq("organization_id", orgId)
+        // Экран одной машины читает только её строки — фильтр в SQL, а не в JS.
+        .match(opts.vehicleId ? { vehicle_id: opts.vehicleId } : {})
         .gte("period_month", opts.sinceIso ?? "0001-01-01")
+        .lt("period_month", opts.untilIso ?? "9999-12-31")
         .order("period_month", { ascending: true })
         .order("id", { ascending: true })
         .range(from, to),
@@ -354,24 +408,48 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
   if (orgRow.error) console.error("[fuel] organization timezone read:", orgRow.error.message);
 
   const tz = orgRow.data?.timezone || DEFAULT_TIMEZONE;
-  const rows = (entries ?? []) as EntryRow[];
-  const scoped = opts.vehicleId ? rows.filter((e) => e.vehicle_id === opts.vehicleId) : rows;
+  const vehicleRows = (vehicles ?? []) as VehicleRow[];
+  // Строки машин, которых нет в выборке (архивные в списке парка), не считаем вовсе:
+  // их месяцы расширяли окно журнала для всех остальных.
+  const known = new Set(vehicleRows.map((v) => v.id));
+  const scoped = ((entries ?? []) as EntryRow[]).filter((e) => known.has(e.vehicle_id));
+  const monthStart = (m: string) => localToUtcIso(`${m}-01T00:00`, tz);
 
   // Вторая волна, а не третий запрос первой: окно журнала считается по уже прочитанным
   // месяцам. Тянуть точки «на всякий случай за всю историю» дороже одного round-trip —
   // телематика пишет их десятками в месяц на машину.
-  const since = pointsSinceMonth(monthsNeeded(scoped, opts.lastMonthsPerVehicle ?? null));
-  const points = !since
-    ? []
-    : opts.vehicleId
-      ? await readVehiclePoints(supabase, orgId, opts.vehicleId, localToUtcIso(`${since}-01T00:00`, tz))
-      : await readOrgPoints(supabase, orgId, localToUtcIso(`${since}-01T00:00`, tz));
+  let points: OdometerPointRow[] = [];
+  if (opts.vehicleId) {
+    const since = pointsSinceMonth(monthsNeeded(scoped, null));
+    if (since) points = await readVehiclePoints(supabase, orgId, opts.vehicleId, monthStart(since));
+  } else if (opts.lastMonthsPerVehicle != null) {
+    const windows = pointWindows(scoped, opts.lastMonthsPerVehicle, shiftMonth(todayIn(tz).slice(0, 7), -3));
+    const parts = await Promise.all([
+      windows.shared ? readOrgPoints(supabase, orgId, monthStart(windows.shared)) : Promise.resolve([]),
+      ...windows.separate.map((w) =>
+        readVehiclePoints(supabase, orgId, w.vehicleId, monthStart(w.since), monthStart(w.until)),
+      ),
+    ]);
+    points = parts.flat();
+  } else {
+    const since = pointsSinceMonth(monthsNeeded(scoped, null));
+    if (since) {
+      // Верхняя граница окна строк (реестр карт: один месяц) — точки позже конца
+      // последнего месяца не нужны никому.
+      points = await readOrgPoints(
+        supabase,
+        orgId,
+        monthStart(since),
+        opts.untilIso ? monthStart(opts.untilIso.slice(0, 7)) : undefined,
+      );
+    }
+  }
 
   return {
     thresholdPct: parseAuditSettings(settingsRow.data).normTolerancePercent,
     tz,
     // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
-    vehicles: ((vehicles ?? []) as VehicleRow[]).sort((a, b) =>
+    vehicles: vehicleRows.sort((a, b) =>
       compareFleetNumbers(a.fleet_number, b.fleet_number),
     ),
     entries: scoped,
@@ -425,37 +503,62 @@ export async function getFuelOverview(orgId: string, opts?: { sinceIso?: string 
 }
 
 /**
- * Помесячные показатели по каждой машине: vehicleId → «YYYY-MM» → строка месяца.
- * Нужно там, где месяц выбирает пользователь (например, реестр топливных карт),
- * а не только последний с данными. Плюс список месяцев, где вообще есть записи.
+ * Показатели ОДНОГО месяца по каждой машине: vehicleId → строка месяца. Реестр топливных
+ * карт показывает выбранный месяц, и считать ради него всю историю парка незачем
+ * (ночной аудит 27.09, перф): строки — месяц и предыдущий (тренд), журнал — с начала
+ * предыдущего месяца до конца выбранного. Архивные машины тоже: в прошлом месяце карта
+ * могла ездить на машине, которую с тех пор списали.
  */
-export async function getFuelMonthsByVehicle(
+export async function getFuelMonthForVehicles(
   orgId: string,
-): Promise<{ byVehicle: Map<string, Map<string, FuelMonthRow>>; months: string[] }> {
-  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId);
+  month: string,
+): Promise<{ byVehicle: Map<string, FuelMonthRow>; thresholdPct: number; norms: Map<string, number | null> }> {
+  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId, {
+    sinceIso: `${shiftMonth(month, -1)}-01`,
+    untilIso: `${shiftMonth(month, 1)}-01`,
+    includeArchived: true,
+  });
   const grouped = groupByVehicle(entries);
-  const byVehicle = new Map<string, Map<string, FuelMonthRow>>();
-  const months = new Set<string>();
+  const byVehicle = new Map<string, FuelMonthRow>();
+  const norms = new Map<string, number | null>();
   for (const v of vehicles) {
-    const perMonth = new Map<string, FuelMonthRow>();
-    for (const r of computeRows(v, grouped.get(v.id) ?? [], monthEnd.get(v.id) ?? NO_POINTS, thresholdPct)) {
-      const ym = r.periodMonth.slice(0, 7);
-      perMonth.set(ym, r);
-      months.add(ym);
-    }
-    byVehicle.set(v.id, perMonth);
+    norms.set(v.id, monthNorm(v));
+    const row = computeRows(v, grouped.get(v.id) ?? [], monthEnd.get(v.id) ?? NO_POINTS, thresholdPct).find(
+      (r) => r.periodMonth.slice(0, 7) === month,
+    );
+    if (row) byVehicle.set(v.id, row);
   }
-  return { byVehicle, months: [...months].sort().reverse() };
+  return { byVehicle, thresholdPct, norms };
+}
+
+/**
+ * Самый ранний месяц, за который у организации есть месячная строка, — начало
+ * переключателя месяцев реестра карт. Одна строка, а не вся таблица.
+ */
+export async function earliestFuelEntryMonth(orgId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("fuel_entries")
+    .select("period_month")
+    .eq("organization_id", orgId)
+    .order("period_month", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) console.error("[fuel] earliest month read:", error.message);
+  return data ? String(data.period_month).slice(0, 7) : null;
 }
 
 /** Flat per-month rows across all vehicles — for the CSV export. */
 export async function getFuelReport(orgId: string, db?: ReportDb) {
-  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId, { db });
+  // Архивные машины — тоже (ночной аудит 27.09): их месячные строки лежат в базе, и
+  // выгрузка без них выглядела полной для учёта по HGB, не будучи полной.
+  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId, { db, includeArchived: true });
   const byVehicle = groupByVehicle(entries);
   const out: (FuelMonthRow & {
     fleetNumber: string;
     plateNumber: string;
     fuelType: VehicleFuelType;
+    isArchived: boolean;
   })[] = [];
   for (const v of vehicles) {
     for (const r of computeRows(v, byVehicle.get(v.id) ?? [], monthEnd.get(v.id) ?? NO_POINTS, thresholdPct)) {
@@ -464,6 +567,7 @@ export async function getFuelReport(orgId: string, db?: ReportDb) {
         fleetNumber: v.fleet_number,
         plateNumber: v.plate_number,
         fuelType: v.fuel_type ?? "diesel",
+        isArchived: v.is_archived === true,
       });
     }
   }
@@ -566,4 +670,52 @@ export async function getVehicleFuelHistory(orgId: string, vehicleId: string) {
     previousOdometer,
     rows: rows.reverse(), // newest first for display
   };
+}
+
+/** Сколько ручных показаний показываем на экране машины: год месячных строк с запасом. */
+const MANUAL_POINTS_LIMIT = 15;
+
+/**
+ * Ручные показания пробега машины — для экрана топлива, где их и аннулируют.
+ *
+ * Ночной аудит 27.09: неверную точку можно было аннулировать только на карточке обхода
+ * (`/inspection/[id]`), куда роль «только Топливо» не пускают, и там видны лишь пять
+ * последних точек — а телематика пишет по точке в сутки, так что точка прошлого месяца
+ * туда не попадала. Здесь — только то, что вообще можно аннулировать (решение 31:
+ * `manual` и исторический `monthly_round`), вместе с уже аннулированными: человек должен
+ * видеть, что его отмена легла.
+ */
+export async function getManualOdometerPoints(
+  orgId: string,
+  vehicleId: string,
+): Promise<OdometerJournalEntry[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("vehicle_odometer_entries")
+    .select("id, odometer, recorded_at, recorded_by, source, voided_at, void_reason")
+    .eq("organization_id", orgId)
+    .eq("vehicle_id", vehicleId)
+    .in("source", ["manual", "monthly_round"])
+    .order("recorded_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(MANUAL_POINTS_LIMIT);
+  if (error) {
+    console.error("[fuel] manual odometer points read:", error.message);
+    return [];
+  }
+  const rows = (data ?? []) as {
+    id: string; odometer: number; recorded_at: string; recorded_by: string | null;
+    source: string; voided_at: string | null; void_reason: string;
+  }[];
+  const authors = await authorNames(supabase, rows.map((r) => r.recorded_by));
+  return rows.map((r) => ({
+    id: r.id,
+    odometer: Number(r.odometer),
+    recordedAt: r.recorded_at,
+    source: r.source,
+    voidedAt: r.voided_at,
+    voidReason: r.void_reason,
+    authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
+    canVoid: canVoidSource(r.source) && !r.voided_at,
+  }));
 }

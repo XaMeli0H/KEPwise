@@ -9,16 +9,32 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { canEditModule, canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { assertOwned } from "./ownership";
 import { trackAction } from "@/lib/activity/track-server";
 import type { DocumentType, EmploymentType, TerminationType } from "@/types/database";
 import { isTerminationType } from "@/lib/personnel/termination";
 import { releaseEmployeeHoldings } from "@/lib/personnel/release-server";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import {
+  accessLeftOpen,
+  checkDismissalAccess,
+  closeDismissalAccess,
+  dismissalAccessHold,
+  dismissalAccessRefusal,
+  type DismissalAccessStatus,
+  type DismissalHold,
+} from "@/lib/personnel/dismissal-access-server";
+import { releaseOnFor } from "@/lib/personnel/leaving";
+import { latestDismissalScheduled } from "@/lib/personnel/dismissal-sweep-server";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { dismissalScanInput, employeeDocumentRow, type EmployeeDocumentInput } from "@/lib/personnel/document-row";
+import { isSickNoCertReason } from "@/lib/personnel/sick-certificate";
+import { sickDatesChangedPayload } from "@/lib/personnel/sick-leave";
+import { companyOrgIdsOf, isCompanySickNotePath, removeEmployeeFiles } from "@/lib/personnel/sick-notes-server";
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
+import type { SickCertificateKind, SickNoCertificateReason } from "@/types/database";
 
 async function requirePersonnelAccess() {
   const session = await getSessionContext();
@@ -155,18 +171,23 @@ export async function updateEmployeeDocument(input: {
     .update(patch)
     .eq("id", input.id)
     .eq("organization_id", orgId)
-    .select("id");
-  if (error) throw new Error(error.message);
+    .select("id, employee_id");
+  if (error) throw new ActionError(explainDbError(error));
   if (!updated?.length) throw new ActionError("errNoRightsHere");
   if (previousPath && previousPath !== input.file_path) {
-    await removeEmployeeFile(previousPath, orgId);
+    const removed = await removeEmployeeDocFile(session, updated[0].employee_id as string, previousPath);
     await recordAuditEvent({
       organizationId: orgId,
       actorId: session.userId,
       entityType: "employee_document",
       entityId: input.id,
       action: "file_replaced",
-      payload: { employee_id: input.employee_id, removed_file: previousPath, file_path: input.file_path },
+      payload: {
+        employee_id: input.employee_id,
+        removed_file: previousPath,
+        file_removed: removed,
+        file_path: input.file_path,
+      },
     });
   }
   revalidatePath(`/employees/${input.employee_id}`);
@@ -177,17 +198,31 @@ export async function updateEmployeeDocument(input: {
  * найдёт ни карточка, ни выгрузка, ни удаление по ст. 17 DSGVO — это не
  * история, а сирота. Удаление объекта в бакете разрешено политикой только
  * org-админу, а сюда допускается любой кадровик — поэтому сервисный клиент.
+ *
+ * Граница — путь из СТРОКИ (её колонку file_path правит любой, кому RLS даёт
+ * update), поэтому сверяем его с папкой именно сотрудника строки под
+ * локациями своей компании (после переезда файл лежит под старым депо). Сканы
+ * Krankenschein и фото сюда не проходят: у них свои действия (ночной аудит
+ * 27.09, S3-M4 — редактор автопарка переписывал путь и стирал чужой скан).
+ * Возвращает, снят ли файл: строка уже удалена/заменена, и отказ хранилища
+ * уходит в журнал, а не ошибкой человеку.
  */
-async function removeEmployeeFile(path: string, orgId: string) {
-  // Сервисный ключ не знает организаций — границу держим здесь: только свои
-  // префиксы (документы сотрудников и сканы Krankenschein), никаких фото,
-  // подписей и чужих папок.
-  if (!path.startsWith(`${orgId}/employee-docs/`) && !path.startsWith(`${orgId}/sick-notes/`)) {
-    throw new ActionError("Forbidden");
+async function removeEmployeeDocFile(
+  session: { organization?: { id: string; parent_id?: string | null } | null },
+  employeeId: string,
+  path: string,
+): Promise<boolean> {
+  const companyOrgIds = await companyOrgIdsOf(session.organization as { id: string; parent_id?: string | null });
+  const res = await removeEmployeeFiles(companyOrgIds, employeeId, "employee-docs", [path]);
+  if (res.skipped.length) {
+    console.error("[personnel] employee document path outside employee folder, not removed");
+    return false;
   }
-  const admin = createAdminClient();
-  const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
-  if (error) throw new Error(error.message);
+  if (res.error) {
+    console.error("[personnel] employee document file not removed:", res.error);
+    return false;
+  }
+  return true;
 }
 
 export async function deleteEmployeeDocument(input: {
@@ -198,24 +233,22 @@ export async function deleteEmployeeDocument(input: {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
-  const { data: existing } = await supabase
-    .from("employee_documents")
-    .select("file_path")
-    .eq("id", input.id)
-    .eq("organization_id", orgId)
-    .maybeSingle();
+  // Путь и сотрудник — из удалённой строки (`.select` после delete): так граница
+  // файла сверяется ровно с тем, что было в базе в момент удаления.
   const { data: removed, error } = await supabase
     .from("employee_documents")
     .delete()
     .eq("id", input.id)
     .eq("organization_id", orgId)
-    .select("id");
-  if (error) throw new Error(error.message);
+    .select("id, employee_id, file_path");
+  if (error) throw new ActionError(explainDbError(error));
   // Ноль строк — отказ политики. Без проверки в журнал на десять лет уходило
   // «удалено» о строке, которая осталась.
   if (!removed?.length) throw new ActionError("errNoRightsHere");
-  const filePath = (existing?.file_path as string | null) ?? null;
-  if (filePath) await removeEmployeeFile(filePath, orgId);
+  const filePath = (removed[0].file_path as string | null) ?? null;
+  const fileRemoved = filePath
+    ? await removeEmployeeDocFile(session, removed[0].employee_id as string, filePath)
+    : null;
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -223,7 +256,7 @@ export async function deleteEmployeeDocument(input: {
     entityType: "employee_document",
     entityId: input.id,
     action: "deleted",
-    payload: { employee_id: input.employee_id, removed_file: filePath },
+    payload: { employee_id: input.employee_id, removed_file: filePath, file_removed: fileRemoved },
   });
   revalidatePath(`/employees/${input.employee_id}`);
 }
@@ -258,7 +291,7 @@ export async function setOnboardingItem(input: {
       .single<{ onboarding: Record<string, unknown> }>(),
   ]);
   if (!item || !item.is_active) throw new ActionError("onboardingUnknownItem");
-  if (readError) throw new Error(readError.message);
+  if (readError) throw new ActionError(explainDbError(readError));
 
   // Read-modify-write on the onboarding jsonb. Two concurrent toggles on the
   // same employee can lose one update — acceptable for a few office users; if it
@@ -278,7 +311,7 @@ export async function setOnboardingItem(input: {
     .update({ onboarding })
     .eq("id", input.employee_id)
     .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
 
   await trackAction(session, "setOnboardingItem", "ok");
   revalidatePath(`/employees/${input.employee_id}`);
@@ -297,7 +330,7 @@ export async function setEmploymentType(input: {
     .update({ employment_type: input.employment_type })
     .eq("id", input.employee_id)
     .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
 
   // Employment type feeds PQ-KEP head-counts by category — audit the change.
   await recordAuditEvent({
@@ -316,40 +349,38 @@ export async function addSickLeave(input: {
   starts_on: string;
   ends_on?: string | null;
   note?: string;
-  /** Скан Krankenschein — обязателен (запрос фирмы 25.09, миграция 182). */
+  /**
+   * Скан Krankenschein — НЕобязателен с 186 (решение владельца 26.09): запись
+   * заводится сразу, скан прикладывают потом, о пропавшем напоминает лента.
+   * Приложенный проходит все проверки 182.
+   */
   certificate_path?: string | null;
 }) {
   const session = await requireSickLeaveAccess();
+  if (!input.starts_on) throw new ActionError("errFieldMissing");
   // Порядок дат проверяем здесь, чтобы отказ пришёл объяснением: в базе тоже
   // стоит `sick_leaves_dates_order`, но его текст человеку не показать.
   if (input.ends_on && input.ends_on < input.starts_on) throw new ActionError("errDatesConflict");
-  // Без скана запись не принимаем: при проверке кассы бумага нужна сразу, а
-  // «приложим потом» на практике не приходит. Колонка nullable только ради
-  // строк до 182.
-  if (!input.certificate_path) throw new ActionError("sickCertRequired");
   const supabase = await createClient();
   const orgId = session.organization!.id;
-  assertSickNotePath(input.certificate_path, orgId, input.employee_id);
+  const path = input.certificate_path || null;
+  if (path) assertSickNotePath(path, orgId, input.employee_id);
   await assertOwned(supabase, "employees", input.employee_id, orgId, "employee_not_found");
-  // Один скан — одна запись: иначе удаление одной строки стёрло бы файл другой
-  // (ревью безопасности 25.09, целостность данных ст. 9). Свой код, а не
-  // «приложи скан» (QA 26.09, R4): чаще всего это повтор после потерянного
-  // ответа — больничный уже сохранён, и человеку надо обновить страницу, а не
-  // искать файл, который он только что приложил.
-  const { data: taken } = await supabase
-    .from("sick_leaves")
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq("certificate_path", input.certificate_path)
-    .limit(1);
-  if (taken?.length) throw new ActionError("sickCertAlreadyUsed");
-  // Файл ещё на месте? Ночная уборка снимает сканы без строки старше суток
-  // (sweepOrphanSickNotes), и форма, открытая со вчера, сохранила бы больничный
-  // со ссылкой в пустоту — «Krankenschein öffnen» отдал бы 404 при проверке
-  // кассы (QA 26.09, T2). Служебным ключом и только после гарда и проверки
-  // пути: читать sick-notes пользовательским клиентом может не каждый, у кого
-  // есть право записи.
-  await assertSickNoteExists(input.certificate_path);
+  if (path) {
+    // Один скан — одна запись: иначе удаление одной строки стёрло бы файл
+    // другой (ревью безопасности 25.09). Свой код, а не «приложи скан» (QA
+    // 26.09, R4): чаще всего это повтор после потерянного ответа — больничный
+    // уже сохранён, форма обновит страницу. Проверка ДО пересечения периодов:
+    // повтор иначе получил бы «на эти дни уже есть больничный» и выбросил скан.
+    if (await sickNoteAttachedTo(path)) throw new ActionError("sickCertAlreadyUsed");
+  }
+  // Второй больничный на те же дни — почти всегда дубль (прогулка 26.09, B1):
+  // скан пришёл позже, и больничный завели заново вместо «приложить к
+  // существующему». Отказ словами; форма сама показывает записи без скана.
+  await assertNoSickOverlap(supabase, orgId, input.employee_id, input.starts_on, input.ends_on ?? null, null);
+  // Файл ещё на месте? Ночная уборка снимает сканы без строки старше суток, и
+  // форма, открытая со вчера, сохранила бы ссылку в пустоту (QA 26.09, T2).
+  if (path) await assertSickNoteExists(path);
 
   const { data, error } = await supabase
     .from("sick_leaves")
@@ -359,12 +390,40 @@ export async function addSickLeave(input: {
       starts_on: input.starts_on,
       ends_on: input.ends_on ?? null,
       note: input.note ?? "",
-      certificate_path: input.certificate_path,
       created_by: session.userId,
     })
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
+
+  if (path) {
+    const { error: certError } = await supabase
+      .from("sick_leave_certificates")
+      .insert({
+        organization_id: orgId,
+        sick_leave_id: data.id,
+        file_path: path,
+        kind: "initial",
+        created_by: session.userId,
+      })
+      .select("id");
+    if (certError) {
+      // Больничный без скана законен, но человек приложил файл и ждёт, что он
+      // закреплён. Откатываем запись целиком — повтор начнётся с чистого листа,
+      // а не упрётся в «на эти дни уже есть больничный».
+      // Служебным ключом через функцию с отметкой «откат» (186): журнал пишет
+      // факт с `rollback: true` и без дат — прямое удаление оставляло «удалён»
+      // о больничном, которого никто не видел (ночной аудит 27.09, L5).
+      const { data: undone, error: undoError } = await createAdminClient().rpc("sick_leaves_delete_quiet", {
+        p_org: orgId,
+        p_employee: input.employee_id,
+        p_ids: [data.id],
+        p_reason: "rollback",
+      });
+      if (undoError || !undone) console.error("[personnel] sick leave rollback failed:", data.id);
+      throw new ActionError(explainDbError(certError));
+    }
+  }
 
   await recordAuditEvent({
     organizationId: orgId,
@@ -372,9 +431,210 @@ export async function addSickLeave(input: {
     entityType: "sick_leave",
     entityId: data.id,
     action: "created",
-    payload: { employee_id: input.employee_id, starts_on: input.starts_on },
+    // Без дат: даты болезни — ст. 9, а журнал читает любой член фирмы (116).
+    payload: { employee_id: input.employee_id, with_certificate: Boolean(path) },
   });
   revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/scheduling");
+  revalidatePath("/reminders");
+  return { id: data.id as string };
+}
+
+/** Путь уже закреплён строкой скана (любой организации — путь уникален глобально)? */
+async function sickNoteAttachedTo(path: string): Promise<string | null> {
+  const { data, error } = await createAdminClient()
+    .from("sick_leave_certificates")
+    .select("sick_leave_id")
+    .eq("file_path", path)
+    .limit(1);
+  if (error) throw new ActionError(explainDbError(error));
+  return (data?.[0]?.sick_leave_id as string | undefined) ?? null;
+}
+
+/**
+ * Пересечение с другим больничным того же человека. `exceptId` — сама правимая
+ * запись. Открытый больничный (без конца) тянется до бесконечности.
+ */
+async function assertNoSickOverlap(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  employeeId: string,
+  startsOn: string,
+  endsOn: string | null,
+  exceptId: string | null,
+) {
+  const { data, error } = await supabase
+    .from("sick_leaves")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("employee_id", employeeId)
+    .or(`ends_on.is.null,ends_on.gte.${startsOn}`)
+    .lte("starts_on", endsOn ?? "9999-12-31")
+    .neq("id", exceptId ?? "00000000-0000-0000-0000-000000000000")
+    .limit(1);
+  if (error) throw new ActionError(explainDbError(error));
+  if (data?.length) throw new ActionError("sickLeaveOverlap");
+}
+
+/**
+ * Приложить скан к уже заведённому больничному — первичный Krankenschein или
+ * продление (Folgebescheinigung). Работает и для записей до 186.
+ * Идемпотентно: тот же путь у того же больничного — успех без второй строки.
+ */
+export async function attachSickNote(input: {
+  sick_leave_id: string;
+  file_path: string;
+  kind: SickCertificateKind;
+}) {
+  const session = await requireSickLeaveAccess();
+  if (input.kind !== "initial" && input.kind !== "follow_up") throw new ActionError("errFieldMissing");
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { data: leave, error: readError } = await supabase
+    .from("sick_leaves")
+    .select("id, employee_id")
+    .eq("id", input.sick_leave_id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (readError) throw new ActionError(explainDbError(readError));
+  if (!leave) throw new ActionError("errNoRightsHere");
+  const employeeId = leave.employee_id as string;
+  // Префикс сверяем с сотрудником СТРОКИ, а не с тем, что прислал клиент.
+  assertSickNotePath(input.file_path, orgId, employeeId);
+
+  const attachedTo = await sickNoteAttachedTo(input.file_path);
+  if (attachedTo === leave.id) return { ok: true as const };
+  if (attachedTo) throw new ActionError("sickCertAlreadyUsed");
+  await assertSickNoteExists(input.file_path);
+
+  const { error } = await supabase
+    .from("sick_leave_certificates")
+    .insert({
+      organization_id: orgId,
+      sick_leave_id: leave.id,
+      file_path: input.file_path,
+      kind: input.kind,
+      created_by: session.userId,
+    })
+    .select("id");
+  if (error) {
+    // Гонка двух одинаковых запросов: второй упёрся в unique (file_path).
+    if (error.code === "23505" && (await sickNoteAttachedTo(input.file_path)) === leave.id) {
+      return { ok: true as const };
+    }
+    throw new ActionError(explainDbError(error));
+  }
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: leave.id as string,
+    action: "certificate_attached",
+    // Без имени файла: оно бывает с диагнозом («AU_Grippe.pdf»).
+    payload: { employee_id: employeeId, kind: input.kind },
+  });
+  revalidatePath(`/employees/${employeeId}`);
+  revalidatePath("/reminders");
+  return { ok: true as const };
+}
+
+/**
+ * Открепить скан: строка и файл уходят вместе (файл без строки — данные о
+ * здоровье без цели). Строка удаляется служебным ключом ПОСЛЕ гарда: у таблицы
+ * нет delete-политики намеренно (186) — скан мимо действия не стирается.
+ */
+export async function detachSickNote(input: { certificate_id: string }) {
+  const session = await requireSickLeaveAccess();
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  // Читаем пользовательским клиентом: RLS отдаст строку только hr|scheduling
+  // этой организации — это и есть проверка права на конкретный скан.
+  const { data: cert, error: readError } = await supabase
+    .from("sick_leave_certificates")
+    .select("id, file_path, kind, sick_leave_id, sick_leave:sick_leaves!inner(employee_id)")
+    .eq("id", input.certificate_id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (readError) throw new ActionError(explainDbError(readError));
+  if (!cert) throw new ActionError("errNoRightsHere");
+  const employeeId = (cert.sick_leave as unknown as { employee_id: string }).employee_id;
+  const path = cert.file_path as string;
+  // Файл после переезда лежит под старым депо — граница: локации компании и
+  // папка именно этого сотрудника (иначе ключом стёрли бы чужой документ).
+  const companyOrgIds = await companyOrgIdsOf(session.organization as { id: string; parent_id?: string | null });
+  if (!isCompanySickNotePath(path, companyOrgIds, employeeId)) throw new ActionError("Forbidden");
+
+  const admin = createAdminClient();
+  const { data: removed, error } = await admin
+    .from("sick_leave_certificates")
+    .delete()
+    .eq("id", cert.id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!removed?.length) throw new ActionError("errNoRightsHere");
+  const { error: rmError } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
+  // Строки уже нет — файл без неё снимет ночная уборка; в журнал — честно.
+  if (rmError) console.error("[personnel] detached sick note file not removed:", rmError.message);
+
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: cert.sick_leave_id as string,
+    action: "certificate_detached",
+    payload: { employee_id: employeeId, kind: cert.kind, file_removed: !rmError },
+  });
+  revalidatePath(`/employees/${employeeId}`);
+  revalidatePath("/reminders");
+}
+
+/**
+ * «Скана не будет» — причина из списка (eAU, оригинал в офисе, не нужен, иное)
+ * и необязательное пояснение к «иное». `reason: null` снимает отметку. Гасит
+ * напоминание «Krankenschein fehlt»; приложить скан потом всё равно можно.
+ */
+export async function setSickLeaveNoCertificate(input: {
+  id: string;
+  employee_id: string;
+  reason: SickNoCertificateReason | null;
+  note?: string | null;
+}) {
+  const session = await requireSickLeaveAccess();
+  if (input.reason !== null && !isSickNoCertReason(input.reason)) throw new ActionError("errFieldMissing");
+  const note = input.reason === "other" ? (input.note ?? "").trim() : "";
+  if (note.length > 300) throw new ActionError("sickNoCertNoteTooLong");
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const patch =
+    input.reason === null
+      ? { no_certificate_at: null, no_certificate_by: null, no_certificate_reason: null, no_certificate_note: null }
+      : {
+          no_certificate_at: new Date().toISOString(),
+          no_certificate_by: session.userId,
+          no_certificate_reason: input.reason,
+          no_certificate_note: note || null,
+        };
+  const { data, error } = await supabase
+    .from("sick_leaves")
+    .update(patch)
+    .eq("id", input.id)
+    .eq("employee_id", input.employee_id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: input.id,
+    action: input.reason === null ? "no_certificate_cleared" : "no_certificate_marked",
+    // Только код причины: пояснение пишет человек, и оно может оказаться медицинским.
+    payload: { employee_id: input.employee_id, reason: input.reason },
+  });
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/reminders");
 }
 
 /**
@@ -393,6 +653,16 @@ export async function setSickLeaveDates(input: {
   if (input.ends_on && input.ends_on < input.starts_on) throw new ActionError("errDatesConflict");
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  // Сдвинуть даты на соседний больничный — тот же дубль, что и новая запись поверх.
+  await assertNoSickOverlap(supabase, orgId, input.employee_id, input.starts_on, input.ends_on, input.id);
+  // Прежние даты — для журнала: правка задним числом меняет официальный период
+  // нетрудоспособности, и без следа её не отличить от исходной записи (M3).
+  const { data: before } = await supabase
+    .from("sick_leaves")
+    .select("starts_on, ends_on")
+    .eq("id", input.id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
   const { data, error } = await supabase
     .from("sick_leaves")
     .update({ starts_on: input.starts_on, ends_on: input.ends_on })
@@ -400,10 +670,21 @@ export async function setSickLeaveDates(input: {
     .eq("employee_id", input.employee_id)
     .eq("organization_id", orgId)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "sick_leave",
+    entityId: input.id,
+    action: "dates_changed",
+    // Только факт и названия изменённых полей — без самих дат. Даты болезни — данные
+    // ст. 9 DSGVO, а журнал читает любой член фирмы (116); так же пишет откат в 186.
+    payload: sickDatesChangedPayload(input.employee_id, before, input),
+  });
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
+  revalidatePath("/reminders");
 }
 
 /** Удалить больничный, заведённый по ошибке (не тому человеку, не та дата). */
@@ -411,44 +692,44 @@ export async function deleteSickLeave(input: { id: string; employee_id: string }
   const session = await requireSickLeaveAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  // Сканы — до удаления: строки уйдут каскадом вместе с больничным (186).
+  const { data: certs, error: certError } = await supabase
+    .from("sick_leave_certificates")
+    .select("file_path")
+    .eq("sick_leave_id", input.id)
+    .eq("organization_id", orgId);
+  if (certError) throw new ActionError(explainDbError(certError));
   const { data, error } = await supabase
     .from("sick_leaves")
     .delete()
     .eq("id", input.id)
     .eq("employee_id", input.employee_id)
     .eq("organization_id", orgId)
-    .select("id, certificate_path");
-  if (error) throw new Error(error.message);
+    .select("id, employee_id");
+  if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("errNoRightsHere");
-  // Скан уходит вместе со строкой (182): без неё файл — сирота с данными о
-  // здоровье. Путь из строки НЕ доверенный: колонку может переписать через
-  // PostgREST любой с правом scheduling — поэтому удаляем только файл из папки
-  // именно этого сотрудника (ревью безопасности 25.09), иначе сервисным ключом
-  // стёрли бы чужой договор. Провал удаления строку не возвращает — только в лог.
-  const certificate = data[0].certificate_path as string | null;
-  let removedFile: string | null = null;
-  if (certificate) {
-    if (isOwnedObjectPath(certificate, `${orgId}/sick-notes/${input.employee_id}/`)) {
-      try {
-        await removeEmployeeFile(certificate, orgId);
-        removedFile = certificate;
-      } catch (e) {
-        console.error("[personnel] sick note file not removed:", e instanceof Error ? e.message : e);
-      }
-    } else {
-      console.error("[personnel] sick note path outside employee folder, not removed:", certificate);
+  // Сканы уходят вместе со строкой: без неё файл — сирота с данными о здоровье.
+  // Путь сверяем с папкой ИМЕННО этого сотрудника под локацией своей компании
+  // (после переезда файл лежит под старым депо) — иначе служебным ключом стёрли
+  // бы чужой документ. Провал удаления строку не возвращает — только в лог.
+  const employeeId = data[0].employee_id as string;
+  const paths = (certs ?? []).map((c) => c.file_path as string);
+  if (paths.length) {
+    const companyOrgIds = await companyOrgIdsOf(session.organization as { id: string; parent_id?: string | null });
+    const own = paths.filter((p) => isCompanySickNotePath(p, companyOrgIds, employeeId));
+    if (own.length < paths.length) console.error("[personnel] sick note path outside employee folder, not removed");
+    if (own.length) {
+      const { error: rmError } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).remove(own);
+      // Не снятый файл снимет ночная уборка: строки на него больше нет.
+      if (rmError) console.error("[personnel] sick note files not removed:", rmError.message);
     }
   }
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "sick_leave",
-    entityId: input.id,
-    action: "deleted",
-    payload: { employee_id: input.employee_id, removed_file: removedFile },
-  });
+  // Запись «удалён» в audit_log делает база (триггер sick_leaves_audit_delete,
+  // 186) — и для этого действия, и для прямого запроса мимо него. Своей здесь не
+  // пишем, иначе удаление попадало бы в журнал дважды.
   revalidatePath(`/employees/${input.employee_id}`);
   revalidatePath("/scheduling");
+  revalidatePath("/reminders");
 }
 
 /**
@@ -463,18 +744,37 @@ export async function discardUploadedEmployeeFile(path: string): Promise<{ ok: b
   const session = await getSessionContext();
   if (!hasOrgContext(session) || !canWrite(session)) return { ok: false };
   const orgId = session.organization!.id;
-  if (!path.startsWith(`${orgId}/employee-docs/`) && !path.startsWith(`${orgId}/sick-notes/`)) return { ok: false };
-  if (path.includes("..")) return { ok: false };
+  // Право — то же, что на ЗАГРУЗКУ в эту папку (ночной аудит 27.09, LM6): скан
+  // Krankenschein пишут hr|scheduling (не провайдер), документы — hr|fleet, как
+  // addEmployeeDocument и увольнение со сканом. Без этого сюда проходил любой
+  // вошедший с правом записи в фирме.
+  const folder = path.split("/")[1];
+  if (folder === "sick-notes") {
+    if (session.isPlatformAdmin) return { ok: false };
+    if (!canEditModule(session, "hr") && !canEditModule(session, "scheduling")) return { ok: false };
+  } else if (folder === "employee-docs") {
+    if (!canEditModule(session, "hr") && !canEditModule(session, "fleet")) return { ok: false };
+  } else {
+    return { ok: false };
+  }
+  // Только свой префикс: форма загружает под текущую организацию; одно имя в
+  // папке сотрудника, без «..» и вложенных папок.
+  const employeeId = path.split("/")[2] ?? "";
+  if (!isOwnedObjectPath(path, `${orgId}/${folder}/${employeeId}/`)) return { ok: false };
   let admin;
   try {
     admin = createAdminClient();
   } catch {
     return { ok: false };
   }
-  const [{ data: doc }, { data: sick }] = await Promise.all([
-    admin.from("employee_documents").select("id").eq("organization_id", orgId).eq("file_path", path).limit(1),
-    admin.from("sick_leaves").select("id").eq("organization_id", orgId).eq("certificate_path", path).limit(1),
+  // Ссылки — ГЛОБАЛЬНО, без фильтра по организации: путь уникален, а строка
+  // после переезда человека живёт уже в другой локации (раньше документы
+  // проверялись только в текущей, и файл переехавшего мог уйти из-под строки).
+  const [{ data: doc, error: docErr }, { data: sick, error: sickErr }] = await Promise.all([
+    admin.from("employee_documents").select("id").eq("file_path", path).limit(1),
+    admin.from("sick_leave_certificates").select("id").eq("file_path", path).limit(1),
   ]);
+  if (docErr || sickErr) return { ok: false };
   if (doc?.length || sick?.length) return { ok: false };
   const { error } = await admin.storage.from(STORAGE_BUCKETS.documents).remove([path]);
   return { ok: !error };
@@ -483,11 +783,17 @@ export async function discardUploadedEmployeeFile(path: string): Promise<{ ok: b
 export async function endSickLeave(input: {
   id: string;
   employee_id: string;
-  ends_on: string;
+  /**
+   * Без даты — сегодня в поясе ФИРМЫ, в момент нажатия: UTC с полуночи до двух
+   * ночи по Берлину даёт вчера, а вчера может оказаться раньше начала
+   * больничного. Дату передаёт ассистент; кнопка «Закрыть» — нет.
+   */
+  ends_on?: string | null;
 }) {
   const session = await requireSickLeaveAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
+  const endsOn = input.ends_on || todayIn(session.organization!.timezone);
 
   // Конец раньше начала база отобьёт ограничением `sick_leaves_dates_order` —
   // сырым текстом. Говорим человеку, что именно не так, до запроса.
@@ -497,15 +803,16 @@ export async function endSickLeave(input: {
     .eq("id", input.id)
     .eq("organization_id", orgId)
     .maybeSingle();
-  if (current && input.ends_on < (current.starts_on as string)) throw new ActionError("errDatesConflict");
+  if (current && endsOn < (current.starts_on as string)) throw new ActionError("errDatesConflict");
 
   const { data: updated, error } = await supabase
     .from("sick_leaves")
-    .update({ ends_on: input.ends_on })
+    .update({ ends_on: endsOn })
     .eq("id", input.id)
+    .eq("employee_id", input.employee_id)
     .eq("organization_id", orgId)
     .select("id");
-  if (error) throw new Error(error.message);
+  if (error) throw new ActionError(explainDbError(error));
   if (!updated?.length) throw new ActionError("errNoRightsHere");
 
   // Closing a sick leave fixes the official return-to-work date — audit it.
@@ -515,9 +822,12 @@ export async function endSickLeave(input: {
     entityType: "sick_leave",
     entityId: input.id,
     action: "ended",
-    payload: { employee_id: input.employee_id, ends_on: input.ends_on },
+    // Без даты окончания: даты болезни — ст. 9, а журнал читает любой член фирмы (116).
+    payload: { employee_id: input.employee_id },
   });
   revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/scheduling");
+  revalidatePath("/reminders");
 }
 
 export async function archiveEmployee(input: {
@@ -562,6 +872,26 @@ export async function archiveEmployee(input: {
   // человек уйдёт сам, ночью после даты, — `sweepDueDismissals`.
   const scheduled = terminationType !== null && employedUntil > today;
 
+  // Уволенный теряет вход в фирму в день ухода в архив (решение владельца
+  // 28.09, 197). Владельца и последнего админа закрыть нельзя — фирма осталась
+  // бы без человека, который вернёт доступы, — поэтому отказываем ДО архива, и
+  // при назначенной дате тоже: за две недели это можно исправить, а ночная
+  // задача в срок уже никого не спросит. Сбой проверки увольнение не держит:
+  // вход тогда закрывается ниже, а не закрытый видит админ в напоминаниях.
+  //
+  // Не-админ вход закрывает не всем (SEC1a, /qa 28.09): админу, держателю
+  // «Команды и прав» и человеку из чужих локаций — нет, по тому же правилу цели,
+  // что в «Команде и правах» (149). Увольнение при этом проходит, вход остаётся
+  // открытым, и админ видит человека в напоминаниях. Для назначенного решение
+  // уходит в журнал: ночная задача не знает, кто увольнял, и прочтёт его там.
+  let accessHold: DismissalHold | null = null;
+  if (terminationType !== null) {
+    const access = await checkDismissalAccess(createAdminClient(), input.id);
+    const refusal = dismissalAccessRefusal(access, isAdmin(session));
+    if (refusal) throw new ActionError(refusal);
+    if (access === "will_close") accessHold = await dismissalAccessHold(createAdminClient(), session, input.id);
+  }
+
   // Назначенное увольнение меняет ТОЛЬКО решение — основание и дату. Архивные
   // колонки остаются пустыми, поэтому человек по-прежнему в штате: он попадает в
   // списки, его можно ставить на туры до даты ухода, и отпуск ему считается.
@@ -595,6 +925,14 @@ export async function archiveEmployee(input: {
   // При назначенном увольнении не освобождаем НИЧЕГО: человек работает до своей
   // даты, и снять с него машину сегодня — значит оставить тур без ответственного
   // на две недели вперёд. Технику заберёт ночная задача в день архива.
+  //
+  // Увольнение задним числом (T3, /qa 28.09; решение лида): машина и карта
+  // снимаются днём ПОСЛЕ последнего рабочего, а не сегодня, — иначе журнал карты
+  // и история «кто за рулём» приписывали бы уволенному заправки и поездки после
+  // ухода. Если позже в журнале уже есть записи (правило 195), дата — сегодня, а
+  // в записи пометка, почему не день ухода.
+  const locale = resolveLocale(session.profile?.locale);
+  const releaseOn = terminationType !== null ? releaseOnFor(employedUntil, today) : today;
   const released = scheduled
     ? null
     : await releaseEmployeeHoldings(
@@ -603,9 +941,27 @@ export async function archiveEmployee(input: {
         input.id,
         session.userId,
         today,
-        t(resolveLocale(session.profile?.locale), "cardReturnedOnArchive"),
+        t(locale, "cardReturnedOnArchive"),
         session.organization!.timezone,
+        releaseOn < today
+          ? {
+              releaseOn,
+              lateNote: tFormat(locale, "releaseDatedTodayNote", {
+                date: formatDate(employedUntil, session.organization!.timezone, locale),
+              }),
+            }
+          : undefined,
       );
+
+  // Вход в фирму — вместе с архивом (увольнение «сегодня»). Назначенное
+  // закроет ночная задача в тот же момент, когда уведёт человека в архив.
+  // Архив без основания (откат импорта) — не увольнение, вход не трогаем.
+  const access: DismissalAccessStatus | null =
+    !scheduled && terminationType !== null
+      ? accessHold
+        ? "held"
+        : await closeDismissalAccess(createAdminClient(), input.id, session.userId)
+      : null;
 
   // Скан — после архива: увольнение уже проведено, поэтому ошибку вставки не
   // бросаем, а возвращаем флагом — карточка попросит добавить скан вручную.
@@ -642,6 +998,10 @@ export async function archiveEmployee(input: {
       employed_until_before: current?.employed_until ?? null,
       termination_type: terminationType,
       ...(released ? { released } : {}),
+      ...(access ? { access } : {}),
+      // Почему вход не закрыт (правило цели 149) — и для ночной задачи, которая
+      // назначенное увольнение доведёт без человека и прочтёт решение отсюда.
+      ...(accessHold ? { access_hold: accessHold } : {}),
       ...(input.document_path
         ? { dismissal_document: { path: input.document_path, saved: documentSaved, document_id: documentId } }
         : {}),
@@ -654,7 +1014,13 @@ export async function archiveEmployee(input: {
   // должен сказать человеку, что машину или карту надо снять вручную.
   // `scheduled` карточке важнее всего: она НЕ стала архивной, и форма не должна
   // делать вид, что дело закрыто.
-  return { scheduled, notReleased: released?.failed ?? [], documentSaved };
+  return {
+    scheduled,
+    notReleased: released?.failed ?? [],
+    documentSaved,
+    // Вход закрыть требовалось, а он открыт: карточка скажет, где закрыть руками.
+    accessNotClosed: access !== null && accessLeftOpen(access),
+  };
 }
 
 /**
@@ -669,8 +1035,10 @@ export async function archiveEmployee(input: {
  * Скан увольнения остаётся в документах сотрудника: файл загрузил человек, и
  * молча уносить его мы не вправе — он удалит его сам, если тот больше не нужен.
  *
- * Работает только ДО наступления даты. После неё ночная задача уже перевела
- * человека в архив, и обратный путь там другой — `restoreEmployee`.
+ * Работает, пока человек не в архиве: до даты и в промежуток между прошедшей
+ * датой и ночным архивом (T4, /qa 28.09 — карточка показывает «увольнение
+ * вступило в силу» и эту же кнопку). После архива обратный путь другой —
+ * `restoreEmployee`.
  */
 export async function cancelScheduledDismissal(input: { id: string }) {
   const session = await requirePersonnelAccess();
@@ -681,19 +1049,17 @@ export async function cancelScheduledDismissal(input: { id: string }) {
   // обнулять его нельзя — расчёт среднегодовой численности сочтёт человека
   // работающим бессрочно, а восстановить будет нечем, кроме памяти кадровика.
   // Событие назначения хранит прежнее значение, поэтому спрашиваем журнал.
-  const { data: scheduled } = await supabase
-    .from("audit_log")
-    .select("payload")
-    .eq("organization_id", orgId)
-    .eq("entity_type", "employee")
-    .eq("entity_id", input.id)
-    .eq("action", "dismissal_scheduled")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const restoredUntil =
-    ((scheduled as { payload?: { employed_until_before?: string | null } } | null)?.payload
-      ?.employed_until_before) ?? null;
+  // Служебным ключом после гарда (197): `audit_log` читают только админы, а
+  // событие с основанием функция базы отдаёт лишь праву `hr` — отменяет же и
+  // автопарк на запись. Промах чтения здесь не безобиден: обнулил бы конец
+  // срочного договора. Ищем по всей компании, ключ — id человека: после
+  // переезда событие лежит в прежней локации (стыки 28.09, п. 6).
+  const scheduled = await latestDismissalScheduled(createAdminClient(), orgId, input.id);
+  if (scheduled.error) {
+    console.error("[cancelScheduledDismissal] scheduled event read:", scheduled.error);
+    throw new ActionError("error");
+  }
+  const restoredUntil = (scheduled.payload?.employed_until_before as string | null | undefined) ?? null;
 
   const { data, error } = await supabase
     .from("employees")
@@ -725,15 +1091,33 @@ export async function restoreEmployee(input: { id: string }) {
   const supabase = await createClient();
   const orgId = session.organization!.id;
 
+  // Вход в фирму, закрытый при увольнении (197), восстановление НЕ возвращает:
+  // молча выдать доступ обратно нельзя (решение владельца 28.09). Вернуть его —
+  // админу в «Команде и правах»; карточка сотрудника это подсказывает.
   // Восстановление = сотрудник снова в штате: очищаем дату увольнения. История
   // сложных случаев (пересечения архивации в отчётном периоде) корректируется
   // вручную через pq_headcount_overrides, а не хранением старой employed_until.
-  const { error } = await supabase
+  // Стёртого по ст. 17 DSGVO не возвращаем (ночной аудит 27.09, S2-M5):
+  // «Gelöschte Person» снова в штате — это строка без имени в списках и
+  // Tourenplanung, а отметка о стирании пропала бы вместе с archive_reason.
+  // Фильтр — прямо в UPDATE: ноль строк без ошибки = стёрт или нет права.
+  const { data: restored, error } = await supabase
     .from("employees")
     .update({ archived_at: null, archived_by: null, archive_reason: null, employed_until: null, termination_type: null })
     .eq("id", input.id)
-    .eq("organization_id", orgId);
-  if (error) throw new Error(error.message);
+    .eq("organization_id", orgId)
+    .or(`archive_reason.is.null,archive_reason.neq."${DSGVO_DELETED_REASON}"`)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!restored?.length) {
+    const { data: row } = await supabase
+      .from("employees")
+      .select("archive_reason")
+      .eq("id", input.id)
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    throw new ActionError(row?.archive_reason === DSGVO_DELETED_REASON ? "errRestoreErased" : "errNoRightsHere");
+  }
 
   await recordAuditEvent({
     organizationId: orgId,

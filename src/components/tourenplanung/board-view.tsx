@@ -3,6 +3,7 @@
 // Доска Tourenplanung: три вида одной недели (туры полосками, люди лентой,
 // день списком) и лист снизу, которым ставят и убирают людей. Данные приходят
 // готовой доской с сервера; здесь только показ и два server action.
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -317,9 +318,9 @@ function DayView({
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2 text-sm">
-        {prev ? <a href={hrefDay(prev)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">‹ {dayShort(prev, locale)}</a> : <span className="w-12" />}
+        {prev ? <Link replace href={hrefDay(prev)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">‹ {dayShort(prev, locale)}</Link> : <span className="w-12" />}
         <p className="flex-1 text-center font-semibold">{dayShort(date, locale)} {dayNum(date, locale)}</p>
-        {next ? <a href={hrefDay(next)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">{dayShort(next, locale)} ›</a> : <span className="w-12" />}
+        {next ? <Link replace href={hrefDay(next)} className="rounded-full bg-card px-3 py-1 text-xs shadow-sm">{dayShort(next, locale)} ›</Link> : <span className="w-12" />}
       </div>
       {(holes.length > 0 || internsNone.length > 0) && (
         <section className="rounded-2xl bg-card p-3 shadow-sm">
@@ -628,7 +629,7 @@ function PlanSheet({
                     );
                   })}
                 {!board.tours.some((r) => r.cells.some((c) => dates.includes(c.date) && (c.kind === "hole" || c.kind === "flex"))) && (
-                  <p className="py-2 text-sm text-muted-foreground">{t("tpClosedShort")} — {t("tpNotClosed")}: 0</p>
+                  <p className="py-2 text-sm text-muted-foreground">{t("tpNoOpenTours")}</p>
                 )}
               </div>
             )}
@@ -642,10 +643,13 @@ function PlanSheet({
                 {/* Текущая запись — и когда водитель выпал (отсутствует, ушёл, переехал): иначе её нечем убрать. */}
                 {w && (
                   <div className="flex items-center justify-between gap-2 py-2 text-sm">
-                    <span className={w.absent || w.gone ? "text-muted-foreground" : ""}>
+                    <span className={w.absent || w.gone || w.off_tour ? "text-muted-foreground" : ""}>
                       {w.moved ? t("tpMoved") : tf("tpInternWith", { name: w.name })}
                       {(w.absent || (w.gone && !w.moved)) && (
                         <small className="block text-[11px] text-danger">{w.absent ? absence(w.absent) : goneLabel(w)}</small>
+                      )}
+                      {!w.absent && !w.gone && w.off_tour && (
+                        <small className="block text-[11px] text-danger">{t("tpWithOffTour")}</small>
                       )}
                     </span>
                     <button type="button" disabled={pending} onClick={() => run(() => removePlanEntries({ kind: "intern", tourId: null, employeeId: person.employee.id, dates }))} className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px]">{t("tpRemove")} · {daysText}</button>

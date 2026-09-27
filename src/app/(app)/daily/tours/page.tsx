@@ -9,7 +9,7 @@
 // в «Сотрудниках» — «Отпуска» (scheduling) ИЛИ «Кадры» (hr) с правом изменять.
 // Просмотр — по доступу к любому из этих модулей: список без полей и кнопок.
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasModuleAccess, hasModuleEditRight, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getManagedTours } from "@/lib/tours/query";
@@ -31,6 +31,9 @@ export default async function DailyToursPage() {
   // просмотром не должен набирать нормы, чтобы получить отказ на «Сохранить».
   const canEdit = canEditModule(session, "scheduling") || canEditModule(session, "hr");
   const { active, archived } = await getManagedTours(session.organization.id);
+  // Право «изменять» есть, но подписка закрыла запись — говорим о подписке, не о правах.
+  const hasEditRight = hasModuleEditRight(session, "scheduling") || hasModuleEditRight(session, "hr");
+  const subscriptionReadOnly = !canWrite(session) && hasEditRight;
 
   return (
     <div className="space-y-3">
@@ -39,7 +42,7 @@ export default async function DailyToursPage() {
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "toursManageHint")}</p>
       </div>
 
-      <TourManager tours={active} archived={archived} canEdit={canEdit} />
+      <TourManager tours={active} archived={archived} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} />
     </div>
   );
 }

@@ -59,6 +59,8 @@ function fakeDb(script: Script) {
         return self;
       },
       select: () => self,
+      order: () => self,
+      limit: () => self,
       maybeSingle: () => {
         const r = run();
         const rows = r.data as unknown[] | null;
@@ -97,6 +99,8 @@ function world(opts: {
   revertFails?: boolean;
   /** Начало открытой записи истории (по умолчанию давно). */
   assignedAt?: string;
+  /** Дата последней записи журнала карты (по умолчанию журнал пуст). */
+  lastJournalOn?: string;
 } = {}): Script {
   const rows = (ids: string[] = []) => ids.map((id) => ({ id }));
   return (c) => {
@@ -106,6 +110,7 @@ function world(opts: {
       if (c.table === "vehicles") return ok(rows(opts.vehicles));
       if (c.table === "vehicle_assignments") return ok([{ id: `a-${String(c.filters.vehicle_id)}`, assigned_at: opts.assignedAt ?? "2026-09-01T08:00:00Z" }]);
       if (c.table === "fuel_cards") return ok(rows(opts.cards));
+      if (c.table === "fuel_card_handovers") return ok(opts.lastJournalOn ? [{ occurred_on: opts.lastJournalOn }] : []);
     }
     if (c.op === "update") {
       if (opts.refuse?.includes(c.table)) return ok([]);
@@ -133,7 +138,7 @@ describe("releaseEmployeeHoldings", () => {
   it("снимает машины, туры и карты и считает, сколько освободилось", async () => {
     const { db, calls } = fakeDb(world({ vehicles: ["v1", "v2"], tours: ["t1"], cards: ["c1"] }));
     expect(await run(db)).toEqual({ vehicles: 2, tours: 1, cards: 1, failed: [] });
-    const journal = calls.filter((c) => c.table === "fuel_card_handovers");
+    const journal = calls.filter((c) => c.table === "fuel_card_handovers" && c.op === "insert");
     expect(journal).toHaveLength(1);
     expect(journal[0].body).toMatchObject({
       organization_id: ORG,
@@ -161,13 +166,21 @@ describe("releaseEmployeeHoldings", () => {
     expect(recomputeFindings).toHaveBeenCalledWith(ORG, TZ, "release", expect.any(Object));
   });
 
+  it("возврат не раньше последней записи журнала карты (выдача «завтра» по поясу, 195)", async () => {
+    const { db, calls } = fakeDb(world({ cards: ["c1"], lastJournalOn: "2026-09-15" }));
+    await run(db);
+    const journal = calls.filter((c) => c.table === "fuel_card_handovers" && c.op === "insert");
+    expect(journal).toHaveLength(1);
+    expect(journal[0].body).toMatchObject({ card_id: "c1", occurred_on: "2026-09-15" });
+  });
+
   it("освобождение без человека пишет системную строку без подписи", async () => {
     // Ночью карту возвращает программа: автора у неё нет, и строка обязана уйти в
     // журнал помеченной как системная — иначе ограничение схемы отвергнет вставку,
     // карта вернётся держателю, и уволенный останется с ней на руках.
     const { db, calls } = fakeDb(world({ cards: ["c1"] }));
     expect(await runAsSystem(db)).toMatchObject({ cards: 1, failed: [] });
-    const journal = calls.filter((c) => c.table === "fuel_card_handovers");
+    const journal = calls.filter((c) => c.table === "fuel_card_handovers" && c.op === "insert");
     expect(journal).toHaveLength(1);
     expect(journal[0].body).toMatchObject({ card_id: "c1", recorded_by: null, source: "system" });
   });
@@ -223,7 +236,7 @@ describe("releaseEmployeeHoldings", () => {
     expect(released.vehicles).toBe(0);
     expect(released.tours).toBe(0);
     expect(released.cards).toBe(0);
-    expect(calls.some((c) => c.table === "fuel_card_handovers")).toBe(false);
+    expect(calls.some((c) => c.table === "fuel_card_handovers" && c.op === "insert")).toBe(false);
     expect(calls.some((c) => c.table === "vehicle_assignments")).toBe(false);
   });
 
@@ -256,6 +269,11 @@ describe("releaseEmployeeHoldings", () => {
     for (const c of calls) {
       const scope = { ...c.filters, ...(c.body ?? {}) };
       expect(scope.organization_id, `${c.table} ${c.op}`).toBe(ORG);
+      // Чтение даты последней записи журнала — по карте, найденной поиском по держателю.
+      if (c.table === "fuel_card_handovers" && c.op === "select") {
+        expect(c.filters.card_id, "fuel_card_handovers select").toBe("c1");
+        continue;
+      }
       const employee =
         c.table === "employees"
           ? scope.id
@@ -273,5 +291,69 @@ describe("releaseEmployeeHoldings", () => {
     for (const c of calls.filter((x) => x.op === "update" && (x.table === "vehicles" || x.table === "fuel_cards"))) {
       expect(["v1", "c1"]).toContain(c.filters.id);
     }
+  });
+});
+
+// T3 (/qa 28.09): увольнение задним числом — день после ухода, если журнал позже него пуст.
+describe("releaseEmployeeHoldings: увольнение задним числом", () => {
+  const back = { releaseOn: "2026-09-10", lateNote: "последний день 09.09" };
+  const runBack = (db: never) =>
+    releaseEmployeeHoldings(db, ORG, EMP, "user-1", "2026-09-14", "Сотрудник в архиве", TZ, back);
+
+  it("карта возвращается днём после ухода, машина снимается с полуночи того дня", async () => {
+    const { db, calls } = fakeDb(world({ vehicles: ["v1"], cards: ["c1"], lastJournalOn: "2026-09-05" }));
+    const r = await runBack(db);
+    expect(r).toEqual({ vehicles: 1, tours: 0, cards: 1, failed: [] });
+    const journal = calls.find((c) => c.table === "fuel_card_handovers" && c.op === "insert");
+    expect(journal?.body).toMatchObject({ occurred_on: "2026-09-10", note: "Сотрудник в архиве" });
+    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
+    // Полночь 10.09 по Берлину (летнее время, UTC+2).
+    expect(close?.body?.released_at).toBe("2026-09-09T22:00:00.000Z");
+  });
+
+  it("в журнале карты уже есть запись позже дня ухода — сегодня и пометка", async () => {
+    const { db, calls } = fakeDb(world({ cards: ["c1"], lastJournalOn: "2026-09-12" }));
+    const r = await runBack(db);
+    expect(r.datedToday).toEqual(["cards"]);
+    const journal = calls.find((c) => c.table === "fuel_card_handovers" && c.op === "insert");
+    expect(journal?.body).toMatchObject({ occurred_on: "2026-09-14", note: "Сотрудник в архиве · последний день 09.09" });
+  });
+
+  it("машину закрепили уже после дня ухода — история закрывается сейчас, это видно", async () => {
+    const before = Date.now();
+    const { db, calls } = fakeDb(world({ vehicles: ["v1"], assignedAt: "2026-09-12T08:00:00Z" }));
+    const r = await runBack(db);
+    expect(r.datedToday).toEqual(["vehicles"]);
+    const close = calls.find((c) => c.table === "vehicle_assignments" && c.op === "update");
+    expect(Date.parse(String(close?.body?.released_at))).toBeGreaterThanOrEqual(before);
+  });
+
+  it("прошлую дату база отвергла — повтор сегодняшней датой с пометкой, карта не остаётся за уволенным", async () => {
+    let first = true;
+    const { db, calls } = fakeDb((c) => {
+      if (c.op === "insert" && c.table === "fuel_card_handovers" && first) {
+        first = false;
+        return { data: null, error: { message: "handover_before_last" } };
+      }
+      return world({ cards: ["c1"] })(c);
+    });
+    const r = await runBack(db);
+    expect(r).toMatchObject({ cards: 1, failed: [], datedToday: ["cards"] });
+    const inserts = calls.filter((c) => c.table === "fuel_card_handovers" && c.op === "insert");
+    expect(inserts.map((c) => c.body?.occurred_on)).toEqual(["2026-09-10", "2026-09-14"]);
+  });
+
+  it("машина снята задним числом без карт — привязку заправок всё равно пересчитываем", async () => {
+    const { db } = fakeDb(world({ vehicles: ["v1"] }));
+    await runBack(db);
+    expect(recompute).toHaveBeenCalledTimes(1);
+  });
+
+  it("без даты ухода — как раньше: сегодня, без пометки", async () => {
+    const { db, calls } = fakeDb(world({ cards: ["c1"] }));
+    const r = await run(db);
+    expect(r.datedToday).toBeUndefined();
+    const journal = calls.find((c) => c.table === "fuel_card_handovers" && c.op === "insert");
+    expect(journal?.body).toMatchObject({ occurred_on: "2026-09-14", note: "Сотрудник в архиве" });
   });
 });

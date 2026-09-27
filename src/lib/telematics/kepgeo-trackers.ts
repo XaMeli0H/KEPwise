@@ -238,3 +238,17 @@ export function cleanPassport(input: { plate?: unknown; name?: unknown; brand?: 
 export function plateHintKey(freePlates: readonly string[]): "kgTrkPlateSuggestHint" | "kgTrkPlateHintNone" {
   return freePlates.length > 0 ? "kgTrkPlateSuggestHint" : "kgTrkPlateHintNone";
 }
+
+/**
+ * Свежий список после удавшейся записи (аудит 27.09, M4): отказ его чтения —
+ * `null` с записью в лог, а не исключение. Запись уже случилась; исключение
+ * показало бы «Ошибка», и человек повторил бы её (второй трекер, второй возврат).
+ */
+export async function listAfterWrite<T>(build: () => Promise<T>): Promise<T | null> {
+  try {
+    return await build();
+  } catch (e) {
+    console.error("[kepgeo trackers] list after write", e);
+    return null;
+  }
+}

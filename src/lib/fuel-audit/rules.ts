@@ -59,6 +59,12 @@ export type RuleTransaction = {
   liters: number;
   product: FuelProduct;
   priceId: string | null;
+  /**
+   * Строку подтвердил счёт (`doc_statement_id`, 168): сумму за неё назвал документ, и
+   * «нет цены» (A10) о ней — ложь (ночной аудит 27.09: A10 выпадал на каждую строку
+   * счёта у фирмы, которая грузит PDF и договорных цен не заводит).
+   */
+  docPriced?: boolean;
 };
 
 export type RuleVehicle = {
@@ -126,7 +132,16 @@ export type RuleContext = {
    * целиком, здесь молчит: её разобрал прогон своей половины.
    */
   lookbackTransactions?: RuleTransaction[];
+  /** Машины локации: по ним идут и построчные правила, и правила периода (P, N, A11, K). */
   vehicles: RuleVehicle[];
+  /**
+   * Машины ДРУГИХ локаций компании, к которым резолвер привязал заправки этой (201):
+   * выписку получает фирма, а машина стоит в депо. Их видят ТОЛЬКО построчные правила
+   * (A2, A7, A8) — бак, статус и акт машины нужны строке, где бы она ни лежала. Правила
+   * периода по ним молчат: расход и пробег машины депо считает прогон депо (одометр там),
+   * иначе одна машина получила бы N и K в двух локациях сразу.
+   */
+  transactionVehicles?: RuleVehicle[];
   /** События статусов по машинам; ключ — `vehicleId`. Пусто — истории нет. */
   statusEvents: Record<string, StatusEvent[]>;
   handovers: RuleHandoverAct[];
@@ -250,7 +265,8 @@ function isoWeekday(date: string): number {
 
 export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
   const out: Finding[] = [];
-  const vehicles = new Map(ctx.vehicles.map((v) => [v.id, v]));
+  // Построчным правилам — и машины депо (201); циклы правил периода идут по `ctx.vehicles`.
+  const vehicles = new Map([...(ctx.transactionVehicles ?? []), ...ctx.vehicles].map((v) => [v.id, v]));
   // Порядок задаём здесь: выборка приходит новыми вверх, а правилам «подряд» и
   // «за день» нужен ход времени.
   const txs = [...ctx.transactions].sort(byMoment);
@@ -440,7 +456,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       }
     }
 
-    if (tx.priceId === null) {
+    if (tx.priceId === null && !tx.docPriced) {
       out.push({
         rule: "A10",
         severity: "info",

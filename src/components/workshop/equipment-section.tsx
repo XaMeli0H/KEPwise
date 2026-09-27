@@ -28,17 +28,22 @@ function StatusBadge({ eq, today, locale }: { eq: EquipmentRow; today: string; l
     return <span className={`${pill} bg-muted text-muted-foreground`}>{t(locale, "wsRetired")}</span>;
   }
   if (eq.uvv_interval_months) {
-    if (!eq.nextCheckOn) {
-      return <span className={`${pill} bg-warning/15 text-warning`}>{t(locale, "wsCheckFirstDue")}</span>;
-    }
-    const days = daysUntil(eq.nextCheckOn, today);
-    if (days < 0) {
+    // Просрочка важнее всего — красным (T4, 27.09: раньше дефект закрывал её собой).
+    // Открытый дефект — жёлтым, пока не записана пройденная проверка (M4, 27.09).
+    if (eq.uvv.kind === "overdue" && eq.nextCheckOn) {
       return (
         <span className={`${pill} bg-danger/15 text-danger`}>
-          {tFormat(locale, "wsOverdueDays", { days: String(-days) })}
+          {tFormat(locale, "wsOverdueDays", { days: String(-daysUntil(eq.nextCheckOn, today)) })}
         </span>
       );
     }
+    if (eq.uvv.kind === "defect_open") {
+      return <span className={`${pill} bg-warning/15 text-warning`}>{t(locale, "wsUvvDefectBadge")}</span>;
+    }
+    if (eq.uvv.kind === "first_due" || !eq.nextCheckOn) {
+      return <span className={`${pill} bg-warning/15 text-warning`}>{t(locale, "wsCheckFirstDue")}</span>;
+    }
+    const days = daysUntil(eq.nextCheckOn, today);
     return (
       <span className={`${pill} ${days <= CHECK_WARN_DAYS ? "bg-warning/15 text-warning" : "bg-success/15 text-success"}`}>
         {tFormat(locale, "wsUntilShort", { date: monthYear(eq.nextCheckOn, locale) })}
@@ -112,10 +117,23 @@ export function EquipmentSection({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{eq.name}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {eq.uvv_interval_months && eq.lastCheck
-                  ? tFormat(locale, "wsUvvPassedOn", { date: formatDate(eq.lastCheck.checked_on, null, locale) })
-                  : eq.description || t(locale, "wsNoUvv")}
+                {/* «Пройден» — только по пройденной проверке: запись с замечаниями
+                    дефект, а не допуск (M4, 27.09). */}
+                {eq.uvv_interval_months && eq.uvv.lastPassedOn
+                  ? tFormat(locale, "wsUvvPassedOn", { date: formatDate(eq.uvv.lastPassedOn, null, locale) })
+                  : eq.uvv_interval_months && eq.uvv.defectOn
+                    ? null
+                    : eq.uvv_interval_months
+                      ? // Интервал задан, проверок ещё нет (F-E1, 27.09): «проверки не
+                        // требуются» рядом с «Нужна первая проверка» противоречило само себе.
+                        t(locale, "wsUvvNoChecksYet")
+                      : eq.description || t(locale, "wsNoUvv")}
               </p>
+              {eq.status === "active" && eq.uvv_interval_months && eq.uvv.defectOn && (
+                <p className="mt-0.5 text-xs font-medium text-warning">
+                  {tFormat(locale, "wsUvvDefectOpen", { date: formatDate(eq.uvv.defectOn, null, locale) })}
+                </p>
+              )}
             </div>
             <StatusBadge eq={eq} today={today} locale={locale} />
           </div>

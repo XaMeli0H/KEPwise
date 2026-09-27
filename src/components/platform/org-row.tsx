@@ -65,6 +65,7 @@ export function OrgRow({
   depots = null,
   depotOf = null,
   requestPending,
+  supportEnabled,
   vehicles,
   members,
   aiUsed,
@@ -95,8 +96,11 @@ export function OrgRow({
   depots?: React.ReactNode[] | null;
   /** Депо (127): имя компании, под которой оно висит; null — сама компания. */
   depotOf?: string | null;
-  /** Висит pending-запрос на наблюдение для этой организации. */
+  /** Висит pending-запрос на наблюдение у КОМПАНИИ этой строки (любая её организация). */
   requestPending: boolean;
+  /** Согласие на доступ провайдера у КОМПАНИИ (флаг головной организации, 127/128) —
+   *  у строки локации её собственный флаг не значит ничего. */
+  supportEnabled: boolean;
   vehicles: number;
   members: number;
   aiUsed: number;
@@ -168,7 +172,7 @@ export function OrgRow({
   const [requested, setRequested] = useState(false);
   const entry = supportEntryState({
     isOwnOrg,
-    supportEnabled: org.support_access_enabled,
+    supportEnabled,
     requestPending: requestPending || requested,
   });
 

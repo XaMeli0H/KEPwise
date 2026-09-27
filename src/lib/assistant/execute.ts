@@ -11,11 +11,14 @@ import {
   EMPTY_MONTH_END,
   type OdometerPointRow,
 } from "@/lib/fuel/query";
-import { DEFAULT_TIMEZONE } from "@/lib/i18n/datetime";
+import { DEFAULT_TIMEZONE, todayIn } from "@/lib/i18n/datetime";
+import { isElectric } from "@/lib/fuel/units";
+import { shiftMonth } from "@/lib/fuel-audit/odometer-journal";
+import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { complaintsBreakdown, fuelTrend } from "./aggregates";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
-import { getReminders } from "@/lib/reminders/query";
+import { routedReminders, type ReminderViewer } from "@/lib/reminders/personal";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import {
   getMaHeadcount,
@@ -175,6 +178,11 @@ export interface ReadToolContext {
   userId: string;
   /** Язык собеседника: лента напоминаний отдаётся модели уже на нём. */
   locale?: Locale;
+  /**
+   * Сессия собеседника — для list_reminders: лента у каждого своя (по
+   * ответственным и правам), та же, что в колокольчике, а не вся фирма.
+   */
+  viewer?: ReminderViewer;
 }
 
 /** Ответ длиннее этого модели не нужен — она всё равно не сможет им распорядиться. */
@@ -304,7 +312,9 @@ export async function executeReadTool(
         };
       }
       case "list_inspections": {
-        const rows = await getInspectionOverview(orgId);
+        // Пояс фирмы: без него «сегодня» обхода — UTC, и с полуночи до двух по
+        // Берлину ассистент расходился со списком обходов на день.
+        const rows = await getInspectionOverview(orgId, ctx?.viewer?.organization?.timezone ?? null);
         return {
           ok: true,
           json: rows.slice(0, MAX_ROWS).map((r) => ({
@@ -321,11 +331,16 @@ export async function executeReadTool(
         const rows = await getFuelOverview(orgId);
         return {
           ok: true,
+          // Единица — рода энергии машины (ночной аудит 27.09): без неё модель называла
+          // «850 л, 22 л/100 км» у электромашины, где это кВт·ч.
           json: rows.slice(0, MAX_ROWS).map((f) => ({
             fleet: f.fleetNumber,
+            fuelType: f.fuelType,
+            unit: isElectric(f.fuelType) ? "kWh" : "l",
             month: f.latest?.periodMonth ?? null,
             liters: f.latest?.liters ?? null,
             lPer100: f.latest?.lPer100 ?? null,
+            per100Unit: isElectric(f.fuelType) ? "kWh/100km" : "l/100km",
             anomaly: f.latest?.anomaly ?? false,
           })),
         };
@@ -333,10 +348,11 @@ export async function executeReadTool(
       case "fuel_trends": {
         const months = Math.min(Math.max(Number(input.months) || 6, 1), 12);
         // +1 месяц назад: первый месяц окна — baseline для км/л·100км
-        const since = new Date();
-        since.setUTCDate(1);
-        since.setUTCMonth(since.getUTCMonth() - months);
-        const sinceIso = since.toISOString().slice(0, 10);
+        // Окно — по календарю фирмы, а не UTC (ночной аудит 27.09): в первую ночь месяца
+        // по Берлину UTC ещё в прошлом месяце, и окно съезжало на месяц.
+        const tzWindow = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
+        const sinceMonth = shiftMonth(todayIn(tzWindow).slice(0, 7), -months);
+        const sinceIso = `${sinceMonth}-01`;
 
         let vehicleFilter: string | null = null;
         if (typeof input.vehicle === "string" && input.vehicle.trim()) {
@@ -345,8 +361,7 @@ export async function executeReadTool(
           vehicleFilter = v.id;
         }
         // Точки журнала — на месяц раньше окна: километрам первого месяца нужна база.
-        const pointsSince = new Date(since);
-        pointsSince.setUTCMonth(pointsSince.getUTCMonth() - 1);
+        const pointsSince = new Date(localToUtcIso(`${shiftMonth(sinceMonth, -1)}-01T00:00`, tzWindow));
         const [{ data: vehicles }, { data: entries }, orgRow, points] = await Promise.all([
           supabase
             .from("vehicles")
@@ -397,7 +412,7 @@ export async function executeReadTool(
               list,
               monthEnd.get(vid) ?? EMPTY_MONTH_END,
             );
-            return fuelTrend(
+            const trend = fuelTrend(
               v?.fleet_number ?? "?",
               rows
                 .filter((r) => !r.isBaseline) // baseline-месяц не показываем
@@ -408,6 +423,9 @@ export async function executeReadTool(
                   lPer100: r.lPer100,
                 })),
             );
+            // Единица машины — рядом с её рядом чисел: литры и кВт·ч не одно и то же.
+            const electric = isElectric(v?.fuel_type ?? null);
+            return { ...trend, fuelType: v?.fuel_type ?? null, unit: electric ? "kWh" : "l", per100Unit: electric ? "kWh/100km" : "l/100km" };
           })
           .filter((t) => t.months.length > 0)
           .sort(
@@ -613,7 +631,12 @@ export async function executeReadTool(
         };
       }
       case "list_reminders": {
-        const rows = await getReminders(orgId);
+        // Та же лента, что у колокольчика и /reminders: маршрутизация по
+        // ответственным, больничные — только тому, у кого есть на них право,
+        // скрытое крестиком — скрыто. Раньше инструмент отдавал ленту всей
+        // фирмы любому с правом на автопарк (ночной прогон 27.09, M7).
+        if (!ctx?.viewer) return { ok: false, error: "no_session" };
+        const { reminders: rows } = await routedReminders(ctx.viewer);
         // Движок отдаёт подписи частями (ключ словаря, день) — собираем их на
         // языке собеседника, иначе модель пересказывает немецкие строки и даты
         // вида 2026-09-17 человеку, который пишет ей по-русски.
@@ -724,7 +747,6 @@ export async function buildProposal(
     "propose_start_repair",
     "propose_complete_repair",
     "propose_set_task_status",
-    "propose_assign_tour",
     "propose_add_vehicle_document",
   ].includes(name);
   let vehicle: Awaited<ReturnType<typeof resolveVehicle>> = null;
@@ -1161,12 +1183,13 @@ export async function buildProposal(
       const startsOn = day(input.startsOn);
       const endsOn = day(input.endsOn);
       if (!startsOn || (endsOn && endsOn < startsOn)) return { ok: false, error: "invalid_payload" };
-      // Скан Krankenschein обязателен (182), а файл через чат не приложить —
-      // предложение без скана action отвергнет. Отвечаем сразу ссылкой на форму,
-      // даты проверили выше, чтобы ассистент не отправил человека с опечаткой.
+      // Больничный из чата не заводим (решение владельца 26.09): в форме карточки
+      // человек видит записи без скана и сразу прикладывает Krankenschein, если он
+      // есть (с 186 скан необязателен, его можно приложить и позже). Даты
+      // проверили выше, чтобы ассистент не отправил человека с опечаткой.
       return {
         ok: false,
-        error: `sick_certificate_required: Krankmeldung nur in der Mitarbeiterkarte mit Krankenschein-Scan — /employees/${emp.id}?add=sick`,
+        error: `sick_leave_in_form: Krankmeldung in der Mitarbeiterkarte erfassen (Krankenschein optional, später anhängbar) — /employees/${emp.id}?add=sick`,
       };
     }
     case "propose_end_sick_leave": {
@@ -1252,23 +1275,6 @@ export async function buildProposal(
           action: "create_tour",
           fields: [{ label: L("tour"), value: zone ? `${tourNumber} · ${zone}` : tourNumber }],
           payload: { tour_number: tourNumber, zone },
-        },
-      };
-    }
-    case "propose_assign_tour": {
-      // Без tourNumber — снять тур с авто.
-      let tour: Awaited<ReturnType<typeof resolveTour>> = null;
-      const tourRef = str(input.tourNumber);
-      if (tourRef) {
-        tour = await resolveTour(orgId, tourRef);
-        if (!tour) return { ok: false, error: "tour_not_found" };
-      }
-      return {
-        ok: true,
-        proposal: {
-          action: "assign_tour",
-          fields: [...vehicleField, { label: L("tour"), value: tour?.tour_number ?? "—" }],
-          payload: { vehicle_id: vehicle!.id, tour_id: tour?.id ?? null },
         },
       };
     }

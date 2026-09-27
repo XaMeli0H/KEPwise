@@ -10,6 +10,7 @@ import {
   monthNorm,
   monthsNeeded,
   pointsSinceMonth,
+  pointWindows,
   type MonthEndPoint,
 } from "./query";
 
@@ -176,5 +177,30 @@ describe("окно журнала", () => {
     ];
     expect(monthsNeeded(entries, 2).sort()).toEqual(["2026-07", "2026-08", "2026-08"]);
     expect(monthsNeeded(entries, null)).toHaveLength(4);
+  });
+});
+
+describe("pointWindows — окно журнала списка машин (ночной аудит 27.09, перф)", () => {
+  it("машина со старой последней строкой не тянет журнал всего парка — у неё своё узкое окно", () => {
+    const entries = [
+      entry({ id: "a", vehicle_id: "fresh", period_month: "2026-08-01" }),
+      entry({ id: "b", vehicle_id: "fresh", period_month: "2026-09-01" }),
+      entry({ id: "c", vehicle_id: "old", period_month: "2024-03-01" }),
+    ];
+    const w = pointWindows(entries, 2, "2026-06");
+    expect(w.shared).toBe("2026-07");
+    expect(w.separate).toEqual([{ vehicleId: "old", since: "2024-02", until: "2024-04" }]);
+  });
+
+  it("все машины свежие — одно общее окно, отдельных нет", () => {
+    const entries = [
+      entry({ id: "a", vehicle_id: "v1", period_month: "2026-09-01" }),
+      entry({ id: "b", vehicle_id: "v2", period_month: "2026-08-01" }),
+    ];
+    expect(pointWindows(entries, 2, "2026-06")).toEqual({ shared: "2026-07", separate: [] });
+  });
+
+  it("строк нет — нет и запросов", () => {
+    expect(pointWindows([], 2, "2026-06")).toEqual({ shared: null, separate: [] });
   });
 });

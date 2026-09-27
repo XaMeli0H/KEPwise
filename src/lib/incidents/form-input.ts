@@ -47,6 +47,17 @@ export function momentToUtcIso(raw: string, tz: string): string {
   return localToUtcIso(`${day}T${hh}:${mm}`, tz);
 }
 
+/**
+ * Момент в будущем — опечатка, а не факт (M3, 27.09). Запас в десять минут —
+ * на расхождение часов телефона и сервера: «сейчас» с телефона, отстающего на
+ * минуту, не должно отказывать.
+ */
+export const FUTURE_TOLERANCE_MS = 10 * 60_000;
+export function isFutureMoment(utcIso: string, now: Date = new Date()): boolean {
+  const at = Date.parse(utcIso);
+  return Number.isFinite(at) && at > now.getTime() + FUTURE_TOLERANCE_MS;
+}
+
 /** Источник из формы: подсказка приносит его скрытым полем, человек — «manual». */
 export function driverSourceOf(form: FormData): FineDriverSource {
   const raw = String(form.get("driver_source") ?? "").trim();

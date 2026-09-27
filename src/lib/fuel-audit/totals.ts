@@ -6,6 +6,7 @@
 // Деньги и литры суммируются в целых сотых (центы / сотые литра), а не как
 // float с округлением в конце: на длинных списках сумма float дрейфует за
 // пределы округления до цента (проверено тестом на 176×0.07).
+import { isDocPriced, lineNet } from "./line-net";
 import type { FuelInvoice, FuelProduct, FuelTransaction } from "@/types/database";
 
 export type TotalsInput = Pick<
@@ -56,9 +57,10 @@ export function summarize(rows: TotalsInput[]): Totals {
     // Строку подтвердил счёт — деньги берём ИЗ ДОКУМЕНТА: он и есть истина за этот
     // период, а пересчёт по договорным ценам расходится с ним на центы (сумма
     // построчных 11 119,80 против Warenwert 11 119,84). Одно число об одном.
-    const fromDoc = r.doc_statement_id !== null && r.doc_net_amount !== null;
+    // Одно правило «нетто строки» на все экраны — lineNet (line-net.ts).
+    const fromDoc = isDocPriced(r);
     if (fromDoc) docRows += 1;
-    const net = fromDoc ? (r.doc_net_amount ?? 0) : (r.net_amount ?? 0);
+    const net = lineNet(r) ?? 0;
     // `pump_amount_gross` с 168 nullable: у строки счёта цены на колонке нет вовсе.
     // `toHundredths(null)` дал бы NaN и отравил бы всю сумму молча, поэтому «нет
     // значения» — это ноль ЯВНО, а не по случайности приведения типов.

@@ -6,7 +6,7 @@
 // Шаг 2FA не декоративен: с aal1 Supabase отклонит updateUser({password}).
 
 import { useEffect, useState, useTransition } from "react";
-import { establishInviteSession, setInitialPassword } from "@/lib/actions/auth";
+import { establishInviteSession, linkSessionStatus, setInitialPassword } from "@/lib/actions/auth";
 import { createClient } from "@/lib/supabase/client";
 import { TwoFactorChallenge } from "@/components/auth/two-factor";
 import { useI18n } from "@/lib/i18n/context";
@@ -37,9 +37,9 @@ export function ResetPasswordFlow() {
         const res = await establishInviteSession({ accessToken, refreshToken, tokenHash, type });
         ok = res.ok;
       } else {
-        // Страницу перезагрузили после обмена токена — живая сессия тоже годится.
-        const { data } = await supabase.auth.getUser();
-        ok = Boolean(data.user);
+        // Страницу перезагрузили после обмена токена: годится только свежая
+        // сессия из письма — сервер (setInitialPassword) иную всё равно отклонит.
+        ok = (await linkSessionStatus()).ok;
       }
       window.history.replaceState(null, "", window.location.pathname);
       if (!ok) {

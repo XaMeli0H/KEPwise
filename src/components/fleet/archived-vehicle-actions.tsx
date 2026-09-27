@@ -3,7 +3,7 @@
 // Действия над машиной в архиве: вернуть в парк / удалить навсегда.
 // Удаление — только для админа, с двойным предупреждением о необратимости.
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { restoreVehicle, deleteVehiclePermanently } from "@/lib/actions/fleet";
 import { useI18n } from "@/lib/i18n/context";
@@ -14,32 +14,50 @@ export function ArchivedVehicleActions({
   vehicleId,
   plate,
   canDelete,
+  canRestore,
+  afterDeleteHref,
+  returnsWithoutDriver = false,
 }: {
   vehicleId: string;
   plate: string;
   /** Только админ организации может удалять безвозвратно. */
   canDelete: boolean;
+  /** Запись в автопарк при полной подписке: иначе возврат только отказал бы. */
+  canRestore: boolean;
+  /** Куда уйти после удаления: с карточки самой машины — в список (иначе 404). */
+  afterDeleteHref?: string;
+  /** Водителя у машины уже нет: возврат вернёт её без него (F-U2, 27.09). */
+  returnsWithoutDriver?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+
+  if (!canRestore && !canDelete) return null;
 
   return (
-    <div className="flex shrink-0 items-center gap-2">
-      <Button
-        type="button"
-        variant="secondary"
-        disabled={pending}
-        onClick={() =>
-          start(async () => {
-            await restoreVehicle(vehicleId);
-            router.refresh();
-          })
-        }
-      >
-        {t("restoreToFleet")}
-      </Button>
+    <div className="flex shrink-0 flex-col items-end gap-1">
+    <div className="flex items-center gap-2">
+      {canRestore && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              // Отказ показываем словами (M4): раньше необработанный throw ронял экран.
+              const r = await restoreVehicle(vehicleId);
+              if (!r.ok) setError(tError(r.error));
+              else router.refresh();
+            })
+          }
+        >
+          {t("restoreToFleet")}
+        </Button>
+      )}
       {canDelete && (
         <button
           type="button"
@@ -50,7 +68,8 @@ export function ArchivedVehicleActions({
               const r = await deleteVehiclePermanently(vehicleId);
               // Сервер отдаёт причину («у машины подписанные акты — архивируй»);
               // голое «Ошибка» заставляло жать кнопку снова.
-              if (!r.ok) alert(tError(r.error));
+              if (!r.ok) setError(tError(r.error));
+              else if (afterDeleteHref) router.push(afterDeleteHref);
               else router.refresh();
             });
           }}
@@ -58,6 +77,15 @@ export function ArchivedVehicleActions({
         >
           {t("deleteVehicleForever")}
         </button>
+      )}
+    </div>
+      {canRestore && returnsWithoutDriver && (
+        <p className="max-w-64 text-right text-xs text-muted-foreground">{t("restoreVehicleNoDriverHint")}</p>
+      )}
+      {error && (
+        <p role="alert" className="max-w-56 text-right text-xs text-danger">
+          {error}
+        </p>
       )}
       {dialog}
     </div>
