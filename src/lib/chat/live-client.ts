@@ -23,6 +23,7 @@
 // сообщении обновляет сразу (с короткой задержкой, чтобы шквал сообщений не
 // стал шквалом запросов).
 import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
+import { presenceIsActive } from "@/lib/activity/idle";
 
 type Client = SupabaseClient;
 let clientPromise: Promise<Client> | null = null;
@@ -113,11 +114,33 @@ async function open(companyId: string, e: Entry) {
   }
 }
 
-/** Отметка «в сети»: только с ключом и только пока вкладка на экране. */
+// «В сети» — только пока человек что-то делает (27.09, то же правило, что у
+// статистики, `activity/idle.ts`): окно на заднем плане компьютера браузер
+// считает видимым, и человек висел «в сети» часами. Ввод возвращает отметку
+// сразу, простой дольше окна снимает её (проверка раз в минуту).
+let lastInputAt = typeof Date !== "undefined" ? Date.now() : 0;
+let idleBound = false;
+function bindIdle() {
+  if (idleBound || typeof document === "undefined") return;
+  idleBound = true;
+  const onInput = () => {
+    const wasIdle = !presenceIsActive(lastInputAt, Date.now());
+    lastInputAt = Date.now();
+    if (wasIdle) for (const e of entries.values()) void syncTrack(e);
+  };
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "scroll"]) {
+    document.addEventListener(ev, onInput, { capture: true, passive: true });
+  }
+  setInterval(() => {
+    for (const e of entries.values()) void syncTrack(e);
+  }, 60_000);
+}
+
+/** Отметка «в сети»: только с ключом, пока вкладка на экране и человек не простаивает. */
 async function syncTrack(e: Entry) {
   const ch = e.channel;
   if (!ch || !e.presenceKey || !e.connected) return;
-  const visible = document.visibilityState === "visible";
+  const visible = document.visibilityState === "visible" && presenceIsActive(lastInputAt, Date.now());
   try {
     if (visible && !e.tracked) {
       e.tracked = true;
@@ -147,6 +170,7 @@ async function close(e: Entry) {
 
 function onVisibility() {
   for (const [companyId, e] of entries) {
+    if (document.visibilityState === "visible") lastInputAt = Date.now();
     void syncTrack(e);
     if (document.visibilityState === "hidden") {
       if (!e.hideTimer) e.hideTimer = setTimeout(() => void close(e), HIDDEN_CLOSE_MS);
@@ -195,6 +219,7 @@ export function subscribeChat(
     entry.status.add(onStatus);
     onStatus(entry.connected);
   }
+  bindIdle();
   if (!visibilityBound && typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisibility);
     visibilityBound = true;
