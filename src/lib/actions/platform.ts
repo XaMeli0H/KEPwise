@@ -815,9 +815,21 @@ export async function setAiFeatureModel(feature: AiFeature, model: string | null
 
 // Ручная генерация еженедельного отчёта по всем фирмам — только платформенный
 // админ. Тот же генератор, что у cron (/api/platform/weekly-report).
-export async function generatePlatformReport(): Promise<{ ok: boolean }> {
+// Результатом, а не исключением: в прод-сборке Next стирает текст ошибки, и
+// кнопка молча ничего не делала (27.09, «тыкаю — ответа нету»). Причину видит
+// только платформенный админ, поэтому короткий текст сбоя отдаём как есть.
+export async function generatePlatformReport(): Promise<
+  { ok: true } | { ok: false; code: "platformReportsNoKey" | "platformReportsFailed"; detail?: string }
+> {
   await requirePlatform();
-  await generateWeeklyReport();
+  try {
+    await generateWeeklyReport();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("[platform] weekly report failed:", message);
+    if (message.includes("ANTHROPIC_API_KEY")) return { ok: false, code: "platformReportsNoKey" };
+    return { ok: false, code: "platformReportsFailed", detail: message.slice(0, 200) };
+  }
   revalidatePath("/platform");
   return { ok: true };
 }

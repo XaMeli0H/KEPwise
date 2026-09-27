@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    platformReportsFailed: "Bericht konnte nicht erstellt werden.",
+    platformReportsNoKey: "Kein Anthropic-Schlüssel der Plattform: unter „Integrationen (API-Schlüssel)“ eintragen.",
+    platformReportsDone: "Bericht ist fertig — er steht unten.",
+    platformReportsWorking: "Wird erstellt … bis zu einer Minute",
     loadFewHint: "Unter {min} Messungen ist p95 nur der schlechteste Einzelwert — darum grau und ohne Farbe.",
     loadFewSummary: "Wenige Messungen — {n} Seiten",
     statsAccPeriod: "{time} in {days} Tagen",
@@ -4152,6 +4156,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    platformReportsFailed: "Отчёт не получился.",
+    platformReportsNoKey: "Нет ключа Anthropic платформы: впиши его в «Интеграции (ключи API)» выше.",
+    platformReportsDone: "Отчёт готов — он ниже в списке.",
+    platformReportsWorking: "Готовлю отчёт… до минуты",
     loadFewHint: "Меньше {min} замеров — p95 это просто худший из них, поэтому цифра серая и не красится.",
     loadFewSummary: "Мало замеров — страниц: {n}",
     statsAccPeriod: "{time} за {days} дн.",
@@ -8298,6 +8306,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    platformReportsFailed: "Raportul nu a putut fi generat.",
+    platformReportsNoKey: "Nu există cheia Anthropic a platformei: introdu-o la „Integrări (chei API)”.",
+    platformReportsDone: "Raportul e gata — e mai jos în listă.",
+    platformReportsWorking: "Se generează… până la un minut",
     loadFewHint: "Sub {min} măsurători, p95 e doar cea mai slabă valoare — de aceea e gri, fără culoare.",
     loadFewSummary: "Puține măsurători — {n} pagini",
     statsAccPeriod: "{time} în {days} zile",
@@ -12444,6 +12456,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    platformReportsFailed: "Could not generate the report.",
+    platformReportsNoKey: "No platform Anthropic key: add it under “Integrations (API keys)”.",
+    platformReportsDone: "Report is ready — see the list below.",
+    platformReportsWorking: "Generating… up to a minute",
     loadFewHint: "Below {min} samples, p95 is just the worst single value — so it stays grey, uncoloured.",
     loadFewSummary: "Few samples — {n} pages",
     statsAccPeriod: "{time} in {days} days",
@@ -16590,6 +16606,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    platformReportsFailed: "Rapor oluşturulamadı.",
+    platformReportsNoKey: "Platformun Anthropic anahtarı yok: „Entegrasyonlar (API anahtarları)“ bölümüne ekle.",
+    platformReportsDone: "Rapor hazır — aşağıdaki listede.",
+    platformReportsWorking: "Hazırlanıyor… bir dakikaya kadar",
     loadFewHint: "{min} ölçümün altında p95 yalnızca en kötü tek değerdir — bu yüzden gri ve renksiz.",
     loadFewSummary: "Az ölçüm — {n} sayfa",
     statsAccPeriod: "{days} günde {time}",
@@ -20736,6 +20756,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    platformReportsFailed: "Nie udało się wygenerować raportu.",
+    platformReportsNoKey: "Brak klucza Anthropic platformy: dodaj go w „Integracje (klucze API)”.",
+    platformReportsDone: "Raport gotowy — jest niżej na liście.",
+    platformReportsWorking: "Generuję… do minuty",
     loadFewHint: "Poniżej {min} pomiarów p95 to po prostu najgorszy pojedynczy wynik — dlatego jest szary, bez koloru.",
     loadFewSummary: "Mało pomiarów — stron: {n}",
     statsAccPeriod: "{time} w {days} dni",
