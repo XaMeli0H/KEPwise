@@ -10,33 +10,37 @@
 //    на кадр; высота в раскладке меняется один раз — после отпускания;
 //  - React во время жеста не перерисовывается: высота живёт в ref, в
 //    состояние попадает только итог (для aria, кнопок и карты);
-//  - «доезд» после отпускания — CSS-переход того же `transform`, длительность
-//    под скорость пальца (`settleDuration`); при `prefers-reduced-motion` —
-//    без перехода и без инерции;
+//  - «доезд» после отпускания — пружина (`springAt`) тем же `transform` раз
+//    в кадр: стартует в том же кадре, с той же точки и той же скоростью, где
+//    палец отпустил шторку. Не CSS-переход: его часы на iPhone идут с момента
+//    записи стиля, а слой доезжает до экрана через 2–3 кадра — и первый
+//    видимый кадр доезда был прыжком (запись экрана владельца 27.09).
+//    Высота в раскладке и `transform` меняются одной записью в последнем
+//    кадре доезда, состояние React — после, фоновым переходом (`startTransition`):
+//    перерисовка экрана не занимает кадр. При `prefers-reduced-motion` — сразу;
 //  - карточки внутри шторки — без своего стекла (globals.css, `.app-sheet
 //    .bg-card`): три-четыре десятка слоёв с размытием на iPhone и были
 //    «рывками», хотя главный поток простаивал.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   clampHeight,
   DRAG_SLOP_PX,
   isCollapsed,
   parseStoredFraction,
+  FRAME_MS,
   releaseHeight,
+  releaseVelocity,
   rubberband,
-  settleDuration,
   sheetBounds,
+  springAt,
+  springSettled,
   stepHeight,
   toggleHeight,
-  velocityFrom,
   decideListGesture,
   heightPercent,
   type DragSample,
   type SheetBounds,
 } from "./sheet-drag";
-
-const SETTLE_MS = 260;
-const SETTLE_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 export interface SheetDragOptions {
   /** Область, в которой живёт шторка (её высота — 100 %). */
@@ -130,13 +134,16 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
   const gesture = useRef<Gesture | null>(null);
   const raf = useRef(0);
   const liveH = useRef(0);
-  const settling = useRef<{ timer: number; done: () => void } | null>(null);
+  /** Доезд: откуда, куда, с какой скорости; t0 — время первого кадра. */
+  const settling = useRef<{ from: number; target: number; v0: number; t0: number | null; v: number; frame: number } | null>(null);
   const suppressClick = useRef(false);
 
   const commit = useCallback(
     (h: number) => {
       heightRef.current = h;
-      setHeight(h);
+      // Перерисовка экрана (список, карта, aria) — фоном: шторка уже стоит,
+      // а длинная задача React не должна занимать кадр.
+      startTransition(() => setHeight(h));
       const b = boundsRef.current;
       if (b && !isCollapsed(h, b)) lastOpenRef.current = h;
       if (areaRef2.current > 0) {
@@ -208,6 +215,12 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
     el.style.transform = `translate3d(0, ${b.max - from}px, 0)`;
   }, [sheetRef]);
 
+  const stopSettle = useCallback(() => {
+    const a = settling.current;
+    if (a) cancelAnimationFrame(a.frame);
+    settling.current = null;
+  }, []);
+
   const finish = useCallback(
     (target: number) => {
       const el = sheetRef.current;
@@ -215,59 +228,65 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
         cancelAnimationFrame(raf.current);
         raf.current = 0;
       }
-      settling.current = null;
+      stopSettle();
+      liveH.current = target;
       if (el) {
-        el.style.transition = "";
-        el.style.transform = "";
-        el.style.willChange = "";
+        // Одной записью: высота в раскладке и сдвиг — тот же кадр, без скачка.
         el.style.height = `${target}px`;
+        el.style.transform = "";
+        el.style.transition = "";
+        el.style.willChange = "";
       }
       commit(target);
     },
-    [sheetRef, commit],
+    [sheetRef, commit, stopSettle],
   );
 
   const settle = useCallback(
-    (target: number, velocity?: number) => {
+    (target: number, velocity = 0) => {
       const el = sheetRef.current;
       const b = boundsRef.current;
       if (!el || !b) return;
-      if (settling.current) {
-        window.clearTimeout(settling.current.timer);
-        settling.current = null;
-      }
+      stopSettle();
       if (raf.current) {
         cancelAnimationFrame(raf.current);
         raf.current = 0;
       }
-      if (prefersReducedMotion() || Math.abs(target - liveH.current) < 1) {
+      const from = liveH.current;
+      const v0 = Number.isFinite(velocity) ? velocity : 0;
+      if (prefersReducedMotion() || springSettled(from - target, v0)) {
         finish(target);
         return;
       }
-      // После жеста — длительность под скорость пальца (стык без рывка);
-      // клавиатура и нажатие на ручку — ровный доезд.
-      const ms = velocity === undefined ? SETTLE_MS : settleDuration(target - liveH.current, velocity);
-      el.style.transition = `transform ${ms}ms ${SETTLE_EASE}`;
-      el.style.transform = `translate3d(0, ${b.max - target}px, 0)`;
-      liveH.current = target;
-      const done = () => finish(target);
-      const onEnd = (e: TransitionEvent) => {
-        if (e.target !== el || e.propertyName !== "transform") return;
-        el.removeEventListener("transitionend", onEnd);
-        if (settling.current?.done === done) {
-          window.clearTimeout(settling.current.timer);
-          done();
+      // Последнее положение пальца — сразу (его кадр мог ещё не нарисоваться).
+      el.style.transition = "none";
+      el.style.transform = `translate3d(0, ${Math.round((b.max - from) * 10) / 10}px, 0)`;
+      const lowest = Math.min(b.min, from);
+      const releasedAt = performance.now();
+      const a = { from, target, v0, t0: null as number | null, v: v0, frame: 0 };
+      const step = (now: number) => {
+        if (settling.current !== a) return;
+        const bb = boundsRef.current ?? b;
+        // Первый кадр — уже шаг вперёд (не «замёрзший» кадр), но не больше
+        // одного кадра пути, даже если кадр пришёл поздно (не прыжок); 8 мс —
+        // кадр экрана 120 Гц.
+        if (a.t0 === null) a.t0 = now - Math.min(FRAME_MS, Math.max(8, now - releasedAt));
+        const { x, v } = springAt(a.from - a.target, a.v0, now - a.t0);
+        a.v = v;
+        const h = Math.min(bb.max, Math.max(lowest, a.target + x));
+        const atEdge = (a.target >= bb.max && h >= bb.max) || (a.target <= bb.min && h <= bb.min && a.from >= bb.min);
+        if (springSettled(x, v) || atEdge) {
+          finish(a.target);
+          return;
         }
+        liveH.current = h;
+        el.style.transform = `translate3d(0, ${Math.round((bb.max - h) * 10) / 10}px, 0)`;
+        a.frame = requestAnimationFrame(step);
       };
-      el.addEventListener("transitionend", onEnd);
-      // Страховка: transitionend не приходит, если вкладку свернули.
-      const timer = window.setTimeout(() => {
-        el.removeEventListener("transitionend", onEnd);
-        if (settling.current?.done === done) done();
-      }, ms + 80);
-      settling.current = { timer, done };
+      a.frame = requestAnimationFrame(step);
+      settling.current = a;
     },
-    [sheetRef, finish],
+    [sheetRef, finish, stopSettle],
   );
 
   const animateTo = useCallback(
@@ -276,18 +295,18 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       const b = boundsRef.current;
       if (!el || !b || gesture.current?.active) return;
       const target = clampHeight(px, b);
-      if (heightRef.current !== null && Math.abs(target - heightRef.current) < 1 && !settling.current) return;
+      const running = settling.current;
+      if (!running && heightRef.current !== null && Math.abs(target - heightRef.current) < 1) return;
       if (prefersReducedMotion()) {
         finish(target);
         return;
       }
-      if (!settling.current) {
+      // Уже едет — перенацелить с текущей точки и скорости; иначе поднять.
+      if (running) settle(target, running.v);
+      else {
         lift();
-        // Одно чтение раскладки на дискретное действие (не на кадр): без него
-        // браузер склеит «откуда» и «куда», и перехода не будет.
-        void el.offsetHeight;
+        settle(target, 0);
       }
-      settle(target);
     },
     [sheetRef, lift, settle, finish],
   );
@@ -304,11 +323,8 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
     const g = gesture.current;
     if (!g) return;
     if (settling.current) {
-      // Схватили во время доезда — берём с той высоты, куда он ехал.
-      window.clearTimeout(settling.current.timer);
-      settling.current = null;
-      const el = sheetRef.current;
-      if (el) el.style.transition = "none";
+      // Схватили во время доезда — с той точки, где шторка сейчас на экране.
+      stopSettle();
       g.startH = liveH.current;
     } else {
       lift();
@@ -316,7 +332,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
     }
     g.active = true;
     suppressClick.current = true;
-  }, [lift, sheetRef]);
+  }, [lift, stopSettle]);
 
   const move = useCallback(
     (dy: number, t: number) => {
@@ -337,10 +353,9 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       gesture.current = null;
       const b = boundsRef.current;
       if (!g?.active || !b) return;
-      // Палец замер перед отпусканием — событий движения нет, поэтому момент
-      // отпускания добавляем замером: пауза даёт ноль, а не последний рывок.
-      if (at !== undefined) g.samples.push({ t: at, h: liveH.current });
-      const v = cancelled ? 0 : velocityFrom(g.samples);
+      // Палец замер перед отпусканием — событий движения нет: пауза дольше
+      // RELEASE_STALE_MS даёт ноль, а не последний рывок.
+      const v = cancelled ? 0 : releaseVelocity(g.samples, at ?? Number.NaN);
       settle(releaseHeight(liveH.current, v, b, { reducedMotion: prefersReducedMotion() }), v);
     },
     [settle],
@@ -489,7 +504,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
     () => () => {
       detachWindow.current?.();
       if (raf.current) cancelAnimationFrame(raf.current);
-      if (settling.current) window.clearTimeout(settling.current.timer);
+      if (settling.current) cancelAnimationFrame(settling.current.frame);
     },
     [],
   );

@@ -143,26 +143,47 @@ export function decideListGesture(input: { dy: number; scrollTop: number; scroll
   return "scroll";
 }
 
-/** Доезд после отпускания: не короче и не длиннее этого (мс). */
-export const SETTLE_MIN_MS = 180;
-export const SETTLE_MAX_MS = 360;
 /**
- * Наклон кривой доезда в начале: у `cubic-bezier(0.2, 0.8, 0.2, 1)` он
- * 0.8 / 0.2 = 4 — первые кадры идут вчетверо быстрее средней скорости.
+ * Палец замер дольше этого перед отпусканием — скорости нет: шторка остаётся,
+ * где её отпустили, а не «вспоминает» движение до паузы (iPhone 27.09: после
+ * паузы шторка вдруг прыгала на 40–50 px).
  */
-export const SETTLE_EASE_SLOPE = 4;
+export const RELEASE_STALE_MS = 50;
+
+/** Скорость в момент отпускания `at` (px/мс, «+» — шторка растёт). */
+export function releaseVelocity(samples: readonly DragSample[], at: number, staleMs = RELEASE_STALE_MS): number {
+  if (samples.length < 2) return 0;
+  const last = samples[samples.length - 1];
+  if (Number.isFinite(at) && at - last.t > staleMs) return 0;
+  return velocityFrom(samples);
+}
 
 /**
- * Длительность доезда так, чтобы шторка в первый кадр после отпускания ехала
- * со скоростью пальца: иначе на стыке жеста и анимации виден «рывок» —
- * шторка то дёргается вперёд, то притормаживает. Скорость в px/мс; без
- * скорости (отпустили на месте, клавиатура, нажатие) — самый долгий доезд.
+ * Жёсткость пружины доезда (1/мс). Критическое затухание: без колебаний,
+ * 95 % пути — за ~215 мс, до полпикселя с 300 px — за ~400 мс.
  */
-export function settleDuration(distancePx: number, velocity: number): number {
-  const d = Math.abs(distancePx);
-  const v = Number.isFinite(velocity) ? Math.abs(velocity) : 0;
-  if (d < 1) return 0;
-  if (v < 0.05) return SETTLE_MAX_MS;
-  const ms = (SETTLE_EASE_SLOPE * d) / v;
-  return Math.round(Math.min(SETTLE_MAX_MS, Math.max(SETTLE_MIN_MS, ms)));
+export const SPRING_OMEGA = 0.022;
+/** Кадр по умолчанию (мс): первый шаг доезда — сразу, а не «пустой» кадр. */
+export const FRAME_MS = 1000 / 60;
+
+/**
+ * Доезд — пружина с критическим затуханием, а не CSS-переход: она стартует с
+ * той точки и с той скоростью, где палец отпустил шторку, и время у неё идёт
+ * от первого нарисованного кадра. CSS-переход на iPhone стартует по часам
+ * главного потока: пока слой доезжает до экрана (2–3 кадра), время уже идёт,
+ * и первый видимый кадр — рывок (разбор записи экрана владельца 27.09).
+ *
+ * `x0` — отклонение от цели (высота − цель), `v0` — скорость (px/мс),
+ * `t` — мс с начала. Возвращает отклонение и скорость в момент `t`.
+ */
+export function springAt(x0: number, v0: number, t: number, omega = SPRING_OMEGA): { x: number; v: number } {
+  const time = Math.max(0, t);
+  const b = v0 + omega * x0;
+  const e = Math.exp(-omega * time);
+  return { x: (x0 + b * time) * e, v: (b - omega * (x0 + b * time)) * e };
+}
+
+/** Доехала: ближе полупикселя и почти без скорости. */
+export function springSettled(x: number, v: number): boolean {
+  return Math.abs(x) < 0.5 && Math.abs(v) < 0.02;
 }

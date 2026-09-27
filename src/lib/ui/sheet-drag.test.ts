@@ -10,11 +10,11 @@ import {
   OVERDRAG_PX,
   parseStoredFraction,
   releaseHeight,
+  releaseVelocity,
+  RELEASE_STALE_MS,
+  springAt,
+  springSettled,
   rubberband,
-  SETTLE_EASE_SLOPE,
-  SETTLE_MAX_MS,
-  SETTLE_MIN_MS,
-  settleDuration,
   sheetBounds,
   snapNearEdges,
   stepHeight,
@@ -182,27 +182,43 @@ describe("жест в списке", () => {
 });
 
 describe("доезд после отпускания", () => {
-  it("первый кадр доезда идёт со скоростью пальца", () => {
-    // 200 px при 2 px/мс: наклон кривой 4 → 4 * 200 / 2 = 400 → упор в максимум;
-    // 60 px при 1.5 px/мс → 160 → не короче минимума; 120 px при 2 px/мс → 240.
-    const ms = settleDuration(120, 2);
-    expect(ms).toBe(240);
-    expect((SETTLE_EASE_SLOPE * 120) / ms).toBeCloseTo(2);
+  it("стартует с точки и скорости пальца — без прыжка", () => {
+    const start = springAt(-200, 1.5, 0);
+    expect(start.x).toBe(-200);
+    expect(start.v).toBeCloseTo(1.5);
+    // Первый кадр (16 мс) — сдвиг примерно на скорость пальца × кадр, не больше.
+    const first = springAt(-200, 1.5, 16);
+    expect(first.x - start.x).toBeGreaterThan(0);
+    expect(first.x - start.x).toBeLessThan(1.5 * 16 * 1.2);
   });
 
-  it("быстрее палец — короче доезд, но в разумных рамках", () => {
-    expect(settleDuration(200, 4)).toBeLessThan(settleDuration(200, 3));
-    expect(settleDuration(60, 1.5)).toBe(SETTLE_MIN_MS);
-    expect(settleDuration(600, 0.5)).toBe(SETTLE_MAX_MS);
+  it("доезжает без перелёта цели и успокаивается", () => {
+    let prev = -300;
+    for (let t = 0; t <= 600; t += 16) {
+      const { x } = springAt(-300, 1.2, t);
+      expect(x).toBeLessThanOrEqual(0.0001);
+      expect(x).toBeGreaterThanOrEqual(prev - 0.0001);
+      prev = x;
+    }
+    const end = springAt(-300, 1.2, 600);
+    expect(springSettled(end.x, end.v)).toBe(true);
+    expect(springSettled(-3, 0)).toBe(false);
+    expect(springSettled(0.2, 0.5)).toBe(false);
   });
 
-  it("направление скорости не важно, без скорости — самый мягкий доезд", () => {
-    expect(settleDuration(-120, -2)).toBe(settleDuration(120, 2));
-    expect(settleDuration(120, 0)).toBe(SETTLE_MAX_MS);
-    expect(settleDuration(120, Number.NaN)).toBe(SETTLE_MAX_MS);
+  it("с места (клавиатура, нажатие) — тоже плавно, 95 % пути за четверть секунды", () => {
+    expect(Math.abs(springAt(100, 0, 250).x)).toBeLessThan(5);
+    expect(Math.abs(springAt(100, 0, 16).x)).toBeGreaterThan(95);
   });
 
-  it("ехать некуда — без анимации", () => {
-    expect(settleDuration(0.4, 3)).toBe(0);
+  it("пауза пальца перед отпусканием — скорости нет", () => {
+    const samples = [
+      { t: 0, h: 300 },
+      { t: 16, h: 330 },
+      { t: 32, h: 360 },
+    ];
+    expect(releaseVelocity(samples, 40)).toBeCloseTo(60 / 32);
+    expect(releaseVelocity(samples, 32 + RELEASE_STALE_MS + 1)).toBe(0);
+    expect(releaseVelocity([{ t: 0, h: 1 }], 5)).toBe(0);
   });
 });
