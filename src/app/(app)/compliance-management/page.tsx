@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { BRIEFING_GROUPS, BRIEFING_GROUP_TITLE_KEY } from "@/lib/briefings/groups";
 import { HubLink } from "@/components/ui/hub-link";
@@ -14,7 +13,9 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 // «Einarbeitung» и «Jährliche Unterweisung», в виде строк хаба (как «Werkstatt»):
 // значок, название, подпись, стрелка. Цифры — уже внутри группы («туда заходим и
 // видим инфу»), поэтому страница не читает охват и открывается сразу. Обзор (карта
-// охвата и журнал ведомостей) и «Свой инструктаж» — маленькими ссылками ниже.
+// охвата и журнал ведомостей) открывается со страницы группы; ссылки «Все ведомости»
+// и «Свой инструктаж» с первого экрана владелец убрал 28.09 — «Свой инструктаж»
+// остался на самом обзоре.
 //
 // Плитку «Защита данных» («в разработке») владелец убрал 22.09: инструктаж по
 // защите данных уже лежит в библиотеке шаблонов. Страница открыта любому
@@ -24,7 +25,6 @@ export default async function ComplianceManagementPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const canBriefings = isAdmin(session) || hasModuleAccess(session, "compliance");
-  const canEdit = canEditModule(session, "compliance");
 
   const rows: { group: "einarbeitung" | "jaehrlich"; icon: AppIconName; hintKey: string }[] = [
     { group: "einarbeitung", icon: "user", hintKey: "briefingGroupEinarbeitungHint" },
@@ -58,26 +58,7 @@ export default async function ComplianceManagementPage() {
         );
       })}
 
-      {canBriefings ? (
-        <div className="flex flex-col items-start gap-1">
-          <Link
-            href="/compliance-management/briefings"
-            className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline"
-          >
-            {t(locale, "briefingOverviewLink")}
-          </Link>
-          {canEdit && (
-            <Link
-              href="/compliance-management/briefings/new"
-              className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline"
-            >
-              {t(locale, "briefingCustomLink")}
-            </Link>
-          )}
-        </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">{t(locale, "briefingsNeedRight")}</p>
-      )}
+      {!canBriefings && <p className="text-xs text-muted-foreground">{t(locale, "briefingsNeedRight")}</p>}
     </div>
   );
 }
