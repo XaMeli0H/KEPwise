@@ -160,7 +160,7 @@ function BriefingRow({ row, locale }: { row: BriefingListRow; locale: Locale }) 
       <div className="min-w-0">
         <p className="truncate font-medium">{row.title}</p>
         <p className="text-xs text-muted-foreground">
-          {t(locale, CATEGORY_KEY[row.category])} · <span className="tabular-nums">{row.briefing_date}</span>
+          {t(locale, CATEGORY_KEY[row.category])} · <span className="tabular-nums">{formatDate(row.briefing_date, DAY_TZ, locale)}</span>
           {row.job_roles.length > 0 ? ` · ${rolesLine(row.job_roles, locale)}` : ""}
         </p>
         <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
