@@ -9,6 +9,7 @@
 // на десять лет не должен молча терять строку, за которую кто-то расписывался.
 // Черновики — нет (решение владельца 28.09): инструктаж не закончен, в отчёте ему не
 // место; когда ведомость закроют, строка появится сама.
+import { briefingTitleKey } from "@/lib/briefings/title-i18n";
 import { BRIEFING_CATEGORY_KEY, BRIEFING_PARTICIPANT_STATUS_KEY, BRIEFING_STATUS_KEY } from "@/lib/briefings/labels";
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
@@ -20,6 +21,16 @@ export function briefingsInPeriod(data: EmployeeDossierData, params: EmployeeDos
   return data.briefings
     .filter((b) => b.briefing_status !== "draft" && eventInPeriod(b.briefing_date, params.period))
     .sort((a, b) => a.briefing_date.localeCompare(b.briefing_date) || a.title.localeCompare(b.title));
+}
+
+/**
+ * Название на языке досье (28.09): стандартное название темы — переводом по
+ * словарю, своё — как было, с темой в скобках.
+ */
+export function briefingTitleText(ctx: BuildContext, b: BriefingRow): string {
+  const key = briefingTitleKey(b.title);
+  if (key) return ctx.tr(key);
+  return b.title ? `${b.title} (${ctx.tr(BRIEFING_CATEGORY_KEY[b.category])})` : ctx.tr(BRIEFING_CATEGORY_KEY[b.category]);
 }
 
 /** Состояние строки: у закрытой ведомости — состояние участника, иначе — самой ведомости. */
@@ -43,7 +54,7 @@ export function buildBriefings(data: EmployeeDossierData, params: EmployeeDossie
       ctx.date(b.briefing_date),
       // Название фирмы — то, что стояло в подписанном документе; тема в скобках,
       // чтобы строку можно было сопоставить с обязательным циклом.
-      b.title ? `${b.title} (${ctx.tr(BRIEFING_CATEGORY_KEY[b.category])})` : ctx.tr(BRIEFING_CATEGORY_KEY[b.category]),
+      briefingTitleText(ctx, b),
       briefingStateText(ctx, b),
       ctx.date(b.signed_at),
     ]),

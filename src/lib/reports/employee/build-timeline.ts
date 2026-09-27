@@ -16,7 +16,7 @@ import { eventInPeriod } from "@/lib/reports/period";
 import { kmText } from "@/lib/reports/vehicle/context";
 import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
 import { absencesOf } from "./build-absences";
-import { briefingStateText } from "./build-briefings";
+import { briefingStateText, briefingTitleText } from "./build-briefings";
 import { docTypeText } from "./build-documents";
 import { ABSENCE_KIND_KEY, CARD_ACTION_KEY } from "./labels";
 import type { EmployeeDossierData } from "./data";
@@ -133,7 +133,7 @@ export function buildTimeline(data: EmployeeDossierData, params: EmployeeDossier
     if (b.briefing_status === "draft") continue;
     add(b.briefing_date, () => ({
       kindLabel: ctx.tr("rptEvBriefing"),
-      text: join(b.title || ctx.tr(BRIEFING_CATEGORY_KEY[b.category]), briefingStateText(ctx, b)),
+      text: join(briefingTitleText(ctx, b), briefingStateText(ctx, b)),
     }));
   }
 

@@ -7,6 +7,7 @@
 // Кнопки групп видны и праву «просмотр»: внутри групп есть «Скачать».
 // Библиотека отдельной ссылкой ушла — всё, что она давала, теперь в группах
 // (маршрут /library отвечает редиректом).
+import { localizedBriefingTitle } from "@/lib/briefings/title-i18n";
 import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -158,7 +159,7 @@ function BriefingRow({ row, locale }: { row: BriefingListRow; locale: Locale }) 
       className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
     >
       <div className="min-w-0">
-        <p className="truncate font-medium">{row.title}</p>
+        <p className="truncate font-medium">{localizedBriefingTitle(row.title, locale)}</p>
         <p className="text-xs text-muted-foreground">
           {t(locale, CATEGORY_KEY[row.category])} · <span className="tabular-nums">{formatDate(row.briefing_date, DAY_TZ, locale)}</span>
           {row.job_roles.length > 0 ? ` · ${rolesLine(row.job_roles, locale)}` : ""}

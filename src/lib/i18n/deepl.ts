@@ -55,3 +55,47 @@ export async function translateNote(
     return null
   }
 }
+
+/**
+ * Перевести пачку текстов на один язык одним запросом (Nachweis инструктажа,
+ * 28.09: в немецком документе не должно быть ни слова по-русски). Пустые и уже
+ * написанные на целевом языке тексты возвращаются как есть. Без ключа или при
+ * сбое — исходные тексты и `translated: false`: документ выгружается всегда.
+ */
+export async function translateTextsTo(
+  texts: string[],
+  target: Locale,
+): Promise<{ texts: string[]; translated: boolean }> {
+  const idx = texts.map((s, i) => (s.trim() ? i : -1)).filter((i) => i >= 0)
+  if (!idx.length) return { texts, translated: false }
+  const key = await getSecret('DEEPL_API_KEY')
+  if (!key) return { texts, translated: false }
+  const endpoint = key.endsWith(':fx')
+    ? 'https://api-free.deepl.com/v2/translate'
+    : 'https://api.deepl.com/v2/translate'
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `DeepL-Auth-Key ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: idx.map((i) => texts[i]), target_lang: DEEPL_TARGET[target] }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) return { texts, translated: false }
+    const json = (await res.json()) as {
+      translations?: { text?: string; detected_source_language?: string }[]
+    }
+    const out = [...texts]
+    let translated = false
+    idx.forEach((i, n) => {
+      const tr = json.translations?.[n]
+      const src = tr?.detected_source_language?.slice(0, 2).toLowerCase()
+      if (tr?.text && src && src !== target) {
+        out[i] = tr.text
+        translated = true
+      }
+    })
+    return { texts: out, translated }
+  } catch {
+    return { texts, translated: false }
+  }
+}

@@ -17,18 +17,34 @@ const TITLE_KEYS: string[] = [
   ]),
 ];
 
-/** Ключ словаря, чьим текстом (на любом языке) совпадает название; иначе null. */
-export function briefingTitleKey(title: string): string | null {
-  const clean = title.trim();
+/** Черновое содержание тем (перечень, что входит в инструктаж) — тоже стандартный текст. */
+const CONTENT_KEYS: string[] = [...new Set(BRIEFING_PRESETS.map((p) => p.contentKey))];
+
+function keyOf(text: string, keys: string[]): string | null {
+  const clean = text.trim();
   if (!clean) return null;
-  for (const key of TITLE_KEYS) {
-    for (const l of LOCALES) if (t(l, key) === clean) return key;
+  for (const key of keys) {
+    for (const l of LOCALES) if (t(l, key).trim() === clean) return key;
   }
   return null;
+}
+
+/** Ключ словаря, чьим текстом (на любом языке) совпадает название; иначе null. */
+export function briefingTitleKey(title: string): string | null {
+  return keyOf(title, TITLE_KEYS);
 }
 
 /** Название на языке `locale`: стандартное — переводим, своё — как есть. */
 export function localizedBriefingTitle(title: string, locale: Locale): string {
   const key = briefingTitleKey(title);
   return key ? t(locale, key) : title;
+}
+
+/**
+ * Содержание на языке `locale`: стандартный перечень темы — переводим по
+ * словарю; изменённый руками — null (его переводит машина или оставляем).
+ */
+export function standardBriefingContent(content: string, locale: Locale): string | null {
+  const key = keyOf(content, CONTENT_KEYS);
+  return key ? t(locale, key) : null;
 }

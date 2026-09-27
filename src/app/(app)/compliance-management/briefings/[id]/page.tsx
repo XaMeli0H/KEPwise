@@ -3,6 +3,7 @@
 //
 // Кнопки показываются по состоянию записи, а не всегда: закрытую ведомость не
 // правят (стражи 153 откажут), и интерфейс не должен обещать того, чего не даст.
+import { localizedBriefingTitle, standardBriefingContent } from "@/lib/briefings/title-i18n";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -155,7 +156,7 @@ export default async function BriefingCardPage({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold">{briefing.title}</h1>
+        <h1 className="text-xl font-semibold">{localizedBriefingTitle(briefing.title, locale)}</h1>
         <p className="text-sm text-muted-foreground">
           {t(locale, CATEGORY_KEY[briefing.category])} ·{" "}
           <span className="tabular-nums">{briefing.briefing_date}</span>
@@ -213,7 +214,7 @@ export default async function BriefingCardPage({
 
       {briefing.content_summary && (
         <p className="whitespace-pre-line rounded-2xl bg-card p-4 text-sm shadow-sm">
-          {briefing.content_summary}
+          {standardBriefingContent(briefing.content_summary, locale) ?? briefing.content_summary}
         </p>
       )}
 

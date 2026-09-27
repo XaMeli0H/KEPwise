@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingNachweisMachineTranslated: "Frei eingegebene Texte (Titel, Funktion, Gründe) wurden maschinell in die Sprache dieses Dokuments übersetzt (DeepL).",
     briefingRoundFinishButton: "Unterweisung abschließen",
     briefingRoundFinishHint: "Letzter Schritt: die Unterweisung mit der Unterschrift der unterweisenden Person abschließen. Erst dann zählt sie für Fristen und Nachweis.",
     briefingRoundFinishTitle: "Alle sind erfasst",
@@ -4163,6 +4164,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingNachweisMachineTranslated: "Тексты, набранные вручную (название, должность, причины), переведены на язык документа машинным переводом (DeepL).",
     briefingRoundFinishButton: "Закрыть инструктаж",
     briefingRoundFinishHint: "Последний шаг — закрыть инструктаж подписью проводящего. Только после этого он засчитывается в сроки и попадает в Nachweis.",
     briefingRoundFinishTitle: "Все отметились",
@@ -8320,6 +8322,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingNachweisMachineTranslated: "Textele introduse manual (titlu, funcție, motive) au fost traduse automat în limba acestui document (DeepL).",
     briefingRoundFinishButton: "Închide instruirea",
     briefingRoundFinishHint: "Ultimul pas: închide instruirea cu semnătura celui care a ținut-o. Abia atunci contează pentru termene și Nachweis.",
     briefingRoundFinishTitle: "Toți sunt marcați",
@@ -12477,6 +12480,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingNachweisMachineTranslated: "Manually entered texts (title, role, reasons) were machine-translated into the language of this document (DeepL).",
     briefingRoundFinishButton: "Close the briefing",
     briefingRoundFinishHint: "Last step: close the briefing with the instructor's signature. Only then does it count for deadlines and the Nachweis.",
     briefingRoundFinishTitle: "Everyone is marked",
@@ -16634,6 +16638,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingNachweisMachineTranslated: "Elle girilen metinler (başlık, görev, gerekçeler) bu belgenin diline makine çevirisiyle çevrildi (DeepL).",
     briefingRoundFinishButton: "Bilgilendirmeyi kapat",
     briefingRoundFinishHint: "Son adım: eğitimi, eğitimi veren kişinin imzasıyla kapat. Ancak o zaman süreler ve Nachweis için sayılır.",
     briefingRoundFinishTitle: "Herkes işaretlendi",
@@ -20791,6 +20796,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingNachweisMachineTranslated: "Teksty wpisane ręcznie (tytuł, funkcja, powody) przetłumaczono maszynowo na język tego dokumentu (DeepL).",
     briefingRoundFinishButton: "Zamknij szkolenie",
     briefingRoundFinishHint: "Ostatni krok: zamknij szkolenie podpisem prowadzącego. Dopiero wtedy liczy się do terminów i Nachweis.",
     briefingRoundFinishTitle: "Wszyscy oznaczeni",

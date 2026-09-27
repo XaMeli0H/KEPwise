@@ -76,6 +76,8 @@ export interface NachweisParticipant {
 
 export interface NachweisData {
   company: string;
+  /** Часть текстов переведена машиной на язык документа (`nachweis-localize-server.ts`). */
+  machineTranslated?: boolean;
   /**
    * Депо (локация), где проводили инструктаж — четвёртая строка шапки бумажного
    * бланка фирмы. У компании без депо это имя основной локации; пусто — строка в
@@ -337,6 +339,9 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   // Двухбуквенный код языка в колонке даты без объяснения — загадка в документе
   // для надзора. Строка-легенда появляется только тогда, когда коды в списке
   // действительно есть.
+  if (data.machineTranslated) {
+    rosterBlocks.push({ kind: "note", text: t(locale, "briefingNachweisMachineTranslated") });
+  }
   if (alive.some((p) => p.confirm_locale)) {
     rosterBlocks.push({ kind: "note", text: t(locale, "briefingNachweisSheetLangHint") });
   }

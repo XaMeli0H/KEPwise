@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "@/lib/i18n/messages";
-import { localizedBriefingTitle } from "./title-i18n";
+import { localizedBriefingTitle, standardBriefingContent } from "./title-i18n";
 
 describe("название ведомости на языке листа", () => {
   it("стандартное русское название темы на немецком листе — по-немецки", () => {
@@ -13,5 +13,10 @@ describe("название ведомости на языке листа", () =>
   });
   it("своё название, набранное руками, остаётся как есть", () => {
     expect(localizedBriefingTitle("Инструктаж по новому сканеру", "de")).toBe("Инструктаж по новому сканеру");
+  });
+  it("стандартное содержание темы переводится, изменённое руками — нет", () => {
+    const ru = t("ru", "briefingPresetGesamtContent");
+    expect(standardBriefingContent(ru, "de")).toBe(t("de", "briefingPresetGesamtContent"));
+    expect(standardBriefingContent(ru + " и ещё пункт", "de")).toBeNull();
   });
 });

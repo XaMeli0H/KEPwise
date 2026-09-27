@@ -29,6 +29,7 @@ import { getBriefing, getRoundList } from "@/lib/briefings/query";
 import { isSheetScanPath } from "@/lib/briefings/paper-scan";
 import { listTemplates } from "@/lib/briefings/template-copy-server";
 import { briefingFileFolder, computeSeal, recordExportHash, sealedHash } from "@/lib/briefings/seal-server";
+import { localizeNachweis } from "@/lib/briefings/nachweis-localize-server";
 import {
   buildBriefingDocument,
   signatureImageKey,
@@ -210,7 +211,7 @@ export async function GET(request: Request) {
 
   const today = todayIn(session.organization.timezone);
   const document = buildBriefingDocument(
-    {
+    await localizeNachweis({
       // «Unternehmen» — фирма (головная организация), «Depot / Standort» —
       // локация, где инструктаж провели. У депо это его имя, у самой компании —
       // имя её основной локации (133): тот же расчёт, что в досье машины.
@@ -252,7 +253,7 @@ export async function GET(request: Request) {
       missingSignatures,
       paperPdfScans: paperPdf.size,
       paperSheetSigned: onSheet.size,
-    },
+    }, locale),
     locale,
   );
 
