@@ -217,9 +217,15 @@ export default async function BriefingsPage() {
   // приёмные: сворачиваются в свою группу, иначе похоронили бы общие.
   const isSingle = (r: BriefingListRow) =>
     r.participant_mode === "people" && r.counts.pending + r.counts.signed + r.counts.paper + r.counts.absent === 1;
-  const ordinary = rows.filter((r) => !r.hire_employee_id && !isSingle(r));
-  const hire = rows.filter((r) => r.hire_employee_id);
-  const single = rows.filter((r) => !r.hire_employee_id && isSingle(r));
+  // В основном списке — только проведённые (решение владельца 28.09: незаконченное
+  // там не нужно). Черновики и аннулированные — своими свёрнутыми группами внизу:
+  // черновик надо уметь найти, чтобы довести, удалить или аннулировать.
+  const done = rows.filter((r) => r.status === "closed");
+  const drafts = rows.filter((r) => r.status === "draft");
+  const annulled = rows.filter((r) => r.status === "annulled");
+  const ordinary = done.filter((r) => !r.hire_employee_id && !isSingle(r));
+  const hire = done.filter((r) => r.hire_employee_id);
+  const single = done.filter((r) => !r.hire_employee_id && isSingle(r));
   const hasDebts =
     never.length > 0 || overdue.length > 0 || dueSoon.length > 0 || uncoveredRoles.length > 0;
 
@@ -413,6 +419,23 @@ export default async function BriefingsPage() {
                 ))}
               </div>
             </details>
+          )}
+
+          {([["briefingsDraftsGroup", drafts], ["briefingsAnnulledGroup", annulled]] as const).map(
+            ([key, list]) =>
+              list.length > 0 && (
+                <details key={key} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+                    <span>{t(locale, key)}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{list.length}</span>
+                  </summary>
+                  <div className="mt-3 space-y-2">
+                    {list.map((row) => (
+                      <BriefingRow key={row.id} row={row} locale={locale} />
+                    ))}
+                  </div>
+                </details>
+              ),
           )}
         </div>
       )}

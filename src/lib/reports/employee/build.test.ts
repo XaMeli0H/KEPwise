@@ -137,18 +137,21 @@ describe("документы и инструктажи", () => {
     const section = buildDocuments(data, paramsFixture(["documents"], { period: { from: "2025-01-01", to: "2025-03-31" } }), ctx);
     expect(rowsOf(section)).toEqual([["licenseDoc", "B12", "2020-01-01", "2025-06-30", "docValid", "rptFileAttached"]]);
   });
-  it("инструктаж: у закрытой ведомости печатается состояние участника, у черновика — самой ведомости", () => {
+  it("инструктаж: у закрытой ведомости — состояние участника, у аннулированной — самой ведомости, черновика нет", () => {
     const data = employeeFixture({
       briefings: [
         { participant_id: "p1", briefing_id: "b1", category: "datenschutz", title: "DSGVO", briefing_date: "2026-02-10", briefing_status: "closed", participant_status: "signed", signed_at: "2026-02-10T10:00:00Z", cycle_months: 12 },
         { participant_id: "p2", briefing_id: "b2", category: "brandschutz", title: "", briefing_date: "2026-03-01", briefing_status: "draft", participant_status: "pending", signed_at: null, cycle_months: 12 },
+        { participant_id: "p3", briefing_id: "b3", category: "gleichbehandlung", title: "", briefing_date: "2026-03-05", briefing_status: "annulled", participant_status: "signed", signed_at: "2026-03-05T09:00:00Z", cycle_months: 12 },
       ],
     });
     const section = buildBriefings(data, paramsFixture(["briefings"]), ctx);
     expect(rowsOf(section)).toEqual([
       ["2026-02-10", "DSGVO (briefingCatDatenschutz)", "briefingStatusSigned", "2026-02-10"],
-      ["2026-03-01", "briefingCatBrandschutz", "briefingStatusDraft", "—"],
+      ["2026-03-05", "briefingCatGleichbehandlung", "briefingStatusAnnulled", "2026-03-05"],
     ]);
+    const timeline = buildTimeline(data, paramsFixture(["timeline"]), ctx);
+    expect((timeline.blocks[0] as TimelineBlock).items.map((i) => i.date)).not.toContain("2026-03-01");
   });
 });
 

@@ -5,8 +5,10 @@
 // briefings/rules.ts и решается по сегодняшнему дню, а досье может быть и за прошлый год.
 //
 // Ведомость — СОБЫТИЕ: в период попадает по дате инструктажа (briefing_date, дата без
-// времени — пояс её не сдвигает). Черновики и аннулированные видны со своим состоянием:
-// документ на десять лет не должен молча терять строку, за которую кто-то расписывался.
+// времени — пояс её не сдвигает). Аннулированные видны со своим состоянием: документ
+// на десять лет не должен молча терять строку, за которую кто-то расписывался.
+// Черновики — нет (решение владельца 28.09): инструктаж не закончен, в отчёте ему не
+// место; когда ведомость закроют, строка появится сама.
 import { BRIEFING_CATEGORY_KEY, BRIEFING_PARTICIPANT_STATUS_KEY, BRIEFING_STATUS_KEY } from "@/lib/briefings/labels";
 import type { ReportSection } from "@/lib/reports/document";
 import { eventInPeriod } from "@/lib/reports/period";
@@ -16,7 +18,7 @@ import type { EmployeeDossierParams } from "./params";
 
 export function briefingsInPeriod(data: EmployeeDossierData, params: EmployeeDossierParams): BriefingRow[] {
   return data.briefings
-    .filter((b) => eventInPeriod(b.briefing_date, params.period))
+    .filter((b) => b.briefing_status !== "draft" && eventInPeriod(b.briefing_date, params.period))
     .sort((a, b) => a.briefing_date.localeCompare(b.briefing_date) || a.title.localeCompare(b.title));
 }
 
@@ -29,7 +31,7 @@ export function briefingStateText(ctx: BuildContext, b: BriefingRow): string {
 export function buildBriefings(data: EmployeeDossierData, params: EmployeeDossierParams, ctx: BuildContext): ReportSection {
   const section = sectionShell("briefings", ctx);
   const rows = briefingsInPeriod(data, params);
-  const reason = emptyReason(data.briefings.length, rows.length);
+  const reason = emptyReason(data.briefings.filter((b) => b.briefing_status !== "draft").length, rows.length);
   if (reason) {
     section.blocks = [emptyBlock(ctx, reason)];
     return section;

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingsAnnulledGroup: "Annulliert",
+    briefingsDraftsGroup: "Entwürfe — nicht abgeschlossen",
     briefingAllSheetsHint: "Durchgeführte Unterweisungen, Entwürfe und Übersicht",
     briefingAllSheetsLink: "Alle Listen und Entwürfe",
     platformReportsFailed: "Bericht konnte nicht erstellt werden.",
@@ -4158,6 +4160,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingsAnnulledGroup: "Аннулированные",
+    briefingsDraftsGroup: "Черновики — не закончены",
     briefingAllSheetsHint: "Проведённые инструктажи, черновики и карта охвата",
     briefingAllSheetsLink: "Все ведомости и черновики",
     platformReportsFailed: "Отчёт не получился.",
@@ -8310,6 +8314,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingsAnnulledGroup: "Anulate",
+    briefingsDraftsGroup: "Ciorne — neterminate",
     briefingAllSheetsHint: "Instruiri efectuate, ciorne și harta acoperirii",
     briefingAllSheetsLink: "Toate listele și ciornele",
     platformReportsFailed: "Raportul nu a putut fi generat.",
@@ -12462,6 +12468,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingsAnnulledGroup: "Annulled",
+    briefingsDraftsGroup: "Drafts — not finished",
     briefingAllSheetsHint: "Completed briefings, drafts and coverage map",
     briefingAllSheetsLink: "All sheets and drafts",
     platformReportsFailed: "Could not generate the report.",
@@ -16614,6 +16622,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingsAnnulledGroup: "İptal edilenler",
+    briefingsDraftsGroup: "Taslaklar — tamamlanmadı",
     briefingAllSheetsHint: "Yapılan eğitimler, taslaklar ve kapsam haritası",
     briefingAllSheetsLink: "Tüm listeler ve taslaklar",
     platformReportsFailed: "Rapor oluşturulamadı.",
@@ -20766,6 +20776,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingsAnnulledGroup: "Unieważnione",
+    briefingsDraftsGroup: "Szkice — niezakończone",
     briefingAllSheetsHint: "Przeprowadzone szkolenia, szkice i mapa pokrycia",
     briefingAllSheetsLink: "Wszystkie listy i szkice",
     platformReportsFailed: "Nie udało się wygenerować raportu.",

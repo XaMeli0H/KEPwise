@@ -128,7 +128,9 @@ export function buildTimeline(data: EmployeeDossierData, params: EmployeeDossier
     if (d.expires_on && d.expires_on <= ctx.today) add(d.expires_on, () => ({ kindLabel: ctx.tr("rptEvDocExpired"), text }));
   }
 
+  // Черновик — не событие: инструктаж не закончен (решение владельца 28.09).
   for (const b of data.briefings) {
+    if (b.briefing_status === "draft") continue;
     add(b.briefing_date, () => ({
       kindLabel: ctx.tr("rptEvBriefing"),
       text: join(b.title || ctx.tr(BRIEFING_CATEGORY_KEY[b.category]), briefingStateText(ctx, b)),
