@@ -142,3 +142,27 @@ export function decideListGesture(input: { dy: number; scrollTop: number; scroll
   if (input.dy > 0 && input.scrollTop <= 0) return "sheet";
   return "scroll";
 }
+
+/** Доезд после отпускания: не короче и не длиннее этого (мс). */
+export const SETTLE_MIN_MS = 180;
+export const SETTLE_MAX_MS = 360;
+/**
+ * Наклон кривой доезда в начале: у `cubic-bezier(0.2, 0.8, 0.2, 1)` он
+ * 0.8 / 0.2 = 4 — первые кадры идут вчетверо быстрее средней скорости.
+ */
+export const SETTLE_EASE_SLOPE = 4;
+
+/**
+ * Длительность доезда так, чтобы шторка в первый кадр после отпускания ехала
+ * со скоростью пальца: иначе на стыке жеста и анимации виден «рывок» —
+ * шторка то дёргается вперёд, то притормаживает. Скорость в px/мс; без
+ * скорости (отпустили на месте, клавиатура, нажатие) — самый долгий доезд.
+ */
+export function settleDuration(distancePx: number, velocity: number): number {
+  const d = Math.abs(distancePx);
+  const v = Number.isFinite(velocity) ? Math.abs(velocity) : 0;
+  if (d < 1) return 0;
+  if (v < 0.05) return SETTLE_MAX_MS;
+  const ms = (SETTLE_EASE_SLOPE * d) / v;
+  return Math.round(Math.min(SETTLE_MAX_MS, Math.max(SETTLE_MIN_MS, ms)));
+}

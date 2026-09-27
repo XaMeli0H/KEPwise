@@ -11,6 +11,10 @@ import {
   parseStoredFraction,
   releaseHeight,
   rubberband,
+  SETTLE_EASE_SLOPE,
+  SETTLE_MAX_MS,
+  SETTLE_MIN_MS,
+  settleDuration,
   sheetBounds,
   snapNearEdges,
   stepHeight,
@@ -174,5 +178,31 @@ describe("жест в списке", () => {
   it("список не прокручивается — шторка в обе стороны", () => {
     expect(decideListGesture({ dy: -5, scrollTop: 0, scrollable: false })).toBe("sheet");
     expect(decideListGesture({ dy: 5, scrollTop: 0, scrollable: false })).toBe("sheet");
+  });
+});
+
+describe("доезд после отпускания", () => {
+  it("первый кадр доезда идёт со скоростью пальца", () => {
+    // 200 px при 2 px/мс: наклон кривой 4 → 4 * 200 / 2 = 400 → упор в максимум;
+    // 60 px при 1.5 px/мс → 160 → не короче минимума; 120 px при 2 px/мс → 240.
+    const ms = settleDuration(120, 2);
+    expect(ms).toBe(240);
+    expect((SETTLE_EASE_SLOPE * 120) / ms).toBeCloseTo(2);
+  });
+
+  it("быстрее палец — короче доезд, но в разумных рамках", () => {
+    expect(settleDuration(200, 4)).toBeLessThan(settleDuration(200, 3));
+    expect(settleDuration(60, 1.5)).toBe(SETTLE_MIN_MS);
+    expect(settleDuration(600, 0.5)).toBe(SETTLE_MAX_MS);
+  });
+
+  it("направление скорости не важно, без скорости — самый мягкий доезд", () => {
+    expect(settleDuration(-120, -2)).toBe(settleDuration(120, 2));
+    expect(settleDuration(120, 0)).toBe(SETTLE_MAX_MS);
+    expect(settleDuration(120, Number.NaN)).toBe(SETTLE_MAX_MS);
+  });
+
+  it("ехать некуда — без анимации", () => {
+    expect(settleDuration(0.4, 3)).toBe(0);
   });
 });

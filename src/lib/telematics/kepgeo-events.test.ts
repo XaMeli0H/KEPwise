@@ -7,8 +7,10 @@ import {
   eventLabelKey,
   groupByDay,
   isOvernight,
+  needsZoneNames,
   normalizeBounds,
   parseEvents,
+  parseZoneNames,
   parseScheduleResponse,
   rangeBounds,
   validateSchedule,
@@ -139,5 +141,37 @@ describe("ночной график", () => {
     expect(daysLabel([6, 7], de)).toBe(`${de[6]}, ${de[7]}`);
     const ru = weekdayLabels("ru");
     expect(ru[1].toLowerCase()).toContain("пн");
+  });
+});
+
+describe("въезд и выезд из зоны — с именем зоны (28.09)", () => {
+  const names = parseZoneNames({ zones: [{ id: 7, name: " Депо " }, { id: "8", name: "Мойка" }, { id: 9 }, { name: "без id" }, null] });
+
+  it("имена зон берутся по id, строка или число — всё равно", () => {
+    expect(names).toEqual({ "7": "Депо", "8": "Мойка" });
+    expect(parseZoneNames(null)).toEqual({});
+    expect(parseZoneNames([{ id: 1, name: "X" }])).toEqual({ "1": "X" });
+  });
+
+  it("подробность въезда/выезда — имя зоны; удалённая зона — без подробности", () => {
+    expect(eventDetail({ type: "geofenceEnter", attributes: {}, zoneId: 7 }, names)).toBe("Депо");
+    expect(eventDetail({ type: "geofenceExit", attributes: {}, zoneId: 8 }, names)).toBe("Мойка");
+    expect(eventDetail({ type: "geofenceExit", attributes: {}, zoneId: 99 }, names)).toBeNull();
+    expect(eventDetail({ type: "geofenceEnter", attributes: {}, zoneId: null }, names)).toBeNull();
+    expect(eventDetail({ type: "geofenceEnter", attributes: {} })).toBeNull();
+  });
+
+  it("список зон спрашиваем, только если в ленте есть въезд или выезд", () => {
+    expect(needsZoneNames([{ type: "deviceOnline", zoneId: null }])).toBe(false);
+    expect(needsZoneNames([{ type: "geofenceEnter", zoneId: null }])).toBe(false);
+    expect(needsZoneNames([{ type: "deviceOnline", zoneId: null }, { type: "geofenceExit", zoneId: 3 }])).toBe(true);
+  });
+
+  it("разбор ленты сохраняет zoneId события", () => {
+    const { events } = parseEvents({
+      events: [{ id: 1, vehicleId: "veh_1", type: "geofenceEnter", eventTime: "2026-09-28T08:00:00Z", zoneId: 7 }],
+    });
+    expect(events[0].zoneId).toBe(7);
+    expect(eventDetail(events[0], names)).toBe("Депо");
   });
 });

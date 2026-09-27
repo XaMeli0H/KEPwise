@@ -1,6 +1,8 @@
 // Синк точек для карты KEPgeo (спек 2026-09-25-kepgeo-map-design, «Синк»).
 //
-// Раз в минуту (крон `/api/telematics/positions`) и по кнопке «Обновить»:
+// Крон `/api/telematics/positions` раз в минуту — но синк фирмы по шагу
+// (`positions-cadence.ts`): раз в 30 с, пока кто-то фирмы в KEPgeo (два
+// прохода за вызов), и раз в 5 минут, пока никого; плюс кнопка «Обновить»:
 // один `GET /v1/positions` на фирму → последняя точка каждой машины в
 // `vehicle_positions`. Отдельно от синка пробегов (`sync-server.ts`): разная
 // частота, падают независимо, и у каждого свой статус на подключении.
@@ -12,6 +14,7 @@ import { createDriver } from "./driver";
 import { KEPGEO_TIMEOUT_MS, KepgeoApiError } from "./kepgeo";
 import type { VehicleCan } from "./can";
 import { assignVehicles } from "./map";
+import { KEPGEO_PRESENCE_PATH, dueTargets, secondPassWait, viewerSince, type SweepCandidate } from "./positions-cadence";
 import { parseCreds, trimMessage } from "./sync-server";
 import type { TelematicsConfig, TelematicsPosition, TelematicsProviderId } from "./types";
 
@@ -331,7 +334,6 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
   }
 }
 
-/** Обход всех фирм с KEPgeo — раз в минуту из крона. */
 /**
  * Кого обходить: подключения KEPgeo у фирм с флагом платформы (180), минус
  * фирмы в read_only и их депо. Чистая функция — правило проверяется тестом,
@@ -347,10 +349,27 @@ export function sweepTargets(
     .filter((id) => kepgeoEnabled.has(id) && !readOnly.has(id));
 }
 
-export async function runPositionsSweep(): Promise<{ orgs: number; written: number; errors: number; skipped: number }> {
+export type PositionsSweepResult = {
+  orgs: number;
+  written: number;
+  errors: number;
+  skipped: number;
+  /** Фирмы, где кто-то сейчас в KEPgeo (шаг 30 с). */
+  live: number;
+  /** Сколько синков сделано в этом вызове (оба прохода). */
+  synced: number;
+};
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export async function runPositionsSweep(): Promise<PositionsSweepResult> {
   const admin = createAdminClient();
   const [{ data: connections }, { data: enabledOrgs }, { data: subs }] = await Promise.all([
-    admin.from("telematics_connections").select("organization_id").eq("enabled", true).eq("provider", "kepgeo"),
+    admin
+      .from("telematics_connections")
+      .select("organization_id, positions_synced_at, positions_error_at")
+      .eq("enabled", true)
+      .eq("provider", "kepgeo"),
     // Флаг платформы (180): подключение без него — выключенная фирма, не тянем.
     admin.from("organizations").select("id").eq("kepgeo_enabled", true),
     // Биллинг-гейт: фирмы в read_only (и их депо) не тянем. Уровень — тем же
@@ -363,24 +382,84 @@ export async function runPositionsSweep(): Promise<{ orgs: number; written: numb
     const { data: depots } = await admin.from("organizations").select("id").in("parent_id", [...readOnly]);
     for (const d of depots ?? []) readOnly.add(d.id as string);
   }
-  const targets = rotateTargets(sweepTargets((connections ?? []) as { organization_id: string }[], enabled, readOnly), new Date());
+  type ConnRow = { organization_id: string; positions_synced_at: string | null; positions_error_at: string | null };
+  const rows = (connections ?? []) as ConnRow[];
+  const targets = sweepTargets(rows, enabled, readOnly);
+  const candidates = (list: ConnRow[]): SweepCandidate[] =>
+    list
+      .filter((r) => targets.includes(r.organization_id))
+      .map((r) => ({ organizationId: r.organization_id, syncedAt: r.positions_synced_at, errorAt: r.positions_error_at }));
+
   let written = 0;
   let errors = 0;
   let skipped = 0;
+  let synced = 0;
   // Проверка ПЕРЕД каждой фирмой, с запасом на её худший запрос: одна
   // повисшая фирма не должна оставить остальные без синка, а начатая —
   // оборваться лимитом функции без записи статуса. Пропущенные этой минутой
   // фирмы из-за сдвига порядка пойдут первыми в следующие.
   const started = Date.now();
-  for (const orgId of targets) {
-    if (!canStartNextOrg(Date.now() - started)) {
-      skipped += 1;
-      continue;
+  const pass = async (orgIds: string[]) => {
+    for (const orgId of rotateTargets(orgIds, new Date())) {
+      if (!canStartNextOrg(Date.now() - started)) {
+        skipped += 1;
+        continue;
+      }
+      const result = await syncOrgPositions(orgId);
+      synced += 1;
+      if (result.ok) written += result.written;
+      else if (result.message !== "disabled") errors += 1;
     }
-    const result = await syncOrgPositions(orgId);
-    if (result.ok) written += result.written;
-    else if (result.message !== "disabled") errors += 1;
+  };
+
+  // Проход 1 — начало минуты: фирмы со зрителем (шаг 30 с) и те, кого никто
+  // не смотрит, но 5 минут уже прошли.
+  const first = dueTargets(candidates(rows), await kepgeoViewers(targets, Date.now()), Date.now());
+  await pass(first.due);
+
+  // Проход 2 — через 30 с от начала, только по фирмам со зрителем. Зрители и
+  // время последнего синка читаются заново: человек мог открыть KEPgeo за эти
+  // полминуты, а кнопка «Обновить» — только что обновить точки.
+  let live = first.live.length;
+  // Спать полминуты есть смысл, только если кто-то в KEPgeo есть или только
+  // что появился; иначе вызов кончается сразу (шаг 5 минут).
+  const anyone = first.live.length > 0 || (targets.length > 0 && (await kepgeoViewers(targets, Date.now())).size > 0);
+  if (anyone) {
+    await sleep(secondPassWait(Date.now() - started));
+    const viewersNow = await kepgeoViewers(targets, Date.now());
+    if (viewersNow.size) {
+      const { data: fresh } = await admin
+        .from("telematics_connections")
+        .select("organization_id, positions_synced_at, positions_error_at")
+        .in("organization_id", [...viewersNow]);
+      const second = dueTargets(candidates((fresh ?? []) as ConnRow[]), viewersNow, Date.now());
+      live = Math.max(live, second.live.length);
+      await pass(second.due.filter((id) => viewersNow.has(id)));
+    }
   }
-  if (skipped > 0) console.error(`[telematics/positions] budget: ${skipped} of ${targets.length} firms skipped this minute`);
-  return { orgs: targets.length, written, errors, skipped };
+  if (skipped > 0) console.error(`[telematics/positions] budget: ${skipped} syncs of ${targets.length} firms skipped this minute`);
+  return { orgs: targets.length, written, errors, skipped, live, synced };
+}
+
+/**
+ * Фирмы, где кто-то сейчас в KEPgeo: строка `presence` моложе окна с путём
+ * `/kepgeo…`. Отметку освежает экран KEPgeo (`/api/kepgeo/live`) раз в 30 с,
+ * пока вкладка видима. Строка на человека, поэтому выборка мала; `limit` —
+ * от тихого потолка PostgREST. Не прочиталось — считаем, что зрителей нет:
+ * фирмы уйдут на шаг 5 минут, а не встанут.
+ */
+export async function kepgeoViewers(companyIds: string[], now: number): Promise<Set<string>> {
+  if (!companyIds.length) return new Set();
+  const { data, error } = await createAdminClient()
+    .from("presence")
+    .select("company_id")
+    .in("company_id", companyIds)
+    .gte("last_seen_at", viewerSince(now))
+    .like("path", `${KEPGEO_PRESENCE_PATH}%`)
+    .limit(1000);
+  if (error) {
+    console.error("[telematics/positions] viewers read failed:", error.message);
+    return new Set();
+  }
+  return new Set((data ?? []).map((r) => r.company_id as string));
 }

@@ -130,7 +130,7 @@ export function EventsPanel({
               <ul className="bg-card divide-y divide-foreground/10 rounded-2xl">
                 {d.events.map((e) => {
                   const key = eventLabelKey(e.type);
-                  const detail = eventDetail(e);
+                  const detail = eventDetail(e, data?.zones);
                   const plate = data?.plates[e.vehicleId] ?? e.vehicleId;
                   const tone = e.type === "alarm" || e.type === "deviceOverspeed" ? "text-danger" : e.type === "deviceOffline" ? "text-warning" : "text-muted-foreground";
                   const body = (

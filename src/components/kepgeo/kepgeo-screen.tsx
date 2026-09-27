@@ -14,8 +14,11 @@
 // «назад» возвращает прежнюю вкладку, старые адреса разделов ведут сюда.
 //
 // Данные карты приходят с сервера готовыми (`MapData`), экран их только
-// фильтрует и показывает. Обновление: раз в 60 с `router.refresh()`, пока
-// вкладка видима; кнопка — server action с кулдауном 20 с на фирму.
+// фильтрует и показывает. Обновление (28.09): раз в 30 с лёгкий опрос
+// `GET /api/kepgeo/live`, пока вкладка видима, — он же отмечает зрителя, и
+// крон держит фирму на шаге 30 с (`positions-cadence.ts`); карта
+// перерисовывается `router.refresh()` только когда крон записал новое.
+// Кнопка — server action с кулдауном 20 с на фирму.
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -32,6 +35,8 @@ import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
 import type { MapData, MapPoint, MapPointState } from "@/lib/telematics/map";
 import type { KepgeoStatus } from "@/lib/telematics/positions-query";
+import { SCREEN_POLL_MS, STALE_AFTER_MS, freshnessStamp } from "@/lib/telematics/positions-cadence";
+import { deviceOf } from "@/lib/activity/names";
 import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
 import { EventsPanel } from "./events-panel";
@@ -41,7 +46,13 @@ import { KepgeoTabs } from "./kepgeo-tabs";
 import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
 import { ReportsPanel } from "./reports-panel";
 import { VehicleSheet } from "./vehicle-sheet";
-import { ZonesPanel, type ZoneVehicle } from "./zones-panel";
+import { ZonesPanel } from "./zones-panel";
+
+/** Машина в поле зрения (компания — все её организации, депо — свои): фильтр ленты событий. */
+interface ZoneVehicle {
+  externalId: string;
+  plate: string;
+}
 
 // MapLibre трогает window: только на клиенте, и не в первом байте страницы.
 const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
@@ -49,9 +60,8 @@ const LiveMap = dynamic(() => import("./live-map").then((m) => m.LiveMap), {
   loading: () => null,
 });
 
-const AUTO_REFRESH_MS = 60_000;
 /** Синк старше этого — жёлтая строка «данные не обновлялись с …». */
-const SYNC_STALE_MS = 3 * 60_000;
+const SYNC_STALE_MS = STALE_AFTER_MS;
 const SHEET_STORAGE_KEY = "kepgeo.sheet.v1";
 const BODY_ID = "kg-sheet-body";
 
@@ -199,17 +209,38 @@ export function KepgeoScreen({
     return () => clearInterval(id);
   }, []);
 
-  // Автообновление раз в минуту, только пока вкладка видима: кто держит
-  // приложение открытым в фоне, не стоит серверу ничего.
+  // Опрос свежести раз в 30 с, только пока вкладка видима: кто держит
+  // приложение открытым в фоне, не стоит серверу ничего и зрителем не
+  // считается (крон уводит фирму на шаг 5 минут). Карта перерисовывается,
+  // только если крон записал новое — отпечаток свежести изменился.
+  const stampRef = useRef(freshnessStamp(status));
   useEffect(() => {
-    const tick = () => {
-      if (document.visibilityState === "visible") router.refresh();
+    stampRef.current = freshnessStamp(status);
+  }, [status]);
+  useEffect(() => {
+    let stopped = false;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const device = deviceOf(navigator.userAgent, window.innerWidth);
+        const r = await fetch(`/api/kepgeo/live?device=${device}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const body = (await r.json()) as { stamp?: unknown };
+        if (stopped || typeof body.stamp !== "string" || body.stamp === stampRef.current) return;
+        stampRef.current = body.stamp;
+        router.refresh();
+      } catch {
+        // Сеть моргнула — следующий опрос через 30 с.
+      }
     };
-    const id = setInterval(tick, AUTO_REFRESH_MS);
-    document.addEventListener("visibilitychange", tick);
+    void poll();
+    const id = setInterval(() => void poll(), SCREEN_POLL_MS);
+    const onVisible = () => void poll();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      stopped = true;
       clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router]);
 
@@ -493,7 +524,7 @@ export function KepgeoScreen({
         onClickCapture={sheet.onClickCapture}
       >
         {/* Круглые кнопки — над шторкой и едут вместе с ней. */}
-        <div className="absolute bottom-full right-3 mb-3 flex flex-col gap-2">
+        <div className="app-sheet-float absolute bottom-full right-3 mb-3 flex flex-col gap-2">
           {canRefresh && status.connected && !readOnly && (
             <button
               type="button"
@@ -523,7 +554,7 @@ export function KepgeoScreen({
               aria-valuenow={sheet.percent}
               aria-valuetext={`${sheet.percent} %`}
               {...sheet.handleProps}
-              className="cursor-grab py-2.5 outline-none active:cursor-grabbing focus-visible:[&>span]:bg-accent"
+              className="cursor-grab py-2.5 outline-none [touch-action:none] active:cursor-grabbing focus-visible:[&>span]:bg-accent"
             >
               <span className="mx-auto block h-1 w-11 rounded-full bg-foreground/25 transition-colors" />
             </div>
@@ -703,7 +734,6 @@ export function KepgeoScreen({
             <div hidden={currentTab !== "zones"}>
               <ZonesPanel
                 locale={locale}
-                vehicles={scopeVehicles}
                 hasEditRight={hasZoneEditRight}
                 canEdit={canEditZones}
                 readOnly={readOnly}

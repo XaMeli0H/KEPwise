@@ -8,10 +8,8 @@ import { messagesFor } from "@/lib/i18n/messages";
 
 const listZones = vi.fn();
 vi.mock("@/lib/actions/kepgeo-zones", () => ({
-  attachZoneVehicle: vi.fn(),
   createZone: vi.fn(),
   deleteZone: vi.fn(),
-  detachZoneVehicle: vi.fn(),
   listZones: (...a: unknown[]) => listZones(...a),
   updateZone: vi.fn(),
 }));
@@ -37,7 +35,7 @@ describe("зоны: список не загрузился — «Повтори�
   it("отказ, затем повтор — список пришёл, кнопки больше нет", async () => {
     listZones.mockRejectedValueOnce(new Error("kgErrProvider")).mockResolvedValueOnce([]);
     wrap(
-      <ZonesPanel locale="ru" vehicles={[]} hasEditRight={false} canEdit={false} readOnly={false} pickedAt={null} onOverlay={() => {}} onFocusZone={() => {}} />,
+      <ZonesPanel locale="ru" hasEditRight={false} canEdit={false} readOnly={false} pickedAt={null} onOverlay={() => {}} onFocusZone={() => {}} />,
     );
     const retry = await screen.findByRole("button", { name: ru.errorBoundaryRetry });
     fireEvent.click(retry);
@@ -68,5 +66,18 @@ describe("история: упавший кусок — «Повторить»",
     fireEvent.click(retry);
     await waitFor(() => expect(vehicleTrips).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("button", { name: ru.errorBoundaryRetry })).toBeNull());
+  });
+});
+
+describe("зоны — для всех машин компании (28.09)", () => {
+  it("у зоны строка «Все машины компании», выбора машин нет", async () => {
+    listZones.mockResolvedValueOnce([{ id: "7", name: "Депо", lat: 52.5, lon: 13.4, radiusM: 300, vehicleIds: ["veh_1"] }]);
+    wrap(<ZonesPanel locale="ru" hasEditRight canEdit readOnly={false} pickedAt={null} onOverlay={() => {}} onFocusZone={() => {}} />);
+    expect(await screen.findByText("Депо")).toBeInTheDocument();
+    expect(screen.getByText(ru.kgZoneAllVehicles)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    // Правка и удаление зоны остаются.
+    expect(screen.getByRole("button", { name: ru.edit })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: ru.delete })).toBeInTheDocument();
   });
 });

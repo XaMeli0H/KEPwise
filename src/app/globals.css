@@ -156,6 +156,21 @@ html[data-inapp-browser] [data-landing-header] {
   background: color-mix(in srgb, var(--card) 70%, transparent);
 }
 
+/* Стекло в стекле — только цена. Шторка карты уже размывает то, что под ней;
+   карточки внутри неё со своим `backdrop-filter` размывали бы размытое (на
+   глаз то же самое), но каждая становилась отдельным слоем с пересчётом фона
+   на каждом кадре. Шторку тянут пальцем и список в ней листают — на iPhone
+   три-четыре десятка таких слоёв и давали «рывки» (27.09). Круглые кнопки над
+   шторкой (`.app-sheet-float`) лежат прямо на карте — им стекло оставляем. */
+[data-style^="liquid"] .app-sheet .bg-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-style^="liquid"] .app-sheet .app-sheet-float .bg-card {
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+
 /* Header — floating rounded glass panel, mirroring the bottom pill so the top
    reads as modern glass too (not a flat classic bar). Top margin clears the notch. */
 [data-style^="liquid"] .app-header {

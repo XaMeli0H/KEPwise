@@ -10,8 +10,12 @@
 //    на кадр; высота в раскладке меняется один раз — после отпускания;
 //  - React во время жеста не перерисовывается: высота живёт в ref, в
 //    состояние попадает только итог (для aria, кнопок и карты);
-//  - «доезд» после отпускания — CSS-переход того же `transform`; при
-//    `prefers-reduced-motion` — без перехода и без инерции.
+//  - «доезд» после отпускания — CSS-переход того же `transform`, длительность
+//    под скорость пальца (`settleDuration`); при `prefers-reduced-motion` —
+//    без перехода и без инерции;
+//  - карточки внутри шторки — без своего стекла (globals.css, `.app-sheet
+//    .bg-card`): три-четыре десятка слоёв с размытием на iPhone и были
+//    «рывками», хотя главный поток простаивал.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   clampHeight,
@@ -20,6 +24,7 @@ import {
   parseStoredFraction,
   releaseHeight,
   rubberband,
+  settleDuration,
   sheetBounds,
   stepHeight,
   toggleHeight,
@@ -223,7 +228,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
   );
 
   const settle = useCallback(
-    (target: number) => {
+    (target: number, velocity?: number) => {
       const el = sheetRef.current;
       const b = boundsRef.current;
       if (!el || !b) return;
@@ -239,7 +244,10 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
         finish(target);
         return;
       }
-      el.style.transition = `transform ${SETTLE_MS}ms ${SETTLE_EASE}`;
+      // После жеста — длительность под скорость пальца (стык без рывка);
+      // клавиатура и нажатие на ручку — ровный доезд.
+      const ms = velocity === undefined ? SETTLE_MS : settleDuration(target - liveH.current, velocity);
+      el.style.transition = `transform ${ms}ms ${SETTLE_EASE}`;
       el.style.transform = `translate3d(0, ${b.max - target}px, 0)`;
       liveH.current = target;
       const done = () => finish(target);
@@ -256,7 +264,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       const timer = window.setTimeout(() => {
         el.removeEventListener("transitionend", onEnd);
         if (settling.current?.done === done) done();
-      }, SETTLE_MS + 80);
+      }, ms + 80);
       settling.current = { timer, done };
     },
     [sheetRef, finish],
@@ -333,7 +341,7 @@ export function useSheetDrag(opts: SheetDragOptions): SheetDrag {
       // отпускания добавляем замером: пауза даёт ноль, а не последний рывок.
       if (at !== undefined) g.samples.push({ t: at, h: liveH.current });
       const v = cancelled ? 0 : velocityFrom(g.samples);
-      settle(releaseHeight(liveH.current, v, b, { reducedMotion: prefersReducedMotion() }));
+      settle(releaseHeight(liveH.current, v, b, { reducedMotion: prefersReducedMotion() }), v);
     },
     [settle],
   );

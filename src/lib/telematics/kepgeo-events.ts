@@ -68,12 +68,23 @@ export function knotsToKmh(knots: number): number {
 
 /**
  * Подробность события из атрибутов Traccar: у превышения — скорость (и предел),
- * у тревоги — её тип, у результата команды — текст ответа. Возвращает
- * сырую строку без словаря: значения приходят от устройства, переводить нечего.
+ * у тревоги — её тип, у результата команды — текст ответа, у въезда/выезда —
+ * имя зоны (`zoneNames` по `zoneId`; зону успели удалить — подробности нет).
+ * Возвращает сырую строку без словаря: значения приходят от устройства или
+ * это имя, которое дала фирма, — переводить нечего.
  */
-export function eventDetail(e: Pick<KepgeoEvent, "type" | "attributes">): string | null {
+export function eventDetail(
+  e: Pick<KepgeoEvent, "type" | "attributes"> & { zoneId?: number | null },
+  zoneNames: Readonly<Record<string, string>> = {},
+): string | null {
   const a = e.attributes;
   switch (e.type) {
+    case "geofenceEnter":
+    case "geofenceExit": {
+      if (e.zoneId === null || e.zoneId === undefined) return null;
+      const name = zoneNames[String(e.zoneId)];
+      return name ? name : null;
+    }
     case "deviceOverspeed": {
       const speed = typeof a.speed === "number" ? knotsToKmh(a.speed) : null;
       const limit = typeof a.speedLimit === "number" ? knotsToKmh(a.speedLimit) : null;
@@ -87,6 +98,30 @@ export function eventDetail(e: Pick<KepgeoEvent, "type" | "attributes">): string
     default:
       return null;
   }
+}
+
+/**
+ * Имена зон по id из ответа `/v1/zones` — для подписи въездов и выездов в
+ * ленте. Берём любую зону с id и именем, не только круг: событие могла дать
+ * зона, нарисованная в вебе KEPgeo многоугольником.
+ */
+export function parseZoneNames(body: unknown): Record<string, string> {
+  const list = Array.isArray(body) ? body : body && typeof body === "object" ? (body as { zones?: unknown }).zones : null;
+  const out: Record<string, string> = {};
+  if (!Array.isArray(list)) return out;
+  for (const z of list) {
+    if (!z || typeof z !== "object") continue;
+    const o = z as Record<string, unknown>;
+    const id = typeof o.id === "number" || typeof o.id === "string" ? String(o.id) : "";
+    const name = typeof o.name === "string" ? o.name.trim() : "";
+    if (id && name) out[id] = name;
+  }
+  return out;
+}
+
+/** Есть ли в ленте въезд/выезд с зоной — только тогда спрашиваем имена зон. */
+export function needsZoneNames(events: readonly Pick<KepgeoEvent, "type" | "zoneId">[]): boolean {
+  return events.some((e) => (e.type === "geofenceEnter" || e.type === "geofenceExit") && e.zoneId !== null);
 }
 
 export interface EventsPayload {

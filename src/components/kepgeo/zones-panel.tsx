@@ -2,7 +2,9 @@
 
 // Зоны KEPgeo (спек 2026-09-26, § 4 «Зоны», этап 5): список кругов, создание с
 // выбором центра на карте и ползунком радиуса, правка имени и радиуса,
-// удаление с подтверждением на месте, привязка машин чипами.
+// удаление с подтверждением на месте. С 28.09 (решение владельца) зона
+// действует для всех машин компании — выбора машин нет, у каждой зоны строка
+// «Все машины компании»; связки «машина — зона» ставит Telematic сам.
 //
 // Правила:
 //  - зоны живут у провайдера: после каждой записи список перечитывается
@@ -19,7 +21,7 @@
 // (`onOverlay`), и получает оттуда нажатие на карту (`pickedAt`). Список зон
 // читается действием при первом открытии вкладки (раньше — страницей).
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { attachZoneVehicle, createZone, deleteZone, detachZoneVehicle, listZones, updateZone } from "@/lib/actions/kepgeo-zones";
+import { createZone, deleteZone, listZones, updateZone } from "@/lib/actions/kepgeo-zones";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
@@ -40,11 +42,6 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import type { ZonesOverlay } from "./live-map";
 
-export interface ZoneVehicle {
-  externalId: string;
-  plate: string;
-}
-
 interface Form {
   id: string | null;
   name: string;
@@ -59,7 +56,6 @@ const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text
 
 export function ZonesPanel({
   locale,
-  vehicles,
   hasEditRight,
   canEdit,
   readOnly,
@@ -71,11 +67,9 @@ export function ZonesPanel({
   onPickMode,
 }: {
   locale: Locale;
-  /** Машины в поле зрения (компания — все её организации, депо — свои): чипы привязки. */
-  vehicles: ZoneVehicle[];
   /** «KEPgeo: изменять» — без биллинга: решает, какая подпись под списком. */
   hasEditRight: boolean;
-  /** Право + подписка пишет + не депо + не наблюдатель: кнопки создать/править/удалить/привязать. */
+  /** Право + подписка пишет + не депо + не наблюдатель: кнопки создать/править/удалить. */
   canEdit: boolean;
   readOnly: boolean;
   /** Можно спрашивать провайдера от имени фирмы (не наблюдатель без поддержки, R1). */
@@ -101,7 +95,6 @@ export function ZonesPanel({
   const [note, setNote] = useState<Note>(canRead ? null : { tone: "err", text: tError("kgObserverSupportOnly") });
   const [busy, startBusy] = useTransition();
   const num = (n: number, digits: number) => formatNumber(n, locale, digits);
-  const plateOf = new Map(vehicles.map((v) => [v.externalId, v.plate]));
 
   // Нажатие на карту в режиме выбора — центр черновика (состояние из пропсов, без эффекта).
   const [seenPick, setSeenPick] = useState(pickedAt);
@@ -345,62 +338,22 @@ export function ZonesPanel({
 
       <ul className="space-y-2">
         {(zones ?? []).map((z) => {
-          const attached = z.vehicleIds;
-          const free = vehicles.filter((v) => !attached.includes(v.externalId));
           return (
             <li key={z.id} data-zone={z.id} className="space-y-2 rounded-2xl bg-card p-3">
-              <button type="button" className="block w-full text-left" onClick={() => onFocusZone(z)}>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[15.5px] font-semibold">{z.name || "—"}</span>
-                  <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{radiusLabel(z.radiusM, num)}</span>
-                  <span className="ml-auto text-xs text-muted-foreground">{tf("kgZoneVehiclesN", { n: attached.length })}</span>
-                </div>
-              </button>
-
-              <div className="flex flex-wrap gap-1.5">
-                {attached.length === 0 && <span className="text-xs text-muted-foreground">{t("kgZoneNoVehicles")}</span>}
-                {attached.map((id) => (
-                  <span key={id} className="inline-flex items-center gap-1 rounded-full border border-accent/50 bg-accent/15 px-2.5 py-1 text-[13px]">
-                    {plateOf.get(id) ?? id}
-                    {canEdit && (
-                      <button
-                        type="button"
-                        aria-label={`${t("delete")} ${plateOf.get(id) ?? id}`}
-                        disabled={busy}
-                        onClick={() => run(async () => { await detachZoneVehicle(z.id, id); return t("kgZoneSaved"); })}
-                        className="-mr-1 grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-foreground/10"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-
-              {canEdit && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {free.length > 0 ? (
-                    <select
-                      aria-label={t("kgZoneAttach")}
-                      value=""
-                      disabled={busy}
-                      onChange={(e) => {
-                        const ext = e.target.value;
-                        if (ext) run(async () => { await attachZoneVehicle(z.id, ext); return t("kgZoneSaved"); });
-                      }}
-                      className="min-h-9 rounded-xl border border-border bg-background px-2 text-sm"
-                    >
-                      <option value="">{t("kgZoneAttach")}…</option>
-                      {free.map((v) => (
-                        <option key={v.externalId} value={v.externalId}>
-                          {v.plate}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    vehicles.length > 0 && <span className="text-xs text-muted-foreground">{t("kgZoneAttachAll")}</span>
-                  )}
-                  <span className="ml-auto flex gap-1">
+              <div className="flex items-start gap-2">
+                <button type="button" className="block min-w-0 flex-1 text-left" onClick={() => onFocusZone(z)}>
+                  <div className="flex items-baseline gap-2">
+                    <span className="truncate text-[15.5px] font-semibold">{z.name || "—"}</span>
+                    <span className="shrink-0 rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{radiusLabel(z.radiusM, num)}</span>
+                  </div>
+                  {/* Зона — для всех машин компании (28.09): выбора нет, и чипов тоже. */}
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <AppIcon name="truck" className="size-3.5 shrink-0" />
+                    {t("kgZoneAllVehicles")}
+                  </p>
+                </button>
+                {canEdit && (
+                  <span className="flex shrink-0 gap-1">
                     <button type="button" onClick={() => startEdit(z)} disabled={busy} aria-label={t("edit")} className="grid size-9 place-items-center rounded-full hover:bg-foreground/10">
                       <AppIcon name="pencil" className="size-4" />
                     </button>
@@ -408,8 +361,8 @@ export function ZonesPanel({
                       <AppIcon name="trash" className="size-4" />
                     </button>
                   </span>
-                </div>
-              )}
+                )}
+              </div>
 
               {confirmDelete === z.id && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm">

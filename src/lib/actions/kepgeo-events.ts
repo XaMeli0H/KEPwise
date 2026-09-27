@@ -19,9 +19,11 @@ import { firmContext, logged, scopePositions, toActionError, type FirmContext, t
 import {
   EVENTS_LIMIT,
   isEventsRange,
+  needsZoneNames,
   normalizeBounds,
   rangeBounds,
   parseEvents,
+  parseZoneNames,
   parseScheduleResponse,
   validateSchedule,
   type KepgeoEvent,
@@ -37,6 +39,8 @@ export interface EventsResult {
   events: KepgeoEvent[];
   /** Номера машин по `veh_N` — для подписи строк без второго запроса. */
   plates: Record<string, string>;
+  /** Имена зон по id — подпись въездов и выездов («въехала в зону · Депо»). */
+  zones: Record<string, string>;
   since: string;
   until: string;
   /** Период был длиннее 31 суток и зажат — экран говорит об этом. */
@@ -86,9 +90,21 @@ export async function listEvents(input: { range?: string; since?: string; until?
   }
   const parsed = parseEvents(body);
   const events = parsed.events.filter((e) => e.vehicleId in plates);
+  // Имя зоны в событии Traccar не приходит — только её id. Список зон
+  // спрашиваем, лишь когда в ленте есть въезд/выезд; не ответил — строки
+  // остаются без имени, лента не падает.
+  let zones: Record<string, string> = {};
+  if (needsZoneNames(events)) {
+    try {
+      zones = parseZoneNames((await ctx.call("GET", "/v1/zones")).body);
+    } catch {
+      zones = {};
+    }
+  }
   return {
     events,
     plates,
+    zones,
     since,
     until,
     clipped,
