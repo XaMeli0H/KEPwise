@@ -57,6 +57,8 @@ const VERSION_LABEL = "2026.1";
  */
 const EDITION: Record<string, string> = {
   "fahrer_jahresunterweisung:driver": "2026-09-27",
+  // Бланк офиса с фото (владелец, 28.09): заменил текстовый от 20.09.
+  "gesamtunterweisung:office": "2026-09-28",
 };
 
 /**
