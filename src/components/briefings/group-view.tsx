@@ -295,7 +295,7 @@ export async function BriefingGroupView({
                 <p className="text-xs text-muted-foreground">{topic.lawNote}</p>
               </div>
 
-              <p className="text-sm tabular-nums">
+              <div className="text-sm tabular-nums">
                 {line.total === 0 ? (
                   <span className="text-muted-foreground">{t(locale, "briefingGroupNoStaff")}</span>
                 ) : group === "einarbeitung" ? (
@@ -339,7 +339,7 @@ export async function BriefingGroupView({
                     )}
                   </>
                 )}
-              </p>
+              </div>
 
               {/* Незакрытая ведомость — выше кнопок: сначала закончить начатое,
                   а не заводить вторую (находка F6). */}
@@ -412,6 +412,12 @@ export async function BriefingGroupView({
 
       <Link href={`${BASE}/${other}?${langQuery}`} prefetch="auto" replace scroll={false} className="block text-sm text-muted-foreground underline">
         {t(locale, BRIEFING_GROUP_TITLE_KEY[other])} →
+      </Link>
+      {/* Обзор (все ведомости, черновики, карта охвата) — с 28.09 с первого экрана
+          Compliance ссылки на него нет, а мелкая «← Инструктажи» над заголовком
+          терялась: черновик, заведённый по ошибке, было не найти. */}
+      <Link href={BASE} prefetch="auto" className="block text-sm text-muted-foreground underline">
+        {t(locale, "briefingAllSheetsLink")} →
       </Link>
     </div>
   );

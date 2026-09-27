@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingAllSheetsHint: "Durchgeführte Unterweisungen, Entwürfe und Übersicht",
+    briefingAllSheetsLink: "Alle Listen und Entwürfe",
     platformReportsFailed: "Bericht konnte nicht erstellt werden.",
     platformReportsNoKey: "Kein Anthropic-Schlüssel der Plattform: unter „Integrationen (API-Schlüssel)“ eintragen.",
     platformReportsDone: "Bericht ist fertig — er steht unten.",
@@ -4156,6 +4158,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingAllSheetsHint: "Проведённые инструктажи, черновики и карта охвата",
+    briefingAllSheetsLink: "Все ведомости и черновики",
     platformReportsFailed: "Отчёт не получился.",
     platformReportsNoKey: "Нет ключа Anthropic платформы: впиши его в «Интеграции (ключи API)» выше.",
     platformReportsDone: "Отчёт готов — он ниже в списке.",
@@ -8306,6 +8310,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingAllSheetsHint: "Instruiri efectuate, ciorne și harta acoperirii",
+    briefingAllSheetsLink: "Toate listele și ciornele",
     platformReportsFailed: "Raportul nu a putut fi generat.",
     platformReportsNoKey: "Nu există cheia Anthropic a platformei: introdu-o la „Integrări (chei API)”.",
     platformReportsDone: "Raportul e gata — e mai jos în listă.",
@@ -12456,6 +12462,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingAllSheetsHint: "Completed briefings, drafts and coverage map",
+    briefingAllSheetsLink: "All sheets and drafts",
     platformReportsFailed: "Could not generate the report.",
     platformReportsNoKey: "No platform Anthropic key: add it under “Integrations (API keys)”.",
     platformReportsDone: "Report is ready — see the list below.",
@@ -16606,6 +16614,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingAllSheetsHint: "Yapılan eğitimler, taslaklar ve kapsam haritası",
+    briefingAllSheetsLink: "Tüm listeler ve taslaklar",
     platformReportsFailed: "Rapor oluşturulamadı.",
     platformReportsNoKey: "Platformun Anthropic anahtarı yok: „Entegrasyonlar (API anahtarları)“ bölümüne ekle.",
     platformReportsDone: "Rapor hazır — aşağıdaki listede.",
@@ -20756,6 +20766,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingAllSheetsHint: "Przeprowadzone szkolenia, szkice i mapa pokrycia",
+    briefingAllSheetsLink: "Wszystkie listy i szkice",
     platformReportsFailed: "Nie udało się wygenerować raportu.",
     platformReportsNoKey: "Brak klucza Anthropic platformy: dodaj go w „Integracje (klucze API)”.",
     platformReportsDone: "Raport gotowy — jest niżej na liście.",
