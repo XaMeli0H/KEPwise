@@ -103,6 +103,8 @@ export function ChatScreen(props: {
   canWrite: boolean;
   timezone: string;
   initial: ChatFeedMessage[];
+  /** Авторы первой страницы не из справочника (поддержка, ушедшие) — с сервера. */
+  initialAuthors?: { id: string; name: string; support: boolean }[];
   hasMore: boolean;
   imageUrls: Record<string, string>;
   directory: ChatDirectory;
@@ -134,10 +136,13 @@ export function ChatScreen(props: {
   const [imageUrls, setImageUrls] = useState<Record<string, string>>(props.imageUrls);
   const [horizon, setHorizon] = useState<string | null>(props.horizon);
   // Авторы-хосты KEPwise (не члены фирмы) — из chat_author_names при чтении.
-  const [supportIds, setSupportIds] = useState<Set<string>>(() => new Set());
-  const [names, setNames] = useState<Record<string, string>>(() =>
-    Object.fromEntries(directory.members.map((m) => [m.id, m.name])),
+  const [supportIds, setSupportIds] = useState<Set<string>>(
+    () => new Set((props.initialAuthors ?? []).filter((a) => a.support).map((a) => a.id)),
   );
+  const [names, setNames] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries((props.initialAuthors ?? []).map((a) => [a.id, a.name])),
+    ...Object.fromEntries(directory.members.map((m) => [m.id, m.name])),
+  }));
   const [outgoing, setOutgoing] = useState<Outgoing[]>([]);
   const [connected, setConnected] = useState(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -169,7 +174,16 @@ export function ChatScreen(props: {
 
   const locations = useMemo(() => new Map(directory.locations.map((l) => [l.id, l])), [directory.locations]);
   const roles = useMemo(() => new Map(directory.members.map((m) => [m.id, m.role])), [directory.members]);
-  const presence = useSyncExternalStore(subscribePresence, () => presenceSnapshot(companyId), () => EMPTY_ONLINE);
+  const presenceRaw = useSyncExternalStore(subscribePresence, () => presenceSnapshot(companyId), () => EMPTY_ONLINE);
+  // Сам человек в сети, раз чат у него открыт: не ждём, пока канал отметит, —
+  // иначе первую секунду висело «В сети: 0» (28.09). Поддержка KEPwise в «В сети» не входит.
+  const presence = useMemo(
+    () =>
+      props.isSupport || presenceRaw.online.includes(userId)
+        ? presenceRaw
+        : { ...presenceRaw, online: [...presenceRaw.online, userId] },
+    [presenceRaw, props.isSupport, userId],
+  );
   const [onlineOpen, setOnlineOpen] = useState(false);
   const multiLocation = directory.locations.length > 1;
   const today = chatToday(timezone, new Date(now));

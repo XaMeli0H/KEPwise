@@ -100,7 +100,14 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
     (m.company_chat_attachments ?? []).filter((a) => a.kind === "image").map((a) => a.storage_path),
   );
   const locationIds = directory.locations.map((l) => l.id);
-  const [signedRes, noAccountRes] = await Promise.all([
+  // Авторы не из справочника (поддержка KEPwise, ушедшие) — тоже здесь, в той же
+  // волне: иначе браузер дозапрашивал их после показа, и первую секунду вместо
+  // имени стояло «—», а сообщения поддержки были без своей плашки (28.09).
+  const memberIds = new Set(directory.members.map((m) => m.id));
+  const strangers = [
+    ...new Set(initial.map((m) => m.author_id).filter((id): id is string => Boolean(id) && !memberIds.has(id!))),
+  ];
+  const [signedRes, noAccountRes, authorsRes] = await Promise.all([
     imagePaths.length
       ? supabase.storage.from(CHAT_BUCKET).createSignedUrls(imagePaths, 3600)
       : Promise.resolve({ data: [] as { path: string | null; signedUrl: string }[] }),
@@ -112,7 +119,15 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
           .is("user_id", null)
           .is("archived_at", null)
       : Promise.resolve({ count: null as number | null }),
+    strangers.length
+      ? supabase.rpc("chat_author_names", { p_company: companyId, p_ids: strangers })
+      : Promise.resolve({ data: [] as unknown }),
   ]);
+  const authors = ((authorsRes.data ?? []) as { id: string; full_name: string; is_support: boolean }[]).map((r) => ({
+    id: r.id,
+    name: r.full_name,
+    support: r.is_support,
+  }));
   const imageUrls: Record<string, string> = {};
   for (const s of signedRes.data ?? []) if (s.path && s.signedUrl) imageUrls[s.path] = s.signedUrl;
 
@@ -127,6 +142,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       initial={initial}
       hasMore={hasMore}
       imageUrls={imageUrls}
+      initialAuthors={authors}
       directory={directory}
       lastReadAt={(readRes.data as { last_read_message_at: string | null } | null)?.last_read_message_at ?? null}
       horizon={(horizonRes.data as string | null) ?? null}
