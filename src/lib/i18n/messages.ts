@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingRoundFinishButton: "Unterweisung abschließen",
+    briefingRoundFinishHint: "Letzter Schritt: die Unterweisung mit der Unterschrift der unterweisenden Person abschließen. Erst dann zählt sie für Fristen und Nachweis.",
+    briefingRoundFinishTitle: "Alle sind erfasst",
     briefingsAnnulledGroup: "Annulliert",
     briefingsDraftsGroup: "Entwürfe — nicht abgeschlossen",
     briefingAllSheetsHint: "Durchgeführte Unterweisungen, Entwürfe und Übersicht",
@@ -4160,6 +4163,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingRoundFinishButton: "Закрыть инструктаж",
+    briefingRoundFinishHint: "Последний шаг — закрыть инструктаж подписью проводящего. Только после этого он засчитывается в сроки и попадает в Nachweis.",
+    briefingRoundFinishTitle: "Все отметились",
     briefingsAnnulledGroup: "Аннулированные",
     briefingsDraftsGroup: "Черновики — не закончены",
     briefingAllSheetsHint: "Проведённые инструктажи, черновики и карта охвата",
@@ -8314,6 +8320,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingRoundFinishButton: "Închide instruirea",
+    briefingRoundFinishHint: "Ultimul pas: închide instruirea cu semnătura celui care a ținut-o. Abia atunci contează pentru termene și Nachweis.",
+    briefingRoundFinishTitle: "Toți sunt marcați",
     briefingsAnnulledGroup: "Anulate",
     briefingsDraftsGroup: "Ciorne — neterminate",
     briefingAllSheetsHint: "Instruiri efectuate, ciorne și harta acoperirii",
@@ -12468,6 +12477,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingRoundFinishButton: "Close the briefing",
+    briefingRoundFinishHint: "Last step: close the briefing with the instructor's signature. Only then does it count for deadlines and the Nachweis.",
+    briefingRoundFinishTitle: "Everyone is marked",
     briefingsAnnulledGroup: "Annulled",
     briefingsDraftsGroup: "Drafts — not finished",
     briefingAllSheetsHint: "Completed briefings, drafts and coverage map",
@@ -16622,6 +16634,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingRoundFinishButton: "Bilgilendirmeyi kapat",
+    briefingRoundFinishHint: "Son adım: eğitimi, eğitimi veren kişinin imzasıyla kapat. Ancak o zaman süreler ve Nachweis için sayılır.",
+    briefingRoundFinishTitle: "Herkes işaretlendi",
     briefingsAnnulledGroup: "İptal edilenler",
     briefingsDraftsGroup: "Taslaklar — tamamlanmadı",
     briefingAllSheetsHint: "Yapılan eğitimler, taslaklar ve kapsam haritası",
@@ -20776,6 +20791,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingRoundFinishButton: "Zamknij szkolenie",
+    briefingRoundFinishHint: "Ostatni krok: zamknij szkolenie podpisem prowadzącego. Dopiero wtedy liczy się do terminów i Nachweis.",
+    briefingRoundFinishTitle: "Wszyscy oznaczeni",
     briefingsAnnulledGroup: "Unieważnione",
     briefingsDraftsGroup: "Szkice — niezakończone",
     briefingAllSheetsHint: "Przeprowadzone szkolenia, szkice i mapa pokrycia",

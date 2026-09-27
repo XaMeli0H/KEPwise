@@ -16,6 +16,10 @@ import { SignaturePad } from "@/components/fleet/signature-pad";
 import type { Locale } from "@/lib/i18n/messages";
 
 export interface ConfirmSheetTexts {
+  /** Название ведомости на этом языке (стандартное — переведено, своё — как есть). */
+  title: string;
+  /** Дата инструктажа в формате этого языка. */
+  date: string;
   /** Фраза подтверждения на этом языке. */
   sentence: string;
   /** «Инструктаж провёл» на этом языке. */
@@ -62,7 +66,7 @@ export function ConfirmSheet({
           <div className="min-w-0">
             <p className="truncate text-base font-semibold">{employeeName}</p>
             <p className="text-xs text-muted-foreground">
-              {briefingTitle} · <span className="tabular-nums">{briefingDate}</span>
+              {tx.title || briefingTitle} · <span className="tabular-nums">{tx.date || briefingDate}</span>
             </p>
             <p className="text-xs text-muted-foreground">
               {tx.byLabel}: {instructorName}

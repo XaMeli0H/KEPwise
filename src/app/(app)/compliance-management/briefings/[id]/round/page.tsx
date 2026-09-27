@@ -2,6 +2,7 @@
 // собирает тексты листа подтверждения на всех шести языках: подписывает
 // человек, чей язык не обязан совпадать с языком менеджера, а выбор языка
 // делается уже в браузере, на самом листе.
+import { localizedBriefingTitle } from "@/lib/briefings/title-i18n";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import {
@@ -14,13 +15,15 @@ import {
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { LOCALES, resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
-import { todayIn } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { getBriefing, getEmployeeBriefings, getRoundList } from "@/lib/briefings/query";
 import { RoundView, type RoundLabels, type RoundRow } from "@/components/briefings/round-view";
 import type { ConfirmSheetTexts } from "@/components/briefings/confirm-sheet";
 
-function sheetTextsFor(locale: Locale): ConfirmSheetTexts {
+function sheetTextsFor(locale: Locale, title: string, day: string): ConfirmSheetTexts {
   return {
+    title: localizedBriefingTitle(title, locale),
+    date: formatDate(day, "UTC", locale),
     sentence: t(locale, "briefingConfirmSentence"),
     byLabel: t(locale, "briefingConfirmBy"),
     langLabel: t(locale, "briefingConfirmLang"),
@@ -99,11 +102,16 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
             ? t(locale, "briefingSubReadOnly")
             : t(locale, "briefingViewOnly"),
     scanTooLarge: t(locale, "briefingScanTooLarge"),
+    finishTitle: t(locale, "briefingRoundFinishTitle"),
+    finishHint: t(locale, "briefingRoundFinishHint"),
+    finishButton: t(locale, "briefingRoundFinishButton"),
   };
 
   // Язык менеджера первым: чаще всего подписывают на нём, остальные — рядом.
   const locales: Locale[] = [locale, ...LOCALES.filter((l) => l !== locale)];
-  const sheetTexts = Object.fromEntries(LOCALES.map((l) => [l, sheetTextsFor(l)])) as Record<
+  const sheetTexts = Object.fromEntries(
+    LOCALES.map((l) => [l, sheetTextsFor(l, briefing.title, briefing.briefing_date)]),
+  ) as Record<
     Locale,
     ConfirmSheetTexts
   >;
@@ -113,7 +121,8 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
       <div>
         <h1 className="text-xl font-semibold">{t(locale, "briefingRoundTitle")}</h1>
         <p className="text-sm text-muted-foreground">
-          {briefing.title} · <span className="tabular-nums">{briefing.briefing_date}</span>
+          {localizedBriefingTitle(briefing.title, locale)} ·{" "}
+          <span className="tabular-nums">{formatDate(briefing.briefing_date, "UTC", locale)}</span>
         </p>
       </div>
 

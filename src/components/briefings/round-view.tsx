@@ -7,6 +7,7 @@
 // По умолчанию показываются только те, кто ещё не отмечен: иначе на 47
 // человек менеджер листает уже подписанных и теряет место.
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   markParticipantAbsent,
@@ -30,6 +31,10 @@ export interface RoundRow {
 }
 
 export interface RoundLabels {
+  /** Все отметились: «что дальше» — закрыть ведомость (просьба владельца 28.09). */
+  finishTitle: string;
+  finishHint: string;
+  finishButton: string;
   onlyPending: string;
   search: string;
   /** «{done} из {total} подписали» — уже подставлено сервером как шаблон. */
@@ -153,6 +158,22 @@ export function RoundView({
         </p>
         {!editable && <span className="text-xs text-muted-foreground">{labels.closed}</span>}
       </div>
+
+      {/* Все отметились — следующий шаг не угадывать (28.09): закрыть ведомость
+          подписью проводящего. Кнопка ведёт в карточку с уже открытым окном закрытия. */}
+      {editable && alive.length > 0 && alive.every((r) => r.status !== "pending") && (
+        <div className="space-y-2 rounded-2xl border border-success/40 bg-success/10 p-4">
+          <p className="text-sm font-semibold text-success">{labels.finishTitle}</p>
+          <p className="text-xs text-muted-foreground">{labels.finishHint}</p>
+          <Link
+            href={`/compliance-management/briefings/${briefingId}?close=1`}
+            prefetch={false}
+            className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"
+          >
+            {labels.finishButton}
+          </Link>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         <input

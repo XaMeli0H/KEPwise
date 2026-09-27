@@ -45,6 +45,7 @@ export function BriefingCardActions({
   briefingDate,
   today,
   labels,
+  openClose = false,
 }: {
   briefingId: string;
   status: BriefingStatus;
@@ -66,6 +67,8 @@ export function BriefingCardActions({
   briefingDate: string;
   today: string;
   labels: CardActionLabels;
+  /** Пришли из обхода, где все отметились (`?close=1`), — окно закрытия сразу открыто. */
+  openClose?: boolean;
 }) {
   const { t, tError } = useI18n();
   // Удаление черновика необратимо — спрашиваем, как и у всех удалений (L, 27.09).
@@ -73,7 +76,7 @@ export function BriefingCardActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [closing, setClosing] = useState(false);
+  const [closing, setClosing] = useState(openClose && status === "draft");
   const [annulling, setAnnulling] = useState(false);
   const [reason, setReason] = useState("");
   const [exporting, setExporting] = useState(false);

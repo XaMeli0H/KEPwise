@@ -32,7 +32,13 @@ import {
 } from "@/lib/briefings/labels";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 
-export default async function BriefingCardPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BriefingCardPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ close?: string }>;
+}) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) {
@@ -261,6 +267,7 @@ export default async function BriefingCardPage({ params }: { params: Promise<{ i
       )}
 
       <BriefingCardActions
+        openClose={(await searchParams).close === "1"}
         briefingId={briefing.id}
         status={briefing.status}
         // Тема нужна шагу закрытия: «опасные вещества» закрываются только очно
