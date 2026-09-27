@@ -11,6 +11,7 @@ import { usePathname } from "next/navigation";
 import { clickName, clicksAllowed, deviceOf, pathPattern, type ActivityDevice } from "@/lib/activity/names";
 import { createQueue, type ActivityEvent } from "@/lib/activity/queue";
 import { navSampleIsUsable, startsNavigation } from "@/lib/activity/nav-timing";
+import { presenceIsActive } from "@/lib/activity/idle";
 
 const ENDPOINT = "/api/track";
 // Цена сбора — вызовы функций Vercel и CPU (Hobby: 1 млн вызовов и 4 ч CPU в
@@ -137,7 +138,16 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     if (!enabled) return;
-    const presence = () => ({ path: pathPattern(pathRef.current), device: currentDevice() });
+    // Чистый онлайн (27.09): присутствие — только если за последнее окно был ввод
+    // (`idle.ts`). Появление страницы и возврат во вкладку — тоже действие человека.
+    let lastInputAt = Date.now();
+    const markInput = () => {
+      lastInputAt = Date.now();
+    };
+    const presence = () =>
+      presenceIsActive(lastInputAt, Date.now())
+        ? { path: pathPattern(pathRef.current), device: currentDevice() }
+        : undefined;
     const pending = () => {
       const events = queue.drain();
       return events.length ? events : undefined;
@@ -149,17 +159,23 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     const ping = () => {
       if (document.visibilityState !== "visible") return;
       lastPingRef.current = Date.now();
+      const p = presence();
+      const events = pending();
+      const perf = pendingPerf();
+      // Без ввода и без накопленного — запрос не нужен вовсе.
+      if (!p && !events && !perf) return;
       markSent();
-      send({ presence: presence(), events: pending(), perf: pendingPerf() }, false);
+      send({ presence: p, events, perf }, false);
     };
     const leave = () => {
       const events = pending();
       const perf = pendingPerf();
       // Второй «уход» подряд (pagehide сразу за visibilitychange) несёт только
       // присутствие, которое первый уже отметил.
-      if (!events && !perf && Date.now() - lastSentAt() < LEAVE_DEDUP_MS) return;
+      const p = presence();
+      if (!events && !perf && (!p || Date.now() - lastSentAt() < LEAVE_DEDUP_MS)) return;
       markSent();
-      send({ presence: presence(), events, perf }, true);
+      send({ presence: p, events, perf }, true);
     };
     // LCP: последнее значение наблюдателя — оно и есть «до отрисовки».
     let lcpObserver: PerformanceObserver | null = null;
@@ -179,6 +195,7 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
         leave();
         return;
       }
+      markInput();
       // Вернулись: браузер на телефоне замораживает таймеры в фоне, и
       // пропущенный тик сам не догоняется — человек, ушедший в другое
       // приложение на двенадцать минут, терял окно присутствия целиком.
@@ -213,11 +230,14 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     lastPingRef.current = lastSentAt();
     if (Date.now() - lastPingRef.current >= MOUNT_PING_AFTER_MS) ping();
     const pingTimer = setInterval(ping, PRESENCE_MS);
+    const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as const;
+    for (const ev of INPUT_EVENTS) document.addEventListener(ev, markInput, { capture: true, passive: true });
     document.addEventListener("click", onClick, true);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", leave);
     return () => {
       clearInterval(pingTimer);
+      for (const ev of INPUT_EVENTS) document.removeEventListener(ev, markInput, { capture: true });
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", leave);
