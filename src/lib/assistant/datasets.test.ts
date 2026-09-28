@@ -29,7 +29,8 @@ const full = (): ModuleAccess => ({
   hr: "view",
   scheduling: "edit",
   insurance: "view",
-  compliance: "view",
+  // Витрина Marktzugang — на своём праве с 207, не на compliance.
+  marktzugang: "view",
 });
 
 describe("каталог витрин", () => {

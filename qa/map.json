@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T06:48:34.681Z",
+  "generatedAt": "2026-09-28T20:16:44.855Z",
   "routes": [
     {
       "route": "/cards",
@@ -663,37 +663,50 @@
       "route": "/marktzugang",
       "file": "src/app/(app)/marktzugang/page.tsx",
       "params": [],
-      "modules": [
-        "compliance"
-      ],
-      "redirects": true
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/marktzugang/documents",
       "file": "src/app/(app)/marktzugang/documents/page.tsx",
       "params": [],
-      "modules": [
-        "compliance"
-      ],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/marktzugang/documents/[id]",
+      "file": "src/app/(app)/marktzugang/documents/[id]/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
+      "route": "/marktzugang/documents/new",
+      "file": "src/app/(app)/marktzugang/documents/new/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
+    },
+    {
+      "route": "/marktzugang/lists/[code]",
+      "file": "src/app/(app)/marktzugang/lists/[code]/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/marktzugang/profile",
       "file": "src/app/(app)/marktzugang/profile/page.tsx",
       "params": [],
-      "modules": [
-        "compliance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/marktzugang/subcontractors",
       "file": "src/app/(app)/marktzugang/subcontractors/page.tsx",
       "params": [],
-      "modules": [
-        "compliance"
-      ],
-      "redirects": true
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/platform",
@@ -865,7 +878,7 @@
         "responsibilities",
         "scheduling",
         "fuel",
-        "compliance",
+        "marktzugang",
         "maintenance",
         "insurance",
         "incidents"
@@ -1136,12 +1149,27 @@
       "name": "addMaDocument",
       "file": "marktzugang.ts",
       "tables": [
+        "ma_upload_batches",
+        "ma_documents"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "addMaDocumentFromBatch",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_upload_batches",
         "ma_documents"
       ],
       "ops": [
         "insert"
       ],
-      "guard": "requireComplianceAccess",
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -1153,7 +1181,7 @@
       "ops": [
         "insert"
       ],
-      "guard": "requireComplianceAccess",
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -1316,7 +1344,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireComplianceAccess",
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -1970,15 +1998,30 @@
       "helper": false
     },
     {
-      "name": "deleteMaDocument",
+      "name": "deleteMaDirector",
       "file": "marktzugang.ts",
       "tables": [
-        "ma_documents"
+        "ma_documents",
+        "ma_directors"
       ],
       "ops": [
         "delete"
       ],
-      "guard": "requireComplianceAccess",
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "deleteMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents",
+        "ma_upload_batches"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -2202,6 +2245,17 @@
       "tables": [],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "discardMaBatch",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_upload_batches",
+        "ma_documents"
+      ],
+      "ops": [],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -2635,18 +2689,6 @@
       "helper": false
     },
     {
-      "name": "markMaNotApplicable",
-      "file": "marktzugang.ts",
-      "tables": [
-        "ma_documents"
-      ],
-      "ops": [
-        "insert"
-      ],
-      "guard": "requireComplianceAccess",
-      "helper": false
-    },
-    {
       "name": "markNotificationRead",
       "file": "fleet.ts",
       "tables": [
@@ -2749,6 +2791,16 @@
       "tables": [],
       "ops": [],
       "guard": null,
+      "helper": false
+    },
+    {
+      "name": "openMaRestrictedFile",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -2923,6 +2975,18 @@
         "update"
       ],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "removeMaItemMark",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_item_marks"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -3160,6 +3224,18 @@
       "helper": false
     },
     {
+      "name": "restoreMaSubcontractor",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_subcontractors"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "restoreStockItem",
       "file": "workshop.ts",
       "tables": [
@@ -3271,23 +3347,39 @@
       "helper": false
     },
     {
+      "name": "saveMaDirector",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_directors"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "saveMaProfile",
       "file": "marktzugang.ts",
       "tables": [
         "ma_company_profiles"
       ],
       "ops": [],
-      "guard": "requireComplianceAccess",
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
       "name": "saveMaRegistration",
       "file": "marktzugang.ts",
       "tables": [
-        "ma_company_profiles"
+        "ma_company_profiles",
+        "ma_registration_events"
       ],
-      "ops": [],
-      "guard": "requireComplianceAccess",
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -3540,6 +3632,18 @@
       "helper": false
     },
     {
+      "name": "setDepotGemeinde",
+      "file": "depots.ts",
+      "tables": [
+        "organizations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireDepotsEdit",
+      "helper": false
+    },
+    {
       "name": "setEmployeeDetails",
       "file": "employees.ts",
       "tables": [
@@ -3677,6 +3781,18 @@
         "update"
       ],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setMaItemMark",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_item_marks"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -4277,6 +4393,18 @@
       "helper": false
     },
     {
+      "name": "unconfirmMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "unlinkDamageAct",
       "file": "accidents.ts",
       "tables": [
@@ -4468,6 +4596,31 @@
         "update"
       ],
       "guard": "requireInsuranceEdit",
+      "helper": false
+    },
+    {
+      "name": "updateMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents",
+        "ma_upload_batches"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "updateMaSubcontractor",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_subcontractors"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -4884,6 +5037,11 @@
       "rls": true
     },
     {
+      "name": "health_insurers",
+      "migration": "20260928130000_208_ma_catalog.sql",
+      "rls": true
+    },
+    {
       "name": "health_samples",
       "migration": "20260913140000_131_perf_health_samples.sql",
       "rls": true
@@ -4921,6 +5079,56 @@
     {
       "name": "leaves",
       "migration": "20260614140000_011_scheduling.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_directors",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_doc_types",
+      "migration": "20260928130000_208_ma_catalog.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_finding_dismissals",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_item_marks",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_list_items",
+      "migration": "20260928130000_208_ma_catalog.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_lists",
+      "migration": "20260928130000_208_ma_catalog.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_registration_events",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_rules",
+      "migration": "20260928130000_208_ma_catalog.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_turnover",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_upload_batches",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
       "rls": true
     },
     {
@@ -6319,27 +6527,31 @@
       "tested": false
     },
     {
-      "file": "src/lib/marktzugang/calc.ts",
+      "file": "src/lib/marktzugang/dates.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/facts.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/file-facts-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/marktzugang/files.ts",
       "tested": true
     },
     {
-      "file": "src/lib/marktzugang/headcount.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/marktzugang/nachweise.ts",
-      "tested": true
+      "file": "src/lib/marktzugang/page-context.ts",
+      "tested": false
     },
     {
       "file": "src/lib/marktzugang/query.ts",
       "tested": false
     },
     {
-      "file": "src/lib/marktzugang/readiness.ts",
+      "file": "src/lib/marktzugang/trackers.ts",
       "tested": true
     },
     {
@@ -6551,6 +6763,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/marktzugang-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/personal.ts",
       "tested": false
     },
@@ -6564,14 +6780,6 @@
     },
     {
       "file": "src/lib/report/handover-report-html.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/report/marktzugang-report-data.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/report/marktzugang-report-html.ts",
       "tested": true
     },
     {
@@ -7233,6 +7441,8 @@
       "src/lib/maintenance/parts-label.ts",
       "src/lib/maintenance/query.ts",
       "src/lib/maintenance/service-counter-server.ts",
+      "src/lib/marktzugang/file-facts-server.ts",
+      "src/lib/marktzugang/page-context.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
@@ -7254,7 +7464,6 @@
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",
       "src/lib/report/damage-report-html.ts",
-      "src/lib/report/marktzugang-report-data.ts",
       "src/lib/report/photo-data-urls.ts",
       "src/lib/report/report-date.ts",
       "src/lib/report/sketch-svg.ts",
@@ -7338,6 +7547,9 @@
       "fuel_transactions",
       "imports",
       "kepgeo_command_log",
+      "ma_company_profiles",
+      "ma_item_marks",
+      "ma_registration_events",
       "ma_subcontractors",
       "notifications",
       "organization_members",

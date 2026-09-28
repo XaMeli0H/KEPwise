@@ -1,0 +1,282 @@
+"use client";
+
+// Форма документа реестра Marktzugang — ручной путь этапа 2 (без ИИ): тип из
+// справочника, экземпляр (касса / GF / община), даты, страницы в файле.
+// Три режима: новый файл, ещё документ из уже загруженного файла (пакет), правка
+// или подтверждение записи. Ручной ввод = подтверждение (Р6).
+//
+// Файл браузер кладёт сам в папку КОМПАНИИ (`<company>/pq/`, закрытые типы —
+// `<company>/pq-restricted/`, П8); сервер сверяет путь, считает хеш и страницы.
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Input, Label, Select } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
+import { DirectFileInput, useDirectFile, useUploadErrorText } from "@/components/ui/direct-upload-form";
+import { useI18n } from "@/lib/i18n/context";
+import { localToday } from "@/lib/i18n/local-date";
+import { uploadThenSave } from "@/lib/storage/direct-upload";
+import { addMaDocument, addMaDocumentFromBatch, updateMaDocument } from "@/lib/actions/marktzugang";
+
+export type FormDocType = {
+  code: string;
+  name: string;
+  instance_kind: "none" | "insurer" | "director" | "gemeinde";
+  validity_source: "issue_date" | "explicit_until" | "on_change";
+  high: boolean;
+};
+
+export type DocFormInitial = {
+  doc_type: string;
+  instance_key: string;
+  issued_on: string;
+  valid_until: string;
+  page_from: string;
+  page_to: string;
+  note: string;
+};
+
+type Mode =
+  | { kind: "new" }
+  | { kind: "batch"; batchId: string; pages: number | null; restricted: boolean; fileName: string }
+  | { kind: "edit"; docId: string; confirm: boolean; restricted: boolean; pages: number | null };
+
+export function MaDocumentForm({
+  mode,
+  initial,
+  types,
+  insurers,
+  directors,
+  gemeinden,
+  companyId,
+  isCompanyAdmin,
+  back,
+}: {
+  mode: Mode;
+  initial: DocFormInitial;
+  types: FormDocType[];
+  insurers: { code: string; name: string }[];
+  directors: { id: string; name: string }[];
+  gemeinden: string[];
+  companyId: string;
+  isCompanyAdmin: boolean;
+  /** Куда вернуться после сохранения. */
+  back: string;
+}) {
+  const { t, tf } = useI18n();
+  const router = useRouter();
+  const errorText = useUploadErrorText();
+  const [v, setV] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const picker = useDirectFile("image_or_pdf", "ma-doc-file");
+  const set = (k: keyof DocFormInitial, value: string) => setV((prev) => ({ ...prev, [k]: value }));
+
+  const type = types.find((x) => x.code === v.doc_type) ?? null;
+  // Закрытый тип не смешать с открытым: файл живёт в другой папке (П8).
+  const allowedTypes = useMemo(() => {
+    if (mode.kind === "new") return types;
+    return types.filter((x) => x.high === mode.restricted);
+  }, [mode, types]);
+  const insurerOptions = useMemo(
+    () => insurers.map((i) => ({ value: i.code, label: i.name, searchText: `${i.name} ${i.code}`.toLowerCase() })),
+    [insurers],
+  );
+  const pagesKnown = mode.kind === "batch" || mode.kind === "edit" ? mode.pages : null;
+  const showPages = mode.kind === "new" || (pagesKnown ?? 0) > 1 || v.page_from !== "";
+
+  function submit() {
+    setError(null);
+    if (!type) return setError(t("maErrTypeRequired"));
+    if (type.high && !isCompanyAdmin) return setError(t("maErrRestrictedAdminOnly"));
+    const payload = {
+      doc_type: v.doc_type,
+      instance_key: v.instance_key || null,
+      issued_on: v.issued_on || null,
+      valid_until: v.valid_until || null,
+      page_from: v.page_from || null,
+      page_to: v.page_to || null,
+      note: v.note,
+    };
+    start(async () => {
+      try {
+        if (mode.kind === "edit") {
+          await updateMaDocument({ ...payload, id: mode.docId, confirm: mode.confirm });
+          router.push(back);
+        } else if (mode.kind === "batch") {
+          const res = await addMaDocumentFromBatch({ ...payload, batch_id: mode.batchId });
+          router.push(`/marktzugang/documents/${res.id}`);
+        } else {
+          const file = picker.file();
+          const res = await uploadThenSave({
+            file,
+            folder: `${companyId}/${type.high ? "pq-restricted" : "pq"}/`,
+            target: "ma_document",
+            save: (uploaded) =>
+              addMaDocument({ ...payload, file_path: uploaded?.path ?? null, file_name: uploaded?.name ?? null }),
+          });
+          // В файле несколько страниц — открываем карточку: там «ещё документ из этого файла».
+          router.push(res.pages && res.pages > 1 ? `/marktzugang/documents/${res.id}` : back);
+        }
+        router.refresh();
+      } catch (e) {
+        setError(errorText(e));
+      }
+    });
+  }
+
+  return (
+    <form
+      className="space-y-3 rounded-2xl bg-card p-4 shadow-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!pending) submit();
+      }}
+    >
+      {mode.kind === "new" && (
+        <DirectFileInput id="ma-doc-file" label={t("maDocFileLabel")} hint={t("maDocFileHint")} picker={picker} />
+      )}
+      {mode.kind === "batch" && (
+        <p className="rounded-xl bg-muted px-3 py-2 text-xs">
+          {t("maFromFile")}: <span className="font-medium">{mode.fileName || "PDF"}</span>
+          {mode.pages ? ` · ${tf("maPagesCount", { count: mode.pages })}` : ""}
+        </p>
+      )}
+
+      <div>
+        <Label htmlFor="ma-doc-type">{t("maDocType")}</Label>
+        <Select
+          id="ma-doc-type"
+          value={v.doc_type}
+          required
+          onChange={(e) => setV((prev) => ({ ...prev, doc_type: e.target.value, instance_key: "" }))}
+        >
+          <option value="">{t("maChooseType")}</option>
+          {allowedTypes.map((x) => (
+            <option key={x.code} value={x.code} disabled={x.high && !isCompanyAdmin}>
+              {x.name}
+              {x.high ? ` 🔒${isCompanyAdmin ? "" : ` (${t("maAdminOnlyShort")})`}` : ""}
+            </option>
+          ))}
+        </Select>
+        {type?.high && <p className="mt-1 text-[11px] text-muted-foreground">{t("maHighSensitivityHint")}</p>}
+        {type?.code === "BNETZA_36_OLD" && <p className="mt-1 text-[11px] text-warning">{t("maOld36Hint")}</p>}
+      </div>
+
+      {type?.instance_kind === "insurer" && (
+        <div>
+          <Label>{t("maInstanceInsurer")}</Label>
+          <Combobox
+            options={insurerOptions}
+            value={v.instance_key}
+            onChange={(value) => set("instance_key", value)}
+            placeholder={t("maInstanceInsurerPlaceholder")}
+          />
+        </div>
+      )}
+      {type?.instance_kind === "director" && (
+        <div>
+          <Label htmlFor="ma-doc-director">{t("maInstanceDirector")}</Label>
+          <Select id="ma-doc-director" value={v.instance_key} required onChange={(e) => set("instance_key", e.target.value)}>
+            <option value="">—</option>
+            {directors.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+          {directors.length === 0 && <p className="mt-1 text-[11px] text-warning">{t("maWhyDirectors")}</p>}
+        </div>
+      )}
+      {type?.instance_kind === "gemeinde" && (
+        <div>
+          <Label htmlFor="ma-doc-gemeinde">{t("maInstanceGemeinde")}</Label>
+          <Input
+            id="ma-doc-gemeinde"
+            list="ma-gemeinden"
+            value={v.instance_key}
+            required
+            minLength={2}
+            maxLength={120}
+            onChange={(e) => set("instance_key", e.target.value)}
+          />
+          <datalist id="ma-gemeinden">
+            {gemeinden.map((g) => (
+              <option key={g} value={g} />
+            ))}
+          </datalist>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <Label htmlFor="ma-doc-issued">{t("maDocIssuedOn")}</Label>
+          <Input
+            id="ma-doc-issued"
+            type="date"
+            value={v.issued_on}
+            required={type?.validity_source !== "explicit_until"}
+            max={localToday()}
+            onChange={(e) => set("issued_on", e.target.value)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="ma-doc-valid">{t("maDocValidUntilLabel")}</Label>
+          <Input
+            id="ma-doc-valid"
+            type="date"
+            value={v.valid_until}
+            required={type?.validity_source === "explicit_until"}
+            onChange={(e) => set("valid_until", e.target.value)}
+          />
+        </div>
+      </div>
+      <p className="-mt-1 text-[11px] text-muted-foreground">
+        {type?.validity_source === "explicit_until" ? t("maValidityExplicitHint") : t("maValidityIssueHint")}
+      </p>
+
+      {showPages && (
+        <div>
+          <p className="mb-1 text-sm font-medium">{t("maPagesInFile")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={pagesKnown ?? 500}
+              value={v.page_from}
+              onChange={(e) => set("page_from", e.target.value)}
+              placeholder={t("maPageFrom")}
+              aria-label={t("maPageFrom")}
+            />
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={pagesKnown ?? 500}
+              value={v.page_to}
+              onChange={(e) => set("page_to", e.target.value)}
+              placeholder={t("maPageTo")}
+              aria-label={t("maPageTo")}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t("maPagesHint")}</p>
+        </div>
+      )}
+
+      <div>
+        <Label htmlFor="ma-doc-note">{t("note")}</Label>
+        <Input id="ma-doc-note" value={v.note} maxLength={500} onChange={(e) => set("note", e.target.value)} />
+      </div>
+
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <Button type="submit" className="w-full" loading={pending}>
+        {mode.kind === "edit" && mode.confirm ? t("maConfirmAction") : t("save")}
+      </Button>
+    </form>
+  );
+}

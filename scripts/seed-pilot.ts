@@ -40,7 +40,7 @@ const USERS = [
   // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
   // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
   // страницы на домашнюю и пишет «проверено».
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", insurance: "edit", incidents: "edit", kepgeo: "view" } },
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view" } },
   // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
   // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
   // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
@@ -51,6 +51,11 @@ const USERS = [
   // Sergiu — «просмотр» отдельно от «правки»: кнопки связи и отметки «своих
   // повреждений нет» ей показывать нельзя.
   { email: "iulia@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Iulia Office", modules: { incidents: "view", fleet: "view" } },
+  // Marktzugang (207) — своё право отдельно от compliance: Mara видит реестр
+  // и трекеры без правки; Bogdan ведёт инструктажи, а реестр компании (налоговые
+  // справки) ему закрыт. Без этой пары разделение П1 на стенде не проверить.
+  { email: "mara@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Mara Office", modules: { marktzugang: "view" } },
+  { email: "bogdan@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Bogdan Foreman", modules: { compliance: "edit" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -460,6 +465,7 @@ async function main() {
       {
         organization_id: orgId,
         legal_form: "GmbH",
+        legal_form_code: "gmbh",
         hr_registered: true,
         hr_number: "HRB 12345",
         hr_court: "Amtsgericht Dortmund",
@@ -468,18 +474,26 @@ async function main() {
         city: "Dortmund",
         homepage: "www.beispiel-kurier.de",
         branches: [],
-        clients: ["GLS Germany", "DPD Deutschland"],
+        clients: ["GLS"],
         contact_name: "Mustermann, Max",
         contact_function: "Geschäftsführer",
         contact_phone: "+49 175 000 00 00",
         contact_email: "info@beispiel-kurier.de",
+        betriebsnummer: "12345678",
+        ihk_ident: "445140",
+        bg_number: "2264 8001 9631 001",
+        has_employees: "yes",
+        bnetza_route: "documents",
+        elster_ready: true,
         bnetza_status: "provisional",
         bnetza_applied_on: iso(daysAgo(200)),
         bnetza_stammnummer: "812345",
-        bnetza_provisional_until: "2027-03-31",
+        bnetza_provisional_until: null,
       },
       { onConflict: "organization_id" },
     );
+    // Площадка = локация (210): община для справки Gemeindesteueramt.
+    await supabase.from("organizations").update({ gemeinde: "Dortmund", site_street: "Musterstraße 12", site_postal_code: "44135", site_city: "Dortmund" }).eq("id", orgId);
 
     // Nachunternehmer (§ 6 gilt sinngemäß für Subunternehmer): без onConflict
     // на insert — проверяем по имени, чтобы повторный прогон seed не плодил
@@ -494,61 +508,65 @@ async function main() {
     if (!existingSub) {
       const { error: subError } = await supabase
         .from("ma_subcontractors")
-        .insert({ organization_id: orgId, name: "Flink Kurier UG", address: "Hansastr. 8, 44137 Dortmund" });
+        .insert({ organization_id: orgId, name: "Flink Kurier UG", address: "Hansastr. 8, 44137 Dortmund", drivers_count: 4 });
       if (subError) throw subError;
     }
 
-    // Документы листа заказчика «Dokument / Unterlagen — Unternehmer» (GLS/DPD,
-    // 137): 22 записи из 32 позиций, по одной на тип — чтобы на странице были
-    // видны все состояния разом: действует, истекает, истекла, отсутствует,
-    // «Nicht zutreffend» (Beteiligungen, Gefahrgut), лицензия GüKG со сроком,
-    // введённым вручную (парк ≤3,5 т, поэтому позиция «не требуется», но запись
-    // видна), bnetza/bnetza_kontrolle обязательны, т.к. заявление в
-    // Bundesnetzagentur уже подано (bnetza_status provisional выше).
-    // Проверка по наличию любой записи организации — повторный прогон seed
-    // не плодит дубликаты (по образцу subId выше).
+    // Реестр v2 (207–210): документы компании с экземплярами — чтобы трекеры
+    // BNetzA / PQ-KEP / GLS показывали все состояния разом: действует, истекает,
+    // истекла, ждёт подтверждения (старая Anzeige § 36, как в пакете BRO),
+    // справки касс по кассам (одна свежая не закрывает остальные), отметка
+    // «не относится» на пункт GLS. Повторный прогон — по наличию любой записи.
     const { data: existingDocs } = await supabase
       .from("ma_documents")
       .select("id")
       .eq("organization_id", orgId)
       .limit(1);
     if (!existingDocs?.length) {
-      // label указан явно у каждой строки — PostgREST строит колонки инсерта
-      // по объединению ключей всей пачки: если бы label отсутствовал у части
-      // строк, туда ушёл бы явный NULL (а не DB-default ''), что валит весь
-      // batch-insert из-за not null constraint.
-      // Лист заказчика (137): около двух третей позиций закрыто, две истекают в
-      // ближайшие 30 дней, одна истекла, две «не применимо». label — явно у
-      // каждой строки: PostgREST строит колонки пачки по объединению ключей.
-      const row = (doc_type: string, days: number, over: Record<string, unknown> = {}) => ({
-        organization_id: orgId, doc_type, state: "provided", label: "", issued_on: iso(daysAgo(days)), valid_until: null, note: "", ...over,
+      const { data: gf } = await supabase
+        .from("ma_directors")
+        .insert({ organization_id: orgId, full_name: "Max Mustermann", since: "2019-03-01", fz_ordered_on: iso(daysAgo(180)) })
+        .select("id")
+        .single();
+      await supabase.from("ma_registration_events").insert([
+        { organization_id: orgId, status: "submitted", happened_on: iso(daysAgo(200)), stammnummer: "", note: "seed" },
+        { organization_id: orgId, status: "provisional", happened_on: iso(daysAgo(180)), stammnummer: "812345", note: "seed" },
+      ]);
+      // Колонки — у каждой строки явно: PostgREST строит колонки пачки по
+      // объединению ключей и подставил бы NULL вместо умолчаний.
+      const row = (doc_type: string, days: number | null, over: Record<string, unknown> = {}) => ({
+        organization_id: orgId, doc_type, label: "", issued_on: days === null ? null : iso(daysAgo(days)), valid_until: null,
+        note: "", issuer_name: "", instance_key: null, status: "ok", confirmed_at: new Date().toISOString(), legacy_doc_type: null, restricted: false, ...over,
       });
       const { error: docsError } = await supabase.from("ma_documents").insert([
-        row("briefbogen", 400),
-        row("sanktionsliste", 20),
-        row("internetcheck", 350), // истекает через ~15 дней
-        row("mitarbeiter_fahrzeuge", 10, { note: "22 Fahrer, 35 Fahrzeuge" }),
-        row("beteiligungen", 10, { state: "not_applicable", note: "gibts nicht" }),
-        row("gewerbeanmeldung", 900),
-        row("bonitaet", 400), // истекла
-        row("bnetza", 200, { label: "Eingangsbestätigung BNetzA" }),
-        row("bnetza_kontrolle", 30),
-        row("guekg_erlaubnis", 700, { valid_until: iso(daysAgo(-500)) }),
-        row("handelsregister", 100),
-        row("gesellschafterliste", 900),
-        row("bg_mitgliedschaft", 60),
-        row("fuehrungszeugnis", 80),
-        row("betriebshaftpflicht", 200, { valid_until: iso(daysAgo(-25)) }), // истекает через 25 дней
-        row("verkehrshaftpflicht", 200, { valid_until: iso(daysAgo(-300)) }),
-        row("kfz_haftpflicht", 200, { valid_until: iso(daysAgo(-300)) }),
-        row("pq", 30, { label: "TÜV Rheinland", valid_until: iso(daysAgo(-335)) }),
-        row("gefahrgut_beauftragter", 10, { state: "not_applicable", note: "kein Gefahrgut" }),
-        row("finanzamt_unbedenklichkeit", 40),
-        row("krankenkasse_unbedenklichkeit", 40),
-        row("arbeitsschutz_koordinator", 10, { note: "M. Ionescu / A. Stan" }),
+        row("BNETZA_AV", 180, { issuer_name: "Bundesnetzagentur" }),
+        row("BNETZA_36_OLD", 900, { status: "needs_confirmation", confirmed_at: null, issuer_name: "Bundesnetzagentur" }),
+        row("PQ_CERT", 340, { issuer_name: "Zertifizierung Bau GmbH" }),
+        row("HRA", 100),
+        row("GEWERBE", 900),
+        row("IHK", 355), // истекает через ~10 дней
+        row("EIGENERKL_PQ", 60),
+        row("STEUER_FA", 40, { issuer_name: "Finanzamt Dortmund-Ost" }),
+        row("STEUER_GEMEINDE", 400, { instance_key: "Dortmund" }), // истекла
+        row("UBB_BG_QUAL", 70, { valid_until: iso(daysAgo(-110)), issuer_name: "BG Verkehr" }),
+        row("GZR", 60),
+        row("SCHULDNER", 20),
+        row("UB_KK", 30, { instance_key: "TK" }),
+        row("UB_KK", 80, { instance_key: "BARMER" }), // истекает (3 месяца)
+        row("UB_KK", 120, { instance_key: "DAK" }), // истекла
+        row("UB_KK", 40, { instance_key: null, label: "AOK", status: "needs_confirmation", confirmed_at: null }),
+        row("BRIEFBOGEN", 400),
+        row("BONITAET", 400), // истекла
+        row("FZ_FRACHTFUEHRER", 80, { instance_key: gf?.id ?? null, restricted: true }),
+        row("BETRIEBSHAFTPFLICHT", 200, { valid_until: iso(daysAgo(-25)) }),
+        row("OTHER", 10, { legacy_doc_type: "arbeitsschutz_koordinator", note: "M. Ionescu / A. Stan" }),
       ]);
       if (docsError) throw docsError;
-      console.log("Seeded Marktzugang documents: 22 entries");
+      const { error: markError } = await supabase
+        .from("ma_item_marks")
+        .insert({ organization_id: orgId, list_code: "GLS", doc_type: "VORSTEUER", reason: "Kleinunternehmer (Demo)" });
+      if (markError) throw markError;
+      console.log("Seeded Marktzugang v2: 21 documents, 1 director, 1 mark");
     }
 
     // § 2a SchwarzArbG: журнал уведомлений — демо-покрытие ~80% водителей

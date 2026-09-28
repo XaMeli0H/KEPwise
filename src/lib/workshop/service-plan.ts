@@ -10,7 +10,7 @@ import type { ServicePlanItem, ServicePointSnapshot, VehicleServicePoint } from 
 // Зажим конца месяца уже написан (31.08 + 6 мес. = 28.02, а не 03.03): третья
 // своя версия правила разошлась бы с Marktzugang и обходом ровно так, как
 // разошлись страховки 14.09.
-import { addMonthsClamped } from "@/lib/marktzugang/nachweise";
+import { addMonthsClamped } from "@/lib/marktzugang/dates";
 
 /** Жёлтое, км. */
 export const SERVICE_SOON_KM = 2000;

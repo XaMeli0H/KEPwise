@@ -160,6 +160,11 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "photo_path", "user_id", "onboarding", // файлы, доступ, прогресс — не для Excel
     "onboarding_first_marks", // время первых отметок приёма (205) ведёт триггер базы
     "archived_at", "archived_by", "archive_reason", "termination_type", // архив и увольнение — только из карточки
+    "health_insurer_code", // код кассы (210) база выводит из текста кассы, а текст в файле есть
+    // Marktzugang (210): пока не вводятся нигде — частная страховка ставится
+    // текстом кассы («privat» → код PKV); агентство и часы понадобятся для
+    // Eigenerklärung (этап 5), тогда и в карточку, и в файл.
+    "private_insured", "agency_name", "weekly_hours",
   ],
   Vehicle: [
     "id", "organization_id", "created_at", "updated_at", // служебное
@@ -172,6 +177,9 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "has_scanner", // сканер — у водителя (онбординг), из формы и файла убран (12.09)
     "is_archived", "archived_at", "archived_by", "archive_reason", // архив — из карточки
     "photo_path", "image_key", // файлы
+    // Marktzugang (210): пока только в карточке машины. В файл — следующим шагом
+    // (масса и «в парке с» у парка на 60 машин быстрее через Excel).
+    "gross_weight_kg", "ownership", "in_fleet_since", "used_for_kep",
   ],
   VehicleDocument: [
     "id", "organization_id", "vehicle_id", "created_at", "updated_at", // служебное

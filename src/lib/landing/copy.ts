@@ -206,7 +206,7 @@ const de: LandingCopy = {
       },
       {
         quote: "Eintragung bei der Bundesnetzagentur?",
-        note: "Seit dem Postgesetz 2024 muss jeder Postdienstleister im Anbieterverzeichnis stehen — Subunternehmer eingeschlossen. Ohne Eintragung ist der Betrieb verboten, das Bußgeld reicht bis 500 000 €.",
+        note: "Seit dem Postgesetz 2024 muss jeder Postdienstleister im Anbieterverzeichnis stehen — Subunternehmer eingeschlossen. Ohne Eintragung ist der Betrieb verboten, das Bußgeld beträgt bis zu 500.000 €.",
         badge: "Gesetzliche Pflicht",
       },
     ],
@@ -342,15 +342,15 @@ const de: LandingCopy = {
   marktzugang: {
     badge: "Gesetzliche Pflicht",
     title: "Bundesnetzagentur: eingetragen und nachweisbar in Ordnung.",
-    text: "Das Postgesetz von 2024 verlangt von jedem Postdienstleister die Eintragung im Anbieterverzeichnis — Subunternehmer eingeschlossen. Wer nicht eingetragen ist, darf nicht fahren und riskiert ein Bußgeld bis 500 000 €.",
+    text: "Das Postgesetz von 2024 verlangt von jedem Postdienstleister die Eintragung im Anbieterverzeichnis — Subunternehmer eingeschlossen. Wer nicht eingetragen ist, darf nicht fahren und riskiert ein Bußgeld von bis zu 500.000 €.",
     bullets: [
       "Sie sehen jederzeit, wo Ihr Antrag steht und was noch fehlt",
-      "32 Unterlagen für GLS und DPD, jede mit ihrer Frist — KEPwise erinnert vorher",
-      "Jede Position mit Status: vorhanden, fehlt, läuft ab, nicht zutreffend",
-      "Eine Druckhilfe führt Sie durch das Online-Formular der BNetzA",
+      "Drei getrennte Listen — BNetzA, PQ-KEP und Ihr Auftraggeber: jedes Dokument einmal hochladen, es zählt überall, wo es gebraucht wird",
+      "Jede Frist nach der Liste, für die sie gilt — KEPwise erinnert vorher; rot nur, wenn wirklich etwas abgelaufen ist",
+      "Die Angaben fürs BNetzA-Formular stehen bereit: Beschäftigte und Fahrzeuge bis und über 3,5 t",
     ],
-    shotReadiness: "Bereitschafts-Center",
-    shotDocuments: "Nachweis-Register",
+    shotReadiness: "Marktzugang-Übersicht",
+    shotDocuments: "Dokumentenregister",
     deadline: "Ohne Eintragung darf nur noch bis 31.03.2027 gefahren werden — und das nur, wenn der Antrag gestellt und angenommen ist.",
   },
   tourplan: {
@@ -370,7 +370,7 @@ const de: LandingCopy = {
     shotSheet: "Wandliste zum Ausdrucken",
   },
   midCta: {
-    text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die 32 Unterlagen mit Ihnen durch.",
+    text: "Noch nicht im Anbieterverzeichnis? Schreiben Sie uns — wir gehen die Unterlagen mit Ihnen durch.",
     cta: "Per WhatsApp fragen",
   },
   telematics: {
@@ -679,12 +679,12 @@ const ru: LandingCopy = {
     text: "Postgesetz 2024 требует, чтобы каждый поставщик почтовых услуг был внесён в Anbieterverzeichnis — субподрядчики тоже. Кто не внесён, работать не вправе и рискует штрафом до 500 000 €.",
     bullets: [
       "В любой момент видно, на какой стадии заявление и чего не хватает",
-      "32 документа для GLS и DPD, у каждого свой срок — KEPwise напомнит заранее",
-      "У каждой позиции статус: есть, нет, истекает, не применимо",
-      "Печатная шпаргалка проведёт вас по онлайн-форме BNetzA",
+      "Три отдельных списка — BNetzA, PQ-KEP и ваш заказчик: документ загружается один раз и засчитывается везде, где нужен",
+      "Срок — по списку, для которого он действует; KEPwise напомнит заранее, красный — только если срок правда прошёл",
+      "Данные для формы BNetzA уже готовы: сотрудники и машины до и свыше 3,5 т",
     ],
-    shotReadiness: "Центр готовности",
-    shotDocuments: "Реестр справок",
+    shotReadiness: "Обзор Marktzugang",
+    shotDocuments: "Реестр документов",
     deadline: "Без записи в реестре работать можно только до 31.03.2027 — и то лишь если заявление подано и принято к рассмотрению.",
   },
   tourplan: {
@@ -704,7 +704,7 @@ const ru: LandingCopy = {
     shotSheet: "Лист на стену",
   },
   midCta: {
-    text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём 32 документа вместе.",
+    text: "Ещё не в Anbieterverzeichnis? Напишите — пройдём документы вместе.",
     cta: "Спросить в WhatsApp",
   },
   telematics: {
@@ -874,7 +874,7 @@ const ro: LandingCopy = {
       },
       {
         quote: "Sunteți înscriși la Bundesnetzagentur?",
-        note: "Din Postgesetz 2024, orice furnizor de servicii poștale trebuie să figureze în Anbieterverzeichnis — și subcontractorii. Fără înscriere activitatea este interzisă, amenda ajunge la 500 000 €.",
+        note: "Din Postgesetz 2024, orice furnizor de servicii poștale trebuie să figureze în Anbieterverzeichnis — și subcontractorii. Fără înscriere activitatea este interzisă, amenda poate ajunge până la 500 000 €.",
         badge: "Obligație legală",
       },
     ],
@@ -1013,12 +1013,12 @@ const ro: LandingCopy = {
     text: "Postgesetz 2024 cere fiecărui furnizor de servicii poștale înscrierea în Anbieterverzeichnis — subcontractorii inclus. Cine nu e înscris nu are voie să circule și riscă o amendă de până la 500 000 €.",
     bullets: [
       "Vedeți oricând în ce stadiu e cererea și ce mai lipsește",
-      "32 de documente pentru GLS și DPD, fiecare cu termenul lui — KEPwise vă amintește din timp",
-      "Fiecare poziție cu status: există, lipsește, expiră, nu se aplică",
-      "O fișă tipăribilă vă conduce prin formularul online al BNetzA",
+      "Trei liste separate — BNetzA, PQ-KEP și clientul dvs.: fiecare document se încarcă o dată și contează peste tot unde e nevoie",
+      "Fiecare termen după lista pentru care e valabil — KEPwise vă amintește din timp; roșu doar când chiar a expirat ceva",
+      "Datele pentru formularul BNetzA sunt gata: angajați și vehicule sub și peste 3,5 t",
     ],
-    shotReadiness: "Centrul de pregătire",
-    shotDocuments: "Registrul dovezilor",
+    shotReadiness: "Privire generală Marktzugang",
+    shotDocuments: "Registrul de documente",
     deadline: "Fără înscriere se poate circula doar până la 31.03.2027 — și doar dacă cererea a fost depusă și acceptată.",
   },
   tourplan: {
@@ -1038,7 +1038,7 @@ const ro: LandingCopy = {
     shotSheet: "Listă de perete, la tipar",
   },
   midCta: {
-    text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună cele 32 de documente.",
+    text: "Încă nu sunteți în Anbieterverzeichnis? Scrieți-ne — parcurgem împreună documentele.",
     cta: "Întrebați pe WhatsApp",
   },
   telematics: {
@@ -1207,7 +1207,7 @@ const en: LandingCopy = {
       },
       {
         quote: "Are you in the Bundesnetzagentur register?",
-        note: "Under the 2024 Postgesetz every postal service provider must be listed in the Anbieterverzeichnis — subcontractors included. Without it, operating is prohibited and the fine reaches €500,000.",
+        note: "Under the 2024 Postgesetz every postal service provider must be listed in the Anbieterverzeichnis — subcontractors included. Without it, operating is prohibited and the fine can be up to €500,000.",
         badge: "Legal requirement",
       },
     ],
@@ -1346,12 +1346,12 @@ const en: LandingCopy = {
     text: "The 2024 Postgesetz requires every postal service provider to be entered in the Anbieterverzeichnis — subcontractors included. Anyone not registered may not operate and risks a fine of up to €500,000.",
     bullets: [
       "You see at any time where your application stands and what is still missing",
-      "32 documents for GLS and DPD, each with its own deadline — KEPwise reminds you in advance",
-      "Every item with a status: present, missing, expiring, not applicable",
-      "A printable crib sheet walks you through the BNetzA online form",
+      "Three separate lists — BNetzA, PQ-KEP and your customer: upload each document once, it counts wherever it is needed",
+      "Every deadline per the list it applies to — KEPwise reminds you in advance; red only when something has really expired",
+      "The data for the BNetzA form is ready: staff and vehicles up to and over 3.5 t",
     ],
-    shotReadiness: "Readiness centre",
-    shotDocuments: "Certificate register",
+    shotReadiness: "Marktzugang overview",
+    shotDocuments: "Document register",
     deadline: "Without the entry you may only operate until 31 March 2027 — and only if the application has been filed and accepted.",
   },
   tourplan: {
@@ -1371,7 +1371,7 @@ const en: LandingCopy = {
     shotSheet: "Wall sheet to print",
   },
   midCta: {
-    text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the 32 documents with you.",
+    text: "Not in the Anbieterverzeichnis yet? Write to us — we will go through the documents with you.",
     cta: "Ask on WhatsApp",
   },
   telematics: {
@@ -1679,11 +1679,11 @@ const tr: LandingCopy = {
     text: "2024 tarihli Postgesetz her posta hizmeti sağlayıcısının Anbieterverzeichnis'e kaydını şart koşuyor — taşeronlar dâhil. Kayıtlı olmayan çalışamaz ve 500.000 €'ya kadar para cezası riski taşır.",
     bullets: [
       "Başvurunuzun hangi aşamada olduğunu ve neyin eksik kaldığını her an görürsünüz",
-      "GLS ve DPD için 32 belge, her birinin kendi süresi — KEPwise önceden hatırlatır",
-      "Her kalemde durum: var, yok, süresi doluyor, uygulanmaz",
-      "Yazdırılabilir bir kılavuz sizi BNetzA'nın çevrim içi formundan geçirir",
+      "Üç ayrı liste — BNetzA, PQ-KEP ve müşteriniz: her belge bir kez yüklenir, gereken her yerde sayılır",
+      "Her süre, geçerli olduğu listeye göre — KEPwise önceden hatırlatır; kırmızı yalnızca gerçekten süresi dolduğunda",
+      "BNetzA formu için veriler hazır: 3,5 t altı ve üstü araçlar ile çalışanlar",
     ],
-    shotReadiness: "Hazırlık merkezi",
+    shotReadiness: "Marktzugang genel bakış",
     shotDocuments: "Belge kaydı",
     deadline: "Kayıt olmadan yalnızca 31.03.2027'ye kadar çalışılabilir — o da başvuru verilmiş ve kabul edilmişse.",
   },
@@ -1704,7 +1704,7 @@ const tr: LandingCopy = {
     shotSheet: "Yazdırılacak duvar listesi",
   },
   midCta: {
-    text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — 32 belgeyi birlikte geçelim.",
+    text: "Henüz Anbieterverzeichnis'te değil misiniz? Yazın — belgeleri birlikte geçelim.",
     cta: "WhatsApp'tan sorun",
   },
   telematics: {
@@ -1873,7 +1873,7 @@ const pl: LandingCopy = {
       },
       {
         quote: "Jesteście wpisani do Bundesnetzagentur?",
-        note: "Zgodnie z Postgesetz z 2024 r. każdy operator pocztowy musi figurować w Anbieterverzeichnis — podwykonawcy też. Bez wpisu praca jest zabroniona, kara sięga 500 000 €.",
+        note: "Zgodnie z Postgesetz z 2024 r. każdy operator pocztowy musi figurować w Anbieterverzeichnis — podwykonawcy też. Bez wpisu praca jest zabroniona, kara może wynieść do 500 000 €.",
         badge: "Obowiązek ustawowy",
       },
     ],
@@ -2012,12 +2012,12 @@ const pl: LandingCopy = {
     text: "Postgesetz z 2024 r. wymaga od każdego operatora pocztowego wpisu do Anbieterverzeichnis — podwykonawców również. Kto nie jest wpisany, nie może pracować i ryzykuje karę do 500 000 €.",
     bullets: [
       "W każdej chwili widzicie, na jakim etapie jest wniosek i czego brakuje",
-      "32 dokumenty dla GLS i DPD, każdy ze swoim terminem — KEPwise przypomni wcześniej",
-      "Każda pozycja ze statusem: jest, brak, wygasa, nie dotyczy",
-      "Ściąga do druku przeprowadzi was przez formularz online BNetzA",
+      "Trzy osobne listy — BNetzA, PQ-KEP i wasz zleceniodawca: każdy dokument wgrywacie raz, liczy się wszędzie, gdzie jest potrzebny",
+      "Każdy termin według listy, dla której obowiązuje — KEPwise przypomni wcześniej; czerwony tylko wtedy, gdy coś naprawdę wygasło",
+      "Dane do formularza BNetzA są gotowe: pracownicy i pojazdy do i powyżej 3,5 t",
     ],
-    shotReadiness: "Centrum gotowości",
-    shotDocuments: "Rejestr zaświadczeń",
+    shotReadiness: "Przegląd Marktzugang",
+    shotDocuments: "Rejestr dokumentów",
     deadline: "Bez wpisu wolno jeździć tylko do 31.03.2027 — i to wyłącznie, gdy wniosek złożono i przyjęto.",
   },
   tourplan: {
@@ -2037,7 +2037,7 @@ const pl: LandingCopy = {
     shotSheet: "Lista na ścianę do druku",
   },
   midCta: {
-    text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez 32 dokumenty razem.",
+    text: "Jeszcze nie ma was w Anbieterverzeichnis? Napiszcie — przejdziemy przez dokumenty razem.",
     cta: "Zapytaj na WhatsAppie",
   },
   telematics: {

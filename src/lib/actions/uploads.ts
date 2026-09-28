@@ -42,9 +42,14 @@ type TargetRule = {
   canEdit: (session: SessionContext) => boolean;
   /** Таблица сущности, которой принадлежит папка; `null` — папка общая (pq). */
   owner: string | null;
-  folder: (orgId: string, entityId: string) => string;
+  /** Папка (или папки) сущности; `companyId` — головная организация (реестр Marktzugang, 209). */
+  folder: (orgId: string, entityId: string, companyId: string) => string | string[];
   /** Где путь мог бы уже быть записан — такой файл не трогаем. */
   ref: { table: string; column: string };
+  /** Ещё таблицы, где путь мог быть записан (пакет загрузки Marktzugang). */
+  extraRefs?: { table: string; column: string }[];
+  /** Строки лежат на компании, а не на активной организации (реестр Marktzugang). */
+  companyScoped?: boolean;
   /** Бакет папки; по умолчанию documents. */
   bucket?: string;
 };
@@ -68,11 +73,14 @@ const TARGETS: Record<DirectUploadTarget, TargetRule> = {
     folder: (org, id) => `${org}/incidents/fines/${id}/`,
     ref: { table: "fine_files", column: "file_path" },
   },
+  // Реестр Marktzugang — у компании (209); закрытые документы — в своей папке.
   ma_document: {
-    canEdit: (s) => hasModuleEditRight(s, "compliance"),
+    canEdit: (s) => hasModuleEditRight(s, "marktzugang"),
     owner: null,
-    folder: (org) => `${org}/pq/`,
+    folder: (_org, _id, company) => [`${company}/pq/`, `${company}/pq-restricted/`],
     ref: { table: "ma_documents", column: "file_path" },
+    extraRefs: [{ table: "ma_upload_batches", column: "file_path" }],
+    companyScoped: true,
   },
   employee_photo: {
     canEdit: (s) => hasModuleEditRight(s, "fleet") || hasModuleEditRight(s, "hr"),
@@ -106,7 +114,9 @@ export async function discardDirectUpload(input: {
   // Папка сущности — только по настоящему id: иначе `entityId = "briefings"`
   // превращал бы `<org>/<id>/` в папку чужого модуля.
   if (rule.owner && !UUID_RE.test(entityId)) return { ok: false };
-  if (!isOwnedObjectPath(input.path, rule.folder(orgId, entityId))) return { ok: false };
+  const companyId = session.company?.id ?? session.organization!.parent_id ?? orgId;
+  const folders = [rule.folder(orgId, entityId, companyId)].flat();
+  if (!folders.some((f) => isOwnedObjectPath(input.path, f))) return { ok: false };
 
   const supabase = await createClient();
   if (rule.owner) {
@@ -127,13 +137,16 @@ export async function discardDirectUpload(input: {
   }
   // Ссылку ищем служебным ключом: строка могла лечь и стать невидимой для
   // этого человека по RLS — «не вижу» не значит «нет».
-  const { data: used, error } = await admin
-    .from(rule.ref.table)
-    .select("id")
-    .eq("organization_id", orgId)
-    .eq(rule.ref.column, input.path)
-    .limit(1);
-  if (error || used?.length) return { ok: false };
+  const refOrg = rule.companyScoped ? companyId : orgId;
+  for (const ref of [rule.ref, ...(rule.extraRefs ?? [])]) {
+    const { data: used, error } = await admin
+      .from(ref.table)
+      .select("id")
+      .eq("organization_id", refOrg)
+      .eq(ref.column, input.path)
+      .limit(1);
+    if (error || used?.length) return { ok: false };
+  }
   const { error: rmError } = await admin.storage
     .from(rule.bucket ?? STORAGE_BUCKETS.documents)
     .remove([input.path]);

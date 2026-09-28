@@ -28,7 +28,8 @@ export default async function ToolsPage() {
   const canResp = admin || hasModuleAccess(session, "responsibilities");
   const canSchedule = admin || hasModuleAccess(session, "scheduling");
   const canFuel = admin || hasModuleAccess(session, "fuel");
-  const canCompliance = admin || hasModuleAccess(session, "compliance");
+  // Marktzugang — своё право с 207 (налоговые справки компании не для бригадира).
+  const canMarktzugang = admin || hasModuleAccess(session, "marktzugang");
   // У фирмы с KEPgeo вкладку «Мастерская» занимает карта — мастерская здесь.
   const canWorkshop = admin || hasModuleAccess(session, "maintenance");
   const workshopHere = canWorkshop && (await kepgeoEnabledFor(session.company?.id ?? session.organization.id));
@@ -60,7 +61,7 @@ export default async function ToolsPage() {
       />
       {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />}
       {canIncidents && <HubLink href="/incidents" icon="siren" title={t(locale, "incidents")} />}
-      {canCompliance && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
+      {canMarktzugang && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
       <HubLink
         href="/worktime"
         icon="clock"

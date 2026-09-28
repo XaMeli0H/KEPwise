@@ -48,6 +48,9 @@ export function erasedEmployeePatch(actorId: string, now: string): Record<string
     tax_id: "",
     social_security_number: "",
     health_insurance: "",
+    // Код кассы (210) — тот же факт, что текст; триггер базы и сам обнулил бы его
+    // вслед за текстом, пишем явно.
+    health_insurer_code: null,
     iban: "",
     notes: "",
     photo_path: null,
@@ -95,6 +98,12 @@ export const EMPLOYEE_COLUMNS_KEPT_ON_ERASURE = [
   "vacation_days_adjustment",
   "vacation_adjustment_year",
   "vacation_prorated",
+  // Marktzugang (210): частная страховка, агентство Leiharbeit, часы в неделю —
+  // человека не называют, а численность прошлых лет по категориям для
+  // Eigenerklärung PQ-KEP без них не сходится.
+  "private_insured",
+  "agency_name",
+  "weekly_hours",
 ] as const;
 
 /**

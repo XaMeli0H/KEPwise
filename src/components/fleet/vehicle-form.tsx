@@ -140,6 +140,10 @@ export function VehicleForm({
       has_hand_truck: formData.get("has_hand_truck") === "on",
       has_safety_shoes: formData.get("has_safety_shoes") === "on",
       has_safety_vest: formData.get("has_safety_vest") === "on",
+      gross_weight_kg: formData.get("gross_weight_kg") ? Number(formData.get("gross_weight_kg")) : null,
+      in_fleet_since: String(formData.get("in_fleet_since") ?? "") || null,
+      ownership: (String(formData.get("ownership") ?? "") || null) as VehicleFormInput["ownership"],
+      used_for_kep: formData.get("used_for_kep") === "on",
     };
 
     if (typeof input.year === "number" && (input.year < 1900 || input.year > 2100)) {
@@ -308,6 +312,30 @@ export function VehicleForm({
             <option value="M1">M1</option>
             <option value="other">{t("optionOther")}</option>
           </Select>
+        </div>
+        {/* Marktzugang (210): класс ≤/>3,5 т по полной массе, «в парке с» — для
+            численности парка по годам в Eigenerklärung PQ-KEP. */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="gross_weight_kg">{t("vehGrossWeight")}</Label>
+            <Input id="gross_weight_kg" name="gross_weight_kg" type="number" inputMode="numeric" min={300} max={60000} step={1} placeholder="3500" defaultValue={vehicle?.gross_weight_kg ?? ""} />
+          </div>
+          <div>
+            <Label htmlFor="in_fleet_since">{t("vehInFleetSince")}</Label>
+            <Input id="in_fleet_since" name="in_fleet_since" type="date" defaultValue={vehicle?.in_fleet_since ?? ""} />
+          </div>
+          <div>
+            <Label htmlFor="ownership">{t("vehOwnership")}</Label>
+            <Select id="ownership" name="ownership" defaultValue={vehicle?.ownership ?? ""}>
+              <option value="">—</option>
+              <option value="own">{t("vehOwnershipOwn")}</option>
+              <option value="leasing">{t("vehOwnershipLeasing")}</option>
+              <option value="rent">{t("vehOwnershipRent")}</option>
+            </Select>
+          </div>
+          <div className="flex items-end">
+            <Checkbox name="used_for_kep" label={t("vehUsedForKep")} defaultChecked={vehicle?.used_for_kep ?? true} />
+          </div>
         </div>
         {/* Статус задаётся при заведении машины; дальше — только «⋯ → Изменить
             статус», чтобы смена попала в историю (M5, 27.09). */}

@@ -20,18 +20,12 @@ import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getComplaints } from "@/lib/complaints/query";
 import { routedReminders, type ReminderViewer } from "@/lib/reminders/personal";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
-import {
-  getMaHeadcount,
-  getMarktzugangSummary,
-  getMaNachweise,
-  getMaProfile,
-} from "@/lib/marktzugang/query";
-import { buildReadinessInput, computeReadiness } from "@/lib/marktzugang/readiness";
-import { latestByType, nachweisTitle, nachweisValidUntil } from "@/lib/marktzugang/nachweise";
+import { getMaState, instanceLabel } from "@/lib/marktzugang/query";
+import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import { MA_DOCUMENT_TYPES, type ModuleAccess } from "@/types/database";
+import type { ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
 import { checkQuery } from "./sql-guard";
@@ -675,35 +669,43 @@ export async function executeReadTool(
         };
       }
       case "marktzugang_summary": {
-        const today = new Date().toISOString().slice(0, 10);
-        const [summary, headcount, nachweiseData, profile] = await Promise.all([
-          getMarktzugangSummary(orgId),
-          getMaHeadcount(orgId, today),
-          getMaNachweise(orgId),
-          getMaProfile(orgId),
-        ]);
-        // Один и тот же вход, что и /marktzugang (readiness.ts) — иначе цифры разойдутся.
-        const readinessInput = buildReadinessInput({ unknownCount: headcount.unknownCount, nachweiseData, profile, today });
-        const readiness = computeReadiness(readinessInput);
-        const latestDocs = latestByType(nachweiseData.documents);
-        const nachweise = MA_DOCUMENT_TYPES.map((docType) => {
-          const latest = latestDocs.get(docType) ?? null;
-          return {
-            type: docType,
-            title: nachweisTitle(docType),
-            status: readinessInput.nachweise[docType],
-            validUntil: latest ? nachweisValidUntil(latest) : null,
-          };
-        });
+        // Те же трекеры, что у /marktzugang (trackers.ts) — иначе цифры разойдутся.
+        // Реестр — у компании (209); общего процента нет (ТЗ v2 § 13).
+        const companyId = ctx?.viewer?.organization?.parent_id ?? orgId;
+        const today = todayIn(ctx?.viewer?.organization?.timezone ?? DEFAULT_TIMEZONE);
+        const state = await getMaState(companyId, today);
+        const nameOf = (code: string) => state.catalog.docTypes.get(code)?.name_de ?? code;
         return {
           ok: true,
           json: {
-            vehicles: summary.vehicles,
-            employeesByType: summary.employees.byType,
-            drivers: { total: summary.drivers.total },
-            nachweise,
-            registration: readinessInput.registration,
-            readiness: { percent: readiness.percent, passed: readiness.passed, total: readiness.total },
+            registration: {
+              status: state.registration.status,
+              provisional_until: state.registration.until,
+              route: state.facts.route,
+              stammnummer: state.profile?.bnetza_stammnummer ?? "",
+            },
+            trackers: state.trackers.map((tr) => ({
+              list: listShortName(tr.list.code),
+              counts: tr.counts,
+              refresh_for_pq_check: tr.refreshForCheck,
+              items: tr.items.flatMap((item) =>
+                item.rows.map((row) => {
+                  const type = state.catalog.docTypes.get(row.docType);
+                  return {
+                    document: item.docTypes.map(nameOf).join(" / "),
+                    instance: type ? instanceLabel(type.instance_kind, row.instanceKey, state.catalog, state.directors) : "",
+                    state: row.state,
+                    valid_until_for_list: row.expiresOn,
+                  };
+                }),
+              ),
+            })),
+            expiring_60_days: expiringWithin(state.trackers, 60).map((e) => ({
+              document: nameOf(e.docType),
+              until: e.expiresOn,
+              lists: e.lists.map(listShortName),
+            })),
+            unconfirmed_documents: state.documents.filter((d) => d.status === "needs_confirmation").length,
           },
         };
       }

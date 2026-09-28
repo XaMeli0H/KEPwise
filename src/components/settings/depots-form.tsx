@@ -3,7 +3,7 @@
 // Список локаций компании: счётчики, создание, переименование (у основной —
 // своё имя локации, 133; имя фирмы остаётся в настройках компании), переход.
 import { useState, useTransition } from "react";
-import { createDepot, renameDepot, setDepotFederalState, switchDepot } from "@/lib/actions/depots";
+import { createDepot, renameDepot, setDepotFederalState, setDepotGemeinde, switchDepot } from "@/lib/actions/depots";
 import { FEDERAL_STATE_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { FEDERAL_STATES } from "@/types/database";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -19,6 +19,8 @@ interface DepotRow {
   isHead: boolean;
   /** Своя земля (148); null у депо — земля компании. */
   federal_state: string | null;
+  /** Община площадки (210) — для справки Gemeindesteueramt (Marktzugang). */
+  gemeinde: string;
   /** null — права видеть машины/людей нет: «—», а не ложный ноль. */
   vehicles: number | null;
   employees: number | null;
@@ -114,6 +116,21 @@ export function DepotsForm({
                       <option key={s} value={s}>{t(FEDERAL_STATE_LABEL_KEY[s])}</option>
                     ))}
                   </select>
+                </label>
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="shrink-0">{t("depotGemeinde")}</span>
+                  <input
+                    aria-label={t("depotGemeinde")}
+                    defaultValue={d.gemeinde}
+                    disabled={pending || !canEdit}
+                    maxLength={120}
+                    placeholder={t("depotGemeindePlaceholder")}
+                    onBlur={(e) => {
+                      const value = e.target.value.trim();
+                      if (value !== d.gemeinde) run(() => setDepotGemeinde({ id: d.id, gemeinde: value }));
+                    }}
+                    className="min-h-8 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-base text-foreground sm:text-xs"
+                  />
                 </label>
               </div>
               <div className="flex shrink-0 items-center gap-1">

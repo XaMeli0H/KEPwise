@@ -63,6 +63,19 @@ function fakeClient() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
+vi.mock("@/lib/reminders/marktzugang-block", () => ({
+  maReminders: async () => [
+    {
+      key: "ma-reg-not-submitted",
+      category: "marktzugang",
+      title: "",
+      detail: "",
+      href: "/marktzugang/lists/BNETZA",
+      severity: "red",
+      actionRequired: true,
+    },
+  ],
+}));
 const inspectionSpy = vi.fn();
 vi.mock("@/lib/inspection/query", () => ({
   getInspectionOverview: (...a: unknown[]) => {
@@ -209,20 +222,9 @@ const EXPECTED: [string, string, string, string, string | null][] = [
   ["task-t1", "B-1 · Ford Transit", "Reifen", "red", null],
   ["vdoc-missing-reg", "Zulassung", "1", "red", null],
   ["inspection-v1", "B-1 · Ford Transit", "", "red", null],
-  ["ma-doc-briefbogen", "", "", "red", null],
-  ["ma-doc-gewerbeanmeldung", "", "", "red", null],
-  ["ma-doc-bonitaet", "", "", "red", null],
-  ["ma-doc-eu_lizenz", "", "", "red", null],
-  ["ma-doc-handelsregister", "", "", "red", null],
-  ["ma-doc-gzr", "", "", "red", null],
-  ["ma-doc-fuehrungszeugnis", "", "", "red", null],
-  ["ma-doc-vorsteuerabzug", "", "", "red", null],
-  ["ma-doc-ubb_bg", "", "", "red", null],
-  ["ma-doc-ihk", "", "", "red", null],
-  ["ma-doc-pq", "", "", "red", null],
-  ["ma-doc-finanzamt_unbedenklichkeit", "", "", "red", null],
-  ["ma-doc-krankenkasse_unbedenklichkeit", "", "", "red", null],
-  ["ma-registration-not-submitted", "", "", "red", null],
+  // Marktzugang v2: блок считается в своём модуле (трекеры) и проверен своим
+  // тестом; здесь — только что его строки встают на своё место в ленте.
+  ["ma-reg-not-submitted", "", "", "red", null],
   ["briefing-gesamtunterweisung-overdue", "", "1", "red", null],
   ["briefing-gesamtunterweisung-never", "", "1", "red", null],
   ["briefing-datenschutz-never", "", "2", "red", null],

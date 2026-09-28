@@ -1,40 +1,627 @@
-// src/lib/actions/marktzugang.ts
+// src/lib/actions/marktzugang.ts — Marktzugang v2: реестр компании, отметки
+// «не относится», профиль, регистрация BNetzA, Geschäftsführer, субподрядчики.
 "use server";
 
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { createClient } from "@/lib/supabase/server";
-import { assertCanWrite, canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  assertCanWrite,
+  canEditModule,
+  getSessionContext,
+  hasModuleEditRight,
+  hasOrgContext,
+} from "@/lib/auth/session";
+import { companyIdOf } from "@/lib/auth/active-org";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { todayIn } from "@/lib/i18n/datetime";
-import { UNTIL_EXPIRY_TYPES } from "@/lib/marktzugang/nachweise";
-import { MA_DOCUMENT_TYPES } from "@/types/database";
-import type {  MaRegistrationStatus, ActiveMaDocumentType } from "@/types/database";
+import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
+import { readFileFacts } from "@/lib/marktzugang/file-facts-server";
+import { companyOrgIds, getMaCatalog, inMaFolder } from "@/lib/marktzugang/query";
+import type { MaDocType, MaLegalForm, MaRegistrationStatus } from "@/types/database";
 
-async function requireComplianceAccess() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) {
-    throw new ActionError("Unauthorized");
-  }
-  // Порядок проверок задаёт текст отказа (образец — requireAdmin в
-  // responsibilities.ts). canEditModule = право на модуль И подписка разом: в
-  // режиме только-чтения он отвечал администратору «обратись к администратору».
-  // Поэтому сначала право на модуль без биллинга → «нет прав»; потом подписка →
-  // «только чтение» (SubscriptionReadOnlyError, код subscription_read_only);
-  // canEditModule последним — он же закрывает наблюдателя платформы без сессии
-  // поддержки.
-  const hasEditRight = isAdmin(session) || session.membership?.module_access?.compliance === "edit";
-  if (!hasEditRight) throw new ActionError("Forbidden");
-  assertCanWrite(session);
-  if (!canEditModule(session, "compliance")) throw new ActionError("Forbidden");
-  return session;
+const MA_PATHS = ["/marktzugang", "/marktzugang/documents", "/marktzugang/lists/[code]", "/reminders"];
+
+function revalidateMa() {
+  for (const p of MA_PATHS) revalidatePath(p, p.includes("[") ? "page" : undefined);
+  revalidatePath("/marktzugang/profile");
 }
 
+/**
+ * Гард записи Marktzugang. Порядок задаёт текст отказа (образец — requireAdmin):
+ * сначала право на модуль → «нет прав»; потом подписка → «только чтение»;
+ * `canEditModule` последним — он же закрывает наблюдателя платформы без сеанса
+ * поддержки. Реестр — у компании (207): депо пишет в реестр своей компании.
+ */
+async function requireMaEdit() {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!hasModuleEditRight(session, "marktzugang")) throw new ActionError("Forbidden");
+  assertCanWrite(session);
+  if (!canEditModule(session, "marktzugang")) throw new ActionError("Forbidden");
+  const companyId = session.company?.id ?? companyIdOf(session.organization!);
+  return { session, companyId, orgId: session.organization!.id };
+}
+
+/** Админ головной организации — тем же хелпером, что у политик (207). */
+/**
+ * Закрытые документы — админ головной БЕЗ сеанса поддержки (207,
+ * `ma_restricted_company_ids`; решение владельца 29.09).
+ */
+async function canHandleRestricted(companyId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("ma_restricted_company_ids");
+  return ((data as string[] | null) ?? []).includes(companyId);
+}
+
+async function isCompanyAdmin(companyId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc("ma_admin_company_ids");
+  return ((data as string[] | null) ?? []).includes(companyId);
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function dateOrNull(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  if (!DATE_RE.test(s) || Number.isNaN(Date.parse(s))) throw new ActionError("invalid_date");
+  return s;
+}
+
+function intOrNull(v: unknown): number | null {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  const n = Number(s);
+  if (!Number.isInteger(n) || n < 1 || n > 500) throw new ActionError("maErrPages");
+  return n;
+}
+
+async function audit(orgId: string, userId: string, entityType: string, entityId: string, action: string, payload: Record<string, unknown>) {
+  await recordAuditEvent({ organizationId: orgId, actorId: userId, entityType, entityId, action, payload });
+}
+
+// ── Документы ────────────────────────────────────────────────────────────────
+
+export type MaDocumentInput = {
+  doc_type: string;
+  instance_key?: string | null;
+  issued_on?: string | null;
+  valid_until?: string | null;
+  page_from?: number | string | null;
+  page_to?: number | string | null;
+  note?: string;
+};
+
+type CheckedDoc = {
+  type: MaDocType;
+  instance_key: string | null;
+  issued_on: string | null;
+  valid_until: string | null;
+  page_from: number | null;
+  page_to: number | null;
+  note: string;
+};
+
+/** Тип из справочника, экземпляр своей компании, даты по правилу типа. */
+async function checkDocInput(input: MaDocumentInput, companyId: string, today: string): Promise<CheckedDoc> {
+  const catalog = await getMaCatalog();
+  const type = catalog.docTypes.get(String(input.doc_type ?? ""));
+  if (!type || type.active_to !== null) throw new ActionError("invalid_doc_type");
+
+  let instance_key: string | null = null;
+  const rawKey = String(input.instance_key ?? "").trim();
+  if (type.instance_kind === "insurer") {
+    if (!catalog.insurers.has(rawKey)) throw new ActionError("maErrInstanceRequired");
+    instance_key = rawKey;
+  } else if (type.instance_kind === "director") {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("ma_directors")
+      .select("id")
+      .eq("id", rawKey)
+      .eq("organization_id", companyId)
+      .maybeSingle();
+    if (!data) throw new ActionError("maErrInstanceRequired");
+    instance_key = rawKey;
+  } else if (type.instance_kind === "gemeinde") {
+    if (rawKey.length < 2 || rawKey.length > 120) throw new ActionError("maErrInstanceRequired");
+    instance_key = rawKey;
+  }
+
+  const issued_on = dateOrNull(input.issued_on);
+  const valid_until = dateOrNull(input.valid_until);
+  // Срок считается от даты выдачи, у лицензий и страховок — по дате «до».
+  // Срок по «gültig bis» (лицензии, страховки, квал. UBB BG) — дата «до»
+  // обязательна: без неё лицензия была бы зелёной вечно (QA 29.09).
+  if (type.validity_source === "explicit_until") {
+    if (!valid_until) throw new ActionError("valid_until_required");
+  } else if (!issued_on) {
+    throw new ActionError("issued_on_required");
+  }
+  // Выдан в будущем — опечатка в годе: справка продлилась бы на десятилетия.
+  if (issued_on && issued_on > today) throw new ActionError("maErrIssuedFuture");
+  if (issued_on && valid_until && valid_until < issued_on) throw new ActionError("invalid_date_range");
+
+  const page_from = intOrNull(input.page_from);
+  const page_to = intOrNull(input.page_to) ?? page_from;
+  if (page_to !== null && page_from === null) throw new ActionError("maErrPages");
+  if (page_from !== null && page_to !== null && page_to < page_from) throw new ActionError("maErrPages");
+
+  return { type, instance_key, issued_on, valid_until, page_from, page_to, note: String(input.note ?? "").trim().slice(0, 500) };
+}
+
+/** Путь уже записан в реестре компании (пакет или документ) — служебным ключом: «не вижу» ≠ «нет». */
+async function pathInUse(companyId: string, filePath: string): Promise<boolean> {
+  const admin = createAdminClient();
+  const [batches, docs] = await Promise.all([
+    admin.from("ma_upload_batches").select("id").eq("organization_id", companyId).eq("file_path", filePath).limit(1),
+    admin.from("ma_documents").select("id").eq("organization_id", companyId).eq("file_path", filePath).limit(1),
+  ]);
+  if (batches.error || docs.error) return true;
+  return Boolean(batches.data?.length || docs.data?.length);
+}
+
+/** Путь лежит в папке Marktzugang компании или её депо (файлы до v2 остались в `<depot>/pq/`, 209). */
+async function inCompanyFolder(companyId: string, filePath: string): Promise<boolean> {
+  return inMaFolder(filePath, await companyOrgIds(companyId), true);
+}
+
+/** Предыдущая действующая версия того же документа — в историю (R-E7). */
+async function previousVersion(companyId: string, docType: string, instanceKey: string | null): Promise<string | null> {
+  const supabase = await createClient();
+  let q = supabase
+    .from("ma_documents")
+    .select("id")
+    .eq("organization_id", companyId)
+    .eq("doc_type", docType)
+    .eq("status", "ok")
+    .order("issued_on", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(1);
+  q = instanceKey === null ? q.is("instance_key", null) : q.eq("instance_key", instanceKey);
+  const { data } = await q;
+  return (data?.[0]?.id as string | undefined) ?? null;
+}
+
+/**
+ * Новый документ с новым файлом. Файл браузер уже положил в папку компании
+ * (`<company>/pq/`, закрытые типы — `<company>/pq-restricted/`, П8). Сервер
+ * сверяет путь, считает хеш и страницы и отказывает двойнику (R-E6) до записи.
+ * Ручной ввод типа и дат = подтверждение (Р6): документ сразу идёт в сроки.
+ */
+export async function addMaDocument(input: MaDocumentInput & { file_path?: string | null; file_name?: string | null }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const doc = await checkDocInput(input, companyId, todayIn(session.organization!.timezone));
+  const restricted = doc.type.sensitivity === "high";
+  if (restricted && !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
+
+  const supabase = await createClient();
+  const filePath = String(input.file_path ?? "").trim() || null;
+  let batchId: string | null = null;
+  let pages: number | null = null;
+
+  if (filePath) {
+    const folder = `${companyId}/${restricted ? "pq-restricted" : "pq"}/`;
+    await assertUploadedObject(filePath, folder);
+    // Путь обязан быть НОВЫМ объектом этого вызова: ниже при отказе он
+    // удаляется служебным ключом, и подсунутый путь чужого документа стёр бы
+    // его файл в обход «удаляет админ или автор» (ревью 29.09).
+    if (await pathInUse(companyId, filePath)) throw new ActionError("Forbidden");
+    let facts;
+    try {
+      facts = await readFileFacts(filePath);
+    } catch {
+      throw new ActionError("errUploadFailed");
+    }
+    pages = facts.pages;
+    // Двойник — по хешу в пределах компании; отменённые пакеты не мешают.
+    const { data: dup } = await supabase
+      .from("ma_upload_batches")
+      .select("id, file_name, created_at")
+      .eq("organization_id", companyId)
+      .eq("file_hash", facts.hash)
+      .is("discarded_at", null)
+      .maybeSingle();
+    if (dup) {
+      await removeUploadedObject(filePath);
+      throw new ActionError("maErrDuplicateFile");
+    }
+    if (doc.page_to !== null && pages !== null && doc.page_to > pages) {
+      await removeUploadedObject(filePath);
+      throw new ActionError("maErrPages");
+    }
+    const { data: batch, error: batchError } = await supabase
+      .from("ma_upload_batches")
+      .insert({
+        organization_id: companyId,
+        file_path: filePath,
+        file_name: cleanFileName(input.file_name),
+        file_hash: facts.hash,
+        pages,
+        status: "done",
+        created_by: session.userId,
+      })
+      .select("id")
+      .single();
+    if (batchError) {
+      await removeUploadedObject(filePath);
+      throw new ActionError(explainDbError(batchError));
+    }
+    batchId = batch.id as string;
+  }
+
+  const supersedes = await previousVersion(companyId, doc.type.code, doc.instance_key);
+  const { data: row, error } = await supabase
+    .from("ma_documents")
+    .insert({
+      organization_id: companyId,
+      doc_type: doc.type.code,
+      instance_key: doc.instance_key,
+      label: "",
+      issued_on: doc.issued_on,
+      valid_until: doc.valid_until,
+      note: doc.note,
+      file_path: filePath,
+      file_name: filePath ? cleanFileName(input.file_name) : "",
+      batch_id: batchId,
+      page_from: doc.page_from,
+      page_to: doc.page_to,
+      status: "ok",
+      confirmed_at: new Date().toISOString(),
+      supersedes_id: supersedes,
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    if (batchId) await supabase.from("ma_upload_batches").update({ discarded_at: new Date().toISOString() }).eq("id", batchId);
+    if (filePath) await removeUploadedObject(filePath);
+    throw new ActionError(explainDbError(error));
+  }
+
+  await audit(orgId, session.userId, "ma_document", row.id as string, "created", {
+    company_id: companyId,
+    doc_type: doc.type.code,
+    instance_key: doc.instance_key,
+    issued_on: doc.issued_on,
+    valid_until: doc.valid_until,
+    pages: doc.page_from ? `${doc.page_from}-${doc.page_to}` : null,
+  });
+  revalidateMa();
+  return { id: row.id as string, batchId, pages };
+}
+
+/**
+ * Ещё один документ из уже загруженного файла (пакет: страницы 3–4 — другая
+ * справка). Закрытый тип так не добавить: его файл обязан лежать отдельно в
+ * закрытой папке, а страницы пакета видны всем с правом на реестр.
+ */
+export async function addMaDocumentFromBatch(input: MaDocumentInput & { batch_id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const doc = await checkDocInput(input, companyId, todayIn(session.organization!.timezone));
+  const supabase = await createClient();
+  const { data: batch } = await supabase
+    .from("ma_upload_batches")
+    .select("id, file_path, file_name, pages, discarded_at")
+    .eq("id", String(input.batch_id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!batch || batch.discarded_at) throw new ActionError("errRecordGone");
+  if (doc.type.sensitivity === "high" && !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
+  const batchRestricted = String(batch.file_path).startsWith(`${companyId}/pq-restricted/`);
+  if ((doc.type.sensitivity === "high") !== batchRestricted) throw new ActionError("maErrRestrictedOwnFile");
+  if (doc.page_to !== null && batch.pages !== null && doc.page_to > (batch.pages as number)) {
+    throw new ActionError("maErrPages");
+  }
+
+  const supersedes = await previousVersion(companyId, doc.type.code, doc.instance_key);
+  const { data: row, error } = await supabase
+    .from("ma_documents")
+    .insert({
+      organization_id: companyId,
+      doc_type: doc.type.code,
+      instance_key: doc.instance_key,
+      label: "",
+      issued_on: doc.issued_on,
+      valid_until: doc.valid_until,
+      note: doc.note,
+      file_path: batch.file_path,
+      file_name: batch.file_name,
+      batch_id: batch.id,
+      page_from: doc.page_from,
+      page_to: doc.page_to,
+      status: "ok",
+      confirmed_at: new Date().toISOString(),
+      supersedes_id: supersedes,
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (error) throw new ActionError(explainDbError(error));
+
+  await audit(orgId, session.userId, "ma_document", row.id as string, "created", {
+    company_id: companyId,
+    doc_type: doc.type.code,
+    instance_key: doc.instance_key,
+    batch_id: batch.id,
+    pages: doc.page_from ? `${doc.page_from}-${doc.page_to}` : null,
+  });
+  revalidateMa();
+  return { id: row.id as string };
+}
+
+/**
+ * Исправить тип, экземпляр, даты, страницы (прогулка B3). Прежние значения —
+ * в журнал. Документ из неподтверждённого после правки становится
+ * подтверждённым: человек сам посмотрел и ввёл даты (Р6).
+ * Смена чувствительности запрещена: файл закрытого типа живёт в другой папке.
+ */
+export async function updateMaDocument(input: MaDocumentInput & { id: string; confirm?: boolean }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const doc = await checkDocInput(input, companyId, todayIn(session.organization!.timezone));
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("ma_documents")
+    .select("id, doc_type, instance_key, issued_on, valid_until, page_from, page_to, note, status, restricted, batch_id")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!before) throw new ActionError("errRecordGone");
+  if (Boolean(before.restricted) !== (doc.type.sensitivity === "high")) throw new ActionError("maErrSensitivityChange");
+  if (before.batch_id && doc.page_to !== null) {
+    const { data: batch } = await supabase.from("ma_upload_batches").select("pages").eq("id", before.batch_id).maybeSingle();
+    if (batch?.pages != null && doc.page_to > (batch.pages as number)) throw new ActionError("maErrPages");
+  }
+
+  const confirm = input.confirm === true || before.status === "needs_confirmation";
+  const { data, error } = await supabase
+    .from("ma_documents")
+    .update({
+      doc_type: doc.type.code,
+      instance_key: doc.instance_key,
+      issued_on: doc.issued_on,
+      valid_until: doc.valid_until,
+      page_from: doc.page_from,
+      page_to: doc.page_to,
+      note: doc.note,
+      ...(confirm ? { status: "ok", confirmed_at: new Date().toISOString() } : {}),
+    })
+    .eq("id", before.id)
+    .eq("organization_id", companyId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+
+  await audit(orgId, session.userId, "ma_document", before.id as string, confirm && before.status !== "ok" ? "confirmed" : "updated", {
+    company_id: companyId,
+    before: {
+      doc_type: before.doc_type,
+      instance_key: before.instance_key,
+      issued_on: before.issued_on,
+      valid_until: before.valid_until,
+      pages: before.page_from ? `${before.page_from}-${before.page_to}` : null,
+      status: before.status,
+    },
+    after: {
+      doc_type: doc.type.code,
+      instance_key: doc.instance_key,
+      issued_on: doc.issued_on,
+      valid_until: doc.valid_until,
+      pages: doc.page_from ? `${doc.page_from}-${doc.page_to}` : null,
+    },
+  });
+  revalidateMa();
+}
+
+/** «Снять подтверждение»: документ выходит из сроков и снова ждёт проверки. */
+export async function unconfirmMaDocument(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_documents")
+    .update({ status: "needs_confirmation", confirmed_at: null })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .eq("status", "ok")
+    .select("id, doc_type");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_document", data[0].id as string, "unconfirmed", {
+    company_id: companyId,
+    doc_type: data[0].doc_type,
+  });
+  revalidateMa();
+}
+
+/**
+ * Удалить запись: админ компании — любую, остальные — только свою («отозвать
+ * своё», B3; то же правило у политики 209). Файл уходит, только если на него
+ * больше не ссылается ни один документ пакета: иначе «отозвать страницы 3–4»
+ * стёрло бы и справку на страницах 1–2.
+ */
+export async function deleteMaDocument(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  const { data: row } = await supabase
+    .from("ma_documents")
+    .select("id, doc_type, instance_key, file_path, batch_id, created_by, restricted")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!row) throw new ActionError("errRecordGone");
+  const admin = await isCompanyAdmin(companyId);
+  if (!admin && row.created_by !== session.userId) throw new ActionError("maErrDeleteOwnOnly");
+
+  const { data: deleted, error } = await supabase
+    .from("ma_documents")
+    .delete()
+    .eq("id", row.id)
+    .eq("organization_id", companyId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error, "errDeleteFailed"));
+  if (!deleted?.length) throw new ActionError("maErrDeleteOwnOnly");
+
+  if (row.file_path) await releaseFile(companyId, row.file_path as string, row.batch_id as string | null);
+
+  await audit(orgId, session.userId, "ma_document", row.id as string, "deleted", {
+    company_id: companyId,
+    doc_type: row.doc_type,
+    instance_key: row.instance_key,
+    own: row.created_by === session.userId,
+  });
+  revalidateMa();
+}
+
+/**
+ * Файл больше никому не нужен — пакет отменяется, объект удаляется служебным
+ * ключом (удалять в папке Marktzugang по политике может только админ, а отозвать
+ * своё — автор). Путь сверен с папкой компании.
+ */
+async function releaseFile(companyId: string, filePath: string, batchId: string | null) {
+  if (!(await inCompanyFolder(companyId, filePath))) return;
+  const adminDb = createAdminClient();
+  // Файл принадлежит пакету — удалять можно только файл СВОЕГО пакета: путь
+  // строки обычного документа правится через PostgREST, и подставленный путь
+  // чужого пакета иначе стёр бы его файл (ревью 29.09).
+  const { data: owners } = await adminDb
+    .from("ma_upload_batches")
+    .select("id")
+    .eq("organization_id", companyId)
+    .eq("file_path", filePath);
+  if ((owners ?? []).some((b) => b.id !== batchId)) return;
+  const { data: still } = await adminDb
+    .from("ma_documents")
+    .select("id")
+    .eq("organization_id", companyId)
+    .eq("file_path", filePath)
+    .limit(1);
+  if (still?.length) return;
+  if (batchId) {
+    await adminDb
+      .from("ma_upload_batches")
+      .update({ discarded_at: new Date().toISOString() })
+      .eq("id", batchId)
+      .eq("organization_id", companyId);
+  }
+  const { error } = await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([filePath]);
+  if (error) console.error("[marktzugang] file not removed:", error.message);
+}
+
+/** Файл без документов (загрузили и не разметили) — убрать. */
+export async function discardMaBatch(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  const { data: batch } = await supabase
+    .from("ma_upload_batches")
+    .select("id, file_path, created_by, discarded_at")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!batch || batch.discarded_at) throw new ActionError("errRecordGone");
+  const { data: used } = await supabase.from("ma_documents").select("id").eq("batch_id", batch.id).limit(1);
+  if (used?.length) throw new ActionError("maErrBatchInUse");
+  if (batch.created_by !== session.userId && !(await isCompanyAdmin(companyId))) throw new ActionError("maErrDeleteOwnOnly");
+  await releaseFile(companyId, batch.file_path as string, batch.id as string);
+  await audit(orgId, session.userId, "ma_upload_batch", batch.id as string, "discarded", { company_id: companyId });
+  revalidateMa();
+}
+
+/**
+ * Файл закрытого документа (Führungszeugnis, данные GF) — только админу
+ * компании, короткой ссылкой, и каждый просмотр — строка журнала (П8, ТЗ § 10).
+ */
+export async function openMaRestrictedFile(input: { id: string }): Promise<string> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  const companyId = session.company?.id ?? companyIdOf(session.organization!);
+  // Провайдер-наблюдатель закрыт; владелец, у которого аккаунт ещё и
+  // платформенный, в своей фирме — нет (QA 29.09). База решает то же (207).
+  if (session.observerMode || !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
+  const supabase = await createClient();
+  const { data: row } = await supabase
+    .from("ma_documents")
+    .select("id, doc_type, file_path, restricted")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!row?.file_path) throw new ActionError("errRecordGone");
+  // Только закрытый документ и только из папки своей компании: путь строки
+  // пишет клиент, и служебный ключ не должен подписывать чужой объект.
+  if (!row.restricted || !(await inCompanyFolder(companyId, row.file_path as string))) throw new ActionError("Forbidden");
+  await audit(session.organization!.id, session.userId, "ma_document", row.id as string, "viewed", {
+    company_id: companyId,
+    doc_type: row.doc_type,
+  });
+  const { data, error } = await createAdminClient()
+    .storage.from(STORAGE_BUCKETS.documents)
+    .createSignedUrl(row.file_path as string, 60);
+  if (error || !data) throw new ActionError("errFileGone");
+  return data.signedUrl;
+}
+
+// ── «Не относится» ───────────────────────────────────────────────────────────
+
+/** Отметка — на пункт списка, не на документ (П6): «в договоре GLS этого пункта у нас нет». */
+export async function setMaItemMark(input: { list_code: string; doc_type: string; instance_key?: string | null; reason?: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const catalog = await getMaCatalog();
+  const item = catalog.items.find((i) => i.list_code === input.list_code && i.doc_type === input.doc_type);
+  if (!item) throw new ActionError("invalid_doc_type");
+  // Закон не отмечают «не относится»: у BNetzA нужное решает вариант заявки.
+  if (catalog.lists.find((l) => l.code === item.list_code)?.is_statutory) throw new ActionError("maErrMarkStatutory");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_item_marks")
+    .insert({
+      organization_id: companyId,
+      list_code: item.list_code,
+      doc_type: item.doc_type,
+      instance_key: String(input.instance_key ?? "").trim() || null,
+      reason: String(input.reason ?? "").trim().slice(0, 300),
+    })
+    .select("id")
+    .single();
+  if (error) throw new ActionError(explainDbError(error));
+  await audit(orgId, session.userId, "ma_item_mark", data.id as string, "created", {
+    company_id: companyId,
+    list_code: item.list_code,
+    doc_type: item.doc_type,
+    instance_key: input.instance_key ?? null,
+  });
+  revalidateMa();
+}
+
+/** Снять отметку — строка остаётся в истории (removed_at), вернуть её нельзя. */
+export async function removeMaItemMark(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_item_marks")
+    .update({ removed_at: new Date().toISOString() })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .is("removed_at", null)
+    .select("id, list_code, doc_type");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_item_mark", data[0].id as string, "removed", {
+    company_id: companyId,
+    list_code: data[0].list_code,
+    doc_type: data[0].doc_type,
+  });
+  revalidateMa();
+}
+
+// ── Профиль фирмы ────────────────────────────────────────────────────────────
+
+const LEGAL_FORMS: MaLegalForm[] = ["gmbh", "ug", "ag", "gmbh_co_kg", "kg", "ohg", "gbr", "ek", "einzel", "other"];
+
 export async function saveMaProfile(input: {
-  legal_form: string;
+  legal_form_code: string;
   hr_registered: boolean;
   hr_number: string;
   hr_court: string;
@@ -42,297 +629,304 @@ export async function saveMaProfile(input: {
   postal_code: string;
   city: string;
   homepage: string;
-  branches: { street: string; postal_code: string; city: string }[];
   clients: string[];
   contact_name: string;
   contact_function: string;
   contact_phone: string;
   contact_email: string;
+  betriebsnummer: string;
+  steuernummer: string;
+  ust_id: string;
+  ihk_ident: string;
+  bg_number: string;
+  pq_reg_nr: string;
+  pq_next_check_on: string | null;
+  has_employees: string;
 }) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
+  const { session, companyId, orgId } = await requireMaEdit();
+  const legal = String(input.legal_form_code ?? "");
+  if (legal && !LEGAL_FORMS.includes(legal as MaLegalForm)) throw new ActionError("errValueUnsupported");
+  const betriebsnummer = String(input.betriebsnummer ?? "").replace(/\s/g, "");
+  if (betriebsnummer && !/^\d{8}$/.test(betriebsnummer)) throw new ActionError("maErrBetriebsnummer");
+  const ustId = String(input.ust_id ?? "").replace(/\s/g, "").toUpperCase();
+  if (ustId && !/^DE\d{9}$/.test(ustId)) throw new ActionError("maErrUstId");
+  const hasEmployees = input.has_employees === "yes" || input.has_employees === "no" ? input.has_employees : null;
+  const text = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 
-  // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
-  // подсунутый input.organization_id не должен перекрыть пин организации.
-  // .select("id") подтверждает, что запись реально прошла — RLS-промах отдаёт
-  // ноль строк без ошибки (грабли «тихий отказ»).
+  const row = {
+    organization_id: companyId,
+    legal_form_code: legal || null,
+    hr_registered: Boolean(input.hr_registered),
+    hr_number: text(input.hr_number, 40),
+    hr_court: text(input.hr_court, 80),
+    street: text(input.street),
+    postal_code: text(input.postal_code, 10),
+    city: text(input.city, 80),
+    homepage: text(input.homepage),
+    clients: [...new Set((input.clients ?? []).map((c) => text(c, 40).toUpperCase()).filter(Boolean))],
+    contact_name: text(input.contact_name),
+    contact_function: text(input.contact_function),
+    contact_phone: text(input.contact_phone, 40),
+    contact_email: text(input.contact_email),
+    betriebsnummer,
+    steuernummer: text(input.steuernummer, 40),
+    ust_id: ustId,
+    ihk_ident: text(input.ihk_ident, 40),
+    bg_number: text(input.bg_number, 40),
+    pq_reg_nr: text(input.pq_reg_nr, 40),
+    pq_next_check_on: dateOrNull(input.pq_next_check_on),
+    has_employees: hasEmployees,
+  };
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("ma_company_profiles")
-    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
+    .upsert(row, { onConflict: "organization_id" })
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("profile_save_denied");
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_company_profile",
-    entityId: orgId,
-    action: "saved",
-    payload: {},
-  });
-  revalidatePath("/marktzugang");
-  revalidatePath("/marktzugang/profile");
+  await audit(orgId, session.userId, "ma_company_profile", companyId, "saved", { company_id: companyId });
+  revalidateMa();
 }
 
+const REG_STATUSES: MaRegistrationStatus[] = ["unknown", "not_submitted", "submitted", "provisional", "registered", "rejected"];
+
+/**
+ * Регистрация BNetzA. Каждая смена статуса — строка журнала
+ * `ma_registration_events` (append-only, П5): «повторная подача после отказа»
+ * (Vfg. 42/2026 Z. 3) видна, а не перезаписана.
+ */
 export async function saveMaRegistration(input: {
-  bnetza_status: MaRegistrationStatus;
+  bnetza_status: string;
   bnetza_applied_on: string | null;
   bnetza_stammnummer: string;
   bnetza_registered_on: string | null;
   bnetza_provisional_until: string | null;
   bnetza_note: string;
+  bnetza_route: string | null;
+  elster_ready: boolean;
+  bnetza_customer_reported_on: string | null;
 }) {
-  const session = await requireComplianceAccess();
-
-  // Статус "provisional" без даты окончания — тихий отказ (см. AGENTS.md, раздел
-  // «Грабли»): computeReadiness засчитал бы пункт как пройденный, хотя срока в
-  // данных нет. Форма дублирует это через required на bnetza_provisional_until
-  // (RegistrationStatusFields), но экшен — последняя линия защиты.
-  if (input.bnetza_status === "provisional" && !input.bnetza_provisional_until) {
-    throw new ActionError("provisional_until_required");
-  }
-
+  const { session, companyId, orgId } = await requireMaEdit();
+  const status = String(input.bnetza_status ?? "unknown") as MaRegistrationStatus;
+  if (!REG_STATUSES.includes(status)) throw new ActionError("errValueUnsupported");
+  const route = input.bnetza_route === "license" || input.bnetza_route === "documents" ? input.bnetza_route : null;
+  const row = {
+    organization_id: companyId,
+    bnetza_status: status,
+    bnetza_applied_on: dateOrNull(input.bnetza_applied_on),
+    bnetza_stammnummer: String(input.bnetza_stammnummer ?? "").trim().slice(0, 60),
+    bnetza_registered_on: dateOrNull(input.bnetza_registered_on),
+    bnetza_provisional_until: dateOrNull(input.bnetza_provisional_until),
+    bnetza_note: String(input.bnetza_note ?? "").trim().slice(0, 500),
+    bnetza_route: route,
+    elster_ready: Boolean(input.elster_ready),
+    bnetza_customer_reported_on: dateOrNull(input.bnetza_customer_reported_on),
+  };
   const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  // upsert по organization_id: профиль 1:1 с организацией, строки может ещё не быть.
-  // organization_id ПОСЛЕ спреда: аргументы server action приходят с клиента,
-  // подсунутый input.organization_id не должен перекрыть пин организации.
-  // .select("id") подтверждает, что запись реально прошла — RLS-промах отдаёт
-  // ноль строк без ошибки (грабли «тихий отказ»).
+  const { data: before } = await supabase
+    .from("ma_company_profiles")
+    .select("bnetza_status, bnetza_stammnummer, bnetza_applied_on, bnetza_registered_on, bnetza_provisional_until")
+    .eq("organization_id", companyId)
+    .maybeSingle();
   const { data, error } = await supabase
     .from("ma_company_profiles")
-    .upsert({ ...input, organization_id: orgId }, { onConflict: "organization_id" })
+    .upsert(row, { onConflict: "organization_id" })
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("registration_save_denied");
 
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_registration",
-    entityId: orgId,
-    action: "updated",
-    payload: { status: input.bnetza_status, stammnummer: input.bnetza_stammnummer },
+  // Исправленная дата — тоже строка журнала: журнал хранится 10 лет, и прежняя
+  // неверная дата не должна остаться в нём последним словом (QA 29.09).
+  const changed =
+    (before?.bnetza_status ?? "unknown") !== status ||
+    (before?.bnetza_stammnummer ?? "") !== row.bnetza_stammnummer ||
+    (before?.bnetza_applied_on ?? null) !== row.bnetza_applied_on ||
+    (before?.bnetza_registered_on ?? null) !== row.bnetza_registered_on ||
+    (before?.bnetza_provisional_until ?? null) !== row.bnetza_provisional_until;
+  if (changed) {
+    const { error: evError } = await supabase.from("ma_registration_events").insert({
+      organization_id: companyId,
+      status,
+      happened_on:
+        status === "registered" ? row.bnetza_registered_on : status === "unknown" ? null : row.bnetza_applied_on,
+      stammnummer: row.bnetza_stammnummer,
+      note: row.bnetza_note,
+    });
+    if (evError) throw new ActionError(explainDbError(evError));
+  }
+  // Ключ `payload.status` читает перенос 209 («сам выбрал не подавал») — не менять.
+  await audit(orgId, session.userId, "ma_registration", companyId, "updated", {
+    company_id: companyId,
+    status,
+    stammnummer: row.bnetza_stammnummer,
+    route,
   });
-  revalidatePath("/marktzugang");
-  revalidatePath("/marktzugang/profile");
-  revalidatePath("/reminders");
+  revalidateMa();
 }
 
-export async function addMaSubcontractor(input: { name: string; address: string }) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-  if (!input.name.trim()) throw new ActionError("name_required");
+// ── Geschäftsführer ──────────────────────────────────────────────────────────
 
+export async function saveMaDirector(input: {
+  id?: string | null;
+  full_name: string;
+  since?: string | null;
+  until?: string | null;
+  fz_ordered_on?: string | null;
+}) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const fullName = String(input.full_name ?? "").trim();
+  if (fullName.length < 2) throw new ActionError("name_required");
+  const since = dateOrNull(input.since);
+  const until = dateOrNull(input.until);
+  if (since && until && until < since) throw new ActionError("invalid_date_range");
+  const row = {
+    full_name: fullName.slice(0, 200),
+    since,
+    until,
+    fz_ordered_on: dateOrNull(input.fz_ordered_on),
+  };
+  const supabase = await createClient();
+  let id = String(input.id ?? "");
+  if (id) {
+    const { data, error } = await supabase
+      .from("ma_directors")
+      .update(row)
+      .eq("id", id)
+      .eq("organization_id", companyId)
+      .select("id");
+    if (error) throw new ActionError(explainDbError(error));
+    if (!data?.length) throw new ActionError("errRecordGone");
+  } else {
+    const { data, error } = await supabase
+      .from("ma_directors")
+      .insert({ ...row, organization_id: companyId })
+      .select("id")
+      .single();
+    if (error) throw new ActionError(explainDbError(error));
+    id = data.id as string;
+  }
+  await audit(orgId, session.userId, "ma_director", id, input.id ? "updated" : "created", {
+    company_id: companyId,
+    full_name: row.full_name,
+    fz_ordered_on: row.fz_ordered_on,
+  });
+  revalidateMa();
+}
+
+/** Удалить GF, заведённого по ошибке. С документами — нельзя: укажите «по» (история). */
+export async function deleteMaDirector(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  // Документы GF — закрытые (справки на GF, Führungszeugnis): не-админу RLS их
+  // не покажет, поэтому смотрим служебным ключом (ревью 29.09).
+  const { data: docs, error: docsError } = await createAdminClient()
+    .from("ma_documents")
+    .select("id")
+    .eq("organization_id", companyId)
+    .eq("instance_key", String(input.id ?? ""))
+    .limit(1);
+  if (docsError) throw new ActionError("errDeleteFailed");
+  if (docs?.length) throw new ActionError("maErrDirectorHasDocs");
+  const { data, error } = await supabase
+    .from("ma_directors")
+    .delete()
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .select("id, full_name");
+  if (error) throw new ActionError(explainDbError(error, "errDeleteFailed"));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_director", data[0].id as string, "deleted", {
+    company_id: companyId,
+    full_name: data[0].full_name,
+  });
+  revalidateMa();
+}
+
+// ── Субподрядчики ────────────────────────────────────────────────────────────
+
+export async function addMaSubcontractor(input: { name: string; address: string; drivers_count?: string | number | null; pq_reg_nr?: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const name = String(input.name ?? "").trim();
+  if (!name) throw new ActionError("name_required");
+  const driversRaw = String(input.drivers_count ?? "").trim();
+  const drivers = driversRaw === "" ? null : Number(driversRaw);
+  if (drivers !== null && (!Number.isInteger(drivers) || drivers < 0 || drivers > 10000)) throw new ActionError("invalid_amount");
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("ma_subcontractors")
     .insert({
-      organization_id: orgId,
-      name: input.name.trim(),
-      address: input.address.trim(),
+      organization_id: companyId,
+      name: name.slice(0, 200),
+      address: String(input.address ?? "").trim().slice(0, 300),
+      drivers_count: drivers,
+      pq_reg_nr: String(input.pq_reg_nr ?? "").trim().slice(0, 40),
     })
     .select("id")
     .single();
   if (error) throw new ActionError(explainDbError(error));
+  await audit(orgId, session.userId, "ma_subcontractor", data.id as string, "created", { company_id: companyId, name });
+  revalidatePath("/marktzugang/subcontractors");
+}
 
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_subcontractor",
-    entityId: data.id,
-    action: "created",
-    payload: { name: input.name.trim() },
-  });
+/** Исправить субподрядчика: название, адрес, водители, PQ-KEP-номер (QA 29.09). */
+export async function updateMaSubcontractor(input: {
+  id: string;
+  name: string;
+  address: string;
+  drivers_count?: string | number | null;
+  pq_reg_nr?: string;
+}) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const name = String(input.name ?? "").trim();
+  if (!name) throw new ActionError("name_required");
+  const driversRaw = String(input.drivers_count ?? "").trim();
+  const drivers = driversRaw === "" ? null : Number(driversRaw);
+  if (drivers !== null && (!Number.isInteger(drivers) || drivers < 0 || drivers > 10000)) throw new ActionError("invalid_amount");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_subcontractors")
+    .update({
+      name: name.slice(0, 200),
+      address: String(input.address ?? "").trim().slice(0, 300),
+      drivers_count: drivers,
+      pq_reg_nr: String(input.pq_reg_nr ?? "").trim().slice(0, 40),
+    })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_subcontractor", String(input.id), "updated", { company_id: companyId, name });
+  revalidatePath("/marktzugang/subcontractors");
+}
+
+/** Вернуть из архива (в архив убрали по ошибке). */
+export async function restoreMaSubcontractor(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_subcontractors")
+    .update({ archived_at: null })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_subcontractor", String(input.id), "restored", { company_id: companyId });
   revalidatePath("/marktzugang/subcontractors");
 }
 
 export async function archiveMaSubcontractor(input: { id: string }) {
-  const session = await requireComplianceAccess();
+  const { session, companyId, orgId } = await requireMaEdit();
   const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  // .select("id") подтверждает, что строка реально обновилась — RLS-промах
-  // отдаёт ноль строк без ошибки (грабли «тихий отказ»).
   const { data, error } = await supabase
     .from("ma_subcontractors")
     .update({ archived_at: new Date().toISOString() })
-    .eq("id", input.id)
-    .eq("organization_id", orgId)
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
     .select("id");
   if (error) throw new ActionError(explainDbError(error));
   if (!data?.length) throw new ActionError("subcontractor_archive_denied");
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_subcontractor",
-    entityId: input.id,
-    action: "archived",
-    payload: {},
-  });
+  await audit(orgId, session.userId, "ma_subcontractor", String(input.id), "archived", { company_id: companyId });
   revalidatePath("/marktzugang/subcontractors");
-}
-
-// ——— Marktzugang: документы листа заказчика (32 позиции, 137) ———
-
-export async function addMaDocument(formData: FormData) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const docType = String(formData.get("doc_type") ?? "") as ActiveMaDocumentType;
-  if (!MA_DOCUMENT_TYPES.includes(docType)) throw new ActionError("invalid_doc_type");
-  const issuedOn = String(formData.get("issued_on") ?? "").trim();
-  if (!issuedOn) throw new ActionError("issued_on_required");
-  const validUntil = String(formData.get("valid_until") ?? "").trim() || null;
-  const note = String(formData.get("note") ?? "").trim();
-
-  // Лицензии, страховки, PQ — until_expiry: без даты окончания цикл истечения
-  // молча отключился бы (см. nachweisStatus/AGENTS.md «Грабли»). Форма дублирует
-  // это через required на клиенте (NachweisCard); экшен — последняя линия защиты.
-  if (UNTIL_EXPIRY_TYPES.includes(docType) && !validUntil) throw new ActionError("valid_until_required");
-
-  // Файл уже в бакете: браузер кладёт его сам (`direct-upload.ts`) — у server
-  // action лимит тела 2 МБ, а скан PDF тяжелее. Путь — только в папке
-  // `<org>/pq/` своей организации (RLS storage.objects авторизует по первому
-  // сегменту), и объект обязан быть на месте. Проверяем ДО insert, а путь
-  // пишем В ТУ ЖЕ строку: запись без файла, которую реестр засчитал бы как
-  // предъявленный документ, при сбое не появляется (раньше файл привязывался
-  // вторым запросом, и его отказ оставлял «документ» без файла).
-  const filePath = String(formData.get("file_path") ?? "").trim() || null;
-  if (filePath) await assertUploadedObject(filePath, `${orgId}/pq/`);
-  // file_name хранит исходное имя: в пути кириллица и умляуты уже превращены в
-  // подчёркивания, а скачивать пользователь должен под человеческим именем.
-  const fileName = filePath ? cleanFileName(formData.get("file_name")) || null : null;
-
-  const { data: row, error } = await supabase
-    .from("ma_documents")
-    .insert({
-      organization_id: orgId,
-      doc_type: docType,
-      label: "",
-      issued_on: issuedOn,
-      valid_until: validUntil,
-      note,
-      file_path: filePath,
-      file_name: fileName,
-      created_by: session.userId,
-    })
-    .select("id")
-    .single();
-  if (error) {
-    if (filePath) await removeUploadedObject(filePath);
-    throw new ActionError(explainDbError(error));
-  }
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_document",
-    entityId: row.id,
-    action: "created",
-    payload: { doc_type: docType, issued_on: issuedOn },
-  });
-  revalidatePath("/marktzugang/documents");
-  revalidatePath("/marktzugang");
-  revalidatePath("/reminders");
-}
-
-/**
- * «gibts nicht» на листе: позиции у фирмы нет (Gefahrgut, Beteiligungen, EU-Lizenz…).
- * Запись, а не флаг: видно, когда и кто так решил. issued_on = день отметки,
- * поэтому в сортировке issued_on desc отметка стоит выше документа с более
- * ранней датой выдачи; появившийся позже документ (created_at позже) всё равно
- * становится свежайшей записью — это правило latestByType, не сортировки.
- */
-export async function markMaNotApplicable(formData: FormData) {
-  const session = await requireComplianceAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const docType = String(formData.get("doc_type") ?? "") as ActiveMaDocumentType;
-  if (!MA_DOCUMENT_TYPES.includes(docType)) throw new ActionError("invalid_doc_type");
-  const note = String(formData.get("note") ?? "").trim();
-
-  const { data: row, error } = await supabase
-    .from("ma_documents")
-    .insert({
-      organization_id: orgId,
-      doc_type: docType,
-      state: "not_applicable",
-      label: "",
-      issued_on: todayIn(session.organization!.timezone),
-      valid_until: null,
-      note,
-      created_by: session.userId,
-    })
-    .select("id")
-    .single();
-  if (error) throw new ActionError(explainDbError(error));
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_document",
-    entityId: row.id,
-    action: "created",
-    payload: { doc_type: docType, state: "not_applicable" },
-  });
-  revalidatePath("/marktzugang/documents");
-  revalidatePath("/marktzugang");
-  revalidatePath("/reminders");
-}
-
-// Удаление — только admin (ошибочная запись, в т.ч. свежайшая); история по
-// умолчанию не удаляется. Подписка проверена в requireComplianceAccess.
-export async function deleteMaDocument(input: { id: string }) {
-  const session = await requireComplianceAccess();
-  if (!isAdmin(session)) throw new ActionError("Forbidden");
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const { data: row, error: readError } = await supabase
-    .from("ma_documents")
-    .select("file_path, doc_type")
-    .eq("id", input.id)
-    .eq("organization_id", orgId)
-    .single();
-  // .single() без строки — PGRST116: запись уже удалена или чужая → «записи больше нет».
-  if (readError) throw new ActionError(explainDbError(readError, "errRecordGone"));
-
-  if (row.file_path) {
-    // remove при RLS-отказе молча отдаёт пустой data (грабли «0 строк без ошибки»)
-    // — проверяем и error, и что файл реально ушёл.
-    const { data: removed, error: removeError } = await supabase.storage
-      .from(STORAGE_BUCKETS.documents)
-      .remove([row.file_path]);
-    if (removeError) throw new ActionError(explainDbError(removeError, "errDeleteFailed"));
-    if (!removed?.length) throw new ActionError("file_delete_denied");
-  }
-  // .select("id") подтверждает, что строка действительно удалена (RLS-промах
-  // даёт 0 строк без ошибки) — иначе audit-событие лгало бы.
-  const { data: deleted, error } = await supabase
-    .from("ma_documents")
-    .delete()
-    .eq("id", input.id)
-    .eq("organization_id", orgId)
-    .select("id");
-  if (error) throw new ActionError(explainDbError(error, "errDeleteFailed"));
-  if (!deleted?.length) throw new ActionError("delete_denied");
-
-  await recordAuditEvent({
-    organizationId: orgId,
-    actorId: session.userId,
-    entityType: "ma_document",
-    entityId: input.id,
-    action: "deleted",
-    payload: { doc_type: row.doc_type },
-  });
-  revalidatePath("/marktzugang/documents");
-  revalidatePath("/marktzugang");
-  revalidatePath("/reminders");
 }

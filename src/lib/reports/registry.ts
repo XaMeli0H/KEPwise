@@ -28,7 +28,6 @@ export const REPORTS: ReportEntry[] = [
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx" },
   { id: "tourenplanung_export", group: "exports", titleKey: "tpTitle", descKey: "rptTourenplanungDesc", href: "/api/tourenplanung/export", module: "scheduling", format: "xlsx" },
-  { id: "marktzugang_report", group: "documents", titleKey: "marktzugang", descKey: "rptMarktzugangDesc", href: "/marktzugang/report", module: "compliance", format: "html" },
 ];
 
 export function visibleReports(session: SessionContext): ReportEntry[] {

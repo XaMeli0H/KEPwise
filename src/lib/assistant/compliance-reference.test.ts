@@ -24,8 +24,9 @@ describe("COMPLIANCE_REFERENCE", () => {
     expect(COMPLIANCE_REFERENCE).toContain("§ 6 Abs. 4");
   });
 
-  it("не выдаёт признание PQ-KEP сертификата ведомством за подтверждённый факт", () => {
-    expect(COMPLIANCE_REFERENCE).toContain("официального подтверждения этому нет");
+  it("не выдаёт PQ-KEP за Zuverlässigkeitsnachweis BNetzA (сверка права 28.09: не подтверждено)", () => {
+    expect(COMPLIANCE_REFERENCE).toContain("НЕ считать Zuverlässigkeitsnachweis");
+    expect(COMPLIANCE_REFERENCE).not.toContain("с высокой вероятностью");
   });
 
   it("компактный — держим справочник в разумных пределах", () => {
@@ -34,10 +35,10 @@ describe("COMPLIANCE_REFERENCE", () => {
 });
 
 describe("compliance_reference tool", () => {
-  it("зарегистрирован без обязательных параметров, требует доступ compliance", () => {
+  it("зарегистрирован без обязательных параметров, требует доступ marktzugang (своё право с 207)", () => {
     const tool = TOOLS.find((t) => t.name === "compliance_reference");
     expect(tool).toBeDefined();
-    expect(tool?.module).toBe("compliance");
+    expect(tool?.module).toBe("marktzugang");
     expect(tool?.mode).toBe("read");
     expect(tool?.input_schema.required ?? []).toEqual([]);
   });

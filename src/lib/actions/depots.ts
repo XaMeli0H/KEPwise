@@ -574,6 +574,26 @@ export async function setDepotFederalState(input: { id: string; state: string | 
   revalidatePath("/", "layout");
 }
 
+// Община площадки (210): справка Gemeindesteueramt нужна от каждой общины, где
+// есть Betriebsstätte (BNetzA, R-E12). Площадка = локация (П14).
+export async function setDepotGemeinde(input: { id: string; gemeinde: string }) {
+  const session = await requireDepotsEdit();
+  const depot = session.depots.find((d) => d.id === input.id);
+  if (!depot) throw new ActionError("Forbidden");
+  const gemeinde = String(input.gemeinde ?? "").trim().slice(0, 120);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ gemeinde })
+    .eq("id", input.id)
+    .or(`id.eq.${session.company!.id},parent_id.eq.${session.company!.id}`)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  revalidatePath("/settings/depots");
+  revalidatePath("/marktzugang");
+}
+
 export async function moveVehicleToLocation(vehicleId: string, targetId: string): Promise<MoveResult> {
   return moveTo("move_vehicle_to_location", "p_vehicle", vehicleId, targetId);
 }

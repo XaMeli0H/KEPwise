@@ -230,17 +230,19 @@ export const DATASETS: Dataset[] = [
   // ── Marktzugang ───────────────────────────────────────────────────────
   {
     name: "ai.marktzugang",
-    module: "compliance",
-    purpose: "Регистрация в Anbieterverzeichnis BNetzA и документы листа заказчика (32 позиции) со сроками.",
+    module: "marktzugang",
+    purpose:
+      "Реестр документов Marktzugang КОМПАНИИ (209) и регистрация в Anbieterverzeichnis BNetzA. Документы высокой " +
+      "чувствительности (Führungszeugnis, данные GF) сюда не попадают. Статус пункта трекера здесь НЕ хранится — он " +
+      "считается по спискам; для вопросов «что готово / что истекает» зови marktzugang_summary.",
     columns:
-      "bnetza_status text (not_submitted|submitted|provisional|registered|rejected), bnetza_stammnummer text, " +
+      "bnetza_status text (unknown|not_submitted|submitted|provisional|registered|rejected), bnetza_stammnummer text, " +
       "bnetza_applied_on date, bnetza_registered_on date, bnetza_provisional_until date, " +
-      "doc_type text (позиция листа: briefbogen|sanktionsliste|internetcheck|auftraggeber|beteiligungen|mitarbeiter_fahrzeuge|" +
-      "gewerbeanmeldung|bonitaet|bnetza|bnetza_kontrolle|guekg_erlaubnis|eu_lizenz|balm_kontrolle|handelsregister|" +
-      "gesellschafterliste|bg_mitgliedschaft|gzr|fuehrungszeugnis|vorsteuerabzug|ubb_bg|ihk|betriebshaftpflicht|" +
-      "verkehrshaftpflicht|kfz_haftpflicht|pq|gefahrgut_beauftragter|gg_bestellung|finanzamt_unbedenklichkeit|" +
-      "krankenkasse_unbedenklichkeit|steuerberater|arbeitsschutz_koordinator|sv_nummer_ssr), " +
-      "state text (provided|not_applicable — «gibts nicht»), label text, issued_on date, valid_until date, days_left int",
+      "doc_type text (код справочника: BNETZA_AV|BNETZA_36_OLD|PQ_CERT|HRA|GEWERBE|IHK|EIGENERKL_PQ|STEUER_FA|STEUER_GEMEINDE|" +
+      "UBB_BG_QUAL|UBB_BG_SIMPLE|UB_KK|GZR|SCHULDNER|GUEKG|EU_LIZENZ|BRIEFBOGEN|BONITAET|VORSTEUER|BETRIEBSHAFTPFLICHT|" +
+      "VERKEHRSHAFTPFLICHT|KFZ_HAFTPFLICHT|OTHER), instance_key text (код кассы у UB_KK, община у STEUER_GEMEINDE), " +
+      "status text (ok|needs_confirmation|processing|rejected_quality — в сроки идёт только ok), issued_on date, " +
+      "valid_until date, days_left int (только по явной дате «до»)",
   },
 ];
 
@@ -259,7 +261,8 @@ const SECTION_LABEL: Record<string, string> = {
   hr: "Сотрудники",
   scheduling: "Отпуска",
   insurance: "Страховки",
-  compliance: "Marktzugang",
+  compliance: "Compliance",
+  marktzugang: "Marktzugang",
 };
 
 /** Порядок разделов в перечислении закрытых — как в каталоге витрин. */

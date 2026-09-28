@@ -149,15 +149,15 @@ export const TOOLS: AssistantTool[] = [
   },
   {
     name: "marktzugang_summary",
-    module: "compliance",
+    module: "marktzugang",
     mode: "read",
     description:
-      "Статистика Marktzugang (доступ на рынок, § 6 PostG): парк по классам (N1/N2/…), персонал по типам занятости, статусы 32 документов листа заказчика GLS/DPD (Briefbogen, Gewerbeanmeldung, GüKG, EU-Lizenz, Versicherungen, Unbedenklichkeit…), статус регистрации в Anbieterverzeichnis Bundesnetzagentur, процент готовности и покрытие § 2a-уведомлений.",
+      "Marktzugang компании — три ОТДЕЛЬНЫХ трекера: BNetzA (закон, § 4 PostG), PQ-KEP (сертификация), договор заказчика (GLS). По каждому — пункты списка со статусом (ok/expiring/expired/missing/unconfirmed/undetermined/marked) и сроком ПО ЭТОМУ списку, счётчики; статус регистрации в Anbieterverzeichnis и вариант заявки; что истекает за 60 дней; сколько документов ждут подтверждения. Общего процента готовности нет — не придумывай его.",
     input_schema: { type: "object", properties: {} },
   },
   {
     name: "compliance_reference",
-    module: "compliance",
+    module: "marktzugang",
     mode: "read",
     description:
       "Полный справочник по соответствию требованиям KEP-отрасли: обязательная регистрация в Anbieterverzeichnis Bundesnetzagentur (§§ 4–6 PostG, сроки, штрафы до 500 000 €) и добровольная преквалификация PQ KEP (правовая база, процесс, 10 Nachweise с циклами, анкета, сборы). Вызывай при ЛЮБОМ вопросе про Marktzugang, регистрацию в реестре BNetzA, PostG, PQ-KEP, преквалификацию, Nachweise, § 2a, Ausweis-обязанность, Mindestlohn для KEP.",

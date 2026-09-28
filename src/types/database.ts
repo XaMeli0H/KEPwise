@@ -286,6 +286,9 @@ export type ModuleKey =
   | "incidents"
   // Живая карта KEPgeo (179): право на просмотр карты, не на настройки интеграции.
   | "kepgeo"
+  // Marktzugang (207): своё право, отдельно от compliance (инструктажи) —
+  // налоговые справки компании не должны открываться бригадиру.
+  | "marktzugang"
   // Разделы настроек (145) — см. комментарий у MODULE_KEYS.
   | "team"
   | "responsibilities"
@@ -321,7 +324,9 @@ export type ResponsibilityCategory =
   | "insurance"
   // Штрафы и ДТП ведёт отдельный человек, и право под них отдельное (162/163) —
   // значит и ответственный отдельный, иначе срок Anhörungsbogen не видит никто.
-  | "incidents";
+  | "incidents"
+  // Marktzugang (207): своё право — значит и свой ответственный.
+  | "marktzugang";
 
 export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "fleet",
@@ -334,6 +339,7 @@ export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "insurance",
   "incidents",
   "compliance",
+  "marktzugang",
 ];
 
 export const MODULE_KEYS: ModuleKey[] = [
@@ -350,6 +356,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "insurance",
   "incidents",
   "kepgeo",
+  "marktzugang",
   // Разделы настроек (145): раньше все они были закрыты одним «админом», и
   // кадровику ради чек-листа приёма приходилось давать полный админ вместе с
   // правами всех сотрудников и счётом. Решение владельца 14.09 — своё право на
@@ -450,6 +457,11 @@ export interface Organization {
   location_name: string | null;
   /** Срок хранения чата компании в месяцах (202, по умолчанию 12); у депо не используется. */
   chat_retention_months?: number;
+  /** Община площадки (210) — справка Gemeindesteueramt от каждой. */
+  gemeinde?: string;
+  site_street?: string;
+  site_postal_code?: string;
+  site_city?: string;
   created_at: string;
 }
 
@@ -1134,6 +1146,13 @@ export interface Employee {
   social_security_number: string;
   /** Krankenkasse — название кассы свободным текстом. */
   health_insurance: string;
+  /** Код кассы из справочника (210); подбирает база по тексту, если руками не задан. */
+  health_insurer_code?: string | null;
+  /** Частная страховка (PKV) — справка кассы не нужна (210). */
+  private_insured?: boolean;
+  /** Leiharbeit: кто одолжил работника (210). */
+  agency_name?: string;
+  weekly_hours?: number | null;
   /** IBAN без пробелов, верхний регистр. */
   iban: string;
   /** Число детей: Kinderfreibeträge и надбавка Pflegeversicherung у бездетных. null — не указано. */
@@ -1232,6 +1251,12 @@ export interface Vehicle {
   plate_number: string;
   vehicle_type: VehicleType;
   vehicle_class: VehicleClass;
+  /** Полная масса zGM, кг (210): класс ≤/>3,5 т для Marktzugang. */
+  gross_weight_kg?: number | null;
+  ownership?: "own" | "leasing" | "rent" | null;
+  /** В парке с (210); у машин до v2 пусто — прошлое не выдумываем. */
+  in_fleet_since?: string | null;
+  used_for_kep?: boolean;
   make: string;
   model: string;
   year: number | null;
@@ -1613,54 +1638,104 @@ export interface SessionContext {
   companies: { id: string; name: string }[];
 }
 
-// ===== Marktzugang (Postgesetz §§ 4–6, Anbieterverzeichnis Bundesnetzagentur) =====
+// ===== Marktzugang v2 (ТЗ Victorin 28.09; миграции 207–210) =====
+// Реестр — у КОМПАНИИ (головной организации): документы выдаются юрлицу, не депо.
+// Списки требований, типы и сроки — справочники в базе (208), не код.
 
-/**
- * Документы Marktzugang (137): 32 позиции листа заказчика «Dokument /
- * Unterlagen — Unternehmer» (GLS/DPD) в его порядке. Правила и названия —
- * src/lib/marktzugang/nachweise.ts.
- */
-export type MaDocumentType =
-  | "briefbogen" | "sanktionsliste" | "internetcheck" | "auftraggeber" | "beteiligungen"
-  | "mitarbeiter_fahrzeuge" | "gewerbeanmeldung" | "bonitaet" | "bnetza" | "bnetza_kontrolle"
-  | "guekg_erlaubnis" | "eu_lizenz" | "balm_kontrolle" | "handelsregister"
-  | "gesellschafterliste" | "bg_mitgliedschaft" | "gzr" | "fuehrungszeugnis" | "vorsteuerabzug"
-  | "ubb_bg" | "ihk" | "betriebshaftpflicht" | "verkehrshaftpflicht" | "kfz_haftpflicht" | "pq"
-  | "gefahrgut_beauftragter" | "gg_bestellung" | "finanzamt_unbedenklichkeit"
-  | "krankenkasse_unbedenklichkeit" | "steuerberater" | "arbeitsschutz_koordinator" | "sv_nummer_ssr";
+/** Код типа документа — строка справочника `ma_doc_types` (208). */
+export type MaDocTypeCode = string;
 
-/**
- * Позиции, которые лист требует СЕЙЧАС. 14.09 владелец сократил их с 32 до 14 —
- * остальные его заказчикам не нужны. Значения ниже из `MaDocumentType` не
- * убраны: `check` в базе (137) их по-прежнему разрешает, и уже загруженные
- * документы этих типов остаются на месте — просто перестают числиться
- * обязательными и не показываются в списке требований.
- */
-export type ActiveMaDocumentType =
-  | "briefbogen" | "gewerbeanmeldung" | "bonitaet" | "bnetza" | "eu_lizenz" | "handelsregister"
-  | "gzr" | "fuehrungszeugnis" | "vorsteuerabzug" | "ubb_bg" | "ihk" | "pq"
-  | "finanzamt_unbedenklichkeit" | "krankenkasse_unbedenklichkeit";
+export type MaValiditySource = "issue_date" | "explicit_until" | "on_change";
+export type MaInstanceKind = "none" | "insurer" | "director" | "gemeinde";
+export type MaSensitivity = "normal" | "high";
 
-/** Порядок листа: 1–6 договор и ad-hoc, 7–14 только договор. */
-export const MA_DOCUMENT_TYPES: ActiveMaDocumentType[] = [
-  "briefbogen", "gewerbeanmeldung", "bonitaet", "bnetza", "eu_lizenz", "handelsregister",
-  "gzr", "fuehrungszeugnis", "vorsteuerabzug", "ubb_bg", "ihk", "pq",
-  "finanzamt_unbedenklichkeit", "krankenkasse_unbedenklichkeit",
-];
+export interface MaDocType {
+  code: MaDocTypeCode;
+  name_de: string;
+  name_key: string;
+  issuer_hint: string;
+  validity_source: MaValiditySource;
+  default_max_age_months: number | null;
+  default_max_age_days: number | null;
+  instance_kind: MaInstanceKind;
+  superseded_by: MaDocTypeCode | null;
+  sensitivity: MaSensitivity;
+  sort_order: number;
+  active_from: string;
+  active_to: string | null;
+}
 
-export type MaDocumentState = "provided" | "not_applicable";
+export type MaListCode = "BNETZA" | "PQKEP" | "GLS" | (string & {});
 
+export interface MaList {
+  code: MaListCode;
+  name_de: string;
+  name_key: string;
+  version: string;
+  source_url: string;
+  /** Закон (штраф) — только BNETZA. */
+  is_statutory: boolean;
+  /** Договорный список: показывать, если заказчик фирмы такой. */
+  client_code: string | null;
+  sort_order: number;
+  valid_from: string;
+  valid_to: string | null;
+}
+
+export type MaItemCondition =
+  | "has_employees"
+  | "no_employees"
+  | "has_heavy_vehicles"
+  | "route_documents"
+  | "route_license"
+  | "legal_person"
+  | "bnetza_filed";
+
+export interface MaListItem {
+  id: string;
+  list_code: MaListCode;
+  doc_type: MaDocTypeCode;
+  /** Альтернативы: любой документ группы закрывает пункт. */
+  group_code: string | null;
+  mandatory: boolean;
+  condition: MaItemCondition | null;
+  max_age_months: number | null;
+  max_age_days: number | null;
+  /** «Не старше N месяцев на момент проверки» — счётчик к отправке, не цвет. */
+  max_age_at_check_months: number | null;
+  warn_days: number;
+  sort_order: number;
+  note_key: string | null;
+  active_from: string;
+  active_to: string | null;
+}
+
+export interface HealthInsurer {
+  code: string;
+  name: string;
+  kind: "aok" | "bkk" | "ikk" | "ersatzkasse" | "knappschaft" | "lkk" | "minijob" | "pkv";
+  aliases: string[];
+  active_to: string | null;
+  merged_into: string | null;
+}
+
+/** Статус регистрации в Anbieterverzeichnis; `unknown` — «не указано» (207, умолчание). */
 export type MaRegistrationStatus =
+  | "unknown"
   | "not_submitted"
   | "submitted"
   | "provisional"
   | "registered"
   | "rejected";
 
+export type MaLegalForm = "gmbh" | "ug" | "ag" | "gmbh_co_kg" | "kg" | "ohg" | "gbr" | "ek" | "einzel" | "other";
+
 export interface MaCompanyProfile {
   id: string;
   organization_id: string;
+  /** Прежний свободный текст; источник правды с 209 — `legal_form_code`. */
   legal_form: string;
+  legal_form_code: MaLegalForm | null;
   hr_registered: boolean;
   hr_number: string;
   hr_court: string;
@@ -1674,12 +1749,27 @@ export interface MaCompanyProfile {
   contact_function: string;
   contact_phone: string;
   contact_email: string;
+  betriebsnummer: string;
+  steuernummer: string;
+  ust_id: string;
+  ihk_ident: string;
+  bg_number: string;
+  pq_reg_nr: string;
+  pq_next_check_on: string | null;
+  /** yes / no / null — не указано (П16). */
+  has_employees: "yes" | "no" | null;
   bnetza_status: MaRegistrationStatus;
   bnetza_applied_on: string | null;
   bnetza_stammnummer: string;
   bnetza_registered_on: string | null;
   bnetza_provisional_until: string | null;
   bnetza_note: string;
+  /** Вариант заявки: лицензия GüKG/EU (A) или четыре документа (B); null — не выбран. */
+  bnetza_route: "license" | "documents" | null;
+  elster_ready: boolean;
+  /** Vfg. 42/2026 Z. 2: заказчик сообщён в BNetzA. */
+  bnetza_customer_reported_on: string | null;
+  bnetza_confirmation_doc_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1689,28 +1779,94 @@ export interface MaSubcontractor {
   organization_id: string;
   name: string;
   address: string;
+  drivers_count: number | null;
+  pq_reg_nr: string;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export type MaDocumentStatus = "processing" | "needs_confirmation" | "ok" | "rejected_quality";
+
 export interface MaDocument {
   id: string;
   organization_id: string;
-  doc_type: MaDocumentType;
-  /** provided — есть; not_applicable — «gibts nicht», позиция закрыта без файла (137). */
-  state: MaDocumentState;
+  doc_type: MaDocTypeCode;
+  /** Ключ до v2 (32 позиции листа, 137) — для перенесённых записей. */
+  legacy_doc_type: string | null;
+  /** Экземпляр: код кассы / id Geschäftsführer / община; null у типов без экземпляров. */
+  instance_key: string | null;
   label: string;
-  issued_on: string;
+  issued_on: string | null;
   valid_until: string | null;
   file_path: string | null;
   file_name: string;
   note: string;
+  batch_id: string | null;
+  page_from: number | null;
+  page_to: number | null;
+  issuer_name: string;
+  extracted: Record<string, unknown>;
+  confidence: number | null;
+  confirmed_at: string | null;
+  confirmed_by: string | null;
+  status: MaDocumentStatus;
+  supersedes_id: string | null;
+  /** Высокая чувствительность (ставит база по типу): строку видит только админ компании. */
+  restricted: boolean;
   created_by: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export interface MaUploadBatch {
+  id: string;
+  organization_id: string;
+  file_path: string;
+  file_name: string;
+  file_hash: string;
+  pages: number | null;
+  status: "uploaded" | "processing" | "done" | "failed";
+  discarded_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface MaItemMark {
+  id: string;
+  organization_id: string;
+  list_code: MaListCode;
+  doc_type: MaDocTypeCode;
+  instance_key: string | null;
+  reason: string;
+  created_by: string | null;
+  created_at: string;
+  removed_at: string | null;
+}
+
+export interface MaDirector {
+  id: string;
+  organization_id: string;
+  full_name: string;
+  employee_id: string | null;
+  since: string | null;
+  until: string | null;
+  /** Führungszeugnis Belegart O заказан (сам файл не храним). */
+  fz_ordered_on: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MaRegistrationEvent {
+  id: string;
+  organization_id: string;
+  status: MaRegistrationStatus;
+  happened_on: string | null;
+  stammnummer: string;
+  note: string;
+  recorded_by: string | null;
+  recorded_at: string;
+}
 
 // --- Телематика (миграция 075) ---
 

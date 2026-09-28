@@ -21,7 +21,8 @@ const HOMES: [module: string, path: string][] = [
   ["inspection", "/inspection"],
   ["insurance", "/insurance"],
   ["incidents", "/incidents"],
-  ["compliance", "/marktzugang"],
+  ["marktzugang", "/marktzugang"],
+  ["compliance", "/compliance-management"],
 ];
 
 /** Домашняя страница по правам; `/tools` открыт всем членам организации. */

@@ -1,7 +1,8 @@
 // src/components/personnel/personal-ids-fields.tsx
 "use client";
 
-import type { FocusEvent, FormEvent } from "react";
+import { useEffect, useState, type FocusEvent, type FormEvent } from "react";
+import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { Input, Label } from "@/components/ui/input";
 import {
@@ -41,6 +42,24 @@ type Check = {
  */
 export function PersonalIdsFields({ values = {} }: { values?: PersonalIdsValues }) {
   const { t } = useI18n();
+  // Кассы — подсказкой из общего справочника (208): название как в справочнике
+  // база сама переводит в код кассы (210), и Marktzugang знает, от какой кассы
+  // нужна справка. Свободный текст по-прежнему разрешён.
+  const [insurers, setInsurers] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void createClient()
+      .from("health_insurers")
+      .select("name")
+      .is("active_to", null)
+      .order("name")
+      .then(({ data }) => {
+        if (alive) setInsurers(((data ?? []) as { name: string }[]).map((h) => h.name));
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const guard = (check: Check) => ({
     onInput: (event: FormEvent<HTMLInputElement>) => {
@@ -108,8 +127,15 @@ export function PersonalIdsFields({ values = {} }: { values?: PersonalIdsValues 
               id="health_insurance"
               name="health_insurance"
               autoComplete="off"
+              list="health-insurers"
               defaultValue={values.health_insurance ?? ""}
             />
+            <datalist id="health-insurers">
+              {insurers.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">{t("healthInsuranceHint")}</p>
           </div>
           <div>
             {/* Число детей — кадровые данные (Kinderfreibeträge, надбавка к

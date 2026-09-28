@@ -42,6 +42,9 @@ export default async function DepotsPage() {
     }),
   );
   const counts = new Map(counted);
+  // Община площадки (210) — в DepotInfo сессии её нет, читаем здесь.
+  const { data: sites } = await supabase.from("organizations").select("id, gemeinde").in("id", ids);
+  const gemeindeOf = new Map(((sites ?? []) as { id: string; gemeinde: string | null }[]).map((s) => [s.id, s.gemeinde ?? ""]));
 
   return (
     <div>
@@ -62,6 +65,7 @@ export default async function DepotsPage() {
             ...d,
             vehicles: counts.get(d.id)?.vehicles ?? null,
             employees: counts.get(d.id)?.employees ?? null,
+            gemeinde: gemeindeOf.get(d.id) ?? "",
           }))}
           activeId={session.organization.id}
         />

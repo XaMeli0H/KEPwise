@@ -281,7 +281,7 @@ async function main() {
   const TEAM_ACCOUNTS = [
     { email: "katharina.demo@kepwise.local", name: "Katharina Beck", modules: { scheduling: "edit", hr: "edit" } },
     { email: "stefan.demo@kepwise.local", name: "Stefan Richter", modules: { fleet: "edit", maintenance: "edit", inspection: "edit" } },
-    { email: "olena.demo@kepwise.local", name: "Olena Kravets", modules: { fuel: "edit", insurance: "edit", compliance: "edit" } },
+    { email: "olena.demo@kepwise.local", name: "Olena Kravets", modules: { fuel: "edit", insurance: "edit", compliance: "edit", marktzugang: "edit" } },
     { email: "ana.demo@kepwise.local", name: "Ana Stan", modules: { claims: "view" } },
   ];
   // id аккаунтов нужны ниже — раздать области ответственности (напоминания
@@ -1271,7 +1271,13 @@ async function main() {
         city: "Berlin",
         homepage: "www.demo-transport.de",
         branches: [],
-        clients: ["GLS Germany", "DPD Deutschland"],
+        clients: ["GLS"],
+        legal_form_code: "gmbh",
+        betriebsnummer: "12345678",
+        ust_id: "DE123456789",
+        has_employees: "yes",
+        bnetza_route: "documents",
+        elster_ready: true,
         contact_name: "Mustermann, Max",
         contact_function: "Geschäftsführer",
         contact_phone: "+49 30 000 00 00",
@@ -1295,39 +1301,45 @@ async function main() {
         .insert({ organization_id: orgId, name: "Flink Kurier UG", address: "Hansastr. 8, 12349 Berlin" });
     }
 
+    // Община площадки (210): справка Gemeindesteueramt ниже заведена на Berlin.
+    await supabase.from("organizations").update({ gemeinde: "Berlin" }).eq("id", orgId);
+
+    // Geschäftsführer — для экземпляров справок и Führungszeugnis (209).
+    {
+      const { data: gf } = await supabase.from("ma_directors").select("id").eq("organization_id", orgId).limit(1);
+      if (!gf?.length) {
+        await supabase
+          .from("ma_directors")
+          .insert({ organization_id: orgId, full_name: "Max Mustermann", since: "2019-03-01", fz_ordered_on: dayISO(-140) });
+      }
+    }
+
     const { data: hasMaDocs } = await supabase
       .from("ma_documents")
       .select("id")
       .eq("organization_id", orgId)
       .limit(1);
     if (!hasMaDocs?.length) {
-      // label и valid_until заданы у КАЖДОЙ строки: PostgREST строит колонки
-      // пачки по объединению ключей и подставил бы NULL вместо DB-default.
-      // Лист заказчика (137): для кадра лендинга — почти всё закрыто, пара
-      // сроков на подходе, одна «не применимо». Ключи — из nachweise.ts (NACHWEIS_RULES).
+      // Все ключи у КАЖДОЙ строки: PostgREST строит колонки пачки по объединению
+      // ключей и подставил бы NULL вместо умолчания (грабли из AGENTS.md).
+      // Реестр v2 (209): коды справочника 208. Для кадра лендинга — почти всё
+      // закрыто, пара сроков на подходе, одна справка ждёт подтверждения.
       const maRow = (doc_type: string, days: number, over: Record<string, unknown> = {}) => ({
-        organization_id: orgId, doc_type, state: "provided", label: "", issued_on: dayISO(days), valid_until: null, note: "", ...over,
+        organization_id: orgId, doc_type, instance_key: null, label: "", issued_on: dayISO(days), valid_until: null,
+        note: "", issuer_name: "", status: "ok", confirmed_at: new Date().toISOString(), ...over,
       });
       const { error: maErr } = await supabase.from("ma_documents").insert([
-        maRow("briefbogen", -400), maRow("sanktionsliste", -20), maRow("internetcheck", -340),
-        maRow("mitarbeiter_fahrzeuge", -10, { note: "14 Fahrer, 12 Fahrzeuge" }),
-        maRow("beteiligungen", -10, { state: "not_applicable", note: "gibts nicht" }),
-        maRow("gewerbeanmeldung", -900), maRow("bonitaet", -100),
-        maRow("bnetza", -150, { label: "Eingangsbestätigung BNetzA" }), maRow("bnetza_kontrolle", -30),
-        maRow("guekg_erlaubnis", -700, { valid_until: dayISO(500) }), maRow("eu_lizenz", -700, { valid_until: dayISO(500) }),
-        maRow("balm_kontrolle", -40), maRow("handelsregister", -100), maRow("gesellschafterliste", -900),
-        maRow("bg_mitgliedschaft", -60), maRow("gzr", -90), maRow("fuehrungszeugnis", -80), maRow("vorsteuerabzug", -300),
-        maRow("ubb_bg", -70), maRow("ihk", -120), maRow("betriebshaftpflicht", -200, { valid_until: dayISO(25) }),
-        maRow("verkehrshaftpflicht", -200, { valid_until: dayISO(300) }), maRow("kfz_haftpflicht", -200, { valid_until: dayISO(300) }),
-        maRow("pq", -30, { label: "TÜV Rheinland", valid_until: dayISO(335) }),
-        maRow("gefahrgut_beauftragter", -10, { state: "not_applicable", note: "kein Gefahrgut" }),
-        maRow("gg_bestellung", -10, { state: "not_applicable", note: "kein Gefahrgut" }),
-        maRow("finanzamt_unbedenklichkeit", -40), maRow("krankenkasse_unbedenklichkeit", -40), maRow("steuerberater", -60),
-        maRow("arbeitsschutz_koordinator", -10, { note: "M. Ionescu / K. Beck" }),
-        maRow("sv_nummer_ssr", -25),
-        // № 4 «Infos zu anderen Auftraggebern» намеренно НЕ заводим: одна
-        // открытая позиция показывает, ради чего экран нужен. Всё красное —
-        // это уже не демонстрация, а паника.
+        maRow("BNETZA_AV", -150, { note: "Eingangsbestätigung BNetzA" }),
+        maRow("GEWERBE", -900), maRow("SCHULDNER", -20), maRow("STEUER_FA", -40),
+        maRow("STEUER_GEMEINDE", -40, { instance_key: "Berlin" }),
+        maRow("HRA", -100), maRow("IHK", -120), maRow("GZR", -90), maRow("EIGENERKL_PQ", -60),
+        maRow("UBB_BG_QUAL", -70, { valid_until: dayISO(110) }),
+        maRow("UB_KK", -80, { instance_key: "TK" }), maRow("UB_KK", -30, { instance_key: "AOK_NORDOST" }),
+        maRow("UB_KK", -20, { instance_key: "BARMER", status: "needs_confirmation", confirmed_at: null }),
+        maRow("PQ_CERT", -30, { valid_until: dayISO(335) }),
+        maRow("BRIEFBOGEN", -400), maRow("BONITAET", -100), maRow("VORSTEUER", -300),
+        maRow("BETRIEBSHAFTPFLICHT", -200, { valid_until: dayISO(25) }),
+        maRow("VERKEHRSHAFTPFLICHT", -200, { valid_until: dayISO(300) }),
       ]);
       if (maErr) throw maErr;
       console.log("Seeded Marktzugang profile and documents");

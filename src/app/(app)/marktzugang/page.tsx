@@ -1,206 +1,153 @@
-// src/app/(app)/marktzugang/page.tsx — Marktzugang: «Центр готовности» (§ 4 PostG + лист заказчика).
-// Сверху — статус регистрации в Anbieterverzeichnis Bundesnetzagentur (главное на
-// экране: без записи в реестре почтовые услуги запрещены, § 4 PostG). Ниже — кольцо
-// готовности + «Требует действий» (ampel-задачи) + «Разделы» со статусами + компактная
-// строка сотрудников/водителей. Индекс считает computeReadiness (readiness.ts).
-import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
+// src/app/(app)/marktzugang/page.tsx — Marktzugang: обзор (ТЗ v2 § 7).
+// «Следующий шаг» одной фразой, три трекера с отдельными счётчиками
+// (BNetzA — закон, PQ-KEP — сертификация, договор заказчика), «Истекает в
+// ближайшие 60 дней», «Не хватает данных», легенда. Общего процента нет (ТЗ § 13).
 import Link from "next/link";
-import { homePath } from "@/lib/auth/home";
-import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
-import { ReadinessRing } from "@/components/marktzugang/readiness-ring";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatDate, todayIn } from "@/lib/i18n/datetime";
-import { nachweisTitle } from "@/lib/marktzugang/nachweise";
-import {
-  getMaHeadcount,
-  getMarktzugangSummary,
-  getMaNachweise,
-  getMaProfile,
-} from "@/lib/marktzugang/query";
-import { buildReadinessInput, computeReadiness } from "@/lib/marktzugang/readiness";
-import type { ReadinessTask } from "@/lib/marktzugang/readiness";
-import { MA_DOCUMENT_TYPES } from "@/types/database";
-import type { MaRegistrationStatus } from "@/types/database";
-
-const REG_BADGE: Record<MaRegistrationStatus, string> = {
-  not_submitted: "bg-danger/15 text-danger",
-  rejected: "bg-danger/15 text-danger",
-  submitted: "bg-warning/15 text-warning",
-  provisional: "bg-warning/15 text-warning",
-  registered: "bg-success/15 text-success",
-};
-
-const REG_STATUS_LABEL_KEY: Record<MaRegistrationStatus, string> = {
-  not_submitted: "maRegStNotSubmitted",
-  submitted: "maRegStSubmitted",
-  provisional: "maRegStProvisional",
-  registered: "maRegStRegistered",
-  rejected: "maRegStRejected",
-};
+import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
+import { COLOR_BADGE, Disclaimer, Dot, Legend } from "@/components/marktzugang/status";
+import { TrackerCard } from "@/components/marktzugang/tracker-card";
+import { DataGaps } from "@/components/marktzugang/data-gaps";
+import { maPageContext } from "@/lib/marktzugang/page-context";
+import { instanceLabel } from "@/lib/marktzugang/query";
+import { expiringWithin, listShortName, nextStep } from "@/lib/marktzugang/trackers";
+import { formatDate } from "@/lib/i18n/datetime";
+import { t, tFormat } from "@/lib/i18n/messages";
 
 export default async function MarktzugangPage() {
-  const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect(homePath(session));
-  const locale = resolveLocale(session.profile?.locale);
-  const orgId = session.organization.id;
-  const today = todayIn(session.organization.timezone);
-
-  const [summary, headcount, nachweiseData, profile] = await Promise.all([
-    getMarktzugangSummary(orgId),
-    getMaHeadcount(orgId, today),
-    getMaNachweise(orgId),
-    getMaProfile(orgId),
-  ]);
-
-  // Сборка входа готовности — общий хелпер buildReadinessInput (readiness.ts):
-  // печатный отчёт /marktzugang/report обязан считать ровно так же, как эта страница.
-  const readinessInput = buildReadinessInput({ unknownCount: headcount.unknownCount, nachweiseData, profile, today });
-  const { nachweise, profileComplete, registration } = readinessInput;
-  const readiness = computeReadiness(readinessInput);
-
-  const requiredDocCount = MA_DOCUMENT_TYPES.filter((dt) => nachweise[dt] !== "not_required").length;
-  const okDocCount = MA_DOCUMENT_TYPES.filter((dt) => nachweise[dt] === "ok").length;
-  const hasRedTask = readiness.tasks.some((task) => task.severity === "red");
-
-  function taskText(task: ReadinessTask): string {
-    return tFormat(locale, task.labelKey, {
-      name: task.docType ? nachweisTitle(task.docType) : "",
-      count: task.count ?? 0,
-    });
-  }
+  const { session, locale, state, isCompanyAdmin, canEdit, gapLinks } = await maPageContext();
+  if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
+  const { trackers, registration, catalog, documents, directors } = state;
+  const nameOf = (code: string) => catalog.docTypes.get(code)?.name_de ?? code;
+  const unconfirmed = documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
+  const step = nextStep({ registration, trackers, unconfirmedCount: unconfirmed, nameOf });
+  const expiring = expiringWithin(trackers, 60);
+  const clientListsHidden = catalog.lists.some(
+    (l) => l.client_code && !trackers.some((tr) => tr.list.code === l.code),
+  );
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "marktzugang")}</h1>
-      <MaReadOnlyNotice session={session} locale={locale} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
 
-      {/* Регистрация в Anbieterverzeichnis — главное на экране: § 4 PostG запрещает
-          оказание почтовых услуг без записи в реестре, штраф до 500 000 €. */}
-      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-medium text-muted-foreground">{t(locale, "maRegTitle")}</p>
-          <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${REG_BADGE[registration.status]}`}>
-            {t(locale, REG_STATUS_LABEL_KEY[registration.status])}
+      {/* Следующий шаг — одна конкретная фраза (ТЗ § 7). */}
+      <Link
+        href={step.href}
+        className="flex items-center gap-3 rounded-2xl bg-card p-4 shadow-sm hover:bg-muted/40"
+      >
+        <span className={`flex size-9 shrink-0 items-center justify-center rounded-full ${COLOR_BADGE[step.color]}`}>
+          <AppIcon name={step.color === "green" ? "ok" : "target"} className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-medium text-muted-foreground">{t(locale, "maNextStep")}</span>
+          <span className="block text-sm font-semibold">
+            {tFormat(locale, step.key, {
+              name: step.params.name ?? "",
+              list: step.params.list ?? "",
+              count: step.params.count ?? 0,
+              date: step.params.date ? formatDate(step.params.date, null, locale) : "",
+            })}
           </span>
-        </div>
-        {profile && (
-          <dl className="space-y-1 text-sm">
-            {profile.bnetza_stammnummer && (
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">{t(locale, "maStammnummer")}</dt>
-                <dd className="font-medium">{profile.bnetza_stammnummer}</dd>
-              </div>
-            )}
-            {profile.bnetza_applied_on && (
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">{t(locale, "maAppliedOn")}</dt>
-                <dd className="font-medium">{formatDate(profile.bnetza_applied_on, null, locale)}</dd>
-              </div>
-            )}
-            {profile.bnetza_registered_on && (
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">{t(locale, "maRegisteredOn")}</dt>
-                <dd className="font-medium">{formatDate(profile.bnetza_registered_on, null, locale)}</dd>
-              </div>
-            )}
-            {profile.bnetza_provisional_until && (
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">{t(locale, "maProvisionalUntil")}</dt>
-                <dd className="font-medium">{formatDate(profile.bnetza_provisional_until, null, locale)}</dd>
-              </div>
-            )}
-          </dl>
-        )}
-        {registration.status === "not_submitted" && (
-          <p className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-danger">{t(locale, "maFineWarning")}</p>
-        )}
-      </section>
+        </span>
+        <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90 text-muted-foreground" />
+      </Link>
 
-      {/* Готовность: кольцо слева + текст справа. */}
-      <section className="flex items-center gap-4 rounded-2xl bg-card p-4 shadow-sm">
-        <ReadinessRing percent={readiness.percent} label={t(locale, "maReadiness")} />
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-muted-foreground">{t(locale, "maReadiness")}</p>
-          <p className="text-lg font-semibold">
-            {readiness.tasks.length === 0
-              ? t(locale, "maAllReady")
-              : tFormat(locale, "maTasksLeft", { count: readiness.tasks.length })}
-          </p>
-        </div>
-      </section>
-
-      {/* Требует действий: red первыми (см. computeReadiness). */}
-      {readiness.tasks.length > 0 && (
-        <section className="space-y-1 rounded-2xl bg-card p-4 shadow-sm">
-          <p className={`flex items-center gap-1.5 text-sm font-semibold ${hasRedTask ? "text-danger" : "text-warning"}`}>
-            <AppIcon name="warn" className="size-4" /> {t(locale, "maBurning")}
-          </p>
-          <ul className="divide-y divide-border">
-            {readiness.tasks.map((task) => (
-              <li key={task.key}>
-                <Link href={task.href} className="flex items-center gap-3 py-2.5 hover:underline">
-                  <span
-                    className={`size-2 shrink-0 rounded-full ${task.severity === "red" ? "bg-danger" : "bg-warning"}`}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-sm">{taskText(task)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {/* Три трекера — у каждого свои счётчики; штраф — только у BNetzA. */}
+      <div className="space-y-3">
+        <p className="px-1 text-sm text-muted-foreground">{t(locale, "maOverviewIntro")}</p>
+        {trackers.map((tr, i) => (
+          <TrackerCard
+            key={tr.list.code}
+            tracker={tr}
+            step={i + 1}
+            registration={tr.list.is_statutory ? registration : null}
+            lockedByBnetza={tr.list.code === "PQKEP" && !state.facts.bnetzaFiled ? "not_filed" : null}
+            locale={locale}
+          />
+        ))}
+      </div>
+      {clientListsHidden && (
+        <p className="px-1 text-xs text-muted-foreground">
+          {t(locale, "maClientListsHint")}{" "}
+          <Link href="/marktzugang/profile" className="font-medium text-accent hover:underline">
+            {t(locale, "maProfileLink")}
+          </Link>
+        </p>
       )}
 
-      {/* Разделы: статус справа от ссылки. */}
-      <section className="space-y-0.5 rounded-2xl bg-card p-2 shadow-sm">
-        <p className="px-2 pb-1 pt-2 text-sm font-medium text-muted-foreground">{t(locale, "maSectionsTitle")}</p>
-        <Link
-          href="/marktzugang/profile"
-          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
-        >
-          <span className="text-sm font-medium">{t(locale, "maProfileLink")}</span>
-          {profileComplete ? (
-            <AppIcon name="ok" className="size-4 shrink-0 text-success" />
-          ) : (
-            <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-xs text-warning">
-              {t(locale, "maTaskProfile")}
-            </span>
-          )}
-        </Link>
-        <Link
-          href="/marktzugang/documents"
-          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
-        >
-          <span className="text-sm font-medium">{t(locale, "maDocumentsLink")}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {tFormat(locale, "maNachweiseCount", { ok: okDocCount, total: requiredDocCount })}
-          </span>
-        </Link>
-        <Link
-          href="/marktzugang/subcontractors"
-          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
-        >
-          <span className="text-sm font-medium">{t(locale, "maSubcontractorsLink")}</span>
-        </Link>
-        <a
-          href="/marktzugang/report"
-          className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted"
-        >
-          <span className="text-sm font-medium">{t(locale, "maReportPdf")}</span>
-        </a>
+      {/* Истекает в ближайшие 60 дней. */}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="text-sm font-semibold">{t(locale, "maExpiring60")}</p>
+        {expiring.length === 0 ? (
+          <p className="mt-1 text-sm text-muted-foreground">{t(locale, "maExpiringNone")}</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border">
+            {expiring.map((e) => {
+              const type = catalog.docTypes.get(e.docType);
+              const inst = type ? instanceLabel(type.instance_kind, e.instanceKey, catalog, directors) : "";
+              return (
+                <li key={e.doc.id}>
+                  <Link
+                    href={e.doc.restricted && !isCompanyAdmin ? "/marktzugang/documents" : `/marktzugang/documents/${e.doc.id}`}
+                    className="flex items-center gap-3 py-2.5 hover:underline"
+                  >
+                    <Dot color={e.warn ? "yellow" : "green"} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">
+                        {nameOf(e.docType)}
+                        {inst ? ` · ${inst}` : ""}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {e.lists.map(listShortName).join(" · ")}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right text-xs">
+                      <span className="block font-medium">{formatDate(e.expiresOn, null, locale)}</span>
+                      <span className="block text-muted-foreground">
+                        {tFormat(locale, "maDaysLeft", { days: e.daysLeft })}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
-      {/* Сотрудники/водители — компактная строка (детали: /employees). */}
-      <section className="flex items-center justify-between gap-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
-        <span className="font-medium">
-          {t(locale, "employees")} · {summary.employees.total}
-        </span>
-        <span className="text-muted-foreground">
-          {t(locale, "maDrivers")}: {summary.drivers.total}
-        </span>
+      <DataGaps state={state} locale={locale} links={gapLinks} />
+
+      {/* Разделы. */}
+      <section className="space-y-0.5 rounded-2xl bg-card p-2 shadow-sm">
+        <SectionLink href="/marktzugang/documents" label={t(locale, "maRegistryTitle")}>
+          <span className="text-xs text-muted-foreground">
+            {tFormat(locale, "maRegistryCount", { count: documents.length })}
+            {unconfirmed > 0 ? ` · ${tFormat(locale, "maToConfirmCount", { count: unconfirmed })}` : ""}
+          </span>
+        </SectionLink>
+        <SectionLink href="/marktzugang/profile" label={t(locale, "maProfileLink")} />
+        <SectionLink href="/marktzugang/subcontractors" label={t(locale, "maSubcontractorsLink")} />
       </section>
+
+      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+        <p className="text-xs font-medium text-muted-foreground">{t(locale, "maLegendTitle")}</p>
+        <Legend locale={locale} />
+      </section>
+      <p className="px-1 text-xs text-muted-foreground">{t(locale, "maLegendNote")}</p>
+      <Disclaimer locale={locale} />
     </div>
+  );
+}
+
+function SectionLink({ href, label, children }: { href: string; label: string; children?: React.ReactNode }) {
+  return (
+    <Link href={href} className="flex items-center justify-between gap-2 rounded-xl px-2 py-2.5 hover:bg-muted">
+      <span className="text-sm font-medium">{label}</span>
+      <span className="flex items-center gap-2">
+        {children}
+        <AppIcon name="chevron" className="size-4 -rotate-90 text-muted-foreground" />
+      </span>
+    </Link>
   );
 }

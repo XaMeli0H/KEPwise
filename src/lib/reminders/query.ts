@@ -15,17 +15,7 @@ import { isOverdue, isResolved } from "@/lib/complaints/calc";
 import { getFuelOverview } from "@/lib/fuel/query";
 import { FUEL_OVERVIEW_MONTHS, fuelWindowStart } from "@/lib/fuel/window";
 import { fuelUnitKeys } from "@/lib/fuel/units";
-import {
-  ruleOf,
-  isDocRequired,
-  isGueterkraftRequired,
-  latestByType,
-  nachweisStatus,
-  nachweisTitle,
-  nachweisValidUntil,
-  type NachweisCycle,
-} from "@/lib/marktzugang/nachweise";
-import { registrationReminder } from "@/lib/marktzugang/readiness";
+import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
@@ -41,13 +31,7 @@ import { policyDeadlines } from "@/lib/insurance/deadlines";
 import { insuranceKindInfo } from "@/lib/insurance/kinds";
 import { resolveResponsible } from "@/lib/responsibilities/resolve";
 import { daysUntil as wsDaysUntil, uvvState as wsUvvState } from "@/lib/workshop/logic";
-import {
-  MA_DOCUMENT_TYPES,
-  type MaDocumentType,
-  type OrgResponsibility,
-  type ResponsibilityCategory,
-  type VehicleClass,
-} from "@/types/database";
+import type { OrgResponsibility, ResponsibilityCategory } from "@/types/database";
 
 export type ReminderSeverity = "red" | "yellow";
 export type ReminderCategory =
@@ -60,6 +44,7 @@ export type ReminderCategory =
   | "inspection"
   | "security"
   | "compliance"
+  | "marktzugang"
   | "damage"
   | "stock"
   | "warranty"
@@ -177,6 +162,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   birthday: "hr",
   inspection: "fleet",
   compliance: "compliance",
+  // Marktzugang (207): своё право и свой ответственный. Под «compliance» строки
+  // уходили бы бригадиру с правом на инструктажи, которому реестр не открыт.
+  marktzugang: "marktzugang",
   // Осмотр повреждений — ответственному за повреждения, а срок проверки машины
   // — за парк. До 14.09 было наоборот: категория подписана «Повреждения», а
   // получала напоминания о Fahrzeugkontrolle (решение владельца — чинить маршрут).
@@ -244,29 +232,6 @@ export function badgeCount(reminders: readonly { category: ReminderCategory }[])
   return reminders.filter((r) => !isBroadcastReminder(r.category)).length;
 }
 
-// Цикл обновления → i18n-ключ maCycle<...>.
-const MA_CYCLE_KEY: Record<NachweisCycle, string> = {
-  quarterly: "maCycleQuarterly",
-  half_yearly: "maCycleHalfYearly",
-  yearly: "maCycleYearly",
-  on_change: "maCycleOnChange",
-  until_expiry: "maCycleUntilExpiry",
-};
-
-// Имя документа — немецкое, с листа заказчика, с номером позиции (единое для
-// карточки, отчёта и ленты). Переводить его нельзя ни на одну локаль: человек
-// ищет эту позицию в списке заказчика по немецкому названию.
-function maDocName(docType: MaDocumentType): string {
-  return nachweisTitle(docType);
-}
-
-/** Ключ подписи цикла обновления — переводится при рендере. */
-function maCycleKey(docType: MaDocumentType): string | undefined {
-  // Снятая с листа позиция (14.09) может остаться в уже загруженных документах —
-  // подпись цикла для неё не нужна, но падать на ней нельзя.
-  const rule = ruleOf(docType);
-  return rule ? MA_CYCLE_KEY[rule.cycle] : undefined;
-}
 
 /** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
 export interface RoutingMember {
@@ -523,26 +488,10 @@ export const getReminders = cache(
   // Пояс фирмы и сюда: без него «сегодня» обхода считалось по UTC, и с полуночи
   // до двух ночи по Берлину лента расходилась со списком обходов на день.
   const inspectionsP = early(getInspectionOverview(orgId, orgTimezone));
-  const maP = early(
-    Promise.all([
-      supabase
-        .from("ma_documents")
-        .select("doc_type, state, issued_on, valid_until, created_at")
-        .eq("organization_id", orgId)
-        // Свежайшая запись на тип — как в buildReadinessInput/latestByType:
-        // при двух записях одного дня совпадает со страницей /marktzugang/documents.
-        // created_at нужен latestByType: документ, загруженный позже отметки
-        // «Nicht zutreffend», её вытесняет — без колонки напоминание разошлось бы
-        // со страницей.
-        .order("issued_on", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("ma_company_profiles")
-        .select("bnetza_status, bnetza_provisional_until")
-        .eq("organization_id", orgId)
-        .maybeSingle(),
-    ]),
-  );
+  // Marktzugang — реестр КОМПАНИИ (209) и своё право (207); блок сам проверяет
+  // право зрителя: без него трекер под RLS увидел бы пустой реестр и насчитал
+  // «всё не загружено».
+  const maP = early(maReminders(companyId, today));
   // Осмотры повреждений: окно 90 дней — см. блок 10.
   const inspectionCutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
   const damageP = early(
@@ -1047,88 +996,8 @@ export const getReminders = cache(
     });
   }
 
-  // 9. Marktzugang: 32 документа листа заказчика (137) + срочность регистрации
-  // в Anbieterverzeichnis Bundesnetzagentur. Требование действует на любую
-  // организацию — «активности» профиля здесь не проверяем (см. buildReadinessInput).
-  {
-    const [{ data: maDocs }, { data: maProfile }] = await maP;
-    const maActiveVehicles = vehicles;
-    const gueterkraftNeeded = isGueterkraftRequired(
-      (maActiveVehicles ?? []).map((v) => v.vehicle_class as VehicleClass),
-    );
-    const typedMaDocs = (maDocs ?? []).map((d) => ({
-      doc_type: d.doc_type as MaDocumentType,
-      state: d.state as "provided" | "not_applicable",
-      issued_on: d.issued_on as string,
-      valid_until: (d.valid_until as string | null) ?? null,
-      created_at: d.created_at as string,
-    }));
-    // Заявление уже подано, только если профиль есть и его статус сдвинулся с
-    // «не подано» — та же трактовка, что в buildReadinessInput.
-    const registrationStarted = maProfile != null && maProfile.bnetza_status !== "not_submitted";
-    const latestDocs = latestByType(typedMaDocs);
-    for (const docType of MA_DOCUMENT_TYPES) {
-      const required = isDocRequired(docType, {
-        gueterkraftRequired: gueterkraftNeeded,
-        registrationStarted,
-      });
-      const latest = latestDocs.get(docType) ?? null;
-      const status = nachweisStatus(latest, today, required);
-      if (status === "ok" || status === "not_required") continue;
-      if (status === "missing") {
-        out.push({
-          key: `ma-doc-${docType}`,
-          category: "compliance",
-          title: "",
-          titleKey: "maRemMissing",
-          titleParams: { name: maDocName(docType) },
-          detail: "",
-          detailKey: maCycleKey(docType),
-          href: "/marktzugang/documents",
-          severity: "red",
-          actionRequired: true,
-        });
-        continue;
-      }
-      // status is "expiring" | "expired" — latest is guaranteed non-null here.
-      const until = latest ? nachweisValidUntil(latest) : null;
-      const days = until ? Math.round((Date.parse(until) - Date.parse(today)) / 86_400_000) : null;
-      out.push({
-        key: `ma-doc-${docType}`,
-        category: "compliance",
-        title: "",
-        titleKey: status === "expired" ? "maRemExpired" : "maRemExpiring",
-        titleParams:
-          status === "expired"
-            ? { name: maDocName(docType) }
-            : { name: maDocName(docType), days: days ?? 0 },
-        detail: "",
-        detailKey: maCycleKey(docType),
-        href: "/marktzugang/documents",
-        severity: status === "expired" ? "red" : "yellow",
-        actionRequired: true,
-        daysUntil: days,
-      });
-    }
-
-    // Срочность регистрации в Anbieterverzeichnis — та же чистая функция, что
-    // и чек-пункт "registration" в computeReadiness (readiness.ts), чтобы лента
-    // и индекс готовности не расходились в трактовке порога 90 дней.
-    const regReminder = registrationReminder(maProfile ?? null, today);
-    if (regReminder) {
-      out.push({
-        key: regReminder.key,
-        category: "compliance",
-        title: "",
-        titleKey: regReminder.labelKey,
-        detail: "",
-        href: "/marktzugang/profile",
-        severity: regReminder.severity,
-        actionRequired: true,
-        daysUntil: regReminder.daysUntil,
-      });
-    }
-  }
+  // 9. Marktzugang: три трекера (BNetzA / PQ-KEP / договор) и регистрация.
+  out.push(...(await maP));
 
   // 10. Осмотры повреждений без подписи проверяющего — зафиксированы мастером
   // замены авто (одна подпись водителя, без виновника/оценки, см. 077) и

@@ -1,199 +1,222 @@
-// src/app/(app)/marktzugang/profile/page.tsx — Marktzugang: Stammdaten der Firma
-// (§ 6 Abs. 1 PostG) + Registrierung im Anbieterverzeichnis (bnetza_*, § 4 PostG).
-// Zwei getrennte Formulare/Server Actions (saveMaProfile, saveMaRegistration) — die
-// Registrierung ändert sich unabhängig von den Stammdaten und braucht ihre eigene
-// Validierung (Frist ist Pflicht bei Status "provisional", siehe readiness.ts).
-import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
+// src/app/(app)/marktzugang/profile/page.tsx — данные фирмы для Marktzugang
+// (эталон для сверки документов, ТЗ § 3.1): правовая форма из закрытого набора
+// (П15), номера (Betriebsnummer, Steuer-Nr., USt-ID, IHK, BG, PQ-KEP), «есть ли
+// сотрудники» тремя значениями (П16), заказчики (от них зависят договорные
+// списки), Geschäftsführer. Профиль — у компании (209). Регистрация BNetzA —
+// на трекере BNetzA. Площадки (Betriebsstätten) — это локации (П14).
 import Link from "next/link";
-import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
-import { Checkbox, Input, Label } from "@/components/ui/input";
+import { FocusScreen } from "@/components/ui/focus-screen";
+import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { RegistrationStatusFields } from "@/components/marktzugang/registration-status-fields";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { getMaProfile } from "@/lib/marktzugang/query";
-import { saveMaProfile, saveMaRegistration } from "@/lib/actions/marktzugang";
-import type { MaRegistrationStatus } from "@/types/database";
+import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
+import { MaDirectorsEditor } from "@/components/marktzugang/directors-editor";
+import { maPageContext } from "@/lib/marktzugang/page-context";
+import { hasClient } from "@/lib/marktzugang/trackers";
+import { saveMaProfile } from "@/lib/actions/marktzugang";
+import { messagesFor, t } from "@/lib/i18n/messages";
+import { errorCode, translateActionError } from "@/lib/i18n/action-errors";
+import type { MaLegalForm } from "@/types/database";
 
-export default async function MaProfilePage() {
-  const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "compliance")) redirect(homePath(session));
-  const locale = resolveLocale(session.profile?.locale);
-  // view-уровень видит данные, но не редактирует (сервер всё равно проверит).
-  // Без `isAdmin ||`: canEditModule уже включает админа И гейт подписки. С обходом
-  // кнопки оставались активными в режиме только чтения, а отказ гарда говорил
-  // администратору «обратись к администратору».
-  const canEdit = canEditModule(session, "compliance");
-  const profile = await getMaProfile(session.organization.id);
+const LEGAL_FORMS: [MaLegalForm, string][] = [
+  ["gmbh", "GmbH"],
+  ["ug", "UG (haftungsbeschränkt)"],
+  ["ag", "AG"],
+  ["gmbh_co_kg", "GmbH & Co. KG"],
+  ["kg", "KG"],
+  ["ohg", "OHG"],
+  ["gbr", "GbR"],
+  ["ek", "e.K."],
+  ["einzel", "Einzelunternehmen"],
+  ["other", "—"],
+];
 
-  async function save(formData: FormData) {
-    "use server";
-    const branches = String(formData.get("branches") ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [street = "", postal_code = "", city = ""] = line.split(";").map((p) => p.trim());
-        return { street, postal_code, city };
-      });
-    await saveMaProfile({
-      legal_form: String(formData.get("legal_form") ?? "").trim(),
-      hr_registered: formData.get("hr_registered") === "on",
-      hr_number: String(formData.get("hr_number") ?? "").trim(),
-      hr_court: String(formData.get("hr_court") ?? "").trim(),
-      street: String(formData.get("street") ?? "").trim(),
-      postal_code: String(formData.get("postal_code") ?? "").trim(),
-      city: String(formData.get("city") ?? "").trim(),
-      homepage: String(formData.get("homepage") ?? "").trim(),
-      branches,
-      clients: String(formData.get("clients") ?? "")
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean),
-      contact_name: String(formData.get("contact_name") ?? "").trim(),
-      contact_function: String(formData.get("contact_function") ?? "").trim(),
-      contact_phone: String(formData.get("contact_phone") ?? "").trim(),
-      contact_email: String(formData.get("contact_email") ?? "").trim(),
-    });
-    redirect("/marktzugang");
+async function save(formData: FormData) {
+  "use server";
+  const s = (k: string) => String(formData.get(k) ?? "").trim();
+  const known = formData.getAll("client_known").map(String);
+  const other = s("clients_other")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  // Отказ сервера — строкой над формой, а не панелью «что-то пошло не так»
+  // с сырым кодом (QA 29.09, урок 25.09).
+  let failed: string | null = null;
+  try {
+  await saveMaProfile({
+    legal_form_code: s("legal_form_code"),
+    hr_registered: formData.get("hr_registered") === "on",
+    hr_number: s("hr_number"),
+    hr_court: s("hr_court"),
+    street: s("street"),
+    postal_code: s("postal_code"),
+    city: s("city"),
+    homepage: s("homepage"),
+    clients: [...known, ...other],
+    contact_name: s("contact_name"),
+    contact_function: s("contact_function"),
+    contact_phone: s("contact_phone"),
+    contact_email: s("contact_email"),
+    betriebsnummer: s("betriebsnummer"),
+    steuernummer: s("steuernummer"),
+    ust_id: s("ust_id"),
+    ihk_ident: s("ihk_ident"),
+    bg_number: s("bg_number"),
+    pq_reg_nr: s("pq_reg_nr"),
+    pq_next_check_on: s("pq_next_check_on") || null,
+    has_employees: s("has_employees"),
+  });
+  } catch (e) {
+    failed = errorCode(e) ?? "error";
   }
+  if (failed) redirect(`/marktzugang/profile?err=${encodeURIComponent(failed)}`);
+  redirect("/marktzugang");
+}
 
-  async function saveRegistration(formData: FormData) {
-    "use server";
-    await saveMaRegistration({
-      bnetza_status: String(formData.get("bnetza_status") ?? "not_submitted") as MaRegistrationStatus,
-      bnetza_applied_on: String(formData.get("bnetza_applied_on") ?? "").trim() || null,
-      bnetza_stammnummer: String(formData.get("bnetza_stammnummer") ?? "").trim(),
-      bnetza_registered_on: String(formData.get("bnetza_registered_on") ?? "").trim() || null,
-      bnetza_provisional_until: String(formData.get("bnetza_provisional_until") ?? "").trim() || null,
-      bnetza_note: String(formData.get("bnetza_note") ?? "").trim(),
-    });
-    redirect("/marktzugang");
-  }
+function Field({ id, label, value, ...rest }: { id: string; label: string; value: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div>
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} name={id} defaultValue={value} {...rest} />
+    </div>
+  );
+}
 
-  const branchesText = (profile?.branches ?? [])
-    .map((b) => [b.street, b.postal_code, b.city].join("; "))
-    .join("\n");
+export default async function MaProfilePage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
+  const { err } = await searchParams;
+  const { session, locale, state, canEdit } = await maPageContext();
+  const errText = err ? (translateActionError(messagesFor(locale), err) ?? t(locale, "error")) : null;
+  if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
+  const p = state.profile;
+  // Заказчики, у которых есть свой список требований (208): галочками.
+  const clientCodes = state.catalog.lists.filter((l) => l.client_code).map((l) => l.client_code as string);
+  const clients = (p?.clients ?? []).map((c) => c.toUpperCase());
+  // Прежний текст «GLS Germany» — это тот же заказчик: галочка стоит, в «другие» не идёт.
+  const otherClients = clients.filter((c) => !clientCodes.some((code) => hasClient([c], code)));
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(locale, "maProfileTitle")}</h1>
-        <Link href="/marktzugang" className="text-xs text-muted-foreground hover:underline">
-          ✕ {t(locale, "cancel")}
-        </Link>
-      </div>
-      <MaReadOnlyNotice session={session} locale={locale} />
+    <FocusScreen title={t(locale, "maProfileTitle")} subtitle={session.company?.name}>
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      {errText && (
+        <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
+          {errText}
+        </p>
+      )}
       <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
-      <fieldset disabled={!canEdit} className="space-y-3">
-        <div>
-          <Label htmlFor="legal_form">{t(locale, "maLegalForm")}</Label>
-          <Input id="legal_form" name="legal_form" defaultValue={profile?.legal_form ?? ""} placeholder="GmbH" />
-        </div>
-        <Checkbox name="hr_registered" label={t(locale, "maHrRegistered")} defaultChecked={profile?.hr_registered ?? false} />
-        <div className="grid grid-cols-2 gap-2">
+        <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
+          <p className="text-xs text-muted-foreground">{t(locale, "maProfileHint")}</p>
           <div>
-            <Label htmlFor="hr_number">{t(locale, "maHrNumber")}</Label>
-            <Input id="hr_number" name="hr_number" defaultValue={profile?.hr_number ?? ""} placeholder="HRB 12345" />
+            <Label htmlFor="legal_form_code">{t(locale, "maLegalForm")}</Label>
+            <Select id="legal_form_code" name="legal_form_code" defaultValue={p?.legal_form_code ?? ""}>
+              <option value="">{t(locale, "maNotSpecified")}</option>
+              {LEGAL_FORMS.map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            {!p?.legal_form_code && p?.legal_form && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t(locale, "maLegalFormWas")}: {p.legal_form}
+              </p>
+            )}
+          </div>
+          <Checkbox name="hr_registered" label={t(locale, "maHrRegistered")} defaultChecked={p?.hr_registered ?? false} />
+          <div className="grid grid-cols-2 gap-2">
+            <Field id="hr_number" label={t(locale, "maHrNumber")} value={p?.hr_number ?? ""} placeholder="HRB 12345" />
+            <Field id="hr_court" label={t(locale, "maHrCourt")} value={p?.hr_court ?? ""} />
+          </div>
+          <Field id="street" label={t(locale, "maStreet")} value={p?.street ?? ""} />
+          <div className="grid grid-cols-2 gap-2">
+            <Field id="postal_code" label={t(locale, "maPostalCode")} value={p?.postal_code ?? ""} inputMode="numeric" />
+            <Field id="city" label={t(locale, "maCity")} value={p?.city ?? ""} />
+          </div>
+
+          <p className="pt-2 text-sm font-semibold">{t(locale, "maNumbersTitle")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Field id="betriebsnummer" label="Betriebsnummer" value={p?.betriebsnummer ?? ""} inputMode="numeric" pattern="[0-9 ]{8,10}" placeholder="12345678" title="12345678" />
+            <Field id="steuernummer" label="Steuernummer" value={p?.steuernummer ?? ""} />
+            <Field
+              id="ust_id"
+              label="USt-IdNr."
+              value={p?.ust_id ?? ""}
+              placeholder="DE123456789"
+              pattern="[Dd][Ee] ?[0-9]{3} ?[0-9]{3} ?[0-9]{3}"
+              title="DE123456789"
+            />
+            <Field id="ihk_ident" label={t(locale, "maIhkIdent")} value={p?.ihk_ident ?? ""} />
+            <Field id="bg_number" label={t(locale, "maBgNumber")} value={p?.bg_number ?? ""} />
+            <Field id="pq_reg_nr" label={t(locale, "maPqRegNr")} value={p?.pq_reg_nr ?? ""} placeholder="KEP010.12345" />
+            <Field id="pq_next_check_on" label={t(locale, "maPqNextCheck")} value={p?.pq_next_check_on ?? ""} type="date" />
+          </div>
+
+          <p className="pt-2 text-sm font-semibold">{t(locale, "maStaffAndClients")}</p>
+          <div>
+            <Label htmlFor="has_employees">{t(locale, "maHasEmployees")}</Label>
+            <Select id="has_employees" name="has_employees" defaultValue={p?.has_employees ?? ""}>
+              <option value="">{t(locale, "maNotSpecified")}</option>
+              <option value="yes">{t(locale, "maHasEmployeesYes")}</option>
+              <option value="no">{t(locale, "maHasEmployeesNo")}</option>
+            </Select>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "maHasEmployeesHint")}</p>
           </div>
           <div>
-            <Label htmlFor="hr_court">{t(locale, "maHrCourt")}</Label>
-            <Input id="hr_court" name="hr_court" defaultValue={profile?.hr_court ?? ""} />
+            <p className="mb-1 text-sm font-medium">{t(locale, "maClients")}</p>
+            {clientCodes.map((code) => (
+              <Checkbox
+                key={code}
+                name="client_known"
+                value={code}
+                label={code}
+                defaultChecked={hasClient(clients, code)}
+              />
+            ))}
+            <Input
+              name="clients_other"
+              defaultValue={otherClients.join(", ")}
+              placeholder={t(locale, "maClientsOtherPlaceholder")}
+              aria-label={t(locale, "maClientsOtherPlaceholder")}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "maClientsListsHint")}</p>
           </div>
-        </div>
-        <div>
-          <Label htmlFor="street">{t(locale, "maStreet")}</Label>
-          <Input id="street" name="street" defaultValue={profile?.street ?? ""} />
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="postal_code">{t(locale, "maPostalCode")}</Label>
-            <Input id="postal_code" name="postal_code" defaultValue={profile?.postal_code ?? ""} />
+
+          <p className="pt-2 text-sm font-semibold">{t(locale, "maContactTitle")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Field id="contact_name" label={t(locale, "maContactName")} value={p?.contact_name ?? ""} />
+            <Field id="contact_function" label={t(locale, "maContactFunction")} value={p?.contact_function ?? ""} />
+            <Field id="contact_phone" label={t(locale, "phone")} value={p?.contact_phone ?? ""} type="tel" inputMode="tel" />
+            <Field id="contact_email" label={t(locale, "email")} value={p?.contact_email ?? ""} type="email" />
           </div>
-          <div>
-            <Label htmlFor="city">{t(locale, "maCity")}</Label>
-            <Input id="city" name="city" defaultValue={profile?.city ?? ""} />
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="homepage">{t(locale, "maHomepage")}</Label>
-          <Input id="homepage" name="homepage" defaultValue={profile?.homepage ?? ""} />
-        </div>
-        <div>
-          <Label htmlFor="branches">{t(locale, "maBranches")}</Label>
-          <textarea
-            id="branches"
-            name="branches"
-            rows={2}
-            defaultValue={branchesText}
-            placeholder={t(locale, "maBranchesHint")}
-            className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base"
-          />
-        </div>
-        <div>
-          <Label htmlFor="clients">{t(locale, "maClients")}</Label>
-          <Input id="clients" name="clients" defaultValue={(profile?.clients ?? []).join(", ")} placeholder={t(locale, "maClientsHint")} />
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="contact_name">{t(locale, "maContactName")}</Label>
-            <Input id="contact_name" name="contact_name" defaultValue={profile?.contact_name ?? ""} />
-          </div>
-          <div>
-            <Label htmlFor="contact_function">{t(locale, "maContactFunction")}</Label>
-            <Input id="contact_function" name="contact_function" defaultValue={profile?.contact_function ?? ""} />
-          </div>
-          <div>
-            <Label htmlFor="contact_phone">{t(locale, "phone")}</Label>
-            <Input id="contact_phone" name="contact_phone" type="tel" inputMode="tel" defaultValue={profile?.contact_phone ?? ""} />
-          </div>
-          <div>
-            <Label htmlFor="contact_email">{t(locale, "email")}</Label>
-            <Input id="contact_email" name="contact_email" type="email" defaultValue={profile?.contact_email ?? ""} />
-          </div>
-        </div>
-        {canEdit && (
-          <SubmitButton variant="secondary" className="w-full">
-            {t(locale, "save")}
-          </SubmitButton>
-        )}
-      </fieldset>
+          <Field id="homepage" label={t(locale, "maHomepage")} value={p?.homepage ?? ""} />
+          {canEdit && (
+            <SubmitButton variant="secondary" className="w-full">
+              {t(locale, "save")}
+            </SubmitButton>
+          )}
+        </fieldset>
       </form>
 
-      <form action={saveRegistration} className="rounded-2xl bg-card p-4 shadow-sm">
-      <fieldset disabled={!canEdit} className="space-y-3">
-        <p className="text-sm font-medium">{t(locale, "maRegTitle")}</p>
-        <RegistrationStatusFields
-          defaultStatus={profile?.bnetza_status ?? "not_submitted"}
-          defaultProvisionalUntil={profile?.bnetza_provisional_until ?? ""}
+      <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+        <p className="text-sm font-semibold">{t(locale, "maDirectorsTitle")}</p>
+        <p className="text-xs text-muted-foreground">{t(locale, "maDirectorsHint")}</p>
+        <MaDirectorsEditor
+          canEdit={canEdit}
+          directors={state.directors.map((d) => ({
+            id: d.id,
+            full_name: d.full_name,
+            since: d.since,
+            until: d.until,
+            fz_ordered_on: d.fz_ordered_on,
+          }))}
         />
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <Label htmlFor="bnetza_applied_on">{t(locale, "maAppliedOn")}</Label>
-            <Input id="bnetza_applied_on" name="bnetza_applied_on" type="date" defaultValue={profile?.bnetza_applied_on ?? ""} />
-          </div>
-          <div>
-            <Label htmlFor="bnetza_stammnummer">{t(locale, "maStammnummer")}</Label>
-            <Input id="bnetza_stammnummer" name="bnetza_stammnummer" defaultValue={profile?.bnetza_stammnummer ?? ""} />
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="bnetza_registered_on">{t(locale, "maRegisteredOn")}</Label>
-          <Input id="bnetza_registered_on" name="bnetza_registered_on" type="date" defaultValue={profile?.bnetza_registered_on ?? ""} />
-        </div>
-        <div>
-          <Label htmlFor="bnetza_note">{t(locale, "maRegNote")}</Label>
-          <Input id="bnetza_note" name="bnetza_note" defaultValue={profile?.bnetza_note ?? ""} />
-        </div>
-        {canEdit && (
-          <SubmitButton variant="secondary" className="w-full">
-            {t(locale, "save")}
-          </SubmitButton>
-        )}
-      </fieldset>
-      </form>
-    </div>
+      </section>
+
+      <p className="px-1 text-xs text-muted-foreground">
+        {t(locale, "maSitesHint")}{" "}
+        <Link href="/settings/depots" className="font-medium text-accent hover:underline">
+          {t(locale, "depots")}
+        </Link>
+      </p>
+    </FocusScreen>
   );
 }

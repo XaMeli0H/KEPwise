@@ -81,6 +81,11 @@ export type VehicleFormInput = {
   has_hand_truck?: boolean;
   has_safety_shoes?: boolean;
   has_safety_vest?: boolean;
+  /** Marktzugang (210): полная масса, кг; дата «в парке с»; владение; на KEP. */
+  gross_weight_kg?: number | null;
+  in_fleet_since?: string | null;
+  ownership?: "own" | "leasing" | "rent" | null;
+  used_for_kep?: boolean;
 };
 
 // Один сотрудник не может быть закреплён за двумя активными авто. Возвращает

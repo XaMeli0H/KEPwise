@@ -184,9 +184,4 @@ export const GLOSSARY_BANNED: GlossaryBanned[] = [
     instead: "Auftraggeber",
     why: "Не отраслевое слово. Для субподрядчика GLS или DPD — это Auftraggeber.",
   },
-  {
-    word: "PQ-KEP",
-    instead: "Marktzugang",
-    why: "Анкету PQ-KEP заменил модуль Marktzugang; раздела с прежним именем в продукте нет.",
-  },
 ];

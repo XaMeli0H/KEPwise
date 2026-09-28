@@ -288,7 +288,7 @@ export default async function HomePage() {
             <div className="flex flex-col items-center gap-10 lg:flex-row lg:gap-16">
               <div className="max-w-xl">
                 <span className="mb-3 inline-block rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wide text-amber-300">
-                  ⚖ {t.marktzugang.badge} · § 6 PostG
+                  ⚖ {t.marktzugang.badge} · § 4 PostG
                 </span>
                 <h2 className="text-3xl font-extrabold tracking-tight [text-wrap:balance] sm:text-4xl">
                   {t.marktzugang.title}

@@ -6,7 +6,7 @@ import { join } from "node:path";
  * «Плюс N месяцев» без зажима конца месяца перескакивает короткий месяц:
  * 31.08 + 6 месяцев = 03.03 вместо 28.02, и срок молча уезжает на дни.
  *
- * Зажим в проекте уже есть — `addMonthsClamped` (src/lib/marktzugang/nachweise.ts)
+ * Зажим в проекте уже есть — `addMonthsClamped` (src/lib/marktzugang/dates.ts)
  * и `src/lib/inspection/calc.ts`. 14.09 регламент обслуживания написал третью
  * реализацию без зажима, а отпуск — четвёртую (qa/lessons.md, 14.09). Сторож не
  * даёт появиться пятой: сырой `setUTCMonth` / `setMonth` разрешён только в
@@ -38,7 +38,7 @@ describe("прибавление месяцев — только с зажимо
     const offenders = walk("src").filter((f) => !ALLOWED.has(f) && RAW.test(readFileSync(f, "utf8")));
     expect(
       offenders,
-      `прибавление месяцев без зажима (возьми addMonthsClamped из src/lib/marktzugang/nachweise.ts):\n${offenders.join("\n")}`,
+      `прибавление месяцев без зажима (возьми addMonthsClamped из src/lib/marktzugang/dates.ts):\n${offenders.join("\n")}`,
     ).toEqual([]);
   });
 

@@ -32,6 +32,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "securityTitle");
     case "compliance":
       return t(l, "compliance");
+    case "marktzugang":
+      return t(l, "marktzugang");
     case "damage":
       return t(l, "damageInspection");
     case "stock":
