@@ -104,6 +104,9 @@ describe("presetRange", () => {
     expect(presetRange("quarter", "2026-09-26")).toEqual({ since: "2026-07-01", until: "2026-09-26" });
     expect(presetRange("quarter", "2026-01-02")).toEqual({ since: "2026-01-01", until: "2026-01-02" });
     // Через границу года и месяца.
+    expect(presetRange("prevMonth", "2026-09-26")).toEqual({ since: "2026-08-01", until: "2026-08-31" });
+    expect(presetRange("prevMonth", "2026-03-01")).toEqual({ since: "2026-02-01", until: "2026-02-28" });
+    expect(presetRange("prevMonth", "2026-01-15")).toEqual({ since: "2025-12-01", until: "2025-12-31" });
     expect(presetRange("7d", "2026-01-03")).toEqual({ since: "2025-12-28", until: "2026-01-03" });
   });
 });

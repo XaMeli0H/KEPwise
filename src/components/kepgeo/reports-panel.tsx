@@ -33,7 +33,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 
 // «7 дней» и «Период» — те же ключи, что у истории и событий: одно слово на всех экранах.
-const PRESET_LABEL: Record<RangePreset, string> = { "7d": "kgRange7d", month: "kgRepMonth", quarter: "kgRepQuarter", custom: "kgHistPeriod" };
+const PRESET_LABEL: Record<RangePreset, string> = { "7d": "kgRange7d", month: "kgRepMonth", prevMonth: "kgRepPrevMonth", quarter: "kgRepQuarter", custom: "kgHistPeriod" };
 const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
 
 export function ReportsPanel({

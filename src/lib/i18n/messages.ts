@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kgRepPrevMonth: "Letzter Monat",
     onboardingUpgradeDoneMerged: "Zusammengeführt: {pairs}.",
     errGrantAiOff: "Der KI-Assistent ist bei dir selbst deaktiviert — anderen kannst du ihn nicht einschalten: Stelle «KI-Assistent: Deaktiviert» ein.",
     accessBulkUndo: "Rückgängig",
@@ -4173,6 +4174,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    kgRepPrevMonth: "Прошлый месяц",
     onboardingUpgradeDoneMerged: "Объединено: {pairs}.",
     errGrantAiOff: "ИИ-ассистент выключен у тебя самого — включить его другому нельзя: поставь «ИИ-ассистент: выключен».",
     accessBulkUndo: "Отменить",
@@ -8340,6 +8342,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    kgRepPrevMonth: "Luna trecută",
     onboardingUpgradeDoneMerged: "Unite: {pairs}.",
     errGrantAiOff: "Asistentul AI e dezactivat chiar la tine — nu-l poți activa altcuiva: alege «Asistent AI: Dezactivat».",
     accessBulkUndo: "Anulează",
@@ -12507,6 +12510,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    kgRepPrevMonth: "Last month",
     onboardingUpgradeDoneMerged: "Merged: {pairs}.",
     errGrantAiOff: "The AI assistant is disabled for you yourself — you can't enable it for anyone else: set «AI assistant: Disabled».",
     accessBulkUndo: "Undo",
@@ -16674,6 +16678,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    kgRepPrevMonth: "Geçen ay",
     onboardingUpgradeDoneMerged: "Birleştirildi: {pairs}.",
     errGrantAiOff: "Yapay zekâ asistanı senin için kapalı — başkası için açamazsın: «Yapay zekâ asistanı: Kapalı» seç.",
     accessBulkUndo: "Geri al",
@@ -20841,6 +20846,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    kgRepPrevMonth: "Poprzedni miesiąc",
     onboardingUpgradeDoneMerged: "Scalono: {pairs}.",
     errGrantAiOff: "Asystent AI jest wyłączony u ciebie samego — nie możesz go włączyć komuś innemu: ustaw «Asystent AI: Wyłączony».",
     accessBulkUndo: "Cofnij",

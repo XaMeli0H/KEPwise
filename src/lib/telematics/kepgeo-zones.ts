@@ -151,8 +151,8 @@ export function radiusLabel(radiusM: number, num: (n: number, digits: number) =>
 /** Предел Telematic для `/v1/summary` (400 `bad-range` сверх него). */
 export const SUMMARY_MAX_DAYS = 366;
 
-export type RangePreset = "7d" | "month" | "quarter" | "custom";
-export const RANGE_PRESETS: readonly RangePreset[] = ["7d", "month", "quarter", "custom"];
+export type RangePreset = "7d" | "month" | "prevMonth" | "quarter" | "custom";
+export const RANGE_PRESETS: readonly RangePreset[] = ["7d", "month", "prevMonth", "quarter", "custom"];
 
 const DAY_MS = 86_400_000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,13 +174,18 @@ function isoDate(t: number): string {
 /**
  * Границы пресета по календарю фирмы: `today` — YYYY-MM-DD в её поясе
  * (`todayIn(tz)` на сервере), чтобы в час ночи по Берлину «этот месяц» не
- * оказался прошлым. «7 дней» — сегодня и шесть до него.
+ * оказался прошлым. «7 дней» — сегодня и шесть до него. «Прошлый месяц» —
+ * целиком, с первого по последнее число: литры и километры по месяцам.
  */
 export function presetRange(preset: RangePreset, today: string): { since: string; until: string } {
   const t = utcDay(today) ?? Date.UTC(1970, 0, 1);
   const d = new Date(t);
   if (preset === "7d") return { since: isoDate(t - 6 * DAY_MS), until: today };
   if (preset === "month") return { since: isoDate(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)), until: today };
+  if (preset === "prevMonth") {
+    // День 0 текущего месяца — последний день прошлого; январь уходит в декабрь сам.
+    return { since: isoDate(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)), until: isoDate(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)) };
+  }
   if (preset === "quarter") return { since: isoDate(Date.UTC(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) * 3, 1)), until: today };
   return { since: isoDate(t - 6 * DAY_MS), until: today };
 }
