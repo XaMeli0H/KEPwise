@@ -19,14 +19,63 @@ import { buildCsv } from "@/lib/export/csv";
 import { DEFAULT_TIMEZONE, intlLocale, todayIn, tzOffsetMinutes } from "@/lib/i18n/datetime";
 import { validCoord } from "@/lib/telematics/kepgeo-card";
 
-export type HistoryRange = "24h" | "7d" | "30d";
-export const HISTORY_RANGES: readonly HistoryRange[] = ["24h", "7d", "30d"];
+export type HistoryPreset = "24h" | "7d" | "30d" | "today" | "yesterday" | "month";
+/**
+ * Период истории: пресет или свои даты `d:YYYY-MM-DD:YYYY-MM-DD` (владелец 28.09:
+ * «выбирать нужный период»). Строкой, а не объектом: ключ кэша кусков в панели
+ * и аргумент server action — одно и то же значение.
+ */
+export type HistoryRange = HistoryPreset | `d:${string}:${string}`;
+/** Кнопки панели истории (владелец 28.09): «Вчера · Сегодня · Этот месяц», дальше «Период». 24h/7d остаются для событий. */
+export const HISTORY_RANGES: readonly HistoryPreset[] = ["yesterday", "today", "month"];
+const ALL_PRESETS: readonly string[] = ["24h", "7d", "30d", "today", "yesterday", "month"];
 
 /** Предел трека у провайдера (reports.py: `route` ≤ 7 суток). */
 export const TRACK_MAX_DAYS = 7;
+/** Предел поездок и стоянок у провайдера (reports.py: `trips`/`stops` ≤ 92 суток). */
+export const CUSTOM_MAX_DAYS = 92;
+
+const CUSTOM_RE = /^d:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/;
+
+function dayNumber(date: string): number | null {
+  const [y, m, d] = date.split("-").map(Number);
+  const t = Date.UTC(y, m - 1, d);
+  const back = new Date(t);
+  // «2026-02-31» проходит регэксп — сверяем, что дата не перекатилась.
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) return null;
+  return t / 86_400_000;
+}
+
+export function customRange(since: string, until: string): HistoryRange {
+  return `d:${since}:${until}`;
+}
+
+/** Свои даты из ключа периода; null — это пресет или кривые даты. */
+export function parseCustom(range: string): { since: string; until: string; days: number } | null {
+  const m = CUSTOM_RE.exec(range);
+  if (!m) return null;
+  const a = dayNumber(m[1]);
+  const b = dayNumber(m[2]);
+  if (a === null || b === null || a > b) return null;
+  return { since: m[1], until: m[2], days: b - a + 1 };
+}
+
+/**
+ * Проверка своих дат до запроса: порядок, «не в будущем» (по сегодняшнему дню
+ * фирмы) и предел провайдера. Код — ключ словаря для строки под формой.
+ */
+export function validateCustom(since: string, until: string, today: string): { ok: true; range: HistoryRange } | { ok: false; code: string } {
+  const c = parseCustom(customRange(since, until));
+  if (!c || until > today) return { ok: false, code: "kgRepRangeBad" };
+  if (c.days > CUSTOM_MAX_DAYS) return { ok: false, code: "kgHistRangeTooLong" };
+  return { ok: true, range: customRange(since, until) };
+}
 
 export function isHistoryRange(value: unknown): value is HistoryRange {
-  return typeof value === "string" && (HISTORY_RANGES as readonly string[]).includes(value);
+  if (typeof value !== "string") return false;
+  if (ALL_PRESETS.includes(value)) return true;
+  const c = parseCustom(value);
+  return c !== null && c.days <= CUSTOM_MAX_DAYS;
 }
 
 /** Трек есть только у периодов не длиннее предела провайдера. */
@@ -35,7 +84,12 @@ export function trackAllowed(range: HistoryRange): boolean {
 }
 
 export function rangeDays(range: HistoryRange): number {
-  return range === "24h" ? 1 : range === "7d" ? 7 : 30;
+  if (range === "24h" || range === "today" || range === "yesterday") return 1;
+  // Месяц — до 31 дня: трека за него нет, как и за 30 дней.
+  if (range === "month") return 31;
+  if (range === "7d") return 7;
+  if (range === "30d") return 30;
+  return parseCustom(range)?.days ?? Number.POSITIVE_INFINITY;
 }
 
 function pad(n: number): string {
@@ -69,7 +123,25 @@ export function localMidnightUtc(date: string, tz: string | null): Date {
  * первые минуты самого старого дня — незаметно для человека.
  */
 export function rangeBounds(range: HistoryRange, now: Date, tz: string | null): { since: string; until: string } {
+  const custom = parseCustom(range);
+  if (custom) {
+    // Свои даты — целые дни в поясе фирмы; сегодняшний день кончается «сейчас».
+    const start = localMidnightUtc(custom.since, tz).getTime();
+    const end = Math.min(localMidnightUtc(shiftDate(custom.until, 1), tz).getTime(), now.getTime());
+    // Тот же зажим, что у пресетов: 7 календарных дней бывают длиннее 168 ч.
+    const floor = custom.days <= TRACK_MAX_DAYS ? end - custom.days * 86_400_000 : -Infinity;
+    return { since: new Date(Math.max(start, floor)).toISOString(), until: new Date(end).toISOString() };
+  }
   const until = now.toISOString();
+  // Сегодня, вчера и текущий месяц — календарные дни по поясу фирмы.
+  if (range === "today" || range === "yesterday" || range === "month") {
+    const today = todayIn(tz, now);
+    if (range === "yesterday") {
+      return { since: localMidnightUtc(shiftDate(today, -1), tz).toISOString(), until: localMidnightUtc(today, tz).toISOString() };
+    }
+    const from = range === "today" ? today : `${today.slice(0, 8)}01`;
+    return { since: localMidnightUtc(from, tz).toISOString(), until };
+  }
   if (range === "24h") return { since: new Date(now.getTime() - 24 * 3_600_000).toISOString(), until };
   const days = rangeDays(range);
   const start = localMidnightUtc(shiftDate(todayIn(tz, now), -(days - 1)), tz).getTime();
@@ -382,7 +454,9 @@ export function stopsCsv(
 /** Имя файла: `kepgeo-trips-B-KEP-1011-7d-2026-09-26.csv` — без пробелов и чужих знаков. */
 export function historyFileName(kind: "trips" | "stops", plate: string, range: HistoryRange, today: string): string {
   const safe = plate.replace(/[^A-Za-z0-9ÄÖÜäöüß-]+/g, "-").replace(/^-+|-+$/g, "") || "vehicle";
-  return `kepgeo-${kind}-${safe}-${range}-${today}.csv`;
+  const c = parseCustom(range);
+  const period = c ? `${c.since}_${c.until}` : range;
+  return `kepgeo-${kind}-${safe}-${period}-${today}.csv`;
 }
 
 /**

@@ -1,7 +1,8 @@
 "use client";
 
-// История машины KEPgeo (спек 2026-09-26 § 4/§ 7, этап 3): период 24 ч / 7 дней /
-// 30 дней, трек на карте, поездки, стоянки, сводка, CSV.
+// История машины KEPgeo (спек 2026-09-26 § 4/§ 7, этап 3): период «Вчера ·
+// Сегодня · Этот месяц» или свои даты («Период», владелец 28.09), трек на
+// карте, поездки, стоянки, сводка, CSV.
 //
 // Что здесь держится:
 //  - каждый кусок грузится лениво и один раз на период: открыл «Стоянки» —
@@ -30,7 +31,10 @@ import {
   stopsCsv,
   trackAllowed,
   tripsCsv,
+  validateCustom,
+  shiftDate,
   tripTotals,
+  type HistoryPreset,
   type HistoryRange,
   type Stop,
   type StopsResult,
@@ -41,6 +45,7 @@ import {
   type TripsResult,
 } from "@/lib/telematics/kepgeo-history";
 import { AppIcon } from "@/components/ui/app-icon";
+import { Button } from "@/components/ui/button";
 
 export interface HistoryVehicle {
   plate: string;
@@ -65,10 +70,18 @@ type Slots = {
   summary: Partial<Record<HistoryRange, Slot<SummaryResult>>>;
 };
 
-// «24 ч» и «7 дней» — общие ключи с событиями и отчётами: одно слово — один период.
-const RANGE_LABEL: Record<HistoryRange, string> = { "24h": "kgRange24h", "7d": "kgRange7d", "30d": "kgHistRange30d" };
+// Слова периода — общие с событиями и отчётами («Этот месяц» — как в «Отчётах»).
+const RANGE_LABEL: Record<HistoryPreset, string> = {
+  "24h": "kgRange24h",
+  "7d": "kgRange7d",
+  "30d": "kgHistRange30d",
+  today: "today",
+  yesterday: "kgHistYesterday",
+  month: "kgRepMonth",
+};
 const VIEW_LABEL: Record<View, string> = { trips: "kgHistTabTrips", stops: "kgHistTabStops", summary: "kgHistTabSummary" };
-const INITIAL_RANGE: HistoryRange = "24h";
+const INITIAL_RANGE: HistoryRange = "today";
+const dateField = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
 
 export function HistoryPanel({
   locale,
@@ -109,8 +122,14 @@ export function HistoryPanel({
   // монтирования только шлёт их, синхронного setState в нём нет.
   const active = Boolean(vehicle) && connected && canRead;
   const [slots, setSlots] = useState<Slots>(() =>
-    active ? { track: { [INITIAL_RANGE]: { status: "loading" } }, trips: { [INITIAL_RANGE]: { status: "loading" } }, stops: {}, summary: {} } : { track: {}, trips: {}, stops: {}, summary: {} },
+    active
+      ? { track: { [INITIAL_RANGE]: { status: "loading" as const } }, trips: { [INITIAL_RANGE]: { status: "loading" as const } }, stops: {}, summary: {} }
+      : { track: {}, trips: {}, stops: {}, summary: {} },
   );
+  // «Период»: форма открыта и её даты — по умолчанию последние 7 дней по дню фирмы.
+  const [customOpen, setCustomOpen] = useState(false);
+  const [dates, setDates] = useState(() => ({ since: shiftDate(today, -6), until: today }));
+  const [dateError, setDateError] = useState<string | null>(null);
   const inFlight = useRef(new Set<string>());
 
   const fetchInto = useCallback(
@@ -168,9 +187,22 @@ export function HistoryPanel({
   };
 
   const onRange = (r: HistoryRange) => {
+    setCustomOpen(false);
+    setDateError(null);
     setRange(r);
     ensure(view, r);
     if (track) ensure("track", r);
+  };
+  const onCustom = () => {
+    const v = validateCustom(dates.since, dates.until, today);
+    if (!v.ok) {
+      setDateError(t(v.code));
+      return;
+    }
+    setDateError(null);
+    setRange(v.range);
+    ensure(view, v.range);
+    if (track) ensure("track", v.range);
   };
   const onView = (v: View) => {
     setView(v);
@@ -270,12 +302,16 @@ export function HistoryPanel({
       ) : (
         <>
           {/* Период и трек на карте (трек рисует карта над шторкой). */}
-          <div className="flex gap-2 overflow-x-auto [scrollbar-width:none]">
+          {/* С «Периодом» ряд не влезает в телефон: переносится, «Трек» уходит вправо второй строкой. */}
+          <div className="flex flex-wrap gap-2">
             {HISTORY_RANGES.map((r) => (
-              <button key={r} type="button" aria-pressed={range === r} className={chip(range === r)} onClick={() => onRange(r)}>
+              <button key={r} type="button" aria-pressed={!customOpen && range === r} className={chip(!customOpen && range === r)} onClick={() => onRange(r)}>
                 {t(RANGE_LABEL[r])}
               </button>
             ))}
+            <button type="button" aria-pressed={customOpen} className={chip(customOpen)} onClick={() => setCustomOpen(true)}>
+              {t("kgHistPeriod")}
+            </button>
             <button
               type="button"
               aria-pressed={track && trackAllowed(range)}
@@ -288,6 +324,26 @@ export function HistoryPanel({
               {trackPoints && <span className="text-muted-foreground">· {tf("kgHistPoints", { n: trackPoints.length })}</span>}
             </button>
           </div>
+          {customOpen && (
+            <form
+              className="flex flex-wrap items-end gap-2 rounded-2xl bg-card p-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onCustom();
+              }}
+            >
+              <label className="min-w-32 flex-1 space-y-1">
+                <span className="text-xs text-muted-foreground">{t("kgRepFrom")}</span>
+                <input type="date" name="since" value={dates.since} max={dates.until || today} onChange={(e) => setDates((d) => ({ ...d, since: e.target.value }))} className={dateField} required />
+              </label>
+              <label className="min-w-32 flex-1 space-y-1">
+                <span className="text-xs text-muted-foreground">{t("kgRepTo")}</span>
+                <input type="date" name="until" value={dates.until} min={dates.since || undefined} max={today} onChange={(e) => setDates((d) => ({ ...d, until: e.target.value }))} className={dateField} required />
+              </label>
+              <Button type="submit">{t("kgRepShow")}</Button>
+              {dateError && <p role="alert" className="w-full text-xs text-warning">{dateError}</p>}
+            </form>
+          )}
           {track && trackAllowed(range) && trackSlot?.status === "loading" && <p className="px-1 text-xs text-muted-foreground">{t("kgHistLoading")}</p>}
           {!trackAllowed(range) && <p className="text-xs text-muted-foreground">{t("kgHistTrackMax")}</p>}
           {track && trackSlot?.status === "error" && (

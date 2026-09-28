@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   trackCameraMove,
+  customRange,
   durationParts,
   historyFileName,
   isHistoryRange,
@@ -19,6 +20,7 @@ import {
   trackBounds,
   tripsCsv,
   tripTotals,
+  validateCustom,
 } from "./kepgeo-history";
 
 const TZ = "Europe/Berlin";
@@ -302,5 +304,74 @@ describe("камера трека — один раз на загруженны�
 
   it("трек пришёл после подлёта к машине — вписать", () => {
     expect(trackCameraMove("center", pts, true)).toBe("fit");
+  });
+});
+
+
+describe("свои даты периода (владелец 28.09)", () => {
+  it("целые дни в поясе фирмы; прошлый период кончается полуночью следующего дня", () => {
+    // 01–15.09 по Берлину (летнее время, UTC+2).
+    expect(rangeBounds(customRange("2026-09-01", "2026-09-15"), new Date("2026-09-28T13:00:00Z"), TZ)).toEqual({
+      since: "2026-08-31T22:00:00.000Z",
+      until: "2026-09-15T22:00:00.000Z",
+    });
+  });
+
+  it("период по сегодня кончается «сейчас», а не завтрашней полуночью", () => {
+    const now = new Date("2026-09-28T13:16:00Z");
+    expect(rangeBounds(customRange("2026-09-28", "2026-09-28"), now, TZ)).toEqual({
+      since: "2026-09-27T22:00:00.000Z",
+      until: now.toISOString(),
+    });
+  });
+
+  it("трек — до 7 дней; неделя с переводом часов не длиннее 168 ч", () => {
+    expect(trackAllowed(customRange("2026-09-01", "2026-09-07"))).toBe(true);
+    expect(trackAllowed(customRange("2026-09-01", "2026-09-08"))).toBe(false);
+    // 19–25.10: в неделе день 25 ч, начало зажато до «конец − 7×24 ч».
+    const b = rangeBounds(customRange("2026-10-19", "2026-10-25"), new Date("2026-11-01T12:00:00Z"), TZ);
+    expect(Date.parse(b.until) - Date.parse(b.since)).toBeLessThanOrEqual(7 * 86_400_000);
+  });
+
+  it("сервер принимает только осмысленные даты не длиннее 92 дней", () => {
+    expect(isHistoryRange(customRange("2026-07-01", "2026-09-30"))).toBe(true); // 92 дня
+    expect(isHistoryRange(customRange("2026-06-30", "2026-09-30"))).toBe(false);
+    expect(isHistoryRange(customRange("2026-09-15", "2026-09-01"))).toBe(false);
+    expect(isHistoryRange(customRange("2026-02-31", "2026-03-01"))).toBe(false);
+    expect(isHistoryRange("d:2026-09-01")).toBe(false);
+  });
+
+  it("форма объясняет отказ словами", () => {
+    expect(validateCustom("2026-09-01", "2026-09-15", "2026-09-28")).toEqual({ ok: true, range: "d:2026-09-01:2026-09-15" });
+    expect(validateCustom("2026-09-20", "2026-09-29", "2026-09-28")).toEqual({ ok: false, code: "kgRepRangeBad" });
+    expect(validateCustom("2026-09-15", "2026-09-01", "2026-09-28")).toEqual({ ok: false, code: "kgRepRangeBad" });
+    expect(validateCustom("2026-01-01", "2026-09-28", "2026-09-28")).toEqual({ ok: false, code: "kgHistRangeTooLong" });
+  });
+
+  it("имя файла — с датами периода, без двоеточий", () => {
+    expect(historyFileName("trips", "KW BL 21", customRange("2026-09-01", "2026-09-15"), "2026-09-28")).toBe(
+      "kepgeo-trips-KW-BL-21-2026-09-01_2026-09-15-2026-09-28.csv",
+    );
+  });
+});
+
+describe("кнопки «Вчера · Сегодня · Этот месяц» (владелец 28.09)", () => {
+  const now = new Date("2026-09-28T13:16:00Z"); // 15:16 по Берлину
+  it("сегодня — с полуночи фирмы до сейчас", () => {
+    expect(rangeBounds("today", now, TZ)).toEqual({ since: "2026-09-27T22:00:00.000Z", until: now.toISOString() });
+  });
+  it("вчера — целые сутки", () => {
+    expect(rangeBounds("yesterday", now, TZ)).toEqual({ since: "2026-09-26T22:00:00.000Z", until: "2026-09-27T22:00:00.000Z" });
+  });
+  it("вчера по Берлину, когда в UTC ещё позавчера не кончилось", () => {
+    // 00:30 по Берлину 29.09 = 22:30 UTC 28.09: «вчера» — это 28.09.
+    expect(rangeBounds("yesterday", new Date("2026-09-28T22:30:00Z"), TZ).since).toBe("2026-09-27T22:00:00.000Z");
+  });
+  it("этот месяц — с первого числа; трека за месяц нет", () => {
+    expect(rangeBounds("month", now, TZ)).toEqual({ since: "2026-08-31T22:00:00.000Z", until: now.toISOString() });
+    expect(trackAllowed("month")).toBe(false);
+    expect(trackAllowed("today")).toBe(true);
+    expect(trackAllowed("yesterday")).toBe(true);
+    expect(isHistoryRange("month")).toBe(true);
   });
 });
