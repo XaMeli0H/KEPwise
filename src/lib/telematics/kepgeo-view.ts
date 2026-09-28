@@ -11,7 +11,7 @@
 //
 // Старые адреса (/kepgeo/events, /kepgeo/zones, /kepgeo/reports,
 // /kepgeo/journal, /kepgeo/veh_7/history) не пропадают — ведут сюда же.
-import { isEventsRange, type EventsRange } from "./kepgeo-events";
+import { DEFAULT_EVENTS_RANGE, isEventsRange, type EventsRange } from "./kepgeo-events";
 
 export type KepgeoTab = "map" | "events" | "zones" | "reports" | "journal";
 
@@ -61,7 +61,7 @@ export function parseKepgeoView(sp: ParamsLike | null | undefined): KepgeoView {
     tab,
     history: tab === "map" ? cleanId(sp?.get("history")) : null,
     vehicle: tab === "events" ? cleanId(sp?.get("vehicle")) : null,
-    range: tab === "events" && isEventsRange(range) ? range : "24h",
+    range: tab === "events" && isEventsRange(range) ? range : DEFAULT_EVENTS_RANGE,
   };
 }
 
@@ -77,7 +77,7 @@ export function kepgeoHref(view: Partial<KepgeoView>): string {
   if (tab === "events") {
     const v = cleanId(view.vehicle);
     if (v) qs.set("vehicle", v);
-    if (view.range && view.range !== "24h" && isEventsRange(view.range)) qs.set("range", view.range);
+    if (view.range && view.range !== DEFAULT_EVENTS_RANGE && isEventsRange(view.range)) qs.set("range", view.range);
   }
   const q = qs.toString();
   return q ? `/kepgeo?${q}` : "/kepgeo";

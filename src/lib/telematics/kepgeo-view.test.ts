@@ -5,8 +5,8 @@ const sp = (q: string) => new URLSearchParams(q);
 
 describe("адрес шторки KEPgeo", () => {
   it("пустой адрес — список машин", () => {
-    expect(parseKepgeoView(sp(""))).toEqual({ tab: "map", history: null, vehicle: null, range: "24h" });
-    expect(parseKepgeoView(null)).toEqual({ tab: "map", history: null, vehicle: null, range: "24h" });
+    expect(parseKepgeoView(sp(""))).toEqual({ tab: "map", history: null, vehicle: null, range: "today" });
+    expect(parseKepgeoView(null)).toEqual({ tab: "map", history: null, vehicle: null, range: "today" });
   });
 
   it("вкладки читаются, незнакомая — к списку", () => {
@@ -16,8 +16,12 @@ describe("адрес шторки KEPgeo", () => {
 
   it("фильтр событий — только во вкладке событий", () => {
     expect(parseKepgeoView(sp("tab=events&vehicle=veh_7&range=7d"))).toEqual({ tab: "events", history: null, vehicle: "veh_7", range: "7d" });
-    expect(parseKepgeoView(sp("tab=zones&vehicle=veh_7&range=7d"))).toEqual({ tab: "zones", history: null, vehicle: null, range: "24h" });
-    expect(parseKepgeoView(sp("tab=events&range=1y")).range).toBe("24h");
+    expect(parseKepgeoView(sp("tab=zones&vehicle=veh_7&range=7d"))).toEqual({ tab: "zones", history: null, vehicle: null, range: "today" });
+    expect(parseKepgeoView(sp("tab=events&range=1y")).range).toBe("today");
+    // Старые ссылки остаются понятными; период длиннее 31 дня — к умолчанию.
+    expect(parseKepgeoView(sp("tab=events&range=24h")).range).toBe("24h");
+    expect(parseKepgeoView(sp("tab=events&range=d:2026-09-01:2026-09-10")).range).toBe("d:2026-09-01:2026-09-10");
+    expect(parseKepgeoView(sp("tab=events&range=d:2026-07-01:2026-09-10")).range).toBe("today");
   });
 
   it("история — только в списке, id с разумной длиной", () => {
@@ -31,7 +35,7 @@ describe("адрес шторки KEPgeo", () => {
     expect(kepgeoHref({})).toBe("/kepgeo");
     expect(kepgeoHref({ tab: "map" })).toBe("/kepgeo");
     expect(kepgeoHref({ tab: "journal" })).toBe("/kepgeo?tab=journal");
-    expect(kepgeoHref({ tab: "events", range: "24h" })).toBe("/kepgeo?tab=events");
+    expect(kepgeoHref({ tab: "events", range: "today" })).toBe("/kepgeo?tab=events");
     expect(kepgeoHref({ tab: "events", vehicle: "veh 7", range: "7d" })).toBe("/kepgeo?tab=events&vehicle=veh+7&range=7d");
     expect(kepgeoHref({ history: "veh_7" })).toBe("/kepgeo?history=veh_7");
     expect(kepgeoHref({ tab: "zones", history: "veh_7", vehicle: "veh_7" })).toBe("/kepgeo?tab=zones");
@@ -72,7 +76,7 @@ describe("фильтр событий переживает уход с вкла�
   });
 
   it("на вкладке событий — правда в адресе", () => {
-    expect(rememberEventsFilter(parseKepgeoView(sp("tab=events&vehicle=veh_2")), last)).toEqual({ vehicle: "veh_2", range: "24h" });
+    expect(rememberEventsFilter(parseKepgeoView(sp("tab=events&vehicle=veh_2")), last)).toEqual({ vehicle: "veh_2", range: "today" });
     expect(rememberEventsFilter(parseKepgeoView(sp("tab=events&vehicle=veh_7&range=7d")), last)).toBe(last);
   });
 

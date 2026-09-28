@@ -1,6 +1,7 @@
 "use client";
 
-// Лента событий KEPgeo (этап 4): чипы «24 ч / 7 дней», фильтр по машине,
+// Лента событий KEPgeo (этап 4): период «Вчера · Сегодня · Этот месяц ·
+// Период» — тот же выбор, что у истории машины (владелец 28.09), фильтр по машине,
 // список по дням с иконками. События приходят server action'ом при каждом
 // изменении периода или машины; первая загрузка — сразу при открытии.
 //
@@ -17,7 +18,8 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate, formatTime } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/locales";
-import { dayKeyIn, eventDetail, eventIcon, eventLabelKey, groupByDay, type EventsRange } from "@/lib/telematics/kepgeo-events";
+import { dayKeyIn, EVENTS_MAX_DAYS, eventDetail, eventIcon, eventLabelKey, groupByDay, type EventsRange } from "@/lib/telematics/kepgeo-events";
+import { PeriodPicker } from "./period-picker";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 
 export function EventsPanel({
@@ -26,6 +28,7 @@ export function EventsPanel({
   vehicles,
   vehicle,
   range,
+  today,
   onChange,
   canRead = true,
   onShowVehicle = null,
@@ -37,6 +40,8 @@ export function EventsPanel({
   /** Фильтр из адреса (уже проверен: машина есть в поле зрения). */
   vehicle: string | null;
   range: EventsRange;
+  /** Сегодня по поясу фирмы — с сервера (границы своих дат). */
+  today: string;
   /** Сменили период или машину — экран пишет это в адрес. */
   onChange: (next: { vehicle: string | null; range: EventsRange }) => void;
   /** Можно спрашивать провайдера от имени фирмы: не наблюдатель без сессии поддержки (R1). */
@@ -74,32 +79,31 @@ export function EventsPanel({
 
   const days = data ? groupByDay(data.events, timezone) : [];
   const todayKey = dayKeyIn(new Date().toISOString(), timezone);
-  const chip = (active: boolean) =>
-    `shrink-0 rounded-full border px-3 py-1.5 text-[13px] ${active ? "border-accent/60 bg-accent/20 text-foreground" : "border-transparent bg-foreground/[0.07] text-muted-foreground"}`;
   return (
     <div className="space-y-3 px-1 pt-1">
       <p className="text-xs text-muted-foreground">{t("kgEventsIntro")}</p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {(["24h", "7d"] as const).map((r) => (
-          <button key={r} type="button" aria-pressed={range === r} className={chip(range === r)} onClick={() => setRange(r)}>
-            {t(r === "24h" ? "kgRange24h" : "kgRange7d")}
-          </button>
-        ))}
-        <select
-          aria-label={t("vehicle")}
-          value={vehicle ?? ""}
-          onChange={(e) => setVehicle(e.target.value || null)}
-          className="ml-auto max-w-[55%] rounded-full border border-foreground/15 bg-card px-3 py-1.5 text-[13px] text-foreground"
-        >
-          <option value="">{t("kgEventsAllVehicles")}</option>
-          {vehicles.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.plate}
-            </option>
-          ))}
-        </select>
-      </div>
+      <PeriodPicker
+        range={range}
+        today={today}
+        limit={{ days: EVENTS_MAX_DAYS, code: "kgEventsRangeTooLong" }}
+        onChange={setRange}
+        trailing={
+          <select
+            aria-label={t("vehicle")}
+            value={vehicle ?? ""}
+            onChange={(e) => setVehicle(e.target.value || null)}
+            className="ml-auto max-w-[55%] rounded-full border border-foreground/15 bg-card px-3 py-1.5 text-[13px] text-foreground"
+          >
+            <option value="">{t("kgEventsAllVehicles")}</option>
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.plate}
+              </option>
+            ))}
+          </select>
+        }
+      />
 
       {!canRead && <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">{t("kgObserverSupportOnly")}</p>}
       {error && <p className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-foreground">{error}</p>}

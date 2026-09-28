@@ -4,7 +4,7 @@
 // Intl. Без I/O — всё проверяется тестами.
 
 import { intlLocale } from "@/lib/i18n/datetime";
-import { isoOrNull, rangeBounds as historyRangeBounds } from "./kepgeo-history";
+import { isHistoryRange, isoOrNull, rangeBounds as historyRangeBounds, rangeDays, type HistoryRange } from "./kepgeo-history";
 
 // ═══ События ══════════════════════════════════════════════════════════════
 
@@ -208,20 +208,24 @@ export function groupByDay(events: KepgeoEvent[], tz: string | null): EventDay[]
 
 // ═══ Период ленты ═════════════════════════════════════════════════════════
 
-export type EventsRange = "24h" | "7d";
+/**
+ * Период ленты — те же кнопки, что у истории (владелец 28.09: «везде
+ * одинаково»): «Вчера · Сегодня · Этот месяц · Период». Старые `24h`/`7d` из
+ * ссылок остаются понятными. Предел провайдера — 31 сутки.
+ */
+export type EventsRange = HistoryRange;
 /** Контракт: события — не дольше 31 суток за запрос. */
 export const EVENTS_MAX_DAYS = 31;
+export const DEFAULT_EVENTS_RANGE: EventsRange = "today";
 
 export function isEventsRange(v: unknown): v is EventsRange {
-  return v === "24h" || v === "7d";
+  return isHistoryRange(v) && rangeDays(v) <= EVENTS_MAX_DAYS;
 }
 
 /**
- * Границы периода ISO по чипу — ТЕ ЖЕ, что у истории (`kepgeo-history`,
- * `rangeBounds`): «24 ч» — скользящие сутки, «7 дней» — целыми днями с
- * полуночи шесть дней назад по поясу фирмы, до «сейчас». Одно слово «7 дней» на
- * двух экранах значит один и тот же период (qa/decisions.md, 26.09); считает
- * сервер с поясом организации, не телефон.
+ * Границы периода ISO по кнопке — ТЕ ЖЕ, что у истории (`kepgeo-history`,
+ * `rangeBounds`): одно слово на двух экранах значит один и тот же период
+ * (qa/decisions.md, 26.09); считает сервер с поясом организации, не телефон.
  */
 export function rangeBounds(range: EventsRange, now: Date, tz: string | null): { since: string; until: string } {
   return historyRangeBounds(range, now, tz);

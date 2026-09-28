@@ -744,6 +744,7 @@ export function KepgeoScreen({
                 vehicles={eventVehicles}
                 vehicle={eventVehicle}
                 range={nextEvents.range}
+                today={today}
                 onChange={onEventsChange}
                 canRead={canRefresh}
                 onShowVehicle={onShowVehicle}

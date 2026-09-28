@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kgEventsRangeTooLong: "Höchstens 31 Tage auf einmal – so viel liefert KEPgeo für Ereignisse.",
     kgHistYesterday: "Gestern",
     kgHistRangeTooLong: "Höchstens 92 Tage auf einmal – so viel liefert KEPgeo für Fahrten und Stopps.",
     kgRepPrevMonth: "Letzter Monat",
@@ -4175,6 +4176,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    kgEventsRangeTooLong: "Не больше 31 дня за раз — столько KEPgeo отдаёт событий.",
     kgHistYesterday: "Вчера",
     kgHistRangeTooLong: "Не больше 92 дней за раз — столько KEPgeo отдаёт поездок и стоянок.",
     kgRepPrevMonth: "Прошлый месяц",
@@ -8344,6 +8346,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    kgEventsRangeTooLong: "Cel mult 31 de zile odată – atât livrează KEPgeo pentru evenimente.",
     kgHistYesterday: "Ieri",
     kgHistRangeTooLong: "Cel mult 92 de zile odată – atât livrează KEPgeo pentru curse și opriri.",
     kgRepPrevMonth: "Luna trecută",
@@ -12513,6 +12516,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    kgEventsRangeTooLong: "At most 31 days at once – that is what KEPgeo returns for events.",
     kgHistYesterday: "Yesterday",
     kgHistRangeTooLong: "At most 92 days at once – that is what KEPgeo returns for trips and stops.",
     kgRepPrevMonth: "Last month",
@@ -16682,6 +16686,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    kgEventsRangeTooLong: "En fazla 31 gün – KEPgeo olayları bu kadar verir.",
     kgHistYesterday: "Dün",
     kgHistRangeTooLong: "En fazla 92 gün – KEPgeo sürüşleri ve durakları bu kadar verir.",
     kgRepPrevMonth: "Geçen ay",
@@ -20851,6 +20856,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    kgEventsRangeTooLong: "Maksymalnie 31 dni naraz – tyle KEPgeo zwraca dla zdarzeń.",
     kgHistYesterday: "Wczoraj",
     kgHistRangeTooLong: "Maksymalnie 92 dni naraz – tyle KEPgeo zwraca dla jazd i postojów.",
     kgRepPrevMonth: "Poprzedni miesiąc",

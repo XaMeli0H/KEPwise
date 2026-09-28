@@ -64,10 +64,15 @@ export function parseCustom(range: string): { since: string; until: string; days
  * Проверка своих дат до запроса: порядок, «не в будущем» (по сегодняшнему дню
  * фирмы) и предел провайдера. Код — ключ словаря для строки под формой.
  */
-export function validateCustom(since: string, until: string, today: string): { ok: true; range: HistoryRange } | { ok: false; code: string } {
+export function validateCustom(
+  since: string,
+  until: string,
+  today: string,
+  limit: { days: number; code: string } = { days: CUSTOM_MAX_DAYS, code: "kgHistRangeTooLong" },
+): { ok: true; range: HistoryRange } | { ok: false; code: string } {
   const c = parseCustom(customRange(since, until));
   if (!c || until > today) return { ok: false, code: "kgRepRangeBad" };
-  if (c.days > CUSTOM_MAX_DAYS) return { ok: false, code: "kgHistRangeTooLong" };
+  if (c.days > limit.days) return { ok: false, code: limit.code };
   return { ok: true, range: customRange(since, until) };
 }
 

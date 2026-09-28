@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("R1: наблюдатель без сессии поддержки не спрашивает провайдера", () => {
   it("события: ни одного запроса, строка «открой режим поддержки»", () => {
-    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" onChange={() => {}} canRead={false} />);
+    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" today="2026-09-28" onChange={() => {}} canRead={false} />);
     expect(listEvents).not.toHaveBeenCalled();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
   });
@@ -41,7 +41,7 @@ describe("R1: наблюдатель без сессии поддержки не
   });
 
   it("обычный человек — события грузятся сразу, как раньше", () => {
-    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" onChange={() => {}} />);
+    wrap(<EventsPanel locale="ru" timezone="Europe/Berlin" vehicles={[]} vehicle={null} range="24h" today="2026-09-28" onChange={() => {}} />);
     expect(listEvents).toHaveBeenCalledTimes(1);
   });
 });

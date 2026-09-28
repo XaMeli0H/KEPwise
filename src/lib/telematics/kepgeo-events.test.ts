@@ -1,6 +1,7 @@
 // Этап 4 KEPgeo: лента событий и ночной график — чистая логика.
 import { describe, expect, it } from "vitest";
 import {
+  isEventsRange,
   daysLabel,
   eventDetail,
   eventIcon,
@@ -173,5 +174,14 @@ describe("въезд и выезд из зоны — с именем зоны (2
     });
     expect(events[0].zoneId).toBe(7);
     expect(eventDetail(events[0], names)).toBe("Депо");
+  });
+});
+
+
+describe("период событий — те же кнопки, что у истории (владелец 28.09)", () => {
+  it("вчера, сегодня, этот месяц и свои даты до 31 дня; старые 24h/7d понятны", () => {
+    for (const r of ["yesterday", "today", "month", "24h", "7d", "d:2026-09-01:2026-09-30"]) expect(isEventsRange(r)).toBe(true);
+    expect(isEventsRange("d:2026-08-01:2026-09-30")).toBe(false); // 61 день — больше предела событий
+    expect(isEventsRange("1y")).toBe(false);
   });
 });
