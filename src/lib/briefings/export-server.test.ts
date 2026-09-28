@@ -375,27 +375,19 @@ describe("buildBriefingDocument", () => {
     expect(rosterNotes(doc).join(" ")).toContain("Подписали: 0 из 2");
   });
 
-  it("шапка ведомости повторяет бланк: фирма, дата, депо, кто проводил", () => {
+  it("шапка ведомости: фирма, дата, кто проводил — без депо", () => {
     // Лист с подписями отрывают и показывают отдельно — он обязан сам отвечать,
-    // чей он и от какого числа.
-    const doc = buildBriefingDocument(data({ location: "Depot Süd" }), "ru");
-    const kv = doc.sections.find((s) => s.id === "roster")!.blocks.find((b) => b.kind === "kv");
-    expect(kv?.kind === "kv" && kv.rows.map((r) => r.label)).toEqual([
-      "Предприятие",
-      "Дата инструктажа",
-      "Депо / место проведения",
-      "Проводивший инструктаж",
-    ]);
-    expect(kv?.kind === "kv" && kv.rows[0].value).toBe("GLS Pilot GmbH");
-    expect(kv?.kind === "kv" && kv.rows[2].value).toBe("Depot Süd");
-    expect(kv?.kind === "kv" && kv.rows[3].value).toBe("Ruslan Chirtoaca · Geschäftsführer");
-  });
-
-  it("депо не заполнено — строка остаётся с прочерком, а не исчезает", () => {
+    // чей он и от какого числа. Депо не пишем (владелец 28.09): документ фирмы.
     const kv = buildBriefingDocument(data(), "ru")
       .sections.find((s) => s.id === "roster")!
       .blocks.find((b) => b.kind === "kv");
-    expect(kv?.kind === "kv" && kv.rows[2].value).toBe("—");
+    expect(kv?.kind === "kv" && kv.rows.map((r) => r.label)).toEqual([
+      "Предприятие",
+      "Дата инструктажа",
+      "Проводивший инструктаж",
+    ]);
+    expect(kv?.kind === "kv" && kv.rows[0].value).toBe("GLS Pilot GmbH");
+    expect(kv?.kind === "kv" && kv.rows[2].value).toBe("Ruslan Chirtoaca · Geschäftsführer");
   });
 
   it("над таблицей стоит фраза о том, что подтверждает подпись, а под ней — линия инструктирующего", () => {

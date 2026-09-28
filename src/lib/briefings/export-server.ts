@@ -78,13 +78,6 @@ export interface NachweisData {
   company: string;
   /** Часть текстов переведена машиной на язык документа (`nachweis-localize-server.ts`). */
   machineTranslated?: boolean;
-  /**
-   * Депо (локация), где проводили инструктаж — четвёртая строка шапки бумажного
-   * бланка фирмы. У компании без депо это имя основной локации; пусто — строка в
-   * шапке остаётся, но с прочерком: проверяющий должен видеть, что поле есть и
-   * его не заполнили, а не думать, что документ его не предусматривает.
-   */
-  location?: string | null;
   briefing: {
     id: string;
     category: BriefingCategory;
@@ -282,7 +275,9 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
     .join(" · ");
 
   const rosterBlocks: ReportBlock[] = [
-    // Шапка бланка: фирма, дата, депо, кто проводил. Она стоит НАД списком, а не
+    // Шапка бланка: фирма, дата, кто проводил. Депо не пишем (владелец 28.09):
+    // документ — фирмы, а внутренние имена локаций («Depot 10») проверяющему
+    // ничего не говорят. Она стоит НАД списком, а не
     // только на титульной странице: лист с подписями отрывают и показывают
     // отдельно, и он обязан сам отвечать, чей он и от какого числа.
     {
@@ -290,7 +285,6 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       rows: [
         { label: t(locale, "briefingNachweisCompany"), value: data.company || "—" },
         { label: t(locale, "briefingNachweisBriefingDate"), value: plainDate(b.briefing_date, locale) },
-        { label: t(locale, "briefingNachweisLocation"), value: data.location || "—" },
         {
           label: t(locale, "briefingNachweisInstructorPerson"),
           value: b.instructor_role ? `${b.instructor_name} · ${b.instructor_role}` : b.instructor_name,
