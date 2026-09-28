@@ -21,6 +21,8 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { readFileFacts } from "@/lib/marktzugang/file-facts-server";
 import { companyOrgIds, getMaCatalog, inMaFolder } from "@/lib/marktzugang/query";
+import { extractPages, loadPdf } from "@/lib/marktzugang/recognize-server";
+import { PDFDocument } from "pdf-lib";
 import type { MaDocType, MaLegalForm, MaRegistrationStatus } from "@/types/database";
 
 const MA_PATHS = ["/marktzugang", "/marktzugang/documents", "/marktzugang/lists/[code]", "/reminders"];
@@ -170,8 +172,23 @@ async function inCompanyFolder(companyId: string, filePath: string): Promise<boo
   return inMaFolder(filePath, await companyOrgIds(companyId), true);
 }
 
+/**
+ * Файл лежит в папке, которая соответствует закрытости строки: открытый — в
+ * `pq/`, закрытый — в `pq-restricted/`. Там, где служебный ключ режет или
+ * переносит файл по пути из строки, одной «папки компании» мало: путь закрытого
+ * исходника у открытой строки вынес бы его в открытую папку (QA этапа 3).
+ */
+async function inOwnFolder(companyId: string, filePath: string, restricted: boolean): Promise<boolean> {
+  return filePath.split("/")[1] === (restricted ? "pq-restricted" : "pq") && (await inCompanyFolder(companyId, filePath));
+}
+
 /** Предыдущая действующая версия того же документа — в историю (R-E7). */
-async function previousVersion(companyId: string, docType: string, instanceKey: string | null): Promise<string | null> {
+async function previousVersion(
+  companyId: string,
+  docType: string,
+  instanceKey: string | null,
+  excludeId: string | null = null,
+): Promise<string | null> {
   const supabase = await createClient();
   let q = supabase
     .from("ma_documents")
@@ -183,6 +200,7 @@ async function previousVersion(companyId: string, docType: string, instanceKey: 
     .order("created_at", { ascending: false })
     .limit(1);
   q = instanceKey === null ? q.is("instance_key", null) : q.eq("instance_key", instanceKey);
+  if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q;
   return (data?.[0]?.id as string | undefined) ?? null;
 }
@@ -306,11 +324,17 @@ export async function addMaDocumentFromBatch(input: MaDocumentInput & { batch_id
   const supabase = await createClient();
   const { data: batch } = await supabase
     .from("ma_upload_batches")
-    .select("id, file_path, file_name, pages, discarded_at")
+    .select("id, file_path, file_name, pages, discarded_at, result, status")
     .eq("id", String(input.batch_id ?? ""))
     .eq("organization_id", companyId)
     .maybeSingle();
   if (!batch || batch.discarded_at) throw new ActionError("errRecordGone");
+  // Пакет, разрезанный ИИ (этап 3), своего файла больше не имеет; пакет в
+  // обработке трогать нельзя — ИИ сейчас разложит его сам (прогулка, п. 8).
+  if ((batch.result as { split?: boolean } | null)?.split || !batch.file_path) throw new ActionError("errRecordGone");
+  // ИИ-пакет (processing/failed) вручную не размечаем: «Повторить» потом удалил бы
+  // исходник под ручным документом (QA этапа 3).
+  if (batch.status === "processing" || batch.status === "failed") throw new ActionError("maAiBusy");
   if (doc.type.sensitivity === "high" && !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
   const batchRestricted = String(batch.file_path).startsWith(`${companyId}/pq-restricted/`);
   if ((doc.type.sensitivity === "high") !== batchRestricted) throw new ActionError("maErrRestrictedOwnFile");
@@ -366,35 +390,90 @@ export async function updateMaDocument(input: MaDocumentInput & { id: string; co
   const supabase = await createClient();
   const { data: before } = await supabase
     .from("ma_documents")
-    .select("id, doc_type, instance_key, issued_on, valid_until, page_from, page_to, note, status, restricted, batch_id")
+    .select("id, doc_type, instance_key, issued_on, valid_until, page_from, page_to, note, status, restricted, batch_id, file_path")
     .eq("id", String(input.id ?? ""))
     .eq("organization_id", companyId)
     .maybeSingle();
   if (!before) throw new ActionError("errRecordGone");
-  if (Boolean(before.restricted) !== (doc.type.sensitivity === "high")) throw new ActionError("maErrSensitivityChange");
-  if (before.batch_id && doc.page_to !== null) {
-    const { data: batch } = await supabase.from("ma_upload_batches").select("pages").eq("id", before.batch_id).maybeSingle();
-    if (batch?.pages != null && doc.page_to > (batch.pages as number)) throw new ActionError("maErrPages");
+  const { data: batch } = before.batch_id
+    ? await supabase.from("ma_upload_batches").select("pages, result").eq("id", before.batch_id).maybeSingle()
+    : { data: null };
+  // У документа, вырезанного ИИ из пакета, файл свой — страницы исходного
+  // пакета только для справки, правкой их не меняют (прогулка этапа 3, п. 9).
+  const ownFile = Boolean((batch?.result as { split?: boolean } | null)?.split);
+  if (!ownFile && batch?.pages != null && doc.page_to !== null && doc.page_to > (batch.pages as number)) {
+    throw new ActionError("maErrPages");
   }
+  const pages = ownFile ? { page_from: before.page_from, page_to: before.page_to } : { page_from: doc.page_from, page_to: doc.page_to };
 
   const confirm = input.confirm === true || before.status === "needs_confirmation";
-  const { data, error } = await supabase
-    .from("ma_documents")
-    .update({
-      doc_type: doc.type.code,
-      instance_key: doc.instance_key,
-      issued_on: doc.issued_on,
-      valid_until: doc.valid_until,
-      page_from: doc.page_from,
-      page_to: doc.page_to,
-      note: doc.note,
-      ...(confirm ? { status: "ok", confirmed_at: new Date().toISOString() } : {}),
-    })
-    .eq("id", before.id)
-    .eq("organization_id", companyId)
-    .select("id");
-  if (error) throw new ActionError(explainDbError(error));
-  if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Версия — при подтверждении, а не при вставке: у распознанного ИИ документа
+  // касса или тип могли быть неверными (прогулка этапа 3, п. 13).
+  const supersedes = confirm ? await previousVersion(companyId, doc.type.code, doc.instance_key, before.id as string) : undefined;
+  const now = new Date().toISOString();
+  const patch = {
+    doc_type: doc.type.code,
+    instance_key: doc.instance_key,
+    issued_on: doc.issued_on,
+    valid_until: doc.valid_until,
+    ...pages,
+    note: doc.note,
+    ...(confirm ? { status: "ok", confirmed_at: now, supersedes_id: supersedes } : {}),
+  };
+
+  const toRestricted = doc.type.sensitivity === "high";
+  if (Boolean(before.restricted) !== toRestricted) {
+    // Смена чувствительности (ИИ спутал GZR с Führungszeugnis, справку кассы с
+    // Mitgliedsbescheinigung GF): файл переезжает между `pq/` и `pq-restricted/`.
+    // В закрытые переводит любой с правом, из закрытых — админ компании
+    // (остальные закрытую строку и не видят). Файл должен быть своим, не общим
+    // файлом пакета (прогулка этапа 3, п. 1).
+    if (before.restricted && !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
+    const adminDb = createAdminClient();
+    let filePath = before.file_path as string | null;
+    if (filePath && !(await inOwnFolder(companyId, filePath, Boolean(before.restricted)))) throw new ActionError("Forbidden");
+    if (filePath) {
+      const { data: shared } = await adminDb
+        .from("ma_documents")
+        .select("id")
+        .eq("organization_id", companyId)
+        .eq("file_path", filePath)
+        .neq("id", before.id)
+        .limit(1);
+      if (shared?.length) throw new ActionError("maErrRestrictedOwnFile");
+      const target = `${companyId}/${toRestricted ? "pq-restricted" : "pq"}/${filePath.slice(filePath.lastIndexOf("/") + 1)}`;
+      const { error: mvError } = await adminDb.storage.from(STORAGE_BUCKETS.documents).move(filePath, target);
+      if (mvError) throw new ActionError("errSaveFailed");
+      // Файл был файлом пакета (ручная разметка этапа 2) — путь пакета следом.
+      await adminDb
+        .from("ma_upload_batches")
+        .update({ file_path: target })
+        .eq("organization_id", companyId)
+        .eq("file_path", filePath);
+      filePath = target;
+    }
+    const { data, error } = await adminDb
+      .from("ma_documents")
+      .update({ ...patch, file_path: filePath, ...(confirm ? { confirmed_by: session.userId } : {}) })
+      .eq("id", before.id)
+      .eq("organization_id", companyId)
+      .select("id");
+    if (error || !data?.length) {
+      if (filePath && filePath !== before.file_path) {
+        await adminDb.storage.from(STORAGE_BUCKETS.documents).move(filePath, before.file_path as string);
+      }
+      throw new ActionError(error ? explainDbError(error) : "errNoRightsHere");
+    }
+  } else {
+    const { data, error } = await supabase
+      .from("ma_documents")
+      .update(patch)
+      .eq("id", before.id)
+      .eq("organization_id", companyId)
+      .select("id");
+    if (error) throw new ActionError(explainDbError(error));
+    if (!data?.length) throw new ActionError("errNoRightsHere");
+  }
 
   await audit(orgId, session.userId, "ma_document", before.id as string, confirm && before.status !== "ok" ? "confirmed" : "updated", {
     company_id: companyId,
@@ -500,12 +579,18 @@ async function releaseFile(companyId: string, filePath: string, batchId: string 
     .eq("file_path", filePath)
     .limit(1);
   if (still?.length) return;
+  // Пакет отменяется только вместе с последним документом: у пакета, разрезанного
+  // ИИ, у каждого документа свой файл, и удаление одного не должно освобождать
+  // хеш всего пакета (прогулка этапа 3, п. 3).
   if (batchId) {
-    await adminDb
-      .from("ma_upload_batches")
-      .update({ discarded_at: new Date().toISOString() })
-      .eq("id", batchId)
-      .eq("organization_id", companyId);
+    const { data: left } = await adminDb.from("ma_documents").select("id").eq("batch_id", batchId).limit(1);
+    if (!left?.length) {
+      await adminDb
+        .from("ma_upload_batches")
+        .update({ discarded_at: new Date().toISOString() })
+        .eq("id", batchId)
+        .eq("organization_id", companyId);
+    }
   }
   const { error } = await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([filePath]);
   if (error) console.error("[marktzugang] file not removed:", error.message);
@@ -525,6 +610,7 @@ export async function discardMaBatch(input: { id: string }) {
   const { data: used } = await supabase.from("ma_documents").select("id").eq("batch_id", batch.id).limit(1);
   if (used?.length) throw new ActionError("maErrBatchInUse");
   if (batch.created_by !== session.userId && !(await isCompanyAdmin(companyId))) throw new ActionError("maErrDeleteOwnOnly");
+  if (!batch.file_path) throw new ActionError("maErrBatchInUse");
   await releaseFile(companyId, batch.file_path as string, batch.id as string);
   await audit(orgId, session.userId, "ma_upload_batch", batch.id as string, "discarded", { company_id: companyId });
   revalidateMa();
@@ -929,4 +1015,233 @@ export async function archiveMaSubcontractor(input: { id: string }) {
   if (!data?.length) throw new ActionError("subcontractor_archive_denied");
   await audit(orgId, session.userId, "ma_subcontractor", String(input.id), "archived", { company_id: companyId });
   revalidatePath("/marktzugang/subcontractors");
+}
+
+// ── Исправление разрезки ИИ (этап 3, прогулка п. 2 и 4) ─────────────────────
+
+type OwnFileDoc = {
+  id: string;
+  doc_type: string;
+  file_path: string;
+  file_name: string;
+  batch_id: string;
+  page_from: number | null;
+  page_to: number | null;
+  restricted: boolean;
+  status: string;
+};
+
+/**
+ * Документ с собственным файлом из разрезанного ИИ пакета — служебным ключом
+ * после гарда (закрытый документ иначе не прочитать), с проверкой права на
+ * закрытые и папки компании.
+ */
+async function ownFileDoc(companyId: string, id: string): Promise<OwnFileDoc> {
+  const adminDb = createAdminClient();
+  const { data } = await adminDb
+    .from("ma_documents")
+    .select("id, doc_type, file_path, file_name, batch_id, page_from, page_to, restricted, status")
+    .eq("id", id)
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!data?.file_path || !data.batch_id) throw new ActionError("errRecordGone");
+  if (data.restricted && !(await canHandleRestricted(companyId))) throw new ActionError("maErrRestrictedAdminOnly");
+  const { data: batch } = await adminDb.from("ma_upload_batches").select("result").eq("id", data.batch_id).maybeSingle();
+  if (!(batch?.result as { split?: boolean } | null)?.split) throw new ActionError("maErrNotSplitDoc");
+  if (!(await inOwnFolder(companyId, data.file_path as string, Boolean(data.restricted)))) throw new ActionError("Forbidden");
+  return data as OwnFileDoc;
+}
+
+async function downloadPdf(path: string): Promise<PDFDocument> {
+  const { data, error } = await createAdminClient().storage.from(STORAGE_BUCKETS.documents).download(path);
+  if (error || !data) throw new ActionError("errFileGone");
+  if (!data.type.includes("pdf")) throw new ActionError("maErrNotPdf");
+  try {
+    return await loadPdf(new Uint8Array(await data.arrayBuffer()));
+  } catch {
+    throw new ActionError("maAiPdfUnreadable");
+  }
+}
+
+async function uploadPart(companyId: string, restricted: boolean, bytes: Uint8Array): Promise<string> {
+  const path = `${companyId}/${restricted ? "pq-restricted" : "pq"}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}-part.pdf`;
+  const { error } = await createAdminClient()
+    .storage.from(STORAGE_BUCKETS.documents)
+    .upload(path, bytes, { contentType: "application/pdf", upsert: false });
+  if (error) throw new ActionError("errSaveFailed");
+  return path;
+}
+
+/**
+ * «Разделить»: ИИ склеил два документа в один. Страницы с `atPage` (в файле
+ * документа, с 1) уходят в новый документ того же пакета; оба — «проверить».
+ */
+export async function splitMaDocument(input: { id: string; atPage: number }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const doc = await ownFileDoc(companyId, String(input.id ?? ""));
+  const src = await downloadPdf(doc.file_path);
+  const n = src.getPageCount();
+  const at = Number(input.atPage);
+  if (!Number.isInteger(at) || at < 2 || at > n) throw new ActionError("maErrPages");
+  const adminDb = createAdminClient();
+  const pathA = await uploadPart(companyId, doc.restricted, await extractPages(src, 1, at - 1));
+  const pathB = await uploadPart(companyId, doc.restricted, await extractPages(src, at, n));
+  const origFrom = doc.page_from;
+  const { data: b, error: bErr } = await adminDb
+    .from("ma_documents")
+    .insert({
+      organization_id: companyId,
+      doc_type: doc.doc_type,
+      instance_key: null,
+      label: "",
+      note: "",
+      file_path: pathB,
+      file_name: doc.file_name,
+      batch_id: doc.batch_id,
+      page_from: origFrom ? origFrom + at - 1 : null,
+      page_to: origFrom ? origFrom + n - 1 : null,
+      status: "needs_confirmation",
+      created_by: session.userId,
+    })
+    .select("id")
+    .single();
+  if (bErr || !b) {
+    await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([pathA, pathB]);
+    throw new ActionError("errSaveFailed");
+  }
+  const { error: aErr } = await adminDb
+    .from("ma_documents")
+    .update({
+      file_path: pathA,
+      page_to: origFrom ? origFrom + at - 2 : null,
+      status: "needs_confirmation",
+      confirmed_at: null,
+      confirmed_by: null,
+    })
+    .eq("id", doc.id)
+    .eq("organization_id", companyId);
+  if (aErr) {
+    await adminDb.from("ma_documents").delete().eq("id", b.id).select("id");
+    await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([pathA, pathB]);
+    throw new ActionError("errSaveFailed");
+  }
+  await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([doc.file_path]);
+  await audit(orgId, session.userId, "ma_document", doc.id, "split", { company_id: companyId, at_page: at, new_id: b.id });
+  revalidateMa();
+  return { newId: b.id as string };
+}
+
+/**
+ * «Присоединить»: ИИ разрезал один документ на два. Страницы второго
+ * документа пакета дописываются к первому (в порядке страниц пакета), второй
+ * удаляется; результат — «проверить».
+ */
+export async function mergeMaDocuments(input: { id: string; withId: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const a = await ownFileDoc(companyId, String(input.id ?? ""));
+  const b = await ownFileDoc(companyId, String(input.withId ?? ""));
+  if (a.id === b.id || a.batch_id !== b.batch_id) throw new ActionError("errRecordGone");
+  if (a.restricted !== b.restricted) throw new ActionError("maErrSensitivityChange");
+  // Присоединение удаляет второй документ: подтверждённый — нельзя (сначала снять
+  // подтверждение), чужой — только автор пакета или админ (QA этапа 3).
+  if (b.status === "ok" || a.status === "ok") throw new ActionError("maErrMergeConfirmed");
+  const { data: bRow } = await createAdminClient()
+    .from("ma_documents")
+    .select("created_by, doc_type, instance_key, issued_on, valid_until")
+    .eq("id", b.id)
+    .maybeSingle();
+  if (bRow?.created_by !== session.userId && !(await isCompanyAdmin(companyId))) throw new ActionError("maErrDeleteOwnOnly");
+  const [first, second] = (a.page_from ?? 0) <= (b.page_from ?? 0) ? [a, b] : [b, a];
+  const out = await PDFDocument.create();
+  for (const part of [first, second]) {
+    const src = await downloadPdf(part.file_path);
+    const pages = await out.copyPages(src, src.getPageIndices());
+    for (const p of pages) out.addPage(p);
+  }
+  const adminDb = createAdminClient();
+  const path = await uploadPart(companyId, a.restricted, await out.save());
+  const { error } = await adminDb
+    .from("ma_documents")
+    .update({
+      file_path: path,
+      page_from: first.page_from,
+      page_to: second.page_to ?? first.page_to,
+      status: "needs_confirmation",
+      confirmed_at: null,
+      confirmed_by: null,
+    })
+    .eq("id", a.id)
+    .eq("organization_id", companyId);
+  if (error) {
+    await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([path]);
+    throw new ActionError("errSaveFailed");
+  }
+  const { data: gone } = await adminDb
+    .from("ma_documents")
+    .delete()
+    .eq("id", b.id)
+    .eq("organization_id", companyId)
+    .select("id");
+  if (!gone?.length) throw new ActionError("errDeleteFailed");
+  await adminDb.storage.from(STORAGE_BUCKETS.documents).remove([a.file_path, b.file_path]);
+  await audit(orgId, session.userId, "ma_document", a.id, "merged", {
+    company_id: companyId,
+    merged_id: b.id,
+    merged: bRow ? { doc_type: bRow.doc_type, instance_key: bRow.instance_key, issued_on: bRow.issued_on, valid_until: bRow.valid_until } : null,
+  });
+  revalidateMa();
+}
+
+/**
+ * «Отменить пакет»: загрузили не тот PDF. Пока ни один документ пакета не
+ * подтверждён, автор пакета или админ убирает его целиком — включая закрытые
+ * документы, которых автор не видит (он их сам и загрузил; прогулка п. 4).
+ */
+export async function cancelMaBatch(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const adminDb = createAdminClient();
+  const { data: batch } = await adminDb
+    .from("ma_upload_batches")
+    .select("id, file_path, created_by, discarded_at, status")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!batch || batch.discarded_at) throw new ActionError("errRecordGone");
+  if (batch.status === "processing") throw new ActionError("maAiBusy");
+  if (batch.created_by !== session.userId && !(await isCompanyAdmin(companyId))) throw new ActionError("maErrDeleteOwnOnly");
+  const { data: docs } = await adminDb
+    .from("ma_documents")
+    .select("id, file_path, status, restricted")
+    .eq("batch_id", batch.id)
+    .eq("organization_id", companyId);
+  if ((docs ?? []).some((d) => d.status === "ok")) throw new ActionError("maErrBatchHasConfirmed");
+  // Закрытые документы пакета удаляет их автор или тот, кому закрытое открыто;
+  // провайдер в сеансе поддержки — «админ», но закрытого не видит (QA этапа 3).
+  if (
+    batch.created_by !== session.userId &&
+    (docs ?? []).some((d) => d.restricted) &&
+    !(await canHandleRestricted(companyId))
+  ) {
+    throw new ActionError("maErrRestrictedAdminOnly");
+  }
+  const paths = [
+    ...new Set([...(docs ?? []).map((d) => d.file_path as string | null), batch.file_path as string | null].filter(Boolean)),
+  ] as string[];
+  const safe: string[] = [];
+  for (const p of paths) if (await inCompanyFolder(companyId, p)) safe.push(p);
+  if (docs?.length) {
+    const { data: gone } = await adminDb.from("ma_documents").delete().in("id", docs.map((d) => d.id)).select("id");
+    if ((gone?.length ?? 0) !== docs.length) throw new ActionError("errDeleteFailed");
+  }
+  await adminDb
+    .from("ma_upload_batches")
+    .update({ discarded_at: new Date().toISOString() })
+    .eq("id", batch.id)
+    .eq("organization_id", companyId);
+  if (safe.length) await adminDb.storage.from(STORAGE_BUCKETS.documents).remove(safe);
+  await audit(orgId, session.userId, "ma_upload_batch", batch.id as string, "cancelled", {
+    company_id: companyId,
+    documents: docs?.length ?? 0,
+  });
+  revalidateMa();
 }

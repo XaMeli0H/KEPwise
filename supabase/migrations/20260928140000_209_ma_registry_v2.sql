@@ -71,7 +71,9 @@ set local lock_timeout = '5s';
 create table public.ma_upload_batches (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations (id) on delete cascade,
-  file_path text not null,
+  -- null — исходник удалён после разрезки ИИ на документы (этап 3, решение
+  -- владельца 29.09: каждый документ живёт своим файлом); хеш остаётся.
+  file_path text,
   file_name text not null default '',
   file_hash text not null check (file_hash ~ '^[0-9a-f]{64}$'),
   pages int check (pages between 1 and 500),
@@ -472,6 +474,26 @@ begin
   elsif tg_op = 'UPDATE' then
     new.confirmed_by := old.confirmed_by;
   end if;
+  -- Путь файла и пакет — от сервера, не от клиента (QA этапа 3): сервисный
+  -- ключ режет, переносит и удаляет файлы по пути из строки, и подставленный
+  -- через PostgREST путь (закрытый исходник пакета, чужая папка) иначе ушёл бы
+  -- в открытую папку. Правкой строки их не меняют, новая строка берёт файл
+  -- только своей папки, а с пакетом — ровно файл этого пакета.
+  if tg_op = 'UPDATE' then
+    if new.file_path is distinct from old.file_path or new.batch_id is distinct from old.batch_id then
+      raise exception 'ma_file_locked' using errcode = '42501';
+    end if;
+  elsif new.file_path is not null then
+    if new.file_path like '%..%'
+       or new.file_path not like new.organization_id::text
+            || (case when new.restricted then '/pq-restricted/%' else '/pq/%' end) then
+      raise exception 'ma_restricted_path' using errcode = '42501';
+    end if;
+    if new.batch_id is not null and not exists (
+         select 1 from public.ma_upload_batches b where b.id = new.batch_id and b.file_path = new.file_path) then
+      raise exception 'ma_batch_other_file' using errcode = '42501';
+    end if;
+  end if;
   -- Файл высокой чувствительности — только в закрытой папке (П8).
   if new.restricted and new.file_path is not null
      and new.file_path is distinct from (case when tg_op = 'UPDATE' then old.file_path end)
@@ -659,6 +681,33 @@ revoke all on public.ma_finding_dismissals from anon;
 revoke all on public.ma_registration_events from anon;
 revoke all on public.ma_directors from anon;
 revoke all on public.ma_turnover from anon;
+
+-- Пакет: путь, статус и итог распознавания пишет только сервер (QA этапа 3 —
+-- «Повторить» и разрезка берут путь из строки пакета служебным ключом).
+-- Клиенту остаётся вставить пакет ручной загрузки (свой файл в своей папке,
+-- сразу «done») и отменить его.
+revoke update, delete, truncate on public.ma_upload_batches from authenticated;
+grant update (discarded_at) on public.ma_upload_batches to authenticated;
+create or replace function public.ma_upload_batches_guard()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  new.status := 'done';
+  new.result := '{}'::jsonb;
+  new.created_by := public.verified_uid();
+  new.created_at := now();
+  if new.file_path is null or new.file_path like '%..%'
+     or not (new.file_path like new.organization_id::text || '/pq/%'
+             or new.file_path like new.organization_id::text || '/pq-restricted/%') then
+    raise exception 'ma_restricted_path' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function public.ma_upload_batches_guard() from public, anon, authenticated;
+create trigger ma_upload_batches_guard before insert on public.ma_upload_batches
+  for each row execute function public.ma_upload_batches_guard();
 
 -- История решений: править можно только отметку снятия/отзыва; удалять — нельзя.
 revoke update, delete, truncate on public.ma_item_marks from authenticated;

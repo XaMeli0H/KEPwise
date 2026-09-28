@@ -94,6 +94,11 @@ describe("колокольчик Marktzugang", () => {
     expect(out).toEqual([]);
   });
 
+  it("документы после распознавания — строкой «ждут подтверждения»", () => {
+    const out = buildMaReminders([], reg("registered"), label, 3);
+    expect(out[0]).toMatchObject({ key: "ma-unconfirmed", titleParams: { count: 3 } });
+  });
+
   it("регистрация: «не указано» — спокойная строка, «не подавал» — красная", () => {
     expect(buildMaReminders([], reg("unknown"), label)[0]).toMatchObject({ key: "ma-reg-unknown", actionRequired: false });
     expect(buildMaReminders([], reg("not_submitted"), label)[0]).toMatchObject({ key: "ma-reg-not-submitted", severity: "red" });

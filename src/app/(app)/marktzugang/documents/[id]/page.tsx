@@ -1,7 +1,9 @@
 // src/app/(app)/marktzugang/documents/[id]/page.tsx — карточка документа
 // (ТЗ v2 § 7): данные, срок по каждому списку, файл, правка/подтверждение,
 // «ещё документ из этого файла», версии, снять подтверждение, отозвать/удалить.
+import { Fragment } from "react";
 import Link from "next/link";
+import { MaSplitTools } from "@/components/marktzugang/split-tools";
 import { notFound } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { FocusScreen } from "@/components/ui/focus-screen";
@@ -34,6 +36,9 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
   const url = doc.file_path ? urls.get(doc.file_path) ?? null : null;
   const fileName = displayFileName(doc.file_name, doc.file_path, doc.id);
   const pages = doc.page_from ? (doc.page_to && doc.page_to !== doc.page_from ? `${doc.page_from}–${doc.page_to}` : `${doc.page_from}`) : null;
+  // Кусок разрезанного ИИ пакета: файл свой, страницы — только ссылка на исходник (п. 9).
+  const splitDoc = Boolean(batch?.result?.split);
+  const extracted = extractedRows(doc.extracted as Record<string, unknown>, locale);
   const unconfirmed = doc.status === "needs_confirmation";
   const own = doc.created_by === userId;
   const options = documentFormOptions(state);
@@ -67,7 +72,7 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
           <dd className="text-right">{doc.valid_until ? formatDate(doc.valid_until, null, locale) : "—"}</dd>
           {pages && (
             <>
-              <dt className="text-muted-foreground">{t(locale, "maPages")}</dt>
+              <dt className="text-muted-foreground">{t(locale, splitDoc ? "maPagesOfPackage" : "maPages")}</dt>
               <dd className="text-right">{pages}</dd>
             </>
           )}
@@ -88,7 +93,7 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
           ) : url ? (
             <>
               <a
-                href={doc.page_from ? `${url}#page=${doc.page_from}` : url}
+                href={doc.page_from && !splitDoc ? `${url}#page=${doc.page_from}` : url}
                 target="_blank"
                 rel="noreferrer"
                 className="font-medium text-accent hover:underline"
@@ -104,6 +109,46 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
           )}
         </div>
       </section>
+
+      {extracted.length > 0 && (
+        <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-semibold">{t(locale, "maRecognizedTitle")}</p>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+            {extracted.map(([label, value]) => (
+              <Fragment key={label}>
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="text-right">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <p className="text-[11px] text-muted-foreground">{t(locale, "maRecognizedHint")}</p>
+        </section>
+      )}
+
+      {splitDoc && batch && (
+        <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-semibold">{t(locale, "maSplitTitle")}</p>
+          <Link prefetch={false} href={`/marktzugang/batches/${batch.id}`} className="text-sm font-medium text-accent hover:underline">
+            {t(locale, "maAiOpenBatch")} →
+          </Link>
+          {canEdit && (
+            <MaSplitTools
+              id={doc.id}
+              pages={
+                /\.pdf$/i.test(doc.file_path ?? "") && doc.page_from && doc.page_to ? doc.page_to - doc.page_from + 1 : 1
+              }
+              siblings={siblings
+                .filter((s) => doc.status !== "ok" && s.status !== "ok" && !s.hiddenRestricted && s.restricted === doc.restricted)
+                .map((s) => ({
+                  id: s.id,
+                  label: `${state.catalog.docTypes.get(s.doc_type)?.name_de ?? s.doc_type}${
+                    s.page_from ? ` · ${t(locale, "maPages")} ${s.page_from}${s.page_to && s.page_to !== s.page_from ? `–${s.page_to}` : ""}` : ""
+                  }`,
+                }))}
+            />
+          )}
+        </section>
+      )}
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-sm font-semibold">{t(locale, "maUsageTitle")}</p>
@@ -135,7 +180,14 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
           </summary>
           <div className="mt-3">
             <MaDocumentForm
-              mode={{ kind: "edit", docId: doc.id, confirm: unconfirmed, restricted: doc.restricted, pages: batch?.pages ?? null }}
+              mode={{
+                kind: "edit",
+                docId: doc.id,
+                confirm: unconfirmed,
+                restricted: doc.restricted,
+                pages: batch?.pages ?? null,
+                ownFile: splitDoc,
+              }}
               initial={initial}
               {...options}
               companyId={companyId}
@@ -146,7 +198,7 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
         </details>
       )}
 
-      {batch && (batch.pages ?? 0) > 1 && (
+      {batch && !splitDoc && batch.file_path && (batch.pages ?? 0) > 1 && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm font-semibold">{t(locale, "maSameFileTitle")}</p>
           <p className="text-xs text-muted-foreground">
@@ -210,4 +262,45 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
       <Disclaimer locale={locale} />
     </FocusScreen>
   );
+}
+
+const EXTRACTED_LABELS: [string, string][] = [
+  ["addressee_name", "maExAddressee"],
+  ["addressee_address", "maExAddress"],
+  ["insurer_name", "maExInsurer"],
+  ["person_name", "maExPerson"],
+  ["employee_count", "maExEmployees"],
+  ["betriebsnummer", "maExBetriebsnummer"],
+  ["register_number", "maExRegister"],
+  ["reference_number", "maExReference"],
+  ["lohnsumme_eur", "maExLohnsumme"],
+  ["tax_types", "maExTaxTypes"],
+  ["has_arrears", "maExArrears"],
+  ["has_entries", "maExEntries"],
+  ["contributions_paid", "maExContributionsPaid"],
+  ["original_only", "maExOriginalOnly"],
+  ["signed", "maExSigned"],
+  ["gemeinde", "maInstanceGemeinde"],
+  ["note", "note"],
+];
+
+/** Распознанные ИИ поля — для сверки глазами (этап 4 сверит сам). */
+function extractedRows(ex: Record<string, unknown> | null, locale: Parameters<typeof t>[0]): [string, string][] {
+  if (!ex) return [];
+  const rows: [string, string][] = [];
+  for (const [key, label] of EXTRACTED_LABELS) {
+    const v = ex[key];
+    if (v === undefined || v === null || v === "") continue;
+    const text =
+      typeof v === "boolean"
+        ? t(locale, v ? "yes" : "no")
+        : Array.isArray(v)
+          ? v.join(", ")
+          : typeof v === "number" && key === "lohnsumme_eur"
+            ? `${v.toLocaleString("de-DE")} €`
+            : String(v);
+    rows.push([t(locale, label), text]);
+  }
+  if (rows.length && typeof ex.model === "string") rows.push([t(locale, "maExModel"), String(ex.model)]);
+  return rows;
 }

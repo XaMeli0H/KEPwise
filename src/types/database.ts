@@ -1822,14 +1822,30 @@ export interface MaDocument {
 export interface MaUploadBatch {
   id: string;
   organization_id: string;
-  file_path: string;
+  /** null — исходник удалён после разрезки на документы (этап 3). */
+  file_path: string | null;
   file_name: string;
   file_hash: string;
   pages: number | null;
   status: "uploaded" | "processing" | "done" | "failed";
+  /**
+   * Итог распознавания (этап 3): `split` — пакет разрезан на файлы документов,
+   * исходник удалён; счёт ok/check/unknown; `error` — код сбоя.
+   */
+  result: {
+    split?: boolean;
+    total?: number;
+    ok?: number;
+    check?: number;
+    unknown?: number;
+    model?: string;
+    pages?: number;
+    error?: string;
+  };
   discarded_at: string | null;
   created_by: string | null;
   created_at: string;
+  updated_at: string;
 }
 
 export interface MaItemMark {

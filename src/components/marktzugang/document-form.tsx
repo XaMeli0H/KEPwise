@@ -39,7 +39,15 @@ export type DocFormInitial = {
 type Mode =
   | { kind: "new" }
   | { kind: "batch"; batchId: string; pages: number | null; restricted: boolean; fileName: string }
-  | { kind: "edit"; docId: string; confirm: boolean; restricted: boolean; pages: number | null };
+  | {
+      kind: "edit";
+      docId: string;
+      confirm: boolean;
+      restricted: boolean;
+      pages: number | null;
+      /** Файл — свой кусок разрезанного ИИ пакета: страницы не правятся (п. 9). */
+      ownFile?: boolean;
+    };
 
 export function MaDocumentForm({
   mode,
@@ -74,21 +82,33 @@ export function MaDocumentForm({
 
   const type = types.find((x) => x.code === v.doc_type) ?? null;
   // Закрытый тип не смешать с открытым: файл живёт в другой папке (П8).
+  // Смена чувствительности у своей записи разрешена (файл переедет, этап 3,
+  // прогулка п. 1); у куска общего файла пакета — нет.
   const allowedTypes = useMemo(() => {
     if (mode.kind === "new") return types;
+    if (mode.kind === "edit" && mode.ownFile) return types;
     return types.filter((x) => x.high === mode.restricted);
   }, [mode, types]);
+  // Свой файл из пакета ИИ не-админ может перевести В закрытые: он первым видит,
+  // что Führungszeugnis лёг открытым, и закрыть его — единственное спасение
+  // (QA этапа 3). Сервер это разрешает; обратно — только админ.
+  const canPickHigh = isCompanyAdmin || (mode.kind === "edit" && mode.ownFile && !mode.restricted);
+  const hidesAfterSave = mode.kind === "edit" && !isCompanyAdmin && Boolean(type?.high) && !mode.restricted;
   const insurerOptions = useMemo(
     () => insurers.map((i) => ({ value: i.code, label: i.name, searchText: `${i.name} ${i.code}`.toLowerCase() })),
     [insurers],
   );
   const pagesKnown = mode.kind === "batch" || mode.kind === "edit" ? mode.pages : null;
-  const showPages = mode.kind === "new" || (pagesKnown ?? 0) > 1 || v.page_from !== "";
+  const showPages =
+    !(mode.kind === "edit" && mode.ownFile) && (mode.kind === "new" || (pagesKnown ?? 0) > 1 || v.page_from !== "");
 
   function submit() {
     setError(null);
     if (!type) return setError(t("maErrTypeRequired"));
-    if (type.high && !isCompanyAdmin) return setError(t("maErrRestrictedAdminOnly"));
+    // Файл выбран, но отклонён (больше 15 МБ, не тот формат) — не сохранять
+    // документ молча без него: человек уверен, что файл ушёл.
+    if (picker.fileError) return setError(picker.fileError);
+    if (type.high && !canPickHigh) return setError(t("maErrRestrictedAdminOnly"));
     const payload = {
       doc_type: v.doc_type,
       instance_key: v.instance_key || null,
@@ -102,7 +122,8 @@ export function MaDocumentForm({
       try {
         if (mode.kind === "edit") {
           await updateMaDocument({ ...payload, id: mode.docId, confirm: mode.confirm });
-          router.push(back);
+          // Ставший закрытым документ не-админу больше не открыть — в реестр.
+          router.push(hidesAfterSave ? "/marktzugang/documents" : back);
         } else if (mode.kind === "batch") {
           const res = await addMaDocumentFromBatch({ ...payload, batch_id: mode.batchId });
           router.push(`/marktzugang/documents/${res.id}`);
@@ -153,13 +174,14 @@ export function MaDocumentForm({
         >
           <option value="">{t("maChooseType")}</option>
           {allowedTypes.map((x) => (
-            <option key={x.code} value={x.code} disabled={x.high && !isCompanyAdmin}>
+            <option key={x.code} value={x.code} disabled={x.high && !canPickHigh}>
               {x.name}
-              {x.high ? ` 🔒${isCompanyAdmin ? "" : ` (${t("maAdminOnlyShort")})`}` : ""}
+              {x.high ? ` 🔒${canPickHigh ? "" : ` (${t("maAdminOnlyShort")})`}` : ""}
             </option>
           ))}
         </Select>
         {type?.high && <p className="mt-1 text-[11px] text-muted-foreground">{t("maHighSensitivityHint")}</p>}
+        {hidesAfterSave && <p className="mt-1 text-[11px] text-warning">{t("maMoveToRestrictedHint")}</p>}
         {type?.code === "BNETZA_36_OLD" && <p className="mt-1 text-[11px] text-warning">{t("maOld36Hint")}</p>}
       </div>
 

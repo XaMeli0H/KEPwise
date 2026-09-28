@@ -3,7 +3,9 @@
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { companyIdOf } from "@/lib/auth/active-org";
-import { canWrite, getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasAiAccess, hasModuleAccess } from "@/lib/auth/session";
+import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { getUsageStatus } from "@/lib/ai/usage-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { getMaState } from "./query";
@@ -61,4 +63,27 @@ export function documentFormOptions(state: Awaited<ReturnType<typeof maPageConte
 /** Путь «назад» — только свой раздел (значение приходит из адреса). */
 export function safeMaBack(raw: string | undefined, fallback: string): string {
   return raw && /^\/marktzugang(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(raw) ? raw : fallback;
+}
+
+export type MaAiAvailability = { ready: true } | { ready: false; reason: "no_access" | "not_configured" | "limit" | "support" };
+
+/**
+ * Можно ли распознавать пакет ИИ: доступ человека к ИИ, ключ, квота компании.
+ * Квоту проверяем ДО загрузки файла — иначе форма обещала бы распознавание, а
+ * отказ пришёл бы после выбора файла (прогулка этапа 3, п. 5).
+ */
+export async function maAiAvailability(
+  session: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>,
+): Promise<MaAiAvailability> {
+  if (session.isPlatformAdmin && session.observerMode) return { ready: false, reason: "support" };
+  if (!hasAiAccess(session)) return { ready: false, reason: "no_access" };
+  const orgId = session.organization!.id;
+  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) return { ready: false, reason: "not_configured" };
+  try {
+    const usage = await getUsageStatus(orgId);
+    if (usage.status === "blocked") return { ready: false, reason: "limit" };
+  } catch {
+    return { ready: false, reason: "not_configured" };
+  }
+  return { ready: true };
 }

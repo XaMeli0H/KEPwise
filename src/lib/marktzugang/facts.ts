@@ -28,7 +28,7 @@ export type FleetRow = {
 const NOT_OWN_STAFF = new Set(["managing_director", "borrowed"]);
 
 /** Касса, слитая с другой: после последнего дня справки идут от преемника. */
-function currentInsurer(code: string, insurers: ReadonlyMap<string, HealthInsurer>, today: string): string {
+export function currentInsurer(code: string, insurers: ReadonlyMap<string, HealthInsurer>, today: string): string {
   let c = code;
   for (let i = 0; i < 5; i++) {
     const row = insurers.get(c);

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T20:16:44.855Z",
+  "generatedAt": "2026-09-28T21:43:03.529Z",
   "routes": [
     {
       "route": "/cards",
@@ -667,6 +667,13 @@
       "redirects": false
     },
     {
+      "route": "/marktzugang/batches/[id]",
+      "file": "src/app/(app)/marktzugang/batches/[id]/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
       "route": "/marktzugang/documents",
       "file": "src/app/(app)/marktzugang/documents/page.tsx",
       "params": [],
@@ -683,7 +690,9 @@
     {
       "route": "/marktzugang/documents/new",
       "file": "src/app/(app)/marktzugang/documents/new/page.tsx",
-      "params": [],
+      "params": [
+        "mode"
+      ],
       "modules": [],
       "redirects": true
     },
@@ -1339,7 +1348,9 @@
       "name": "archiveMaSubcontractor",
       "file": "marktzugang.ts",
       "tables": [
-        "ma_subcontractors"
+        "ma_subcontractors",
+        "ma_documents",
+        "ma_upload_batches"
       ],
       "ops": [
         "update"
@@ -1455,6 +1466,20 @@
         "update"
       ],
       "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "cancelMaBatch",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_upload_batches",
+        "ma_documents"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -2734,6 +2759,19 @@
         "update"
       ],
       "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "mergeMaDocuments",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "update",
+        "delete"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -4228,6 +4266,20 @@
         "update"
       ],
       "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "splitMaDocument",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -6551,6 +6603,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/marktzugang/recognition.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/recognize-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/marktzugang/trackers.ts",
       "tested": true
     },
@@ -7444,6 +7504,7 @@
       "src/lib/marktzugang/file-facts-server.ts",
       "src/lib/marktzugang/page-context.ts",
       "src/lib/marktzugang/query.ts",
+      "src/lib/marktzugang/recognize-server.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
       "src/lib/personnel/dismissal-access-server.ts",

@@ -58,7 +58,18 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
       return ta - tb;
     });
 
-  const orphanBatches = state.batches.filter((b) => !documents.some((d) => d.batch_id === b.id));
+  // Файл без документов: исходник есть, пакет не в обработке (иначе ручная
+  // разметка во время распознавания дала бы дубли — прогулка этапа 3, п. 8).
+  const splitBatchIds = new Set(state.batches.filter((b) => b.result?.split).map((b) => b.id));
+  // Пакеты в распознавании или со сбоем — отдельной строкой со ссылкой (этап 3).
+  const pendingBatches = state.batches.filter((b) => b.status === "processing" || b.status === "failed");
+  const orphanBatches = state.batches.filter(
+    (b): b is typeof b & { file_path: string } =>
+      b.file_path !== null &&
+      b.status !== "processing" &&
+      b.status !== "failed" &&
+      !documents.some((d) => d.batch_id === b.id),
+  );
   const urls = await signMaFiles(
     state.rights,
     documents,
@@ -102,6 +113,24 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
           </Link>
         ))}
       </nav>
+
+      {pendingBatches.length > 0 && (
+        <section className="space-y-1.5 rounded-2xl bg-card p-3 shadow-sm">
+          <p className="text-sm font-semibold">{t(locale, "maBatchesPending")}</p>
+          <ul className="space-y-1">
+            {pendingBatches.map((b) => (
+              <li key={b.id}>
+                <Link prefetch={false} href={`/marktzugang/batches/${b.id}`} className="flex justify-between gap-2 text-sm hover:underline">
+                  <span className="min-w-0 truncate">{b.file_name || "PDF"}</span>
+                  <span className={`shrink-0 text-xs ${b.status === "failed" ? "text-danger" : "text-muted-foreground"}`}>
+                    {t(locale, b.status === "failed" ? "maBatchFailedShort" : "maBatchProcessingShort")}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {orphanBatches.length > 0 && (
         <section className="space-y-2 rounded-2xl border border-warning/40 bg-warning/10 p-3">
@@ -151,6 +180,7 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
             return (
               <li key={current.id} className="rounded-2xl bg-card p-3 shadow-sm">
                 <DocLine
+                  ownFile={splitBatchIds.has(current.batch_id ?? "")}
                   doc={current}
                   title={`${type?.name_de ?? current.doc_type}${inst ? ` · ${inst}` : ""}`}
                   usage={usage.get(current.id) ?? []}
@@ -200,6 +230,7 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
 }
 
 function DocLine({
+  ownFile,
   doc,
   title,
   usage,
@@ -213,9 +244,11 @@ function DocLine({
   url: string | null;
   locale: Locale;
   isAdmin: boolean;
+  ownFile: boolean;
 }) {
   const pages = doc.page_from ? (doc.page_to && doc.page_to !== doc.page_from ? `${doc.page_from}–${doc.page_to}` : `${doc.page_from}`) : null;
-  const pageUrl = url && doc.page_from ? `${url}#page=${doc.page_from}` : url;
+  // Кусок разрезанного ИИ пакета — свой файл: номер страницы исходника не к нему.
+  const pageUrl = url && doc.page_from && !ownFile ? `${url}#page=${doc.page_from}` : url;
   return (
     <div>
       <div className="flex items-start justify-between gap-2">

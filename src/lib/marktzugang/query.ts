@@ -20,7 +20,7 @@ import type {
   MaSubcontractor,
   MaUploadBatch,
 } from "@/types/database";
-import { deriveFacts, type FleetRow, type HeadcountRow } from "./facts";
+import { currentInsurer, deriveFacts, type FleetRow, type HeadcountRow } from "./facts";
 import {
   buildTrackers,
   registrationView,
@@ -149,7 +149,7 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
     supabase.from("ma_directors").select("*").eq("organization_id", companyId).order("full_name"),
     supabase
       .from("ma_upload_batches")
-      .select("id, organization_id, file_path, file_name, file_hash, pages, status, discarded_at, created_by, created_at")
+      .select("id, organization_id, file_path, file_name, file_hash, pages, status, result, discarded_at, created_by, created_at, updated_at")
       .eq("organization_id", companyId)
       .is("discarded_at", null)
       .order("created_at", { ascending: false })
@@ -190,7 +190,13 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
   const markRows = (marks.data ?? []) as MaItemMark[];
   const trackers = buildTrackers({
     catalog,
-    docs: documents.map(toEngineDoc),
+    // Справка слитой кассы засчитывается преемнику: старые справки действуют
+    // (208), а ждут их уже от него (IKK BB → IKK gesund plus с 01.10.2026).
+    docs: documents.map(toEngineDoc).map((d) =>
+      d.instance_key && catalog.docTypes.get(d.doc_type)?.instance_kind === "insurer"
+        ? { ...d, instance_key: currentInsurer(d.instance_key, catalog.insurers, today) }
+        : d,
+    ),
     marks: markRows.map((m) => ({
       id: m.id,
       list_code: m.list_code,
@@ -209,10 +215,18 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
     documents,
     marks: markRows,
     directors: directorRows,
-    // Пакеты закрытой папки — только админу: имя файла («Führungszeugnis_…») —
-    // уже сведения о закрытом документе (П8, ревью 29.09).
+    // Файлы закрытых документов — только админу: имя файла («Führungszeugnis_…») —
+    // уже сведения о закрытом документе (П8, ревью 29.09). Исходник пакета на
+    // распознавании тоже лежит в закрытой папке (этап 3), но это загрузка
+    // самого человека — её видно, иначе нечего «Повторить».
     batches: ((batches.data ?? []) as MaUploadBatch[]).filter(
-      (b) => rights.canSeeRestricted || !b.file_path.startsWith(`${companyId}/pq-restricted/`),
+      (b) =>
+        rights.canSeeRestricted ||
+        !(b.file_path ?? "").startsWith(`${companyId}/pq-restricted/`) ||
+        // Исходник на распознавании — по статусу, не по имени файла: ручная
+        // закрытая загрузка с «-package.» в имени иначе прошла бы (QA этапа 3).
+        b.status === "processing" ||
+        b.status === "failed",
     ),
     events: (events.data ?? []) as MaRegistrationEvent[],
     headcount: (headcount.data ?? []) as HeadcountRow[],

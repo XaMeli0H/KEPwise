@@ -41,7 +41,10 @@ export async function maReminders(companyId: string, today: string): Promise<Rem
     const inst = kind === "insurer" ? insurerName(instanceKey) : kind === "director" ? directorName(instanceKey) : instanceKey;
     return inst ? `${nameOf(docType)} · ${inst}` : nameOf(docType);
   };
-  return buildMaReminders(state.trackers, state.registration, label);
+  // Ждут подтверждения — после распознавания ИИ (этап 3). Закрытые видит в
+  // счёте только админ: остальным их не подтвердить (прогулка этапа 3, п. 7).
+  const unconfirmed = state.documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
+  return buildMaReminders(state.trackers, state.registration, label, unconfirmed);
 }
 
 /** Чистая часть: трекеры → строки ленты. */
@@ -49,6 +52,7 @@ export function buildMaReminders(
   trackers: Tracker[],
   registration: RegistrationView,
   label: (docType: string, instanceKey: string | null) => string,
+  unconfirmed = 0,
 ): Reminder[] {
   const out: Reminder[] = [];
 
@@ -92,6 +96,20 @@ export function buildMaReminders(
       severity: d.expired ? "red" : "yellow",
       actionRequired: true,
       daysUntil: d.days,
+    });
+  }
+
+  if (unconfirmed > 0) {
+    out.push({
+      key: "ma-unconfirmed",
+      category: "marktzugang",
+      title: "",
+      titleKey: "maRemUnconfirmed",
+      titleParams: { count: unconfirmed },
+      detail: "",
+      href: "/marktzugang/documents?f=confirm",
+      severity: "yellow",
+      actionRequired: true,
     });
   }
 
