@@ -56,8 +56,11 @@ export function TrackerCard({
   registration,
   locale,
   lockedByBnetza,
+  checks = 0,
 }: {
   tracker: Tracker;
+  /** Открытые проверки этапа 4 (warning/critical) по этому списку. */
+  checks?: number;
   step: number;
   registration: RegistrationView | null;
   locale: Locale;
@@ -73,7 +76,9 @@ export function TrackerCard({
   const color = registration && registration.color === "red" ? "red" : p.color;
   const pct = p.total === 0 ? 0 : Math.round((p.done / p.total) * 100);
   const details: string[] = [];
-  if (counts.red) details.push(tFormat(locale, "maCardExpired", { count: counts.red }));
+  if (counts.red - counts.problem > 0) details.push(tFormat(locale, "maCardExpired", { count: counts.red - counts.problem }));
+  if (counts.problem) details.push(tFormat(locale, "maCardProblem", { count: counts.problem }));
+  if (checks > 0) details.push(tFormat(locale, "maCardChecks", { count: checks }));
   if (counts.yellow) details.push(tFormat(locale, "maCardExpiring", { count: counts.yellow }));
   if (counts.missing) details.push(tFormat(locale, "maCardMissing", { count: counts.missing }));
   if (counts.unconfirmed) details.push(tFormat(locale, "maCardUnconfirmed", { count: counts.unconfirmed }));

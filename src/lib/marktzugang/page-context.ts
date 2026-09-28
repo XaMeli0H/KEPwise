@@ -19,7 +19,7 @@ export async function maPageContext() {
   const locale = resolveLocale(session.profile?.locale);
   const companyId = session.company?.id ?? companyIdOf(session.organization);
   const today = todayIn(session.organization.timezone);
-  const state = await getMaState(companyId, today);
+  const state = await getMaState(companyId, today, true);
   // Кнопки — по праву базы (те же хелперы, что у политик) И подписке: в режиме
   // только чтения запись закрыта, и кнопка не должна обещать обратного.
   const canEdit = state.rights.canEdit && canWrite(session);

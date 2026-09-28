@@ -42,7 +42,7 @@ function tracker(code: string, items: { docType: string; rows: TrackerRow[]; man
       warnDays: 30,
       rows: i.rows,
     })),
-    counts: { green: 0, yellow: 0, red: 0, gray: 0, missing: 0, unconfirmed: 0, undetermined: 0, marked: 0 },
+    counts: { green: 0, yellow: 0, red: 0, gray: 0, missing: 0, unconfirmed: 0, undetermined: 0, marked: 0, problem: 0 },
     refreshForCheck: 0,
   };
 }

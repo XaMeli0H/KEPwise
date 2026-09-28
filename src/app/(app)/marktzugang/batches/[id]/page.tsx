@@ -94,7 +94,9 @@ export default async function MaBatchPage({ params }: { params: Promise<{ id: st
               d.status === "needs_confirmation" &&
               d.doc_type !== "OTHER" &&
               !needsInstance &&
-              (type?.validity_source === "explicit_until" ? Boolean(d.valid_until) : Boolean(d.issued_on));
+              (type?.validity_source === "explicit_until" ? Boolean(d.valid_until) : Boolean(d.issued_on)) &&
+              // Срок раньше выдачи сервер отклонит — такую пару даты правят в карточке.
+              !(d.issued_on && d.valid_until && d.valid_until < d.issued_on);
             return (
               <li key={d.id} className="rounded-2xl bg-card p-3 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
@@ -113,6 +115,12 @@ export default async function MaBatchPage({ params }: { params: Promise<{ id: st
                       {d.valid_until ? ` · ${t(locale, "maDocValidUntilLabel")}: ${formatDate(d.valid_until, null, locale)}` : ""}
                       {d.confidence !== null ? ` · ${Math.round(Number(d.confidence) * 100)} %` : ""}
                     </p>
+                    {(() => {
+                      const n = state.findings.filter((f) => f.documentId === d.id && !f.dismissal).length;
+                      return n > 0 && !d.hiddenRestricted ? (
+                        <p className="text-xs text-warning">⚠ {tFormat(locale, "maAiNoticed", { count: n })}</p>
+                      ) : null;
+                    })()}
                     {needsInstance && !d.hiddenRestricted && (
                       <p className="text-xs text-warning">{t(locale, "maBatchNeedsInstance")}</p>
                     )}

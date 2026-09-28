@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T21:43:03.529Z",
+  "generatedAt": "2026-09-28T22:44:48.017Z",
   "routes": [
     {
       "route": "/cards",
@@ -2295,6 +2295,18 @@
       "helper": false
     },
     {
+      "name": "dismissMaFinding",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_finding_dismissals"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "dismissReminder",
       "file": "reminders.ts",
       "tables": [
@@ -3298,6 +3310,18 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "revokeMaDismissal",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_finding_dismissals"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
       "helper": false
     },
     {
@@ -4664,6 +4688,18 @@
       "helper": false
     },
     {
+      "name": "updateMaDocumentFacts",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_documents"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "updateMaSubcontractor",
       "file": "marktzugang.ts",
       "tables": [
@@ -5150,6 +5186,11 @@
     },
     {
       "name": "ma_item_marks",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_key_data_events",
       "migration": "20260928140000_209_ma_registry_v2.sql",
       "rls": true
     },
@@ -6595,6 +6636,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/marktzugang/finding-view.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/marktzugang/page-context.ts",
       "tested": false
     },
@@ -6609,6 +6654,10 @@
     {
       "file": "src/lib/marktzugang/recognize-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/marktzugang/rules.ts",
+      "tested": true
     },
     {
       "file": "src/lib/marktzugang/trackers.ts",
@@ -7502,6 +7551,7 @@
       "src/lib/maintenance/query.ts",
       "src/lib/maintenance/service-counter-server.ts",
       "src/lib/marktzugang/file-facts-server.ts",
+      "src/lib/marktzugang/finding-view.ts",
       "src/lib/marktzugang/page-context.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/marktzugang/recognize-server.ts",
@@ -7609,6 +7659,7 @@
       "imports",
       "kepgeo_command_log",
       "ma_company_profiles",
+      "ma_finding_dismissals",
       "ma_item_marks",
       "ma_registration_events",
       "ma_subcontractors",

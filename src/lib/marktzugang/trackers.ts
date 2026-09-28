@@ -84,7 +84,9 @@ export type RowState =
   | "unconfirmed"
   | "undetermined"
   | "marked"
-  | "historic";
+  | "historic"
+  /** Документ действует, но в нём подтверждённый негатив (долги, записи в Schuldnerverzeichnis) — этап 4. */
+  | "problem";
 export type RowColor = "green" | "yellow" | "red" | "gray" | "none";
 
 /** Чего не хватает, чтобы понять, нужен ли пункт. */
@@ -111,7 +113,15 @@ export type TrackerRow = {
   /** Отметка «не относится» — если `state === "marked"`. */
   mark: EngineMark | null;
   undeterminedReason: UndeterminedReason | null;
+  /** Правило, из-за которого строка «проблема» (R-D1, R-D7). */
+  blockedBy?: string | null;
 };
+
+/**
+ * Документы с блокирующей находкой (этап 4): id → правило и списки, где он не
+ * засчитывается (пустой массив — во всех).
+ */
+export type BlockedDocs = ReadonlyMap<string, { rule: string; lists: readonly string[] }>;
 
 export type TrackerItem = {
   /** Ключ пункта: id строки списка или `<список>:<группа>` у альтернатив. */
@@ -138,6 +148,8 @@ export type TrackerCounts = {
   unconfirmed: number;
   undetermined: number;
   marked: number;
+  /** Красные из-за негатива в документе (этап 4) — отдельно от просроченных. */
+  problem: number;
 };
 
 export type Tracker = {
@@ -260,6 +272,7 @@ const STATE_RANK: Record<RowState, number> = {
   marked: 2,
   historic: 2,
   expired: 3,
+  problem: 3,
   unconfirmed: 4,
   missing: 5,
   undetermined: 6,
@@ -272,6 +285,7 @@ export function rowColor(state: RowState): RowColor {
     case "expiring":
       return "yellow";
     case "expired":
+    case "problem":
       return "red";
     case "marked":
     case "historic":
@@ -287,6 +301,7 @@ function evaluateRow(args: {
   instanceKey: string | null;
   docs: EngineDoc[];
   today: string;
+  blocked?: BlockedDocs;
 }): TrackerRow {
   const { item, type, instanceKey, today } = args;
   const mine = args.docs.filter(
@@ -312,14 +327,18 @@ function evaluateRow(args: {
   }
   const expiresOn = expiryFor(current, type, item);
   const daysLeft = expiresOn ? daysBetween(today, expiresOn) : null;
-  const state: RowState =
+  let state: RowState =
     daysLeft === null ? "ok" : daysLeft < 0 ? "expired" : daysLeft <= item.warn_days ? "expiring" : "ok";
+  // Просроченный остаётся просроченным; действующий с негативом — «проблема».
+  const block = args.blocked?.get(current.id);
+  const blockedHere = block && (block.lists.length === 0 || block.lists.includes(item.list_code));
+  if (blockedHere && state !== "expired") state = "problem";
   const refreshForCheck =
     state !== "expired" &&
     item.max_age_at_check_months != null &&
     current.issued_on != null &&
     addMonthsClamped(current.issued_on, item.max_age_at_check_months) < today;
-  return { ...base, state, doc: current, expiresOn, daysLeft, refreshForCheck };
+  return { ...base, state, doc: current, expiresOn, daysLeft, refreshForCheck, blockedBy: blockedHere ? block.rule : null };
 }
 
 function expectedKeys(type: MaDocType, facts: EngineFacts): string[] {
@@ -379,8 +398,9 @@ export function buildTrackers(input: {
   marks: EngineMark[];
   facts: EngineFacts;
   today: string;
+  blocked?: BlockedDocs;
 }): Tracker[] {
-  const { catalog, docs, marks, facts, today } = input;
+  const { catalog, docs, marks, facts, today, blocked } = input;
   const lists = [...catalog.lists]
     .filter((l) => listApplies(l, facts, today))
     .sort((a, b) => a.sort_order - b.sort_order);
@@ -437,7 +457,7 @@ export function buildTrackers(input: {
         } else {
           // Лучший из альтернатив: действующая лицензия любой из двух закрывает пункт.
           const candidates = group.map((item, idx) =>
-            evaluateRow({ item, type: types[idx], instanceKey: null, docs, today }),
+            evaluateRow({ item, type: types[idx], instanceKey: null, docs, today, blocked }),
           );
           rows = [candidates.reduce((a, b) => (STATE_RANK[b.state] < STATE_RANK[a.state] ? b : a))];
         }
@@ -458,7 +478,7 @@ export function buildTrackers(input: {
             if (mark) {
               return markedRow(head.doc_type, mark, key);
             }
-            const row = evaluateRow({ item: head, type: types[0], instanceKey: key, docs, today });
+            const row = evaluateRow({ item: head, type: types[0], instanceKey: key, docs, today, blocked });
             if (expected.size > 0 && !expected.has(key) && (row.state === "expired" || row.state === "unconfirmed")) {
               return { ...row, state: "historic" as const, refreshForCheck: false };
             }
@@ -487,6 +507,7 @@ export function buildTrackers(input: {
       unconfirmed: 0,
       undetermined: 0,
       marked: 0,
+      problem: 0,
     };
     let refreshForCheck = 0;
     for (const item of items) {
@@ -498,7 +519,9 @@ export function buildTrackers(input: {
         const color = rowColor(row.state);
         if (color === "none") counts.marked++;
         else counts[color]++;
-        if (row.state === "missing" || row.state === "unconfirmed" || row.state === "undetermined") counts[row.state]++;
+        if (row.state === "missing" || row.state === "unconfirmed" || row.state === "undetermined" || row.state === "problem") {
+          counts[row.state]++;
+        }
       }
     }
     return { list, items, counts, refreshForCheck };

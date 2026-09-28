@@ -11,6 +11,8 @@ import { FIXED_BY_KEY } from "@/components/marktzugang/data-gaps";
 import { Disclaimer, Legend, StateBadge } from "@/components/marktzugang/status";
 import { listKindKey, trackerProgress } from "@/components/marktzugang/tracker-card";
 import { MaMarkControl } from "@/components/marktzugang/mark-control";
+import { MaFindingsPanel } from "@/components/marktzugang/findings-panel";
+import { findingItems, liveOpen } from "@/lib/marktzugang/finding-view";
 import { RegistrationExtras, RegistrationPanel } from "@/components/marktzugang/registration-panel";
 import { maPageContext, type GapLinks } from "@/lib/marktzugang/page-context";
 import { instanceLabel, type MaState } from "@/lib/marktzugang/query";
@@ -35,6 +37,20 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
   const tracker = state.trackers.find((tr) => tr.list.code === code);
   if (!tracker) notFound();
   const back = `/marktzugang/lists/${tracker.list.code}`;
+  // Проверки этого списка (этап 4): открытые и отклонённые, без баннера F1 —
+  // он ниже своим текстом.
+  const listFindings = state.findings.filter(
+    (f) => f.scope === "live" && !f.banner && (f.lists.length === 0 || f.lists.includes(tracker.list.code)),
+  );
+  const items = findingItems(locale, state, listFindings, {
+    canEdit,
+    canSeeRestricted: state.rights.canSeeRestricted,
+    inSupport: Boolean(session.isPlatformAdmin && session.observerMode),
+  });
+  const openByDoc = new Map<string, number>();
+  for (const f of liveOpen(state.findings, tracker.list.code)) {
+    if (f.documentId) openByDoc.set(f.documentId, (openByDoc.get(f.documentId) ?? 0) + 1);
+  }
 
   return (
     <div className="space-y-4">
@@ -51,6 +67,8 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
       {tracker.list.code === "PQKEP" && !state.facts.bnetzaFiled && (
         <p className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm">{t(locale, "maPqNeedsBnetza")}</p>
       )}
+      <MaFindingsPanel items={items} title={t(locale, "maChecksTitle")} hint={canEdit ? t(locale, "maChecksHint") : undefined} />
+
       {tracker.refreshForCheck > 0 && (
         <p className="rounded-2xl border border-warning/40 bg-warning/10 p-3 text-sm">
           {tFormat(locale, "maRefreshForCheckLong", { count: tracker.refreshForCheck })}
@@ -78,6 +96,7 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
             back={back}
             isCompanyAdmin={isCompanyAdmin}
             gapLinks={gapLinks}
+            openByDoc={openByDoc}
           />
         ))}
       </section>
@@ -110,6 +129,7 @@ function ItemCard({
   back,
   isCompanyAdmin,
   gapLinks,
+  openByDoc,
 }: {
   item: TrackerItem;
   state: MaState;
@@ -119,6 +139,7 @@ function ItemCard({
   back: string;
   isCompanyAdmin: boolean;
   gapLinks: GapLinks;
+  openByDoc: ReadonlyMap<string, number>;
 }) {
   const names = item.docTypes.map((c) => state.catalog.docTypes.get(c)?.name_de ?? c);
   const title = names.join(` ${t(locale, "maOr")} `);
@@ -146,6 +167,7 @@ function ItemCard({
             showBadge={multi}
             isCompanyAdmin={isCompanyAdmin}
             gapLinks={gapLinks}
+            checks={row.doc ? (openByDoc.get(row.doc.id) ?? 0) : 0}
           />
         ))}
       </ul>
@@ -164,6 +186,7 @@ function RowLine({
   showBadge,
   isCompanyAdmin,
   gapLinks,
+  checks,
 }: {
   item: TrackerItem;
   row: TrackerRow;
@@ -175,6 +198,7 @@ function RowLine({
   showBadge: boolean;
   isCompanyAdmin: boolean;
   gapLinks: GapLinks;
+  checks: number;
 }) {
   const type = state.catalog.docTypes.get(row.docType);
   const inst = type ? instanceLabel(type.instance_kind, row.instanceKey, state.catalog, state.directors) : "";
@@ -197,13 +221,17 @@ function RowLine({
         {showBadge && <StateBadge state={row.state} locale={locale} />}
       </div>
 
-      {(row.state === "ok" || row.state === "expiring" || row.state === "expired") && row.doc && (
+      {(row.state === "ok" || row.state === "expiring" || row.state === "expired" || row.state === "problem") && row.doc && (
         <p className="text-xs text-muted-foreground">
           {row.doc.issued_on ? `${t(locale, "maDocIssuedOn")}: ${formatDate(row.doc.issued_on, null, locale)}` : ""}
           {row.expiresOn ? ` · ${t(locale, "maValidForList")}: ${formatDate(row.expiresOn, null, locale)}` : ""}
           {row.expiresOn === null ? ` · ${t(locale, "maNoExpiry")}` : ""}
           {row.refreshForCheck ? ` · ${t(locale, "maRefreshBadge")}` : ""}
         </p>
+      )}
+      {row.state === "problem" && <p className="text-xs text-danger">{t(locale, "maRowProblemHint")}</p>}
+      {checks > 0 && row.state !== "problem" && (
+        <p className="text-xs text-warning">⚠ {tFormat(locale, "maChecksBadge", { count: checks })}</p>
       )}
       {row.state === "unconfirmed" && <p className="text-xs text-muted-foreground">{t(locale, "maUnconfirmedHint")}</p>}
       {row.state === "historic" && <p className="text-xs text-muted-foreground">{t(locale, "maHistoricHint")}</p>}

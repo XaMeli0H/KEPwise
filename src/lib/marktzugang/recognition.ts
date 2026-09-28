@@ -40,6 +40,11 @@ export type RawRecognizedDoc = {
   contributions_paid?: unknown;
   original_only?: unknown;
   signed?: unknown;
+  payments_late?: unknown;
+  tax_penalties?: unknown;
+  legal_form_text?: unknown;
+  directors?: unknown;
+  unreadable?: unknown;
   confidence?: unknown;
   note?: unknown;
 };
@@ -61,6 +66,16 @@ export type ExtractedFields = {
   contributions_paid?: boolean;
   original_only?: boolean;
   signed?: boolean;
+  /** Steuerbescheinigung: платежи/декларации «überwiegend verspätet» (R-D2). */
+  payments_late?: boolean;
+  /** Steuerbescheinigung: штрафы/производства за 36 месяцев (R-D3). */
+  tax_penalties?: boolean;
+  /** Правовая форма, как напечатана («GmbH») — R-C5. */
+  legal_form_text?: string;
+  /** Geschäftsführer из выписки HRA — R-E10. */
+  directors?: string[];
+  /** ИИ считает скан нечитаемым/обрезанным — R-G1 (до подтверждения). */
+  unreadable?: boolean;
   note?: string;
 };
 
@@ -159,16 +174,29 @@ export function normalizeRecognition(
       contributions_paid: bool(r.contributions_paid),
       original_only: bool(r.original_only),
       signed: bool(r.signed),
+      payments_late: bool(r.payments_late),
+      tax_penalties: bool(r.tax_penalties),
+      legal_form_text: str(r.legal_form_text, 60),
+      directors: Array.isArray(r.directors)
+        ? r.directors.map((x) => str(x, 120)).filter((x): x is string => Boolean(x)).slice(0, 10)
+        : undefined,
+      unreadable: bool(r.unreadable),
       note: str(r.note, 300),
     };
+    if (fields.directors && fields.directors.length === 0) delete fields.directors;
     for (const k of Object.keys(fields) as (keyof ExtractedFields)[]) if (fields[k] === undefined) delete fields[k];
+    const issuedOn = cleanDate(r.issued_on, opts.today, "issued");
+    let validUntil = cleanDate(r.valid_until, opts.today, "until");
+    // «Действует до» раньше выдачи — модель взяла другую дату (Erstpräqualifikation
+    // у PQ-KEP-Bescheinigung на пакете BRO): такой срок не берём.
+    if (validUntil && issuedOn && validUntil < issuedOn) validUntil = null;
     docs.push({
       docType: code,
       pageFrom: from,
       pageTo: to,
       issuerName: str(r.issuer_name, 200) ?? "",
-      issuedOn: cleanDate(r.issued_on, opts.today, "issued"),
-      validUntil: cleanDate(r.valid_until, opts.today, "until"),
+      issuedOn,
+      validUntil,
       gemeinde: str(r.gemeinde, 120) ?? null,
       confidence: Math.round(conf * 100) / 100,
       fields,
@@ -376,15 +404,16 @@ Rules:
 - UBB_BG_QUAL = qualified Unbedenklichkeitsbescheinigung of the Berufsgenossenschaft WITH Lohnsummen / Gefahrtarifstellen (usually "qualifizierte"); UBB_BG_SIMPLE = without them.
 - STEUER_FA = Bescheinigung in Steuersachen from a Finanzamt for the company; STEUER_GEMEINDE = from a Gemeinde / Stadtkasse / Steueramt of a municipality (report gemeinde); STEUER_FA_VERTRETER = issued for a person (legal representative).
 - UB_KK = Unbedenklichkeitsbescheinigung of a Krankenkasse or the Minijob-Zentrale: report insurer_name exactly as printed (with region, e.g. "AOK Nordost"), employee_count (number of insured employees if printed), betriebsnummer, contributions_paid (true if contributions are confirmed as paid on time).
-- Dates as YYYY-MM-DD. issued_on = date of issue (Ausstellungsdatum / Datum). valid_until = only an explicitly printed validity end ("gültig bis", "Gültigkeit bis"). Never compute dates.
-- addressee_name / addressee_address = the company the document is issued to, exactly as printed.
+- Dates as YYYY-MM-DD. issued_on = date of issue (Ausstellungsdatum / Datum). valid_until = only an explicitly printed validity end ("gültig bis", "Gültigkeit bis"); a date of first prequalification (Erstpräqualifikation), registration or founding is NOT valid_until. Never compute dates.
+- addressee_name / addressee_address = the company the document is ABOUT (whose taxes, contributions, registration it certifies), exactly as printed — NOT a tax adviser, "z. Hd." or c/o postal recipient. legal_form_text = its legal form as printed (GmbH, UG, KG, e.K., …).
 - register_number = HRB/HRA number; reference_number = PQ-KEP Reg-Nr, IHK Ident-Nr, BNetzA Stammnummer / Registrierungsnummer, licence number.
-- Steuerbescheinigung: tax_types = which of USt, LSt, GewSt, ESt, KSt are covered; has_arrears = true if tax arrears (Rückstände) are stated; original_only = true if it says it is only valid in the original.
+- Steuerbescheinigung: tax_types = which of USt, LSt, GewSt, ESt, KSt are covered; has_arrears = true if tax arrears (Rückstände) are stated, false if it says there are none; payments_late = true if payments or returns are stated as predominantly late ("überwiegend verspätet"), false if punctual; tax_penalties = true if tax penalty / criminal tax proceedings in the last 36 months are stated, false if denied; original_only = true if it says it is only valid in the original. Omit a boolean when the document does not say it.
+- HRA (Handelsregisterauszug): directors = names of all Geschäftsführer / persons with power of representation.
 - Gewerbezentralregister / Schuldnerverzeichnis: has_entries = true if there are entries, false for "keine Eintragung".
 - UBB_BG_QUAL: lohnsumme_eur if printed.
 - [RESTRICTED] types (criminal-proceedings declaration, Führungszeugnis, documents about a person): report ONLY type, pages, issued_on, person_name and signed — never their content.
 - NEVER extract IBAN, bank account or payment details.
-- confidence = 0..1 how sure you are about type and page range. If the page is unreadable (blurred, cut off), use ${UNKNOWN_TYPE} with low confidence and say so in note.
+- confidence = 0..1 how sure you are about type and page range. unreadable = true if the scan is blurred, cut off or too dark to read reliably (still report the best-guess type).
 - Always call report_documents. No prose.`;
 }
 
@@ -421,6 +450,11 @@ export function recognitionTool(typeCodes: readonly string[]) {
               has_arrears: { type: "boolean" },
               has_entries: { type: "boolean" },
               contributions_paid: { type: "boolean" },
+              payments_late: { type: "boolean" },
+              tax_penalties: { type: "boolean" },
+              legal_form_text: { type: "string" },
+              directors: { type: "array", items: { type: "string" } },
+              unreadable: { type: "boolean" },
               original_only: { type: "boolean" },
               signed: { type: "boolean" },
               confidence: { type: "number" },

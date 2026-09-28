@@ -236,3 +236,14 @@ describe("joinChunkSeam — стык кусков большого пакета"
     expect(joinChunkSeam([], [doc("GZR", 1, 2)])).toHaveLength(1);
   });
 });
+
+describe("normalizeRecognition — срок раньше выдачи", () => {
+  it("«действует до» раньше даты выдачи отбрасывается", () => {
+    const [d] = normalizeRecognition(
+      { documents: [{ doc_type: "PQ_CERT", page_from: 1, page_to: 1, issued_on: "2025-10-23", valid_until: "2021-10-27", confidence: 0.95 }] },
+      { pageCount: 1, typeCodes: new Set(["PQ_CERT"]), today: "2026-09-29" },
+    );
+    expect(d.issuedOn).toBe("2025-10-23");
+    expect(d.validUntil).toBeNull();
+  });
+});

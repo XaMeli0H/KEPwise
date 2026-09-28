@@ -21,6 +21,20 @@ import type {
   MaUploadBatch,
 } from "@/types/database";
 import { currentInsurer, deriveFacts, type FleetRow, type HeadcountRow } from "./facts";
+import type { ExtractedFields } from "./recognition";
+import {
+  blockedDocs,
+  dismissalFor,
+  e2HeadcountDate,
+  evaluateRules,
+  sortFindings,
+  type Dismissal,
+  type Finding,
+  type KeyDataEvent,
+  type RuleConfig,
+  type RuleDoc,
+  type RuleSubcontractor,
+} from "./rules";
 import {
   buildTrackers,
   registrationView,
@@ -34,6 +48,8 @@ import {
 
 export type MaCatalog = EngineCatalog & {
   insurers: ReadonlyMap<string, HealthInsurer>;
+  /** Настройка правил проверки (`ma_rules`, этап 4). */
+  rules: ReadonlyMap<string, RuleConfig>;
   /** Общий срок временного разрешения BNetzA — параметр правила R-F7. */
   provisionalUntil: string;
 };
@@ -46,16 +62,18 @@ export const getMaCatalog = cache(async (): Promise<MaCatalog> => {
     supabase.from("ma_lists").select("*").order("sort_order"),
     supabase.from("ma_list_items").select("*").order("list_code").order("sort_order"),
     supabase.from("health_insurers").select("*").order("name"),
-    supabase.from("ma_rules").select("params").eq("code", "R-F7").maybeSingle(),
+    supabase.from("ma_rules").select("code, enabled, severity, lists, params, blocking, dismiss_by"),
   ]);
-  for (const r of [types, lists, items, insurers]) if (r.error) throw new Error(r.error.message);
-  const params = (rule.data?.params ?? {}) as { provisional_until?: string };
+  for (const r of [types, lists, items, insurers, rule]) if (r.error) throw new Error(r.error.message);
+  const rules = new Map(((rule.data ?? []) as RuleConfig[]).map((r) => [r.code, r]));
+  const params = (rules.get("R-F7")?.params ?? {}) as { provisional_until?: string };
   return {
     docTypes: new Map(((types.data ?? []) as MaDocType[]).map((t) => [t.code, t])),
     lists: (lists.data ?? []) as MaList[],
     items: (items.data ?? []) as MaListItem[],
     insurers: new Map(((insurers.data ?? []) as HealthInsurer[]).map((h) => [h.code, h])),
     provisionalUntil: params.provisional_until ?? BNETZA_PROVISIONAL_UNTIL,
+    rules,
   };
 });
 
@@ -116,9 +134,13 @@ export type MaState = {
   facts: EngineFacts;
   trackers: Tracker[];
   registration: RegistrationView;
+  /** Находки правил (этап 4) с действующим отклонением, если есть. */
+  findings: MaFindingView[];
   /** «Сегодня» в поясе фирмы — на него посчитаны трекеры. */
   today: string;
 };
+
+export type MaFindingView = Finding & { dismissal: Dismissal | null };
 
 /**
  * Полное состояние Marktzugang компании на сегодня. Независимые запросы —
@@ -126,9 +148,9 @@ export type MaState = {
  * видно строкой (П8), подтягиваются сервером служебным ключом ТОЛЬКО как
  * «есть / даты» — иначе трекер у кадровика врал бы «не загружено».
  */
-export const getMaState = cache(async (companyId: string, today: string): Promise<MaState> => {
+export const getMaState = cache(async (companyId: string, today: string, full = false): Promise<MaState> => {
   const supabase = await createClient();
-  const [rights, catalog, profile, docs, marks, directors, batches, events, headcount, fleet, gaps] = await Promise.all([
+  const [rights, catalog, profile, docs, marks, directors, batches, events, headcount, fleet, gaps, dismissals, keyEvents, subs] = await Promise.all([
     getMaRights(companyId),
     getMaCatalog(),
     supabase.from("ma_company_profiles").select("*").eq("organization_id", companyId).maybeSingle(),
@@ -163,9 +185,30 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
     supabase.rpc("ma_headcount", { p_company: companyId, p_on: today }),
     supabase.rpc("ma_fleet", { p_company: companyId, p_on: today }),
     supabase.rpc("ma_data_gaps", { p_company: companyId }),
+    // Растущие таблицы — целиком (урок 11.09: PostgREST молча режет на 1000).
+    readAll<Dismissal>((from, to) =>
+      supabase
+        .from("ma_finding_dismissals")
+        .select("id, rule_code, document_id, instance_key, params_hash, reason, dismissed_at, revoked_at")
+        .eq("organization_id", companyId)
+        .is("revoked_at", null)
+        .order("dismissed_at", { ascending: false })
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: Dismissal[] | null; error: { message: string } | null }>,
+    ),
+    readAll<KeyDataEvent>((from, to) =>
+      supabase
+        .from("ma_key_data_events")
+        .select("id, field, old_value, new_value, changed_at")
+        .eq("organization_id", companyId)
+        .order("changed_at", { ascending: false })
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: KeyDataEvent[] | null; error: { message: string } | null }>,
+    ),
+    supabase.from("ma_subcontractors").select("id, name, pq_reg_nr, archived_at").eq("organization_id", companyId).limit(500),
   ]);
   if (docs.error) throw new Error(docs.error.message);
-  for (const r of [profile, marks, directors, batches, events, headcount, fleet, gaps]) {
+  for (const r of [profile, marks, directors, batches, events, headcount, fleet, gaps, dismissals, keyEvents, subs]) {
     if (r.error) throw new Error(r.error.message);
   }
 
@@ -188,15 +231,27 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
     today,
   });
   const markRows = (marks.data ?? []) as MaItemMark[];
+  const dismissalRows = (dismissals.data ?? []) as Dismissal[];
+  // Справка слитой кассы засчитывается преемнику: старые справки действуют
+  // (208), а ждут их уже от него (IKK BB → IKK gesund plus с 01.10.2026).
+  const ruleDocs: RuleDoc[] = documents.map((d) => {
+    const e = toEngineDoc(d);
+    return {
+      ...e,
+      instance_key:
+        e.instance_key && catalog.docTypes.get(e.doc_type)?.instance_kind === "insurer"
+          ? currentInsurer(e.instance_key, catalog.insurers, today)
+          : e.instance_key,
+      extracted: d.hiddenRestricted ? null : ((d.extracted ?? null) as ExtractedFields | null),
+      hidden: Boolean(d.hiddenRestricted),
+    };
+  });
+  // Долги в справке — строка красная «проблема», а не зелёная (этап 4, Р5).
+  const blocked = blockedDocs(ruleDocs, catalog.rules, dismissalRows);
   const trackers = buildTrackers({
     catalog,
-    // Справка слитой кассы засчитывается преемнику: старые справки действуют
-    // (208), а ждут их уже от него (IKK BB → IKK gesund plus с 01.10.2026).
-    docs: documents.map(toEngineDoc).map((d) =>
-      d.instance_key && catalog.docTypes.get(d.doc_type)?.instance_kind === "insurer"
-        ? { ...d, instance_key: currentInsurer(d.instance_key, catalog.insurers, today) }
-        : d,
-    ),
+    blocked,
+    docs: ruleDocs,
     marks: markRows.map((m) => ({
       id: m.id,
       list_code: m.list_code,
@@ -208,7 +263,46 @@ export const getMaState = cache(async (companyId: string, today: string): Promis
     today,
   });
 
+  // Численность на дату справок касс (E2/E9) — только на страницах модуля:
+  // колокольчик и ассистент этот запрос не платят (прогулка этапа 4, п. 18).
+  let headcountAt: { date: string; rows: HeadcountRow[] } | null = null;
+  const e2Date = full ? e2HeadcountDate(trackers, ruleDocs) : null;
+  if (e2Date) {
+    const { data, error } = await supabase.rpc("ma_headcount", { p_company: companyId, p_on: e2Date });
+    // Кассы людей — тем же преемником, что и справки: иначе после слияния
+    // (IKK BB → IKK gesund plus) E9 сравнивал бы разные коды (QA этапа 4, п. 1).
+    if (!error) {
+      headcountAt = {
+        date: e2Date,
+        rows: ((data ?? []) as HeadcountRow[]).map((r) =>
+          r.insurer_code ? { ...r, insurer_code: currentInsurer(r.insurer_code, catalog.insurers, today) } : r,
+        ),
+      };
+    }
+  }
+  const findings = evaluateRules({
+    rules: catalog.rules,
+    docs: ruleDocs,
+    trackers,
+    facts,
+    profile: profileRow
+      ? {
+          ...profileRow,
+          legal_name: profileRow.legal_name ?? "",
+          extra_betriebsnummern: profileRow.extra_betriebsnummern ?? [],
+          branches: profileRow.branches ?? [],
+        }
+      : null,
+    keyEvents: (keyEvents.data ?? []) as KeyDataEvent[],
+    directors: directorRows,
+    subcontractors: (subs.data ?? []) as RuleSubcontractor[],
+    gaps: (gaps.data ?? []) as { gap: string; n: number }[],
+    headcountAt,
+    today,
+  }).map((f) => ({ ...f, dismissal: dismissalFor(f, dismissalRows) }));
+
   return {
+    findings: sortFindings(findings),
     rights,
     catalog,
     profile: profileRow,

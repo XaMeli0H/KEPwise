@@ -12,6 +12,10 @@ import { COLOR_BADGE, Disclaimer, StateBadge } from "@/components/marktzugang/st
 import { MaDocumentForm } from "@/components/marktzugang/document-form";
 import { MaDocActions } from "@/components/marktzugang/doc-actions";
 import { MaRestrictedOpen } from "@/components/marktzugang/restricted-open";
+import { MaFindingsPanel } from "@/components/marktzugang/findings-panel";
+import { MaFactsEditor, type FactField } from "@/components/marktzugang/facts-editor";
+import { findingItems } from "@/lib/marktzugang/finding-view";
+import { factFieldsFor } from "@/lib/marktzugang/rules";
 import { documentFormOptions, maPageContext } from "@/lib/marktzugang/page-context";
 import { instanceLabel, signMaFiles } from "@/lib/marktzugang/query";
 import { listShortName, usageByDoc } from "@/lib/marktzugang/trackers";
@@ -42,6 +46,21 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
   const unconfirmed = doc.status === "needs_confirmation";
   const own = doc.created_by === userId;
   const options = documentFormOptions(state);
+  const docFindings = findingItems(
+    locale,
+    state,
+    state.findings.filter((f) => f.documentId === doc.id),
+    { canEdit, canSeeRestricted: state.rights.canSeeRestricted, inSupport: Boolean(session.isPlatformAdmin && session.observerMode) },
+  );
+  const ex = (doc.extracted ?? {}) as Record<string, unknown>;
+  const factFields: FactField[] = doc.restricted
+    ? []
+    : factFieldsFor(doc.doc_type).map((key) => ({
+        key,
+        label: t(locale, FACT_LABEL[key] ?? key),
+        kind: key === "employee_count" ? "number" : key === "addressee_name" || key === "register_number" || key === "betriebsnummer" ? "text" : "bool",
+        value: (ex[key] as string | number | boolean | undefined) ?? null,
+      }));
   const initial = {
     doc_type: doc.doc_type,
     instance_key: doc.instance_key ?? "",
@@ -110,6 +129,19 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
         </div>
       </section>
 
+      <MaFindingsPanel
+        items={docFindings}
+        title={t(locale, "maDocChecksTitle")}
+        hint={
+          unconfirmed
+            ? t(locale, "maDocChecksPending")
+            : docFindings.length > 0 && state.findings.every((f) => f.documentId !== doc.id || f.scope === "doc")
+              ? t(locale, "maDocChecksInactive")
+              : undefined
+        }
+        showDocLink={false}
+      />
+
       {extracted.length > 0 && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           <p className="text-sm font-semibold">{t(locale, "maRecognizedTitle")}</p>
@@ -124,6 +156,8 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
           <p className="text-[11px] text-muted-foreground">{t(locale, "maRecognizedHint")}</p>
         </section>
       )}
+
+      {canEdit && !(session.isPlatformAdmin && session.observerMode) && factFields.length > 0 && <MaFactsEditor id={doc.id} fields={factFields} />}
 
       {splitDoc && batch && (
         <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
@@ -280,9 +314,16 @@ const EXTRACTED_LABELS: [string, string][] = [
   ["contributions_paid", "maExContributionsPaid"],
   ["original_only", "maExOriginalOnly"],
   ["signed", "maExSigned"],
+  ["payments_late", "maExPaymentsLate"],
+  ["tax_penalties", "maExTaxPenalties"],
+  ["legal_form_text", "maExLegalForm"],
+  ["directors", "maExDirectors"],
+  ["unreadable", "maExUnreadable"],
   ["gemeinde", "maInstanceGemeinde"],
   ["note", "note"],
 ];
+
+const FACT_LABEL: Record<string, string> = Object.fromEntries(EXTRACTED_LABELS);
 
 /** Распознанные ИИ поля — для сверки глазами (этап 4 сверит сам). */
 function extractedRows(ex: Record<string, unknown> | null, locale: Parameters<typeof t>[0]): [string, string][] {

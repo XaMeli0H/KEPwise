@@ -117,6 +117,9 @@ create table public.ma_finding_dismissals (
   instance_key text,
   params_hash text not null default '',        -- изменились параметры → отклонение не действует
   params jsonb not null default '{}'::jsonb,
+  -- Снимок «документ закрытый» на момент отклонения: RLS отклонений не должна
+  -- зависеть от живой строки документа, которую читатель и не видит (этап 4).
+  document_restricted boolean not null default false,
   reason text not null check (length(btrim(reason)) between 3 and 500),
   dismissed_by uuid references auth.users (id) on delete set null,
   dismissed_at timestamptz not null default now(),
@@ -200,7 +203,9 @@ alter table public.ma_documents
   add constraint ma_documents_ok_has_issue check (status <> 'ok' or issued_on is not null or valid_until is not null);
 
 alter table public.ma_finding_dismissals
-  add constraint ma_finding_dismissals_document_fk foreign key (document_id) references public.ma_documents (id) on delete cascade;
+  -- set null, не cascade: удалил документ — отклонение (кто и почему снял
+  -- находку) остаётся в журнале (прогулка этапа 4, п. 15).
+  add constraint ma_finding_dismissals_document_fk foreign key (document_id) references public.ma_documents (id) on delete set null;
 
 alter table public.ma_company_profiles
   add column legal_form_code text check (legal_form_code in
@@ -429,6 +434,7 @@ select p.organization_id, p.bnetza_status,
 -- Правовая форма: закрытый набор (П15); не узнанное — пусто и в «не хватает данных».
 update public.ma_company_profiles set legal_form_code = case
     when legal_form ~* 'gmbh\s*&\s*co\.?\s*kg' then 'gmbh_co_kg'
+    when legal_form ~* '(ug|haftungsbeschr).*&\s*co' then 'gmbh_co_kg'
     when legal_form ~* '^\s*ug\b|haftungsbeschr' then 'ug'
     when legal_form ~* '^\s*gmbh\s*$' then 'gmbh'
     when legal_form ~* '^\s*ag\s*$' then 'ag'
@@ -529,21 +535,66 @@ revoke all on function public.ma_item_marks_guard() from public, anon, authentic
 create trigger ma_item_marks_guard before insert or update on public.ma_item_marks
   for each row execute function public.ma_item_marks_guard();
 
--- Отклонённое предупреждение: то же правило; документ — только своей компании.
+-- Документ отклонения: компания и закрытость — определителем. Под RLS
+-- вызывающего закрытая строка не видна, и проверка «закрытый ли» молча
+-- давала бы «нет» (migration-guard этапа 4, п. 1, 3). Только для документов
+-- компаний, которые вызывающий читает.
+create or replace function public.ma_document_meta(p_id uuid, out org uuid, out restricted boolean)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select d.organization_id, d.restricted
+    from public.ma_documents d
+   where d.id = p_id and d.organization_id in (select public.ma_read_company_ids());
+$$;
+revoke all on function public.ma_document_meta(uuid) from public, anon;
+grant execute on function public.ma_document_meta(uuid) to authenticated;
+
+-- Отклонённое предупреждение (этап 4): документ — своей компании; правило
+-- решает, кто может (`ma_rules.dismiss_by`, второй слой); по закрытому
+-- документу — только тот, кому закрытое открыто.
 create or replace function public.ma_finding_dismissals_guard()
 returns trigger language plpgsql set search_path = public, pg_temp as $$
+declare
+  who text;
+  doc_org uuid;
+  doc_restricted boolean;
+  client boolean := current_user in ('authenticated', 'anon');
 begin
-  if new.document_id is not null and not exists (
-       select 1 from public.ma_documents d where d.id = new.document_id and d.organization_id = new.organization_id) then
-    raise exception 'ma_document_other_company' using errcode = '23503';
-  end if;
-  if current_user not in ('authenticated', 'anon') then return new; end if;
   if tg_op = 'INSERT' then
+    if new.document_id is not null then
+      if client then
+        select m.org, m.restricted into doc_org, doc_restricted from public.ma_document_meta(new.document_id) m;
+      else
+        select d.organization_id, d.restricted into doc_org, doc_restricted from public.ma_documents d where d.id = new.document_id;
+      end if;
+      if doc_org is distinct from new.organization_id then
+        raise exception 'ma_document_other_company' using errcode = '23503';
+      end if;
+      new.document_restricted := coalesce(doc_restricted, false);
+    else
+      new.document_restricted := false;
+    end if;
+  end if;
+  if not client then return new; end if;
+  if tg_op = 'INSERT' then
+    select r.dismiss_by into who from public.ma_rules r where r.code = new.rule_code;
+    if who is null or who = 'none' then
+      raise exception 'ma_dismiss_not_allowed' using errcode = '42501';
+    end if;
+    if (who = 'admin' or new.document_restricted)
+       and new.organization_id not in (select public.ma_restricted_company_ids()) then
+      raise exception 'ma_dismiss_admin_only' using errcode = '42501';
+    end if;
     new.dismissed_by := public.verified_uid(); new.dismissed_at := now();
     new.revoked_at := null; new.revoked_by := null;
   else
     if old.revoked_at is not null then
       raise exception 'ma_dismissal_already_revoked' using errcode = '42501';
+    end if;
+    -- Вернуть решение админа может только тот, кто может его принять (QA этапа 4).
+    select r.dismiss_by into who from public.ma_rules r where r.code = old.rule_code;
+    if (who = 'admin' or old.document_restricted)
+       and old.organization_id not in (select public.ma_restricted_company_ids()) then
+      raise exception 'ma_dismiss_admin_only' using errcode = '42501';
     end if;
     if new.revoked_at is not null then
       new.revoked_at := now(); new.revoked_by := public.verified_uid();
@@ -554,6 +605,19 @@ end $$;
 revoke all on function public.ma_finding_dismissals_guard() from public, anon, authenticated;
 create trigger ma_finding_dismissals_guard before insert or update on public.ma_finding_dismissals
   for each row execute function public.ma_finding_dismissals_guard();
+
+-- Документ удалён — его отклонения снимаются: строка остаётся в журнале, но
+-- ничего не отклоняет и не совпадёт с находкой уровня компании (п. 2).
+create or replace function public.ma_documents_revoke_dismissals()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  update public.ma_finding_dismissals set revoked_at = now()
+   where document_id = old.id and revoked_at is null;
+  return old;
+end $$;
+revoke all on function public.ma_documents_revoke_dismissals() from public, anon, authenticated;
+create trigger ma_documents_revoke_dismissals before delete on public.ma_documents
+  for each row execute function public.ma_documents_revoke_dismissals();
 
 -- Журнал регистрации: автор и момент записи — от базы (хранится 10 лет).
 create or replace function public.ma_registration_events_stamp()
@@ -647,7 +711,8 @@ create policy "ma marks update" on public.ma_item_marks for update to authentica
 
 alter table public.ma_finding_dismissals enable row level security;
 create policy "ma dismissals select" on public.ma_finding_dismissals for select to authenticated
-  using (organization_id in (select public.ma_read_company_ids()));
+  using (organization_id in (select public.ma_read_company_ids())
+         and (not document_restricted or organization_id in (select public.ma_restricted_company_ids())));
 create policy "ma dismissals insert" on public.ma_finding_dismissals for insert to authenticated
   with check (organization_id in (select public.ma_edit_company_ids()));
 create policy "ma dismissals update" on public.ma_finding_dismissals for update to authenticated
@@ -694,6 +759,14 @@ begin
   if current_user not in ('authenticated', 'anon') then
     return new;
   end if;
+  if tg_op = 'UPDATE' then
+    -- Выброшенный пакет не возвращается; момент ставит база.
+    if old.discarded_at is not null then
+      raise exception 'ma_batch_discarded' using errcode = '42501';
+    end if;
+    if new.discarded_at is not null then new.discarded_at := now(); end if;
+    return new;
+  end if;
   new.status := 'done';
   new.result := '{}'::jsonb;
   new.created_by := public.verified_uid();
@@ -703,10 +776,16 @@ begin
              or new.file_path like new.organization_id::text || '/pq-restricted/%') then
     raise exception 'ma_restricted_path' using errcode = '42501';
   end if;
+  -- Закрытая папка — только тому, кому закрытое открыто: иначе пакет сослался
+  -- бы на чужой закрытый файл (migration-guard этапа 4, п. 4).
+  if new.file_path like new.organization_id::text || '/pq-restricted/%'
+     and new.organization_id not in (select public.ma_restricted_company_ids()) then
+    raise exception 'ma_restricted_path' using errcode = '42501';
+  end if;
   return new;
 end $$;
 revoke all on function public.ma_upload_batches_guard() from public, anon, authenticated;
-create trigger ma_upload_batches_guard before insert on public.ma_upload_batches
+create trigger ma_upload_batches_guard before insert or update on public.ma_upload_batches
   for each row execute function public.ma_upload_batches_guard();
 
 -- История решений: править можно только отметку снятия/отзыва; удалять — нельзя.
@@ -862,6 +941,89 @@ grant select on ai.marktzugang to ai_reader;
 -- Функцию внутри витрины исполняет вызывающий (ai_reader) — ему нужен EXECUTE.
 grant execute on function public.ma_company_of(uuid) to ai_reader;
 
+
+-- ═══ 9. Этап 4 — правила проверки (прогулка 29.09, спек § 11.8) ═══════════════
+
+-- Имя фирмы по реестру — эталон для сверки адресата (C1/A5). Название
+-- организации в KEPwise часто рабочее («GLS Pilot»): сверять с ним — шум на
+-- каждом документе (п. 1). Пусто — правила имени молчат, в «не хватает данных».
+-- Дополнительные Betriebsnummer — у площадок бывают свои (п. 5).
+alter table public.ma_company_profiles
+  add column legal_name text not null default '' check (length(legal_name) <= 200),
+  add column extra_betriebsnummern text[] not null default '{}'
+    check (array_position(extra_betriebsnummern, null) is null and cardinality(extra_betriebsnummern) <= 20
+           and array_to_string(extra_betriebsnummern, ',') ~ '^([0-9]{8}(,[0-9]{8})*)?$');
+
+-- Журнал ключевых данных фирмы (п. 3, 4): F5 «сообщи об изменении» и сверка
+-- документов со значением, действовавшим на дату выдачи. Пишет только триггер;
+-- первое заполнение (пусто → значение) изменением не считается.
+create table public.ma_key_data_events (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  field text not null check (field in ('legal_name', 'address', 'hr_number', 'legal_form_code', 'betriebsnummer')),
+  old_value text not null,
+  new_value text not null,
+  changed_by uuid references auth.users (id) on delete set null,
+  changed_at timestamptz not null default now()
+);
+create index ma_key_data_events_org_idx on public.ma_key_data_events (organization_id, changed_at desc);
+alter table public.ma_key_data_events enable row level security;
+create policy "ma key data events select" on public.ma_key_data_events for select to authenticated
+  using (organization_id in (select public.ma_read_company_ids()));
+revoke all on public.ma_key_data_events from anon;
+revoke insert, update, delete, truncate on public.ma_key_data_events from authenticated;
+create trigger zzz_org_change_guard before update on public.ma_key_data_events
+  for each row when (old.organization_id is distinct from new.organization_id) execute function public.guard_org_change();
+
+create or replace function public.ma_key_data_note(p_org uuid, p_field text, p_old text, p_new text)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  -- Пробелы по краям — не изменение. Первое заполнение (пусто → значение)
+  -- тоже пишется: правка опечатки в первые сутки склеивается с ним в одно
+  -- «пусто → верное», а не в ложное «изменение» (правила, consolidateKeyEvents).
+  if btrim(coalesce(p_old, '')) = btrim(coalesce(p_new, '')) then return; end if;
+  insert into public.ma_key_data_events (organization_id, field, old_value, new_value, changed_by)
+  values (p_org, p_field, btrim(coalesce(p_old, '')), btrim(coalesce(p_new, '')), public.verified_uid());
+end $$;
+revoke all on function public.ma_key_data_note(uuid, text, text, text) from public, anon, authenticated;
+
+create or replace function public.ma_profile_key_data_log()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  perform public.ma_key_data_note(new.organization_id, 'legal_name', old.legal_name, new.legal_name);
+  perform public.ma_key_data_note(new.organization_id, 'address',
+    concat_ws(' ', btrim(old.street), btrim(old.postal_code), btrim(old.city)),
+    concat_ws(' ', btrim(new.street), btrim(new.postal_code), btrim(new.city)));
+  perform public.ma_key_data_note(new.organization_id, 'hr_number', old.hr_number, new.hr_number);
+  perform public.ma_key_data_note(new.organization_id, 'legal_form_code', old.legal_form_code, new.legal_form_code);
+  perform public.ma_key_data_note(new.organization_id, 'betriebsnummer', old.betriebsnummer, new.betriebsnummer);
+  return new;
+end $$;
+revoke all on function public.ma_profile_key_data_log() from public, anon, authenticated;
+create trigger ma_profile_key_data_log
+  after update of legal_name, street, postal_code, city, hr_number, legal_form_code, betriebsnummer
+  on public.ma_company_profiles
+  for each row execute function public.ma_profile_key_data_log();
+
+-- Правило: блокирует ли (строка трекера красная) и кто отклоняет (п. 2).
+-- editor — любой с правом записи; admin — админ головной без сеанса поддержки;
+-- none — не отклоняется (баннеры).
+alter table public.ma_rules
+  add column blocking boolean not null default false,
+  add column dismiss_by text not null default 'editor' check (dismiss_by in ('editor', 'admin', 'none'));
+-- Красный — только подтверждённый негатив в самом документе (Р5): долги и
+-- Schuldnerverzeichnis. A5 и G1 не блокируют (п. 12, 13).
+update public.ma_rules set blocking = true, dismiss_by = 'admin' where code in ('R-D1', 'R-D7');
+update public.ma_rules set dismiss_by = 'admin' where code in ('R-A5', 'R-C3');
+update public.ma_rules set dismiss_by = 'none' where code in ('R-F1', 'R-F3', 'R-F7', 'R-E14');
+-- A3 дублировал серый пункт Gemeinde трекера (п. 14) — выключено.
+update public.ma_rules set enabled = false, note = note || ' — выключено: закрывает пункт трекера (этап 4, п. 14)' where code = 'R-A3';
+-- E2: допуск и окно согласованного набора справок (п. 8).
+update public.ma_rules set params = '{"tolerance": 2, "window_days": 21}'::jsonb where code = 'R-E2';
+-- F5 висит до «Сообщил»; окно — год от внесения изменения (QA этапа 4).
+update public.ma_rules set params = '{"days": 365, "pq_workdays": 10}'::jsonb, severity = 'warning' where code = 'R-F5';
+
+
 commit;
 
 -- Проверка (после применения):
@@ -877,6 +1039,18 @@ commit;
 --   (select count(*) from pg_policies where policyname in
 --     ('marktzugang reads company files','marktzugang uploads company files')) as storage_policies;
 -- Ожидается: 6 | 0 | 0 | N | N | 2.
+-- Этапы 3–4:
+-- select
+--   (select relrowsecurity from pg_class where oid = 'public.ma_key_data_events'::regclass) as events_rls,
+--   (select prosecdef from pg_proc where proname = 'ma_profile_key_data_log') as key_log_definer,
+--   (select count(*) from public.ma_rules where blocking) as blocking_rules,
+--   (select count(*) from information_schema.columns where table_name = 'ma_company_profiles'
+--     and column_name in ('legal_name', 'extra_betriebsnummern')) as profile_cols,
+--   (select confdeltype from pg_constraint where conname = 'ma_finding_dismissals_document_fk') as dismissal_fk,
+--   (select count(*) from pg_trigger where tgname in ('ma_upload_batches_guard', 'ma_documents_revoke_dismissals')) as new_triggers,
+--   has_column_privilege('authenticated', 'public.ma_upload_batches', 'file_path', 'UPDATE') as batch_path_writable,
+--   has_table_privilege('authenticated', 'public.ma_key_data_events', 'INSERT') as events_insertable;
+-- Ожидается: t | t | 2 | 2 | n | 2 | f | f.
 
 -- ── Предпроверка (выполнить на проде ДО 209 и показать владельцу) ─────────────
 -- select o.id, o.parent_id, p.bnetza_status, p.bnetza_stammnummer, p.bnetza_provisional_until, p.updated_at

@@ -14,7 +14,7 @@ import { MaDirectorsEditor } from "@/components/marktzugang/directors-editor";
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { hasClient } from "@/lib/marktzugang/trackers";
 import { saveMaProfile } from "@/lib/actions/marktzugang";
-import { messagesFor, t } from "@/lib/i18n/messages";
+import { messagesFor, t, tFormat } from "@/lib/i18n/messages";
 import { errorCode, translateActionError } from "@/lib/i18n/action-errors";
 import type { MaLegalForm } from "@/types/database";
 
@@ -65,6 +65,11 @@ async function save(formData: FormData) {
     pq_reg_nr: s("pq_reg_nr"),
     pq_next_check_on: s("pq_next_check_on") || null,
     has_employees: s("has_employees"),
+    legal_name: s("legal_name"),
+    extra_betriebsnummern: s("extra_betriebsnummern")
+      .split(/[,;\s]+/)
+      .map((v) => v.trim())
+      .filter(Boolean),
   });
   } catch (e) {
     failed = errorCode(e) ?? "error";
@@ -93,6 +98,15 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
   const clients = (p?.clients ?? []).map((c) => c.toUpperCase());
   // Прежний текст «GLS Germany» — это тот же заказчик: галочка стоит, в «другие» не идёт.
   const otherClients = clients.filter((c) => !clientCodes.some((code) => hasClient([c], code)));
+  // Имя по реестру пусто — подсказка из распознанной PQ-KEP-Bescheinigung,
+  // выписки HRA или IHK (этап 4, п. 1): в поле, примется по «Сохранить».
+  const suggestion = p?.legal_name
+    ? null
+    : (state.documents
+        .filter((d) => d.status === "ok" && ["PQ_CERT", "HRA", "IHK"].includes(d.doc_type))
+        .sort((a, b) => (b.issued_on ?? "").localeCompare(a.issued_on ?? ""))
+        .map((d) => String((d.extracted as { addressee_name?: unknown } | null)?.addressee_name ?? "").trim())
+        .find(Boolean) ?? null);
 
   return (
     <FocusScreen title={t(locale, "maProfileTitle")} subtitle={session.company?.name}>
@@ -105,6 +119,13 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
       <form action={save} className="rounded-2xl bg-card p-4 shadow-sm">
         <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
           <p className="text-xs text-muted-foreground">{t(locale, "maProfileHint")}</p>
+          <div>
+            {/* Подсказка — текстом, не значением: иначе любое «Сохранить» молча записало бы её (QA этапа 4). */}
+            <Field id="legal_name" label={t(locale, "maProfileLegalName")} value={p?.legal_name ?? ""} placeholder={suggestion ?? ""} maxLength={200} />
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {suggestion ? tFormat(locale, "maProfileLegalNameSuggest", { name: suggestion }) : t(locale, "maProfileLegalNameHint")}
+            </p>
+          </div>
           <div>
             <Label htmlFor="legal_form_code">{t(locale, "maLegalForm")}</Label>
             <Select id="legal_form_code" name="legal_form_code" defaultValue={p?.legal_form_code ?? ""}>
@@ -136,6 +157,16 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
           <div className="grid grid-cols-2 gap-2">
             <Field id="betriebsnummer" label="Betriebsnummer" value={p?.betriebsnummer ?? ""} inputMode="numeric" pattern="[0-9 ]{8,10}" placeholder="12345678" title="12345678" />
             <Field id="steuernummer" label="Steuernummer" value={p?.steuernummer ?? ""} />
+            <div className="col-span-2">
+              <Field
+                id="extra_betriebsnummern"
+                label={t(locale, "maProfileExtraBn")}
+                value={(p?.extra_betriebsnummern ?? []).join(", ")}
+                inputMode="numeric"
+                placeholder="12345678, 87654321"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "maProfileExtraBnHint")}</p>
+            </div>
             <Field
               id="ust_id"
               label="USt-IdNr."

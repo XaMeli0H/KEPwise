@@ -7,6 +7,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import { COLOR_BADGE, Disclaimer, Dot, Legend } from "@/components/marktzugang/status";
 import { TrackerCard } from "@/components/marktzugang/tracker-card";
+import { attentionCount } from "@/lib/marktzugang/finding-view";
 import { DataGaps } from "@/components/marktzugang/data-gaps";
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { instanceLabel } from "@/lib/marktzugang/query";
@@ -63,6 +64,7 @@ export default async function MarktzugangPage() {
             step={i + 1}
             registration={tr.list.is_statutory ? registration : null}
             lockedByBnetza={tr.list.code === "PQKEP" && !state.facts.bnetzaFiled ? "not_filed" : null}
+            checks={attentionCount(state.findings, tr.list.code)}
             locale={locale}
           />
         ))}
@@ -117,6 +119,15 @@ export default async function MarktzugangPage() {
       </section>
 
       <DataGaps state={state} locale={locale} links={gapLinks} />
+      {!state.profile?.legal_name && state.documents.length > 0 && (
+        <Link
+          prefetch={false}
+          href="/marktzugang/profile"
+          className="block rounded-2xl bg-muted/60 p-3 text-xs text-muted-foreground hover:underline"
+        >
+          {t(locale, "maGapLegalName")} →
+        </Link>
+      )}
 
       {/* Разделы. */}
       <section className="space-y-0.5 rounded-2xl bg-card p-2 shadow-sm">

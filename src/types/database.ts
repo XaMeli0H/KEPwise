@@ -1770,6 +1770,10 @@ export interface MaCompanyProfile {
   /** Vfg. 42/2026 Z. 2: заказчик сообщён в BNetzA. */
   bnetza_customer_reported_on: string | null;
   bnetza_confirmation_doc_id: string | null;
+  /** Firmenname laut Handelsregister — эталон сверки адресата (этап 4). */
+  legal_name: string;
+  /** Betriebsnummer площадок (у депо бывают свои). */
+  extra_betriebsnummern: string[];
   created_at: string;
   updated_at: string;
 }

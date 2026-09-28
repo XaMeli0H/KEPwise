@@ -16,6 +16,8 @@
 // бы пустой реестр и насчитал «всё не загружено» — и это было бы враньё.
 import { createClient } from "@/lib/supabase/server";
 import { getMaState } from "@/lib/marktzugang/query";
+import { liveOpen } from "@/lib/marktzugang/finding-view";
+import { canWrite, getSessionContext } from "@/lib/auth/session";
 import type { Tracker, RegistrationView } from "@/lib/marktzugang/trackers";
 import type { Reminder } from "./query";
 
@@ -44,7 +46,14 @@ export async function maReminders(companyId: string, today: string): Promise<Rem
   // Ждут подтверждения — после распознавания ИИ (этап 3). Закрытые видит в
   // счёте только админ: остальным их не подтвердить (прогулка этапа 3, п. 7).
   const unconfirmed = state.documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
-  return buildMaReminders(state.trackers, state.registration, label, unconfirmed);
+  // Проверки этапа 4 — только тем, кто может что-то сделать (прогулка п. 17);
+  // «к сведению» в ленту не идут.
+  // Право записи в базе И подписка: фирме в «только чтение» отклонять нечего.
+  const session = await getSessionContext();
+  const writable = state.rights.canEdit && Boolean(session && canWrite(session));
+  const open = writable ? liveOpen(state.findings).filter((f) => f.severity !== "info") : [];
+  const checks = { total: open.length, critical: open.some((f) => f.severity === "critical") };
+  return buildMaReminders(state.trackers, state.registration, label, unconfirmed, checks);
 }
 
 /** Чистая часть: трекеры → строки ленты. */
@@ -53,6 +62,7 @@ export function buildMaReminders(
   registration: RegistrationView,
   label: (docType: string, instanceKey: string | null) => string,
   unconfirmed = 0,
+  checks: { total: number; critical: boolean } = { total: 0, critical: false },
 ): Reminder[] {
   const out: Reminder[] = [];
 
@@ -96,6 +106,20 @@ export function buildMaReminders(
       severity: d.expired ? "red" : "yellow",
       actionRequired: true,
       daysUntil: d.days,
+    });
+  }
+
+  if (checks.total > 0) {
+    out.push({
+      key: "ma-checks",
+      category: "marktzugang",
+      title: "",
+      titleKey: "maRemFindings",
+      titleParams: { count: checks.total },
+      detail: "",
+      href: HREF,
+      severity: checks.critical ? "red" : "yellow",
+      actionRequired: true,
     });
   }
 

@@ -30,6 +30,7 @@ const STATE_KEY: Record<RowState, string> = {
   undetermined: "maStateUndetermined",
   marked: "maStateMarked",
   historic: "maStateHistoric",
+  problem: "maStateProblem",
 };
 
 export function stateLabel(locale: Locale, state: RowState): string {

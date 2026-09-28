@@ -20,8 +20,9 @@ import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { todayIn } from "@/lib/i18n/datetime";
 import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { readFileFacts } from "@/lib/marktzugang/file-facts-server";
-import { companyOrgIds, getMaCatalog, inMaFolder } from "@/lib/marktzugang/query";
+import { companyOrgIds, getMaCatalog, getMaState, inMaFolder } from "@/lib/marktzugang/query";
 import { extractPages, loadPdf } from "@/lib/marktzugang/recognize-server";
+import { factFieldsFor } from "@/lib/marktzugang/rules";
 import { PDFDocument } from "pdf-lib";
 import type { MaDocType, MaLegalForm, MaRegistrationStatus } from "@/types/database";
 
@@ -728,8 +729,14 @@ export async function saveMaProfile(input: {
   pq_reg_nr: string;
   pq_next_check_on: string | null;
   has_employees: string;
+  legal_name?: string;
+  extra_betriebsnummern?: string[];
 }) {
   const { session, companyId, orgId } = await requireMaEdit();
+  const extraBn = [
+    ...new Set((input.extra_betriebsnummern ?? []).map((v) => String(v ?? "").replace(/\s/g, "")).filter(Boolean)),
+  ];
+  if (extraBn.length > 20 || extraBn.some((v) => !/^\d{8}$/.test(v))) throw new ActionError("maErrBetriebsnummer");
   const legal = String(input.legal_form_code ?? "");
   if (legal && !LEGAL_FORMS.includes(legal as MaLegalForm)) throw new ActionError("errValueUnsupported");
   const betriebsnummer = String(input.betriebsnummer ?? "").replace(/\s/g, "");
@@ -762,6 +769,8 @@ export async function saveMaProfile(input: {
     pq_reg_nr: text(input.pq_reg_nr, 40),
     pq_next_check_on: dateOrNull(input.pq_next_check_on),
     has_employees: hasEmployees,
+    ...(input.legal_name !== undefined ? { legal_name: text(input.legal_name) } : {}),
+    ...(input.extra_betriebsnummern !== undefined ? { extra_betriebsnummern: extraBn } : {}),
   };
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -1245,3 +1254,160 @@ export async function cancelMaBatch(input: { id: string }) {
   });
   revalidateMa();
 }
+
+// ── Проверки (этап 4): «Не относится (причина)» и возврат ────────────────────
+
+/**
+ * Отклонить находку правила. Находку сервер ищет заново в текущем состоянии —
+ * хеш параметров берётся от неё, а не от клиента: отклонить можно только то,
+ * что правило действительно показывает сейчас (спек § 11.8, п. 2). Кто может —
+ * решает правило (`dismiss_by`); база сверяет то же своим стражем.
+ */
+export async function dismissMaFinding(input: {
+  rule: string;
+  documentId: string | null;
+  instanceKey: string | null;
+  hash: string;
+  reason: string;
+}) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  // Провайдер в сеансе поддержки решения фирмы не принимает.
+  if (session.isPlatformAdmin && session.observerMode) throw new ActionError("maDismissSupportClosed");
+  const reason = String(input.reason ?? "").trim();
+  if (reason.length < 3 || reason.length > 500) throw new ActionError("maErrDismissReason");
+  const state = await getMaState(companyId, todayIn(session.organization!.timezone), true);
+  const f = state.findings.find(
+    (x) =>
+      x.rule === input.rule &&
+      x.documentId === (input.documentId || null) &&
+      x.instanceKey === (input.instanceKey || null) &&
+      x.hash === input.hash,
+  );
+  if (!f) throw new ActionError("maErrFindingChanged");
+  if (f.dismissal) return;
+  if (f.dismissBy === "none") throw new ActionError("maErrDismissNotAllowed");
+  const docRestricted = f.documentId ? state.documents.find((d) => d.id === f.documentId)?.restricted : false;
+  if ((f.dismissBy === "admin" || docRestricted) && !(await canHandleRestricted(companyId))) {
+    throw new ActionError("maErrDismissAdminOnly");
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_finding_dismissals")
+    .insert({
+      organization_id: companyId,
+      rule_code: f.rule,
+      document_id: f.documentId,
+      instance_key: f.instanceKey,
+      params_hash: f.hash,
+      params: f.params,
+      reason,
+    })
+    .select("id")
+    .single();
+  if (error) throw new ActionError(explainDbError(error));
+  // Причина по закрытому документу — только в самой строке отклонения (RLS);
+  // журнал читает и провайдер в сеансе поддержки (QA этапа 4).
+  await audit(orgId, session.userId, "ma_finding_dismissal", data.id as string, "dismissed", {
+    company_id: companyId,
+    rule: f.rule,
+    severity: f.severity,
+    document_id: f.documentId,
+    instance_key: f.instanceKey,
+    ...(docRestricted ? {} : { params: f.params, reason }),
+  });
+  revalidateMa();
+}
+
+/** Вернуть отклонённую находку: строка отклонения остаётся (журнал), получает `revoked_at`. */
+export async function revokeMaDismissal(input: { id: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  if (session.isPlatformAdmin && session.observerMode) throw new ActionError("maDismissSupportClosed");
+  const supabase = await createClient();
+  const { data: row } = await supabase
+    .from("ma_finding_dismissals")
+    .select("rule_code, document_restricted")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!row) throw new ActionError("errRecordGone");
+  const catalog = await getMaCatalog();
+  if (
+    (catalog.rules.get(row.rule_code as string)?.dismiss_by === "admin" || row.document_restricted) &&
+    !(await canHandleRestricted(companyId))
+  ) {
+    throw new ActionError("maErrDismissAdminOnly");
+  }
+  const { data, error } = await supabase
+    .from("ma_finding_dismissals")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .is("revoked_at", null)
+    .select("id, rule_code");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_finding_dismissal", data[0].id as string, "revoked", {
+    company_id: companyId,
+    rule: data[0].rule_code,
+  });
+  revalidateMa();
+}
+
+/**
+ * Исправить распознанное: «долгов нет», «12, а не 72 сотрудника». Правила
+ * читают эти поля, поэтому правка — с журналом before/after. Пустое значение
+ * убирает поле (правило тогда не оценивается).
+ */
+export async function updateMaDocumentFacts(input: { id: string; facts: Record<string, string | boolean | number | null> }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  // Правка распознанного снимает находки так же, как отклонение: в сеансе
+  // поддержки это решение фирмы, не провайдера (QA этапа 4).
+  if (session.isPlatformAdmin && session.observerMode) throw new ActionError("maDismissSupportClosed");
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("ma_documents")
+    .select("id, doc_type, extracted, restricted")
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .maybeSingle();
+  if (!before || before.restricted) throw new ActionError("errRecordGone");
+  const allowed = factFieldsFor(before.doc_type as string);
+  const prev = { ...((before.extracted as Record<string, unknown> | null) ?? {}) };
+  const next: Record<string, unknown> = { ...prev };
+  for (const key of allowed) {
+    if (!(key in (input.facts ?? {}))) continue;
+    const v = input.facts[key];
+    if (v === null || v === "") {
+      delete next[key];
+      continue;
+    }
+    if (key === "employee_count") {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 100000) throw new ActionError("errValueUnsupported");
+      next[key] = n;
+    } else if (key === "addressee_name" || key === "register_number" || key === "betriebsnummer") {
+      next[key] = String(v).trim().slice(0, key === "addressee_name" ? 200 : 60);
+    } else {
+      if (typeof v !== "boolean") throw new ActionError("errValueUnsupported");
+      next[key] = v;
+    }
+  }
+  const changed = allowed.filter((k) => JSON.stringify(prev[k]) !== JSON.stringify(next[k]));
+  if (changed.length === 0) return;
+  next.checked_by_human = true;
+  const { data, error } = await supabase
+    .from("ma_documents")
+    .update({ extracted: next })
+    .eq("id", before.id)
+    .eq("organization_id", companyId)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  await audit(orgId, session.userId, "ma_document", before.id as string, "facts_corrected", {
+    company_id: companyId,
+    before: Object.fromEntries(changed.map((k) => [k, prev[k] ?? null])),
+    after: Object.fromEntries(changed.map((k) => [k, next[k] ?? null])),
+  });
+  revalidateMa();
+}
+
