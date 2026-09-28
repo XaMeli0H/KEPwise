@@ -158,6 +158,7 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "is_driver", "is_active", // выводятся из данных, а не заполняются в файле
     "employed_until", "vacation_days_adjustment", "vacation_adjustment_year", // события, а не свойства
     "photo_path", "user_id", "onboarding", // файлы, доступ, прогресс — не для Excel
+    "onboarding_first_marks", // время первых отметок приёма (205) ведёт триггер базы
     "archived_at", "archived_by", "archive_reason", "termination_type", // архив и увольнение — только из карточки
   ],
   Vehicle: [

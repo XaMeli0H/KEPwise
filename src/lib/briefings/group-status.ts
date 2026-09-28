@@ -22,20 +22,28 @@ import type { JobRole } from "@/types/database";
  *     другое — считается просроченным) и сколько «скоро» (остальные).
  */
 export function groupCounters(map: CoverageMap): {
+  /** Сколько работающих касается группа (хоть одна карточка) — 0: «Сотрудников пока нет». */
+  einarbeitungTotal: number;
+  jaehrlichTotal: number;
   einarbeitungWithout: number;
   jaehrlichOverdue: number;
   jaehrlichNever: number;
   jaehrlichSoon: number;
 } {
   const without = new Set<string>();
+  const einTotal = new Set<string>();
   for (const topic of groupTopics("einarbeitung")) {
-    for (const id of topicLine(map, topic).withoutIds) without.add(id);
+    const line = topicLine(map, topic);
+    for (const id of line.withoutIds) without.add(id);
+    for (const id of line.ids) einTotal.add(id);
   }
+  const jaeTotal = new Set<string>();
   const overdue = new Set<string>();
   const never = new Set<string>();
   const soon = new Set<string>();
   for (const topic of groupTopics("jaehrlich")) {
     const line = topicLine(map, topic);
+    for (const id of line.ids) jaeTotal.add(id);
     for (const id of line.overdueIds) overdue.add(id);
     for (const id of line.neverIds) never.add(id);
     for (const id of line.soonIds) soon.add(id);
@@ -43,6 +51,8 @@ export function groupCounters(map: CoverageMap): {
   for (const id of overdue) never.delete(id);
   for (const id of [...overdue, ...never]) soon.delete(id);
   return {
+    einarbeitungTotal: einTotal.size,
+    jaehrlichTotal: jaeTotal.size,
     einarbeitungWithout: without.size,
     jaehrlichOverdue: overdue.size,
     jaehrlichNever: never.size,
@@ -66,6 +76,8 @@ function inLine(topic: LibraryTopic, role: JobRole): boolean {
 export interface TopicLine {
   /** Работающих в аудитории темы. */
   total: number;
+  /** id всех, кого касается строка (их `total`). */
+  ids: string[];
   /** У кого есть хоть одна засчитанная подпись по теме (бланк — по должности). */
   done: number;
   /** Без засчитанной подписи — id, имена раскрываются по нажатию. */
@@ -84,6 +96,7 @@ export interface TopicLine {
 export function topicLine(map: CoverageMap, topic: LibraryTopic): TopicLine {
   const line: TopicLine = {
     total: 0,
+    ids: [],
     done: 0,
     withoutIds: [],
     ok: 0,
@@ -100,6 +113,7 @@ export function topicLine(map: CoverageMap, topic: LibraryTopic): TopicLine {
     const cell = row.cells.find((c) => c.category === topic.category);
     if (!cell || cell.status === "n_a") continue;
     line.total += 1;
+    line.ids.push(row.employeeId);
     if (cell.lastOn) line.done += 1;
     else line.withoutIds.push(row.employeeId);
     if (cell.status === "ok") line.ok += 1;

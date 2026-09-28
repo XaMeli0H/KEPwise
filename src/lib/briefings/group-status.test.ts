@@ -48,6 +48,19 @@ describe("groupCounters / topicLine", () => {
     expect(c.jaehrlichSoon).toBe(1);
   });
 
+  it("QA-7: итоги в людях — кого касается группа (для «Сотрудников пока нет»)", () => {
+    const c = groupCounters(map);
+    expect(c.einarbeitungTotal).toBe(3);
+    expect(c.jaehrlichTotal).toBe(3);
+    // Все подписаны у пустой фирмы — неправда: итог 0, а не «без подписи 0».
+    const empty = groupCounters(coverageMap([], [], today));
+    expect(empty.einarbeitungTotal).toBe(0);
+    expect(empty.jaehrlichTotal).toBe(0);
+    // Уволенный не входит в итог.
+    const gone = groupCounters(coverageMap([{ ...person("g1", "driver"), is_active: false, employed_until: "2025-01-01" }], [], today));
+    expect(gone.einarbeitungTotal).toBe(0);
+  });
+
   it("строка темы считает только её аудиторию", () => {
     const dsgvo = topicLine(map, topicFor("datenschutz", "")!);
     expect(dsgvo).toMatchObject({ total: 3, done: 1 });
@@ -64,6 +77,8 @@ describe("groupCounters / topicLine", () => {
   it("пустая фирма — нули, а не выдуманные люди", () => {
     const empty = coverageMap([], [], today);
     expect(groupCounters(empty)).toEqual({
+      einarbeitungTotal: 0,
+      jaehrlichTotal: 0,
       einarbeitungWithout: 0,
       jaehrlichOverdue: 0,
       jaehrlichNever: 0,

@@ -59,6 +59,8 @@ export function erasedEmployeePatch(actorId: string, now: string): Record<string
     extra_km: null,
     // Отметки приёма хранят автора и время — это уже не про стёртого, но и не нужно.
     onboarding: {},
+    // Время первых отметок (205) — туда же; триггер базы очищает его и сам по archive_reason.
+    onboarding_first_marks: {},
     user_id: null,
     is_active: false,
     archived_at: now,

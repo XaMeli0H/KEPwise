@@ -39,6 +39,7 @@ export function OnboardingChecklist({
   employeeId,
   jobRole,
   onboarding,
+  firstMarks = {},
   items,
   groupRoles,
   canEdit = true,
@@ -48,6 +49,8 @@ export function OnboardingChecklist({
   /** Должность человека: по ней решается, какие колонки чек-листа ему положены (171). */
   jobRole: JobRole;
   onboarding: Record<string, unknown>;
+  /** Время первой отметки пункта (`employees.onboarding_first_marks`, 205) — для освобождения. */
+  firstMarks?: Record<string, unknown> | null;
   /** Пункты компании целиком; какие положены этому человеку, решает `applicableItems`. */
   items: OnboardingItemRow[];
   /** Кому положена каждая колонка (171); пусто — всем. */
@@ -71,8 +74,9 @@ export function OnboardingChecklist({
   // Пункты, появившиеся после полного оформления человека (204), ему не положены:
   // в процент не входят, в карточке видны отдельной пометкой. Освобождение считается
   // по СЕРВЕРНЫМ отметкам — галочка, поставленная сейчас, не может сделать человека
-  // «оформленным в прошлом».
-  const exempt = exemptItemKeys(onboarding, mine);
+  // «оформленным в прошлом». А снятая и снова поставленная старая галочка освобождение
+  // не отнимает: время берётся от ПЕРВОЙ отметки (205).
+  const exempt = exemptItemKeys(onboarding, mine, firstMarks);
   const required = mine.filter((item) => !exempt.has(item.key));
   const progress = progressFor(state, required);
   // Ноль пунктов — не «оформлен», а «оформлять нечего». Расчёт это предвидел

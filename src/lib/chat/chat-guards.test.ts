@@ -168,3 +168,52 @@ describe("чат: стыки с командой, ст. 17 и журналом �
     expect(page).not.toContain('reason: "chat"');
   });
 });
+
+// QA 28.09: три тихих отказа ленты и «прочитано».
+describe("чат: переподключение, простой, программная прокрутка", () => {
+  const screen = readFileSync("src/components/chat/chat-screen.tsx", "utf8");
+  const push = readFileSync("src/components/chat/chat-push.tsx", "utf8");
+  const live = readFileSync("src/lib/chat/live-client.ts", "utf8");
+  const tracker = readFileSync("src/components/layout/activity-tracker.tsx", "utf8");
+  const idle = readFileSync("src/lib/activity/idle.ts", "utf8");
+  const input = readFileSync("src/lib/activity/user-input.ts", "utf8");
+
+  it("resync дочитывает строго после последнего известного, а не сливает «последние 50»", () => {
+    const resync = screen.slice(screen.indexOf("const resync = useCallback"), screen.indexOf("const horizonTimer"));
+    expect(resync).toContain("fetchSince(supabase, companyId, last)");
+    expect(resync).toContain("catchUpPlan(since)");
+    // Пропущено больше лимита — лента заменяется, и «ещё раньше» включено.
+    expect(resync).toMatch(/setMessages\(latest\);\s+setHasMore\(true\);/);
+    // Прежняя дыра: конец ленты вливался в старую ленту без проверки разрыва.
+    expect(resync).not.toMatch(/fetchLatest\(supabase, companyId\);\s+if \(!latest\) return;\s+setMessages\(\(cur\) => mergeMessages/);
+  });
+
+  it("«читает сейчас» — только пока человек не простаивает; в простое — одно «не читаю»", () => {
+    const pulse = push.slice(push.indexOf("export function useChatViewingPulse"), push.indexOf("/** Push другой фирмы"));
+    expect(pulse).toContain("if (userIsActive())");
+    expect(pulse).toMatch(/else if \(on\) \{\s+on = false;\s+send\(false\);/);
+    expect(pulse).toContain("onUserResume(");
+    expect(pulse).not.toMatch(/setInterval\(\(\) => send\(true\)/);
+  });
+
+  it("«прочитано» не ставится в простое и перезапускается, когда человек вернулся", () => {
+    const mark = screen.slice(screen.indexOf("const [resumed, setResumed]"), screen.indexOf("const refreshHorizon"));
+    expect(mark).toContain("if (!userIsActive()) return;");
+    expect(mark).toContain("onUserResume(() => setResumed");
+    expect(mark).toMatch(/\[messages, atBottom, companyId, userId, resumed\]/);
+  });
+
+  it("«scroll» — не ввод: чат сам прокручивает ленту, и простой становился «в сети»", () => {
+    const events = idle.slice(idle.indexOf("export const USER_INPUT_EVENTS"));
+    expect(events.slice(0, events.indexOf(";"))).not.toContain('"scroll"');
+    for (const src of [live, tracker, input]) {
+      expect(src).not.toMatch(/\[[^\]]*"(pointerdown|keydown|wheel|touchstart)"[^\]]*\]/);
+      expect(src).not.toMatch(/addEventListener\(\s*"scroll"/);
+    }
+    expect(tracker).toContain("for (const ev of USER_INPUT_EVENTS)");
+    expect(input).toContain("for (const ev of USER_INPUT_EVENTS)");
+    // «В сети» чата — через общий учёт ввода, без своей копии слушателей.
+    expect(live).toContain('from "@/lib/activity/user-input"');
+    expect(live).not.toContain("lastInputAt");
+  });
+});

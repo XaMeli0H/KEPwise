@@ -12,3 +12,11 @@ export const ACTIVE_WINDOW_MS = 600_000;
 export function presenceIsActive(lastInputAt: number, now: number): boolean {
   return lastInputAt > 0 && now - lastInputAt <= ACTIVE_WINDOW_MS;
 }
+
+/**
+ * События, которые считаются вводом человека. Без "scroll": чат сам
+ * прокручивает ленту вниз на каждое новое сообщение, и программная прокрутка
+ * возвращала простаивающего в «в сети», в «читает сейчас» и в часы присутствия.
+ * Человеческую прокрутку и так видят wheel, touchstart, keydown и pointerdown.
+ */
+export const USER_INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;

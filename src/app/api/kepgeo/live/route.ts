@@ -4,7 +4,10 @@
 //  1. Отмечает зрителя: строка `presence` человека получает путь `/kepgeo` и
 //     «сейчас». По этим отметкам крон синкает фирму раз в 30 с, а не раз в 5
 //     минут (`positions-cadence.ts`). Общий пинг активности ходит раз в 10
-//     минут — для «кто сейчас в KEPgeo» он слишком редок.
+//     минут — для «кто сейчас в KEPgeo» он слишком редок. Отметка — только при
+//     `active=1`: экран шлёт его, пока ввод человека моложе 10 минут (решение
+//     владельца 28.09). Без него `presence` не трогаем — иначе забытая на ночь
+//     вкладка держала бы человека «сейчас онлайн» и фирму на шаге 30 с.
 //  2. Отдаёт отпечаток свежести: время последнего синка, ошибки и статус.
 //     Экран перерисовывает карту (`router.refresh()`) только если отпечаток
 //     изменился — полный рендер страницы раз в 30 с без новых точек был бы
@@ -15,7 +18,7 @@
 // отпечаток получает. Отметка пишется под сессией человека (RLS: своя строка).
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { KEPGEO_PRESENCE_PATH, freshnessStamp } from "@/lib/telematics/positions-cadence";
+import { KEPGEO_PRESENCE_PATH, freshnessStamp, liveRequestIsActive } from "@/lib/telematics/positions-cadence";
 import { kepgeoEnabledFor, readKepgeoStatus } from "@/lib/telematics/positions-query";
 
 export async function GET(req: Request) {
@@ -25,10 +28,12 @@ export async function GET(req: Request) {
   const connOrgId = session.company?.id ?? session.organization.id;
   if (!(await kepgeoEnabledFor(connOrgId))) return Response.json({ error: "forbidden" }, { status: 403 });
 
-  const device = new URL(req.url).searchParams.get("device") === "phone" ? "phone" : "desktop";
+  const params = new URL(req.url).searchParams;
+  const device = params.get("device") === "phone" ? "phone" : "desktop";
+  const viewer = !session.isPlatformAdmin && liveRequestIsActive(params);
   const [status] = await Promise.all([
     readKepgeoStatus(connOrgId, false),
-    session.isPlatformAdmin ? Promise.resolve() : markViewer(session.userId, session.organization.id, connOrgId, device),
+    viewer ? markViewer(session.userId, session.organization.id, connOrgId, device) : Promise.resolve(),
   ]);
   return Response.json(
     { stamp: freshnessStamp(status), syncedAt: status.syncedAt },

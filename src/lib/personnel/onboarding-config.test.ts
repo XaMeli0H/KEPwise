@@ -182,3 +182,45 @@ describe("exemptItemKeys — новые пункты только для нов�
     expect(exemptItemKeys({ card: { at: "2026-09-28", by: null, source: "handover" } }, list).size).toBe(0);
   });
 });
+
+describe("exemptItemKeys — повторная галочка не отнимает освобождение (205)", () => {
+  const T = "2026-09-28T10:00:00.000Z";
+  const at = (iso: string) => ({ at: iso, by: "u1" });
+  const items = [def("contract"), def("scanner"), def("contract_change", { introducedAt: T })];
+  const veteran = { contract: at("2025-03-01T08:00:00Z"), scanner: at("2025-03-02T08:00:00Z") };
+
+  it("сняли и снова поставили старую галочку после T — по первому времени всё ещё 100 %", () => {
+    const retick = { ...veteran, scanner: at("2026-09-28T12:00:00Z") };
+    // Без первого времени — дефект прогона 28.09: освобождение пропадало.
+    expect(exemptItemKeys(retick, items).size).toBe(0);
+    const firsts = { contract: "2025-03-01T08:00:00Z", scanner: "2025-03-02T08:00:00Z" };
+    expect([...exemptItemKeys(retick, items, firsts)]).toEqual(["contract_change"]);
+    expect(progressFor(retick, requiredItems(items, retick, firsts))).toMatchObject({ done: 2, total: 2, percent: 100 });
+  });
+
+  it("акт откатили и подписали заново сегодня — отметка акта, первое время прежнее", () => {
+    const resigned = { ...veteran, scanner: { at: "2026-09-28T12:00:00Z", by: "u2", source: "handover" } };
+    expect([...exemptItemKeys(resigned, items, { scanner: "2025-03-02T08:00:00Z" })]).toEqual(["contract_change"]);
+  });
+
+  it("первая отметка без даты (JSON null) — «давно», раньше любого пункта", () => {
+    const retick = { ...veteran, scanner: at("2026-09-29T08:00:00Z") };
+    expect([...exemptItemKeys(retick, items, { scanner: null })]).toEqual(["contract_change"]);
+  });
+
+  it("галочка снята — первое время не делает пункт отмеченным: человек не оформлен", () => {
+    const unticked = { contract: veteran.contract };
+    const firsts = { contract: "2025-03-01T08:00:00Z", scanner: "2025-03-02T08:00:00Z" };
+    expect(exemptItemKeys(unticked, items, firsts).size).toBe(0);
+    expect(progressFor(unticked, requiredItems(items, unticked, firsts))).toMatchObject({ done: 1, total: 3 });
+  });
+
+  it("первое время позже текущего (акт переехал на более ранний) — берём раннее", () => {
+    expect([...exemptItemKeys(veteran, items, { scanner: "2026-09-30T08:00:00Z" })]).toEqual(["contract_change"]);
+  });
+
+  it("первая отметка тоже после T — новичок остаётся новичком", () => {
+    const late = { contract: at("2026-09-29T08:00:00Z"), scanner: at("2026-09-29T09:00:00Z") };
+    expect(exemptItemKeys(late, items, { contract: "2026-09-29T08:00:00Z" }).size).toBe(0);
+  });
+});

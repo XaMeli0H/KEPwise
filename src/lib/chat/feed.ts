@@ -41,6 +41,12 @@ export function beforeCursor(cursor: { created_at: string; id: string }): string
   return `created_at.lt.${ts},and(created_at.eq.${ts},id.lt.${cursor.id})`;
 }
 
+/** Фильтр «строго позже курсора» — зеркало `beforeCursor` (дозапрос после переподключения). */
+export function afterCursor(cursor: { created_at: string; id: string }): string {
+  const ts = `"${cursor.created_at}"`;
+  return `created_at.gt.${ts},and(created_at.eq.${ts},id.gt.${cursor.id})`;
+}
+
 /** Страница старше курсора (по убыванию из базы → по возрастанию для ленты). */
 export async function fetchOlder(
   supabase: SupabaseClient,
@@ -60,7 +66,29 @@ export async function fetchOlder(
   return { messages: rows.slice(0, CHAT_PAGE_SIZE).reverse(), hasMore: rows.length > CHAT_PAGE_SIZE };
 }
 
-/** Последние сообщения (перечитать конец ленты после простоя или сбоя канала). */
+/**
+ * Сообщения строго после последнего известного, по возрастанию, не больше
+ * `CHAT_CATCHUP_LIMIT + 1`: лишняя строка говорит «пропущено больше лимита»
+ * (решает `catchUpPlan`).
+ */
+export async function fetchSince(
+  supabase: SupabaseClient,
+  companyId: string,
+  cursor: { created_at: string; id: string },
+): Promise<ChatFeedMessage[] | null> {
+  const { data, error } = await supabase
+    .from("company_chat_messages")
+    .select(CHAT_MESSAGE_SELECT)
+    .eq("organization_id", companyId)
+    .or(afterCursor(cursor))
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(CHAT_CATCHUP_LIMIT + 1);
+  if (error) return null;
+  return (data ?? []) as unknown as ChatFeedMessage[];
+}
+
+/** Последние сообщения (конец ленты: пустая лента или пропущено больше лимита). */
 export async function fetchLatest(
   supabase: SupabaseClient,
   companyId: string,

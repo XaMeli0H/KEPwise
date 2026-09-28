@@ -274,7 +274,7 @@ export async function deleteOnboardingItem(itemId: string) {
  */
 export async function upgradeOnboardingToStandard(input: {
   merges: { from: string; to: string }[];
-}): Promise<{ added: number; moved: number; merged: number }> {
+}): Promise<{ added: number; moved: number; merged: { from: string; to: string; employees: number }[] }> {
   const session = await requireAdmin();
   const orgId = session.organization!.id;
   const items = await getOnboardingItems(orgId);
@@ -291,7 +291,11 @@ export async function upgradeOnboardingToStandard(input: {
     if (error.message.includes("onboarding_merge_invalid")) throw new ActionError("onboardingMergeInvalid");
     throw new ActionError(explainDbError(error));
   }
-  const result = (data ?? {}) as { added?: string[]; moved?: string[]; merged?: unknown[] };
+  const result = (data ?? {}) as {
+    added?: string[];
+    moved?: string[];
+    merged?: { from?: string; to?: string; title?: string; employees?: number }[];
+  };
   revalidatePath("/settings/onboarding");
   // Новые пункты меняют знаменатель прогресса у всех, кто ещё не оформлен.
   revalidatePath("/employees", "layout");
@@ -299,6 +303,13 @@ export async function upgradeOnboardingToStandard(input: {
   return {
     added: result.added?.length ?? 0,
     moved: result.moved?.length ?? 0,
-    merged: result.merged?.length ?? 0,
+    // Объединение необратимо (кнопки «назад» нет): человеку показываем, ЧТО с чем слилось —
+    // «свой → стандартный», а не только число. Id людей, чьи отметки переехали, база
+    // оставила в журнале (205) — по ним ошибку правят руками.
+    merged: (result.merged ?? []).map((m) => ({
+      from: m.title || m.from || "",
+      to: m.to ?? "",
+      employees: m.employees ?? 0,
+    })),
   };
 }

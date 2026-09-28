@@ -76,7 +76,9 @@ export function BriefingCardActions({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [closing, setClosing] = useState(openClose && status === "draft");
+  // `?close=1` открывает окно закрытия только тому, кто может закрыть (QA-11):
+  // без права окно обещало бы действие, которое база отвергнет.
+  const [closing, setClosing] = useState(openClose && canEdit && status === "draft");
   const [annulling, setAnnulling] = useState(false);
   const [reason, setReason] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -212,7 +214,7 @@ export function BriefingCardActions({
         </div>
       )}
 
-      {closing && (
+      {closing && canEdit && isDraft && (
         <CloseDialog
           briefingId={briefingId}
           category={category}

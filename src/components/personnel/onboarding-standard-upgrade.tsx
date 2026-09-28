@@ -60,13 +60,17 @@ export function OnboardingStandardUpgrade({
     startTransition(async () => {
       try {
         const res = await upgradeOnboardingToStandard({ merges });
-        setDone(
-          interpolate(t("onboardingUpgradeDone"), {
-            added: res.added,
-            moved: res.moved,
-            merged: res.merged,
-          }),
-        );
+        const summary = interpolate(t("onboardingUpgradeDone"), {
+          added: res.added,
+          moved: res.moved,
+          merged: res.merged.length,
+        });
+        // Пары «свой → стандартный»: объединение не отменить кнопкой, и человек должен
+        // увидеть, что именно слилось, пока экран перед глазами (дефект 10, прогон 28.09).
+        const pairs = res.merged
+          .map((m) => `${m.from} → ${onboardingItemLabel({ key: m.to }, t)}`)
+          .join("; ");
+        setDone(pairs ? `${summary} ${interpolate(t("onboardingUpgradeDoneMerged"), { pairs })}` : summary);
         setOpen(false);
       } catch (e) {
         setError(tError(errorCode(e)));

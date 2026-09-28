@@ -152,6 +152,22 @@ export function mergeMessages<T extends { id: string; created_at: string }>(a: T
   );
 }
 
+/**
+ * Дозапрос после переподключения (§ 7): база отдала сообщения строго после
+ * последнего известного, не больше `limit + 1`. До `limit` — вливаем в ленту;
+ * больше — пропущено слишком много, и догонять дороже, чем перечитать конец:
+ * лента заменяется последней страницей, а «ещё раньше» (hasMore) остаётся
+ * включённым, чтобы прокрутка вверх дочитала остальное. Иначе середина
+ * пропадала молча: брали последние 50, а подгрузка старых шла от самого
+ * первого сообщения ленты и дыру не видела.
+ */
+export function catchUpPlan<T>(
+  rowsAfterLastKnown: T[],
+  limit = CHAT_CATCHUP_LIMIT,
+): { kind: "merge"; messages: T[] } | { kind: "reload" } {
+  return rowsAfterLastKnown.length > limit ? { kind: "reload" } : { kind: "merge", messages: rowsAfterLastKnown };
+}
+
 /** Коды отказов функций `chat_*` → ключ словаря. Неизвестное — общее «Ошибка». */
 export const CHAT_ERROR_KEYS: Record<string, string> = {
   chat_empty: "chatErrEmpty",

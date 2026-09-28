@@ -34,7 +34,9 @@ import {
   CHAT_BUCKET,
   CHAT_MAX_ATTACHMENTS,
   CHAT_MAX_BODY,
+  CHAT_PAGE_SIZE,
   buildFeed,
+  catchUpPlan,
   canDeleteMessage,
   canEditMessage,
   chatToday,
@@ -59,7 +61,7 @@ import {
   formatBytes,
   type ChatAttachmentKind,
 } from "@/lib/chat/attachments";
-import { fetchLatest, fetchMessage, fetchOlder, type ChatDirectory, type ChatFeedMessage } from "@/lib/chat/feed";
+import { fetchLatest, fetchMessage, fetchOlder, fetchSince, type ChatDirectory, type ChatFeedMessage } from "@/lib/chat/feed";
 import {
   chatClient,
   clearUnread,
@@ -68,6 +70,7 @@ import {
   subscribePresence,
   type PresenceSnapshot,
 } from "@/lib/chat/live-client";
+import { onUserResume, userIsActive } from "@/lib/activity/user-input";
 import { QUICK_REACTIONS, emojiOnlyCount, firstEmoji, graphemeCount, summarizeReactions } from "@/lib/chat/emoji";
 
 interface Upload {
@@ -307,13 +310,18 @@ export function ChatScreen(props: {
   // Всё до последнего сообщения, что на экране при открытом чате в видимой вкладке.
   const lastMarked = useRef<string | null>(null);
   const markTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Забытая открытой вкладка не «читает» (правило простоя `activity/idle.ts`):
+  // иначе автор видел ✓✓, которых никто не видел. Вернулся человек — `resumed`
+  // перезапускает отметку того, что сейчас внизу экрана.
+  const [resumed, setResumed] = useState(0);
+  useEffect(() => onUserResume(() => setResumed((n) => n + 1)), []);
   useEffect(() => {
     if (!atBottom) return;
     const last = messages[messages.length - 1];
     if (!last || last.id === lastMarked.current) return;
     if (markTimer.current) clearTimeout(markTimer.current);
     markTimer.current = setTimeout(async () => {
-      if (document.visibilityState !== "visible") return;
+      if (!userIsActive()) return;
       lastMarked.current = last.id;
       const supabase = await chatClient();
       const { error } = await supabase.rpc("chat_mark_read", { p_company: companyId, p_message_id: last.id });
@@ -323,7 +331,7 @@ export function ChatScreen(props: {
     return () => {
       if (markTimer.current) clearTimeout(markTimer.current);
     };
-  }, [messages, atBottom, companyId, userId]);
+  }, [messages, atBottom, companyId, userId, resumed]);
 
   const refreshHorizon = useCallback(async () => {
     const supabase = await chatClient();
@@ -332,11 +340,47 @@ export function ChatScreen(props: {
   }, [companyId]);
 
   // ── Живые события ───────────────────────────────────────────────────────
+  // Дозапрос после переподключения (§ 7): строго после последнего известного,
+  // не больше 200; пропущено больше — лента заменяется последней страницей, а
+  // «ещё раньше» остаётся включённым. Слить последние 50 с тем, что было, нельзя:
+  // середина пропала бы молча, а подгрузка старых шла бы от первого сообщения.
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const resync = useCallback(async () => {
     const supabase = await chatClient();
-    const latest = await fetchLatest(supabase, companyId);
+    const last = messagesRef.current[messagesRef.current.length - 1];
+    if (last) {
+      const since = await fetchSince(supabase, companyId, last);
+      if (!since) return;
+      const plan = catchUpPlan(since);
+      if (plan.kind === "merge") {
+        // Дозапрос «после последнего» не видит правок, удалений и реакций уже
+        // загруженных сообщений (их события терялись, пока не было канала), поэтому
+        // конец ленты перечитываем тоже — как было до догрузки (проверка стыков 28.09).
+        const latest = await fetchLatest(supabase, companyId, CHAT_PAGE_SIZE);
+        const fresh = [...plan.messages, ...(latest ?? [])];
+        if (fresh.length) {
+          setMessages((cur) => mergeMessages(cur, fresh));
+          void signImages(fresh);
+        }
+        void refreshHorizon();
+        return;
+      }
+    }
+    const latest = await fetchLatest(supabase, companyId, CHAT_PAGE_SIZE);
     if (!latest) return;
-    setMessages((cur) => mergeMessages(cur, latest));
+    if (last) {
+      // Лента целиком заменяется концом: старое дочитает прокрутка вверх.
+      stickToBottom.current = true;
+      setNewBelow(0);
+      setMessages(latest);
+      setHasMore(true);
+    } else {
+      setMessages((cur) => mergeMessages(cur, latest));
+      if (latest.length >= CHAT_PAGE_SIZE) setHasMore(true);
+    }
     void signImages(latest);
     void refreshHorizon();
   }, [companyId, signImages, refreshHorizon]);

@@ -161,3 +161,31 @@ describe("курсор ленты", () => {
     );
   });
 });
+
+import { catchUpPlan, CHAT_CATCHUP_LIMIT } from "./rules";
+import { afterCursor } from "./feed";
+
+describe("дозапрос после переподключения (§ 7)", () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i) }));
+  it("ничего не пропущено — вливать нечего", () => {
+    expect(catchUpPlan(rows(0))).toEqual({ kind: "merge", messages: [] });
+  });
+  it("до лимита включительно — вливаем все, середина не теряется", () => {
+    const r = rows(CHAT_CATCHUP_LIMIT);
+    const plan = catchUpPlan(r);
+    expect(plan.kind).toBe("merge");
+    expect(plan.kind === "merge" && plan.messages.length).toBe(CHAT_CATCHUP_LIMIT);
+  });
+  it("больше лимита (пришла лишняя строка) — перечитать конец ленты", () => {
+    expect(catchUpPlan(rows(CHAT_CATCHUP_LIMIT + 1))).toEqual({ kind: "reload" });
+    expect(catchUpPlan(rows(4), 3)).toEqual({ kind: "reload" });
+  });
+  it("лимит дозапроса — 200", () => {
+    expect(CHAT_CATCHUP_LIMIT).toBe(200);
+  });
+  it("курсор «строго позже» — зеркало «строго раньше» по (created_at, id)", () => {
+    const c = { created_at: "2026-09-28T10:00:00.123+00:00", id: "abc" };
+    expect(afterCursor(c)).toBe('created_at.gt."2026-09-28T10:00:00.123+00:00",and(created_at.eq."2026-09-28T10:00:00.123+00:00",id.gt.abc)');
+    expect(afterCursor(c).replaceAll(".gt.", ".lt.")).toBe(beforeCursor(c));
+  });
+});

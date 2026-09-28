@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { reportActionError } from "@/lib/i18n/action-errors";
 import { ModuleAccessPicker } from "@/components/team/module-access-picker";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+import { inviteInitialAccess } from "@/lib/team/grant-limits";
 
 export function AddAccountForm({
   viewerIsOwner,
@@ -32,7 +33,9 @@ export function AddAccountForm({
   const [pending, start] = useGuardedSubmit();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [access, setAccess] = useState<ModuleAccess>({});
+  // Пустой набор = ИИ включён; у выдающего без ИИ это гарантированный отказ
+  // (QA 28.09, дефект 9) — стартуем с «ИИ выключен».
+  const [access, setAccess] = useState<ModuleAccess>(() => inviteInitialAccess(grantCeiling));
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
   // Существующий аккаунт добавлен членством, письма не было (23.09): сказать
@@ -69,7 +72,7 @@ export function AddAccountForm({
       setOpen(false);
       setName("");
       setEmail("");
-      setAccess({});
+      setAccess(inviteInitialAccess(grantCeiling));
     });
   }
 

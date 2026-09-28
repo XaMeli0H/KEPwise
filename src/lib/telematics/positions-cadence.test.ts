@@ -1,6 +1,7 @@
 // Частота точек KEPgeo (28.09): 30 с, пока кто-то в KEPgeo, 5 минут — никого.
 import { describe, expect, it } from "vitest";
 import {
+  IDLE_SCREEN_POLL_MS,
   IDLE_SYNC_MS,
   LIVE_SYNC_MS,
   SCREEN_POLL_MS,
@@ -11,9 +12,12 @@ import {
   freshnessStamp,
   isDue,
   lastAttempt,
+  liveRequestIsActive,
+  screenPollPlan,
   secondPassWait,
   viewerSince,
 } from "./positions-cadence";
+import { ACTIVE_WINDOW_MS } from "@/lib/activity/idle";
 import { SWEEP_FUNCTION_LIMIT_MS, SWEEP_ORG_HEADROOM_MS, canStartNextOrg } from "./positions-sync";
 
 const NOW = Date.parse("2026-09-28T10:00:00Z");
@@ -90,5 +94,36 @@ describe("отпечаток свежести экрана", () => {
     expect(freshnessStamp({ syncedAt: "2026-09-28T10:00:00Z", errorAt: null, status: "ok" })).toBe(a);
     expect(freshnessStamp({ syncedAt: "2026-09-28T10:00:30Z", errorAt: null, status: "ok" })).not.toBe(a);
     expect(freshnessStamp({ syncedAt: "2026-09-28T10:00:00Z", errorAt: "2026-09-28T10:00:30Z", status: "error" })).not.toBe(a);
+  });
+});
+
+describe("зритель — только тот, кто что-то делает (владелец 28.09: «10 минут без действий → медленно»)", () => {
+  const T = NOW;
+  it("ввод моложе 10 минут — зритель, опрос каждый тик", () => {
+    expect(screenPollPlan(T - 60_000, T - SCREEN_POLL_MS, T)).toEqual({ poll: true, active: true });
+    expect(screenPollPlan(T - ACTIVE_WINDOW_MS, T - SCREEN_POLL_MS, T)).toEqual({ poll: true, active: true });
+  });
+
+  it("10 минут без ввода — не зритель, опрос раз в минуту", () => {
+    const idle = T - ACTIVE_WINDOW_MS - 1;
+    expect(screenPollPlan(idle, T - SCREEN_POLL_MS, T)).toEqual({ poll: false, active: false });
+    expect(screenPollPlan(idle, T - IDLE_SCREEN_POLL_MS, T)).toEqual({ poll: true, active: false });
+    // Дрожь таймера: 59 с вместо 60 — всё равно пора.
+    expect(screenPollPlan(idle, T - IDLE_SCREEN_POLL_MS + 1_000, T).poll).toBe(true);
+  });
+
+  it("ввода не было вовсе — не зритель; первый опрос всё равно идёт", () => {
+    expect(screenPollPlan(0, 0, T)).toEqual({ poll: true, active: false });
+  });
+
+  it("медленный опрос экрана реже быстрого, но чаще шага крона без зрителя", () => {
+    expect(IDLE_SCREEN_POLL_MS).toBeGreaterThan(SCREEN_POLL_MS);
+    expect(IDLE_SCREEN_POLL_MS).toBeLessThan(IDLE_SYNC_MS);
+  });
+
+  it("маршрут считает зрителем только явное active=1", () => {
+    expect(liveRequestIsActive(new URLSearchParams("device=phone&active=1"))).toBe(true);
+    expect(liveRequestIsActive(new URLSearchParams("device=phone&active=0"))).toBe(false);
+    expect(liveRequestIsActive(new URLSearchParams("device=desktop"))).toBe(false);
   });
 });

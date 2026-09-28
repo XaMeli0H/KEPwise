@@ -96,10 +96,31 @@ export function progressFor(
 function markTime(value: unknown): number | null {
   const mark = parseMark(value);
   if (!mark) return null;
-  if (!mark.at) return Number.NEGATIVE_INFINITY;
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(mark.at) ? `${mark.at}T12:00:00Z` : mark.at;
+  return atTime(mark.at);
+}
+
+function atTime(at: string | null): number {
+  if (!at) return Number.NEGATIVE_INFINITY;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(at) ? `${at}T12:00:00Z` : at;
   const time = Date.parse(iso);
   return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
+/**
+ * Время отметки для правила освобождения: пункт должен быть отмечен СЕЙЧАС, а время
+ * берётся раннее из текущей отметки и ПЕРВОЙ (`employees.onboarding_first_marks`, 205).
+ * Снятая и снова поставленная галочка или откатанный и переподписанный акт пишут
+ * отметку «сейчас» — без первого времени оформленный год назад человек терял
+ * освобождение и падал со 100 % (прогон 28.09). В колонке: строка — время, JSON null —
+ * отметка без даты («давно»); ключа нет — пункт с 205 не трогали, текущая и есть первая.
+ */
+function effectiveMarkTime(value: unknown, firsts: Record<string, unknown>, key: string): number | null {
+  const current = markTime(value);
+  if (current === null) return null;
+  if (!Object.prototype.hasOwnProperty.call(firsts, key)) return current;
+  const first = firsts[key];
+  const firstTime = typeof first === "string" ? atTime(first) : Number.NEGATIVE_INFINITY;
+  return Math.min(current, firstTime);
 }
 
 /**
@@ -119,9 +140,15 @@ function markTime(value: unknown): number | null {
  * оформлен» к T2 из-за того же A и получал бы пункт B.
  *
  * `items` — уже применимые человеку (результат `applicableItems`): должность
- * решает раньше, чем время.
+ * решает раньше, чем время. `firsts` — `employees.onboarding_first_marks` (205): время
+ * ПЕРВОЙ отметки пункта, чтобы повторная галочка не отнимала освобождение.
  */
-export function exemptItemKeys(state: Record<string, unknown>, items: OnboardingItemDef[]): Set<string> {
+export function exemptItemKeys(
+  state: Record<string, unknown>,
+  items: OnboardingItemDef[],
+  firsts: Record<string, unknown> | null | undefined = {},
+): Set<string> {
+  const firstMarks = firsts ?? {};
   const exempt = new Set<string>();
   const introduced = (item: OnboardingItemDef): number | null => {
     if (!item.introducedAt) return null;
@@ -137,7 +164,7 @@ export function exemptItemKeys(state: Record<string, unknown>, items: Onboarding
     });
     if (before.length === 0) continue;
     const completeBefore = before.every((item) => {
-      const time = markTime(state[item.key]);
+      const time = effectiveMarkTime(state[item.key], firstMarks, item.key);
       return time !== null && time < wave;
     });
     if (!completeBefore) continue;
@@ -151,7 +178,11 @@ export function exemptItemKeys(state: Record<string, unknown>, items: Onboarding
  * освобождённые по времени появления. Этим списком считают процент карточка,
  * список сотрудников и лента напоминаний — один расчёт на три экрана.
  */
-export function requiredItems<T extends OnboardingItemDef>(items: T[], state: Record<string, unknown>): T[] {
-  const exempt = exemptItemKeys(state, items);
+export function requiredItems<T extends OnboardingItemDef>(
+  items: T[],
+  state: Record<string, unknown>,
+  firsts?: Record<string, unknown> | null,
+): T[] {
+  const exempt = exemptItemKeys(state, items, firsts);
   return exempt.size === 0 ? items : items.filter((item) => !exempt.has(item.key));
 }

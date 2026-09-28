@@ -5,7 +5,9 @@
 // фамилии — лист подписи, «Готово» — сразу следующий неподписавший.
 //
 // По умолчанию показываются только те, кто ещё не отмечен: иначе на 47
-// человек менеджер листает уже подписанных и теряет место.
+// человек менеджер листает уже подписанных и теряет место. Но только если
+// отмечать есть что и есть кому (`defaultOnlyPending`): у закрытой ведомости
+// и у черновика без права фильтр давал пустой экран без объяснения (QA-8).
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,6 +19,7 @@ import {
   voidParticipantSignature,
 } from "@/lib/actions/briefings";
 import { shrinkImageToDataUrl } from "@/lib/briefings/image-shrink";
+import { defaultOnlyPending, roundEmptyReason } from "@/lib/briefings/round-filter";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
@@ -52,6 +55,12 @@ export interface RoundLabels {
   closed: string;
   /** «Файл слишком большой» — показываем до отправки, см. PAPER_MAX_BYTES. */
   scanTooLarge: string;
+  /** Пустой список (QA-8): участников нет — пересобрать состав или удалить черновик. */
+  emptyRoster: string;
+  toCard: string;
+  /** Фильтр спрятал всех: неподписавших нет. */
+  noPending: string;
+  showAll: string;
 }
 
 const PAPER_ACCEPT = "image/png,image/jpeg,application/pdf";
@@ -99,7 +108,7 @@ export function RoundView({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [onlyPending, setOnlyPending] = useState(true);
+  const [onlyPending, setOnlyPending] = useState(() => defaultOnlyPending(editable, rows));
   const [search, setSearch] = useState("");
   const [signing, setSigning] = useState<RoundRow | null>(null);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
@@ -197,6 +206,37 @@ export function RoundView({
       </div>
 
       {error && <p className="text-sm text-danger">{error}</p>}
+
+      {(() => {
+        const reason = roundEmptyReason(rows, onlyPending, visible.length);
+        if (reason === "no_participants")
+          return (
+            <div className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
+              <p className="text-muted-foreground">{labels.emptyRoster}</p>
+              <Link
+                href={`/compliance-management/briefings/${briefingId}`}
+                prefetch={false}
+                className="inline-block font-medium text-accent underline"
+              >
+                {labels.toCard}
+              </Link>
+            </div>
+          );
+        if (reason === "all_hidden")
+          return (
+            <div className="flex items-center justify-between gap-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
+              <p className="text-muted-foreground">{labels.noPending}</p>
+              <button
+                type="button"
+                onClick={() => setOnlyPending(false)}
+                className="min-h-10 shrink-0 rounded-xl border border-border px-3 text-xs"
+              >
+                {labels.showAll}
+              </button>
+            </div>
+          );
+        return null;
+      })()}
 
       <div className="space-y-2">
         {visible.map((row) => (

@@ -159,7 +159,11 @@ export default async function EmployeesPage({
     progressFor(
       e.onboarding,
       // Новые пункты — только для новых приёмов (204): оформленный раньше остаётся на 100 %.
-      requiredItems(applicableItems(onboardingItems, e.job_role, onboardingGroupRoles), e.onboarding),
+      requiredItems(
+        applicableItems(onboardingItems, e.job_role, onboardingGroupRoles),
+        e.onboarding,
+        e.onboarding_first_marks,
+      ),
     );
   const obList = active.filter((e) => {
     const p = onboardingOf(e);

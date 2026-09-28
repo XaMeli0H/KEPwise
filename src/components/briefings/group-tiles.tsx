@@ -19,9 +19,15 @@ export function BriefingGroupTiles({ locale, counters }: { locale: Locale; count
   const tile =
     "flex min-h-24 flex-col justify-between rounded-2xl border border-border bg-card p-3 shadow-sm";
 
+  // Никого группа не касается — те же слова, что внутри группы (QA-7): зелёное
+  // «Все подписаны» у фирмы без сотрудников было бы неправдой.
+  const noStaff = <span className="mt-1 text-xs text-muted-foreground">{t(locale, "briefingGroupNoStaff")}</span>;
+
   const einarbeitungLine =
     counters &&
-    (counters.einarbeitungWithout > 0 ? (
+    (counters.einarbeitungTotal === 0 ? (
+      noStaff
+    ) : counters.einarbeitungWithout > 0 ? (
       <span className="mt-1 text-xs tabular-nums text-danger">
         {tFormat(locale, "briefingGroupWithout", { n: counters.einarbeitungWithout })}
       </span>
@@ -32,7 +38,9 @@ export function BriefingGroupTiles({ locale, counters }: { locale: Locale; count
   // Те же слова и цифры, что у карточек темы внутри (DT10): «просрочено» и
   // «никогда» — отдельно.
   const annualBad = counters ? counters.jaehrlichOverdue + counters.jaehrlichNever : 0;
-  const jaehrlichLine = counters && (
+  const jaehrlichLine = counters && (counters.jaehrlichTotal === 0 ? (
+    noStaff
+  ) : (
     <span
       className={`mt-1 text-xs tabular-nums ${
         annualBad > 0 ? "text-danger" : counters.jaehrlichSoon > 0 ? "text-warning" : "text-success"
@@ -48,7 +56,7 @@ export function BriefingGroupTiles({ locale, counters }: { locale: Locale; count
             .join(" · ")
         : t(locale, "briefingGroupAllSigned")}
     </span>
-  );
+  ));
 
   const body = (group: "einarbeitung" | "jaehrlich") => (
     <>

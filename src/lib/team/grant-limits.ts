@@ -100,7 +100,21 @@ export function checkGrant(
 /** Ключ словаря с причиной отказа `checkGrant`; `null` — выдать можно. */
 export function grantRefusalKey(check: GrantCheck): string | null {
   if (check.ok) return null;
-  return check.teamAdminOnly ? "errTeamGrantAdminOnly" : "errGrantTooMuch";
+  if (check.teamAdminOnly) return "errTeamGrantAdminOnly";
+  // ИИ — отдельной причиной (QA 28.09, дефект 9): общий текст «выдать можно
+  // только то, что есть у тебя» не подсказывает, что дело в селекте
+  // «ИИ-ассистент», ведь ни одного раздела выше своего человек не выбирал.
+  if (check.tooMuch.includes("ai") && !check.adminEscalation) return "errGrantAiOff";
+  return "errGrantTooMuch";
+}
+
+/**
+ * Стартовый набор прав в форме приглашения. Пустой набор — это ИИ ВКЛЮЧЁН
+ * (обратная семантика ключа `ai`), поэтому выдающий, у которого ИИ выключен,
+ * без этой подстановки получал гарантированный отказ `checkGrant` (targetIsNew).
+ */
+export function inviteInitialAccess(ceiling: ModuleAccess | null | undefined): ModuleAccess {
+  return ceiling?.ai === "none" ? { ai: "none" } : {};
 }
 
 /** Члены, которых держатель права без админа не трогает (149). */

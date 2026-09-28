@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 import { clickName, clicksAllowed, deviceOf, pathPattern, type ActivityDevice } from "@/lib/activity/names";
 import { createQueue, type ActivityEvent } from "@/lib/activity/queue";
 import { navSampleIsUsable, startsNavigation } from "@/lib/activity/nav-timing";
-import { presenceIsActive } from "@/lib/activity/idle";
+import { USER_INPUT_EVENTS, presenceIsActive } from "@/lib/activity/idle";
 
 const ENDPOINT = "/api/track";
 // Цена сбора — вызовы функций Vercel и CPU (Hobby: 1 млн вызовов и 4 ч CPU в
@@ -230,14 +230,13 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     lastPingRef.current = lastSentAt();
     if (Date.now() - lastPingRef.current >= MOUNT_PING_AFTER_MS) ping();
     const pingTimer = setInterval(ping, PRESENCE_MS);
-    const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"] as const;
-    for (const ev of INPUT_EVENTS) document.addEventListener(ev, markInput, { capture: true, passive: true });
+    for (const ev of USER_INPUT_EVENTS) document.addEventListener(ev, markInput, { capture: true, passive: true });
     document.addEventListener("click", onClick, true);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", leave);
     return () => {
       clearInterval(pingTimer);
-      for (const ev of INPUT_EVENTS) document.removeEventListener(ev, markInput, { capture: true });
+      for (const ev of USER_INPUT_EVENTS) document.removeEventListener(ev, markInput, { capture: true });
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", leave);

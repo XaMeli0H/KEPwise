@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { chatClient } from "@/lib/chat/live-client";
+import { onUserResume, userIsActive } from "@/lib/activity/user-input";
 import { currentBrowserSubscription, enablePush, readPushMode } from "@/lib/push/client";
 import { switchCompany } from "@/lib/actions/depots";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -144,31 +145,51 @@ export function ChatPushCard({ pushKey, disabled }: { pushKey: string | null; di
   );
 }
 
-/** «Читает сейчас»: пульс, пока чат открыт в видимой вкладке. */
+/**
+ * «Читает сейчас»: пульс, пока чат открыт в видимой вкладке И человек не
+ * простаивает (правило `activity/idle.ts`, 10 минут без ввода). Забытая открытой
+ * вкладка иначе глушила push на телефон этого человека. Ушёл в простой — один
+ * раз «не читаю»; ввод или возврат во вкладку — пульс снова.
+ */
 export function useChatViewingPulse(companyId: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setInterval> | null = null;
-    const send = (on: boolean) => {
+    let on = false;
+    const send = (value: boolean) => {
       void chatClient()
-        .then((s) => s.rpc("chat_set_viewing", { p_company: companyId, p_on: on }))
+        .then((s) => s.rpc("chat_set_viewing", { p_company: companyId, p_on: value }))
         .catch(() => undefined);
+    };
+    const tick = () => {
+      if (userIsActive()) {
+        on = true;
+        send(true);
+      } else if (on) {
+        on = false;
+        send(false);
+      }
     };
     const start = () => {
       if (timer) return;
-      send(true);
-      timer = setInterval(() => send(true), PULSE_MS);
+      tick();
+      timer = setInterval(tick, PULSE_MS);
     };
     const stop = () => {
       if (timer) clearInterval(timer);
       timer = null;
+      on = false;
       send(false);
     };
     const onVis = () => (document.visibilityState === "visible" ? start() : stop());
     onVis();
+    const offResume = onUserResume(() => {
+      if (timer && !on) tick();
+    });
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("pagehide", stop);
     return () => {
+      offResume();
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("pagehide", stop);
       stop();

@@ -1115,6 +1115,7 @@ export default async function EmployeeDetailPage({
         employeeId={id}
         jobRole={e.job_role}
         onboarding={e.onboarding}
+        firstMarks={e.onboarding_first_marks}
         items={onboardingItems}
         groupRoles={onboardingGroupRoles}
         canEdit={canEdit}

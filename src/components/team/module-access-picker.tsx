@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { MODULES, MODULE_LABEL, MODULE_HELP, SETTINGS_MODULES, VIEW_ONLY_MODULES } from "@/lib/team/module-access";
 
 export { MODULES, MODULE_LABEL };
@@ -17,9 +18,11 @@ export function ModuleAccessPicker({
   disabled,
   hidden = [],
   ceiling = null,
+  confirmBulk = false,
 }: {
   value: ModuleAccess;
-  onChange: (next: ModuleAccess) => void;
+  /** `bulk` — изменение кнопкой «Выдать все права» / «Снять все»: форма члена предлагает «Отменить». */
+  onChange: (next: ModuleAccess, meta?: { bulk?: boolean }) => void;
   disabled?: boolean;
   /**
    * Модули, которых у фирмы нет (180: KEPgeo без флага платформы) — не
@@ -32,8 +35,16 @@ export function ModuleAccessPicker({
    * null — владелец или админ, потолка нет.
    */
   ceiling?: ModuleAccess | null;
+  /**
+   * Спрашивать подтверждение перед «Выдать все права» / «Снять все» (QA 28.09,
+   * дефект 4). Нужно форме СУЩЕСТВУЮЩЕГО члена: там каждое изменение сразу
+   * сохраняется, и одно касание переписывало весь набор прав. У приглашения
+   * есть своя кнопка отправки — там подтверждение лишнее.
+   */
+  confirmBulk?: boolean;
 }) {
   const { t } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [help, setHelp] = useState<string | null>(null);
   const shown = MODULES.filter((m) => !hidden.includes(m));
 
@@ -48,6 +59,8 @@ export function ModuleAccessPicker({
   // высший уровень (у «только просмотр» — просмотр) и счётчик ИИ. Разделы настроек
   // не трогаем: «Команда и права» с правом изменять раздаёт доступы и себе, то есть
   // это уже админ — для этого есть отдельная галочка «Администрирование».
+  // Сам ИИ-ассистент (ключ `ai`) кнопки не трогают вовсе: запрет ИИ — отдельное
+  // решение, и «все права» молча снимали его (QA 28.09, дефект 4).
   const workModules = shown.filter((m) => !SETTINGS.has(m));
   // Выше потолка не поднимаем, но и то, что у человека уже есть, не понижаем.
   const RANK: Record<string, number> = { view: 1, edit: 2 };
@@ -58,24 +71,34 @@ export function ModuleAccessPicker({
     const cur = (value as Record<string, string | undefined>)[m] ?? "";
     return (RANK[cur] ?? 0) > (RANK[capped] ?? 0) ? (cur as ModuleLevel) : capped;
   }
-  function grantAll() {
+  async function grantAll() {
+    if (confirmBulk && !(await confirm(t("accessGrantAllConfirm")))) return;
     const next: ModuleAccess = { ...value };
     for (const m of workModules) {
       const lvl = target(m);
       if (lvl) (next as Record<string, ModuleLevel>)[m] = lvl;
     }
-    if (!ceiling || ceiling.ai !== "none") delete next.ai;
     if (!ceiling || ceiling.ai_usage === "view") next.ai_usage = "view";
-    onChange(next);
+    onChange(next, { bulk: true });
   }
-  function clearAll() {
+  async function clearAll() {
+    if (confirmBulk && !(await confirm(t("accessClearAllConfirm")))) return;
     const next: ModuleAccess = { ...value };
-    for (const m of workModules) delete next[m as keyof ModuleAccess];
-    delete next.ai_usage;
-    onChange(next);
+    // У не-админа «Снять все» снимает только то, что он сам вправе выдать: иначе
+    // он стёр бы уровни, выданные админом выше его собственных, и «Отменить»
+    // упёрлось бы в отказ «выдать больше, чем есть» (28.09).
+    for (const m of workModules) if (canRestore(m)) delete next[m as keyof ModuleAccess];
+    if (!ceiling || ceiling.ai_usage === "view") delete next.ai_usage;
+    onChange(next, { bulk: true });
+  }
+  function canRestore(m: string): boolean {
+    if (!ceiling) return true;
+    const cur = (value as Record<string, string | undefined>)[m] ?? "";
+    const cap = (ceiling as Record<string, string | undefined>)[m] ?? "";
+    return (RANK[cur] ?? 0) <= (RANK[cap] ?? 0);
   }
   const allGranted = workModules.every((m) => (value[m] ?? "") === target(m));
-  const noneGranted = workModules.every((m) => !value[m]);
+  const noneGranted = workModules.every((m) => !value[m] || !canRestore(m));
 
   return (
     <>
@@ -210,6 +233,7 @@ export function ModuleAccessPicker({
           <option value="view">{t("accessView")}</option>
         </select>
       </div>
+      {dialog}
     </>
   );
 }

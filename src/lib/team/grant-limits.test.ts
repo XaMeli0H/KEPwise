@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
+import { checkGrant, checkTarget, grantRefusalKey, inviteInitialAccess } from "@/lib/team/grant-limits";
 import type { ModuleAccess } from "@/types/database";
 
 const manager: ModuleAccess = { fleet: "edit", hr: "view", team: "edit" };
@@ -162,6 +162,25 @@ describe("checkGrant", () => {
     it("выдающий с ИИ снимает «none» и заводит нового без «none»", () => {
       expect(checkGrant({ access: manager, isOwner: false }, {}, { ai: "none" }).ok).toBe(true);
       expect(checkGrant({ access: manager, isOwner: false }, {}, {}, { targetIsNew: true }).ok).toBe(true);
+    });
+
+    it("отказ по ИИ называет ИИ, а не общий лимит (QA 28.09, дефект 9)", () => {
+      const r = checkGrant({ access: noAi, isOwner: false }, { fleet: "view" }, {}, { targetIsNew: true });
+      expect(grantRefusalKey(r)).toBe("errGrantAiOff");
+      // ИИ вместе с лишним разделом — тоже про ИИ: общий текст не подсказывает селект.
+      const both = checkGrant({ access: noAi, isOwner: false }, { insurance: "view" }, {}, { targetIsNew: true });
+      expect(both.tooMuch).toEqual(["insurance", "ai"]);
+      expect(grantRefusalKey(both)).toBe("errGrantAiOff");
+      // Без ИИ в причинах — прежний общий текст.
+      expect(grantRefusalKey(checkGrant({ access: noAi, isOwner: false }, { insurance: "view", ai: "none" }, {}, { targetIsNew: true }))).toBe("errGrantTooMuch");
+    });
+
+    it("форма приглашения стартует с «ИИ выключен», если он выключен у выдающего", () => {
+      expect(inviteInitialAccess(noAi)).toEqual({ ai: "none" });
+      expect(inviteInitialAccess(manager)).toEqual({});
+      expect(inviteInitialAccess(null)).toEqual({});
+      // Стартовый набор проходит проверку выдачи — отказа «гарантированно» больше нет.
+      expect(checkGrant({ access: noAi, isOwner: false }, inviteInitialAccess(noAi), {}, { targetIsNew: true }).ok).toBe(true);
     });
 
     it("владелец и админ ИИ выдают, даже если у них самих стоит «none»", () => {

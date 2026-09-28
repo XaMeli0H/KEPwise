@@ -402,7 +402,7 @@ export const getReminders = cache(
   const staffP = early(
     supabase
       .from("employees")
-      .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, employed_since, internship_started_on, employed_until, job_role_since")
+      .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, onboarding_first_marks, employed_since, internship_started_on, employed_until, job_role_since")
       .eq("organization_id", orgId)
       .is("archived_at", null),
   );
@@ -1406,7 +1406,12 @@ export const getReminders = cache(
     const state = (e.onboarding as Record<string, unknown>) ?? {};
     // Пункт, появившийся после полного оформления человека (204), ему не положен —
     // иначе у оформленного на 100 % выросло бы «не закрыто 1» (решение владельца 28.09).
-    const open = requiredItems(applicableItems(obDefs, (e.job_role as string | null) ?? null, obGroupRoles), state).filter(
+    const open = requiredItems(
+      applicableItems(obDefs, (e.job_role as string | null) ?? null, obGroupRoles),
+      state,
+      // Время первой отметки (205): снятая и снова поставленная галочка не отнимает освобождение.
+      (e.onboarding_first_marks as Record<string, unknown> | null) ?? {},
+    ).filter(
       (d) => !state[d.key],
     ).length;
     if (!open) continue;

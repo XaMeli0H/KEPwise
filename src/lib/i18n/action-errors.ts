@@ -25,6 +25,7 @@ export const KNOWN_ACTION_ERRORS = new Set([
   // Отказы прав в «Команде и правах» (149): формы приглашения и повторного
   // письма разбирают результат через этот список, без них был бы «Ошибка».
   "errGrantTooMuch",
+  "errGrantAiOff",
   "errTeamGrantAdminOnly",
   "errAccountAdminOnly",
   "errOwnAccess",

@@ -68,18 +68,24 @@ export function MemberAccessForm({
   const [inviteResent, setInviteResent] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const { confirm, dialog } = useConfirm();
+  // Набор прав ДО последнего «Выдать все права» / «Снять все» (QA 28.09, дефект 4):
+  // кнопка сохраняет сразу, а журнал пишет лишь названия разделов — прежние
+  // уровни иначе не восстановить. Живёт до следующей правки или ухода со страницы.
+  const [undoAccess, setUndoAccess] = useState<ModuleAccess | null>(null);
 
   // Каждое изменение сразу сохраняется на сервере (как и раньше). Депо
   // уходят тем же вызовом: права и доступ к депо — одна функция базы.
-  function apply(next: ModuleAccess, nextDepots: string[] = mine) {
+  function apply(next: ModuleAccess, nextDepots: string[] = mine, onSaved?: () => void) {
     const prevAccess = access;
     const prevDepots = mine;
     setError("");
+    setUndoAccess(null);
     setAccess(next);
     setMine(nextDepots);
     start(async () => {
       try {
         await updateMemberAccess(member.id, next, nextDepots);
+        onSaved?.();
       } catch (e) {
         // Отказ — вернуть селекты к сохранённому: иначе до перезагрузки экран
         // показывает право, которого у человека нет (B5).
@@ -147,7 +153,31 @@ export function MemberAccessForm({
 
   return (
     <div className="space-y-2">
-      <ModuleAccessPicker value={access} onChange={(next) => apply(next)} disabled={pending} hidden={hiddenModules} ceiling={grantCeiling} />
+      <ModuleAccessPicker
+        value={access}
+        onChange={(next, meta) => {
+          // «Отменить» — только когда разом сохранилось: отказанное уже откатил apply.
+          const before = access;
+          apply(next, mine, meta?.bulk ? () => setUndoAccess(before) : undefined);
+        }}
+        disabled={pending}
+        hidden={hiddenModules}
+        ceiling={grantCeiling}
+        confirmBulk
+      />
+      {undoAccess && (
+        <p className="flex flex-wrap items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-xs">
+          <span>{t("accessBulkSaved")}</span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => apply(undoAccess)}
+            className="font-medium text-accent underline disabled:opacity-50"
+          >
+            {t("accessBulkUndo")}
+          </button>
+        </p>
+      )}
 
       {depots.length > 1 && (
         <div className="border-t border-border pt-3">

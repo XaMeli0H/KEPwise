@@ -23,7 +23,7 @@
 // сообщении обновляет сразу (с короткой задержкой, чтобы шквал сообщений не
 // стал шквалом запросов).
 import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
-import { presenceIsActive } from "@/lib/activity/idle";
+import { markUserInput, onUserResume, userIsActive } from "@/lib/activity/user-input";
 
 type Client = SupabaseClient;
 let clientPromise: Promise<Client> | null = null;
@@ -118,19 +118,14 @@ async function open(companyId: string, e: Entry) {
 // статистики, `activity/idle.ts`): окно на заднем плане компьютера браузер
 // считает видимым, и человек висел «в сети» часами. Ввод возвращает отметку
 // сразу, простой дольше окна снимает её (проверка раз в минуту).
-let lastInputAt = typeof Date !== "undefined" ? Date.now() : 0;
+// Учёт ввода — общий на вкладку (`activity/user-input.ts`).
 let idleBound = false;
 function bindIdle() {
   if (idleBound || typeof document === "undefined") return;
   idleBound = true;
-  const onInput = () => {
-    const wasIdle = !presenceIsActive(lastInputAt, Date.now());
-    lastInputAt = Date.now();
-    if (wasIdle) for (const e of entries.values()) void syncTrack(e);
-  };
-  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart", "scroll"]) {
-    document.addEventListener(ev, onInput, { capture: true, passive: true });
-  }
+  onUserResume(() => {
+    for (const e of entries.values()) void syncTrack(e);
+  });
   setInterval(() => {
     for (const e of entries.values()) void syncTrack(e);
   }, 60_000);
@@ -140,7 +135,7 @@ function bindIdle() {
 async function syncTrack(e: Entry) {
   const ch = e.channel;
   if (!ch || !e.presenceKey || !e.connected) return;
-  const visible = document.visibilityState === "visible" && presenceIsActive(lastInputAt, Date.now());
+  const visible = userIsActive();
   try {
     if (visible && !e.tracked) {
       e.tracked = true;
@@ -170,7 +165,7 @@ async function close(e: Entry) {
 
 function onVisibility() {
   for (const [companyId, e] of entries) {
-    if (document.visibilityState === "visible") lastInputAt = Date.now();
+    if (document.visibilityState === "visible") markUserInput();
     void syncTrack(e);
     if (document.visibilityState === "hidden") {
       if (!e.hideTimer) e.hideTimer = setTimeout(() => void close(e), HIDDEN_CLOSE_MS);

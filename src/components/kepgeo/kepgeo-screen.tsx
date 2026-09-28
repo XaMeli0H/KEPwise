@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { refreshPositionsNow } from "@/lib/actions/kepgeo";
+import { lastUserInputAt, markUserInput, onUserResume } from "@/lib/activity/user-input";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/locales";
@@ -35,7 +36,7 @@ import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
 import { pointChip, pointLook, type MapData, type MapPoint, type PointChip } from "@/lib/telematics/map";
 import type { KepgeoStatus } from "@/lib/telematics/positions-query";
-import { SCREEN_POLL_MS, STALE_AFTER_MS, freshnessStamp } from "@/lib/telematics/positions-cadence";
+import { SCREEN_POLL_MS, STALE_AFTER_MS, freshnessStamp, screenPollPlan } from "@/lib/telematics/positions-cadence";
 import { deviceOf } from "@/lib/activity/names";
 import { useSheetDrag } from "@/lib/ui/use-sheet-drag";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -214,17 +215,34 @@ export function KepgeoScreen({
   // приложение открытым в фоне, не стоит серверу ничего и зрителем не
   // считается (крон уводит фирму на шаг 5 минут). Карта перерисовывается,
   // только если крон записал новое — отпечаток свежести изменился.
+  //
+  // Зритель — только тот, кто что-то делает (решение владельца 28.09): 10 минут
+  // без касания, клика, клавиши или колеса — опрос идёт без отметки
+  // (`active=0`) и раз в минуту, фирма уходит на шаг 5 минут, а человек не
+  // висит «сейчас онлайн». Прокрутку не считаем (её двигает и инерция), карту
+  // двигают указатель и колесо — это ввод. Первый ввод после паузы опрашивает
+  // сразу: шаг 30 с возвращается, не дожидаясь таймера. Открытие экрана —
+  // тоже действие, поэтому отсчёт идёт от монтирования.
   const stampRef = useRef(freshnessStamp(status));
   useEffect(() => {
     stampRef.current = freshnessStamp(status);
   }, [status]);
   useEffect(() => {
     let stopped = false;
-    const poll = async () => {
+    // Ввод — из общего учёта вкладки (`activity/user-input.ts`), как у чата и
+    // трекера: одно правило «активен», и возврат во вкладку — тоже действие.
+    // Открытие экрана — действие человека.
+    markUserInput();
+    let lastPollAt = 0;
+    const poll = async (force = false) => {
       if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      const plan = screenPollPlan(lastUserInputAt(), lastPollAt, now);
+      if (!plan.poll && !force) return;
+      lastPollAt = now;
       try {
         const device = deviceOf(navigator.userAgent, window.innerWidth);
-        const r = await fetch(`/api/kepgeo/live?device=${device}`, { cache: "no-store" });
+        const r = await fetch(`/api/kepgeo/live?device=${device}&active=${plan.active ? 1 : 0}`, { cache: "no-store" });
         if (!r.ok) return;
         const body = (await r.json()) as { stamp?: unknown };
         if (stopped || typeof body.stamp !== "string" || body.stamp === stampRef.current) return;
@@ -236,12 +254,12 @@ export function KepgeoScreen({
     };
     void poll();
     const id = setInterval(() => void poll(), SCREEN_POLL_MS);
-    const onVisible = () => void poll();
-    document.addEventListener("visibilitychange", onVisible);
+    // Человек вернулся (ввод после простоя или возврат во вкладку) — сразу быстрый опрос.
+    const offResume = onUserResume(() => void poll(true));
     return () => {
       stopped = true;
       clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
+      offResume();
     };
   }, [router]);
 

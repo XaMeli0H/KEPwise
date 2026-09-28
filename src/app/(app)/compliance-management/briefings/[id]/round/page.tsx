@@ -59,8 +59,12 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
   // умеет вести только по людям ВНУТРИ одной. Без этой ссылки человек
   // подписывал первую тему, возвращался в карточку и уходил, а три оставались
   // черновиками — то есть непроведёнными.
+  //
+  // Только с правом записи раздела (QA-12): зовущая кнопка «Следующая тема»
+  // без права вела на обход, где отмечать нельзя. Не по `editable` — он ложен
+  // у любой не-черновой ведомости, а ссылка нужна как раз после закрытия.
   const hireOpen =
-    briefing.hire_employee_id && briefing.status !== "draft"
+    briefing.hire_employee_id && briefing.status !== "draft" && canEditModule(session, "compliance")
       ? (
           await getEmployeeBriefings(
             supabase,
@@ -105,6 +109,10 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
     finishTitle: t(locale, "briefingRoundFinishTitle"),
     finishHint: t(locale, "briefingRoundFinishHint"),
     finishButton: t(locale, "briefingRoundFinishButton"),
+    emptyRoster: t(locale, "briefingRoundEmptyRoster"),
+    toCard: t(locale, "briefingRoundToCard"),
+    noPending: t(locale, "briefingRoundNoPending"),
+    showAll: t(locale, "briefingRoundShowAll"),
   };
 
   // Язык менеджера первым: чаще всего подписывают на нём, остальные — рядом.

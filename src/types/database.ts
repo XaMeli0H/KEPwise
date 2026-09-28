@@ -1153,6 +1153,11 @@ export interface Employee {
   // Привязанный аккаунт (organization_members.user_id); null = без доступа в приложение.
   user_id: string | null;
   onboarding: Record<string, unknown>;
+  /**
+   * Время ПЕРВОЙ отметки пункта приёма (205): ключ → ISO или null (отметка без даты).
+   * Ведёт триггер; читает только правило освобождения `exemptItemKeys`. Не отметка.
+   */
+  onboarding_first_marks: Record<string, unknown>;
   archived_at: string | null;
   archived_by: string | null;
   archive_reason: string | null;
