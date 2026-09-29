@@ -29,6 +29,11 @@ const labels = {
   progressTemplate: ru.briefingSignedOf,
   markPaper: ru.briefingMarkPaper,
   markAbsent: ru.briefingMarkAbsent,
+  signNow: ru.briefingSignNow,
+  markPaperShort: ru.briefingMarkPaperShort,
+  absentConfirm: ru.briefingAbsentConfirm,
+  cancel: ru.cancel,
+  confirm: ru.confirm,
   reopen: ru.briefingRoundReopen,
   voidSignature: ru.briefingSignAgain,
   reasonPlaceholder: ru.briefingReasonPlaceholder,
@@ -101,5 +106,22 @@ describe("обход: пустой список объясняется", () => {
     show([row("1", "signed"), row("2", "pending")], true);
     expect(screen.queryByText("Name 1")).toBeNull();
     expect(screen.getByText("Name 2")).toBeInTheDocument();
+  });
+});
+
+describe("обход: строка неподписавшего (29.09)", () => {
+  it("«Подписать» видна у каждого неподписавшего и открывает лист", () => {
+    show([row("1", "pending"), row("2", "pending")], true);
+    const buttons = screen.getAllByRole("button", { name: new RegExp(ru.briefingSignNow) });
+    expect(buttons).toHaveLength(2);
+  });
+
+  it("крестик спрашивает «… отсутствовал(а)», «Отменить» возвращает строку", () => {
+    show([row("1", "pending")], true);
+    fireEvent.click(screen.getByRole("button", { name: ru.briefingMarkAbsent }));
+    expect(screen.getByText(ru.briefingAbsentConfirm.replace("{name}", "Name 1"))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: ru.cancel }));
+    expect(screen.queryByText(ru.briefingAbsentConfirm.replace("{name}", "Name 1"))).toBeNull();
+    expect(screen.getByRole("button", { name: new RegExp(ru.briefingSignNow) })).toBeInTheDocument();
   });
 });

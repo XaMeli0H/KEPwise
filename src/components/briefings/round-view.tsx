@@ -1,8 +1,10 @@
 "use client";
 
 // Обход со сбором подписей (§ 7.4 спека). Экран, который менеджер держит в
-// руке и передаёт из рук в руки: одна колонка, прогресс сверху, тык по
-// фамилии — лист подписи, «Готово» — сразу следующий неподписавший.
+// руке и передаёт из рук в руки: одна колонка, прогресс сверху, «Подписать»
+// у фамилии — лист подписи, «Готово» — назад к списку. Следующий лист сам НЕ
+// открывается (решение владельца 29.09): люди подходят не по порядку списка,
+// и всплывший чужой лист только мешал — человека ищут поиском.
 //
 // По умолчанию показываются только те, кто ещё не отмечен: иначе на 47
 // человек менеджер листает уже подписанных и теряет место. Но только если
@@ -24,6 +26,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 import type { BriefingParticipantStatus } from "@/types/database";
+import { AppIcon } from "@/components/ui/app-icon";
 import { ConfirmSheet, type ConfirmSheetTexts } from "./confirm-sheet";
 
 export interface RoundRow {
@@ -44,6 +47,14 @@ export interface RoundLabels {
   progressTemplate: string;
   markPaper: string;
   markAbsent: string;
+  /** «Подписать» — главная кнопка строки (29.09: тык по фамилии никто не находил). */
+  signNow: string;
+  /** «На бумаге» — короткая подпись кнопки скана; полная — в aria-label. */
+  markPaperShort: string;
+  /** «{name} отсутствовал(а) на инструктаже» — вопрос перед отметкой. */
+  absentConfirm: string;
+  cancel: string;
+  confirm: string;
   /** «Вернуть в список» — обратный путь у отметки отсутствия. */
   reopen: string;
   voidSignature: string;
@@ -132,19 +143,12 @@ export function RoundView({
     });
   }, [alive, onlyPending, search]);
 
-  /** Следующий неподписавший после только что отмеченного — обход не листают руками. */
-  function nextPending(afterId: string): RoundRow | null {
-    const pendingRows = alive.filter((r) => r.status === "pending" && r.id !== afterId);
-    return pendingRows[0] ?? null;
-  }
-
-  function run(fn: () => Promise<void>, afterId?: string) {
+  function run(fn: () => Promise<void>) {
     setError(null);
     startTransition(async () => {
       try {
         await fn();
         router.refresh();
-        if (afterId) setSigning(nextPending(afterId));
       } catch (e) {
         setError(tError(errorCode(e)));
         setSigning(null);
@@ -257,15 +261,59 @@ export function RoundView({
                 </p>
               </button>
 
-              {editable && row.status === "pending" && (
-                <div className="flex shrink-0 items-center gap-1">
-                  <label className="min-h-9 cursor-pointer rounded-lg border border-border px-2 py-1.5 text-xs text-muted-foreground">
-                    {labels.markPaper}
-                    <input
-                      type="file"
-                      accept={PAPER_ACCEPT}
-                      className="hidden"
-                      onChange={async (e) => {
+              {/* Обратный путь у отметки отсутствия: человек пришёл позже, и его
+                  надо подписать. Без этой кнопки единственным выходом было
+                  аннулировать всю ведомость и собирать подписи заново. Причину
+                  действие стирает — иначе она оставалась в строке и печаталась
+                  в документе как «Подписал · krank». */}
+              {editable && row.status === "absent" && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => run(() => reopenParticipant({ briefingId, participantId: row.id }))}
+                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                >
+                  {labels.reopen}
+                </button>
+              )}
+
+              {editable && (row.status === "signed" || row.status === "paper") && (
+                <button
+                  type="button"
+                  onClick={() => setReasonFor(`void:${row.id}`)}
+                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                >
+                  {labels.voidSignature}
+                </button>
+              )}
+            </div>
+
+            {/* Строка неподписавшего (29.09, владелец): «Подписать» — главной
+                кнопкой, потому что тык по фамилии впервые пришедший не находил;
+                рядом скан бумаги и крестик «отсутствовал» с подтверждением. */}
+            {editable && row.status === "pending" && reasonFor !== row.id && (
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setSigning(row)}
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+                >
+                  <AppIcon name="pencil" className="size-4" />
+                  {labels.signNow}
+                </button>
+                <label
+                  aria-label={labels.markPaper}
+                  title={labels.markPaper}
+                  className="flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border px-3 text-sm text-muted-foreground"
+                >
+                  <AppIcon name="file" className="size-4" />
+                  {labels.markPaperShort}
+                  <input
+                    type="file"
+                    accept={PAPER_ACCEPT}
+                    className="hidden"
+                    onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = "";
                         if (!file) return;
@@ -303,72 +351,57 @@ export function RoundView({
                         // его может кто угодно, кто держит устройство.
                         run(() => markParticipantPaper({ briefingId, participantId: row.id, dataUrl }));
                       }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setReasonFor(row.id)}
-                    className="min-h-9 rounded-lg border border-border px-2 text-xs text-muted-foreground"
-                  >
-                    {labels.markAbsent}
-                  </button>
-                </div>
-              )}
-
-              {/* Обратный путь у отметки отсутствия: человек пришёл позже, и его
-                  надо подписать. Без этой кнопки единственным выходом было
-                  аннулировать всю ведомость и собирать подписи заново. Причину
-                  действие стирает — иначе она оставалась в строке и печаталась
-                  в документе как «Подписал · krank». */}
-              {editable && row.status === "absent" && (
+                  />
+                </label>
                 <button
                   type="button"
-                  disabled={pending}
-                  onClick={() => run(() => reopenParticipant({ briefingId, participantId: row.id }))}
-                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
+                  aria-label={labels.markAbsent}
+                  title={labels.markAbsent}
+                  onClick={() => setReasonFor(row.id)}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border text-lg leading-none text-muted-foreground hover:text-danger"
                 >
-                  {labels.reopen}
+                  ✕
                 </button>
-              )}
-
-              {editable && (row.status === "signed" || row.status === "paper") && (
-                <button
-                  type="button"
-                  onClick={() => setReasonFor(`void:${row.id}`)}
-                  className="min-h-9 shrink-0 rounded-lg border border-border px-2 text-xs text-muted-foreground"
-                >
-                  {labels.voidSignature}
-                </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {reasonFor === row.id && (
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 space-y-2 rounded-xl border border-border p-3">
+                <p className="text-sm font-medium">{labels.absentConfirm.replace("{name}", row.employee_name)}</p>
                 <input
                   value={reasonOf(row.id)}
                   onChange={(e) => setReason(row.id, e.target.value)}
                   placeholder={labels.reasonPlaceholder}
-                  className="min-h-9 flex-1 rounded-lg border border-border bg-background px-2 text-sm"
+                  className="min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm"
                 />
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    // Без afterId: после отметки отсутствия лист подписи не
-                    // открываем — подписывать некому, а всплывший лист на
-                    // планшете подпишет тот, кто держит устройство.
-                    run(() =>
-                      markParticipantAbsent({
-                        briefingId,
-                        participantId: row.id,
-                        reason: reasonOf(row.id).trim() || undefined,
-                      }).then(() => setReasonFor(null)),
-                    )
-                  }
-                  className="min-h-9 rounded-lg bg-accent px-3 text-xs font-medium text-accent-foreground"
-                >
-                  {labels.markAbsent}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReasonFor(null)}
+                    className="min-h-10 rounded-xl border border-border px-3 text-sm"
+                  >
+                    {labels.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      // Без afterId: после отметки отсутствия лист подписи не
+                      // открываем — подписывать некому, а всплывший лист на
+                      // планшете подпишет тот, кто держит устройство.
+                      run(() =>
+                        markParticipantAbsent({
+                          briefingId,
+                          participantId: row.id,
+                          reason: reasonOf(row.id).trim() || undefined,
+                        }).then(() => setReasonFor(null)),
+                      )
+                    }
+                    className="min-h-10 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
+                  >
+                    {labels.confirm}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -414,7 +447,7 @@ export function RoundView({
           onSign={(dataUrl, locale) => {
             const id = signing.id;
             setSigning(null);
-            run(() => signParticipant({ briefingId, participantId: id, dataUrl, locale }), id);
+            run(() => signParticipant({ briefingId, participantId: id, dataUrl, locale }));
           }}
         />
       )}

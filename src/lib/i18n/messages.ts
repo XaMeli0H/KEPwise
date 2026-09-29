@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingMarkPaperShort: "Auf Papier",
+    briefingAbsentConfirm: "{name} war bei der Unterweisung nicht dabei",
+    briefingSignNow: "Unterschreiben",
     briefingPickAll: "Alle auswählen",
     toolsCalendarDesc: "Urlaub und Krankmeldungen",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: Nachweise und Fristen",
@@ -4615,6 +4618,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingMarkPaperShort: "На бумаге",
+    briefingAbsentConfirm: "{name} отсутствовал(а) на инструктаже",
+    briefingSignNow: "Подписать",
     briefingPickAll: "Выбрать всех",
     toolsCalendarDesc: "Отпуска и больничные",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: документы и сроки",
@@ -9224,6 +9230,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingMarkPaperShort: "Pe hârtie",
+    briefingAbsentConfirm: "{name} a lipsit de la instruire",
+    briefingSignNow: "Semnează",
     briefingPickAll: "Selectează pe toți",
     toolsCalendarDesc: "Concedii și concedii medicale",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: documente și termene",
@@ -13833,6 +13842,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingMarkPaperShort: "On paper",
+    briefingAbsentConfirm: "{name} was absent from the briefing",
+    briefingSignNow: "Sign",
     briefingPickAll: "Select all",
     toolsCalendarDesc: "Leave and sick leave",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: documents and deadlines",
@@ -18442,6 +18454,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingMarkPaperShort: "Kâğıtta",
+    briefingAbsentConfirm: "{name} eğitime katılmadı",
+    briefingSignNow: "İmzala",
     briefingPickAll: "Hepsini seç",
     toolsCalendarDesc: "İzinler ve raporlar",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: belgeler ve süreler",
@@ -23051,6 +23066,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingMarkPaperShort: "Na papierze",
+    briefingAbsentConfirm: "{name} był(a) nieobecny(a) na instruktażu",
+    briefingSignNow: "Podpisz",
     briefingPickAll: "Zaznacz wszystkich",
     toolsCalendarDesc: "Urlopy i zwolnienia lekarskie",
     toolsMarktzugangDesc: "BNetzA · PQ-KEP · GLS: dokumenty i terminy",
