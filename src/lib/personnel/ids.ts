@@ -96,7 +96,22 @@ export type PersonalIds = {
   social_security_number: string;
   health_insurance: string;
   iban: string;
+  /** Personengruppenschlüssel из Lohnabrechnung (3 цифры); null — не указан. */
+  personengruppe: string | null;
 };
+
+/** Personengruppenschlüssel, которые предлагаем в карточке (DEÜV). */
+export const PERSONENGRUPPEN = ["101", "102", "103", "105", "106", "109", "110", "190", "000"] as const;
+
+export function normalizePersonengruppe(raw: string | null | undefined): string | null {
+  const v = String(raw ?? "").replace(/\D/g, "");
+  // Excel отдаёт «000» числом 0, «101» — числом: ведущие нули возвращаем.
+  return v === "" ? null : v.length < 3 ? v.padStart(3, "0") : v;
+}
+
+export function isValidPersonengruppe(value: string | null): boolean {
+  return value === null || /^[0-9]{3}$/.test(value);
+}
 
 /**
  * Разбор блока кадровых номеров из формы: нормализованные значения и общий вердикт.
@@ -110,11 +125,13 @@ export function parsePersonalIds(formData: FormData): { values: PersonalIds; val
     social_security_number: normalizeSvNumber(read("social_security_number")),
     health_insurance: read("health_insurance").trim(),
     iban: normalizeIban(read("iban")),
+    personengruppe: normalizePersonengruppe(read("personengruppe")),
   };
   const valid =
     isValidTaxId(values.tax_id) &&
     isValidSvNumber(values.social_security_number) &&
-    isValidIban(values.iban);
+    isValidIban(values.iban) &&
+    isValidPersonengruppe(values.personengruppe);
   return { values, valid };
 }
 
@@ -124,6 +141,7 @@ const PERSONAL_ID_KEYS = [
   "social_security_number",
   "health_insurance",
   "iban",
+  "personengruppe",
 ] as const;
 
 /**
@@ -141,7 +159,8 @@ export function pickPersonalIds(value: unknown): Partial<PersonalIds> | undefine
   const out: Partial<PersonalIds> = {};
   for (const key of PERSONAL_ID_KEYS) {
     const v = src[key];
-    if (typeof v === "string") out[key] = v;
+    if (typeof v === "string") (out as Record<string, string | null>)[key] = v;
+    else if (v === null && key === "personengruppe") out.personengruppe = null;
   }
   return out;
 }
@@ -161,9 +180,11 @@ export function checkPersonalIdsPatch(value: unknown): { values: Partial<Persona
   }
   if (picked.health_insurance !== undefined) values.health_insurance = picked.health_insurance.trim();
   if (picked.iban !== undefined) values.iban = normalizeIban(picked.iban);
+  if (picked.personengruppe !== undefined) values.personengruppe = normalizePersonengruppe(picked.personengruppe);
   const valid =
     isValidTaxId(values.tax_id ?? "") &&
     isValidSvNumber(values.social_security_number ?? "") &&
-    isValidIban(values.iban ?? "");
+    isValidIban(values.iban ?? "") &&
+    isValidPersonengruppe(values.personengruppe ?? null);
   return { values, valid };
 }

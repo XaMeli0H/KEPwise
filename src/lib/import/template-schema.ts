@@ -251,6 +251,7 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   { key: "tax_id", labelKey: "taxId", type: "text", width: 18 },
   { key: "social_security_number", labelKey: "socialSecurityNumber", type: "text", width: 20 },
   { key: "health_insurance", labelKey: "healthInsurance", type: "text", width: 20 },
+  { key: "personengruppe", labelKey: "personengruppeLabel", type: "text", width: 12 },
   { key: "iban", labelKey: "ibanLabel", type: "text", width: 26 },
   { key: "children_count", labelKey: "childrenCount", type: "number", width: 10 },
   { key: "notes", labelKey: "notes", type: "text", width: 30 },

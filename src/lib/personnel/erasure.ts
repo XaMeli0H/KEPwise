@@ -51,6 +51,7 @@ export function erasedEmployeePatch(actorId: string, now: string): Record<string
     // Код кассы (210) — тот же факт, что текст; триггер базы и сам обнулил бы его
     // вслед за текстом, пишем явно.
     health_insurer_code: null,
+    personengruppe: null,
     iban: "",
     notes: "",
     photo_path: null,

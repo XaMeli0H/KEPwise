@@ -13,7 +13,7 @@
 // Без I/O, поэтому инвариант проверяется тестом, а не глазами.
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { isJobRole } from "@/lib/personnel/job-roles";
-import { normalizeIban, normalizeSvNumber, normalizeTaxId } from "@/lib/personnel/ids";
+import { normalizeIban, normalizeSvNumber, normalizeTaxId, normalizePersonengruppe } from "@/lib/personnel/ids";
 import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
 import type { EmployeeCandidate, FuelCardCandidate, VehicleCandidate } from "./schema";
 
@@ -53,6 +53,9 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   put(out, "tax_id", r.tax_id && normalizeTaxId(r.tax_id));
   put(out, "social_security_number", r.social_security_number && normalizeSvNumber(r.social_security_number));
   put(out, "health_insurance", r.health_insurance);
+  // Нецифровое значение — как есть: ячейку уже подсветила проверка (looksWrong),
+  // а пустое вместо него молча потеряло бы то, что человек написал.
+  put(out, "personengruppe", r.personengruppe && (normalizePersonengruppe(String(r.personengruppe)) ?? String(r.personengruppe)));
   put(out, "iban", r.iban && normalizeIban(r.iban));
   put(out, "children_count", r.children_count);
   // Категории приводим тем же разбором, что и форма: в файле их пишут как

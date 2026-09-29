@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    personengruppeHint: "Aus der Lohnabrechnung. Danach zählt Marktzugang, wer in den Bescheinigungen der Krankenkassen stehen muss.",
+    personengruppeNone: "000 — nicht gemeldet (z. B. Gesellschafter-GF)",
+    personengruppeNotSet: "nicht angegeben",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "Das Dokument gilt nicht mehr oder wurde ersetzt — diese Prüfungen zählen nicht im Tracker und nicht in den Hinweisen.",
     maRule_F5_overdue: "Firmendaten geändert ({field}, {date}): {from} → {to}. Die Frist für die PQ-KEP ist am {pqUntil} abgelaufen — melde es so schnell wie möglich.",
     maCardChecks: "Prüfungen: {count}",
@@ -4518,6 +4522,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    personengruppeHint: "Из Lohnabrechnung. По нему Marktzugang считает, кто должен быть в справках касс.",
+    personengruppeNone: "000 — работодатель не заявляет (напр. Gesellschafter-GF)",
+    personengruppeNotSet: "не указан",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "Документ не действует или заменён — эти проверки в трекер и колокольчик не идут.",
     maRule_F5_overdue: "Изменились данные фирмы ({field}, {date}): {from} → {to}. Срок для PQ-KEP прошёл {pqUntil} — сообщи как можно скорее.",
     maCardChecks: "проверок: {count}",
@@ -9030,6 +9038,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    personengruppeHint: "Din Lohnabrechnung. După el Marktzugang numără cine trebuie să apară în adeverințele caselor de asigurări.",
+    personengruppeNone: "000 — nu este declarat de angajator (ex. Gesellschafter-GF)",
+    personengruppeNotSet: "nespecificat",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "Documentul nu mai e valabil sau a fost înlocuit — aceste verificări nu intră în tracker și în notificări.",
     maRule_F5_overdue: "Datele firmei s-au schimbat ({field}, {date}): {from} → {to}. Termenul pentru PQ-KEP a expirat pe {pqUntil} — anunță cât mai repede.",
     maCardChecks: "verificări: {count}",
@@ -13542,6 +13554,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    personengruppeHint: "From the payslip (Lohnabrechnung). Marktzugang uses it to count who must appear in the health insurers' certificates.",
+    personengruppeNone: "000 — not reported by the employer (e.g. Gesellschafter-GF)",
+    personengruppeNotSet: "not set",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "The document is no longer valid or was replaced — these checks don't count in the tracker or notifications.",
     maRule_F5_overdue: "Company data changed ({field}, {date}): {from} → {to}. The PQ-KEP deadline passed on {pqUntil} — report it as soon as possible.",
     maCardChecks: "checks: {count}",
@@ -18054,6 +18070,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    personengruppeHint: "Lohnabrechnung'dan. Marktzugang, sigorta belgelerinde kimin olması gerektiğini buna göre sayar.",
+    personengruppeNone: "000 — işveren bildirmiyor (ör. Gesellschafter-GF)",
+    personengruppeNotSet: "belirtilmedi",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "Belge artık geçerli değil veya değiştirildi — bu kontroller takipçiye ve bildirimlere girmez.",
     maRule_F5_overdue: "Firma bilgileri değişti ({field}, {date}): {from} → {to}. PQ-KEP süresi {pqUntil} tarihinde doldu — en kısa sürede bildir.",
     maCardChecks: "kontrol: {count}",
@@ -22566,6 +22586,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    personengruppeHint: "Z Lohnabrechnung. Według niego Marktzugang liczy, kto musi być w zaświadczeniach kas.",
+    personengruppeNone: "000 — pracodawca nie zgłasza (np. Gesellschafter-GF)",
+    personengruppeNotSet: "nie podano",
+    personengruppeLabel: "Personengruppe (PGR)",
     maDocChecksInactive: "Dokument nie obowiązuje lub został zastąpiony — te kontrole nie trafiają do trackera ani powiadomień.",
     maRule_F5_overdue: "Dane firmy się zmieniły ({field}, {date}): {from} → {to}. Termin dla PQ-KEP minął {pqUntil} — zgłoś to jak najszybciej.",
     maCardChecks: "kontroli: {count}",

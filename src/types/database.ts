@@ -1148,6 +1148,8 @@ export interface Employee {
   health_insurance: string;
   /** Код кассы из справочника (210); подбирает база по тексту, если руками не задан. */
   health_insurer_code?: string | null;
+  /** Personengruppenschlüssel из Lohnabrechnung (210); null — не указан. */
+  personengruppe?: string | null;
   /** Частная страховка (PKV) — справка кассы не нужна (210). */
   private_insured?: boolean;
   /** Leiharbeit: кто одолжил работника (210). */

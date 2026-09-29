@@ -36,7 +36,13 @@ alter table public.employees
   add column health_insurer_code text references public.health_insurers (code) on update cascade,
   add column private_insured boolean not null default false,
   add column agency_name text not null default '',
-  add column weekly_hours numeric(4, 1) check (weekly_hours between 0 and 80);
+  add column weekly_hours numeric(4, 1) check (weekly_hours between 0 and 80),
+  -- Personengruppenschlüssel из Lohnabrechnung (DEÜV): по нему сверка справок
+  -- касс считает людей — «за человека платятся взносы через кассу», а не по
+  -- должности (решение владельца 29.09): 101 обычный, 102 Azubi — считать;
+  -- 109 Minijob, 110 kurzfristig — Minijob-Zentrale; 000 — работодатель не
+  -- заявляет (Gesellschafter-GF). Пусто — не указан, считаем по типу занятости.
+  add column personengruppe text check (personengruppe ~ '^[0-9]{3}$');
 
 -- Разборщик кассы `ma_match_insurer` — в 208, рядом со справочником.
 
@@ -87,12 +93,13 @@ grant update (gemeinde, site_street, site_postal_code, site_city) on public.orga
 -- Численность на дату: категория × KEP × касса. Кто без даты начала — не
 -- входит (его показывает `ma_data_gaps`), а не «работает с 0000 года» (П11).
 create or replace function public.ma_headcount(p_company uuid, p_on date)
-returns table (category text, kep boolean, insurer_code text, private_insured boolean, headcount int)
+returns table (category text, kep boolean, insurer_code text, private_insured boolean, personengruppe text, headcount int)
 language sql stable security definer set search_path = public, pg_temp as $$
   select e.employment_type::text,
          e.job_role in ('driver', 'foreman', 'dispatcher', 'transport_manager', 'fleet_manager'),
          e.health_insurer_code,
          e.private_insured,
+         e.personengruppe,
          count(*)::int
     from public.employees e
    where p_company in (select public.ma_read_company_ids())
@@ -100,7 +107,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
      and e.employed_since is not null
      and e.employed_since <= p_on
      and coalesce(e.employed_until, (e.archived_at at time zone 'Europe/Berlin')::date, date '9999-12-31') >= p_on
-   group by 1, 2, 3, 4;
+   group by 1, 2, 3, 4, 5;
 $$;
 
 -- Парк на дату: класс по массе, иначе по классу ТС; без даты «в парке с»
@@ -156,6 +163,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select 'employees_no_insurer', count(*)::int from emp
    where health_insurer_code is null and not private_insured
      and employment_type not in ('borrowed', 'managing_director', 'mini_job')
+     -- PGR Minijob / kurzfristig / «не заявлен» — справка кассы за них не нужна.
+     and coalesce(personengruppe, '') not in ('109', '110', '000')
   union all
   select 'vehicles_no_weight', count(*)::int from veh
    where gross_weight_kg is null and vehicle_class not in ('N1', 'N2', 'N3', 'M1')

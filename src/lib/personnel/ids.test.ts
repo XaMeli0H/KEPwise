@@ -11,6 +11,8 @@ import {
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
+  isValidPersonengruppe,
+  normalizePersonengruppe,
 } from "./ids";
 
 describe("normalizeTaxId", () => {
@@ -129,6 +131,7 @@ describe("parsePersonalIds", () => {
       social_security_number: "12190555M123",
       health_insurance: "AOK Bayern",
       iban: "DE89370400440532013000",
+      personengruppe: null,
     });
   });
 
@@ -193,5 +196,16 @@ describe("pickPersonalIds — фильтр на границе server action", (
     expect(pickPersonalIds(undefined)).toBeUndefined();
     expect(pickPersonalIds(null)).toBeUndefined();
     expect(pickPersonalIds("tax_id=1")).toBeUndefined();
+  });
+});
+
+describe("Personengruppenschlüssel", () => {
+  it("нормализует цифры и возвращает ведущие нули из Excel", () => {
+    expect(normalizePersonengruppe(" 101 ")).toBe("101");
+    expect(normalizePersonengruppe("0")).toBe("000");
+    expect(normalizePersonengruppe("")).toBeNull();
+    expect(isValidPersonengruppe("109")).toBe(true);
+    expect(isValidPersonengruppe(null)).toBe(true);
+    expect(isValidPersonengruppe("1090")).toBe(false);
   });
 });

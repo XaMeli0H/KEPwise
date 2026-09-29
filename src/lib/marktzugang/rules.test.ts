@@ -19,6 +19,7 @@ import {
   type RulesInput,
 } from "./rules";
 import type { EngineFacts, Tracker } from "./trackers";
+import { paysViaInsurer, type HeadcountRow } from "./facts";
 
 const TODAY = "2026-09-29";
 
@@ -446,5 +447,33 @@ describe("журнал ключевых данных — опечатки", () =
         e("2", "B", "C", "2026-05-01T10:00:00Z"),
       ]),
     ).toHaveLength(2);
+  });
+});
+
+describe("кого считать в справках касс (решение владельца 29.09)", () => {
+  const row = (p: Partial<HeadcountRow>): HeadcountRow => ({
+    category: "full_time",
+    kep: true,
+    insurer_code: "AOK_NORDOST",
+    private_insured: false,
+    personengruppe: null,
+    headcount: 1,
+    ...p,
+  });
+  it("по PGR: 101 и 102 — да, 109/110/000 — нет; PGR важнее типа занятости", () => {
+    expect(paysViaInsurer(row({ personengruppe: "101" }))).toBe(true);
+    expect(paysViaInsurer(row({ personengruppe: "102" }))).toBe(true);
+    expect(paysViaInsurer(row({ personengruppe: "109" }))).toBe(false);
+    expect(paysViaInsurer(row({ personengruppe: "110" }))).toBe(false);
+    expect(paysViaInsurer(row({ category: "managing_director", personengruppe: "101" }))).toBe(true);
+    expect(paysViaInsurer(row({ category: "managing_director", personengruppe: "000" }))).toBe(false);
+  });
+  it("без PGR: Fremd-GF с кассой — да, GF без кассы или в PKV — нет; Minijob/kurzfristig/Leiharbeit — нет", () => {
+    expect(paysViaInsurer(row({ category: "managing_director" }))).toBe(true);
+    expect(paysViaInsurer(row({ category: "managing_director", insurer_code: null }))).toBe(false);
+    expect(paysViaInsurer(row({ category: "managing_director", private_insured: true }))).toBe(false);
+    expect(paysViaInsurer(row({ category: "mini_job" }))).toBe(false);
+    expect(paysViaInsurer(row({ category: "temporary" }))).toBe(false);
+    expect(paysViaInsurer(row({ category: "borrowed" }))).toBe(false);
   });
 });

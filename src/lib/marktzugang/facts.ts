@@ -13,8 +13,33 @@ export type HeadcountRow = {
   kep: boolean;
   insurer_code: string | null;
   private_insured: boolean;
+  /** Personengruppenschlüssel из Lohnabrechnung; null — не указан. */
+  personengruppe?: string | null;
   headcount: number;
 };
+
+/** PGR, за которых работодатель не платит взносы через обычную кассу. */
+export const PGR_NOT_VIA_INSURER: readonly string[] = ["000", "109", "110", "190"];
+
+/**
+ * Идут ли взносы за этих людей через их кассу (решение владельца 29.09:
+ * по взносам, а не по должности). PGR указан — решает он; иначе по типу
+ * занятости: Minijob и kurzfristig — Minijob-Zentrale, Leiharbeit — касса
+ * агентства; GF — только если у него указана касса и он не в PKV (Fremd-GF
+ * застрахован, Gesellschafter-GF обычно нет).
+ */
+export function paysViaInsurer(r: HeadcountRow, pgrExclude: readonly string[] = PGR_NOT_VIA_INSURER): boolean {
+  if (r.personengruppe) return !pgrExclude.includes(r.personengruppe);
+  if (r.category === "mini_job" || r.category === "temporary" || r.category === "borrowed") return false;
+  if (r.category === "managing_director") return Boolean(r.insurer_code) && r.insurer_code !== "PKV" && !r.private_insured;
+  return true;
+}
+
+/** Minijob-Zentrale: по PGR (109, 110) или по типу занятости. */
+function viaMinijobZentrale(r: HeadcountRow): boolean {
+  if (r.personengruppe) return r.personengruppe === "109" || r.personengruppe === "110";
+  return r.category === "mini_job";
+}
 
 /** Строка `ma_fleet(company, date)`. */
 export type FleetRow = {
@@ -59,13 +84,16 @@ export function deriveFacts(args: {
   else hasEmployees = staffCount > 0 ? true : null;
 
   const insurerSet = new Set<string>();
-  for (const r of ownStaff) {
-    if (r.headcount <= 0) continue;
+  // Кассы, от которых нужна справка: все, через которые идут взносы, — включая
+  // Fremd-GF (решение владельца 29.09); Leiharbeit — касса агентства.
+  for (const r of headcount) {
+    if (r.headcount <= 0 || r.category === "borrowed") continue;
     // Minijobber'ы — справка Minijob-Zentrale, не их собственной кассы.
-    if (r.category === "mini_job") {
+    if (viaMinijobZentrale(r)) {
       insurerSet.add("MINIJOB");
       continue;
     }
+    if (!paysViaInsurer(r)) continue;
     if (r.private_insured || !r.insurer_code || r.insurer_code === "PKV") continue;
     insurerSet.add(currentInsurer(r.insurer_code, args.insurers, today));
   }

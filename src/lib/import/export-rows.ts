@@ -43,7 +43,7 @@ export async function exportRows(
         await supabase
           .from("employees")
           .select(
-            "id, full_name, first_name, last_name, employee_code, phone, email, address, birth_date, employed_since, internship_started_on, employment_type, job_role, is_flex, route_type, extra_km, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, iban, children_count, notes",
+            "id, full_name, first_name, last_name, employee_code, phone, email, address, birth_date, employed_since, internship_started_on, employment_type, job_role, is_flex, route_type, extra_km, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, personengruppe, iban, children_count, notes",
           )
           .eq("organization_id", orgId)
           .is("archived_at", null)
@@ -94,6 +94,7 @@ export async function exportRows(
             tax_id: e.tax_id,
             social_security_number: e.social_security_number,
             health_insurance: e.health_insurance,
+            personengruppe: e.personengruppe ?? "",
             iban: e.iban,
             children_count: e.children_count,
           }

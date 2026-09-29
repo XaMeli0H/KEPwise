@@ -4,8 +4,9 @@
 import { useEffect, useState, type FocusEvent, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
-import { Input, Label } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import {
+  PERSONENGRUPPEN,
   formatIban,
   formatSvNumber,
   formatTaxId,
@@ -23,6 +24,22 @@ export type PersonalIdsValues = {
   health_insurance?: string;
   iban?: string;
   children_count?: number | null;
+  personengruppe?: string | null;
+};
+
+/**
+ * Названия PGR — по-немецки, как в Lohnabrechnung: кадровик узнаёт их оттуда.
+ * «000» — не код DEÜV, а «работодатель не заявляет» (Gesellschafter-GF).
+ */
+const PGR_LABEL: Record<string, string> = {
+  "101": "101 — sozialversicherungspflichtig",
+  "102": "102 — Auszubildende",
+  "103": "103 — Altersteilzeit",
+  "105": "105 — Praktikanten",
+  "106": "106 — Werkstudenten",
+  "109": "109 — geringfügig entlohnt (Minijob)",
+  "110": "110 — kurzfristig beschäftigt",
+  "190": "190 — nur Unfallversicherung",
 };
 
 type Check = {
@@ -136,6 +153,18 @@ export function PersonalIdsFields({ values = {} }: { values?: PersonalIdsValues 
               ))}
             </datalist>
             <p className="mt-0.5 text-[11px] text-muted-foreground">{t("healthInsuranceHint")}</p>
+          </div>
+          <div>
+            <Label htmlFor="personengruppe">{t("personengruppeLabel")}</Label>
+            <Select id="personengruppe" name="personengruppe" defaultValue={values.personengruppe ?? ""}>
+              <option value="">{t("personengruppeNotSet")}</option>
+              {PERSONENGRUPPEN.map((code) => (
+                <option key={code} value={code}>
+                  {code === "000" ? t("personengruppeNone") : PGR_LABEL[code]}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">{t("personengruppeHint")}</p>
           </div>
           <div>
             {/* Число детей — кадровые данные (Kinderfreibeträge, надбавка к

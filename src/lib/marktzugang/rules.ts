@@ -11,7 +11,7 @@
 // до этапа 4, и ручные без извлечения ложных находок не получают (п. 7).
 import type { MaDirector } from "@/types/database";
 import { addDaysIso, daysBetween } from "./dates";
-import type { HeadcountRow } from "./facts";
+import { paysViaInsurer, PGR_NOT_VIA_INSURER, type HeadcountRow } from "./facts";
 import type { ExtractedFields } from "./recognition";
 import type { BlockedDocs, EngineDoc, EngineFacts, Tracker } from "./trackers";
 
@@ -309,8 +309,6 @@ const COMPANY_DOC_TYPES = new Set([
 const REGISTER_DOC_TYPES = new Set(["HRA", "IHK", "GZR"]);
 const TAX_DOC_TYPES = new Set(["STEUER_FA", "STEUER_GEMEINDE"]);
 const ELSTER_LEGAL_FORMS = new Set(["gmbh", "ug", "ag", "gmbh_co_kg"]);
-/** В сумму справок касс не идут (E2): Minijob, kurzfristig, Leiharbeit, GF. */
-const E2_EXCLUDED = new Set(["mini_job", "temporary", "borrowed", "managing_director"]);
 
 /**
  * Поля распознавания, на которых стоят правила, — человек проверяет и правит
@@ -551,10 +549,12 @@ export function evaluateRules(input: RulesInput): Finding[] {
   }
   if (input.headcountAt && !insurerGaps && gap("employees_no_start") === 0 && gap("employees_no_type") === 0) {
     const e2 = e2Set(ubRows, docs, input.headcountAt.date, param("R-E2", "window_days", 21));
+    const pgrParam = rules.get("R-E2")?.params?.pgr_exclude;
+    const pgrExclude = Array.isArray(pgrParam) ? pgrParam.map(String) : PGR_NOT_VIA_INSURER;
+    // Считаем тех, за кого взносы идут через кассу (PGR, иначе тип занятости).
+    const counted = input.headcountAt.rows.filter((r) => paysViaInsurer(r, pgrExclude));
     if (e2) {
-      const app = input.headcountAt.rows
-        .filter((r) => !E2_EXCLUDED.has(r.category))
-        .reduce((n, r) => n + r.headcount, 0);
+      const app = counted.reduce((n, r) => n + r.headcount, 0);
       if (Math.abs(e2.sum - app) > param("R-E2", "tolerance", 2)) {
         drafts.push({
           rule: "R-E2",
@@ -564,9 +564,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
         });
       }
       for (const { row, count } of e2.rows) {
-        const inApp = input.headcountAt.rows
-          .filter((h) => !E2_EXCLUDED.has(h.category) && h.insurer_code === row.instanceKey)
-          .reduce((n, h) => n + h.headcount, 0);
+        const inApp = counted.filter((h) => h.insurer_code === row.instanceKey).reduce((n, h) => n + h.headcount, 0);
         if (inApp !== count) {
           drafts.push({
             rule: "R-E9",

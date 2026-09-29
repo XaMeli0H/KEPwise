@@ -132,6 +132,7 @@ export type EmployeeCandidate = Dup & {
   tax_id?: string;
   social_security_number?: string;
   health_insurance?: string;
+  personengruppe?: string;
   iban?: string;
   children_count?: number;
   licence_categories?: string;

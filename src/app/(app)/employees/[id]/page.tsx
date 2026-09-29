@@ -652,6 +652,9 @@ export default async function EmployeeDetailPage({
     ...(e.health_insurance
       ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance, copy: e.health_insurance }]
       : []),
+    ...(e.personengruppe
+      ? [{ label: t(locale, "personengruppeLabel"), value: e.personengruppe === "000" ? t(locale, "personengruppeNone") : e.personengruppe }]
+      : []),
     ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban), copy: e.iban }] : []),
     ...(e.children_count != null
       ? [{ label: t(locale, "childrenCount"), value: String(e.children_count) }]

@@ -1019,7 +1019,10 @@ update public.ma_rules set dismiss_by = 'none' where code in ('R-F1', 'R-F3', 'R
 -- A3 дублировал серый пункт Gemeinde трекера (п. 14) — выключено.
 update public.ma_rules set enabled = false, note = note || ' — выключено: закрывает пункт трекера (этап 4, п. 14)' where code = 'R-A3';
 -- E2: допуск и окно согласованного набора справок (п. 8).
-update public.ma_rules set params = '{"tolerance": 2, "window_days": 21}'::jsonb where code = 'R-E2';
+-- Допуск — Elternzeit, длительное Krankengeld: взносов в этот момент нет, в
+-- справке человека может не быть. `pgr_exclude` — кого по PGR не считать
+-- (Minijob, kurzfristig, «не заявлен», только Unfallversicherung).
+update public.ma_rules set params = '{"tolerance": 2, "window_days": 21, "pgr_exclude": ["000", "109", "110", "190"]}'::jsonb where code = 'R-E2';
 -- F5 висит до «Сообщил»; окно — год от внесения изменения (QA этапа 4).
 update public.ma_rules set params = '{"days": 365, "pq_workdays": 10}'::jsonb, severity = 'warning' where code = 'R-F5';
 

@@ -11,6 +11,8 @@ import {
   normalizeIban,
   normalizeSvNumber,
   normalizeTaxId,
+  isValidPersonengruppe,
+  normalizePersonengruppe,
 } from "@/lib/personnel/ids";
 import { isValidLicenceCountry, normalizeLicenceCountry } from "@/lib/personnel/licence";
 import { BASE_MAKES, BASE_MODELS, type TemplateColumn } from "./template-schema";
@@ -191,6 +193,8 @@ export function looksWrong(key: string, value: string | number | boolean): boole
       return !isValidTaxId(normalizeTaxId(text));
     case "social_security_number":
       return !isValidSvNumber(normalizeSvNumber(text));
+    case "personengruppe":
+      return text !== "" && !isValidPersonengruppe(normalizePersonengruppe(text));
     case "vin":
       // VIN всегда 17 знаков, без I, O и Q — их путают с единицей и нулём.
       return !/^[A-HJ-NPR-Z0-9]{17}$/i.test(text.replace(/\s+/g, ""));

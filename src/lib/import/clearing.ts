@@ -58,6 +58,7 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     tax_id: "",
     social_security_number: "",
     health_insurance: "",
+    personengruppe: null,
     iban: "",
     children_count: null,
     licence_categories: [],
