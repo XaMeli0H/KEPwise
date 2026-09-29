@@ -103,6 +103,10 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
 
       {tracker.list.is_statutory && <RegistrationExtras state={state} locale={locale} canEdit={canEdit} />}
 
+      <Link prefetch={false} href="/marktzugang/export" className="block rounded-2xl bg-card p-4 text-sm font-medium text-accent shadow-sm hover:underline">
+        {t(locale, "maExportLink")} →
+      </Link>
+
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <p className="text-xs font-medium text-muted-foreground">{t(locale, "maLegendTitle")}</p>
         <Legend locale={locale} />

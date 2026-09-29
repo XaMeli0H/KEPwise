@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T04:09:55.390Z",
+  "generatedAt": "2026-09-29T08:16:29.903Z",
   "routes": [
     {
       "route": "/cards",
@@ -695,6 +695,13 @@
       ],
       "modules": [],
       "redirects": true
+    },
+    {
+      "route": "/marktzugang/export",
+      "file": "src/app/(app)/marktzugang/export/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
     },
     {
       "route": "/marktzugang/lists/[code]",
@@ -2726,6 +2733,18 @@
       "helper": false
     },
     {
+      "name": "markMaExportSubmitted",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_export_submissions"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "markNotificationRead",
       "file": "fleet.ts",
       "tables": [
@@ -3325,6 +3344,18 @@
       "helper": false
     },
     {
+      "name": "revokeMaExportSubmission",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_export_submissions"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
       "name": "revokeVehicleShare",
       "file": "kepgeo.ts",
       "tables": [],
@@ -3422,6 +3453,18 @@
       "helper": false
     },
     {
+      "name": "saveMaHeadcountManual",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_headcount_manual"
+      ],
+      "ops": [
+        "delete"
+      ],
+      "guard": "requireMaOwner",
+      "helper": false
+    },
+    {
       "name": "saveMaProfile",
       "file": "marktzugang.ts",
       "tables": [
@@ -3442,6 +3485,19 @@
         "insert"
       ],
       "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "saveMaTurnover",
+      "file": "marktzugang.ts",
+      "tables": [
+        "ma_turnover"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requireMaOwner",
       "helper": false
     },
     {
@@ -5180,7 +5236,22 @@
       "rls": true
     },
     {
+      "name": "ma_export_snapshots",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_export_submissions",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
       "name": "ma_finding_dismissals",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "ma_headcount_manual",
       "migration": "20260928140000_209_ma_registry_v2.sql",
       "rls": true
     },
@@ -6624,6 +6695,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/marktzugang/export-model.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/export-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/marktzugang/facts.ts",
       "tested": true
     },
@@ -7550,6 +7629,7 @@
       "src/lib/maintenance/parts-label.ts",
       "src/lib/maintenance/query.ts",
       "src/lib/maintenance/service-counter-server.ts",
+      "src/lib/marktzugang/export-server.ts",
       "src/lib/marktzugang/file-facts-server.ts",
       "src/lib/marktzugang/finding-view.ts",
       "src/lib/marktzugang/page-context.ts",
@@ -7659,10 +7739,12 @@
       "imports",
       "kepgeo_command_log",
       "ma_company_profiles",
+      "ma_export_submissions",
       "ma_finding_dismissals",
       "ma_item_marks",
       "ma_registration_events",
       "ma_subcontractors",
+      "ma_turnover",
       "notifications",
       "organization_members",
       "platform_access_requests",

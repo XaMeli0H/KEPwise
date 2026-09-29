@@ -1411,3 +1411,154 @@ export async function updateMaDocumentFacts(input: { id: string; facts: Record<s
   revalidateMa();
 }
 
+
+// ── Экспорт (этап 5): оборот, численность прошлых лет, «подано» ─────────────
+
+const EK_CATS = ["vollzeit", "teilzeit", "voruebergehend", "verliehen", "minijob", "andere", "ueberlassen", "gf"];
+
+/** Админ головной без сеанса поддержки — оборот и ручные цифры (§ 12.6 п. 3, 10). */
+async function requireMaOwner() {
+  const ctx = await requireMaEdit();
+  if (ctx.session.isPlatformAdmin && ctx.session.observerMode) throw new ActionError("maDismissSupportClosed");
+  if (!(await canHandleRestricted(ctx.companyId))) throw new ActionError("maErrTurnoverAdminOnly");
+  return ctx;
+}
+
+const money = (v: unknown): number | null => {
+  const s = String(v ?? "").replace(/[\s€.]/g, "").replace(",", ".");
+  if (s === "") return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0 || n > 1e12) throw new ActionError("errValueUnsupported");
+  return Math.round(n * 100) / 100;
+};
+
+/** Оборот фирмы за год (Umsätze v1.2): общий и KEP; текущий год — «bis». */
+export async function saveMaTurnover(input: { year: number; total: string; kep: string; through: string | null }) {
+  const { session, companyId, orgId } = await requireMaOwner();
+  const year = Number(input.year);
+  const thisYear = Number(todayIn(session.organization!.timezone).slice(0, 4));
+  if (!Number.isInteger(year) || year < thisYear - 2 || year > thisYear) throw new ActionError("errValueUnsupported");
+  const total = money(input.total);
+  const kep = money(input.kep);
+  if (total !== null && kep !== null && kep > total) throw new ActionError("maErrKepAboveTotal");
+  // «по дату» — у любого года: неполный прошлый год печатается «nur bis …».
+  const through = dateOrNull(input.through);
+  if (through && (through < `${year}-01-01` || through > `${year}-12-31`)) throw new ActionError("errValueUnsupported");
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("ma_turnover")
+    .select("id")
+    .eq("organization_id", companyId)
+    .eq("year", year)
+    .is("subcontractor_id", null)
+    .maybeSingle();
+  const row = { total_eur: total, kep_eur: kep, through_date: through };
+  // Пустой год без прежней строки — нечего записывать.
+  if (!existing && total === null && kep === null) return;
+  const res = existing
+    ? await supabase.from("ma_turnover").update(row).eq("id", existing.id).select("id")
+    : await supabase.from("ma_turnover").insert({ organization_id: companyId, year, ...row }).select("id");
+  if (res.error) throw new ActionError(explainDbError(res.error));
+  if (!res.data?.length) throw new ActionError("errNoRightsHere");
+  // Суммы в журнал не пишем: журнал читают шире, чем оборот (Р9).
+  await audit(orgId, session.userId, "ma_turnover", res.data[0].id as string, "saved", { company_id: companyId, year });
+  revalidatePath("/marktzugang/export");
+}
+
+/**
+ * Численность прошлого года вручную (владелец 29.09): все категории года разом —
+ * ручные цифры года заменяют посчитанные целиком. Пустые поля — удалить ручные.
+ */
+export async function saveMaHeadcountManual(input: { year: number; rows: { category: string; total: string; kep: string }[] }) {
+  const { session, companyId, orgId } = await requireMaOwner();
+  const year = Number(input.year);
+  const thisYear = Number(todayIn(session.organization!.timezone).slice(0, 4));
+  if (!Number.isInteger(year) || year < thisYear - 2 || year >= thisYear) throw new ActionError("errValueUnsupported");
+  const parse = (v: string) => {
+    const s = String(v ?? "").replace(",", ".").trim();
+    if (s === "") return null;
+    const n = Number(s);
+    if (!Number.isFinite(n) || n < 0 || n > 100000) throw new ActionError("errValueUnsupported");
+    return Math.round(n * 10) / 10;
+  };
+  const rows = (input.rows ?? [])
+    .filter((r) => EK_CATS.includes(r.category))
+    .map((r) => ({ category: r.category, total: parse(r.total), kep: parse(r.kep) }));
+  const filled = rows.filter((r) => r.total !== null);
+  if (filled.some((r) => r.kep !== null && r.kep > (r.total ?? 0))) throw new ActionError("maErrKepAboveTotal");
+  const supabase = await createClient();
+  // Сначала записать заполненное, потом убрать очищенное: сбой на середине не
+  // стирает прежние цифры года.
+  if (filled.length) {
+    const { error } = await supabase.from("ma_headcount_manual").upsert(
+      filled.map((r) => ({ organization_id: companyId, year, category: r.category, total: r.total, kep: r.kep, updated_by: session.userId })),
+      { onConflict: "organization_id,year,category" },
+    );
+    if (error) throw new ActionError(explainDbError(error));
+  }
+  const cleared = EK_CATS.filter((c) => !filled.some((r) => r.category === c));
+  const { data: gone, error: delError } = await supabase
+    .from("ma_headcount_manual")
+    .delete()
+    .eq("organization_id", companyId)
+    .eq("year", year)
+    .in("category", cleared)
+    .select("id");
+  if (delError) throw new ActionError(explainDbError(delError));
+  await audit(orgId, session.userId, "ma_headcount_manual", companyId, "saved", {
+    company_id: companyId,
+    year,
+    cleared: gone?.length ?? 0,
+    rows: filled,
+  });
+  revalidatePath("/marktzugang/export");
+}
+
+/** «Als eingereicht markieren»: какой снимок, когда и кому подан (§ 12.6 п. 12). */
+export async function markMaExportSubmitted(input: { snapshotId: string; submittedOn: string; recipient: string; note: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const recipient = ["BNETZA", "PQKEP", "GLS", "OTHER"].includes(input.recipient) ? input.recipient : null;
+  const submittedOn = dateOrNull(input.submittedOn);
+  if (!recipient || !submittedOn) throw new ActionError("errValueUnsupported");
+  if (submittedOn > todayIn(session.organization!.timezone)) throw new ActionError("maErrIssuedFuture");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_export_submissions")
+    .insert({
+      organization_id: companyId,
+      snapshot_id: String(input.snapshotId ?? ""),
+      submitted_on: submittedOn,
+      recipient,
+      note: String(input.note ?? "").trim().slice(0, 500),
+    })
+    .select("id")
+    .single();
+  if (error) throw new ActionError(explainDbError(error));
+  await audit(orgId, session.userId, "ma_export_submission", data.id as string, "created", {
+    company_id: companyId,
+    snapshot_id: input.snapshotId,
+    recipient,
+    submitted_on: submittedOn,
+  });
+  revalidatePath("/marktzugang/export");
+}
+
+/** Ошибочная отметка «подано» — отменяется с причиной, строка остаётся (QA этапа 5). */
+export async function revokeMaExportSubmission(input: { id: string; reason: string }) {
+  const { session, companyId, orgId } = await requireMaEdit();
+  const reason = String(input.reason ?? "").trim();
+  if (reason.length < 3 || reason.length > 500) throw new ActionError("maErrDismissReason");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ma_export_submissions")
+    .update({ revoked_at: new Date().toISOString(), revoke_reason: reason })
+    .eq("id", String(input.id ?? ""))
+    .eq("organization_id", companyId)
+    .is("revoked_at", null)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errRecordGone");
+  await audit(orgId, session.userId, "ma_export_submission", data[0].id as string, "revoked", { company_id: companyId, reason });
+  revalidatePath("/marktzugang/export");
+}
+

@@ -1027,6 +1027,147 @@ update public.ma_rules set params = '{"tolerance": 2, "window_days": 21, "pgr_ex
 update public.ma_rules set params = '{"days": 365, "pq_workdays": 10}'::jsonb, severity = 'warning' where code = 'R-F5';
 
 
+
+-- ═══ 10. Этап 5 — экспорт (прогулка и ответы владельца 29.09, спек § 12.6) ════
+
+-- Оборот: текущий год — «seit 01.01. bis …»; у субподрядчика — одна сумма за год
+-- (Umsätze v1.2); только админ без сеанса поддержки (провайдер оборот не видит).
+alter table public.ma_turnover
+  add column through_date date,
+  add constraint ma_turnover_sub_single check (subcontractor_id is null or kep_eur is null);
+drop policy if exists "ma turnover admin" on public.ma_turnover;
+create policy "ma turnover admin" on public.ma_turnover for all to authenticated
+  using (organization_id in (select public.ma_restricted_company_ids()))
+  with check (organization_id in (select public.ma_restricted_company_ids()));
+
+-- Численность прошлых лет вручную (владелец 29.09): у фирмы, заведённой в
+-- KEPwise недавно, ушедших и прежних типов занятости в системе нет. Есть ручные
+-- цифры года — печатаются они, с пометкой «manuell erfasst».
+create table public.ma_headcount_manual (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  year int not null check (year between 2000 and 2100),
+  category text not null check (category in
+    ('vollzeit', 'teilzeit', 'voruebergehend', 'verliehen', 'minijob', 'andere', 'ueberlassen', 'gf')),
+  total numeric(7, 1) not null check (total >= 0),
+  -- Пусто — «в KEP» не вносили: печатается пустым, не нулём (QA этапа 5).
+  kep numeric(7, 1) check (kep >= 0),
+  updated_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (kep is null or kep <= total)
+);
+create unique index ma_headcount_manual_uniq on public.ma_headcount_manual (organization_id, year, category);
+create trigger ma_headcount_manual_set_updated_at before update on public.ma_headcount_manual
+  for each row execute function public.set_updated_at();
+create trigger zzz_org_change_guard before update on public.ma_headcount_manual
+  for each row when (old.organization_id is distinct from new.organization_id) execute function public.guard_org_change();
+alter table public.ma_headcount_manual enable row level security;
+create policy "ma headcount manual select" on public.ma_headcount_manual for select to authenticated
+  using (organization_id in (select public.ma_read_company_ids()));
+create policy "ma headcount manual write" on public.ma_headcount_manual for all to authenticated
+  using (organization_id in (select public.ma_restricted_company_ids()))
+  with check (organization_id in (select public.ma_restricted_company_ids()));
+revoke all on public.ma_headcount_manual from anon;
+
+-- Снимок выгрузки (ТЗ § 3.9.5, Р14): что именно отдано — цифры, документы с
+-- sha-256 каждого вложенного файла, sha-256 выданного файла. Только
+-- дописывание, пишет сервер служебным ключом после гарда. Оборот — отдельной
+-- колонкой, которую `authenticated` не читает (сервер отдаёт её только админу).
+create table public.ma_export_snapshots (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  kind text not null check (kind in
+    ('bnetza_checklist', 'bnetza_file', 'pq_ausfuellhilfe', 'pq_package', 'pq_file', 'gls_package', 'gls_file')),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  support_session boolean not null default false,
+  includes_restricted boolean not null default false,
+  includes_turnover boolean not null default false,
+  figures jsonb not null default '{}'::jsonb,
+  documents jsonb not null default '[]'::jsonb,
+  file_name text not null default '',
+  file_sha256 text not null check (file_sha256 ~ '^[0-9a-f]{64}$'),
+  stored_path text,
+  turnover jsonb
+);
+create index ma_export_snapshots_org_idx on public.ma_export_snapshots (organization_id, created_at desc);
+create trigger zzz_org_change_guard before update on public.ma_export_snapshots
+  for each row when (old.organization_id is distinct from new.organization_id) execute function public.guard_org_change();
+alter table public.ma_export_snapshots enable row level security;
+create policy "ma export snapshots select" on public.ma_export_snapshots for select to authenticated
+  using (organization_id in (select public.ma_read_company_ids()));
+revoke all on public.ma_export_snapshots from anon, authenticated;
+grant select (id, organization_id, kind, created_by, created_at, support_session, includes_restricted,
+              includes_turnover, figures, documents, file_name, file_sha256, stored_path)
+  on public.ma_export_snapshots to authenticated;
+
+-- Сгенерированные листы выгрузок (чек-лист BNetzA, Ausfüllhilfe с оборотом)
+-- хранятся постоянно — в своём приватном бакете БЕЗ политик для пользователей:
+-- в `documents` их читал бы любой член организации и платформа (общая политика
+-- чтения), мимо права на оборот (security-guard этапа 5). Читает и подписывает
+-- ссылку только сервер после гарда.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('ma-exports', 'ma-exports', false, 10485760, array['application/pdf'])
+on conflict (id) do nothing;
+
+-- «Als eingereicht markiert»: какой снимок, когда и кому подан. Только
+-- дописывание; автора и момент ставит база.
+create table public.ma_export_submissions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  snapshot_id uuid not null references public.ma_export_snapshots (id) on delete cascade,
+  submitted_on date not null,
+  recipient text not null check (recipient in ('BNETZA', 'PQKEP', 'GLS', 'OTHER')),
+  note text not null default '' check (length(note) <= 500),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  -- Ошибочная отметка не удаляется, а отменяется с причиной (QA этапа 5).
+  revoked_at timestamptz,
+  revoked_by uuid references auth.users (id) on delete set null,
+  revoke_reason text not null default '' check (length(revoke_reason) <= 500)
+);
+create index ma_export_submissions_org_idx on public.ma_export_submissions (organization_id, created_at desc);
+create trigger zzz_org_change_guard before update on public.ma_export_submissions
+  for each row when (old.organization_id is distinct from new.organization_id) execute function public.guard_org_change();
+create or replace function public.ma_export_submissions_guard()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if not exists (select 1 from public.ma_export_snapshots s
+                  where s.id = new.snapshot_id and s.organization_id = new.organization_id) then
+    raise exception 'ma_snapshot_other_company' using errcode = '23503';
+  end if;
+  if current_user in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      new.created_by := public.verified_uid();
+      new.created_at := now();
+      new.revoked_at := null; new.revoked_by := null; new.revoke_reason := '';
+    else
+      if old.revoked_at is not null then
+        raise exception 'ma_submission_already_revoked' using errcode = '42501';
+      end if;
+      if new.revoked_at is not null then
+        new.revoked_at := now(); new.revoked_by := public.verified_uid();
+      end if;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.ma_export_submissions_guard() from public, anon, authenticated;
+create trigger ma_export_submissions_guard before insert or update on public.ma_export_submissions
+  for each row execute function public.ma_export_submissions_guard();
+alter table public.ma_export_submissions enable row level security;
+create policy "ma export submissions select" on public.ma_export_submissions for select to authenticated
+  using (organization_id in (select public.ma_read_company_ids()));
+create policy "ma export submissions insert" on public.ma_export_submissions for insert to authenticated
+  with check (organization_id in (select public.ma_edit_company_ids()));
+revoke all on public.ma_export_submissions from anon;
+revoke update, delete, truncate on public.ma_export_submissions from authenticated;
+grant update (revoked_at, revoke_reason) on public.ma_export_submissions to authenticated;
+create policy "ma export submissions revoke" on public.ma_export_submissions for update to authenticated
+  using (organization_id in (select public.ma_edit_company_ids()))
+  with check (organization_id in (select public.ma_edit_company_ids()));
+
 commit;
 
 -- Проверка (после применения):

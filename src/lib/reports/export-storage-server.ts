@@ -97,7 +97,7 @@ export async function sweepReportExports(db: StorageDb, now: Date = new Date()):
     // за такими и убирает).
     for (const org of orgs) {
       result.orgs++;
-      for (const prefix of [`${org}/dossier`, `${org}/briefing`]) {
+      for (const prefix of [`${org}/dossier`, `${org}/briefing`, `${org}/marktzugang`]) {
         const r = await removeStaleExports(bucket, prefix, now);
         result.removed += r.removed;
         if (r.error) result.errors.push(`${prefix}: ${r.error}`);

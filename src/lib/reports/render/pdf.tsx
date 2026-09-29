@@ -168,7 +168,7 @@ function Label({ ctx, children }: { ctx: Ctx; children: string }) {
 function Footer({ doc }: { doc: ReportDocument }) {
   return (
     <View style={s.footer} fixed>
-      <Text>KEPwise · {doc.title}</Text>
+      <Text>{doc.footerNote ?? `KEPwise · ${doc.title}`}</Text>
       <Text
         style={{ fontFeatureSettings: TNUM }}
         render={({ pageNumber, totalPages }) => doc.pageLabel.replace("{n}", String(pageNumber)).replace("{total}", String(totalPages))}

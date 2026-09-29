@@ -121,6 +121,11 @@ export type ReportDocument = {
   /** Текст серой плашки вместо картинки, которая не загрузилась. */
   photoUnavailable: string;
   pageLabel: string; // "Seite {n} von {total}"
+  /**
+   * Своя строка футера вместо «KEPwise · <название>» — у выгрузок Marktzugang
+   * там оговорка «KEPwise reicht nichts in Ihrem Namen ein» (ТЗ § 8).
+   */
+  footerNote?: string;
   sections: ReportSection[];
 };
 

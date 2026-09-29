@@ -137,6 +137,7 @@ export default async function MarktzugangPage() {
             {unconfirmed > 0 ? ` · ${tFormat(locale, "maToConfirmCount", { count: unconfirmed })}` : ""}
           </span>
         </SectionLink>
+        <SectionLink href="/marktzugang/export" label={t(locale, "maExportLink")} />
         <SectionLink href="/marktzugang/profile" label={t(locale, "maProfileLink")} />
         <SectionLink href="/marktzugang/subcontractors" label={t(locale, "maSubcontractorsLink")} />
       </section>

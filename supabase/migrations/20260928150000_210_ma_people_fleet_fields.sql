@@ -112,6 +112,31 @@ $$;
 
 -- Парк на дату: класс по массе, иначе по классу ТС; без даты «в парке с»
 -- машина входит только в сегодняшний срез.
+-- Среднегодовая численность (Eigenerklärung PQ-KEP: «jahresdurchschnittlich
+-- beschäftigte Personen», этап 5, спек § 12.6 п. 2): среднее из 12 срезов на
+-- конец месяца. Для прошлых лет; текущий год — срез на сегодня (`ma_headcount`).
+create or replace function public.ma_headcount_avg(p_company uuid, p_year int)
+returns table (category text, kep boolean, personengruppe text, headcount numeric)
+language sql stable security definer set search_path = public, pg_temp as $$
+  with months as (
+    select (make_date(p_year, m, 1) + interval '1 month' - interval '1 day')::date as d
+      from generate_series(1, 12) as m
+  )
+  select e.employment_type::text,
+         e.job_role in ('driver', 'foreman', 'dispatcher', 'transport_manager', 'fleet_manager'),
+         e.personengruppe,
+         -- Без округления: сумма колонки считается из точных долей (QA этапа 5).
+         count(*)::numeric / 12
+    from months mo
+    join public.employees e
+      on e.employed_since is not null
+     and e.employed_since <= mo.d
+     and coalesce(e.employed_until, (e.archived_at at time zone 'Europe/Berlin')::date, date '9999-12-31') >= mo.d
+   where p_company in (select public.ma_read_company_ids())
+     and e.organization_id in (select public.company_org_ids(p_company))
+   group by 1, 2, 3;
+$$;
+
 create or replace function public.ma_fleet(p_company uuid, p_on date)
 returns table (weight_class text, used_for_kep boolean, ownership text, vehicles int)
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -176,9 +201,11 @@ $$;
 
 revoke all on function public.ma_headcount(uuid, date) from public, anon;
 revoke all on function public.ma_fleet(uuid, date) from public, anon;
+revoke all on function public.ma_headcount_avg(uuid, int) from public, anon;
 revoke all on function public.ma_data_gaps(uuid) from public, anon;
 grant execute on function public.ma_headcount(uuid, date) to authenticated;
 grant execute on function public.ma_fleet(uuid, date) to authenticated;
+grant execute on function public.ma_headcount_avg(uuid, int) to authenticated;
 grant execute on function public.ma_data_gaps(uuid) to authenticated;
 
 commit;
