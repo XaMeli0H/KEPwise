@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FinesTabs } from "@/components/incidents/fines-tabs";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
@@ -245,6 +246,7 @@ export default async function FinesPage({
           </Link>
         )}
       </div>
+      <FinesTabs locale={locale} active="list" />
 
       {/* Пустой список под фильтром читается как «штрафов нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}

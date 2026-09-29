@@ -15,6 +15,7 @@
 // организации в режиме чтения. Ошибочные штрафы в счёт не идут — их отсекает та же
 // чистая функция (спек § 4.1).
 import Link from "next/link";
+import { FinesTabs } from "@/components/incidents/fines-tabs";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
@@ -128,16 +129,12 @@ export default async function FinesByDriverPage({
 
   return (
     <div className="space-y-3">
-      <div className="min-w-0">
-        <h1 className="text-xl font-semibold">{t(locale, "fineByDriver")}</h1>
-        <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "fineByDriverHint")}</p>
-      </div>
-
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link href="/incidents/fines" className="font-medium text-accent underline">
-          {t(locale, "incFines")}
-        </Link>
-      </div>
+      <Link href="/incidents" className="text-xs text-muted-foreground hover:underline">
+        ‹ {t(locale, "incidents")}
+      </Link>
+      <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+      <FinesTabs locale={locale} active="by-driver" />
+      <p className="text-sm leading-snug text-muted-foreground">{t(locale, "fineByDriverHint")}</p>
 
       {/* Период — обычными ссылками: работает без JS, живёт в адресе, экраном
           делятся ссылкой, и «назад» возвращает туда же. */}

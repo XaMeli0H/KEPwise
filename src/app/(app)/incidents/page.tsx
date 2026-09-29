@@ -103,9 +103,8 @@ export default async function IncidentsPage() {
           [t(locale, "fineOverdueCount"), overdue],
         ])}
       />
-      {/* Вход в статистику — из хаба, а не только из списка: вопрос «кто копит
-          штрафы» задают отдельно от разбора конкретного письма. */}
-      <HubLink href="/incidents/fines/by-driver" icon="chart" title={t(locale, "fineByDriver")} />
+      {/* «Штрафы по водителям» — вкладкой внутри «Штрафов» (29.09), не отдельной
+          карточкой хаба. */}
       <HubLink
         href="/incidents/accidents"
         icon="crash"
