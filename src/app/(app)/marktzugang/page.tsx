@@ -10,14 +10,29 @@ import { TrackerCard } from "@/components/marktzugang/tracker-card";
 import { attentionCount } from "@/lib/marktzugang/finding-view";
 import { DataGaps } from "@/components/marktzugang/data-gaps";
 import { maPageContext } from "@/lib/marktzugang/page-context";
+import { MaCompanySwitch } from "@/components/marktzugang/company-switch";
 import { instanceLabel } from "@/lib/marktzugang/query";
 import { expiringWithin, listShortName, nextStep } from "@/lib/marktzugang/trackers";
 import { formatDate } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
 
-export default async function MarktzugangPage() {
+export default async function MarktzugangPage({ searchParams }: { searchParams: Promise<{ company?: string | string[] }> }) {
   const { session, locale, state, isCompanyAdmin, canEdit, gapLinks } = await maPageContext();
-  if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
+  // Напоминание другой фирмы (push, письмо): предложить переключиться (этап 6).
+  const wanted = (await searchParams).company;
+  const switchTo =
+    typeof wanted === "string" && wanted !== state.rights.companyId && !session.observerMode
+      ? (session.companies.find((c) => c.id === wanted) ?? null)
+      : null;
+  if (!state.rights.canRead) {
+    // Нет доступа в этой фирме, а напоминание — про другую, где он есть.
+    return (
+      <div className="space-y-4">
+        {switchTo && <MaCompanySwitch companyId={switchTo.id} name={switchTo.name} />}
+        <MaNoAccess locale={locale} />
+      </div>
+    );
+  }
   const { trackers, registration, catalog, documents, directors } = state;
   const nameOf = (code: string) => catalog.docTypes.get(code)?.name_de ?? code;
   const unconfirmed = documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
@@ -29,6 +44,7 @@ export default async function MarktzugangPage() {
 
   return (
     <div className="space-y-4">
+      {switchTo && <MaCompanySwitch companyId={switchTo.id} name={switchTo.name} />}
       <h1 className="text-xl font-semibold">{t(locale, "marktzugang")}</h1>
       <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
 

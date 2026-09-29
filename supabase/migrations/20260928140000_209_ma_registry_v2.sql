@@ -1168,6 +1168,37 @@ create policy "ma export submissions revoke" on public.ma_export_submissions for
   using (organization_id in (select public.ma_edit_company_ids()))
   with check (organization_id in (select public.ma_edit_company_ids()));
 
+
+-- ═══ 11. Этап 6 — рассылка напоминаний (спек § 13.7) ═══════════════════════════
+
+-- Учёт рассылки: одно напоминание (ключ) на компанию — один раз. «Занять →
+-- отправить → записать исход»: два прогона подряд не шлют дважды, а сбой
+-- доставки (нет ключа Resend, отказ сервиса) не глушит напоминание навсегда.
+-- Служебная таблица: пишет и читает только крон (служебный ключ), политик
+-- для пользователей нет.
+create table public.ma_reminder_sends (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  key text not null check (length(key) between 3 and 200),
+  status text not null check (status in ('claimed', 'sent', 'suppressed', 'undelivered')),
+  sent_on date not null,
+  recipients uuid[] not null default '{}',
+  channels jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index ma_reminder_sends_key_uniq on public.ma_reminder_sends (organization_id, key);
+create index ma_reminder_sends_org_idx on public.ma_reminder_sends (organization_id, sent_on desc);
+create trigger ma_reminder_sends_set_updated_at before update on public.ma_reminder_sends
+  for each row execute function public.set_updated_at();
+create trigger zzz_org_change_guard before update on public.ma_reminder_sends
+  for each row when (old.organization_id is distinct from new.organization_id) execute function public.guard_org_change();
+alter table public.ma_reminder_sends enable row level security;
+-- Политик нет: сотрудник видит ноль строк (как у остальных служебных таблиц —
+-- сторож qa:rls считает строки под сотрудником); писать не может никто, кроме крона.
+revoke all on public.ma_reminder_sends from anon;
+revoke insert, update, delete, truncate on public.ma_reminder_sends from authenticated;
+
 commit;
 
 -- Проверка (после применения):

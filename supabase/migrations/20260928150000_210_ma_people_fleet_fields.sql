@@ -102,7 +102,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
          e.personengruppe,
          count(*)::int
     from public.employees e
-   where p_company in (select public.ma_read_company_ids())
+   -- Крон рассылки (этап 6) — под служебной ролью: иначе 0 строк и «сотрудников нет».
+   where (p_company in (select public.ma_read_company_ids()) or auth.role() = 'service_role')
      and e.organization_id in (select public.company_org_ids(p_company))
      and e.employed_since is not null
      and e.employed_since <= p_on
@@ -132,7 +133,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
       on e.employed_since is not null
      and e.employed_since <= mo.d
      and coalesce(e.employed_until, (e.archived_at at time zone 'Europe/Berlin')::date, date '9999-12-31') >= mo.d
-   where p_company in (select public.ma_read_company_ids())
+      where p_company in (select public.ma_read_company_ids())
      and e.organization_id in (select public.company_org_ids(p_company))
    group by 1, 2, 3;
 $$;
@@ -150,7 +151,8 @@ language sql stable security definer set search_path = public, pg_temp as $$
          v.ownership,
          count(*)::int
     from public.vehicles v
-   where p_company in (select public.ma_read_company_ids())
+   -- Крон рассылки (этап 6) — под служебной ролью: иначе 0 строк и «сотрудников нет».
+   where (p_company in (select public.ma_read_company_ids()) or auth.role() = 'service_role')
      and v.organization_id in (select public.company_org_ids(p_company))
      and (v.in_fleet_since <= p_on or (v.in_fleet_since is null and p_on >= (now() at time zone 'Europe/Berlin')::date))
      and (v.archived_at is null or (v.archived_at at time zone 'Europe/Berlin')::date > p_on)
@@ -163,17 +165,20 @@ returns table (gap text, n int)
 language sql stable security definer set search_path = public, pg_temp as $$
   with emp as (
     select e.* from public.employees e
-     where p_company in (select public.ma_read_company_ids())
+     -- Крон рассылки (этап 6) — под служебной ролью: иначе 0 строк и «сотрудников нет».
+   where (p_company in (select public.ma_read_company_ids()) or auth.role() = 'service_role')
        and e.organization_id in (select public.company_org_ids(p_company))
        and e.archived_at is null
   ), veh as (
     select v.* from public.vehicles v
-     where p_company in (select public.ma_read_company_ids())
+     -- Крон рассылки (этап 6) — под служебной ролью: иначе 0 строк и «сотрудников нет».
+   where (p_company in (select public.ma_read_company_ids()) or auth.role() = 'service_role')
        and v.organization_id in (select public.company_org_ids(p_company))
        and not v.is_archived
   ), sites as (
     select o.* from public.organizations o
-     where p_company in (select public.ma_read_company_ids())
+     -- Крон рассылки (этап 6) — под служебной ролью: иначе 0 строк и «сотрудников нет».
+   where (p_company in (select public.ma_read_company_ids()) or auth.role() = 'service_role')
        and o.id in (select public.company_org_ids(p_company))
   )
   select 'employees_no_type', count(*)::int from emp where employment_type = 'unknown'
@@ -207,6 +212,9 @@ grant execute on function public.ma_headcount(uuid, date) to authenticated;
 grant execute on function public.ma_fleet(uuid, date) to authenticated;
 grant execute on function public.ma_headcount_avg(uuid, int) to authenticated;
 grant execute on function public.ma_data_gaps(uuid) to authenticated;
+grant execute on function public.ma_headcount(uuid, date) to service_role;
+grant execute on function public.ma_fleet(uuid, date) to service_role;
+grant execute on function public.ma_data_gaps(uuid) to service_role;
 
 commit;
 

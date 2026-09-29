@@ -4,8 +4,10 @@
 // компании. Права решает база хелперами `ma_read/edit/admin_company_ids`, и
 // экран спрашивает их же — иначе кнопка обещала бы то, что политика отклонит.
 import { cache } from "react";
+import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { readAll } from "@/lib/supabase/paged";
 import type {
   HealthInsurer,
@@ -55,8 +57,12 @@ export type MaCatalog = EngineCatalog & {
 };
 
 /** Справочники общие для всех фирм (208) — один раз на запрос. */
-export const getMaCatalog = cache(async (): Promise<MaCatalog> => {
-  const supabase = await createClient();
+export const getMaCatalog = cache(async (): Promise<MaCatalog> => loadMaCatalog(await createClient()));
+
+/** Клиент базы: пользователя (страницы) или служебный (крон рассылки, этап 6). */
+type Db = SupabaseClient;
+
+async function loadMaCatalog(supabase: Db): Promise<MaCatalog> {
   const [types, lists, items, insurers, rule] = await Promise.all([
     supabase.from("ma_doc_types").select("*").order("sort_order"),
     supabase.from("ma_lists").select("*").order("sort_order"),
@@ -75,7 +81,7 @@ export const getMaCatalog = cache(async (): Promise<MaCatalog> => {
     provisionalUntil: params.provisional_until ?? BNETZA_PROVISIONAL_UNTIL,
     rules,
   };
-});
+}
 
 export type MaRights = {
   companyId: string;
@@ -149,10 +155,32 @@ export type MaFindingView = Finding & { dismissal: Dismissal | null };
  * «есть / даты» — иначе трекер у кадровика врал бы «не загружено».
  */
 export const getMaState = cache(async (companyId: string, today: string, full = false): Promise<MaState> => {
-  const supabase = await createClient();
-  const [rights, catalog, profile, docs, marks, directors, batches, events, headcount, fleet, gaps, dismissals, keyEvents, subs] = await Promise.all([
-    getMaRights(companyId),
-    getMaCatalog(),
+  const [rights, catalog] = await Promise.all([getMaRights(companyId), getMaCatalog()]);
+  return loadMaState(await createClient(), companyId, today, full, rights, catalog);
+});
+
+/**
+ * Состояние для крона рассылки (этап 6): служебный ключ, права «видит всё» —
+ * тот же расчёт, что у страницы (одно ядро), поэтому письмо не расходится с
+ * трекером. Закрытые документы видны строкой; что из них показывать адресату —
+ * решает рассылка по его праву.
+ */
+export async function getMaStateSystem(companyId: string, today: string): Promise<MaState> {
+  const db = createAdminClient();
+  const catalog = await loadMaCatalog(db);
+  const rights: MaRights = { companyId, canRead: true, canEdit: false, isCompanyAdmin: false, canSeeRestricted: true };
+  return loadMaState(db, companyId, today, true, rights, catalog);
+}
+
+async function loadMaState(
+  supabase: Db,
+  companyId: string,
+  today: string,
+  full: boolean,
+  rights: MaRights,
+  catalog: MaCatalog,
+): Promise<MaState> {
+  const [profile, docs, marks, directors, batches, events, headcount, fleet, gaps, dismissals, keyEvents, subs] = await Promise.all([
     supabase.from("ma_company_profiles").select("*").eq("organization_id", companyId).maybeSingle(),
     readAll<MaDocument>((from, to) =>
       supabase
@@ -332,7 +360,7 @@ export const getMaState = cache(async (companyId: string, today: string, full = 
     registration: registrationView(profileRow, today, catalog.provisionalUntil),
     today,
   };
-});
+}
 
 export function toEngineDoc(d: MaDocument): EngineDoc {
   return {

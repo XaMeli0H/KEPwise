@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T08:16:29.903Z",
+  "generatedAt": "2026-09-29T11:10:15.532Z",
   "routes": [
     {
       "route": "/cards",
@@ -5281,6 +5281,11 @@
       "rls": true
     },
     {
+      "name": "ma_reminder_sends",
+      "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
       "name": "ma_rules",
       "migration": "20260928130000_208_ma_catalog.sql",
       "rls": true
@@ -6735,6 +6740,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/marktzugang/reminder-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/marktzugang/reminders-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/marktzugang/rules.ts",
       "tested": true
     },
@@ -6913,6 +6926,10 @@
     {
       "file": "src/lib/push/device.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/push/send-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/push/vapid-server.ts",
@@ -7635,6 +7652,7 @@
       "src/lib/marktzugang/page-context.ts",
       "src/lib/marktzugang/query.ts",
       "src/lib/marktzugang/recognize-server.ts",
+      "src/lib/marktzugang/reminders-server.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
       "src/lib/personnel/dismissal-access-server.ts",
@@ -7650,6 +7668,7 @@
       "src/lib/platform/support-session.ts",
       "src/lib/push/client.ts",
       "src/lib/push/cookie.ts",
+      "src/lib/push/send-server.ts",
       "src/lib/push/vapid-server.ts",
       "src/lib/pwa/install-prompt-store.ts",
       "src/lib/reminders/personal.ts",

@@ -254,7 +254,8 @@ export function addWerktage(iso: string, n: number): string {
   return d;
 }
 
-export type KeyChange = { key: string; field: KeyDataEvent["field"]; from: string; to: string; date: string };
+/** `lastAt` — момент последней правки в склейке: «новое» шлём, только когда склейка закрыта (сутки). */
+export type KeyChange = { key: string; field: KeyDataEvent["field"]; from: string; to: string; date: string; lastAt: string };
 
 const sameValue = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -278,7 +279,14 @@ export function consolidateKeyEvents(events: readonly KeyDataEvent[]): KeyChange
       const first = sorted[start];
       const last = sorted[i];
       if (!sameValue(first.old_value, last.new_value)) {
-        out.push({ key: `ev:${last.id}`, field: last.field, from: first.old_value, to: last.new_value, date: berlinDate(first.changed_at) });
+        out.push({
+          key: `ev:${last.id}`,
+          field: last.field,
+          from: first.old_value,
+          to: last.new_value,
+          date: berlinDate(first.changed_at),
+          lastAt: last.changed_at,
+        });
       }
       start = i + 1;
     }
@@ -641,7 +649,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
   // BNetzA: до подачи сообщать некуда (данные уйдут в заявку на день экспорта);
   // после подачи — «подана», «принята», «внесена» — сообщать сразу (владелец 29.09).
   const filedSince = profile?.bnetza_applied_on ?? null;
-  const f5: { key: string; field: string; from: string; to: string; date: string; noticed: string }[] = [];
+  const f5: { key: string; field: string; from: string; to: string; date: string; noticed: string; lastAt?: string }[] = [];
   for (const c of keyChanges) {
     // Первое заполнение и очистка поля — не изменение фирмы, сообщать не о чем.
     if (c.field === "betriebsnummer" || !c.from.trim() || !c.to.trim()) continue;
@@ -678,6 +686,7 @@ export function evaluateRules(input: RulesInput): Finding[] {
         to: c.to || "—",
         pqUntil,
         overdue: lists.includes("PQKEP") && today > pqUntil ? 1 : 0,
+        ...(c.lastAt ? { lastAt: c.lastAt } : {}),
       },
       ident: { key: c.key },
     });

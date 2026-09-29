@@ -73,7 +73,7 @@ export const PLANS: Plan[] = [
 ];
 
 /** Сколько кронов занято в vercel.json — сверяется тестом с самим файлом. */
-export const CRONS_USED = 3;
+export const CRONS_USED = 5;
 
 export type Level = "ok" | "warn" | "crit";
 
