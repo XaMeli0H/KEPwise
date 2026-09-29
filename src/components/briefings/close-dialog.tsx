@@ -48,6 +48,7 @@ export function CloseDialog({
   pendingCount,
   aliveCount,
   paperSheet = false,
+  instructorName = "",
   briefingDate,
   today,
   labels,
@@ -69,6 +70,8 @@ export function CloseDialog({
    * проводившего, и он же ставит дату и время, когда инструктаж прошёл.
    */
   paperSheet?: boolean;
+  /** «Кто проводит» из начала ведомости — его имя над холстом подписи. */
+  instructorName?: string;
   /** Дата ведомости — начальное значение даты проведения. */
   briefingDate: string;
   /** «Сегодня» организации — потолок даты (DT7). */
@@ -86,19 +89,16 @@ export function CloseDialog({
   const [note, setNote] = useState("");
   const [restReason, setRestReason] = useState("");
   const [heldDate, setHeldDate] = useState(briefingDate > today ? today : briefingDate);
-  const [heldTime, setHeldTime] = useState("");
-  const [signature, setSignature] = useState<string | null>(null);
-  // Подпись проводившего — при КАЖДОМ завершении (29.09, владелец: в Nachweis
-  // строка «Подпись проводившего» оставалась пустой). Бумажному листу, как и
-  // раньше, нужны ещё дата и время, когда инструктаж прошёл; живой ведомости —
-  // только подпись, момент берём «сейчас» на дату ведомости.
-  const heldReady = paperSheet
-    ? Boolean(heldDate) && heldDate <= today && Boolean(heldTime) && Boolean(signature)
-    : Boolean(signature);
-  const nowTime = () => {
+  // Когда прошёл и кто подписал — при КАЖДОМ завершении (29.09, владелец):
+  // проводящий, выбранный в начале («Кто проводит»), собирает подписи и в
+  // конце расписывается сам; дата и время — момент инструктажа (подставлены
+  // «сегодня, сейчас», для бумажной истории — поправить на тогдашние).
+  const [heldTime, setHeldTime] = useState(() => {
     const d = new Date();
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  };
+  });
+  const [signature, setSignature] = useState<string | null>(null);
+  const heldReady = Boolean(heldDate) && heldDate <= today && Boolean(heldTime) && Boolean(signature);
 
   const modes: { value: BriefingDeliveryMode; label: string }[] = [
     { value: "praesenz", label: labels.modePraesenz },
@@ -198,45 +198,39 @@ export function CloseDialog({
         />
       </label>
 
-      {/* Бумажный лист (DT2): ведомость закрывает подпись проводившего — в
-          этот момент он ставит дату и время, когда инструктаж прошёл (для
-          истории до KEPwise — прошлые). Подписи на листе получат этот момент. */}
-      {paperSheet && (
-        <div className="space-y-2 rounded-xl border border-border p-3">
-          <p className="text-sm font-medium">{labels.heldTitle}</p>
-          <p className="text-xs text-muted-foreground">{labels.heldHint}</p>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">{labels.heldDate}</span>
-              <input
-                type="date"
-                value={heldDate}
-                max={today}
-                onChange={(e) => setHeldDate(e.target.value)}
-                className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs text-muted-foreground">{labels.heldTime}</span>
-              <input
-                type="time"
-                value={heldTime}
-                onChange={(e) => setHeldTime(e.target.value)}
-                className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
-              />
-            </label>
-          </div>
-          <p className="text-xs font-medium">{labels.instructorSign}</p>
-          <SignaturePad value={signature} onChange={setSignature} />
+      {/* Когда прошёл инструктаж и подпись проводившего — у КАЖДОЙ ведомости
+          (29.09). У бумажного листа (DT2) это ещё и момент, который получат
+          подписи на листе (для истории до KEPwise — прошлые дата и время). */}
+      <div className="space-y-2 rounded-xl border border-border p-3">
+        <p className="text-sm font-medium">{labels.heldTitle}</p>
+        <p className="text-xs text-muted-foreground">{paperSheet ? labels.heldHint : labels.instructorSignHint}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block space-y-1">
+            <span className="text-xs text-muted-foreground">{labels.heldDate}</span>
+            <input
+              type="date"
+              value={heldDate}
+              max={today}
+              onChange={(e) => setHeldDate(e.target.value)}
+              className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs text-muted-foreground">{labels.heldTime}</span>
+            <input
+              type="time"
+              value={heldTime}
+              onChange={(e) => setHeldTime(e.target.value)}
+              className="min-h-11 w-full rounded-lg border border-border bg-background px-2 text-base"
+            />
+          </label>
         </div>
-      )}
-      {!paperSheet && (
-        <div className="space-y-2 rounded-xl border border-border p-3">
-          <p className="text-sm font-medium">{labels.instructorSign}</p>
-          <p className="text-xs text-muted-foreground">{labels.instructorSignHint}</p>
-          <SignaturePad value={signature} onChange={setSignature} />
-        </div>
-      )}
+        <p className="text-xs font-medium">
+          {labels.instructorSign}
+          {instructorName ? <span className="font-normal text-muted-foreground"> — {instructorName}</span> : null}
+        </p>
+        <SignaturePad value={signature} onChange={setSignature} />
+      </div>
 
       {/* Остаток нельзя оставить «не отмеченным»: одна подпись из 47 закрывала
           бы Nachweis, в котором 46 строк без подтверждения. Поэтому одно
@@ -297,7 +291,7 @@ export function CloseDialog({
                     comprehensionNote: note.trim(),
                     questionsLogged: questions,
                   },
-                  held: paperSheet ? { date: heldDate, time: heldTime } : { date: heldDate, time: nowTime() },
+                  held: { date: heldDate, time: heldTime },
                   instructorSignature: signature,
                 }),
               true,

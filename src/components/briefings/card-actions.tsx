@@ -44,6 +44,7 @@ export function BriefingCardActions({
   aliveCount,
   hasSignatures,
   paperSheet = false,
+  instructorName = "",
   briefingDate,
   today,
   labels,
@@ -66,6 +67,8 @@ export function BriefingCardActions({
   hasSignatures: boolean;
   /** В ведомости есть подписи на бумажном листе — закрытие с датой, временем и подписью (DT2). */
   paperSheet?: boolean;
+  /** Проводящий — подписывает завершение. */
+  instructorName?: string;
   briefingDate: string;
   today: string;
   labels: CardActionLabels;
@@ -253,6 +256,7 @@ export function BriefingCardActions({
           pendingCount={pendingCount}
           aliveCount={aliveCount}
           paperSheet={paperSheet}
+          instructorName={instructorName}
           briefingDate={briefingDate}
           today={today}
           labels={labels.closeDialog}

@@ -283,6 +283,7 @@ export default async function BriefingCardPage({
         aliveCount={alive.length}
         hasSignatures={hasSignatures}
         paperSheet={sheetPaths.length > 0}
+        instructorName={briefing.instructor_name}
         briefingDate={briefing.briefing_date}
         today={todayIn(tz)}
         labels={{
