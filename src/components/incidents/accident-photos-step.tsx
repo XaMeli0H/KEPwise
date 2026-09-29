@@ -144,7 +144,7 @@ export function AccidentPhotosStep({
         // попробуй ещё раз»; отказ действия — его собственная причина.
         const raw = e instanceof Error ? e.message : "";
         const code =
-          raw === "upload_failed" || raw === "compress_failed" ? "errUploadFailed" : (errorCode(e) ?? "error");
+          raw === "compress_failed" ? "errPhotoUnreadable" : raw === "upload_failed" ? "errUploadFailed" : (errorCode(e) ?? "error");
         setUpload((u) => (u ? { ...u, failed: u.failed + 1, lastError: code } : u));
       }
     }

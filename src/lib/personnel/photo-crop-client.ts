@@ -15,7 +15,8 @@ export async function cropPhotoToJpeg(file: File, focusX: number, focusY: number
   let bitmap: ImageBitmap;
   try {
     bitmap = await toBitmap(file);
-  } catch {
+  } catch (e) {
+    console.error("[photo] decode failed:", file.type || "(no type)", file.size, e);
     throw new Error("compress_failed");
   }
   const { left, top, side } = squareCrop(bitmap.width, bitmap.height, focusX, focusY);
@@ -30,4 +31,31 @@ export async function cropPhotoToJpeg(file: File, focusX: number, focusY: number
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   if (!blob) throw new Error("compress_failed");
   return blob;
+}
+
+/**
+ * Превью для кадрирования — из УЖЕ раскодированной картинки, а не из исходного
+ * файла: Chrome не показывает HEIC с iPhone (в том числе с именем «.jpeg»), и
+ * человек кадрировал пустой квадрат (29.09). Не раскодировалось — отказ сразу при
+ * выборе файла, а не «попробуй ещё раз» после нажатия.
+ */
+export async function photoPreviewUrl(file: File): Promise<string> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await toBitmap(file);
+  } catch (e) {
+    console.error("[photo] decode failed:", file.type || "(no type)", file.size, e);
+    throw new Error("compress_failed");
+  }
+  const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("compress_failed");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!blob) throw new Error("compress_failed");
+  return URL.createObjectURL(blob);
 }

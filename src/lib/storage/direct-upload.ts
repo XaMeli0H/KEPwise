@@ -38,7 +38,9 @@ export function uploadErrorKey(e: unknown): string | null {
   const code = e instanceof Error ? e.message : "";
   if (code === "file_too_large") return "errFileTooLarge";
   if (code === "file_type_unsupported") return "docFileUnsupported";
-  if (code === "compress_failed" || code === "upload_failed") return "errUploadFailed";
+  // Не открылось фото — это не сбой сети: «попробуй ещё раз» тут не поможет (29.09).
+  if (code === "compress_failed") return "errPhotoUnreadable";
+  if (code === "upload_failed") return "errUploadFailed";
   return null;
 }
 

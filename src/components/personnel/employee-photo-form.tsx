@@ -8,7 +8,7 @@ import { FILE_INPUT_CLASS, useUploadErrorText } from "@/components/ui/direct-upl
 import { useI18n } from "@/lib/i18n/context";
 import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { checkUploadFile, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
-import { cropPhotoToJpeg } from "@/lib/personnel/photo-crop-client";
+import { cropPhotoToJpeg, photoPreviewUrl } from "@/lib/personnel/photo-crop-client";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -41,22 +41,38 @@ export function EmployeePhotoForm({
   const [x, setX] = useState(50);
   const [y, setY] = useState(50);
   const [error, setError] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [pending, startTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
 
   function onPick(e: React.ChangeEvent<HTMLInputElement>) {
-    let f = e.target.files?.[0] ?? null;
+    const input = e.target;
+    let f = input.files?.[0] ?? null;
     setError(null);
     const problem = f ? checkUploadFile(f, "image") : null;
     if (problem) {
       setError(t(problem === "file_too_large" ? "errFileTooLarge" : "docFileUnsupported"));
-      e.target.value = "";
+      input.value = "";
       f = null;
     }
     if (preview) URL.revokeObjectURL(preview);
-    setPreview(f ? URL.createObjectURL(f) : null);
+    setPreview(null);
     setX(50);
     setY(50);
+    if (!f) return;
+    const picked = f;
+    setPreparing(true);
+    photoPreviewUrl(picked)
+      .then((url) => {
+        // Пока готовилось, выбрали другой файл — это превью уже не нужно.
+        if (input.files?.[0] !== picked) return URL.revokeObjectURL(url);
+        setPreview(url);
+      })
+      .catch(() => {
+        setError(t("errPhotoUnreadable"));
+        input.value = "";
+      })
+      .finally(() => setPreparing(false));
   }
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -115,6 +131,7 @@ export function EmployeePhotoForm({
             className={FILE_INPUT_CLASS}
           />
 
+          {preparing && <p className="text-xs text-muted-foreground">{t("photoPreparing")}</p>}
           {preview && (
             <div className="space-y-1">
               <div className="flex items-stretch gap-1">
@@ -156,7 +173,7 @@ export function EmployeePhotoForm({
               {error}
             </p>
           )}
-          <Button type="submit" variant="secondary" className="w-full" loading={pending} disabled={pending}>
+          <Button type="submit" variant="secondary" className="w-full" loading={pending} disabled={pending || preparing}>
             {t("uploadPhoto")}
           </Button>
         </form>
