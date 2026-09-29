@@ -159,7 +159,7 @@ export default async function BriefingCardPage({
         <h1 className="text-xl font-semibold">{localizedBriefingTitle(briefing.title, locale)}</h1>
         <p className="text-sm text-muted-foreground">
           {t(locale, CATEGORY_KEY[briefing.category])} ·{" "}
-          <span className="tabular-nums">{briefing.briefing_date}</span>
+          <span className="tabular-nums">{formatDate(briefing.briefing_date, "UTC", locale)}</span>
           {/* Продолжительность необязательна (156): без значения не печатаем ни
               число, ни слово «мин» — иначе в шапке повисает «· мин» без цифры. */}
           {briefing.duration_minutes ? (
@@ -316,6 +316,7 @@ export default async function BriefingCardPage({
             heldDate: t(locale, "briefingFormDate"),
             heldTime: t(locale, "briefingHeldTime"),
             instructorSign: t(locale, "briefingInstructorSign"),
+            instructorSignHint: t(locale, "briefingInstructorSignHint"),
             heldRequired: t(locale, "briefingHeldRequired"),
           },
         }}

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    briefingInstructorSignHint: "Unterschreibe als unterweisende Person – die Unterschrift steht im Nachweis.",
     signatureFullscreen: "Vollbild",
     briefingMarkPaperShort: "Auf Papier",
     briefingAbsentConfirm: "{name} war bei der Unterweisung nicht dabei",
@@ -4619,6 +4620,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    briefingInstructorSignHint: "Подпишись как проводивший — подпись встанет в Nachweis.",
     signatureFullscreen: "На весь экран",
     briefingMarkPaperShort: "На бумаге",
     briefingAbsentConfirm: "{name} отсутствовал(а) на инструктаже",
@@ -9232,6 +9234,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    briefingInstructorSignHint: "Semnează ca persoana care a instruit – semnătura apare în Nachweis.",
     signatureFullscreen: "Pe tot ecranul",
     briefingMarkPaperShort: "Pe hârtie",
     briefingAbsentConfirm: "{name} a lipsit de la instruire",
@@ -13845,6 +13848,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    briefingInstructorSignHint: "Sign as the instructor – the signature goes into the Nachweis.",
     signatureFullscreen: "Full screen",
     briefingMarkPaperShort: "On paper",
     briefingAbsentConfirm: "{name} was absent from the briefing",
@@ -18458,6 +18462,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    briefingInstructorSignHint: "Eğitimi veren olarak imzala – imza Nachweis'e girer.",
     signatureFullscreen: "Tam ekran",
     briefingMarkPaperShort: "Kâğıtta",
     briefingAbsentConfirm: "{name} eğitime katılmadı",
@@ -23071,6 +23076,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    briefingInstructorSignHint: "Podpisz jako prowadzący – podpis trafi do Nachweis.",
     signatureFullscreen: "Pełny ekran",
     briefingMarkPaperShort: "Na papierze",
     briefingAbsentConfirm: "{name} był(a) nieobecny(a) na instruktażu",

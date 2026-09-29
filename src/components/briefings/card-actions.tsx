@@ -141,12 +141,16 @@ export function BriefingCardActions({
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
-        <Link prefetch="auto"
-          href={`/compliance-management/briefings/${briefingId}/round`}
-          className={`${main} bg-accent text-accent-foreground ${canEdit ? "" : "col-span-2"}`}
-        >
-          {labels.round}
-        </Link>
+        {/* Обход — только черновику (29.09): у завершённой ведомости подписывать
+            некого, а список людей и так на карточке. */}
+        {isDraft && (
+          <Link prefetch="auto"
+            href={`/compliance-management/briefings/${briefingId}/round`}
+            className={`${main} bg-accent text-accent-foreground ${canEdit ? "" : "col-span-2"}`}
+          >
+            {labels.round}
+          </Link>
+        )}
 
         {canEdit && isDraft && (
           <button type="button" className={`${main} border border-border`} onClick={() => setClosing((v) => !v)}>
@@ -165,7 +169,7 @@ export function BriefingCardActions({
             интерфейс не сдержит. Черновик роут не отдаёт: состав ещё меняется, и
             такой «Nachweis» завтра был бы другим. */}
         {canEdit && status !== "draft" && (
-          <button type="button" className={`${main} border border-border`} disabled={exporting} onClick={exportNachweis}>
+          <button type="button" className={`${main} col-span-2 bg-accent text-accent-foreground`} disabled={exporting} onClick={exportNachweis}>
             {exporting ? labels.exporting : labels.exportNachweis}
           </button>
         )}
