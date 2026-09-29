@@ -47,11 +47,11 @@ export default async function ToolsPage() {
       <ComingSoonItem
         icon="list"
         title={t(locale, "toolsInventur")}
-        desc={`${t(locale, "toolsInventurSub")} — ${t(locale, "toolsInventurDesc")}`}
+        desc={t(locale, "toolsInventurSub")}
         {...soon}
       />
       {workshopHere && <HubLink href="/workshop" icon="wrench" title={t(locale, "workshopNav")} desc={t(locale, "workshopSubtitle")} />}
-      {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} />}
+      {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} desc={t(locale, "toolsCalendarDesc")} />}
       <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />
       <HubLink
         href="/compliance-management"
@@ -59,9 +59,9 @@ export default async function ToolsPage() {
         title={t(locale, "toolsComplianceMgmt")}
         desc={t(locale, "toolsComplianceMgmtDesc")}
       />
-      {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} />}
-      {canIncidents && <HubLink href="/incidents" icon="siren" title={t(locale, "incidents")} />}
-      {canMarktzugang && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} />}
+      {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} desc={t(locale, "toolsInsuranceDesc")} />}
+      {canIncidents && <HubLink href="/incidents" icon="siren" title={t(locale, "incidents")} desc={t(locale, "toolsIncidentsDesc")} />}
+      {canMarktzugang && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} desc={t(locale, "toolsMarktzugangDesc")} />}
       <HubLink
         href="/worktime"
         icon="clock"

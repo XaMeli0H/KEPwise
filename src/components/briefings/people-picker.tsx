@@ -26,6 +26,8 @@ import type { JobRole } from "@/types/database";
 import type { RosterPerson } from "./role-picker";
 
 export interface PeoplePickerLabels {
+  /** «Выбрать всех» — вся аудитория темы, кого можно выбрать (29.09). */
+  pickAll: string;
   pickAllWithout: string;
   pickNone: string;
   /** «Выбрано: {n}» */
@@ -125,17 +127,17 @@ export function PeoplePicker({
     onChange(chosen.has(id) ? selected.filter((x) => x !== id) : [...selected, id]);
   }
 
-  function allWithout() {
-    const ids = eligible
-      .filter(
-        (p) =>
-          (!audience || audience.includes(p.job_role)) &&
-          (!stateOf[p.id]?.lastOn || stateOf[p.id]?.otherForm) &&
-          !pickBlocked(stateOf[p.id], openOf[p.id], annual),
-      )
-      .map((p) => p.id);
-    onChange(ids);
-  }
+  // Кнопки выбора считают, кого возьмут, и гаснут при нуле (29.09): у фирмы, где
+  // все уже подписали, «Все без подписи» молча выбирала ноль человек, а «Снять
+  // всё» — снимала ничего, и обе выглядели сломанными.
+  const pickable = eligible.filter(
+    (p) => (!audience || audience.includes(p.job_role)) && !pickBlocked(stateOf[p.id], openOf[p.id], annual),
+  );
+  const withoutIds = pickable.filter((p) => !stateOf[p.id]?.lastOn || stateOf[p.id]?.otherForm).map((p) => p.id);
+  const allIds = pickable.map((p) => p.id);
+  const selectedCount = selected.filter(
+    (id) => eligible.some((p) => p.id === id) && !pickBlocked(stateOf[id], openOf[id], annual),
+  ).length;
 
   function chips(p: RosterPerson): string[] {
     const out: string[] = [];
@@ -215,13 +217,25 @@ export function PeoplePicker({
         placeholder={labels.search}
         className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base"
       />
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={allWithout} className="min-h-11 rounded-xl border border-border px-3 text-sm">
-          {labels.pickAllWithout}
-        </button>
-        <button type="button" onClick={() => onChange([])} className="min-h-11 rounded-xl border border-border px-3 text-sm">
-          {labels.pickNone}
-        </button>
+      <div className="grid grid-cols-3 gap-2">
+        {(
+          [
+            [labels.pickAll, allIds.length, () => onChange(allIds)],
+            [labels.pickAllWithout, withoutIds.length, () => onChange(withoutIds)],
+            [labels.pickNone, selectedCount, () => onChange([])],
+          ] as const
+        ).map(([label, n, act]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={act}
+            disabled={n === 0}
+            className="flex min-h-11 flex-col items-center justify-center rounded-xl border border-border px-2 py-1.5 text-center text-sm leading-tight hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span>{label}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{n}</span>
+          </button>
+        ))}
       </div>
 
       <ul className="divide-y divide-border">
@@ -241,10 +255,7 @@ export function PeoplePicker({
 
       <p className="text-xs text-muted-foreground">{labels.pickHiddenDismissed}</p>
       <p className="text-sm font-medium tabular-nums">
-        {fill(labels.pickSelected, {
-          n: selected.filter((id) => eligible.some((p) => p.id === id) && !pickBlocked(stateOf[id], openOf[id], annual))
-            .length,
-        })}
+        {fill(labels.pickSelected, { n: selectedCount })}
       </p>
     </div>
   );

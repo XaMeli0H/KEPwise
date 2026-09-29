@@ -47,10 +47,13 @@ describe("аккаунт в двух фирмах", () => {
     expect(fn).not.toContain("store.set(ACTIVE_ORG_COOKIE, orgId");
   });
 
-  it("наблюдатель платформы без сессии поддержки не меняет локацию по cookie — ни в шапке, ни в «Инструментах» (L12)", () => {
+  it("наблюдатель платформы без сессии поддержки не меняет локацию по cookie (L12)", () => {
     const fn = depots.slice(depots.indexOf("export async function switchDepot"));
     expect(fn.slice(0, 1500)).toContain("session.observerMode && !session.supportMode");
-    expect(shell).toMatch(/pathname === "\/tools" && !observerMode/);
+    // Переключатель один — в шапке, и наблюдателя он знает (placeSwitchOptions).
+    // Прежний список в «Инструментах» убран 29.09 и не должен вернуться в обход.
+    expect(shell).toContain("placeSwitchOptions({ cabinetOnly, observerMode");
+    expect(shell).not.toContain("DepotSwitcher");
   });
 
   it("в режиме поддержки смена локации — только внутри фирмы и с переносом сессии в журнал", () => {

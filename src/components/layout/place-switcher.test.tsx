@@ -29,7 +29,6 @@ globalThis.ResizeObserver ??= class {
 } as unknown as typeof ResizeObserver;
 
 const { AppShell } = await import("./app-shell");
-const { DepotSwitcher } = await import("./depot-switcher");
 const ru = messagesFor("ru");
 
 const head: DepotInfo = { id: "org-head", name: "", isHead: true, federal_state: null };
@@ -117,21 +116,12 @@ describe("кнопка на названии компании", () => {
   });
 });
 
-describe("смена — те же действия, что в «Инструментах»", () => {
-  it("локация из шапки зовёт switchDepot, как DepotSwitcher, плюс текущую страницу", async () => {
+describe("смена из шапки", () => {
+  it("локация из шапки зовёт switchDepot с текущей страницей", async () => {
     shell({ companies: [two[0]], depots: [head, nord] });
     fireEvent.click(screen.getByRole("button", { name: ru.depotSwitch }));
     fireEvent.click(screen.getByRole("button", { name: /Hamburg/ }));
     await vi.waitFor(() => expect(switchDepot).toHaveBeenCalledWith("org-nord", "/fleet"));
-    cleanup();
-
-    render(
-      <I18nProvider locale="ru" messages={ru}>
-        <DepotSwitcher depots={[head, nord]} activeId="org-head" companyName="Demo Nord" />
-      </I18nProvider>,
-    );
-    fireEvent.change(screen.getByLabelText(ru.depotSwitch), { target: { value: "org-nord" } });
-    await vi.waitFor(() => expect(switchDepot).toHaveBeenLastCalledWith("org-nord"));
     expect(switchCompany).not.toHaveBeenCalled();
   });
 

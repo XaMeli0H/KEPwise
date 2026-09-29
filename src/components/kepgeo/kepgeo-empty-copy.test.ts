@@ -13,10 +13,10 @@ describe("пустая карта депо — совет, который мож
     expect(src).not.toMatch(/"kgNoPointsHere"/);
   });
 
-  it.each(LOCALES)("%s: текст называет «Инструменты» — там переключатель есть", (loc) => {
+  it.each(LOCALES)("%s: текст не шлёт в «Инструменты» — переключателя там больше нет", (loc) => {
     const text = messages[loc].kgNoPointsHereSwitch;
     const tools = messages[loc].toolsNav;
     // Основа слова: в ru/pl «Инструментах», «Narzędziach» — падеж.
-    expect(text).toContain(tools.slice(0, Math.min(tools.length, 7)));
+    expect(text).not.toContain(tools.slice(0, Math.min(tools.length, 7)));
   });
 });

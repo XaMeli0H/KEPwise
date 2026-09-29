@@ -530,6 +530,8 @@ export default async function EmployeeDetailPage({
     }
   }
   const canEraseData = isAdmin(session) && canWrite(session);
+  // Работающий без назначенного увольнения: «Выгрузить данные» и «Уволить» — одним рядом.
+  const dismissPair = canEdit && !e.archived_at && !dueTonight && !leaving;
   const seniority = tenure(e.employed_since, today);
   const birthDateLabel = formatDate(e.birth_date, session.organization.timezone, locale);
   const employedSinceLabel = formatDate(e.employed_since, session.organization.timezone, locale);
@@ -1315,15 +1317,20 @@ export default async function EmployeeDetailPage({
               presetDate={e.employed_until}
               accessNotice={dismissalAccess}
               callerIsAdmin={isAdmin(session)}
+              aside={canExportData ? <EmployeeDataActions employeeId={id} canExport wide /> : undefined}
             />
           )}
           {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление.
-              Выгрузка — и под read-only подпиской (ответ по ст. 15 фирма обязана
-              дать и тогда); удаление — только админу с правом записи: действие
-              пускает только их, и кнопка у редактора обещала бы отказ (LM7). */}
-          <div className={canEdit ? "mt-3 border-t border-border pt-3" : ""}>
-            <EmployeeDataActions employeeId={id} canExport={canExportData} canErase={canEraseData} />
-          </div>
+              У работающего выгрузка стоит в паре с «Уволить сотрудника», а стирания
+              нет (решение владельца 29.09): стирают по ст. 17 ушедшего — оно здесь,
+              у сотрудника в архиве, рядом с «Восстановить». Выгрузка — и под
+              read-only подпиской (ответ по ст. 15 фирма обязана дать и тогда);
+              удаление — только админу с правом записи (LM7). */}
+          {!dismissPair && (
+            <div className={canEdit ? "mt-3 border-t border-border pt-3" : ""}>
+              <EmployeeDataActions employeeId={id} canExport={canExportData} canErase={canEraseData && !!e.archived_at} />
+            </div>
+          )}
         </section>
       )}
     </div>

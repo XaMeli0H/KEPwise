@@ -17,10 +17,13 @@ export function EmployeeDataActions({
   employeeId,
   canExport = true,
   canErase = false,
+  wide = false,
 }: {
   employeeId: string;
   canExport?: boolean;
   canErase?: boolean;
+  /** Крупная кнопка на всю ячейку — в паре с «Уволить сотрудника». */
+  wide?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -100,6 +103,19 @@ export function EmployeeDataActions({
         <Button type="button" variant="secondary" onClick={() => router.push("/employees")} className="min-h-9 px-3">
           {t("back")}
         </Button>
+      </div>
+    );
+  }
+
+  if (wide) {
+    return (
+      <div className="space-y-2">
+        {canExport && (
+          <Button type="button" variant="secondary" onClick={onExport} disabled={pending} className="min-h-12 w-full">
+            {t("exportData")}
+          </Button>
+        )}
+        {error && <p className="text-sm text-danger">{error}</p>}
       </div>
     );
   }

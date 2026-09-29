@@ -23,7 +23,10 @@ describe("карточка сотрудника", () => {
   it("стирание — админ с правом записи; выгрузка — и под read-only (LM7)", () => {
     expect(card).toMatch(/const canEraseData = isAdmin\(session\) && canWrite\(session\)/);
     expect(card).toMatch(/const canExportData = isAdmin\(session\) \|\| canEdit/);
-    expect(card).toContain("canErase={canEraseData}");
+    // Стирание — только у сотрудника в архиве (решение владельца 29.09): у
+    // работающего внизу пара «Выгрузить данные» · «Уволить сотрудника».
+    expect(card).toContain("canErase={canEraseData && !!e.archived_at}");
+    expect(card).toContain("aside={canExportData ? <EmployeeDataActions employeeId={id} canExport wide /> : undefined}");
   });
 
   it("«Восстановить» не показывается стёртому (S2-M5)", () => {

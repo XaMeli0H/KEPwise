@@ -1,6 +1,5 @@
 "use client";
 
-import { DepotSwitcher } from "@/components/layout/depot-switcher";
 import { PlaceSheet } from "@/components/layout/place-switcher";
 import { placeSwitchOptions } from "@/lib/auth/place-switch";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
@@ -357,13 +356,9 @@ export function AppShell({
         unreadCompanies={chatUnread}
       />
 
-      {/* Переключатель локаций в «Инструментах» (13.09) остаётся; с 27.09 то же
-          самое — по названию компании в шапке. */}
-      {pathname === "/tools" && !observerMode && activeOrgId && depots.length > 1 && (
-        <div className="shrink-0 px-4 pt-3">
-          <DepotSwitcher depots={depots} activeId={activeOrgId} companyName={companyName} />
-        </div>
-      )}
+      {/* Локацию меняют по названию компании в шапке (27.09). Прежний выпадающий
+          список в «Инструментах» (13.09) убран 29.09: два переключателя одного и
+          того же на одном экране читались как ошибка. */}
 
       {isPlatformAdmin && activeOrgName && (
         <div

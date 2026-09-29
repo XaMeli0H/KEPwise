@@ -8,7 +8,7 @@
 // Скан грузится в Storage сразу при выборе (лимит тела server action — 2 МБ), в
 // действие уходит только путь; строку документа создаёт archiveEmployee после
 // архива.
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { archiveEmployee, discardUploadedEmployeeFile } from "@/lib/actions/personnel";
 import { localToday } from "@/lib/i18n/local-date";
@@ -37,6 +37,7 @@ export function EmployeeDismissal({
   presetDate,
   accessNotice = null,
   callerIsAdmin = false,
+  aside,
 }: {
   orgId: string;
   employeeId: string;
@@ -45,6 +46,11 @@ export function EmployeeDismissal({
   accessNotice?: DismissalAccessNotice;
   /** Советы «отвяжи аккаунт», «дай права админа» — только тому, кто это может. */
   callerIsAdmin?: boolean;
+  /**
+   * Кнопка слева от «Уволить» в том же ряду (29.09: «Выгрузить данные»). Пока
+   * открыта форма увольнения — прячется: форме нужна вся ширина карточки.
+   */
+  aside?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -57,7 +63,8 @@ export function EmployeeDismissal({
   };
 
   return (
-    <div>
+    <div className={aside && !open ? "grid grid-cols-2 gap-3" : undefined}>
+      {aside && !open && <div className="min-w-0">{aside}</div>}
       <Button
         ref={toggleRef}
         type="button"
@@ -65,7 +72,7 @@ export function EmployeeDismissal({
         aria-expanded={open}
         aria-controls={open ? "employee-dismissal-step" : undefined}
         onClick={() => (open ? close() : setOpen(true))}
-        className="w-full border border-danger/40 bg-transparent! text-danger!"
+        className="min-h-12 w-full border border-danger/40 bg-transparent! text-danger!"
         hidden={open}
       >
         {t("dismissEmployee")}

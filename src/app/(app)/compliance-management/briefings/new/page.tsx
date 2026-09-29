@@ -112,6 +112,7 @@ function labelsFor(locale: Locale): BriefingFormLabels {
     pickRequired: t(locale, "briefingPickNobodySelected"),
     topicLocked: t(locale, "briefingFormCategory"),
     topicChange: t(locale, "briefingPickTopicChange"),
+    pickAll: t(locale, "briefingPickAll"),
     pickAllWithout: t(locale, "briefingPickAllWithout"),
     pickNone: t(locale, "briefingPickNone"),
     pickSelected: t(locale, "briefingPickSelected"),
