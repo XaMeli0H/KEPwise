@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { MaDocType, MaList, MaListItem } from "@/types/database";
 import {
   buildTrackers,
+  compareVersions,
   expiringWithin,
+  isLegalPerson,
+  issueDateRequired,
   expiryFor,
   nextStep,
   registrationView,
@@ -427,5 +430,37 @@ describe("обзор: следующий шаг и «истекает в 60 дн
     const list = expiringWithin(run([d]), 60);
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ expiresOn: "2026-10-02", lists: ["PQKEP"] });
+  });
+});
+
+describe("версии и возраст без даты выдачи (QA 29.09, T1/T2/J4)", () => {
+  it("продление с датой выдачи побеждает старую версию без неё (T1)", () => {
+    const old = doc("UBB_BG_QUAL", { issued_on: null, valid_until: "2026-10-08" });
+    const renewal = doc("UBB_BG_QUAL", { issued_on: "2026-09-23", valid_until: "2027-03-01" });
+    const row = rowsOf(run([old, renewal], {}, "2026-10-12"), "PQKEP", "UBB_BG_QUAL")[0];
+    expect(row.doc?.id).toBe(renewal.id);
+    expect(row.state).not.toBe("expired");
+    expect(compareVersions(renewal, old)).toBeGreaterThan(0);
+    // Обе без даты выдачи — решает «до»; всё пусто — порядок загрузки.
+    expect(compareVersions({ issued_on: null, valid_until: "2027-01-01", created_at: "a" }, { issued_on: null, valid_until: "2026-01-01", created_at: "b" })).toBe(1);
+  });
+
+  it("лимит возраста у пункта без даты выдачи — жёлтый «уточни», не зелёный (T2)", () => {
+    const d = doc("UBB_BG_QUAL", { issued_on: null, valid_until: "2027-06-30" });
+    const row = rowsOf(run([d], {}, "2026-12-01"), "GLS", "UBB_BG_QUAL")[0];
+    expect(row.state).toBe("expiring");
+    expect(row.issueDateMissing).toBe(true);
+  });
+
+  it("дата выдачи обязательна для «gültig bis»-типа, если в списках есть лимит возраста (T2)", () => {
+    expect(issueDateRequired(TYPES.get("UBB_BG_QUAL")!, ITEMS)).toBe(true);
+    expect(issueDateRequired(TYPES.get("GUEKG")!, ITEMS.filter((i) => i.doc_type !== "GUEKG"))).toBe(false);
+    expect(issueDateRequired(TYPES.get("STEUER_FA")!, [])).toBe(true);
+  });
+
+  it("правовая форма «другая» — неизвестно, юрлицо ли (J4)", () => {
+    expect(isLegalPerson("other")).toBeNull();
+    expect(isLegalPerson("gmbh")).toBe(true);
+    expect(isLegalPerson("gbr")).toBe(false);
   });
 });

@@ -22,7 +22,7 @@ const BUCKET_COLOR = { ok: COLOR_BADGE.green, check: COLOR_BADGE.yellow, unknown
 
 export default async function MaBatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { session, locale, state, canEdit, userId } = await maPageContext();
+  const { session, locale, state, canEdit, userId, editElsewhere } = await maPageContext();
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const supabase = await createClient();
   const { data } = await supabase
@@ -46,12 +46,16 @@ export default async function MaBatchPage({ params }: { params: Promise<{ id: st
   const canRetry = retryable && Boolean(ai?.ready);
   const AI_REASON = { no_access: "maAiReasonNoAccess", not_configured: "maAiReasonNotConfigured", limit: "maAiReasonLimit", support: "maAiSupportClosed" } as const;
   const anyConfirmed = docs.some((d) => d.status === "ok");
-  const canCancel = canEdit && !anyConfirmed && batch.status !== "processing" && (state.rights.isCompanyAdmin || batch.created_by === userId);
   const hiddenCount = docs.filter((d) => d.hiddenRestricted).length;
+  const own = batch.created_by === userId;
+  // Как на сервере: чужой пакет с закрытыми документами отменяет только тот,
+  // кому закрытое открыто, — провайдер в сеансе поддержки кнопки не видит (R3).
+  const canCancel =
+    canEdit && !anyConfirmed && batch.status !== "processing" && (state.rights.isCompanyAdmin || own) && (own || hiddenCount === 0);
 
   return (
     <FocusScreen title={t(locale, "maBatchTitle")} subtitle={batch.file_name || null}>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         {batch.status === "done" ? (
@@ -110,10 +114,15 @@ export default async function MaBatchPage({ params }: { params: Promise<{ id: st
                       </Link>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      {pages ? `${t(locale, "maPages")} ${pages}` : ""}
-                      {d.issued_on ? ` · ${t(locale, "maDocIssuedOn")}: ${formatDate(d.issued_on, null, locale)}` : ""}
-                      {d.valid_until ? ` · ${t(locale, "maDocValidUntilLabel")}: ${formatDate(d.valid_until, null, locale)}` : ""}
-                      {d.confidence !== null ? ` · ${Math.round(Number(d.confidence) * 100)} %` : ""}
+                      {/* Одностраничный пакет — без номера страницы и без висящего « · » (QA 29.09, L2). */}
+                      {[
+                        pages ? `${t(locale, "maPages")} ${pages}` : "",
+                        d.issued_on ? `${t(locale, "maDocIssuedOn")}: ${formatDate(d.issued_on, null, locale)}` : "",
+                        d.valid_until ? `${t(locale, "maDocValidUntilLabel")}: ${formatDate(d.valid_until, null, locale)}` : "",
+                        d.confidence !== null ? `${Math.round(Number(d.confidence) * 100)} %` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                     {(() => {
                       const n = state.findings.filter((f) => f.documentId === d.id && !f.dismissal).length;

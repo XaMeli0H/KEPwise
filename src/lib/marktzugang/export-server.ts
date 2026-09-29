@@ -17,6 +17,8 @@ import {
   ekColumn,
   ekYears,
   entryNumbers,
+  bnetzaStaff,
+  fleetEmpty,
   fleetCount,
   packageEntries,
   type EkColumn,
@@ -25,7 +27,7 @@ import {
   type PackageEntry,
   type TurnoverRow,
 } from "./export-model";
-import { companyOrgIds, getMaState, inMaFolder, instanceLabel, type MaState } from "./query";
+import { companyOrgIds, getMaState, inMaFolder, instanceLabel, restrictedPaths, type MaState } from "./query";
 import { listShortName } from "./trackers";
 
 export const EXPORT_FOOTER = "Vorbereitet mit KEPwise. KEPwise reicht nichts in Ihrem Namen ein.";
@@ -220,6 +222,7 @@ export function buildAusfuellhilfe(ctx: ExportContext): ReportDocument {
   if (ctx.noFleetSince > 0) {
     fleetNotes.push(`Unvollständig — ${ctx.noFleetSince} Fahrzeuge ohne Datum „im Bestand seit“ sind in ${y0} und ${y1} nicht enthalten.`);
   }
+  if (fleetEmpty(ctx.state.fleet)) fleetNotes.push("Unvollständig — in KEPwise sind keine Fahrzeuge erfasst; die Nullen bitte selbst prüfen.");
   const unknownFleet = ctx.fleet.some((f) => f.unknown > 0);
   if (unknownFleet) fleetNotes.push(`Unvollständig — Fahrzeuge ohne Gewichtsangabe: ${ctx.fleet.map((f) => f.unknown).join(" / ")}.`);
 
@@ -323,9 +326,17 @@ export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]
   const { state } = ctx;
   const p = state.profile;
   const nums = entryNumbers(entries);
+  const staff = bnetzaStaff(state.headcount);
+  const noFleet = fleetEmpty(state.fleet);
+  const businessNotes: string[] = [];
+  if (ctx.noStart > 0) businessNotes.push(`Unvollständig — ${ctx.noStart} Beschäftigte ohne Eintrittsdatum sind nicht enthalten.`);
+  const untyped = state.headcount.filter((r) => r.category === "unknown").reduce((n, r) => n + r.headcount, 0);
+  if (untyped > 0) businessNotes.push(`Davon ohne Beschäftigungsart: ${num(untyped)} — bitte prüfen.`);
+  if (!noFleet && ctx.fleet[2].unknown > 0) {
+    businessNotes.push(`Unvollständig — ${ctx.fleet[2].unknown} Fahrzeuge ohne Gewichtsangabe sind nicht zugeordnet.`);
+  }
   const self = "— bitte selbst eintragen";
   const directors = state.directors.filter((d) => (!d.until || d.until >= ctx.today) && (!d.since || d.since <= ctx.today));
-  const c2 = ctx.columns[2];
   const route = p?.bnetza_route;
   const sections: ReportSection[] = [
     {
@@ -366,8 +377,11 @@ export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]
         {
           kind: "kv",
           rows: [
-            { label: "Beschäftigte (aktuell)", value: `${num(c2.sum.total)}, davon im KEP-Bereich ${num(c2.sum.kep ?? 0)}` },
-            { label: "Fahrzeuge bis / über 3,5 t", value: `${ctx.fleet[2].light} / ${ctx.fleet[2].heavy}` },
+            { label: "Beschäftigte (aktuell)", value: `${num(staff.total)}, davon im KEP-Bereich ${num(staff.kep)}` },
+            {
+              label: "Fahrzeuge bis / über 3,5 t",
+              value: noFleet ? "keine Fahrzeuge in KEPwise erfasst — bitte selbst eintragen" : `${ctx.fleet[2].light} / ${ctx.fleet[2].heavy}`,
+            },
             { label: "Nachunternehmer", value: ctx.subcontractors.length ? ctx.subcontractors.map((s) => s.name).join(", ") : "keine erfasst — bitte prüfen" },
             {
               label: "Auftraggeber (Vfg. 42/2026 Z. 2)",
@@ -384,6 +398,8 @@ export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]
             },
           ],
         },
+        // Пробелы — не нули: этот лист переносят в анкету BNetzA (QA 29.09, E1).
+        ...businessNotes.map((text) => ({ kind: "note" as const, text })),
       ],
     },
     {
@@ -469,10 +485,14 @@ export type Original = { docId: string; path: string; bytes: Uint8Array; sha256:
 export async function readOriginals(companyId: string, docIds: readonly string[], docs: MaState["documents"]): Promise<Original[]> {
   const orgIds = await companyOrgIds(companyId);
   const admin = createAdminClient();
+  // Открытая строка с путём закрытого документа — не его оригинал (QA 29.09, S2).
+  const openPaths = docIds.map((id) => docs.find((d) => d.id === id)).filter((d) => d?.file_path && !d.restricted).map((d) => d!.file_path as string);
+  const closed = await restrictedPaths(orgIds, openPaths);
   const out: Original[] = [];
   for (const id of docIds) {
     const doc = docs.find((d) => d.id === id);
     if (!doc?.file_path || !inMaFolder(doc.file_path, orgIds, true)) continue;
+    if (!doc.restricted && closed.has(doc.file_path)) continue;
     const { data } = await admin.storage.from("documents").download(doc.file_path);
     if (!data) continue;
     const bytes = new Uint8Array(await data.arrayBuffer());

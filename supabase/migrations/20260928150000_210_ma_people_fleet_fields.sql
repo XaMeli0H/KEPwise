@@ -187,14 +187,17 @@ language sql stable security definer set search_path = public, pg_temp as $$
   -- дата начала у него норма, заполнить её — сделать его сотрудником по договору.
   select 'employees_no_start', count(*)::int from emp where employed_since is null and internship_started_on is null
   union all
-  -- Те же, от кого трекер ждёт справку кассы (src/lib/marktzugang/facts.ts):
-  -- не одолженные (Leiharbeit — справка агентства), не GF, не Minijobber (за
-  -- них справка Minijob-Zentrale); verliehene — наши, касса нужна.
+  -- Те же, от кого трекер ждёт справку кассы — ровно правило `paysViaInsurer`
+  -- (src/lib/marktzugang/facts.ts): PGR указан — решает он (000, 109, 110, 190
+  -- не через кассу); без PGR — не Minijob, не kurzfristig, не Leiharbeit (справка
+  -- агентства), не GF без кассы. Расхождение навсегда выключало сверки E2/E4/E9
+  -- пробелом, который честно не закрыть (QA 29.09, J2).
   select 'employees_no_insurer', count(*)::int from emp
    where health_insurer_code is null and not private_insured
-     and employment_type not in ('borrowed', 'managing_director', 'mini_job')
-     -- PGR Minijob / kurzfristig / «не заявлен» — справка кассы за них не нужна.
-     and coalesce(personengruppe, '') not in ('109', '110', '000')
+     and case when personengruppe is not null
+              then personengruppe not in ('000', '109', '110', '190')
+              else employment_type not in ('mini_job', 'temporary', 'borrowed', 'managing_director')
+         end
   union all
   select 'vehicles_no_weight', count(*)::int from veh
    where gross_weight_kg is null and vehicle_class not in ('N1', 'N2', 'N3', 'M1')

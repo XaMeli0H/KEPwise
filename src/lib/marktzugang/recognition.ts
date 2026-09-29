@@ -319,6 +319,39 @@ export function splitAddressee(name: string | undefined, address: string | undef
   return { name: head, address: address || tail || undefined };
 }
 
+// ── Община ───────────────────────────────────────────────────────────────────
+
+const GEMEINDE_NOISE =
+  /\b(stadtverwaltung|gemeindeverwaltung|steueramt|stadtkasse|gemeindekasse|kasse|hansestadt|landeshauptstadt|stadt|gemeinde|markt|amt|der|des|die)\b/g;
+
+function gemeindeCore(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(GEMEINDE_NOISE, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Община со справки → община фирмы из «Локаций». ИИ пишет как напечатано
+ * («Stadt Schönefeld», «Steueramt der Gemeinde Schönefeld»), трекер ждёт
+ * «Schönefeld»: без сопоставления справка вставала отдельной строкой, а нужная
+ * оставалась «не загружено» (QA 29.09, J3). Не узнали — ключ как есть, но
+ * «проверить».
+ */
+export function matchGemeinde(text: string | null | undefined, known: readonly string[]): { key: string | null; exact: boolean } {
+  const raw = (text ?? "").trim();
+  if (!raw) return { key: null, exact: false };
+  const core = gemeindeCore(raw);
+  const hit = known.find((g) => gemeindeCore(g) === core);
+  return hit ? { key: hit, exact: true } : { key: raw, exact: false };
+}
+
 // ── Кассы ────────────────────────────────────────────────────────────────────
 
 /** Для сравнения названий: без регистра, умляутов-вариантов, пунктуации и хвоста «Die Gesundheitskasse». */

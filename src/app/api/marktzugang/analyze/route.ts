@@ -17,7 +17,7 @@ import { logAiUsage } from "@/lib/ai/usage-log";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
-import { getMaCatalog } from "@/lib/marktzugang/query";
+import { getMaCatalog, readSites } from "@/lib/marktzugang/query";
 import {
   BATCH_STALE_MS,
   MAX_PAGES,
@@ -25,6 +25,7 @@ import {
   UNKNOWN_TYPE,
   insurerMatchIsExact,
   matchDirectorName,
+  matchGemeinde,
   matchInsurerName,
   recognitionBucket,
   successorInsurer,
@@ -274,7 +275,10 @@ export async function POST(req: Request) {
   await bill();
 
   const insurers = [...catalog.insurers.values()] as HealthInsurer[];
-  const { data: directors } = await admin.from("ma_directors").select("id, full_name").eq("organization_id", companyId);
+  const [{ data: directors }, gemeinden] = await Promise.all([
+    admin.from("ma_directors").select("id, full_name").eq("organization_id", companyId),
+    readSites(companyId, true),
+  ]);
 
   // ── Разрезка и записи ──
   const created: { id: string; path: string }[] = [];
@@ -298,7 +302,9 @@ export async function POST(req: Request) {
       } else if (type?.instance_kind === "director") {
         instanceKey = matchDirectorName(d.fields.person_name, (directors ?? []) as { id: string; full_name: string }[]);
       } else if (type?.instance_kind === "gemeinde") {
-        instanceKey = d.gemeinde;
+        const g = matchGemeinde(d.gemeinde, gemeinden);
+        instanceKey = g.key;
+        exact = g.exact;
       }
       const resolved = !type || type.instance_kind === "none" || (instanceKey !== null && exact);
       const bucket = recognitionBucket(d, type, resolved, minConfidence);

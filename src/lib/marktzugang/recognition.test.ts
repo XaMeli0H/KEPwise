@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HealthInsurer } from "@/types/database";
 import {
   splitAddressee,
+  matchGemeinde,
   UNKNOWN_TYPE,
   cleanDate,
   joinChunkSeam,
@@ -262,5 +263,18 @@ describe("splitAddressee — имя и адрес адресата порозн�
   it("имя без индекса и запятой — как есть", () => {
     expect(splitAddressee("Müller, Meier & Co. KG", undefined)).toEqual({ name: "Müller, Meier & Co. KG", address: undefined });
     expect(splitAddressee("BRO Logistik GmbH", "x")).toEqual({ name: "BRO Logistik GmbH", address: "x" });
+  });
+});
+
+describe("matchGemeinde — община со справки к общине фирмы (QA 29.09, J3)", () => {
+  const known = ["Schönefeld", "Königs Wusterhausen"];
+  it("приставки и регистр не мешают", () => {
+    expect(matchGemeinde("Stadt Schönefeld", known)).toEqual({ key: "Schönefeld", exact: true });
+    expect(matchGemeinde("Steueramt der Gemeinde SCHOENEFELD", known)).toEqual({ key: "Schönefeld", exact: true });
+    expect(matchGemeinde("Stadtverwaltung Königs Wusterhausen", known)).toEqual({ key: "Königs Wusterhausen", exact: true });
+  });
+  it("не узнали — как напечатано, но «проверить»", () => {
+    expect(matchGemeinde("Stadt Cottbus", known)).toEqual({ key: "Stadt Cottbus", exact: false });
+    expect(matchGemeinde("", known)).toEqual({ key: null, exact: false });
   });
 });

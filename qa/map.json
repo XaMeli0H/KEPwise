@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T11:10:15.532Z",
+  "generatedAt": "2026-09-29T14:42:28.754Z",
   "routes": [
     {
       "route": "/cards",
@@ -6726,6 +6726,10 @@
     {
       "file": "src/lib/marktzugang/page-context.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/marktzugang/profile-suggest.ts",
+      "tested": true
     },
     {
       "file": "src/lib/marktzugang/query.ts",

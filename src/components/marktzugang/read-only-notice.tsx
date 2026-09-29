@@ -10,11 +10,14 @@ export function MaReadOnlyNotice({
   session,
   locale,
   canEdit = true,
+  editElsewhere = false,
 }: {
   session: SessionContext;
   locale: Locale;
   /** Право на правку по базе и подписке (`maPageContext`). */
   canEdit?: boolean;
+  /** Правка разрешена в другой организации фирмы, не в активной (R2). */
+  editElsewhere?: boolean;
 }) {
   if (!canWrite(session)) {
     return (
@@ -26,7 +29,7 @@ export function MaReadOnlyNotice({
   if (!canEdit) {
     return (
       <p role="status" className="rounded-2xl bg-muted p-3 text-sm text-muted-foreground">
-        {t(locale, "maViewOnlyNotice")}
+        {t(locale, editElsewhere ? "maEditElsewhereNotice" : "maViewOnlyNotice")}
       </p>
     );
   }

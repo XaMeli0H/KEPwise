@@ -380,7 +380,8 @@ export function toEngineDoc(d: MaDocument): EngineDoc {
  * видны не всегда, а община — не секрет: читаем служебным ключом после того,
  * как право на реестр компании подтверждено.
  */
-async function readSites(companyId: string, allowed: boolean): Promise<string[]> {
+/** Общины площадок компании — служебным ключом ПОСЛЕ проверки права (депо читать не обязан). */
+export async function readSites(companyId: string, allowed: boolean): Promise<string[]> {
   if (!allowed) return [];
   let admin;
   try {
@@ -479,6 +480,19 @@ export function inMaFolder(path: string, orgIds: readonly string[], restricted =
   return orgIds.includes(org) && (folder === "pq" || (restricted && folder === "pq-restricted"));
 }
 
+/** Какие из путей принадлежат закрытым документам (служебный ключ — RLS их прячет). */
+export async function restrictedPaths(orgIds: readonly string[], paths: readonly string[]): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  const { data, error } = await createAdminClient()
+    .from("ma_documents")
+    .select("file_path")
+    .in("organization_id", [...orgIds])
+    .eq("restricted", true)
+    .in("file_path", [...paths]);
+  if (error) throw new Error(`ma restricted paths: ${error.message}`);
+  return new Set((data ?? []).map((d) => d.file_path as string));
+}
+
 /**
  * Подписанные ссылки на файлы реестра — служебным ключом ПОСЛЕ проверки права
  * на реестр компании (спек П2). Пользовательским клиентом не выйдет: файлы,
@@ -501,7 +515,12 @@ export async function signMaFiles(
     ]),
   ].filter((p) => inMaFolder(p, orgIds));
   if (paths.length === 0) return map;
-  const { data } = await createAdminClient().storage.from("documents").createSignedUrls(paths, 3600);
+  // Путь, на который ссылается закрытый документ, по открытой ссылке не
+  // отдаём, даже если его подставила открытая строка (QA 29.09, S2).
+  const closed = await restrictedPaths(orgIds, paths);
+  const open = paths.filter((p) => !closed.has(p));
+  if (open.length === 0) return map;
+  const { data } = await createAdminClient().storage.from("documents").createSignedUrls(open, 3600);
   for (const item of data ?? []) if (item.path && item.signedUrl) map.set(item.path, item.signedUrl);
   return map;
 }

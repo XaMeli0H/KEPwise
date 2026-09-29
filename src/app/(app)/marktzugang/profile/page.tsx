@@ -30,7 +30,7 @@ const LEGAL_FORMS: [MaLegalForm, string][] = [
   ["gbr", "GbR"],
   ["ek", "e.K."],
   ["einzel", "Einzelunternehmen"],
-  ["other", "—"],
+  ["other", ""],
 ];
 
 async function save(formData: FormData) {
@@ -101,7 +101,7 @@ function Field({
 
 export default async function MaProfilePage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
   const { err } = await searchParams;
-  const { session, locale, state, canEdit } = await maPageContext();
+  const { session, locale, state, canEdit, editElsewhere } = await maPageContext();
   const errText = err ? (translateActionError(messagesFor(locale), err) ?? t(locale, "error")) : null;
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const p = state.profile;
@@ -117,7 +117,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
 
   return (
     <FocusScreen title={t(locale, "maProfileTitle")} subtitle={session.company?.name}>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
       {errText && (
         <p role="alert" className="rounded-2xl border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
           {errText}
@@ -139,7 +139,8 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
               <option value="">{t(locale, "maNotSpecified")}</option>
               {LEGAL_FORMS.map(([code, label]) => (
                 <option key={code} value={code}>
-                  {label}
+                  {/* «—» читалось как «не указано» (QA 29.09, J4). */}
+                  {code === "other" ? t(locale, "maLegalFormOther") : label}
                 </option>
               ))}
             </Select>

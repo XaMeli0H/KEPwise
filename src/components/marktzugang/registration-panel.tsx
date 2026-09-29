@@ -3,6 +3,7 @@
 // Führungszeugnis по каждому GF, данные для онлайн-формы, журнал статусов.
 // Штраф «до 500 000 €» — только если человек сам отметил «не подавал» (R-F3).
 import Link from "next/link";
+import { bnetzaStaff, fleetEmpty } from "@/lib/marktzugang/export-model";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import type { MaState } from "@/lib/marktzugang/query";
@@ -61,9 +62,9 @@ export function RegistrationPanel({ state, locale, canEdit }: { state: MaState; 
 /** После списка документов (макет владельца): Führungszeugnis по GF, данные для формы, история. */
 export function RegistrationExtras({ state, locale, canEdit }: { state: MaState; locale: Locale; canEdit: boolean }) {
   const { facts } = state;
-  const staff = state.headcount.filter((r) => r.category !== "borrowed" && r.category !== "managing_director");
-  const staffTotal = staff.reduce((n, r) => n + r.headcount, 0);
-  const staffKep = staff.filter((r) => r.kep).reduce((n, r) => n + r.headcount, 0);
+  // То же правило, что у листа BNetzA (E1): экран и PDF не расходятся.
+  const { total: staffTotal, kep: staffKep } = bnetzaStaff(state.headcount);
+  const noFleet = fleetEmpty(state.fleet);
   const kepFleet = state.fleet.filter((r) => r.used_for_kep);
   const fleetBy = (c: string) => kepFleet.filter((r) => r.weight_class === c).reduce((n, r) => n + r.vehicles, 0);
   // Люди без даты начала в сумму не входят (П11) — скажем об этом рядом с
@@ -109,10 +110,17 @@ export function RegistrationExtras({ state, locale, canEdit }: { state: MaState;
               <dt className="col-span-2 text-xs text-warning">{tFormat(locale, "maFormStaffNoStart", { count: noStart })}</dt>
             </>
           )}
-          <dt className="text-muted-foreground">{t(locale, "maFormVehiclesLight")}</dt>
-          <dd className="text-right font-medium tabular-nums">{fleetBy("light")}</dd>
-          <dt className="text-muted-foreground">{t(locale, "maFormVehiclesHeavy")}</dt>
-          <dd className="text-right font-medium tabular-nums">{fleetBy("heavy")}</dd>
+          {noFleet ? (
+            // Машин нет в KEPwise — не «0 / 0», а пробел данных (E2).
+            <dt className="col-span-2 text-xs text-warning">{t(locale, "maFormNoFleet")}</dt>
+          ) : (
+            <>
+              <dt className="text-muted-foreground">{t(locale, "maFormVehiclesLight")}</dt>
+              <dd className="text-right font-medium tabular-nums">{fleetBy("light")}</dd>
+              <dt className="text-muted-foreground">{t(locale, "maFormVehiclesHeavy")}</dt>
+              <dd className="text-right font-medium tabular-nums">{fleetBy("heavy")}</dd>
+            </>
+          )}
           {fleetBy("unknown") > 0 && (
             <>
               <dt className="text-muted-foreground">{t(locale, "maFormVehiclesUnknown")}</dt>

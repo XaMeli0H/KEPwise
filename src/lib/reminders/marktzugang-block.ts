@@ -17,7 +17,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getMaState } from "@/lib/marktzugang/query";
 import { liveOpen } from "@/lib/marktzugang/finding-view";
-import { canWrite, getSessionContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasModuleEditRight } from "@/lib/auth/session";
 import type { Tracker, RegistrationView } from "@/lib/marktzugang/trackers";
 import type { Reminder } from "./query";
 
@@ -45,12 +45,17 @@ export async function maReminders(companyId: string, today: string): Promise<Rem
   };
   // Ждут подтверждения — после распознавания ИИ (этап 3). Закрытые видит в
   // счёте только админ: остальным их не подтвердить (прогулка этапа 3, п. 7).
-  const unconfirmed = state.documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
   // Проверки этапа 4 — только тем, кто может что-то сделать (прогулка п. 17);
   // «к сведению» в ленту не идут.
-  // Право записи в базе И подписка: фирме в «только чтение» отклонять нечего.
+  // Право записи в базе И подписка И право в активной организации (как у
+  // действий): фирме в «только чтение» и зрителю отклонять и подтверждать нечего.
   const session = await getSessionContext();
-  const writable = state.rights.canEdit && Boolean(session && canWrite(session));
+  const writable =
+    state.rights.canEdit && Boolean(session && canWrite(session) && hasModuleEditRight(session, "marktzugang"));
+  // «Ждут подтверждения» — тоже призыв к действию: зрителю его не выполнить (R5).
+  const unconfirmed = writable
+    ? state.documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length
+    : 0;
   const open = writable ? liveOpen(state.findings).filter((f) => f.severity !== "info") : [];
   const checks = { total: open.length, critical: open.some((f) => f.severity === "critical") };
   return buildMaReminders(state.trackers, state.registration, label, unconfirmed, checks);

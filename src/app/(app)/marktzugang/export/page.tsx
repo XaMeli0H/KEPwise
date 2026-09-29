@@ -12,7 +12,7 @@ import {
   MaTurnoverForm,
 } from "@/components/marktzugang/export-actions";
 import { maPageContext } from "@/lib/marktzugang/page-context";
-import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
+import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, fleetEmpty, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
 import { entryTitle, listEntries, loadExportContext, type ExportContext } from "@/lib/marktzugang/export-server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -62,7 +62,7 @@ type SnapshotRow = {
 };
 
 export default async function MaExportPage() {
-  const { session, locale, state, canEdit, companyId } = await maPageContext();
+  const { session, locale, state, canEdit, companyId, editElsewhere } = await maPageContext();
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const ctx = await loadExportContext(companyId, state.today, session.company?.name ?? session.organization?.name ?? "");
   const owner = state.rights.canSeeRestricted && !(session.isPlatformAdmin && session.observerMode);
@@ -114,7 +114,7 @@ export default async function MaExportPage() {
         <h1 className="text-xl font-semibold">{t(locale, "maExportTitle")}</h1>
         <p className="text-xs text-muted-foreground">{t(locale, "maExportIntro")}</p>
       </div>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       {/* ── BNetzA ── */}
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -274,14 +274,22 @@ function PackageHead({ locale, title, entries, applies }: { locale: Locale; titl
   const complete = packageComplete(entries);
   const missing = entries.filter((e) => e.mandatory && (e.status === "missing" || e.status === "unconfirmed")).length;
   const expired = entries.filter((e) => e.status === "expired").length;
+  // Неполным пакет делают и замечания проверок, и «к проверке обновить» — без
+  // этих строк было бы «не хватает: 0 · просрочено: 0» (QA 29.09, J1).
+  const blocked = entries.filter((e) => e.mandatory && e.blocked).length;
+  const refresh = entries.filter((e) => e.mandatory && e.refreshForCheck).length;
   return (
     <div>
       <p className="text-base font-semibold">{title}</p>
       <p className={`text-xs ${complete ? "text-success" : "text-muted-foreground"}`}>
         {complete
           ? t(locale, "maExportComplete")
-          : tFormat(locale, "maExportIncomplete", { missing, expired })}
+          : missing + expired > 0
+            ? tFormat(locale, "maExportIncomplete", { missing, expired })
+            : t(locale, "maExportNotComplete")}
       </p>
+      {blocked > 0 && <p className="text-xs text-danger">{tFormat(locale, "maExportBlocked", { count: blocked })}</p>}
+      {refresh > 0 && <p className="text-xs text-warning">{tFormat(locale, "maRefreshForCheckLong", { count: refresh })}</p>}
     </div>
   );
 }
@@ -301,6 +309,7 @@ function EntryList({ locale, ctx, list, entries }: { locale: Locale; ctx: Export
               </p>
               <p className="text-xs text-muted-foreground">
                 {t(locale, STATUS_KEY[e.status])}
+                {e.blocked ? ` · ${t(locale, "maExportStBlocked")}` : ""}
                 {e.status === "expired" && e.expiresOn ? ` · ${formatDate(e.expiresOn, null, locale)}` : ""}
               </p>
             </div>
@@ -366,13 +375,18 @@ function EkPreview({ locale, ctx }: { locale: Locale; ctx: ExportContext }) {
       {ctx.noFleetSince > 0 && (
         <p className="text-[11px] text-warning">{tFormat(locale, "maExportNoFleetSince", { count: ctx.noFleetSince })}</p>
       )}
-      <p className="text-[11px] text-muted-foreground">
-        {tFormat(locale, "maExportFleetLine", {
-          light: ctx.fleet[2].light,
-          heavy: ctx.fleet[2].heavy,
-          subs: ctx.subcontractors.length,
-        })}
-      </p>
+      {fleetEmpty(ctx.state.fleet) ? (
+        <p className="text-[11px] text-warning">{t(locale, "maFormNoFleet")}</p>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">
+          {tFormat(locale, "maExportFleetLine", {
+            light: ctx.fleet[2].light,
+            heavy: ctx.fleet[2].heavy,
+            subs: ctx.subcontractors.length,
+          })}
+          {ctx.fleet[2].unknown > 0 ? ` ${tFormat(locale, "maExportFleetUnknown", { count: ctx.fleet[2].unknown })}` : ""}
+        </p>
+      )}
     </div>
   );
 }

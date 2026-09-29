@@ -8,6 +8,8 @@ import {
   fileSlug,
   fleetCount,
   packageComplete,
+  fleetEmpty,
+  bnetzaStaff,
   packageEntries,
   packageFiles,
   type PackageDoc,
@@ -114,6 +116,25 @@ describe("пакет по трекеру", () => {
     expect(packageComplete(packageEntries(tracker([[row("ok", "ok")]]), docs, { canSeeRestricted: false }))).toBe(true);
     const refresh = tracker([[row("ok", "ok", { refreshForCheck: true })]]);
     expect(packageComplete(packageEntries(refresh, docs, { canSeeRestricted: false }))).toBe(false);
+  });
+  it("красная «проблема» (долги, записи в реестре) — файл в пакете, но пакет не полный (QA 29.09, J1)", () => {
+    const e = packageEntries(tracker([[row("problem", "ok")]]), docs, { canSeeRestricted: false });
+    expect(e[0].status).toBe("included");
+    expect(e[0].blocked).toBe(true);
+    expect(packageComplete(e)).toBe(false);
+  });
+  it("пустой автопарк и сотрудники для BNetzA (E1/E2)", () => {
+    expect(fleetEmpty([])).toBe(true);
+    expect(fleetEmpty([{ vehicles: 0 }])).toBe(true);
+    expect(fleetEmpty([{ vehicles: 2 }])).toBe(false);
+    expect(
+      bnetzaStaff([
+        { category: "full_time", kep: true, headcount: 10 },
+        { category: "part_time", kep: false, headcount: 2 },
+        { category: "borrowed", kep: true, headcount: 5 },
+        { category: "managing_director", kep: true, headcount: 1 },
+      ]),
+    ).toEqual({ total: 12, kep: 10 });
   });
   it("обложка — нейтральные немецкие строки", () => {
     const fmt = (iso: string) => iso.split("-").reverse().join(".");

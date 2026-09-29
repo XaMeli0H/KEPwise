@@ -5,6 +5,7 @@ import {
   berlinDate,
   blockedDocs,
   consolidateKeyEvents,
+  isCompletion,
   isGermanHoliday,
   dismissalFor,
   e2HeadcountDate,
@@ -158,10 +159,13 @@ describe("сравнение имени и формы", () => {
     expect(legalFormFromText("Unternehmergesellschaft (haftungsbeschränkt)")).toBe("ug");
   });
   it("Werktage — без воскресений", () => {
-    // 28.09.2026 — понедельник; 10 Werktage (пн–сб), 03.10 — праздник → суббота 10.10.
-    expect(addWerktage("2026-09-28", 10)).toBe("2026-10-10");
-    // Рождество и Новый год не считаются.
-    expect(addWerktage("2026-12-18", 10)).toBe("2027-01-02");
+    // 28.09.2026 — понедельник; 10 Werktage (пн–сб), 03.10 — праздник → суббота
+    // 10.10, а конец срока в субботу по § 193 BGB — понедельник 12.10 (T3).
+    expect(addWerktage("2026-09-28", 10)).toBe("2026-10-12");
+    // Рождество и Новый год не считаются; суббота 02.01.2027 → понедельник 04.01.
+    expect(addWerktage("2026-12-18", 10)).toBe("2027-01-04");
+    // Конец срока в будний день не двигается.
+    expect(addWerktage("2026-09-29", 10)).toBe("2026-10-12");
     expect(isGermanHoliday("2026-04-03")).toBe(true); // Karfreitag
     expect(isGermanHoliday("2026-05-25")).toBe(true); // Pfingstmontag
     expect(berlinDate("2026-09-29T22:30:00Z")).toBe("2026-09-30");
@@ -372,7 +376,7 @@ describe("F и E10/E13 — фирма", () => {
     const notFiled = { ...FACTS, bnetzaFiled: false };
     expect(run({ keyEvents: [ev], facts: notFiled })).toEqual([]);
     const f = run({ keyEvents: [ev], facts: notFiled, profile: { ...PROFILE, pq_reg_nr: "KEP010.62209" } });
-    expect(f.map((x) => [x.rule, x.params.pqUntil, x.params.overdue, x.lists.join()])).toEqual([["R-F5", "2026-10-10", 0, "PQKEP"]]);
+    expect(f.map((x) => [x.rule, x.params.pqUntil, x.params.overdue, x.lists.join()])).toEqual([["R-F5", "2026-10-12", 0, "PQKEP"]]);
     expect(f[0].params.from).toBe("Am Hafen 1 15711 KW");
     // Заявка подана — и BNetzA; поданная ПОСЛЕ изменения — нет (изменение уже в заявке).
     expect(run({ keyEvents: [ev] })[0].lists).toEqual(["BNETZA"]);
@@ -446,6 +450,28 @@ describe("журнал ключевых данных — опечатки", () =
       e("2", "Typo GmbH", "BRO Logistik GmbH", "2026-09-28T10:05:00Z"),
     ]);
     expect(c.map((x) => [x.from, x.to])).toEqual([["", "BRO Logistik GmbH"]]);
+  });
+  it("исправление позже суток (A→B, через два дня B→A) — не изменение (QA 29.09, U1)", () => {
+    expect(
+      consolidateKeyEvents([
+        e("1", "BRO Logistik GmbH", "BRO Logistk GmbH", "2026-09-20T10:00:00Z"),
+        e("2", "BRO Logistk GmbH", "BRO Logistik GmbH", "2026-09-22T09:00:00Z"),
+      ]),
+    ).toEqual([]);
+    // Через месяц — это уже настоящее возвращение прежнего имени: два изменения.
+    expect(
+      consolidateKeyEvents([
+        e("1", "A GmbH", "B GmbH", "2026-06-01T10:00:00Z"),
+        e("2", "B GmbH", "A GmbH", "2026-08-01T10:00:00Z"),
+      ]),
+    ).toHaveLength(2);
+  });
+  it("дописанный адрес — не изменение, другой адрес — изменение (U1)", () => {
+    const a = (id: string, from: string, to: string, at: string) => ({ ...e(id, from, to, at), field: "address" as const });
+    expect(consolidateKeyEvents([a("1", "Hauptstr. 1", "Hauptstr. 1 12529 Schönefeld", "2026-09-20T10:00:00Z")])).toEqual([]);
+    expect(consolidateKeyEvents([a("1", "Hauptstr. 1 12529 Schönefeld", "Neue Str. 5 12529 Schönefeld", "2026-09-20T10:00:00Z")])).toHaveLength(1);
+    expect(isCompletion("BRO Logistik", "BRO Logistik GmbH")).toBe(true);
+    expect(isCompletion("Hauptstr 1", "Hauptstr 2 12529")).toBe(false);
   });
   it("разнесённые изменения — отдельно", () => {
     expect(

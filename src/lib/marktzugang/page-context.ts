@@ -3,12 +3,13 @@
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { companyIdOf } from "@/lib/auth/active-org";
-import { canWrite, getSessionContext, hasAiAccess, hasModuleAccess } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasAiAccess, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { getMaState } from "./query";
+import { issueDateRequired } from "./trackers";
 
 export type GapLinks = { employees: boolean; fleet: boolean; depots: boolean };
 
@@ -22,7 +23,13 @@ export async function maPageContext() {
   const state = await getMaState(companyId, today, true);
   // Кнопки — по праву базы (те же хелперы, что у политик) И подписке: в режиме
   // только чтения запись закрыта, и кнопка не должна обещать обратного.
-  const canEdit = state.rights.canEdit && canWrite(session);
+  // Действия проверяют право в АКТИВНОЙ организации (requireMaEdit), база —
+  // в любой организации фирмы. Экран следует действиям: иначе в депо с
+  // просмотром кнопки были, а каждое сохранение получало отказ (QA 29.09, R2).
+  const editHere = hasModuleEditRight(session, "marktzugang");
+  const canEdit = state.rights.canEdit && canWrite(session) && editHere;
+  /** Право правки есть, но в другой организации фирмы — скажем, где править. */
+  const editElsewhere = state.rights.canEdit && canWrite(session) && !editHere;
   // Закрытые документы — только админ головной без сеанса поддержки (207,
   // `ma_restricted_company_ids`): провайдеру они закрыты и базой, и экраном.
   const isCompanyAdmin = state.rights.canSeeRestricted;
@@ -33,7 +40,7 @@ export async function maPageContext() {
     fleet: hasModuleAccess(session, "fleet"),
     depots: hasModuleAccess(session, "depots"),
   };
-  return { session, locale, companyId, today, state, canEdit, isCompanyAdmin, gapLinks, userId: session.userId };
+  return { session, locale, companyId, today, state, canEdit, editElsewhere, isCompanyAdmin, gapLinks, userId: session.userId };
 }
 
 /** Справочники для формы документа: типы, кассы, GF, общины. */
@@ -47,6 +54,7 @@ export function documentFormOptions(state: Awaited<ReturnType<typeof maPageConte
       instance_kind: x.instance_kind,
       validity_source: x.validity_source,
       high: x.sensitivity === "high",
+      issueRequired: issueDateRequired(x, state.catalog.items),
     }));
   const insurers = [...state.catalog.insurers.values()]
     // Закрытые кассы (слитые) в выбор не идут: новая справка — от преемника.

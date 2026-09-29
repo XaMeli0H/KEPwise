@@ -9,13 +9,13 @@ import { getMaSubcontractors } from "@/lib/marktzugang/query";
 import { MaSubcontractorsList } from "@/components/marktzugang/subcontractors-list";
 
 export default async function MaSubcontractorsPage() {
-  const { session, locale, canEdit, companyId, state } = await maPageContext();
+  const { session, locale, canEdit, companyId, state, editElsewhere } = await maPageContext();
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const subcontractors = await getMaSubcontractors(companyId);
 
   return (
     <FocusScreen title={t(locale, "maSubcontractorsTitle")}>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <MaSubcontractorsList items={subcontractors} canEdit={canEdit} />
       </section>

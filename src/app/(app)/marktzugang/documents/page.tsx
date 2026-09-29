@@ -19,7 +19,7 @@ type Filter = "all" | "expiring" | "confirm" | string;
 
 export default async function MaDocumentsPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const { f } = await searchParams;
-  const { session, locale, state, canEdit, isCompanyAdmin, userId } = await maPageContext();
+  const { session, locale, state, canEdit, isCompanyAdmin, userId, editElsewhere } = await maPageContext();
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const { catalog, trackers, documents, directors } = state;
   const usage = usageByDoc(trackers);
@@ -97,7 +97,7 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
           </Link>
         )}
       </div>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       <nav className="flex flex-wrap gap-2" aria-label={t(locale, "maFilterAll")}>
         {chips.map(([value, label]) => (

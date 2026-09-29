@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HealthInsurer, MaCompanyProfile, MaDirector } from "@/types/database";
-import { deriveFacts, type FleetRow, type HeadcountRow } from "./facts";
+import { deriveFacts, PGR_NOT_VIA_INSURER, type FleetRow, type HeadcountRow } from "./facts";
 
 const INSURERS = new Map<string, HealthInsurer>([
   ["TK", { code: "TK", name: "TK", kind: "ersatzkasse", aliases: [], active_to: null, merged_into: null }],
@@ -89,5 +89,18 @@ describe("deriveFacts", () => {
 
   it("заказчики — в верхнем регистре, по ним включается список GLS", () => {
     expect(facts({ profile: { clients: [" gls ", "DPD"] } as MaCompanyProfile }).clients).toEqual(["GLS", "DPD"]);
+  });
+});
+
+describe("пробел «без кассы» в SQL — то же правило, что paysViaInsurer (QA 29.09, J2)", () => {
+  it("список PGR «не через кассу» в миграции 210 совпадает с кодом", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const dir = "supabase/migrations";
+    const file = readdirSync(dir).find((f) => f.includes("_210_"))!;
+    const sql = readFileSync(`${dir}/${file}`, "utf8");
+    const m = /then personengruppe not in \(([^)]*)\)/.exec(sql);
+    expect(m).not.toBeNull();
+    const codes = m![1].split(",").map((x) => x.trim().replace(/'/g, "")).sort();
+    expect(codes).toEqual([...PGR_NOT_VIA_INSURER].sort());
   });
 });

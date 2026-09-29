@@ -23,6 +23,7 @@ import { readFileFacts } from "@/lib/marktzugang/file-facts-server";
 import { companyOrgIds, getMaCatalog, getMaState, inMaFolder } from "@/lib/marktzugang/query";
 import { extractPages, loadPdf } from "@/lib/marktzugang/recognize-server";
 import { factFieldsFor } from "@/lib/marktzugang/rules";
+import { issueDateRequired } from "@/lib/marktzugang/trackers";
 import { PDFDocument } from "pdf-lib";
 import type { MaDocType, MaLegalForm, MaRegistrationStatus } from "@/types/database";
 
@@ -140,11 +141,10 @@ async function checkDocInput(input: MaDocumentInput, companyId: string, today: s
   // Срок считается от даты выдачи, у лицензий и страховок — по дате «до».
   // Срок по «gültig bis» (лицензии, страховки, квал. UBB BG) — дата «до»
   // обязательна: без неё лицензия была бы зелёной вечно (QA 29.09).
-  if (type.validity_source === "explicit_until") {
-    if (!valid_until) throw new ActionError("valid_until_required");
-  } else if (!issued_on) {
-    throw new ActionError("issued_on_required");
-  }
+  if (type.validity_source === "explicit_until" && !valid_until) throw new ActionError("valid_until_required");
+  // Дата выдачи — всегда, кроме «gültig bis»-типов без лимита возраста в
+  // списках (страховки): иначе полугодовой лимит GLS молча не действует (T2).
+  if (!issued_on && issueDateRequired(type, catalog.items)) throw new ActionError("issued_on_required");
   // Выдан в будущем — опечатка в годе: справка продлилась бы на десятилетия.
   if (issued_on && issued_on > today) throw new ActionError("maErrIssuedFuture");
   if (issued_on && valid_until && valid_until < issued_on) throw new ActionError("invalid_date_range");
@@ -258,7 +258,9 @@ export async function addMaDocument(input: MaDocumentInput & { file_path?: strin
       .insert({
         organization_id: companyId,
         file_path: filePath,
-        file_name: cleanFileName(input.file_name),
+        // Имя файла закрытого документа — сведения о нём (часто фамилия), а
+        // строку пакета читает любой с просмотром (QA 29.09, S3).
+        file_name: restricted ? "" : cleanFileName(input.file_name),
         file_hash: facts.hash,
         pages,
         status: "done",
@@ -391,7 +393,7 @@ export async function updateMaDocument(input: MaDocumentInput & { id: string; co
   const supabase = await createClient();
   const { data: before } = await supabase
     .from("ma_documents")
-    .select("id, doc_type, instance_key, issued_on, valid_until, page_from, page_to, note, status, restricted, batch_id, file_path")
+    .select("id, doc_type, instance_key, issued_on, valid_until, page_from, page_to, note, status, restricted, batch_id, file_path, extracted")
     .eq("id", String(input.id ?? ""))
     .eq("organization_id", companyId)
     .maybeSingle();
@@ -410,8 +412,14 @@ export async function updateMaDocument(input: MaDocumentInput & { id: string; co
   const confirm = input.confirm === true || before.status === "needs_confirmation";
   // Версия — при подтверждении, а не при вставке: у распознанного ИИ документа
   // касса или тип могли быть неверными (прогулка этапа 3, п. 13).
-  const supersedes = confirm ? await previousVersion(companyId, doc.type.code, doc.instance_key, before.id as string) : undefined;
+  // Сменили тип или кассу у подтверждённого — прежняя версия тоже другая: иначе
+  // в «Истории» IHK висела бы GZR, которую документ «заменил» (QA 29.09, L1).
+  const kindChanged = before.doc_type !== doc.type.code || (before.instance_key ?? null) !== (doc.instance_key ?? null);
+  const supersedes =
+    confirm || kindChanged ? await previousVersion(companyId, doc.type.code, doc.instance_key, before.id as string) : undefined;
   const now = new Date().toISOString();
+  const toRestricted = doc.type.sensitivity === "high";
+  const extracted = (before.extracted ?? {}) as Record<string, unknown>;
   const patch = {
     doc_type: doc.type.code,
     instance_key: doc.instance_key,
@@ -419,10 +427,20 @@ export async function updateMaDocument(input: MaDocumentInput & { id: string; co
     valid_until: doc.valid_until,
     ...pages,
     note: doc.note,
-    ...(confirm ? { status: "ok", confirmed_at: now, supersedes_id: supersedes } : {}),
+    ...(confirm ? { status: "ok", confirmed_at: now, supersedes_id: supersedes } : kindChanged ? { supersedes_id: supersedes } : {}),
+    // Стал закрытым — содержимое, прочитанное ИИ, не остаётся: у закрытых
+    // типов хранится только «подписан» (ст. 10 DSGVO, § 10; QA 29.09, J5).
+    ...(toRestricted && !before.restricted
+      ? {
+          extracted: {
+            ...(extracted.signed !== undefined ? { signed: extracted.signed } : {}),
+            ...(extracted.recognized_type !== undefined ? { recognized_type: extracted.recognized_type } : {}),
+            ...(extracted.model !== undefined ? { model: extracted.model } : {}),
+          },
+        }
+      : {}),
   };
 
-  const toRestricted = doc.type.sensitivity === "high";
   if (Boolean(before.restricted) !== toRestricted) {
     // Смена чувствительности (ИИ спутал GZR с Führungszeugnis, справку кассы с
     // Mitgliedsbescheinigung GF): файл переезжает между `pq/` и `pq-restricted/`.
@@ -556,6 +574,16 @@ export async function deleteMaDocument(input: { id: string }) {
   revalidateMa();
 }
 
+/** На путь ссылается другой пакет (не `batchId`) или любой документ компании. */
+async function fileReferenced(companyId: string, filePath: string, batchId: string | null): Promise<boolean> {
+  const adminDb = createAdminClient();
+  const [{ data: owners }, { data: docs }] = await Promise.all([
+    adminDb.from("ma_upload_batches").select("id").eq("organization_id", companyId).eq("file_path", filePath),
+    adminDb.from("ma_documents").select("id").eq("organization_id", companyId).eq("file_path", filePath).limit(1),
+  ]);
+  return (owners ?? []).some((b) => b.id !== batchId) || Boolean(docs?.length);
+}
+
 /**
  * Файл больше никому не нужен — пакет отменяется, объект удаляется служебным
  * ключом (удалять в папке Marktzugang по политике может только админ, а отозвать
@@ -567,19 +595,7 @@ async function releaseFile(companyId: string, filePath: string, batchId: string 
   // Файл принадлежит пакету — удалять можно только файл СВОЕГО пакета: путь
   // строки обычного документа правится через PostgREST, и подставленный путь
   // чужого пакета иначе стёр бы его файл (ревью 29.09).
-  const { data: owners } = await adminDb
-    .from("ma_upload_batches")
-    .select("id")
-    .eq("organization_id", companyId)
-    .eq("file_path", filePath);
-  if ((owners ?? []).some((b) => b.id !== batchId)) return;
-  const { data: still } = await adminDb
-    .from("ma_documents")
-    .select("id")
-    .eq("organization_id", companyId)
-    .eq("file_path", filePath)
-    .limit(1);
-  if (still?.length) return;
+  if (await fileReferenced(companyId, filePath, batchId)) return;
   // Пакет отменяется только вместе с последним документом: у пакета, разрезанного
   // ИИ, у каждого документа свой файл, и удаление одного не должно освобождать
   // хеш всего пакета (прогулка этапа 3, п. 3).
@@ -1236,8 +1252,6 @@ export async function cancelMaBatch(input: { id: string }) {
   const paths = [
     ...new Set([...(docs ?? []).map((d) => d.file_path as string | null), batch.file_path as string | null].filter(Boolean)),
   ] as string[];
-  const safe: string[] = [];
-  for (const p of paths) if (await inCompanyFolder(companyId, p)) safe.push(p);
   if (docs?.length) {
     const { data: gone } = await adminDb.from("ma_documents").delete().in("id", docs.map((d) => d.id)).select("id");
     if ((gone?.length ?? 0) !== docs.length) throw new ActionError("errDeleteFailed");
@@ -1247,6 +1261,15 @@ export async function cancelMaBatch(input: { id: string }) {
     .update({ discarded_at: new Date().toISOString() })
     .eq("id", batch.id)
     .eq("organization_id", companyId);
+  // Удаляем только файлы, на которые больше никто не ссылается: строку пакета
+  // с путём чужого документа можно вставить через PostgREST, и без этой
+  // проверки отмена такого пакета стёрла бы чужой оригинал (QA 29.09, S1).
+  const safe: string[] = [];
+  for (const p of paths) {
+    if (!(await inCompanyFolder(companyId, p))) continue;
+    if (await fileReferenced(companyId, p, batch.id as string)) continue;
+    safe.push(p);
+  }
   if (safe.length) await adminDb.storage.from(STORAGE_BUCKETS.documents).remove(safe);
   await audit(orgId, session.userId, "ma_upload_batch", batch.id as string, "cancelled", {
     company_id: companyId,

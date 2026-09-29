@@ -452,6 +452,17 @@ update public.ma_company_profiles set legal_form_code = case
 -- подтверждает; `restricted` следует из чувствительности типа, а не из клиента;
 -- ссылки на пакет и прежнюю версию — только своей компании. Под определителем
 -- и служебным ключом (миграции, сервер после гарда) правила не действуют.
+-- Путь файла уже занят документом или пакетом компании (QA 29.09, S1/S2).
+-- Под определителем: сторожа ниже работают с правами клиента и закрытых
+-- строк не видят, а подставленный путь закрытого файла надо поймать именно там.
+create or replace function public.ma_path_in_use(p_org uuid, p_path text)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (select 1 from public.ma_documents d where d.organization_id = p_org and d.file_path = p_path)
+      or exists (select 1 from public.ma_upload_batches b where b.organization_id = p_org and b.file_path = p_path)
+$$;
+revoke all on function public.ma_path_in_use(uuid, text) from public, anon;
+grant execute on function public.ma_path_in_use(uuid, text) to authenticated;
+
 create or replace function public.ma_documents_guard()
 returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
@@ -498,6 +509,11 @@ begin
     if new.batch_id is not null and not exists (
          select 1 from public.ma_upload_batches b where b.id = new.batch_id and b.file_path = new.file_path) then
       raise exception 'ma_batch_other_file' using errcode = '42501';
+    end if;
+    -- Без пакета — только свежий файл: чужой путь (в том числе закрытого
+    -- документа, оставшегося в pq/) иначе открылся бы через подпись сервера.
+    if new.batch_id is null and public.ma_path_in_use(new.organization_id, new.file_path) then
+      raise exception 'ma_path_in_use' using errcode = '42501';
     end if;
   end if;
   -- Файл высокой чувствительности — только в закрытой папке (П8).
@@ -781,6 +797,11 @@ begin
   if new.file_path like new.organization_id::text || '/pq-restricted/%'
      and new.organization_id not in (select public.ma_restricted_company_ids()) then
     raise exception 'ma_restricted_path' using errcode = '42501';
+  end if;
+  -- Путь чужого документа или пакета не берётся: отмена такого пакета стёрла
+  -- бы чужой оригинал служебным ключом (QA 29.09, S1).
+  if public.ma_path_in_use(new.organization_id, new.file_path) then
+    raise exception 'ma_path_in_use' using errcode = '42501';
   end if;
   return new;
 end $$;

@@ -100,7 +100,9 @@ async function runCompany(org: { id: string; name: string; timezone: string | nu
   // (B4: рассылка не идёт заблокированным — появится такой уровень, исключить здесь).
   // «Только чтение» — рассылка идёт, с пометкой «загрузка закрыта».
   const access = billingAccessLevel((sub as Subscription | null) ?? null, now);
-  const today = todayIn(org.timezone ?? "Europe/Berlin");
+  // «Сегодня» — от момента прогона, а не от часов: прогон за конкретный момент
+  // (догон, проверка) иначе считал бы пороги по другому дню (QA 29.09, L3).
+  const today = todayIn(org.timezone ?? "Europe/Berlin", now);
   const state = await getMaStateSystem(org.id, today);
 
   // Журнал рассылки — целиком (PostgREST молча режет на 1000).

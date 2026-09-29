@@ -7,7 +7,7 @@ import { MaSplitTools } from "@/components/marktzugang/split-tools";
 import { notFound } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { FocusScreen } from "@/components/ui/focus-screen";
-import { MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
+import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only-notice";
 import { COLOR_BADGE, Disclaimer, StateBadge } from "@/components/marktzugang/status";
 import { MaDocumentForm } from "@/components/marktzugang/document-form";
 import { MaDocActions } from "@/components/marktzugang/doc-actions";
@@ -25,7 +25,9 @@ import { t, tFormat } from "@/lib/i18n/messages";
 
 export default async function MaDocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { session, locale, state, canEdit, companyId, isCompanyAdmin, userId } = await maPageContext();
+  const { session, locale, state, canEdit, companyId, isCompanyAdmin, userId, editElsewhere } = await maPageContext();
+  // Без права на реестр — объяснение, а не «не найдено» (R6).
+  if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const doc = state.documents.find((d) => d.id === id);
   if (!doc || doc.hiddenRestricted) notFound();
   const type = state.catalog.docTypes.get(doc.doc_type);
@@ -73,7 +75,7 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
 
   return (
     <FocusScreen title={`${type?.name_de ?? doc.doc_type}${inst ? ` · ${inst}` : ""}`} subtitle={type?.issuer_hint}>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2">
@@ -172,7 +174,16 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
                 /\.pdf$/i.test(doc.file_path ?? "") && doc.page_from && doc.page_to ? doc.page_to - doc.page_from + 1 : 1
               }
               siblings={siblings
-                .filter((s) => doc.status !== "ok" && s.status !== "ok" && !s.hiddenRestricted && s.restricted === doc.restricted)
+                // Присоединить можно только свою запись или любую — админу: как
+                // на сервере, иначе отказ приходил текстом про «удалить» (R4).
+                .filter(
+                  (s) =>
+                    doc.status !== "ok" &&
+                    s.status !== "ok" &&
+                    !s.hiddenRestricted &&
+                    s.restricted === doc.restricted &&
+                    (isCompanyAdmin || s.created_by === userId),
+                )
                 .map((s) => ({
                   id: s.id,
                   label: `${state.catalog.docTypes.get(s.doc_type)?.name_de ?? s.doc_type}${

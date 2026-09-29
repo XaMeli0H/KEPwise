@@ -32,7 +32,7 @@ const REASON: Record<UndeterminedReason, { key: string; href: string; area: keyo
 export default async function MaListPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const ctx = await maPageContext();
-  const { session, locale, state, canEdit, isCompanyAdmin, gapLinks } = ctx;
+  const { session, locale, state, canEdit, isCompanyAdmin, gapLinks, editElsewhere } = ctx;
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
   const tracker = state.trackers.find((tr) => tr.list.code === code);
   if (!tracker) notFound();
@@ -60,7 +60,7 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
           {t(locale, listKindKey(tracker))} · {tracker.list.version}
         </p>
       </div>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       {tracker.list.is_statutory && <RegistrationPanel state={state} locale={locale} canEdit={canEdit} />}
 
@@ -211,7 +211,13 @@ function RowLine({
   const uploadHref = `/marktzugang/documents/new?type=${encodeURIComponent(row.docType)}${
     row.instanceKey ? `&instance=${encodeURIComponent(row.instanceKey)}` : ""
   }&back=${encodeURIComponent(back)}`;
-  const reason = row.undeterminedReason ? REASON[row.undeterminedReason] : null;
+  let reason = row.undeterminedReason ? REASON[row.undeterminedReason] : null;
+  // «Укажи кассы» — не всегда причина: люди без даты начала в расчёт не идут,
+  // а в «Сотрудниках» может не быть никого (QA 29.09, E3).
+  if (row.undeterminedReason === "insurers" && state.headcount.length === 0) {
+    const noStart = state.gaps.find((g) => g.gap === "employees_no_start")?.n ?? 0;
+    reason = { ...REASON.insurers, key: noStart > 0 ? "maWhyInsurersNoStart" : "maWhyNoEmployees" };
+  }
   const reasonLinked = reason ? reason.area === null || gapLinks[reason.area] : false;
   // Закрытый тип (Führungszeugnis, справки на GF) загружает только админ фирмы:
   // кнопка не должна обещать то, что форма отклонит (QA 29.09).
@@ -227,17 +233,21 @@ function RowLine({
 
       {(row.state === "ok" || row.state === "expiring" || row.state === "expired" || row.state === "problem") && row.doc && (
         <p className="text-xs text-muted-foreground">
-          {row.doc.issued_on ? `${t(locale, "maDocIssuedOn")}: ${formatDate(row.doc.issued_on, null, locale)}` : ""}
-          {row.expiresOn ? ` · ${t(locale, "maValidForList")}: ${formatDate(row.expiresOn, null, locale)}` : ""}
-          {row.expiresOn === null ? ` · ${t(locale, "maNoExpiry")}` : ""}
-          {row.refreshForCheck ? ` · ${t(locale, "maRefreshBadge")}` : ""}
+          {[
+            row.doc.issued_on ? `${t(locale, "maDocIssuedOn")}: ${formatDate(row.doc.issued_on, null, locale)}` : "",
+            row.expiresOn ? `${t(locale, "maValidForList")}: ${formatDate(row.expiresOn, null, locale)}` : t(locale, "maNoExpiry"),
+            row.refreshForCheck ? t(locale, "maRefreshBadge") : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       )}
+      {row.issueDateMissing && <p className="text-xs text-warning">{t(locale, "maRowIssueMissing")}</p>}
       {row.state === "problem" && <p className="text-xs text-danger">{t(locale, "maRowProblemHint")}</p>}
       {checks > 0 && row.state !== "problem" && (
         <p className="text-xs text-warning">⚠ {tFormat(locale, "maChecksBadge", { count: checks })}</p>
       )}
-      {row.state === "unconfirmed" && <p className="text-xs text-muted-foreground">{t(locale, "maUnconfirmedHint")}</p>}
+      {row.state === "unconfirmed" && canEdit && <p className="text-xs text-muted-foreground">{t(locale, "maUnconfirmedHint")}</p>}
       {row.state === "historic" && <p className="text-xs text-muted-foreground">{t(locale, "maHistoricHint")}</p>}
       {row.state === "marked" && row.mark && (
         <p className="text-xs text-muted-foreground">
@@ -259,7 +269,7 @@ function RowLine({
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {doc && !hidden && (
           <Link prefetch={false} href={`/marktzugang/documents/${doc.id}`} className="font-medium text-accent hover:underline">
-            {row.state === "unconfirmed" ? t(locale, "maConfirmAction") : t(locale, "maOpenDocument")}
+            {row.state === "unconfirmed" && canEdit ? t(locale, "maConfirmAction") : t(locale, "maOpenDocument")}
           </Link>
         )}
         {hidden && <span className="text-muted-foreground">{t(locale, "maRestrictedAdminOnly")}</span>}

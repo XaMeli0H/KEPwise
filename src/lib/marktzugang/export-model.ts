@@ -141,6 +141,24 @@ export function fleetCount(rows: readonly { weight_class: string; used_for_kep: 
   return out;
 }
 
+/** В KEPwise нет ни одной машины — «0 / 0» не факт, а пробел данных (QA 29.09, E2). */
+export function fleetEmpty(rows: readonly { vehicles: number }[]): boolean {
+  return rows.reduce((n, r) => n + r.vehicles, 0) === 0;
+}
+
+/**
+ * Сотрудники для анкеты BNetzA — одно правило для экрана и листа: без
+ * Leiharbeit (überlassene) и GF. Раньше лист брал сумму всех категорий
+ * Eigenerklärung, и числа на экране и в PDF расходились (QA 29.09, E1).
+ */
+export function bnetzaStaff(rows: readonly { category: string; kep: boolean; headcount: number }[]): { total: number; kep: number } {
+  const staff = rows.filter((r) => r.category !== "borrowed" && r.category !== "managing_director");
+  return {
+    total: staff.reduce((n, r) => n + r.headcount, 0),
+    kep: staff.filter((r) => r.kep).reduce((n, r) => n + r.headcount, 0),
+  };
+}
+
 export type TurnoverRow = {
   year: number;
   subcontractor_id: string | null;
@@ -177,6 +195,12 @@ export type PackageEntry = {
   mandatory: boolean;
   /** PQ-KEP: к проверке старше «N месяцев» — обновить перед отправкой. */
   refreshForCheck: boolean;
+  /**
+   * Строка трекера красная «проблема» (долги по налогам, записи в реестре —
+   * R-D1/R-D7): файл в пакет идёт (находки на чужие документы не пишем, § 12.6
+   * п. 8), но пакет не «полный» (QA 29.09, J1).
+   */
+  blocked: boolean;
 };
 
 export type PackageDoc = { id: string; status: string; restricted: boolean; hiddenRestricted?: boolean };
@@ -225,6 +249,7 @@ export function packageEntries(
         expiresOn: row.expiresOn,
         mandatory: item.mandatory,
         refreshForCheck: row.refreshForCheck,
+        blocked: row.state === "problem",
       });
     }
   }
@@ -255,7 +280,7 @@ export function entryNumbers(entries: readonly Pick<PackageEntry, "position">[])
 export function packageComplete(entries: readonly PackageEntry[]): boolean {
   return entries
     .filter((e) => e.mandatory)
-    .every((e) => (e.status === "included" || e.status === "later" || e.status === "not_applicable") && !e.refreshForCheck);
+    .every((e) => (e.status === "included" || e.status === "later" || e.status === "not_applicable") && !e.refreshForCheck && !e.blocked);
 }
 
 /** Что попадёт в файл (просроченные — тоже, с пометкой). */

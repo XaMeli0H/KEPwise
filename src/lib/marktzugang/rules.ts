@@ -13,7 +13,7 @@ import type { MaDirector } from "@/types/database";
 import { addDaysIso, daysBetween } from "./dates";
 import { paysViaInsurer, PGR_NOT_VIA_INSURER, type HeadcountRow } from "./facts";
 import { splitAddressee, type ExtractedFields } from "./recognition";
-import type { BlockedDocs, EngineDoc, EngineFacts, Tracker } from "./trackers";
+import { compareVersions, type BlockedDocs, type EngineDoc, type EngineFacts, type Tracker } from "./trackers";
 
 // ── Вход ─────────────────────────────────────────────────────────────────────
 
@@ -243,14 +243,21 @@ export function isGermanHoliday(iso: string): boolean {
   return [-2, 1, 39, 50].some((off) => addDaysIso(easter, off) === iso);
 }
 
-/** Werktage (пн–сб, без общенемецких праздников) после даты: срок «в течение N Werktage». */
+/**
+ * Werktage (пн–сб, без общенемецких праздников) после даты: срок «в течение N
+ * Werktage». Конец срока, выпавший на субботу, воскресенье или праздник,
+ * переносится на следующий рабочий день (§ 193 BGB) — иначе «срок истёк»
+ * показывался бы на день-два раньше (QA 29.09, T3).
+ */
 export function addWerktage(iso: string, n: number): string {
+  const dow = (x: string) => new Date(`${x}T00:00:00Z`).getUTCDay();
   let d = iso;
   let left = n;
   while (left > 0) {
     d = addDaysIso(d, 1);
-    if (new Date(`${d}T00:00:00Z`).getUTCDay() !== 0 && !isGermanHoliday(d)) left--;
+    if (dow(d) !== 0 && !isGermanHoliday(d)) left--;
   }
+  while (dow(d) === 6 || dow(d) === 0 || isGermanHoliday(d)) d = addDaysIso(d, 1);
   return d;
 }
 
@@ -271,6 +278,7 @@ export function consolidateKeyEvents(events: readonly KeyDataEvent[]): KeyChange
   const out: KeyChange[] = [];
   for (const list of byField.values()) {
     const sorted = [...list].sort((a, b) => a.changed_at.localeCompare(b.changed_at));
+    const fieldOut: KeyChange[] = [];
     let start = 0;
     for (let i = 0; i < sorted.length; i++) {
       const next = sorted[i + 1];
@@ -278,20 +286,66 @@ export function consolidateKeyEvents(events: readonly KeyDataEvent[]): KeyChange
       if (gap < 24 * 3600 * 1000) continue;
       const first = sorted[start];
       const last = sorted[i];
-      if (!sameValue(first.old_value, last.new_value)) {
-        out.push({
+      if (!sameValue(first.old_value, last.new_value) && !isCompletion(first.old_value, last.new_value)) {
+        const change: KeyChange = {
           key: `ev:${last.id}`,
           field: last.field,
           from: first.old_value,
           to: last.new_value,
           date: berlinDate(first.changed_at),
           lastAt: last.changed_at,
-        });
+        };
+        // Исправление позже суток: A→B, потом B→A — обе правки гасятся (опечатку
+        // заметили на следующий день; QA 29.09, U1).
+        const prev = fieldOut[fieldOut.length - 1];
+        if (
+          prev &&
+          sameValue(prev.from, change.to) &&
+          sameValue(prev.to, change.from) &&
+          Date.parse(first.changed_at) - Date.parse(prev.lastAt) <= REVERT_WINDOW_MS
+        ) {
+          fieldOut.pop();
+        } else {
+          fieldOut.push(change);
+        }
       }
       start = i + 1;
     }
+    out.push(...fieldOut);
   }
   return out;
+}
+
+/** Возврат к прежнему значению в пределах двух недель — исправление, не изменение фирмы. */
+const REVERT_WINDOW_MS = 14 * 24 * 3600 * 1000;
+
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * Дозаполнение: все слова прежнего значения остались, добавились новые
+ * («Hauptstr 1» → «Hauptstr 1 12529 Schönefeld»). Фирма та же, данные просто
+ * дописали — при подключении фирмы, уже состоящей в PQ, это давало ложное
+ * «сообщи об изменении» с письмом (QA 29.09, U1).
+ */
+export function isCompletion(from: string, to: string): boolean {
+  const a = words(from);
+  const b = words(to);
+  if (a.length === 0 || b.length <= a.length) return false;
+  const pool = [...b];
+  for (const w of a) {
+    const i = pool.indexOf(w);
+    if (i < 0) return false;
+    pool.splice(i, 1);
+  }
+  return true;
 }
 
 // ── Типы документов ──────────────────────────────────────────────────────────
@@ -712,7 +766,9 @@ function newestOk(docs: readonly RuleDoc[], type: string): RuleDoc | null {
   let best: RuleDoc | null = null;
   for (const d of docs) {
     if (d.doc_type !== type || d.status !== "ok") continue;
-    if (!best || (d.issued_on ?? "") > (best.issued_on ?? "") || ((d.issued_on ?? "") === (best.issued_on ?? "") && d.created_at > best.created_at)) best = d;
+    // Тот же порядок версий, что у трекеров (T1): иначе трекер и находки
+    // смотрели бы на разные документы.
+    if (!best || compareVersions(d, best) > 0) best = d;
   }
   return best;
 }

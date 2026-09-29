@@ -10,16 +10,35 @@ import { TrackerCard } from "@/components/marktzugang/tracker-card";
 import { attentionCount } from "@/lib/marktzugang/finding-view";
 import { DataGaps } from "@/components/marktzugang/data-gaps";
 import { maPageContext } from "@/lib/marktzugang/page-context";
+import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
+import { companyIdOf } from "@/lib/auth/active-org";
 import { MaCompanySwitch } from "@/components/marktzugang/company-switch";
 import { instanceLabel } from "@/lib/marktzugang/query";
 import { expiringWithin, listShortName, nextStep } from "@/lib/marktzugang/trackers";
 import { formatDate } from "@/lib/i18n/datetime";
-import { t, tFormat } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 
 export default async function MarktzugangPage({ searchParams }: { searchParams: Promise<{ company?: string | string[] }> }) {
-  const { session, locale, state, isCompanyAdmin, canEdit, gapLinks } = await maPageContext();
   // Напоминание другой фирмы (push, письмо): предложить переключиться (этап 6).
   const wanted = (await searchParams).company;
+  // В активной организации права на Marktzugang нет — `maPageContext` молча
+  // увёл бы на домашнюю, и ссылка из письма «про фирму B» терялась (QA 29.09, R1).
+  const pre = await getSessionContext();
+  if (pre?.organization && !hasModuleAccess(pre, "marktzugang") && typeof wanted === "string" && !pre.observerMode) {
+    const current = pre.company?.id ?? companyIdOf(pre.organization);
+    const target = wanted !== current ? pre.companies.find((c) => c.id === wanted) : undefined;
+    if (target) {
+      const lc = resolveLocale(pre.profile?.locale);
+      return (
+        <div className="space-y-4">
+          <h1 className="text-xl font-semibold">{t(lc, "marktzugang")}</h1>
+          <MaCompanySwitch companyId={target.id} name={target.name} />
+          <p className="text-sm text-muted-foreground">{t(lc, "maNoRightHereSwitch")}</p>
+        </div>
+      );
+    }
+  }
+  const { session, locale, state, isCompanyAdmin, canEdit, gapLinks, editElsewhere } = await maPageContext();
   const switchTo =
     typeof wanted === "string" && wanted !== state.rights.companyId && !session.observerMode
       ? (session.companies.find((c) => c.id === wanted) ?? null)
@@ -36,7 +55,9 @@ export default async function MarktzugangPage({ searchParams }: { searchParams: 
   const { trackers, registration, catalog, documents, directors } = state;
   const nameOf = (code: string) => catalog.docTypes.get(code)?.name_de ?? code;
   const unconfirmed = documents.filter((d) => d.status === "needs_confirmation" && !d.hiddenRestricted).length;
-  const step = nextStep({ registration, trackers, unconfirmedCount: unconfirmed, nameOf });
+  // Зрителю «подтверди N документов» не выполнить — шаг берётся следующий,
+  // а заголовок говорит о фирме, не о нём (QA 29.09, R5).
+  const step = nextStep({ registration, trackers, unconfirmedCount: canEdit ? unconfirmed : 0, nameOf });
   const expiring = expiringWithin(trackers, 60);
   const clientListsHidden = catalog.lists.some(
     (l) => l.client_code && !trackers.some((tr) => tr.list.code === l.code),
@@ -46,7 +67,7 @@ export default async function MarktzugangPage({ searchParams }: { searchParams: 
     <div className="space-y-4">
       {switchTo && <MaCompanySwitch companyId={switchTo.id} name={switchTo.name} />}
       <h1 className="text-xl font-semibold">{t(locale, "marktzugang")}</h1>
-      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} />
+      <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       {/* Следующий шаг — одна конкретная фраза (ТЗ § 7). */}
       <Link
@@ -57,7 +78,7 @@ export default async function MarktzugangPage({ searchParams }: { searchParams: 
           <AppIcon name={step.color === "green" ? "ok" : "target"} className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-xs font-medium text-muted-foreground">{t(locale, "maNextStep")}</span>
+          <span className="block text-xs font-medium text-muted-foreground">{t(locale, canEdit ? "maNextStep" : "maNextStepFirm")}</span>
           <span className="block text-sm font-semibold">
             {tFormat(locale, step.key, {
               name: step.params.name ?? "",

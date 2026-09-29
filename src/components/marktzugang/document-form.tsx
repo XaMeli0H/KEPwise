@@ -15,7 +15,13 @@ import { Combobox } from "@/components/ui/combobox";
 import { DirectFileInput, useDirectFile, useUploadErrorText } from "@/components/ui/direct-upload-form";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
-import { uploadThenSave } from "@/lib/storage/direct-upload";
+import { prepareUploadBody, uploadThenSave } from "@/lib/storage/direct-upload";
+
+async function neutralName(file: File) {
+  const prepared = await prepareUploadBody(file, "image_or_pdf");
+  const ext = /\.[a-z0-9]{1,5}$/i.exec(prepared.objectName)?.[0] ?? "";
+  return { ...prepared, objectName: `document${ext.toLowerCase()}` };
+}
 import { addMaDocument, addMaDocumentFromBatch, updateMaDocument } from "@/lib/actions/marktzugang";
 
 export type FormDocType = {
@@ -24,6 +30,8 @@ export type FormDocType = {
   instance_kind: "none" | "insurer" | "director" | "gemeinde";
   validity_source: "issue_date" | "explicit_until" | "on_change";
   high: boolean;
+  /** Дата выдачи обязательна (у «gültig bis»-типов — если в списках есть лимит возраста). */
+  issueRequired: boolean;
 };
 
 export type DocFormInitial = {
@@ -133,8 +141,11 @@ export function MaDocumentForm({
             file,
             folder: `${companyId}/${type.high ? "pq-restricted" : "pq"}/`,
             target: "ma_document",
+            // Закрытый документ — под нейтральным именем: исходное имя файла
+            // (часто с фамилией) попало бы в путь, видимый всем с просмотром (QA 29.09, S3).
+            prepare: type.high ? neutralName : undefined,
             save: (uploaded) =>
-              addMaDocument({ ...payload, file_path: uploaded?.path ?? null, file_name: uploaded?.name ?? null }),
+              addMaDocument({ ...payload, file_path: uploaded?.path ?? null, file_name: type.high ? null : (uploaded?.name ?? null) }),
           });
           // В файле несколько страниц — открываем карточку: там «ещё документ из этого файла».
           router.push(res.pages && res.pages > 1 ? `/marktzugang/documents/${res.id}` : back);
@@ -237,7 +248,7 @@ export function MaDocumentForm({
             id="ma-doc-issued"
             type="date"
             value={v.issued_on}
-            required={type?.validity_source !== "explicit_until"}
+            required={type?.issueRequired ?? true}
             max={localToday()}
             onChange={(e) => set("issued_on", e.target.value)}
           />

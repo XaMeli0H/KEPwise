@@ -115,6 +115,8 @@ export type TrackerRow = {
   undeterminedReason: UndeterminedReason | null;
   /** Правило, из-за которого строка «проблема» (R-D1, R-D7). */
   blockedBy?: string | null;
+  /** У пункта лимит возраста, а у документа нет даты выдачи (T2). */
+  issueDateMissing?: boolean;
 };
 
 /**
@@ -166,7 +168,9 @@ const LEGAL_PERSONS = new Set(["gmbh", "ug", "ag", "gmbh_co_kg"]);
 
 /** Юрлицо по коду правовой формы; `null` — форма не указана. */
 export function isLegalPerson(legalFormCode: string | null): boolean | null {
-  if (!legalFormCode) return null;
+  // «Другая» (SE, eG, KGaA, Ltd …) — юрлицо это или нет, не известно: пункты
+  // «только для юрлиц» — «не хватает данных», а не «не относится» (QA 29.09, J4).
+  if (!legalFormCode || legalFormCode === "other") return null;
   return LEGAL_PERSONS.has(legalFormCode);
 }
 
@@ -251,19 +255,40 @@ export function expiryFor(doc: Pick<EngineDoc, "issued_on" | "valid_until">, typ
   return byAge ?? explicit;
 }
 
-/** Свежайший документ: по дате выдачи (или «до»), при равенстве — последний загруженный. */
+/**
+ * Какая из двух версий новее: даты выдачи сравниваются между собой, «до» — между
+ * собой; смешивать нельзя. Раньше бралось `issued_on ?? valid_until`, и старая
+ * лицензия без даты выдачи («до» 31.12.2026) побеждала продление, выданное
+ * 20.11.2026 — ложный «истёк» с письмом владельцу (QA 29.09, T1). Нечем
+ * сравнить — последний загруженный.
+ */
+export function compareVersions(
+  a: Pick<EngineDoc, "issued_on" | "valid_until" | "created_at">,
+  b: Pick<EngineDoc, "issued_on" | "valid_until" | "created_at">,
+): number {
+  if (a.issued_on && b.issued_on && a.issued_on !== b.issued_on) return a.issued_on > b.issued_on ? 1 : -1;
+  if (a.valid_until && b.valid_until && a.valid_until !== b.valid_until) return a.valid_until > b.valid_until ? 1 : -1;
+  if (a.created_at !== b.created_at) return a.created_at > b.created_at ? 1 : -1;
+  return 0;
+}
+
+/** Свежайший документ по `compareVersions`. */
 function newest(docs: EngineDoc[]): EngineDoc | null {
   let best: EngineDoc | null = null;
-  for (const d of docs) {
-    if (!best) {
-      best = d;
-      continue;
-    }
-    const a = d.issued_on ?? d.valid_until ?? "";
-    const b = best.issued_on ?? best.valid_until ?? "";
-    if (a > b || (a === b && d.created_at > best.created_at)) best = d;
-  }
+  for (const d of docs) if (!best || compareVersions(d, best) > 0) best = d;
   return best;
+}
+
+/**
+ * У типа со сроком по «gültig bis» дата выдачи нужна, если хоть один пункт
+ * ограничивает возраст (GLS: квал. UBB BG не старше 6 мес.) — без неё лимит
+ * молча не действует (QA 29.09, T2).
+ */
+export function issueDateRequired(type: Pick<MaDocType, "code" | "validity_source">, items: readonly MaListItem[]): boolean {
+  if (type.validity_source !== "explicit_until") return true;
+  return items.some(
+    (i) => i.doc_type === type.code && (i.max_age_months != null || i.max_age_days != null || i.max_age_at_check_months != null),
+  );
 }
 
 const STATE_RANK: Record<RowState, number> = {
@@ -330,6 +355,11 @@ function evaluateRow(args: {
   let state: RowState =
     daysLeft === null ? "ok" : daysLeft < 0 ? "expired" : daysLeft <= item.warn_days ? "expiring" : "ok";
   // Просроченный остаётся просроченным; действующий с негативом — «проблема».
+  // Лимит возраста у пункта есть, а даты выдачи нет — возраст неизвестен:
+  // не зелёный, а «уточни дату выдачи» (QA 29.09, T2).
+  const ageLimited = item.max_age_months != null || item.max_age_days != null || item.max_age_at_check_months != null;
+  const issueDateMissing = ageLimited && !current.issued_on;
+  if (issueDateMissing && state === "ok") state = "expiring";
   const block = args.blocked?.get(current.id);
   const blockedHere = block && (block.lists.length === 0 || block.lists.includes(item.list_code));
   if (blockedHere && state !== "expired") state = "problem";
@@ -338,7 +368,16 @@ function evaluateRow(args: {
     item.max_age_at_check_months != null &&
     current.issued_on != null &&
     addMonthsClamped(current.issued_on, item.max_age_at_check_months) < today;
-  return { ...base, state, doc: current, expiresOn, daysLeft, refreshForCheck, blockedBy: blockedHere ? block.rule : null };
+  return {
+    ...base,
+    state,
+    doc: current,
+    expiresOn,
+    daysLeft,
+    refreshForCheck,
+    blockedBy: blockedHere ? block.rule : null,
+    ...(issueDateMissing ? { issueDateMissing: true } : {}),
+  };
 }
 
 function expectedKeys(type: MaDocType, facts: EngineFacts): string[] {
