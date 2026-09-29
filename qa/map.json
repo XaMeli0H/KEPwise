@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T14:42:28.754Z",
+  "generatedAt": "2026-09-29T20:05:55.171Z",
   "routes": [
     {
       "route": "/cards",
@@ -863,7 +863,8 @@
       "file": "src/app/(app)/settings/responsibilities/page.tsx",
       "params": [],
       "modules": [
-        "responsibilities"
+        "responsibilities",
+        "team"
       ],
       "redirects": true
     },
@@ -872,7 +873,18 @@
       "file": "src/app/(app)/settings/team/page.tsx",
       "params": [],
       "modules": [
-        "team"
+        "team",
+        "responsibilities"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/team/rights",
+      "file": "src/app/(app)/settings/team/rights/page.tsx",
+      "params": [],
+      "modules": [
+        "team",
+        "responsibilities"
       ],
       "redirects": true
     },
@@ -7332,6 +7344,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/team/load-team.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/team/module-access.ts",
       "tested": true
     },
@@ -7494,6 +7510,10 @@
     {
       "file": "src/lib/tours/resolve.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/ui/avatar-color.ts",
+      "tested": true
     },
     {
       "file": "src/lib/ui/sheet-drag.ts",
@@ -7727,6 +7747,7 @@
       "src/lib/responsibilities/query.ts",
       "src/lib/storage/client.ts",
       "src/lib/storage/direct-upload.ts",
+      "src/lib/team/load-team.ts",
       "src/lib/telematics/driver.ts",
       "src/lib/telematics/geotab.ts",
       "src/lib/telematics/kepgeo-guard.ts",
