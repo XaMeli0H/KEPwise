@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew7: "KEPgeo: Der Tachostand aus dem CAN-Bus landet jetzt einmal täglich in der Fahrzeugkarte – bisher blieb dort der manuell eingetragene Stand. Bei ausgeschalteter Zündung zeigt KEPgeo keine eingefrorene Drehzahl mehr.",
     whatsNew6: "Mitarbeiter: neues Feld Personengruppenschlüssel (PGR), auch im Import – daran erkennt Marktzugang, wer in die Krankenkassen-Bescheinigungen gehört. Fahrzeuge: zulässige Gesamtmasse und „im Bestand seit“.",
     whatsNew5: "Erinnerungen per E-Mail und Push werktags um 7:00: 30, 14 und 3 Tage vor Ablauf und am Tag danach – bei 3 Tagen und Ablauf auch an Inhaber und Admins.",
     maWhyNoEmployees: "Unter „Mitarbeiter“ ist niemand erfasst — lege die Beschäftigten an",
@@ -4610,6 +4611,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    whatsNew7: "KEPgeo: пробег со щитка (CAN) теперь раз в сутки попадает в карточку машины — раньше там оставался вписанный руками. При выключенном зажигании KEPgeo больше не показывает застывшие обороты.",
     whatsNew6: "Сотрудники: новое поле Personengruppenschlüssel (PGR), и в импорте тоже — по нему Marktzugang понимает, кто должен быть в справках касс. Машины: полная масса и «в парке с».",
     whatsNew5: "Напоминания письмом и push по будням в 07:00: за 30, 14 и 3 дня до истечения и в день после — за 3 дня и при истечении ещё и владельцу с админами.",
     maWhyNoEmployees: "В «Сотрудниках» никого нет — заведи сотрудников",
@@ -9214,6 +9216,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    whatsNew7: "KEPgeo: kilometrajul de la bord (CAN) ajunge acum o dată pe zi în fișa vehiculului – până acum rămânea cel introdus manual. Cu contactul oprit, KEPgeo nu mai arată turații înghețate.",
     whatsNew6: "Angajați: câmp nou Personengruppenschlüssel (PGR), și la import – după el Marktzugang știe cine trebuie să apară în adeverințele caselor. Vehicule: masa totală și „în flotă din”.",
     whatsNew5: "Mementouri pe e-mail și push în zilele lucrătoare la 7:00: cu 30, 14 și 3 zile înainte de expirare și în ziua de după – la 3 zile și la expirare și proprietarului și adminilor.",
     maWhyNoEmployees: "În „Angajați“ nu e nimeni — adaugă angajații",
@@ -13818,6 +13821,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    whatsNew7: "KEPgeo: the dashboard odometer (CAN) now lands in the vehicle card once a day – until now the manually entered value stayed there. With the ignition off, KEPgeo no longer shows frozen engine RPM.",
     whatsNew6: "Employees: new Personengruppenschlüssel (PGR) field, in the import too – Marktzugang uses it to know who belongs in the Krankenkasse certificates. Vehicles: gross weight and “in fleet since”.",
     whatsNew5: "Reminders by email and push on weekdays at 7:00: 30, 14 and 3 days before expiry and the day after – at 3 days and on expiry also to owners and admins.",
     maWhyNoEmployees: "Nobody is recorded under Employees — add your staff",
@@ -18422,6 +18426,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    whatsNew7: "KEPgeo: gösterge panelindeki kilometre (CAN) artık günde bir kez araç kartına düşüyor – şimdiye kadar elle girilen değer kalıyordu. Kontak kapalıyken KEPgeo artık donmuş devir göstermiyor.",
     whatsNew6: "Çalışanlar: yeni Personengruppenschlüssel (PGR) alanı, içe aktarmada da – Marktzugang Krankenkasse belgelerinde kimin olması gerektiğini buna göre anlar. Araçlar: toplam ağırlık ve „filoda şu tarihten beri”.",
     whatsNew5: "Hafta içi saat 7:00'de e-posta ve push ile hatırlatma: süre dolmadan 30, 14 ve 3 gün önce ve dolduktan sonraki gün – 3 gün kala ve dolunca sahibe ve yöneticilere de.",
     maWhyNoEmployees: "Çalışanlar bölümünde kimse yok — çalışanları ekle",
@@ -23026,6 +23031,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    whatsNew7: "KEPgeo: przebieg z licznika (CAN) trafia teraz raz dziennie do karty pojazdu – dotąd zostawał ten wpisany ręcznie. Przy wyłączonym zapłonie KEPgeo nie pokazuje już zamrożonych obrotów.",
     whatsNew6: "Pracownicy: nowe pole Personengruppenschlüssel (PGR), także w imporcie – po nim Marktzugang wie, kto powinien być w zaświadczeniach Krankenkasse. Pojazdy: dopuszczalna masa całkowita i „we flocie od”.",
     whatsNew5: "Przypomnienia e-mailem i push w dni robocze o 7:00: 30, 14 i 3 dni przed upływem i dzień po – przy 3 dniach i po upływie także do właściciela i administratorów.",
     maWhyNoEmployees: "W „Pracownikach” nikogo nie ma — dodaj pracowników",
