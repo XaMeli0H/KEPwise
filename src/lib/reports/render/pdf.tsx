@@ -168,9 +168,13 @@ function Label({ ctx, children }: { ctx: Ctx; children: string }) {
 function Footer({ doc }: { doc: ReportDocument }) {
   return (
     <View style={s.footer} fixed>
-      <Text>{doc.footerNote ?? `KEPwise · ${doc.title}`}</Text>
+      {/* Длинное название (инструктаж на три строки) налезало на «Стр. 2 из 3»
+          (29.09): слева — одна строка с многоточием, номер страницы не сжимается. */}
+      <Text style={{ flex: 1, marginRight: 12, maxLines: 1, textOverflow: "ellipsis" }}>
+        {doc.footerNote ?? `KEPwise · ${doc.title}`}
+      </Text>
       <Text
-        style={{ fontFeatureSettings: TNUM }}
+        style={{ flexShrink: 0, fontFeatureSettings: TNUM }}
         render={({ pageNumber, totalPages }) => doc.pageLabel.replace("{n}", String(pageNumber)).replace("{total}", String(totalPages))}
       />
     </View>
