@@ -376,6 +376,13 @@ describe("F и E10/E13 — фирма", () => {
     // Срок PQ-KEP прошёл — находка остаётся, с пометкой.
     const late = run({ keyEvents: [{ ...ev, changed_at: "2026-06-01T10:00:00Z" }], profile: { ...PROFILE, pq_reg_nr: "X" } });
     expect(late[0].params.overdue).toBe(1);
+    // PQ-KEP: только действующий сертификат; изменение до его выдачи уже учтено.
+    const oldCert = doc({ doc_type: "PQ_CERT", issued_on: "2024-10-01", valid_until: "2025-10-01" });
+    expect(run({ keyEvents: [ev], facts: notFiled, docs: [oldCert] })).toEqual([]);
+    const cert = doc({ doc_type: "PQ_CERT", issued_on: "2026-09-01", valid_until: "2027-09-01" });
+    expect(run({ keyEvents: [ev], facts: notFiled, docs: [cert] })[0].lists).toEqual(["PQKEP"]);
+    const recert = doc({ doc_type: "PQ_CERT", issued_on: "2026-09-29", valid_until: "2027-09-29" });
+    expect(run({ keyEvents: [ev], facts: notFiled, docs: [cert, recert] })).toEqual([]);
     // Больше года — уже не показываем.
     expect(run({ keyEvents: [{ ...ev, changed_at: "2025-06-01T10:00:00Z" }], profile: { ...PROFILE, pq_reg_nr: "X" } })).toEqual([]);
   });

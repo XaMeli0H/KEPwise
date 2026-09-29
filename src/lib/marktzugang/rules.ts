@@ -632,9 +632,16 @@ export function evaluateRules(input: RulesInput): Finding[] {
   // GF, внесённый задним числом, тоже требует сообщения (QA этапа 4, п. 2).
   const f5Days = param("R-F5", "days", 365);
   const pqWorkdays = param("R-F5", "pq_workdays", 10);
-  const pqCert = oldestOk(docs, "PQ_CERT");
-  const inPq = Boolean(profile?.pq_reg_nr.trim()) || pqCert !== null;
-  const pqSince = pqCert?.issued_on ?? null;
+  // PQ-KEP — от статуса BNetzA не зависит: при ДЕЙСТВУЮЩЕМ сертификате любое
+  // изменение сообщается туда за 10 Werktage (владелец 29.09). Изменение до
+  // выдачи действующего сертификата в нём уже учтено. Номер PQ без документа
+  // сертификата — фирма в PQ (сертификат просто не загружен).
+  const pqCert = newestOk(docs, "PQ_CERT");
+  const pqCertValid = pqCert !== null && (!pqCert.valid_until || pqCert.valid_until >= today);
+  const inPq = pqCertValid || (pqCert === null && Boolean(profile?.pq_reg_nr.trim()));
+  const pqSince = pqCertValid ? (pqCert!.issued_on ?? null) : null;
+  // BNetzA: до подачи сообщать некуда (данные уйдут в заявку на день экспорта);
+  // после подачи — «подана», «принята», «внесена» — сообщать сразу (владелец 29.09).
   const filedSince = profile?.bnetza_applied_on ?? null;
   const f5: { key: string; field: string; from: string; to: string; date: string; noticed: string }[] = [];
   for (const c of keyChanges) {
@@ -692,15 +699,6 @@ export function evaluateRules(input: RulesInput): Finding[] {
 }
 
 const maxDate = (a: string, b: string) => (a > b ? a : b);
-
-function oldestOk(docs: readonly RuleDoc[], type: string): RuleDoc | null {
-  let best: RuleDoc | null = null;
-  for (const d of docs) {
-    if (d.doc_type !== type || d.status !== "ok" || !d.issued_on) continue;
-    if (!best || d.issued_on < best.issued_on!) best = d;
-  }
-  return best;
-}
 
 function newestOk(docs: readonly RuleDoc[], type: string): RuleDoc | null {
   let best: RuleDoc | null = null;
