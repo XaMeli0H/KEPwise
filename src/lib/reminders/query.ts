@@ -2,6 +2,7 @@
 // Unified "what needs attention" feed, aggregated live over fleet/personnel/
 // complaints/fuel. Each underlying query is RLS-scoped, so users only see
 // signals from modules they can access.
+import { fxTone } from "@/lib/inspection/extinguisher";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { applicableItems, requiredItems } from "@/lib/personnel/onboarding-config";
@@ -993,6 +994,27 @@ export const getReminders = cache(
       severity,
       actionRequired: overdue || (r.daysUntil != null && r.daysUntil <= 1),
       daysUntil: r.due ? (r.daysUntil ?? null) : r.daysUntil,
+    });
+  }
+  // 8a. Огнетушитель (211): срок проверки с наклейки — за месяц жёлтым, за неделю и
+  // после истечения красным. Ключ со сроком: скрытое напоминание о старой наклейке
+  // не прячет следующую. Адресат — ответственный за парк (категория «inspection»).
+  for (const r of inspections) {
+    if (!r.fxDue) continue;
+    const tone = fxTone(r.fxDue, today);
+    if (tone === "ok") continue;
+    out.push({
+      key: `fx-${r.vehicleId}-${r.fxDue}`,
+      category: "inspection",
+      title: vehicleTitle(r.plateNumber, r.make, r.model),
+      detail: "",
+      detailKey: "fxReminder",
+      detailDate: r.fxDue,
+      href: `/inspection/${r.vehicleId}`,
+      severity: tone === "red" ? "red" : "yellow",
+      actionRequired: tone === "red",
+      // Без daysUntil: у категории «inspection» он переключает подпись на «Обход ·
+      // через N дн.», и строка огнетушителя читалась бы вторым обходом той же машины.
     });
   }
 

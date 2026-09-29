@@ -24,11 +24,11 @@ export const WHATS_NEW_VERSION = "0.48.0";
  *
  * v0.48.0 — Marktzugang v2 рассказом: три трекера (1), распознавание ИИ (2),
  * проверки (3), экспорт (4), напоминания (5), новые поля сотрудников и машин (6),
- * пробег со щитка KEPgeo в карточке машины (7).
+ * пробег со щитка KEPgeo в карточке машины (7), срок проверки огнетушителя (8).
  * Новый пункт получает следующий свободный номер, а место в рассказе — здесь.
  * Восемь — потолок сторожа.
  */
-export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3", "whatsNew4", "whatsNew5", "whatsNew6", "whatsNew7"] as const;
+export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3", "whatsNew4", "whatsNew5", "whatsNew6", "whatsNew7", "whatsNew8"] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */
 export function shouldShowWhatsNew(seen: string | null | undefined): boolean {

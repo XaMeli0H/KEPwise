@@ -8,6 +8,7 @@ import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/sess
 import { assertOwned } from "./ownership";
 import { explainDbError } from "./explain-error";
 import { inspectionDateRefusal } from "@/lib/inspection/date-rules";
+import { parseFxDue } from "@/lib/inspection/extinguisher";
 import { insertOdometerPoint, needsOdometerPoint, MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { addDays } from "@/lib/fuel-audit/period";
@@ -40,6 +41,8 @@ export async function addInspection(input: {
   condition?: number | null;
   equipment: Partial<Record<InspectionEquipmentKey, boolean>>;
   notes?: string;
+  /** «Nächste Prüfung» огнетушителя, «YYYY-MM» (211); пусто — наклейку не переписывали. */
+  fireExtinguisherDue?: string | null;
 }) {
   const session = await requireInspectionAccess();
   // Потолок показания проверяем ДО записи. С 21.09 пробег снимают здесь, и опечатка
@@ -54,6 +57,10 @@ export async function addInspection(input: {
   // обход «последним» на десятилетия, и машина пропадала из «Нужен обход».
   const dateRefusal = inspectionDateRefusal(input.inspectedOn, todayIn(session.organization!.timezone));
   if (dateRefusal) throw new ActionError(dateRefusal);
+  // Срок огнетушителя — только если он отмечен: без огнетушителя в машине срока нет,
+  // и напоминания по нему прекращаются (правило в lib/inspection/extinguisher.ts).
+  const fx = input.equipment.fire_extinguisher === true ? parseFxDue(input.fireExtinguisherDue, input.inspectedOn) : { due: null };
+  if ("refusal" in fx) throw new ActionError(fx.refusal);
   const supabase = await createClient();
   const orgId = session.organization!.id;
   await assertOwned(supabase, "vehicles", input.vehicleId, orgId, "vehicle_not_found");
@@ -67,6 +74,7 @@ export async function addInspection(input: {
     equipment: input.equipment,
     notes: input.notes ?? "",
     inspected_by: session.userId,
+    fire_extinguisher_due: fx.due,
   });
   if (error) {
     console.error("[inspection] insert:", error.message);
@@ -123,6 +131,8 @@ export async function addInspection(input: {
   // этот месяц»), и в карточке машины — обе должны обновиться.
   revalidatePath("/inspection", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
+  // Список парка — ради метки огнетушителя на строке машины (211).
+  revalidatePath("/fleet");
   revalidatePath("/reminders");
   // Расход и аудит считаются от этой точки: без сброса кеша «Аналитика» показывала бы
   // пустую группу там, где показание только что появилось.
@@ -171,6 +181,7 @@ export async function voidInspection(
   if (!data?.length) return { ok: false, error: "inspAlreadyVoided" };
   revalidatePath("/inspection", "layout");
   revalidatePath(`/fleet/${vehicleId}`);
+  revalidatePath("/fleet");
   revalidatePath("/reminders");
   return { ok: true };
 }

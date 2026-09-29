@@ -10,6 +10,9 @@ import { InspectionForm } from "@/components/inspection/inspection-form";
 import { DamageMarksEditor } from "@/components/fleet/van-damage-inspector";
 import { getOpenVehicleDamageMarks } from "@/lib/fleet/damage-view";
 import { getVehicleInspections } from "@/lib/inspection/query";
+import { currentFxDue, formatDueMonth } from "@/lib/inspection/extinguisher";
+import { nextInspectionDue } from "@/lib/inspection/calc";
+import { todayIn } from "@/lib/i18n/datetime";
 import { getVehicleOdometerState } from "@/lib/inspection/odometer";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
 import { InspectionVoid } from "@/components/inspection/inspection-void";
@@ -65,6 +68,10 @@ export default async function InspectionRecordPage({
   // показание уже есть — карточка лишь повторяет его же число.
   const suggestedOdometer =
     canEditInspection && !odo.last && v.current_odometer > 0 ? v.current_odometer : null;
+  // Огнетушитель (211): текущий срок — по живым обходам (история уже новые сверху),
+  // следующий плановый обход — от сегодняшнего: «истечёт раньше» подсвечивается в форме.
+  const fxDue = currentFxDue(history.filter((h) => !h.voided_at));
+  const nextRound = nextInspectionDue(todayIn(tz), session.organization.inspection_interval_months ?? 2);
 
   return (
     <div className="space-y-4">
@@ -96,7 +103,12 @@ export default async function InspectionRecordPage({
         <OdometerJournal entries={odo.recent} canVoid={canVoidReading} tz={tz} />
       </section>
 
-      {canEditInspection && <InspectionForm vehicleId={id} suggestedOdometer={suggestedOdometer} />}
+      {canEditInspection && <InspectionForm
+          vehicleId={id}
+          suggestedOdometer={suggestedOdometer}
+          fxDue={fxDue}
+          nextRound={nextRound}
+        />}
 
       {/* Повреждения в Auto Check-up (12.09): открытые отметки только для чтения,
           новые — тем же потоком, что в быстрой замене авто (свои подписи и отчёт),
@@ -164,6 +176,9 @@ export default async function InspectionRecordPage({
                           return (
                             <li key={k} className={ok ? "text-muted-foreground" : "font-medium text-danger"}>
                               {ok ? "✓" : "✗"} {t(locale, EQUIP_KEY[k])}
+                              {k === "fire_extinguisher" && ok && h.fire_extinguisher_due
+                                ? ` · ${t(locale, "fxDueShort")} ${formatDueMonth(h.fire_extinguisher_due)}`
+                                : ""}
                             </li>
                           );
                         })}

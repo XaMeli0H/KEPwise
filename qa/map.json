@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T20:05:55.171Z",
+  "generatedAt": "2026-09-29T20:34:57.276Z",
   "routes": [
     {
       "route": "/cards",
@@ -5453,6 +5453,11 @@
       "rls": true
     },
     {
+      "name": "reminder_push_sends",
+      "migration": "20260929200000_211_fire_extinguisher_due.sql",
+      "rls": true
+    },
+    {
       "name": "repair_parts",
       "migration": "20260618140000_016_maintenance.sql",
       "rls": true
@@ -6648,6 +6653,18 @@
       "tested": false
     },
     {
+      "file": "src/lib/inspection/extinguisher-query.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/inspection/extinguisher.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inspection/fx-reminders-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/inspection/odometer.ts",
       "tested": false
     },
@@ -7661,6 +7678,8 @@
       "src/lib/incidents/form-input.ts",
       "src/lib/incidents/lookup-server.ts",
       "src/lib/inspection/date-rules.ts",
+      "src/lib/inspection/extinguisher-query.ts",
+      "src/lib/inspection/fx-reminders-server.ts",
       "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
       "src/lib/landing/shots-version.ts",

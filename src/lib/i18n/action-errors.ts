@@ -40,6 +40,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errEraseCloseAccessFirst",
   "errOwnerProtected",
   "errAdminProtected",
+  // Срок огнетушителя в обходе (211): не месяц или опечатка дальше трёх лет.
+  "errFxDueInvalid",
+  "errFxDueTooFar",
   "errMemberOtherLocation",
   "errNoRightsHere",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).

@@ -18,12 +18,15 @@ export function VehicleCard({
   driverName,
   driverPhotoUrl,
   locale,
+  fxWarn = null,
 }: {
   vehicle: Vehicle;
   health?: VehicleHealth | null;
   driverName?: string | null;
   driverPhotoUrl?: string | null;
   locale: Locale;
+  /** Огнетушитель (211): жёлтая за месяц, красная за неделю — метка на строке парка. */
+  fxWarn?: { tone: "yellow" | "red"; text: string } | null;
 }) {
   const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
   // Пока первое ТО не внесено, счётчика нет вовсе (решение владельца 22.09): иначе
@@ -99,6 +102,16 @@ export function VehicleCard({
           </span>
         )}
       </div>
+
+      {fxWarn && (
+        <p
+          className={`mt-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+            fxWarn.tone === "red" ? "bg-danger/15 text-danger" : "bg-warning/15 text-warning"
+          }`}
+        >
+          {fxWarn.text}
+        </p>
+      )}
 
       {/* Низ: гос-номер  +  пробег и «до ТО» */}
       <div className="mt-3 flex items-end justify-between gap-3 border-t border-border pt-3">

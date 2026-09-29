@@ -1074,15 +1074,17 @@ export type InspectionEquipmentKey =
   | "safety_shoes"
   | "safety_vest";
 
+// Огнетушитель — последним (29.09): у него своя строка со сроком проверки, и в
+// нижнем ряду она не разрывает сетку галочек.
 export const INSPECTION_EQUIPMENT: InspectionEquipmentKey[] = [
   "driver_folder",
   "cargo_net",
   "warning_triangle",
   "first_aid_kit",
   "hand_truck",
-  "fire_extinguisher",
   "safety_shoes",
   "safety_vest",
+  "fire_extinguisher",
 ];
 
 export interface VehicleInspection {
@@ -1096,6 +1098,11 @@ export interface VehicleInspection {
   notes: string;
   inspected_by: string | null;
   created_at: string;
+  /**
+   * Огнетушитель: «Nächste Prüfung» с наклейки, последний день месяца (211). Текущий
+   * срок машины — по последнему живому обходу, правило в `lib/inspection/extinguisher.ts`.
+   */
+  fire_extinguisher_due: string | null;
   /** Аннулирование по ошибке (191): строка остаётся в истории, из сроков выпадает. */
   voided_at: string | null;
   voided_by: string | null;

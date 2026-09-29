@@ -44,6 +44,8 @@ import type { InsurancePolicy, Vehicle, VehicleDocument, VehicleHealth } from "@
 import { resolveVehicleStage, STAGE_LABEL_KEY } from "@/lib/fleet/stage";
 import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
+import { getVehicleFxDue } from "@/lib/inspection/extinguisher-query";
+import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -122,6 +124,7 @@ export default async function VehicleDetailPage({
     handovers,
     history,
     repairsData,
+    fxDue,
   ] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
@@ -176,6 +179,8 @@ export default async function VehicleDetailPage({
     // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
     tab === "vehicle" ? getVehicleHistory(orgId, id, locale, session.organization.timezone) : Promise.resolve(null),
     tab === "repairs" && canSeeRepairs ? getVehicleRepairs(orgId, id) : Promise.resolve(null),
+    // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
+    getVehicleFxDue(orgId, id).catch(() => null),
   ]);
 
   if (!vehicle) notFound();
@@ -412,6 +417,33 @@ export default async function VehicleDetailPage({
       {canMove && sp.move === "1" && (
         <MoveToLocation kind="vehicle" id={id} name={vehicle.plate_number} currentId={session.organization!.id} locations={session.depots} basePath={`/fleet/${id}`} />
       )}
+
+      {/* Огнетушитель (211): за месяц — жёлтым, за неделю и после — красным. Ведёт
+          на обход: новый срок с наклейки вносят там. */}
+      {fxDue && !v.is_archived && fxTone(fxDue, today) !== "ok" && (() => {
+        const left = fxDaysLeft(fxDue, today);
+        const red = fxTone(fxDue, today) === "red";
+        const text =
+          left < 0
+            ? tFormat(locale, "fxBannerExpired", { month: formatDueMonth(fxDue) })
+            : tFormat(locale, "fxBannerSoon", { month: formatDueMonth(fxDue), days: String(left) });
+        const cls = `mb-3 flex items-center gap-2 rounded-2xl border p-3 text-sm font-medium ${
+          red ? "border-danger/45 bg-danger/12 text-danger" : "border-warning/45 bg-warning/12 text-warning"
+        }`;
+        const canOpenRound = isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet");
+        return canOpenRound ? (
+          <Link href={`/inspection/${id}`} className={cls}>
+            <AppIcon name="warn" className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">{text}</span>
+            <AppIcon name="chevron" className="size-4 shrink-0 -rotate-90" />
+          </Link>
+        ) : (
+          <p className={cls}>
+            <AppIcon name="warn" className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1">{text}</span>
+          </p>
+        );
+      })()}
 
       <div className="mb-4 flex gap-2">
         <Link replace href={`/fleet/${id}`} scroll={false} className={tabCls(tab === "vehicle")}>

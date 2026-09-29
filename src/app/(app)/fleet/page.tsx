@@ -1,5 +1,5 @@
 import { AppIcon } from "@/components/ui/app-icon";
-import { formatDate } from "@/lib/i18n/datetime";
+import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -9,7 +9,9 @@ import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
+import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
@@ -49,7 +51,7 @@ export default async function FleetPage({
     .eq("is_archived", false)
     .order("fleet_number");
 
-  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }] =
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues] =
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
@@ -65,7 +67,24 @@ export default async function FleetPage({
         .select("tour_number, zone, assigned_employee_id")
         .eq("organization_id", orgId)
         .eq("is_active", true),
+      // Огнетушители (211) — метка на строке; не прочитали — без метки, список не падает.
+      getFxDuesByVehicle(orgId).catch(() => new Map<string, string>()),
     ]);
+  const today = todayIn(session.organization.timezone);
+  const fxWarnOf = (vehicleId: string): { tone: "yellow" | "red"; text: string } | null => {
+    const due = fxDues.get(vehicleId);
+    if (!due) return null;
+    const tone = fxTone(due, today);
+    if (tone === "ok") return null;
+    const left = fxDaysLeft(due, today);
+    return {
+      tone,
+      text:
+        left < 0
+          ? tFormat(locale, "fxBannerExpired", { month: formatDueMonth(due) })
+          : tFormat(locale, "fxBannerSoon", { month: formatDueMonth(due), days: String(left) }),
+    };
+  };
   const archived = (archivedRows as
     | {
         id: string;
@@ -183,6 +202,7 @@ export default async function FleetPage({
         driverName={driverNameOf(v) || null}
         driverPhotoUrl={driverPhotoOf(v)}
         locale={locale}
+        fxWarn={fxWarnOf(v.id)}
       />
     ),
   }));

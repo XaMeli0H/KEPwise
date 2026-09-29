@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
 import { interpolate } from "@/lib/i18n/interpolate";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, formatDate } from "@/lib/i18n/datetime";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addInspection } from "@/lib/actions/inspection";
 import { INSPECTION_EQUIPMENT, type InspectionEquipmentKey } from "@/types/database";
+import { dueParts, fxDaysLeft, fxTone, monthEnd, FX_MAX_MONTHS_AHEAD } from "@/lib/inspection/extinguisher";
 
 const EQUIP_KEY: Record<InspectionEquipmentKey, string> = {
   driver_folder: "inspDriverFolder",
@@ -30,6 +31,8 @@ function todayISO() {
 export function InspectionForm({
   vehicleId,
   suggestedOdometer,
+  fxDue = null,
+  nextRound = null,
 }: {
   vehicleId: string;
   /**
@@ -41,6 +44,10 @@ export function InspectionForm({
    * на стоянке человек не станет.
    */
   suggestedOdometer: number | null;
+  /** Текущий срок огнетушителя (конец месяца) — подставляется, чтобы неизменную наклейку не набирать заново. */
+  fxDue?: string | null;
+  /** Следующий плановый обход, если сегодняшний сохранят: «истечёт раньше» — жёлтым. */
+  nextRound?: string | null;
 }) {
   const { t, tError, locale } = useI18n();
   const router = useRouter();
@@ -62,13 +69,42 @@ export function InspectionForm({
   const [condition, setCondition] = useState<number | null>(null);
   const [equip, setEquip] = useState<Partial<Record<InspectionEquipmentKey, boolean>>>({});
   const [notes, setNotes] = useState("");
+  const initialFx = dueParts(fxDue);
+  const [fxMonth, setFxMonth] = useState(initialFx ? String(initialFx.month) : "");
+  const [fxYear, setFxYear] = useState(initialFx ? String(initialFx.year) : "");
 
   function toggle(k: InspectionEquipmentKey) {
     setEquip((e) => ({ ...e, [k]: !e[k] }));
   }
 
+  // Срок огнетушителя: выбраны оба поля — «YYYY-MM», иначе пусто («наклейку не
+  // переписывали»). Два списка, а не <input type="month">: в Safari и Firefox на
+  // компьютере у того нет выбора, и «10/2026» уходило бы текстом.
+  const fxValue = fxMonth && fxYear ? `${fxYear}-${fxMonth.padStart(2, "0")}` : null;
+  const today = localToday();
+  const fxEnd = fxMonth && fxYear ? monthEnd(Number(fxYear), Number(fxMonth)) : null;
+  const fxLeft = fxEnd ? fxDaysLeft(fxEnd, today) : null;
+  const fxHint: { tone: "red" | "yellow"; text: string } | null =
+    !equip.fire_extinguisher || !fxEnd || fxLeft == null
+      ? null
+      : fxLeft < 0
+        ? { tone: "red", text: t("fxExpired") }
+        : fxTone(fxEnd, today) !== "ok"
+          ? { tone: fxTone(fxEnd, today) as "red" | "yellow", text: interpolate(t("fxSoon"), { days: String(fxLeft) }) }
+          : nextRound && fxEnd < nextRound
+            ? { tone: "yellow", text: interpolate(t("fxBeforeNextRound"), { date: formatDate(nextRound, "UTC", locale) }) }
+            : null;
+  const thisYear = Number(today.slice(0, 4));
+  const years = Array.from({ length: 3 + Math.ceil(FX_MAX_MONTHS_AHEAD / 12) + 1 }, (_, i) => thisYear - 3 + i);
+  if (fxYear && !years.includes(Number(fxYear))) years.unshift(Number(fxYear));
+
   function save() {
     if (pending || saved) return;
+    // Выбран только месяц или только год — не молчим: иначе срок тихо не сохранился бы.
+    if (equip.fire_extinguisher && Boolean(fxMonth) !== Boolean(fxYear)) {
+      setError(t("errFxDueInvalid"));
+      return;
+    }
     setError(null);
     start(async () => {
       try {
@@ -79,6 +115,7 @@ export function InspectionForm({
           condition,
           equipment: equip,
           notes: notes.trim(),
+          fireExtinguisherDue: fxValue,
         });
       } catch (e) {
         // Без этого отказ выглядел точно так же, как долгая запись: кнопка
@@ -154,7 +191,7 @@ export function InspectionForm({
       <div>
         <Label>{t("inspectionEquipment")}</Label>
         <div className="mt-1 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {INSPECTION_EQUIPMENT.map((k) => (
+          {INSPECTION_EQUIPMENT.filter((k) => k !== "fire_extinguisher").map((k) => (
             <label
               key={k}
               className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border px-3 text-sm"
@@ -168,6 +205,56 @@ export function InspectionForm({
               {t(EQUIP_KEY[k])}
             </label>
           ))}
+          {/* Огнетушитель — нижним рядом во всю ширину: рядом срок с наклейки (211). */}
+          <div className="space-y-2 rounded-xl border border-border px-3 py-2 sm:col-span-2">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-5"
+                checked={Boolean(equip.fire_extinguisher)}
+                onChange={() => toggle("fire_extinguisher")}
+              />
+              {t(EQUIP_KEY.fire_extinguisher)}
+            </label>
+            {equip.fire_extinguisher && (
+              <div className="space-y-1.5 pb-1">
+                <p className="text-xs font-medium">{t("fxDueLabel")}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label={`${t("fxDueLabel")}: ${t("fxMonth")}`}
+                    value={fxMonth}
+                    onChange={(e) => setFxMonth(e.target.value)}
+                    className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm tabular-nums"
+                  >
+                    <option value="">{t("fxMonth")}</option>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                      <option key={m} value={String(m)}>
+                        {String(m).padStart(2, "0")}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={`${t("fxDueLabel")}: ${t("fxYear")}`}
+                    value={fxYear}
+                    onChange={(e) => setFxYear(e.target.value)}
+                    className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm tabular-nums"
+                  >
+                    <option value="">{t("fxYear")}</option>
+                    {years.map((y) => (
+                      <option key={y} value={String(y)}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {fxHint ? (
+                  <p className={`text-xs font-medium ${fxHint.tone === "red" ? "text-danger" : "text-warning"}`}>{fxHint.text}</p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">{t("fxDueHint")}</p>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

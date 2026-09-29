@@ -10,6 +10,7 @@ import { addDays } from "@/lib/fuel-audit/period";
 import type { VehicleInspection } from "@/types/database";
 import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
 import { vehiclesWithReadingThisMonth } from "./odometer";
+import { currentFxDueByVehicle, type FxRound } from "./extinguisher";
 
 /**
  * Запись истории обходов. Два человека, и это разные роли: `authorName` внёс
@@ -39,6 +40,8 @@ export type InspectionRow = {
    * обход: без второго показания расход по машине не считается вовсе.
    */
   mileageThisMonth: boolean;
+  /** Огнетушитель: «Nächste Prüfung» (конец месяца) по последнему живому обходу; null — нет срока (211). */
+  fxDue: string | null;
 };
 
 function daysBetween(from: string, to: string): number {
@@ -67,10 +70,13 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       readAll((from, to) =>
         supabase
           .from("vehicle_inspections")
-          .select("vehicle_id, inspected_on, condition, odometer")
+          .select("vehicle_id, inspected_on, condition, odometer, equipment, fire_extinguisher_due")
           .eq("organization_id", orgId)
           .is("voided_at", null)
           .order("inspected_on", { ascending: false })
+          // Два обхода за день — позже внесённый правит срок огнетушителя (опечатку
+          // исправляют повторным обходом, а не правкой записи).
+          .order("created_at", { ascending: false })
           .order("id")
           .range(from, to),
       ),
@@ -101,6 +107,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
     }
   }
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
+  const fxDueByVehicle = currentFxDueByVehicle((inspections ?? []) as FxRound[]);
 
   return (vehicles ?? []).map((v) => {
     const l = latest.get(v.id) ?? null;
@@ -121,6 +128,7 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       daysUntil: nextDue ? daysBetween(today, nextDue) : null,
       // Не смогли прочитать показания — не красим парк в «нет пробега» (L9).
       mileageThisMonth: withMileage ? withMileage.has(v.id) : true,
+      fxDue: fxDueByVehicle.get(v.id) ?? null,
     };
   });
 }
@@ -153,7 +161,9 @@ export async function getVehicleInspections(
         .select("*")
         .eq("organization_id", orgId)
         .eq("vehicle_id", vehicleId)
-        .order("inspected_on", { ascending: false }).range(from, to),
+        .order("inspected_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .range(from, to),
     ),
     readAll((from, to) =>
       supabase
