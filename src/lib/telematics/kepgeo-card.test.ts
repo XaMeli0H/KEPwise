@@ -207,6 +207,14 @@ describe("canRows", () => {
     expect(more.find((r) => r.labelKey === "vin")!.copy).toBe("WMA03VUY4M9012676");
     expect(canRows({}, "de")).toEqual({ main: [], more: [] });
   });
+  it("зажигание выключено — без застывших оборотов, расхода, нагрузки, педали и скорости по шине", () => {
+    const can = { rpm: 495, fuelUsedLiters: 29, fuelRateLph: 1.2, engineLoadPct: 20, canSpeedKmh: 0, acceleratorPct: 0, coolantC: 80 };
+    const off = canRows(can, "ru", false);
+    expect(off.main.map((r) => r.labelKey)).toEqual(["kgCanFuelUsed"]);
+    expect(off.more.map((r) => r.labelKey)).toEqual(["kgCanCoolant"]);
+    expect(canRows(can, "ru", true).main.map((r) => r.labelKey)).toEqual(["kgCanRpm", "kgCanFuelUsed"]);
+    expect(canRows(can, "ru", null).main.map((r) => r.labelKey)).toEqual(["kgCanRpm", "kgCanFuelUsed"]);
+  });
   it("двери: 0 — всё закрыто, иначе код маски", () => {
     expect(doorsRow(0).value).toEqual({ key: "kgCanDoorsClosed", v: "" });
     expect(doorsRow(5).value).toEqual({ key: "kgCanDoorsOpen", v: "5" });

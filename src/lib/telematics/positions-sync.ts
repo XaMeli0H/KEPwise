@@ -9,8 +9,11 @@
 //
 // Пишет сервисным ключом: у таблицы нет политик записи намеренно.
 import { readOnlyOrgIds, type SubscriptionAccessRow } from "@/lib/billing/access";
+import { todayIn } from "@/lib/i18n/datetime";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
 import { createDriver } from "./driver";
+import { canOdometerUpdates, type LastTelematicsPoint } from "./logic";
 import { KEPGEO_TIMEOUT_MS, KepgeoApiError } from "./kepgeo";
 import type { VehicleCan } from "./can";
 import { assignVehicles } from "./map";
@@ -323,6 +326,13 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
       await clearCompanyPositions(organizationId);
       return { ok: false, written: 0, message: "disabled" };
     }
+    // Пробег со щитка — в журнал машины. Сбой здесь не красит карту: точки уже
+    // записаны, а пробег догонит следующий синк; причина — в лог.
+    try {
+      await writeCanOdometers(organizationId, rows);
+    } catch (e) {
+      console.error(`[telematics/positions] org ${organizationId}: odometer write failed: ${trimMessage(e)}`);
+    }
     return finish({ ok: true, written: rows.length, message: "" });
   } catch (e) {
     // Отказ ключа или комнаты — в лог отдельной строкой: статус фирмы его
@@ -331,6 +341,68 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
       console.error(`[telematics/positions] org ${organizationId}: auth refused ${e.status}${e.reason ? ` (${e.reason})` : ""}`);
     }
     return finish({ ok: false, written: 0, message: trimMessage(e) });
+  }
+}
+
+/** Сколько дней журнала смотреть назад, ища прошлую точку телематики машины. */
+const LAST_POINT_LOOKBACK_DAYS = 14;
+
+/**
+ * Щиток CAN из точек карты → журнал пробега (фикс 29.09, правила —
+ * `canOdometerUpdates`). Счётчик машины поднимает триггер 157 по вставке.
+ */
+async function writeCanOdometers(organizationId: string, rows: PositionRow[]): Promise<void> {
+  const readings = rows
+    .filter((r) => r.vehicle_id && r.odometer_km != null)
+    .map((r) => ({ vehicleId: r.vehicle_id as string, odometerKm: r.odometer_km as number, orgId: r.organization_id }));
+  if (readings.length === 0) return;
+  const admin = createAdminClient();
+  const vehicleIds = [...new Set(readings.map((r) => r.vehicleId))];
+  const since = new Date(Date.now() - LAST_POINT_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const [{ data: org }, { data: vehicles, error: vErr }, points] = await Promise.all([
+    admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle(),
+    admin.from("vehicles").select("id, current_odometer").in("id", vehicleIds).eq("is_archived", false),
+    readAll<{ vehicle_id: string; odometer: number; recorded_at: string }>((from, to) =>
+      admin
+        .from("vehicle_odometer_entries")
+        .select("vehicle_id, odometer, recorded_at")
+        .in("vehicle_id", vehicleIds)
+        .eq("source", "telematics")
+        .gte("recorded_at", since)
+        .order("recorded_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  ]);
+  if (vErr) throw new Error(vErr.message);
+  if (points.error) throw new Error(points.error.message);
+  const tz = (org?.timezone as string | null) ?? null;
+  const now = new Date();
+  const current = new Map((vehicles ?? []).map((v) => [v.id as string, Number(v.current_odometer) || 0]));
+  const last = new Map<string, LastTelematicsPoint>();
+  for (const p of points.data) {
+    if (last.has(p.vehicle_id)) continue; // по убыванию: первая — последняя
+    last.set(p.vehicle_id, { odometer: p.odometer, recordedAt: p.recorded_at, day: todayIn(tz, new Date(p.recorded_at)) });
+  }
+  const updates = canOdometerUpdates(readings, current, last, todayIn(tz, now), now.getTime());
+  if (updates.length === 0) return;
+  const orgOf = new Map(readings.map((r) => [r.vehicleId, r.orgId]));
+  const { data: written, error } = await admin
+    .from("vehicle_odometer_entries")
+    .insert(
+      updates.map((u) => ({
+        organization_id: orgOf.get(u.vehicleId) ?? organizationId,
+        vehicle_id: u.vehicleId,
+        odometer: u.odometer,
+        recorded_by: null,
+        source: "telematics",
+        comment: "CAN",
+      })),
+    )
+    .select("id");
+  if (error) throw new Error(error.message);
+  if ((written?.length ?? 0) < updates.length) {
+    throw new Error(`odometer points written ${written?.length ?? 0}/${updates.length}`);
   }
 }
 

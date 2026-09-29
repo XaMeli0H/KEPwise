@@ -124,7 +124,7 @@ export function VehicleSheet({
   // Шина CAN (184): пробег со щитка сильнее плоского поля, топливо — литры и %.
   const odo = cardOdometer(tm);
   const canFuel = tm.can ? canFuelText(tm.can, nf, (v) => tf("kgCanLitersV", { v })) : null;
-  const can = tm.can ? canRows(tm.can, locale) : null;
+  const can = tm.can ? canRows(tm.can, locale, p.ignition) : null;
   const canValue = (r: CanRow) => ("text" in r.value ? r.value.text : tf(r.value.key, { v: r.value.v }));
   const onCopyVin = async (vin: string) => {
     try {

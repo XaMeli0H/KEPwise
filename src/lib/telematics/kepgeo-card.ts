@@ -243,8 +243,16 @@ export function doorsRow(doors: number): CanRow {
  * Строки блока CAN: `main` — четыре главных, `more` — остальное. Только те,
  * у которых есть значение. Пробег в `main` не входит: он живёт в общей сетке
  * листа (`cardOdometer`), чтобы одно число не стояло на экране дважды.
+ *
+ * При выключенном зажигании «живые» величины двигателя не показываем: шина
+ * молчит, а трекер кладёт в запись последнее, что слышал (29.09: стоящая
+ * машина «на 495 об/мин»). Слать нули с выключенным зажиганием (LVCAN 45001)
+ * нельзя — обнулились бы бак и пробег.
  */
-export function canRows(can: VehicleCan, locale: string): { main: CanRow[]; more: CanRow[] } {
+export function canRows(can: VehicleCan, locale: string, ignition: boolean | null = null): { main: CanRow[]; more: CanRow[] } {
+  if (ignition === false) {
+    can = { ...can, rpm: undefined, fuelRateLph: undefined, engineLoadPct: undefined, canSpeedKmh: undefined, acceleratorPct: undefined };
+  }
   const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const main: CanRow[] = [];
