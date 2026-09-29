@@ -492,8 +492,11 @@ export async function mergeOriginals(originals: readonly Original[]): Promise<{ 
         const src = await PDFDocument.load(o.bytes, { updateMetadata: false });
         const pages = await out.copyPages(src, src.getPageIndices());
         for (const pg of pages) out.addPage(pg);
-      } else if (isJpeg(o.bytes) || isPng(o.bytes)) {
-        const img = isJpeg(o.bytes) ? await out.embedJpg(o.bytes) : await out.embedPng(o.bytes);
+      } else if (isJpeg(o.bytes) || isPng(o.bytes) || isHeic(o.bytes)) {
+        // HEIC с iPhone (записи прежнего модуля — новые загрузки браузер уже
+        // переводит в JPEG) — в JPEG на сервере, pdf-lib HEIC не встраивает.
+        const bytes = isHeic(o.bytes) ? await heicToJpeg(o.bytes) : o.bytes;
+        const img = isPng(bytes) ? await out.embedPng(bytes) : await out.embedJpg(bytes);
         // A4 по ширине, пропорции сохраняются.
         const w = 595;
         const h = Math.round((img.height / img.width) * w);
@@ -524,6 +527,18 @@ export async function concatPdfs(pdfs: readonly Uint8Array[]): Promise<Uint8Arra
 const isPdf = (b: Uint8Array) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
 const isJpeg = (b: Uint8Array) => b[0] === 0xff && b[1] === 0xd8;
 const isPng = (b: Uint8Array) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+/** HEIF/HEIC: коробка `ftyp` с брендом heic/heix/hevc/mif1 (фото iPhone). */
+export const isHeic = (b: Uint8Array) => {
+  if (b.length < 12) return false;
+  const box = String.fromCharCode(...b.slice(4, 12));
+  return /^ftyp(heic|heix|hevc|hevx|mif1|msf1)$/.test(box);
+};
+
+async function heicToJpeg(bytes: Uint8Array): Promise<Uint8Array> {
+  const { default: convert } = await import("heic-convert");
+  const out = await convert({ buffer: Buffer.from(bytes), format: "JPEG", quality: 0.85 });
+  return new Uint8Array(out);
+}
 
 /** Цифры для снимка — без оборота (он отдельной колонкой, § 12.6 п. 10). */
 export function snapshotFigures(ctx: ExportContext) {

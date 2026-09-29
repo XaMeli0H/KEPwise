@@ -37,6 +37,8 @@ const KIND_KEY: Record<string, string> = {
   gls_file: "maExportKindFile",
 };
 const RECIPIENT_OF: Record<string, string> = { bnetza: "BNETZA", pq: "PQKEP", gls: "GLS" };
+/** Как получатель называется на экране (код — в базе). */
+const RECIPIENT_LABEL: Record<string, string> = { BNETZA: "BNetzA", PQKEP: "PQ-KEP", GLS: "GLS" };
 
 type SubmissionRow = {
   id: string;
@@ -199,7 +201,7 @@ export default async function MaExportPage() {
                 <p className={`text-sm ${x.revoked_at ? "text-muted-foreground line-through" : ""}`}>
                   {tFormat(locale, "maExportSubmittedLine", {
                     date: formatDate(x.submitted_on, null, locale),
-                    to: x.recipient === "OTHER" ? t(locale, "maExportRecipientOther") : x.recipient,
+                    to: RECIPIENT_LABEL[x.recipient] ?? t(locale, "maExportRecipientOther"),
                   })}
                   {x.ma_export_snapshots ? ` · ${x.ma_export_snapshots.file_name}` : ""}
                 </p>
@@ -244,7 +246,7 @@ export default async function MaExportPage() {
                   </p>
                   {sub.map((x) => (
                     <p key={x.id} className="text-xs text-success">
-                      {tFormat(locale, "maExportSubmittedLine", { date: formatDate(x.submitted_on, null, locale), to: x.recipient === "OTHER" ? t(locale, "maExportRecipientOther") : x.recipient })}
+                      {tFormat(locale, "maExportSubmittedLine", { date: formatDate(x.submitted_on, null, locale), to: RECIPIENT_LABEL[x.recipient] ?? t(locale, "maExportRecipientOther") })}
                     </p>
                   ))}
                   {canEdit && sub.length === 0 && <MaMarkSubmitted snapshotId={s.id} recipient={RECIPIENT_OF[s.kind.split("_")[0]] ?? "OTHER"} />}

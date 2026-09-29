@@ -112,7 +112,7 @@ export async function POST(req: Request) {
       bytes = orig.bytes;
       const ext = (doc.file_path ?? "").split(".").pop()?.toLowerCase() || "pdf";
       const typeName = ctx.state.catalog.docTypes.get(doc.doc_type)?.name_de ?? doc.doc_type;
-      fileName = `${list === "BNETZA" ? "BNetzA" : list}_${String(fileEntry!.position).padStart(2, "0")}_${fileSlug(typeName)}${fileEntry!.instanceKey ? `_${fileSlug(fileEntry!.instanceKey)}` : ""}_${doc.issued_on ?? stamp}.${ext}`;
+      fileName = `${list === "BNETZA" ? "BNetzA" : list === "PQKEP" ? "PQ-KEP" : list}_${String(fileEntry!.position).padStart(2, "0")}_${fileSlug(typeName)}${fileEntry!.instanceKey ? `_${fileSlug(fileEntry!.instanceKey)}` : ""}_${doc.issued_on ?? stamp}.${ext}`;
       bucket = "documents";
       path = orig.path; // оригинал отдаём как есть, подписанной ссылкой
       documents = [{ doc_id: doc.id, position: fileEntry!.position, status: fileEntry!.status, sha256: orig.sha256 }];
