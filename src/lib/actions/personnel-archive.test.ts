@@ -89,7 +89,7 @@ describe("archiveEmployee со сканом", () => {
   it("(a) путь вне <org>/employee-docs/<employee>/ — Forbidden, архив не трогаем", async () => {
     for (const path of [`org-2/employee-docs/${EMP}/x.pdf`, `org-1/employee-docs/other/x.pdf`, `org-1/employees/${EMP}/x.jpg`]) {
       await expect(
-        archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-30", document_path: path }),
+        archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2030-09-30", document_path: path }),
       ).rejects.toMatchObject({ digest: "Forbidden" });
     }
     expect(calls.filter((c) => c.op !== "select")).toEqual([]);
@@ -98,11 +98,11 @@ describe("archiveEmployee со сканом", () => {
   it("(b) архив не прошёл — документ не вставляется", async () => {
     updateResult = { data: [], error: null }; // отказ политики: ноль строк
     await expect(
-      archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-30", document_path: OWN_PATH }),
+      archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2030-09-30", document_path: OWN_PATH }),
     ).rejects.toMatchObject({ digest: "errNoRightsHere" });
     updateResult = { data: null, error: { message: "boom" } };
     await expect(
-      archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2026-09-30", document_path: OWN_PATH }),
+      archiveEmployee({ id: EMP, termination_type: "employer", employed_until: "2030-09-30", document_path: OWN_PATH }),
     ).rejects.toBeInstanceOf(Error);
     expect(calls.some((c) => c.op === "insert")).toBe(false);
   });
@@ -110,7 +110,7 @@ describe("archiveEmployee со сканом", () => {
   it("(c) документ не вставился после архива — без исключения, documentSaved:false и saved:false в журнале", async () => {
     insertResult = { data: null, error: { message: "insert denied" } };
     const r = await archiveEmployee({
-      id: EMP, termination_type: "employee", employed_until: "2026-09-30", document_path: OWN_PATH,
+      id: EMP, termination_type: "employee", employed_until: "2030-09-30", document_path: OWN_PATH,
     });
     // Дата 30.09 — будущая, поэтому увольнение назначено, а не проведено.
     expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: false, accessNotClosed: false });
@@ -141,7 +141,7 @@ describe("archiveEmployee со сканом", () => {
 
   it("(d) успех — строка «Прочее» с немецким термином, датой увольнения и путём", async () => {
     const r = await archiveEmployee({
-      id: EMP, termination_type: "mutual_agreement", employed_until: "2026-09-30", document_path: OWN_PATH,
+      id: EMP, termination_type: "mutual_agreement", employed_until: "2030-09-30", document_path: OWN_PATH,
     });
     expect(r).toEqual({ scheduled: true, notReleased: [], documentSaved: true, accessNotClosed: false });
     const update = calls.find((c) => c.op === "update")!.payload as Record<string, unknown>;
@@ -154,7 +154,7 @@ describe("archiveEmployee со сканом", () => {
       issued_on: update.employed_until,
       file_path: OWN_PATH,
     });
-    expect(insert.issued_on).toBe("2026-09-30");
+    expect(insert.issued_on).toBe("2030-09-30");
     expect(recordAuditEvent.mock.calls[0][0].payload.dismissal_document).toEqual({ path: OWN_PATH, saved: true, document_id: "doc-1" });
   });
 
