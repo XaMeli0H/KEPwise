@@ -13,10 +13,12 @@ import { MaNoAccess, MaReadOnlyNotice } from "@/components/marktzugang/read-only
 import { MaDirectorsEditor } from "@/components/marktzugang/directors-editor";
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { hasClient } from "@/lib/marktzugang/trackers";
+import { profileSuggestions } from "@/lib/marktzugang/profile-suggest";
 import { saveMaProfile } from "@/lib/actions/marktzugang";
 import { messagesFor, t, tFormat } from "@/lib/i18n/messages";
 import { errorCode, translateActionError } from "@/lib/i18n/action-errors";
 import type { MaLegalForm } from "@/types/database";
+import type { Locale } from "@/lib/i18n/locales";
 
 const LEGAL_FORMS: [MaLegalForm, string][] = [
   ["gmbh", "GmbH"],
@@ -78,11 +80,21 @@ async function save(formData: FormData) {
   redirect("/marktzugang");
 }
 
-function Field({ id, label, value, ...rest }: { id: string; label: string; value: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+function Field({
+  id,
+  label,
+  value,
+  suggest,
+  locale,
+  ...rest
+}: { id: string; label: string; value: string; suggest?: string; locale?: Locale } & React.InputHTMLAttributes<HTMLInputElement>) {
+  // Подсказка из документа — плейсхолдером и строкой, не значением: иначе любое
+  // «Сохранить» молча записало бы распознанное ИИ (QA этапа 4).
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={id} defaultValue={value} {...rest} />
+      <Input id={id} name={id} defaultValue={value} {...rest} placeholder={suggest ?? rest.placeholder} />
+      {suggest && locale && <p className="mt-1 text-[11px] text-muted-foreground">{tFormat(locale, "maProfileLegalNameSuggest", { name: suggest })}</p>}
     </div>
   );
 }
@@ -98,15 +110,10 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
   const clients = (p?.clients ?? []).map((c) => c.toUpperCase());
   // Прежний текст «GLS Germany» — это тот же заказчик: галочка стоит, в «другие» не идёт.
   const otherClients = clients.filter((c) => !clientCodes.some((code) => hasClient([c], code)));
-  // Имя по реестру пусто — подсказка из распознанной PQ-KEP-Bescheinigung,
-  // выписки HRA или IHK (этап 4, п. 1): в поле, примется по «Сохранить».
-  const suggestion = p?.legal_name
-    ? null
-    : (state.documents
-        .filter((d) => d.status === "ok" && ["PQ_CERT", "HRA", "IHK"].includes(d.doc_type))
-        .sort((a, b) => (b.issued_on ?? "").localeCompare(a.issued_on ?? ""))
-        .map((d) => String((d.extracted as { addressee_name?: unknown } | null)?.addressee_name ?? "").trim())
-        .find(Boolean) ?? null);
+  // Пустые поля — подсказки из подтверждённых документов (PQ-KEP-Bescheinigung,
+  // HRA, IHK, справки касс): впишет человек, сверив со сканом (этап 7).
+  const sug = profileSuggestions(state.documents, p);
+  const suggestion = sug.legal_name ?? null;
 
   return (
     <FocusScreen title={t(locale, "maProfileTitle")} subtitle={session.company?.name}>
@@ -144,7 +151,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
           </div>
           <Checkbox name="hr_registered" label={t(locale, "maHrRegistered")} defaultChecked={p?.hr_registered ?? false} />
           <div className="grid grid-cols-2 gap-2">
-            <Field id="hr_number" label={t(locale, "maHrNumber")} value={p?.hr_number ?? ""} placeholder="HRB 12345" />
+            <Field id="hr_number" suggest={sug.hr_number} locale={locale} label={t(locale, "maHrNumber")} value={p?.hr_number ?? ""} placeholder="HRB 12345" />
             <Field id="hr_court" label={t(locale, "maHrCourt")} value={p?.hr_court ?? ""} />
           </div>
           <Field id="street" label={t(locale, "maStreet")} value={p?.street ?? ""} />
@@ -155,7 +162,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
 
           <p className="pt-2 text-sm font-semibold">{t(locale, "maNumbersTitle")}</p>
           <div className="grid grid-cols-2 gap-2">
-            <Field id="betriebsnummer" label="Betriebsnummer" value={p?.betriebsnummer ?? ""} inputMode="numeric" pattern="[0-9 ]{8,10}" placeholder="12345678" title="12345678" />
+            <Field id="betriebsnummer" suggest={sug.betriebsnummer} locale={locale} label="Betriebsnummer" value={p?.betriebsnummer ?? ""} inputMode="numeric" pattern="[0-9 ]{8,10}" placeholder="12345678" title="12345678" />
             <Field id="steuernummer" label="Steuernummer" value={p?.steuernummer ?? ""} />
             <div className="col-span-2">
               <Field
@@ -175,9 +182,9 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
               pattern="[Dd][Ee] ?[0-9]{3} ?[0-9]{3} ?[0-9]{3}"
               title="DE123456789"
             />
-            <Field id="ihk_ident" label={t(locale, "maIhkIdent")} value={p?.ihk_ident ?? ""} />
+            <Field id="ihk_ident" suggest={sug.ihk_ident} locale={locale} label={t(locale, "maIhkIdent")} value={p?.ihk_ident ?? ""} />
             <Field id="bg_number" label={t(locale, "maBgNumber")} value={p?.bg_number ?? ""} />
-            <Field id="pq_reg_nr" label={t(locale, "maPqRegNr")} value={p?.pq_reg_nr ?? ""} placeholder="KEP010.12345" />
+            <Field id="pq_reg_nr" suggest={sug.pq_reg_nr} locale={locale} label={t(locale, "maPqRegNr")} value={p?.pq_reg_nr ?? ""} placeholder="KEP010.12345" />
             <Field id="pq_next_check_on" label={t(locale, "maPqNextCheck")} value={p?.pq_next_check_on ?? ""} type="date" />
           </div>
 

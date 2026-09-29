@@ -232,6 +232,22 @@ export function packageEntries(
 }
 
 /**
+ * Номера пунктов для обложки: пункт с несколькими строками (справки касс,
+ * документы GF) — «13.1», «13.2», иначе «13» (прогон BRO: десять «13» подряд).
+ */
+export function entryNumbers(entries: readonly Pick<PackageEntry, "position">[]): string[] {
+  const total = new Map<number, number>();
+  for (const e of entries) total.set(e.position, (total.get(e.position) ?? 0) + 1);
+  const seen = new Map<number, number>();
+  return entries.map((e) => {
+    if ((total.get(e.position) ?? 0) < 2) return String(e.position);
+    const n = (seen.get(e.position) ?? 0) + 1;
+    seen.set(e.position, n);
+    return `${e.position}.${n}`;
+  });
+}
+
+/**
  * Полный пакет (спек § 12.6 п. 8): все обязательные пункты в пакете и
  * действуют, ничего не «к проверке обновить». Закрытое, которое приложит админ,
  * полноты не отнимает — оно есть.

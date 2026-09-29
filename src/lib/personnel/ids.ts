@@ -104,9 +104,14 @@ export type PersonalIds = {
 export const PERSONENGRUPPEN = ["101", "102", "103", "105", "106", "109", "110", "190", "000"] as const;
 
 export function normalizePersonengruppe(raw: string | null | undefined): string | null {
-  const v = String(raw ?? "").replace(/\D/g, "");
+  const v = String(raw ?? "").replace(/\s+/g, "");
+  if (v === "") return null;
+  // Слово («Minijob») — как есть: проверка его подсветит. Раньше из него
+  // вырезались буквы, оно проходило как пустое, и строка импорта падала на
+  // ограничении схемы (прогон этапа 7, 29.09).
+  if (!/^\d+$/.test(v)) return v;
   // Excel отдаёт «000» числом 0, «101» — числом: ведущие нули возвращаем.
-  return v === "" ? null : v.length < 3 ? v.padStart(3, "0") : v;
+  return v.length < 3 ? v.padStart(3, "0") : v;
 }
 
 export function isValidPersonengruppe(value: string | null): boolean {

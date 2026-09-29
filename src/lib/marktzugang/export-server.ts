@@ -16,6 +16,7 @@ import {
   coverStatusDe,
   ekColumn,
   ekYears,
+  entryNumbers,
   fleetCount,
   packageEntries,
   type EkColumn,
@@ -321,6 +322,7 @@ function turnoverBlocks(ctx: ExportContext): ReportSection["blocks"] {
 export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]): ReportDocument {
   const { state } = ctx;
   const p = state.profile;
+  const nums = entryNumbers(entries);
   const self = "— bitte selbst eintragen";
   const directors = state.directors.filter((d) => (!d.until || d.until >= ctx.today) && (!d.since || d.since <= ctx.today));
   const c2 = ctx.columns[2];
@@ -393,7 +395,7 @@ export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]
         {
           kind: "table",
           columns: ["Nr.", "Unterlage", "Status"],
-          rows: entries.map((e) => [String(e.position), entryTitle(ctx, e), coverStatusDe(e, dateDe)]),
+          rows: entries.map((e, i) => [nums[i], entryTitle(ctx, e), coverStatusDe(e, dateDe)]),
         },
         { kind: "note", text: "Die Dateien werden einzeln heruntergeladen — das Online-Formular nimmt sie einzeln entgegen." },
       ],
@@ -425,7 +427,8 @@ export function buildPackageCover(
   complete: boolean,
   noFile: ReadonlySet<string> = new Set(),
 ): ReportDocument {
-  const rows = entries.map((e) => {
+  const nums = entryNumbers(entries);
+  const rows = entries.map((e, i) => {
     // Файла в KEPwise нет (запись без файла) — дошлют; есть, но в PDF не
     // встраивается (зашифрован, docx) — лежит отдельным файлом рядом.
     const status =
@@ -434,10 +437,10 @@ export function buildPackageCover(
         : e.docId && skipped.has(e.docId)
           ? "Dokument separat beigefügt"
           : coverStatusDe(e, dateDe);
-    return [String(e.position), entryTitle(ctx, e), status];
+    return [nums[i], entryTitle(ctx, e), status];
   });
   const notes = [
-    "Elektronisch signierte Originale liegen zusätzlich als einzelne Dateien bei; dieses Gesamt-PDF dient der Übersicht.",
+    "Soweit Originale elektronisch signiert sind, liegen sie zusätzlich als einzelne Dateien bei; dieses Gesamt-PDF dient der Übersicht.",
   ];
   if (!complete) notes.unshift("Unterlagen unvollständig — fehlende Unterlagen werden nachgereicht.");
   return baseDoc(

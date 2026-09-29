@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HealthInsurer } from "@/types/database";
 import {
+  splitAddressee,
   UNKNOWN_TYPE,
   cleanDate,
   joinChunkSeam,
@@ -245,5 +246,21 @@ describe("normalizeRecognition — срок раньше выдачи", () => {
     );
     expect(d.issuedOn).toBe("2025-10-23");
     expect(d.validUntil).toBeNull();
+  });
+});
+
+describe("splitAddressee — имя и адрес адресата порознь", () => {
+  it("строка шапки в поле имени режется по первой запятой", () => {
+    expect(splitAddressee("BRO LOGISTIK GmbH, Am Mostpfuhl 9, 12529 Schönefeld", undefined)).toEqual({
+      name: "BRO LOGISTIK GmbH",
+      address: "Am Mostpfuhl 9, 12529 Schönefeld",
+    });
+  });
+  it("своё поле адреса не перетирается", () => {
+    expect(splitAddressee("BRO GmbH, Weg 1, 12529 Schönefeld", "Am Mostpfuhl 9, 12529 Schönefeld").address).toBe("Am Mostpfuhl 9, 12529 Schönefeld");
+  });
+  it("имя без индекса и запятой — как есть", () => {
+    expect(splitAddressee("Müller, Meier & Co. KG", undefined)).toEqual({ name: "Müller, Meier & Co. KG", address: undefined });
+    expect(splitAddressee("BRO Logistik GmbH", "x")).toEqual({ name: "BRO Logistik GmbH", address: "x" });
   });
 });

@@ -203,6 +203,9 @@ describe("Personengruppenschlüssel", () => {
   it("нормализует цифры и возвращает ведущие нули из Excel", () => {
     expect(normalizePersonengruppe(" 101 ")).toBe("101");
     expect(normalizePersonengruppe("0")).toBe("000");
+    // Слово не превращается в пустоту: иначе строка импорта падала бы на ограничении схемы.
+    expect(normalizePersonengruppe("Minijob")).toBe("Minijob");
+    expect(isValidPersonengruppe(normalizePersonengruppe("Minijob"))).toBe(false);
     expect(normalizePersonengruppe("")).toBeNull();
     expect(isValidPersonengruppe("109")).toBe(true);
     expect(isValidPersonengruppe(null)).toBe(true);

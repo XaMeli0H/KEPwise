@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   coverStatusDe,
+  entryNumbers,
   ekCategory,
   ekColumn,
   ekYears,
@@ -128,5 +129,11 @@ describe("пакет по трекеру", () => {
   });
   it("имя файла без умлаутов и пробелов", () => {
     expect(fileSlug("BRO Logistik GmbH · Übersicht")).toBe("BRO-Logistik-GmbH-Uebersicht");
+  });
+});
+
+describe("entryNumbers — номера пунктов на обложке", () => {
+  it("несколько строк пункта — подпункты, одиночные — как есть", () => {
+    expect(entryNumbers([{ position: 12 }, { position: 13 }, { position: 13 }, { position: 13 }, { position: 14 }])).toEqual(["12", "13.1", "13.2", "13.3", "14"]);
   });
 });

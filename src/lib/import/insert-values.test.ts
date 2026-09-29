@@ -16,6 +16,12 @@ describe("значения вставки берутся только из фа�
     expect(Object.keys(v).sort()).toEqual(["full_name", "organization_id"]);
   });
 
+  it("Personengruppenschlüssel из файла — трёхзначным кодом, «9» без нулей тоже (Marktzugang E2)", () => {
+    expect(employeeValues("org-1", { personengruppe: "109" }, "A B").personengruppe).toBe("109");
+    expect(employeeValues("org-1", { personengruppe: "0" }, "A B").personengruppe).toBe("000");
+    expect(employeeValues("org-1", {}, "A B").personengruppe).toBeUndefined();
+  });
+
   it("табельный номер не лепится из имени", () => {
     const v = employeeValues("org-1", {}, "Ilie Zastinceanu");
     expect(v.employee_code).toBeUndefined();

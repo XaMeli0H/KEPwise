@@ -176,6 +176,13 @@ describe("C1/A5/C2 — адресат", () => {
     expect(f[0].scope).toBe("live");
     expect(f[0].lists).toEqual(["PQKEP"]);
   });
+  it("ИИ склеил имя с адресом, другой регистр — не находка (прогон BRO 29.09)", () => {
+    const d = doc({ doc_type: "STEUER_FA", extracted: { addressee_name: "BRO LOGISTIK GmbH, Am Hafen 1, 15711 Königs Wusterhausen" } });
+    expect(run({ docs: [d] })).toEqual([]);
+    // Хвост стал адресом: чужой индекс теперь виден как C2, а не теряется.
+    const moved = doc({ doc_type: "STEUER_FA", extracted: { addressee_name: "BRO LOGISTIK GmbH, Am Mostpfuhl 9, 12529 Schönefeld" } });
+    expect(codes(run({ docs: [moved] }))).toEqual(["R-C2"]);
+  });
   it("совсем другая фирма с чужим индексом — A5 critical", () => {
     const d = doc({ doc_type: "STEUER_FA", extracted: { addressee_name: "Müller Transporte", addressee_address: "Hauptstr. 3, 80331 München" } });
     const f = run({ docs: [d] });

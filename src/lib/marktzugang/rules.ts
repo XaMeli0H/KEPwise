@@ -12,7 +12,7 @@
 import type { MaDirector } from "@/types/database";
 import { addDaysIso, daysBetween } from "./dates";
 import { paysViaInsurer, PGR_NOT_VIA_INSURER, type HeadcountRow } from "./facts";
-import type { ExtractedFields } from "./recognition";
+import { splitAddressee, type ExtractedFields } from "./recognition";
 import type { BlockedDocs, EngineDoc, EngineFacts, Tracker } from "./trackers";
 
 // ── Вход ─────────────────────────────────────────────────────────────────────
@@ -471,8 +471,9 @@ export function evaluateRules(input: RulesInput): Finding[] {
     }
 
     if (COMPANY_DOC_TYPES.has(d.doc_type)) {
-      const printed = (x.addressee_name ?? "").trim();
-      const pc = x.addressee_address ? postalCodeOf(x.addressee_address) : null;
+      const addressee = splitAddressee(x.addressee_name?.trim(), x.addressee_address);
+      const printed = addressee.name ?? "";
+      const pc = addressee.address ? postalCodeOf(addressee.address) : null;
       const pcForeign = pc !== null && postcodes.size > 0 && !postcodes.has(pc);
       let nameFlagged = false;
       if (printed && nameKnown) {
@@ -484,8 +485,8 @@ export function evaluateRules(input: RulesInput): Finding[] {
           drafts.push({ ...base, rule: "R-C1", params: { name: printed }, ident: { name: normalizeCompanyName(printed) } });
         }
       }
-      if (!nameFlagged && pcForeign && x.addressee_address) {
-        drafts.push({ ...base, rule: "R-C2", params: { address: x.addressee_address }, ident: { pc } });
+      if (!nameFlagged && pcForeign && addressee.address) {
+        drafts.push({ ...base, rule: "R-C2", params: { address: addressee.address }, ident: { pc } });
       }
       if (x.legal_form_text && profile?.legal_form_code) {
         const code = legalFormFromText(x.legal_form_text);

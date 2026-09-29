@@ -158,9 +158,10 @@ export function normalizeRecognition(
     const taxTypes = Array.isArray(r.tax_types)
       ? r.tax_types.filter((x): x is string => typeof x === "string" && ["USt", "LSt", "GewSt", "ESt", "KSt"].includes(x))
       : undefined;
+    const addressee = splitAddressee(str(r.addressee_name, 200), str(r.addressee_address, 300));
     const fields: ExtractedFields = {
-      addressee_name: str(r.addressee_name, 200),
-      addressee_address: str(r.addressee_address, 300),
+      addressee_name: addressee.name,
+      addressee_address: addressee.address,
       insurer_name: str(r.insurer_name, 200),
       person_name: str(r.person_name, 200),
       employee_count: int(r.employee_count, 0, 100000),
@@ -297,6 +298,25 @@ export function recognitionBucket(
   if (type.validity_source === "explicit_until" && !doc.validUntil) return "check";
   if (type.validity_source === "issue_date" && !doc.issuedOn) return "check";
   return "ok";
+}
+
+// ── Адресат ──────────────────────────────────────────────────────────────────
+
+/**
+ * Имя и адрес адресата порознь. ИИ иногда кладёт в имя всю строку шапки —
+ * «BRO LOGISTIK GmbH, Am Mostpfuhl 9, 12529 Schönefeld» (прогон BRO, 29.09), и
+ * сравнение с именем по реестру давало ложное «имя отличается». Строка с
+ * индексом и запятой режется по первой запятой; адрес берётся из хвоста, только
+ * если своего поля адреса нет.
+ */
+export function splitAddressee(name: string | undefined, address: string | undefined): { name?: string; address?: string } {
+  if (!name || !/\b\d{5}\b/.test(name)) return { name, address };
+  const i = name.indexOf(",");
+  if (i <= 0) return { name, address };
+  const head = name.slice(0, i).trim();
+  const tail = name.slice(i + 1).trim();
+  if (!head || /\b\d{5}\b/.test(head)) return { name, address };
+  return { name: head, address: address || tail || undefined };
 }
 
 // ── Кассы ────────────────────────────────────────────────────────────────────

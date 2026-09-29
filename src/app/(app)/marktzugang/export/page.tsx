@@ -12,7 +12,7 @@ import {
   MaTurnoverForm,
 } from "@/components/marktzugang/export-actions";
 import { maPageContext } from "@/lib/marktzugang/page-context";
-import { EK_CATEGORIES, EK_LABEL_DE, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
+import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
 import { entryTitle, listEntries, loadExportContext, type ExportContext } from "@/lib/marktzugang/export-server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -288,15 +288,16 @@ function PackageHead({ locale, title, entries, applies }: { locale: Locale; titl
 
 function EntryList({ locale, ctx, list, entries }: { locale: Locale; ctx: ExportContext; list: string; entries: PackageEntry[] }) {
   if (entries.length === 0) return <p className="text-sm text-muted-foreground">{t(locale, "maListEmpty")}</p>;
+  const nums = entryNumbers(entries);
   return (
     <details className="rounded-xl border border-border p-3">
       <summary className="cursor-pointer text-sm font-medium">{t(locale, "maExportFilesTitle")}</summary>
       <ul className="mt-2 divide-y divide-border">
         {entries.map((e, i) => (
-          <li key={`${e.position}-${e.instanceKey ?? i}`} className="flex items-center justify-between gap-2 py-2">
+          <li key={`${nums[i]}-${e.instanceKey ?? i}`} className="flex items-center justify-between gap-2 py-2">
             <div className="min-w-0">
               <p className="text-sm">
-                {e.position}. {entryTitle(ctx, e)}
+                {nums[i]}. {entryTitle(ctx, e)}
               </p>
               <p className="text-xs text-muted-foreground">
                 {t(locale, STATUS_KEY[e.status])}

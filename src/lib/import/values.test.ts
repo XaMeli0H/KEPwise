@@ -126,6 +126,14 @@ describe("looksWrong", () => {
     expect(looksWrong("vin", "WF0XXXTTGXKR12345")).toBe(false);
   });
 
+  it("Personengruppenschlüssel: known codes pass, a mistyped one is highlighted (Marktzugang E2, 29.09)", () => {
+    expect(looksWrong("personengruppe", "109")).toBe(false);
+    expect(looksWrong("personengruppe", "101")).toBe(false);
+    expect(looksWrong("personengruppe", "000")).toBe(false);
+    expect(looksWrong("personengruppe", "Minijob")).toBe(true);
+    expect(looksWrong("personengruppe", "10 9")).toBe(false);
+  });
+
   it("spots a misspelled make but never guesses for the client", () => {
     // Само не переписываем: рядом с замечанием есть поле — решает человек.
     expect(looksWrong("make", "Mersedes")).toBe(true);
