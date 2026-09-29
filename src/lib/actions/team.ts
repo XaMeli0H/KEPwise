@@ -12,6 +12,7 @@ import {
   isOwner,
   canEditModule,
   assertCanWrite,
+  assertNotDemo,
   SubscriptionReadOnlyError,
 } from "@/lib/auth/session";
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
@@ -63,6 +64,11 @@ async function requireAdmin() {
   ) {
     throw new ActionError("Forbidden");
   }
+  // Публичное демо (212): приглашения, права, почта входа, 2FA и удаление
+  // аккаунтов закрыты для всех в демо-компании — письма ушли бы на чужие
+  // адреса, а отключённый посетитель запер бы демо для всех. Все экспортные
+  // действия файла проходят через эту функцию.
+  assertNotDemo(session);
   // ВТОРОЙ ФАКТОР ЗДЕСЬ БОЛЬШЕ НЕ ТРЕБУЕТСЯ (решение владельца 20.09). Раньше
   // управление командой было закрыто до ввода кода — и экраном, и здесь, чтобы
   // прямой вызов не обошёл экран. Теперь второй фактор — дело добровольное:
@@ -87,6 +93,7 @@ async function requireAdminOrRefusal(): Promise<SessionContext | { refused: stri
     return await requireAdmin();
   } catch (e) {
     if (e instanceof SubscriptionReadOnlyError) return { refused: "subscription_read_only" };
+    if (e instanceof ActionError && e.digest === "errDemoRestricted") return { refused: e.digest };
     throw e;
   }
 }

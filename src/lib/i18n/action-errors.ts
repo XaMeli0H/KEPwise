@@ -67,6 +67,10 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errUploadFailed",
   // История водителей не записалась (syncVehicleAssignment): закрытие или вставка отказали.
   "errVehicleHistory",
+  // Публичное демо (212): опасное закрыто, демо ещё не собрано, пересборка из кабинета упала.
+  "errDemoRestricted",
+  "errDemoNotReady",
+  "errDemoResetFailed",
   "error",
 ]);
 

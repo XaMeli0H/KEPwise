@@ -23,6 +23,8 @@ import { ReportsSection } from "@/components/platform/reports-section";
 import { BriefingTemplatesSection } from "@/components/platform/briefing-templates-section";
 import { CouponsSection } from "@/components/platform/coupons-section";
 import { TwoFaResetSection } from "@/components/platform/two-fa-reset-section";
+import { DemoSection } from "@/components/platform/demo-section";
+import { readDemoStatus } from "@/lib/demo/login-server";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { markFeedbackHandled, listBriefingTemplates } from "@/lib/actions/platform";
 import { getSecretStatuses, getOrgSecretMasks } from "@/lib/platform/secrets";
@@ -78,6 +80,10 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
 };
 import type { Organization, FeedbackMessage, Subscription, Coupon, SubscriptionCharge, MaCompanyProfile } from "@/types/database";
 
+// «Demo jetzt neu aufbauen» (212) — server action этой страницы: сборка демо-компании
+// занимает десятки секунд, дефолтного лимита функции не хватило бы.
+export const maxDuration = 300;
+
 export default async function PlatformPage() {
   const session = await getSessionContext();
   if (!session) redirect("/login");
@@ -115,7 +121,7 @@ export default async function PlatformPage() {
   // шли ещё восемь ожиданий ступенями, и кабинет платил их сложением.
   const [
     [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }],
-    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates],
+    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus],
   ] = await Promise.all([Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
@@ -189,6 +195,8 @@ export default async function PlatformPage() {
     // Реестр общих материалов инструктажей (166). Ошибку не роняем на всю
     // страницу: кабинет нужен и без библиотеки (например, без сервисного ключа).
     listBriefingTemplates().catch(() => []),
+    // Публичное демо (212): собрано ли и когда.
+    readDemoStatus(),
   ])]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
@@ -204,7 +212,10 @@ export default async function PlatformPage() {
   }
   const ownOrgIds = new Set((ownMemberships ?? []).map((m) => m.organization_id as string));
   // Дерево: компания — карточка, её локации — внутри неё (127).
-  const allOrgs = (orgs as Organization[] | null) ?? [];
+  // Публичное демо (212) — не клиент: ни в счётчиках, ни в списке фирм его нет,
+  // у него своя секция ниже (статус и «пересобрать сейчас»).
+  const demoOrgIds = new Set(((orgs as Organization[] | null) ?? []).filter((o) => o.is_demo).map((o) => o.id));
+  const allOrgs = ((orgs as Organization[] | null) ?? []).filter((o) => !o.is_demo);
   const heads = allOrgs.filter((o) => !o.parent_id);
   const depotsOf = new Map<string, Organization[]>();
   for (const o of allOrgs) {
@@ -291,10 +302,10 @@ export default async function PlatformPage() {
 
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         {[
-          { n: ((orgs as Organization[] | null) ?? []).length, k: "platformOrgsCount" },
-          { n: (mrows ?? []).length, k: "platformAccountsCount" },
+          { n: allOrgs.length, k: "platformOrgsCount" },
+          { n: (mrows ?? []).filter((m) => !demoOrgIds.has(m.organization_id)).length, k: "platformAccountsCount" },
           {
-            n: (aiRows ?? []).reduce(
+            n: (aiRows ?? []).filter((r) => !demoOrgIds.has(r.organization_id as string)).reduce(
               (s, r) => s + Number(r.input_tokens ?? 0) + Number(r.output_tokens ?? 0),
               0,
             ),
@@ -322,6 +333,8 @@ export default async function PlatformPage() {
       <ReportsSection reports={reports ?? []} />
 
       <BriefingTemplatesSection templates={briefingTemplates} />
+
+      <DemoSection ready={Boolean(demoStatus.orgId)} resetAt={demoStatus.resetAt} timezone="Europe/Berlin" />
 
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>

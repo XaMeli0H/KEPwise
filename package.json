@@ -28,7 +28,8 @@
     "qa:load": "node scripts/qa-load.mjs",
     "qa:rls-counts": "node scripts/qa-rls-counts.mjs",
     "prepare": "git config core.hooksPath .githooks",
-    "qa:cloud": "node scripts/qa-cloud.mjs"
+    "qa:cloud": "node scripts/qa-cloud.mjs",
+    "qa:demo": "tsx scripts/qa-demo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.105.0",

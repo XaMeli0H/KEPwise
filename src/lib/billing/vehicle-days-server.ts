@@ -30,7 +30,7 @@ export async function sweepVehicleDays(now: Date = new Date()): Promise<VehicleD
 
   const { data: orgs, error: orgErr } = await admin
     .from("organizations")
-    .select("id, parent_id, timezone");
+    .select("id, parent_id, timezone, is_demo");
   if (orgErr) throw new Error(orgErr.message);
 
   type Row = VehicleInterval & { organization_id: string };
@@ -64,7 +64,8 @@ export async function sweepVehicleDays(now: Date = new Date()): Promise<VehicleD
 
   // Счёт один на фирму: локации своей подписки не имеют (127/128), поэтому
   // строка пишется на головную организацию и суммирует всё дерево.
-  const heads = (orgs ?? []).filter((o) => !o.parent_id);
+  // Публичное демо (212) — не клиент: замер парка ему не пишем (счёта нет).
+  const heads = (orgs ?? []).filter((o) => !o.parent_id && !o.is_demo);
   const headOf = new Map((orgs ?? []).map((o) => [o.id as string, (o.parent_id as string | null) ?? (o.id as string)]));
   const byCompany = new Map<string, VehicleInterval[]>();
   for (const r of [...live, ...justArchived]) {

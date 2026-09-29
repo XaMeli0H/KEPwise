@@ -43,7 +43,8 @@ describe("выход из аккаунта снимает push этого уст
     const src = readFileSync("src/lib/actions/auth.ts", "utf8");
     const body = src.slice(src.indexOf("export async function signOut"));
     const del = body.indexOf('from("push_subscriptions").delete()');
-    const out = body.indexOf("supabase.auth.signOut()");
+    // Аргумент — scope для посетителя демо (212): важен только порядок.
+    const out = body.indexOf("supabase.auth.signOut(");
     expect(body).toContain("PUSH_DEVICE_COOKIE");
     expect(del).toBeGreaterThan(-1);
     expect(del).toBeLessThan(out);

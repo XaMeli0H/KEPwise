@@ -73,10 +73,12 @@ export async function runMaReminders(now: Date = new Date()): Promise<ReminderRu
   if (profiles.error || docOrgs.error) throw new Error(profiles.error?.message ?? docOrgs.error?.message);
   const ids = [...new Set([...profiles.data, ...docOrgs.data].map((r) => r.organization_id))];
   if (ids.length === 0) return stats;
-  const { data: orgs, error: orgErr } = await admin.from("organizations").select("id, name, timezone, parent_id").in("id", ids);
+  const { data: orgs, error: orgErr } = await admin.from("organizations").select("id, name, timezone, parent_id, is_demo").in("id", ids);
   if (orgErr) throw new Error(orgErr.message);
 
-  for (const org of (orgs ?? []).filter((o) => o.parent_id === null)) {
+  // Публичное демо (212) пропускаем: письма ушли бы на адреса .invalid (отказы
+  // Resend портят репутацию домена), а ночной сброс всё равно всё пересоздаст.
+  for (const org of (orgs ?? []).filter((o) => o.parent_id === null && !o.is_demo)) {
     stats.companies++;
     try {
       await runCompany(org as { id: string; name: string; timezone: string | null }, now, stats);

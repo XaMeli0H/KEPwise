@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { canWrite, getSessionContext } from "@/lib/auth/session";
+import { canWrite, getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -149,7 +149,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       noAccountCount={"count" in noAccountRes ? (noAccountRes.count ?? null) : null}
       isSupport={Boolean(isSupport)}
       muted={Boolean((readRes.data as { muted?: boolean } | null)?.muted)}
-      pushKey={pushPublicKey()}
+      pushKey={isDemoSession(session) ? null : pushPublicKey()}
     />
   );
 }

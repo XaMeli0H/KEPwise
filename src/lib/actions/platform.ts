@@ -188,6 +188,7 @@ async function notifySupportRequest(orgId: string, orgName: string, reason: stri
   } catch {
     return;
   }
+  if (await isDemoOrg(admin, orgId)) return;
   const { data: owner } = await admin
     .from("organization_members")
     .select("user_id")
@@ -716,6 +717,16 @@ async function headOrgId(admin: ReturnType<typeof createAdminClient>, orgId: str
   return (data?.parent_id as string | null) ?? orgId;
 }
 
+/**
+ * Публичное демо (212): у демо-компании владелец — заглушка на .invalid, писем
+ * ей не шлём и почту входа не меняем (ночной сброс всё равно её пересоздаст).
+ * Сбой чтения — «не демо»: живой фирме письмо важнее.
+ */
+async function isDemoOrg(admin: ReturnType<typeof createAdminClient>, orgId: string): Promise<boolean> {
+  const { data } = await admin.from("organizations").select("is_demo").eq("id", orgId).maybeSingle();
+  return Boolean(data?.is_demo);
+}
+
 export async function setOwnerEmail(
   orgId: string,
   email: string,
@@ -728,6 +739,7 @@ export async function setOwnerEmail(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  if (await isDemoOrg(admin, orgId)) return { ok: false, error: "errDemoRestricted" };
   const { data: owner } = await admin
     .from("organization_members")
     .select("user_id")
@@ -762,6 +774,7 @@ export async function resendOwnerInvite(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
+  if (await isDemoOrg(admin, orgId)) return { ok: false, error: "errDemoRestricted" };
   const { data: owner } = await admin
     .from("organization_members")
     .select("user_id")

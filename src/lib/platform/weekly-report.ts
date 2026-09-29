@@ -338,14 +338,17 @@ export async function generateWeeklyReport(period?: {
 
   const { data: orgs, error } = await admin
     .from("organizations")
-    .select("id, name, parent_id")
+    .select("id, name, parent_id, is_demo")
     .order("name");
   if (error) throw new Error(`organizations read failed: ${error.message}`);
 
   // Отчёт идёт по КОМПАНИЯМ, а не по организациям: локация (127) — это тоже
   // строка в organizations, и до 14.09 депо попадало в отчёт отдельной фирмой
   // со своим парком. Теперь локации — строка внутри своей компании.
-  const all = (orgs ?? []) as { id: string; name: string; parent_id: string | null }[];
+  // Публичное демо (212) — не клиент: в отчёт владельцу не попадает.
+  const all = ((orgs ?? []) as { id: string; name: string; parent_id: string | null; is_demo?: boolean }[]).filter(
+    (o) => !o.is_demo,
+  );
   const companies: Company[] = all
     .filter((o) => !o.parent_id)
     .map((head) => {

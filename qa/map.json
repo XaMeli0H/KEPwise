@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T20:34:57.276Z",
+  "generatedAt": "2026-09-29T22:42:54.385Z",
   "routes": [
     {
       "route": "/cards",
@@ -1528,7 +1528,7 @@
         "profiles"
       ],
       "ops": [],
-      "guard": null,
+      "guard": "делегирует:demoAccountLocked",
       "helper": false
     },
     {
@@ -1536,7 +1536,7 @@
       "file": "auth.ts",
       "tables": [],
       "ops": [],
-      "guard": null,
+      "guard": "делегирует:demoAccountLocked",
       "helper": false
     },
     {
@@ -2262,6 +2262,22 @@
       "helper": false
     },
     {
+      "name": "demoRestart",
+      "file": "demo-auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
+      "name": "demoSignIn",
+      "file": "demo-auth.ts",
+      "tables": [],
+      "ops": [],
+      "guard": null,
+      "helper": false
+    },
+    {
       "name": "detachSickNote",
       "file": "personnel.ts",
       "tables": [
@@ -2941,6 +2957,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "rebuildDemoNow",
+      "file": "demo-platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3874,7 +3898,7 @@
       "file": "auth.ts",
       "tables": [],
       "ops": [],
-      "guard": null,
+      "guard": "делегирует:demoAccountLocked",
       "helper": false
     },
     {
@@ -6093,6 +6117,34 @@
       "tested": true
     },
     {
+      "file": "src/lib/demo/constants.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/guard.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/demo/login-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/reset-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/reset.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/seed.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/storage-cleanup.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/email/send.ts",
       "tested": false
     },
@@ -7580,16 +7632,15 @@
   "gaps": {
     "actionsGuardUnclear": [
       "organization.ts:approveSupportRequest",
-      "auth.ts:changeOwnEmail",
-      "auth.ts:changeOwnPassword",
       "auth.ts:completeLoginConsent",
+      "demo-auth.ts:demoRestart",
+      "demo-auth.ts:demoSignIn",
       "auth.ts:establishInviteSession",
       "auth.ts:linkSessionStatus",
       "depots.ts:moveEmployeeToLocation",
       "depots.ts:moveVehicleToLocation",
       "organization.ts:rejectSupportRequest",
       "auth.ts:requestPasswordReset",
-      "auth.ts:setInitialPassword",
       "auth.ts:signIn",
       "auth.ts:signOut"
     ],
@@ -7631,6 +7682,12 @@
       "src/lib/complaints/labels.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
+      "src/lib/demo/constants.ts",
+      "src/lib/demo/login-server.ts",
+      "src/lib/demo/reset-server.ts",
+      "src/lib/demo/reset.ts",
+      "src/lib/demo/seed.ts",
+      "src/lib/demo/storage-cleanup.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",

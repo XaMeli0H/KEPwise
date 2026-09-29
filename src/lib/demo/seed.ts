@@ -1,0 +1,1673 @@
+// src/lib/demo/seed.ts — наполнение публичного демо «KEPwise Demo» (212, заказ владельца 29.09).
+//
+// Зачем: посетитель входит кнопкой «Демо» на /login и видит живую фирму — год истории
+// назад и планы вперёд, какой бы ни был день. Каждую ночь ночной сброс строит новую
+// компанию рядом и засевает её этой функцией (reset.ts), поэтому все даты считаются от
+// `now` в поясе Europe/Berlin: через месяц витрина выглядит так же, как сегодня.
+//
+// Решения владельца, которые держит этот файл:
+//   * НИЧЕГО красного и просроченного: ни обходов, ни TÜV, ни карт, ни полисов, ни
+//     справок Marktzugang, ни инструктажей, ни больничных без скана. Пугающая лента
+//     на демо читается как «программа ругается», а не как «программа помогает»;
+//   * два-три ЖЁЛТЫХ «скоро» — показать, что напоминания есть: огнетушитель одной
+//     машины (~20 дней), незакрытый приём стажёра, одна открытая задача по машине;
+//   * без фото сотрудников (цветные инициалы), без подключённой телематики и без
+//     секретов организации — ночью сервер не ходит от имени демо к провайдерам;
+//   * посетитель — не владелец: все модули на запись, кроме «Команды» и KEPgeo; он
+//     же ответственный за каждую область, чтобы напоминания приходили именно ему.
+//
+// Работает внутри функции Vercel: без fs/dotenv/process.exit, клиент приходит
+// параметром. Однородные строки — пачками (PostgREST в пакетной вставке подставляет
+// NULL вместо умолчания там, где ключа нет, — AGENTS.md), разнородные — раздельно.
+// Проверка результата — `npm run qa:demo` (тот же движок напоминаний, что у приложения).
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { WHATS_NEW_VERSION } from "@/lib/whats-new";
+import { defaultWeek, weekday } from "@/lib/tourenplanung/week";
+import { todayIn } from "@/lib/i18n/datetime";
+import { addDaysIso, addMonthsClamped, daysBetween } from "@/lib/marktzugang/dates";
+import { germanTitle, variantForJobRole } from "@/lib/briefings/template-library";
+import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
+import type { BriefingCategory, JobRole } from "@/types/database";
+
+export const DEMO_TIMEZONE = "Europe/Berlin";
+
+export interface SeedDemoOptions {
+  companyId: string;
+  depotId: string;
+  visitorUserId: string;
+  ownerUserId: string;
+  now: Date;
+}
+
+/** Что засеяно — для отчёта qa:demo и журнала крона. */
+export interface SeedDemoSummary {
+  yellowPlanned: string[];
+  /** Дни тура без водителя и без замены (все FLEX заняты) — должно быть 0. */
+  openTourDays: number;
+}
+
+/** Права посетителя: всё на запись, кроме «Команды» (приглашения, роли) и живой карты KEPgeo. */
+export function demoVisitorAccess(): Record<string, string> {
+  const access: Record<string, string> = {};
+  for (const key of MODULE_KEYS) {
+    if (key === "team" || key === "kepgeo") continue;
+    access[key] = "edit";
+  }
+  // «ai» не ставим: отсутствие ключа = ИИ разрешён (инвертированная семантика).
+  access.ai_usage = "view";
+  return access;
+}
+
+type Admin = SupabaseClient;
+type Row = Record<string, unknown>;
+
+class SeedError extends Error {}
+
+async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>, what: string): Promise<T> {
+  const { data, error } = await p;
+  if (error) throw new SeedError(`${what}: ${error.message}`);
+  return data;
+}
+
+async function insert(admin: Admin, table: string, rows: Row[], what = table): Promise<void> {
+  if (!rows.length) return;
+  // Пачки по 500: запрос остаётся небольшим и на удалённой базе.
+  for (let i = 0; i < rows.length; i += 500) {
+    await must(admin.from(table).insert(rows.slice(i, i + 500)), `${what} insert`);
+  }
+}
+
+/** Параллельно, но не больше `limit` запросов разом. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item);
+    }
+  });
+  await Promise.all(workers);
+}
+
+// ── Люди, машины, туры ───────────────────────────────────────────────────────
+
+// 15 водителей: румынские / турецкие / польские / русские имена — как в реальном
+// составе KEP-субподрядчика. Первые 12 — Stammfahrer туров T1…T12, последние трое — FLEX.
+const DRIVERS = [
+  "Mihai Ionescu",
+  "Andrei Popa",
+  "Vasile Munteanu",
+  "Emre Yılmaz",
+  "Mehmet Kaya",
+  "Burak Demir",
+  "Piotr Kowalski",
+  "Marek Nowak",
+  "Tomasz Wiśniewski",
+  "Dmitri Sokolov",
+  "Sergej Volkov",
+  "Alexej Orlov",
+  "Ionuț Stan",
+  "Kamil Zieliński",
+  "Lucian Marin",
+];
+const STAMM_COUNT = 12;
+const INTERN_NAME = "Nicolae Radu";
+const OFFICE: Array<{ name: string; role: JobRole }> = [
+  { name: "Katharina Beck", role: "dispatcher" },
+  { name: "Stefan Richter", role: "mechanic" },
+  { name: "Olena Kravets", role: "accountant" },
+];
+// Четвёртый на площадке — FLEX: закрывает отпуска своих, иначе доска Potsdam краснела бы.
+const DEPOT_DRIVERS = ["Adrian Toma", "Lukas Fischer", "Yusuf Aydın", "Jan Becker"];
+// Три кассы на весь штат: на каждую в Marktzugang лежит свежая Unbedenklichkeitsbescheinigung.
+const KASSEN = ["AOK Nordost", "TK", "Barmer"];
+const LICENCE = ["RO", "RO", "RO", "TR", "TR", "TR", "PL", "PL", "PL", "DE", "DE", "DE", "RO", "PL", "RO", "RO", "DE", "DE", "UA"];
+
+// kmLeft > 2000 у всех: ТО «скоро» (≤ 2000 км) на демо не показываем — жёлтое уже есть.
+const VANS: Array<{
+  make: string;
+  model: string;
+  year: number;
+  fuel: "diesel" | "electric";
+  kmLeft: number;
+  tuvInDays: number;
+  status: "active" | "at_base" | "in_maintenance";
+  ownership: "own" | "leasing";
+}> = [
+  { make: "Mercedes-Benz", model: "Sprinter", year: 2022, fuel: "diesel", kmLeft: 9800, tuvInDays: 420, status: "active", ownership: "leasing" },
+  { make: "Ford", model: "Transit", year: 2021, fuel: "diesel", kmLeft: 3900, tuvInDays: 300, status: "active", ownership: "own" },
+  { make: "Volkswagen", model: "Crafter", year: 2019, fuel: "diesel", kmLeft: 6200, tuvInDays: 240, status: "active", ownership: "own" },
+  { make: "Fiat", model: "Ducato", year: 2023, fuel: "diesel", kmLeft: 12400, tuvInDays: 540, status: "in_maintenance", ownership: "leasing" },
+  { make: "Renault", model: "Master", year: 2020, fuel: "diesel", kmLeft: 2900, tuvInDays: 95, status: "active", ownership: "own" },
+  { make: "Mercedes-Benz", model: "eSprinter", year: 2024, fuel: "electric", kmLeft: 7600, tuvInDays: 610, status: "active", ownership: "leasing" },
+  { make: "Ford", model: "Transit", year: 2022, fuel: "diesel", kmLeft: 5400, tuvInDays: 380, status: "active", ownership: "leasing" },
+  { make: "Volkswagen", model: "Crafter", year: 2021, fuel: "diesel", kmLeft: 4100, tuvInDays: 260, status: "active", ownership: "own" },
+  { make: "Opel", model: "Movano", year: 2023, fuel: "diesel", kmLeft: 8700, tuvInDays: 470, status: "active", ownership: "leasing" },
+  { make: "Peugeot", model: "Boxer", year: 2022, fuel: "diesel", kmLeft: 3300, tuvInDays: 350, status: "active", ownership: "own" },
+  { make: "Citroën", model: "Jumper", year: 2021, fuel: "diesel", kmLeft: 5600, tuvInDays: 190, status: "active", ownership: "own" },
+  { make: "Mercedes-Benz", model: "eSprinter", year: 2025, fuel: "electric", kmLeft: 13900, tuvInDays: 690, status: "at_base", ownership: "leasing" },
+];
+const DEPOT_VANS = [
+  { make: "Ford", model: "Transit", year: 2021, kmLeft: 6100, tuvInDays: 330 },
+  { make: "Mercedes-Benz", model: "Sprinter", year: 2022, kmLeft: 8400, tuvInDays: 450 },
+  { make: "Fiat", model: "Ducato", year: 2023, kmLeft: 11000, tuvInDays: 580 },
+];
+
+// ── Подписи ──────────────────────────────────────────────────────────────────
+
+const WAVES = [
+  "M 20 110 C 60 30, 95 150, 140 80 S 220 40, 260 95 S 340 130, 385 70",
+  "M 20 90 C 70 140, 110 30, 160 100 S 240 140, 290 60 S 360 100, 388 88",
+  "M 18 100 C 50 60, 120 60, 150 105 S 230 150, 280 75 S 350 45, 386 105",
+  "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72",
+];
+
+const pngCache = new Map<number, Promise<Buffer>>();
+function signaturePng(wave: number): Promise<Buffer> {
+  const i = wave % WAVES.length;
+  let p = pngCache.get(i);
+  if (!p) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVES[i]}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
+    p = sharp(Buffer.from(svg)).png().toBuffer();
+    pngCache.set(i, p);
+  }
+  return p;
+}
+
+async function uploadSignatures(admin: Admin, files: Array<{ path: string; wave: number }>): Promise<void> {
+  await pool(files, 8, async (f) => {
+    const { error } = await admin.storage
+      .from("signatures")
+      .upload(f.path, await signaturePng(f.wave), { contentType: "image/png", upsert: true });
+    if (error) throw new SeedError(`signature upload ${f.path}: ${error.message}`);
+  });
+}
+
+// ── Главная функция ──────────────────────────────────────────────────────────
+
+export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Promise<SeedDemoSummary> {
+  const { companyId, depotId, visitorUserId, ownerUserId, now } = opts;
+  const today = todayIn(DEMO_TIMEZONE, now);
+  const D = (n: number) => addDaysIso(today, n);
+  const year = Number(today.slice(0, 4));
+  /** Момент дня `n` (UTC-час 6–15 — в Берлине тот же календарный день). */
+  const T = (n: number, hourUtc = 8) => `${D(n)}T${String(hourUtc).padStart(2, "0")}:00:00Z`;
+  const nowIso = now.toISOString();
+  /** Момент «x часов назад» — для записей сегодняшнего дня, которые уже случились. */
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const yellowPlanned: string[] = [];
+
+  // ── Организации: реквизиты, площадки, AVV ──
+  await must(
+    admin
+      .from("organizations")
+      .update({
+        location_name: "Berlin-Spandau",
+        carrier: "GLS",
+        vehicle_limit: 30,
+        vacation_week: "mon_fri",
+        federal_state: "BE",
+        gemeinde: "Berlin",
+        site_street: "Gewerbestraße 8",
+        site_postal_code: "13597",
+        site_city: "Berlin",
+        avv_accepted_at: nowIso,
+        avv_accepted_by: ownerUserId,
+      })
+      .eq("id", companyId),
+    "company settings",
+  );
+  await must(
+    admin
+      .from("organizations")
+      .update({
+        carrier: "GLS",
+        vehicle_limit: 10,
+        vacation_week: "mon_fri",
+        federal_state: "BB",
+        gemeinde: "Potsdam",
+        site_street: "Am Havelufer 3",
+        site_postal_code: "14469",
+        site_city: "Potsdam",
+        avv_accepted_at: nowIso,
+        avv_accepted_by: ownerUserId,
+      })
+      .eq("id", depotId),
+    "depot settings",
+  );
+
+  // ── Профили и участники ──
+  await must(
+    admin.from("profiles").upsert([
+      { id: visitorUserId, full_name: "Demo Besucher", locale: "de", whats_new_seen: WHATS_NEW_VERSION },
+      { id: ownerUserId, full_name: "Max Mustermann", locale: "de", whats_new_seen: WHATS_NEW_VERSION },
+    ]),
+    "profiles",
+  );
+  const visitorMember = { company: randomUUID(), depot: randomUUID() };
+  const access = demoVisitorAccess();
+  const memberRows: Row[] = [];
+  for (const [orgId, visitorMemberId] of [
+    [companyId, visitorMember.company],
+    [depotId, visitorMember.depot],
+  ] as const) {
+    memberRows.push(
+      { id: randomUUID(), organization_id: orgId, user_id: ownerUserId, is_owner: true, module_access: {}, is_active: true },
+      { id: visitorMemberId, organization_id: orgId, user_id: visitorUserId, is_owner: false, module_access: access, is_active: true },
+    );
+  }
+  await insert(admin, "organization_members", memberRows, "members");
+  // Посетитель отвечает за каждую область: напоминания уходят ему, а не заглушке-владельцу.
+  await insert(
+    admin,
+    "org_responsibilities",
+    [companyId, depotId].flatMap((orgId) =>
+      RESPONSIBILITY_CATEGORIES.map((category) => ({
+        organization_id: orgId,
+        category,
+        member_id: orgId === companyId ? visitorMember.company : visitorMember.depot,
+      })),
+    ),
+    "responsibilities",
+  );
+
+  // ── Сотрудники ──
+  const onboardingKeys = async (orgId: string) =>
+    (
+      (await must(
+        admin
+          .from("onboarding_items")
+          .select("key, sort_order")
+          .eq("organization_id", orgId)
+          .eq("is_active", true)
+          .order("sort_order")
+          .limit(200),
+        "onboarding items",
+      )) as { key: string }[]
+    ).map((r) => r.key);
+  const [companyKeys, depotKeys] = await Promise.all([onboardingKeys(companyId), onboardingKeys(depotId)]);
+  const marks = (keys: string[], startBack: number) =>
+    Object.fromEntries(keys.map((k, i) => [k, { at: T(-startBack + Math.min(i, startBack - 1), 9), by: ownerUserId }]));
+
+  // Годовщина работы «сегодня» включила бы праздничную плашку над каждым экраном.
+  const safeBack = (n: number) => {
+    let x = n;
+    while (x % 365 <= 3 || x % 365 >= 361) x += 5;
+    return x;
+  };
+  // Дни рождения — не ближе трёх недель: окно напоминания 7 дней и плашка «сегодня».
+  const BDAY_OFFSETS = [23, 41, 58, 77, 95, 113, 131, 149, 167, 185, 203, 221, 239, 257, 275, 293, 311, 329, 347, 36, 64, 90];
+  const birthDate = (i: number) => {
+    const md = D(BDAY_OFFSETS[i % BDAY_OFFSETS.length]).slice(5);
+    return `${year - (27 + ((i * 7) % 22))}-${md === "02-29" ? "02-28" : md}`;
+  };
+  const taxId = (i: number) => String(23_456_789_012 + i * 1_111).slice(0, 11);
+  const svNumber = (i: number, birth: string, name: string) =>
+    `${String(12 + (i % 8)).padStart(2, "0")}${birth.slice(8, 10)}${birth.slice(5, 7)}${birth.slice(2, 4)}${name.slice(-1).toUpperCase().replace(/[^A-Z]/, "M")}${String(100 + i).slice(0, 3)}`;
+  const ibanDe = (blz: string, konto: string) => {
+    const body = `${blz}${konto}131400`;
+    let rem = 0;
+    for (const ch of body) rem = (rem * 10 + Number(ch)) % 97;
+    return `DE${String(98 - rem).padStart(2, "0")}${blz}${konto}`;
+  };
+
+  type Person = { id: string; org: string; code: string; name: string; role: JobRole; since: string | null; flex: boolean };
+  const people: Person[] = [];
+  const employeeRow = (p: Person, i: number, over: Row) => {
+    const birth = birthDate(i);
+    return {
+      id: p.id,
+      organization_id: p.org,
+      full_name: p.name,
+      employee_code: p.code,
+      job_role: p.role,
+      employment_type: "full_time",
+      employed_since: p.since,
+      internship_started_on: null as string | null,
+      birth_date: birth,
+      is_flex: p.flex,
+      phone: `+49 170 ${String(2_400_100 + i * 137).slice(0, 7)}`,
+      address: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}, 1${String(2345 + i * 7).slice(0, 4)} Berlin`,
+      tax_id: taxId(i),
+      social_security_number: svNumber(i, birth, p.name),
+      health_insurance: KASSEN[i % KASSEN.length],
+      iban: ibanDe(String(10_010_010 + i * 11), String(2_400_000_000 + i * 137_711)),
+      children_count: i % 3,
+      licence_categories: p.role === "driver" ? (i % 4 === 0 ? ["B", "C1"] : ["B"]) : [],
+      licence_country: LICENCE[i] ?? "DE",
+      vacation_days_per_year: 28,
+      vacation_prorated: true,
+      onboarding: {} as Row,
+      ...over,
+    };
+  };
+
+  DRIVERS.forEach((name, i) =>
+    people.push({
+      id: randomUUID(),
+      org: companyId,
+      code: `F-${String(i + 1).padStart(2, "0")}`,
+      name,
+      role: "driver",
+      since: D(-safeBack(1000 - i * 60)),
+      flex: i >= STAMM_COUNT,
+    }),
+  );
+  const intern: Person = {
+    id: randomUUID(),
+    org: companyId,
+    code: `F-${String(DRIVERS.length + 1).padStart(2, "0")}`,
+    name: INTERN_NAME,
+    role: "driver",
+    since: null,
+    flex: false,
+  };
+  people.push(intern);
+  OFFICE.forEach((o, i) =>
+    people.push({
+      id: randomUUID(),
+      org: companyId,
+      code: `B-${String(i + 1).padStart(2, "0")}`,
+      name: o.name,
+      role: o.role,
+      since: D(-safeBack(1400 - i * 200)),
+      flex: false,
+    }),
+  );
+  DEPOT_DRIVERS.forEach((name, i) =>
+    people.push({
+      id: randomUUID(),
+      org: depotId,
+      code: `P-${String(i + 1).padStart(2, "0")}`,
+      name,
+      role: "driver",
+      since: D(-safeBack(600 - i * 90)),
+      flex: i === 3,
+    }),
+  );
+  const INTERN_DAYS = 12;
+  await insert(
+    admin,
+    "employees",
+    people.map((p, i) =>
+      employeeRow(p, i, {
+        // Стажёр в процессе приёма: практика идёт, договора нет, чек-лист закрыт наполовину —
+        // это и есть второе жёлтое «скоро» ленты.
+        internship_started_on: p === intern ? D(-INTERN_DAYS) : null,
+        onboarding:
+          p === intern
+            ? marks(companyKeys.slice(0, 5), INTERN_DAYS)
+            : marks(p.org === companyId ? companyKeys : depotKeys, 20),
+      }),
+    ),
+    "employees",
+  );
+  if (companyKeys.length > 5) yellowPlanned.push(`onboarding: ${INTERN_NAME}`);
+  const byCode = new Map(people.map((p) => [p.code, p]));
+  const emp = (code: string) => byCode.get(code) as Person;
+  const companyDrivers = people.filter((p) => p.org === companyId && p.role === "driver" && p !== intern);
+  const companyStaff = people.filter((p) => p.org === companyId);
+  const depotStaff = people.filter((p) => p.org === depotId);
+
+  // Кадровая папка: договор и Führerschein со сроками далеко впереди.
+  await insert(
+    admin,
+    "employee_documents",
+    people.flatMap((p, i) => {
+      const doc = (over: Row) => ({
+        organization_id: p.org,
+        employee_id: p.id,
+        doc_type: "contract",
+        provider: "",
+        number: "",
+        issued_on: null as string | null,
+        expires_on: null as string | null,
+        ...over,
+      });
+      const out: Row[] = [];
+      if (p !== intern) out.push(doc({ number: `AV-${2400 + i}`, issued_on: p.since }));
+      if (p.role === "driver") {
+        out.push(
+          doc({
+            doc_type: "drivers_license",
+            provider: "Fahrerlaubnisbehörde Berlin",
+            number: `B${String(940_112 + i * 37)}`,
+            issued_on: D(-(1500 - i * 40)),
+            expires_on: D(400 + i * 90),
+          }),
+        );
+      }
+      return out;
+    }),
+    "employee documents",
+  );
+
+  // ── Туры ──
+  type Tour = { id: string; org: string; number: string; driver: Person | null };
+  const tours: Tour[] = [
+    ...Array.from({ length: 12 }, (_, i) => ({
+      id: randomUUID(),
+      org: companyId,
+      number: `T${i + 1}`,
+      driver: emp(`F-${String(i + 1).padStart(2, "0")}`),
+    })),
+    ...DEPOT_VANS.map((_, i) => ({ id: randomUUID(), org: depotId, number: `P${i + 1}`, driver: emp(`P-0${i + 1}`) })),
+  ];
+  const ZONES = ["Berlin Mitte", "Brandenburg Süd", "Berlin Spandau", "Potsdam Nord"];
+  await insert(
+    admin,
+    "tours",
+    tours.map((t, i) => ({
+      id: t.id,
+      organization_id: t.org,
+      tour_number: t.number,
+      zone: t.org === depotId ? "Potsdam" : ZONES[i % 4],
+      assigned_employee_id: t.driver?.id ?? null,
+    })),
+  );
+  const tourOf = new Map(tours.map((t) => [t.number, t]));
+
+  // ── Машины ──
+  type Van = {
+    id: string;
+    org: string;
+    plate: string;
+    make: string;
+    model: string;
+    fuel: "diesel" | "electric";
+    odometer: number;
+    monthlyKm: number;
+    norm: number;
+    driver: Person | null;
+    tour: Tour | null;
+    tuvInDays: number;
+    sinceBack: number;
+  };
+  const vans: Van[] = [];
+  VANS.forEach((v, i) => {
+    const tour = i < VANS.length - 1 ? (tourOf.get(`T${i + 1}`) ?? null) : null;
+    vans.push({
+      id: randomUUID(),
+      org: companyId,
+      plate: `B-DT ${2001 + i}`,
+      make: v.make,
+      model: v.model,
+      fuel: v.fuel,
+      odometer: 40_000 + i * 8_500 + ((i * 377) % 900),
+      monthlyKm: 2_200 + ((i * 137) % 700),
+      norm: v.fuel === "electric" ? 28 + (i % 3) : 9.3 + (i % 4) * 0.5,
+      // Последняя машина — подменная: без водителя и тура, поэтому «свободна» на дашборде.
+      driver: tour?.driver ?? null,
+      tour,
+      tuvInDays: v.tuvInDays,
+      sinceBack: 420 + i * 45,
+    });
+  });
+  DEPOT_VANS.forEach((v, i) => {
+    const tour = tourOf.get(`P${i + 1}`) ?? null;
+    vans.push({
+      id: randomUUID(),
+      org: depotId,
+      plate: `P-DT ${3001 + i}`,
+      make: v.make,
+      model: v.model,
+      fuel: "diesel",
+      odometer: 61_000 + i * 7_400,
+      monthlyKm: 2_000 + i * 180,
+      norm: 9.6 + i * 0.3,
+      driver: tour?.driver ?? null,
+      tour,
+      tuvInDays: v.tuvInDays,
+      sinceBack: 500 + i * 60,
+    });
+  });
+  const kmLeftOf = (van: Van) => {
+    const i = vans.indexOf(van);
+    return van.org === companyId ? VANS[i].kmLeft : DEPOT_VANS[i - VANS.length].kmLeft;
+  };
+  /** Пробег машины на день `n` (отрицательный — прошлое): равномерно ~monthlyKm в месяц. */
+  const odoAt = (van: Van, dayIso: string) =>
+    Math.max(1_000, van.odometer - Math.round((van.monthlyKm / 30) * daysBetween(dayIso, today)));
+  await insert(
+    admin,
+    "vehicles",
+    vans.map((v) => {
+      const i = vans.indexOf(v);
+      const spec = v.org === companyId ? VANS[i] : { ...DEPOT_VANS[i - VANS.length], fuel: "diesel", status: "active", ownership: "own" };
+      return {
+        id: v.id,
+        organization_id: v.org,
+        plate_number: v.plate,
+        vehicle_type: "van",
+        make: v.make,
+        model: v.model,
+        year: spec.year,
+        fuel_type: v.fuel,
+        current_odometer: v.odometer,
+        last_service_odometer: v.odometer - (15_000 - kmLeftOf(v)),
+        service_interval_km: 15_000,
+        status: spec.status,
+        avg_fuel_consumption: v.fuel === "electric" ? null : v.norm,
+        avg_kwh_consumption: v.fuel === "electric" ? v.norm : null,
+        battery_kwh: v.fuel === "electric" ? 113 : null,
+        tank_liters: v.fuel === "electric" ? null : 75,
+        assigned_employee_id: v.driver?.id ?? null,
+        tour_id: v.tour?.id ?? null,
+        gls_tour_number: v.tour?.number ?? null,
+        postal_code: v.org === depotId ? "14469" : `${10115 + i * 111}`,
+        geo_zone: v.org === depotId ? "Potsdam" : i % 2 === 0 ? "Berlin" : "Brandenburg",
+        has_scanner: true,
+        has_fire_extinguisher: true,
+        has_cargo_net: true,
+        has_blaue_mappe: true,
+        has_warning_triangle: true,
+        has_first_aid_kit: true,
+        has_hand_truck: true,
+        has_safety_shoes: true,
+        has_safety_vest: true,
+        gross_weight_kg: 3500,
+        ownership: spec.ownership,
+        in_fleet_since: D(-v.sinceBack),
+      };
+    }),
+  );
+  const van = (plate: string) => vans.find((v) => v.plate === plate) as Van;
+
+  // История закреплений (150): у первой машины — смена водителя.
+  const withDriver = vans.filter((v) => v.driver);
+  const assignRows: Row[] = withDriver.map((v) => ({
+    organization_id: v.org,
+    vehicle_id: v.id,
+    employee_id: (v.driver as Person).id,
+    assigned_at: T(v === withDriver[0] ? -91 : -Math.min(v.sinceBack - 5, 200)),
+    released_at: null as string | null,
+    assigned_by: ownerUserId,
+    comment: "",
+    start_known: true,
+  }));
+  assignRows.push({
+    organization_id: companyId,
+    vehicle_id: withDriver[0].id,
+    employee_id: emp("F-13").id,
+    assigned_at: T(-(withDriver[0].sinceBack - 5)),
+    released_at: T(-92, 15),
+    assigned_by: ownerUserId,
+    comment: "",
+    start_known: true,
+  });
+  await insert(admin, "vehicle_assignments", assignRows, "assignments");
+
+  // Документы машин: TÜV и Zulassung всем (без Zulassung лента краснеет «отсутствует»).
+  await insert(
+    admin,
+    "vehicle_documents",
+    vans.flatMap((v) => [
+      { organization_id: v.org, vehicle_id: v.id, doc_type: "tuv_hu", provider: "TÜV Rheinland", expires_on: D(v.tuvInDays) },
+      { organization_id: v.org, vehicle_id: v.id, doc_type: "registration", provider: "Kfz-Zulassungsstelle", expires_on: null },
+    ]),
+    "vehicle documents",
+  );
+
+  // ── Журнал пробега: точка на конец каждого месяца за 13 месяцев + сегодняшняя ──
+  const monthEnd = (offset: number) => {
+    const first = addMonthsClamped(`${today.slice(0, 7)}-01`, offset + 1);
+    return addDaysIso(first, -1);
+  };
+  const odoRows: Row[] = [];
+  for (const v of vans) {
+    for (let m = -13; m <= -1; m++) {
+      const day = monthEnd(m);
+      if (daysBetween(day, today) > v.sinceBack) continue;
+      odoRows.push({
+        organization_id: v.org,
+        vehicle_id: v.id,
+        odometer: odoAt(v, day),
+        recorded_at: `${day}T15:00:00Z`,
+        recorded_by: ownerUserId,
+        comment: "",
+        source: "monthly_round",
+      });
+    }
+    odoRows.push({
+      organization_id: v.org,
+      vehicle_id: v.id,
+      odometer: v.odometer,
+      recorded_at: ago(3),
+      recorded_by: ownerUserId,
+      comment: "",
+      source: "manual",
+    });
+  }
+  await insert(admin, "vehicle_odometer_entries", odoRows, "odometer");
+
+  // ── Топливо: 12 закрытых месяцев, всё в норме (без «перерасхода» в ленте) ──
+  const fuelRows: Row[] = [];
+  vans.forEach((v, vi) => {
+    for (let m = -12; m <= -1; m++) {
+      const end = monthEnd(m);
+      const prevEnd = monthEnd(m - 1);
+      if (daysBetween(prevEnd, today) > v.sinceBack) continue;
+      const km = odoAt(v, end) - odoAt(v, prevEnd);
+      // 90–98 % нормы: зелёная динамика, у одной машины ровно у верхней границы.
+      const factor = 0.9 + (((vi * 7 + m * 3) % 9) + 9) % 9 * 0.01;
+      fuelRows.push({
+        organization_id: v.org,
+        vehicle_id: v.id,
+        period_month: `${end.slice(0, 7)}-01`,
+        odometer: odoAt(v, end),
+        liters: Math.round(km * v.norm * factor) / 100,
+        recorded_by: ownerUserId,
+        comment: "",
+      });
+    }
+  });
+  await insert(admin, "fuel_entries", fuelRows, "fuel entries");
+
+  // ── Обходы: раз в два месяца год назад; огнетушитель с наклейки ──
+  const lastDayOfMonth = (iso: string) => addDaysIso(addMonthsClamped(`${iso.slice(0, 7)}-01`, 1), -1);
+  // Один огнетушитель — жёлтый (срок через ~20 дней, окно 8–30 дней), остальные — через 6–18 мес.
+  const yellowFx = (() => {
+    const candidates = [lastDayOfMonth(today), lastDayOfMonth(D(31))].map((d) => ({ d, left: daysBetween(today, d) }));
+    const fit = candidates.filter((c) => c.left >= 8 && c.left <= 30).sort((a, b) => Math.abs(a.left - 20) - Math.abs(b.left - 20));
+    return fit[0]?.d ?? null;
+  })();
+  const FX_VAN = "B-DT 2007";
+  if (yellowFx) yellowPlanned.push(`fire extinguisher ${FX_VAN} due ${yellowFx}`);
+  const fullEquipment = {
+    driver_folder: true,
+    cargo_net: true,
+    warning_triangle: true,
+    first_aid_kit: true,
+    hand_truck: true,
+    fire_extinguisher: true,
+    safety_shoes: true,
+    safety_vest: true,
+  };
+  const inspRows: Row[] = [];
+  vans.forEach((v, i) => {
+    const fxDue = v.plate === FX_VAN && yellowFx ? yellowFx : lastDayOfMonth(D(180 + ((i * 37) % 360)));
+    const last = 8 + ((i * 5) % 25); // последний обход 8–32 дня назад: до следующего > 10 дней
+    for (let k = 5; k >= 0; k--) {
+      const back = last + k * 61;
+      if (back > v.sinceBack) continue;
+      inspRows.push({
+        organization_id: v.org,
+        vehicle_id: v.id,
+        inspected_on: D(-back),
+        odometer: odoAt(v, D(-back)),
+        condition: 8 + ((i + k) % 3),
+        equipment: fullEquipment,
+        notes: k === 2 && i % 4 === 1 ? "Warnweste ersetzt" : "",
+        inspected_by: ownerUserId,
+        fire_extinguisher_due: fxDue,
+      });
+    }
+  });
+  await insert(admin, "vehicle_inspections", inspRows, "inspections");
+
+  // ── Ремонты и ТО: год истории, ТО совпадает с last_service_odometer ──
+  const repairRows: Row[] = [];
+  const REPAIRS = [
+    "Bremsbeläge vorn erneuert",
+    "Reifen gewechselt (Sommer)",
+    "Seitenspiegel rechts ersetzt",
+    "Scheibenwischer erneuert",
+    "Batterie getauscht",
+    "Reifen gewechselt (Winter)",
+    "Klimaservice + Desinfektion",
+  ];
+  const SERVICES = ["Werkstatt Berlin-Nord", "Bosch Service Spandau", "ATU Berlin-Spandau"];
+  vans.forEach((v, i) => {
+    const serviceBack = Math.round((15_000 - kmLeftOf(v)) / (v.monthlyKm / 30));
+    const brand = `${v.make.split("-")[0]} Service ${v.org === depotId ? "Potsdam" : "Berlin"}`;
+    for (const back of [serviceBack, serviceBack + Math.round(15_000 / (v.monthlyKm / 30))]) {
+      if (back > v.sinceBack || back > 400) continue;
+      repairRows.push({
+        organization_id: v.org,
+        vehicle_id: v.id,
+        occurred_on: D(-back),
+        severity: "minor",
+        description: "Inspektion nach Plan",
+        is_external: true,
+        service_name: brand,
+        under_warranty: false,
+        is_service: true,
+        status: "done",
+        labor_cost: 320 + (i % 5) * 35,
+        invoice_number: `RE-${D(-back).replace(/-/g, "").slice(2)}-${i + 1}`,
+        odometer: odoAt(v, D(-back)),
+        recorded_by: ownerUserId,
+      });
+    }
+    for (let k = 0; k < 2; k++) {
+      const back = 12 + ((i * 29 + k * 131) % 330);
+      if (back > v.sinceBack) continue;
+      repairRows.push({
+        organization_id: v.org,
+        vehicle_id: v.id,
+        occurred_on: D(-back),
+        severity: "minor",
+        description: REPAIRS[(i + k * 3) % REPAIRS.length],
+        is_external: true,
+        service_name: SERVICES[(i + k) % SERVICES.length],
+        under_warranty: false,
+        is_service: false,
+        status: "done",
+        labor_cost: 95 + ((i * 41 + k * 67) % 260),
+        invoice_number: `RE-${D(-back).replace(/-/g, "").slice(2)}-${i + 11 + k}`,
+        odometer: odoAt(v, D(-back)),
+        recorded_by: ownerUserId,
+      });
+    }
+  });
+  // Ducato в мастерской прямо сейчас — единственный открытый ремонт.
+  repairRows.push({
+    organization_id: companyId,
+    vehicle_id: van("B-DT 2004").id,
+    occurred_on: D(-2),
+    severity: "minor",
+    description: "Kupplung prüfen, Geräusch beim Anfahren",
+    is_external: true,
+    service_name: "Werkstatt Berlin-Nord",
+    under_warranty: false,
+    is_service: false,
+    status: "in_progress",
+    labor_cost: 0,
+    invoice_number: "",
+    odometer: van("B-DT 2004").odometer,
+    recorded_by: ownerUserId,
+  });
+  await insert(admin, "repairs", repairRows, "repairs");
+
+  // ── Задачи по машинам: одна открытая (третье жёлтое), остальные сделаны ──
+  const TASKS: Array<{ plate: string; title: string; type: string; due: number; open?: boolean }> = [
+    { plate: "B-DT 2005", title: "TÜV-Termin vereinbaren", type: "inspection_prep", due: 12, open: true },
+    { plate: "B-DT 2002", title: "Scheibenwischer erneuern", type: "other", due: -6 },
+    { plate: "B-DT 2007", title: "Dachträger demontieren", type: "other", due: -14 },
+    { plate: "B-DT 2001", title: "Innenreinigung nach Fahrerwechsel", type: "cleaning", due: -88 },
+    { plate: "B-DT 2003", title: "Kopie Zulassung ins Fahrzeug legen", type: "document", due: -40 },
+    { plate: "B-DT 2009", title: "Reifenwechsel Sommer → Winter", type: "tires", due: -170 },
+    { plate: "B-DT 2010", title: "Reifenwechsel Winter → Sommer", type: "tires", due: -330 },
+  ];
+  await insert(
+    admin,
+    "vehicle_tasks",
+    TASKS.map((t) => ({
+      organization_id: companyId,
+      vehicle_id: van(t.plate).id,
+      title: t.title,
+      description: "",
+      task_type: t.type,
+      status: t.open ? "open" : "done",
+      due_date: D(t.due),
+      created_by: ownerUserId,
+      done_at: t.open ? null : T(t.due - 1, 14),
+      done_by: t.open ? null : ownerUserId,
+    })),
+    "tasks",
+  );
+  yellowPlanned.push("task: TÜV-Termin vereinbaren (B-DT 2005)");
+
+  // ── Рекламации: год работы, почти всё решено ──
+  const COMPLAINTS = [
+    { code: "F-02", tour: "T2", back: 14, type: "damage", gls: "accepted", internal: "resolved", value: 25, text: "Paket beschädigt angekommen — Karton eingedrückt" },
+    { code: "F-01", tour: "T1", back: 20, type: "damage", gls: "accepted", internal: "resolved", value: 45, text: "Verpackung aufgerissen, Inhalt unbeschädigt" },
+    { code: "F-05", tour: "T5", back: 6, type: "loss", gls: "submitted", internal: "in_progress", value: 89, text: "Paket nicht auffindbar — letzter Scan im Depot" },
+    { code: "F-07", tour: "T7", back: 2, type: "delay", gls: "open", internal: "open", value: 0, text: "Zustellung einen Tag verspätet — Kunde reklamiert" },
+    { code: "F-03", tour: "T3", back: 9, type: "other", gls: "submitted", internal: "resolved", value: 0, text: "Falsche Zustelladresse im Auftrag — geklärt" },
+    { code: "F-09", tour: "T9", back: 47, type: "damage", gls: "rejected", internal: "resolved", value: 60, text: "Glasware zerbrochen — unzureichend verpackt" },
+    { code: "F-11", tour: "T11", back: 73, type: "loss", gls: "accepted", internal: "resolved", value: 120, text: "Paket als zugestellt gescannt, Kunde bestreitet" },
+    { code: "F-04", tour: "T4", back: 102, type: "delay", gls: "accepted", internal: "resolved", value: 0, text: "Abholung verpasst, am Folgetag nachgeholt" },
+    { code: "F-08", tour: "T8", back: 141, type: "damage", gls: "accepted", internal: "resolved", value: 35, text: "Nasser Karton nach Regen" },
+    { code: "F-12", tour: "T12", back: 188, type: "other", gls: "submitted", internal: "resolved", value: 0, text: "Beschwerde über Parken in der Einfahrt" },
+    { code: "F-06", tour: "T6", back: 236, type: "loss", gls: "accepted", internal: "resolved", value: 75, text: "Paket im Paketshop nicht auffindbar" },
+    { code: "F-10", tour: "T10", back: 301, type: "damage", gls: "accepted", internal: "resolved", value: 50, text: "Ecke eingedrückt, Kunde hat Foto geschickt" },
+  ];
+  await insert(
+    admin,
+    "complaints",
+    COMPLAINTS.map((c, i) => ({
+      organization_id: companyId,
+      parcel_number: `GLS-${83_900_000 + i * 104_729}`,
+      driver_id: emp(c.code).id,
+      occurred_on: D(-c.back),
+      type: c.type,
+      description: c.text,
+      gls_status: c.gls,
+      internal_status: c.internal,
+      tour_id: tourOf.get(c.tour)?.id ?? null,
+      value: c.value,
+      comment: "",
+      recorded_by: ownerUserId,
+    })),
+    "complaints",
+  );
+
+  // ── Осмотр повреждений с тремя подписями и метками ──
+  const signatureFiles: Array<{ path: string; wave: number }> = [];
+  {
+    const dmgVan = van("B-DT 2003");
+    const culprit = emp("F-03");
+    const inspectionId = randomUUID();
+    await must(
+      admin.from("vehicle_damage_inspections").insert({
+        id: inspectionId,
+        organization_id: companyId,
+        vehicle_id: dmgVan.id,
+        created_by: ownerUserId,
+        status: "submitted",
+        submitted_at: T(-5, 12),
+        culprit_employee_id: culprit.id,
+        culprit_note: "Kratzer beim Rangieren an der Laderampe — Fahrer hat den Schaden selbst gemeldet.",
+        repair_cost_estimate: 180,
+        estimate_note: "Kostenvoranschlag Werkstatt Berlin-Nord: polieren und ausbeulen.",
+      }),
+      "damage inspection",
+    );
+    const sigs = [
+      { role: "driver", name: culprit.name, employee: culprit.id, user: null },
+      { role: "inspector", name: "Max Mustermann", employee: null, user: ownerUserId },
+      { role: "witness", name: emp("F-01").name, employee: null, user: null },
+    ];
+    const sigRows = sigs.map((s, k) => {
+      const path = `${companyId}/${inspectionId}/${s.role}.png`;
+      signatureFiles.push({ path, wave: k });
+      return {
+        organization_id: companyId,
+        inspection_id: inspectionId,
+        role: s.role,
+        signer_employee_id: s.employee,
+        signer_user_id: s.user,
+        signer_name: s.name,
+        signature_path: path,
+        signed_at: T(-5, 12),
+      };
+    });
+    await insert(admin, "vehicle_damage_signatures", sigRows, "damage signatures");
+    const MARKS = [
+      { view: "right", zone_id: "door-sliding", label: "Schiebetür", damage_type: "scratch", severity: "light", comment: "Kratzer beim Beladen", points: [{ x: 311, y: 157 }] },
+      { view: "front", zone_id: "bumper-front", label: "Stoßfänger vorne", damage_type: "dent", severity: "medium", comment: "Delle — Parkrempler", points: [{ x: 320, y: 261 }] },
+      { view: "front", zone_id: "windshield", label: "Windschutzscheibe", damage_type: "chip", severity: "light", comment: "Steinschlag, klein", points: [{ x: 320, y: 134 }] },
+      { view: "left", zone_id: "door-front", label: "Fahrertür", damage_type: "scratch", severity: "light", comment: "", points: [{ x: 220, y: 170 }] },
+    ];
+    await insert(
+      admin,
+      "vehicle_damage_marks",
+      MARKS.map((m) => ({ organization_id: companyId, inspection_id: inspectionId, ...m, mark_kind: "point", source: "manual" })),
+      "damage marks",
+    );
+  }
+
+  // ── Передачи машин под подпись ──
+  {
+    const acts = [
+      { plate: "B-DT 2001", back: 91, reason: "reassignment", fuel: 82 },
+      { plate: "B-DT 2002", back: 21, reason: "scheduled", fuel: 64 },
+      { plate: "P-DT 3002", back: 58, reason: "reassignment", fuel: 71 },
+    ].map((a) => {
+      const v = van(a.plate);
+      return { ...a, v, id: randomUUID() };
+    });
+    await insert(
+      admin,
+      "vehicle_handovers",
+      acts.map((a) => ({
+        id: a.id,
+        organization_id: a.v.org,
+        vehicle_id: a.v.id,
+        from_employee_id: null as string | null,
+        to_employee_id: (a.v.driver as Person).id,
+        odometer_km: odoAt(a.v, D(-a.back)),
+        reason: a.reason,
+        reason_note: null as string | null,
+        note: "",
+        status: "submitted",
+        created_by: ownerUserId,
+        submitted_at: T(-a.back, 7),
+        fuel_percent: a.fuel,
+        fuel_liters: null as number | null,
+        reading_source: "manual",
+      })),
+      "handovers",
+    );
+    const hsRows: Row[] = [];
+    acts.forEach((a, k) => {
+      for (const role of ["driver_to", "company"] as const) {
+        const path = `${a.v.org}/${a.id}/${role}.png`;
+        signatureFiles.push({ path, wave: k + (role === "company" ? 1 : 3) });
+        hsRows.push({
+          organization_id: a.v.org,
+          handover_id: a.id,
+          role,
+          signer_employee_id: role === "driver_to" ? (a.v.driver as Person).id : null,
+          signer_name: role === "driver_to" ? (a.v.driver as Person).name : "Max Mustermann",
+          signature_path: path,
+          signed_at: T(-a.back, 7),
+        });
+      }
+    });
+    await insert(admin, "vehicle_handover_signatures", hsRows, "handover signatures");
+  }
+
+  // ── Мастерская: склад выше минимума, оборудование с UVV в порядке ──
+  {
+    const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
+    const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
+    const transit = { make: "FORD", model: "Transit" };
+    const CATALOG = [
+      { name: "Sommerreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "SR-23565", stock: 14, price: 118.5 },
+      { name: "Winterreifen 235/65 R16C", category: "tires", unit: "pcs", min: 8, models: [sprinter, crafter], part: "WR-23565", stock: 12, price: 132 },
+      { name: "Sommerreifen 215/75 R16C", category: "tires", unit: "pcs", min: 4, models: [transit], part: "SR-21575", stock: 8, price: 104 },
+      { name: "Bremsbeläge vorn (Sprinter)", category: "brakes", unit: "set", min: 3, models: [sprinter], part: "BB-SPR-V", stock: 5, price: 58.9 },
+      { name: "Bremsbeläge hinten (Sprinter)", category: "brakes", unit: "set", min: 2, models: [sprinter], part: "BB-SPR-H", stock: 4, price: 52.4 },
+      { name: "Bremsscheiben vorn", category: "brakes", unit: "set", min: 2, models: [sprinter, crafter], part: "BS-SPR-V", stock: 3, price: 96 },
+      { name: "Motoröl 5W-30", category: "fluids", unit: "liter", min: 20, models: [], part: "OIL-5W30", stock: 32, price: 6.8 },
+      { name: "AdBlue", category: "fluids", unit: "liter", min: 30, models: [], part: "ADBLUE", stock: 45, price: 0.9 },
+      { name: "Kühlflüssigkeit G12", category: "fluids", unit: "liter", min: 10, models: [], part: "COOL-G12", stock: 14, price: 4.2 },
+      { name: "Ölfilter (Sprinter/Crafter)", category: "filters", unit: "pcs", min: 5, models: [sprinter, crafter], part: "OF-100", stock: 9, price: 9.5 },
+      { name: "Luftfilter (Sprinter)", category: "filters", unit: "pcs", min: 3, models: [sprinter], part: "LF-310", stock: 5, price: 14.3 },
+      { name: "Innenraumfilter", category: "filters", unit: "pcs", min: 4, models: [sprinter, crafter], part: "IF-450", stock: 7, price: 11.2 },
+      { name: "Scheibenwischer 60 cm", category: "consumables", unit: "pcs", min: 6, models: [], part: "SW-60", stock: 10, price: 7.2 },
+      { name: "Glühlampen H7", category: "consumables", unit: "pcs", min: 10, models: [], part: "H7-12V", stock: 16, price: 3.1 },
+      { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min: 6, models: [], part: "BR-500", stock: 9, price: 3.6 },
+      { name: "Keilrippenriemen", category: "other", unit: "pcs", min: 2, models: [sprinter, crafter], part: "KRR-6PK", stock: 3, price: 28.5 },
+    ].map((c) => ({ ...c, id: randomUUID() }));
+    await insert(
+      admin,
+      "workshop_items",
+      CATALOG.map((c) => ({
+        id: c.id,
+        organization_id: companyId,
+        name: c.name,
+        category: c.category,
+        unit: c.unit,
+        min_quantity: c.min,
+        compatible_models: c.models,
+        part_number: c.part,
+      })),
+      "workshop items",
+    );
+    // Закупка раз в квартал, расход по месяцу — остаток в конце ровно `stock`.
+    const companyVans = vans.filter((v) => v.org === companyId);
+    const moves: Row[] = [];
+    CATALOG.forEach((c, i) => {
+      const perMonth = Math.max(1, Math.round(c.min / 3));
+      let balance = 0;
+      const outs: Array<{ back: number; qty: number }> = [];
+      for (let m = 11; m >= 0; m--) outs.push({ back: m * 30 + 3 + (i % 9), qty: perMonth });
+      const totalOut = outs.reduce((s, o) => s + o.qty, 0);
+      const totalIn = totalOut + c.stock;
+      const ins = [0, 1, 2, 3].map((q) => ({ back: 360 - q * 90 + (i % 5), qty: Math.round(totalIn / 4) }));
+      ins[3].qty = totalIn - ins[0].qty - ins[1].qty - ins[2].qty;
+      const events = [
+        ...ins.map((x) => ({ ...x, kind: "in" as const })),
+        ...outs.map((x) => ({ ...x, kind: "out" as const })),
+      ].sort((a, b) => b.back - a.back || (a.kind === "in" ? -1 : 1));
+      events.forEach((e, k) => {
+        balance += e.kind === "in" ? e.qty : -e.qty;
+        if (balance < 0) throw new SeedError(`workshop balance < 0 for ${c.name}`);
+        moves.push({
+          organization_id: companyId,
+          item_id: c.id,
+          kind: e.kind,
+          quantity: e.qty,
+          unit_price: e.kind === "in" ? c.price : null,
+          vehicle_id: e.kind === "out" ? companyVans[(i + k) % companyVans.length].id : null,
+          occurred_on: D(-e.back),
+          note: "",
+          recorded_by: ownerUserId,
+        });
+      });
+    });
+    await insert(admin, "workshop_movements", moves, "workshop movements");
+
+    const EQUIPMENT = [
+      { name: "Hebebühne Consul H300", description: "2-Säulen-Hebebühne, 3 t", back: 700, cost: 6400, supplier: "Consul", serial: "CH300-4471", uvv: 12, warranty: null as string | null, checks: [460, 95] },
+      { name: "Kompressor Atlas 90 L", description: "Druckluft für Werkstatt und Reifen", back: 1100, cost: 890, supplier: "Atlas", serial: "AT90-0192", uvv: 24, warranty: null, checks: [790, 60] },
+      { name: "Reifenmontiermaschine RM-500", description: "Montage/Demontage bis 24 Zoll", back: 430, cost: 3250, supplier: "ATH-Heinl", serial: "RM500-2210", uvv: 12, warranty: null, checks: [400, 120] },
+      { name: "Diagnosegerät OBD Pro", description: "Fehlerspeicher, Serviceintervall zurücksetzen", back: 150, cost: 890, supplier: "Autel", serial: "AUT-OBD-4417", uvv: null, warranty: D(210), checks: [] },
+      { name: "Werkstattwagen mit Werkzeug", description: "7 Schubladen, Grundausstattung", back: 260, cost: 1180, supplier: "Hazet", serial: "HZ-7SD-118", uvv: null, warranty: null, checks: [] },
+    ].map((e) => ({ ...e, id: randomUUID() }));
+    await insert(
+      admin,
+      "workshop_equipment",
+      EQUIPMENT.map((e) => ({
+        id: e.id,
+        organization_id: companyId,
+        name: e.name,
+        description: e.description,
+        purchased_on: D(-e.back),
+        purchase_cost: e.cost,
+        supplier: e.supplier,
+        serial_number: e.serial,
+        uvv_interval_months: e.uvv,
+        warranty_until: e.warranty,
+      })),
+      "workshop equipment",
+    );
+    await insert(
+      admin,
+      "workshop_equipment_checks",
+      EQUIPMENT.flatMap((e) =>
+        e.checks.map((back) => ({
+          organization_id: companyId,
+          equipment_id: e.id,
+          checked_on: D(-back),
+          result: "passed",
+          note: "",
+          recorded_by: ownerUserId,
+        })),
+      ),
+      "uvv checks",
+    );
+  }
+
+  // ── Топливные карты: у каждого водителя со своей машиной, все действуют долго ──
+  {
+    const holders = [...companyDrivers.slice(0, 11), ...depotStaff];
+    const cards = holders.map((h, i) => ({
+      id: randomUUID(),
+      org: h.org,
+      number: `7008 4412 ${String(i + 1).padStart(4, "0")}`,
+      holder: h,
+      valid: D(200 + ((i * 53) % 500)),
+      pin: i % 2 === 0 ? String(1000 + ((i * 7919) % 9000)) : null,
+      issuedBack: 40 + i * 9,
+    }));
+    const spare = { id: randomUUID(), org: companyId, number: "7008 4412 0099", valid: D(610) };
+    await insert(
+      admin,
+      "fuel_cards",
+      [
+        ...cards.map((c) => ({
+          id: c.id,
+          organization_id: c.org,
+          provider: "Hoyer",
+          card_number: c.number,
+          valid_until: c.valid,
+          status: "active",
+          fuel_type: vans.find((v) => v.driver === c.holder)?.fuel === "electric" ? "electric" : "diesel",
+          consumption_norm: vans.find((v) => v.driver === c.holder && v.fuel === "diesel")?.norm ?? null,
+          monthly_limit_liters: 320,
+          current_holder_id: c.holder.id,
+        })),
+        {
+          id: spare.id,
+          organization_id: spare.org,
+          provider: "Hoyer",
+          card_number: spare.number,
+          valid_until: spare.valid,
+          status: "active",
+          fuel_type: "diesel",
+          consumption_norm: null,
+          monthly_limit_liters: null,
+          current_holder_id: null,
+        },
+      ],
+      "fuel cards",
+    );
+    // Журнал выдач по дате по возрастанию: триггер 195 не принимает выдачу «раньше последней».
+    await insert(
+      admin,
+      "fuel_card_handovers",
+      cards.map((c) => ({
+        organization_id: c.org,
+        card_id: c.id,
+        action: "issued",
+        employee_id: c.holder.id,
+        occurred_on: D(-c.issuedBack),
+        note: "",
+        recorded_by: ownerUserId,
+      })),
+      "card handovers",
+    );
+    await insert(
+      admin,
+      "fuel_card_pins",
+      cards.filter((c) => c.pin).map((c) => ({ card_id: c.id, organization_id: c.org, pin: c.pin as string, updated_by: ownerUserId })),
+      "card pins",
+    );
+  }
+
+  // ── Страховки: сроки и Kündigungsfrist далеко впереди ──
+  {
+    const policies: Row[] = [];
+    const premiums: Row[] = [];
+    const yearsBack = (n: number) => addMonthsClamped(today, -12 * n);
+    // Hauptfälligkeit: не раньше, чем через notice + 2 месяца — Kündigungsfrist не в окне 30 дней.
+    const mainDue = (noticeMonths: number, extraDays: number) => addDaysIso(addMonthsClamped(today, noticeMonths + 2), extraDays);
+    const company = [
+      { kind: "verkehrshaftung", insurer: "KRAVAG-LOGISTIC", number: "VH-4711", coverage: 1_000_000, required: 1_000_000, deductible: 2500, notice: 3, extra: 60, base: 6800, broker: "Oeconomia Versicherungsmakler" },
+      { kind: "betriebshaftpflicht", insurer: "Allianz", number: "BH-2200", coverage: 3_000_000, required: null, deductible: 500, notice: 3, extra: 150, base: 2100, broker: "Oeconomia Versicherungsmakler" },
+      { kind: "kfz_haftpflicht", insurer: "HUK-COBURG", number: "FL-9900", coverage: 50_000_000, required: null, deductible: 1000, notice: 1, extra: 200, base: 0, broker: "" },
+    ];
+    company.forEach((p, i) => {
+      const id = randomUUID();
+      policies.push({
+        id,
+        organization_id: companyId,
+        scope: i === 2 ? "fleet" : "company",
+        vehicle_id: null,
+        kind: p.kind,
+        insurer: p.insurer,
+        policy_number: p.number,
+        broker: p.broker,
+        broker_contact: p.broker ? "+49 30 1234567" : "",
+        coverage_amount: p.coverage,
+        required_coverage: p.required,
+        deductible: p.deductible,
+        starts_on: yearsBack(2 + i),
+        expires_on: null,
+        main_due_on: mainDue(p.notice, p.extra),
+        notice_months: p.notice,
+        note: "",
+      });
+      if (p.base) {
+        for (const back of [2, 1, 0]) {
+          premiums.push({
+            organization_id: companyId,
+            policy_id: id,
+            valid_from: yearsBack(back),
+            amount: Math.round(p.base * (1 - back * 0.07) * 100) / 100,
+            period: "year",
+            note: "",
+          });
+        }
+      }
+    });
+    const KINDS = ["kfz_haftpflicht", "kfz_teilkasko", "kfz_vollkasko"];
+    const INSURERS = ["HUK-COBURG", "Allianz", "AXA", "R+V"];
+    vans.forEach((v, i) => {
+      const id = randomUUID();
+      policies.push({
+        id,
+        organization_id: v.org,
+        scope: "vehicle",
+        vehicle_id: v.id,
+        kind: KINDS[i % KINDS.length],
+        insurer: INSURERS[i % INSURERS.length],
+        policy_number: `VS-${4700 + i}-${year}`,
+        broker: "",
+        broker_contact: "",
+        coverage_amount: null,
+        required_coverage: null,
+        deductible: [150, 300, 500, 1000][i % 4],
+        starts_on: addDaysIso(yearsBack(1), 30 + i * 11),
+        // Истекает не раньше, чем через 90 дней: окно напоминания — 60.
+        expires_on: D(90 + ((i * 41) % 250)),
+        main_due_on: null,
+        notice_months: null,
+        note: "",
+      });
+      premiums.push({
+        organization_id: v.org,
+        policy_id: id,
+        valid_from: addDaysIso(yearsBack(1), 30 + i * 11),
+        amount: 59 + (i % 7) * 12.5,
+        period: "month",
+        note: "",
+      });
+    });
+    await insert(admin, "insurance_policies", policies, "insurance policies");
+    await insert(admin, "insurance_premiums", premiums, "insurance premiums");
+  }
+
+  // ── Отпуска и больничные: год назад и год вперёд ──
+  const absences = new Map<string, Set<string>>(); // employeeId → дни отсутствия
+  const markAbsent = (id: string, from: string, to: string) => {
+    const set = absences.get(id) ?? new Set<string>();
+    for (let d = from; d <= to; d = addDaysIso(d, 1)) set.add(d);
+    absences.set(id, set);
+  };
+  {
+    const leaves: Row[] = [];
+    const sick: Row[] = [];
+    const workers = people.filter((p) => p !== intern);
+    workers.forEach((p, i) => {
+      // Четыре блока: два прошедших, два впереди (один ещё не согласован).
+      const blocks = [
+        { start: -330 + ((i * 17) % 60), len: 11 },
+        { start: -150 + ((i * 13) % 70), len: 5 },
+        { start: 35 + ((i * 19) % 90), len: 11 },
+        { start: 190 + ((i * 11) % 80), len: 5 },
+      ];
+      blocks.forEach((b, k) => {
+        const from = D(b.start);
+        const to = D(b.start + b.len - 1);
+        leaves.push({
+          organization_id: p.org,
+          employee_id: p.id,
+          leave_type: "vacation",
+          starts_on: from,
+          ends_on: to,
+          status: k === 3 && i % 3 === 0 ? "planned" : "approved",
+          note: "",
+          created_by: ownerUserId,
+        });
+        markAbsent(p.id, from, to);
+      });
+      // Больничный раз в полгода у каждого третьего; с 4-го дня — отметка «eAU».
+      if (i % 3 === 1) {
+        const len = 2 + (i % 4);
+        let start = -(60 + ((i * 23) % 200));
+        // Больничный не ложится на отпуск: календарь с двумя отсутствиями в один день читается как ошибка.
+        while (Array.from({ length: len }, (_, k) => D(start + k)).some((d) => absences.get(p.id)?.has(d))) start -= 7;
+        const from = D(start);
+        const to = D(start + len - 1);
+        const needsNote = len > 3;
+        sick.push({
+          organization_id: p.org,
+          employee_id: p.id,
+          starts_on: from,
+          ends_on: to,
+          note: "",
+          created_by: ownerUserId,
+          no_certificate_at: needsNote ? T(start + 3, 9) : null,
+          no_certificate_by: needsNote ? ownerUserId : null,
+          no_certificate_reason: needsNote ? "eau" : null,
+        });
+        markAbsent(p.id, from, to);
+      }
+    });
+    await insert(admin, "leaves", leaves, "leaves");
+    await insert(admin, "sick_leaves", sick, "sick leaves");
+  }
+
+  // ── Tourenplanung: каждую дыру в турах закрывает FLEX, стажёр едет вторым ──
+  let openTourDays = 0;
+  {
+    const planRows: Row[] = [];
+    const planMonday = defaultWeek(today);
+    for (let n = -63; n <= 126; n++) {
+      const day = addDaysIso(planMonday, n);
+      const wd = weekday(day);
+      if (wd === 0 || wd === 6) continue;
+      for (const orgId of [companyId, depotId]) {
+        const flex = people.filter((p) => p.org === orgId && p.flex);
+        const used = new Set<string>();
+        for (const t of tours.filter((x) => x.org === orgId && x.driver)) {
+          if (!absences.get((t.driver as Person).id)?.has(day)) continue;
+          const sub = flex.find((f) => !used.has(f.id) && !absences.get(f.id)?.has(day));
+          if (!sub) {
+            openTourDays++;
+            continue;
+          }
+          used.add(sub.id);
+          planRows.push({ organization_id: orgId, plan_date: day, tour_id: t.id, employee_id: sub.id, kind: "replacement", with_employee_id: null, created_by: ownerUserId });
+        }
+      }
+      // Стажёр ездит вторым с Mihai (T1) — с первого дня практики и две недели вперёд.
+      const mentor = emp("F-01");
+      if (day >= D(-INTERN_DAYS) && day <= D(14) && !absences.get(mentor.id)?.has(day)) {
+        planRows.push({ organization_id: companyId, plan_date: day, tour_id: null, employee_id: intern.id, kind: "intern", with_employee_id: mentor.id, created_by: ownerUserId });
+      }
+    }
+    await insert(admin, "tour_plan_entries", planRows, "tour plan");
+  }
+
+  // ── Инструктажи: пять обязательных тем, подписаны всеми, следующий раунд далеко ──
+  {
+    type Plan = { org: string; category: BriefingCategory; variant: "" | "driver" | "workshop" | "office"; roles: JobRole[]; people: Person[]; back: number; mode: "roles" | "people" };
+    const plans: Plan[] = [];
+    for (const [orgId, staff, back] of [
+      [companyId, companyStaff.filter((p) => p !== intern), 120],
+      [depotId, depotStaff, 150],
+    ] as const) {
+      const groups = new Map<string, Person[]>();
+      for (const p of staff) {
+        const v = variantForJobRole(p.role);
+        groups.set(v, [...(groups.get(v) ?? []), p]);
+      }
+      for (const [variant, group] of groups) {
+        plans.push({
+          org: orgId,
+          category: "gesamtunterweisung",
+          variant: variant as Plan["variant"],
+          roles: [...new Set(group.map((p) => p.role))],
+          people: group,
+          back,
+          mode: "roles",
+        });
+      }
+      for (const category of ["datenschutz", "gleichbehandlung", "ausweispflicht"] as BriefingCategory[]) {
+        plans.push({ org: orgId, category, variant: "", roles: [...new Set(staff.map((p) => p.role))], people: staff, back: back + 5, mode: "roles" });
+      }
+      const drivers = staff.filter((p) => p.role === "driver");
+      plans.push({ org: orgId, category: "fahrer_jahresunterweisung", variant: "", roles: ["driver"], people: drivers, back: back - 30, mode: "roles" });
+    }
+    // Стажёр: вводный инструктаж в первый день практики — поимённая ведомость.
+    for (const category of ["gesamtunterweisung", "datenschutz", "gleichbehandlung", "ausweispflicht"] as BriefingCategory[]) {
+      plans.push({
+        org: companyId,
+        category,
+        variant: category === "gesamtunterweisung" ? "driver" : "",
+        roles: ["driver"],
+        people: [intern],
+        back: INTERN_DAYS,
+        mode: "people",
+      });
+    }
+    const withIds = plans.map((p) => ({ ...p, id: randomUUID() }));
+    await insert(
+      admin,
+      "staff_briefings",
+      withIds.map((p) => ({
+        id: p.id,
+        organization_id: p.org,
+        category: p.category,
+        title: germanTitle(p.category, p.variant),
+        content_summary: "",
+        briefing_date: D(-p.back),
+        duration_minutes: p.category === "gesamtunterweisung" ? 60 : 30,
+        instructor_name: "Max Mustermann",
+        instructor_role: "Geschäftsführer",
+        job_roles: p.roles,
+        delivery_mode: "praesenz",
+        status: "draft",
+        created_by: ownerUserId,
+        participant_mode: p.mode,
+        variant: p.variant,
+      })),
+      "briefings",
+    );
+    const participants = withIds.flatMap((b) =>
+      b.people.map((p) => ({ id: randomUUID(), briefing: b, person: p })),
+    );
+    await insert(
+      admin,
+      "staff_briefing_participants",
+      participants.map((x) => ({
+        id: x.id,
+        organization_id: x.briefing.org,
+        briefing_id: x.briefing.id,
+        employee_id: x.person.id,
+        job_role: x.person.role,
+        status: "pending",
+        cycle_months: 12,
+      })),
+      "briefing participants",
+    );
+    // Подпись каждого участника — файл в папке ведомости (сторож 200 проверяет путь).
+    const sigByBriefing = new Map<string, string[]>();
+    for (const b of withIds) {
+      const paths = [0, 1, 2].map((k) => `${b.org}/briefing/${b.id}/demo-${k}.png`);
+      sigByBriefing.set(b.id, paths);
+      paths.forEach((path, k) => signatureFiles.push({ path, wave: k }));
+    }
+    await uploadSignatures(admin, signatureFiles);
+    await pool(participants, 12, async (x) => {
+      const paths = sigByBriefing.get(x.briefing.id) as string[];
+      const k = x.person.name.length % paths.length;
+      await must(
+        admin
+          .from("staff_briefing_participants")
+          .update({
+            status: "signed",
+            signer_name: x.person.name,
+            signature_path: paths[k],
+            signed_at: T(-x.briefing.back, 9),
+            confirm_locale: "de",
+          })
+          .eq("id", x.id),
+        "briefing signature",
+      );
+    });
+    await pool(withIds, 8, async (b) => {
+      await must(
+        admin.from("staff_briefings").update({ status: "closed", held_at: T(-b.back, 9) }).eq("id", b.id),
+        "briefing close",
+      );
+    });
+  }
+
+  // ── ДТП и штрафы: всё закрыто — страховой сообщено, штрафы оплачены ──
+  {
+    const a1 = van("B-DT 2008");
+    const a2 = van("B-DT 2011");
+    await insert(
+      admin,
+      "accidents",
+      [
+        { v: a1, back: 118, fault: "third_party", text: "Beim Abbiegen von einem Pkw seitlich touchiert, Spiegel und Kotflügel links beschädigt.", place: "Heerstraße / Am Postfenn, 14052 Berlin", other: "B-KL 4412", insurer: 1450, company: 0, deductible: null as number | null },
+        { v: a2, back: 262, fault: "ours", text: "Beim Rückwärtsfahren an der Laderampe gegen Poller gestoßen, Stoßfänger hinten eingedrückt.", place: "GLS Depot Berlin-Spandau, Rampe 4", other: "", insurer: 900, company: 500, deductible: 500 },
+      ].map((a) => ({
+        organization_id: companyId,
+        vehicle_id: a.v.id,
+        occurred_at: T(-a.back, 10),
+        driver_id: (a.v.driver as Person).id,
+        driver_source: "assignment",
+        location_text: a.place,
+        description: a.text,
+        police_called: a.fault === "third_party",
+        police_case_number: a.fault === "third_party" ? "PK 0412/26" : "",
+        other_name: a.other ? "Jens Krüger" : "",
+        other_insurer: a.other ? "DEVK" : "",
+        other_plate: a.other,
+        fault: a.fault,
+        deductible: a.deductible,
+        insurer_amount: a.insurer,
+        company_amount: a.company,
+        insurer_reported_on: D(-a.back + 1),
+        settled_on: D(-a.back + 34),
+        no_photos_at: T(-a.back + 1, 9),
+        no_photos_by: ownerUserId,
+        no_photos_reason: "Fotos liegen beim Versicherer",
+        created_by: ownerUserId,
+      })),
+      "accidents",
+    );
+    await insert(
+      admin,
+      "fines",
+      [
+        { plate: "B-DT 2002", back: 44, kind: "speed", amount: 30, authority: "Polizei Berlin — Bußgeldstelle", charged: true },
+        { plate: "B-DT 2006", back: 97, kind: "parking", amount: 25, authority: "Bezirksamt Spandau", charged: false },
+        { plate: "B-DT 2009", back: 163, kind: "speed", amount: 70, authority: "Zentrale Bußgeldstelle Brandenburg", charged: true },
+        { plate: "P-DT 3001", back: 210, kind: "red_light", amount: 90, authority: "Landeshauptstadt Potsdam", charged: true },
+      ].map((f, i) => {
+        const v = van(f.plate);
+        return {
+          organization_id: v.org,
+          vehicle_id: v.id,
+          occurred_at: T(-f.back, 9),
+          kind: f.kind,
+          amount: f.amount,
+          authority: f.authority,
+          case_number: `${880_000 + i * 7_331}.${year}`,
+          received_on: D(-f.back + 12),
+          hearing_due_on: D(-f.back + 19),
+          payment_due_on: D(-f.back + 40),
+          driver_id: (v.driver as Person).id,
+          driver_source: "assignment",
+          forwarded_on: D(-f.back + 14),
+          paid_on: D(-f.back + 30),
+          charged_to_driver: f.charged,
+          charged_amount: f.charged ? f.amount : null,
+          note: "",
+          created_by: ownerUserId,
+        };
+      }),
+      "fines",
+    );
+  }
+
+  // ── Marktzugang: зарегистрированы в BNetzA, все справки свежие ──
+  {
+    const directorId = randomUUID();
+    const bnetzaDoc = randomUUID();
+    await must(
+      admin.from("ma_directors").insert({
+        id: directorId,
+        organization_id: companyId,
+        full_name: "Max Mustermann",
+        since: "2019-03-01",
+        fz_ordered_on: D(-70),
+      }),
+      "ma director",
+    );
+    const doc = (doc_type: string, issuedBack: number | null, over: Row = {}) => ({
+      id: randomUUID(),
+      organization_id: companyId,
+      doc_type,
+      instance_key: null as string | null,
+      label: "",
+      issued_on: issuedBack == null ? null : D(-issuedBack),
+      valid_until: null as string | null,
+      note: "",
+      issuer_name: "",
+      status: "ok",
+      confirmed_at: nowIso,
+      confirmed_by: ownerUserId,
+      created_by: ownerUserId,
+      ...over,
+    });
+    const kassenCodes = ["AOK_NORDOST", "TK", "BARMER"];
+    await insert(
+      admin,
+      "ma_documents",
+      [
+        doc("BNETZA_AV", 210, { id: bnetzaDoc, note: "Eingangsbestätigung BNetzA" }),
+        doc("GEWERBE", 1500),
+        doc("SCHULDNER", 25),
+        doc("STEUER_FA", 30),
+        doc("STEUER_GEMEINDE", 30, { instance_key: "Berlin" }),
+        doc("STEUER_GEMEINDE", 32, { instance_key: "Potsdam" }),
+        doc("STEUER_FA_VERTRETER", 30, { instance_key: directorId }),
+        doc("STRAF_ERKL", 200),
+        doc("BRIEFBOGEN", 400),
+        doc("BONITAET", 60),
+        doc("HRA", 35),
+        doc("GZR", 40),
+        doc("FZ_FRACHTFUEHRER", 60, { instance_key: directorId }),
+        doc("VORSTEUER", 300),
+        doc("UBB_BG_QUAL", 50, { valid_until: D(300) }),
+        doc("IHK", 40),
+        doc("EIGENERKL_PQ", 45),
+        doc("PQ_CERT", 120, { valid_until: D(330) }),
+        ...kassenCodes.map((k, i) => doc("UB_KK", 20 + i * 3, { instance_key: k })),
+        doc("BETRIEBSHAFTPFLICHT", 200, { valid_until: D(160) }),
+        doc("VERKEHRSHAFTPFLICHT", 200, { valid_until: D(280) }),
+      ],
+      "ma documents",
+    );
+    await must(
+      admin.from("ma_company_profiles").insert({
+        organization_id: companyId,
+        legal_form: "GmbH",
+        legal_name: "KEPwise Demo Transport GmbH",
+        hr_registered: true,
+        hr_number: "HRB 24188",
+        hr_court: "Amtsgericht Charlottenburg",
+        street: "Gewerbestraße 8",
+        postal_code: "13597",
+        city: "Berlin",
+        homepage: "www.kepwise.de",
+        branches: [],
+        clients: ["GLS"],
+        legal_form_code: "gmbh",
+        betriebsnummer: "12345678",
+        steuernummer: "27/123/45678",
+        ust_id: "DE123456789",
+        ihk_ident: "IHK-B-4471",
+        bg_number: "BGV-0815-4471",
+        pq_reg_nr: "PQ-KEP-2026-0412",
+        pq_next_check_on: D(240),
+        has_employees: "yes",
+        bnetza_route: "documents",
+        elster_ready: true,
+        contact_name: "Mustermann, Max",
+        contact_function: "Geschäftsführer",
+        contact_phone: "+49 30 000 00 00",
+        contact_email: "info@kepwise.invalid",
+        bnetza_status: "registered",
+        bnetza_applied_on: D(-210),
+        bnetza_registered_on: D(-150),
+        bnetza_stammnummer: "812345",
+        bnetza_customer_reported_on: D(-145),
+        bnetza_confirmation_doc_id: bnetzaDoc,
+      }),
+      "ma profile",
+    );
+    await insert(
+      admin,
+      "ma_registration_events",
+      [
+        { status: "submitted", back: 210, note: "Antrag über das BNetzA-Portal gestellt" },
+        { status: "registered", back: 150, note: "Eintrag bestätigt" },
+      ].map((e) => ({
+        organization_id: companyId,
+        status: e.status,
+        happened_on: D(-e.back),
+        stammnummer: "812345",
+        note: e.note,
+        recorded_by: ownerUserId,
+        recorded_at: T(-e.back, 10),
+      })),
+      "ma registration events",
+    );
+    await must(
+      admin.from("ma_subcontractors").insert({
+        organization_id: companyId,
+        name: "Flink Kurier UG",
+        address: "Hansastr. 8, 12349 Berlin",
+        drivers_count: 4,
+        pq_reg_nr: "PQ-KEP-2025-1180",
+      }),
+      "ma subcontractor",
+    );
+    await must(
+      admin.from("ma_turnover").insert({
+        organization_id: companyId,
+        year: year - 1,
+        subcontractor_id: null,
+        total_eur: 1_240_000,
+        kep_eur: 1_180_000,
+      }),
+      "ma turnover",
+    );
+  }
+
+  // ── Чат компании: объявления владельца за последние дни ──
+  {
+    const MESSAGES = [
+      { back: 6, h: 6, text: "Guten Morgen zusammen! Ab Montag gilt die neue Rampenbelegung im Depot — Plan hängt am Schwarzen Brett." },
+      { back: 5, h: 13, text: "Bitte denkt an die Abfahrtkontrolle: Warnweste und Verbandkasten gehören ins Fahrzeug, nicht ins Spind." },
+      { back: 3, h: 7, text: "Tour T7 übernimmt diese Woche Ionuț, Piotr ist im Urlaub." },
+      { back: 2, h: 15, text: "Die neuen Winterreifen sind da. Werkstatt meldet sich wegen der Termine." },
+      { back: 1, h: 6, text: "Unterweisung Ladungssicherung ist für alle Fahrer erledigt — danke! Protokolle liegen in KEPwise." },
+      { back: 0, h: 5, text: "Heute starker Regen angesagt: Pakete bitte trocken zustellen, Kartons nicht draußen abstellen." },
+    ];
+    const rows = MESSAGES.map((m) => ({
+      id: randomUUID(),
+      organization_id: companyId,
+      author_id: ownerUserId,
+      client_id: randomUUID(),
+      body: m.text,
+      // Сегодняшнее сообщение — не в будущем относительно момента сева.
+      created_at: m.back === 0 ? ago(2) : T(-m.back, m.h),
+    }));
+    await insert(admin, "company_chat_messages", rows, "chat messages");
+    const last = rows[rows.length - 1];
+    await must(
+      admin.from("company_chat_reads").upsert({
+        organization_id: companyId,
+        user_id: visitorUserId,
+        last_read_message_at: last.created_at,
+        last_read_message_id: last.id,
+      }),
+      "chat reads",
+    );
+  }
+
+  // ── Уведомления (сервисные — от триггеров) прочитаны: спокойный колокольчик ──
+  for (const orgId of [companyId, depotId]) {
+    await must(
+      admin.from("notifications").update({ is_read: true }).eq("organization_id", orgId).eq("is_read", false),
+      "notifications read",
+    );
+  }
+
+  return { yellowPlanned, openTourDays };
+}

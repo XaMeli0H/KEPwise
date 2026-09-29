@@ -15,6 +15,18 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
+import { getSessionContext, isDemoSession } from "@/lib/auth/session";
+import { isDemoEmail } from "@/lib/demo/constants";
+
+/**
+ * Публичное демо (212): свой пароль, почту входа и пароль «из письма» там не
+ * меняют — аккаунт общий, смена заперла бы всех следующих посетителей. Сам
+ * посетитель узнаётся по адресу, остальные — по демо-компании в сессии.
+ */
+async function demoAccountLocked(email: string | null | undefined): Promise<boolean> {
+  if (isDemoEmail(email)) return true;
+  return isDemoSession(await getSessionContext().catch(() => null));
+}
 
 export async function signIn(formData: FormData) {
   const email = String(formData.get("email") ?? "");
@@ -171,7 +183,12 @@ export async function signOut() {
     if (pushErr) console.error("[auth] push subscription not removed on sign-out:", pushErr.message);
     store.delete(PUSH_DEVICE_COOKIE);
   }
-  await supabase.auth.signOut();
+  // Демо-посетитель — один аккаунт на всех: глобальный выход выкинул бы из
+  // демо каждого, кто сейчас в нём. Ему — выход только в этом браузере.
+  const {
+    data: { user: leaving },
+  } = await supabase.auth.getUser();
+  await supabase.auth.signOut(isDemoEmail(leaving?.email) ? { scope: "local" } : undefined);
   // Cookie активного депо/компании не переживает выход: на общем браузере
   // следующий вошедший начинал бы с чужой организации.
   (await cookies()).delete("kepwise-active-org");
@@ -186,6 +203,9 @@ export async function requestPasswordReset(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
   if (!email) redirect("/login/forgot");
+  // Демо (212): адреса .invalid писем не получают, а «аккаунт не найден» выдал
+  // бы устройство демо. Молча отвечаем, как будто письмо ушло.
+  if (email.toLowerCase().endsWith("@kepwise.invalid")) redirect("/login/forgot?sent=1");
 
   // Существование аккаунта: admin-список GoTrue с ?filter= (в SDK его нет).
   // generateLink НЕ годится: он ставит recovery_sent_at, и настоящий /recover
@@ -320,6 +340,7 @@ export async function setInitialPassword(password: string): Promise<{ ok: boolea
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "unauthorized" };
+  if (await demoAccountLocked(user.email)) return { ok: false, error: "errDemoRestricted" };
   const { data } = await supabase.auth.getClaims();
   if (!isFreshLinkSession(amrOf(data?.claims), Math.floor(Date.now() / 1000))) {
     return { ok: false, error: "errPasswordLinkOnly" };
@@ -360,6 +381,7 @@ export async function changeOwnPassword(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user?.email) return { ok: false, error: "unauthorized" };
+  if (await demoAccountLocked(user.email)) return { ok: false, error: "errDemoRestricted" };
   // Без кода 2FA у того, кто фактор включил, — ничего (28.09): угнанный пароль
   // не должен сам себя менять, оставляя хозяина без входа.
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
@@ -385,6 +407,7 @@ export async function changeOwnEmail(email: string, currentPassword = ""): Promi
     data: { user },
   } = await supabase.auth.getUser();
   if (!user?.email) return { ok: false, error: "unauthorized" };
+  if (await demoAccountLocked(user.email)) return { ok: false, error: "errDemoRestricted" };
   if (next.toLowerCase() === user.email.toLowerCase()) return { ok: true };
 
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();

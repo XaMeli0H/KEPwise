@@ -63,7 +63,7 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
       .select("id, organization_id, author_id, body, deleted_at, created_at, company_chat_attachments(kind)")
       .eq("id", messageId)
       .maybeSingle(),
-    admin.from("organizations").select("id, name, parent_id").or(`id.eq.${companyId},parent_id.eq.${companyId}`).limit(MAX_ROWS),
+    admin.from("organizations").select("id, name, parent_id, is_demo").or(`id.eq.${companyId},parent_id.eq.${companyId}`).limit(MAX_ROWS),
   ]);
   if (msgRes.error) throw new Error(`push_message: ${msgRes.error.message}`);
   if (orgRes.error) throw new Error(`push_orgs: ${orgRes.error.message}`);
@@ -77,9 +77,12 @@ export async function notifyChatMessage(input: ChatNotifyInput): Promise<void> {
   } | null;
   // Сообщение уже удалили (или чужая компания) — слать нечего.
   if (!msg || msg.deleted_at || msg.organization_id !== companyId) return;
-  const orgs = (orgRes.data ?? []) as { id: string; name: string; parent_id: string | null }[];
+  const orgs = (orgRes.data ?? []) as { id: string; name: string; parent_id: string | null; is_demo?: boolean }[];
   const company = orgs.find((o) => o.id === companyId && o.parent_id === null);
   if (!company) return;
+  // Публичное демо (212): push там выключен целиком — аккаунт посетителя общий,
+  // уведомление о чужом сообщении ушло бы на телефон случайного человека.
+  if (company.is_demo) return;
   const authorId = msg.author_id ?? input.authorId;
 
   const [membersRes, authorRes] = await Promise.all([

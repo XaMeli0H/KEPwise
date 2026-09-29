@@ -6,7 +6,9 @@ import Script from "next/script";
 import { signIn, signOut } from "@/lib/actions/auth";
 import { getSessionContext, isSecondFactorPending } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
-import { LoginSubmit } from "@/components/auth/login-submit";
+import { DemoSubmit, LoginSubmit } from "@/components/auth/login-submit";
+import { demoSignIn } from "@/lib/actions/demo-auth";
+import { demoReady } from "@/lib/demo/login-server";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Input, Label } from "@/components/ui/input";
@@ -30,7 +32,7 @@ export const metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; next?: string; demo?: string }>;
 }) {
   const params = await searchParams;
 
@@ -92,6 +94,20 @@ export default async function LoginPage({
   // хранится в Supabase (Auth → Attack Protection) — проверку делает Supabase.
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
+  // Публичное демо (212): кнопка видна, только когда демо собрано; по ссылке
+  // /login?demo она главная и с пояснением.
+  const showDemo = await demoReady();
+  const demoHighlighted = showDemo && params.demo !== undefined;
+  const demoButton = showDemo && (
+    <DemoSubmit
+      action={demoSignIn}
+      gated={Boolean(turnstileSiteKey)}
+      label={t(locale, "loginDemoButton")}
+      waiting={t(locale, "loginVerifying")}
+      highlighted={demoHighlighted}
+    />
+  );
+
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center bg-background px-4 py-8">
       <div className="rounded-3xl bg-card p-6 shadow-sm">
@@ -107,13 +123,15 @@ export default async function LoginPage({
               ? t(locale, "loginCaptchaError")
               : params.error === "too_many"
                 ? t(locale, "loginErrorTooMany")
+                : params.error === "demo_not_ready"
+                ? t(locale, "errDemoNotReady")
                 : params.error === "invalid_credentials"
                 ? t(locale, "loginInvalidCredentials")
                 : t(locale, "loginErrorGeneric")}
           </p>
         )}
 
-        <form action={signIn} className="mt-6 space-y-4">
+        <form action={signIn} className="mt-6 flex flex-col gap-4">
           <input type="hidden" name="next" value={safeNextPath(params.next)} />
           <div>
             <Label htmlFor="email">{t(locale, "email")}</Label>
@@ -154,6 +172,17 @@ export default async function LoginPage({
             label={t(locale, "login")}
             waiting={t(locale, "loginVerifying")}
           />
+          {/* Кнопка демо — в DOM после «Войти»: Enter в поле пароля отправляет
+              форму первой кнопкой, и это должен быть обычный вход. По ссылке
+              /login?demo блок поднимается наверх только визуально (order-first). */}
+          {demoHighlighted ? (
+            <div className="order-first space-y-2 rounded-2xl bg-muted/50 p-3">
+              <p className="text-sm text-muted-foreground">{t(locale, "loginDemoHint")}</p>
+              {demoButton}
+            </div>
+          ) : (
+            demoButton
+          )}
         </form>
       </div>
       {turnstileSiteKey && (

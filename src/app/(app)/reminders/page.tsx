@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, isDemoSession } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { badgeCount, type Reminder, type ReminderCategory } from "@/lib/reminders/query";
 import { routedReminders } from "@/lib/reminders/personal";
@@ -122,7 +122,8 @@ export default async function RemindersPage() {
   // жёлтая и без пометки «требует решения»: красный пункт, который человек не
   // обязан закрывать, за неделю приучает не смотреть на ленту вовсе, и рядом с
   // ним перестают замечать просроченный Anhörungsbogen и истёкший TÜV.
-  const reminders: Reminder[] = has2fa
+  // Демо (212): 2FA там не включить — и не предлагаем.
+  const reminders: Reminder[] = has2fa || isDemoSession(session)
     ? routed
     : [
         {

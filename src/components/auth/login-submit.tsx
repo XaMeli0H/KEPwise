@@ -11,17 +11,8 @@ import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 
-export function LoginSubmit({
-  label,
-  waiting,
-  gated,
-}: {
-  label: string;
-  waiting: string;
-  /** true, если Turnstile активен (есть site key) — тогда ждём токен. */
-  gated: boolean;
-}) {
-  const { pending } = useFormStatus();
+/** Токен Turnstile уже в форме (или капча выключена) — можно отправлять. */
+function useTurnstileReady(gated: boolean): boolean {
   const [ready, setReady] = useState(!gated);
 
   useEffect(() => {
@@ -49,6 +40,22 @@ export function LoginSubmit({
     };
   }, [gated]);
 
+  return ready;
+}
+
+export function LoginSubmit({
+  label,
+  waiting,
+  gated,
+}: {
+  label: string;
+  waiting: string;
+  /** true, если Turnstile активен (есть site key) — тогда ждём токен. */
+  gated: boolean;
+}) {
+  const { pending } = useFormStatus();
+  const ready = useTurnstileReady(gated);
+
   return (
     <div className="space-y-3">
       {/* Пока идёт вход — знак крутится: человек видит, что его пускают, а не что зависло. */}
@@ -61,5 +68,40 @@ export function LoginSubmit({
         {ready ? label : waiting}
       </Button>
     </div>
+  );
+}
+
+/**
+ * «Demo ansehen» (212) — вторая кнопка той же формы: уходит в `demoSignIn` с тем
+ * же токеном Turnstile, а поля почты, пароля и галочку согласия не проверяет
+ * (`formNoValidate`) — посетитель демо их не заполняет.
+ */
+export function DemoSubmit({
+  label,
+  waiting,
+  gated,
+  action,
+  highlighted,
+}: {
+  label: string;
+  waiting: string;
+  gated: boolean;
+  action: (formData: FormData) => void | Promise<void>;
+  /** Пришёл по ссылке /login?demo — кнопка главная. */
+  highlighted: boolean;
+}) {
+  const { pending } = useFormStatus();
+  const ready = useTurnstileReady(gated);
+  return (
+    <Button
+      type="submit"
+      formAction={action}
+      formNoValidate
+      variant={highlighted ? "primary" : "secondary"}
+      className="w-full"
+      disabled={pending || !ready}
+    >
+      {ready ? label : waiting}
+    </Button>
   );
 }

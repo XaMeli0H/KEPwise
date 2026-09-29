@@ -13,6 +13,7 @@ const state = {
   prevSession: null as { user: { id: string }; access_token: string } | null,
   verifyResult: { user: { id: "u2", email: "new@firma.de" } } as { user: { id: string; email: string } | null },
   verifyError: null as { message: string } | null,
+  demoOrg: false,
 };
 const updateUser = vi.fn(async () => ({ error: null }));
 const adminUpdate = vi.fn(async () => ({ error: null }));
@@ -32,6 +33,13 @@ vi.mock("@/lib/supabase/admin", () => ({
     auth: { admin: { updateUserById: adminUpdate, signOut: adminSignOut } },
   }),
 }));
+vi.mock("@/lib/auth/session", async () => {
+  const guard = await import("@/lib/demo/guard");
+  return {
+    ...guard,
+    getSessionContext: async () => ({ email: state.user?.email ?? "", organization: { is_demo: state.demoOrg } }),
+  };
+});
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -57,6 +65,7 @@ beforeEach(() => {
   state.prevSession = null;
   state.verifyResult = { user: { id: "u2", email: "new@firma.de" } };
   state.verifyError = null;
+  state.demoOrg = false;
   updateUser.mockClear();
   adminUpdate.mockClear();
   adminSignOut.mockClear();
@@ -146,5 +155,23 @@ describe("establishInviteSession — результат ссылки больш�
 
   it("неизвестный тип ссылки — отказ", async () => {
     expect((await establishInviteSession({ tokenHash: "h", type: "phone_change" })).ok).toBe(false);
+  });
+});
+
+describe("публичное демо (212) — общий аккаунт не меняют", () => {
+  it("посетитель демо: пароль, почта и пароль «из письма» — отказ errDemoRestricted", async () => {
+    state.user = { id: "demo", email: "demo@kepwise.invalid" };
+    state.amr = [{ method: "invite", timestamp: NOW - 30 }];
+    expect(await changeOwnPassword("x", "новый-пароль")).toEqual({ ok: false, error: "errDemoRestricted" });
+    expect(await changeOwnEmail("me@firma.de", "pw")).toEqual({ ok: false, error: "errDemoRestricted" });
+    expect(await setInitialPassword("новый-пароль")).toEqual({ ok: false, error: "errDemoRestricted" });
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(adminUpdate).not.toHaveBeenCalled();
+  });
+
+  it("любой в демо-компании (например, поддержка) — тот же отказ", async () => {
+    state.demoOrg = true;
+    expect(await changeOwnPassword("x", "новый-пароль")).toEqual({ ok: false, error: "errDemoRestricted" });
+    expect(updateUser).not.toHaveBeenCalled();
   });
 });

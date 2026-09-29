@@ -435,6 +435,8 @@ export interface Organization {
   vehicle_limit: number;
   ai_monthly_limit: number;
   ai_token_limit: number;
+  /** Публичное демо (212): гарды закрывают опасное, кроны и статистика пропускают. */
+  is_demo: boolean;
   inspection_interval_months: number;
   timezone: string;
   /** Дни отпуска списываются: пн–пт или пн–сб (134). */

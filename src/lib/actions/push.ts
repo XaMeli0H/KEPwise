@@ -13,7 +13,7 @@
 // `PUSH_DEVICE_COOKIE`; `signOut` удаляет строку по нему — на общем планшете
 // следующий вошедший не получит чужих уведомлений.
 import { cookies, headers } from "next/headers";
-import { getSessionContext } from "@/lib/auth/session";
+import { assertNotDemo, getSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { isPushServiceEndpoint, shortUserAgent } from "@/lib/chat/push-rules";
 import { pushPublicKey } from "@/lib/push/vapid-server";
@@ -47,7 +47,10 @@ export async function savePushSubscription(input: {
   p256dh: string;
   auth: string;
 }): Promise<{ ok: true }> {
-  await requireUser();
+  const session = await requireUser();
+  // Публичное демо (212): аккаунт общий — подписка одного посетителя слала бы
+  // ему уведомления о чате, который пишут другие. Push в демо выключен.
+  assertNotDemo(session);
   // Сервер без ключей рассылать не сможет — не собираем мёртвые подписки.
   if (!pushPublicKey()) throw new ActionError("pushNotConfigured");
   if (

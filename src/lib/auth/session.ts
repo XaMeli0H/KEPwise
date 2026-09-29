@@ -8,6 +8,9 @@ import { notifyBillingReadError } from "@/lib/billing/alert-server";
 import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
 
+// Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
+export { isDemoSession, assertNotDemo } from "@/lib/demo/guard";
+
 // Wrapped in React cache(): deduped per request, so the (app) layout and the
 // page it renders share ONE session lookup instead of querying Supabase twice.
 /** Организация + её подписка одним запросом (см. блок биллинга ниже). */

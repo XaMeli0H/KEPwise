@@ -1,0 +1,218 @@
+/**
+ * npm run qa:demo — ночной сброс демо против ЛОКАЛЬНОГО стека и проверка результата.
+ *
+ * Зачем: засев демо (src/lib/demo/seed.ts) идёт в облаке каждую ночь в 03:00, и дрейф
+ * схемы (новая колонка NOT NULL, новый сторож) иначе впервые проявился бы там — пустой
+ * витриной. Здесь тот же `runDemoReset`, что у крона, и тот же движок напоминаний, что у
+ * приложения (`getReminders` под сессией посетителя), без подстановок данных.
+ *
+ * Проверяет: новая демо-компания есть и записана в platform_secrets; старые демо и их
+ * файлы удалены; ключевые таблицы не пусты; в ленте посетителя НИ ОДНОЙ красной строки
+ * и не больше трёх жёлтых (решение владельца 29.09).
+ *
+ * .env.local читается принудительно (как seed-скрипты). Против облака не запускать.
+ */
+import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import { existsSync, readFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+function loadEnv() {
+  const envPath = resolve(process.cwd(), ".env.local");
+  if (!existsSync(envPath)) return;
+  for (const line of readFileSync(envPath, "utf8").split("\n")) {
+    const m = line.match(/^([^#=]+)=(.*)$/);
+    if (m) process.env[m[1].trim()] = m[2].trim().replace(/^["']|["']$/g, "");
+  }
+}
+loadEnv();
+
+// Модули приложения тянут «server-only» и next/headers — подменяем только эти два пакета.
+const STUBS: Record<string, string> = {
+  "server-only": pathToFileURL(resolve(process.cwd(), "scripts/qa-demo/server-only.cjs")).href,
+  "next/headers": pathToFileURL(resolve(process.cwd(), "scripts/qa-demo/next-headers.cjs")).href,
+};
+// registerHooks (Node ≥ 22.15) — синхронные хуки и для require, и для import; в @types/node 20 их ещё нет.
+type ResolveResult = { url: string; shortCircuit?: boolean; format?: string };
+type ResolveHook = (specifier: string, context: unknown, next: (s: string, c: unknown) => ResolveResult) => ResolveResult;
+const { registerHooks } = nodeModule as unknown as { registerHooks: (hooks: { resolve: ResolveHook }) => void };
+registerHooks({
+  resolve(specifier, context, next) {
+    const stub = STUBS[specifier];
+    if (stub) return { url: stub, shortCircuit: true, format: "commonjs" };
+    return next(specifier, context);
+  },
+});
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+if (!url || !serviceKey || !anonKey) {
+  console.error("Set NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY and SUPABASE_SERVICE_ROLE_KEY in .env.local");
+  process.exit(1);
+}
+if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/.test(url)) {
+  console.error(`qa:demo runs only against the local stack, not ${url}`);
+  process.exit(1);
+}
+
+const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+const failures: string[] = [];
+const check = (ok: boolean, msg: string) => {
+  console.log(`${ok ? "  ok " : "  FAIL"} ${msg}`);
+  if (!ok) failures.push(msg);
+};
+
+async function count(table: string, orgId: string): Promise<number> {
+  const { count: n, error } = await admin.from(table).select("*", { count: "exact", head: true }).eq("organization_id", orgId);
+  if (error) throw new Error(`${table}: ${error.message}`);
+  return n ?? 0;
+}
+
+async function storageFiles(orgId: string): Promise<number> {
+  const { ORG_KEYED_BUCKETS } = await import("../src/lib/demo/storage-cleanup");
+  let n = 0;
+  for (const bucket of ORG_KEYED_BUCKETS) {
+    const stack = [orgId];
+    while (stack.length) {
+      const folder = stack.pop() as string;
+      const { data } = await admin.storage.from(bucket).list(folder, { limit: 1000 });
+      for (const row of data ?? []) {
+        if (row.id === null) stack.push(`${folder}/${row.name}`);
+        else n++;
+      }
+    }
+  }
+  return n;
+}
+
+async function main() {
+  const { runDemoReset } = await import("../src/lib/demo/reset");
+  const { DEMO_ORG_SECRET, DEMO_VISITOR_EMAIL } = await import("../src/lib/demo/constants");
+
+  const { data: before } = await admin.from("organizations").select("id").eq("is_demo", true).limit(100);
+  const oldIds = (before ?? []).map((o) => o.id as string);
+  const oldFiles = await Promise.all(oldIds.map(storageFiles));
+
+  console.log(`Demo reset (local) — old demo orgs: ${oldIds.length}, their files: ${oldFiles.reduce((a, b) => a + b, 0)}`);
+  const result = await runDemoReset(admin, { force: true });
+  console.log(`  reset: ok=${result.ok} in ${(result.durationMs / 1000).toFixed(1)} s, removed orgs ${result.removedOrgs ?? 0}, files ${result.removedFiles ?? 0}`);
+  if (result.warnings?.length) console.log("  warnings:", result.warnings);
+  if (!result.ok || !result.orgId) {
+    console.error("  error:", result.error);
+    process.exit(1);
+  }
+  const companyId = result.orgId;
+
+  // ── Подмена ──
+  const { data: secret } = await admin.from("platform_secrets").select("value").eq("name", DEMO_ORG_SECRET).maybeSingle();
+  check(secret?.value === companyId, "platform_secrets.demo_org_id points to the new company");
+  const { data: demoOrgs } = await admin.from("organizations").select("id, parent_id, name").eq("is_demo", true).limit(100);
+  check((demoOrgs ?? []).length === 2, `exactly 2 demo orgs live (company + depot), found ${(demoOrgs ?? []).length}`);
+  const depotId = (demoOrgs ?? []).find((o) => o.parent_id === companyId)?.id as string;
+  check(Boolean(depotId), "depot «Potsdam» belongs to the new company");
+  for (const [i, id] of oldIds.entries()) {
+    const { count: left } = await admin.from("organizations").select("*", { count: "exact", head: true }).eq("id", id);
+    check(!left, `old demo org ${id.slice(0, 8)} deleted`);
+    const files = await storageFiles(id);
+    check(files === 0, `old demo org ${id.slice(0, 8)}: storage files ${oldFiles[i]} → ${files}`);
+  }
+  check((result.seed?.openTourDays ?? 1) === 0, `every absence of a Stammfahrer is covered by FLEX (open tour days: ${result.seed?.openTourDays})`);
+
+  // ── Наполнение ──
+  const TABLES = [
+    "employees", "vehicles", "tours", "vehicle_documents", "employee_documents", "vehicle_odometer_entries",
+    "fuel_entries", "vehicle_inspections", "repairs", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
+    "vehicle_handovers", "workshop_items", "workshop_movements", "workshop_equipment", "fuel_cards",
+    "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "staff_briefings",
+    "staff_briefing_participants", "accidents", "fines", "ma_documents", "company_chat_messages", "org_responsibilities",
+  ];
+  const counts: Record<string, number> = {};
+  for (const t of TABLES) counts[t] = await count(t, companyId);
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities"]) {
+    counts[`${t} (Potsdam)`] = await count(t, depotId);
+  }
+  const empty = Object.entries(counts).filter(([, n]) => n === 0).map(([t]) => t);
+  check(empty.length === 0, `key tables filled${empty.length ? ` — empty: ${empty.join(", ")}` : ""}`);
+  console.log("  counts:", Object.entries(counts).map(([t, n]) => `${t}=${n}`).join(", "));
+  check((await storageFiles(companyId)) > 0, "signature files uploaded for the new company");
+
+  // ── Лента напоминаний глазами посетителя: тот же движок, что у приложения ──
+  const password = randomBytes(18).toString("base64url");
+  const { data: users } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  const visitor = users.users.find((u) => u.email === DEMO_VISITOR_EMAIL);
+  if (!visitor) throw new Error("visitor account missing");
+  await admin.auth.admin.updateUserById(visitor.id, { password });
+  const jar = ((globalThis as { __qaCookies?: Map<string, string> }).__qaCookies ??= new Map());
+  jar.clear();
+  const userClient = createServerClient(url, anonKey, {
+    cookies: {
+      getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
+      setAll: (list) => list.forEach(({ name, value }) => (value ? jar.set(name, value) : jar.delete(name))),
+    },
+  });
+  const { error: signErr } = await userClient.auth.signInWithPassword({
+    email: DEMO_VISITOR_EMAIL,
+    password,
+    // Локальный Supabase — тестовый секрет Turnstile (всегда проходит).
+    options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
+  });
+  if (signErr) throw new Error(`visitor sign-in: ${signErr.message}`);
+
+  const sessionAlive = async (where: string) => {
+    const { createClient: serverClient } = await import("../src/lib/supabase/server");
+    const { data } = await (await serverClient()).auth.getUser();
+    check(data.user?.id === visitor.id, `visitor session alive (${where})`);
+  };
+  await sessionAlive("before reminders");
+  const { getReminders } = await import("../src/lib/reminders/query");
+  for (const [label, orgId] of [
+    ["KEPwise Demo", companyId],
+    ["Potsdam", depotId],
+  ] as const) {
+    jar.set("kepwise-active-org", orgId);
+    const feed = await getReminders(orgId, "Europe/Berlin", companyId);
+    const red = feed.filter((r) => r.severity === "red");
+    const yellow = feed.filter((r) => r.severity === "yellow");
+    console.log(`  reminders ${label}: ${red.length} red, ${yellow.length} yellow`);
+    for (const r of feed) {
+      console.log(`     ${r.severity.padEnd(6)} ${r.category.padEnd(12)} ${r.key}  ${r.title || r.titleKey || ""} ${r.detailKey ?? r.detail ?? ""} ${r.detailDate ?? ""}`);
+    }
+    check(red.length === 0, `${label}: no red reminders`);
+    check(yellow.length <= 3, `${label}: at most 3 yellow reminders (found ${yellow.length})`);
+  }
+  if (result.seed?.yellowPlanned.length) console.log("  yellow planned by the seed:", result.seed.yellowPlanned);
+  await sessionAlive("after reminders");
+
+  // ── Marktzugang: трекеры и проверки глазами посетителя (обзор /marktzugang) ──
+  {
+    jar.set("kepwise-active-org", companyId);
+    const { getMaState } = await import("../src/lib/marktzugang/query");
+    const { todayIn } = await import("../src/lib/i18n/datetime");
+    const state = await getMaState(companyId, todayIn("Europe/Berlin"), true);
+    check(state.rights.canRead && state.rights.canEdit, "visitor can read and edit Marktzugang");
+    for (const tr of state.trackers) {
+      const c = tr.counts;
+      console.log(`  Marktzugang ${tr.list.code}: green ${c.green}, yellow ${c.yellow}, red ${c.red}, gray ${c.gray}, missing ${c.missing}, undetermined ${c.undetermined}`);
+      check(c.red === 0 && c.missing === 0 && c.undetermined === 0, `Marktzugang ${tr.list.code}: nothing red, missing or undetermined`);
+    }
+    const findings = state.findings.filter((f) => f.scope === "live" && !f.dismissal && f.severity !== "info");
+    for (const f of findings) console.log(`     finding ${f.rule} ${f.severity}`);
+    check(findings.length === 0, `Marktzugang: no open warnings/critical findings (found ${findings.length})`);
+  }
+
+  // Пароль, который знал скрипт, больше не действует (смена пароля закрывает и сессию скрипта —
+  // поэтому только в конце).
+  await admin.auth.admin.updateUserById(visitor.id, { password: randomBytes(24).toString("base64url") });
+
+  console.log(failures.length ? `\nqa:demo FAILED (${failures.length})` : "\nqa:demo passed");
+  process.exit(failures.length ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

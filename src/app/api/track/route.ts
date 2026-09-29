@@ -5,7 +5,7 @@
 // usage_events); organization_id и company_id — из сессии, не из тела.
 // Платформенный аккаунт — 204 без записи. Ошибка записи — console.error и всё
 // равно 204: сбор статистики не должен ломать работу.
-import { getSessionContext } from "@/lib/auth/session";
+import { getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { parseTrackBody, recordDbRoundtrip } from "@/lib/activity/track-server";
 
@@ -17,6 +17,10 @@ export async function POST(req: Request) {
   // Платформенный аккаунт — тишина в любом режиме, и без активной организации тоже.
   if (session.isPlatformAdmin) return noContent();
   if (!session.organization) return Response.json({ error: "unauthorized" }, { status: 401 });
+  // Публичное демо (212): посетители — не клиенты. Присутствие и события в
+  // статистику платформы не пишем (онлайн, пики, «Люди», «Компании» остаются
+  // про живые фирмы); замеры скорости страниц — пишем: нагрузка есть нагрузка.
+  const demo = isDemoSession(session);
 
   let raw: unknown;
   try {
@@ -33,7 +37,7 @@ export async function POST(req: Request) {
 
   try {
     const supabase = await createClient();
-    if (body.presence) {
+    if (body.presence && !demo) {
       // Без .select(): читать presence может только платформа, а upsert с
       // returning=minimal политики чтения не требует. Время этого upsert — проба
       // круга «функция → база» под живой нагрузкой (131).
@@ -73,7 +77,7 @@ export async function POST(req: Request) {
       const { error } = await supabase.from("perf_samples").insert(rows);
       if (error) console.error("[activity] perf insert failed:", error.message);
     }
-    if (body.events.length) {
+    if (body.events.length && !demo) {
       // Один INSERT на пачку: у всех строк ОДИН набор ключей (PostgREST
       // подставляет NULL, а не умолчание схемы, если ключа в строке нет).
       const rows = body.events.map((e) => ({

@@ -214,6 +214,12 @@ export default async function AppLayout({
           />
         }
       >
+        {/* Публичное демо (212): признак уже в сессии — без нового ожидания в оболочке. */}
+        {session.organization?.is_demo && (
+          <p className="mb-3 rounded-2xl border border-border bg-muted/50 px-4 py-2 text-center text-xs text-muted-foreground">
+            {t(locale, "demoBanner")}
+          </p>
+        )}
         {/* Первой строкой и только один раз: заметка о новом важнее праздников,
             но живёт до первого крестика. */}
         {shouldShowWhatsNew(session.profile?.whats_new_seen) && (

@@ -184,6 +184,8 @@ export async function trackAction(
   result: ActionResult,
 ): Promise<void> {
   if (!session?.organization || session.isPlatformAdmin) return;
+  // Публичное демо (212) — не клиент, в статистику не пишем.
+  if (session.organization.is_demo) return;
   try {
     const { error } = await createAdminClient().from("usage_events").insert({
       organization_id: session.organization.id,

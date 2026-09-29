@@ -151,6 +151,10 @@ export async function runTelematicsSweep(opts: { deadline?: Deadline } = {}): Pr
   // иначе не касалось пробегов, и фирма тянула их сохранённым ключом дальше.
   const { data: kepgeoOrgs } = await admin.from("organizations").select("id").eq("kepgeo_enabled", true);
   const kepgeoAllowed = new Set((kepgeoOrgs ?? []).map((o) => o.id as string));
+  // Публичное демо (212): посетитель мог завести подключение с чужими ключами —
+  // ночью сервер не ходит от имени демо к внешним провайдерам. Депо демо тоже is_demo.
+  const { data: demoOrgs } = await admin.from("organizations").select("id").eq("is_demo", true);
+  const demo = new Set((demoOrgs ?? []).map((o) => o.id as string));
   // Биллинг-гейт и для крона: организации в read_only сервис не тянут. Уровень —
   // правилом приложения (статус и даты, `readOnlyOrgIds`), не колонкой `status`.
   const { data: subs } = await admin
@@ -170,6 +174,7 @@ export async function runTelematicsSweep(opts: { deadline?: Deadline } = {}): Pr
   let skipped = 0;
   for (const c of connections ?? []) {
     if (readOnly.has(c.organization_id as string)) continue;
+    if (demo.has(c.organization_id as string)) continue;
     if (c.provider === "kepgeo" && !kepgeoAllowed.has(c.organization_id as string)) continue;
     if (opts.deadline?.expired()) {
       skipped += 1;

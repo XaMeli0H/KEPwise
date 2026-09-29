@@ -106,11 +106,14 @@ export async function runFxReminders(now: Date = new Date()): Promise<FxRunStats
   if (byOrg.size === 0) return stats;
   const { data: orgs, error: orgErr } = await admin
     .from("organizations")
-    .select("id, name, timezone, parent_id")
+    .select("id, name, timezone, parent_id, is_demo")
     .in("id", [...byOrg.keys()]);
   if (orgErr) throw new Error(orgErr.message);
 
-  for (const org of (orgs ?? []) as { id: string; name: string; timezone: string | null; parent_id: string | null }[]) {
+  // Публичное демо (212): push там выключен — посетитель один на всех.
+  const live = ((orgs ?? []) as { id: string; name: string; timezone: string | null; parent_id: string | null; is_demo?: boolean }[])
+    .filter((o) => !o.is_demo);
+  for (const org of live) {
     stats.locations++;
     try {
       await runLocation(org, byOrg.get(org.id) ?? [], now, stats);

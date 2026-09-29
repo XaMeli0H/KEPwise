@@ -3,7 +3,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { HubLink } from "@/components/ui/hub-link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, canSeeAiUsage, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canSeeAiUsage, canEditModule, canWrite, hasModuleAccess, isDemoSession } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
@@ -132,9 +132,12 @@ export default async function SettingsPage() {
   // свои устройства с push (203; RLS: только свои строки).
   // «Уведомления чата» по каждой фирме человека — выключатель только здесь
   // (решение владельца 28.09); `company_chat_reads` отдаёт по RLS лишь свои строки.
-  const pushKey = pushPublicKey();
+  // Публичное демо (212): аккаунт общий на всех посетителей — почту входа,
+  // пароль, 2FA и push здесь не показываем (сервер их всё равно отклонит).
+  const demo = isDemoSession(session);
+  const pushKey = demo ? null : pushPublicKey();
   const [{ data: factors }, pushDevicesRes, chatMutesRes] = await Promise.all([
-    supabase.auth.mfa.listFactors(),
+    demo ? Promise.resolve({ data: null }) : supabase.auth.mfa.listFactors(),
     pushKey
       ? supabase
           .from("push_subscriptions")
@@ -171,19 +174,28 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">{t(locale, "settings")}</h1>
-      <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
-        <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword action={changeOwnEmail} />
-        <ChangePasswordForm />
-      </section>
-      <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
-        {verifiedTotp ? (
-          <TwoFactorManage factorId={verifiedTotp.id} />
-        ) : (
-          <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
-        )}
-      </section>
+      {demo ? (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t(locale, "demoAccountLocked")}</p>
+        </section>
+      ) : (
+        <>
+          <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+            <p className="text-sm font-medium">{t(locale, "myAccount")}</p>
+            <CredentialField label={t(locale, "accountEmail")} type="email" initial={session.email} confirmPassword action={changeOwnEmail} />
+            <ChangePasswordForm />
+          </section>
+          <section id="security" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
+            <p className="mb-2 text-sm font-medium"><AppIcon name="lock" className="inline size-4 -translate-y-px" /> {t(locale, "securityTitle")}</p>
+            {verifiedTotp ? (
+              <TwoFactorManage factorId={verifiedTotp.id} />
+            ) : (
+              <TwoFactorEnroll hintKey="twoFaEnrollHintUser" />
+            )}
+          </section>
+        </>
+      )}
       {pushKey && (
         <section id="push" className="scroll-mt-20 rounded-2xl bg-card p-4 shadow-sm">
           <p className="mb-2 text-sm font-medium"><AppIcon name="chat" className="inline size-4 -translate-y-px" /> {t(locale, "pushSettingsTitle")}</p>

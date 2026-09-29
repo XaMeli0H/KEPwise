@@ -159,6 +159,17 @@ async function notify(authorId = "ivan") {
 }
 
 describe("notifyChatMessage", () => {
+  it("демо-компания (212) — push не уходит никому", async () => {
+    seed({
+      organizations: [
+        { id: COMPANY, name: "KEPwise Demo", parent_id: null, is_demo: true },
+        { id: DEPOT, name: "Nord", parent_id: COMPANY, is_demo: true },
+      ],
+    });
+    await notify();
+    expect(sent).toEqual([]);
+  });
+
   it("шлёт действующим участникам компании (и из локаций), кроме автора, muted, уволенного и чужих", async () => {
     await notify();
     expect(sent.map((s) => s.endpoint).sort()).toEqual(
