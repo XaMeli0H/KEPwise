@@ -32,7 +32,7 @@ interface SignaturePadProps {
    * локали менеджера, а подписывает румын или турок, и § 12 ArbSchG требует
    * понятности — поэтому лист подтверждения передаёт свои тексты.
    */
-  labels?: { clear: string; save: string }
+  labels?: { clear: string; save: string; fullscreen?: string }
 }
 
 export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
@@ -131,7 +131,11 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
     emit(null)
   }
 
+  // Кнопки — рядом под холстом, а не мелко в его углу (29.09, владелец: «трудно
+  // попасть, особенно с небольшого телефона»): по 44 px высотой, половина ширины.
+  const tool = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border text-sm font-medium'
   return (
+    <div className="space-y-2">
     <div
       className={
         'relative overflow-hidden rounded-xl border-[1.5px] ' +
@@ -148,22 +152,13 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
         onPointerUp={up}
         onPointerCancel={up}
       />
-      <div className="absolute right-1.5 top-1.5 flex gap-1">
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          aria-label="⤢"
-          className="rounded-lg px-2 py-1 text-xs"
-          style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
-        >
-          ⤢
+    </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setExpanded(true)} className={tool}>
+          <span aria-hidden className="text-base leading-none">⤢</span>
+          {labels?.fullscreen ?? t('signatureFullscreen')}
         </button>
-        <button
-          type="button"
-          onClick={clear}
-          className="rounded-lg px-2 py-1 text-xs"
-          style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
-        >
+        <button type="button" onClick={clear} className={tool}>
           {clearLabel}
         </button>
       </div>
@@ -189,7 +184,7 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
 // холстом в ориентации подписи и не дезориентируют.
 // ---------------------------------------------------------------------------
 
-const CONTROLS_H = 52
+const CONTROLS_H = 60
 
 function FullscreenSignature({
   labels,
@@ -197,7 +192,7 @@ function FullscreenSignature({
   onCancel,
 }: {
   /** Подписи на языке подписывающего; без них — локаль сессии (акты передачи). */
-  labels?: { clear: string; save: string }
+  labels?: { clear: string; save: string; fullscreen?: string }
   onDone: (dataUrl: string | null) => void
   onCancel: () => void
 }) {
@@ -292,7 +287,7 @@ function FullscreenSignature({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg px-3 py-1.5 text-sm"
+            className="min-h-11 min-w-11 rounded-xl px-4 text-lg"
             style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
           >
             ✕
@@ -301,7 +296,7 @@ function FullscreenSignature({
             <button
               type="button"
               onClick={clearFull}
-              className="rounded-lg px-3 py-1.5 text-sm"
+              className="min-h-11 rounded-xl px-5 text-base"
               style={{ backgroundColor: '#f0f1f4', color: '#5b6472' }}
             >
               {labels?.clear ?? t('dmgClearSignature')}
@@ -309,7 +304,7 @@ function FullscreenSignature({
             <button
               type="button"
               onClick={() => onDone(inkedRef.current ? canvasRef.current!.toDataURL('image/png') : null)}
-              className="rounded-lg px-4 py-1.5 text-sm font-semibold text-white"
+              className="min-h-11 rounded-xl px-6 text-base font-semibold text-white"
               style={{ backgroundColor: '#2563eb' }}
             >
               {labels?.save ?? t('save')} ✓

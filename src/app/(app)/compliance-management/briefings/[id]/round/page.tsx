@@ -29,6 +29,7 @@ function sheetTextsFor(locale: Locale, title: string, day: string): ConfirmSheet
     langLabel: t(locale, "briefingConfirmLang"),
     done: t(locale, "briefingConfirmDone"),
     clear: t(locale, "clear"),
+    fullscreen: t(locale, "signatureFullscreen"),
     cancel: t(locale, "cancel"),
   };
 }

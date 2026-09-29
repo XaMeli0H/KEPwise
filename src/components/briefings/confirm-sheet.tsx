@@ -28,6 +28,8 @@ export interface ConfirmSheetTexts {
   langLabel: string;
   done: string;
   clear: string;
+  /** «На весь экран» — кнопка холста на языке подписывающего. */
+  fullscreen: string;
   cancel: string;
 }
 
@@ -112,7 +114,7 @@ export function ConfirmSheet({
         <SignaturePad
           value={dataUrl}
           onChange={setDataUrl}
-          labels={{ clear: tx.clear, save: tx.done }}
+          labels={{ clear: tx.clear, save: tx.done, fullscreen: tx.fullscreen }}
         />
 
         <div className="flex justify-end gap-2">
