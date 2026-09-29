@@ -294,6 +294,7 @@ export default async function BriefingCardPage({
           annul: t(locale, "briefingCardAnnul"),
           annulReason: t(locale, "briefingAnnulReason"),
           delete: t(locale, "delete"),
+          more: t(locale, "more"),
           confirm: t(locale, "confirm"),
           cancel: t(locale, "cancel"),
           closeDialog: {
@@ -370,7 +371,8 @@ export default async function BriefingCardPage({
 
       <section className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {isPeople ? t(locale, "briefingPickModePeople") : t(locale, "briefingFormRoles")}
+          {/* «Участники», а не «Должности»: ниже — люди, а не должности (29.09). */}
+          {t(locale, "briefingStepPeople")} · {alive.length}
         </p>
         {alive.map((row) => (
           <div key={row.id} className="flex items-center justify-between gap-2 rounded-2xl bg-card p-3 shadow-sm">

@@ -27,6 +27,8 @@ export interface CardActionLabels {
   annul: string;
   annulReason: string;
   delete: string;
+  /** «Ещё» — редкие действия под одной кнопкой (29.09). */
+  more: string;
   confirm: string;
   cancel: string;
   closeDialog: CloseDialogLabels;
@@ -82,6 +84,7 @@ export function BriefingCardActions({
   const [annulling, setAnnulling] = useState(false);
   const [reason, setReason] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [more, setMore] = useState(false);
 
   /**
    * Выгрузка Nachweis. Роут отдаёт не файл, а { url, fileName }: забираем
@@ -108,7 +111,6 @@ export function BriefingCardActions({
   }
 
   const isDraft = status === "draft";
-  const btn = "min-h-10 rounded-xl border border-border px-3 text-sm";
 
   function run(fn: () => Promise<unknown>, after?: () => void) {
     setError(null);
@@ -123,32 +125,33 @@ export function BriefingCardActions({
     });
   }
 
+  // Раскладка (29.09, владелец: «слишком много кнопок, всё как будто одно»):
+  // сверху две главные — «Обход» и то, что с ведомостью делают дальше
+  // («Закрыть инструктаж» у черновика, «Nachweis» у закрытой); редкое — под
+  // «Ещё». «Удалить» и «Аннулировать» не стоят рядом никогда: черновику без
+  // подписей нужно удаление (следа не остаётся), всему остальному — аннулирование
+  // с причиной (след остаётся, § 7 спека).
+  const canDelete = canEdit && isDraft && !hasSignatures;
+  const canAnnul = canEdit && status !== "annulled" && !canDelete;
+  const canRecompose = canEdit && isDraft && !isHire;
+  const hasMore = canRecompose || canAnnul || canDelete;
+  const main = "flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium";
+  const item = "block w-full rounded-lg px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-50";
+
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Link prefetch="auto"
           href={`/compliance-management/briefings/${briefingId}/round`}
-          className="min-h-10 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground"
+          className={`${main} bg-accent text-accent-foreground ${canEdit ? "" : "col-span-2"}`}
         >
           {labels.round}
         </Link>
 
         {canEdit && isDraft && (
-          <>
-            <button type="button" className={btn} onClick={() => setClosing((v) => !v)}>
-              {labels.close}
-            </button>
-            {!isHire && (
-              <button
-                type="button"
-                className={btn}
-                disabled={pending}
-                onClick={() => run(() => recomposeParticipants({ briefingId }))}
-              >
-                {labels.recompose}
-              </button>
-            )}
-          </>
+          <button type="button" className={`${main} border border-border`} onClick={() => setClosing((v) => !v)}>
+            {labels.close}
+          </button>
         )}
 
         {/* Выгрузка идёт запросом, а НЕ ссылкой на /api/: роут отдаёт не файл, а
@@ -162,33 +165,58 @@ export function BriefingCardActions({
             интерфейс не сдержит. Черновик роут не отдаёт: состав ещё меняется, и
             такой «Nachweis» завтра был бы другим. */}
         {canEdit && status !== "draft" && (
-          <button type="button" className={btn} disabled={exporting} onClick={exportNachweis}>
+          <button type="button" className={`${main} border border-border`} disabled={exporting} onClick={exportNachweis}>
             {exporting ? labels.exporting : labels.exportNachweis}
           </button>
         )}
+      </div>
 
-        {canEdit && status !== "annulled" && (
-          <button type="button" className={btn} onClick={() => setAnnulling((v) => !v)}>
-            {labels.annul}
-          </button>
-        )}
-
-        {canEdit && isDraft && !hasSignatures && (
+      {hasMore && (
+        <div>
           <button
             type="button"
-            className={`${btn} text-danger`}
-            disabled={pending}
-            onClick={async () => {
-              if (!(await confirm(t("briefingDeleteDraftConfirm")))) return;
-              run(() => deleteDraftBriefing({ briefingId }), () =>
-                router.push("/compliance-management/briefings"),
-              );
-            }}
+            aria-expanded={more}
+            onClick={() => setMore((v) => !v)}
+            className="min-h-9 px-1 text-sm text-muted-foreground underline-offset-4 hover:underline"
           >
-            {labels.delete}
+            {labels.more} {more ? "▴" : "▾"}
           </button>
-        )}
-      </div>
+          {more && (
+            <div className="mt-1 rounded-xl border border-border bg-card p-1">
+              {canRecompose && (
+                <button
+                  type="button"
+                  className={item}
+                  disabled={pending}
+                  onClick={() => run(() => recomposeParticipants({ briefingId }), () => setMore(false))}
+                >
+                  {labels.recompose}
+                </button>
+              )}
+              {canAnnul && (
+                <button type="button" className={`${item} text-danger`} onClick={() => setAnnulling((v) => !v)}>
+                  {labels.annul}
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className={`${item} text-danger`}
+                  disabled={pending}
+                  onClick={async () => {
+                    if (!(await confirm(t("briefingDeleteDraftConfirm")))) return;
+                    run(() => deleteDraftBriefing({ briefingId }), () =>
+                      router.push("/compliance-management/briefings"),
+                    );
+                  }}
+                >
+                  {labels.delete}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && <p className="text-sm text-danger">{error}</p>}
       {dialog}

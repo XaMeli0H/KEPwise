@@ -63,6 +63,25 @@ export function PaperSheetUpload({
   const [pending, startTransition] = useTransition();
   const pendingCount = pendingPeople.length;
   const locked = useRef(false);
+  // Свёрнуто по умолчанию (29.09): раскрытая форма повторяла список участников
+  // ниже вторым списком тех же имён. Лист со сканом — не каждый раз, а по случаю.
+  const [open, setOpen] = useState(false);
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-border bg-card p-4 text-left hover:bg-muted"
+      >
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold">{labels.title}</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{labels.hint.replace("{n}", String(pendingCount))}</span>
+        </span>
+        <span aria-hidden className="shrink-0 text-muted-foreground">▾</span>
+      </button>
+    );
+  }
 
   return (
     <form
@@ -150,9 +169,14 @@ export function PaperSheetUpload({
         </p>
       )}
       {message && <p className="text-sm text-success">{message}</p>}
-      <Button type="submit" className="w-full" loading={pending} disabled={pending}>
-        {uploading ? t("docFileUploading") : labels.submit}
-      </Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={pending}>
+          {t("cancel")}
+        </Button>
+        <Button type="submit" loading={pending} disabled={pending}>
+          {uploading ? t("docFileUploading") : labels.submit}
+        </Button>
+      </div>
     </form>
   );
 }
