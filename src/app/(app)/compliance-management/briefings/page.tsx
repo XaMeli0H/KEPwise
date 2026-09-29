@@ -372,18 +372,6 @@ export default async function BriefingsPage() {
         )}
       </details>
 
-      {/* Своя тема, которой нет в группах, — мастер без темы. Кнопки, которая
-          откажет, без права записи не рисуем. Приём на работу — в группе
-          Einarbeitung («Оформить новичка целиком»). */}
-      {canEdit && (
-        <Link
-          href="/compliance-management/briefings/new"
-          className="inline-flex min-h-11 items-center text-sm font-medium text-accent underline"
-        >
-          {t(locale, "briefingCustomLink")}
-        </Link>
-      )}
-
       {rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {t(locale, "briefingsEmptyHint")}

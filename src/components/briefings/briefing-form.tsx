@@ -99,7 +99,6 @@ export interface BriefingFormLabels extends RolePickerLabels, PeoplePickerLabels
   topicChange: string;
   presetsTitle: string;
   presetsHint: string;
-  customTitle: string;
   category: string;
   title: string;
   date: string;
@@ -365,19 +364,6 @@ export function BriefingForm({
     setPeople(defaultPeople(p.category, nextVariant));
   }
 
-  function chooseCustom() {
-    setPresetNo(null);
-    // Поля черновика очищаем: чужой текст, оставшийся в своей ведомости, попал
-    // бы в Nachweis как содержание проведённого инструктажа.
-    const own = categoryOptions.find((o) => !presetOptions.some((p) => p.category === o.value));
-    setCategory(own?.value ?? categoryOptions[0]?.value ?? "arbeitsschutz");
-    setTitle("");
-    setTopics("");
-    setVariant("");
-    resetMaterial();
-    setSource("file");
-  }
-
   const seats = openSeats[category] ?? {};
   const states = useMemo(() => topicStates[category] ?? {}, [topicStates, category]);
   const annualTopic = topicOptions.find((x) => x.category === category)?.annual ?? true;
@@ -516,14 +502,9 @@ export function BriefingForm({
                 </button>
               ))}
 
-              <button
-                type="button"
-                aria-pressed={presetNo === null}
-                onClick={chooseCustom}
-                className={card(presetNo === null)}
-              >
-                <span className="text-sm font-medium">{labels.customTitle}</span>
-              </button>
+              {/* «Свой инструктаж» убран 29.09 (владелец): форма нового
+                  инструктажа — только обязательные темы. Путь без темы остался
+                  лишь запасным, когда тем у фирмы нет вовсе. */}
             </div>
 
             {/* Список тем нужен только своему инструктажу: у готовой темы категория

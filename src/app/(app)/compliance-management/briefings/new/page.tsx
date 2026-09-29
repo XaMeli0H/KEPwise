@@ -69,7 +69,6 @@ function labelsFor(locale: Locale): BriefingFormLabels {
   return {
     presetsTitle: t(locale, "briefingPresetsTitle"),
     presetsHint: t(locale, "briefingPresetsHint"),
-    customTitle: t(locale, "briefingCustomTitle"),
     rolesTitle: t(locale, "briefingFormRoles"),
     includedTemplate: t(locale, "briefingFormIncluded"),
     excludedTemplate: t(locale, "briefingFormExcluded"),
