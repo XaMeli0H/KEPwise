@@ -5,6 +5,7 @@ import { getMembers } from "@/lib/members/query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { responsibilityMap } from "@/lib/responsibilities/resolve";
 import { ResponsibilitiesForm } from "@/components/team/responsibilities-form";
+import { TeamTabs } from "@/components/team/team-tabs";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 
 export default async function ResponsibilitiesPage() {
@@ -21,18 +22,21 @@ export default async function ResponsibilitiesPage() {
   // Просмотр — видно, кто за что отвечает, но не переназначить (B3).
   const canEdit = !readOnly && canEditModule(session, "responsibilities");
 
+  // Вкладка «Ответственные» раздела «Команда» (редизайн 29.09, вариант 1).
+  const canTeam = isAdmin(session) || hasModuleAccess(session, "team");
   return (
-    <div>
-      <h1 className="mb-1 text-xl font-semibold">{t(locale, "responsibilities")}</h1>
-      <p className="mb-4 text-sm text-muted-foreground">{t(locale, "responsibilitiesHint")}</p>
+    <div className="space-y-3">
+      <h1 className="text-xl font-semibold">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
+      <TeamTabs locale={locale} active="resp" canTeam={canTeam} canResp />
+      <p className="text-sm text-muted-foreground">{t(locale, "responsibilitiesHint")}</p>
       {readOnly ? (
-        <p className="mb-3 rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
           {t(locale, "billingReadOnlyBanner")}
         </p>
       ) : (
-        !canEdit && <p className="mb-3 text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+        !canEdit && <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
+      <section className="rounded-2xl border border-border bg-card px-4 py-1 shadow-sm">
         <ResponsibilitiesForm members={members} current={responsibilityMap(rows)} canEdit={canEdit} />
       </section>
     </div>

@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { setResponsibility, clearResponsibility } from "@/lib/actions/responsibilities";
-import { Select } from "@/components/ui/input";
+import { AppIcon } from "@/components/ui/app-icon";
+import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { RESPONSIBILITY_CATEGORIES, type ResponsibilityCategory } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { MODULE_LABEL } from "@/lib/team/module-access";
@@ -38,10 +39,13 @@ export function ResponsibilitiesForm({
     });
   }
 
+  // Вид варианта 1 (редизайн 29.09): направление слева, справа — чип с
+  // цветным аватаром ответственного, «Не назначен» — пунктиром. Внутри чипа
+  // обычный <select> на всю его площадь: родной список на телефоне.
   return (
-    <div className="space-y-2">
-      {error && <p className="text-sm text-danger">{error}</p>}
-      {RESPONSIBILITY_CATEGORIES.map((cat) => {
+    <div>
+      {error && <p className="mb-2 text-sm text-danger">{error}</p>}
+      {RESPONSIBILITY_CATEGORIES.map((cat, i) => {
         // Назначать можно кого угодно — бывает «сначала назначил, потом выдал
         // право». Но молчать нельзя: без права на модуль человек не видит строк
         // области, и напоминания уходят владельцу. Категория называется так же,
@@ -52,29 +56,46 @@ export function ResponsibilitiesForm({
           !chosen.isOwner &&
           chosen.moduleAccess?.admin !== "edit" &&
           !["view", "edit"].includes(chosen.moduleAccess?.[cat] ?? "");
+        const name = chosen ? chosen.fullName || chosen.userId : t("unassigned");
         return (
-          <div key={cat}>
-            <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
-              <span className="shrink-0 font-medium">{t(cat)}</span>
-              <Select
-                className="max-w-[60%]"
-                value={current[cat] ?? ""}
-                disabled={pending || !canEdit}
-                onChange={(e) => change(cat, e.target.value)}
+          <div
+            key={cat}
+            className={`py-2.5 ${i < RESPONSIBILITY_CATEGORIES.length - 1 ? "border-b border-border/60" : ""}`}
+          >
+            <div className="flex min-h-11 items-center justify-between gap-3">
+              <span className="min-w-0 truncate text-sm font-medium">{t(cat)}</span>
+              <span
+                className={`relative flex min-h-9 max-w-[62%] shrink-0 items-center gap-2 rounded-full border py-0.5 pl-1 pr-2.5 text-sm ${
+                  chosen
+                    ? blind
+                      ? "border-warning/60 bg-background"
+                      : "border-border bg-background"
+                    : "border-dashed border-border pl-3 text-muted-foreground"
+                } ${pending || !canEdit ? "opacity-70" : ""}`}
               >
-                <option value="">{t("unassigned")}</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName || m.userId}
-                  </option>
-                ))}
-              </Select>
-            </label>
+                {chosen && <InitialsAvatar name={name} seed={chosen.userId} size={28} />}
+                <span className="truncate">{name}</span>
+                {canEdit && <AppIcon name="chevron" className="size-3.5 shrink-0 text-muted-foreground" />}
+                <select
+                  aria-label={t(cat)}
+                  value={current[cat] ?? ""}
+                  disabled={pending || !canEdit}
+                  onChange={(e) => change(cat, e.target.value)}
+                  className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default"
+                >
+                  <option value="">{t("unassigned")}</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName || m.userId}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </div>
             {blind && (
-              <p className="mt-0.5 text-right text-xs text-warning">
-                {/* Называем право так, как оно подписано в «Команде и правах»:
-                    категория «Повреждения» включается галочкой «Обход», и без
-                    имени человек ищет в списке то, чего там нет. */}
+              <p className="mt-1 text-xs text-warning">
+                {/* Называем право так, как оно подписано в «Правах»:
+                    категория «Повреждения» включается правом «Авто Check-up». */}
                 {t("respNoModuleWarn").replace("{module}", t(MODULE_LABEL[cat] ?? cat))}
               </p>
             )}

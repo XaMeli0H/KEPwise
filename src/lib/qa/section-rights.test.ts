@@ -17,8 +17,9 @@ import { readFileSync } from "node:fs";
  *   4. в раздел ведёт ссылка с хаба — право без входа бесполезно.
  * Функции базы (миграция 149) этим тестом не покрыты: их проверяет исполнение.
  */
-const SECTIONS: { key: string; page: string; actions: string | null; href: string }[] = [
-  { key: "team", page: "src/app/(app)/settings/team/page.tsx", actions: "src/lib/actions/team.ts", href: "/settings/team" },
+// `logic` — где страница берёт права, если они вынесены из неё (команда: load-team.ts, 29.09).
+const SECTIONS: { key: string; page: string; actions: string | null; href: string; logic?: string }[] = [
+  { key: "team", page: "src/app/(app)/settings/team/page.tsx", actions: "src/lib/actions/team.ts", href: "/settings/team", logic: "src/lib/team/load-team.ts" },
   { key: "responsibilities", page: "src/app/(app)/settings/responsibilities/page.tsx", actions: "src/lib/actions/responsibilities.ts", href: "/settings/responsibilities" },
   { key: "depots", page: "src/app/(app)/settings/depots/page.tsx", actions: "src/lib/actions/depots.ts", href: "/settings/depots" },
   { key: "onboarding", page: "src/app/(app)/settings/onboarding/page.tsx", actions: "src/lib/actions/onboarding.ts", href: "/settings/onboarding" },
@@ -45,7 +46,7 @@ describe("права разделов настроек: все слои про �
 
       if (s.actions) {
         it("страница отличает просмотр от изменения", () => {
-          const src = read(s.page);
+          const src = read(s.page) + (s.logic ? read(s.logic) : "");
           expect(
             mentions(src, "canEditModule", s.key),
             `${s.page}: нет canEditModule(session, "${s.key}") — уровень «просмотр» откроет рабочий экран`,

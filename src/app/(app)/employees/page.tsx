@@ -22,11 +22,7 @@ import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
 import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
-
-function initials(name: string): string {
-  const p = name.trim().split(/\s+/);
-  return ((p[0]?.[0] ?? "") + (p[1]?.[0] ?? "")).toUpperCase() || "?";
-}
+import { InitialsAvatar } from "@/components/ui/initials-avatar";
 
 type Status = "available" | "vacation" | "sick";
 
@@ -253,9 +249,7 @@ export default async function EmployeesPage({
             className={`size-12 shrink-0 rounded-full object-cover ${birthday ? "ring-2 ring-amber-400/70" : ""}`}
           />
         ) : (
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
-            {initials(e.full_name)}
-          </div>
+          <InitialsAvatar name={e.full_name} seed={e.id} size={48} />
         )}
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">

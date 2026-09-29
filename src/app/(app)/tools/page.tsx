@@ -74,9 +74,12 @@ export default async function ToolsPage() {
       </p>
       <div className="rounded-2xl bg-card p-1.5 shadow-sm">
         <HubRow href="/settings" icon="settings" label={t(locale, "settings")} />
-        {canTeam && <HubRow href="/settings/team" icon="shield" label={t(locale, "team")} />}
-        {canResp && (
-          <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
+        {/* «Команда и права» — один вход с вкладками «Люди · Права · Ответственные»
+            (редизайн 29.09). С одним правом «Ответственные» ведёт прямо туда. */}
+        {canTeam ? (
+          <HubRow href="/settings/team" icon="shield" label={t(locale, "team")} />
+        ) : (
+          canResp && <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
         {showReportsHub(session) && <HubRow href="/reports" icon="chart" label={t(locale, "reportsNav")} />}
         {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}

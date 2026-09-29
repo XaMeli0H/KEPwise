@@ -4,7 +4,7 @@
 //    уровнями, а ключ ИИ-ассистента не трогают вовсе;
 //  дефект 9 — выдающий без ИИ приглашает с «ИИ-ассистент: выключен», иначе
 //    сервер гарантированно отказывал.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
@@ -112,13 +112,15 @@ describe("приглашение: без подтверждения, ИИ по �
   it("у выдающего ИИ выключен — новый человек стартует с «выключен»", () => {
     wrap(<AddAccountForm viewerIsOwner={false} grantCeiling={{ fleet: "edit", team: "edit", ai: "none" }} />);
     open();
-    expect((screen.getByRole("combobox", { name: ru.aiAccessLabel }) as HTMLSelectElement).value).toBe("none");
+    const ai = screen.getByRole("radiogroup", { name: ru.aiAccessLabel });
+    expect(within(ai).getByRole("radio", { checked: true })).toHaveTextContent(ru.aiAccessOff);
   });
 
   it("у админа — ИИ включён, как раньше", () => {
     wrap(<AddAccountForm viewerIsOwner={false} grantCeiling={null} />);
     open();
-    expect((screen.getByRole("combobox", { name: ru.aiAccessLabel }) as HTMLSelectElement).value).toBe("");
+    const ai = screen.getByRole("radiogroup", { name: ru.aiAccessLabel });
+    expect(within(ai).getByRole("radio", { checked: true })).toHaveTextContent(ru.aiAccessOn);
   });
 
   it("«Выдать все права» в приглашении не спрашивает подтверждения", () => {

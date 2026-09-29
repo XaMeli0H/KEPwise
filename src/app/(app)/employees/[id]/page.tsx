@@ -1,4 +1,5 @@
 // src/app/(app)/employees/[id]/page.tsx
+import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect, notFound } from "next/navigation";
@@ -1063,9 +1064,7 @@ export default async function EmployeeDetailPage({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={photoUrl} alt={e.full_name} className="size-14 shrink-0 rounded-full object-cover" />
             ) : (
-              <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-muted text-base font-semibold text-muted-foreground">
-                {((e.full_name.trim().split(/\s+/)[0]?.[0] ?? "") + (e.full_name.trim().split(/\s+/)[1]?.[0] ?? "")).toUpperCase() || "?"}
-              </span>
+              <InitialsAvatar name={e.full_name} seed={e.id} size={56} />
             )}
             <div className="min-w-0">
               <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>

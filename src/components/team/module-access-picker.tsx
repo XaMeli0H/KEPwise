@@ -102,12 +102,12 @@ export function ModuleAccessPicker({
 
   return (
     <>
-      <div className="flex flex-wrap gap-2 pb-1">
+      <div className="grid grid-cols-2 gap-2 pb-1">
         <button
           type="button"
           onClick={grantAll}
           disabled={disabled || allGranted}
-          className="min-h-9 rounded-full bg-accent/15 px-3 text-sm font-medium text-accent disabled:opacity-40"
+          className="min-h-10 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground disabled:opacity-40"
         >
           {t("accessGrantAll")}
         </button>
@@ -115,7 +115,7 @@ export function ModuleAccessPicker({
           type="button"
           onClick={clearAll}
           disabled={disabled || noneGranted}
-          className="min-h-9 rounded-full border border-border px-3 text-sm text-muted-foreground disabled:opacity-40"
+          className="min-h-10 rounded-xl border border-border px-3 text-sm text-muted-foreground disabled:opacity-40"
         >
           {t("accessClearAll")}
         </button>
@@ -130,9 +130,11 @@ export function ModuleAccessPicker({
               {t("settings")}
             </p>
           )}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex min-h-12 items-center justify-between gap-3 border-b border-border/60">
             <span className="flex min-w-0 items-center gap-1.5 text-sm">
-              <span className="truncate">{t(MODULE_LABEL[m] ?? m)}</span>
+              {/* Перенос, а не многоточие: рядом переключатель, и длинные названия
+                  («Авто Check-up», немецкие) иначе обрезались. */}
+              <span className="leading-tight [overflow-wrap:anywhere]">{t(MODULE_LABEL[m] ?? m)}</span>
               {MODULE_HELP[m] && (
                 <button
                   type="button"
@@ -147,17 +149,17 @@ export function ModuleAccessPicker({
                 </button>
               )}
             </span>
-            <select
-              aria-label={t(MODULE_LABEL[m] ?? m)}
-              className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
+            <Segmented
+              label={t(MODULE_LABEL[m] ?? m)}
               value={value[m] ?? ""}
               disabled={disabled}
-              onChange={(e) => setLevel(m, e.target.value as "" | ModuleLevel)}
-            >
-              <option value="">{t("accessNone")}</option>
-              <option value="view">{t("accessView")}</option>
-              {!VIEW_ONLY_MODULES.has(m) && <option value="edit">{t("accessEdit")}</option>}
-            </select>
+              onChange={(v) => setLevel(m, v as "" | ModuleLevel)}
+              options={[
+                { value: "", label: t("accessNone") },
+                { value: "view", label: t("accessViewShort") },
+                ...(VIEW_ONLY_MODULES.has(m) ? [] : [{ value: "edit", label: t("accessEditShort") }]),
+              ]}
+            />
           </div>
           {help === m && MODULE_HELP[m] && (
             <div className="mb-2 mt-1 space-y-1 rounded-xl border border-border bg-muted/40 p-2.5 text-xs">
@@ -195,45 +197,98 @@ export function ModuleAccessPicker({
 
       {/* ИИ-ассистент: семантика обратная — ключа нет = доступен (совместимость),
           'none' = выключен владельцем. */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex min-h-12 items-center justify-between gap-3 border-b border-border/60">
         <span className="text-sm">{t("aiAccessLabel")}</span>
-        <select
-          aria-label={t("aiAccessLabel")}
-          className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
+        <Segmented
+          label={t("aiAccessLabel")}
           value={value.ai ?? ""}
           disabled={disabled}
-          onChange={(e) => {
+          onChange={(v) => {
             const next: ModuleAccess = { ...value };
-            if (e.target.value === "none") next.ai = "none";
+            if (v === "none") next.ai = "none";
             else delete next.ai;
             onChange(next);
           }}
-        >
-          <option value="">{t("aiAccessOn")}</option>
-          <option value="none">{t("aiAccessOff")}</option>
-        </select>
+          options={[
+            { value: "none", label: t("aiAccessOff") },
+            { value: "", label: t("aiAccessOn") },
+          ]}
+        />
       </div>
 
       {/* Счётчик расхода ИИ: обычная семантика — ключа нет = не видит. */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex min-h-12 items-center justify-between gap-3">
         <span className="text-sm">{t("aiUsageLabel")}</span>
-        <select
-          aria-label={t("aiUsageLabel")}
-          className="min-h-9 rounded-lg border border-border bg-card px-2 text-sm"
+        <Segmented
+          label={t("aiUsageLabel")}
           value={value.ai_usage ?? ""}
           disabled={disabled}
-          onChange={(e) => {
+          onChange={(v) => {
             const next: ModuleAccess = { ...value };
-            if (e.target.value === "view") next.ai_usage = "view";
+            if (v === "view") next.ai_usage = "view";
             else delete next.ai_usage;
             onChange(next);
           }}
-        >
-          <option value="">{t("accessNone")}</option>
-          <option value="view">{t("accessView")}</option>
-        </select>
+          options={[
+            { value: "", label: t("accessNone") },
+            { value: "view", label: t("accessViewShort") },
+          ]}
+        />
       </div>
       {dialog}
     </>
+  );
+}
+
+/**
+ * Уровень доступа сегментами «Нет / Смотреть / Менять» (редизайн «Команды»,
+ * 29.09, вариант 1): все варианты видны сразу, выбор — одним касанием, без
+ * выпадающего списка. Радиогруппа — читалка экрана слышит, что выбрано.
+ */
+function Segmented({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="grid shrink-0 gap-0.5 rounded-xl bg-muted p-0.5"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`, width: options.length * 68 }}
+    >
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            onClick={() => !on && onChange(o.value)}
+            className={`min-h-9 truncate rounded-[10px] px-1 text-xs transition-colors disabled:cursor-not-allowed ${
+              on
+                ? o.value === "edit"
+                  ? "bg-accent font-semibold text-accent-foreground"
+                  : o.value === "" || o.value === "none"
+                    ? "bg-card font-medium text-foreground shadow-sm"
+                    : "bg-accent/25 font-semibold text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
