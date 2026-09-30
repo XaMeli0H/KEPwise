@@ -2,7 +2,7 @@
 // Чужой путь не должен дойти до архива; упавший архив — до документа; упавший
 // документ после архива — не бросает, а возвращает documentSaved:false и пишет
 // это в журнал. Supabase — записывающая заглушка, остальное — моки модулей.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 type Call = { table: string; op: "select" | "update" | "insert"; payload?: unknown };
@@ -71,6 +71,16 @@ const { archiveEmployee } = await import("./personnel");
 
 const EMP = "emp-1";
 const OWN_PATH = `org-1/employee-docs/${EMP}/1-scan.pdf`;
+
+// Часы зафиксированы (QA 30.09): «увольнение в будущем» сравнивается с сегодняшним
+// днём, и зашитые даты взрывались в полночь — 30.09.2026 уже случилось, 31.12.2026 ждало.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-15T10:00:00Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   calls.length = 0;
