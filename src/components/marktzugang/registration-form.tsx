@@ -80,11 +80,11 @@ export function MaRegistrationForm({
         });
       }}
     >
-      <fieldset disabled={!canEdit || pending} className="space-y-3">
+      <fieldset disabled={!canEdit || pending} className="min-w-0 space-y-3">
         {/* Где ты с заявкой — кнопками, как в макете; «не указано» = ни одна не выбрана. */}
         <div>
           <p className="mb-1 text-sm font-medium">{t("maRegWhere")}</p>
-          <div role="radiogroup" aria-label={t("maRegWhere")} className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <div role="radiogroup" aria-label={t("maRegWhere")} className="grid grid-cols-2 gap-2 sm:grid-cols-5 [&>*]:min-w-0">
             {STATUSES.filter(([value]) => value !== "unknown").map(([value, key]) => {
               const on = v.bnetza_status === value;
               return (
@@ -107,7 +107,7 @@ export function MaRegistrationForm({
 
         <div>
           <p className="mb-1 text-sm font-medium">{t("maRouteTitle")}</p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-2 [&>*]:min-w-0">
             {(["documents", "license"] as const).map((r) => (
               <label
                 key={r}
@@ -139,7 +139,7 @@ export function MaRegistrationForm({
           onChange={(e) => set("elster_ready", e.target.checked)}
         />
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
           <div>
             <Label htmlFor="bnetza_applied_on">{t("maAppliedOn")}</Label>
             <Input id="bnetza_applied_on" type="date" value={v.bnetza_applied_on} onChange={(e) => set("bnetza_applied_on", e.target.value)} />

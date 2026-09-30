@@ -112,7 +112,8 @@ export default async function MaListPage({ params }: { params: Promise<{ code: s
         <Legend locale={locale} />
       </section>
       {tracker.list.source_url && (
-        <p className="px-1 text-xs text-muted-foreground">
+        // Адрес без пробелов не переносится и распирал страницу вбок на телефоне (30.09).
+        <p className="px-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {t(locale, "maListSource")}:{" "}
           <a href={tracker.list.source_url} target="_blank" rel="noreferrer" className="text-accent hover:underline">
             {tracker.list.source_url.replace(/^https?:\/\//, "")}
