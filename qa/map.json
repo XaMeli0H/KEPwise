@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-29T23:30:29.917Z",
+  "generatedAt": "2026-09-30T09:08:17.480Z",
   "routes": [
     {
       "route": "/cards",
@@ -479,6 +479,15 @@
         "inspection",
         "fleet",
         "insurance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/incidents/accidents/by-driver",
+      "file": "src/app/(app)/incidents/accidents/by-driver/page.tsx",
+      "params": [],
+      "modules": [
+        "incidents"
       ],
       "redirects": true
     },
@@ -6650,6 +6659,10 @@
     },
     {
       "file": "src/lib/incidents/accident-status.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/incidents/accidents-by-driver.ts",
       "tested": true
     },
     {

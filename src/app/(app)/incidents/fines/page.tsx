@@ -299,7 +299,7 @@ export default async function FinesPage({
                 isActive ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
               }`}
             >
-              <p className={`font-semibold ${c.n > 0 ? c.cls : ""}`}>{c.n}</p>
+              <p className={`text-base font-bold ${c.n > 0 ? c.cls : ""}`}>{c.n}</p>
               <p className="truncate text-muted-foreground">{c.label}</p>
             </Link>
           );

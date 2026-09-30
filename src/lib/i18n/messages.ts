@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accStatCost: "Kosten der Firma",
+    accStatOurs: "davon selbst verschuldet",
+    accStatCount: "Unfälle",
+    accByDriverEmpty: "In diesem Zeitraum gab es keine Unfälle.",
+    accByDriverHint: "Wer ist wie oft in Unfälle verwickelt – im gewählten Zeitraum. Als fehlerhaft markierte zählen nicht mit.",
     fineAssignDriverHint: "Fahrer zuordnen",
     maFormNoStaff: "In KEPwise sind keine Beschäftigten erfasst – die Nullen bitte selbst prüfen oder Beschäftigte importieren.",
     platformDemoDone: "Demo neu aufgebaut ({s} s).",
@@ -4667,6 +4672,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accStatCost: "расходы фирмы",
+    accStatOurs: "по нашей вине",
+    accStatCount: "ДТП",
+    accByDriverEmpty: "За этот период ДТП нет.",
+    accByDriverHint: "Кто чаще попадает в ДТП за выбранный период. Помеченные ошибочными не считаются.",
     fineAssignDriverHint: "назначь водителя",
     maFormNoStaff: "В KEPwise не заведено ни одного сотрудника — нули проверь сам или сначала импортируй сотрудников.",
     platformDemoDone: "Демо пересобрано ({s} с).",
@@ -9328,6 +9338,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accStatCost: "costuri firmă",
+    accStatOurs: "din vina noastră",
+    accStatCount: "Accidente",
+    accByDriverEmpty: "În această perioadă nu au fost accidente.",
+    accByDriverHint: "Cine are cele mai multe accidente în perioada aleasă. Cele marcate ca eronate nu se numără.",
     fineAssignDriverHint: "atribuie șoferul",
     maFormNoStaff: "În KEPwise nu este înregistrat niciun angajat – verifică tu zerourile sau importă mai întâi angajații.",
     platformDemoDone: "Demo reconstruit ({s} s).",
@@ -13989,6 +14004,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accStatCost: "company costs",
+    accStatOurs: "our fault",
+    accStatCount: "Accidents",
+    accByDriverEmpty: "No accidents in this period.",
+    accByDriverHint: "Who is involved in accidents most often in the chosen period. Entries marked as erroneous don't count.",
     fineAssignDriverHint: "assign the driver",
     maFormNoStaff: "No employees are recorded in KEPwise – check the zeros yourself or import employees first.",
     platformDemoDone: "Demo rebuilt ({s} s).",
@@ -18650,6 +18670,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accStatCost: "firma masrafı",
+    accStatOurs: "bizim hatamız",
+    accStatCount: "Kazalar",
+    accByDriverEmpty: "Bu dönemde kaza yok.",
+    accByDriverHint: "Seçilen dönemde en sık kazaya karışan kim. Hatalı olarak işaretlenenler sayılmaz.",
     fineAssignDriverHint: "sürücüyü ata",
     maFormNoStaff: "KEPwise'da hiç çalışan kayıtlı değil – sıfırları kendin kontrol et veya önce çalışanları içe aktar.",
     platformDemoDone: "Demo yeniden oluşturuldu ({s} sn).",
@@ -23311,6 +23336,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accStatCost: "koszty firmy",
+    accStatOurs: "z naszej winy",
+    accStatCount: "Wypadki",
+    accByDriverEmpty: "W tym okresie nie było wypadków.",
+    accByDriverHint: "Kto najczęściej ma wypadki w wybranym okresie. Oznaczone jako błędne nie są liczone.",
     fineAssignDriverHint: "przypisz kierowcę",
     maFormNoStaff: "W KEPwise nie ma żadnych pracowników – sprawdź zera sam albo najpierw zaimportuj pracowników.",
     platformDemoDone: "Demo odbudowane ({s} s).",

@@ -18,6 +18,7 @@ import { FINE_SOURCE_KEY } from "@/lib/incidents/fine-labels";
 import { accidentPhotoBadge } from "@/lib/incidents/accident-photos";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { AppIcon } from "@/components/ui/app-icon";
+import { FinesTabs } from "@/components/incidents/fines-tabs";
 import type { AccidentFault, FineDriverSource } from "@/types/database";
 
 /**
@@ -73,7 +74,7 @@ function deadlineText(d: AccidentDeadline, locale: Locale, tz: string): string {
 export default async function AccidentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; vehicle?: string }>;
+  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -129,7 +130,16 @@ export default async function AccidentsPage({
   // Сужение по машине (из карточки машины). Чипы его НЕ снимают: это область
   // экрана, а не фильтр статуса, и счётчики считаются уже внутри неё.
   const vehicleId = sp.vehicle?.trim() || null;
-  const scoped = vehicleId ? accRes.data.filter((r) => r.vehicle_id === vehicleId) : accRes.data;
+  // Сужение по водителю — из «По водителям» (30.09); `none` — ДТП без водителя.
+  const driverParam = sp.driver?.trim() || null;
+  const noDriver = driverParam === "none";
+  const driverId = noDriver ? null : driverParam;
+  const scoped = accRes.data.filter(
+    (r) =>
+      (!vehicleId || r.vehicle_id === vehicleId) &&
+      (!driverId || r.driver_id === driverId) &&
+      (!noDriver || r.driver_id === null),
+  );
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
   const shown = stateFilter ? scoped.filter((r) => accidentBucket(r) === stateFilter) : scoped;
@@ -155,6 +165,7 @@ export default async function AccidentsPage({
     const q = new URLSearchParams();
     if (state) q.set("state", state);
     if (vehicleId) q.set("vehicle", vehicleId);
+    if (driverParam) q.set("driver", driverParam);
     return q.size ? `/incidents/accidents?${q}` : "/incidents/accidents";
   };
 
@@ -210,12 +221,12 @@ export default async function AccidentsPage({
       node: (
         <Link prefetch={false}
           href={`/incidents/accidents/${r.id}`}
-          className={`flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm ${
-            r.voided_at ? "opacity-60" : ""
-          }`}
+          className={`block rounded-2xl bg-card p-4 shadow-sm ${r.voided_at ? "opacity-60" : ""}`}
         >
-          <div className="min-w-0">
-            <p className="font-semibold">
+          {/* Статус и фото — внизу, а не колонкой справа (30.09, как у штрафов):
+              справа они отнимали ширину, и место и имя обрезались. */}
+          <div className="min-w-0 space-y-0.5">
+            <p className="min-w-0 truncate font-semibold">
               {plate}
               <span className="text-xs font-normal text-muted-foreground">
                 {" · "}
@@ -230,10 +241,12 @@ export default async function AccidentsPage({
               {r.location_text || (
                 <span className="italic">{t(locale, "accNoPlace")}</span>
               )}
-              {" · "}
-              {t(locale, ACCIDENT_FAULT_KEY[r.fault])}
             </p>
+            {/* Вина — рядом с водителем, а не в строке места: длинный адрес
+                обрезал её на каждой карточке (30.09). */}
             <p className="truncate text-xs text-muted-foreground">
+              {t(locale, ACCIDENT_FAULT_KEY[r.fault])}
+              {" · "}
               {/* Имя без пометки источника выглядит увереннее, чем оно есть. */}
               {driverName
                 ? `${driverName}${r.driver_source ? ` (${t(locale, FINE_SOURCE_KEY[r.driver_source])})` : ""}`
@@ -243,12 +256,11 @@ export default async function AccidentsPage({
               // Срок НЕ обрезаем: первым пропало бы «просрочено на 3 дн.» — то
               // единственное, ради чего строку читают.
               <p className={`text-xs leading-snug ${due.severity === "red" ? "text-danger" : "text-warning"}`}>
-                {deadlineText(due, locale, tz)}
+                {deadlineText(due, locale, tz).replace(/ (\S+)$/, "\u00a0$1")}
               </p>
             )}
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
               {t(locale, ACCIDENT_STATUS_KEY[status])}
             </span>
             {/* Фото — обязательный шаг бланка (185): дело без снимков видно прямо
@@ -265,6 +277,7 @@ export default async function AccidentsPage({
             ) : photoBadge === "missing" ? (
               <span className="text-xs font-medium text-warning">{t(locale, "accNoPhotos")}</span>
             ) : null}
+          </div>
           </div>
         </Link>
       ),
@@ -288,14 +301,23 @@ export default async function AccidentsPage({
           </Link>
         )}
       </div>
+      <FinesTabs locale={locale} active="list" section="accidents" />
 
       {/* Пустой список под фильтром читается как «ДТП нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}
-      {vehicleId && (
+      {(vehicleId || driverParam) && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="rounded-full bg-muted px-2 py-0.5">
-            {t(locale, "fineFilterVehicle")}: {plateOf.get(vehicleId) ?? "—"}
-          </span>
+          {vehicleId && (
+            <span className="rounded-full bg-muted px-2 py-0.5">
+              {t(locale, "fineFilterVehicle")}: {plateOf.get(vehicleId) ?? "—"}
+            </span>
+          )}
+          {noDriver && <span className="rounded-full bg-muted px-2 py-0.5">{t(locale, "fineFilterNoDriver")}</span>}
+          {driverId && (
+            <span className="rounded-full bg-muted px-2 py-0.5">
+              {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
+            </span>
+          )}
           <Link replace href="/incidents/accidents" className="hover:underline">
             {t(locale, "fineFilterClear")}
           </Link>
@@ -309,8 +331,9 @@ export default async function AccidentsPage({
         <span className={overdue ? "font-semibold text-danger" : ""}>{overdue}</span>
       </p>
 
-      {/* Корзины — таблетками в один ряд с прокруткой, как у штрафов. */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      {/* Корзины — плитками 2×2, как у штрафов (30.09): число сверху в цвете
+          корзины, подпись под ним. */}
+      <div className="grid grid-cols-2 gap-2 text-center text-xs">
         {chips.map((c) => {
           const isActive = stateFilter === c.key;
           return (
@@ -318,12 +341,10 @@ export default async function AccidentsPage({
               key={c.key ?? "all"}
               href={hrefWith(isActive ? null : c.key)}
               aria-pressed={isActive}
-              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm shadow-sm ${
-                isActive ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
-              }`}
+              className={`min-w-0 rounded-xl p-2 shadow-sm ${isActive ? "bg-accent/15 ring-1 ring-accent" : "bg-card"}`}
             >
-              <span className={`font-semibold ${c.cls}`}>{c.n}</span>
-              <span className="text-muted-foreground">{c.label}</span>
+              <p className={`text-base font-bold ${c.n > 0 ? c.cls : ""}`}>{c.n}</p>
+              <p className="truncate text-muted-foreground">{c.label}</p>
             </Link>
           );
         })}
@@ -334,7 +355,7 @@ export default async function AccidentsPage({
         placeholder={t(locale, "accSearchHint")}
         // «ДТП нет» — только когда их правда нет: под фильтром пусто по другой
         // причине, и общий текст сбивал бы с толку.
-        empty={stateFilter || vehicleId ? t(locale, "accNoneForFilter") : t(locale, "accNone")}
+        empty={stateFilter || vehicleId || driverParam ? t(locale, "accNoneForFilter") : t(locale, "accNone")}
         noResults={t(locale, "nothingFound")}
       />
     </div>
