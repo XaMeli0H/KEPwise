@@ -190,18 +190,17 @@ export default async function FinesPage({
       node: (
         <Link prefetch={false}
           href={`/incidents/fines/${r.id}`}
-          className={`flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm ${
-            r.voided_at ? "opacity-60" : ""
-          }`}
+          className={`block rounded-2xl bg-card p-4 shadow-sm ${r.voided_at ? "opacity-60" : ""}`}
         >
-          <div className="min-w-0">
-            <p className="font-semibold">
-              {plate}
-              <span className="text-xs font-normal text-muted-foreground">
-                {" · "}
-                {formatDate(r.occurred_at, tz, locale)}
-                {r.amount != null ? ` · ${euro(r.amount)}` : ""}
+          {/* Плашка статуса — внизу, а не справа (30.09): справа она отнимала ширину,
+              сумма падала на свою строку, имя водителя обрезалось. */}
+          <div className="min-w-0 space-y-0.5">
+            <p className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate font-semibold">
+                {plate}
+                <span className="text-xs font-normal text-muted-foreground"> · {formatDate(r.occurred_at, tz, locale)}</span>
               </span>
+              {r.amount != null && <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{euro(r.amount)}</span>}
             </p>
             <p className="truncate text-xs text-muted-foreground">
               {t(locale, FINE_KIND_KEY[r.kind])}
@@ -216,14 +215,15 @@ export default async function FinesPage({
             {due && (
               // Срок НЕ обрезаем: в обрезанной строке первым пропадает
               // «просрочено на 12 дн.» — то единственное, ради чего её читают.
+              // Неразрывный пробел перед последним словом: «1» и «дн.» не расходятся по строкам.
               <p className={`text-xs leading-snug ${due.severity === "red" ? "text-danger" : "text-warning"}`}>
-                {deadlineText(due, locale, tz)}
+                {deadlineText(due, locale, tz).replace(/ (\S+)$/, "\u00a0$1")}
               </p>
             )}
+            <span className="mt-1.5 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              {t(locale, FINE_STATUS_KEY[status])}
+            </span>
           </div>
-          <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-            {t(locale, FINE_STATUS_KEY[status])}
-          </span>
         </Link>
       ),
     };
@@ -283,22 +283,24 @@ export default async function FinesPage({
         </span>
       </p>
 
-      {/* Пять корзин — таблетками в один ряд с прокруткой: пять плиток в две
-          строки съедали треть экрана. Число в цвете корзины, подпись рядом. */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-        {chips.map((c) => {
+      {/* Пять корзин — плитками, как стадии в «Автопарке» (30.09, владелец): число
+          сверху в цвете корзины, подпись под ним. Таблетки в ряд с прокруткой на
+          телефоне раздувались и обрезались за краем. Сетка на 6: три плитки по 2
+          колонки сверху, две по 3 снизу — без дыры во втором ряду. */}
+      <div className="grid grid-cols-6 gap-2 text-center text-xs">
+        {chips.map((c, i) => {
           const isActive = stateFilter === c.key;
           return (
             <Link replace
               key={c.key ?? "all"}
               href={hrefWith(isActive ? null : c.key)}
               aria-pressed={isActive}
-              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm shadow-sm ${
-                isActive ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
+              className={`${i < 3 ? "col-span-2" : "col-span-3"} min-w-0 rounded-xl p-2 shadow-sm ${
+                isActive ? "bg-accent/15 ring-1 ring-accent" : "bg-card"
               }`}
             >
-              <span className={`font-semibold ${c.cls}`}>{c.n}</span>
-              <span className="text-muted-foreground">{c.label}</span>
+              <p className={`font-semibold ${c.n > 0 ? c.cls : ""}`}>{c.n}</p>
+              <p className="truncate text-muted-foreground">{c.label}</p>
             </Link>
           );
         })}

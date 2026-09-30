@@ -16,9 +16,10 @@
 // чистая функция (спек § 4.1).
 import Link from "next/link";
 import { FinesTabs } from "@/components/incidents/fines-tabs";
+import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
@@ -87,74 +88,121 @@ export default async function FinesByDriverPage({
     preset === "custom"
       ? `/incidents/fines/by-driver?period=custom&from=${period.from}&to=${period.to}`
       : `/incidents/fines/by-driver?period=${preset}`;
-  const chipClass = (on: boolean) =>
-    `shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
-      on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
-    }`;
 
   const kinds = (byKind: Record<FineKind, number>) =>
     (Object.keys(FINE_KIND_KEY) as FineKind[])
       .filter((k) => byKind[k] > 0)
-      .map((k) => `${t(locale, FINE_KIND_KEY[k])} ${byKind[k]}`)
+      .map((k) => `${t(locale, FINE_KIND_KEY[k])}: ${byKind[k]}`)
       .join(" · ");
 
+  // Водитель — карточкой с цветным аватаром и полоской доли (вариант B, 30.09,
+  // владелец): кто копит штрафы, видно без чтения цифр. Таблица в пять колонок
+  // на телефоне уезжала за край.
+  const maxAmount = Math.max(0, ...stats.map((r) => r.amount));
+  const barTone = (r: (typeof stats)[number]) => {
+    if (!r.driverId) return "bg-muted-foreground/60";
+    const share = maxAmount > 0 ? r.amount / maxAmount : 0;
+    return share >= 0.66 ? "bg-danger" : share >= 0.33 ? "bg-warning" : "bg-accent";
+  };
   const row = (r: (typeof stats)[number], name: string) => (
-    <tr key={r.driverId ?? "none"} className="border-t border-border">
-      <td className="p-3">
-        {/* «Водитель не установлен» — такая же ссылка, как имя: список принимает
-            `driver=none`. Без неё строка, по которой чаще всего и хотят
-            посмотреть, что там за штрафы, остаётся единственной некликабельной. */}
-        <Link
-          href={`/incidents/fines?driver=${r.driverId ?? "none"}`}
-          className="font-medium underline-offset-2 hover:underline"
-        >
-          {name}
-        </Link>
-        {/* Строки, подставленные нынешним водителем, слабее остальных: журнала
-            закреплений на тот день не было. Прятать это нельзя — иначе «пять
-            штрафов» прочтут как установленный факт (спек § 3.2). */}
-        {r.currentSourceCount > 0 && (
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            {tFormat(locale, "fineStatCurrent", { n: String(r.currentSourceCount) })}
+    <li key={r.driverId ?? "none"}>
+      {/* «Водитель не установлен» — такая же ссылка, как имя: список принимает
+          `driver=none`. Без неё строка, по которой чаще всего и хотят
+          посмотреть, что там за штрафы, осталась бы единственной некликабельной. */}
+      <Link
+        href={`/incidents/fines?driver=${r.driverId ?? "none"}`}
+        className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition duration-100 hover:ring-1 hover:ring-accent/40 active:scale-[0.99]"
+      >
+        {r.driverId ? (
+          <InitialsAvatar name={name} seed={r.driverId} size={40} />
+        ) : (
+          <span
+            aria-hidden
+            className="flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed border-muted-foreground text-sm font-semibold text-muted-foreground"
+          >
+            ?
           </span>
         )}
-      </td>
-      <td className="p-3 text-right tabular-nums">{r.count}</td>
-      {/* Сумма не переносится: «160,00» и «€» на разных строках читались как две цифры. */}
-      <td className="whitespace-nowrap p-3 text-right tabular-nums">{money(r.amount)}</td>
-      <td className="whitespace-nowrap p-3 text-right tabular-nums">{money(r.chargedAmount)}</td>
-      <td className="p-3 text-xs text-muted-foreground">{kinds(r.byKind)}</td>
-    </tr>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate font-semibold">{name}</span>
+            {/* Сумма не переносится: «160,00» и «€» на разных строках читались как две цифры. */}
+            <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{money(r.amount)}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-muted" aria-hidden>
+            <div
+              className={`h-1.5 rounded-full ${barTone(r)}`}
+              style={{ width: `${maxAmount > 0 ? Math.max(4, Math.round((r.amount / maxAmount) * 100)) : 4}%` }}
+            />
+          </div>
+          <p className={`text-xs tabular-nums ${r.driverId ? "text-muted-foreground" : "text-warning"}`}>
+            {t(locale, "fineStatCount")}: {r.count}
+            {r.chargedAmount > 0 ? ` · ${t(locale, "fineStatCharged")}: ${money(r.chargedAmount)}` : ""}
+            {!r.driverId ? ` — ${t(locale, "fineAssignDriverHint")}` : ""}
+          </p>
+          {kinds(r.byKind) && <p className="text-[11px] text-muted-foreground">{kinds(r.byKind)}</p>}
+          {/* Строки, подставленные нынешним водителем, слабее остальных: журнала
+              закреплений на тот день не было. Прятать это нельзя — иначе «пять
+              штрафов» прочтут как установленный факт (спек § 3.2). */}
+          {r.currentSourceCount > 0 && (
+            <p className="text-[11px] text-warning">
+              {tFormat(locale, "fineStatCurrent", { n: String(r.currentSourceCount) })}
+            </p>
+          )}
+        </div>
+      </Link>
+    </li>
   );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <Link href="/incidents" className="text-xs text-muted-foreground hover:underline">
         ‹ {t(locale, "incidents")}
       </Link>
-      <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+      {/* Шапка — та же, что у списка, с кнопкой: иначе вкладки прыгали на 40 px
+          при переключении (30.09). */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+        {canEditModule(session, "incidents") && (
+          <Link
+            href="/incidents/fines/new"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-blue-600 px-3 text-sm font-medium text-white"
+          >
+            ＋ {t(locale, "fineNew")}
+          </Link>
+        )}
+      </div>
       <FinesTabs locale={locale} active="by-driver" />
       <p className="text-sm leading-snug text-muted-foreground">{t(locale, "fineByDriverHint")}</p>
 
       {/* Период — обычными ссылками: работает без JS, живёт в адресе, экраном
           делятся ссылкой, и «назад» возвращает туда же. */}
       <div className="space-y-2">
-        <nav className="flex flex-wrap gap-1.5" aria-label={t(locale, "rptPeriod")}>
+        {/* Период — сегментом (вариант B): три равные кнопки вместо таблеток. */}
+        <nav
+          className="grid grid-cols-3 gap-1 rounded-2xl bg-card p-1 text-center text-xs shadow-sm"
+          aria-label={t(locale, "rptPeriod")}
+        >
           {(Object.keys(PERIOD_KEY) as FinePeriodPreset[]).map((preset) => (
             <Link replace
               key={preset}
               href={href(preset)}
               scroll={false}
               aria-current={period.preset === preset ? "page" : undefined}
-              className={chipClass(period.preset === preset)}
+              className={`flex min-h-9 items-center justify-center truncate rounded-xl px-1 ${
+                period.preset === preset ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
             >
               {t(locale, PERIOD_KEY[preset])}
             </Link>
           ))}
-          <span className="self-center text-xs tabular-nums text-muted-foreground">
-            {day(period.from)} – {day(period.to)}
-          </span>
         </nav>
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {day(period.from)} – {day(period.to)}
+          {stats.length > 0
+            ? ` · ${t(locale, "fineStatCount")}: ${stats.reduce((n, r) => n + r.count, 0)} · ${money(stats.reduce((n, r) => n + r.amount, 0))}`
+            : ""}
+        </p>
         {period.preset === "custom" && (
           // Обычная GET-форма: свой период не требует ни состояния, ни JS.
           <form method="get" className="flex flex-wrap items-end gap-2 rounded-2xl bg-card p-3 shadow-sm">
@@ -207,31 +255,16 @@ export default async function FinesByDriverPage({
           </Link>
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl bg-card shadow-sm">
-          <table className="w-full min-w-[620px] text-sm">
-            <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="p-3">{t(locale, "driver")}</th>
-                <th className="p-3 text-right">{t(locale, "fineStatCount")}</th>
-                <th className="p-3 text-right">{t(locale, "fineStatAmount")}</th>
-                <th className="p-3 text-right">{t(locale, "fineStatCharged")}</th>
-                <th className="p-3">{t(locale, "fineStatKinds")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {active.map((r) => row(r, person.get(r.driverId as string)?.full_name ?? "—"))}
-              {archived.length > 0 && (
-                <tr className="border-t border-border bg-muted/40">
-                  <td colSpan={5} className="p-2 text-[11px] uppercase tracking-wide text-muted-foreground">
-                    {t(locale, "fineArchivedDrivers")}
-                  </td>
-                </tr>
-              )}
-              {archived.map((r) => row(r, person.get(r.driverId as string)?.full_name ?? "—"))}
-              {unnamed.map((r) => row(r, t(locale, "fineDriverUnset")))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="space-y-2">
+          {active.map((r) => row(r, person.get(r.driverId as string)?.full_name ?? "—"))}
+          {archived.length > 0 && (
+            <li className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {t(locale, "fineArchivedDrivers")}
+            </li>
+          )}
+          {archived.map((r) => row(r, person.get(r.driverId as string)?.full_name ?? "—"))}
+          {unnamed.map((r) => row(r, t(locale, "fineDriverUnset")))}
+        </ul>
       )}
     </div>
   );

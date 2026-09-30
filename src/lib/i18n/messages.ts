@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fineAssignDriverHint: "Fahrer zuordnen",
     maFormNoStaff: "In KEPwise sind keine Beschäftigten erfasst – die Nullen bitte selbst prüfen oder Beschäftigte importieren.",
     platformDemoDone: "Demo neu aufgebaut ({s} s).",
     platformDemoConfirm: "Demo jetzt neu aufbauen? Wer gerade in der Demo ist, landet danach in der frischen Firma; Änderungen der Besucher gehen verloren.",
@@ -4666,6 +4667,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fineAssignDriverHint: "назначь водителя",
     maFormNoStaff: "В KEPwise не заведено ни одного сотрудника — нули проверь сам или сначала импортируй сотрудников.",
     platformDemoDone: "Демо пересобрано ({s} с).",
     platformDemoConfirm: "Пересобрать демо сейчас? Кто сейчас в демо, окажется в свежей фирме; изменения посетителей пропадут.",
@@ -9326,6 +9328,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fineAssignDriverHint: "atribuie șoferul",
     maFormNoStaff: "În KEPwise nu este înregistrat niciun angajat – verifică tu zerourile sau importă mai întâi angajații.",
     platformDemoDone: "Demo reconstruit ({s} s).",
     platformDemoConfirm: "Reconstruiești demo-ul acum? Cine este acum în demo ajunge în firma nouă; modificările vizitatorilor se pierd.",
@@ -13986,6 +13989,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fineAssignDriverHint: "assign the driver",
     maFormNoStaff: "No employees are recorded in KEPwise – check the zeros yourself or import employees first.",
     platformDemoDone: "Demo rebuilt ({s} s).",
     platformDemoConfirm: "Rebuild the demo now? Anyone currently in the demo lands in the fresh company; visitors' changes are lost.",
@@ -18646,6 +18650,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fineAssignDriverHint: "sürücüyü ata",
     maFormNoStaff: "KEPwise'da hiç çalışan kayıtlı değil – sıfırları kendin kontrol et veya önce çalışanları içe aktar.",
     platformDemoDone: "Demo yeniden oluşturuldu ({s} sn).",
     platformDemoConfirm: "Demo şimdi yeniden oluşturulsun mu? Şu an demoda olanlar yeni firmaya geçer; ziyaretçilerin değişiklikleri kaybolur.",
@@ -23306,6 +23311,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fineAssignDriverHint: "przypisz kierowcę",
     maFormNoStaff: "W KEPwise nie ma żadnych pracowników – sprawdź zera sam albo najpierw zaimportuj pracowników.",
     platformDemoDone: "Demo odbudowane ({s} s).",
     platformDemoConfirm: "Odbudować demo teraz? Kto jest teraz w demo, trafi do nowej firmy; zmiany odwiedzających przepadną.",

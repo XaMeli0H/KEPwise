@@ -12,14 +12,15 @@ export function FinesTabs({ locale, active }: { locale: Locale; active: "list" |
     { key: "by-driver", href: "/incidents/fines/by-driver", label: t(locale, "fineTabByDriver") },
   ] as const;
   return (
-    <nav className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" aria-label={t(locale, "incFines")}>
+    // Тот же сегмент, что у вкладок «Команды» (30.09, владелец: «под наше приложение»).
+    <nav className="grid grid-cols-2 gap-1 rounded-2xl bg-card p-1 shadow-sm" aria-label={t(locale, "incFines")}>
       {tabs.map((tab) => (
         <Link
           key={tab.key}
           href={tab.href}
           aria-current={tab.key === active ? "page" : undefined}
-          className={`flex min-h-10 items-center justify-center rounded-lg px-3 text-sm font-medium ${
-            tab.key === active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+          className={`flex min-h-10 items-center justify-center truncate rounded-xl px-2 text-[13px] ${
+            tab.key === active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground hover:text-foreground"
           }`}
         >
           {tab.label}
