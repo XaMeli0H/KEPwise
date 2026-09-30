@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    vanViewShortTop: "Dach",
+    vanViewShortRight: "Rechts",
+    vanViewShortLeft: "Links",
+    vanViewShortRear: "Hinten",
+    vanViewShortFront: "Vorne",
     accTrackerNoAddress: "Die Straße ließ sich nicht bestimmen — bitte selbst eintragen, Koordinaten und Karte stimmen.",
     accTrackerExact: "genau zur angegebenen Zeit",
     accTrackerAfter: "{n} Min. nach der angegebenen Zeit",
@@ -4722,6 +4727,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    vanViewShortTop: "Крыша",
+    vanViewShortRight: "Прав.",
+    vanViewShortLeft: "Лев.",
+    vanViewShortRear: "Зад",
+    vanViewShortFront: "Перед",
     accTrackerNoAddress: "Улицу по точке определить не удалось — впиши её сам, координаты и карта верны.",
     accTrackerExact: "ровно в указанное время",
     accTrackerAfter: "через {n} мин после указанного времени",
@@ -9438,6 +9448,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    vanViewShortTop: "Plafon",
+    vanViewShortRight: "Dreapta",
+    vanViewShortLeft: "Stânga",
+    vanViewShortRear: "Spate",
+    vanViewShortFront: "Față",
     accTrackerNoAddress: "Strada nu a putut fi determinată — scrie-o manual, coordonatele și harta sunt corecte.",
     accTrackerExact: "exact la ora indicată",
     accTrackerAfter: "la {n} min după ora indicată",
@@ -14154,6 +14169,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    vanViewShortTop: "Roof",
+    vanViewShortRight: "Right",
+    vanViewShortLeft: "Left",
+    vanViewShortRear: "Rear",
+    vanViewShortFront: "Front",
     accTrackerNoAddress: "Could not determine the street — type it yourself; the coordinates and map are right.",
     accTrackerExact: "exactly at the given time",
     accTrackerAfter: "{n} min after the given time",
@@ -18870,6 +18890,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    vanViewShortTop: "Tavan",
+    vanViewShortRight: "Sağ",
+    vanViewShortLeft: "Sol",
+    vanViewShortRear: "Arka",
+    vanViewShortFront: "Ön",
     accTrackerNoAddress: "Sokak belirlenemedi — elle yaz; koordinatlar ve harita doğru.",
     accTrackerExact: "tam belirtilen saatte",
     accTrackerAfter: "belirtilen saatten {n} dk sonra",
@@ -23586,6 +23611,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    vanViewShortTop: "Dach",
+    vanViewShortRight: "Prawo",
+    vanViewShortLeft: "Lewo",
+    vanViewShortRear: "Tył",
+    vanViewShortFront: "Przód",
     accTrackerNoAddress: "Nie udało się ustalić ulicy — wpisz ją sam; współrzędne i mapa są poprawne.",
     accTrackerExact: "dokładnie o podanej godzinie",
     accTrackerAfter: "{n} min po podanej godzinie",

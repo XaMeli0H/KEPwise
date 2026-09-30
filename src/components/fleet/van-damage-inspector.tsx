@@ -34,6 +34,31 @@ import {
 
 const ALL_VIEWS: VehicleView[] = ['front', 'rear', 'left', 'right', 'top']
 
+/** Короткие подписи ленты видов — «Левая сторона» в миниатюру не влезает. */
+const VIEW_SHORT_KEYS: Record<VehicleView, string> = {
+  front: 'vanViewShortFront',
+  rear: 'vanViewShortRear',
+  left: 'vanViewShortLeft',
+  right: 'vanViewShortRight',
+  top: 'vanViewShortTop',
+}
+
+/** Рамка миниатюры — вид, обрезанный по машине (поля схемы в 40 px не нужны). */
+const THUMB_VIEWBOX: Record<VehicleView, string> = {
+  front: '168 34 304 284',
+  rear: '142 36 356 260',
+  left: '28 28 584 260',
+  right: '28 28 584 260',
+  top: '34 20 570 260',
+}
+/** Ширина миниатюры в ленте — по форме вида, но не уже 1.4 высоты (подпись). */
+const THUMB_FLEX: Record<VehicleView, number> = Object.fromEntries(
+  ALL_VIEWS.map((v) => {
+    const [, , w, h] = THUMB_VIEWBOX[v].split(' ').map(Number)
+    return [v, Math.max(w / h, 1.4)]
+  }),
+) as Record<VehicleView, number>
+
 export const DAMAGE_TYPE_COLORS: Record<DamageType, string> = {
   scratch: '#e11d48',
   dent: '#d97706',
@@ -125,32 +150,43 @@ export function DamageMarksEditor({
 
   return (
     <div className="w-full">
-      <div role="tablist" aria-label={t('vanDiagram')} className="flex flex-wrap gap-2 border-b border-border pb-3 mb-3">
+      {/* Лента видов вместо вкладок (владелец 30.09, вариант E): тот же рисунок
+          маленькими копиями, на каждой — точки отметок. Одна строка при любой
+          длине подписей, и видно, где уже отмечено, не только цифрой. */}
+      <div role="tablist" aria-label={t('vanDiagram')} className="mb-3 flex gap-1.5 border-b border-border pb-3">
         {ALL_VIEWS.map((view) => {
           const count = countFor(view)
           const previews = previewMarks.filter((m) => m.view === view).length
+          const on = activeView === view
+          const first = marks.find((m) => m.view === view)
           return (
             <button
               key={view}
               type="button"
               role="tab"
-              aria-selected={activeView === view}
+              aria-selected={on}
+              aria-label={t(VIEW_LABEL_KEYS[view])}
               onClick={() => selectView(view)}
-              className={
-                activeView === view
-                  ? 'px-3 py-2 rounded-md text-sm border border-border bg-card text-foreground'
-                  : 'px-3 py-2 rounded-md text-sm border border-transparent text-muted-foreground hover:bg-card/60'
-              }
+              style={{ flex: `${THUMB_FLEX[view]} 1 0` }}
+              className={`relative flex min-w-0 flex-col items-stretch gap-0.5 rounded-xl border px-1 pb-1 pt-1.5 ${
+                on ? 'border-accent bg-accent/15 ring-1 ring-accent' : 'border-border bg-foreground/[0.02] hover:bg-card/60'
+              }`}
             >
-              {t(VIEW_LABEL_KEYS[view])}
+              <ViewThumb view={view} marks={[...existingMarks, ...marks]} dimmedCount={existingMarks.length} />
+              <span className={`truncate text-center text-[11px] font-semibold ${on ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {t(VIEW_SHORT_KEYS[view])}
+              </span>
               {count > 0 && (
-                <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-danger/15 text-danger text-xs font-medium px-1.5 min-w-5">
+                <span
+                  className="absolute -right-1.5 -top-2 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-background px-1 text-[10px] font-bold text-white"
+                  style={{ background: first ? typeColor(first.damageType) : undefined }}
+                >
                   {count}
                 </span>
               )}
               {previews > 0 && (
-                <span className="ml-1 inline-flex items-center justify-center rounded-full bg-accent/15 text-accent text-xs font-medium px-1.5 min-w-5">
-                  <AppIcon name="sparkles" className="inline size-3.5 -translate-y-px" />{previews}
+                <span className="absolute -left-1.5 -top-2 inline-flex items-center rounded-full border-2 border-background bg-accent px-1 text-[10px] font-bold text-white">
+                  <AppIcon name="sparkles" className="size-3" />{previews}
                 </span>
               )}
             </button>
@@ -357,6 +393,8 @@ const TIER_CLASS = {
 } as const
 
 const TIER_WIDTH = { outline: 2.2, detail: 1.1, faint: 0.9 } as const
+/** Толщина линий миниатюры — в пикселях экрана (vector-effect), иначе в 36 px рисунок пропадает. */
+const THUMB_WIDTH = { outline: 1.1, detail: 0.6, faint: 0.5 } as const
 
 function shapeProps(shape: SketchShape) {
   if (shape.kind === 'rect') {
@@ -769,6 +807,39 @@ function PreviewMarkEl({ mark }: { mark: DamageMark }) {
         </text>
       </g>
     </g>
+  )
+}
+
+/**
+ * Миниатюра вида для ленты: тот же рисунок (контуры без зон), линии тоньше —
+ * в пикселях, а не в единицах схемы; отметки — точками без номера. Координаты
+ * меток уже в системе отображаемого вида, поэтому точки кладутся поверх
+ * зеркала, как на большой схеме.
+ */
+function ViewThumb({ view, marks, dimmedCount }: { view: VehicleView; marks: DamageMark[]; dimmedCount: number }) {
+  const { data, mirrored } = sketchForView(view)
+  const [, , vbWidth] = data.viewBox.split(' ').map(Number)
+  const lines = data.decor.map((decor, i) => (
+    <ShapeEl
+      key={i}
+      shape={decor.shape}
+      className={decor.solid ? 'fill-foreground/70' : decor.glass ? `fill-foreground/5 ${TIER_CLASS[decor.tier]}` : `fill-none ${TIER_CLASS[decor.tier]}`}
+      strokeWidth={decor.solid ? 0 : THUMB_WIDTH[decor.tier]}
+      vectorEffect="non-scaling-stroke"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    />
+  ))
+  return (
+    <svg viewBox={THUMB_VIEWBOX[view]} className="h-9 w-full" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+      {mirrored ? <g transform={`translate(${vbWidth},0) scale(-1,1)`}>{lines}</g> : lines}
+      {marks.map((m, i) => {
+        if (m.view !== view) return null
+        const p = m.points?.[0]
+        if (!p) return null
+        return <circle key={i} cx={p.x} cy={p.y} r={14} fill={i < dimmedCount ? '#98a2b3' : typeColor(m.damageType)} stroke="#fff" strokeWidth={4} />
+      })}
+    </svg>
   )
 }
 
