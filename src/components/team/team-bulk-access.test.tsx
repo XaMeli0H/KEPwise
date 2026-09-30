@@ -70,6 +70,8 @@ describe("дефект 4: кнопки разом у существующего 
     const saved = updateMemberAccess.mock.calls[0][1] as ModuleAccess;
     expect(saved.ai).toBe("none");
     expect(saved.fleet).toBe("edit");
+    // Решение владельца 30.09: «все права» — это и Marktzugang.
+    expect(saved.marktzugang).toBe("edit");
 
     fireEvent.click(await undoWhenReady());
     await waitFor(() => expect(updateMemberAccess).toHaveBeenCalledTimes(2));
