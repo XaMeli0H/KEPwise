@@ -11,7 +11,7 @@ import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { buildBoard } from "@/lib/tourenplanung/board";
+import { buildBoard, internsWithoutDay } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { addDays, defaultWeek, isoWeekNumber, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
@@ -63,6 +63,7 @@ export default async function TourenplanungPage({
   const kw = isoWeekNumber(week);
   const totalHoles = board.counters.reduce((n, c) => n + c.holes, 0);
   const internsWithout = Math.max(...board.counters.map((c) => c.interns_without), 0);
+  const internsDay = internsWithoutDay(board.counters, today);
   const flexOpen = Math.max(...board.counters.map((c) => c.flex_open), 0);
   const isCurrentWeek = days.includes(today);
 
@@ -120,10 +121,15 @@ export default async function TourenplanungPage({
               {dayShort(c.date, locale)} {c.holes > 0 ? tFormat(locale, "tpHolesShort", { n: c.holes }) : session.isPlatformAdmin ? "" : t(locale, "tpClosedShort")}
             </Link>
           ))}
-          {internsWithout > 0 && (
-            <span className="shrink-0 rounded-full bg-warning/15 px-2.5 py-1 text-[11px] font-medium text-warning">
-              {tFormat(locale, "tpInternsWithoutCount", { n: internsWithout })}
-            </span>
+          {/* Ведёт в «День», где стажёры без водителя стоят в «Не закрыто» с кнопкой — как счётчики дней. */}
+          {internsWithout > 0 && internsDay && (
+            <Link
+              replace
+              href={href({ view: "day", date: internsDay })}
+              className="shrink-0 rounded-full bg-warning/15 px-2.5 py-1 text-[11px] font-medium text-warning"
+            >
+              {tFormat(locale, "tpInternsWithoutCount", { n: internsWithout })} ›
+            </Link>
           )}
           {flexOpen > 0 && (
             <span className="shrink-0 rounded-full bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground">

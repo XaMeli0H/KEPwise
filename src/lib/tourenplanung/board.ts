@@ -389,6 +389,19 @@ export function buildBoard(input: BoardInput): Board {
   return { days, tours: tourRows, people, counters, no_owner_tours: noOwnerTours };
 }
 
+/**
+ * Куда ведёт счётчик «Стажёры без водителя · N»: в «День», где их N (счётчик
+ * показывает максимум по дням) — сегодня, если сегодня столько же, иначе первый
+ * такой день недели. Там они стоят в «Не закрыто» с кнопкой «Закрыть». Нет ни
+ * одного — `null` (счётчик не показан).
+ */
+export function internsWithoutDay(counters: DayCounters[], today: string): string | null {
+  const max = Math.max(0, ...counters.map((c) => c.interns_without));
+  if (max === 0) return null;
+  if (counters.some((c) => c.date === today && c.interns_without === max)) return today;
+  return counters.find((c) => c.interns_without === max)?.date ?? null;
+}
+
 /** Кого можно поставить на тур в эти дни, с пометкой занятости. */
 export interface Candidate {
   employee_id: string;

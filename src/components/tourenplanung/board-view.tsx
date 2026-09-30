@@ -105,7 +105,7 @@ const cellClass = (kind: TourCell["kind"] | "planned_absent") => {
 /* ───────────── Туры: полоски ───────────── */
 
 function ToursView({ board, today, locale, onPick }: { board: Board; today: string; locale: string; onPick: (t: Target) => void }) {
-  const { t } = useLabels(locale);
+  const { t, tf } = useLabels(locale);
   const n = board.days.length;
   return (
     <div className="rounded-2xl bg-card p-2 shadow-sm">
@@ -119,14 +119,16 @@ function ToursView({ board, today, locale, onPick }: { board: Board; today: stri
       </div>
       <div className="mt-1 space-y-1">
         {board.tours.map((row) => (
-          <TourStrip key={row.tour.id} row={row} n={n} onPick={onPick} t={t} />
+          <TourStrip key={row.tour.id} row={row} n={n} onPick={onPick} t={t} tf={tf} />
         ))}
       </div>
     </div>
   );
 }
 
-function TourStrip({ row, n, onPick, t }: { row: TourRow; n: number; onPick: (t: Target) => void; t: (k: string) => string }) {
+function TourStrip({
+  row, n, onPick, t, tf,
+}: { row: TourRow; n: number; onPick: (t: Target) => void; t: (k: string) => string; tf: (k: string, p: Record<string, string | number>) => string }) {
   const segs = tourSegments(row.cells);
   const fleet = row.cells.find((c) => c.fleet_number)?.fleet_number;
   return (
@@ -150,6 +152,9 @@ function TourStrip({ row, n, onPick, t }: { row: TourRow; n: number; onPick: (t:
               : c.kind === "no_owner"
                 ? t("tpNoOwner")
                 : live.map((p) => short(p.name)).join(" + ") || "—";
+        // Бейдж «S» сам по себе ничего не говорит: имя стажёра — в подсказке и для
+        // чтения с экрана (30.09: стажёра на доске не узнавали).
+        const internText = c.interns.map((i) => tf("tpInternBadge", { name: i.name })).join(", ");
         return (
           <button
             key={`${c.tour_id}-${c.date}`}
@@ -157,11 +162,14 @@ function TourStrip({ row, n, onPick, t }: { row: TourRow; n: number; onPick: (t:
             onClick={() => onPick({ type: "tour", tourId: c.tour_id, date: c.date })}
             style={{ gridColumn: `span ${s.span}` }}
             className={`relative min-h-8 truncate rounded-md px-1 text-[10.5px] leading-8 ${cellClass(kind)} ${kind === "planned_absent" ? "line-through" : ""}`}
-            title={c.date}
+            title={internText ? `${c.date} · ${internText}` : c.date}
           >
             {label}
             {c.interns.length > 0 && (
-              <span className="absolute right-0.5 top-0.5 rounded bg-warning px-1 text-[8px] font-bold leading-3 text-black">S</span>
+              <>
+                <span aria-hidden="true" title={internText} className="absolute right-0.5 top-0.5 rounded bg-warning px-1 text-[8px] font-bold leading-3 text-black">S</span>
+                <span className="sr-only">{internText}</span>
+              </>
             )}
           </button>
         );
@@ -389,6 +397,8 @@ function PlanSheet({
   // прежние положения остались быстрыми кнопками.
   const [picked, setPicked] = useState<string[]>([target.date]);
   const [internPick, setInternPick] = useState(false);
+  // С кем едет стажёр, если на туре в этот день живых двое (две замены).
+  const [internWithId, setInternWithId] = useState<string | null>(null);
   const [q, setQ] = useState("");
   // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
   useEffect(() => {
@@ -451,6 +461,14 @@ function PlanSheet({
     );
     return candidatesFor(board, dates, row.tour.id).filter((c) => !onTourAllDays.has(c.employee_id));
   })();
+
+  // Стажёр едет с живым водителем тура в этот день — выбран явно, а не «первый
+  // попавшийся». Кнопка «＋ Стажёр» видна всегда; не может сработать — говорит
+  // почему (30.09: ссылка внизу листа молча пропадала, стажёра не находили).
+  const liveDrivers = cell ? cell.people.filter((p) => !p.absent && !p.gone && !p.displaced) : [];
+  const internDriver = liveDrivers.find((p) => p.employee_id === internWithId) ?? liveDrivers[0] ?? null;
+  const internCandidates = candidates.filter((c) => c.intern);
+  const internBlocked = !internDriver ? "tpInternNeedsDriver" : internCandidates.length === 0 ? "tpNoInternsWhy" : null;
 
   const title =
     target.type === "tour" && row
@@ -545,6 +563,33 @@ function PlanSheet({
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground">{t("tpDaysHint")}</p>
 
+            {/* Стажёр — сразу под днями, до списка водителей: и кто уже едет, и как добавить. */}
+            {target.type === "tour" && row && cell && (
+              <div className="mt-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2">
+                {cell.interns.map((i) => (
+                  <div key={i.entry_id} className="flex items-center justify-between gap-2 pb-2 text-sm">
+                    <span className="min-w-0">
+                      {tf("tpInternBadge", { name: i.name })}
+                      <small className="block text-[11px] text-muted-foreground">{tf("tpInternWith", { name: cell.people.find((p) => p.employee_id === i.with_employee_id)?.name ?? "—" })}</small>
+                    </span>
+                    <button type="button" disabled={pending} onClick={() => run(() => removePlanEntries({ kind: "intern", tourId: null, employeeId: i.employee_id, dates }))} className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px]">
+                      {t("tpRemove")} · {daysText}
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  disabled={Boolean(internBlocked) && !internPick}
+                  aria-pressed={internPick}
+                  onClick={() => setInternPick((v) => !v)}
+                  className={`min-h-9 rounded-full px-3 text-sm font-medium disabled:opacity-50 ${internPick ? "bg-warning text-black" : "border border-warning/60 text-foreground"}`}
+                >
+                  {t("tpAddInternBtn")}
+                </button>
+                {internBlocked && !internPick && <p className="mt-1 text-[11px] text-muted-foreground">{t(internBlocked)}</p>}
+              </div>
+            )}
+
             <input
               type="search"
               value={q}
@@ -581,22 +626,33 @@ function PlanSheet({
                     </div>
                   );
                 })}
-                {candidates.some((c) => c.intern) && cell.people.some((p) => !p.absent && !p.gone && !p.displaced) && (
-                  <button type="button" onClick={() => setInternPick(true)} className="w-full py-2 text-left text-sm text-accent">{t("tpAddIntern")} ›</button>
-                )}
               </div>
             )}
 
             {target.type === "tour" && row && cell && internPick && (
               <div className="mt-2 divide-y divide-border">
-                <div className="flex items-center justify-between py-1">
-                  <p className="text-xs text-muted-foreground">{t("tpPickIntern")}</p>
+                <div className="flex items-center justify-between gap-2 py-1">
+                  <p className="min-w-0 text-sm font-medium">
+                    {internDriver ? tf("tpInternRidesWith", { name: internDriver.name }) : t("tpInternNeedsDriver")}
+                    <small className="block text-[11px] font-normal text-muted-foreground">{t("tpPickIntern")}</small>
+                  </p>
                   {/* Путь назад: чипами дни могли смениться, и список стажёров опустеть. */}
-                  <button type="button" onClick={() => setInternPick(false)} className="text-xs text-accent">{t("tpBackToDrivers")}</button>
+                  <button type="button" onClick={() => setInternPick(false)} className="shrink-0 text-xs text-accent">{t("tpBackToDrivers")}</button>
                 </div>
-                {candidates.filter((c) => c.intern && matches(c.name, q)).length === 0 && <p className="py-2 text-sm text-muted-foreground">{t("tpNoInterns")}</p>}
-                {candidates.filter((c) => c.intern && matches(c.name, q)).map((c) => {
-                  const driver = cell.people.find((p) => !p.absent && !p.gone && !p.displaced);
+                {/* Двое живых на туре — с кем именно едет стажёр, выбирают явно. */}
+                {liveDrivers.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 py-2" role="group" aria-label={t("tpInternDriversHeader")}>
+                    {liveDrivers.map((p) => (
+                      <button key={p.employee_id} type="button" aria-pressed={p.employee_id === internDriver?.employee_id} onClick={() => setInternWithId(p.employee_id)} className={`rounded-full px-2.5 py-1 text-xs ${p.employee_id === internDriver?.employee_id ? "bg-accent text-accent-foreground" : "bg-muted"}`}>
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {internCandidates.length === 0 && <p className="py-2 text-sm text-muted-foreground">{t("tpNoInternsWhy")}</p>}
+                {internCandidates.length > 0 && !internCandidates.some((c) => matches(c.name, q)) && <p className="py-2 text-sm text-muted-foreground">{t("tpNoCandidates")}</p>}
+                {internCandidates.filter((c) => matches(c.name, q)).map((c) => {
+                  const driver = internDriver;
                   return (
                     <div key={c.employee_id} className="flex items-center justify-between gap-2 py-2 text-sm">
                       <span>{c.name}<small className="block text-[11px] text-muted-foreground">{t("tpIntern")}</small></span>
@@ -655,7 +711,7 @@ function PlanSheet({
                     <button type="button" disabled={pending} onClick={() => run(() => removePlanEntries({ kind: "intern", tourId: null, employeeId: person.employee.id, dates }))} className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px]">{t("tpRemove")} · {daysText}</button>
                   </div>
                 )}
-                <p className="py-1 text-xs text-muted-foreground">{t("tpAddIntern")}</p>
+                <p className="py-1 text-xs text-muted-foreground">{t("tpInternDriversHeader")}</p>
                 {drivers.length === 0 && <p className="py-2 text-sm text-muted-foreground">{t("tpNoDriversOnTour")}</p>}
                 {drivers.length > 0 && !drivers.some((p) => matches(p.employee.full_name, q)) && <p className="py-2 text-sm text-muted-foreground">{t("tpNoCandidates")}</p>}
                 {drivers

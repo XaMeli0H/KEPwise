@@ -1,0 +1,154 @@
+// Стажёр в Tourenplanung (владелец 30.09): «не могу найти, как добавить стажёра».
+// Ссылка «Стажёр едет с этим водителем ›» жила внизу листа тура и молча
+// пропадала, если стажёров нет или на туре нет водителя. Теперь:
+//  - кнопка «＋ Стажёр» видна редактору всегда, сразу под днями;
+//  - не может сработать — говорит почему (нет водителя / нет стажёров и кто это);
+//  - выбор стажёра называет водителя, с кем он едет;
+//  - бейдж «S» на доске читается как «Стажёр: имя»;
+//  - в панели стажёра список водителей подписан своим заголовком.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/context";
+import { messagesFor } from "@/lib/i18n/messages";
+import { interpolate } from "@/lib/i18n/interpolate";
+import { buildBoard, type BoardEmployee, type BoardInput } from "@/lib/tourenplanung/board";
+import { weekDays } from "@/lib/tourenplanung/week";
+import type { TourPlanEntry } from "@/types/database";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const setPlanEntries = vi.fn(async () => undefined);
+vi.mock("@/lib/actions/tourenplanung", () => ({
+  setPlanEntries: (...a: unknown[]) => setPlanEntries(...(a as [])),
+  removePlanEntries: vi.fn(async () => undefined),
+  clearPlanEntries: vi.fn(async () => undefined),
+}));
+
+const { BoardView } = await import("./board-view");
+const ru = messagesFor("ru");
+
+const MON = "2026-09-14";
+const DAYS = weekDays(MON, "mon_fri");
+
+const emp = (id: string, full_name: string, over: Partial<BoardEmployee> = {}): BoardEmployee => ({
+  id, full_name, is_driver: true, is_flex: false, employed_since: "2024-01-01", internship_started_on: null,
+  employed_until: null, archived_at: null, ...over,
+});
+const anna = emp("a", "Anna Albers");
+const boris = emp("b", "Boris Brandt");
+const ivan = emp("i", "Ivan Iliev", { employed_since: null, internship_started_on: "2026-09-01" });
+
+function board(over: Partial<BoardInput> = {}) {
+  return buildBoard({
+    days: DAYS,
+    today: MON,
+    tours: [
+      { id: "t1", tour_number: "101", zone: null, is_active: true, assigned_employee_id: "a" },
+      { id: "t2", tour_number: "102", zone: null, is_active: true, assigned_employee_id: "b" },
+    ],
+    employees: [anna, boris, ivan],
+    vehicles: [],
+    // Boris в отпуске всю неделю — у тура 102 нет водителя.
+    absences: [{ employee_id: "b", starts_on: MON, ends_on: "2026-09-18", reason: "vacation" }],
+    entries: [],
+    ...over,
+  });
+}
+
+function show(p: { input?: Partial<BoardInput>; canEdit?: boolean; view?: "tours" | "people" } = {}) {
+  return render(
+    <I18nProvider locale="ru" messages={ru}>
+      <BoardView
+        board={board(p.input)}
+        earlier={[]}
+        view={p.view ?? "tours"}
+        date={MON}
+        today={MON}
+        locale="ru"
+        canEdit={p.canEdit ?? true}
+        subscriptionReadOnly={false}
+        moduleLabel={ru.scheduling}
+        totalHoles={0}
+        week={MON}
+      />
+    </I18nProvider>,
+  );
+}
+
+/** Открыть лист тура: первая клетка строки с этим номером. */
+function openTour(num: string) {
+  const row = screen.getByText(num).closest("div.grid") as HTMLElement;
+  fireEvent.click(within(row).getAllByRole("button")[0]);
+}
+
+const addBtn = () => screen.getByRole("button", { name: ru.tpAddInternBtn });
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("кнопка «＋ Стажёр» в листе тура", () => {
+  it("видна редактору; выбор называет водителя и ставит стажёра к нему", async () => {
+    show();
+    openTour("101");
+    expect(addBtn()).toBeEnabled();
+    expect(screen.queryByText(ru.tpInternNeedsDriver)).toBeNull();
+    fireEvent.click(addBtn());
+    expect(screen.getByText(interpolate(ru.tpInternRidesWith, { name: "Anna Albers" }))).toBeInTheDocument();
+    const pick = screen.getByRole("button", { name: new RegExp(interpolate(ru.tpInternWith, { name: "Albers" })) });
+    fireEvent.click(pick);
+    await waitFor(() => expect(setPlanEntries).toHaveBeenCalledTimes(1));
+    expect(setPlanEntries).toHaveBeenCalledWith(expect.objectContaining({ kind: "intern", employeeId: "i", withEmployeeId: "a", dates: [MON] }));
+  });
+
+  it("на туре нет водителя — кнопка на месте, причина словами", () => {
+    show();
+    openTour("102");
+    expect(addBtn()).toBeDisabled();
+    expect(screen.getByText(ru.tpInternNeedsDriver)).toBeInTheDocument();
+  });
+
+  it("стажёров нет — кнопка на месте, объяснение, кто считается стажёром", () => {
+    show({ input: { employees: [anna, boris] } });
+    openTour("101");
+    expect(addBtn()).toBeDisabled();
+    expect(screen.getByText(ru.tpNoInternsWhy)).toBeInTheDocument();
+  });
+
+  it("FLEX с датой практики — не стажёр: та же причина", () => {
+    show({ input: { employees: [anna, boris, { ...ivan, is_flex: true }] } });
+    openTour("101");
+    expect(screen.getByText(ru.tpNoInternsWhy)).toBeInTheDocument();
+  });
+
+  it("без права «изменять» кнопки нет, лист говорит про право", () => {
+    show({ canEdit: false });
+    openTour("101");
+    expect(screen.queryByRole("button", { name: ru.tpAddInternBtn })).toBeNull();
+    expect(screen.getByText(interpolate(ru.tpReadOnly, { module: ru.scheduling }))).toBeInTheDocument();
+  });
+});
+
+describe("стажёр на доске", () => {
+  const withIntern: TourPlanEntry = {
+    id: "e1", organization_id: "org", tour_id: null, employee_id: "i", with_employee_id: "a", kind: "intern",
+    plan_date: MON, created_by: null, created_at: "2026-09-13T10:00:00Z", removed_by: null, removed_at: null,
+  };
+
+  it("бейдж «S» читается как «Стажёр: имя», а в листе тура стажёр виден с водителем", () => {
+    show({ input: { entries: [withIntern] } });
+    const label = interpolate(ru.tpInternBadge, { name: "Ivan Iliev" });
+    expect(screen.getByText(label)).toHaveClass("sr-only");
+    openTour("101");
+    expect(screen.getAllByText(label).length).toBeGreaterThan(1);
+    expect(screen.getByText(interpolate(ru.tpInternWith, { name: "Anna Albers" }))).toBeInTheDocument();
+  });
+
+  it("панель стажёра: список водителей под своим заголовком, не под текстом кнопки", () => {
+    show({ view: "people" });
+    const row = screen.getByText("Ivan Iliev").closest("div.grid") as HTMLElement;
+    fireEvent.click(within(row).getAllByRole("button")[0]);
+    expect(screen.getByText(ru.tpInternDriversHeader)).toBeInTheDocument();
+    expect(screen.getByText("Anna Albers", { selector: "span" })).toBeInTheDocument();
+  });
+});
