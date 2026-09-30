@@ -43,6 +43,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { EventsPanel } from "./events-panel";
 import { HistoryPanel } from "./history-panel";
 import { JournalPanel } from "./journal-panel";
+import { LocksPanel } from "./locks-panel";
 import { KepgeoTabs } from "./kepgeo-tabs";
 import type { MapFocus, TrackOverlay, ZonesOverlay } from "./live-map";
 import { ReportsPanel } from "./reports-panel";
@@ -340,6 +341,14 @@ export function KepgeoScreen({
     (externalId: string) => {
       cameFromList.current = false;
       navigate({ tab: "events", vehicle: externalId });
+    },
+    [navigate],
+  );
+  // «Действия» машины — журнал её команд (30.09: вкладки «Журнал» в ленте больше нет).
+  const openActions = useCallback(
+    (externalId: string) => {
+      cameFromList.current = false;
+      navigate({ tab: "journal", vehicle: externalId });
     },
     [navigate],
   );
@@ -709,6 +718,7 @@ export function KepgeoScreen({
                 readOnly={readOnly}
                 canQuery={canRefresh}
                 onOpenEvents={openEvents}
+                onOpenActions={openActions}
                 onOpenHistory={openHistory}
               />
             ))}
@@ -787,7 +797,33 @@ export function KepgeoScreen({
           )}
           {visited.has("journal") && (
             <div hidden={currentTab !== "journal"}>
-              <JournalPanel locale={locale} timezone={timezone} onShowVehicle={onShowVehicle} canShow={canShow} />
+              {/* «Действия» машины из её меню ⋯ — назад к списку, к той же машине. */}
+              <button
+                type="button"
+                onClick={() => {
+                  const back = view.tab === "journal" ? view.vehicle : null;
+                  onSelectTab("map");
+                  if (back) setPicked(back);
+                }}
+                className="mb-2 inline-flex items-center gap-1 px-1 text-sm font-medium text-accent"
+              >
+                ← {t("kgTabVehicles")}
+              </button>
+              <JournalPanel key={view.tab === "journal" ? (view.vehicle ?? "") : "idle"} vehicle={view.tab === "journal" ? view.vehicle : null} locale={locale} timezone={timezone} onShowVehicle={onShowVehicle} canShow={canShow} />
+            </div>
+          )}
+          {!status.connected && currentTab === "locks" && notConnectedCard}
+          {status.connected && visited.has("locks") && (
+            <div hidden={currentTab !== "locks"}>
+              <LocksPanel
+                points={map.points}
+                timezone={timezone}
+                canRead={canRefresh}
+                canEdit={canCommand}
+                canClear={canUnblock}
+                readOnly={readOnly}
+                onShowVehicle={onShowVehicle}
+              />
             </div>
           )}
         </div>
@@ -820,6 +856,7 @@ function PointRow({
   readOnly,
   canQuery,
   onOpenEvents,
+  onOpenActions,
   onOpenHistory,
 }: {
   p: MapPoint;
@@ -836,6 +873,7 @@ function PointRow({
   /** Не наблюдатель без сессии поддержки: лист может спрашивать провайдера. */
   canQuery: boolean;
   onOpenEvents: (externalId: string) => void;
+  onOpenActions: (externalId: string) => void;
   onOpenHistory: (externalId: string) => void;
 }) {
   // Слов «нет связи» здесь нет и не будет (решение владельца 28.09): стоящая
@@ -888,6 +926,7 @@ function PointRow({
           canQuery={canQuery}
           canOpenVehicle={canOpenVehicle}
           onOpenEvents={onOpenEvents}
+          onOpenActions={onOpenActions}
           onOpenHistory={onOpenHistory}
         />
       )}

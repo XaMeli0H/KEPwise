@@ -30,7 +30,9 @@ import {
   type NightSchedule,
   type ScheduleInput,
 } from "@/lib/telematics/kepgeo-events";
-import { parseCreds } from "@/lib/telematics/sync-server";
+import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
+import { parseBulkResults, parseSchedulesList, type BulkResult } from "@/lib/telematics/kepgeo-locks";
+import { parseCreds, trimMessage } from "@/lib/telematics/sync-server";
 
 /** Чтение ленты и графика — короткий таймаут: это не команда. */
 const READ_TIMEOUT_MS = 20_000;
@@ -202,4 +204,109 @@ export async function clearSchedule(externalId: string): Promise<void> {
     return { result: true, outcome: "ok", message: "cleared" };
   });
   if (!cleared) throw new ActionError("kgErrProvider");
+}
+
+// ── «Блокировки»: один график многим машинам (владелец 30.09) ─────────────────
+
+export interface SchedulesResult {
+  /** `veh_N` → график; только машины активной организации (как карта и лист, прогулка п. 6). */
+  schedules: Record<string, NightSchedule | null>;
+  running: boolean;
+}
+
+/** Машины активной организации — `external_id` → строка (для журнала и фильтра). */
+async function orgRows(ctx: FirmContext): Promise<Map<string, PositionRow>> {
+  const { data } = await createAdminClient()
+    .from("vehicle_positions")
+    .select("organization_id, external_id, plate, vehicle_id, lat, lon")
+    .eq("organization_id", ctx.session.organization!.id);
+  return new Map(((data ?? []) as PositionRow[]).map((r) => [r.external_id, r]));
+}
+
+/**
+ * Графики всего парка одним запросом (`GET /v1/schedules`, окно `read`): по
+ * машине за раз 45 строк съели бы окно фирмы 60/мин (прогулка 30.09, п. 4).
+ */
+export async function listSchedules(): Promise<SchedulesResult> {
+  const ctx = await firmContext("view", READ_TIMEOUT_MS);
+  const [rows, body] = await Promise.all([
+    orgRows(ctx),
+    ctx.call("GET", "/v1/schedules").then(
+      (r) => r.body,
+      (e: unknown) => {
+        throw toActionError(e);
+      },
+    ),
+  ]);
+  const parsed = parseSchedulesList(body);
+  const schedules: Record<string, NightSchedule | null> = {};
+  for (const id of rows.keys()) schedules[id] = parsed.schedules[id] ?? null;
+  return { schedules, running: parsed.running };
+}
+
+export interface BulkScheduleResult {
+  results: BulkResult[];
+  running: boolean;
+}
+
+/**
+ * Задать (`input`) или снять (`null`) график у выбранных машин одной командой
+ * провайдера. Задать — право «изменять» и пишущая подписка; снять — `undo`, как
+ * у одиночного «Убрать график». Каждая машина — своя строка журнала команд:
+ * кто и кому поменял график, видно в «Действиях» машины. Машина не из активной
+ * организации — «не найдена», а не запись в чужую.
+ */
+export async function saveSchedules(externalIds: string[], input: ScheduleInput | null): Promise<BulkScheduleResult> {
+  if (!Array.isArray(externalIds) || externalIds.length === 0 || externalIds.length > 500) throw new ActionError("notFound");
+  const checked = input === null ? null : validateSchedule(input);
+  if (checked && !checked.ok) throw new ActionError("kgPlanInvalid");
+  const ctx = await firmContext(input === null ? "undo" : "edit");
+  const schedule: NightSchedule | null =
+    checked && checked.ok ? { enabled: true, tz: ctx.session.organization?.timezone || "Europe/Berlin", ...checked.value } : null;
+
+  const rows = await orgRows(ctx);
+  const asked = [...new Set(externalIds.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64))];
+  const own = asked.filter((id) => rows.has(id));
+  const foreign: BulkResult[] = asked.filter((id) => !rows.has(id)).map((id) => ({ vehicleId: id, ok: false, reason: "not-found" }));
+  if (own.length === 0) return { results: foreign, running: true };
+
+  // Журнал до команды: действие без следа хуже несделанного (как `logged`).
+  const admin = createAdminClient();
+  const actorName = ctx.session.profile?.full_name || ctx.session.email;
+  const { data: entries, error } = await admin
+    .from("kepgeo_command_log")
+    .insert(
+      own.map((id) => {
+        const r = rows.get(id)!;
+        return {
+          organization_id: r.organization_id,
+          vehicle_id: r.vehicle_id,
+          external_id: r.external_id,
+          plate: r.plate,
+          command: "schedule" as const,
+          actor_user_id: ctx.session.userId,
+          actor_name: actorName,
+        };
+      }),
+    )
+    .select("id, external_id");
+  if (error || !entries || entries.length !== own.length) throw new ActionError("kgErrLog");
+  const logId = new Map((entries as { id: string; external_id: string }[]).map((e) => [e.external_id, e.id]));
+  const what = schedule ? `set ${schedule.workFrom}-${schedule.workUntil} d=${schedule.workDays.join("")} tz=${schedule.tz} (bulk ${own.length})` : `cleared (bulk ${own.length})`;
+
+  let status: number;
+  let body: unknown;
+  try {
+    ({ status, body } = await ctx.call("PUT", "/v1/schedules", { vehicleIds: own, schedule }));
+  } catch (e) {
+    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "error", trimMessage(e))));
+    throw toActionError(e);
+  }
+  if (status === 409) {
+    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "refused", `${what}: ${String((body as { reason?: string })?.reason ?? "409")}`)));
+    throw new ActionError("kgPlanInvalid");
+  }
+  const results = parseBulkResults(body, own);
+  await Promise.all(results.map((r) => finishCommandLog(admin, logId.get(r.vehicleId)!, r.ok ? "ok" : "refused", r.ok ? what : `${what}: ${r.reason}`)));
+  return { results: [...results, ...foreign], running: (body as { running?: unknown })?.running !== false };
 }

@@ -50,6 +50,7 @@ export function VehicleSheet({
   canQuery = true,
   canOpenVehicle,
   onOpenEvents,
+  onOpenActions,
   onOpenHistory,
 }: {
   p: MapPoint;
@@ -66,6 +67,8 @@ export function VehicleSheet({
   canOpenVehicle: boolean;
   /** Лента событий этой машины — в той же шторке, без перехода. */
   onOpenEvents: (externalId: string) => void;
+  /** «Действия» — журнал команд этой машины (30.09: вместо вкладки «Журнал»). */
+  onOpenActions: (externalId: string) => void;
   /** История этой машины — в той же шторке, трек на той же карте. */
   onOpenHistory: (externalId: string) => void;
 }) {
@@ -263,6 +266,17 @@ export function VehicleSheet({
                         }}
                       >
                         <AppIcon name="bell" className="size-4.5 shrink-0" /> {t("kgEventsTitle")}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={item}
+                        onClick={() => {
+                          close();
+                          onOpenActions(p.externalId);
+                        }}
+                      >
+                        <AppIcon name="file" className="size-4.5 shrink-0" /> {t("kgActionsTitle")}
                       </button>
                       <button
                         type="button"

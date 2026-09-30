@@ -41,6 +41,7 @@ const point = (relay: boolean | null): MapPoint => ({
 
 const onOpenEvents = vi.fn();
 const onOpenHistory = vi.fn();
+const onOpenActions = vi.fn();
 
 function show(props: { relay?: boolean | null; canCommand: boolean; canUnblock: boolean; readOnly: boolean; canQuery?: boolean }) {
   return render(
@@ -55,6 +56,7 @@ function show(props: { relay?: boolean | null; canCommand: boolean; canUnblock: 
         canQuery={props.canQuery}
         canOpenVehicle={false}
         onOpenEvents={onOpenEvents}
+        onOpenActions={onOpenActions}
         onOpenHistory={onOpenHistory}
       />
     </I18nProvider>,
@@ -184,11 +186,14 @@ describe("30.09 (владелец): лист — «обновить» значк
     expect(menuItem(ru.kgRouteWaze)).toHaveAttribute("href", expect.stringContaining("waze.com/ul"));
   });
 
-  it("«События» и «История» — пункты меню, отдают veh_N экрану", () => {
+  it("«События», «Действия» и «История» — пункты меню, отдают veh_N экрану", () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: false });
     openMenu();
     fireEvent.click(menuItem(ru.kgEventsTitle)!);
     expect(onOpenEvents).toHaveBeenCalledWith("veh_1");
+    openMenu();
+    fireEvent.click(menuItem(ru.kgActionsTitle)!);
+    expect(onOpenActions).toHaveBeenCalledWith("veh_1");
     openMenu();
     fireEvent.click(menuItem(ru.kgHistTitle)!);
     expect(onOpenHistory).toHaveBeenCalledWith("veh_1");

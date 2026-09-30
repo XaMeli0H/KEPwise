@@ -1,8 +1,9 @@
 "use client";
 
-// Журнал команд KEPgeo — вкладка шторки (/kepgeo?tab=journal, 27.09; раньше —
-// своя страница /kepgeo/journal). Последние 100 строк активной организации:
-// кто нажал, какая машина, что, чем кончилось. Только чтение.
+// Журнал команд KEPgeo (/kepgeo?tab=journal). С 30.09 вкладки в ленте нет
+// (владелец: «внутрянка»): журнал открывается из меню ⋯ машины — «Действия»,
+// только её команды (`vehicle`). Последние 100 строк: кто нажал, что, чем
+// кончилось. Только чтение.
 //
 // Грузится действием при первом открытии вкладки и по «Обновить»; «сейчас»
 // для «выполняется → исход неизвестен» берём в момент ответа, не в рендере
@@ -45,8 +46,11 @@ export function JournalPanel({
   timezone,
   onShowVehicle = null,
   canShow = () => false,
+  vehicle = null,
 }: {
   locale: Locale;
+  /** «Действия» одной машины (меню ⋯, 30.09): журнал только её команд. Смена — новый ключ компонента. */
+  vehicle?: string | null;
   timezone: string | null;
   /** Показать машину на карте. */
   onShowVehicle?: ((externalId: string) => void) | null;
@@ -61,14 +65,14 @@ export function JournalPanel({
   const load = useCallback(() => {
     startLoad(async () => {
       try {
-        const rows = await listCommandJournal();
+        const rows = await listCommandJournal(vehicle);
         setData({ rows, at: new Date() });
         setError(null);
       } catch (e) {
         setError(tError(errorCode(e)));
       }
     });
-  }, [tError]);
+  }, [tError, vehicle]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -80,7 +84,7 @@ export function JournalPanel({
   return (
     <div className="space-y-3 px-1 pt-1">
       <div className="flex items-start gap-2">
-        <p className="flex-1 text-xs text-muted-foreground">{t("kgJournalIntro")}</p>
+        <p className="flex-1 text-xs text-muted-foreground">{t(vehicle ? "kgActionsIntro" : "kgJournalIntro")}</p>
         <button
           type="button"
           onClick={load}

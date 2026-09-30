@@ -13,16 +13,17 @@
 // /kepgeo/journal, /kepgeo/veh_7/history) не пропадают — ведут сюда же.
 import { DEFAULT_EVENTS_RANGE, isEventsRange, type EventsRange } from "./kepgeo-events";
 
-export type KepgeoTab = "map" | "events" | "zones" | "reports" | "journal";
+export type KepgeoTab = "map" | "events" | "zones" | "reports" | "journal" | "locks";
 
-export const KEPGEO_TABS: readonly KepgeoTab[] = ["map", "events", "zones", "reports", "journal"];
+export const KEPGEO_TABS: readonly KepgeoTab[] = ["map", "events", "zones", "reports", "journal", "locks"];
 
 /**
- * Вкладки в ленте шторки. «События» из ленты убраны (владелец 30.09): лента
- * живёт в каждой машине — меню ⋯ → «События», адрес `?tab=events&vehicle=…`
- * остаётся рабочим, возврат — кнопкой «← Машины» над лентой.
+ * Вкладки в ленте шторки (владелец 30.09). «События» и «Журнал» из ленты
+ * убраны — живут в каждой машине: меню ⋯ → «События» / «Действия», адреса
+ * `?tab=events&vehicle=…` и `?tab=journal&vehicle=…` рабочие, возврат —
+ * «← Машины». На месте журнала — «Блокировки»: графики всего парка разом.
  */
-export const KEPGEO_SHOWN_TABS: readonly KepgeoTab[] = ["map", "zones", "reports", "journal"];
+export const KEPGEO_SHOWN_TABS: readonly KepgeoTab[] = ["map", "zones", "reports", "locks"];
 
 /** Подписи вкладок: первая — «Машины» (список), не «Карта» — карта видна всегда. */
 export const KEPGEO_TAB_LABEL: Record<KepgeoTab, string> = {
@@ -30,14 +31,15 @@ export const KEPGEO_TAB_LABEL: Record<KepgeoTab, string> = {
   events: "kgEventsTitle",
   zones: "kgTabZones",
   reports: "kgTabReports",
-  journal: "kgTabJournal",
+  journal: "kgActionsTitle",
+  locks: "kgTabLocks",
 };
 
 export interface KepgeoView {
   tab: KepgeoTab;
   /** veh_N — открыта история этой машины (только во вкладке «Машины»). */
   history: string | null;
-  /** Фильтр событий по машине. */
+  /** Машина событий или «Действий» (журнала). */
   vehicle: string | null;
   /** Период событий. */
   range: EventsRange;
@@ -67,7 +69,7 @@ export function parseKepgeoView(sp: ParamsLike | null | undefined): KepgeoView {
   return {
     tab,
     history: tab === "map" ? cleanId(sp?.get("history")) : null,
-    vehicle: tab === "events" ? cleanId(sp?.get("vehicle")) : null,
+    vehicle: tab === "events" || tab === "journal" ? cleanId(sp?.get("vehicle")) : null,
     range: tab === "events" && isEventsRange(range) ? range : DEFAULT_EVENTS_RANGE,
   };
 }
@@ -81,9 +83,11 @@ export function kepgeoHref(view: Partial<KepgeoView>): string {
     const h = cleanId(view.history);
     if (h) qs.set("history", h);
   }
-  if (tab === "events") {
+  if (tab === "events" || tab === "journal") {
     const v = cleanId(view.vehicle);
     if (v) qs.set("vehicle", v);
+  }
+  if (tab === "events") {
     if (view.range && view.range !== DEFAULT_EVENTS_RANGE && isEventsRange(view.range)) qs.set("range", view.range);
   }
   const q = qs.toString();

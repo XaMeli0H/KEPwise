@@ -41,6 +41,12 @@ describe("адрес шторки KEPgeo", () => {
     expect(kepgeoHref({ tab: "zones", history: "veh_7", vehicle: "veh_7" })).toBe("/kepgeo?tab=zones");
   });
 
+  it("«Действия» машины (30.09) — журнал с машиной в адресе, туда и обратно", () => {
+    expect(kepgeoHref({ tab: "journal", vehicle: "veh_7" })).toBe("/kepgeo?tab=journal&vehicle=veh_7");
+    expect(parseKepgeoView(sp("tab=journal&vehicle=veh_7")).vehicle).toBe("veh_7");
+    expect(parseKepgeoView(sp("tab=locks&vehicle=veh_7"))).toMatchObject({ tab: "locks", vehicle: null });
+  });
+
   it("туда и обратно — тот же вид", () => {
     const views = [
       { tab: "events", vehicle: "veh_1", range: "7d" },
