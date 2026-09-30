@@ -14,6 +14,7 @@
 import dynamic from "next/dynamic";
 import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { accidentPlaceFromTracker, type TrackerPlace } from "@/lib/actions/accident-tracker";
+import { streetAfterClear, streetAfterPoint } from "@/lib/incidents/tracker-place";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDateTime } from "@/lib/i18n/datetime";
@@ -82,6 +83,10 @@ export function AccidentPlace({
   const [trackerNote, setTrackerNote] = useState<string | null>(null);
   const [trackerBusy, startTracker] = useTransition();
   const [locationText, setLocationText] = useState(initial?.locationText ?? "");
+  // Улица, которую подставили МЫ по последней точке трекера (QA 30.09, F3):
+  // пока поле равно ей, оно наше — новая точка её заменит, «Убрать координаты»
+  // уберёт. Вписанное руками не трогаем никогда.
+  const [autoStreet, setAutoStreet] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
     initial?.lat != null && initial?.lng != null ? { lat: initial.lat, lng: initial.lng } : null,
   );
@@ -98,6 +103,11 @@ export function AccidentPlace({
       (pos) => {
         setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
         setState("done");
+        // Точка теперь с телефона: строка «по трекеру …» и улица той точки к ней
+        // больше не относятся.
+        setFromTracker(null);
+        setLocationText((cur) => streetAfterClear(cur, autoStreet));
+        setAutoStreet(null);
       },
       () => setState("denied"),
       // Десять секунд — предел терпения на обочине; `maximumAge: 0`, потому что
@@ -121,8 +131,11 @@ export function AccidentPlace({
         setCoords({ lat: r.lat, lng: r.lon });
         setState("idle");
         setFromTracker(r);
-        // Улицу подставляем, только если поле пустое: вписанное руками не затираем.
-        if (r.address && !locationText.trim()) setLocationText(r.address);
+        // Улица — в пустое поле или вместо подставленной нами прежде; вписанное
+        // руками не затираем.
+        const next = streetAfterPoint(locationText, autoStreet, r.address);
+        setLocationText(next);
+        setAutoStreet(r.address && next === r.address ? r.address : null);
         if (!r.address) setTrackerNote(t("accTrackerNoAddress"));
       } catch (e) {
         setFromTracker(null);
@@ -170,7 +183,9 @@ export function AccidentPlace({
       {trackerNote && <p className="text-[11px] leading-snug text-warning">{trackerNote}</p>}
       {/* Кнопки нет вовсе, а не «есть, но отключена»: отключённая кнопка обещает,
           что где-то её можно нажать, и человек ищет, где именно. */}
-      {canAsk === false && !tracker?.enabled && (
+      {/* Подсказка стоит и рядом с кнопкой трекера (QA 30.09, F8a): трекер
+          отказать может (нет точки в окне), и тогда путь один — улица руками. */}
+      {canAsk === false && (
         <p className="text-[11px] leading-snug text-muted-foreground">{t("accGpsOff")}</p>
       )}
 
@@ -202,6 +217,8 @@ export function AccidentPlace({
               onClick={() => {
                 setCoords(null);
                 setState("idle");
+                setLocationText((cur) => streetAfterClear(cur, autoStreet));
+                setAutoStreet(null);
                 setFromTracker(null);
                 setTrackerNote(null);
               }}
@@ -216,6 +233,11 @@ export function AccidentPlace({
         <p className="text-[11px] leading-snug text-foreground">
           {tf("accTrackerFrom", { plate: fromTracker.plate, time: formatDateTime(fromTracker.at, tracker?.timezone ?? null, locale), delta: delta(fromTracker.deltaMin) })}
         </p>
+      )}
+      {/* ДТП старше суток: истории перестановок трекеров нет, точка — с трекера,
+          который стоит на машине сейчас (QA 30.09, F8c). Честно, а не молча. */}
+      {coords && fromTracker?.trackerMayHaveMoved && (
+        <p className="text-[11px] leading-snug text-warning">{t("accTrackerMaybeMoved")}</p>
       )}
       {coords && <PointMap lat={coords.lat} lon={coords.lng} label={t("accGpsOnMap")} />}
     </div>

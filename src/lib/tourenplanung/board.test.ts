@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoard, candidatesFor, internsWithoutDay, pairSuggestions, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
+import { buildBoard, candidatesFor, internDaysOnTour, internPairingsOn, internsWithoutDay, pairCardState, pairSuggestions, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
 import { tourSegments, personSegments } from "./segments";
 import { buildSheet, stammLabel } from "./sheet";
 import { addDays, defaultWeek, isoWeekNumber, mondayOf, resolveDay, resolveWeek, weekDays, weekday } from "./week";
@@ -492,6 +492,20 @@ describe("pairSuggestions — с кем дальше ехать стажёру (
     const b = buildBoard(base({ entries: [], absences: drivers.map((d) => ({ employee_id: d.id, starts_on: "2026-09-14", ends_on: "2026-09-19", reason: "vacation" as const })) }));
     const [p] = pairSuggestions(b, TODAY);
     expect(p.suggestions).toEqual([]);
+    expect(p.none_reason).toBe("nobody_on_tour");
+  });
+
+  it("водители на туре есть, но каждый везёт своего стажёра — причина all_busy (F12)", () => {
+    const busy = ["2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"].flatMap((d) => [
+      rode(d, "ion", "pop"), rode(d, "popa", "p2"), rode(d, "wis", "p3"),
+    ]);
+    const p2 = emp("p2", { employed_since: null, internship_started_on: "2026-09-01" });
+    const p3 = emp("p3", { employed_since: null, internship_started_on: "2026-09-01" });
+    const b = buildBoard(base({ employees: [...drivers, rusu, pop, p2, p3], entries: busy }));
+    const p = pairSuggestions(b, TODAY).find((x) => x.intern_id === "rusu")!;
+    expect(p.suggestions).toEqual([]);
+    expect(p.none_reason).toBe("all_busy");
+    expect(pairSuggestions(buildBoard(base()), TODAY)[0].none_reason).toBeNull();
   });
 
   it("стажёр в отпуске в дни без пары и FLEX с практикой — не в списке; неделя без стажёров — пусто", () => {
@@ -507,5 +521,66 @@ describe("pairSuggestions — с кем дальше ехать стажёру (
     const b = buildBoard(base({ employees: [...more, rusu], tours: [...tours, tour("t10", "640", "z")], entries: [] }));
     const [p] = pairSuggestions(b, TODAY);
     expect(p.suggestions.map((s) => s.tour_number)).toEqual(["640", "6401", "6405", "6406"]);
+  });
+});
+
+describe("pairCardState — зелёное только без единого дня без пары (QA F6, 30.09)", () => {
+  const TODAY = "2026-09-16";
+  const rusu = emp("rusu", { full_name: "Andrei Rusu", employed_since: null, internship_started_on: "2026-09-01" });
+  const ion = emp("ion", { full_name: "Ion Ionescu" });
+  const rode = (d: string) => entry({ plan_date: d, employee_id: "rusu", kind: "intern", with_employee_id: "ion" });
+  const mk = (over: Partial<BoardInput> = {}) =>
+    buildBoard(input({ days: DAYS5, today: TODAY, tours: [tour("t5", "6405", "ion")], employees: [ion, rusu], ...over }));
+
+  it("все дни недели с парой — all_ok", () => {
+    expect(pairCardState(mk({ entries: DAYS5.map(rode) }), TODAY)).toEqual({ kind: "all_ok" });
+  });
+  it("без пары только прошедшие пн–вт — past_only, не all_ok", () => {
+    const b = mk({ entries: DAYS5.slice(2).map(rode) });
+    expect(pairSuggestions(b, TODAY)).toEqual([]);
+    expect(pairCardState(b, TODAY)).toEqual({ kind: "past_only", days: 2, first: MON });
+  });
+  it("впереди есть дни без пары — suggest", () => {
+    expect(pairCardState(mk(), TODAY).kind).toBe("suggest");
+  });
+  it("прошлая неделя — hidden, даже если всё с парой; стажёров нет — hidden", () => {
+    expect(pairCardState(mk({ today: "2026-09-25", entries: DAYS5.map(rode) }), "2026-09-25")).toEqual({ kind: "hidden" });
+    expect(pairCardState(mk({ today: "2026-09-25" }), "2026-09-25")).toEqual({ kind: "hidden" });
+    expect(pairCardState(mk({ employees: [ion] }), TODAY)).toEqual({ kind: "hidden" });
+  });
+  it("впереди без пары только FLEX с практикой — hidden (счётчик страницы скажет сам)", () => {
+    expect(pairCardState(mk({ employees: [ion, { ...rusu, is_flex: true }] }), TODAY)).toEqual({ kind: "hidden" });
+  });
+  it("страница прячет счётчик и при строке «прошедшие дни» — двух сигналов нет", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("src/app/(app)/tourenplanung/page.tsx", "utf8");
+    expect(page).toMatch(/cardKind === "suggest" \|\| cardKind === "past_only"/);
+  });
+});
+
+describe("пары стажёра в листе тура (QA F4, F5)", () => {
+  const rusu = emp("rusu", { employed_since: null, internship_started_on: "2026-09-01" });
+  const b = buildBoard(input({
+    days: DAYS5,
+    tours: [tour("t1", "6401", "ion"), tour("t2", "6402", "kaya")],
+    employees: [emp("ion", { full_name: "Ion Ionescu" }), emp("kaya", { full_name: "Kerem Kaya" }), rusu],
+    entries: [
+      entry({ plan_date: DAYS5[0], employee_id: "rusu", kind: "intern", with_employee_id: "ion" }),
+      entry({ plan_date: DAYS5[1], employee_id: "rusu", kind: "intern", with_employee_id: "kaya" }),
+      entry({ plan_date: DAYS5[2], employee_id: "rusu", kind: "intern", with_employee_id: "kaya" }),
+    ],
+  }));
+  it("internDaysOnTour — только дни с водителем этого тура", () => {
+    expect(internDaysOnTour(b.tours[0], "rusu", DAYS5)).toEqual([DAYS5[0]]);
+    expect(internDaysOnTour(b.tours[1], "rusu", DAYS5)).toEqual([DAYS5[1], DAYS5[2]]);
+    expect(internDaysOnTour(b.tours[1], "rusu", [DAYS5[0]])).toEqual([]);
+  });
+  it("internPairingsOn — по водителям и только на выбранные дни", () => {
+    expect(internPairingsOn(b, "rusu", DAYS5)).toEqual([
+      { driver_id: "ion", driver_name: "Ion Ionescu", days: [DAYS5[0]] },
+      { driver_id: "kaya", driver_name: "Kerem Kaya", days: [DAYS5[1], DAYS5[2]] },
+    ]);
+    expect(internPairingsOn(b, "rusu", [DAYS5[3]])).toEqual([]);
+    expect(internPairingsOn(b, "nobody", DAYS5)).toEqual([]);
   });
 });

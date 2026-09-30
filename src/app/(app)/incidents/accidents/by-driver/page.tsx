@@ -13,7 +13,7 @@ import { homePath } from "@/lib/auth/home";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
-import { accidentStatsByDriver, type AccidentForStats } from "@/lib/incidents/accidents-by-driver";
+import { accidentCostLine, accidentStatsByDriver, type AccidentForStats } from "@/lib/incidents/accidents-by-driver";
 import { finePeriodFromSearch, shiftDay, type FinePeriodPreset } from "@/lib/incidents/period";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
 
@@ -68,7 +68,13 @@ export default async function AccidentsByDriverPage({
   const unnamed = stats.filter((r) => !r.driverId);
 
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
-  const money = (v: number) => (v > 0 ? `${formatNumber(v, locale, 2)} €` : "—");
+  // Внесённый ноль — «0,00 €», а не прочерк (QA 30.09, F9c): «фирма не платила»
+  // — это ответ. «Не внесено» решает `accidentCostLine`, а не сумма.
+  const money = (v: number) => `${formatNumber(v, locale, 2)} €`;
+  // Список получает тот же период (QA 30.09, F15): «3 ДТП» на карточке и три
+  // строки в списке — одно и то же число.
+  const listHref = (driverId: string | null) =>
+    `/incidents/accidents?driver=${driverId ?? "none"}&from=${period.from}&to=${period.to}`;
   const href = (preset: FinePeriodPreset) =>
     preset === "custom"
       ? `/incidents/accidents/by-driver?period=custom&from=${period.from}&to=${period.to}`
@@ -91,7 +97,7 @@ export default async function AccidentsByDriverPage({
           посмотреть, что там за ДТП, осталась бы единственной некликабельной. */}
       <Link
         prefetch={false}
-        href={`/incidents/accidents?driver=${r.driverId ?? "none"}`}
+        href={listHref(r.driverId)}
         className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition duration-100 hover:ring-1 hover:ring-accent/40 active:scale-[0.99]"
       >
         {r.driverId ? (
@@ -119,8 +125,14 @@ export default async function AccidentsByDriverPage({
           </div>
           <p className={`text-xs tabular-nums ${r.driverId ? "text-muted-foreground" : "text-warning"}`}>
             {t(locale, "accStatOurs")}: {r.byFault.ours}
-            {/* Пустая сумма — «не внесено», а не ноль: без неё «0 €» соврал бы. */}
-            {r.costKnown > 0 ? ` · ${t(locale, "accStatCost")}: ${money(r.companyCost)}` : ""}
+            {/* Пустая сумма — «не внесено», а не ноль: без неё «0 €» соврал бы.
+                Внесено не во всех делах — сумма частичная и так и подписана. */}
+            {(() => {
+              const c = accidentCostLine(r);
+              if (!c) return "";
+              const part = c.partial ? ` ${tFormat(locale, "accStatCostPartial", { known: String(c.known), n: String(c.of) })}` : "";
+              return ` · ${t(locale, "accStatCost")}: ${money(c.amount)}${part}`;
+            })()}
             {!r.driverId ? ` — ${t(locale, "fineAssignDriverHint")}` : ""}
           </p>
           {/* Строки, подставленные нынешним водителем, слабее остальных: журнала

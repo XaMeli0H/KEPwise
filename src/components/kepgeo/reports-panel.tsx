@@ -8,7 +8,9 @@
 //
 // Данные — `GET /v1/summary/daily` (сутки по поясу фирмы). «Нет данных» по
 // литрам — отдельное слово, не 0: у периода до счётчика расхода (28.09) Traccar
-// отдавал 0 л, и «Этот месяц» показывал 0,0 (баг владельца 30.09). Период по
+// отдавал 0 л, и «Этот месяц» показывал 0,0 (баг владельца 30.09). То же в
+// итогах: машина или парк без единого дня с литрами — «нет данных», а не 0,0
+// (QA 30.09). Период по
 // календарю фирмы: «сегодня» приходит с сервера, не с часов телефона.
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { fleetDaily, type FleetDailyResult } from "@/lib/actions/kepgeo-reports";
@@ -239,10 +241,13 @@ export function ReportsPanel({
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-card px-3.5 py-3">
                 <span className="text-xs text-muted-foreground">{t("kgRepFleet")}</span>
                 <span className="text-sm font-semibold tabular-nums">
-                  <span className="text-accent">{num(fleet.liters, 1)} {t("kgLitersUnit")}</span> · {num(fleet.km)} km
+                  {fleet.liters === null ? noData : <span className="text-accent">{num(fleet.liters, 1)} {t("kgLitersUnit")}</span>} · {num(fleet.km)} km
                   {fleet.per100 !== null && <span className="text-muted-foreground"> · {num(fleet.per100, 1)} {t("kgRepPer100")}</span>}
                 </span>
-                {fleet.unknownDays > 0 && <p className="w-full text-[11.5px] text-warning">{tf("kgRepPartial", { n: fleet.unknownDays })}</p>}
+                {/* Ни одного дня с литрами — не «не за все дни», а «литров нет» (QA 30.09). */}
+                {fleet.unknownDays > 0 && (
+                  <p className="w-full text-[11.5px] text-warning">{fleet.knownDays === 0 ? t("kgRepNoLiters") : tf("kgRepPartial", { n: fleet.unknownDays })}</p>
+                )}
               </div>
 
               {list.length === 0 ? (
@@ -263,7 +268,7 @@ export function ReportsPanel({
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="truncate font-semibold">{plate}</span>
                               <span className="shrink-0 text-sm font-semibold tabular-nums">
-                                {num(v.liters, 1)} {t("kgLitersUnit")} · {num(v.km)} km
+                                {v.liters === null ? noData : `${num(v.liters, 1)} ${t("kgLitersUnit")}`} · {num(v.km)} km
                               </span>
                             </div>
                             <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">

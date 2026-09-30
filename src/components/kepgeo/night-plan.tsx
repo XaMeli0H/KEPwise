@@ -16,6 +16,7 @@ import { clearSchedule, getSchedule, saveSchedule } from "@/lib/actions/kepgeo-e
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { daysLabel, validateSchedule, WEEK_DAYS, weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
+import { isDaytimeLock } from "@/lib/telematics/kepgeo-locks";
 import { AppIcon } from "@/components/ui/app-icon";
 
 type Note = { tone: "ok" | "warn" | "err"; text: string } | null;
@@ -224,6 +225,8 @@ export function NightPlanBlock({
               {tf("kgLocksSummary", { days: daysLabel(form.workDays, labels), from: form.workFrom, to: form.workUntil })}
             </p>
           )}
+          {/* Окно внутри дня — рабочее время через полночь: машина заперта днём (QA 30.09). */}
+          {validateSchedule(form).ok && isDaytimeLock(form) && <p className="text-xs text-warning">{t("kgLocksDaytime")}</p>}
           <div className="flex gap-2">
             <button type="submit" className={`${btn} !border-accent/60 !bg-accent/20`} disabled={busy}>
               {t("save")}

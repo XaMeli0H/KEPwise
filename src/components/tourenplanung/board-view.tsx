@@ -10,10 +10,10 @@ import { createPortal } from "react-dom";
 import { clearPlanEntries, removePlanEntries, setPlanEntries } from "@/lib/actions/tourenplanung";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { candidatesFor, type Absence, type Board, type PersonCell, type TourCell, type TourRow } from "@/lib/tourenplanung/board";
+import { candidatesFor, internDaysOnTour, internPairingsOn, type Absence, type Board, type PersonCell, type TourCell, type TourRow } from "@/lib/tourenplanung/board";
 import { personSegments, tourSegments } from "@/lib/tourenplanung/segments";
 import { dayNum, dayShort, daysLabel } from "@/lib/tourenplanung/format";
-import { PairCard, PairNoticeBar, type PairNotice } from "./pair-card";
+import { PairCard, PairNoticeBar, undoFor, type PairNotice } from "./pair-card";
 import type { TourPlanEntry, TourPlanKind } from "@/types/database";
 
 export type BoardViewKind = "tours" | "people" | "day" | "sheet";
@@ -56,9 +56,14 @@ export function BoardView({
   const hrefDay = (d: string) => `/tourenplanung?week=${week}&view=day&date=${d}`;
   return (
     <>
+      {/* Плашка с «Отменить» — в любом виде: стажёра ставят и из листа тура, открытого из «Дня». */}
+      {notice && (
+        <div className="mb-2">
+          <PairNoticeBar notice={notice} onClose={() => setNotice(null)} />
+        </div>
+      )}
       {view === "tours" && canEdit && (
         <div className="mb-2 space-y-2">
-          {notice && <PairNoticeBar notice={notice} onClose={() => setNotice(null)} />}
           <PairCard
             board={board}
             today={today}
@@ -73,7 +78,7 @@ export function BoardView({
       {view === "people" && <PeopleView board={board} today={today} locale={locale} onPick={setTarget} />}
       {view === "day" && <DayView board={board} earlier={earlier} date={date} locale={locale} hrefDay={hrefDay} onPick={setTarget} />}
       {target && (
-        <PlanSheet board={board} target={target} locale={locale} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} onClose={() => setTarget(null)} />
+        <PlanSheet board={board} target={target} locale={locale} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} onClose={() => setTarget(null)} onNotice={setNotice} />
       )}
     </>
   );
@@ -405,8 +410,12 @@ function DayView({
 /* ───────────── Лист снизу ───────────── */
 
 function PlanSheet({
-  board, target, locale, canEdit, subscriptionReadOnly, moduleLabel, onClose,
-}: { board: Board; target: Target; locale: string; canEdit: boolean; subscriptionReadOnly: boolean; moduleLabel: string; onClose: () => void }) {
+  board, target, locale, canEdit, subscriptionReadOnly, moduleLabel, onClose, onNotice,
+}: {
+  board: Board; target: Target; locale: string; canEdit: boolean; subscriptionReadOnly: boolean; moduleLabel: string; onClose: () => void;
+  /** Плашка с «Отменить» на доске после того, как лист закрылся (стажёр из листа тура). */
+  onNotice: (n: PairNotice) => void;
+}) {
   const { t, tf, absence, goneLabel } = useLabels(locale);
   const { tError } = useI18n();
   const router = useRouter();
@@ -419,6 +428,8 @@ function PlanSheet({
   const [internPick, setInternPick] = useState(false);
   // С кем едет стажёр, если на туре в этот день живых двое (две замены).
   const [internWithId, setInternWithId] = useState<string | null>(null);
+  // Стажёр уже едет с другим водителем — «пересадить» просит второе нажатие (QA F5).
+  const [moveConfirm, setMoveConfirm] = useState<string | null>(null);
   const [q, setQ] = useState("");
   // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
   useEffect(() => {
@@ -458,11 +469,12 @@ function PlanSheet({
   const activePreset = (["day", "absence", "week"] as const).find((r) => (r !== "absence" || canAbsence) && sameDays(dates, presets[r])) ?? null;
   const daysText = daysLabel(dates, locale);
 
-  const run = (fn: () => Promise<unknown>) => {
+  const run = (fn: () => Promise<unknown>, after?: () => void) => {
     setError(null);
     start(async () => {
       try {
         await fn();
+        after?.();
         onClose();
         router.refresh();
       } catch (e) {
@@ -586,17 +598,22 @@ function PlanSheet({
             {/* Стажёр — сразу под днями, до списка водителей: и кто уже едет, и как добавить. */}
             {target.type === "tour" && row && cell && (
               <div className="mt-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2">
-                {cell.interns.map((i) => (
-                  <div key={i.entry_id} className="flex items-center justify-between gap-2 pb-2 text-sm">
-                    <span className="min-w-0">
-                      {tf("tpInternBadge", { name: i.name })}
-                      <small className="block text-[11px] text-muted-foreground">{tf("tpInternWith", { name: cell.people.find((p) => p.employee_id === i.with_employee_id)?.name ?? "—" })}</small>
-                    </span>
-                    <button type="button" disabled={pending} onClick={() => run(() => removePlanEntries({ kind: "intern", tourId: null, employeeId: i.employee_id, dates }))} className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px]">
-                      {t("tpRemove")} · {daysText}
-                    </button>
-                  </div>
-                ))}
+                {cell.interns.map((i) => {
+                  // Только дни с водителем ЭТОГО тура: пары с другими водителями в те же дни
+                  // «убрать» здесь не трогает (QA F4). Свой лист стажёра снимает все его дни.
+                  const own = internDaysOnTour(row, i.employee_id, dates);
+                  return (
+                    <div key={i.entry_id} className="flex items-center justify-between gap-2 pb-2 text-sm">
+                      <span className="min-w-0">
+                        {tf("tpInternBadge", { name: i.name })}
+                        <small className="block text-[11px] text-muted-foreground">{tf("tpInternWith", { name: cell.people.find((p) => p.employee_id === i.with_employee_id)?.name ?? "—" })}</small>
+                      </span>
+                      <button type="button" disabled={pending || own.length === 0} onClick={() => run(() => removePlanEntries({ kind: "intern", tourId: null, employeeId: i.employee_id, dates: own }))} className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] disabled:opacity-50">
+                        {t("tpRemove")}{own.length > 0 && ` · ${daysLabel(own, locale)}`}
+                      </button>
+                    </div>
+                  );
+                })}
                 <button
                   type="button"
                   disabled={Boolean(internBlocked) && !internPick}
@@ -673,12 +690,60 @@ function PlanSheet({
                 {internCandidates.length > 0 && !internCandidates.some((c) => matches(c.name, q)) && <p className="py-2 text-sm text-muted-foreground">{t("tpNoCandidates")}</p>}
                 {internCandidates.filter((c) => matches(c.name, q)).map((c) => {
                   const driver = internDriver;
+                  // Дни, когда стажёра можно поставить (не в отпуске, в фирме) — как у водителей.
+                  const okDates = c.days.filter((d) => !d.absent).map((d) => d.date);
+                  const okText = daysLabel(okDates, locale) || daysText;
+                  // С кем он уже едет в эти дни: день у стажёра — с одним водителем, и
+                  // новая пара старую заменит. Говорим это ДО нажатия (QA F5, 30.09).
+                  const now = internPairingsOn(board, c.employee_id, okDates);
+                  const moving = driver ? now.filter((p) => p.driver_id !== driver.employee_id) : [];
+                  const movingNames = moving.map((p) => short(p.driver_name)).join(", ");
+                  const movingDays = daysLabel(moving.flatMap((p) => p.days).sort(), locale);
+                  const confirming = moveConfirm === c.employee_id;
+                  const put = () => {
+                    if (!driver) return;
+                    // Отмена считается по доске ДО нажатия: какие пары заменит эта запись.
+                    const undo = undoFor(board, c.employee_id, okDates);
+                    run(
+                      () => setPlanEntries({ kind: "intern", tourId: null, employeeId: c.employee_id, withEmployeeId: driver.employee_id, dates: okDates }),
+                      () => onNotice({ text: tf("tpPairDone", { intern: short(c.name), driver: short(driver.name), days: okText }), error: false, undo }),
+                    );
+                  };
                   return (
-                    <div key={c.employee_id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                      <span>{c.name}<small className="block text-[11px] text-muted-foreground">{t("tpIntern")}</small></span>
-                      <button type="button" disabled={pending || !driver} onClick={() => driver && run(() => setPlanEntries({ kind: "intern", tourId: null, employeeId: c.employee_id, withEmployeeId: driver.employee_id, dates }))} className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground disabled:opacity-50">
-                        {driver ? tf("tpInternWith", { name: short(driver.name) }) : t("tpInternNone")} · {daysText}
-                      </button>
+                    <div key={c.employee_id} className="py-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0">
+                          {c.name}
+                          <small className="block text-[11px] text-muted-foreground">
+                            {now.length
+                              ? now.map((p) => tf("tpInternNowWith", { name: short(p.driver_name), days: daysLabel(p.days, locale) })).join(", ")
+                              : t("tpIntern")}
+                          </small>
+                        </span>
+                        {!confirming && (
+                          <button
+                            type="button"
+                            disabled={pending || !driver || okDates.length === 0}
+                            onClick={() => (moving.length ? setMoveConfirm(c.employee_id) : put())}
+                            className="shrink-0 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground disabled:opacity-50"
+                          >
+                            {moving.length
+                              ? tf("tpInternMoveFrom", { name: movingNames, days: movingDays })
+                              : `${driver ? tf("tpInternWith", { name: short(driver.name) }) : t("tpInternNone")} · ${okText}`}
+                          </button>
+                        )}
+                      </div>
+                      {confirming && driver && (
+                        <div className="mt-1 rounded-lg bg-warning/15 px-2 py-1.5 text-[11px]">
+                          <p>{tf("tpInternMoveConfirm", { name: movingNames, days: movingDays, driver: short(driver.name) })}</p>
+                          <div className="mt-1 flex justify-end gap-1.5">
+                            <button type="button" onClick={() => setMoveConfirm(null)} className="rounded-full px-2.5 py-1 text-muted-foreground">{t("cancel")}</button>
+                            <button type="button" disabled={pending} onClick={put} className="rounded-full bg-accent px-3 py-1 font-medium text-accent-foreground disabled:opacity-50">
+                              {t("tpInternMoveYes")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

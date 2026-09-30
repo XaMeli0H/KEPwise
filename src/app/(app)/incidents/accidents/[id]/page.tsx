@@ -186,7 +186,7 @@ export default async function AccidentPage({
     // префиксом старого депо, и пользовательская подпись ссылки не давала.
     incidentsFileUrls(session, "accidents", acc.id, acc.report_path ? [acc.report_path] : []),
     incidentsPhotoUrls(session, acc.id, photoRows.map((p) => p.file_path)),
-    trackerPlaceEnabled(session),
+    trackerPlaceEnabled(session, acc.vehicle_id),
   ]);
 
   const vehicle = lookup.vehicles.find((v) => v.id === acc.vehicle_id) ?? null;

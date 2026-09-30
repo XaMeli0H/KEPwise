@@ -63,12 +63,28 @@ describe("разбор и итоги", () => {
     const list = vehicleTotals(parseDaily(body).rows);
     expect(list.map((v) => v.vehicleId)).toEqual(["veh_1", "veh_2"]);
     const [v1, v2] = list;
-    expect(v1).toMatchObject({ km: 480, liters: 40, unknownDays: 1 });
+    expect(v1).toMatchObject({ km: 480, liters: 40, knownDays: 2, unknownDays: 1 });
     expect(v1.per100).toBeCloseTo((40 / 300) * 100);
     expect(v2).toMatchObject({ km: 100, liters: 10, unknownDays: 0, per100: 10 });
     const f = fleetTotals(list);
-    expect(f).toMatchObject({ km: 580, liters: 50, unknownDays: 1 });
+    expect(f).toMatchObject({ km: 580, liters: 50, knownDays: 3, unknownDays: 1 });
     expect(f.per100).toBeCloseTo((50 / 400) * 100);
+  });
+
+  it("итог без единого дня с литрами — null («нет данных»), не 0 (QA 30.09)", () => {
+    const rows = [
+      { vehicleId: "veh_9", day: "2026-09-20", distanceKm: 150, liters: null },
+      { vehicleId: "veh_9", day: "2026-09-21", distanceKm: 0, liters: 0 },
+      { vehicleId: "veh_8", day: "2026-09-21", distanceKm: 0, liters: 0 },
+    ];
+    const list = vehicleTotals(rows);
+    expect(list.find((v) => v.vehicleId === "veh_9")).toMatchObject({ liters: null, knownDays: 0, unknownDays: 1 });
+    // Только простой — 0 л честный.
+    expect(list.find((v) => v.vehicleId === "veh_8")).toMatchObject({ liters: 0, knownDays: 0, unknownDays: 0 });
+    expect(fleetTotals(list)).toMatchObject({ km: 150, liters: null, knownDays: 0, unknownDays: 1, per100: null });
+    // Один известный день у другой машины — итог парка уже число, но неполный.
+    const mixed = vehicleTotals([...rows, { vehicleId: "veh_7", day: "2026-09-21", distanceKm: 100, liters: 11 }]);
+    expect(fleetTotals(mixed)).toMatchObject({ liters: 11, knownDays: 1, unknownDays: 1 });
   });
 
   it("CSV «машина × день» с «нет данных» словом", () => {

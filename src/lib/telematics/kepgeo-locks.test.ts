@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lockToWork, parseBulkResults, parseSchedulesList, replacedCount, sameSchedule, workToLock } from "./kepgeo-locks";
+import { distinctSchedulesCount, isDaytimeLock, lockToWork, parseBulkResults, parseSchedulesList, replacedCount, sameSchedule, scheduleNote, startsLockingCount, workToLock } from "./kepgeo-locks";
 
 const berlin = { enabled: true, tz: "Europe/Berlin" };
 
@@ -54,5 +54,34 @@ describe("разбор ответов массовых ручек", () => {
       { vehicleId: "veh_2", ok: false, reason: "upstream" },
       { vehicleId: "veh_3", ok: false, reason: "unknown" },
     ]);
+  });
+});
+
+describe("QA 30.09: что было до массовой правки и чем она обернётся", () => {
+  const work = { workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] };
+  const schedules = {
+    a: null,
+    b: { ...berlin, ...work },
+    c: { ...berlin, workFrom: "07:00", workUntil: "19:00", workDays: [1, 2, 3, 4, 5] },
+  };
+
+  it("прежний график словами для журнала: был / не было / не знаем", () => {
+    expect(scheduleNote(work)).toBe("06:00-20:00 d=12345");
+    expect(scheduleNote(null)).toBe("none");
+    expect(scheduleNote(undefined)).toBe("unknown");
+  });
+
+  it("машины без графика начнут запираться — считаем только прочитанные", () => {
+    expect(startsLockingCount(["a", "b", "c", "unread"], schedules)).toBe(1);
+  });
+
+  it("разные графики у выбранных — «Убрать» снимет все", () => {
+    expect(distinctSchedulesCount(["a", "b", "c"], schedules)).toBe(2);
+    expect(distinctSchedulesCount(["a", "b"], schedules)).toBe(1);
+  });
+
+  it("окно внутри дня даёт рабочее время через полночь — предупреждение", () => {
+    expect(isDaytimeLock(lockToWork({ lockFrom: "08:00", lockUntil: "17:00", workDays: [1] }))).toBe(true);
+    expect(isDaytimeLock(lockToWork({ lockFrom: "20:00", lockUntil: "06:00", workDays: [1] }))).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accidentStatsByDriver, type AccidentForStats } from "./accidents-by-driver";
+import { accidentCostLine, accidentStatsByDriver, type AccidentForStats } from "./accidents-by-driver";
 
 const a = (over: Partial<AccidentForStats>): AccidentForStats => ({
   driver_id: "d1",
@@ -47,5 +47,17 @@ describe("accidentStatsByDriver", () => {
   it("marks rows attributed to the current driver", () => {
     const [r] = accidentStatsByDriver([a({ driver_source: "current" })], "2026-01-01", "2026-12-31", "Europe/Berlin");
     expect(r.currentSourceCount).toBe(1);
+  });
+});
+
+describe("accidentCostLine (F9c)", () => {
+  it("ничего не внесено — строки нет, а не «0 €»", () => {
+    expect(accidentCostLine({ count: 3, companyCost: 0, costKnown: 0 })).toBeNull();
+  });
+  it("внесённый ноль — это ноль, а не пусто", () => {
+    expect(accidentCostLine({ count: 1, companyCost: 0, costKnown: 1 })).toEqual({ amount: 0, known: 1, of: 1, partial: false });
+  });
+  it("внесено не во всех делах — сумма помечена частичной", () => {
+    expect(accidentCostLine({ count: 3, companyCost: 500, costKnown: 1 })).toEqual({ amount: 500, known: 1, of: 3, partial: true });
   });
 });

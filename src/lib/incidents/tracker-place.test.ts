@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { livePoint, nearestTrackPoint, trackWindow } from "./tracker-place";
+import { livePoint, nearestTrackPoint, streetAfterClear, streetAfterPoint, trackerMayHaveMoved, trackWindow } from "./tracker-place";
 
 const pt = (fixTime: string | null, lat = 52.5, lon = 13.4) => ({ lat, lon, fixTime, speedKmh: null, courseDeg: null, ignition: null, moving: null });
 const moment = Date.parse("2026-09-30T19:13:00Z");
@@ -24,5 +24,35 @@ describe("место ДТП по трекеру", () => {
   it("окно трека не заглядывает в будущее", () => {
     expect(trackWindow(moment, moment + 3 * 60_000)).toEqual({ since: "2026-09-30T19:03:00.000Z", until: "2026-09-30T19:16:00.000Z" });
     expect(trackWindow(moment, moment - 11 * 60_000)).toBeNull();
+  });
+});
+
+describe("улица после точки трекера (F3)", () => {
+  it("пустое поле получает адрес", () => {
+    expect(streetAfterPoint("", null, "Hauptstr. 1, Berlin")).toBe("Hauptstr. 1, Berlin");
+  });
+  it("повторная точка заменяет подставленную нами улицу", () => {
+    expect(streetAfterPoint("Hauptstr. 1, Berlin", "Hauptstr. 1, Berlin", "Ringstr. 9, Potsdam")).toBe("Ringstr. 9, Potsdam");
+  });
+  it("вписанное руками не затирается", () => {
+    expect(streetAfterPoint("Parkplatz Lidl", "Hauptstr. 1, Berlin", "Ringstr. 9, Potsdam")).toBe("Parkplatz Lidl");
+    expect(streetAfterPoint("Parkplatz Lidl", null, "Ringstr. 9, Potsdam")).toBe("Parkplatz Lidl");
+  });
+  it("новая точка без адреса убирает прежнюю автоулицу, ручную — нет", () => {
+    expect(streetAfterPoint("Hauptstr. 1, Berlin", "Hauptstr. 1, Berlin", null)).toBe("");
+    expect(streetAfterPoint("Parkplatz Lidl", "Hauptstr. 1, Berlin", null)).toBe("Parkplatz Lidl");
+  });
+  it("«Убрать координаты» стирает только автоулицу", () => {
+    expect(streetAfterClear("Hauptstr. 1, Berlin", "Hauptstr. 1, Berlin")).toBe("");
+    expect(streetAfterClear("Hauptstr. 1, Berlin (Einfahrt)", "Hauptstr. 1, Berlin")).toBe("Hauptstr. 1, Berlin (Einfahrt)");
+    expect(streetAfterClear("Parkplatz", null)).toBe("Parkplatz");
+  });
+});
+
+describe("трекер могли переставить (F8c)", () => {
+  it("ДТП старше суток — пометка, свежее — нет", () => {
+    expect(trackerMayHaveMoved(moment, moment + 60 * 60_000)).toBe(false);
+    expect(trackerMayHaveMoved(moment, moment + 24 * 60 * 60_000)).toBe(false);
+    expect(trackerMayHaveMoved(moment, moment + 24 * 60 * 60_000 + 1)).toBe(true);
   });
 });

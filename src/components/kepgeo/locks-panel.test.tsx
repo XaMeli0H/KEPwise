@@ -71,7 +71,10 @@ describe("задать график выбранным", () => {
     fireEvent.click(screen.getByLabelText(ru.kgLocksSelectAll));
     fireEvent.click(screen.getByRole("button", { name: ru.kgLocksSet }));
     expect(screen.getByText(ru.kgLocksReplace.replace("{n}", "1"))).toBeInTheDocument();
+    // Две машины без графика впервые начнут запираться — сказано до сохранения (QA 30.09).
+    expect(screen.getByText(ru.kgLocksStartLocking.replace("{n}", "2"))).toBeInTheDocument();
     expect(screen.getByText(/Свободна: пн–пт, 06:00–20:00/)).toBeInTheDocument();
+    expect(screen.queryByText(ru.kgLocksDaytime)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: ru.kgLocksApply.replace("{n}", "3") }));
     await waitFor(() => expect(saveSchedules).toHaveBeenCalledTimes(1));
     expect(saveSchedules).toHaveBeenCalledWith(["veh_1", "veh_2", "veh_3"], { workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] });
@@ -90,6 +93,27 @@ describe("задать график выбранным", () => {
     expect(screen.getByLabelText("B-KW 3")).toBeChecked();
     expect(screen.getByLabelText("B-KW 1")).not.toBeChecked();
     expect(screen.getByText(ru.kgLocksSelected.replace("{n}", "1"))).toBeInTheDocument();
+  });
+});
+
+describe("QA 30.09: окно днём и снятие разных графиков", () => {
+  it("окно внутри дня (08:00–17:00) — предупреждение о рабочем времени через полночь", async () => {
+    show();
+    await screen.findAllByText(ru.kgLocksNone);
+    fireEvent.click(screen.getByLabelText("B-KW 1"));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgLocksSet }));
+    fireEvent.change(document.getElementById("kg-lock-from")!, { target: { value: "08:00" } });
+    fireEvent.change(document.getElementById("kg-lock-until")!, { target: { value: "17:00" } });
+    expect(screen.getByText(ru.kgLocksDaytime)).toBeInTheDocument();
+  });
+
+  it("«Убрать» у машин с разными графиками — сказано, что снимутся все", async () => {
+    listSchedules.mockResolvedValueOnce({ schedules: { veh_1: { ...other, workFrom: "05:00" }, veh_2: other, veh_3: null }, running: true });
+    show();
+    await screen.findByText(ru.kgLocksNone);
+    fireEvent.click(screen.getByLabelText(ru.kgLocksSelectAll));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgPlanClear }));
+    expect(screen.getByText(ru.kgLocksClearMixed.replace("{n}", "2"))).toBeInTheDocument();
   });
 });
 

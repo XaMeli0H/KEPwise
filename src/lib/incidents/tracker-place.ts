@@ -53,3 +53,33 @@ export function trackWindow(momentMs: number, nowMs: number): { since: string; u
   if (until <= since) return null;
   return { since: new Date(since).toISOString(), until: new Date(until).toISOString() };
 }
+
+/**
+ * Трекер могли переставить (QA 30.09, F8c). Истории «какой трекер стоял на
+ * машине в тот день» у нас нет — точку берём с трекера, который стоит на машине
+ * СЕЙЧАС. Для ДТП «только что» это неважно, для ДТП позавчера — уже нет: если
+ * трекер за это время переехал на другую машину, трек покажет чужое место.
+ * Молча выдавать такую точку за факт нельзя, поэтому старше суток — пометка.
+ */
+export const TRACKER_MOVED_AFTER_MS = 24 * 60 * 60_000;
+
+export function trackerMayHaveMoved(momentMs: number, nowMs: number): boolean {
+  return nowMs - momentMs > TRACKER_MOVED_AFTER_MS;
+}
+
+/**
+ * Улица после новой точки (QA 30.09, F3). `lastAuto` — улица, которую мы сами
+ * подставили в прошлый раз. Поле, которое всё ещё равно ей (или пустое), —
+ * наше, и его заменяем адресом новой точки; вписанное руками не трогаем никогда.
+ * Новая точка без адреса стирает прежнюю автоулицу: она про другую точку.
+ */
+export function streetAfterPoint(current: string, lastAuto: string | null, address: string | null): string {
+  const ours = !current.trim() || (lastAuto != null && current === lastAuto);
+  if (!ours) return current;
+  return address ?? "";
+}
+
+/** Улица после «Убрать координаты»: автоулица уходит вместе с точкой, ручная остаётся. */
+export function streetAfterClear(current: string, lastAuto: string | null): string {
+  return lastAuto != null && current === lastAuto ? "" : current;
+}

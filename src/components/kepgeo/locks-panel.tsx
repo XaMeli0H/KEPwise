@@ -13,7 +13,10 @@
 //  - графики читаются одним запросом на парк, пишутся одной командой на
 //    список — не по машине (лимиты 60 и 10 в минуту, п. 2 и 4);
 //  - итог по каждой машине: непринятые остаются отмеченными для повтора (п. 3);
-//  - перед «Сохранить» — сколько чужих графиков будет заменено (п. 5);
+//  - перед «Сохранить» — сколько чужих графиков будет заменено (п. 5) и
+//    сколько машин без графика начнут запираться; окно внутри дня названо
+//    (рабочее время через полночь, QA 30.09); «Убрать» говорит, что разные
+//    графики снимутся все;
 //  - список — машины активной организации, как карта и лист (п. 6);
 //  - задать — право «изменять» и пишущая подписка; убрать и разблокировать —
 //    «изменять» и при read_only (уровень `undo`); просмотр — без отметок;
@@ -26,7 +29,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { isRepeatTooSoon, refusalKey, refusalTone, relayState, unblockVisible } from "@/lib/telematics/kepgeo-card";
 import { lastCommandAt } from "@/lib/telematics/command-memory";
 import { daysLabel, validateSchedule, WEEK_DAYS, weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
-import { lockToWork, replacedCount, workToLock, type LockWindow } from "@/lib/telematics/kepgeo-locks";
+import { distinctSchedulesCount, isDaytimeLock, lockToWork, replacedCount, startsLockingCount, workToLock, type LockWindow } from "@/lib/telematics/kepgeo-locks";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -102,6 +105,10 @@ export function LocksPanel({
   const target = form ? lockToWork(form) : null;
   const valid = target ? validateSchedule(target).ok : false;
   const replaced = data && target && valid ? replacedCount(pickedIds, data.schedules, target) : 0;
+  // Машины без графика после «Сохранить» впервые начнут запираться (QA 30.09).
+  const starting = data && target && valid ? startsLockingCount(pickedIds, data.schedules) : 0;
+  // «Убрать» у выбранных с разными графиками снимает их все — сказать до нажатия.
+  const distinct = data ? distinctSchedulesCount(pickedIds, data.schedules) : 0;
 
   const applyResults = (results: { vehicleId: string; ok: boolean }[], schedule: NightSchedule | null) => {
     const ok = results.filter((r) => r.ok).map((r) => r.vehicleId);
@@ -254,6 +261,7 @@ export function LocksPanel({
           {confirmClear && pickedIds.length > 0 && (
             <div className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
               <p>{tf("kgLocksClearConfirm", { n: pickedIds.length })}</p>
+              {distinct > 1 && <p className="mt-1">{tf("kgLocksClearMixed", { n: distinct })}</p>}
               <div className="mt-2 flex gap-2">
                 <button type="button" className={`${btn} !border-accent/60 !bg-accent/20`} onClick={onClear} disabled={busy}>
                   {t("kgConfirmSend")}
@@ -309,7 +317,10 @@ export function LocksPanel({
                   {tf("kgLocksSummary", { days: daysLabel(target.workDays, labels), from: target.workFrom, to: target.workUntil })}
                 </p>
               )}
+              {/* Окно внутри дня — провайдеру уходит рабочее время через полночь: машина заперта днём (QA 30.09). */}
+              {target && valid && isDaytimeLock(target) && <p className="text-xs text-warning">{t("kgLocksDaytime")}</p>}
               {replaced > 0 && <p className="text-xs text-warning">{tf("kgLocksReplace", { n: replaced })}</p>}
+              {starting > 0 && <p className="text-xs text-warning">{tf("kgLocksStartLocking", { n: starting })}</p>}
               <div className="flex gap-2">
                 <button type="submit" className={`${btn} !border-accent/60 !bg-accent/20`} disabled={busy || !valid || pickedIds.length === 0}>
                   {tf("kgLocksApply", { n: pickedIds.length })}

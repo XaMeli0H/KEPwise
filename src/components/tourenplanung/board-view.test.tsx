@@ -56,15 +56,15 @@ function board(over: Partial<BoardInput> = {}) {
   });
 }
 
-function show(p: { input?: Partial<BoardInput>; canEdit?: boolean; view?: "tours" | "people" } = {}) {
+function show(p: { input?: Partial<BoardInput>; canEdit?: boolean; view?: "tours" | "people"; today?: string } = {}) {
   return render(
     <I18nProvider locale="ru" messages={ru}>
       <BoardView
-        board={board(p.input)}
+        board={board({ ...(p.today ? { today: p.today } : {}), ...p.input })}
         earlier={[]}
         view={p.view ?? "tours"}
         date={MON}
-        today={MON}
+        today={p.today ?? MON}
         locale="ru"
         canEdit={p.canEdit ?? true}
         subscriptionReadOnly={false}
@@ -205,5 +205,105 @@ describe("карточка «Стажёр без пары» над «Турам�
     const row = screen.getByText("101").closest("div.grid") as HTMLElement;
     const first = within(row).getAllByRole("button")[0];
     expect(within(first).getByText("+ Iliev")).toHaveClass("truncate");
+  });
+});
+
+/* ───────────── QA 30.09: F4, F5, F6, F12 ───────────── */
+
+const kaya = emp("k", "Kerem Kaya");
+const TUE = DAYS[1];
+const ride = (id: string, plan_date: string, withId: string, who = "i"): TourPlanEntry => ({
+  id, organization_id: "org", tour_id: null, employee_id: who, with_employee_id: withId, kind: "intern",
+  plan_date, created_by: null, created_at: "2026-09-13T10:00:00Z", removed_by: null, removed_at: null,
+});
+const threeTours = {
+  tours: [
+    { id: "t1", tour_number: "101", zone: null, is_active: true, assigned_employee_id: "a" },
+    { id: "t2", tour_number: "102", zone: null, is_active: true, assigned_employee_id: "b" },
+    { id: "t3", tour_number: "103", zone: null, is_active: true, assigned_employee_id: "k" },
+  ],
+  employees: [anna, boris, kaya, ivan],
+};
+
+describe("F4: «убрать · дни» в листе тура снимает только дни с водителем этого тура", () => {
+  it("пн с Albers (101), вт с Kaya (103): в листе 101 на всю неделю уходит только пн", async () => {
+    show({ input: { ...threeTours, entries: [ride("e1", MON, "a"), ride("e2", TUE, "k")] } });
+    openTour("101");
+    fireEvent.click(screen.getByRole("button", { name: ru.tpRangeWeek }));
+    const btn = screen.getByRole("button", { name: `${ru.tpRemove} · ${daysLabel([MON], "ru")}` });
+    fireEvent.click(btn);
+    await waitFor(() => expect(removePlanEntries).toHaveBeenCalledTimes(1));
+    expect(removePlanEntries).toHaveBeenCalledWith({ kind: "intern", tourId: null, employeeId: "i", dates: [MON] });
+  });
+});
+
+describe("F5: «＋ Стажёр» говорит, что пересаживает, и «Отменить» возвращает прежнюю пару", () => {
+  it("стажёр уже едет с Kaya: подпись, кнопка «Пересадить от …», подтверждение, плашка с точной отменой", async () => {
+    show({ input: { ...threeTours, entries: [ride("e1", MON, "k")] } });
+    openTour("101");
+    fireEvent.click(addBtn());
+    expect(screen.getByText(interpolate(ru.tpInternNowWith, { name: "Kaya", days: daysLabel([MON], "ru") }))).toBeInTheDocument();
+    const move = screen.getByRole("button", { name: interpolate(ru.tpInternMoveFrom, { name: "Kaya", days: daysLabel([MON], "ru") }) });
+    fireEvent.click(move);
+    // Первое нажатие ничего не пишет — только спрашивает.
+    expect(setPlanEntries).not.toHaveBeenCalled();
+    expect(screen.getByText(interpolate(ru.tpInternMoveConfirm, { name: "Kaya", days: daysLabel([MON], "ru"), driver: "Albers" }))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: ru.tpInternMoveYes }));
+    await waitFor(() => expect(setPlanEntries).toHaveBeenCalledTimes(1));
+    expect(setPlanEntries).toHaveBeenCalledWith({ kind: "intern", tourId: null, employeeId: "i", withEmployeeId: "a", dates: [MON] });
+    await screen.findByText(interpolate(ru.tpPairDone, { intern: "Iliev", driver: "Albers", days: daysLabel([MON], "ru") }));
+    fireEvent.click(screen.getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(setPlanEntries).toHaveBeenCalledTimes(2));
+    expect(removePlanEntries).toHaveBeenCalledWith({ kind: "intern", tourId: null, employeeId: "i", dates: [MON] });
+    expect(setPlanEntries).toHaveBeenLastCalledWith({ kind: "intern", tourId: null, employeeId: "i", withEmployeeId: "k", dates: [MON] });
+  });
+
+  it("стажёр свободен: обычная кнопка без подтверждения, «Отменить» только снимает", async () => {
+    show();
+    openTour("101");
+    fireEvent.click(addBtn());
+    expect(screen.queryByRole("button", { name: new RegExp(ru.tpInternMoveFrom.split(" ")[0]) })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(interpolate(ru.tpInternWith, { name: "Albers" })) }));
+    await waitFor(() => expect(setPlanEntries).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", { name: ru.tpPairUndo });
+    fireEvent.click(screen.getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(removePlanEntries).toHaveBeenCalledTimes(1));
+    expect(setPlanEntries).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("F6: зелёная строка не спорит со счётчиком", () => {
+  const WED = DAYS[2];
+  const title = interpolate(ru.tpPairTitle, { n: 1 });
+
+  it("без пары только прошедший пн — нет зелёного, есть «Прошедшие дни без водителя: 1» со ссылкой в «День»", () => {
+    const rest = DAYS.slice(1).map((d, n) => ride(`r${n}`, d, "a"));
+    show({ today: WED, input: { entries: rest } });
+    expect(screen.queryByText(ru.tpPairAllOk, { exact: false })).toBeNull();
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.getByText(interpolate(ru.tpPairPastOnly, { n: 1 }))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: ru.tpPairPastLink })).toHaveAttribute("href", `/tourenplanung?week=${MON}&view=day&date=${MON}`);
+  });
+
+  it("прошлая неделя — ни подсказок, ни зелёного", () => {
+    show({ today: "2026-09-28" });
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(ru.tpPairAllOk, { exact: false })).toBeNull();
+    expect(screen.queryByText(interpolate(ru.tpPairPastOnly, { n: 5 }))).toBeNull();
+  });
+});
+
+describe("F12: почему подсказать некого", () => {
+  it("в эти дни на турах никого — «сначала поставь водителей»", () => {
+    show({ input: { absences: ["a", "b"].map((id) => ({ employee_id: id, starts_on: MON, ends_on: "2026-09-18", reason: "vacation" as const })) } });
+    expect(screen.getByText(ru.tpPairNoneNobody)).toBeInTheDocument();
+    expect(screen.queryByText(ru.tpPairNoneBusy)).toBeNull();
+  });
+
+  it("водитель на туре есть, но везёт своего стажёра — «все уже со своими стажёрами»", () => {
+    const petra = emp("p", "Petra Popa", { employed_since: null, internship_started_on: "2026-09-01" });
+    show({ input: { employees: [anna, boris, ivan, petra], entries: DAYS.map((d, n) => ride(`p${n}`, d, "a", "p")) } });
+    expect(screen.getByText(ru.tpPairNoneBusy)).toBeInTheDocument();
+    expect(screen.queryByText(ru.tpPairNoneNobody)).toBeNull();
   });
 });

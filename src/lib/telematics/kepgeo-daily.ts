@@ -129,8 +129,13 @@ export function parseDaily(body: unknown): { rows: DailyRow[]; clamped: Record<s
 export interface VehicleTotals {
   vehicleId: string;
   km: number;
-  /** Сумма известных литров. */
-  liters: number;
+  /**
+   * Сумма известных литров; `null` — ни за один день с пробегом литры не
+   * известны (QA 30.09: «0,0 л» у периода без счётчика врало нулём).
+   */
+  liters: number | null;
+  /** Дней с пробегом, где литры известны. */
+  knownDays: number;
   /** Дней с пробегом, где литры неизвестны: итог литров неполный. */
   unknownDays: number;
   /** л/100 км только по дням, где известны и км (> 0), и литры; `null` — не из чего считать. */
@@ -149,6 +154,17 @@ function per100(rows: readonly DailyRow[]): number | null {
   return km >= FUEL_MIN_KM ? (l / km) * 100 : null;
 }
 
+/**
+ * Литры набора дней: сумма известных; `null`, если среди дней с пробегом нет ни
+ * одного с известными литрами. Дни простоя (0 км) литров не добавляют и «знания»
+ * не дают — у машины, которая только стояла, итог 0 л честный.
+ */
+function sumLiters(days: readonly DailyRow[]): number | null {
+  const moved = days.filter((d) => d.distanceKm > 0);
+  if (moved.length > 0 && moved.every((d) => d.liters === null)) return null;
+  return days.reduce((s, d) => s + (d.liters ?? 0), 0);
+}
+
 /** Итоги по машинам — больше км сверху; дни внутри — по порядку. */
 export function vehicleTotals(rows: readonly DailyRow[]): VehicleTotals[] {
   const by = new Map<string, DailyRow[]>();
@@ -157,7 +173,8 @@ export function vehicleTotals(rows: readonly DailyRow[]): VehicleTotals[] {
     .map(([vehicleId, days]) => ({
       vehicleId,
       km: days.reduce((s, d) => s + d.distanceKm, 0),
-      liters: days.reduce((s, d) => s + (d.liters ?? 0), 0),
+      liters: sumLiters(days),
+      knownDays: days.filter((d) => d.liters !== null && d.distanceKm > 0).length,
       unknownDays: days.filter((d) => d.liters === null && d.distanceKm > 0).length,
       per100: per100(days),
       days: [...days].sort((a, b) => a.day.localeCompare(b.day)),
@@ -165,11 +182,13 @@ export function vehicleTotals(rows: readonly DailyRow[]): VehicleTotals[] {
     .sort((a, b) => b.km - a.km || a.vehicleId.localeCompare(b.vehicleId));
 }
 
-export function fleetTotals(list: readonly VehicleTotals[]): { km: number; liters: number; per100: number | null; unknownDays: number } {
+export function fleetTotals(list: readonly VehicleTotals[]): { km: number; liters: number | null; per100: number | null; knownDays: number; unknownDays: number } {
+  const days = list.flatMap((v) => v.days);
   return {
     km: list.reduce((s, v) => s + v.km, 0),
-    liters: list.reduce((s, v) => s + v.liters, 0),
-    per100: per100(list.flatMap((v) => v.days)),
+    liters: sumLiters(days),
+    per100: per100(days),
+    knownDays: list.reduce((s, v) => s + v.knownDays, 0),
     unknownDays: list.reduce((s, v) => s + v.unknownDays, 0),
   };
 }

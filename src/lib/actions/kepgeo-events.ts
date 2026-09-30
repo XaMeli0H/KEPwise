@@ -31,7 +31,7 @@ import {
   type ScheduleInput,
 } from "@/lib/telematics/kepgeo-events";
 import { finishCommandLog } from "@/lib/telematics/kepgeo-log";
-import { parseBulkResults, parseSchedulesList, type BulkResult } from "@/lib/telematics/kepgeo-locks";
+import { parseBulkResults, parseSchedulesList, scheduleNote, type BulkResult } from "@/lib/telematics/kepgeo-locks";
 import { parseCreds, trimMessage } from "@/lib/telematics/sync-server";
 
 /** Чтение ленты и графика — короткий таймаут: это не команда. */
@@ -253,7 +253,7 @@ export interface BulkScheduleResult {
  * Задать (`input`) или снять (`null`) график у выбранных машин одной командой
  * провайдера. Задать — право «изменять» и пишущая подписка; снять — `undo`, как
  * у одиночного «Убрать график». Каждая машина — своя строка журнала команд:
- * кто и кому поменял график, видно в «Действиях» машины. Машина не из активной
+ * кто и кому поменял график и какой был до того («was …»), видно в «Действиях» машины. Машина не из активной
  * организации — «не найдена», а не запись в чужую.
  */
 export async function saveSchedules(externalIds: string[], input: ScheduleInput | null): Promise<BulkScheduleResult> {
@@ -269,6 +269,18 @@ export async function saveSchedules(externalIds: string[], input: ScheduleInput 
   const own = asked.filter((id) => rows.has(id));
   const foreign: BulkResult[] = asked.filter((id) => !rows.has(id)).map((id) => ({ vehicleId: id, ok: false, reason: "not-found" }));
   if (own.length === 0) return { results: foreign, running: true };
+
+  // Прежний график каждой машины — в её строку журнала (QA 30.09): массовое
+  // «Задать/Убрать» иначе стирало, что было до него, без следа. Читаем с
+  // сервера одним запросом (окно `read`), клиенту не верим. Не прочиталось —
+  // «was unknown», но команду не срываем: журнал честно скажет, что не знаем.
+  let before: Record<string, NightSchedule | null> | null = null;
+  try {
+    before = parseSchedulesList((await ctx.call("GET", "/v1/schedules")).body).schedules;
+  } catch {
+    before = null;
+  }
+  const was = (id: string) => `was ${scheduleNote(before ? (before[id] ?? null) : undefined)}`;
 
   // Журнал до команды: действие без следа хуже несделанного (как `logged`).
   const admin = createAdminClient();
@@ -299,14 +311,16 @@ export async function saveSchedules(externalIds: string[], input: ScheduleInput 
   try {
     ({ status, body } = await ctx.call("PUT", "/v1/schedules", { vehicleIds: own, schedule }));
   } catch (e) {
-    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "error", trimMessage(e))));
+    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "error", `${was(id)}: ${trimMessage(e)}`)));
     throw toActionError(e);
   }
   if (status === 409) {
-    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "refused", `${what}: ${String((body as { reason?: string })?.reason ?? "409")}`)));
+    await Promise.all(own.map((id) => finishCommandLog(admin, logId.get(id)!, "refused", `${what}; ${was(id)}: ${String((body as { reason?: string })?.reason ?? "409")}`)));
     throw new ActionError("kgPlanInvalid");
   }
   const results = parseBulkResults(body, own);
-  await Promise.all(results.map((r) => finishCommandLog(admin, logId.get(r.vehicleId)!, r.ok ? "ok" : "refused", r.ok ? what : `${what}: ${r.reason}`)));
+  await Promise.all(
+    results.map((r) => finishCommandLog(admin, logId.get(r.vehicleId)!, r.ok ? "ok" : "refused", r.ok ? `${what}; ${was(r.vehicleId)}` : `${what}; ${was(r.vehicleId)}: ${r.reason}`)),
+  );
   return { results: [...results, ...foreign], running: (body as { running?: unknown })?.running !== false };
 }

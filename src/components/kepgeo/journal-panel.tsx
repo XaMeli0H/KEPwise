@@ -101,7 +101,8 @@ export function JournalPanel({
       {!data ? (
         loading && <p className="py-8 text-center text-sm text-muted-foreground">{t("kgHistLoading")}</p>
       ) : data.rows.length === 0 ? (
-        <div className="bg-card rounded-2xl p-4 text-center text-sm text-muted-foreground">{t("kgJournalEmpty")}</div>
+        // У одной машины — свой пустой текст: зоны и трекеры не её команды (QA 30.09).
+        <div className="bg-card rounded-2xl p-4 text-center text-sm text-muted-foreground">{t(vehicle ? "kgActionsEmpty" : "kgJournalEmpty")}</div>
       ) : (
         <ul className={`bg-card divide-y divide-foreground/10 rounded-2xl ${loading ? "opacity-60" : ""}`} aria-busy={loading || undefined}>
           {data.rows.map((r) => {

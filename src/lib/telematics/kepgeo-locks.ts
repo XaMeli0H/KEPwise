@@ -7,7 +7,7 @@
 // заперт целиком. Переворот живёт здесь, в одном месте: экран говорит окном,
 // провайдер получает рабочее время (прогулка 30.09, п. 1 — ввести окно в поля
 // рабочего времени значило бы запереть парк днём).
-import { validateSchedule, type NightSchedule, type ScheduleInput } from "./kepgeo-events";
+import { isOvernight, validateSchedule, type NightSchedule, type ScheduleInput } from "./kepgeo-events";
 
 /** Что человек вводит в форме «Блокировки». */
 export interface LockWindow {
@@ -42,6 +42,45 @@ export function replacedCount(selected: readonly string[], schedules: Readonly<R
     const cur = schedules[id];
     return cur != null && !sameSchedule(cur, target);
   }).length;
+}
+
+/**
+ * Сколько из выбранных машин сейчас БЕЗ графика: после «Задать» они впервые
+ * начнут запираться — об этом экран говорит отдельно от замены (QA 30.09).
+ * Графики не прочитаны (`undefined`) — не считаем: «без графика» было бы догадкой.
+ */
+export function startsLockingCount(selected: readonly string[], schedules: Readonly<Record<string, NightSchedule | null | undefined>>): number {
+  return selected.filter((id) => id in schedules && schedules[id] === null).length;
+}
+
+/** Сколько РАЗНЫХ графиков у выбранных — «Убрать» снимет их все (QA 30.09). */
+export function distinctSchedulesCount(selected: readonly string[], schedules: Readonly<Record<string, NightSchedule | null | undefined>>): number {
+  const keys = new Set<string>();
+  for (const id of selected) {
+    const s = schedules[id];
+    if (s) keys.add(scheduleNote(s));
+  }
+  return keys.size;
+}
+
+/**
+ * Окно блокировки внутри одного дня («с 08:00 до 17:00») даёт провайдеру
+ * рабочее время через полночь (17:00 → 08:00): машина заперта ДНЁМ. Форма
+ * окна прячет этот переворот, поэтому экран предупреждает (QA 30.09).
+ */
+export function isDaytimeLock(work: Pick<ScheduleInput, "workFrom" | "workUntil">): boolean {
+  return isOvernight(work);
+}
+
+/**
+ * Прежний график машины для строки журнала команд: «06:00-20:00 d=12345»,
+ * «none» — графика не было, «unknown» — прочитать не удалось. Кто поменял
+ * график массово, должен видеть в «Действиях», что было до него (QA 30.09).
+ */
+export function scheduleNote(s: Pick<ScheduleInput, "workFrom" | "workUntil" | "workDays"> | null | undefined): string {
+  if (s === undefined) return "unknown";
+  if (s === null) return "none";
+  return `${s.workFrom}-${s.workUntil} d=${s.workDays.join("")}`;
 }
 
 /** `GET /v1/schedules` → графики по `veh_N`; негодный график — как отсутствующий. */

@@ -7,6 +7,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
+import { inListScope, listPeriodWindow, listScopeFromSearch, listScopeQuery } from "@/lib/incidents/list-scope";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
 import { fineBucket, fineStatus, type FineBucket } from "@/lib/incidents/fine-status";
 import { fineDeadlines, type FineDeadline } from "@/lib/incidents/fine-deadlines";
@@ -68,7 +69,7 @@ function deadlineText(d: FineDeadline, locale: Locale, tz: string): string {
 export default async function FinesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string }>;
+  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; from?: string; to?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -81,22 +82,30 @@ export default async function FinesPage({
   const canEdit = canEditModule(session, "incidents");
   const supabase = await createClient();
   const sp = await searchParams;
+  // Область экрана: машина, водитель и — из «По водителям» — период (QA 30.09,
+  // F15). С периодом окно запроса к базе сужено на сутки шире, отсечку по дню в
+  // поясе фирмы делает `inListScope`, тем же правилом, что и статистика.
+  const scope = listScopeFromSearch(sp);
+  const periodWindow = scope.period ? listPeriodWindow(scope.period) : null;
 
   // Одна волна: список штрафов и справочник машин и людей независимы, и ступенью
   // человек ждал бы их по очереди.
   const [finesRes, lookup] = await Promise.all([
     // `fines` — растущая таблица: PostgREST молча отдал бы первую тысячу строк,
     // и список выглядел бы полным, потеряв штрафы прошлого года.
-    readAll<FineRow>((a, b) =>
-      supabase
+    readAll<FineRow>((a, b) => {
+      const q = supabase
         .from("fines")
         .select(COLUMNS)
         .eq("organization_id", orgId)
         .order("occurred_at", { ascending: false })
         .order("id")
-        .range(a, b)
-        .overrideTypes<FineRow[], { merge: false }>(),
-    ),
+        .range(a, b);
+      return (periodWindow ? q.gte("occurred_at", periodWindow.gte).lte("occurred_at", periodWindow.lte) : q).overrideTypes<
+        FineRow[],
+        { merge: false }
+      >();
+    }),
     incidentsLookup(session),
   ]);
   // Обрезанный список читается как «столько штрафов и есть» — молчать нельзя.
@@ -114,16 +123,9 @@ export default async function FinesPage({
   // `driver=none` — строка «Водитель не установлен» из статистики: там у неё
   // нет идентификатора, и без отдельного значения её имя вело бы в полный
   // список, а человек решил бы, что нажал мимо.
-  const vehicleId = sp.vehicle?.trim() || null;
-  const driverParam = sp.driver?.trim() || null;
-  const noDriver = driverParam === "none";
-  const driverId = noDriver ? null : driverParam;
-  const scoped = finesRes.data.filter(
-    (r) =>
-      (!vehicleId || r.vehicle_id === vehicleId) &&
-      (!driverId || r.driver_id === driverId) &&
-      (!noDriver || r.driver_id === null),
-  );
+  const { vehicleId, driverId, noDriver, period } = scope;
+  const driverParam = noDriver ? "none" : driverId;
+  const scoped = finesRes.data.filter((r) => inListScope(r, scope, tz));
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
   const shown = stateFilter ? scoped.filter((r) => fineBucket(r) === stateFilter) : scoped;
@@ -137,10 +139,8 @@ export default async function FinesPage({
   ).length;
 
   const hrefWith = (state: FineBucket | null) => {
-    const q = new URLSearchParams();
+    const q = listScopeQuery(scope);
     if (state) q.set("state", state);
-    if (vehicleId) q.set("vehicle", vehicleId);
-    if (driverParam) q.set("driver", driverParam);
     return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
   };
 
@@ -250,7 +250,7 @@ export default async function FinesPage({
 
       {/* Пустой список под фильтром читается как «штрафов нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}
-      {(vehicleId || driverParam) && (
+      {(vehicleId || driverParam || period) && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {vehicleId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
@@ -262,6 +262,23 @@ export default async function FinesPage({
             <span className="rounded-full bg-muted px-2 py-0.5">
               {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
             </span>
+          )}
+          {/* Период приезжает из «По водителям» и снимается отдельно (✕): без него
+              список показывает все дела водителя, включая ошибочные серыми. */}
+          {period && (
+            <Link
+              replace
+              href={(() => {
+                const q = listScopeQuery(scope, "period");
+                if (stateFilter) q.set("state", stateFilter);
+                return q.size ? `/incidents/fines?${q}` : "/incidents/fines";
+              })()}
+              aria-label={t(locale, "fineFilterPeriodRemove")}
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 hover:underline"
+            >
+              {t(locale, "fineFilterPeriod")}: {formatDate(`${period.from}T12:00:00Z`, tz, locale)}–{formatDate(`${period.to}T12:00:00Z`, tz, locale)}
+              <span aria-hidden>✕</span>
+            </Link>
           )}
           <Link replace href="/incidents/fines" className="hover:underline">
             {t(locale, "fineFilterClear")}
@@ -311,7 +328,7 @@ export default async function FinesPage({
         placeholder={t(locale, "fineSearchHint")}
         // «Штрафов нет» — только когда их правда нет. Под фильтром пусто по
         // другой причине, и общий текст сбивал бы с толку.
-        empty={stateFilter || vehicleId || driverParam ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
+        empty={stateFilter || vehicleId || driverParam || period ? t(locale, "fineNoneForFilter") : t(locale, "fineNone")}
         noResults={t(locale, "nothingFound")}
       />
     </div>

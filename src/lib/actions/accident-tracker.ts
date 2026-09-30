@@ -8,7 +8,7 @@
 import { ActionError } from "@/lib/actions/action-error";
 import { requireIncidentsEdit } from "@/lib/incidents/lookup-server";
 import { momentToUtcIso } from "@/lib/incidents/form-input";
-import { livePoint, nearestTrackPoint, trackWindow, type PlacePick } from "@/lib/incidents/tracker-place";
+import { livePoint, nearestTrackPoint, trackerMayHaveMoved, trackWindow, type PlacePick } from "@/lib/incidents/tracker-place";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseTrack } from "@/lib/telematics/kepgeo-history";
 import { firmContext, toActionError } from "@/lib/telematics/kepgeo-guard";
@@ -17,6 +17,11 @@ export interface TrackerPlace extends PlacePick {
   /** Улица по координатам (Google через Telematic); `null` — геокодер не ответил. */
   address: string | null;
   plate: string;
+  /**
+   * ДТП старше суток: точка взята с трекера, который стоит на машине СЕЙЧАС, а
+   * истории перестановок трекеров нет — экран просит сверить место по карте.
+   */
+  trackerMayHaveMoved: boolean;
 }
 
 const TIMEOUT_MS = 20_000;
@@ -69,5 +74,5 @@ export async function accidentPlaceFromTracker(input: { vehicleId: string; momen
     // Улица — удобство: без геокодера координаты и карта всё равно верны, улицу впишут руками.
     address = null;
   }
-  return { ...pick, address, plate: (row.plate as string) || "" };
+  return { ...pick, address, plate: (row.plate as string) || "", trackerMayHaveMoved: trackerMayHaveMoved(momentMs, Date.now()) };
 }

@@ -72,3 +72,16 @@ export function accidentStatsByDriver(
       (a.driverId ?? "").localeCompare(b.driverId ?? ""),
   );
 }
+
+/**
+ * Строка «расходы фирмы» в карточке водителя (QA 30.09, F9c). `null` — ни в одном
+ * деле сумма не внесена: пусто, а не «0 €». Внесённый НОЛЬ — это ответ («фирма не
+ * платила»), и он показывается нулём, а не прочерком. Внесено не везде — сумма
+ * частичная, и экран говорит «внесено в 1 из 3», иначе 500 € прочли бы как итог.
+ */
+export function accidentCostLine(
+  r: Pick<DriverAccidentStats, "count" | "companyCost" | "costKnown">,
+): { amount: number; known: number; of: number; partial: boolean } | null {
+  if (r.costKnown <= 0) return null;
+  return { amount: r.companyCost, known: r.costKnown, of: r.count, partial: r.costKnown < r.count };
+}

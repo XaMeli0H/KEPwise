@@ -6,6 +6,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { dateIn, formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
+import { inListScope, listPeriodWindow, listScopeFromSearch, listScopeQuery } from "@/lib/incidents/list-scope";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
 import { accidentBucket, accidentStatus, type AccidentBucket } from "@/lib/incidents/accident-status";
 import { accidentDeadlines, type AccidentDeadline } from "@/lib/incidents/accident-deadlines";
@@ -74,7 +75,7 @@ function deadlineText(d: AccidentDeadline, locale: Locale, tz: string): string {
 export default async function AccidentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string }>;
+  searchParams: Promise<{ state?: string; vehicle?: string; driver?: string; from?: string; to?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -87,21 +88,29 @@ export default async function AccidentsPage({
   const canEdit = canEditModule(session, "incidents");
   const supabase = await createClient();
   const sp = await searchParams;
+  // Область экрана: машина, водитель и — из «По водителям» — период (QA 30.09,
+  // F15). С периодом окно запроса к базе сужено на сутки шире, отсечку по дню в
+  // поясе фирмы делает `inListScope`, тем же правилом, что и статистика.
+  const scope = listScopeFromSearch(sp);
+  const periodWindow = scope.period ? listPeriodWindow(scope.period) : null;
 
   // Одна волна: сами ДТП, их снимки и справочник машин с людьми независимы.
   const [accRes, lookup, photoRes] = await Promise.all([
     // `accidents` — растущая таблица: без readAll PostgREST молча отдал бы
     // первую тысячу строк, и список выглядел бы полным.
-    readAll<AccidentRow>((a, b) =>
-      supabase
+    readAll<AccidentRow>((a, b) => {
+      const q = supabase
         .from("accidents")
         .select(COLUMNS)
         .eq("organization_id", orgId)
         .order("occurred_at", { ascending: false })
         .order("id")
-        .range(a, b)
-        .overrideTypes<AccidentRow[], { merge: false }>(),
-    ),
+        .range(a, b);
+      return (periodWindow ? q.gte("occurred_at", periodWindow.gte).lte("occurred_at", periodWindow.lte) : q).overrideTypes<
+        AccidentRow[],
+        { merge: false }
+      >();
+    }),
     incidentsLookup(session),
     // Снимки ДТП (185) — только id дела, ради числа в строке. Таблица растёт
     // с каждым ДТП, поэтому тоже readAll: обрезка на тысяче показала бы «без
@@ -129,17 +138,9 @@ export default async function AccidentsPage({
 
   // Сужение по машине (из карточки машины). Чипы его НЕ снимают: это область
   // экрана, а не фильтр статуса, и счётчики считаются уже внутри неё.
-  const vehicleId = sp.vehicle?.trim() || null;
-  // Сужение по водителю — из «По водителям» (30.09); `none` — ДТП без водителя.
-  const driverParam = sp.driver?.trim() || null;
-  const noDriver = driverParam === "none";
-  const driverId = noDriver ? null : driverParam;
-  const scoped = accRes.data.filter(
-    (r) =>
-      (!vehicleId || r.vehicle_id === vehicleId) &&
-      (!driverId || r.driver_id === driverId) &&
-      (!noDriver || r.driver_id === null),
-  );
+  const { vehicleId, driverId, noDriver, period } = scope;
+  const driverParam = noDriver ? "none" : driverId;
+  const scoped = accRes.data.filter((r) => inListScope(r, scope, tz));
 
   const stateFilter = isBucket(sp.state) ? sp.state : null;
   const shown = stateFilter ? scoped.filter((r) => accidentBucket(r) === stateFilter) : scoped;
@@ -162,10 +163,8 @@ export default async function AccidentsPage({
   const overdue = scoped.filter((r) => deadlinesOf.get(r.id)?.some((d) => d.severity === "red")).length;
 
   const hrefWith = (state: AccidentBucket | null) => {
-    const q = new URLSearchParams();
+    const q = listScopeQuery(scope);
     if (state) q.set("state", state);
-    if (vehicleId) q.set("vehicle", vehicleId);
-    if (driverParam) q.set("driver", driverParam);
     return q.size ? `/incidents/accidents?${q}` : "/incidents/accidents";
   };
 
@@ -305,7 +304,7 @@ export default async function AccidentsPage({
 
       {/* Пустой список под фильтром читается как «ДТП нет вообще» — поэтому
           видно, по кому он сужен и как его снять. */}
-      {(vehicleId || driverParam) && (
+      {(vehicleId || driverParam || period) && (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {vehicleId && (
             <span className="rounded-full bg-muted px-2 py-0.5">
@@ -317,6 +316,23 @@ export default async function AccidentsPage({
             <span className="rounded-full bg-muted px-2 py-0.5">
               {t(locale, "fineFilterDriver")}: {nameOf.get(driverId) ?? "—"}
             </span>
+          )}
+          {/* Период приезжает из «По водителям» и снимается отдельно (✕): без него
+              список показывает все дела водителя, включая ошибочные серыми. */}
+          {period && (
+            <Link
+              replace
+              href={(() => {
+                const q = listScopeQuery(scope, "period");
+                if (stateFilter) q.set("state", stateFilter);
+                return q.size ? `/incidents/accidents?${q}` : "/incidents/accidents";
+              })()}
+              aria-label={t(locale, "fineFilterPeriodRemove")}
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 hover:underline"
+            >
+              {t(locale, "fineFilterPeriod")}: {formatDate(`${period.from}T12:00:00Z`, tz, locale)}–{formatDate(`${period.to}T12:00:00Z`, tz, locale)}
+              <span aria-hidden>✕</span>
+            </Link>
           )}
           <Link replace href="/incidents/accidents" className="hover:underline">
             {t(locale, "fineFilterClear")}
@@ -355,7 +371,7 @@ export default async function AccidentsPage({
         placeholder={t(locale, "accSearchHint")}
         // «ДТП нет» — только когда их правда нет: под фильтром пусто по другой
         // причине, и общий текст сбивал бы с толку.
-        empty={stateFilter || vehicleId || driverParam ? t(locale, "accNoneForFilter") : t(locale, "accNone")}
+        empty={stateFilter || vehicleId || driverParam || period ? t(locale, "accNoneForFilter") : t(locale, "accNone")}
         noResults={t(locale, "nothingFound")}
       />
     </div>

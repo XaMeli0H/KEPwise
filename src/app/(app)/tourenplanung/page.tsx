@@ -11,7 +11,7 @@ import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { buildBoard, internsWithoutDay, pairSuggestions } from "@/lib/tourenplanung/board";
+import { buildBoard, internsWithoutDay, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { addDays, defaultWeek, isoWeekNumber, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
@@ -67,7 +67,11 @@ export default async function TourenplanungPage({
   // На «Турах» у редактора те же стажёры стоят карточкой «Стажёр без пары» с
   // подсказкой — второй счётчик с другим числом (максимум по дням против числа
   // стажёров) только путал бы. Там, где карточки нет, счётчик остаётся ссылкой.
-  const pairCardShown = view === "tours" && canEdit && pairSuggestions(board, today).length > 0;
+  // Карточка говорит о стажёрах и строкой «прошедшие дни без водителя» — тогда
+  // счётчик тоже прячем: два сигнала об одном и том же (QA F6). Зелёного «все с
+  // водителем» при ненулевом счётчике не бывает — это правило `pairCardState`.
+  const cardKind = pairCardState(board, today).kind;
+  const pairCardShown = view === "tours" && canEdit && (cardKind === "suggest" || cardKind === "past_only");
   const flexOpen = Math.max(...board.counters.map((c) => c.flex_open), 0);
   const isCurrentWeek = days.includes(today);
 

@@ -5,15 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
+type Row = { vehicleId: string; day: string; distanceKm: number; liters: number | null };
 const fleetDaily = vi.fn(async (input: { since: string; until: string }) => ({
   rows: [
     { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null },
     { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: 24 },
     { vehicleId: "veh_2", day: "2026-09-28", distanceKm: 50, liters: 5 },
-  ],
+  ] as Row[],
   clamped: {},
-  plates: { veh_1: "B-KW 214", veh_2: "P-KD 552" },
-  drivers: { veh_1: "Ion Popescu", veh_2: "Marek Nowak" },
+  plates: { veh_1: "B-KW 214", veh_2: "P-KD 552" } as Record<string, string>,
+  drivers: { veh_1: "Ion Popescu", veh_2: "Marek Nowak" } as Record<string, string>,
   inFleet: ["veh_1", "veh_2"],
   since: input.since,
   until: input.until,
@@ -55,6 +56,29 @@ describe("отчёты по дням", () => {
     fireEvent.click(row);
     expect(screen.getByText(ru.kgRepNoData)).toBeInTheDocument();
     expect(screen.getByText(ru.kgRepNoDataHint)).toBeInTheDocument();
+  });
+
+  it("литров нет ни за один день — «нет данных» в строке машины и у парка, не 0,0 (QA 30.09)", async () => {
+    fleetDaily.mockImplementationOnce(async (input) => ({
+      rows: [
+        { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null },
+        { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: null },
+      ],
+      clamped: {},
+      plates: { veh_1: "B-KW 214" },
+      drivers: { veh_1: "Ion Popescu" },
+      inFleet: ["veh_1"],
+      since: input.since,
+      until: input.until,
+    }));
+    show();
+    const row = await screen.findByRole("button", { name: /B-KW 214/ });
+    expect(row).toHaveTextContent(`${ru.kgRepNoData} · 380 km`);
+    expect(row).not.toHaveTextContent("0,0");
+    expect(screen.getByText(ru.kgRepNoLiters)).toBeInTheDocument();
+    expect(screen.queryByText(ru.kgRepPartial.replace("{n}", "2"))).toBeNull();
+    // Итог парка — тоже словом, не нулём.
+    expect(screen.getAllByText(ru.kgRepNoData)).toHaveLength(2);
   });
 
   it("поиск по водителю и номеру сужает список и итог", async () => {

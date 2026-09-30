@@ -109,8 +109,11 @@ export default async function FinesByDriverPage({
       {/* «Водитель не установлен» — такая же ссылка, как имя: список принимает
           `driver=none`. Без неё строка, по которой чаще всего и хотят
           посмотреть, что там за штрафы, осталась бы единственной некликабельной. */}
+      {/* Период уходит в список (QA 30.09, F15): число на карточке и число
+          строк в списке — одно и то же. */}
       <Link
-        href={`/incidents/fines?driver=${r.driverId ?? "none"}`}
+        prefetch={false}
+        href={`/incidents/fines?driver=${r.driverId ?? "none"}&from=${period.from}&to=${period.to}`}
         className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm transition duration-100 hover:ring-1 hover:ring-accent/40 active:scale-[0.99]"
       >
         {r.driverId ? (

@@ -472,6 +472,12 @@ export interface InternPairing {
   /** С кем ездил раньше на этой неделе (до первого дня без пары) — для подписи «пн–вт ездил с …». */
   rode_before: { driver_id: string; driver_name: string; tour_number: string | null; days: string[] } | null;
   suggestions: PairSuggestion[];
+  /**
+   * Почему подсказок нет (QA F12, 30.09): `nobody_on_tour` — в эти дни на турах
+   * вообще никого (сначала поставить водителей), `all_busy` — водители на туре
+   * есть, но каждый уже везёт своего стажёра. Подсказки есть — `null`.
+   */
+  none_reason: "nobody_on_tour" | "all_busy" | null;
 }
 
 /**
@@ -546,7 +552,68 @@ export function pairSuggestions(board: Board, today: string): InternPairing[] {
         cmpTour(a.tour_number, b.tour_number) ||
         a.driver_name.localeCompare(b.driver_name),
     );
-    out.push({ intern_id: internId, intern_name: row.employee.full_name, days, rode_before: rodeBefore, suggestions });
+    const anyOnTour = board.people.some(
+      (d) => d.employee.id !== internId && d.group !== "intern" && d.cells.some((c) => days.includes(c.date) && c.kind === "tour"),
+    );
+    const noneReason = suggestions.length ? null : anyOnTour ? "all_busy" : "nobody_on_tour";
+    out.push({ intern_id: internId, intern_name: row.employee.full_name, days, rode_before: rodeBefore, suggestions, none_reason: noneReason });
   }
   return out;
+}
+
+/**
+ * Что показывает карточка «Стажёр без пары» над «Турами» (QA F6, 30.09). Зелёное
+ * «все с водителем» — только если за показанную неделю НЕТ ни одного дня стажёра
+ * без водителя, прошлые включительно: иначе рядом со счётчиком «Стажёры без
+ * водителя · N» зелёная строка врала. Дни без пары только в прошлом — нейтральная
+ * строка со ссылкой в «День» (поправить их уже нельзя, но и «всё хорошо» — неправда).
+ * Прошлая неделя — ни подсказок, ни зелёного.
+ */
+export type PairCardState =
+  | { kind: "hidden" }
+  | { kind: "all_ok" }
+  | { kind: "past_only"; days: number; first: string }
+  | { kind: "suggest"; pairings: InternPairing[] };
+
+export function pairCardState(board: Board, today: string): PairCardState {
+  if (!board.people.some((p) => p.group === "intern")) return { kind: "hidden" };
+  if (board.days.every((d) => d < today)) return { kind: "hidden" };
+  const pairings = pairSuggestions(board, today);
+  if (pairings.length) return { kind: "suggest", pairings };
+  const unpaired = board.counters.filter((c) => c.interns_without > 0).map((c) => c.date);
+  if (!unpaired.length) return { kind: "all_ok" };
+  if (unpaired.every((d) => d < today)) return { kind: "past_only", days: unpaired.length, first: unpaired[0] };
+  // Дни без пары впереди, но подсказать нечего (FLEX с практикой): счётчик страницы скажет сам.
+  return { kind: "hidden" };
+}
+
+/**
+ * С кем стажёр уже едет в эти дни — по записям «едет с», сгруппировано по
+ * водителю (и с выпавшим водителем: запись всё равно есть и будет заменена).
+ * Нужно листу тура (QA F5): «＋ Стажёр» пересаживает стажёра, и об этом надо
+ * сказать до нажатия, а «Отменить» — вернуть прежние пары ровно такими.
+ */
+export function internPairingsOn(
+  board: Board,
+  internId: string,
+  dates: string[],
+): { driver_id: string; driver_name: string; days: string[] }[] {
+  const row = board.people.find((p) => p.employee.id === internId);
+  const out: { driver_id: string; driver_name: string; days: string[] }[] = [];
+  for (const c of row?.cells ?? []) {
+    if (!c.with || !dates.includes(c.date)) continue;
+    const g = out.find((x) => x.driver_id === c.with!.employee_id);
+    if (g) g.days.push(c.date);
+    else out.push({ driver_id: c.with.employee_id, driver_name: c.with.name, days: [c.date] });
+  }
+  return out;
+}
+
+/**
+ * Дни из выбранных, когда стажёр едет с водителем ИМЕННО этого тура (QA F4):
+ * «убрать» в листе тура снимает только их, а пары с другими водителями в эти
+ * же дни не трогает.
+ */
+export function internDaysOnTour(row: TourRow, internId: string, dates: string[]): string[] {
+  return row.cells.filter((c) => dates.includes(c.date) && c.interns.some((i) => i.employee_id === internId)).map((c) => c.date);
 }
