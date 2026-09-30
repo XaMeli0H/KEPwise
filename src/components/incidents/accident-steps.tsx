@@ -29,7 +29,7 @@ import {
   updateAccidentWitnesses,
 } from "@/lib/actions/accidents";
 import { ACCIDENT_ROLE_KEY } from "@/lib/incidents/accident-labels";
-import { AccidentPlace } from "@/components/incidents/accident-place";
+import { AccidentPlace, type TrackerSource } from "@/components/incidents/accident-place";
 import { SignaturePad } from "@/components/fleet/signature-pad";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
@@ -165,8 +165,11 @@ export function AccidentSteps({
   photosBlock,
   damageBlock,
   reportBlock,
+  tracker,
 }: {
   accident: AccidentStepsValues;
+  /** Место из трекера KEPgeo (30.09): машина и момент ДТП этой карточки. */
+  tracker?: TrackerSource;
   signatures: AccidentSignatureView[];
   /** Текущий шаг из адреса; пусто — карточка просто показывает все блоки. */
   step?: string;
@@ -222,6 +225,7 @@ export function AccidentSteps({
               lng: accident.lng,
             }}
             disabled={!canEdit}
+            tracker={tracker}
           />
           {canEdit && <SubmitButton>{t("save")}</SubmitButton>}
           <BlockFooter saved={place.saved} error={place.error} />

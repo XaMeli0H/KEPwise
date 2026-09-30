@@ -220,12 +220,14 @@ export function VehicleSheet({
               пункты уходили под навигацию. Портал — чтобы шторку не резала своя прокрутка. */}
           {menu !== "closed" &&
             createPortal(
-              <div className="fixed inset-0 z-[70] flex items-end bg-black/50" onClick={close}>
+              <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:pb-4" onClick={close}>
+                {/* Шириной колонки приложения: на компьютере меню во всю ширину окна
+                    выглядело чужим (владелец 30.09) — там это плашка с отступом снизу. */}
                 <div
                   role="menu"
                   aria-label={p.plate}
                   onClick={stop}
-                  className="w-full rounded-t-3xl border-t border-border bg-[var(--card)] p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+                  className="w-full max-w-lg rounded-t-3xl border-t border-border bg-[var(--card)] p-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:border sm:pb-2"
                 >
                   <p className="px-3 pb-1 pt-2 text-sm font-semibold">{p.plate}</p>
                   {menu === "route" ? (

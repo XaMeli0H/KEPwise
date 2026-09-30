@@ -11,8 +11,12 @@
 // Отказ, таймаут и отсутствие сигнала между домами — ОДИН исход для человека:
 // «впиши улицу руками». Различать их незачем: он стоит на обочине, и ему нужно
 // место в записи, а не диагноз спутника.
-import { useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { accidentPlaceFromTracker, type TrackerPlace } from "@/lib/actions/accident-tracker";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { formatDateTime } from "@/lib/i18n/datetime";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
@@ -42,6 +46,22 @@ function readCanAsk(): boolean {
 
 const canAskOnServer = () => null;
 
+// Карта только в браузере и только когда есть точка: MapLibre тяжёлый.
+const PointMap = dynamic(() => import("@/components/ui/point-map").then((m) => m.PointMap), { ssr: false });
+
+/**
+ * Место из трекера KEPgeo (владелец 30.09): точка машины, ближайшая ко времени
+ * ДТП. `enabled` — у человека есть право на KEPgeo и фирма его включила. Машина
+ * и момент: на карточке ДТП — известны (`vehicleId`, `momentIso`); в форме
+ * «Новое ДТП» — берутся из полей той же формы в момент нажатия.
+ */
+export interface TrackerSource {
+  enabled: boolean;
+  vehicleId?: string;
+  momentIso?: string;
+  timezone?: string | null;
+}
+
 /** Координаты в бланк и в ссылку: шесть знаков — это метры, больше не нужно. */
 function coordText(lat: number, lng: number): string {
   return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
@@ -50,11 +70,17 @@ function coordText(lat: number, lng: number): string {
 export function AccidentPlace({
   initial,
   disabled = false,
+  tracker,
 }: {
   initial?: AccidentPlaceValue;
   disabled?: boolean;
+  tracker?: TrackerSource;
 }) {
-  const { t } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
+  const box = useRef<HTMLDivElement | null>(null);
+  const [fromTracker, setFromTracker] = useState<TrackerPlace | null>(null);
+  const [trackerNote, setTrackerNote] = useState<string | null>(null);
+  const [trackerBusy, startTracker] = useTransition();
   const [locationText, setLocationText] = useState(initial?.locationText ?? "");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
     initial?.lat != null && initial?.lng != null ? { lat: initial.lat, lng: initial.lng } : null,
@@ -80,8 +106,34 @@ export function AccidentPlace({
     );
   };
 
+  const takeFromTracker = () => {
+    const form = box.current?.closest("form");
+    const vehicleId = tracker?.vehicleId ?? ((form?.elements.namedItem("vehicle_id") as HTMLSelectElement | null)?.value || "");
+    const moment = tracker?.momentIso ? undefined : ((form?.elements.namedItem("occurred_at") as HTMLInputElement | null)?.value || "");
+    if (!vehicleId || (!tracker?.momentIso && !moment)) {
+      setTrackerNote(t("accTrackerNeedInput"));
+      return;
+    }
+    setTrackerNote(null);
+    startTracker(async () => {
+      try {
+        const r = await accidentPlaceFromTracker({ vehicleId, moment, momentIso: tracker?.momentIso });
+        setCoords({ lat: r.lat, lng: r.lon });
+        setState("idle");
+        setFromTracker(r);
+        // Улицу подставляем, только если поле пустое: вписанное руками не затираем.
+        if (r.address && !locationText.trim()) setLocationText(r.address);
+        if (!r.address) setTrackerNote(t("accTrackerNoAddress"));
+      } catch (e) {
+        setFromTracker(null);
+        setTrackerNote(tError(errorCode(e)));
+      }
+    });
+  };
+  const delta = (n: number) => (n === 0 ? t("accTrackerExact") : n < 0 ? tf("accTrackerBefore", { n: -n }) : tf("accTrackerAfter", { n }));
+
   return (
-    <div className="space-y-2">
+    <div ref={box} className="space-y-2">
       <div>
         <Label htmlFor="location_text">{t("accPlaceLabel")}</Label>
         <Input
@@ -100,14 +152,25 @@ export function AccidentPlace({
       <input type="hidden" name="lat" value={coords ? String(coords.lat) : ""} />
       <input type="hidden" name="lng" value={coords ? String(coords.lng) : ""} />
 
-      {canAsk === true && !disabled && (
-        <Button type="button" variant="secondary" disabled={state === "asking"} onClick={ask}>
-          {t("accGpsTake")}
-        </Button>
+      {!disabled && (canAsk === true || tracker?.enabled) && (
+        <div className="flex flex-wrap gap-2">
+          {tracker?.enabled && (
+            <Button type="button" variant="secondary" loading={trackerBusy} onClick={takeFromTracker}>
+              {t("accTrackerTake")}
+            </Button>
+          )}
+          {canAsk === true && (
+            <Button type="button" variant="secondary" disabled={state === "asking"} onClick={ask}>
+              {t("accGpsTake")}
+            </Button>
+          )}
+        </div>
       )}
+      {trackerBusy && <p className="text-[11px] text-muted-foreground">{t("accTrackerAsking")}</p>}
+      {trackerNote && <p className="text-[11px] leading-snug text-warning">{trackerNote}</p>}
       {/* Кнопки нет вовсе, а не «есть, но отключена»: отключённая кнопка обещает,
           что где-то её можно нажать, и человек ищет, где именно. */}
-      {canAsk === false && (
+      {canAsk === false && !tracker?.enabled && (
         <p className="text-[11px] leading-snug text-muted-foreground">{t("accGpsOff")}</p>
       )}
 
@@ -139,6 +202,8 @@ export function AccidentPlace({
               onClick={() => {
                 setCoords(null);
                 setState("idle");
+                setFromTracker(null);
+                setTrackerNote(null);
               }}
             >
               {t("accGpsClear")}
@@ -146,6 +211,13 @@ export function AccidentPlace({
           )}
         </div>
       )}
+      {/* Откуда место — словами, и карта: «это та локация?» (владелец 30.09). */}
+      {coords && fromTracker && (
+        <p className="text-[11px] leading-snug text-foreground">
+          {tf("accTrackerFrom", { plate: fromTracker.plate, time: formatDateTime(fromTracker.at, tracker?.timezone ?? null, locale), delta: delta(fromTracker.deltaMin) })}
+        </p>
+      )}
+      {coords && <PointMap lat={coords.lat} lon={coords.lng} label={t("accGpsOnMap")} />}
     </div>
   );
 }

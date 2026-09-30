@@ -4,6 +4,7 @@ import { homePath } from "@/lib/auth/home";
 import { canEditModule, getSessionContext } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { incidentsLookup } from "@/lib/incidents/lookup-server";
+import { trackerPlaceEnabled } from "@/lib/incidents/tracker-access-server";
 import { AccidentNewForm } from "@/components/incidents/accident-new-form";
 
 /**
@@ -22,7 +23,7 @@ export default async function NewAccidentPage() {
   if (!canEditModule(session, "incidents")) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
-  const lookup = await incidentsLookup(session);
+  const [lookup, trackerOn] = await Promise.all([incidentsLookup(session), trackerPlaceEnabled(session)]);
 
   return (
     <div className="space-y-3">
@@ -56,6 +57,7 @@ export default async function NewAccidentPage() {
             label: p.full_name,
             archived: Boolean(p.archived_at),
           }))}
+          tracker={{ enabled: trackerOn, timezone: session.organization.timezone }}
         />
       )}
     </div>

@@ -17,7 +17,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { createAccident, suggestAccidentDriver } from "@/lib/actions/accidents";
 import { localToday } from "@/lib/i18n/local-date";
-import { AccidentPlace } from "@/components/incidents/accident-place";
+import { AccidentPlace, type TrackerSource } from "@/components/incidents/accident-place";
 import { DriverSuggestion, type PersonOption } from "@/components/incidents/driver-suggestion";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Input, Label, Select } from "@/components/ui/input";
@@ -41,9 +41,12 @@ const nowOnServer = () => "";
 export function AccidentNewForm({
   vehicles,
   people,
+  tracker,
 }: {
   vehicles: VehicleOption[];
   people: PersonOption[];
+  /** Место из трекера KEPgeo (30.09): машина и момент — из полей этой формы. */
+  tracker?: TrackerSource;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -130,7 +133,7 @@ export function AccidentNewForm({
 
       <div className="rounded-xl border border-border p-3">
         <p className="mb-2 text-sm font-semibold">{t("accPlace")}</p>
-        <AccidentPlace />
+        <AccidentPlace tracker={tracker} />
       </div>
 
       <div className="rounded-xl border border-border p-3">

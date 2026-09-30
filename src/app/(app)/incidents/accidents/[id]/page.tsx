@@ -17,6 +17,7 @@ import {
   incidentsPolicies,
 } from "@/lib/incidents/lookup-server";
 import { accidentStatus } from "@/lib/incidents/accident-status";
+import { trackerPlaceEnabled } from "@/lib/incidents/tracker-access-server";
 import { accidentDeadlines } from "@/lib/incidents/accident-deadlines";
 import {
   damageStepDone,
@@ -175,7 +176,7 @@ export default async function AccidentPage({
 
   // Вторая волна: и полисы, и акты, и ссылка на собранный бланк зависят от
   // машины ДТП — раньше её было не узнать, но между собой они независимы.
-  const [policies, acts, openMarkIds, reportUrls, photoUrls] = await Promise.all([
+  const [policies, acts, openMarkIds, reportUrls, photoUrls, trackerOn] = await Promise.all([
     incidentsPolicies(session),
     incidentsDamageActs(session, acc.vehicle_id, acc.id),
     // Открытые отметки связанных актов: «Завести ремонт» показываем, только
@@ -185,6 +186,7 @@ export default async function AccidentPage({
     // префиксом старого депо, и пользовательская подпись ссылки не давала.
     incidentsFileUrls(session, "accidents", acc.id, acc.report_path ? [acc.report_path] : []),
     incidentsPhotoUrls(session, acc.id, photoRows.map((p) => p.file_path)),
+    trackerPlaceEnabled(session),
   ]);
 
   const vehicle = lookup.vehicles.find((v) => v.id === acc.vehicle_id) ?? null;
@@ -405,6 +407,7 @@ export default async function AccidentPage({
         signatures={signatureViews}
         step={sp.step}
         canEdit={editable}
+        tracker={{ enabled: trackerOn && editable, vehicleId: acc.vehicle_id, momentIso: acc.occurred_at, timezone: tz }}
         // Пока шаг «Повреждения» открыт, подпись не берут — и человек видит
         // причину рядом с кнопкой, а не после нажатия. Фото подпись не держат.
         signaturesDisabledReason={stepsReason}
