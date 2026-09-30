@@ -12,13 +12,20 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
 const listEvents = vi.fn(async () => ({ events: [], plates: {}, since: "", until: "", clipped: false, clamped: null, truncated: false }));
-const fleetSummary = vi.fn(async () => ({ rows: [], plates: {}, clamped: null, since: "2026-09-20", until: "2026-09-26" }));
-vi.mock("@/lib/actions/kepgeo-events", () => ({ listEvents: (...a: unknown[]) => listEvents(...(a as [])) }));
-vi.mock("@/lib/actions/kepgeo-reports", () => ({ fleetSummary: (...a: unknown[]) => fleetSummary(...(a as [])) }));
+const fleetDaily = vi.fn(async () => ({ rows: [], clamped: {}, plates: {}, drivers: {}, inFleet: [], since: "2026-09-20", until: "2026-09-26" }));
+const listSchedules = vi.fn();
+vi.mock("@/lib/actions/kepgeo-events", () => ({
+  listEvents: (...a: unknown[]) => listEvents(...(a as [])),
+  listSchedules: () => listSchedules(),
+  saveSchedules: vi.fn(),
+}));
+vi.mock("@/lib/actions/kepgeo", () => ({ unblockVehicle: vi.fn() }));
+vi.mock("@/lib/actions/kepgeo-reports", () => ({ fleetDaily: (...a: unknown[]) => fleetDaily(...(a as [])) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/kepgeo", useRouter: () => ({ refresh: () => {} }) }));
 
 const { EventsPanel } = await import("./events-panel");
 const { ReportsPanel } = await import("./reports-panel");
+const { LocksPanel } = await import("./locks-panel");
 const ru = messagesFor("ru");
 const wrap = (node: React.ReactNode) => render(<I18nProvider locale="ru" messages={ru}>{node}</I18nProvider>);
 
@@ -36,7 +43,13 @@ describe("R1: наблюдатель без сессии поддержки не
 
   it("отчёты: первая сводка не уходит сама", () => {
     wrap(<ReportsPanel locale="ru" timezone="Europe/Berlin" today="2026-09-26" canRead={false} />);
-    expect(fleetSummary).not.toHaveBeenCalled();
+    expect(fleetDaily).not.toHaveBeenCalled();
+    expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
+  });
+
+  it("блокировки: графики парка не читаются", () => {
+    wrap(<LocksPanel points={[]} timezone="Europe/Berlin" canRead={false} canEdit={false} canClear={false} readOnly={false} onShowVehicle={() => {}} />);
+    expect(listSchedules).not.toHaveBeenCalled();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
   });
 
@@ -64,7 +77,7 @@ describe("страницы передают экрану правильные п
     expect(page).toMatch(/canRefresh=\{canRead\}/);
     const screen = readFileSync(join(process.cwd(), "src/components/kepgeo/kepgeo-screen.tsx"), "utf8");
     // Каждая вкладка, которая ходит к провайдеру, получает то же правило.
-    for (const panel of ["EventsPanel", "ZonesPanel", "ReportsPanel", "HistoryPanel"]) {
+    for (const panel of ["EventsPanel", "ZonesPanel", "ReportsPanel", "HistoryPanel", "LocksPanel"]) {
       const at = screen.indexOf(`<${panel}`);
       expect(at, panel).toBeGreaterThan(0);
       expect(screen.slice(at, screen.indexOf("/>", at)), panel).toMatch(/canRead=\{canRefresh\}/);

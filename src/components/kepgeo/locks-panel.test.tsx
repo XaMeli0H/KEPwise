@@ -17,7 +17,8 @@ vi.mock("@/lib/actions/kepgeo-events", () => ({
   listSchedules: () => listSchedules(),
   saveSchedules: (...a: unknown[]) => saveSchedules(...a),
 }));
-vi.mock("@/lib/actions/kepgeo", () => ({ unblockVehicle: vi.fn() }));
+const unblockVehicle = vi.fn(async () => ({ outcome: "ok", relay: false, confirmedAt: null }));
+vi.mock("@/lib/actions/kepgeo", () => ({ unblockVehicle: (...a: unknown[]) => unblockVehicle(...(a as [])) }));
 
 const { LocksPanel } = await import("./locks-panel");
 const ru = messagesFor("ru");
@@ -117,5 +118,24 @@ describe("права", () => {
     show({ canRead: false });
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
     expect(listSchedules).not.toHaveBeenCalled();
+  });
+});
+
+describe("«Разблокировать» в строке — как в листе (стыки 30.09)", () => {
+  it("исход без фразы про ночной график у ручной блокировки; повтор раньше минуты — предупреждение", async () => {
+    const blocked = { ...points[0], telemetry: { ...points[0].telemetry, relay: true, blockedByScheduleAt: null } };
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <LocksPanel points={[blocked]} timezone="Europe/Berlin" canRead canEdit canClear readOnly={false} onShowVehicle={() => {}} />
+      </I18nProvider>,
+    );
+    await screen.findByText(ru.kgLocksNone);
+    fireEvent.click(screen.getByRole("button", { name: ru.kgUnblock }));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    expect(await screen.findByText(ru.kgUnblocked)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: ru.kgUnblock }));
+    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    expect(await screen.findByText(ru.kgRepeatSoon)).toBeInTheDocument();
+    expect(unblockVehicle).toHaveBeenCalledTimes(1);
   });
 });

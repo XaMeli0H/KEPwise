@@ -36,7 +36,7 @@ describe("accidentPlaceFromTracker", () => {
 
   it("точка трека по времени ДТП и улица по ней; момент из формы — в поясе фирмы", async () => {
     row = { external_id: "veh_7", plate: "B-KW 7", lat: 1, lon: 1, fixed_at: "2026-09-20T00:00:00Z" };
-    call.mockImplementation(async (method: string, path: string) =>
+    call.mockImplementation(async (method: string) =>
       method === "GET"
         ? { status: 200, body: { points: [{ lat: 52.51, lon: 13.4, fixTime: "2026-09-29T08:09:00Z" }, { lat: 52.6, lon: 13.5, fixTime: "2026-09-29T08:30:00Z" }] } }
         : { status: 200, body: { addresses: ["Friedrichstraße 10, 10117 Berlin"] } },

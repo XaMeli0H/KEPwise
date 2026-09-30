@@ -1,80 +1,19 @@
 "use server";
 
-// Отчёты KEPgeo (спек 2026-09-26, § 4 `GET /v1/summary`, этап 5): сводка по
-// парку за период — километры, скорости, моточасы, топливо по каждой машине.
-// Данные читаются у провайдера на каждый запрос, в базе их нет (§ 2.9);
-// таймаут 30 с — год по 50 машинам Traccar считает не мгновенно.
+// Отчёты KEPgeo: с 30.09 — «по дням» (владелец, вариант C): литры и км каждой
+// машины по дням из `GET /v1/summary/daily`. Данные читаются у провайдера на
+// каждый запрос, в базе их нет (§ 2.9). Прежняя сводка по периоду (`fleetSummary`)
+// удалена вместе с её экраном.
 //
 // Гард — `firmContext("view")`: это чтение, право «KEPgeo» (просмотр); окно
 // `read` провайдера — общее у фирмы, наблюдатель платформы без сессии
-// поддержки его не тратит (гард откажет). Период — датами формы в поясе
-// фирмы: границы считает `summaryRange`, не клиент.
+// поддержки его не тратит (гард откажет).
 
 import { ActionError } from "@/lib/actions/action-error";
 import { KepgeoApiError } from "@/lib/telematics/kepgeo";
 import { firmContext, isDepotScope, scopePositions, toActionError } from "@/lib/telematics/kepgeo-guard";
-import { parseSummary, summaryRange, type SummaryRow } from "@/lib/telematics/kepgeo-zones";
 import { DAILY_MAX_DAYS, parseDaily, periodDays, type DailyRow } from "@/lib/telematics/kepgeo-daily";
-import { createClient } from "@/lib/supabase/server";
-
-const SUMMARY_TIMEOUT_MS = 30_000;
-
-export interface FleetSummaryResult {
-  rows: SummaryRow[];
-  /** veh_N → ISO: начало периода сдвинуто к назначению трекера. */
-  clamped: Record<string, string>;
-  /** veh_N → госномер по точкам поля зрения (компания — все её организации, депо — свои). */
-  plates: Record<string, string>;
-  /**
-   * veh_N, сшитые с машиной парка. Остальные подписаны «нет в автопарке»: номер
-   * трекера не совпал ни с одной машиной этой организации (или точки нет
-   * вовсе) — это не «без госномера».
-   */
-  inFleet: string[];
-  since: string;
-  until: string;
-}
-
-/** Отказ провайдера → код; период длиннее его предела — словами отчёта, а не «ошибка провайдера». */
-function summaryError(e: unknown): ActionError {
-  if (e instanceof KepgeoApiError && e.status === 400 && e.reason === "bad-range") return new ActionError("kgRepRangeTooLong");
-  return toActionError(e);
-}
-
-export async function fleetSummary(input: { since: string; until: string }): Promise<FleetSummaryResult> {
-  const since = typeof input?.since === "string" ? input.since : "";
-  const until = typeof input?.until === "string" ? input.until : "";
-  const ctx = await firmContext("view", SUMMARY_TIMEOUT_MS);
-  // Гард без организации не возвращается; типу это надо сказать.
-  const org = ctx.session.organization;
-  if (!org) throw new ActionError("Unauthorized");
-  const range = summaryRange(since, until, org.timezone);
-  if (!range.ok) throw new ActionError(range.code);
-
-  const orgId = org.id;
-  const [positions, response] = await Promise.all([
-    // Госномера — из точек поля зрения: компания видит машины всех своих
-    // организаций (у сводки весь парк комнаты), депо — только свои.
-    scopePositions(orgId, ctx.connOrgId),
-    ctx.call("GET", `/v1/summary?since=${encodeURIComponent(range.sinceIso)}&until=${encodeURIComponent(range.untilIso)}`).catch((e: unknown) => {
-      throw summaryError(e);
-    }),
-  ]);
-  const plates: Record<string, string> = {};
-  const inFleet: string[] = [];
-  for (const p of positions) {
-    plates[p.external_id] = p.plate || p.external_id;
-    if (p.vehicle_id) inFleet.push(p.external_id);
-  }
-
-  const summary = parseSummary(response.body);
-  // Депо: подключение общее с компанией, сводка приходит по всему парку —
-  // показываем только машины своей локации, как на карте.
-  const rows = isDepotScope(orgId, ctx.connOrgId) ? summary.rows.filter((r) => r.vehicleId in plates) : summary.rows;
-  const clamped: Record<string, string> = {};
-  for (const r of rows) if (summary.clamped[r.vehicleId]) clamped[r.vehicleId] = summary.clamped[r.vehicleId];
-  return { rows, clamped, plates, inFleet, since, until };
-}
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // ── Отчёт «по дням» (владелец 30.09, вариант C) ─────────────────────────────
 
@@ -129,12 +68,25 @@ export async function fleetDaily(input: { since: string; until: string }): Promi
       vehicleOf.set(p.external_id, p.vehicle_id);
     }
   }
-  // Водители — той же функцией, что у карты, по каждой организации поля зрения.
-  const supabase = await createClient();
-  const orgIds = [...new Set(positions.map((p) => p.organization_id))];
-  const fleets = await Promise.all(orgIds.map((id) => supabase.rpc("kepgeo_fleet", { p_org: id })));
+  // Водители — сервисным ключом после гарда `firmContext` и только по машинам
+  // поля зрения: `kepgeo_fleet` под правами человека отвечает лишь по организации,
+  // где он состоит напрямую, и у компании машины депо были «без водителя»
+  // (стыки 30.09). Имя — как у карты: закреплённый сотрудник, у архивной нет.
+  const admin = createAdminClient();
+  const vehicleIds = [...new Set(vehicleOf.values())];
+  const { data: vehicles } = vehicleIds.length
+    ? await admin.from("vehicles").select("id, assigned_employee_id, is_archived").in("id", vehicleIds).limit(vehicleIds.length)
+    : { data: [] };
+  const employeeIds = [...new Set(((vehicles ?? []) as { assigned_employee_id: string | null }[]).map((v) => v.assigned_employee_id).filter((x): x is string => Boolean(x)))];
+  const { data: people } = employeeIds.length
+    ? await admin.from("employees").select("id, full_name").in("id", employeeIds).limit(employeeIds.length)
+    : { data: [] };
+  const nameOf = new Map(((people ?? []) as { id: string; full_name: string | null }[]).map((p) => [p.id, p.full_name ?? ""]));
   const driverByVehicle = new Map<string, string>();
-  for (const f of fleets) for (const v of (f.data ?? []) as { id: string; driver_name: string | null }[]) if (v.driver_name) driverByVehicle.set(v.id, v.driver_name);
+  for (const v of (vehicles ?? []) as { id: string; assigned_employee_id: string | null; is_archived: boolean }[]) {
+    const name = !v.is_archived && v.assigned_employee_id ? nameOf.get(v.assigned_employee_id) : "";
+    if (name) driverByVehicle.set(v.id, name);
+  }
   const drivers: Record<string, string> = {};
   for (const [ext, vid] of vehicleOf) {
     const d = driverByVehicle.get(vid);

@@ -248,7 +248,9 @@ describe("ключ ссылки клиенту в журнале", () => {
     const src = readFileSync(join(process.cwd(), "src/lib/actions/kepgeo.ts"), "utf8");
     expect(src).not.toMatch(/message:\s*`[^`]*\$\{share\.key\}/);
     expect(src).not.toMatch(/message:\s*key\b/);
-    expect(src).toMatch(/shareKeyTail\(share\.key\)/);
-    expect(src).toMatch(/shareKeyTail\(key\)/);
+    // С 30.09 ссылки клиенту из листа убраны (владелец) вместе с действиями:
+    // выпуск ссылки не должен оставаться вызываемым в обход интерфейса.
+    expect(src).not.toMatch(/createShare\(/);
+    expect(src).not.toMatch(/export async function createVehicleShare/);
   });
 });

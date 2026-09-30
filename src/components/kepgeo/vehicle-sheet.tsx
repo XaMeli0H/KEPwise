@@ -31,10 +31,9 @@ import { canFuelText, canRows, cardOdometer, isRepeatTooSoon, refusalKey, refusa
 import { weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
 import type { MapPoint } from "@/lib/telematics/map";
 import { AppIcon } from "@/components/ui/app-icon";
+import { lastCommandAt } from "@/lib/telematics/command-memory";
 import { NightPlanBlock } from "./night-plan";
 
-/** Когда по машине последний раз уходила команда — переживает сворачивание листа. */
-const lastCommandAt = new Map<string, number>();
 
 type Busy = "refresh" | "block" | "unblock" | null;
 // `info` — серое, без тревоги: молчащий на стоянке трекер и очередь команды (28.09).

@@ -23,7 +23,8 @@ import { unblockVehicle } from "@/lib/actions/kepgeo";
 import { listSchedules, saveSchedules } from "@/lib/actions/kepgeo-events";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { refusalKey, refusalTone, relayState, unblockVisible } from "@/lib/telematics/kepgeo-card";
+import { isRepeatTooSoon, refusalKey, refusalTone, relayState, unblockVisible } from "@/lib/telematics/kepgeo-card";
+import { lastCommandAt } from "@/lib/telematics/command-memory";
 import { daysLabel, validateSchedule, WEEK_DAYS, weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
 import { lockToWork, replacedCount, workToLock, type LockWindow } from "@/lib/telematics/kepgeo-locks";
 import type { MapPoint } from "@/lib/telematics/map";
@@ -62,7 +63,7 @@ export function LocksPanel({
   const [form, setForm] = useState<LockWindow | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [note, setNote] = useState<Note>(null);
-  const [rowNote, setRowNote] = useState<{ id: string; note: Note; confirm: boolean } | null>(null);
+  const [rowNote, setRowNote] = useState<{ id: string; note: Note; confirm: boolean; repeat?: boolean } | null>(null);
   const [busy, start] = useTransition();
   const selectable = canEdit || canClear;
 
@@ -144,14 +145,23 @@ export function LocksPanel({
       }
     });
 
-  const onUnblock = (id: string) =>
+  // Как в листе (стыки 30.09): повтор раньше минуты — ещё одно предупреждение, не
+  // вторая команда молча; исход — по причине блокировки (график или вручную).
+  const onUnblock = (p: MapPoint) => {
+    const id = p.externalId;
+    const clickedAt = Date.now();
+    if (!rowNote?.repeat && isRepeatTooSoon(lastCommandAt.get(id) ?? null, clickedAt)) {
+      setRowNote({ id, note: null, confirm: true, repeat: true });
+      return;
+    }
+    lastCommandAt.set(id, clickedAt);
     start(async () => {
       setRowNote({ id, note: { tone: "warn", text: t("kgWaitingRelay") }, confirm: false });
       try {
         const r = await unblockVehicle(id);
         const n: Note =
           r.outcome === "ok"
-            ? { tone: "ok", text: t("kgUnblockedNight") }
+            ? { tone: "ok", text: t(p.telemetry.blockedByScheduleAt ? "kgUnblockedNight" : "kgUnblocked") }
             : r.outcome === "queued"
               ? { tone: "info", text: t("kgQueued") }
               : r.outcome === "refused"
@@ -162,6 +172,7 @@ export function LocksPanel({
         setRowNote({ id, note: { tone: "err", text: tError(errorCode(e)) }, confirm: false });
       }
     });
+  };
 
   const tone = (n: Note) =>
     n?.tone === "ok"
@@ -357,9 +368,9 @@ export function LocksPanel({
               </div>
               {rn?.confirm && (
                 <div className="mt-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-                  <p>{t("kgUnblockConfirm")}</p>
+                  <p>{t(rn.repeat ? "kgRepeatSoon" : "kgUnblockConfirm")}</p>
                   <div className="mt-2 flex gap-2">
-                    <button type="button" className={`${btn} !border-accent/60 !bg-accent/20`} onClick={() => onUnblock(p.externalId)} disabled={busy}>
+                    <button type="button" className={`${btn} !border-accent/60 !bg-accent/20`} onClick={() => onUnblock(p)} disabled={busy}>
                       {t("kgConfirmSend")}
                     </button>
                     <button type="button" className={btn} onClick={() => setRowNote(null)}>

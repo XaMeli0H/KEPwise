@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { clearSchedule, getSchedule, saveSchedule } from "@/lib/actions/kepgeo-events";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { daysLabel, isOvernight, validateSchedule, WEEK_DAYS, weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
+import { daysLabel, validateSchedule, WEEK_DAYS, weekdayLabels, type NightSchedule } from "@/lib/telematics/kepgeo-events";
 import { AppIcon } from "@/components/ui/app-icon";
 
 type Note = { tone: "ok" | "warn" | "err"; text: string } | null;
@@ -119,14 +119,14 @@ export function NightPlanBlock({
         <span className="text-muted-foreground">{t("kgPlanTitle")}: </span>
         {s ? (
           <span className="tabular-nums">
-            {daysLabel(s.workDays, labels)} · {s.workFrom}–{s.workUntil}
+            {/* Окном блокировки, как во вкладке «Блокировки» (стыки 30.09): «Блок 20:00–06:00». */}
+            {tf("kgLocksRow", { from: s.workUntil, to: s.workFrom, days: daysLabel(s.workDays, labels) })}
             {s.tz && <span className="ml-1 font-mono text-[10.5px] text-muted-foreground">{s.tz}</span>}
           </span>
         ) : (
           <span>{t("kgPlanNone")}</span>
         )}
       </p>
-      {s && isOvernight(s) && <p className="text-xs text-muted-foreground">{t("kgPlanOvernight")}</p>}
       {s && !s.enabled && <p className="text-xs text-warning">{t("kgPlanDisabled")}</p>}
       {!plan.running && <p className="text-xs text-warning">{t("kgPlanSchedulerDown")}</p>}
       {s && !editing && <p className="text-xs text-muted-foreground">{t("kgPlanMeaning")}</p>}
@@ -173,26 +173,29 @@ export function NightPlanBlock({
             onSave();
           }}
         >
-          <div className="grid grid-cols-2 gap-2">
+          {/* Поля — окном блокировки, как во вкладке «Блокировки»: «с» — конец работы
+              у провайдера, «до» — начало. Раньше здесь были «начало/конец работы», а во
+              вкладке — окно: одно и то же вводилось противоположными временами (стыки 30.09). */}
+          <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
             <label className="text-xs text-muted-foreground">
-              {t("kgPlanFrom")}
+              {t("kgLocksFrom")}
               <input
                 type="time"
-                name="workFrom"
+                name="lockFrom"
                 required
-                value={form.workFrom}
-                onChange={(e) => setForm((f) => ({ ...f, workFrom: e.target.value }))}
+                value={form.workUntil}
+                onChange={(e) => setForm((f) => ({ ...f, workUntil: e.target.value }))}
                 className="mt-1 block w-full rounded-lg border border-foreground/15 bg-card px-2 py-1.5 text-sm text-foreground"
               />
             </label>
             <label className="text-xs text-muted-foreground">
-              {t("kgPlanUntil")}
+              {t("kgLocksUntil")}
               <input
                 type="time"
-                name="workUntil"
+                name="lockUntil"
                 required
-                value={form.workUntil}
-                onChange={(e) => setForm((f) => ({ ...f, workUntil: e.target.value }))}
+                value={form.workFrom}
+                onChange={(e) => setForm((f) => ({ ...f, workFrom: e.target.value }))}
                 className="mt-1 block w-full rounded-lg border border-foreground/15 bg-card px-2 py-1.5 text-sm text-foreground"
               />
             </label>
@@ -215,8 +218,12 @@ export function NightPlanBlock({
               );
             })}
           </div>
-          {isOvernight(form) && <p className="text-xs text-muted-foreground">{t("kgPlanOvernight")}</p>}
-          <p className="text-xs text-muted-foreground">{t("kgPlanMeaning")}</p>
+          <p className="text-[11px] text-muted-foreground">{t("kgLocksDaysHint")}</p>
+          {validateSchedule(form).ok && (
+            <p className="rounded-lg bg-foreground/[0.05] px-3 py-2 text-xs text-foreground">
+              {tf("kgLocksSummary", { days: daysLabel(form.workDays, labels), from: form.workFrom, to: form.workUntil })}
+            </p>
+          )}
           <div className="flex gap-2">
             <button type="submit" className={`${btn} !border-accent/60 !bg-accent/20`} disabled={busy}>
               {t("save")}

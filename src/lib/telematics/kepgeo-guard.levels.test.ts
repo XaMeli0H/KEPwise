@@ -112,15 +112,10 @@ describe("каждое действие — на своём уровне", () =>
 
   it.each([
     ["kepgeo.ts", "unblockVehicle", "undo"],
-    ["kepgeo.ts", "listVehicleShares", "undo"],
-    ["kepgeo.ts", "revokeVehicleShare", "undo"],
     ["kepgeo-events.ts", "clearSchedule", "undo"],
     ["kepgeo.ts", "blockVehicle", "edit"],
     ["kepgeo.ts", "refreshVehicle", "edit"],
-    ["kepgeo.ts", "createVehicleShare", "edit"],
     ["kepgeo-events.ts", "saveSchedule", "edit"],
-    ["kepgeo.ts", "vehicleAddress", "view"],
-    ["kepgeo.ts", "vehicleEta", "view"],
   ])("%s %s → %s", (file, fn, level) => {
     expect(levelOf(file, fn)).toBe(level);
   });

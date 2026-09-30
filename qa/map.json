@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-30T09:08:17.480Z",
+  "generatedAt": "2026-09-30T19:35:10.917Z",
   "routes": [
     {
       "route": "/cards",
@@ -1011,6 +1011,16 @@
       "helper": false
     },
     {
+      "name": "accidentPlaceFromTracker",
+      "file": "accident-tracker.ts",
+      "tables": [
+        "vehicle_positions"
+      ],
+      "ops": [],
+      "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
       "name": "addAccidentPhoto",
       "file": "accidents.ts",
       "tables": [
@@ -1603,7 +1613,9 @@
     {
       "name": "clearSchedule",
       "file": "kepgeo-events.ts",
-      "tables": [],
+      "tables": [
+        "vehicle_positions"
+      ],
       "ops": [],
       "guard": "делегирует:scheduleContext",
       "helper": false
@@ -1854,14 +1866,6 @@
         "insert"
       ],
       "guard": "requireFleetAccess",
-      "helper": false
-    },
-    {
-      "name": "createVehicleShare",
-      "file": "kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "vehicleContext",
       "helper": false
     },
     {
@@ -2469,9 +2473,12 @@
       "helper": false
     },
     {
-      "name": "fleetSummary",
+      "name": "fleetDaily",
       "file": "kepgeo-reports.ts",
-      "tables": [],
+      "tables": [
+        "vehicles",
+        "employees"
+      ],
       "ops": [],
       "guard": "firmContext",
       "helper": false
@@ -2726,11 +2733,11 @@
       "helper": false
     },
     {
-      "name": "listVehicleShares",
-      "file": "kepgeo.ts",
+      "name": "listSchedules",
+      "file": "kepgeo-events.ts",
       "tables": [],
       "ops": [],
-      "guard": "vehicleContext",
+      "guard": "firmContext",
       "helper": false
     },
     {
@@ -3401,14 +3408,6 @@
       "helper": false
     },
     {
-      "name": "revokeVehicleShare",
-      "file": "kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "vehicleContext",
-      "helper": false
-    },
-    {
       "name": "rollbackImport",
       "file": "import-archive.ts",
       "tables": [
@@ -3601,6 +3600,18 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:scheduleContext",
+      "helper": false
+    },
+    {
+      "name": "saveSchedules",
+      "file": "kepgeo-events.ts",
+      "tables": [
+        "kepgeo_command_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "firmContext",
       "helper": false
     },
     {
@@ -4897,22 +4908,6 @@
       ],
       "ops": [],
       "guard": "getSessionContext",
-      "helper": false
-    },
-    {
-      "name": "vehicleAddress",
-      "file": "kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "vehicleContext",
-      "helper": false
-    },
-    {
-      "name": "vehicleEta",
-      "file": "kepgeo.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "vehicleContext",
       "helper": false
     },
     {
@@ -6710,6 +6705,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/incidents/tracker-access-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/incidents/tracker-place.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inspection/calc.ts",
       "tested": true
     },
@@ -7446,6 +7449,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/command-memory.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/telematics/driver.ts",
       "tested": false
     },
@@ -7466,6 +7473,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-daily.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo-events.ts",
       "tested": true
     },
@@ -7483,6 +7494,10 @@
     },
     {
       "file": "src/lib/telematics/kepgeo-key.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/telematics/kepgeo-locks.ts",
       "tested": true
     },
     {
@@ -7747,6 +7762,7 @@
       "src/lib/incidents/fine-labels.ts",
       "src/lib/incidents/form-input.ts",
       "src/lib/incidents/lookup-server.ts",
+      "src/lib/incidents/tracker-access-server.ts",
       "src/lib/inspection/date-rules.ts",
       "src/lib/inspection/extinguisher-query.ts",
       "src/lib/inspection/fx-reminders-server.ts",
@@ -7837,6 +7853,7 @@
       "src/lib/storage/client.ts",
       "src/lib/storage/direct-upload.ts",
       "src/lib/team/load-team.ts",
+      "src/lib/telematics/command-memory.ts",
       "src/lib/telematics/driver.ts",
       "src/lib/telematics/geotab.ts",
       "src/lib/telematics/kepgeo-guard.ts",
