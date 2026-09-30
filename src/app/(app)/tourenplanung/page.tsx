@@ -11,7 +11,7 @@ import { homePath } from "@/lib/auth/home";
 import { createClient } from "@/lib/supabase/server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { buildBoard, internsWithoutDay } from "@/lib/tourenplanung/board";
+import { buildBoard, internsWithoutDay, pairSuggestions } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { addDays, defaultWeek, isoWeekNumber, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
@@ -64,6 +64,10 @@ export default async function TourenplanungPage({
   const totalHoles = board.counters.reduce((n, c) => n + c.holes, 0);
   const internsWithout = Math.max(...board.counters.map((c) => c.interns_without), 0);
   const internsDay = internsWithoutDay(board.counters, today);
+  // На «Турах» у редактора те же стажёры стоят карточкой «Стажёр без пары» с
+  // подсказкой — второй счётчик с другим числом (максимум по дням против числа
+  // стажёров) только путал бы. Там, где карточки нет, счётчик остаётся ссылкой.
+  const pairCardShown = view === "tours" && canEdit && pairSuggestions(board, today).length > 0;
   const flexOpen = Math.max(...board.counters.map((c) => c.flex_open), 0);
   const isCurrentWeek = days.includes(today);
 
@@ -122,7 +126,7 @@ export default async function TourenplanungPage({
             </Link>
           ))}
           {/* Ведёт в «День», где стажёры без водителя стоят в «Не закрыто» с кнопкой — как счётчики дней. */}
-          {internsWithout > 0 && internsDay && (
+          {internsWithout > 0 && internsDay && !pairCardShown && (
             <Link
               replace
               href={href({ view: "day", date: internsDay })}

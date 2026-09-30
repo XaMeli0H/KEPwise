@@ -449,3 +449,104 @@ export function candidatesFor(board: Board, dates: string[], excludeTourId: stri
     (c.intern ? 100 : 0) + (c.is_flex ? 0 : 10) + (c.days.every((d) => d.free) ? 0 : 5) + (c.days.some((d) => d.absent) ? 20 : 0);
   return out.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name));
 }
+
+/** Водитель, с которым стажёру предлагают ехать в дни без пары. */
+export interface PairSuggestion {
+  driver_id: string;
+  driver_name: string;
+  /** Тур(ы) водителя в первый из предложенных дней, «6405» или «6405+6406». */
+  tour_number: string;
+  /** Нужные дни, в которые он на туре и без своего стажёра. */
+  days: string[];
+  /** `rode_before` — стажёр уже ездил с ним на этой неделе; `free` — просто свободен от стажёра. */
+  reason: "rode_before" | "free";
+  /** Покрывает все дни без пары. */
+  full: boolean;
+}
+
+export interface InternPairing {
+  intern_id: string;
+  intern_name: string;
+  /** Дни от сегодня, когда стажёр работает, а водителя у него нет. */
+  days: string[];
+  /** С кем ездил раньше на этой неделе (до первого дня без пары) — для подписи «пн–вт ездил с …». */
+  rode_before: { driver_id: string; driver_name: string; tour_number: string | null; days: string[] } | null;
+  suggestions: PairSuggestion[];
+}
+
+/**
+ * Подсказка «с кем дальше ехать стажёру» (вариант C, владелец 30.09).
+ *
+ * Берём дни от сегодня, где стажёр работает, но водителя нет (`intern_none`);
+ * прошлые дни не предлагаем — их уже не поправить. Кандидат — человек, который в
+ * этот день на туре и не везёт своего стажёра (стажёр в день едет с одним, и
+ * водителю второго не подсаживаем). Порядок: полное покрытие раньше частичного;
+ * внутри — тот, с кем стажёр уже ездил на этой неделе; дальше больше дней, номер
+ * тура, имя. FLEX с датой практики стажёром не считается (как в листе тура).
+ */
+export function pairSuggestions(board: Board, today: string): InternPairing[] {
+  const byId = new Map(board.people.map((p) => [p.employee.id, p]));
+  // Кто в какой день уже везёт стажёра: date → driver ids.
+  const carrying = new Map<string, Map<string, string>>(); // date → driver → intern
+  for (const p of board.people) {
+    for (const c of p.cells) {
+      if (c.kind !== "intern_ok" || !c.with) continue;
+      const m = carrying.get(c.date) ?? new Map<string, string>();
+      m.set(c.with.employee_id, p.employee.id);
+      carrying.set(c.date, m);
+    }
+  }
+  const tourNumbers = (driverId: string, date: string) =>
+    byId.get(driverId)?.cells.find((c) => c.date === date)?.tours.map((t) => t.tour_number).join("+") ?? "";
+  const cmpTour = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+  const out: InternPairing[] = [];
+  for (const row of board.people) {
+    if (row.employee.is_flex) continue;
+    const days = row.cells.filter((c) => c.kind === "intern_none" && c.date >= today).map((c) => c.date);
+    if (!days.length) continue;
+    const internId = row.employee.id;
+
+    // С кем ездил раньше: последний день с парой до первого дня без пары.
+    const earlierOk = row.cells.filter((c) => c.date < days[0] && c.kind === "intern_ok" && c.with);
+    const last = earlierOk[earlierOk.length - 1];
+    const rodeBefore = last?.with
+      ? {
+          driver_id: last.with.employee_id,
+          driver_name: last.with.name,
+          tour_number: tourNumbers(last.with.employee_id, last.date) || null,
+          days: earlierOk.filter((c) => c.with!.employee_id === last.with!.employee_id).map((c) => c.date),
+        }
+      : null;
+
+    const suggestions: PairSuggestion[] = [];
+    for (const d of board.people) {
+      if (d.employee.id === internId || d.group === "intern") continue;
+      const ok = days.filter((date) => {
+        const cell = d.cells.find((c) => c.date === date);
+        if (!cell || cell.kind !== "tour") return false;
+        const other = carrying.get(date)?.get(d.employee.id);
+        return !other || other === internId;
+      });
+      if (!ok.length) continue;
+      suggestions.push({
+        driver_id: d.employee.id,
+        driver_name: d.employee.full_name,
+        tour_number: tourNumbers(d.employee.id, ok[0]),
+        days: ok,
+        reason: rodeBefore?.driver_id === d.employee.id ? "rode_before" : "free",
+        full: ok.length === days.length,
+      });
+    }
+    suggestions.sort(
+      (a, b) =>
+        Number(b.full) - Number(a.full) ||
+        Number(b.reason === "rode_before") - Number(a.reason === "rode_before") ||
+        b.days.length - a.days.length ||
+        cmpTour(a.tour_number, b.tour_number) ||
+        a.driver_name.localeCompare(b.driver_name),
+    );
+    out.push({ intern_id: internId, intern_name: row.employee.full_name, days, rode_before: rodeBefore, suggestions });
+  }
+  return out;
+}

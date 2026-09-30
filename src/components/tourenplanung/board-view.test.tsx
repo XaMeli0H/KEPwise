@@ -13,13 +13,15 @@ import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { buildBoard, type BoardEmployee, type BoardInput } from "@/lib/tourenplanung/board";
 import { weekDays } from "@/lib/tourenplanung/week";
+import { daysLabel } from "@/lib/tourenplanung/format";
 import type { TourPlanEntry } from "@/types/database";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const setPlanEntries = vi.fn(async () => undefined);
+const removePlanEntries = vi.fn(async () => undefined);
 vi.mock("@/lib/actions/tourenplanung", () => ({
   setPlanEntries: (...a: unknown[]) => setPlanEntries(...(a as [])),
-  removePlanEntries: vi.fn(async () => undefined),
+  removePlanEntries: (...a: unknown[]) => removePlanEntries(...(a as [])),
   clearPlanEntries: vi.fn(async () => undefined),
 }));
 
@@ -150,5 +152,58 @@ describe("стажёр на доске", () => {
     fireEvent.click(within(row).getAllByRole("button")[0]);
     expect(screen.getByText(ru.tpInternDriversHeader)).toBeInTheDocument();
     expect(screen.getByText("Anna Albers", { selector: "span" })).toBeInTheDocument();
+  });
+});
+
+describe("карточка «Стажёр без пары» над «Турами» (вариант C)", () => {
+  const rideMon: TourPlanEntry = {
+    id: "e1", organization_id: "org", tour_id: null, employee_id: "i", with_employee_id: "a", kind: "intern",
+    plan_date: MON, created_by: null, created_at: "2026-09-13T10:00:00Z", removed_by: null, removed_at: null,
+  };
+  const title = interpolate(ru.tpPairTitle, { n: 1 });
+
+  it("редактор видит стажёра без пары; одно нажатие ставит его к подсказанному водителю, «Отменить» снимает те же дни", async () => {
+    show();
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText("Ivan Iliev", { selector: "p" })).toBeInTheDocument();
+    const days = daysLabel(DAYS, "ru");
+    const go = screen.getByRole("button", { name: new RegExp(interpolate(ru.tpPairWith, { name: "Albers 101", days })) });
+    fireEvent.click(go);
+    await waitFor(() => expect(setPlanEntries).toHaveBeenCalledTimes(1));
+    expect(setPlanEntries).toHaveBeenCalledWith({ kind: "intern", tourId: null, employeeId: "i", withEmployeeId: "a", dates: DAYS });
+    const done = await screen.findByText(interpolate(ru.tpPairDone, { intern: "Iliev", driver: "Albers", days }));
+    expect(done.closest("[role=status]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(removePlanEntries).toHaveBeenCalledTimes(1));
+    expect(removePlanEntries).toHaveBeenCalledWith({ kind: "intern", tourId: null, employeeId: "i", dates: DAYS });
+  });
+
+  it("прежний водитель — «Дальше с …» и подпись «ездил с …»; «другой…» открывает панель стажёра", () => {
+    show({ input: { today: "2026-09-15", entries: [rideMon] } });
+    const days = daysLabel(DAYS.slice(1), "ru");
+    expect(screen.getByText(new RegExp(interpolate(ru.tpPairRodeWith, { days: daysLabel([MON], "ru"), name: "Albers \\(101\\)" })))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: new RegExp(interpolate(ru.tpPairGo, { name: "Albers 101", days })) })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: ru.tpPairOther }));
+    expect(screen.getByText(ru.tpInternDriversHeader)).toBeInTheDocument();
+  });
+
+  it("зритель без права «изменять» карточки не видит", () => {
+    show({ canEdit: false });
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(ru.tpPairAllOk, { exact: false })).toBeNull();
+  });
+
+  it("все стажёры с парой — зелёная строка вместо карточки", () => {
+    const all = DAYS.map((d, n) => ({ ...rideMon, id: `e${n}`, plan_date: d }));
+    show({ input: { entries: all } });
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.getByText(ru.tpPairAllOk, { exact: false })).toBeInTheDocument();
+  });
+
+  it("клетка тура показывает стажёра второй строкой; в клетке в один день — только фамилия", () => {
+    show({ input: { entries: [rideMon] } });
+    const row = screen.getByText("101").closest("div.grid") as HTMLElement;
+    const first = within(row).getAllByRole("button")[0];
+    expect(within(first).getByText("+ Iliev")).toHaveClass("truncate");
   });
 });

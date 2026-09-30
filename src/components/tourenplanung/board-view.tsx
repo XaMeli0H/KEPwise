@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { candidatesFor, type Absence, type Board, type PersonCell, type TourCell, type TourRow } from "@/lib/tourenplanung/board";
 import { personSegments, tourSegments } from "@/lib/tourenplanung/segments";
 import { dayNum, dayShort, daysLabel } from "@/lib/tourenplanung/format";
+import { PairCard, PairNoticeBar, type PairNotice } from "./pair-card";
 import type { TourPlanEntry, TourPlanKind } from "@/types/database";
 
 export type BoardViewKind = "tours" | "people" | "day" | "sheet";
@@ -49,9 +50,25 @@ export function BoardView({
   week: string;
 }) {
   const [target, setTarget] = useState<Target | null>(null);
+  // Плашка «✓ … едет с …» живёт здесь, а не в карточке: после router.refresh
+  // карточка может исчезнуть (все с парой), а «Отменить» должно остаться.
+  const [notice, setNotice] = useState<PairNotice | null>(null);
   const hrefDay = (d: string) => `/tourenplanung?week=${week}&view=day&date=${d}`;
   return (
     <>
+      {view === "tours" && canEdit && (
+        <div className="mb-2 space-y-2">
+          {notice && <PairNoticeBar notice={notice} onClose={() => setNotice(null)} />}
+          <PairCard
+            board={board}
+            today={today}
+            locale={locale}
+            week={week}
+            onOpenIntern={(employeeId, d) => setTarget({ type: "intern", employeeId, date: d })}
+            onNotice={setNotice}
+          />
+        </div>
+      )}
       {view === "tours" && <ToursView board={board} today={today} locale={locale} onPick={setTarget} />}
       {view === "people" && <PeopleView board={board} today={today} locale={locale} onPick={setTarget} />}
       {view === "day" && <DayView board={board} earlier={earlier} date={date} locale={locale} hrefDay={hrefDay} onPick={setTarget} />}
@@ -161,13 +178,16 @@ function TourStrip({
             type="button"
             onClick={() => onPick({ type: "tour", tourId: c.tour_id, date: c.date })}
             style={{ gridColumn: `span ${s.span}` }}
-            className={`relative min-h-8 truncate rounded-md px-1 text-[10.5px] leading-8 ${cellClass(kind)} ${kind === "planned_absent" ? "line-through" : ""}`}
+            className={`relative min-h-8 min-w-0 rounded-md px-1 text-[10.5px] ${c.interns.length ? "leading-4" : "leading-8"} ${cellClass(kind)} ${kind === "planned_absent" ? "line-through" : ""}`}
             title={internText ? `${c.date} · ${internText}` : c.date}
           >
-            {label}
+            <span className="block truncate">{label}</span>
+            {/* Стажёр второй строкой (вариант C): в клетке в один день — только фамилия. */}
             {c.interns.length > 0 && (
               <>
-                <span aria-hidden="true" title={internText} className="absolute right-0.5 top-0.5 rounded bg-warning px-1 text-[8px] font-bold leading-3 text-black">S</span>
+                <span aria-hidden="true" className="block truncate font-medium text-warning">
+                  + {c.interns.map((i) => short(i.name)).join(", ")}{s.span > 1 ? ` (${t("tpIntern")})` : ""}
+                </span>
                 <span className="sr-only">{internText}</span>
               </>
             )}

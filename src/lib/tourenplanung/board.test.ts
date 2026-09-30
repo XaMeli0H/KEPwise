@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoard, candidatesFor, internsWithoutDay, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
+import { buildBoard, candidatesFor, internsWithoutDay, pairSuggestions, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
 import { tourSegments, personSegments } from "./segments";
 import { buildSheet, stammLabel } from "./sheet";
 import { addDays, defaultWeek, isoWeekNumber, mondayOf, resolveDay, resolveWeek, weekDays, weekday } from "./week";
@@ -420,5 +420,92 @@ describe("счётчик «Стажёры без водителя» ведёт �
     const page = readFileSync("src/app/(app)/tourenplanung/page.tsx", "utf8");
     const block = page.slice(page.indexOf("internsWithout > 0"), page.indexOf("tpInternsWithoutCount"));
     expect(block).toMatch(/<Link[\s\S]*href=\{href\(\{ view: "day", date: internsDay \}\)\}/);
+  });
+});
+
+describe("pairSuggestions — с кем дальше ехать стажёру (вариант C, 30.09)", () => {
+  // Неделя пн 14 – сб 19.09, сегодня ср 16.09. Rusu — стажёр, пн–вт ездил с Ionescu (6405).
+  const TODAY = "2026-09-16";
+  const rusu = emp("rusu", { full_name: "Andrei Rusu", employed_since: null, internship_started_on: "2026-09-01" });
+  const pop = emp("pop", { full_name: "Dan Popescu", employed_since: null, internship_started_on: "2026-09-01" });
+  const drivers = [
+    emp("ion", { full_name: "Ion Ionescu" }),
+    emp("popa", { full_name: "Mihai Popa" }),
+    emp("wis", { full_name: "Jan Wiśniewski" }),
+  ];
+  const tours = [tour("t5", "6405", "ion"), tour("t1", "6401", "popa"), tour("t6", "6406", "wis")];
+  const rode = (d: string, withId = "ion", who = "rusu") => entry({ plan_date: d, employee_id: who, kind: "intern", with_employee_id: withId });
+  const base = (over: Partial<BoardInput> = {}) =>
+    input({ today: TODAY, tours, employees: [...drivers, rusu], entries: [rode("2026-09-14"), rode("2026-09-15")], ...over });
+
+  it("прежний водитель первым, дальше полные по номеру тура; прошлые дни не предлагаются", () => {
+    const [p] = pairSuggestions(buildBoard(base()), TODAY);
+    expect(p.intern_id).toBe("rusu");
+    expect(p.days).toEqual(["2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"]);
+    expect(p.rode_before).toEqual({ driver_id: "ion", driver_name: "Ion Ionescu", tour_number: "6405", days: ["2026-09-14", "2026-09-15"] });
+    expect(p.suggestions.map((s) => [s.driver_id, s.reason, s.full])).toEqual([
+      ["ion", "rode_before", true],
+      ["popa", "free", true],
+      ["wis", "free", true],
+    ]);
+    expect(p.suggestions[0].tour_number).toBe("6405");
+  });
+
+  it("день в прошлом без пары не попадает в подсказку", () => {
+    // Пн без записи — прошлое; остаются только дни от сегодня.
+    const [p] = pairSuggestions(buildBoard(base({ entries: [] })), TODAY);
+    expect(p.days[0]).toBe(TODAY);
+    expect(p.rode_before).toBeNull();
+    expect(p.suggestions.every((s) => s.reason === "free")).toBe(true);
+  });
+
+  it("водитель отсутствует один день — частичное покрытие, в конце списка, даже если ездил раньше", () => {
+    const b = buildBoard(base({ absences: [{ employee_id: "ion", starts_on: "2026-09-18", ends_on: "2026-09-18", reason: "sick" }] }));
+    const [p] = pairSuggestions(b, TODAY);
+    const last = p.suggestions[p.suggestions.length - 1];
+    expect(last).toMatchObject({ driver_id: "ion", reason: "rode_before", full: false, days: ["2026-09-16", "2026-09-17", "2026-09-19"] });
+    expect(p.suggestions[0].driver_id).toBe("popa");
+  });
+
+  it("водитель везёт другого стажёра один из дней — предлагается только на свободные дни", () => {
+    const b = buildBoard(base({
+      employees: [...drivers, rusu, pop],
+      entries: [rode("2026-09-14"), rode("2026-09-15"), rode("2026-09-17", "popa", "pop")],
+    }));
+    const p = pairSuggestions(b, TODAY).find((x) => x.intern_id === "rusu")!;
+    expect(p.suggestions.find((s) => s.driver_id === "popa")).toMatchObject({ full: false, days: ["2026-09-16", "2026-09-18", "2026-09-19"] });
+    expect(p.suggestions.map((s) => s.driver_id)).toEqual(["ion", "wis", "popa"]);
+  });
+
+  it("водитель со стажёром на все нужные дни исключён", () => {
+    const b = buildBoard(base({
+      employees: [...drivers, rusu, pop],
+      entries: [rode("2026-09-14"), rode("2026-09-15"), ...["2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"].map((d) => rode(d, "wis", "pop"))],
+    }));
+    const p = pairSuggestions(b, TODAY).find((x) => x.intern_id === "rusu")!;
+    expect(p.suggestions.map((s) => s.driver_id)).toEqual(["ion", "popa"]);
+    // У Popescu пара есть всю неделю — его в подсказке нет.
+    expect(pairSuggestions(b, TODAY).some((x) => x.intern_id === "pop")).toBe(false);
+  });
+
+  it("никто не на туре — стажёр в списке, подсказок нет", () => {
+    const b = buildBoard(base({ entries: [], absences: drivers.map((d) => ({ employee_id: d.id, starts_on: "2026-09-14", ends_on: "2026-09-19", reason: "vacation" as const })) }));
+    const [p] = pairSuggestions(b, TODAY);
+    expect(p.suggestions).toEqual([]);
+  });
+
+  it("стажёр в отпуске в дни без пары и FLEX с практикой — не в списке; неделя без стажёров — пусто", () => {
+    const absent = buildBoard(base({ entries: [], absences: [{ employee_id: "rusu", starts_on: TODAY, ends_on: "2026-09-19", reason: "vacation" }] }));
+    expect(pairSuggestions(absent, TODAY)).toEqual([]);
+    const flex = buildBoard(base({ employees: [...drivers, { ...rusu, is_flex: true }], entries: [] }));
+    expect(pairSuggestions(flex, TODAY)).toEqual([]);
+    expect(pairSuggestions(buildBoard(base({ employees: drivers, entries: [] })), TODAY)).toEqual([]);
+  });
+
+  it("порядок детерминирован: равные — по номеру тура численно, потом по имени", () => {
+    const more = [...drivers, emp("z", { full_name: "Aaron Z" })];
+    const b = buildBoard(base({ employees: [...more, rusu], tours: [...tours, tour("t10", "640", "z")], entries: [] }));
+    const [p] = pairSuggestions(b, TODAY);
+    expect(p.suggestions.map((s) => s.tour_number)).toEqual(["640", "6401", "6405", "6406"]);
   });
 });
