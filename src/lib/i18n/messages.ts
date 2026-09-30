@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew7: "Tourenplanung: „＋ Praktikant“ direkt im Tour-Blatt, und oben „Praktikant ohne Fahrer“ mit Vorschlag per Tipp – rückgängig machbar.",
     tpPairUndo: "Rückgängig",
     tpPairDone: "✓ {intern} fährt mit {driver} · {days}",
     tpPairAllLink: "alle Praktikanten ›",
@@ -4744,6 +4745,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    whatsNew7: "Tourenplanung: кнопка «＋ Стажёр» прямо в листе тура, а сверху «Стажёр без пары» с подсказкой водителя в одно нажатие — и «Отменить».",
     tpPairUndo: "Отменить",
     tpPairDone: "✓ {intern} едет с {driver} · {days}",
     tpPairAllLink: "все стажёры ›",
@@ -9482,6 +9484,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    whatsNew7: "Tourenplanung: butonul „＋ Practicant” direct în fișa turei, iar sus „Practicant fără șofer” cu sugestie dintr-o atingere – și „Anulează”.",
     tpPairUndo: "Anulează",
     tpPairDone: "✓ {intern} merge cu {driver} · {days}",
     tpPairAllLink: "toți practicanții ›",
@@ -14220,6 +14223,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    whatsNew7: "Tourenplanung: a “＋ Intern” button right in the tour sheet, and “Intern without a driver” on top with a one-tap suggestion – and “Undo”.",
     tpPairUndo: "Undo",
     tpPairDone: "✓ {intern} rides with {driver} · {days}",
     tpPairAllLink: "all interns ›",
@@ -18958,6 +18962,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    whatsNew7: "Tourenplanung: tur sayfasında doğrudan „＋ Stajyer“ düğmesi, üstte tek dokunuşla öneri sunan „Sürücüsüz stajyer“ – ve „Geri al“.",
     tpPairUndo: "Geri al",
     tpPairDone: "✓ {intern}, {driver} ile · {days}",
     tpPairAllLink: "tüm stajyerler ›",
@@ -23696,6 +23701,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    whatsNew7: "Tourenplanung: przycisk „＋ Praktykant” w karcie trasy, a u góry „Praktykant bez kierowcy” z podpowiedzią jednym dotknięciem – i „Cofnij”.",
     tpPairUndo: "Cofnij",
     tpPairDone: "✓ {intern} jedzie z {driver} · {days}",
     tpPairAllLink: "wszyscy praktykanci ›",

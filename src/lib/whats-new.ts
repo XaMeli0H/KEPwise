@@ -28,7 +28,7 @@ export const WHATS_NEW_VERSION = "0.49.0";
  * Новый пункт получает следующий свободный номер, а место в рассказе — здесь.
  * Восемь — потолок сторожа.
  */
-export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3", "whatsNew4", "whatsNew5", "whatsNew6"] as const;
+export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3", "whatsNew4", "whatsNew5", "whatsNew6", "whatsNew7"] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */
 export function shouldShowWhatsNew(seen: string | null | undefined): boolean {
