@@ -311,6 +311,7 @@ export default async function BriefingCardPage({
             markRest: t(locale, "briefingCloseMarkRest"),
             reasonPlaceholder: t(locale, "briefingReasonPlaceholder"),
             submit: t(locale, "briefingCardClose"),
+            immutableHint: t(locale, "briefingClosedImmutable"),
             cancel: t(locale, "cancel"),
             heldTitle: t(locale, "briefingHeldTitle"),
             heldHint: t(locale, "briefingHeldHint"),

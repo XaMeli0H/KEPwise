@@ -13,7 +13,7 @@ import { isFederalState } from "@/lib/scheduling/holidays";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { assertCanWrite, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, assertNotDemo, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { stayPathAfterSwitch } from "@/lib/auth/place-switch";
 import { entryOrgInCompany } from "@/lib/auth/active-org";
@@ -500,6 +500,7 @@ export async function switchDepot(orgId: string, stayOn?: string) {
 async function requireCompanyAdmin() {
   const session = await getSessionContext();
   if (!session?.organization || !session.company || !isAdmin(session)) throw new ActionError("Forbidden");
+  assertNotDemo(session);
   assertCanWrite(session);
   return session;
 }
@@ -513,6 +514,8 @@ async function requireCompanyAdmin() {
 async function requireDepotsEdit() {
   const session = await getSessionContext();
   if (!session?.organization || !session.company) throw new ActionError("Forbidden");
+  // Демо (212): локация, заведённая посетителем, не is_demo — ночной сброс её не видел бы.
+  assertNotDemo(session);
   if (!canEditModule(session, "depots")) {
     assertCanWrite(session);
     throw new ActionError("Forbidden");

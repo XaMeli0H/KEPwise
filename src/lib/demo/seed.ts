@@ -48,12 +48,20 @@ export interface SeedDemoSummary {
   openTourDays: number;
 }
 
-/** Права посетителя: всё на запись, кроме «Команды» (приглашения, роли) и живой карты KEPgeo. */
+/**
+ * Разделы, закрытые посетителю демо: «Команда» (приглашения, роли), живая карта
+ * KEPgeo и настройки самой компании. Локацию, созданную посетителем, ночной сброс
+ * не видел бы (она не is_demo), и старое демо с данными прошлых гостей переживало
+ * бы сброс (QA 30.09); имя фирмы, телематика с чужими ключами и счёт — туда же.
+ */
+const DEMO_CLOSED_MODULES = new Set(["team", "kepgeo", "depots", "telematics", "billing", "org"]);
+
+/** Права посетителя: всё на запись, кроме закрытых разделов; «Ответственные» — только смотреть. */
 export function demoVisitorAccess(): Record<string, string> {
   const access: Record<string, string> = {};
   for (const key of MODULE_KEYS) {
-    if (key === "team" || key === "kepgeo") continue;
-    access[key] = "edit";
+    if (DEMO_CLOSED_MODULES.has(key)) continue;
+    access[key] = key === "responsibilities" ? "view" : "edit";
   }
   // «ai» не ставим: отсутствие ключа = ИИ разрешён (инвертированная семантика).
   access.ai_usage = "view";

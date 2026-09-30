@@ -201,6 +201,20 @@ export async function runDemoReset(
       .limit(500);
     if (oldErr) throw new Error(`old demo lookup: ${oldErr.message}`);
     const others = (oldRows ?? []) as { id: string; parent_id: string | null; created_at: string }[];
+    // Всё, что висит под старой демо-компанией, — тоже старое демо, даже без is_demo
+    // (локация, заведённая в обход прав): иначе удаление компании упрётся в
+    // parent_id … on delete restrict, и данные прошлых гостей переживут сброс (QA 30.09).
+    const oldCompanyIds = others.filter((o) => !o.parent_id).map((o) => o.id);
+    if (oldCompanyIds.length) {
+      const { data: strays, error: strayErr } = await admin
+        .from("organizations")
+        .select("id, parent_id, created_at")
+        .in("parent_id", oldCompanyIds)
+        .eq("is_demo", false)
+        .limit(500);
+      if (strayErr) throw new Error(`old demo children lookup: ${strayErr.message}`);
+      others.push(...((strays ?? []) as typeof others));
+    }
     const warnings: string[] = [];
     // Два сброса разом (кнопка платформы в минуту крона): живым остаётся более поздний.
     // Без этого каждый удалил бы компанию другого как «старую», и витрина осталась бы пустой.

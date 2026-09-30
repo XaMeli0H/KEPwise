@@ -40,6 +40,8 @@ export interface CloseDialogLabels {
   /** Подсказка к подписи проводившего у живой ведомости. */
   instructorSignHint: string;
   heldRequired: string;
+  /** Цена ошибки — ДО нажатия: закрытый инструктаж не правят, только аннулируют (QA 30.09). */
+  immutableHint?: string;
 }
 
 export function CloseDialog({
@@ -266,6 +268,7 @@ export function CloseDialog({
       {!error && blockedReason && <p className="text-sm text-muted-foreground">{blockedReason}</p>}
       {error && <p className="text-sm text-danger">{error}</p>}
 
+      {labels.immutableHint && <p className="text-[11px] text-muted-foreground">{labels.immutableHint}</p>}
       <div className="flex justify-end gap-2">
         <button
           type="button"

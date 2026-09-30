@@ -15,11 +15,20 @@ import { allowLoginAttempt, clientKey } from "@/lib/auth/login-rate-limit";
 import { DEMO_VISITOR_EMAIL, isDemoEmail } from "@/lib/demo/constants";
 import { demoPasswordFor, findDemoVisitorId, readDemoOrgId } from "@/lib/demo/login-server";
 
+/** Минута, для которой аккаунт посетителя уже приведён в порядок в этом экземпляре. */
+let preparedMinute = -1;
+
 export async function demoSignIn(formData: FormData) {
   const captchaToken = String(formData.get("cf-turnstile-response") ?? "") || undefined;
 
   // Кнопка одна на всех — лимит на IP всегда, а не только на админском хосте.
   if (!allowLoginAttempt(clientKey(await headers()))) redirect("/login?demo&error=too_many");
+
+  // Без токена капчи — ни одного служебного вызова (QA 30.09): бот, дёргающий
+  // действие напрямую, не гоняет админ-API ключом сервиса. Сам токен проверяет
+  // Supabase при входе ниже — своей проверки нет намеренно: токен Turnstile
+  // одноразовый, и вторая проверка сделала бы вход невозможным.
+  if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) redirect("/login?demo&error=captcha");
 
   let admin: ReturnType<typeof createAdminClient>;
   try {
@@ -31,14 +40,18 @@ export async function demoSignIn(formData: FormData) {
   const userId = orgId ? await findDemoVisitorId() : null;
   if (!orgId || !userId) redirect("/login?demo&error=demo_not_ready");
 
-  // Факторы 2FA посетителя — все, включая неподтверждённые.
+  // Пароль этой минуты и чистку факторов делаем не чаще раза в минуту на
+  // экземпляр: поток нажатий не превращается в поток админ-вызовов.
+  const minute = Math.floor(Date.now() / 60_000);
+  const password = demoPasswordFor(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "", new Date(minute * 60_000));
+  if (preparedMinute !== minute) {
+
   const { data: factors } = await admin.auth.admin.mfa.listFactors({ userId });
   for (const f of factors?.factors ?? []) {
     const { error } = await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
     if (error) console.error("[demoSignIn] MFA factor not removed:", error.message);
   }
 
-  const password = demoPasswordFor(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "", new Date());
   const { error: updErr } = await admin.auth.admin.updateUserById(userId, {
     password,
     email: DEMO_VISITOR_EMAIL,
@@ -47,6 +60,8 @@ export async function demoSignIn(formData: FormData) {
   if (updErr) {
     console.error("[demoSignIn] visitor account not prepared:", updErr.message);
     redirect("/login?demo&error=generic");
+  }
+  preparedMinute = minute;
   }
 
   const supabase = await createClient();
@@ -89,3 +104,4 @@ export async function demoRestart() {
   }
   redirect("/login?demo");
 }
+

@@ -116,6 +116,11 @@ export default async function LoginPage({
         <KepwiseLogo size={36} animate="once" />
         <p className="mt-2 text-sm text-muted-foreground">{t(locale, "tagline")}</p>
 
+        {/* Ссылка «?demo», а демо ещё не собрано (первый выпуск, сбой ночного
+            сброса): без этой строки человек видел обычную форму входа и гадал (QA 30.09). */}
+        {!showDemo && params.demo !== undefined && !params.error && (
+          <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">{t(locale, "errDemoNotReady")}</p>
+        )}
         {params.error && (
           <p className="mt-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
             {/* Коды маппим в локализованный текст; сырую строку Supabase не показываем. */}

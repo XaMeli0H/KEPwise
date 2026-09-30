@@ -2,7 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatTime, dateIn } from "@/lib/i18n/datetime";
 import Link from "next/link";
@@ -103,12 +103,22 @@ export default async function InspectionRecordPage({
         <OdometerJournal entries={odo.recent} canVoid={canVoidReading} tz={tz} />
       </section>
 
-      {canEditInspection && <InspectionForm
-          vehicleId={id}
-          suggestedOdometer={suggestedOdometer}
-          fxDue={fxDue}
-          nextRound={nextRound}
-        />}
+      {canEditInspection ? (
+        <InspectionForm vehicleId={id} suggestedOdometer={suggestedOdometer} fxDue={fxDue} nextRound={nextRound} />
+      ) : (
+        // Сюда ведёт и плашка огнетушителя: без формы человек решал, что функции нет
+        // (QA 30.09). Называем причину и показываем текущий срок.
+        <section className="space-y-1 rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <p className="text-muted-foreground">
+            {t(locale, canWrite(session) ? "errNoRightsHere" : "billingReadOnlyBanner")}
+          </p>
+          {fxDue && (
+            <p>
+              {t(locale, "inspFireExtinguisher")} · {t(locale, "fxDueShort")} {formatDueMonth(fxDue)}
+            </p>
+          )}
+        </section>
+      )}
 
       {/* Повреждения в Auto Check-up (12.09): открытые отметки только для чтения,
           новые — тем же потоком, что в быстрой замене авто (свои подписи и отчёт),

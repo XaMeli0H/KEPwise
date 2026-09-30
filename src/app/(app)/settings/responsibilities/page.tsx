@@ -7,6 +7,8 @@ import { responsibilityMap } from "@/lib/responsibilities/resolve";
 import { ResponsibilitiesForm } from "@/components/team/responsibilities-form";
 import { TeamTabs } from "@/components/team/team-tabs";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { emailsByUserIds } from "@/lib/auth/user-emails";
 
 export default async function ResponsibilitiesPage() {
   const session = await getSessionContext();
@@ -24,6 +26,17 @@ export default async function ResponsibilitiesPage() {
 
   // Вкладка «Ответственные» раздела «Команда» (редизайн 29.09, вариант 1).
   const canTeam = isAdmin(session) || hasModuleAccess(session, "team");
+  // Без имени в профиле (владелец из /platform, приглашённый до первого входа) чип
+  // показывал сырой UUID (QA 30.09). Почту — только тем, кому её и так видно во
+  // вкладке «Люди»; остальным — «Без имени».
+  const nameless = members.filter((m) => !m.fullName).map((m) => m.userId);
+  const emails =
+    canTeam && nameless.length
+      ? await emailsByUserIds(createAdminClient(), nameless).catch(() => new Map<string, { email: string }>())
+      : new Map<string, { email: string }>();
+  const named = members.map((m) =>
+    m.fullName ? m : { ...m, fullName: emails.get(m.userId)?.email || t(locale, "teamMemberNoName") },
+  );
   return (
     <div className="space-y-3">
       <h1 className="text-xl font-semibold">{t(locale, canTeam ? "team" : "responsibilities")}</h1>
@@ -37,7 +50,7 @@ export default async function ResponsibilitiesPage() {
         !canEdit && <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
       <section className="rounded-2xl border border-border bg-card px-4 py-1 shadow-sm">
-        <ResponsibilitiesForm members={members} current={responsibilityMap(rows)} canEdit={canEdit} />
+        <ResponsibilitiesForm members={named} current={responsibilityMap(rows)} canEdit={canEdit} />
       </section>
     </div>
   );

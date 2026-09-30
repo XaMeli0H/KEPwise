@@ -100,3 +100,24 @@ describe("кроны и статистика пропускают демо", () 
     expect(read(path)).toContain(marker);
   });
 });
+
+describe("Настройки общей фирмы в демо закрыты (QA 30.09)", () => {
+  // Локация, заведённая посетителем, не is_demo: ночной сброс её не видел, удаление
+  // старой компании упиралось в parent_id, и данные прошлых гостей переживали сброс.
+  it("локации, настройки фирмы и телематика отказывают демо", () => {
+    expect(fn(read("src/lib/actions/depots.ts"), "requireDepotsEdit")).toContain("assertNotDemo(session)");
+    expect(fn(read("src/lib/actions/depots.ts"), "requireCompanyAdmin")).toContain("assertNotDemo(session)");
+    expect(fn(read("src/lib/actions/organization.ts"), "requireOrgEdit")).toContain("assertNotDemo(session)");
+    expect(fn(read("src/lib/actions/telematics.ts"), "requireAdmin")).toContain("assertNotDemo(session)");
+  });
+
+  it("сброс забирает и всё, что висит под старой демо-компанией", () => {
+    expect(read("src/lib/demo/reset.ts")).toMatch(/\.in\("parent_id", oldCompanyIds\)/);
+  });
+
+  it("без токена капчи demoSignIn не делает служебных вызовов", () => {
+    const body = fn(demoAuth, "demoSignIn");
+    expect(body.indexOf("!captchaToken")).toBeGreaterThan(0);
+    expect(body.indexOf("!captchaToken")).toBeLessThan(body.indexOf("createAdminClient()"));
+  });
+});

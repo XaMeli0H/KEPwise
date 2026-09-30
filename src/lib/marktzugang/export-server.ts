@@ -66,6 +66,11 @@ export type ExportContext = {
   inKepwiseSince: string | null;
 };
 
+/** Ни одного сотрудника ни в одном столбце (и никого без даты начала). */
+export function staffEmpty(ctx: Pick<ExportContext, "columns" | "noStart">): boolean {
+  return ctx.noStart === 0 && ctx.columns.every((c) => c.sum.total === 0 && c.unclassified === 0);
+}
+
 const num = (n: number) => new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(n);
 /** Пустое поле для руки: пустую строку рендер печатает как «—», а «—» читается как ноль. */
 const BLANK = "\u00a0";
@@ -199,6 +204,8 @@ export function buildAusfuellhilfe(ctx: ExportContext): ReportDocument {
   const unclassified = ctx.columns.map((c, i) => (c.unclassified > 0 ? `${[y0, y1, "aktuell"][i]}: ${num(c.unclassified)}` : "")).filter(Boolean);
   if (unclassified.length) notes.push(`Unvollständig — ohne Beschäftigungsart, nicht zugeordnet: ${unclassified.join("; ")}.`);
   if (ctx.noStart > 0) notes.push(`Unvollständig — ${ctx.noStart} Beschäftigte ohne Eintrittsdatum sind nicht enthalten.`);
+  // Ни одного человека — нули выглядят как настоящие цифры (QA 30.09), как и пустой парк ниже.
+  if (staffEmpty(ctx)) notes.push("Unvollständig — in KEPwise sind keine Beschäftigten erfasst; die Nullen bitte selbst prüfen.");
   // Прошлые годы — по сегодняшней карточке: смена типа или должности в году не видна.
   if (c0.source === "average" || c1.source === "average") {
     notes.push("Vorjahre berechnet mit der heutigen Beschäftigungsart und Tätigkeit; Wechsel im Jahr bitte manuell erfassen.");
@@ -329,6 +336,7 @@ export function buildBnetzaChecklist(ctx: ExportContext, entries: PackageEntry[]
   const staff = bnetzaStaff(state.headcount);
   const noFleet = fleetEmpty(state.fleet);
   const businessNotes: string[] = [];
+  if (staffEmpty(ctx)) businessNotes.push("Unvollständig — in KEPwise sind keine Beschäftigten erfasst; die Nullen bitte selbst prüfen.");
   if (ctx.noStart > 0) businessNotes.push(`Unvollständig — ${ctx.noStart} Beschäftigte ohne Eintrittsdatum sind nicht enthalten.`);
   const untyped = state.headcount.filter((r) => r.category === "unknown").reduce((n, r) => n + r.headcount, 0);
   if (untyped > 0) businessNotes.push(`Davon ohne Beschäftigungsart: ${num(untyped)} — bitte prüfen.`);

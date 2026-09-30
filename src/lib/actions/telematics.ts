@@ -14,7 +14,7 @@ import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { assertCanWrite, canEditModule, getSessionContext } from "@/lib/auth/session";
+import { assertCanWrite, assertNotDemo, canEditModule, getSessionContext } from "@/lib/auth/session";
 import { getOrgSecret, invalidateOrgSecretCache } from "@/lib/platform/secrets";
 import { createDriver } from "@/lib/telematics/driver";
 import { syncOrgTelematics } from "@/lib/telematics/sync-server";
@@ -42,6 +42,8 @@ const SETTABLE_PROVIDERS = ["none", "reveal", "geotab", "kepgeo"] as const;
 async function requireAdmin() {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Forbidden");
+  // Демо (212): чужие ключи Reveal/Geotab через наш сервер не проверяем.
+  assertNotDemo(session);
   if (!canEditModule(session, "telematics")) {
     assertCanWrite(session); // read-only организация настройки не меняет
     throw new ActionError("Forbidden");

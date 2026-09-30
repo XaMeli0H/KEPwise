@@ -6,7 +6,7 @@ import { explainDbError } from "./explain-error";
 import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, isAdmin, assertCanWrite, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, assertCanWrite, canEditModule, assertNotDemo } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 
@@ -23,6 +23,8 @@ import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 async function requireOrgEdit(): Promise<SessionContext & { organization: NonNullable<SessionContext["organization"]> }> {
   const session = await getSessionContext();
   if (!session?.organization) throw new ActionError("Forbidden");
+  // Демо (212): имя и настройки общей фирмы посетитель не меняет — даже если право выдано.
+  assertNotDemo(session);
   if (!canEditModule(session, "org")) {
     assertCanWrite(session);
     throw new ActionError("Forbidden");

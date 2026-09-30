@@ -13,7 +13,7 @@ import {
 } from "@/components/marktzugang/export-actions";
 import { maPageContext } from "@/lib/marktzugang/page-context";
 import { EK_CATEGORIES, EK_LABEL_DE, entryNumbers, fleetEmpty, packageComplete, type PackageEntry } from "@/lib/marktzugang/export-model";
-import { entryTitle, listEntries, loadExportContext, type ExportContext } from "@/lib/marktzugang/export-server";
+import { entryTitle, listEntries, loadExportContext, staffEmpty, type ExportContext } from "@/lib/marktzugang/export-server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
@@ -371,6 +371,7 @@ function EkPreview({ locale, ctx }: { locale: Locale; ctx: ExportContext }) {
           {tFormat(locale, "maExportUnclassified", { list: ctx.columns.map((c) => nf.format(c.unclassified)).join(" / ") })}
         </p>
       )}
+      {staffEmpty(ctx) && <p className="text-[11px] text-warning">{t(locale, "maFormNoStaff")}</p>}
       {ctx.noStart > 0 && <p className="text-[11px] text-warning">{tFormat(locale, "maExportNoStart", { count: ctx.noStart })}</p>}
       {ctx.noFleetSince > 0 && (
         <p className="text-[11px] text-warning">{tFormat(locale, "maExportNoFleetSince", { count: ctx.noFleetSince })}</p>
