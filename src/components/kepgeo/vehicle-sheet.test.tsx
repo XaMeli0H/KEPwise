@@ -2,30 +2,26 @@
 //  T3 — фирма в read_only: крон её не тянет, сохранённое реле устарело. Раньше лист
 //       утверждал «не заблокирована» и прятал «Разблокировать», хотя ночью график
 //       снова запер машину. Теперь кнопка есть всегда, реле — «не обновляется».
-//  U3 — в read_only доступны «убирающие» действия: список и отзыв ссылок клиенту,
-//       «Убрать график»; выпуск новой ссылки и «Изменить» график — нет.
-//  R1 — наблюдатель платформы без сессии поддержки: ни «Адреса», ни «Как далеко»,
-//       ни «Ночного графика» (это запросы от имени фирмы) — строка, почему.
+//  U3 — в read_only доступны «убирающие» действия: «Разблокировать», «Убрать
+//       график»; «Блокировать» и «Изменить» график — нет.
+//  R1 — наблюдатель платформы без сессии поддержки: ни «Обновить», ни «Графика
+//       блокировки» (это запросы от имени фирмы) — строка, почему.
+//  30.09 (владелец) — команды и переходы живут в меню ⋯ справа вверху, «обновить» —
+//       значком рядом; адреса, «как далеко» и ссылки клиенту в листе больше нет.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { MapPoint } from "@/lib/telematics/map";
 
-const listVehicleShares = vi.fn(async () => [{ key: "s1", url: "https://kepgeo.de/s/s1", expiresAt: "2026-09-26T12:00:00Z" }]);
 const getSchedule = vi.fn(async () => ({
   schedule: { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] },
   running: true,
 }));
 vi.mock("@/lib/actions/kepgeo", () => ({
   blockVehicle: vi.fn(),
-  createVehicleShare: vi.fn(),
-  listVehicleShares: (...a: unknown[]) => listVehicleShares(...(a as [])),
   refreshVehicle: vi.fn(),
-  revokeVehicleShare: vi.fn(),
   unblockVehicle: vi.fn(),
-  vehicleAddress: vi.fn(),
-  vehicleEta: vi.fn(),
 }));
 vi.mock("@/lib/actions/kepgeo-events", () => ({
   clearSchedule: vi.fn(),
@@ -70,35 +66,45 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** Открыть меню ⋯ листа. */
+function openMenu() {
+  fireEvent.click(screen.getByRole("button", { name: ru.more }));
+}
+const menuItem = (name: string) => screen.queryByRole("menuitem", { name });
+
 describe("T3: read_only — реле устарело, «Разблокировать» есть всегда", () => {
-  it("сохранённое реле «опущено» — кнопка всё равно есть, реле не утверждается", () => {
+  it("сохранённое реле «опущено» — пункт всё равно есть, реле не утверждается", () => {
     show({ relay: false, canCommand: false, canUnblock: true, readOnly: true });
-    expect(screen.getByRole("button", { name: ru.kgUnblock })).toBeInTheDocument();
     expect(screen.getByText(ru.kgRelayReadOnlyStale)).toBeInTheDocument();
     expect(screen.queryByText(ru.kgRelayOpen)).toBeNull();
-    expect(screen.queryByRole("button", { name: ru.kgBlock })).toBeNull();
+    openMenu();
+    expect(menuItem(ru.kgUnblock)).toBeInTheDocument();
+    expect(menuItem(ru.kgBlock)).toBeNull();
   });
 
   it("с пишущей подпиской всё как раньше: реле опущено — «Блокировать», без «Разблокировать»", () => {
     show({ relay: false, canCommand: true, canUnblock: true, readOnly: false });
     expect(screen.getByText(ru.kgRelayOpen)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: ru.kgBlock })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: ru.kgUnblock })).toBeNull();
+    openMenu();
+    expect(menuItem(ru.kgBlock)).toBeInTheDocument();
+    expect(menuItem(ru.kgUnblock)).toBeNull();
   });
 });
 
 describe("M1 (аудит 27.09): реле «нет данных» — «Разблокировать» рядом с «Блокировать»", () => {
-  it("реле неизвестно, подписка пишет — видны обе кнопки", () => {
+  it("реле неизвестно, подписка пишет — видны оба пункта", () => {
     show({ relay: null, canCommand: true, canUnblock: true, readOnly: false });
     expect(screen.getByText(ru.kgRelayUnknown)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: ru.kgBlock })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: ru.kgUnblock })).toBeInTheDocument();
+    openMenu();
+    expect(menuItem(ru.kgBlock)).toBeInTheDocument();
+    expect(menuItem(ru.kgUnblock)).toBeInTheDocument();
   });
 
   it("реле заблокировано — только «Разблокировать»", () => {
     show({ relay: true, canCommand: true, canUnblock: true, readOnly: false });
-    expect(screen.getByRole("button", { name: ru.kgUnblock })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: ru.kgBlock })).toBeNull();
+    openMenu();
+    expect(menuItem(ru.kgUnblock)).toBeInTheDocument();
+    expect(menuItem(ru.kgBlock)).toBeNull();
   });
 });
 
@@ -112,11 +118,13 @@ describe("повтор команды — интервал по одним ча�
     // Сервер (проп `now`) — 10:00, телефон — 09:50.
     vi.setSystemTime(new Date("2026-09-26T09:50:00Z"));
     show({ relay: false, canCommand: true, canUnblock: true, readOnly: false });
-    fireEvent.click(screen.getByRole("button", { name: ru.kgBlock }));
+    openMenu();
+    fireEvent.click(menuItem(ru.kgBlock)!);
     fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
     await waitFor(() => expect(blockVehicle).toHaveBeenCalledTimes(1));
     vi.setSystemTime(new Date("2026-09-26T09:50:10Z"));
-    fireEvent.click(screen.getByRole("button", { name: ru.kgBlock }));
+    openMenu();
+    fireEvent.click(menuItem(ru.kgBlock)!);
     fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
     expect(await screen.findByText(ru.kgRepeatSoon)).toBeInTheDocument();
     expect(blockVehicle).toHaveBeenCalledTimes(1);
@@ -124,47 +132,65 @@ describe("повтор команды — интервал по одним ча�
 });
 
 describe("U3: read_only — убирающие действия доступны, добавляющие нет", () => {
-  it("ссылки клиенту: список и «Отозвать» есть, выпуска новой нет", async () => {
+  it("график блокировки из меню читается сразу: «Убрать график» есть, «Изменить» нет", async () => {
     show({ relay: false, canCommand: false, canUnblock: true, readOnly: true });
-    fireEvent.click(screen.getByRole("button", { name: ru.kgShare }));
-    expect(await screen.findByRole("button", { name: ru.kgShareRevoke })).toBeInTheDocument();
-    expect(listVehicleShares).toHaveBeenCalledWith("veh_1");
-    expect(screen.queryByText(ru.kgShareFor)).toBeNull();
-  });
-
-  it("ночной график: «Убрать график» есть, «Изменить» нет", async () => {
-    show({ relay: false, canCommand: false, canUnblock: true, readOnly: true });
-    fireEvent.click(screen.getByRole("button", { name: ru.kgPlanTitle }));
+    openMenu();
+    fireEvent.click(menuItem(ru.kgPlanTitle)!);
     expect(await screen.findByRole("button", { name: ru.kgPlanClear })).toBeInTheDocument();
+    expect(getSchedule).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: ru.edit })).toBeNull();
   });
 
-  it("без права «изменять» — ни ссылок, ни снятия графика", async () => {
+  it("без права «изменять» — ни команд, ни снятия графика; «обновить» не показан", async () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: true });
-    expect(screen.queryByRole("button", { name: ru.kgShare })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: ru.kgPlanTitle }));
+    expect(screen.queryByRole("button", { name: ru.kgRefreshPosition })).toBeNull();
+    expect(screen.getByText(ru.kgCommandsNoRight)).toBeInTheDocument();
+    openMenu();
+    expect(menuItem(ru.kgBlock)).toBeNull();
+    expect(menuItem(ru.kgUnblock)).toBeNull();
+    fireEvent.click(menuItem(ru.kgPlanTitle)!);
     await waitFor(() => expect(getSchedule).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: ru.kgPlanClear })).toBeNull();
   });
 });
 
 describe("R1: наблюдатель без сессии поддержки", () => {
-  it("нет «Адреса», «Как далеко» и «Ночного графика» — строка «открой режим поддержки»", () => {
+  it("нет «Обновить» и «Графика блокировки» — строка «открой режим поддержки»", () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: false, canQuery: false });
-    expect(screen.queryByRole("button", { name: ru.kgAddress })).toBeNull();
-    expect(screen.queryByRole("button", { name: ru.kgEta })).toBeNull();
-    expect(screen.queryByRole("button", { name: ru.kgPlanTitle })).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.kgRefreshPosition })).toBeNull();
     expect(screen.getByText(ru.kgObserverSupportOnly)).toBeInTheDocument();
+    openMenu();
+    expect(menuItem(ru.kgPlanTitle)).toBeNull();
   });
 });
 
-describe("27.09: события и история машины — в той же шторке, без перехода", () => {
-  it("«События» и «История» — кнопки, отдают veh_N экрану", () => {
+describe("30.09 (владелец): лист — «обновить» значком, остальное в ⋯", () => {
+  it("«Обновить позицию» — значок; адреса, «как далеко», ссылки клиенту и «последнего замера» нет", () => {
+    show({ relay: false, canCommand: true, canUnblock: true, readOnly: false });
+    expect(screen.getByRole("button", { name: ru.kgRefreshPosition })).toBeInTheDocument();
+    expect(screen.getByText(ru.kgRowUpdated)).toBeInTheDocument();
+    expect(screen.queryByText(ru.kgRowFix)).toBeNull();
+    for (const gone of [ru.kgAddress, ru.kgEta, ru.kgShare, ru.kgRefreshVehicle]) expect(screen.queryByRole("button", { name: gone })).toBeNull();
+    openMenu();
+    for (const gone of [ru.kgAddress, ru.kgEta, ru.kgShare]) expect(menuItem(gone)).toBeNull();
+  });
+
+  it("«Проложить маршрут» — Apple, Google и Waze к точке машины", () => {
     show({ relay: false, canCommand: false, canUnblock: false, readOnly: false });
-    expect(screen.queryByRole("link", { name: ru.kgEventsTitle })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: ru.kgEventsTitle }));
+    openMenu();
+    fireEvent.click(menuItem(ru.kgRouteBuild)!);
+    expect(menuItem(ru.kgRouteApple)).toHaveAttribute("href", "https://maps.apple.com/?daddr=52.500000,13.400000");
+    expect(menuItem(ru.kgRouteGoogle)).toHaveAttribute("href", expect.stringContaining("google.com/maps/dir"));
+    expect(menuItem(ru.kgRouteWaze)).toHaveAttribute("href", expect.stringContaining("waze.com/ul"));
+  });
+
+  it("«События» и «История» — пункты меню, отдают veh_N экрану", () => {
+    show({ relay: false, canCommand: false, canUnblock: false, readOnly: false });
+    openMenu();
+    fireEvent.click(menuItem(ru.kgEventsTitle)!);
     expect(onOpenEvents).toHaveBeenCalledWith("veh_1");
-    fireEvent.click(screen.getByRole("button", { name: ru.kgHistTitle }));
+    openMenu();
+    fireEvent.click(menuItem(ru.kgHistTitle)!);
     expect(onOpenHistory).toHaveBeenCalledWith("veh_1");
   });
 });

@@ -131,12 +131,16 @@ export function isRepeatTooSoon(lastAt: number | null, now: number): boolean {
   return lastAt !== null && now - lastAt < COMMAND_REPEAT_WARN_MS;
 }
 
-/** Ссылки «Маршрут»: Apple Maps и Google Maps ведут к точке машины. */
-export function routeLinks(lat: number, lon: number): { apple: string; google: string } {
+/**
+ * Ссылки «Проложить маршрут» к точке машины: Apple, Google, Waze (владелец 30.09).
+ * Список всех установленных карт сайт на iPhone получить не может — даём три.
+ */
+export function routeLinks(lat: number, lon: number): { apple: string; google: string; waze: string } {
   const to = `${lat.toFixed(6)},${lon.toFixed(6)}`;
   return {
     apple: `https://maps.apple.com/?daddr=${to}`,
     google: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}`,
+    waze: `https://waze.com/ul?ll=${encodeURIComponent(to)}&navigate=yes`,
   };
 }
 

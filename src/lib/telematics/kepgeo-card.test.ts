@@ -66,10 +66,11 @@ describe("повтор команды", () => {
 });
 
 describe("маршрут и ETA", () => {
-  it("ссылки ведут к точке машины в Apple и Google", () => {
+  it("ссылки ведут к точке машины в Apple, Google и Waze", () => {
     const l = routeLinks(52.5079884, 13.4140662);
     expect(l.apple).toBe("https://maps.apple.com/?daddr=52.507988,13.414066");
     expect(l.google).toBe("https://www.google.com/maps/dir/?api=1&destination=52.507988%2C13.414066");
+    expect(l.waze).toBe("https://waze.com/ul?ll=52.507988%2C13.414066&navigate=yes");
   });
 
   it("секунды пути → часы и минуты; меньше минуты — одна минута", () => {

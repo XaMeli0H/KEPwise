@@ -31,7 +31,7 @@ import type { Locale } from "@/lib/i18n/locales";
 import { agoParts } from "@/lib/telematics/ago";
 import type { TrackPoint } from "@/lib/telematics/kepgeo-history";
 import type { EventsRange } from "@/lib/telematics/kepgeo-events";
-import { KEPGEO_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
+import { KEPGEO_SHOWN_TABS, kepgeoHref, parseKepgeoView, rememberEventsFilter, type EventsFilter, type KepgeoTab, type KepgeoView } from "@/lib/telematics/kepgeo-view";
 import { zoomForRadius, type KepgeoZone } from "@/lib/telematics/kepgeo-zones";
 import { whenLabel } from "@/lib/telematics/when";
 import { pointChip, pointLook, type MapData, type MapPoint, type PointChip } from "@/lib/telematics/map";
@@ -178,7 +178,7 @@ export function KepgeoScreen({
   const nextEvents = rememberEventsFilter(view, lastEvents);
   if (nextEvents !== lastEvents) setLastEvents(nextEvents);
 
-  const tabs: readonly KepgeoTab[] = KEPGEO_TABS;
+  const tabs: readonly KepgeoTab[] = KEPGEO_SHOWN_TABS;
   const currentTab: KepgeoTab = view.tab;
   const onSelectTab = (tab: KepgeoTab) => {
     // Нажали «Машины» из истории — к списку; ту же вкладку — ничего.
@@ -738,6 +738,18 @@ export function KepgeoScreen({
           )}
           {status.connected && visited.has("events") && (
             <div hidden={currentTab !== "events"}>
+              {/* Вкладки «События» в ленте нет (30.09) — лента открыта из меню машины, назад к списку. */}
+              <button
+                type="button"
+                onClick={() => {
+                  const back = eventVehicle;
+                  onSelectTab("map");
+                  if (back) setPicked(back);
+                }}
+                className="mb-2 inline-flex items-center gap-1 px-1 text-sm font-medium text-accent"
+              >
+                ← {t("kgTabVehicles")}
+              </button>
               <EventsPanel
                 locale={locale}
                 timezone={timezone}
@@ -845,8 +857,9 @@ function PointRow({
   // Карточка — div, шапка — кнопка: лист с командами внутри кнопки был бы
   // кнопкой в кнопке (невалидно и ломает нажатия на телефоне).
   return (
-    <div data-id={p.externalId} data-on={picked ? "1" : "0"} className={`bg-card rounded-2xl p-3 ${picked ? "!border-accent/70 !bg-accent/15" : ""}`}>
-      <button type="button" onClick={() => onPick(p.externalId)} className="block w-full text-left">
+    <div data-id={p.externalId} data-on={picked ? "1" : "0"} className={`relative bg-card rounded-2xl p-3 ${picked ? "!border-accent/70 !bg-accent/15" : ""}`}>
+      {/* Раскрытой карточке справа вверху нужны «обновить» и ⋯ из листа — шапка им уступает. */}
+      <button type="button" onClick={() => onPick(p.externalId)} className={`block w-full text-left ${picked ? "pr-20" : ""}`}>
         <div className="flex items-baseline gap-2">
           <span className="text-[15.5px] font-semibold">{p.plate}</span>
           {p.fleetNumber && <span className="rounded-md border border-foreground/15 px-1.5 font-mono text-[10.5px] text-muted-foreground">{p.fleetNumber}</span>}

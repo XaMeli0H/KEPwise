@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Route planen",
+    kgRefreshPosition: "Position aktualisieren",
+    kgRowUpdated: "Aktualisiert",
     accStatCost: "Kosten der Firma",
     accStatOurs: "davon selbst verschuldet",
     accStatCount: "Unfälle",
@@ -4672,6 +4676,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Проложить маршрут",
+    kgRefreshPosition: "Обновить позицию",
+    kgRowUpdated: "Обновлено",
     accStatCost: "расходы фирмы",
     accStatOurs: "по нашей вине",
     accStatCount: "ДТП",
@@ -9338,6 +9346,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Traseu până la vehicul",
+    kgRefreshPosition: "Actualizează poziția",
+    kgRowUpdated: "Actualizat",
     accStatCost: "costuri firmă",
     accStatOurs: "din vina noastră",
     accStatCount: "Accidente",
@@ -14004,6 +14016,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Get directions",
+    kgRefreshPosition: "Refresh position",
+    kgRowUpdated: "Updated",
     accStatCost: "company costs",
     accStatOurs: "our fault",
     accStatCount: "Accidents",
@@ -18670,6 +18686,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Yol tarifi al",
+    kgRefreshPosition: "Konumu güncelle",
+    kgRowUpdated: "Güncellendi",
     accStatCost: "firma masrafı",
     accStatOurs: "bizim hatamız",
     accStatCount: "Kazalar",
@@ -23336,6 +23356,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    kgRouteWaze: "Waze",
+    kgRouteBuild: "Wyznacz trasę",
+    kgRefreshPosition: "Odśwież pozycję",
+    kgRowUpdated: "Zaktualizowano",
     accStatCost: "koszty firmy",
     accStatOurs: "z naszej winy",
     accStatCount: "Wypadki",

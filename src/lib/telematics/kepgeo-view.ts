@@ -17,6 +17,13 @@ export type KepgeoTab = "map" | "events" | "zones" | "reports" | "journal";
 
 export const KEPGEO_TABS: readonly KepgeoTab[] = ["map", "events", "zones", "reports", "journal"];
 
+/**
+ * Вкладки в ленте шторки. «События» из ленты убраны (владелец 30.09): лента
+ * живёт в каждой машине — меню ⋯ → «События», адрес `?tab=events&vehicle=…`
+ * остаётся рабочим, возврат — кнопкой «← Машины» над лентой.
+ */
+export const KEPGEO_SHOWN_TABS: readonly KepgeoTab[] = ["map", "zones", "reports", "journal"];
+
 /** Подписи вкладок: первая — «Машины» (список), не «Карта» — карта видна всегда. */
 export const KEPGEO_TAB_LABEL: Record<KepgeoTab, string> = {
   map: "kgTabVehicles",

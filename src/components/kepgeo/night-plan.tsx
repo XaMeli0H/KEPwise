@@ -11,7 +11,7 @@
 // Смысл графика словами держим рядом с формой: он запирает стоящую машину раз
 // за ночь и утром открывает только свою блокировку; ручную не трогает — то же,
 // что говорит строка реле по формулам § 7.
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { clearSchedule, getSchedule, saveSchedule } from "@/lib/actions/kepgeo-events";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
@@ -26,6 +26,7 @@ export function NightPlanBlock({
   canEdit,
   canClear = canEdit,
   onSchedule,
+  autoLoad = false,
 }: {
   externalId: string;
   /** Можно спрашивать провайдера от имени фирмы (не наблюдатель без поддержки). */
@@ -36,6 +37,8 @@ export function NightPlanBlock({
   canClear?: boolean;
   /** Родитель узнаёт график — строка реле говорит «откроется в HH:MM». */
   onSchedule: (s: NightSchedule | null) => void;
+  /** Открыт из меню ⋯ «График блокировки» (30.09) — читаем сразу, без второй кнопки. */
+  autoLoad?: boolean;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const [plan, setPlan] = useState<{ schedule: NightSchedule | null; running: boolean } | undefined>(undefined);
@@ -62,6 +65,12 @@ export function NightPlanBlock({
   };
 
   const onLoad = () => run(async () => apply(await getSchedule(externalId)));
+  const autoLoaded = useRef(false);
+  useEffect(() => {
+    if (!autoLoad || !canRead || autoLoaded.current) return;
+    autoLoaded.current = true;
+    onLoad();
+  });
   const onSave = () => {
     const checked = validateSchedule(form);
     if (!checked.ok) {
