@@ -40,7 +40,6 @@ export type PfbEmployee = Pick<
   | "children_count"
 > & {
   weekly_hours: number | null;
-  personengruppe: string | null;
 };
 
 /** Идентификатор графы — стабильный, на нём стоят тесты и якоря. */

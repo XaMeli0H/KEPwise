@@ -30,7 +30,6 @@ const bare: PfbEmployee = {
   probation: null,
   probation_months: null,
   children_count: null,
-  personengruppe: null,
 };
 
 const full: PfbEmployee = {

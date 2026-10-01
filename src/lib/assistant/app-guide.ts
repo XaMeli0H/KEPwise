@@ -89,17 +89,21 @@ export const APP_GUIDE = `СПРАВОЧНИК ПО ПРИЛОЖЕНИЮ KEPwise
   рабочее название локации («Depot Köln») не подставляется никогда. Сотрудник
   агентства (вид «Überlassen / entliehen») — вместо списка «зарплату считает
   агентство (Verleiher)». С одним правом «Автопарк» статуса, списка и кнопки нет.
-  Кнопка «Скачать PDF» есть всегда (неполная анкета — нормально, бухгалтер
-  допишет): лист A4 на немецком «Personalfragebogen — Angaben für die
-  Lohnbuchhaltung» — название фирмы, имя крупно, табельный номер, разделы
-  Persönliche Angaben, Anschrift, Beschäftigung (дата контракта, должность, вид,
-  часы, Probezeit, практика — только если она была ДО контракта, вторая работа,
-  Personengruppe), Steuer und Sozialversicherung (дети и «Elterneigenschaft: ja»
+  Кнопка «Скачать PDF» (у тех же, кто видит статус) есть при любой полноте
+  анкеты (неполная — нормально, бухгалтер допишет): лист A4 на немецком
+  «Personalfragebogen — Angaben für die Lohnbuchhaltung» — название фирмы по
+  реестру (нет его — «Firma: —»), имя крупно, под ним должность и вид занятости
+  с даты, разделы Persönliche Angaben, Anschrift, Beschäftigung (дата контракта,
+  должность, вид, часы, Probezeit, практика — только если она была ДО контракта,
+  вторая работа), Steuer und Sozialversicherung (дети и «Elterneigenschaft: ja»
   только при детях больше нуля — «nein» не печатается никогда), Urlaub (право в
   год и «Resturlaub aus <прошлый год>», только если перенос известен и больше
   нуля), Bankverbindung. Пустое поле — серое «—», под именем строка «Fehlende
   Angaben: …». Steuerklasse, Kinderfreibeträge, Konfession, Entlohnung в листе
-  НЕТ — их вписывает бухгалтер (Kinderfreibeträge — не число детей).
+  НЕТ — их вписывает бухгалтер (Kinderfreibeträge — не число детей). Табельного
+  номера (Personalnummer), Personengruppe и названия депо/локации на листе тоже
+  НЕТ (решение владельца 01.10): номер и Personengruppe бухгалтер заводит сам в
+  DATEV. Personengruppe при этом остаётся в карточке (для Marktzugang).
   «Schwerbehindert» на листе только у кадровика и админа фирмы; поддержка
   KEPwise скачивает лист без этой строки. Скачать может право «Сотрудники»
   (даже только просмотр) в локации САМОГО сотрудника, админ фирмы и поддержка;

@@ -202,7 +202,7 @@ const EMPLOYEE_COLUMNS =
   "nationality, birth_date, social_security_number, tax_id, health_insurance, private_insured, iban, " +
   "employed_since, internship_started_on, employed_until, weekly_hours, vacation_days_per_year, " +
   "vacation_prorated, other_employment, other_employment_marginal, probation, probation_months, " +
-  "children_count, personengruppe";
+  "children_count";
 
 type EmployeeRow = PfbEmployee & {
   id: string;

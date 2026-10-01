@@ -45,7 +45,6 @@ const employee: PfbEmployee & { private_insured: boolean } = {
   probation: true,
   probation_months: 6,
   children_count: null,
-  personengruppe: "101",
 };
 
 const input = (over: Partial<PfbFieldsInput> = {}, emp: Partial<typeof employee> = {}): PfbFieldsInput => ({
@@ -140,9 +139,19 @@ describe("pfbFields — строки листа", () => {
   it("имя, подстрока, Geburtsname — только если отличается", () => {
     const f = pfbFields(input());
     expect(f.name).toBe("Erika Beispiel");
-    expect(pfbSheet(f, []).subline).toBe("Personalnummer B-17 · Fahrer · Vollzeit seit 11.06.2026");
+    expect(pfbSheet(f, []).subline).toBe("Fahrer · Vollzeit seit 11.06.2026");
     expect(pfbFields(input({}, { birth_name: "Muster" })).geburtsname).toBe("Muster");
     expect(pfbFields(input({}, { birth_name: "beispiel" })).geburtsname).toBeNull();
+  });
+
+  it("Personalnummer и Personengruppe не печатаются — их ведёт Lohnbüro в DATEV (решение владельца 01.10)", () => {
+    // Номер в фикстуре задан (B-17), лист всё равно о нём молчит. Personengruppe
+    // сборщик и не читает (её нет в PfbEmployee и в выборке колонок).
+    const sheet = pfbSheet(pfbFields(input()), []);
+    const printed = JSON.stringify(sheet);
+    expect(printed).not.toContain("B-17");
+    expect(printed).not.toContain("Personalnummer");
+    expect(printed).not.toContain("Personengruppe");
   });
 
   it("номера форматтерами, страна по-немецки, PKV словами", () => {
@@ -186,7 +195,7 @@ describe("pfbFields — строки листа", () => {
         address_street: "", address_postal_code: "", address_city: "", gender: null, nationality: null,
         birth_date: null, social_security_number: "", tax_id: "", health_insurance: "", iban: "",
         employed_since: null, weekly_hours: null, vacation_days_per_year: null, other_employment: null,
-        probation: null, probation_months: null, personengruppe: null,
+        probation: null, probation_months: null,
       },
       severeDisability: null,
       legalName: "",

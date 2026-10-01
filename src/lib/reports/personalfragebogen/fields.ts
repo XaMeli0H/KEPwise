@@ -12,7 +12,9 @@
 // Правила, которые нельзя «упростить»:
 //  • Firma — только юридическое имя из Marktzugang; рабочее имя организации
 //    («GLS Pilot», «Depot Köln») не печатаем никогда: неверный работодатель
-//    хуже пустой строки.
+//    хуже пустой строки. Депо/площадки на листе нет вовсе.
+//  • Personalnummer и Personengruppe не печатаем (решение владельца 01.10):
+//    их заводит сама Lohnbuchhaltung в DATEV, наши значения ей только мешают.
 //  • Elterneigenschaft печатаем только «ja» (детей больше нуля). 0 в нашей
 //    колонке — «детей нет на учёте», а для Pflegeversicherung важно «были ли
 //    дети вообще»; ошибочное «nein» стоит человеку Kinderlosenzuschlag.
@@ -42,7 +44,6 @@ export interface PfbFieldsInput {
 export interface PfbFields {
   firma: string | null;
   name: string | null;
-  personalnummer: string | null;
   nachname: string | null;
   vorname: string | null;
   /** Только если задан и отличается от фамилии; иначе строки нет. */
@@ -64,8 +65,6 @@ export interface PfbFields {
   /** «08.06.–10.06.2026», у стажёра без договора «seit 08.06.2026»; null — строки нет. */
   praktikum: string | null;
   weitereBeschaeftigung: string | null;
-  /** null — строки нет (не задана). */
-  personengruppe: string | null;
   urlaubsanspruch: string | null;
   /** { label: «Resturlaub aus 2025», value: «4,5 Tage» }; null — строки нет. */
   resturlaub: { label: string; value: string } | null;
@@ -151,7 +150,6 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
   return {
     firma: text(input.legalName),
     name: fullName || null,
-    personalnummer: text(e.employee_code),
     nachname: text(name.last),
     vorname: text(name.first),
     geburtsname:
@@ -181,7 +179,6 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
           : null,
     praktikum,
     weitereBeschaeftigung: weitere,
-    personengruppe: text(e.personengruppe),
     urlaubsanspruch: e.vacation_days_per_year != null ? `${tage(e.vacation_days_per_year)}/Jahr` : null,
     resturlaub:
       v && !v.carryUnknown && v.carry > 0 ? { label: `Resturlaub aus ${v.year - 1}`, value: tage(v.carry) } : null,
@@ -207,7 +204,7 @@ export type PfbSection = { title: string; rows: PfbRow[]; half?: boolean };
 export interface PfbSheet {
   company: string | null;
   name: string;
-  /** «Personalnummer D05 · Fahrer · Vollzeit seit 01.03.2024». */
+  /** «Fahrer · Vollzeit seit 01.03.2024». */
   subline: string | null;
   /** «Fehlende Angaben: …» — подписи граф, которых не хватает бухгалтеру. */
   missing: string[];
@@ -241,10 +238,10 @@ const GAP_LABEL: Record<PfbGapField, string | null> = {
   company_legal_name: "Firma",
 };
 
-/** Подстрока под именем: номер, должность, вид занятости с даты. */
+/** Подстрока под именем: должность, вид занятости с даты. */
 function subline(f: PfbFields): string | null {
   const work = [f.beschaeftigungsart, f.eintrittsdatum ? `seit ${f.eintrittsdatum}` : null].filter(Boolean).join(" ");
-  const parts = [f.personalnummer ? `Personalnummer ${f.personalnummer}` : null, f.taetigkeit, work || null];
+  const parts = [f.taetigkeit, work || null];
   return parts.filter(Boolean).join(" · ") || null;
 }
 
@@ -267,7 +264,6 @@ export function pfbSheet(f: PfbFields, gaps: PfbGap[] | "agency"): PfbSheet {
     { label: "Probezeit", value: f.probezeit },
     ...(f.praktikum ? [{ label: "Praktikum", value: f.praktikum, tabular: true }] : []),
     { label: "Weitere Beschäftigung", value: f.weitereBeschaeftigung },
-    ...(f.personengruppe ? [{ label: "Personengruppe", value: f.personengruppe, tabular: true }] : []),
   ];
   const urlaub: PfbRow[] = [
     { label: "Urlaubsanspruch", value: f.urlaubsanspruch },
