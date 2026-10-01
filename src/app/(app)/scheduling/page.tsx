@@ -18,8 +18,9 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
-import { vacationBase } from "@/lib/personnel/internship";
-import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
+import { leaveEmployeeVacation } from "@/lib/scheduling/leave-label";
 import { weekWorkdays } from "@/lib/scheduling/week-workdays";
 import { holidayLabels, holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 
@@ -68,7 +69,7 @@ export default async function SchedulingPage({
     // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
     supabase
       .from("employees")
-      .select("id, full_name, vacation_days_per_year, vacation_days_adjustment, vacation_adjustment_year, vacation_prorated, employed_since, internship_started_on, employed_until")
+      .select("id, full_name, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
       .eq("organization_id", orgId)
       .order("full_name"),
     // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
@@ -86,9 +87,8 @@ export default async function SchedulingPage({
   type EmployeeRow = {
     id: string;
     full_name: string;
+    created_at: string;
     vacation_days_per_year: number | null;
-    vacation_days_adjustment: number;
-    vacation_adjustment_year: number | null;
     internship_started_on: string | null;
     vacation_prorated: boolean;
     employed_since: string | null;
@@ -108,34 +108,30 @@ export default async function SchedulingPage({
   // Землю задаёт тот, кому открыты «Локации»; остальным — к кому идти.
   const canSetState = isAdmin(session) || canEditModule(session, "depots");
   const holidayIsos = [...holidayMap.keys()];
-  const leavesByEmployee = new Map<string, VacationLeaveLite[]>();
-  for (const l of (leaves as Leave[] | null) ?? []) {
-    const list = leavesByEmployee.get(l.employee_id) ?? [];
-    list.push(l);
-    leavesByEmployee.set(l.employee_id, list);
-  }
-  const empList = rows.map((e) => ({
-    id: e.id,
-    full_name: e.full_name,
-    // Дата ухода — для предупреждения «отпуск выходит за увольнение».
-    employedUntil: e.employed_until,
-    remaining: remainingVacation(
-      e.vacation_days_per_year,
-      leavesByEmployee.get(e.id) ?? [],
-      thisYear,
-      {
-        week: vacationWeek,
-        holidays: holidayMap,
-        employedSince: e.employed_since,
-        employedUntil: e.employed_until,
-        // Стажёру без контракта отпуск не начисляем — как в карточке (119).
-        contractSince: vacationBase(e),
-        adjustment: e.vacation_days_adjustment,
-        adjustmentYear: e.vacation_adjustment_year,
-        prorated: e.vacation_prorated,
-      },
-    ),
-  }));
+  // Отпуск по годам с переносом (спек 01.10): одна загрузка на всех — отпуска
+  // с самого раннего года заведения и строки лет. Сбой — без остатка в списке
+  // и без подсказки «за свой счёт»: молчание честнее остатка без части отпусков.
+  const ledgers = await loadVacationLedgers(
+    supabase,
+    { id: orgId, timezone: session.organization.timezone, vacation_week: vacationWeek, federal_state: federalState },
+    rows,
+  ).catch((err) => {
+    console.error("scheduling: vacation ledger", err);
+    return new Map<string, never>();
+  });
+  const empList = rows.map((e) => {
+    const ledger = ledgers.get(e.id);
+    return {
+      id: e.id,
+      full_name: e.full_name,
+      // Дата ухода — для предупреждения «отпуск выходит за увольнение».
+      employedUntil: e.employed_until,
+      ...leaveEmployeeVacation(
+        ledger ? vacationYearBalance(ledger, thisYear) : null,
+        ledger ? vacationYearBalance(ledger, thisYear + 1) : null,
+      ),
+    };
+  });
 
   const absences: AbsencePeriod[] = [
     ...((leaves as Leave[] | null) ?? []).map((l) => ({

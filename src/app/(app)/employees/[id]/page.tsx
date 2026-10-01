@@ -17,7 +17,7 @@ import {
 import { saveEmployeeCard } from "@/lib/actions/employees";
 import { EmployeePhotoForm } from "@/components/personnel/employee-photo-form";
 import { OnboardingChecklist } from "@/components/personnel/onboarding-checklist";
-import { ageYears, tenure, vacationBase } from "@/lib/personnel/internship";
+import { ageYears, tenure } from "@/lib/personnel/internship";
 
 // Подпись документа в выборе договора к периоду. Тот же словарь, что в разделе
 // документов; держать его здесь дешевле, чем экспортировать из клиентского
@@ -75,7 +75,8 @@ import { monthsBack } from "@/lib/incidents/period";
 import { authorNames } from "@/lib/auth/authors";
 import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
-import { remainingVacation, type VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { balanceEditable, vacationYearBalance, type VacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
@@ -351,7 +352,7 @@ export default async function EmployeeDetailPage({
   }));
   const sickCertPaths = sickLeaveList.flatMap((l) => l.certificates.map((c) => c.file_path));
   const companyOrg = session.organization as { id: string; parent_id?: string | null };
-  const [photoUrl, docFileUrls, membersRes, linkedRes, employeeProfileRes, markAuthors, sickCertUrls] =
+  const [photoUrl, docFileUrls, membersRes, linkedRes, employeeProfileRes, markAuthors, sickCertUrls, vacationLedger] =
     await Promise.all([
     // Фото и файлы документов подписывает служебный ключ ПОСЛЕ гарда страницы
     // (строки прочитаны пользовательским клиентом): после переезда человека
@@ -390,6 +391,24 @@ export default async function EmployeeDetailPage({
     sickCertPaths.length
       ? sickNoteSignedUrls(companyOrg, id, sickCertPaths)
       : Promise.resolve({} as Record<string, string>),
+    // Отпуск по годам с переносом (спек 01.10): отпуска с года заведения и
+    // строки лет — свои выборки, в этой же волне. Сбой — блок отпуска не
+    // рисуем вовсе: остаток без части отпусков опаснее пустого места.
+    loadVacationLedgers(
+      supabase,
+      {
+        id: orgId,
+        timezone: session.organization.timezone,
+        vacation_week: session.company?.vacation_week ?? session.organization.vacation_week,
+        federal_state: resolveFederalState(session.organization, session.company),
+      },
+      [e],
+    )
+      .then((m) => m.get(id) ?? null)
+      .catch((err) => {
+        console.error("employee card: vacation ledger", err);
+        return null;
+      }),
   ]);
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
@@ -437,7 +456,6 @@ export default async function EmployeeDetailPage({
   // Основание ухода — только тому, кто вправе увольнять: письмо человеку могут
   // вручить вечером, и до этого причина не должна идти по фирме (решение 20.09).
   const canSeeDismissal = canEditModule(session, "hr");
-  const leavesThisYear = (vacationLeaves as VacationLeaveLite[] | null) ?? [];
   // Отпуска и больничные одной лентой: вопрос у руководителя один — сколько
   // человека не было и почему.
   // Какие дни списываются — настройка компании (134), одна на все локации.
@@ -492,25 +510,18 @@ export default async function EmployeeDetailPage({
     });
   }
   history.sort((a, b) => (a.sort < b.sort ? 1 : a.sort > b.sort ? -1 : 0));
-  const vacationOpts = {
-    week,
-    holidays: holidaySet,
-    employedSince: e.employed_since,
-    // Год ухода считается по § 5 BUrlG (двенадцатые или полный отпуск).
-    employedUntil: e.employed_until,
-    // Три состояния (см. vacationBase): контракт есть — от него; практика без
-    // контракта — не начисляем вовсе; ни того ни другого — как раньше.
-    contractSince: vacationBase(e),
-    prorated: e.vacation_prorated,
-  };
-  const remainingRaw = remainingVacation(e.vacation_days_per_year, leavesThisYear, year, {
-    ...vacationOpts,
-    adjustment: e.vacation_days_adjustment,
-    adjustmentYear: e.vacation_adjustment_year,
-  });
+  // Отпуск текущего года из гроссбуха: перенос, право года, взято, остаток.
+  const vacation: VacationYearBalance | null = vacationLedger ? vacationYearBalance(vacationLedger, year) : null;
+  // Договор с будущего года или практика без договора: права в этом году нет,
+  // вписывать остаток нечего (спек 01.10) — «ab Vertrag», поля скрыты.
+  const vacationEditable = vacationLedger ? balanceEditable(vacationLedger.baseYear, year) : false;
   // Пропорциональный отпуск дробный (8,33): в поле и на карточке — не больше
   // двух знаков, словами — в формате локали (S1-M2).
-  const remaining = remainingRaw == null ? null : roundDays(remainingRaw);
+  const remaining = vacation ? roundDays(vacation.remaining) : null;
+  // Перенос участвует только в обычном году: в году с якорем или legacy-поправкой
+  // вписанная цифра уже его содержит, и поле дало бы двойной ввод.
+  const carryApplies = vacation?.mode === "computed" && vacationEditable;
+  const carryShown = vacation && carryApplies && !vacation.carryUnknown ? roundDays(vacation.carry) : null;
   const age = ageYears(e.birth_date, today);
   // Стёрт по ст. 17 DSGVO (обезличен, строка держится ради актов и ведомостей).
   const erased = e.archive_reason === DSGVO_DELETED_REASON;
@@ -543,7 +554,63 @@ export default async function EmployeeDetailPage({
   const firstNameValue = e.first_name || nameParts[0] || "";
   const lastNameValue = e.last_name || nameParts.slice(1).join(" ") || "";
 
-  const employeeFacts: { label: string; value: string; copy?: string }[] = [
+  type Fact = { label: string; value: string; copy?: string };
+  // Блок отпуска фактами (спек 01.10, «Карточка, блок фактов»).
+  const vacationFacts = (): Fact[] => {
+    const days = (n: number) => formatDays(roundDays(n), locale);
+    const prevYear = year - 1;
+    // Стажёр без договора или договор с будущего года: «0 / 24» читалось бы
+    // как «всё отгулял».
+    if (vacationLedger && !vacationEditable && e.vacation_days_per_year != null) {
+      return [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotYet") }];
+    }
+    if (!vacation) {
+      // Норма не задана — говорим об этом, а не молчим: «остатка нет» и
+      // «не заполнили» выглядят одинаково только для того, кто заполнял.
+      return vacationLedger && e.vacation_days_per_year == null && !e.archived_at
+        ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotSet") }]
+        : [];
+    }
+    // Год с якорем: вписанная цифра покрывает всё — право и перенос не участвуют.
+    if (vacation.mode === "anchor" && vacation.anchor) {
+      return [{
+        label: t(locale, "vacationLeftTotal"),
+        value: `${days(vacation.remaining)} · ${tFormat(locale, "vacationAnchorNote", {
+          date: formatDate(vacation.anchor.date, session.organization!.timezone, locale),
+        })}`,
+      }];
+    }
+    const out: Fact[] = [];
+    // Перенос скрыт, когда он ноль, известен и не вписан руками (новый сотрудник).
+    if (vacation.mode === "computed" && (vacation.carry !== 0 || vacation.carryIsManual || vacation.carryUnknown)) {
+      out.push({
+        label: tFormat(locale, "vacationCarryFrom", { year: prevYear }),
+        value: vacation.carryUnknown
+          ? t(locale, "vacationCarryUnknown")
+          : vacation.carryIsManual
+            ? `${days(vacation.carry)} · ${t(locale, "vacationCarryManual")}`
+            : days(vacation.carry),
+      });
+    }
+    out.push(
+      { label: tFormat(locale, "vacationEntitlementYear", { year }), value: days(vacation.entitlement ?? 0) },
+      { label: t(locale, "vacationUsedPlanned"), value: days(vacation.used) },
+      {
+        label: t(locale, "vacationLeftTotal"),
+        // Списание — сначала из переноса: «davon aus Y−1» — то, что от него осталось.
+        value:
+          vacation.carry > 0
+            ? `${days(vacation.remaining)} · ${tFormat(locale, "vacationFromCarry", {
+                year: prevYear,
+                days: days(vacation.carryLeft),
+              })}`
+            : days(vacation.remaining),
+      },
+    );
+    return out;
+  };
+
+  const employeeFacts: Fact[] = [
     { label: t(locale, "employmentType"), value: t(locale, EMPLOYMENT_KEY[e.employment_type]) },
     {
       label: t(locale, "jobRole"),
@@ -626,22 +693,9 @@ export default async function EmployeeDetailPage({
             : employedSinceLabel,
         }]
       : []),
-    // Стажёр без контракта: «0 / 24» читалось бы как «всё отгулял».
-    ...(vacationOpts.contractSince === null && e.vacation_days_per_year != null
-      ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotYet") }]
-      : remaining !== null
-        ? [{
-            label: t(locale, "vacationEntitlement"),
-            value: tFormat(locale, "vacationRemaining", {
-              remaining: formatDays(remaining, locale),
-              total: formatDays(e.vacation_days_per_year ?? 0, locale),
-            }),
-          }]
-        // Норма не задана — говорим об этом, а не молчим: «остатка нет» и
-        // «не заполнили» выглядят одинаково только для того, кто заполнял.
-        : e.vacation_days_per_year == null && !e.archived_at
-          ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotSet") }]
-          : []),
+    // Отпуск года (спек 01.10, «Карточка, блок фактов»): перенос, право года
+    // (пересчитанное, не сырое поле), взято/запланировано, итог.
+    ...vacationFacts(),
     ...(e.address ? [{ label: t(locale, "address"), value: e.address, copy: e.address }] : []),
     // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
     ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),
@@ -953,24 +1007,61 @@ export default async function EmployeeDetailPage({
                 defaultValue={e.vacation_days_per_year ?? ""}
               />
             </div>
+            {/* Договор с будущего года или практика без договора — вписывать
+                нечего: поля остатка нет (спек 01.10). */}
+            {vacationEditable && (
+              <div>
+                <Label htmlFor="vacation_balance">{t(locale, "vacationBalance")}</Label>
+                <Input
+                  id="vacation_balance"
+                  name="vacation_balance"
+                  type="number"
+                  // Дробный остаток (8,33 при пропорции) без step="any" браузер
+                  // считал неверным и молча не отправлял форму (S1-M2).
+                  step="any"
+                  inputMode="decimal"
+                  defaultValue={remaining ?? ""}
+                />
+                {/* Что показали — пишем только изменённое, иначе любое
+                    сохранение карточки «замораживало» бы расчёт (S1-H1). */}
+                <input type="hidden" name="vacation_balance_shown" value={remaining ?? ""} />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {t(locale, "vacationBalanceHint")}
+                </p>
+              </div>
+            )}
+          </div>
+          {/* Перенос с прошлого года — только в обычном году: при якоре или
+              legacy-поправке он уже внутри вписанной цифры. */}
+          {carryApplies && vacation && (
             <div>
-              <Label htmlFor="vacation_balance">{t(locale, "vacationBalance")}</Label>
+              <Label htmlFor="vacation_carry">
+                {tFormat(locale, "vacationCarryField", { year: year - 1 })}
+              </Label>
               <Input
-                id="vacation_balance"
-                name="vacation_balance"
+                id="vacation_carry"
+                name="vacation_carry"
                 type="number"
-                // Дробный остаток (8,33 при пропорции) без step="any" браузер
-                // считал неверным и молча не отправлял форму (S1-M2).
+                min={0}
                 step="any"
                 inputMode="decimal"
-                defaultValue={remaining ?? ""}
+                defaultValue={carryShown ?? ""}
+                placeholder={vacation.carryUnknown ? t(locale, "vacationCarryUnknown") : undefined}
               />
-              <input type="hidden" name="vacation_balance_shown" value={remaining ?? ""} />
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {t(locale, "vacationBalanceHint")}
-              </p>
+              <input type="hidden" name="vacation_carry_shown" value={carryShown ?? ""} />
+              {/* Галочка, а не кнопка: вторая кнопка отправки в форме стала бы
+                  кнопкой по умолчанию, и Enter в любом поле сбрасывал бы перенос. */}
+              {vacation.carryIsManual && (
+                <Checkbox
+                  id="vacation_carry_reset"
+                  name="vacation_carry_reset"
+                  value="1"
+                  label={`${t(locale, "vacationCarryManual")} · ${t(locale, "vacationCarryReset")}`}
+                />
+              )}
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "vacationBothFieldsHint")}</p>
             </div>
-          </div>
+          )}
           <div>
             <Checkbox
               id="vacation_prorated"
@@ -982,14 +1073,6 @@ export default async function EmployeeDetailPage({
               {t(locale, "vacationProratedHint")}
             </p>
           </div>
-          {remaining !== null && (
-            <p className="text-xs text-muted-foreground">
-              {tFormat(locale, "vacationRemaining", {
-                remaining: formatDays(remaining, locale),
-                total: formatDays(e.vacation_days_per_year ?? 0, locale),
-              })}
-            </p>
-          )}
           {/* Земля не задана (148): остаток посчитан без праздников. */}
           {!federalState && (
             <p className="text-[11px] text-muted-foreground">

@@ -7,7 +7,7 @@ import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { checkPersonalIdsPatch, parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { parseFormNumber, roundHalfDay, vacationYearPatch } from "@/lib/personnel/card-form";
-import { anchorForShown, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
+import { anchorForShown, balanceEditable, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
@@ -214,6 +214,8 @@ export async function createEmployee(input: {
 export type AddEmployeeState = {
   error?: "codeTaken" | "addFailed" | "personalIdsInvalid";
   ok?: boolean;
+  /** Сотрудник заведён, но остаток отпуска не записался — сказать, где вписать. */
+  warning?: "vacationBalanceNotSaved";
 };
 
 export async function addEmployeeFormAction(
@@ -245,7 +247,7 @@ export async function addEmployeeFormAction(
     internship_started_on: internshipStartedOn || null,
   });
   const newAnchor =
-    balanceInput != null && (baseYear === null || (typeof baseYear === "number" && baseYear <= orgYear))
+    balanceInput != null && balanceEditable(baseYear, orgYear)
       ? anchorForShown(roundHalfDay(balanceInput), [], today, {
           week: session.company?.vacation_week ?? session.organization!.vacation_week,
         })
@@ -282,15 +284,20 @@ export async function addEmployeeFormAction(
   if (error || !created) {
     return { error: error?.code === "23505" ? "codeTaken" : "addFailed" };
   }
-  if (newAnchor) {
-    // Сотрудник уже заведён: отказ здесь не повод говорить «не добавлен» —
-    // повтор дал бы «табельный занят». Кидаем причину, список обновлён.
-    revalidatePath("/employees");
-    await writeVacationYear(session, created.id as string, orgYear, { anchor: newAnchor }, null);
-  }
-
   revalidatePath("/employees");
   revalidatePath("/fleet");
+  if (newAnchor) {
+    // Сотрудник уже заведён: отказ здесь не повод говорить «не добавлен» —
+    // повтор дал бы «табельный занят». И не повод для экрана ошибки: форма
+    // живёт в useActionState, исключение увело бы на границу ошибок. Говорим
+    // строкой под формой, где вписать остаток.
+    try {
+      await writeVacationYear(session, created.id as string, orgYear, { anchor: newAnchor }, null);
+    } catch (err) {
+      console.error("addEmployee: vacation balance", err);
+      return { ok: true, warning: "vacationBalanceNotSaved" };
+    }
+  }
   return { ok: true };
 }
 

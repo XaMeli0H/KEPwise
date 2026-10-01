@@ -319,3 +319,64 @@ export function splitPaidUnpaid(
   const paid = Math.min(days, Math.max(0, remaining));
   return { paid, unpaid: days - paid };
 }
+
+/**
+ * Заявка отпуска по календарным годам: сколько дней списывается в каждом
+ * (спек 01.10, «Подсказка оплачиваемого»). Отпуск 29.12–04.01 тратит остаток
+ * двух разных лет, и сверять его целиком с остатком текущего года неверно.
+ * Годы без списываемых дней не возвращаются; пустые или перевёрнутые даты — [].
+ */
+export function splitLeaveByYear(
+  fromIso: string,
+  toIso: string,
+  week: VacationWeek = "mon_fri",
+  holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+): { year: number; days: number }[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromIso) || !/^\d{4}-\d{2}-\d{2}$/.test(toIso) || toIso < fromIso) return [];
+  const out: { year: number; days: number }[] = [];
+  for (let y = Number(fromIso.slice(0, 4)); y <= Number(toIso.slice(0, 4)); y++) {
+    const start = fromIso > `${y}-01-01` ? fromIso : `${y}-01-01`;
+    const end = toIso < `${y}-12-31` ? toIso : `${y}-12-31`;
+    const days = workdaysInclusive(start, end, week, holidays);
+    if (days > 0) out.push({ year: y, days });
+  }
+  return out;
+}
+
+/**
+ * Оплачиваемые и неоплачиваемые дни заявки, разделённой по годам: дни года Y
+ * сверяются с remaining(Y), дни Y+1 — с remaining(Y+1). Если перенос в Y+1
+ * считается сам из остатка Y (`nextCarryLinked`), оплаченные дни Y этот
+ * перенос уменьшают: remaining(Y+1) уже включает неизрасходованное Y.
+ * Дни других лет и годов без известного остатка не делятся. null — делить нечего.
+ */
+export function splitPaidUnpaidByYear(
+  parts: { year: number; days: number }[],
+  balance: { year: number; remaining: number | null; next: number | null; nextCarryLinked: boolean },
+): { paid: number; unpaid: number } | null {
+  let paid = 0;
+  let unpaid = 0;
+  let judged = false;
+  const cur = parts.find((p) => p.year === balance.year);
+  let paidCur = 0;
+  if (cur && balance.remaining != null) {
+    const s = splitPaidUnpaid(cur.days, balance.remaining);
+    if (s) {
+      paidCur = s.paid;
+      paid += s.paid;
+      unpaid += s.unpaid;
+      judged = true;
+    }
+  }
+  const nxt = parts.find((p) => p.year === balance.year + 1);
+  if (nxt && balance.next != null) {
+    const next = balance.nextCarryLinked ? balance.next - paidCur : balance.next;
+    const s = splitPaidUnpaid(nxt.days, next);
+    if (s) {
+      paid += s.paid;
+      unpaid += s.unpaid;
+      judged = true;
+    }
+  }
+  return judged ? { paid, unpaid } : null;
+}

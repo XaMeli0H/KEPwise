@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   anchorForShown,
+  balanceEditable,
   baseYearOf,
   ledgerInputFor,
   startYearOf,
@@ -259,5 +260,19 @@ describe("yearMode — режим года по строке", () => {
     expect(yearMode([row(2026, { adjustment: 3 })], 2026)).toBe("legacy");
     expect(yearMode([row(2026, { carryover_override: 4 })], 2026)).toBe("computed");
     expect(yearMode([], 2026)).toBe("computed");
+  });
+});
+
+describe("balanceEditable", () => {
+  it("договор в этом году или раньше — остаток вписывают", () => {
+    expect(balanceEditable(2026, 2026)).toBe(true);
+    expect(balanceEditable(2018, 2026)).toBe(true);
+  });
+  it("дат нет вовсе — вписывают (как раньше)", () => {
+    expect(balanceEditable(null, 2026)).toBe(true);
+  });
+  it("договор с будущего года или стажёр без договора — вписывать нечего", () => {
+    expect(balanceEditable(2027, 2026)).toBe(false);
+    expect(balanceEditable("pending", 2026)).toBe(false);
   });
 });

@@ -10,16 +10,29 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate } from "@/lib/i18n/datetime";
-import { splitPaidUnpaid, workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
+import { splitLeaveByYear, splitPaidUnpaidByYear, type VacationWeek } from "@/lib/scheduling/vacation";
+
+/** Остаток сотрудника для подсказки (спек 01.10, «Подсказка оплачиваемого»). */
+export interface LeaveSplitBalance {
+  /** Год остатка по поясу фирмы; null — гроссбуха нет. */
+  year: number | null;
+  remaining: number | null;
+  /** Остаток следующего года — заявка через Новый год. */
+  next: number | null;
+  /** Перенос в следующий год считается сам из этого остатка. */
+  nextCarryLinked: boolean;
+  /** Остаток вписан вручную на эту дату: отпуск до неё в цифре уже учтён. */
+  anchorDate: string | null;
+}
 
 export function LeaveSplitHint({
-  remainingById,
+  balanceById,
   leavingById,
   week,
   holidays,
 }: {
-  /** Остаток отпуска по сотрудникам; null — лимит не задан, делить нечего. */
-  remainingById: Record<string, number | null>;
+  /** Остаток отпуска по сотрудникам: этот год и следующий. */
+  balanceById: Record<string, LeaveSplitBalance>;
   /**
    * Дата ухода по сотрудникам (`employed_until`); null — человек не уходит.
    * Нужна для второго предупреждения: «догулять остаток» перед увольнением —
@@ -37,6 +50,8 @@ export function LeaveSplitHint({
   const holidayKey = (holidays ?? []).join(",");
   const box = useRef<HTMLDivElement>(null);
   const [split, setSplit] = useState<{ paid: number; unpaid: number } | null>(null);
+  /** Дата якоря, раньше которой начинается отпуск; null — не раньше. */
+  const [beforeAnchor, setBeforeAnchor] = useState<string | null>(null);
   /** Дата ухода, за которую вылезает отпуск; null — не вылезает. */
   const [pastLeaving, setPastLeaving] = useState<string | null>(null);
 
@@ -54,10 +69,35 @@ export function LeaveSplitHint({
       const ends = value("ends_on");
       setPastLeaving(until && ends && ends > until ? until : null);
       // Неоплачиваемый отпуск и «прочее» делить не на что.
-      if (value("leave_type") !== "vacation") return setSplit(null);
+      if (value("leave_type") !== "vacation") {
+        setBeforeAnchor(null);
+        return setSplit(null);
+      }
+      const balance = balanceById[value("employee_id")];
+      const starts = value("starts_on");
+      // Остаток вписан вручную на дату: отпуск раньше неё уже в цифре и
+      // остаток не сдвинет — говорим, чтобы не ждали списания (спек 01.10).
+      const anchor = balance?.anchorDate ?? null;
+      setBeforeAnchor(anchor && starts && starts < anchor && starts.slice(0, 4) === anchor.slice(0, 4) ? anchor : null);
+      if (!balance || balance.year == null) return setSplit(null);
       // Рабочие дни компании, как и остаток: две недели — 10 или 12 дней, а не 14.
-      const days = workdaysInclusive(value("starts_on"), value("ends_on"), week, new Set(holidayKey ? holidayKey.split(",") : []));
-      setSplit(splitPaidUnpaid(days, remainingById[value("employee_id")] ?? null));
+      // Через Новый год — по годам: дни каждого года против остатка своего года.
+      // Дни до якоря остаток не трогают — их и не сверяем.
+      const before = anchor && starts && starts < anchor && starts.slice(0, 4) === anchor.slice(0, 4);
+      const parts = splitLeaveByYear(
+        before ? anchor : starts,
+        value("ends_on"),
+        week,
+        new Set(holidayKey ? holidayKey.split(",") : []),
+      );
+      setSplit(
+        splitPaidUnpaidByYear(parts, {
+          year: balance.year,
+          remaining: balance.remaining,
+          next: balance.next,
+          nextCarryLinked: balance.nextCarryLinked,
+        }),
+      );
     };
     form.addEventListener("input", read);
     form.addEventListener("change", read);
@@ -65,7 +105,7 @@ export function LeaveSplitHint({
       form.removeEventListener("input", read);
       form.removeEventListener("change", read);
     };
-  }, [remainingById, leavingById, week, holidayKey]);
+  }, [balanceById, leavingById, week, holidayKey]);
 
   // Обёртка рендерится всегда: по ней эффект и находит форму. Если прятать её
   // целиком, ссылки не будет и подсказка не появится никогда.
@@ -74,6 +114,11 @@ export function LeaveSplitHint({
       {split && split.unpaid > 0 && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
           {tf("leaveSplitWarning", { paid: split.paid, unpaid: split.unpaid })}
+        </p>
+      )}
+      {beforeAnchor && (
+        <p className="rounded-xl border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+          {tf("vacationBeforeAnchorHint", { date: formatDate(beforeAnchor, null, locale) })}
         </p>
       )}
       {/* Не запрет: § 5 BUrlG допускает разные случаи, и решение за кадровиком. */}

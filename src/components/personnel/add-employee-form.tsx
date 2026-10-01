@@ -10,6 +10,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { PersonalIdsFields } from "./personal-ids-fields";
+import { balanceEditable, baseYearOf } from "@/lib/scheduling/vacation-ledger";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
   const { t } = useI18n();
@@ -24,15 +25,38 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
   // отправку оно не попадает — иначе в карточке появлялась бы дата стажировки у
   // того, кто никогда не стажировался.
   const [withInternship, setWithInternship] = useState(false);
+  // Даты из самой формы — чтобы спрятать «Urlaub übrig heute», когда вписывать
+  // нечего: практика без договора или договор с будущего года. Сервер такое
+  // значение молча отбросил бы (то же правило balanceEditable).
+  const [internshipDate, setInternshipDate] = useState(() => localToday());
+  const [employedSince, setEmployedSince] = useState("");
+  const canEnterBalance = balanceEditable(
+    baseYearOf({
+      employed_since: employedSince || null,
+      internship_started_on: withInternship ? internshipDate || null : null,
+    }),
+    Number(localToday().slice(0, 4)),
+  );
 
   useEffect(() => {
     if (!state.ok) return;
-    if (redirectOnSuccess) router.push("/employees");
+    // Сотрудник заведён, а остаток не записался: уводить со страницы нельзя —
+    // предупреждение пропало бы. Форму очищаем, чтобы не завести его дважды.
+    if (redirectOnSuccess && !state.warning) router.push("/employees");
     else formRef.current?.reset();
   }, [state, redirectOnSuccess, router]);
 
   return (
-    <form ref={formRef} action={action} className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
+    <form
+      ref={formRef}
+      action={action}
+      // reset() после сохранения чистит поля, но не их зеркала в состоянии.
+      onReset={() => {
+        setEmployedSince("");
+        setInternshipDate(localToday());
+      }}
+      className="space-y-3 rounded-2xl bg-card p-4 shadow-sm"
+    >
       <p className="text-sm font-semibold">{t("addEmployee")}</p>
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -94,7 +118,11 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         <Checkbox
           id="has_internship"
           checked={withInternship}
-          onChange={(e) => setWithInternship(e.target.checked)}
+          onChange={(e) => {
+            setWithInternship(e.target.checked);
+            // Поле практики появляется заново со «сегодня» — зеркало тоже.
+            setInternshipDate(localToday());
+          }}
           label={t("hasInternship")}
         />
         <p className="mt-1 text-[11px] text-muted-foreground">{t("hasInternshipHint")}</p>
@@ -107,12 +135,23 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
       {withInternship && (
         <div>
           <Label htmlFor="internship_started_on">{t("internshipStartedOn")}</Label>
-          <Input id="internship_started_on" name="internship_started_on" type="date" defaultValue={localToday()} />
+          <Input
+            id="internship_started_on"
+            name="internship_started_on"
+            type="date"
+            defaultValue={localToday()}
+            onChange={(e) => setInternshipDate(e.target.value)}
+          />
         </div>
       )}
       <div>
         <Label htmlFor="employed_since">{t("employedSince")}</Label>
-        <Input id="employed_since" name="employed_since" type="date" />
+        <Input
+          id="employed_since"
+          name="employed_since"
+          type="date"
+          onChange={(e) => setEmployedSince(e.target.value)}
+        />
         <p className="mt-1 text-[11px] text-muted-foreground">{t("employedSinceHint")}</p>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -126,16 +165,21 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
             inputMode="numeric"
           />
         </div>
-        <div>
-          <Label htmlFor="vacation_balance">{t("vacationBalance")}</Label>
-          <Input
-            id="vacation_balance"
-            name="vacation_balance"
-            type="number"
-            inputMode="numeric"
-          />
-          <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationBalanceHint")}</p>
-        </div>
+        {canEnterBalance ? (
+          <div>
+            <Label htmlFor="vacation_balance">{t("vacationBalance")}</Label>
+            <Input
+              id="vacation_balance"
+              name="vacation_balance"
+              type="number"
+              step="any"
+              inputMode="decimal"
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">{t("vacationBalanceHint")}</p>
+          </div>
+        ) : (
+          <p className="self-end text-[11px] text-muted-foreground">{t("vacationBalanceNotNow")}</p>
+        )}
       </div>
       <div>
         <Checkbox
@@ -156,6 +200,7 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         />
       </div>
       {state.error && <p className="text-sm text-danger">{t(state.error)}</p>}
+      {state.ok && state.warning && <p className="text-sm text-warning">{t(state.warning)}</p>}
       <SubmitButton className="w-full">
         {t("save")}
       </SubmitButton>

@@ -1,7 +1,7 @@
 // Разбор формы карточки сотрудника — то, что раньше жило в server action
 // страницы (employees/[id]/page.tsx). Без I/O: проверяется тестом.
 import { parseNumber } from "@/lib/import/values";
-import { anchorForShown, yearMode, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
+import { anchorForShown, balanceEditable, yearMode, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 
 /**
  * Число из поля `type="number"`: браузер присылает его каноном с точкой
@@ -64,8 +64,7 @@ export function vacationYearPatch(args: {
   today: string;
 }): { anchor?: { balance_days: number; balance_as_of: string }; carryover_override?: number | null } {
   const { ledger, year } = args;
-  const base = ledger.baseYear;
-  if (base === "pending" || (typeof base === "number" && base > year)) return {};
+  if (!balanceEditable(ledger.baseYear, year)) return {};
 
   const balance = changedValue(args.balanceRaw, args.balanceShownRaw);
   if (balance != null) {

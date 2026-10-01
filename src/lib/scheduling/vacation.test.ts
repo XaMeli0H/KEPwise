@@ -8,6 +8,8 @@ import {
   proratedEntitlement,
   adjustmentForBalance,
   waitingPeriodLastDay,
+  splitLeaveByYear,
+  splitPaidUnpaidByYear,
 } from "./vacation";
 
 const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = "approved") => ({
@@ -431,5 +433,92 @@ describe("Wartezeit § 4 BUrlG: граница по §§ 187 II, 188 BGB (QA 14.
     expect(
       proratedEntitlement(28, "2026-02-01", 2026, { contractSince: "2026-03-15", employedUntil: "2026-09-14" }),
     ).toBe(28);
+  });
+});
+
+describe("splitLeaveByYear", () => {
+  it("делит заявку через Новый год: 29.12.2026–04.01.2027", () => {
+    // 29.12 вт, 30.12 ср, 31.12 чт → 3 дня; 01.01 пт (праздник), 04.01 пн → 1 день.
+    expect(splitLeaveByYear("2026-12-29", "2027-01-04", "mon_fri", new Set(["2027-01-01"]))).toEqual([
+      { year: 2026, days: 3 },
+      { year: 2027, days: 1 },
+    ]);
+  });
+
+  it("без праздников 01.01 тоже списывается", () => {
+    expect(splitLeaveByYear("2026-12-29", "2027-01-04", "mon_fri")).toEqual([
+      { year: 2026, days: 3 },
+      { year: 2027, days: 2 },
+    ]);
+  });
+
+  it("заявка внутри одного года — одна часть", () => {
+    expect(splitLeaveByYear("2026-07-06", "2026-07-10", "mon_fri")).toEqual([{ year: 2026, days: 5 }]);
+  });
+
+  it("mon_sat считает субботу", () => {
+    expect(splitLeaveByYear("2026-12-28", "2027-01-02", "mon_sat")).toEqual([
+      { year: 2026, days: 4 },
+      { year: 2027, days: 2 },
+    ]);
+  });
+
+  it("перевёрнутые или пустые даты — пусто", () => {
+    expect(splitLeaveByYear("2026-07-10", "2026-07-06", "mon_fri")).toEqual([]);
+    expect(splitLeaveByYear("", "", "mon_fri")).toEqual([]);
+  });
+
+  it("год без рабочих дней не попадает в список", () => {
+    // Пт 31.12.2027, затем сб–вс 01–02.01.2028: в 2028 рабочих дней нет.
+    expect(splitLeaveByYear("2027-12-31", "2028-01-02", "mon_fri")).toEqual([{ year: 2027, days: 1 }]);
+  });
+});
+
+describe("splitPaidUnpaidByYear", () => {
+  const bal = (remaining: number | null, next: number | null, nextCarryLinked = true) => ({
+    year: 2026,
+    remaining,
+    next,
+    nextCarryLinked,
+  });
+
+  it("одна часть в текущем году — как splitPaidUnpaid", () => {
+    expect(splitPaidUnpaidByYear([{ year: 2026, days: 5 }], bal(3, 30))).toEqual({ paid: 3, unpaid: 2 });
+  });
+
+  it("дни следующего года сверяются с остатком следующего года", () => {
+    // Остаток 2026 — 0: 3 дня декабря за свой счёт; январь — из права 2027.
+    expect(
+      splitPaidUnpaidByYear([{ year: 2026, days: 3 }, { year: 2027, days: 2 }], bal(0, 26)),
+    ).toEqual({ paid: 2, unpaid: 3 });
+  });
+
+  it("оплаченные дни Y уменьшают перенос в Y+1, если перенос считается сам", () => {
+    // Остаток 2026 — 3, следующего (вместе с переносом 3) — 4: заявка 3 + 4.
+    // 3 дня декабря оплачены, перенос станет 0 → в 2027 остаётся 1 из 4.
+    expect(
+      splitPaidUnpaidByYear([{ year: 2026, days: 3 }, { year: 2027, days: 4 }], bal(3, 4)),
+    ).toEqual({ paid: 4, unpaid: 3 });
+  });
+
+  it("ручной перенос Y+1 не зависит от Y", () => {
+    expect(
+      splitPaidUnpaidByYear([{ year: 2026, days: 3 }, { year: 2027, days: 4 }], bal(3, 4, false)),
+    ).toEqual({ paid: 7, unpaid: 0 });
+  });
+
+  it("остаток не известен — делить нечего", () => {
+    expect(splitPaidUnpaidByYear([{ year: 2026, days: 3 }], bal(null, null))).toBeNull();
+  });
+
+  it("дни следующего года без остатка следующего года — не делим их", () => {
+    expect(
+      splitPaidUnpaidByYear([{ year: 2026, days: 3 }, { year: 2027, days: 2 }], bal(1, null)),
+    ).toEqual({ paid: 1, unpaid: 2 });
+  });
+
+  it("заявка целиком в другом году — молчим", () => {
+    expect(splitPaidUnpaidByYear([{ year: 2028, days: 3 }], bal(0, 0))).toBeNull();
+    expect(splitPaidUnpaidByYear([], bal(5, 5))).toBeNull();
   });
 });

@@ -93,6 +93,15 @@ export function baseYearOf(e: InternshipDates): number | "pending" | null {
   return Number(base.slice(0, 4));
 }
 
+/**
+ * Можно ли вписать остаток или перенос за год `year`: договор с будущего года
+ * или практика без договора — вписывать нечего (спек 01.10, «Карточка, форма»).
+ * Одно правило на форму карточки, форму добавления и сохранение.
+ */
+export function balanceEditable(baseYear: VacationLedgerInput["baseYear"], year: number): boolean {
+  return baseYear !== "pending" && !(typeof baseYear === "number" && baseYear > year);
+}
+
 /** Поля сотрудника, из которых строится вход гроссбуха. */
 export interface LedgerEmployee extends InternshipDates {
   created_at: string;

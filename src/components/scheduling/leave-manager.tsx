@@ -7,6 +7,7 @@ import { LeaveDeleteButton } from "./leave-delete-button";
 import { LeaveEmployeeFilter } from "./leave-employee-filter";
 import { LeaveSplitHint } from "./leave-split-hint";
 import type { VacationWeek } from "@/lib/scheduling/vacation";
+import { remainingLabel, type LeaveEmployeeVacation } from "@/lib/scheduling/leave-label";
 import { Input, Label, Select } from "@/components/ui/input";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDays } from "@/lib/i18n/datetime";
@@ -30,8 +31,12 @@ export function LeaveManager({
   vacationWeek,
   holidays,
 }: {
-  /** `remaining` — остаток отпуска на сегодня; null, если лимит не задан. */
-  employees: { id: string; full_name: string; remaining?: number | null; employedUntil?: string | null }[];
+  /**
+   * Остаток отпуска (спек 01.10): текущий год с переносом, следующий год и
+   * дата якоря — для подписи в списке и подсказки «за свой счёт». Без полей
+   * отпуска — подписи и подсказки нет.
+   */
+  employees: ({ id: string; full_name: string; employedUntil?: string | null } & Partial<LeaveEmployeeVacation>)[];
   leaves: Leave[];
   locale: Locale;
   /** Куда уйти после записи — когда форма открыта отдельным экраном. */
@@ -46,6 +51,23 @@ export function LeaveManager({
   holidays?: string[];
 }) {
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
+  // «Name · noch 20 Tage (4 aus 2026)»; перенос неизвестен — «(Rest 2026 ?)».
+  const optionLabel = (e: (typeof employees)[number]) => {
+    const label = e.remaining == null ? null : remainingLabel({
+      year: e.year ?? null,
+      remaining: e.remaining,
+      remainingNext: e.remainingNext ?? null,
+      nextCarryLinked: e.nextCarryLinked ?? false,
+      carryFrom: e.carryFrom ?? null,
+      carryLeft: e.carryLeft ?? null,
+      carryUnknown: e.carryUnknown ?? false,
+      anchorDate: e.anchorDate ?? null,
+    });
+    if (!label) return e.full_name;
+    const params: Record<string, string> = {};
+    for (const [k, n] of Object.entries(label.params)) params[k] = k === "year" ? String(n) : formatDays(n, locale);
+    return `${e.full_name} · ${tFormat(locale, label.key, params)}`;
+  };
 
   // Most recent first; при выборе сотрудника — только его отпуска, целиком (без сворачивания).
   const sorted = [...leaves]
@@ -146,9 +168,7 @@ export function LeaveManager({
               <option key={e.id} value={e.id}>
                 {/* Остаток прямо в списке: решение «дать отпуск» принимают
                     здесь, а цифра до сих пор жила только в карточке. */}
-                {e.remaining == null
-                  ? e.full_name
-                  : `${e.full_name} · ${tFormat(locale, "vacationLeft", { days: formatDays(e.remaining, locale) })}`}
+                {optionLabel(e)}
               </option>
             ))}
           </Select>
@@ -172,7 +192,18 @@ export function LeaveManager({
           </div>
         </div>
         <LeaveSplitHint
-          remainingById={Object.fromEntries(employees.map((e) => [e.id, e.remaining ?? null]))}
+          balanceById={Object.fromEntries(
+            employees.map((e) => [
+              e.id,
+              {
+                year: e.year ?? null,
+                remaining: e.remaining ?? null,
+                next: e.remainingNext ?? null,
+                nextCarryLinked: e.nextCarryLinked ?? false,
+                anchorDate: e.anchorDate ?? null,
+              },
+            ]),
+          )}
           leavingById={Object.fromEntries(employees.map((e) => [e.id, e.employedUntil ?? null]))}
           week={vacationWeek}
           holidays={holidays}

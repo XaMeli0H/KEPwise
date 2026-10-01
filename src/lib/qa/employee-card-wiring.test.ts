@@ -17,7 +17,16 @@ describe("карточка сотрудника", () => {
 
   it("остаток: step=\"any\" и формат языка (S1-M2)", () => {
     expect(card).toMatch(/name="vacation_balance"[\s\S]{0,300}step="any"/);
-    expect(card).toMatch(/remaining: formatDays\(remaining, locale\)/);
+    expect(card).toMatch(/name="vacation_carry"[\s\S]{0,300}step="any"/);
+    // Дни отпуска фактами — в формате языка, не больше двух знаков.
+    expect(card).toMatch(/const days = \(n: number\) => formatDays\(roundDays\(n\), locale\)/);
+  });
+
+  it("отпуск — из гроссбуха по годам, не из старой поправки на employees (спек 01.10)", () => {
+    for (const page of [card, scheduling]) {
+      expect(page).toContain("loadVacationLedgers(");
+      expect(page).not.toMatch(/vacation_days_adjustment|vacation_adjustment_year|remainingVacation\(/);
+    }
   });
 
   it("стирание — админ с правом записи; выгрузка — и под read-only (LM7)", () => {
