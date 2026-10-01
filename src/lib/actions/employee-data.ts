@@ -41,7 +41,7 @@ export async function exportEmployeeData(
   // выглядел бы как «не указано». Без права ключа в выгрузке нет вовсе.
   const withHealth = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "hr"));
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, { data: health }] =
+  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, healthRes] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -59,10 +59,17 @@ export async function exportEmployeeData(
             .eq("employee_id", employeeId)
             .eq("organization_id", orgId)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
+  // Сбой чтения Schwerbehinderung — отказ, а не выгрузка без поля: ответ по
+  // ст. 15 с молча пропавшим «ja» был бы неполным, а null — враньём «не указано».
+  if (healthRes.error) {
+    console.error("[employee-data] export: health", healthRes.error.message);
+    return { ok: false, error: "errHealthReadFailed" };
+  }
+  const health = healthRes.data;
 
   // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
   // больничных (RLS), но не файлы, а имя файла может нести диагноз.

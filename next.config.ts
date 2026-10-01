@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/reports/vehicle-dossier": ["./src/lib/reports/render/fonts/*.ttf"],
     "/api/reports/employee-dossier": ["./src/lib/reports/render/fonts/*.ttf"],
+    // Personalfragebogen рисуется тем же Noto Sans (react-pdf, свой документ).
+    "/api/reports/personalfragebogen": ["./src/lib/reports/render/fonts/*.ttf"],
     // Unfallbericht собирается server action'ом со страницы карточки ДТП —
     // шрифты обязаны попасть в её бандл, иначе на Vercel PDF упадёт на
     // Font.register («ENOENT»), а локально соберётся: cwd там настоящий.

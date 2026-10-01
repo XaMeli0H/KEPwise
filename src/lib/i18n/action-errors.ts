@@ -47,6 +47,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errNoRightsHere",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
+  // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё
+  // молча — пустое значение выглядело бы как «не указано».
+  "errHealthReadFailed",
   // Выгрузка досье машины (/api/reports/vehicle-dossier): клиент получает { error: код }.
   "rptErrParams",
   "rptErrBuild",

@@ -43,6 +43,7 @@ import { BRIEFING_PRESETS } from "@/lib/briefings/presets";
 import { DocumentsSection } from "@/components/personnel/documents-section";
 import { CopyValue } from "@/components/ui/copy-value";
 import { FocusScreen } from "@/components/ui/focus-screen";
+import { ScrollToHash } from "@/components/ui/scroll-to-hash";
 import { EmployeeAccessSection } from "@/components/personnel/employee-access-section";
 import { SickLeaveSection, type SickLeaveWithCertificates } from "@/components/personnel/sick-leave-section";
 import { emailsByUserIds, type AccountEmail } from "@/lib/auth/user-emails";
@@ -71,6 +72,9 @@ import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
 import { AddressFields } from "@/components/personnel/address-fields";
 import { EmploymentAnswersFields } from "@/components/personnel/employment-answers-fields";
 import { SevereDisabilityField } from "@/components/personnel/severe-disability-field";
+import { PersonalfragebogenBlock, type PfbFact } from "@/components/personnel/personalfragebogen-block";
+import { personalfragebogenGaps, type PfbGap } from "@/lib/personnel/personalfragebogen-gaps";
+import { legalNameForOrg } from "@/lib/personnel/company-legal-name-server";
 import { EMPLOYEE_CARD_COLUMNS, type EmployeeCardRow } from "@/lib/personnel/employee-card-columns";
 import { formatAddress, triStateValue } from "@/lib/personnel/personnel-fields";
 import { countryName } from "@/lib/personnel/licence";
@@ -182,6 +186,11 @@ export default async function EmployeeDetailPage({
   // пропускает — поэтому явная проверка). Чтение — значение, запись — контрол.
   const canSeeHealth = !session.isPlatformAdmin && hasModuleAccess(session, "hr");
   const canEditHealth = canSeeHealth && canEditModule(session, "hr");
+  // Блок Personalfragebogen (спек 01.10): список пробелов и PDF — кадрам (hr
+  // view или edit) и админу фирмы; hasModuleAccess пускает обоих и провайдера
+  // (тот скачивает без Schwerbehinderung). Ссылки на поля формы — при hr: edit.
+  const showPfbTools = hasModuleAccess(session, "hr");
+  const canLinkPfbGaps = canEditModule(session, "hr");
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
   const addDocType: DocumentType = "contract";
@@ -224,7 +233,7 @@ export default async function EmployeeDetailPage({
     { data: orgTours },
     { data: fineRows },
     { data: accidentRows },
-    { data: healthRow },
+    healthRes,
   ] =
     await Promise.all([
       // Явный список колонок (спек 01.10): тип строки выводится из него же.
@@ -346,13 +355,18 @@ export default async function EmployeeDetailPage({
             .eq("employee_id", id)
             .eq("organization_id", orgId)
             .maybeSingle()
-        : Promise.resolve({ data: null }),
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) notFound();
 
   const e = employee as unknown as EmployeeCardRow;
-  const severeDisability = (healthRow as { severe_disability: boolean | null } | null)?.severe_disability ?? null;
+  const severeDisability =
+    (healthRes.data as { severe_disability: boolean | null } | null)?.severe_disability ?? null;
+  // Сбой чтения — не «nicht angegeben»: строка покажет ошибку, контрола нет
+  // (выбор поверх непрочитанного значения затёр бы его вслепую).
+  const healthFailed = canSeeHealth && Boolean(healthRes.error);
+  if (healthFailed) console.error("employee card: health", healthRes.error?.message);
   // Штрафы без права «ДТП и штрафы» не спрашивались вовсе — здесь пустой
   // массив, и в ленте этих строк просто нет. Это «не видно», а не «ноль».
   const fineList = (fineRows as EmployeeHistoryFine[] | null) ?? [];
@@ -379,7 +393,17 @@ export default async function EmployeeDetailPage({
   }));
   const sickCertPaths = sickLeaveList.flatMap((l) => l.certificates.map((c) => c.file_path));
   const companyOrg = session.organization as { id: string; parent_id?: string | null };
-  const [photoUrl, docFileUrls, membersRes, linkedRes, employeeProfileRes, markAuthors, sickCertUrls, vacationLedger] =
+  const [
+    photoUrl,
+    docFileUrls,
+    membersRes,
+    linkedRes,
+    employeeProfileRes,
+    markAuthors,
+    sickCertUrls,
+    vacationLedger,
+    legalName,
+  ] =
     await Promise.all([
     // Фото и файлы документов подписывает служебный ключ ПОСЛЕ гарда страницы
     // (строки прочитаны пользовательским клиентом): после переезда человека
@@ -436,6 +460,16 @@ export default async function EmployeeDetailPage({
         console.error("employee card: vacation ledger", err);
         return null;
       }),
+    // Название фирмы для анкеты — только из Marktzugang головной компании;
+    // служебным ключом после гарда страницы (профиль открывает право
+    // Marktzugang, а кадровику без него пробел знать нужно). Сбой — null:
+    // пункт «Firmenname fehlt» тогда не показываем, а не врём им.
+    showPfbTools
+      ? legalNameForOrg(createAdminClient(), orgId).catch((err) => {
+          console.error("employee card: legal name", err instanceof Error ? err.message : err);
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
   const memberRows = (membersRes.data as MemberRow[] | null) ?? [];
   const linkedEmps = (linkedRes.data as { user_id: string }[] | null) ?? [];
@@ -709,8 +743,28 @@ export default async function EmployeeDetailPage({
     // (пересчитанное, не сырое поле), взято/запланировано, итог.
     ...vacationFacts(),
     ...(address ? [{ label: t(locale, "address"), value: address, copy: address }] : []),
-    // Анкета (215): только заполненное — пустые графы перечислит блок
-    // Personalfragebogen, карточка их не множит.
+  ];
+
+  // Зарплатные данные — в свёрнутом блоке Personalfragebogen (решение владельца
+  // 01.10): обзор карточки остаётся про работу. Только заполненное — пустые
+  // графы перечислит список пробелов блока.
+  const payrollFacts: PfbFact[] = [
+    // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
+    ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),
+    ...(e.social_security_number
+      ? [{
+          label: t(locale, "socialSecurityNumber"),
+          value: formatSvNumber(e.social_security_number),
+          copy: e.social_security_number,
+        }]
+      : []),
+    ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban), copy: e.iban }] : []),
+    ...(e.health_insurance
+      ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance, copy: e.health_insurance }]
+      : []),
+    ...(e.children_count != null
+      ? [{ label: t(locale, "childrenCount"), value: String(e.children_count) }]
+      : []),
     ...(e.birth_name ? [{ label: t(locale, "birthName"), value: e.birth_name }] : []),
     ...(e.birth_place ? [{ label: t(locale, "birthPlace"), value: e.birth_place }] : []),
     ...(e.gender ? [{ label: t(locale, "genderLabel"), value: t(locale, GENDER_KEY[e.gender]) }] : []),
@@ -718,7 +772,7 @@ export default async function EmployeeDetailPage({
       ? [{ label: t(locale, "nationality"), value: countryName(e.nationality, locale) }]
       : []),
     ...(e.weekly_hours != null
-      ? [{ label: t(locale, "weeklyHours"), value: tFormat(locale, "weeklyHoursValue", { n: e.weekly_hours.toLocaleString(locale) }) }]
+      ? [{ label: t(locale, "weeklyHoursShort"), value: tFormat(locale, "weeklyHoursValue", { n: e.weekly_hours.toLocaleString(locale) }) }]
       : []),
     ...(e.probation != null
       ? [{
@@ -738,26 +792,22 @@ export default async function EmployeeDetailPage({
               : t(locale, e.other_employment ? "yes" : "no"),
         }]
       : []),
-    // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
-    ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),
-    ...(e.social_security_number
-      ? [{
-          label: t(locale, "socialSecurityNumber"),
-          value: formatSvNumber(e.social_security_number),
-          copy: e.social_security_number,
-        }]
-      : []),
-    ...(e.health_insurance
-      ? [{ label: t(locale, "healthInsurance"), value: e.health_insurance, copy: e.health_insurance }]
-      : []),
     ...(e.personengruppe
       ? [{ label: t(locale, "personengruppeLabel"), value: e.personengruppe === "000" ? t(locale, "personengruppeNone") : e.personengruppe }]
       : []),
-    ...(e.iban ? [{ label: t(locale, "ibanLabel"), value: formatIban(e.iban), copy: e.iban }] : []),
-    ...(e.children_count != null
-      ? [{ label: t(locale, "childrenCount"), value: String(e.children_count) }]
-      : []),
   ];
+  const pfbGaps: PfbGap[] | "agency" | null = showPfbTools
+    ? (() => {
+        const g = personalfragebogenGaps(
+          e,
+          // Провайдеру и при сбое чтения графа не видна: пункта нет, а не «не указано».
+          canSeeHealth && !healthFailed ? { severe_disability: severeDisability } : "hidden",
+          { legal_name: legalName ?? "" },
+        );
+        // Имя фирмы не прочиталось — пробела по нему не знаем, не утверждаем.
+        return g === "agency" || legalName !== null ? g : g.filter((x) => x.field !== "company_legal_name");
+      })()
+    : null;
 
   // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
   (orgVehicles ?? []).sort((a, b) =>
@@ -939,6 +989,8 @@ export default async function EmployeeDetailPage({
         )}
         {showEdit && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">
+        {/* Ссылки пробелов Personalfragebogen ведут сюда с #полем. */}
+        <ScrollToHash />
         <div className="mb-4">
           <EmployeePhotoForm orgId={orgId} employeeId={id} currentUrl={photoUrl} fullName={e.full_name} />
         </div>
@@ -1091,7 +1143,7 @@ export default async function EmployeeDetailPage({
                 type="number"
                 min={0}
                 max={80}
-                step="0.5"
+                step="0.1"
                 inputMode="decimal"
                 defaultValue={e.weekly_hours ?? ""}
               />
@@ -1283,29 +1335,43 @@ export default async function EmployeeDetailPage({
           ))}
         </dl>
 
-        {/* Schwerbehinderung (215): отдельной строкой и своим действием —
-            общую форму карточки правит и автопарк. Без права «Сотрудники»
-            строки нет вовсе; провайдеру — словами, почему пусто. */}
-        {(canSeeHealth || session.isPlatformAdmin) && (
-          <div className="mt-3 border-t border-border pt-3">
-            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "severeDisability")}</p>
-            {session.isPlatformAdmin ? (
-              <p className="text-sm text-muted-foreground">{t(locale, "severeDisabilityProviderLocked")}</p>
-            ) : canEditHealth && !erased ? (
-              <>
-                <SevereDisabilityField employeeId={id} value={severeDisability} />
-                <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "severeDisabilityHint")}</p>
-              </>
-            ) : (
-              <p className="text-sm font-semibold">
-                {t(locale, severeDisability === true ? "yes" : severeDisability === false ? "no" : "notSpecified")}
-              </p>
-            )}
-          </div>
-        )}
-
         {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
       </section>
+
+      {/* Personalfragebogen (решение владельца 01.10): свёрнутый блок с
+          зарплатными данными, списком пробелов и PDF для Lohnbüro. */}
+      <PersonalfragebogenBlock
+        employeeId={id}
+        locale={locale}
+        facts={payrollFacts}
+        gaps={pfbGaps}
+        canLink={canLinkPfbGaps}
+        companyHref={hasModuleAccess(session, "marktzugang") ? "/marktzugang/profile" : null}
+        health={
+          // Schwerbehinderung (215): своим действием — общую форму карточки
+          // правит и автопарк. Без права «Сотрудники» строки нет вовсе;
+          // провайдеру — словами, почему пусто.
+          canSeeHealth || session.isPlatformAdmin ? (
+            <div>
+              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "severeDisability")}</p>
+              {session.isPlatformAdmin ? (
+                <p className="text-sm text-muted-foreground">{t(locale, "severeDisabilityProviderLocked")}</p>
+              ) : healthFailed ? (
+                <p role="alert" className="text-sm text-danger">{t(locale, "errHealthReadFailed")}</p>
+              ) : canEditHealth && !erased ? (
+                <>
+                  <SevereDisabilityField employeeId={id} value={severeDisability} />
+                  <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "severeDisabilityHint")}</p>
+                </>
+              ) : (
+                <p className="text-sm font-semibold">
+                  {t(locale, severeDisability === true ? "yes" : severeDisability === false ? "no" : "notSpecified")}
+                </p>
+              )}
+            </div>
+          ) : null
+        }
+      />
 
       {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
       {canMove && sp.move === "1" && (
