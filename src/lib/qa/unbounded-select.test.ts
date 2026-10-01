@@ -47,6 +47,9 @@ const GROWING = [
   // Чат фирмы (202): сотни сообщений в день у фирмы на 60 человек, хранится год.
   // Лента — только страницами по курсору с `.limit()`, никакого readAll.
   "company_chat_messages", "company_chat_attachments", "company_chat_message_events", "company_chat_reactions",
+  // Отпуск по годам (214): строка на сотрудника на год — на фирме в 60 человек
+  // за 17 лет тысяча строк, и /scheduling читает их на всю организацию.
+  "employee_vacation_years",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

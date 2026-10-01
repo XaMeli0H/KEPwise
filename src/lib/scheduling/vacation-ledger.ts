@@ -12,12 +12,14 @@
 // В годах с якорем и legacy перенос не участвует: вписанная цифра покрывает всё,
 // поэтому и ручной перенос такой строки не применяется.
 import type { EmployeeVacationYear } from "@/types/database";
+import { vacationBase, type InternshipDates } from "@/lib/personnel/internship";
 import {
   proratedEntitlement,
   usedSince,
   vacationDaysUsed,
   type VacationLeaveLite,
   type VacationOpts,
+  type VacationWeek,
 } from "./vacation";
 
 export type VacationYearRow = Pick<
@@ -67,6 +69,69 @@ function hasAnchor(r: VacationYearRow | undefined): r is VacationYearRow & { bal
 
 function hasLegacy(r: VacationYearRow | undefined): boolean {
   return r != null && !hasAnchor(r) && Number(r.adjustment ?? 0) !== 0;
+}
+
+/** Режим года по его строке: якорь, legacy-поправка или расчёт. */
+export function yearMode(rows: VacationYearRow[], year: number): VacationYearBalance["mode"] {
+  const r = rows.find((x) => x.year === year);
+  if (hasAnchor(r)) return "anchor";
+  if (hasLegacy(r)) return "legacy";
+  return "computed";
+}
+
+/**
+ * Год отпускной базы для VacationLedgerInput.baseYear. vacationBase отвечает
+ * тремя значениями, и сводить их через `?? null` нельзя:
+ *   дата      → её год;
+ *   null      → "pending" (практика без контракта: база в будущем);
+ *   undefined → null (дат нет вовсе — правило 2 «год известен» не действует).
+ */
+export function baseYearOf(e: InternshipDates): number | "pending" | null {
+  const base = vacationBase(e);
+  if (base === undefined) return null;
+  if (base === null) return "pending";
+  return Number(base.slice(0, 4));
+}
+
+/** Поля сотрудника, из которых строится вход гроссбуха. */
+export interface LedgerEmployee extends InternshipDates {
+  created_at: string;
+  vacation_days_per_year: number | null;
+  vacation_prorated: boolean;
+  employed_until: string | null;
+}
+
+/**
+ * Вход гроссбуха для одного сотрудника — одно место на всех читателей
+ * (карточка, /scheduling, сохранение формы). Опции расчёта — те же, что
+ * карточка передавала remainingVacation: contractSince = vacationBase (три
+ * состояния), год ухода — по § 5 BUrlG.
+ */
+export function ledgerInputFor(
+  e: LedgerEmployee,
+  leaves: VacationLeaveLite[],
+  rows: VacationYearRow[],
+  ctx: {
+    timezone: string;
+    week: VacationWeek;
+    holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>;
+  },
+): VacationLedgerInput {
+  return {
+    entitlement: e.vacation_days_per_year,
+    leaves,
+    rows,
+    startYear: startYearOf(e.created_at, ctx.timezone),
+    baseYear: baseYearOf(e),
+    opts: {
+      week: ctx.week,
+      holidays: ctx.holidays,
+      employedSince: e.employed_since,
+      employedUntil: e.employed_until,
+      contractSince: vacationBase(e),
+      prorated: e.vacation_prorated,
+    },
+  };
 }
 
 /**

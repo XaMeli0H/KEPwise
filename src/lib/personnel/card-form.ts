@@ -1,7 +1,7 @@
 // Разбор формы карточки сотрудника — то, что раньше жило в server action
 // страницы (employees/[id]/page.tsx). Без I/O: проверяется тестом.
 import { parseNumber } from "@/lib/import/values";
-import { adjustmentForBalance, type VacationLeaveLite, type VacationOpts } from "@/lib/scheduling/vacation";
+import { anchorForShown, yearMode, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 
 /**
  * Число из поля `type="number"`: браузер присылает его каноном с точкой
@@ -21,32 +21,60 @@ export function roundDays(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Ввод дней отпуска — шагом в полдня (спек 01.10: «Ввод — шаг 0,5»). */
+export function roundHalfDay(n: number): number {
+  return Math.round(n * 2) / 2;
+}
+
+/** Пусто или то же число, что показывали, — человек поле не трогал. */
+function changedValue(raw: string, shownRaw: string): number | null {
+  const value = parseFormNumber(raw);
+  if (value == null) return null;
+  const shown = parseFormNumber(shownRaw);
+  if (shown != null && Math.abs(value - shown) < 0.005) return null;
+  return value;
+}
+
 /**
- * Поправка остатка отпуска из формы карточки.
+ * Что записать в строку года `employee_vacation_years` из формы карточки.
  *
- * Поле «Остаток» предзаполнено расчётом; поправку пересчитываем ТОЛЬКО когда
- * человек его изменил. Пустое поле или то же число, что показывали, — `{}`:
- * колонки поправки не трогаем вовсе. До 27.09 пустое поле записывало поправку
- * 0 и год null, и любое сохранение карточки (телефон, адрес) молча обнуляло
- * перенесённый остаток (ночной аудит 27.09, S1-H1; регрессия f389f76e).
+ * Оба поля («осталось сегодня» и «Resturlaub aus Y−1») предзаполнены расчётом;
+ * пишем ТОЛЬКО то, что человек изменил. Пустое поле или то же число — ничего:
+ * иначе любое сохранение карточки (телефон, адрес) «замораживало» бы расчёт
+ * (ночной аудит 27.09, S1-H1; регрессия f389f76e).
+ *
+ *   - изменён остаток → якорь на сегодня; он покрывает всё, поэтому ручной
+ *     перенос в том же сохранении не пишется;
+ *   - «Berechnung übernehmen» (carryReset) → ручной перенос снимается;
+ *   - изменён перенос → ручной перенос (≥ 0);
+ *   - в году с якорем или legacy-поправкой перенос не участвует в расчёте и не
+ *     пишется вовсе — ни ввод, ни сброс (форма его там не показывает);
+ *   - договор с будущего года или стажёр без договора — вписывать нечего.
+ * Ввод округляется до половины дня.
  */
-export function vacationAdjustmentPatch(args: {
+export function vacationYearPatch(args: {
   balanceRaw: string;
-  shownRaw: string;
-  entitlement: number | null;
-  leaves: VacationLeaveLite[];
+  balanceShownRaw: string;
+  carryRaw: string;
+  carryShownRaw: string;
+  carryReset: boolean;
+  ledger: VacationLedgerInput;
   year: number;
-  opts: Omit<VacationOpts, "adjustment" | "adjustmentYear">;
-}): { vacation_days_adjustment?: number; vacation_adjustment_year?: number | null } {
-  const balance = parseFormNumber(args.balanceRaw);
-  if (balance == null) return {};
-  const shown = parseFormNumber(args.shownRaw);
-  if (shown != null && Math.abs(balance - shown) < 0.005) return {};
-  // Колонка поправки — целая: половинных дней система не знает. Округляем на
-  // границе, чтобы не ронять запись.
-  const adjustment = Math.round(adjustmentForBalance(balance, args.entitlement, args.leaves, args.year, args.opts));
-  return {
-    vacation_days_adjustment: adjustment,
-    vacation_adjustment_year: adjustment === 0 ? null : args.year,
-  };
+  /** Сегодня по поясу фирмы (todayIn) — дата якоря, внутри `year`. */
+  today: string;
+}): { anchor?: { balance_days: number; balance_as_of: string }; carryover_override?: number | null } {
+  const { ledger, year } = args;
+  const base = ledger.baseYear;
+  if (base === "pending" || (typeof base === "number" && base > year)) return {};
+
+  const balance = changedValue(args.balanceRaw, args.balanceShownRaw);
+  if (balance != null) {
+    return { anchor: anchorForShown(roundHalfDay(balance), ledger.leaves, args.today, ledger.opts) };
+  }
+
+  if (yearMode(ledger.rows, year) !== "computed") return {};
+  if (args.carryReset) return { carryover_override: null };
+  const carry = changedValue(args.carryRaw, args.carryShownRaw);
+  if (carry != null) return { carryover_override: Math.max(0, roundHalfDay(carry)) };
+  return {};
 }

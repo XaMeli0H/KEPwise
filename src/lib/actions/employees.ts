@@ -6,17 +6,16 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { checkPersonalIdsPatch, parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
-import { parseFormNumber, vacationAdjustmentPatch } from "@/lib/personnel/card-form";
-import { vacationBase } from "@/lib/personnel/internship";
-import { readAll } from "@/lib/supabase/paged";
-import type { VacationLeaveLite } from "@/lib/scheduling/vacation";
+import { parseFormNumber, roundHalfDay, vacationYearPatch } from "@/lib/personnel/card-form";
+import { anchorForShown, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
+import { recordAuditEvent } from "@/lib/audit/log";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
-import { adjustmentForBalance } from "@/lib/scheduling/vacation";
 import { parseNumber } from "@/lib/import/values";
 import { todayIn } from "@/lib/i18n/datetime";
-import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
+import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { trackAction } from "@/lib/activity/track-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 
@@ -52,6 +51,136 @@ async function requireEmployeeAccess() {
     canEditModule(session, "hr");
   if (!canAccess) throw new ActionError("Forbidden");
   return session;
+}
+
+type VacationYearWrite = ReturnType<typeof vacationYearPatch>;
+type VacationYearBefore = {
+  balance_days: number | null;
+  balance_as_of: string | null;
+  carryover_override: number | null;
+} | null;
+
+/**
+ * Якорь или ручной перенос в строку года `employee_vacation_years` + событие в
+ * журнале со старым и новым значением (спек 01.10, «Хранение»). Пишем только
+ * свои колонки: upsert PostgREST обновляет переданные поля, снимок права и
+ * legacy-поправка строки остаются как были.
+ */
+async function writeVacationYear(
+  session: OrgSessionContext,
+  employeeId: string,
+  year: number,
+  write: VacationYearWrite,
+  before: VacationYearBefore,
+) {
+  let fields: Record<string, unknown>;
+  let action: string;
+  let beforeValue: unknown;
+  let afterValue: unknown;
+  if (write.anchor) {
+    fields = write.anchor;
+    action = "vacation_anchor_set";
+    beforeValue =
+      before?.balance_days != null
+        ? { balance_days: Number(before.balance_days), balance_as_of: before.balance_as_of }
+        : null;
+    afterValue = write.anchor;
+  } else if (write.carryover_override !== undefined) {
+    beforeValue = before?.carryover_override == null ? null : Number(before.carryover_override);
+    // «Berechnung übernehmen» там, где ручного переноса и не было, — строку не заводим.
+    if (write.carryover_override === null && beforeValue === null) return;
+    fields = { carryover_override: write.carryover_override };
+    action = "vacation_carry_set";
+    afterValue = write.carryover_override;
+  } else {
+    return;
+  }
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("employee_vacation_years")
+    .upsert(
+      { organization_id: orgId, employee_id: employeeId, year, ...fields, updated_by: session.userId },
+      { onConflict: "employee_id,year" },
+    )
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — политика отказала: «Сохранено» было бы враньём.
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: employeeId,
+    action,
+    payload: { employee_id: employeeId, year, before: beforeValue, after: afterValue },
+  });
+}
+
+/**
+ * Снимок права прошлых лет (спек 01.10): перенос пересчитывается вживую, и
+ * смена `vacation_days_per_year` иначе переписала бы прошлые годы задним
+ * числом (26→28 в марте прибавило бы +2 к переносу из прошлого года). Годам
+ * цепочки startYear…year−1 без своего права записываем СТАРОЕ значение;
+ * годы, где право уже снято, не трогаем.
+ */
+async function snapshotEntitlement(
+  session: OrgSessionContext,
+  employeeId: string,
+  oldEntitlement: number,
+  startYear: number,
+  year: number,
+) {
+  if (startYear > year - 1) return;
+  const orgId = session.organization.id;
+  const supabase = await createClient();
+  // Годы одного сотрудника — десятки строк, не больше.
+  const { data: existing, error: readError } = await supabase
+    .from("employee_vacation_years")
+    .select("year, entitlement_days")
+    .eq("organization_id", orgId)
+    .eq("employee_id", employeeId)
+    .gte("year", startYear)
+    .lte("year", year - 1)
+    .order("year")
+    .limit(500);
+  if (readError) throw new ActionError(explainDbError(readError));
+  const taken = new Set(
+    ((existing ?? []) as { year: number; entitlement_days: number | null }[])
+      .filter((r) => r.entitlement_days != null)
+      .map((r) => r.year),
+  );
+  const years: number[] = [];
+  for (let y = startYear; y <= year - 1; y++) if (!taken.has(y)) years.push(y);
+  if (!years.length) return;
+  // Строки одинаковой формы — пакетная вставка не подставит NULL вместо умолчаний.
+  const { data, error } = await supabase
+    .from("employee_vacation_years")
+    .upsert(
+      years.map((y) => ({
+        organization_id: orgId,
+        employee_id: employeeId,
+        year: y,
+        entitlement_days: oldEntitlement,
+        updated_by: session.userId,
+      })),
+      { onConflict: "employee_id,year", ignoreDuplicates: false },
+    )
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if ((data?.length ?? 0) !== years.length) throw new ActionError("errNoRightsHere");
+  await Promise.all(
+    years.map((y) =>
+      recordAuditEvent({
+        organizationId: orgId,
+        actorId: session.userId,
+        entityType: "employee",
+        entityId: employeeId,
+        action: "vacation_entitlement_snapshot",
+        payload: { employee_id: employeeId, year: y, before: null, after: oldEntitlement },
+      }),
+    ),
+  );
 }
 
 export async function createEmployee(input: {
@@ -104,29 +233,23 @@ export async function addEmployeeFormAction(
   const vacationRaw = String(formData.get("vacation_days_per_year") ?? "").trim();
   const balanceRaw = String(formData.get("vacation_balance") ?? "").trim();
   const prorated = formData.get("vacation_prorated") !== null;
-  // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и
-  // поправка считалась против него.
-  const orgYear = Number(todayIn(session.organization!.timezone).slice(0, 4));
-  // Отпусков у нового сотрудника ещё нет, поэтому поправка = введённый
-  // остаток минус то, что начислено на сегодня.
-  const newAdjustment = parseNumber(balanceRaw) != null
-    ? Math.round(
-        adjustmentForBalance(
-          parseNumber(balanceRaw)!,
-          vacationRaw ? roundOrNull(parseNumber(vacationRaw)) : null,
-          [],
-          orgYear,
-          // Практика без контракта — начисление 0 (contractSince: null), как в карточке.
-          {
-            week: session.company?.vacation_week ?? session.organization!.vacation_week,
-            holidays: holidaysBetween(orgYear, orgYear, resolveFederalState(session.organization, session.company)),
-            employedSince: employedSince || null,
-            prorated,
-            contractSince: employedSince || (internshipStartedOn ? null : undefined),
-          },
-        ),
-      )
-    : 0;
+  // Сегодня — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году.
+  const today = todayIn(session.organization!.timezone);
+  const orgYear = Number(today.slice(0, 4));
+  // «Осталось сегодня» при заведении — якорь года (спек 01.10). Отпусков у
+  // нового сотрудника ещё нет, поэтому якорь равен вписанному. Договор с
+  // будущего года или практика без договора — вписывать нечего (как в карточке).
+  const balanceInput = parseFormNumber(balanceRaw);
+  const baseYear = baseYearOf({
+    employed_since: employedSince || null,
+    internship_started_on: internshipStartedOn || null,
+  });
+  const newAnchor =
+    balanceInput != null && (baseYear === null || (typeof baseYear === "number" && baseYear <= orgYear))
+      ? anchorForShown(roundHalfDay(balanceInput), [], today, {
+          week: session.company?.vacation_week ?? session.organization!.vacation_week,
+        })
+      : null;
   const jobRole = String(formData.get("job_role") ?? "driver") as JobRole;
   // Маршрут заводят сразу или позже — оба поля необязательные. Пустое поле
   // километров это «не заполнили», а «0» — ноль километров вне тура.
@@ -137,7 +260,7 @@ export async function addEmployeeFormAction(
   // отключённым JS или подделанным запросом.
   const personalIds = parsePersonalIds(formData);
   if (!personalIds.valid) return { error: "personalIdsInvalid" };
-  const { error } = await supabase.from("employees").insert({
+  const { data: created, error } = await supabase.from("employees").insert({
     organization_id: session.organization!.id,
     full_name: fullName,
     first_name: firstName,
@@ -154,13 +277,16 @@ export async function addEmployeeFormAction(
     route_type: routeType,
     extra_km: extraKmRaw ? extraKmOrNull(parseNumber(extraKmRaw)) : null,
     vacation_prorated: prorated,
-    vacation_days_adjustment: newAdjustment,
-    // Поправка — только на этот год (129): в январе она не переезжает.
-    vacation_adjustment_year: newAdjustment === 0 ? null : orgYear,
     ...personalIds.values,
-  });
-  if (error) {
-    return { error: error.code === "23505" ? "codeTaken" : "addFailed" };
+  }).select("id").single();
+  if (error || !created) {
+    return { error: error?.code === "23505" ? "codeTaken" : "addFailed" };
+  }
+  if (newAnchor) {
+    // Сотрудник уже заведён: отказ здесь не повод говорить «не добавлен» —
+    // повтор дал бы «табельный занят». Кидаем причину, список обновлён.
+    revalidatePath("/employees");
+    await writeVacationYear(session, created.id as string, orgYear, { anchor: newAnchor }, null);
   }
 
   revalidatePath("/employees");
@@ -203,13 +329,8 @@ export async function setEmployeeDetails(input: {
   children_count?: number | null;
   vacation_days_per_year?: number | null;
   vacation_prorated?: boolean;
-  /**
-   * Готовая поправка остатка, уже посчитанная из введённого остатка
-   * (adjustmentForBalance). Форма спрашивает остаток, а не дельту.
-   */
-  vacation_days_adjustment?: number;
-  /** Год поправки (129); null — поправки нет. */
-  vacation_adjustment_year?: number | null;
+  // Остаток и перенос отпуска сюда больше не приходят: они живут в
+  // employee_vacation_years (214) и пишутся из saveEmployeeCard.
 }) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
@@ -269,25 +390,47 @@ export async function setEmployeeDetails(input: {
   if (input.vacation_days_per_year !== undefined)
     patch.vacation_days_per_year = input.vacation_days_per_year;
   if (input.vacation_prorated !== undefined) patch.vacation_prorated = input.vacation_prorated;
-  if (input.vacation_days_adjustment !== undefined)
-    patch.vacation_days_adjustment = input.vacation_days_adjustment;
-  if (input.vacation_adjustment_year !== undefined)
-    patch.vacation_adjustment_year = input.vacation_adjustment_year;
   // Маршрут и километры вне тура — числа ожидаемого пробега аудита топлива (§ 5.7,
   // решение 44). Прежние значения читаем ДО записи: карточку сохраняют по десять раз на
   // дню, а пересчёт находок перебирает выписку половины — гонять его из-за правки
   // телефона нельзя. Сравнение идёт по патчу, а не по входу: в базу уезжает уже
   // приведённое значение (чужой `route_type` становится «не задан»).
   const touchesRoute = input.route_type !== undefined || input.extra_km !== undefined;
-  let before: { route_type: string | null; extra_km: number | null } | null = null;
-  if (touchesRoute) {
-    const { data } = await supabase
+  // Право отпуска — тоже по прежнему значению: смена его требует снимка прошлых лет.
+  const touchesEntitlement = input.vacation_days_per_year !== undefined;
+  let before: {
+    route_type: string | null;
+    extra_km: number | null;
+    vacation_days_per_year: number | null;
+    created_at: string;
+  } | null = null;
+  if (touchesRoute || touchesEntitlement) {
+    const { data, error: beforeError } = await supabase
       .from("employees")
-      .select("route_type, extra_km")
+      .select("route_type, extra_km, vacation_days_per_year, created_at")
       .eq("id", input.employee_id)
       .eq("organization_id", session.organization!.id)
       .maybeSingle();
+    // Без прежнего права снимок прошлых лет не сделать — молча сдвинутый
+    // перенос хуже отказа.
+    if (beforeError && touchesEntitlement) throw new ActionError(explainDbError(beforeError));
     before = data ?? null;
+  }
+  // Снимок — ДО смены права: если запись карточки потом откажет, в прошлых
+  // годах останется их же прежнее право, расчёт не сдвинется.
+  if (
+    touchesEntitlement &&
+    before?.vacation_days_per_year != null &&
+    patch.vacation_days_per_year !== before.vacation_days_per_year
+  ) {
+    const tz = session.organization!.timezone;
+    await snapshotEntitlement(
+      session,
+      input.employee_id,
+      Number(before.vacation_days_per_year),
+      startYearOf(before.created_at, tz),
+      Number(todayIn(tz).slice(0, 4)),
+    );
   }
   const { data: saved, error } = await supabase
     .from("employees")
@@ -320,15 +463,16 @@ export async function setEmployeeDetails(input: {
  * Форма «Редактировать сотрудника» (карточка). До 27.09 жила server action'ом
  * внутри страницы: там ошибки кидались `new Error` и терялись в прод-сборке, а
  * пустое поле остатка обнуляло поправку отпуска при любом сохранении (S1-H1).
- * Теперь остаток пересчитывается здесь, от свежих строк базы, и только если
- * человек его изменил (vacationAdjustmentPatch).
+ * Остаток и перенос отпуска (214) считаются здесь, от свежих строк базы, и
+ * пишутся только если человек их изменил (vacationYearPatch).
  */
 export async function saveEmployeeCard(employeeId: string, formData: FormData) {
   const session = await requireEmployeeAccess();
   const supabase = await createClient();
   const orgId = session.organization!.id;
   const tz = session.organization!.timezone;
-  const year = Number(todayIn(tz).slice(0, 4));
+  const today = todayIn(tz);
+  const year = Number(today.slice(0, 4));
 
   // Браузер не пускает форму с кривым номером (PersonalIdsFields), но запрос
   // можно и подделать — проверяем ещё раз, отказ доезжает кодом.
@@ -336,51 +480,61 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
   if (!personalIds.valid) throw new ActionError("personalIdsInvalid");
 
   const read = (name: string) => String(formData.get(name) ?? "").trim();
-  const [{ data: current, error: readError }, leaves] = await Promise.all([
-    supabase
-      .from("employees")
-      .select("employed_until, job_role")
-      .eq("id", employeeId)
-      .eq("organization_id", orgId)
-      .maybeSingle(),
-    readAll<VacationLeaveLite>((from, to) =>
-      supabase
-        .from("leaves")
-        .select("leave_type, status, starts_on, ends_on")
-        .eq("organization_id", orgId)
-        .eq("employee_id", employeeId)
-        .order("starts_on")
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
+  const { data: current, error: readError } = await supabase
+    .from("employees")
+    .select("employed_until, job_role, created_at")
+    .eq("id", employeeId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
   if (readError) throw new ActionError(explainDbError(readError));
   if (!current) throw new ActionError("errNoRightsHere");
-  if (leaves.error) throw new ActionError("errSaveFailed");
 
   const vacationRaw = read("vacation_days_per_year");
   const entitlement = vacationRaw ? parseFormNumber(vacationRaw) : null;
   const employedSince = read("employed_since") || null;
   const internshipStartedOn = read("internship_started_on") || null;
   const prorated = formData.get("vacation_prorated") !== null;
-  const adjustmentPatch = vacationAdjustmentPatch({
+
+  // Гроссбух — с датами и правом ИЗ ФОРМЫ (договор перенесли на будущий год —
+  // остаток вписывать некуда), отпуска и строки лет — свежие из базы.
+  let ledgers;
+  try {
+    ledgers = await loadVacationLedgers(
+      supabase,
+      {
+        id: orgId,
+        timezone: tz,
+        vacation_week: session.company?.vacation_week ?? session.organization!.vacation_week,
+        federal_state: resolveFederalState(session.organization, session.company),
+      },
+      [
+        {
+          id: employeeId,
+          created_at: current.created_at as string,
+          vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
+          vacation_prorated: prorated,
+          employed_since: employedSince,
+          internship_started_on: internshipStartedOn,
+          // Дату увольнения форма не присылает — берём ту, что в записи.
+          employed_until: (current.employed_until as string | null) ?? null,
+        },
+      ],
+    );
+  } catch {
+    throw new ActionError("errSaveFailed");
+  }
+  const ledger = ledgers.get(employeeId)!;
+  const yearWrite = vacationYearPatch({
+    // Что показывали в полях на момент открытия формы. Не меняли — ничего не
+    // пишем: иначе любое сохранение карточки «замораживало» бы расчёт.
     balanceRaw: read("vacation_balance"),
-    // Что показывали в поле на момент открытия формы. Не менял — поправку не
-    // трогаем: иначе предзаполненный «0» стажёра при появлении контракта
-    // превращался в отрицательную поправку.
-    shownRaw: read("vacation_balance_shown"),
-    entitlement,
-    leaves: leaves.data,
+    balanceShownRaw: read("vacation_balance_shown"),
+    carryRaw: read("vacation_carry"),
+    carryShownRaw: read("vacation_carry_shown"),
+    carryReset: read("vacation_carry_reset") === "1",
+    ledger,
     year,
-    opts: {
-      week: session.company?.vacation_week ?? session.organization!.vacation_week,
-      holidays: holidaysBetween(year - 1, year + 1, resolveFederalState(session.organization, session.company)),
-      // Дату увольнения форма не присылает — берём ту, что в записи.
-      employedUntil: (current.employed_until as string | null) ?? null,
-      employedSince,
-      contractSince: vacationBase({ employed_since: employedSince, internship_started_on: internshipStartedOn }),
-      prorated,
-    },
+    today,
   });
   const childrenRaw = read("children_count");
   // Пустое поле километров — «не заполнили», «0» — ноль километров вне тура.
@@ -406,8 +560,10 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     children_count: childrenRaw ? (parseFormNumber(childrenRaw) ?? null) : null,
     vacation_days_per_year: entitlement == null ? null : Math.round(entitlement),
     vacation_prorated: prorated,
-    ...adjustmentPatch,
   });
+  // После карточки: её гард и запись прошли — права на строку года те же.
+  const beforeRow = ledger.rows.find((r) => r.year === year) ?? null;
+  await writeVacationYear(session, employeeId, year, yearWrite, beforeRow);
   // Правка — отдельный экран, и «Сохранить» его закрывает.
   redirect(`/employees/${employeeId}`);
 }

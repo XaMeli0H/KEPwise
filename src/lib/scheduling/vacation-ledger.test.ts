@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   anchorForShown,
+  baseYearOf,
+  ledgerInputFor,
   startYearOf,
+  yearMode,
   vacationYearBalance,
   type VacationLedgerInput,
   type VacationYearRow,
@@ -209,5 +212,52 @@ describe("startYearOf", () => {
   it("берёт год в часовом поясе организации", () => {
     expect(startYearOf("2026-12-31T23:30:00Z", "Europe/Berlin")).toBe(2027);
     expect(startYearOf("2026-12-31T22:30:00Z", "Europe/Berlin")).toBe(2026);
+  });
+});
+
+describe("baseYearOf — три ответа vacationBase не путаем", () => {
+  it("контракт есть — год контракта", () => {
+    expect(baseYearOf({ employed_since: "2027-03-01", internship_started_on: null })).toBe(2027);
+    expect(baseYearOf({ employed_since: "2027-03-01", internship_started_on: "2026-11-01" })).toBe(2027);
+  });
+  it("практика без контракта — pending, а не null", () => {
+    expect(baseYearOf({ employed_since: null, internship_started_on: "2026-11-01" })).toBe("pending");
+  });
+  it("дат нет вовсе — null (правило 2 не действует)", () => {
+    expect(baseYearOf({ employed_since: null, internship_started_on: null })).toBeNull();
+  });
+});
+
+describe("ledgerInputFor — сотрудник из базы в вход гроссбуха", () => {
+  const ctx = { timezone: "Europe/Berlin", week: "mon_fri" as const, holidays: new Set<string>() };
+  const emp = {
+    created_at: "2026-12-31T23:30:00Z",
+    vacation_days_per_year: 26,
+    vacation_prorated: true,
+    employed_since: "2020-01-01",
+    internship_started_on: null,
+    employed_until: null,
+  };
+  it("startYear — год заведения по поясу фирмы (01.01 00:30 Берлин — уже 2027)", () => {
+    expect(ledgerInputFor(emp, [], [], ctx).startYear).toBe(2027);
+  });
+  it("опции расчёта — как в карточке (contractSince = vacationBase)", () => {
+    const l = ledgerInputFor({ ...emp, employed_since: null, internship_started_on: "2026-05-01" }, [], [], ctx);
+    expect(l.baseYear).toBe("pending");
+    expect(l.opts.contractSince).toBeNull();
+    expect(l.entitlement).toBe(26);
+    expect(l.opts.prorated).toBe(true);
+    const none = ledgerInputFor({ ...emp, employed_since: null }, [], [], ctx);
+    expect(none.baseYear).toBeNull();
+    expect(none.opts.contractSince).toBeUndefined();
+  });
+});
+
+describe("yearMode — режим года по строке", () => {
+  it("якорь, legacy, расчёт", () => {
+    expect(yearMode([row(2026, { balance_days: 5, balance_as_of: "2026-07-01" })], 2026)).toBe("anchor");
+    expect(yearMode([row(2026, { adjustment: 3 })], 2026)).toBe("legacy");
+    expect(yearMode([row(2026, { carryover_override: 4 })], 2026)).toBe("computed");
+    expect(yearMode([], 2026)).toBe("computed");
   });
 });
