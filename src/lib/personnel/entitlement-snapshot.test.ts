@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 const audit = vi.fn(async () => {});
@@ -42,7 +42,11 @@ function fakeDb(state: {
 const actor = { orgId: "org-1", userId: "u-1", timezone: "Europe/Berlin" };
 
 describe("снимок права отпуска при смене из файла", () => {
-  beforeEach(() => audit.mockClear());
+  beforeEach(() => {
+    audit.mockClear();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
 
   it("план: снимок нужен только при настоящей смене непустого права", () => {
     const before = { vacation_days_per_year: 26, created_at: "2023-05-01T08:00:00Z" };
@@ -52,6 +56,12 @@ describe("снимок права отпуска при смене из файл
       year: 2026,
     });
     expect(entitlementSnapshotPlan(before, 26, "Europe/Berlin", "2026-10-01")).toBeNull();
+    // Смена на «не указано» (опустошённая ячейка) — тоже смена: снимок нужен.
+    expect(entitlementSnapshotPlan(before, null, "Europe/Berlin", "2026-10-01")).toEqual({
+      oldEntitlement: 26,
+      startYear: 2023,
+      year: 2026,
+    });
     expect(entitlementSnapshotPlan(before, undefined, "Europe/Berlin", "2026-10-01")).toBeNull();
     expect(
       entitlementSnapshotPlan({ ...before, vacation_days_per_year: null }, 28, "Europe/Berlin", "2026-10-01"),
@@ -64,17 +74,35 @@ describe("снимок права отпуска при смене из файл
   });
 
   it("возврат выгрузки с новым правом пишет прошлым годам СТАРОЕ право", async () => {
+    vi.setSystemTime(new Date("2026-10-01T10:00:00Z"));
     const { db, upserts } = fakeDb({
-      employee: { vacation_days_per_year: 26, created_at: "2024-02-01T08:00:00Z" },
+      employee: { vacation_days_per_year: 26, created_at: "2023-02-01T08:00:00Z" },
       years: [{ year: 2024, entitlement_days: 25 }],
     });
     await snapshotEntitlementBeforeChange(db, actor, "e-1", 28);
-    const thisYear = Number(new Date().getFullYear());
-    const expected = [];
-    for (let y = 2025; y <= thisYear - 1; y++) expected.push(y);
-    expect(upserts.flat().map((r) => r.year)).toEqual(expected);
+    // 2024 уже со своим правом — не трогаем; 2026 — текущий год, не прошлый.
+    expect(upserts.flat().map((r) => r.year)).toEqual([2023, 2025]);
     expect(upserts.flat().every((r) => r.entitlement_days === 26 && r.organization_id === "org-1")).toBe(true);
-    expect(audit).toHaveBeenCalledTimes(expected.length);
+    expect(audit).toHaveBeenCalledTimes(2);
+  });
+
+  it("опустошённое право тоже снимает прошлые годы", async () => {
+    vi.setSystemTime(new Date("2026-10-01T10:00:00Z"));
+    const { db, upserts } = fakeDb({
+      employee: { vacation_days_per_year: 26, created_at: "2025-03-01T08:00:00Z" },
+    });
+    await snapshotEntitlementBeforeChange(db, actor, "e-1", null);
+    expect(upserts.flat().map((r) => r.year)).toEqual([2025]);
+  });
+
+  it("год берётся по Берлину: 31.12 23:30 UTC — уже следующий год", async () => {
+    // В Берлине это 01.01.2027 00:30: 2026 стал прошлым годом и снимается.
+    vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
+    const { db, upserts } = fakeDb({
+      employee: { vacation_days_per_year: 26, created_at: "2026-01-15T08:00:00Z" },
+    });
+    await snapshotEntitlementBeforeChange(db, actor, "e-1", 28);
+    expect(upserts.flat().map((r) => r.year)).toEqual([2026]);
   });
 
   it("право в файле не изменилось — снимка нет", async () => {

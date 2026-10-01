@@ -212,6 +212,21 @@ export function employeeRowClears(
 }
 
 /**
+ * Каким станет право отпуска после записи строки: число из патча, `null` — если
+ * ячейку опустошили (очистка), `undefined` — файл право не трогает. По нему
+ * импорт решает, снимать ли прошлые годы (entitlement-snapshot.ts), — как
+ * карточка, которая снимает и при смене на «не указано».
+ */
+export function entitlementFromRow(
+  patch: Values,
+  clears: Record<string, unknown>,
+): number | null | undefined {
+  const v = patch.vacation_days_per_year;
+  if (typeof v === "number") return v;
+  return "vacation_days_per_year" in clears ? null : undefined;
+}
+
+/**
  * Колонки листа, которые пишутся НЕ патчем строки, а своей дорогой — и где
  * именно. Сторож `insert-values.test.ts` требует, чтобы каждая колонка шаблона
  * была либо в патче, либо здесь: новая колонка, забытая в ветке обновления,

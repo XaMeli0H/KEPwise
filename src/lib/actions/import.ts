@@ -28,6 +28,7 @@ import {
   cardValues,
   employeeRowClears,
   employeeUpdatePatch,
+  entitlementFromRow,
   employeeValues,
   policyValues,
   premiumFromRow,
@@ -195,13 +196,17 @@ async function importEmployees(
       // СТАРОЕ право (снимок), иначе перенос задним числом сдвинулся бы молча.
       // Снимок не удался — строку не трогаем: сдвинутый перенос хуже отказа.
       const patch = employeeUpdatePatch(r, name);
-      if (patch.vacation_days_per_year !== undefined) {
+      const clears = employeeRowClears(r, patch);
+      // Опустевшая ячейка права — тоже смена (на «не указано»): она приходит
+      // очисткой, а не патчем, и без снимка прошлые годы потеряли бы право.
+      const nextEntitlement = entitlementFromRow(patch, clears);
+      if (nextEntitlement !== undefined) {
         try {
           await snapshotEntitlementBeforeChange(
             supabase,
             { orgId, userId: session.userId, timezone: session.organization!.timezone },
             r.record_id,
-            patch.vacation_days_per_year as number,
+            nextEntitlement,
           );
         } catch (e) {
           out.errors.push(`${name}: ${t(resolveLocale(session.profile?.locale), e instanceof ActionError ? e.digest : "errSaveFailed")}`);
@@ -211,11 +216,7 @@ async function importEmployees(
       }
       // Очистка — опустевшие ячейки выгрузки и то, что строка стирает сама
       // (неразобранная «Anschrift», «нет» у Probezeit): см. employeeRowClears.
-      const err = await updateRow(
-        supabase, "employees", orgId, r.record_id,
-        patch,
-        employeeRowClears(r, patch), archive,
-      );
+      const err = await updateRow(supabase, "employees", orgId, r.record_id, patch, clears, archive);
       if (err) {
         out.errors.push(`${name}: ${err}`);
         out.skipped++;

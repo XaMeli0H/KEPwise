@@ -5,6 +5,7 @@ import {
   employeeRowClears,
   employeeUpdatePatch,
   employeeValues,
+  entitlementFromRow,
   vehicleUpdatePatch,
   vehicleValues,
 } from "./insert-values";
@@ -203,5 +204,26 @@ describe("сотрудник: поля анкеты из файла", () => {
       other_employment: null,
       other_employment_marginal: null,
     });
+  });
+});
+
+describe("право отпуска из файла: что передаётся снимку прошлых лет", () => {
+  const next = (r: EmployeeCandidate) => {
+    const patch = employeeUpdatePatch(r, "Ute Berg");
+    return entitlementFromRow(patch, employeeRowClears(r, patch));
+  };
+
+  it("новое число — снимок со сменой на него", () => {
+    expect(next({ record_id: "e1", vacation_days_per_year: 28 })).toBe(28);
+  });
+
+  it("опустошённая ячейка — смена на «не указано» (null), снимок тоже нужен", () => {
+    // Карточка снимает и при null: без снимка прошлые годы без своей строки
+    // потеряли бы право, и перенос молча сдвинулся бы.
+    expect(next({ record_id: "e1", cleared: ["vacation_days_per_year"] })).toBeNull();
+  });
+
+  it("право в файле не тронуто — снимка нет", () => {
+    expect(next({ record_id: "e1", phone: "+49 1" })).toBeUndefined();
   });
 });
