@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate, formatDays } from "@/lib/i18n/datetime";
 import { splitLeaveByYear, splitPaidUnpaidByYear, type VacationWeek } from "@/lib/scheduling/vacation";
+import { splitHintMessage } from "@/lib/scheduling/leave-label";
 
 /** Остаток сотрудника для подсказки (спек 01.10, «Подсказка оплачиваемого»). */
 export interface LeaveSplitBalance {
@@ -25,6 +26,8 @@ export interface LeaveSplitBalance {
   anchorDate: string | null;
   /** Перенос с прошлого года неизвестен: остаток посчитан без него. */
   carryUnknown?: boolean;
+  /** Права ещё нет (стажёр без договора, договор с будущего года). */
+  notYet?: boolean;
 }
 
 export function LeaveSplitHint({
@@ -51,7 +54,9 @@ export function LeaveSplitHint({
   // Массив приходит новым на каждый рендер; в зависимостях — его содержимое.
   const holidayKey = (holidays ?? []).join(",");
   const box = useRef<HTMLDivElement>(null);
-  const [split, setSplit] = useState<{ paid: number; unpaid: number; carryUnknownYear: number | null } | null>(null);
+  const [split, setSplit] = useState<
+    { paid: number; unpaid: number; carryUnknownYear: number | null; notYet: boolean } | null
+  >(null);
   /** Дата якоря, раньше которой начинается отпуск; null — не раньше. */
   const [beforeAnchor, setBeforeAnchor] = useState<string | null>(null);
   /** Дата ухода, за которую вылезает отпуск; null — не вылезает. */
@@ -101,7 +106,9 @@ export function LeaveSplitHint({
       // Перенос неизвестен — остаток занижен, «за свой счёт» может быть
       // неправдой: говорим об этом в самом предупреждении.
       const year = balance.year;
-      setSplit(result && { ...result, carryUnknownYear: balance.carryUnknown ? year - 1 : null });
+      setSplit(
+        result && { ...result, carryUnknownYear: balance.carryUnknown ? year - 1 : null, notYet: Boolean(balance.notYet) },
+      );
     };
     form.addEventListener("input", read);
     form.addEventListener("change", read);
@@ -111,19 +118,20 @@ export function LeaveSplitHint({
     };
   }, [balanceById, leavingById, week, holidayKey]);
 
+  const message = splitHintMessage(split, split ?? {});
+
   // Обёртка рендерится всегда: по ней эффект и находит форму. Если прятать её
   // целиком, ссылки не будет и подсказка не появится никогда.
   return (
     <div ref={box} className="space-y-2">
-      {split && split.unpaid > 0 && (
+      {message && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
-          {split.carryUnknownYear != null
-            ? tf("leaveSplitCarryUnknown", {
-                year: split.carryUnknownYear,
-                paid: formatDays(split.paid, locale),
-                unpaid: formatDays(split.unpaid, locale),
-              })
-            : tf("leaveSplitWarning", { paid: formatDays(split.paid, locale), unpaid: formatDays(split.unpaid, locale) })}
+          {tf(
+            message.key,
+            Object.fromEntries(
+              Object.entries(message.params).map(([k, n]) => [k, k === "year" ? String(n) : formatDays(n, locale)]),
+            ),
+          )}
         </p>
       )}
       {beforeAnchor && (

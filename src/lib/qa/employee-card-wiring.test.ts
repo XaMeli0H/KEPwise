@@ -19,7 +19,7 @@ describe("карточка сотрудника", () => {
     expect(card).toMatch(/name="vacation_balance"[\s\S]{0,300}step="any"/);
     expect(card).toMatch(/name="vacation_carry"[\s\S]{0,300}step="any"/);
     // Дни отпуска в факте — в формате языка (числа уже округлены vacationFact).
-    expect(card).toContain("vacationFact(vacation)");
+    expect(card).toContain("vacationFact(factVacation, {");
     expect(card).toMatch(/: formatDays\(Number\(n\), locale\)/);
   });
 
@@ -102,5 +102,57 @@ describe("досье: штрафы, ДТП, закрепления и перед
   it.each(["fines", "accidents", "vehicle_assignments", "vehicle_handovers", "fuel_card_handovers"])("%s", (table) => {
     const re = new RegExp(`from\\("${table}"\\)[^\\n]*\\.in\\("organization_id", companyOrgIds\\)`);
     expect(dossier).toMatch(re);
+  });
+});
+
+// /qa 01.10 (перенос отпуска и Personalfragebogen): проводка находок, которые
+// чистые тесты не видят — что страница и сборщики передают нужные признаки.
+describe("отпуск и Personalfragebogen — проводка (/qa 01.10)", () => {
+  const pfb = readFileSync("src/lib/reports/personalfragebogen/build-server.ts", "utf8");
+  const rollback = readFileSync("src/lib/actions/import-archive.ts", "utf8");
+  const reminders = readFileSync("src/lib/reminders/query.ts", "utf8");
+  const actions = readFileSync("src/lib/actions/employees.ts", "utf8");
+
+  it("ушедший: карточка и PDF берут год факта из factYearOf (год ухода), а не текущий", () => {
+    expect(card).toContain("factYearOf(vacationLedger, today)");
+    expect(card).toMatch(/vacationFact\(factVacation, \{\s*exit: factYear\.exit/);
+    expect(pfb).toContain("factYearOf(ledger, todayIn(org.timezone, args.now))");
+    expect(pfb).toMatch(/exit: fy\.exit \? \{ date: fy\.exit, remaining: bal\.remaining \}/);
+  });
+
+  it("якорь снимается галочкой «Berechnung übernehmen», а не кнопкой (Enter)", () => {
+    expect(card).toMatch(/anchorApplies && \([\s\S]{0,120}name="vacation_anchor_reset"/);
+    expect(card).not.toMatch(/<button[^>]*name="vacation_anchor_reset"/);
+    expect(actions).toContain('anchorReset: read("vacation_anchor_reset") === "1"');
+  });
+
+  it("полночь 31.12: форма шлёт свой год, действие сверяет его до записи отпуска", () => {
+    expect(card).toContain('<input type="hidden" name="vacation_year" value={year} />');
+    expect(actions).toContain('vacationYearStale(read("vacation_year"), year, yearWrite)');
+    expect(actions).toMatch(/if \(yearStale\) redirect\(`\/employees\/\$\{employeeId\}\?vacationYearChanged=1`\);\s*const beforeRow/);
+    expect(card).toContain('t(locale, "vacationYearChanged")');
+  });
+
+  it("поля остатка скрыты (стажёр, договор с будущего года) — та же подсказка, что в форме добавления", () => {
+    expect(card).toMatch(/vacationFieldsShown \?[\s\S]{0,4000}vacationLedger && !leftBeforeYear && \([\s\S]{0,120}"vacationBalanceNotNow"/);
+  });
+
+  it("стёртый по ст. 17: ни списка пробелов, ни PDF в карточке; маршрут отказывает", () => {
+    expect(card).toMatch(/const pfbGaps: PfbGap\[\] \| "agency" \| null = showPfbTools && !erased/);
+    expect(card).toContain("erased={erased}");
+    expect(pfb).toMatch(/if \(data\.erased\) throw new PfbExportError\(410, "pfbErrErased"\)/);
+    expect(pfb).not.toContain('"rptErrNoRight"');
+  });
+
+  it("откат импорта собирает строку через restorePatch (адрес снимков до 215)", () => {
+    expect(rollback).toContain("const patch = restorePatch(row.table, row.before, SKIP_COLUMNS);");
+  });
+
+  it("напоминание зовёт через vacationMissingPeople (и «Stand bei Übernahme»)", () => {
+    expect(reminders).toContain("return vacationMissingPeople(ledgers, names, vacationYear);");
+  });
+
+  it("/scheduling передаёт «права ещё нет» в подпись и подсказку", () => {
+    expect(scheduling).toContain("{ notYet: ledger ? !balanceEditable(ledger.baseYear, thisYear) : false }");
   });
 });

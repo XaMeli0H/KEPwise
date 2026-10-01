@@ -24,6 +24,12 @@ export interface LeaveEmployeeVacation {
   carryUnknown: boolean;
   /** Дата якоря текущего года: отпуск до неё уже учтён во вписанной цифре. */
   anchorDate: string | null;
+  /**
+   * Права в этом году нет и быть не может: стажёр без договора или договор с
+   * будущего года (balanceEditable). «noch 0 Tage» читалось бы как «всё
+   * отгулял» — показываем «ab Vertrag» (/qa 01.10).
+   */
+  notYet?: boolean;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -31,8 +37,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function leaveEmployeeVacation(
   cur: VacationYearBalance | null,
   next: VacationYearBalance | null,
+  opts: { notYet?: boolean } = {},
 ): LeaveEmployeeVacation {
   return {
+    notYet: Boolean(opts.notYet),
     year: cur ? cur.year : null,
     remaining: cur ? round2(cur.remaining) : null,
     remainingNext: cur && next ? round2(next.remaining) : null,
@@ -47,7 +55,11 @@ export function leaveEmployeeVacation(
 /** Подпись остатка к имени: «noch 20 Tage (4 aus 2026)» / «(Rest 2026 ?)». */
 export function remainingLabel(
   v: LeaveEmployeeVacation,
-): { key: "vacationLeft" | "leaveRemainingWithCarry" | "leaveRemainingCarryUnknown"; params: Record<string, number> } | null {
+): {
+  key: "vacationLeft" | "leaveRemainingWithCarry" | "leaveRemainingCarryUnknown" | "vacationNotYet";
+  params: Record<string, number>;
+} | null {
+  if (v.notYet) return { key: "vacationNotYet", params: {} };
   if (v.remaining == null) return null;
   if (v.carryUnknown && v.carryFrom != null) {
     return { key: "leaveRemainingCarryUnknown", params: { days: v.remaining, year: v.carryFrom } };
@@ -56,4 +68,23 @@ export function remainingLabel(
     return { key: "leaveRemainingWithCarry", params: { days: v.remaining, carry: v.carryLeft, year: v.carryFrom } };
   }
   return { key: "vacationLeft", params: { days: v.remaining } };
+}
+
+/**
+ * Текст предупреждения под формой отпуска (LeaveSplitHint): какие дни
+ * оплачиваемые, какие — за свой счёт. null — предупреждать не о чем.
+ *   notYet           — права ещё нет (стажёр/договор с будущего года): «erst ab
+ *                      Vertrag», а не «0 bezahlt, N unbezahlt» (/qa 01.10);
+ *   carryUnknownYear — перенос неизвестен: остаток занижен, говорим об этом.
+ */
+export function splitHintMessage(
+  split: { paid: number; unpaid: number } | null,
+  b: { notYet?: boolean; carryUnknownYear?: number | null },
+): { key: "leaveSplitNotYet" | "leaveSplitCarryUnknown" | "leaveSplitWarning"; params: Record<string, number> } | null {
+  if (!split || split.unpaid <= 0) return null;
+  if (b.notYet) return { key: "leaveSplitNotYet", params: { unpaid: split.unpaid } };
+  if (b.carryUnknownYear != null) {
+    return { key: "leaveSplitCarryUnknown", params: { year: b.carryUnknownYear, paid: split.paid, unpaid: split.unpaid } };
+  }
+  return { key: "leaveSplitWarning", params: { paid: split.paid, unpaid: split.unpaid } };
 }

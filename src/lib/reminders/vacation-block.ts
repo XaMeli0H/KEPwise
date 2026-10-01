@@ -8,6 +8,7 @@
 // одинаковых — тот же урок, что у приёма на работу и инструктажей. Имена — в
 // подписи строки; подробно — в карточках («Resturlaub aus … unbekannt»).
 import type { Reminder } from "./query";
+import { needsBalanceEntry, vacationYearBalance, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 
 /**
  * За какой год спрашиваем перенос: в декабре — за следующий (перенос в него
@@ -28,6 +29,30 @@ export const VACATION_REMINDER_NAMES = 8;
 export interface VacationMissingPerson {
   id: string;
   name: string;
+}
+
+/**
+ * Кого звать вписать остаток за `vacationYear` (год из vacationReminderYear):
+ *   — перенос в этот год неизвестен (carryUnknown гроссбуха);
+ *   — или год — год заведения, а работает человек раньше, и «Stand bei
+ *     Übernahme» не вписан (needsBalanceEntry, /qa 01.10, пункт A). Перенос
+ *     в год заведения гроссбух считает 0 и неизвестным не помечает, поэтому
+ *     без этого импорт в январе выпадал из напоминания до декабря.
+ * В декабре (год — следующий) такие люди уже попадают через carryUnknown
+ * следующего года; человек в списке один раз в любом случае.
+ */
+export function vacationMissingPeople(
+  ledgers: ReadonlyMap<string, VacationLedgerInput>,
+  names: ReadonlyMap<string, string>,
+  vacationYear: number,
+): VacationMissingPerson[] {
+  const missing: VacationMissingPerson[] = [];
+  for (const [id, input] of ledgers) {
+    if (vacationYearBalance(input, vacationYear)?.carryUnknown || needsBalanceEntry(input, vacationYear)) {
+      missing.push({ id, name: names.get(id) ?? "" });
+    }
+  }
+  return missing;
 }
 
 /**

@@ -23,9 +23,13 @@ import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
-import { vacationBalanceReminders, vacationReminderYear, type VacationMissingPerson } from "@/lib/reminders/vacation-block";
+import {
+  vacationBalanceReminders,
+  vacationMissingPeople,
+  vacationReminderYear,
+  type VacationMissingPerson,
+} from "@/lib/reminders/vacation-block";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
-import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
 import { DEFAULT_TIMEZONE, todayIn, dateIn } from "@/lib/i18n/datetime";
 import { COVERAGE_SELECT, toCoverageCandidate } from "@/lib/briefings/query";
 import type { BriefingCategory, BriefingStatus, FederalState, JobRole, VacationWeek } from "@/types/database";
@@ -726,11 +730,7 @@ export const getReminders = cache(
               })),
             );
             const names = new Map(working.map((e) => [e.id as string, e.full_name as string]));
-            const missing: VacationMissingPerson[] = [];
-            for (const [id, input] of ledgers) {
-              if (vacationYearBalance(input, vacationYear)?.carryUnknown) missing.push({ id, name: names.get(id) ?? "" });
-            }
-            return missing;
+            return vacationMissingPeople(ledgers, names, vacationYear);
           })
           .catch((err) => {
             // Молчание честнее строки с неверным числом: колокольчик не падает

@@ -14,7 +14,8 @@ export type VacationFactKey =
   | "vacationFactUsed"
   | "vacationFactAnchor"
   | "vacationFactUsedSince"
-  | "vacationFactAdjustment";
+  | "vacationFactAdjustment"
+  | "vacationFactEntryMissing";
 
 export interface VacationFactPart {
   key: VacationFactKey;
@@ -26,12 +27,26 @@ export interface VacationFactPart {
   manual?: boolean;
   /** Подсветить предупреждением (перенос неизвестен). */
   warn?: boolean;
+  /** Приглушить: пометка, а не часть суммы. */
+  muted?: boolean;
 }
 
 export interface VacationFact {
-  label: { key: "vacationFactLabel"; params: { year: number } };
-  value: { key: "vacationFactLeft"; params: { days: number } };
+  label:
+    | { key: "vacationFactLabel"; params: { year: number } }
+    | { key: "vacationFactLabelExit"; params: { year: number; date: string } };
+  value: { key: "vacationFactLeft" | "vacationFactOpenAtExit"; params: { days: number } };
   detail: VacationFactPart[];
+}
+
+export interface VacationFactOpts {
+  /**
+   * Дата ухода, если человек уже ушёл: число — остаток ГОДА ухода, открытый
+   * при уходе (Urlaubsabgeltung), а не «осталось» в текущем году (/qa 01.10).
+   */
+  exit?: string | null;
+  /** needsBalanceEntry: Stand bei Übernahme не вписан — число не точное. */
+  entryMissing?: boolean;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -42,7 +57,7 @@ function pushUsed(detail: VacationFactPart[], used: number) {
   if (days !== 0) detail.push({ key: "vacationFactUsed", params: { days }, op: "−" });
 }
 
-export function vacationFact(b: VacationYearBalance): VacationFact {
+export function vacationFact(b: VacationYearBalance, o: VacationFactOpts = {}): VacationFact {
   const prev = b.year - 1;
   const detail: VacationFactPart[] = [];
   const ent = r2(b.entitlement ?? 0);
@@ -74,9 +89,15 @@ export function vacationFact(b: VacationYearBalance): VacationFact {
     }
   }
 
+  if (o.entryMissing && b.mode === "computed") {
+    detail.push({ key: "vacationFactEntryMissing", params: {}, op: "·", muted: true });
+  }
+
   return {
-    label: { key: "vacationFactLabel", params: { year: b.year } },
-    value: { key: "vacationFactLeft", params: { days: r2(b.remaining) } },
+    label: o.exit
+      ? { key: "vacationFactLabelExit", params: { year: b.year, date: o.exit } }
+      : { key: "vacationFactLabel", params: { year: b.year } },
+    value: { key: o.exit ? "vacationFactOpenAtExit" : "vacationFactLeft", params: { days: r2(b.remaining) } },
     detail,
   };
 }

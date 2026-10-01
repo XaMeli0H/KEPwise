@@ -4,6 +4,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
 import type { SessionContext } from "@/types/database";
+import { KNOWN_ACTION_ERRORS } from "@/lib/i18n/action-errors";
+import { t } from "@/lib/i18n/messages";
 import { personalfragebogenGaps, type PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
 import {
   buildPersonalfragebogenFile,
@@ -165,6 +167,32 @@ describe("pfbFields — строки листа", () => {
     expect(pfbFields(input({ vacation: { year: 2026, carry: 3, carryUnknown: true } })).resturlaub).toBeNull();
     expect(pfbFields(input({ vacation: null })).resturlaub).toBeNull();
     expect(pfbFields(input()).urlaubsanspruch).toBe("20 Tage/Jahr");
+  });
+
+  it("ушедший: год ухода, право из снимка года и «Offen bei Austritt» (/qa 01.10)", () => {
+    const f = pfbFields(
+      input({
+        vacation: {
+          year: 2026,
+          carry: 4,
+          carryUnknown: false,
+          entitlementDays: 24,
+          exit: { date: "2026-10-31", remaining: 10 },
+        },
+      }),
+    );
+    expect(f.resturlaub).toEqual({ label: "Resturlaub aus 2025", value: "4 Tage" });
+    expect(f.austritt).toEqual({ label: "Offen bei Austritt (31.10.2026)", value: "10 Tage" });
+    expect(f.urlaubsanspruch).toBe("24 Tage/Jahr");
+    const urlaub = pfbSheet(f, []).sections.flatMap((x) => x.rows).map((r) => r.label);
+    expect(urlaub).toContain("Offen bei Austritt (31.10.2026)");
+    // Перенос года ухода неизвестен — и остаток при уходе неизвестен.
+    expect(
+      pfbFields(input({ vacation: { year: 2026, carry: 0, carryUnknown: true, exit: { date: "2026-10-31", remaining: 3 } } }))
+        .austritt,
+    ).toBeNull();
+    // Работающий — строки нет.
+    expect(pfbFields(input({ vacation: { year: 2026, carry: 4, carryUnknown: false } })).austritt).toBeNull();
   });
 
   it("имя, подстрока, Geburtsname — только если отличается", () => {
@@ -401,6 +429,33 @@ describe("buildPersonalfragebogenFile — гард", () => {
     expect(await status(buildPersonalfragebogenFile(session(), EMP, d))).toBe(503);
     expect(d.render).not.toHaveBeenCalled();
     expect(bucket.upload).not.toHaveBeenCalled();
+  });
+
+  it("отказ прав называет право «Personal», а не «Berichte» (/qa 01.10)", async () => {
+    const { d } = deps({}, { fleet: "edit" });
+    await expect(buildPersonalfragebogenFile(session(), EMP, d)).rejects.toMatchObject({ status: 403, code: "pfbErrNoRight" });
+    const { d: d2 } = deps({ findEmployeeOrg: vi.fn(async () => null) });
+    await expect(buildPersonalfragebogenFile(session(), EMP, d2)).rejects.toMatchObject({ code: "pfbErrNoRight" });
+    expect(KNOWN_ACTION_ERRORS.has("pfbErrNoRight")).toBe(true);
+    expect(t("de", "pfbErrNoRight")).toContain("„Personal“");
+  });
+
+  it("стёртый по ст. 17 — отказ своим кодом, без журнала и файла (/qa 01.10)", async () => {
+    const { d, bucket } = deps({
+      collect: vi.fn(async () => ({
+        employee: { ...employee, id: EMP, organization_id: "org2" },
+        severeDisability: false,
+        legalName: "",
+        vacation: null,
+        calendar: { week: "mon_fri" as const, holidays: new Set<string>() },
+        timezone: "Europe/Berlin",
+        erased: true,
+      })),
+    });
+    await expect(buildPersonalfragebogenFile(session(), EMP, d)).rejects.toMatchObject({ status: 410, code: "pfbErrErased" });
+    expect(d.audit).not.toHaveBeenCalled();
+    expect(bucket.upload).not.toHaveBeenCalled();
+    expect(KNOWN_ACTION_ERRORS.has("pfbErrErased")).toBe(true);
   });
 
   it("read-only подписка — скачивание разрешено (это чтение)", async () => {

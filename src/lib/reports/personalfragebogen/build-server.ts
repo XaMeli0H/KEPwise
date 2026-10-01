@@ -29,7 +29,8 @@ import { removeStaleExports, REPORT_EXPORTS_BUCKET } from "@/lib/reports/export-
 import type { recordReportExport } from "@/lib/reports/audit-server";
 import type { DossierMembership } from "@/lib/reports/employee/rights";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
-import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { factYearOf, vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { DSGVO_DELETED_REASON } from "@/lib/reports/people";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { SessionContext, VacationWeek } from "@/types/database";
@@ -81,6 +82,8 @@ export function pfbRightsOfMembership(
 export type PfbCollected = Omit<PfbFieldsInput, "employee"> & {
   employee: PfbFieldsInput["employee"] & { id: string; organization_id: string };
   timezone: string;
+  /** archive_reason = DSGVO_DELETED_REASON — выгрузки нет. */
+  erased?: boolean;
 };
 
 export type PfbCollectArgs = {
@@ -130,10 +133,12 @@ export async function buildPersonalfragebogenFile(
   // Граница — локации человека в компании (у провайдера — организация открытой
   // сессии поддержки). Пусто — и читать негде.
   const orgIds = allowedReportOrgIds(session);
-  if (!orgIds.length) throw new PfbExportError(403, "rptErrNoRight");
+  // Отказы прав — своим кодом (/qa 01.10): «нет права „Berichte“» звал не к тому
+  // праву — анкета открывается правом «Personal» в локации сотрудника.
+  if (!orgIds.length) throw new PfbExportError(403, "pfbErrNoRight");
   // Работодатель на листе — головная компания сессии; без организации её нет.
   const organization = session.organization;
-  if (!organization) throw new PfbExportError(403, "rptErrNoRight");
+  if (!organization) throw new PfbExportError(403, "pfbErrNoRight");
 
   let db: AdminDb;
   try {
@@ -149,12 +154,12 @@ export async function buildPersonalfragebogenFile(
     const targetOrg = await deps.findEmployeeOrg(db, employeeId, orgIds);
     // Человека нет в границе — отказ тем же кодом, что и «нет права»: подробности
     // границы наружу не отдаём.
-    if (!targetOrg) throw new PfbExportError(403, "rptErrNoRight");
+    if (!targetOrg) throw new PfbExportError(403, "pfbErrNoRight");
     rights = pfbRightsOfMembership(
       session.isPlatformAdmin ? null : await deps.findMembership(db, session.userId, targetOrg),
       { isPlatformAdmin: Boolean(session.isPlatformAdmin) },
     );
-    if (!rights.download) throw new PfbExportError(403, "rptErrNoRight");
+    if (!rights.download) throw new PfbExportError(403, "pfbErrNoRight");
     data = await deps.collect(db, {
       employeeId,
       orgId: targetOrg,
@@ -168,6 +173,9 @@ export async function buildPersonalfragebogenFile(
     throw new PfbExportError(500, "rptErrBuild");
   }
   if (!data) throw new PfbExportError(404, "notFound");
+  // Стёрт по ст. 17 DSGVO: обезличен, данных для Lohnbüro нет и быть не должно —
+  // лист из «—» с пометкой о выгрузке в журнале был бы хуже отказа (/qa 01.10).
+  if (data.erased) throw new PfbExportError(410, "pfbErrErased");
 
   const org = data.employee.organization_id;
   // Журнал — до рендера и загрузки: незаписанная выгрузка не оставляет файла нигде.
@@ -219,7 +227,7 @@ const EMPLOYEE_COLUMNS =
   "nationality, birth_date, social_security_number, tax_id, health_insurance, private_insured, iban, " +
   "employed_since, internship_started_on, employed_until, weekly_hours, vacation_days_per_year, " +
   "vacation_prorated, other_employment, other_employment_marginal, probation, probation_months, " +
-  "children_count";
+  "children_count, archive_reason";
 
 type OrgRow = {
   id: string;
@@ -236,6 +244,7 @@ type EmployeeRow = PfbEmployee & {
   private_insured: boolean | null;
   employed_until: string | null;
   vacation_prorated: boolean;
+  archive_reason: string | null;
 };
 
 /**
@@ -303,15 +312,25 @@ export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArg
       [e],
     );
     const ledger = ledgers.get(e.id);
-    const year = Number(todayIn(org.timezone, args.now).slice(0, 4));
-    const bal = ledger ? vacationYearBalance(ledger, year) : null;
-    if (bal) vacation = { year, carry: bal.carry, carryUnknown: bal.carryUnknown };
+    // Год — тот же, что у факта карточки: текущий, у ушедшего — год ухода.
+    const fy = ledger ? factYearOf(ledger, todayIn(org.timezone, args.now)) : null;
+    const bal = ledger && fy ? vacationYearBalance(ledger, fy.year) : null;
+    if (ledger && fy && bal) {
+      vacation = {
+        year: fy.year,
+        carry: bal.carry,
+        carryUnknown: bal.carryUnknown,
+        entitlementDays: ledger.rows.find((r) => r.year === fy.year)?.entitlement_days ?? null,
+        exit: fy.exit ? { date: fy.exit, remaining: bal.remaining } : null,
+      };
+    }
   } catch (err) {
     console.error("[reports/personalfragebogen] vacation:", err instanceof Error ? err.message : err);
   }
 
   return {
     employee: { ...e, private_insured: Boolean(e.private_insured) },
+    erased: e.archive_reason === DSGVO_DELETED_REASON,
     severeDisability: args.withHealth
       ? ((healthRes.data as { severe_disability: boolean | null } | null)?.severe_disability ?? null)
       : "hidden",

@@ -3,6 +3,8 @@ import {
   anchorForShown,
   balanceEditable,
   baseYearOf,
+  factYearOf,
+  needsBalanceEntry,
   ledgerInputFor,
   startYearOf,
   yearMode,
@@ -203,19 +205,13 @@ describe("vacationYearBalance", () => {
     expect(b).toMatchObject({ mode: "anchor", entitlement: null, remaining: 8, anchor: { date: "2026-07-14", days: 10 } });
   });
 
-  it("уволен в 2026 — в 2027 право 0, остаток = перенос", () => {
+  it("уволен в 2026 — 2026 считается, 2027 баланса нет (не перенос «навечно», /qa 01.10)", () => {
     const U = input({
       rows: [row(2026, { adjustment: 4 })],
       opts: { employedSince: "2018-01-01", employedUntil: "2026-09-30", week: "mon_fri", prorated: true },
     });
     expect(vacationYearBalance(U, 2026)).toMatchObject({ mode: "legacy", entitlement: 26, remaining: 30 });
-    expect(vacationYearBalance(U, 2027)).toMatchObject({
-      mode: "computed",
-      entitlement: 0,
-      carry: 30,
-      carryUnknown: false,
-      remaining: 30,
-    });
+    expect(vacationYearBalance(U, 2027)).toBeNull();
   });
 
   it("год до заведения — без переноса и без пометки", () => {
@@ -288,5 +284,64 @@ describe("balanceEditable", () => {
   it("договор с будущего года или стажёр без договора — вписывать нечего", () => {
     expect(balanceEditable(2027, 2026)).toBe(false);
     expect(balanceEditable("pending", 2026)).toBe(false);
+  });
+});
+
+describe("ушедший сотрудник (/qa 01.10: перенос тёк после ухода вечно)", () => {
+  const leaver = (until: string, p: Partial<VacationLedgerInput> = {}) =>
+    input({ startYear: 2025, opts: { ...opts("2018-01-01"), employedUntil: until }, ...p });
+
+  it("после года ухода баланса нет — ни права, ни выдуманного переноса", () => {
+    const i = leaver("2026-10-31", { rows: [row(2025, { balance_days: 10, balance_as_of: "2025-12-31" })] });
+    expect(vacationYearBalance(i, 2026)).not.toBeNull();
+    expect(vacationYearBalance(i, 2027)).toBeNull();
+    expect(vacationYearBalance(i, 2030)).toBeNull();
+  });
+
+  it("год ухода считается как раньше: перенос из прошлого года + право до ухода", () => {
+    const i = leaver("2026-10-31", { rows: [row(2025, { balance_days: 10, balance_as_of: "2025-12-31" })] });
+    const b = vacationYearBalance(i, 2026)!;
+    expect(b.carry).toBe(10);
+    expect(b.remaining).toBe(b.carry + b.entitlement! - b.used);
+  });
+
+  it("factYearOf: работающий — текущий год; ушедший — год ухода и дата", () => {
+    expect(factYearOf(input({}), "2027-02-10")).toEqual({ year: 2027, exit: null });
+    expect(factYearOf(leaver("2026-10-31"), "2027-02-10")).toEqual({ year: 2026, exit: "2026-10-31" });
+    // Ушёл в этом году — год тот же, но число — «при уходе».
+    expect(factYearOf(leaver("2026-03-31"), "2026-10-01")).toEqual({ year: 2026, exit: "2026-03-31" });
+    // Уходит позже — ещё работает.
+    expect(factYearOf(leaver("2026-12-31"), "2026-10-01")).toEqual({ year: 2026, exit: null });
+    expect(factYearOf(leaver("2026-10-01"), "2026-10-01")).toEqual({ year: 2026, exit: null });
+  });
+});
+
+describe("needsBalanceEntry — Stand bei Übernahme не вписан (/qa 01.10, пункт A)", () => {
+  // Импорт 2026 завёл человека, работающего с 2018: перенос в год заведения по
+  // правилу гроссбуха 0 и не «unbekannt» — признак отдельный.
+  it("заведён в этом году, работает раньше, строки года нет — да", () => {
+    expect(needsBalanceEntry(input({}), 2026)).toBe(true);
+    // Правило гроссбуха не меняется: перенос в год заведения — 0, не unbekannt.
+    const b = vacationYearBalance(input({}), 2026)!;
+    expect(b.carry).toBe(0);
+    expect(b.carryUnknown).toBe(false);
+  });
+
+  it("якорь, legacy-поправка или ручной перенос года — уже вписано", () => {
+    expect(needsBalanceEntry(input({ rows: [row(2026, { balance_days: 5, balance_as_of: "2026-03-01" })] }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({ rows: [row(2026, { adjustment: 3 })] }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({ rows: [row(2026, { carryover_override: 0 })] }), 2026)).toBe(false);
+  });
+
+  it("договор в год заведения или позже, стажёр, без дат, без нормы — нет", () => {
+    expect(needsBalanceEntry(input({ employedSince: "2026-04-01" }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({ baseYear: "pending" }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({ baseYear: null }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({ entitlement: null }), 2026)).toBe(false);
+  });
+
+  it("не год заведения — нет: дальше цепочка (или carryUnknown) отвечает сама", () => {
+    expect(needsBalanceEntry(input({ startYear: 2025 }), 2026)).toBe(false);
+    expect(needsBalanceEntry(input({}), 2027)).toBe(false);
   });
 });

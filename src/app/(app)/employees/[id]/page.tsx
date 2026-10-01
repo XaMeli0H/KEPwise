@@ -85,7 +85,14 @@ import { monthsBack } from "@/lib/incidents/period";
 import { authorNames } from "@/lib/auth/authors";
 import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
-import { balanceEditable, vacationYearBalance, type VacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import {
+  balanceEditable,
+  factYearOf,
+  leavingYear,
+  needsBalanceEntry,
+  vacationYearBalance,
+  type VacationYearBalance,
+} from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { vacationFact } from "@/lib/scheduling/vacation-fact";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
@@ -142,7 +149,7 @@ export default async function EmployeeDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ leave?: string; edit?: string; add?: string; type?: string; move?: string; notReleased?: string; scanNotSaved?: string; accessNotClosed?: string }>;
+  searchParams: Promise<{ leave?: string; edit?: string; add?: string; type?: string; move?: string; notReleased?: string; scanNotSaved?: string; accessNotClosed?: string; vacationYearChanged?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -583,12 +590,25 @@ export default async function EmployeeDetailPage({
   // Договор с будущего года или практика без договора: права в этом году нет,
   // вписывать остаток нечего (спек 01.10) — «ab Vertrag», поля скрыты.
   const vacationEditable = vacationLedger ? balanceEditable(vacationLedger.baseYear, year) : false;
+  // Ушёл в прошлом году или раньше: остатка текущего года нет (гроссбух его не
+  // выдумывает), вписывать нечего — поля скрыты. Факт показывает год ухода.
+  const leftBeforeYear = (() => {
+    const ly = vacationLedger ? leavingYear(vacationLedger) : null;
+    return ly != null && ly < year;
+  })();
+  const vacationFieldsShown = vacationEditable && !leftBeforeYear;
+  // Год факта: текущий, у ушедшего — год ухода с пометкой «при уходе» (/qa 01.10).
+  const factYear = vacationLedger ? factYearOf(vacationLedger, today) : { year, exit: null };
+  const factVacation: VacationYearBalance | null =
+    factYear.year === year ? vacation : vacationLedger ? vacationYearBalance(vacationLedger, factYear.year) : null;
   // Пропорциональный отпуск дробный (8,33): в поле и на карточке — не больше
   // двух знаков, словами — в формате локали (S1-M2).
   const remaining = vacation ? roundDays(vacation.remaining) : null;
   // Перенос участвует только в обычном году: в году с якорем или legacy-поправкой
   // вписанная цифра уже его содержит, и поле дало бы двойной ввод.
-  const carryApplies = vacation?.mode === "computed" && vacationEditable;
+  const carryApplies = vacation?.mode === "computed" && vacationFieldsShown;
+  // Год с якорем: «Berechnung übernehmen» снимает вписанный остаток (/qa 01.10).
+  const anchorApplies = vacation?.mode === "anchor" && vacationFieldsShown;
   const carryShown = vacation && carryApplies && !vacation.carryUnknown ? roundDays(vacation.carry) : null;
   const age = ageYears(e.birth_date, today);
   // Стёрт по ст. 17 DSGVO (обезличен, строка держится ради актов и ведомостей).
@@ -639,22 +659,25 @@ export default async function EmployeeDetailPage({
       tFormat(locale, p.key, Object.fromEntries(Object.entries(p.params).map(([k, v]) => [k, fmt(k, v)])));
     // Стажёр без договора или договор с будущего года: «0 / 24» читалось бы
     // как «всё отгулял».
-    if (vacationLedger && !vacationEditable && e.vacation_days_per_year != null) {
+    if (vacationLedger && !vacationEditable && !leftBeforeYear && e.vacation_days_per_year != null) {
       return [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotYet") }];
     }
-    if (!vacation) {
+    if (!factVacation) {
       // Норма не задана — говорим об этом, а не молчим: «остатка нет» и
       // «не заполнили» выглядят одинаково только для того, кто заполнял.
       return vacationLedger && e.vacation_days_per_year == null && !e.archived_at
         ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotSet") }]
         : [];
     }
-    const fact = vacationFact(vacation);
+    const fact = vacationFact(factVacation, {
+      exit: factYear.exit,
+      entryMissing: vacationLedger != null && !factYear.exit && needsBalanceEntry(vacationLedger, factYear.year),
+    });
     return [{
       label: text(fact.label),
       value: text(fact.value),
       detail: fact.detail.map((part, i) => (
-        <span key={i} className={part.warn ? "text-warning" : undefined}>
+        <span key={i} className={part.warn ? "text-warning" : part.muted ? "text-muted-foreground" : undefined}>
           {part.op ? (part.op === "," ? ", " : ` ${part.op} `) : ""}
           {text(part)}
           {part.manual ? ` (${t(locale, "vacationCarryManual")})` : ""}
@@ -803,7 +826,9 @@ export default async function EmployeeDetailPage({
       ? [{ label: t(locale, "personengruppeLabel"), value: e.personengruppe === "000" ? t(locale, "personengruppeNone") : e.personengruppe }]
       : []),
   ];
-  const pfbGaps: PfbGap[] | "agency" | null = showPfbTools
+  // Стёртому по ст. 17 — ни списка пробелов, ни PDF (маршрут откажет): звать
+  // «дописать» данные обезличенного человека — неправда (/qa 01.10).
+  const pfbGaps: PfbGap[] | "agency" | null = showPfbTools && !erased
     ? (() => {
         const g = personalfragebogenGaps(
           e,
@@ -1176,7 +1201,10 @@ export default async function EmployeeDetailPage({
             </div>
             {/* Договор с будущего года или практика без договора — вписывать
                 нечего: поля остатка нет (спек 01.10). */}
-            {vacationEditable && (
+            {/* Год, для которого показаны поля: сохранение после полуночи
+                31.12 сверяет его с годом сервера и не пишет отпуск чужого года. */}
+            <input type="hidden" name="vacation_year" value={year} />
+            {vacationFieldsShown ? (
               <div>
                 <Label htmlFor="vacation_balance">{t(locale, "vacationBalance")}</Label>
                 <Input
@@ -1195,7 +1223,23 @@ export default async function EmployeeDetailPage({
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   {t(locale, "vacationBalanceHint")}
                 </p>
+                {/* Галочка, а не кнопка — та же причина, что у переноса: Enter
+                    в любом поле нажимал бы кнопку по умолчанию. */}
+                {anchorApplies && (
+                  <Checkbox
+                    id="vacation_anchor_reset"
+                    name="vacation_anchor_reset"
+                    value="1"
+                    label={`${t(locale, "vacationCarryManual")} · ${t(locale, "vacationCarryReset")}`}
+                  />
+                )}
               </div>
+            ) : (
+              // Стажёр без договора или договор с будущего года: полей нет —
+              // говорим почему, как в форме добавления (/qa 01.10).
+              vacationLedger && !leftBeforeYear && (
+                <p className="self-end text-[11px] text-muted-foreground">{t(locale, "vacationBalanceNotNow")}</p>
+              )
             )}
           </div>
           {/* Перенос с прошлого года — только в обычном году: при якоре или
@@ -1304,6 +1348,12 @@ export default async function EmployeeDetailPage({
           />
         )}
       </div>
+      {/* Сохранили после полуночи 31.12: остальное записано, отпуск — нет. */}
+      {sp.vacationYearChanged && (
+        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+          {t(locale, "vacationYearChanged")}
+        </p>
+      )}
 
 
       {/* Карточка сотрудника — ключевая информация */}
@@ -1353,6 +1403,7 @@ export default async function EmployeeDetailPage({
         facts={payrollFacts}
         gaps={pfbGaps}
         canLink={canLinkPfbGaps}
+        erased={erased}
         companyHref={hasModuleAccess(session, "marktzugang") ? "/marktzugang/profile" : null}
         health={
           // Schwerbehinderung (215): своим действием — общую форму карточки

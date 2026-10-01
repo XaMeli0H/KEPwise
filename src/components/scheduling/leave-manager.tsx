@@ -53,9 +53,10 @@ export function LeaveManager({
   const nameById = new Map(employees.map((e) => [e.id, e.full_name]));
   // «Name · noch 20 Tage (4 aus 2026)»; перенос неизвестен — «(Rest 2026 ?)».
   const optionLabel = (e: (typeof employees)[number]) => {
-    const label = e.remaining == null ? null : remainingLabel({
+    const label = e.remaining == null && !e.notYet ? null : remainingLabel({
       year: e.year ?? null,
-      remaining: e.remaining,
+      remaining: e.remaining ?? null,
+      notYet: e.notYet ?? false,
       remainingNext: e.remainingNext ?? null,
       nextCarryLinked: e.nextCarryLinked ?? false,
       carryFrom: e.carryFrom ?? null,
@@ -202,6 +203,7 @@ export function LeaveManager({
                 nextCarryLinked: e.nextCarryLinked ?? false,
                 anchorDate: e.anchorDate ?? null,
                 carryUnknown: e.carryUnknown ?? false,
+                notYet: e.notYet ?? false,
               },
             ]),
           )}

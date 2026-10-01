@@ -6,7 +6,15 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { checkPersonalIdsPatch, parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
-import { parseFormNumber, roundHalfDay, vacationYearPatch } from "@/lib/personnel/card-form";
+import {
+  parseFormNumber,
+  roundHalfDay,
+  vacationYearPatch,
+  vacationYearStale,
+  vacationYearWritePlan,
+  type VacationYearBefore,
+  type VacationYearPatch,
+} from "@/lib/personnel/card-form";
 import { normalizePersonnelFields, readPersonnelFields, type PersonnelFields } from "@/lib/personnel/personnel-fields";
 import { anchorForShown, balanceEditable, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
@@ -64,57 +72,41 @@ async function requireEmployeeAccess() {
   return session;
 }
 
-type VacationYearWrite = ReturnType<typeof vacationYearPatch>;
-type VacationYearBefore = {
-  balance_days: number | null;
-  balance_as_of: string | null;
-  carryover_override: number | null;
-} | null;
-
 /**
- * Якорь или ручной перенос в строку года `employee_vacation_years` + событие в
- * журнале со старым и новым значением (спек 01.10, «Хранение»). Пишем только
- * свои колонки: upsert PostgREST обновляет переданные поля, снимок права и
+ * Якорь, его снятие или ручной перенос в строку года `employee_vacation_years`
+ * + событие в журнале со старым и новым значением (спек 01.10, «Хранение»).
+ * Что писать — решает чистый vacationYearWritePlan (card-form.ts); здесь —
+ * только запись. upsert PostgREST обновляет переданные поля: снимок права и
  * legacy-поправка строки остаются как были.
  */
 async function writeVacationYear(
   session: OrgSessionContext,
   employeeId: string,
   year: number,
-  write: VacationYearWrite,
+  write: VacationYearPatch,
   before: VacationYearBefore,
+  balanceShownRaw: string,
 ) {
-  let fields: Record<string, unknown>;
-  let action: string;
-  let beforeValue: unknown;
-  let afterValue: unknown;
-  if (write.anchor) {
-    fields = write.anchor;
-    action = "vacation_anchor_set";
-    beforeValue =
-      before?.balance_days != null
-        ? { balance_days: Number(before.balance_days), balance_as_of: before.balance_as_of }
-        : null;
-    afterValue = write.anchor;
-  } else if (write.carryover_override !== undefined) {
-    beforeValue = before?.carryover_override == null ? null : Number(before.carryover_override);
-    // «Berechnung übernehmen» там, где ручного переноса и не было, — строку не заводим.
-    if (write.carryover_override === null && beforeValue === null) return;
-    fields = { carryover_override: write.carryover_override };
-    action = "vacation_carry_set";
-    afterValue = write.carryover_override;
-  } else {
-    return;
-  }
+  const plan = vacationYearWritePlan(write, before, balanceShownRaw);
+  if (!plan) return;
   const orgId = session.organization.id;
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("employee_vacation_years")
-    .upsert(
-      { organization_id: orgId, employee_id: employeeId, year, ...fields, updated_by: session.userId },
-      { onConflict: "employee_id,year" },
-    )
-    .select("id");
+  const { data, error } = plan.anchorClear
+    ? // Снятие якоря — только существующей строки: заводить пустую незачем.
+      await supabase
+        .from("employee_vacation_years")
+        .update({ ...plan.fields, updated_by: session.userId })
+        .eq("organization_id", orgId)
+        .eq("employee_id", employeeId)
+        .eq("year", year)
+        .select("id")
+    : await supabase
+        .from("employee_vacation_years")
+        .upsert(
+          { organization_id: orgId, employee_id: employeeId, year, ...plan.fields, updated_by: session.userId },
+          { onConflict: "employee_id,year" },
+        )
+        .select("id");
   if (error) throw new ActionError(explainDbError(error));
   // Ноль строк без ошибки — политика отказала: «Сохранено» было бы враньём.
   if (!data?.length) throw new ActionError("errNoRightsHere");
@@ -123,8 +115,8 @@ async function writeVacationYear(
     actorId: session.userId,
     entityType: "employee",
     entityId: employeeId,
-    action,
-    payload: { employee_id: employeeId, year, before: beforeValue, after: afterValue },
+    action: plan.action,
+    payload: { employee_id: employeeId, year, before: plan.before, after: plan.after },
   });
 }
 
@@ -239,7 +231,7 @@ export async function addEmployeeFormAction(
     // живёт в useActionState, исключение увело бы на границу ошибок. Говорим
     // строкой под формой, где вписать остаток.
     try {
-      await writeVacationYear(session, created.id as string, orgYear, { anchor: newAnchor }, null);
+      await writeVacationYear(session, created.id as string, orgYear, { anchor: newAnchor }, null, "");
     } catch (err) {
       console.error("addEmployee: vacation balance", err);
       return { ok: true, warning: "vacationBalanceNotSaved" };
@@ -495,10 +487,14 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     carryRaw: read("vacation_carry"),
     carryShownRaw: read("vacation_carry_shown"),
     carryReset: read("vacation_carry_reset") === "1",
+    anchorReset: read("vacation_anchor_reset") === "1",
     ledger,
     year,
     today,
   });
+  // Форму открыли в прошлом году (полночь 31.12): поля показывали тот год, а
+  // запись ушла бы в этот. Отпуск не пишем, остальное — да, и говорим об этом.
+  const yearStale = vacationYearStale(read("vacation_year"), year, yearWrite);
   const childrenRaw = read("children_count");
   // Пустое поле километров — «не заполнили», «0» — ноль километров вне тура.
   const extraKmRaw = read("extra_km");
@@ -525,8 +521,9 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     vacation_prorated: prorated,
   });
   // После карточки: её гард и запись прошли — права на строку года те же.
+  if (yearStale) redirect(`/employees/${employeeId}?vacationYearChanged=1`);
   const beforeRow = ledger.rows.find((r) => r.year === year) ?? null;
-  await writeVacationYear(session, employeeId, year, yearWrite, beforeRow);
+  await writeVacationYear(session, employeeId, year, yearWrite, beforeRow, read("vacation_balance_shown"));
   // Правка — отдельный экран, и «Сохранить» его закрывает.
   redirect(`/employees/${employeeId}`);
 }

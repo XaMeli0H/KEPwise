@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { leaveEmployeeVacation, remainingLabel } from "./leave-label";
+import { leaveEmployeeVacation, remainingLabel, splitHintMessage } from "./leave-label";
 import type { VacationYearBalance } from "./vacation-ledger";
 
 const bal = (over: Partial<VacationYearBalance> = {}): VacationYearBalance => ({
@@ -20,6 +20,7 @@ const bal = (over: Partial<VacationYearBalance> = {}): VacationYearBalance => ({
 describe("leaveEmployeeVacation", () => {
   it("нет гроссбуха — остатка нет", () => {
     expect(leaveEmployeeVacation(null, null)).toEqual({
+      notYet: false,
       year: null,
       remaining: null,
       remainingNext: null,
@@ -35,6 +36,7 @@ describe("leaveEmployeeVacation", () => {
     expect(
       leaveEmployeeVacation(bal({ carry: 4, carryLeft: 4, remaining: 20.004 }), bal({ year: 2028, remaining: 46 })),
     ).toEqual({
+      notYet: false,
       year: 2027,
       remaining: 20,
       remainingNext: 46,
@@ -91,5 +93,39 @@ describe("remainingLabel", () => {
       key: "leaveRemainingCarryUnknown",
       params: { days: 26, year: 2026 },
     });
+  });
+});
+
+describe("стажёр без договора в /scheduling (/qa 01.10)", () => {
+  it("подпись — «ab Vertrag», а не «noch 0 Tage»", () => {
+    const v = leaveEmployeeVacation(bal({ entitlement: 0, remaining: 0 }), bal({ year: 2028, remaining: 0 }), { notYet: true });
+    expect(v.notYet).toBe(true);
+    expect(remainingLabel(v)).toEqual({ key: "vacationNotYet", params: {} });
+  });
+
+  it("ушедший (года нет) — подписи нет", () => {
+    expect(remainingLabel(leaveEmployeeVacation(null, null))).toBeNull();
+  });
+});
+
+describe("splitHintMessage — предупреждение под формой отпуска", () => {
+  it("права ещё нет — «erst ab Vertrag», а не «0 bezahlt, N unbezahlt»", () => {
+    expect(splitHintMessage({ paid: 0, unpaid: 5 }, { notYet: true })).toEqual({
+      key: "leaveSplitNotYet",
+      params: { unpaid: 5 },
+    });
+  });
+
+  it("перенос неизвестен — своя формулировка с годом", () => {
+    expect(splitHintMessage({ paid: 2, unpaid: 3 }, { carryUnknownYear: 2026 })).toEqual({
+      key: "leaveSplitCarryUnknown",
+      params: { year: 2026, paid: 2, unpaid: 3 },
+    });
+  });
+
+  it("обычный случай и «всё оплачено»", () => {
+    expect(splitHintMessage({ paid: 2, unpaid: 3 }, {})).toMatchObject({ key: "leaveSplitWarning" });
+    expect(splitHintMessage({ paid: 5, unpaid: 0 }, { notYet: true })).toBeNull();
+    expect(splitHintMessage(null, {})).toBeNull();
   });
 });

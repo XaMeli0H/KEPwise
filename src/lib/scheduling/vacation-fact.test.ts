@@ -109,3 +109,23 @@ describe("vacationFact", () => {
     expect(f.detail[0].params.days).toBe(8.33);
   });
 });
+
+describe("vacationFact — ушедший и «Stand bei Übernahme» (/qa 01.10)", () => {
+  it("ушедший: подпись года ухода с датой и «offen bei Austritt», а не «übrig»", () => {
+    const f = vacationFact(bal({ year: 2026, remaining: 10 }), { exit: "2026-10-31" });
+    expect(f.label).toEqual({ key: "vacationFactLabelExit", params: { year: 2026, date: "2026-10-31" } });
+    expect(f.value).toEqual({ key: "vacationFactOpenAtExit", params: { days: 10 } });
+  });
+
+  it("работающий — прежняя подпись", () => {
+    const f = vacationFact(bal({ year: 2026, remaining: 10 }));
+    expect(f.label.key).toBe("vacationFactLabel");
+    expect(f.value.key).toBe("vacationFactLeft");
+  });
+
+  it("Stand bei Übernahme не вписан — приглушённая пометка в конце, не предупреждение", () => {
+    const f = vacationFact(bal({ year: 2026, remaining: 10 }), { entryMissing: true });
+    expect(f.detail.at(-1)).toEqual({ key: "vacationFactEntryMissing", params: {}, op: "·", muted: true });
+    expect(vacationFact(bal({ year: 2026 })).detail.some((p) => p.key === "vacationFactEntryMissing")).toBe(false);
+  });
+});

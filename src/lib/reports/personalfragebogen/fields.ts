@@ -24,6 +24,7 @@
 //    праздники земли), а не календарный: договор с пн 28.09 → практика до пт
 //    25.09 (решение владельца 01.10).
 //  • Resturlaub — только известный и больше нуля: неизвестный не печатаем.
+//    У ушедшего — год ухода и «Offen bei Austritt», а не текущий год (/qa 01.10).
 //  • Schwerbehindert — строки нет вовсе, когда запрашивающему её не видно
 //    (провайдер, ст. 9 DSGVO); «—» значило бы «не указано», а это неправда.
 import { t } from "@/lib/i18n/messages";
@@ -40,8 +41,19 @@ export interface PfbFieldsInput {
   severeDisability: boolean | null | "hidden";
   /** ma_company_profiles.legal_name головной компании; "" — не заполнено. */
   legalName: string;
-  /** Отпуск текущего года из гроссбуха; null — не посчитан. */
-  vacation: { year: number; carry: number; carryUnknown: boolean } | null;
+  /**
+   * Отпуск из гроссбуха; null — не посчитан. Год — текущий, у ушедшего — год
+   * ухода (/qa 01.10: после ухода перенос не течёт дальше). `entitlementDays` —
+   * снимок права этого года из строки года; нет — право с карточки. `exit` —
+   * человек уже ушёл: остаток года ухода, открытый при уходе (Urlaubsabgeltung).
+   */
+  vacation: {
+    year: number;
+    carry: number;
+    carryUnknown: boolean;
+    entitlementDays?: number | null;
+    exit?: { date: string; remaining: number } | null;
+  } | null;
   /** Рабочая неделя фирмы и праздники земли локации — для конца практики. */
   calendar: { week: VacationWeek; holidays: ReadonlySet<string> | ReadonlyMap<string, unknown> };
 }
@@ -74,6 +86,8 @@ export interface PfbFields {
   urlaubsanspruch: string | null;
   /** { label: «Resturlaub aus 2025», value: «4,5 Tage» }; null — строки нет. */
   resturlaub: { label: string; value: string } | null;
+  /** { label: «Offen bei Austritt (31.10.2026)», value: «10 Tage» }; null — не ушёл или неизвестно. */
+  austritt: { label: string; value: string } | null;
   steuerId: string | null;
   svNummer: string | null;
   krankenkasse: string | null;
@@ -151,6 +165,8 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
 
   const v = input.vacation;
   const kasse = text(e.health_insurance);
+  // Право года из снимка строки года (у ушедшего — года ухода), иначе с карточки.
+  const anspruch = v?.entitlementDays ?? e.vacation_days_per_year;
 
   return {
     firma: text(input.legalName),
@@ -184,9 +200,14 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
           : null,
     praktikum,
     weitereBeschaeftigung: weitere,
-    urlaubsanspruch: e.vacation_days_per_year != null ? `${tage(e.vacation_days_per_year)}/Jahr` : null,
+    urlaubsanspruch: anspruch != null ? `${tage(anspruch)}/Jahr` : null,
     resturlaub:
       v && !v.carryUnknown && v.carry > 0 ? { label: `Resturlaub aus ${v.year - 1}`, value: tage(v.carry) } : null,
+    // Неизвестный перенос года ухода — и остаток при уходе неизвестен: не печатаем.
+    austritt:
+      v?.exit && !v.carryUnknown
+        ? { label: `Offen bei Austritt (${deDate(v.exit.date)})`, value: tage(v.exit.remaining) }
+        : null,
     steuerId: text(e.tax_id) ? formatTaxId(e.tax_id) : null,
     svNummer: text(e.social_security_number) ? formatSvNumber(e.social_security_number) : null,
     krankenkasse: e.private_insured ? (kasse ? `${kasse} (privat versichert)` : "privat versichert") : kasse,
@@ -273,6 +294,7 @@ export function pfbSheet(f: PfbFields, gaps: PfbGap[] | "agency"): PfbSheet {
   const urlaub: PfbRow[] = [
     { label: "Urlaubsanspruch", value: f.urlaubsanspruch },
     ...(f.resturlaub ? [{ label: f.resturlaub.label, value: f.resturlaub.value }] : []),
+    ...(f.austritt ? [{ label: f.austritt.label, value: f.austritt.value }] : []),
   ];
   const steuer: PfbRow[] = [
     { label: "Steuer-ID", value: f.steuerId, tabular: true },

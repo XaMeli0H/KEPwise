@@ -144,10 +144,58 @@ export function ledgerInputFor(
 }
 
 /**
- * Баланс отпуска за год `year`. null — в году нет ни права, ни якоря.
+ * Год ухода (`employed_until`); null — человек не уходит или дата кривая.
+ * После этого года гроссбух балансов не выдумывает: остаток при уходе — это
+ * остаток ГОДА ухода (Urlaubsabgeltung, § 7 Abs. 4 BUrlG), а не перенос,
+ * который тек бы из года в год вечно (/qa 01.10).
+ */
+export function leavingYear(input: Pick<VacationLedgerInput, "opts">): number | null {
+  const until = input.opts.employedUntil;
+  if (!until || !/^\d{4}-\d{2}-\d{2}$/.test(until)) return null;
+  return Number(until.slice(0, 4));
+}
+
+/**
+ * Год, отпуск которого показывать «сегодня»: текущий, а у ушедшего — год ухода
+ * и признак «при уходе». `today` — todayIn(tz). Ушёл = последний день позади.
+ */
+export function factYearOf(
+  input: Pick<VacationLedgerInput, "opts">,
+  today: string,
+): { year: number; exit: string | null } {
+  const year = Number(today.slice(0, 4));
+  const until = input.opts.employedUntil ?? null;
+  const ly = leavingYear(input);
+  if (until == null || ly == null || until >= today) return { year, exit: null };
+  return { year: Math.min(year, ly), exit: until };
+}
+
+/**
+ * Остаток года `year` не установлен, хотя гроссбух не помечает перенос
+ * неизвестным: человека завели в этом году (импорт, ручное заведение), а
+ * работает он раньше — его «Stand bei Übernahme» никто не вписал. Перенос в
+ * год заведения по правилу гроссбуха 0 и не «unbekannt» (решение /qa 01.10 —
+ * не трогаем), поэтому это отдельный признак: для напоминания января–марта и
+ * приглушённой подсказки в карточке, чтобы число не читали как точное.
+ */
+export function needsBalanceEntry(input: VacationLedgerInput, year: number): boolean {
+  if (year !== input.startYear) return false;
+  if (typeof input.baseYear !== "number" || input.baseYear >= year) return false;
+  if (input.entitlement == null) return false;
+  const ly = leavingYear(input);
+  if (ly != null && ly < year) return false;
+  const row = input.rows.find((r) => r.year === year);
+  return !(hasAnchor(row) || hasLegacy(row) || row?.carryover_override != null);
+}
+
+/**
+ * Баланс отпуска за год `year`. null — в году нет ни права, ни якоря, или год
+ * позже года ухода (балансов после ухода не выдумываем — см. leavingYear).
  * Цепочка считается итеративно от min(startYear, year).
  */
 export function vacationYearBalance(input: VacationLedgerInput, year: number): VacationYearBalance | null {
+  const untilYear = leavingYear(input);
+  if (untilYear != null && year > untilYear) return null;
   const rowsByYear = new Map<number, VacationYearRow>();
   for (const r of input.rows) rowsByYear.set(r.year, r);
 

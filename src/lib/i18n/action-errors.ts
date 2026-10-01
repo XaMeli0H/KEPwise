@@ -58,6 +58,10 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "rptErrBuild",
   "rptErrStorage",
   "rptErrNoRight",
+  // Personalfragebogen (/qa 01.10): отказ прав называет право «Personal» в
+  // локации сотрудника, а не «Berichte»; стёртому по ст. 17 листа нет.
+  "pfbErrNoRight",
+  "pfbErrErased",
   // Загрузка редакции материала инструктажа (/api/platform/briefing-templates, 166).
   "briefTplErrTopic",
   "briefTplErrFile",

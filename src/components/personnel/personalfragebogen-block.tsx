@@ -30,6 +30,7 @@ export function PersonalfragebogenBlock({
   gaps,
   canLink,
   companyHref,
+  erased = false,
 }: {
   employeeId: string;
   locale: Locale;
@@ -42,7 +43,12 @@ export function PersonalfragebogenBlock({
   canLink: boolean;
   /** Куда вести за названием фирмы (Marktzugang); null — без ссылки. */
   companyHref: string | null;
+  /** Стёрт по ст. 17 DSGVO: ни списка, ни кнопки (страница передаёт gaps=null), ни подсказки. */
+  erased?: boolean;
 }) {
+  // Без права «Personal» и без единого заполненного факта блок раскрывался
+  // пустым — читалось как поломка (/qa 01.10). Говорим, кто это ведёт.
+  const emptyForViewer = facts.length === 0 && !health && gaps === null && !erased;
   const status =
     gaps === null
       ? null
@@ -88,6 +94,8 @@ export function PersonalfragebogenBlock({
             ))}
           </dl>
         )}
+
+        {emptyForViewer && <p className="text-sm text-muted-foreground">{t(locale, "pfbEmptyNoRight")}</p>}
 
         {health && <div className={facts.length > 0 ? "mt-3 border-t border-border pt-3" : ""}>{health}</div>}
 

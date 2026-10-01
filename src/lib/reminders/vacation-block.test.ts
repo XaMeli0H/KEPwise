@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { vacationBalanceReminders, vacationReminderYear } from "./vacation-block";
+import { vacationBalanceReminders, vacationMissingPeople, vacationReminderYear } from "./vacation-block";
+import type { VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 import { LOCALES, messages } from "@/lib/i18n/messages";
 import { reminderDetail } from "./detail";
 
@@ -106,5 +107,42 @@ describe("заголовок напоминания — число отдель�
   // ломается на единице. Формат «метка: {count}» верен при любом числе.
   it.each(LOCALES)("%s: «…: {count}» в конце, без согласования числа", (locale) => {
     expect(messages[locale].remVacationBalanceMissing).toMatch(/: \{count\}$/);
+  });
+});
+
+describe("vacationMissingPeople — кого звать (/qa 01.10, пункт A)", () => {
+  // Человек, заведённый импортом в 2026, работает с 2018; Stand bei Übernahme не вписан.
+  const imported = (p: Partial<VacationLedgerInput> = {}): VacationLedgerInput => ({
+    entitlement: 26,
+    leaves: [],
+    rows: [],
+    startYear: 2026,
+    baseYear: 2018,
+    opts: { week: "mon_fri", employedSince: "2018-01-01", prorated: true },
+    ...p,
+  });
+  const names = new Map([["a", "Anna"], ["b", "Bogdan"]]);
+
+  it("январь–март года заведения: импортированный без «Stand bei Übernahme» — в списке", () => {
+    expect(vacationMissingPeople(new Map([["a", imported()]]), names, 2026)).toEqual([{ id: "a", name: "Anna" }]);
+  });
+
+  it("вписан якорь или ручной перенос года — не в списке", () => {
+    const anchored = imported({
+      rows: [{ year: 2026, entitlement_days: null, adjustment: 0, balance_days: 5, balance_as_of: "2026-02-01", carryover_override: null }],
+    });
+    expect(vacationMissingPeople(new Map([["a", anchored]]), names, 2026)).toEqual([]);
+  });
+
+  it("декабрь (год — следующий): тот же человек ровно один раз — через неизвестный перенос", () => {
+    const out = vacationMissingPeople(new Map([["a", imported()], ["b", imported({ baseYear: 2026, opts: { week: "mon_fri", employedSince: "2026-03-01", prorated: true } })]]), names, 2027);
+    expect(out).toEqual([{ id: "a", name: "Anna" }]);
+  });
+
+  it("строка напоминания называет его по имени", () => {
+    const missing = vacationMissingPeople(new Map([["a", imported()]]), names, 2026);
+    const [r] = vacationBalanceReminders({ today: "2026-02-10", missing });
+    expect(r.href).toBe("/employees/a");
+    expect(reminderDetail(r, "de")).toMatch(/^Anna · /);
   });
 });
