@@ -33,8 +33,14 @@ export interface VacationLedgerInput {
   rows: VacationYearRow[];
   /** Год заведения сотрудника (created_at в tz организации) — см. startYearOf. */
   startYear: number;
-  /** Год vacationBase; null — стажёр или даты нет. */
-  baseYear: number | null;
+  /**
+   * Год vacationBase (правило 2 «год известен»):
+   *   число      — год начала отпускной базы;
+   *   "pending"  — стажёр без контракта (vacationBase вернул null): база в будущем,
+   *                значит любой год ≥ startYear известен, а права пока 0;
+   *   null       — дат нет вовсе (vacationBase вернул undefined): правило 2 не действует.
+   */
+  baseYear: number | "pending" | null;
   opts: Omit<VacationOpts, "adjustment" | "adjustmentYear">;
 }
 
@@ -85,7 +91,8 @@ export function vacationYearBalance(input: VacationLedgerInput, year: number): V
       y >= input.startYear &&
       (anchored ||
         legacy ||
-        (input.baseYear != null && input.baseYear >= y) ||
+        input.baseYear === "pending" ||
+        (typeof input.baseYear === "number" && input.baseYear >= y) ||
         (prevKnown && y - 1 >= input.startYear));
 
     const ent = proratedEntitlement(row?.entitlement_days ?? input.entitlement, input.opts.employedSince, y, input.opts);

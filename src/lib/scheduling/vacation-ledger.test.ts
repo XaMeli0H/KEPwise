@@ -162,6 +162,44 @@ describe("vacationYearBalance", () => {
     expect(vacationYearBalance(input({ entitlement: null }), 2026)).toBeNull();
   });
 
+  it("стажёр без контракта: база в будущем — перенос известен", () => {
+    const intern = input({
+      employedSince: null,
+      baseYear: "pending",
+      opts: { employedSince: null, contractSince: null, week: "mon_fri", prorated: true },
+    });
+    expect(vacationYearBalance(intern, 2026)).toMatchObject({ entitlement: 0, remaining: 0 });
+    expect(vacationYearBalance(intern, 2027)).toMatchObject({ carry: 0, carryUnknown: false, entitlement: 0 });
+  });
+
+  it("дат нет вовсе (baseYear null) — перенос неизвестен", () => {
+    expect(vacationYearBalance(input({ baseYear: null }), 2027)).toMatchObject({ carry: 0, carryUnknown: true });
+  });
+
+  it("якорь без права — баланс с entitlement null по математике якоря", () => {
+    const rows = [row(2026, { balance_days: 10, balance_as_of: "2026-07-14" })];
+    const b = vacationYearBalance(
+      input({ entitlement: null, rows, leaves: [v("2026-02-02", "2026-02-06"), v("2026-08-03", "2026-08-04")] }),
+      2026,
+    );
+    expect(b).toMatchObject({ mode: "anchor", entitlement: null, remaining: 8, anchor: { date: "2026-07-14", days: 10 } });
+  });
+
+  it("уволен в 2026 — в 2027 право 0, остаток = перенос", () => {
+    const U = input({
+      rows: [row(2026, { adjustment: 4 })],
+      opts: { employedSince: "2018-01-01", employedUntil: "2026-09-30", week: "mon_fri", prorated: true },
+    });
+    expect(vacationYearBalance(U, 2026)).toMatchObject({ mode: "legacy", entitlement: 26, remaining: 30 });
+    expect(vacationYearBalance(U, 2027)).toMatchObject({
+      mode: "computed",
+      entitlement: 0,
+      carry: 30,
+      carryUnknown: false,
+      remaining: 30,
+    });
+  });
+
   it("год до заведения — без переноса и без пометки", () => {
     expect(vacationYearBalance(input({}), 2025)).toMatchObject({ carry: 0, carryUnknown: false });
   });
