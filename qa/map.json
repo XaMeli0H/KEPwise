@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-01T17:00:37.928Z",
+  "generatedAt": "2026-10-01T18:55:15.360Z",
   "routes": [
     {
       "route": "/cards",
@@ -2461,7 +2461,8 @@
         "employee_documents",
         "sick_leaves",
         "leaves",
-        "employee_hr_health"
+        "employee_hr_health",
+        "employee_vacation_years"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -6941,7 +6942,7 @@
     },
     {
       "file": "src/lib/personnel/company-legal-name-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/personnel/dismissal-access-server.ts",
@@ -7896,7 +7897,6 @@
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
       "src/lib/personnel/address-cases.ts",
-      "src/lib/personnel/company-legal-name-server.ts",
       "src/lib/personnel/dismissal-access-server.ts",
       "src/lib/personnel/dismissal-sweep-server.ts",
       "src/lib/personnel/document-upload.ts",
