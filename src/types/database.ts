@@ -1197,6 +1197,29 @@ export interface Employee {
   updated_at: string;
 }
 
+/**
+ * Отпуск сотрудника за год (214). Строка на (сотрудник, год); нет строки — всё по расчёту.
+ */
+export interface EmployeeVacationYear {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  year: number;
+  /** Снимок права года; null — текущее право с карточки. */
+  entitlement_days: number | null;
+  /** Legacy-поправка, перенесённая из employees.vacation_days_adjustment (129); новые не пишутся. */
+  adjustment: number;
+  /** Якорь «осталось на дату»: задан вместе с balance_as_of или не задан вовсе. */
+  balance_days: number | null;
+  /** Дата якоря, всегда внутри `year`. */
+  balance_as_of: string | null;
+  /** Ручной перенос из прошлого года, ≥ 0; null — расчёт, а не ноль. */
+  carryover_override: number | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 // Основание ухода сотрудника (146): Kündigung durch AG / AN, Aufhebungsvereinbarung.
 export type TerminationType = "employer" | "employee" | "mutual_agreement";
 export const TERMINATION_TYPES: TerminationType[] = ["employer", "employee", "mutual_agreement"];
