@@ -57,6 +57,30 @@ create trigger employee_vacation_years_set_updated_at
 before update on public.employee_vacation_years
 for each row execute function public.set_updated_at();
 
+-- Сотрудник строки — из той же организации (образец 164/185). FK проверяется
+-- без RLS: член фирмы A с правом записи, зная UUID сотрудника фирмы B, завёл бы
+-- строку (A, сотрудник B, год) — заняв слот unique(employee_id, year) у B, который
+-- B не видит и не удалит. Security definer сверяет организации, не раздавая прав.
+-- Переезд в 215 двигает строки ПОСЛЕ смены employees.organization_id — проходит.
+create or replace function public.employee_vacation_years_same_org()
+returns trigger language plpgsql security definer set search_path = public
+as $$
+declare
+  v_employee_org uuid;
+begin
+  select organization_id into v_employee_org from public.employees where id = new.employee_id;
+  if v_employee_org is null or v_employee_org <> new.organization_id then
+    raise exception 'employee_cross_org' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.employee_vacation_years_same_org() from public, anon, authenticated;
+
+create trigger employee_vacation_years_same_org
+  before insert or update of employee_id, organization_id on public.employee_vacation_years
+  for each row execute function public.employee_vacation_years_same_org();
+
 -- Страж смены организации (194): член двух фирм прямым UPDATE не унесёт строку.
 create trigger zzz_org_change_guard before update on public.employee_vacation_years
   for each row when (old.organization_id is distinct from new.organization_id)
@@ -109,12 +133,14 @@ create or replace view ai.vacation_balance as
    from public.employees e
      join public.organizations o on o.id = e.organization_id
      cross join lateral ( select extract(year from (now() at time zone o.timezone))::integer as year) cy
-     left join public.employee_vacation_years vy on vy.employee_id = e.id and vy.year = cy.year
+     left join public.employee_vacation_years vy on vy.employee_id = e.id and vy.organization_id = e.organization_id and vy.year = cy.year
      left join lateral ( select sum(public.workdays_between(greatest(l.starts_on, make_date(cy.year, 1, 1)), least(l.ends_on, make_date(cy.year, 12, 31))))::integer as days
            from public.leaves l
           where l.employee_id = e.id and l.leave_type = 'vacation'::public.leave_type and (l.status = any (array['planned'::public.leave_status, 'approved'::public.leave_status])) and l.ends_on >= make_date(cy.year, 1, 1) and l.starts_on <= make_date(cy.year, 12, 31)) used on true
   where e.organization_id = ai.require_org('scheduling'::text) and e.archived_at is null;
 
+comment on column ai.vacation_balance.adjustment is
+  'Legacy-поправка из строки текущего года (214), 0 — строки нет. Приведена к integer: legacy-значения целые (колонка 029).';
 comment on column ai.vacation_balance.carryover_override is
   'Ручной перенос из прошлого года; null — расчёт в приложении, а не ноль.';
 
