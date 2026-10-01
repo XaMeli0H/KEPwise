@@ -141,6 +141,21 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "Поле — весь остаток на сегодня (право года + перенос − взятое). Называть его «Resturlaub» нельзя: это слово занято за переносом с прошлого года, и кадровик впишет не ту цифру.",
   },
   {
+    key: "helpSchedulingRisk",
+    de: "Urlaubsstand",
+    why: "Весь остаток отпуска (право года + перенос − взятое) — «Urlaubsstand». «Resturlaub» занят за переносом с прошлого года: строка «Resturlaub wird neu gerechnet» читалась бы как «пересчитается перенос» (финальная проверка 01.10).",
+  },
+  {
+    key: "leaveDeleteConfirm",
+    de: "Urlaubsstand",
+    why: "Весь остаток отпуска (право года + перенос − взятое) — «Urlaubsstand». «Resturlaub» занят за переносом с прошлого года: строка «Resturlaub wird neu gerechnet» читалась бы как «пересчитается перенос» (финальная проверка 01.10).",
+  },
+  {
+    key: "vacationWeekHint",
+    de: "Urlaubsstand",
+    why: "Весь остаток отпуска (право года + перенос − взятое) — «Urlaubsstand». «Resturlaub» занят за переносом с прошлого года: строка «Resturlaub wird neu gerechnet» читалась бы как «пересчитается перенос» (финальная проверка 01.10).",
+  },
+  {
     key: "obPersonnelQuestionnaire",
     de: "Personalfragebogen",
     why: "Анкета при приёме называется Personalfragebogen; так её спрашивает Steuerberater. В других языках немецкое слово остаётся в скобках после перевода.",
