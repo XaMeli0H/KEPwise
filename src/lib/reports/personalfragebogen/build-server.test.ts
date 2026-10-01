@@ -3,7 +3,7 @@
 // (гард по локации САМОГО сотрудника, как у досье). Люди и фирмы выдуманы.
 import { describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "@/types/database";
-import type { PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
+import { personalfragebogenGaps, type PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
 import {
   buildPersonalfragebogenFile,
   PfbExportError,
@@ -107,10 +107,17 @@ describe("pfbFields — строки листа", () => {
     expect(pfbFields(input({}, { employment_type: "unknown" })).beschaeftigungsart).toBeNull();
   });
 
-  it("Firma: пустой legal_name — строки компании нет, ничего взамен", () => {
+  it("Firma: пустой legal_name — ничего взамен, но пробел «Firma» в листе, как в карточке", () => {
     expect(pfbFields(input({ legalName: "  " })).firma).toBeNull();
-    expect(pfbSheet(pfbFields(input({ legalName: "" })), []).company).toBeNull();
     expect(pfbFields(input()).firma).toBe("Beispiel Logistik GmbH");
+    // Тот же список пробелов, что у блока карточки: число пунктов совпадает.
+    const data = input({ legalName: "" });
+    const gaps = personalfragebogenGaps(data.employee, { severe_disability: false }, { legal_name: "" });
+    if (gaps === "agency") throw new Error("unexpected");
+    const sheet = pfbSheet(pfbFields(data), gaps);
+    expect(sheet.company).toBeNull();
+    expect(sheet.missing).toEqual(["Firma"]);
+    expect(sheet.missing).toHaveLength(gaps.length);
   });
 
   it("Geschlecht: d → «divers»", () => {
@@ -160,12 +167,12 @@ describe("pfbFields — строки листа", () => {
     expect(rows(true).find((r) => r.label === "Schwerbehindert")?.value).toBe("ja");
   });
 
-  it("Fehlende Angaben — подписями граф; фирма не в списке; Verleiher вместо списка", () => {
+  it("Fehlende Angaben — подписями граф, фирма тоже; Verleiher вместо списка", () => {
     const sheet = pfbSheet(pfbFields(input()), [
       { field: "tax_id", key: "taxId", anchor: "tax_id" },
       { field: "company_legal_name", key: "x", anchor: "" },
     ]);
-    expect(sheet.missing).toEqual(["Steuer-ID"]);
+    expect(sheet.missing).toEqual(["Steuer-ID", "Firma"]);
     const agency = pfbSheet(pfbFields(input()), "agency");
     expect(agency.agency).toBe(true);
     expect(agency.missing).toEqual([]);

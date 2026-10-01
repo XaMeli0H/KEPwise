@@ -236,8 +236,9 @@ const GAP_LABEL: Record<PfbGapField, string | null> = {
   other_employment: "Weitere Beschäftigung",
   birth_place: "Geburtsort/-land",
   gender: "Geschlecht",
-  // Свою фирму бухгалтер у сотрудника не спрашивает: на листе её просто нет.
-  company_legal_name: null,
+  // Работодателя без юр. имени в листе нет — это пробел, как и в карточке:
+  // счёт пунктов на листе и в блоке карточки совпадает.
+  company_legal_name: "Firma",
 };
 
 /** Подстрока под именем: номер, должность, вид занятости с даты. */

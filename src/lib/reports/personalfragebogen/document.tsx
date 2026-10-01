@@ -52,8 +52,9 @@ const s = StyleSheet.create({
   overline: { fontSize: 7.5, color: C.muted, letterSpacing: 1, marginTop: 20, lineHeight: 1.3 },
   name: { fontSize: 20, fontWeight: 700, color: C.ink, marginTop: 4, lineHeight: 1.2, letterSpacing: -0.2 },
   subline: { fontSize: 9, color: C.muted, marginTop: 4, lineHeight: 1.35 },
-  notice: { fontSize: 8.5, color: C.soft, marginTop: 12, lineHeight: 1.4 },
-  noticeLabel: { fontWeight: 700 },
+  // Пометка, а не тревога (решение владельца): мелко и серым.
+  notice: { fontSize: 8, color: C.muted, marginTop: 10, lineHeight: 1.4 },
+  noticeLabel: { color: C.soft },
   section: { marginTop: 17 },
   sectionTitle: { fontSize: 7.5, fontWeight: 700, color: C.accent, letterSpacing: 1.2, lineHeight: 1.3 },
   hairline: { height: 0.5, backgroundColor: C.rule, marginTop: 4, marginBottom: 8 },
@@ -163,7 +164,11 @@ export function PersonalfragebogenPdf({ sheet, createdOn }: { sheet: PfbSheet; c
           }
         />
         <View style={s.topRow}>
-          <Text style={[s.topText, { maxWidth: "70%" }]}>{sheet.company ?? ""}</Text>
+          {/* Без юр. имени — «Firma: —», а не пустое место: работодатель
+              обязан быть виден, и его отсутствие — тоже. */}
+          <Text style={[s.topText, { maxWidth: "70%" }]}>
+            {sheet.company ?? <Text style={{ color: C.faint }}>Firma: {EMPTY}</Text>}
+          </Text>
           <Text style={s.topText}>Stand: {createdOn}</Text>
         </View>
         <Text style={s.overline}>

@@ -189,7 +189,11 @@ export default async function EmployeeDetailPage({
   // Блок Personalfragebogen (спек 01.10): список пробелов и PDF — кадрам (hr
   // view или edit) и админу фирмы; hasModuleAccess пускает обоих и провайдера
   // (тот скачивает без Schwerbehinderung). Ссылки на поля формы — при hr: edit.
-  const showPfbTools = hasModuleAccess(session, "hr");
+  // Наблюдатель провайдера без сессии поддержки выгружать не может (граница
+  // allowedReportOrgIds пуста, маршрут ответит 403) — кнопку и статус не
+  // обещаем; факты блока он видит, как и всю карточку.
+  const showPfbTools =
+    hasModuleAccess(session, "hr") && !(session.isPlatformAdmin && session.observerMode && !session.supportMode);
   const canLinkPfbGaps = canEditModule(session, "hr");
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";

@@ -76,6 +76,16 @@ describe("карточка сотрудника", () => {
     expect(data).toMatch(/\.\.\.\(withHealth\s*\?\s*\{ severe_disability:/);
   });
 
+  it("Personalfragebogen: список и PDF — hr или админ, не наблюдателю без поддержки; ссылки — hr: edit", () => {
+    expect(card).toMatch(
+      /const showPfbTools =\s*hasModuleAccess\(session, "hr"\) && !\(session\.isPlatformAdmin && session\.observerMode && !session\.supportMode\)/,
+    );
+    expect(card).toContain('const canLinkPfbGaps = canEditModule(session, "hr")');
+    // Сбой чтения здоровья — не «не указано»: пункт скрыт, строка с ошибкой.
+    expect(card).toMatch(/canSeeHealth && !healthFailed \? \{ severe_disability: severeDisability \} : "hidden"/);
+    expect(card).toContain('step="0.1"');
+  });
+
   it("аккаунт в другой локации доходит до секции доступа (S2-M3)", () => {
     expect(card).toContain("linkedElsewhere={linkedElsewhere}");
   });
