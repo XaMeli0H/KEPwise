@@ -25,6 +25,7 @@ export function vacationReminderYear(today: string): number | null {
 export function vacationBalanceReminders(input: { today: string; missing: number }): Reminder[] {
   const year = vacationReminderYear(input.today);
   if (year == null || input.missing <= 0) return [];
+  const december = input.today.slice(5, 7) === "12";
   return [
     {
       key: "vacation-balance-missing",
@@ -33,8 +34,13 @@ export function vacationBalanceReminders(input: { today: string; missing: number
       titleKey: "remVacationBalanceMissing",
       titleParams: { count: input.missing },
       detail: "",
-      detailKey: "remVacationBalanceMissingHint",
-      detailParams: { year: String(year - 1) },
+      // Год в подписи — тот, что видит кадровик в форме карточки. В декабре
+      // поля «Resturlaub aus <этот год>» ещё нет (форма предлагает прошлый),
+      // поэтому зовём вписать остаток на сегодня — перенос в следующий год из
+      // него посчитается. С января — само поле «Resturlaub aus <прошлый год>».
+      ...(december
+        ? { detailKey: "remVacationBalanceMissingHintDec", detailParams: { year: String(year) } }
+        : { detailKey: "remVacationBalanceMissingHintSpring", detailParams: { year: String(year - 1) } }),
       href: "/employees",
       severity: "yellow",
       actionRequired: true,

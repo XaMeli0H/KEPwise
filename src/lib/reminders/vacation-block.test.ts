@@ -20,6 +20,22 @@ describe("vacationBalanceReminders — невписанный остаток о�
     });
   });
 
+  it("в декабре подпись зовёт вписать остаток на сегодня — перенос в следующий год посчитается", () => {
+    // Поля «Resturlaub aus 2026» в декабре 2026 в карточке нет (там — «aus 2025»),
+    // поэтому год в подписи — следующий, куда пойдёт перенос.
+    expect(vacationBalanceReminders({ today: "2026-12-01", missing: 3 })[0]).toMatchObject({
+      detailKey: "remVacationBalanceMissingHintDec",
+      detailParams: { year: "2027" },
+    });
+  });
+
+  it("с января по март — «Resturlaub aus <прошлый год>», как в форме карточки", () => {
+    expect(vacationBalanceReminders({ today: "2027-01-02", missing: 1 })[0]).toMatchObject({
+      detailKey: "remVacationBalanceMissingHintSpring",
+      detailParams: { year: "2026" },
+    });
+  });
+
   it("31 марта следующего года — ещё напоминаем", () => {
     expect(vacationBalanceReminders({ today: "2027-03-31", missing: 1 })).toHaveLength(1);
   });

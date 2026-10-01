@@ -6,8 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    remVacationBalanceMissingHint: "Resturlaub aus {year} unbekannt — in der Mitarbeiterkarte eintragen",
-    remVacationBalanceMissing: "Resturlaub nicht eingetragen — Mitarbeitende: {count}",
+    remVacationBalanceMissingHintDec: "Trag in der Mitarbeiterkarte „Urlaub übrig heute (gesamt)“ ein — daraus wird der Resturlaub für {year} berechnet",
+    remVacationBalanceMissingHintSpring: "Trag in der Mitarbeiterkarte „Resturlaub aus {year}“ oder „Urlaub übrig heute (gesamt)“ ein",
+    remVacationBalanceMissing: "Urlaub: Resturlaub unbekannt bei {count} Mitarbeitenden",
     leaveSplitCarryUnknown: "Resturlaub aus {year} unbekannt — gerechnet ohne ihn: {paid} bezahlt, {unpaid} evtl. unbezahlt.",
     vacationFactAdjustment: "Korrektur {adj}",
     vacationFactUsedSince: "{days} genommen seitdem",
@@ -4792,8 +4793,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
-    remVacationBalanceMissingHint: "Перенос с {year} неизвестен — впиши в карточке сотрудника",
-    remVacationBalanceMissing: "Не вписан остаток отпуска — сотрудников: {count}",
+    remVacationBalanceMissingHintDec: "Впиши в карточке «Осталось дней отпуска сегодня (всего)» — из него посчитается перенос в {year}",
+    remVacationBalanceMissingHintSpring: "Впиши в карточке «Перенос с {year}» или «Осталось дней отпуска сегодня (всего)»",
+    remVacationBalanceMissing: "Отпуск: у {count} сотрудников неизвестен перенос",
     leaveSplitCarryUnknown: "Перенос с {year} неизвестен — расчёт без него: {paid} оплачиваемых, {unpaid} возможно за свой счёт.",
     vacationFactAdjustment: "поправка {adj}",
     vacationFactUsedSince: "{days} взято с тех пор",
@@ -9578,8 +9580,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
-    remVacationBalanceMissingHint: "Concediul reportat din {year} necunoscut — introdu-l în fișa angajatului",
-    remVacationBalanceMissing: "Concediu reportat neintrodus — angajați: {count}",
+    remVacationBalanceMissingHintDec: "Completează în fișă „Zile de concediu rămase azi (total)” — din el se calculează reportul în {year}",
+    remVacationBalanceMissingHintSpring: "Completează în fișă „Report din {year}” sau „Zile de concediu rămase azi (total)”",
+    remVacationBalanceMissing: "Concediu: report necunoscut la {count} angajați",
     leaveSplitCarryUnknown: "Reportul din {year} e necunoscut — calcul fără el: {paid} plătite, {unpaid} poate pe cont propriu.",
     vacationFactAdjustment: "corecție {adj}",
     vacationFactUsedSince: "{days} luate de atunci",
@@ -14364,8 +14367,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
-    remVacationBalanceMissingHint: "Carryover from {year} unknown — enter it on the employee card",
-    remVacationBalanceMissing: "Vacation carryover not entered — employees: {count}",
+    remVacationBalanceMissingHintDec: "Enter “Vacation days left today (total)” on the employee card — the carryover into {year} is calculated from it",
+    remVacationBalanceMissingHintSpring: "Enter “Carried over from {year}” or “Vacation days left today (total)” on the employee card",
+    remVacationBalanceMissing: "Vacation: carryover unknown for {count} employees",
     leaveSplitCarryUnknown: "Carryover from {year} unknown — calculated without it: {paid} paid, {unpaid} possibly unpaid.",
     vacationFactAdjustment: "adjustment {adj}",
     vacationFactUsedSince: "{days} taken since",
@@ -19150,8 +19154,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
-    remVacationBalanceMissingHint: "{year} yılından devreden izin bilinmiyor — çalışan kartına gir",
-    remVacationBalanceMissing: "Devreden izin girilmedi — çalışan: {count}",
+    remVacationBalanceMissingHintDec: "Çalışan kartına „Bugün kalan izin günleri (toplam)“ gir — {year} yılına devreden buradan hesaplanır",
+    remVacationBalanceMissingHintSpring: "Çalışan kartına „{year} yılından devreden“ veya „Bugün kalan izin günleri (toplam)“ gir",
+    remVacationBalanceMissing: "İzin: {count} çalışanın devreden izni bilinmiyor",
     leaveSplitCarryUnknown: "{year} yılından devreden bilinmiyor — onsuz hesaplandı: {paid} ücretli, {unpaid} belki ücretsiz.",
     vacationFactAdjustment: "düzeltme {adj}",
     vacationFactUsedSince: "o tarihten beri {days} kullanılan",
@@ -23936,8 +23941,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
-    remVacationBalanceMissingHint: "Urlop zaległy z {year} nieznany — wpisz go w karcie pracownika",
-    remVacationBalanceMissing: "Nie wpisano zaległego urlopu — pracownicy: {count}",
+    remVacationBalanceMissingHintDec: "Wpisz w karcie „Dni urlopu pozostałe dziś (łącznie)” — z tego wyliczy się zaległy urlop na {year}",
+    remVacationBalanceMissingHintSpring: "Wpisz w karcie „Zaległy urlop z {year}” albo „Dni urlopu pozostałe dziś (łącznie)”",
+    remVacationBalanceMissing: "Urlop: nieznany zaległy urlop u {count} pracowników",
     leaveSplitCarryUnknown: "Zaległy urlop z {year} nieznany — liczone bez niego: {paid} płatnych, {unpaid} może bezpłatnych.",
     vacationFactAdjustment: "korekta {adj}",
     vacationFactUsedSince: "{days} wykorzystane od tego czasu",

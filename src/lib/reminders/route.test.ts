@@ -266,8 +266,8 @@ describe("больничный без скана (186): заведший + от�
 });
 
 describe("visibleReminders — невписанный остаток отпуска (только право на запись)", () => {
-  // Спек 01.10: строку «не вписан остаток» видит тот, кто может вписать —
-  // `hr` или `scheduling` на запись. Ответственный за кадры с правом «смотреть»
+  // Строку «перенос неизвестен» видит тот, кто может вписать: остаток пишет
+  // `hr` или `fleet` на запись (RLS 214, requireEmployeeAccess). Ответственный за кадры с правом «смотреть»
   // её не исправит, поэтому она уходит владельцу, а не пропадает.
   const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
   const responsibilities = [{ category: "hr" as const, member_id: "m-hr" }];
@@ -279,9 +279,15 @@ describe("visibleReminders — невписанный остаток отпус�
     expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "owner" })).toHaveLength(0);
   });
 
-  it("планирование на запись тоже годится", () => {
-    const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "view", scheduling: "edit" } };
+  it("автопарк на запись тоже годится — карточку сотрудника правит fleet|hr", () => {
+    const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "view", fleet: "edit" } };
     expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "m-hr" })).toHaveLength(1);
+  });
+
+  it("только «Планирование» на запись остаток не впишет — строка у владельца", () => {
+    const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "view", scheduling: "edit" } };
+    expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "m-hr" })).toHaveLength(0);
+    expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "owner" })).toHaveLength(1);
   });
 
   it("ответственный только с просмотром — строка у владельца", () => {

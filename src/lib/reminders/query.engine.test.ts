@@ -332,7 +332,12 @@ describe("getReminders — движок целиком", () => {
     tables.employee_vacation_years = [];
     const out = await getReminders("org", "Europe/Berlin", "org");
     const row = out.find((r) => r.key === "vacation-balance-missing");
-    expect(row).toMatchObject({ category: "vacation", titleParams: { count: 1 }, detailParams: { year: "2026" } });
+    expect(row).toMatchObject({
+      category: "vacation",
+      titleParams: { count: 1 },
+      detailKey: "remVacationBalanceMissingHintDec",
+      detailParams: { year: "2027" },
+    });
     // Строку года с вписанным остатком напоминание больше не считает.
     tables.employee_vacation_years = [
       { employee_id: "e2", year: 2026, entitlement_days: null, adjustment: 0, balance_days: 10, balance_as_of: "2026-07-10", carryover_override: null, organization_id: "org" },

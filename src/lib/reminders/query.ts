@@ -273,12 +273,12 @@ export function responsibleCanRead(
 
 /**
  * Категории, которые ответственному мало ЧИТАТЬ — он должен мочь исправить:
- * строка «не вписан остаток отпуска» обращена к тому, кто впишет (спек 01.10:
- * `hr` или `scheduling` на запись). Ответственный только с просмотром её не
+ * строка «неизвестен перенос отпуска» обращена к тому, кто впишет: остаток
+ * пишет `hr` или `fleet` на запись (RLS 214, requireEmployeeAccess). Ответственный только с просмотром её не
  * закроет, поэтому она уходит владельцу, как у ответственного без права.
  */
 const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>> = {
-  vacation: ["hr", "scheduling"],
+  vacation: ["hr", "fleet"],
 };
 
 function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly string[]): boolean {
