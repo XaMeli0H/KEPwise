@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { employeeFolders } from "@/lib/personnel/employee-paths";
@@ -35,8 +35,13 @@ export async function exportEmployeeData(
 
   const orgId = session.organization.id;
   const supabase = await createClient();
+  // Schwerbehinderung (215, ст. 9): только «Сотрудники» (hr, и чтение тоже)
+  // или админ фирмы — как сканы больничных. Провайдеру — никогда: isAdmin и
+  // hasModuleAccess его пропускают, политика таблицы — нет, и пустой ответ
+  // выглядел бы как «не указано». Без права ключа в выгрузке нет вовсе.
+  const withHealth = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "hr"));
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }] =
+  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, { data: health }] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -47,6 +52,14 @@ export async function exportEmployeeData(
         .eq("employee_id", employeeId)
         .eq("organization_id", orgId),
       supabase.from("leaves").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
+      withHealth
+        ? supabase
+            .from("employee_hr_health")
+            .select("severe_disability, updated_at")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -67,6 +80,9 @@ export async function exportEmployeeData(
       documents: documents ?? [],
       sickLeaves: sickRows,
       leaves: leaves ?? [],
+      ...(withHealth
+        ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
+        : {}),
     },
   };
 }
@@ -290,7 +306,8 @@ export async function deleteEmployeeData(
     // вернул бы ноль строк молча. Строка остаётся — после обезличивания она
     // ссылается на «Gelöschte Person» и никого не называет; файл с именем
     // стирается из бакета ниже.
-    for (const table of ["employee_documents", "leaves", "employment_periods"] as const) {
+    // `employee_vacation_years` (214) — отпуск по годам: якоря, ручной перенос.
+    for (const table of ["employee_documents", "leaves", "employment_periods", "employee_vacation_years"] as const) {
       // Ноль строк здесь законен (у человека могло не быть отпусков), поэтому
       // по результату не отказываем — но ошибку политики видим и не глотаем.
       const { error } = await supabase
@@ -301,6 +318,18 @@ export async function deleteEmployeeData(
         .select("id");
       if (error) return { ok: false, error: explainDbError(error) };
     }
+    // Schwerbehinderung (215, ст. 9) — служебным ключом после гарда выше:
+    // политика таблицы отрезает провайдера (стирает и сессия поддержки) и
+    // админа без hr — ноль строк без ошибки оставил бы данные здоровья
+    // стёртого человека. Ошибку видим и не глотаем; ноль строк законен
+    // (поле могли не заполнять).
+    const { error: healthErr } = await admin
+      .from("employee_hr_health")
+      .delete()
+      .eq("employee_id", employeeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (healthErr) return { ok: false, error: explainDbError(healthErr) };
     const { data: scrubbed, error: updErr } = await supabase
       .from("employees")
       .update(erasedEmployeePatch(session.userId, new Date().toISOString()))

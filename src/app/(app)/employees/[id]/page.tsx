@@ -68,6 +68,12 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { PersonalIdsFields } from "@/components/personnel/personal-ids-fields";
+import { AddressFields } from "@/components/personnel/address-fields";
+import { EmploymentAnswersFields } from "@/components/personnel/employment-answers-fields";
+import { SevereDisabilityField } from "@/components/personnel/severe-disability-field";
+import { EMPLOYEE_CARD_COLUMNS, type EmployeeCardRow } from "@/lib/personnel/employee-card-columns";
+import { formatAddress, triStateValue } from "@/lib/personnel/personnel-fields";
+import { countryName } from "@/lib/personnel/licence";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import { formatDate, formatDays, todayIn } from "@/lib/i18n/datetime";
@@ -83,7 +89,6 @@ import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import type {
-  Employee,
   EmployeeDocument,
   DocumentType,
   EmploymentType,
@@ -118,6 +123,9 @@ function accidentPlate(row: AccidentHistoryRow): string | null {
   const one = Array.isArray(v) ? v[0] : v;
   return ((one as { plate_number?: string | null } | null)?.plate_number ?? null) || null;
 }
+
+/** Пол (215): подписи анкеты. */
+const GENDER_KEY: Record<"m" | "w" | "d", string> = { m: "genderM", w: "genderW", d: "genderD" };
 
 /** Маршрут водителя (159): подписи те же, что в шаблоне импорта. */
 const ROUTE_KEY: Record<"via_depot" | "direct_home", string> = {
@@ -169,6 +177,11 @@ export default async function EmployeeDetailPage({
     canSeeSickLeave && (hasModuleAccess(session, "hr") || hasModuleAccess(session, "scheduling"));
   const canEditSickLeave =
     canSeeSickLeave && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
+  // Schwerbehinderung (215) — данные ст. 9: только право «Сотрудники» (hr), и
+  // никогда провайдеру (политика таблицы его отрезает; hasModuleAccess его
+  // пропускает — поэтому явная проверка). Чтение — значение, запись — контрол.
+  const canSeeHealth = !session.isPlatformAdmin && hasModuleAccess(session, "hr");
+  const canEditHealth = canSeeHealth && canEditModule(session, "hr");
   const showEdit = canEdit && sp.edit === "1";
   const showAddDoc = canEdit && sp.add === "doc";
   const addDocType: DocumentType = "contract";
@@ -211,9 +224,11 @@ export default async function EmployeeDetailPage({
     { data: orgTours },
     { data: fineRows },
     { data: accidentRows },
+    { data: healthRow },
   ] =
     await Promise.all([
-      supabase.from("employees").select("*").eq("id", id).eq("organization_id", orgId).single(),
+      // Явный список колонок (спек 01.10): тип строки выводится из него же.
+      supabase.from("employees").select(EMPLOYEE_CARD_COLUMNS).eq("id", id).eq("organization_id", orgId).single(),
       supabase
         .from("employee_documents")
         .select("*")
@@ -322,11 +337,22 @@ export default async function EmployeeDetailPage({
               .range(a, b),
           )
         : Promise.resolve({ data: [] as AccidentHistoryRow[], error: null }),
+      // Schwerbehinderung — пользовательским клиентом (RLS hr, без провайдера);
+      // без права не спрашиваем вовсе.
+      canSeeHealth
+        ? supabase
+            .from("employee_hr_health")
+            .select("severe_disability")
+            .eq("employee_id", id)
+            .eq("organization_id", orgId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
 
   if (!employee) notFound();
 
-  const e = employee as Employee;
+  const e = employee as unknown as EmployeeCardRow;
+  const severeDisability = (healthRow as { severe_disability: boolean | null } | null)?.severe_disability ?? null;
   // Штрафы без права «ДТП и штрафы» не спрашивались вовсе — здесь пустой
   // массив, и в ленте этих строк просто нет. Это «не видно», а не «ноль».
   const fineList = (fineRows as EmployeeHistoryFine[] | null) ?? [];
@@ -556,6 +582,7 @@ export default async function EmployeeDetailPage({
   const lastNameValue = e.last_name || nameParts.slice(1).join(" ") || "";
 
   type Fact = { label: string; value: string; copy?: string; detail?: React.ReactNode };
+  const address = formatAddress(e);
   // Отпуск года одним фактом (решение владельца 01.10): крупно — сколько
   // осталось, мелко — из чего число складывается.
   const vacationFacts = (): Fact[] => {
@@ -681,7 +708,36 @@ export default async function EmployeeDetailPage({
     // Отпуск года (спек 01.10, «Карточка, блок фактов»): перенос, право года
     // (пересчитанное, не сырое поле), взято/запланировано, итог.
     ...vacationFacts(),
-    ...(e.address ? [{ label: t(locale, "address"), value: e.address, copy: e.address }] : []),
+    ...(address ? [{ label: t(locale, "address"), value: address, copy: address }] : []),
+    // Анкета (215): только заполненное — пустые графы перечислит блок
+    // Personalfragebogen, карточка их не множит.
+    ...(e.birth_name ? [{ label: t(locale, "birthName"), value: e.birth_name }] : []),
+    ...(e.birth_place ? [{ label: t(locale, "birthPlace"), value: e.birth_place }] : []),
+    ...(e.gender ? [{ label: t(locale, "genderLabel"), value: t(locale, GENDER_KEY[e.gender]) }] : []),
+    ...(e.nationality
+      ? [{ label: t(locale, "nationality"), value: countryName(e.nationality, locale) }]
+      : []),
+    ...(e.weekly_hours != null
+      ? [{ label: t(locale, "weeklyHours"), value: tFormat(locale, "weeklyHoursValue", { n: e.weekly_hours.toLocaleString(locale) }) }]
+      : []),
+    ...(e.probation != null
+      ? [{
+          label: t(locale, "probation"),
+          value:
+            e.probation && e.probation_months
+              ? `${t(locale, "yes")} · ${tFormat(locale, "probationMonthsValue", { n: e.probation_months })}`
+              : t(locale, e.probation ? "yes" : "no"),
+        }]
+      : []),
+    ...(e.other_employment != null
+      ? [{
+          label: t(locale, "otherEmployment"),
+          value:
+            e.other_employment && e.other_employment_marginal
+              ? `${t(locale, "yes")} · ${t(locale, "otherEmploymentMarginal")}`
+              : t(locale, e.other_employment ? "yes" : "no"),
+        }]
+      : []),
     // В буфер — без пробелов: так ждут формы банков и Lohnbüro.
     ...(e.tax_id ? [{ label: t(locale, "taxId"), value: formatTaxId(e.tax_id), copy: e.tax_id }] : []),
     ...(e.social_security_number
@@ -954,10 +1010,52 @@ export default async function EmployeeDetailPage({
             <Label htmlFor="email">{t(locale, "email")}</Label>
             <Input id="email" name="email" type="email" inputMode="email" autoComplete="off" defaultValue={e.email} />
           </div>
-          <div>
-            <Label htmlFor="address">{t(locale, "address")}</Label>
-            <Input id="address" name="address" defaultValue={e.address} />
-          </div>
+          {/* Анкета (215): адрес тремя полями и личные графы Personalfragebogen. */}
+          <fieldset className="space-y-3 rounded-xl border border-border p-3">
+            <legend className="px-1 text-xs font-semibold text-muted-foreground">
+              {t(locale, "cardSectionPersonal")}
+            </legend>
+            <AddressFields
+              street={e.address_street}
+              postalCode={e.address_postal_code}
+              city={e.address_city}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor="birth_name">{t(locale, "birthName")}</Label>
+                <Input id="birth_name" name="birth_name" defaultValue={e.birth_name} placeholder={t(locale, "birthNameHint")} />
+              </div>
+              <div>
+                <Label htmlFor="birth_place">{t(locale, "birthPlace")}</Label>
+                <Input id="birth_place" name="birth_place" defaultValue={e.birth_place} />
+              </div>
+              <div>
+                <Label htmlFor="gender">{t(locale, "genderLabel")}</Label>
+                <Select id="gender" name="gender" defaultValue={e.gender ?? ""}>
+                  <option value="">{t(locale, "notSpecified")}</option>
+                  <option value="m">{t(locale, "genderM")}</option>
+                  <option value="w">{t(locale, "genderW")}</option>
+                  <option value="d">{t(locale, "genderD")}</option>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="nationality">{t(locale, "nationality")}</Label>
+                {/* Как страна выдачи прав: код ISO, белого списка нет. */}
+                <Input
+                  id="nationality"
+                  name="nationality"
+                  maxLength={2}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  pattern="[A-Za-z]{2}"
+                  placeholder="DE"
+                  defaultValue={e.nationality ?? ""}
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "nationalityHint")}</p>
+              </div>
+            </div>
+          </fieldset>
           <PersonalIdsFields values={e} />
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -980,6 +1078,31 @@ export default async function EmployeeDetailPage({
                 колонке всегда расходятся, и правка «мимо» процесса оставляла бы
                 человека уволенным без причины и документа. */}
           </div>
+          {/* Занятость по анкете (215): часы, Probezeit, вторая работа. */}
+          <fieldset className="space-y-3 rounded-xl border border-border p-3">
+            <legend className="px-1 text-xs font-semibold text-muted-foreground">
+              {t(locale, "cardSectionEmployment")}
+            </legend>
+            <div className="max-w-48">
+              <Label htmlFor="weekly_hours">{t(locale, "weeklyHours")}</Label>
+              <Input
+                id="weekly_hours"
+                name="weekly_hours"
+                type="number"
+                min={0}
+                max={80}
+                step="0.5"
+                inputMode="decimal"
+                defaultValue={e.weekly_hours ?? ""}
+              />
+            </div>
+            <EmploymentAnswersFields
+              probation={triStateValue(e.probation)}
+              probationMonths={e.probation_months}
+              otherEmployment={triStateValue(e.other_employment)}
+              otherEmploymentMarginal={triStateValue(e.other_employment_marginal)}
+            />
+          </fieldset>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <Label htmlFor="vacation_days_per_year">{t(locale, "vacationEntitlement")}</Label>
@@ -1159,6 +1282,27 @@ export default async function EmployeeDetailPage({
             </div>
           ))}
         </dl>
+
+        {/* Schwerbehinderung (215): отдельной строкой и своим действием —
+            общую форму карточки правит и автопарк. Без права «Сотрудники»
+            строки нет вовсе; провайдеру — словами, почему пусто. */}
+        {(canSeeHealth || session.isPlatformAdmin) && (
+          <div className="mt-3 border-t border-border pt-3">
+            <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "severeDisability")}</p>
+            {session.isPlatformAdmin ? (
+              <p className="text-sm text-muted-foreground">{t(locale, "severeDisabilityProviderLocked")}</p>
+            ) : canEditHealth && !erased ? (
+              <>
+                <SevereDisabilityField employeeId={id} value={severeDisability} />
+                <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "severeDisabilityHint")}</p>
+              </>
+            ) : (
+              <p className="text-sm font-semibold">
+                {t(locale, severeDisability === true ? "yes" : severeDisability === false ? "no" : "notSpecified")}
+              </p>
+            )}
+          </div>
+        )}
 
         {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
       </section>

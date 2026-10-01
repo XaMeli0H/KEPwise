@@ -44,6 +44,21 @@ export function erasedEmployeePatch(actorId: string, now: string): Record<string
     // Контактная почта (178) — личные данные, до 27.09 переживала стирание (S3-M3).
     email: "",
     address: "",
+    // Анкета (215): адрес тремя полями, данные рождения, пол, гражданство —
+    // называют человека прямо или вместе с датой рождения. Probezeit и вторая
+    // работа — его трудовые обстоятельства; численность прошлых лет от них не
+    // зависит, держать незачем.
+    address_street: "",
+    address_postal_code: "",
+    address_city: "",
+    birth_name: "",
+    birth_place: "",
+    gender: null,
+    nationality: null,
+    probation: null,
+    probation_months: null,
+    other_employment: null,
+    other_employment_marginal: null,
     birth_date: null,
     tax_id: "",
     social_security_number: "",

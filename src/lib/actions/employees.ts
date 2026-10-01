@@ -7,6 +7,7 @@ import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { checkPersonalIdsPatch, parsePersonalIds, type PersonalIds } from "@/lib/personnel/ids";
 import { parseFormNumber, roundHalfDay, vacationYearPatch } from "@/lib/personnel/card-form";
+import { normalizePersonnelFields, readPersonnelFields, type PersonnelFields } from "@/lib/personnel/personnel-fields";
 import { anchorForShown, balanceEditable, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -40,6 +41,15 @@ const routeTypeOrNull = (v: unknown): RouteType | null =>
  */
 const extraKmOrNull = (n: number | null | undefined): number | null =>
   n == null || !Number.isFinite(n) ? null : Math.min(500, Math.max(0, Math.round(n)));
+
+/** Только адрес из полей анкеты — то, что есть в форме «Добавить сотрудника». */
+function pickAddress(f: PersonnelFields) {
+  return {
+    address_street: f.address_street,
+    address_postal_code: f.address_postal_code,
+    address_city: f.address_city,
+  };
+}
 
 async function requireEmployeeAccess() {
   const session = await getSessionContext();
@@ -268,7 +278,9 @@ export async function addEmployeeFormAction(
     first_name: firstName,
     last_name: lastName,
     phone: String(formData.get("phone") ?? "").trim(),
-    address: String(formData.get("address") ?? "").trim(),
+    // Адрес тремя полями (215); старую колонку `address` код больше не пишет.
+    // Остальные поля анкеты заводят потом в карточке — форма приёма короткая.
+    ...pickAddress(readPersonnelFields((n) => String(formData.get(n) ?? ""))),
     employee_code: code || null,
     job_role: JOB_ROLES.includes(jobRole) ? jobRole : "driver",
     birth_date: birth || null,
@@ -311,7 +323,13 @@ export async function setEmployeeDetails(input: {
   phone?: string;
   /** Контактная почта (178) — не почта входа. */
   email?: string;
-  address?: string;
+  /**
+   * Поля анкеты (215): адрес тремя полями, Geburtsname/-ort, пол,
+   * гражданство, часы, Probezeit, вторая работа. Приводятся здесь же
+   * (normalizePersonnelFields) — действие зовут и мимо формы.
+   * Schwerbehinderung сюда не входит: своё действие и право только hr.
+   */
+  personnel?: Partial<Record<keyof PersonnelFields, unknown>>;
   birth_date?: string | null;
   employed_since?: string | null;
   internship_started_on?: string | null;
@@ -351,7 +369,7 @@ export async function setEmployeeDetails(input: {
   }
   if (input.phone !== undefined) patch.phone = input.phone;
   if (input.email !== undefined) patch.email = input.email;
-  if (input.address !== undefined) patch.address = input.address;
+  if (input.personnel !== undefined) Object.assign(patch, normalizePersonnelFields(input.personnel));
   if (input.birth_date !== undefined) patch.birth_date = input.birth_date || null;
   if (input.employed_since !== undefined) patch.employed_since = input.employed_since || null;
   if (input.internship_started_on !== undefined) patch.internship_started_on = input.internship_started_on || null;
@@ -553,7 +571,7 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     last_name: read("last_name"),
     phone: read("phone"),
     email: read("email"),
-    address: read("address"),
+    personnel: readPersonnelFields(read),
     birth_date: read("birth_date") || null,
     employed_since: employedSince,
     internship_started_on: internshipStartedOn,

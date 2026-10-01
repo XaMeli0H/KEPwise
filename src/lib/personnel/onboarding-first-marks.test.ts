@@ -60,6 +60,8 @@ describe("триггер первой отметки (205)", () => {
       "src/components/personnel/onboarding-checklist.tsx",
       "src/app/(app)/employees/page.tsx",
       "src/app/(app)/employees/[id]/page.tsx",
+      // Список колонок той же карточки (спек 01.10): выбор, а не чтение отметок.
+      "src/lib/personnel/employee-card-columns.ts",
       "src/lib/reminders/query.ts",
       "src/lib/personnel/erasure.ts",
       "src/lib/import/template-schema.test.ts",

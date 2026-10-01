@@ -82,3 +82,15 @@ export function licenceCountryCode(raw: string): string | null {
   const code = normalizeLicenceCountry(raw ?? "");
   return isValidLicenceCountry(code) && code ? code : null;
 }
+
+/**
+ * Название страны по коду ISO на языке интерфейса («RO» → «Rumänien»), для
+ * показа гражданства (215). Неизвестный код или среда без Intl — сам код.
+ */
+export function countryName(code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}

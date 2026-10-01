@@ -51,6 +51,31 @@ describe("карточка сотрудника", () => {
     expect(card).not.toMatch(/getSignedUrls?\(/);
   });
 
+  it("строка сотрудника — явным списком колонок, не select(\"*\") (спек 01.10)", () => {
+    expect(card).toContain('from("employees").select(EMPLOYEE_CARD_COLUMNS)');
+    expect(card).not.toMatch(/from\("employees"\)\.select\("\*"\)/);
+    expect(card).toContain("as unknown as EmployeeCardRow");
+    // Старый адрес одной строкой с 215 не читается.
+    expect(card).not.toMatch(/\be\.address\b/);
+  });
+
+  it("Schwerbehinderung: читается только при hr и не провайдером, правится только при hr: edit (215)", () => {
+    expect(card).toMatch(/const canSeeHealth = !session\.isPlatformAdmin && hasModuleAccess\(session, "hr"\)/);
+    expect(card).toMatch(/const canEditHealth = canSeeHealth && canEditModule\(session, "hr"\)/);
+    expect(card).toMatch(/canSeeHealth\s*\?\s*supabase\s*\.from\("employee_hr_health"\)/);
+    expect(card).toMatch(/canEditHealth && !erased \?[\s\S]{0,80}<SevereDisabilityField/);
+    expect(card).toContain('t(locale, "severeDisabilityProviderLocked")');
+  });
+
+  it("выгрузка DSGVO кладёт Schwerbehinderung только при hr или админе фирмы, не провайдеру (215)", () => {
+    const data = readFileSync("src/lib/actions/employee-data.ts", "utf8");
+    expect(data).toMatch(
+      /const withHealth = !session\.isPlatformAdmin && \(isAdmin\(session\) \|\| hasModuleAccess\(session, "hr"\)\)/,
+    );
+    expect(data).toMatch(/withHealth\s*\?\s*supabase\s*\.from\("employee_hr_health"\)/);
+    expect(data).toMatch(/\.\.\.\(withHealth\s*\?\s*\{ severe_disability:/);
+  });
+
   it("аккаунт в другой локации доходит до секции доступа (S2-M3)", () => {
     expect(card).toContain("linkedElsewhere={linkedElsewhere}");
   });

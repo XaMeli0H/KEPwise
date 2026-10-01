@@ -10,6 +10,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { Checkbox, Input, Label, Select } from "@/components/ui/input";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { PersonalIdsFields } from "./personal-ids-fields";
+import { AddressFields } from "./address-fields";
 import { balanceEditable, baseYearOf } from "@/lib/scheduling/vacation-ledger";
 
 export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSuccess?: boolean }) {
@@ -72,10 +73,7 @@ export function AddEmployeeForm({ redirectOnSuccess = false }: { redirectOnSucce
         <Label htmlFor="phone">{t("phone")}</Label>
         <Input id="phone" name="phone" type="tel" inputMode="tel" />
       </div>
-      <div>
-        <Label htmlFor="address">{t("address")}</Label>
-        <Input id="address" name="address" />
-      </div>
+      <AddressFields />
       <div>
         <Label htmlFor="employee_code">{t("employeeCode")}</Label>
         <Input id="employee_code" name="employee_code" />

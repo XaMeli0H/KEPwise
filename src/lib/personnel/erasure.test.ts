@@ -106,6 +106,36 @@ describe("обезличивание вычищает личное (S3-M3)", () 
   });
 });
 
+describe("обезличивание удаляет дочерние строки явно (215, 214)", () => {
+  const code = readFileSync("src/lib/actions/employee-data.ts", "utf8");
+
+  it("в явном списке дочерних таблиц — отпуск по годам", () => {
+    const list = /for \(const table of \[([^\]]*)\] as const\)/.exec(code)?.[1] ?? "";
+    expect(list).toContain('"employee_vacation_years"');
+    expect(list).toContain('"employee_documents"');
+  });
+
+  it("Schwerbehinderung удаляется служебным ключом с проверкой результата, до обезличивания строки", () => {
+    expect(code).toMatch(/admin\s*\.from\("employee_hr_health"\)\s*\.delete\(\)[\s\S]{0,160}\.select\("id"\)/);
+    const health = code.indexOf('.from("employee_hr_health")\n      .delete()');
+    const scrub = code.indexOf("erasedEmployeePatch(session.userId");
+    expect(health).toBeGreaterThan(0);
+    expect(health).toBeLessThan(scrub);
+  });
+
+  it("новые поля анкеты вычищаются", () => {
+    expect(erasedEmployeePatch("u", "now")).toMatchObject({
+      address_street: "",
+      address_postal_code: "",
+      address_city: "",
+      birth_name: "",
+      birth_place: "",
+      gender: null,
+      nationality: null,
+    });
+  });
+});
+
 describe("больничные при стирании — без дат в журнале (M1)", () => {
   const code = readFileSync("src/lib/actions/employee-data.ts", "utf8");
   const m186 = readFileSync(join(DIR, files.find((f) => f.includes("_186_"))!), "utf8");
