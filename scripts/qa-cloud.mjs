@@ -40,6 +40,8 @@ import { join } from "node:path";
 
 const dir = join(process.cwd(), "supabase", "migrations");
 const stateFile = join(process.cwd(), "supabase", "CLOUD.md");
+/** Раздел CLOUD.md, который ведёт человек; скрипт переносит его при перезаписи. */
+const MANUAL_HEADING = "## После выкладки кода";
 
 // ---------------------------------------------------------------------------
 // Разбор миграций
@@ -421,6 +423,16 @@ if (!stale.length && !missing.length && !drift) {
   const last = local[local.length - 1];
   const lastConfirmed = confirmed[confirmed.length - 1];
   const today = new Date().toISOString().slice(0, 10);
+  // Раздел «## После выкладки кода» (догоны supabase/post-deploy/*.sql) пишет
+  // человек, а не скрипт: переносим его как есть, иначе сверка его сотрёт.
+  let manual = "";
+  try {
+    const prev = readFileSync(stateFile, "utf8");
+    const at = prev.indexOf(`\n${MANUAL_HEADING}`);
+    if (at >= 0) manual = `\n${prev.slice(at + 1).trimEnd()}\n`;
+  } catch {
+    // файла ещё нет — переносить нечего
+  }
   writeFileSync(
     stateFile,
     `# Состояние облачной базы\n\n` +
@@ -437,7 +449,9 @@ if (!stale.length && !missing.length && !drift) {
           byWord.map((m) => `  - \`${m.file}\`\n`).join("")
         : "") +
       `- **Как сверить:** \`npm run qa:cloud\` (запрос ложится в буфер) → SQL Editor → Run →\n` +
-      `  Export → Copy as Markdown → \`pbpaste | npm run qa:cloud\`. Скрипт перепишет этот файл сам.\n`,
+      `  Export → Copy as Markdown → \`pbpaste | npm run qa:cloud\`. Скрипт перепишет этот файл сам\n` +
+      `  (кроме раздела «${MANUAL_HEADING.slice(3)}» — его ведёт человек).\n` +
+      manual,
   );
   console.log(`\nВсе миграции в облаке. Записано в supabase/CLOUD.md.`);
 }

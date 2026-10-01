@@ -20,4 +20,18 @@
   - `20260923140000_175_account_in_two_companies.sql`
   - `20260927040000_190_direct_upload_policies.sql`
 - **Как сверить:** `npm run qa:cloud` (запрос ложится в буфер) → SQL Editor → Run →
-  Export → Copy as Markdown → `pbpaste | npm run qa:cloud`. Скрипт перепишет этот файл сам.
+  Export → Copy as Markdown → `pbpaste | npm run qa:cloud`. Скрипт перепишет этот файл сам
+  (кроме раздела «После выкладки кода» — его ведёт человек).
+
+## После выкладки кода
+
+Догоны, которые владелец выполняет в SQL Editor ПОСЛЕ того, как деплой с кодом
+стал Ready (старый код больше не пишет). Выполнил и проверка сошлась — строку
+вычеркнуть (`~~…~~ — выполнено ДД.ММ`).
+
+- **214/215 (отпуск по годам, анкета):** `supabase/post-deploy/2026-10-01-214-215-catchup.sql`
+  целиком, один раз, сразу после деплоя кода 214/215; повтор безопасен. Ожидается
+  `UPDATE n` / `INSERT 0 n` и одна строка проверки, все нули:
+  `address_not_split 0 | address_differs 0 | adjustments_missing 0 | adjustments_differ 0 | adjustments_without_year 0`.
+  Не ноль в `address_differs`, `adjustments_differ` или `adjustments_without_year` —
+  списки запросами из конца файла, решение вручную в карточке (пояснения там же).
