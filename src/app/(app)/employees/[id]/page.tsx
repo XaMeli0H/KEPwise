@@ -74,7 +74,7 @@ import { EmploymentAnswersFields } from "@/components/personnel/employment-answe
 import { SevereDisabilityField } from "@/components/personnel/severe-disability-field";
 import { PersonalfragebogenBlock, type PfbFact } from "@/components/personnel/personalfragebogen-block";
 import { personalfragebogenGaps, type PfbGap } from "@/lib/personnel/personalfragebogen-gaps";
-import { legalNameForOrg } from "@/lib/personnel/company-legal-name-server";
+import { companyLegalName, employerCompanyId } from "@/lib/personnel/company-legal-name-server";
 import { EMPLOYEE_CARD_COLUMNS, type EmployeeCardRow } from "@/lib/personnel/employee-card-columns";
 import { formatAddress, triStateValue } from "@/lib/personnel/personnel-fields";
 import { countryName } from "@/lib/personnel/licence";
@@ -469,7 +469,10 @@ export default async function EmployeeDetailPage({
     // Marktzugang, а кадровику без него пробел знать нужно). Сбой — null:
     // пункт «Firmenname fehlt» тогда не показываем, а не врём им.
     showPfbTools
-      ? legalNameForOrg(createAdminClient(), orgId).catch((err) => {
+      ? companyLegalName(
+          createAdminClient(),
+          employerCompanyId({ company: session.company, organization: session.organization }),
+        ).catch((err) => {
           console.error("employee card: legal name", err instanceof Error ? err.message : err);
           return null;
         })

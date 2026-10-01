@@ -349,7 +349,7 @@ describe("buildPersonalfragebogenFile — гард", () => {
     const { d, bucket } = deps();
     const r = await buildPersonalfragebogenFile(session(), EMP, d);
     expect(r).toEqual({ url: "https://s.example/signed", fileName: "Personalfragebogen_Beispiel_Erika.pdf" });
-    expect(d.collect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: "org2", withHealth: true }));
+    expect(d.collect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: "org2", companyId: "org1", withHealth: true }));
     expect(d.audit).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ organizationId: "org2", entityType: "employee", entityId: EMP, report: "personalfragebogen" }),

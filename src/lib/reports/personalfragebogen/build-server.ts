@@ -22,7 +22,8 @@
 // колонок; ключ не создаётся вовсе, пока не проверены сессия и адрес.
 import { allowedReportOrgIds } from "@/lib/auth/report-access";
 import { todayIn } from "@/lib/i18n/datetime";
-import { orgChain, companyLegalName } from "@/lib/personnel/company-legal-name-server";
+import { companyLegalName, employerCompanyId } from "@/lib/personnel/company-legal-name-server";
+import { companyIdOf } from "@/lib/auth/active-org";
 import { personalfragebogenGaps, pfbNameParts, type PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
 import { removeStaleExports, REPORT_EXPORTS_BUCKET } from "@/lib/reports/export-storage-server";
 import type { recordReportExport } from "@/lib/reports/audit-server";
@@ -82,7 +83,14 @@ export type PfbCollected = Omit<PfbFieldsInput, "employee"> & {
   timezone: string;
 };
 
-export type PfbCollectArgs = { employeeId: string; orgId: string; withHealth: boolean; now: Date };
+export type PfbCollectArgs = {
+  employeeId: string;
+  orgId: string;
+  /** Головная компания сессии (employerCompanyId) — работодатель на листе. */
+  companyId: string;
+  withHealth: boolean;
+  now: Date;
+};
 
 /** Готовое для document.tsx: лист и дата («Stand», подвал). */
 export type PfbDocData = { sheet: PfbSheet; createdOn: string };
@@ -123,6 +131,9 @@ export async function buildPersonalfragebogenFile(
   // сессии поддержки). Пусто — и читать негде.
   const orgIds = allowedReportOrgIds(session);
   if (!orgIds.length) throw new PfbExportError(403, "rptErrNoRight");
+  // Работодатель на листе — головная компания сессии; без организации её нет.
+  const organization = session.organization;
+  if (!organization) throw new PfbExportError(403, "rptErrNoRight");
 
   let db: AdminDb;
   try {
@@ -144,7 +155,13 @@ export async function buildPersonalfragebogenFile(
       { isPlatformAdmin: Boolean(session.isPlatformAdmin) },
     );
     if (!rights.download) throw new PfbExportError(403, "rptErrNoRight");
-    data = await deps.collect(db, { employeeId, orgId: targetOrg, withHealth: rights.health, now: deps.now() });
+    data = await deps.collect(db, {
+      employeeId,
+      orgId: targetOrg,
+      companyId: employerCompanyId({ company: session.company, organization }),
+      withHealth: rights.health,
+      now: deps.now(),
+    });
   } catch (e) {
     if (e instanceof PfbExportError) throw e;
     console.error("[reports/personalfragebogen] collect:", e instanceof Error ? e.message : String(e));
@@ -204,6 +221,14 @@ const EMPLOYEE_COLUMNS =
   "vacation_prorated, other_employment, other_employment_marginal, probation, probation_months, " +
   "children_count";
 
+type OrgRow = {
+  id: string;
+  parent_id: string | null;
+  timezone: string;
+  vacation_week: string;
+  federal_state: string | null;
+};
+
 type EmployeeRow = PfbEmployee & {
   id: string;
   organization_id: string;
@@ -221,9 +246,15 @@ type EmployeeRow = PfbEmployee & {
  * Resturlaub: неизвестный перенос не печатаем и так.
  */
 export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArgs): Promise<PfbCollected | null> {
-  const [empRes, chain, healthRes] = await Promise.all([
+  // Одна волна: сотрудник, его организация с головной (одним запросом — головную
+  // знает сессия), здоровье и имя фирмы. До 01.10 организации читались цепочкой
+  // ступеньками, а имя — ещё одной ступенью после неё.
+  const [empRes, orgsRes, healthRes, legalName] = await Promise.all([
     db.from("employees").select(EMPLOYEE_COLUMNS).eq("id", args.employeeId).eq("organization_id", args.orgId).maybeSingle(),
-    orgChain(db, args.orgId),
+    db
+      .from("organizations")
+      .select("id, parent_id, timezone, vacation_week, federal_state")
+      .in("id", [...new Set([args.orgId, args.companyId])]),
     args.withHealth
       ? db
           .from("employee_hr_health")
@@ -232,15 +263,21 @@ export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArg
           .eq("organization_id", args.orgId)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    companyLegalName(db, args.companyId),
   ]);
   if (empRes.error) throw new Error(`employee: ${empRes.error.message}`);
+  if (orgsRes.error) throw new Error(`organizations: ${orgsRes.error.message}`);
   if (healthRes.error) throw new Error(`health: ${healthRes.error.message}`);
   const e = empRes.data as unknown as EmployeeRow | null;
   if (!e) return null;
 
-  const org = chain[0];
-  const root = chain[chain.length - 1];
-  const legalName = await companyLegalName(db, root.id);
+  const orgRows = (orgsRes.data ?? []) as OrgRow[];
+  const org = orgRows.find((o) => o.id === args.orgId);
+  const root = orgRows.find((o) => o.id === args.companyId);
+  // Организация человека обязана принадлежать головной компании сессии: иначе
+  // на листе оказался бы чужой работодатель. Гард уже ограничил организации
+  // сессией — это страховка, а не граница.
+  if (!org || !root || companyIdOf(org) !== root.id) throw new Error("organization outside the session company");
 
   // Неделя фирмы и праздники земли — те же, что у отпуска: конец практики
   // считается последним рабочим днём перед договором.
