@@ -7,9 +7,23 @@
 
 import { useEffect } from "react";
 
+/**
+ * id из хеша адреса. Битая %-последовательность (`#%E0`, ручная правка адреса)
+ * бросает URIError внутри useEffect и роняет страницу в границу ошибок —
+ * поэтому при сбое берём хеш как есть: такого id всё равно не найдётся.
+ */
+export function hashTargetId(hash: string): string {
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function ScrollToHash() {
   useEffect(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    const id = hashTargetId(window.location.hash);
     if (!id) return;
     const el = document.getElementById(id);
     if (!el) return;

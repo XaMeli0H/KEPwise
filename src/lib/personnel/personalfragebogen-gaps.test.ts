@@ -20,6 +20,7 @@ const bare: PfbEmployee = {
   social_security_number: "",
   tax_id: "",
   health_insurance: "",
+  private_insured: false,
   iban: "",
   employed_since: null,
   internship_started_on: null,
@@ -83,6 +84,21 @@ describe("personalfragebogenGaps", () => {
     );
     expect(g).not.toContain("birth_place");
     expect(g).not.toContain("gender");
+  });
+
+  it("privat versichert: Krankenkasse текстом не требуется — PDF печатает «privat versichert»", () => {
+    const priv = fields(
+      personalfragebogenGaps({ ...full, health_insurance: "", private_insured: true }, { severe_disability: false }, {
+        legal_name: "X GmbH",
+      }),
+    );
+    expect(priv).not.toContain("health_insurance");
+    const gkv = fields(
+      personalfragebogenGaps({ ...full, health_insurance: "", private_insured: false }, { severe_disability: false }, {
+        legal_name: "X GmbH",
+      }),
+    );
+    expect(gkv).toContain("health_insurance");
   });
 
   it("health скрыт (провайдер): пункта Schwerbehindert нет", () => {

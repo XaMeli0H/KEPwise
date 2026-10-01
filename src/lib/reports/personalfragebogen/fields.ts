@@ -88,7 +88,8 @@ export const EMPLOYMENT_TYPE_DE: Record<EmploymentType, string | null> = {
   full_time: "Vollzeit",
   part_time: "Teilzeit",
   mini_job: "Minijob",
-  temporary: "Befristet / vorübergehend",
+  // Смысл Marktzugang (210, marktzugang/facts.ts): kurzfristige Beschäftigung.
+  temporary: "Kurzfristige Beschäftigung",
   lent_out: "An Dritte verliehen",
   borrowed: "Leiharbeitnehmer (Verleiher rechnet ab)",
   managing_director: "Mitarbeitender Geschäftsführer",

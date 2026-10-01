@@ -126,7 +126,12 @@ describe("pfbFields — строки листа", () => {
     expect(pfbFields(input({}, { employment_type: "managing_director" })).beschaeftigungsart).toBe(
       "Mitarbeitender Geschäftsführer",
     );
-    for (const t of ["temporary", "lent_out", "borrowed"] as const) {
+    // temporary — в смысле Marktzugang (210, facts.ts): kurzfristige
+    // Beschäftigung, а не «befristet» — бухгалтер ведёт их по-разному.
+    expect(pfbFields(input({}, { employment_type: "temporary" })).beschaeftigungsart).toBe(
+      "Kurzfristige Beschäftigung",
+    );
+    for (const t of ["lent_out", "borrowed"] as const) {
       expect(pfbFields(input({}, { employment_type: t })).beschaeftigungsart).toBeTruthy();
     }
     expect(pfbFields(input({}, { employment_type: "unknown" })).beschaeftigungsart).toBeNull();

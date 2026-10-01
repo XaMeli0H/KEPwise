@@ -29,6 +29,7 @@ export type PfbEmployee = Pick<
   | "social_security_number"
   | "tax_id"
   | "health_insurance"
+  | "private_insured"
   | "iban"
   | "employed_since"
   | "internship_started_on"
@@ -113,7 +114,8 @@ export function personalfragebogenGaps(
   const noSv = blank(e.social_security_number);
   if (noSv) add("social_security_number", "socialSecurityNumber");
   if (blank(e.tax_id)) add("tax_id", "taxId");
-  if (blank(e.health_insurance)) add("health_insurance", "healthInsurance");
+  // Privat versichert — Kasse текстом не нужна: лист печатает «privat versichert».
+  if (blank(e.health_insurance) && !e.private_insured) add("health_insurance", "healthInsurance");
   if (blank(e.iban)) add("iban", "ibanLabel");
   if (!e.employed_since) add("employed_since", "employedSince");
   if (e.employment_type === "unknown") add("employment_type", "employmentType");

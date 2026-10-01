@@ -47,6 +47,7 @@ export const EMPLOYEE_CARD_COLUMN_LIST = [
   "tax_id",
   "social_security_number",
   "health_insurance",
+  "private_insured",
   "personengruppe",
   "iban",
   "children_count",
