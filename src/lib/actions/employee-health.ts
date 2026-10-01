@@ -57,7 +57,9 @@ export async function setSevereDisability(employeeId: string, value: boolean | n
   if (error) throw new ActionError(explainDbError(error));
   // Ноль строк без ошибки — политика отказала: «Сохранено» было бы враньём.
   if (!saved?.length) throw new ActionError("errNoRightsHere");
-  // Журнал читает любой член фирмы (116): только факт правки, без значения
+  // Журнал (audit_log) с 197 читают только админы фирмы (admin_org_ids());
+  // остальным события отдаёт audit_entity_events по белому списку, и этого
+  // действия в нём нет. Всё равно пишем только факт правки, без значения
   // (решение 27.09 — данные ст. 9 в журнал не пишем).
   await recordAuditEvent({
     organizationId: orgId,

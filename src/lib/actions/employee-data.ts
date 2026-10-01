@@ -41,7 +41,7 @@ export async function exportEmployeeData(
   // выглядел бы как «не указано». Без права ключа в выгрузке нет вовсе.
   const withHealth = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "hr"));
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, healthRes] =
+  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, healthRes, vacationYearsRes] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -60,6 +60,18 @@ export async function exportEmployeeData(
             .eq("organization_id", orgId)
             .maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      // Отпуск по годам (214): право, перенос, «осталось на дату». Строк — по
+      // одной на год (unique employee_id, year): за человека их единицы, граница
+      // ниже — для сторожа unbounded-select, а не настоящий предел.
+      supabase
+        .from("employee_vacation_years")
+        .select(
+          "year, entitlement_days, adjustment, balance_days, balance_as_of, carryover_override, updated_by, updated_at",
+        )
+        .eq("employee_id", employeeId)
+        .eq("organization_id", orgId)
+        .order("year")
+        .limit(500),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -70,6 +82,12 @@ export async function exportEmployeeData(
     return { ok: false, error: "errHealthReadFailed" };
   }
   const health = healthRes.data;
+  // То же для годов отпуска: перенос и якорь — данные человека по ст. 15, и
+  // выгрузка без них при сбое чтения выглядела бы полной.
+  if (vacationYearsRes.error) {
+    console.error("[employee-data] export: vacation years", vacationYearsRes.error.message);
+    return { ok: false, error: "errVacationYearsReadFailed" };
+  }
 
   // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
   // больничных (RLS), но не файлы, а имя файла может нести диагноз.
@@ -87,6 +105,7 @@ export async function exportEmployeeData(
       documents: documents ?? [],
       sickLeaves: sickRows,
       leaves: leaves ?? [],
+      vacationYears: vacationYearsRes.data ?? [],
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
