@@ -19,8 +19,8 @@ export const ADDRESS_CASES: { input: string; street: string; postalCode: string;
   { input: "", street: "", postalCode: "", city: "" },
   { input: "Hauptstr. 5, 50667 Köln 2", street: "Hauptstr. 5, 50667 Köln 2", postalCode: "", city: "" },
   // Неразрывные пробелы (U+00A0, U+202F) — из Word/Excel; считаются обычными.
-  { input: "Oststr. 18, 07548 Gera", street: "Oststr. 18", postalCode: "07548", city: "Gera" },
-  { input: "Hauptstr. 5 D-50667 Köln", street: "Hauptstr. 5", postalCode: "50667", city: "Köln" },
+  { input: "Oststr.\u00a018,\u00a007548\u00a0Gera", street: "Oststr. 18", postalCode: "07548", city: "Gera" },
+  { input: "Hauptstr. 5\u202fD-50667\u202fKöln", street: "Hauptstr. 5", postalCode: "50667", city: "Köln" },
   // Жадность: побеждает последняя пятёрка цифр.
   { input: "Am Park 12345, 07548 Gera", street: "Am Park 12345", postalCode: "07548", city: "Gera" },
 ];

@@ -14,7 +14,7 @@
 
 const SP = " \\t\\n\\v\\f\\r";
 
-const NBSP = /[  ]/g;
+const NBSP = /[\u00a0\u202f]/g;
 const NEWLINE_RUN = new RegExp(`[${SP},]*[\\r\\n]+[${SP},]*`, "g");
 const LINE = new RegExp(`^(.+)[${SP},]+(D-)?([0-9]{5})[${SP}]+(.+)$`, "s");
 const TRAILING_SEP = new RegExp(`[${SP},]+$`);
