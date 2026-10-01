@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    remVacationBalanceMissingMore: "{names} und {count} weitere",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "Die Urlaubsdaten nach Jahren konnten nicht geladen werden. Lade die Seite neu; bleibt es dabei, melde es.",
     errHealthReadFailed: "Angaben zur Schwerbehinderung konnten nicht geladen werden. Lade die Seite neu; bleibt es dabei, melde es.",
     pfbHint: "Ein Blatt mit allen Angaben für das Lohnbüro. Steuerklasse, Kinderfreibeträge und Konfession trägt das Lohnbüro selbst ein.",
@@ -4832,6 +4834,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    remVacationBalanceMissingMore: "{names} и ещё {count}",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "Не удалось загрузить данные об отпуске по годам. Обнови страницу; если повторится — сообщи.",
     errHealthReadFailed: "Не удалось загрузить данные о тяжёлой инвалидности (Schwerbehinderung). Обнови страницу; если повторится — сообщи.",
     pfbHint: "Один лист со всеми данными для бухгалтера по зарплате. Steuerklasse, Kinderfreibeträge и Konfession бухгалтер вписывает сам.",
@@ -9658,6 +9662,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    remVacationBalanceMissingMore: "{names} și încă {count}",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "Datele de concediu pe ani nu au putut fi încărcate. Reîncarcă pagina; dacă se repetă, anunță.",
     errHealthReadFailed: "Datele despre handicapul grav (Schwerbehinderung) nu au putut fi încărcate. Reîncarcă pagina; dacă se repetă, anunță.",
     pfbHint: "O foaie cu toate datele pentru contabilul de salarii. Steuerklasse, Kinderfreibeträge și Konfession le completează contabilul.",
@@ -14484,6 +14490,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    remVacationBalanceMissingMore: "{names} and {count} more",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "The vacation data by year could not be loaded. Reload the page; if it persists, report it.",
     errHealthReadFailed: "The severe disability (Schwerbehinderung) details could not be loaded. Reload the page; if it persists, report it.",
     pfbHint: "One sheet with everything the payroll office needs. The payroll office fills in Steuerklasse, Kinderfreibeträge and Konfession itself.",
@@ -19310,6 +19318,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    remVacationBalanceMissingMore: "{names} ve {count} kişi daha",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "Yıllara göre izin bilgileri yüklenemedi. Sayfayı yenile; tekrarlarsa bildir.",
     errHealthReadFailed: "Ağır engellilik (Schwerbehinderung) bilgileri yüklenemedi. Sayfayı yenile; tekrarlarsa bildir.",
     pfbHint: "Bordro bürosu için tüm bilgiler tek sayfada. Steuerklasse, Kinderfreibeträge ve Konfession'ı bordro bürosu kendisi doldurur.",
@@ -24136,6 +24146,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    remVacationBalanceMissingMore: "{names} i jeszcze {count}",
+    remVacationBalanceMissingDetail: "{names} · {hint}",
     errVacationYearsReadFailed: "Nie udało się wczytać danych urlopowych według lat. Odśwież stronę; jeśli się powtórzy, zgłoś.",
     errHealthReadFailed: "Nie udało się wczytać danych o znacznej niepełnosprawności (Schwerbehinderung). Odśwież stronę; jeśli się powtórzy, zgłoś.",
     pfbHint: "Jeden arkusz ze wszystkimi danymi dla biura płac. Steuerklasse, Kinderfreibeträge i Konfession biuro płac wpisuje samo.",

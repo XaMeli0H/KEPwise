@@ -21,7 +21,8 @@ function resolveParams(
 ): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(params ?? {})) {
-    out[name] = typeof value === "object" ? t(locale, value.key) : value;
+    out[name] =
+      typeof value !== "object" ? value : value.params ? tFormat(locale, value.key, value.params) : t(locale, value.key);
   }
   return out;
 }

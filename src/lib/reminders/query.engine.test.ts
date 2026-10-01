@@ -335,8 +335,8 @@ describe("getReminders — движок целиком", () => {
     expect(row).toMatchObject({
       category: "vacation",
       titleParams: { count: 1 },
-      detailKey: "remVacationBalanceMissingHintDec",
-      detailParams: { year: "2027" },
+      detailKey: "remVacationBalanceMissingDetail",
+      detailParams: { hint: { key: "remVacationBalanceMissingHintDec", params: { year: "2027" } } },
     });
     // Строку года с вписанным остатком напоминание больше не считает.
     tables.employee_vacation_years = [
@@ -345,6 +345,35 @@ describe("getReminders — движок целиком", () => {
     const after = await getReminders("org", "Europe/Berlin", "org");
     expect(after.some((r) => r.key === "birthday-e1" || r.category === "service")).toBe(true);
     expect(after.find((r) => r.key === "vacation-balance-missing")).toBeUndefined();
+  });
+
+  it("в декабре у зрителя, которому строка не дойдёт, гроссбух отпуска не читается", async () => {
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    tables.employees = [
+      { ...tables.employees[1], created_at: "2026-07-10T08:00:00Z", vacation_days_per_year: 26, vacation_prorated: true },
+    ];
+    tables.leaves = [];
+    tables.employee_vacation_years = [];
+    // Водитель: getReminders(..., includeVacation = false) из routedReminders.
+    const out = await getReminders("org", "Europe/Berlin", "org", false);
+    expect(opsOf("leaves")).toHaveLength(0);
+    expect(opsOf("employee_vacation_years")).toHaveLength(0);
+    expect(opsOf("organizations")).toHaveLength(0);
+    expect(out.find((r) => r.key === "vacation-balance-missing")).toBeUndefined();
+  });
+
+  it("в декабре строка называет человека и ведёт в его карточку", async () => {
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    tables.employees = [
+      { ...tables.employees[1], created_at: "2026-07-10T08:00:00Z", vacation_days_per_year: 26, vacation_prorated: true },
+    ];
+    tables.organizations = [{ id: "org", timezone: "Europe/Berlin", parent_id: null, vacation_week: "mon_fri", federal_state: "BE" }];
+    tables.leaves = [];
+    tables.employee_vacation_years = [];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const row = out.find((r) => r.key === "vacation-balance-missing")!;
+    expect(row.href).toBe(`/employees/${tables.employees[0].id}`);
+    expect(row.detailParams?.names).toBe(tables.employees[0].full_name);
   });
 
   it("журнал склада не читается вовсе, когда позиций с минимумом нет", async () => {

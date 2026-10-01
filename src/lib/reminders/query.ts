@@ -23,7 +23,7 @@ import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
-import { vacationBalanceReminders, vacationReminderYear } from "@/lib/reminders/vacation-block";
+import { vacationBalanceReminders, vacationReminderYear, type VacationMissingPerson } from "@/lib/reminders/vacation-block";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
 import { DEFAULT_TIMEZONE, todayIn, dateIn } from "@/lib/i18n/datetime";
@@ -62,9 +62,10 @@ export type ReminderCategory =
   | "vacation";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
- * который переводится уже при рендере (`{ key: "..." }`).
+ * который переводится уже при рендере (`{ key: "..." }`, со своими
+ * подстановками в `params` — «… und {count} weitere»).
  */
-export type ReminderParam = string | number | { key: string };
+export type ReminderParam = string | number | { key: string; params?: Record<string, string | number> };
 
 export type Reminder = {
   key: string;
@@ -281,6 +282,25 @@ const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>>
   vacation: ["hr", "fleet"],
 };
 
+/**
+ * Может ли зритель хоть при каком маршруте получить строку «перенос отпуска
+ * неизвестен». Строка уходит ответственному за кадры с правом записи hr|fleet,
+ * иначе владельцу (visibleReminders выше) — значит, кроме владельца, админа и
+ * hr|fleet на запись, её не увидит никто; платформа видит всю ленту. Нужна
+ * движку, чтобы не считать гроссбух (все отпуска и строки годов) для водителя,
+ * у которого колокольчик опрашивается раз в минуту.
+ */
+export function mayReceiveVacationReminder(viewer: {
+  isPlatformAdmin: boolean;
+  membership?: { is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
+}): boolean {
+  if (viewer.isPlatformAdmin) return true;
+  const m = viewer.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return (EDIT_GATED_REMINDERS.vacation ?? []).some((k) => m.module_access?.[k] === "edit");
+}
+
 function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly string[]): boolean {
   if (!member || !member.is_active) return false;
   if (member.is_owner || member.module_access?.admin === "edit") return true;
@@ -361,8 +381,17 @@ function early<T>(p: PromiseLike<T>): Promise<T> {
 // ~25 ожиданий подряд, и лента стоила 25 сетевых оборотов к базе. Теперь всё
 // независимое стартует разом, а ниже каждый блок ждёт только свой запрос —
 // порядок строк в ленте прежний. Держит `query.engine.test.ts`.
+//
+// `includeVacation` — получит ли зритель строку про перенос отпуска
+// (mayReceiveVacationReminder). false — гроссбух отпуска не читается вовсе.
+// Примитив, а не объект: cache() сравнивает аргументы по ссылке.
 export const getReminders = cache(
-  async (orgId: string, timezone?: string | null, companyIdIn?: string | null): Promise<Reminder[]> => {
+  async (
+    orgId: string,
+    timezone?: string | null,
+    companyIdIn?: string | null,
+    includeVacation: boolean = true,
+  ): Promise<Reminder[]> => {
   const supabase = await createClient();
   // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
   // UTC-дата — вчера, и сроки, истекающие сегодня, выглядели бы вчерашними (186:
@@ -647,7 +676,7 @@ export const getReminders = cache(
   // Невписанный остаток отпуска (спек 01.10): только с 1 декабря по 31 марта —
   // остальные восемь месяцев движок за ним в базу не ходит. Неделя отпуска и
   // земля — как у карточки: неделя компании, земля локации, иначе компании.
-  const vacationYear = vacationReminderYear(today);
+  const vacationYear = includeVacation ? vacationReminderYear(today) : null;
   type VacationOrg = { id: string; vacation_week: VacationWeek | null; federal_state: FederalState | null };
   const vacationOrgsP = early<{ data: VacationOrg[] | null; error: { message: string } | null }>(
     vacationYear == null
@@ -663,9 +692,9 @@ export const getReminders = cache(
 
   // Гроссбух отпуска стартует сразу за сотрудниками — в одной волне с
   // остальными запросами второй волны, а ждут его только в блоке 18.
-  const vacationMissingP = early(
+  const vacationMissingP = early<VacationMissingPerson[]>(
     vacationYear == null
-      ? Promise.resolve(0)
+      ? Promise.resolve([])
       : vacationOrgsP
           .then(async ({ data: orgRows, error }) => {
             if (error) throw new Error(`organizations: ${error.message}`);
@@ -696,9 +725,10 @@ export const getReminders = cache(
                 employed_until: e.employed_until as string | null,
               })),
             );
-            let missing = 0;
-            for (const input of ledgers.values()) {
-              if (vacationYearBalance(input, vacationYear)?.carryUnknown) missing++;
+            const names = new Map(working.map((e) => [e.id as string, e.full_name as string]));
+            const missing: VacationMissingPerson[] = [];
+            for (const [id, input] of ledgers) {
+              if (vacationYearBalance(input, vacationYear)?.carryUnknown) missing.push({ id, name: names.get(id) ?? "" });
             }
             return missing;
           })
@@ -706,7 +736,7 @@ export const getReminders = cache(
             // Молчание честнее строки с неверным числом: колокольчик не падает
             // из-за отпуска, а карточки по-прежнему говорят «unbekannt».
             console.error("[reminders] остаток отпуска не посчитан", err);
-            return 0;
+            return [];
           }),
   );
 

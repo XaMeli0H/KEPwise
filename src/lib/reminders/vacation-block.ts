@@ -5,8 +5,8 @@
 // них неизвестен, в расчёт идёт 0, и человек недосчитается дней. Чтобы январь
 // не стал сюрпризом, с 1 декабря по 31 марта следующего года кадровик видит
 // ОДНУ строку на всех («не вписан у N сотрудников»), а не ленту из шестидесяти
-// одинаковых — тот же урок, что у приёма на работу и инструктажей. Поимённо —
-// в карточках («Resturlaub aus … unbekannt»).
+// одинаковых — тот же урок, что у приёма на работу и инструктажей. Имена — в
+// подписи строки; подробно — в карточках («Resturlaub aus … unbekannt»).
 import type { Reminder } from "./query";
 
 /**
@@ -22,26 +22,50 @@ export function vacationReminderYear(today: string): number | null {
   return null;
 }
 
-export function vacationBalanceReminders(input: { today: string; missing: number }): Reminder[] {
+/** Сколько имён показать в подписи, остальные — «и ещё N». */
+export const VACATION_REMINDER_NAMES = 8;
+
+export interface VacationMissingPerson {
+  id: string;
+  name: string;
+}
+
+/**
+ * Строка ОДНА на всех, но адресная: в подписи — кого именно вписать (до восьми
+ * имён, дальше «и ещё N»), а один человек ведёт прямо в свою карточку. Без
+ * имён кадровик видел «Mitarbeitende: 3» и шёл перебирать шестьдесят карточек.
+ */
+export function vacationBalanceReminders(input: { today: string; missing: readonly VacationMissingPerson[] }): Reminder[] {
   const year = vacationReminderYear(input.today);
-  if (year == null || input.missing <= 0) return [];
+  const count = input.missing.length;
+  if (year == null || count === 0) return [];
   const december = input.today.slice(5, 7) === "12";
+  const sorted = [...input.missing].sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const shown = sorted
+    .slice(0, VACATION_REMINDER_NAMES)
+    .map((p) => p.name)
+    .join(", ");
+  const rest = count - VACATION_REMINDER_NAMES;
   return [
     {
       key: "vacation-balance-missing",
       category: "vacation",
       title: "",
       titleKey: "remVacationBalanceMissing",
-      titleParams: { count: input.missing },
+      titleParams: { count },
       detail: "",
-      // Год в подписи — тот, что видит кадровик в форме карточки. В декабре
-      // поля «Resturlaub aus <этот год>» ещё нет (форма предлагает прошлый),
-      // поэтому зовём вписать остаток на сегодня — перенос в следующий год из
-      // него посчитается. С января — само поле «Resturlaub aus <прошлый год>».
-      ...(december
-        ? { detailKey: "remVacationBalanceMissingHintDec", detailParams: { year: String(year) } }
-        : { detailKey: "remVacationBalanceMissingHintSpring", detailParams: { year: String(year - 1) } }),
-      href: "/employees",
+      detailKey: "remVacationBalanceMissingDetail",
+      detailParams: {
+        names: rest > 0 ? { key: "remVacationBalanceMissingMore", params: { names: shown, count: rest } } : shown,
+        // Год в подписи — тот, что видит кадровик в форме карточки. В декабре
+        // поля «Resturlaub aus <этот год>» ещё нет (форма предлагает прошлый),
+        // поэтому зовём вписать остаток на сегодня — перенос в следующий год из
+        // него посчитается. С января — само поле «Resturlaub aus <прошлый год>».
+        hint: december
+          ? { key: "remVacationBalanceMissingHintDec", params: { year: String(year) } }
+          : { key: "remVacationBalanceMissingHintSpring", params: { year: String(year - 1) } },
+      },
+      href: count === 1 ? `/employees/${sorted[0].id}` : "/employees",
       severity: "yellow",
       actionRequired: true,
     },

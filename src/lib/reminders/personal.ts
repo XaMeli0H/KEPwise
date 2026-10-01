@@ -1,7 +1,14 @@
 // Персональные напоминания зрителя: общий сборщик для страницы /reminders и
 // бейджа на колокольчике в шапке — чтобы цифра всегда совпадала со страницей.
 import { createClient } from "@/lib/supabase/server";
-import { getReminders, isHealthReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import {
+  getReminders,
+  isHealthReminder,
+  mayReceiveVacationReminder,
+  visibleReminders,
+  type Reminder,
+  type RoutingMember,
+} from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
 import { applyDismissals } from "./dismiss";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -57,6 +64,9 @@ export async function routedReminders(
         orgId,
         session.organization.timezone ?? null,
         session.organization.parent_id === undefined ? undefined : (session.organization.parent_id ?? orgId),
+        // Водителю строка про перенос отпуска не дойдёт ни при каком маршруте —
+        // гроссбух отпуска для него не считаем (декабрь–март).
+        mayReceiveVacationReminder(session),
       ),
       getResponsibilities(orgId),
       supabase

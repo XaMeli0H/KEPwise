@@ -1,14 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { vacationBalanceReminders, vacationReminderYear } from "./vacation-block";
 import { LOCALES, messages } from "@/lib/i18n/messages";
+import { reminderDetail } from "./detail";
+
+const people = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ id: `e${i + 1}`, name: `Person ${String.fromCharCode(65 + i)}` }));
 
 describe("vacationBalanceReminders — невписанный остаток отпуска", () => {
   it("30 ноября — ещё рано", () => {
-    expect(vacationBalanceReminders({ today: "2026-11-30", missing: 3 })).toEqual([]);
+    expect(vacationBalanceReminders({ today: "2026-11-30", missing: people(3) })).toEqual([]);
   });
 
   it("1 декабря — одна строка на всех, а не на человека", () => {
-    const out = vacationBalanceReminders({ today: "2026-12-01", missing: 3 });
+    const out = vacationBalanceReminders({ today: "2026-12-01", missing: people(3) });
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
       key: "vacation-balance-missing",
@@ -24,29 +28,62 @@ describe("vacationBalanceReminders — невписанный остаток о�
   it("в декабре подпись зовёт вписать остаток на сегодня — перенос в следующий год посчитается", () => {
     // Поля «Resturlaub aus 2026» в декабре 2026 в карточке нет (там — «aus 2025»),
     // поэтому год в подписи — следующий, куда пойдёт перенос.
-    expect(vacationBalanceReminders({ today: "2026-12-01", missing: 3 })[0]).toMatchObject({
-      detailKey: "remVacationBalanceMissingHintDec",
-      detailParams: { year: "2027" },
+    expect(vacationBalanceReminders({ today: "2026-12-01", missing: people(3) })[0]).toMatchObject({
+      detailKey: "remVacationBalanceMissingDetail",
+      detailParams: { hint: { key: "remVacationBalanceMissingHintDec", params: { year: "2027" } } },
     });
   });
 
   it("с января по март — «Resturlaub aus <прошлый год>», как в форме карточки", () => {
-    expect(vacationBalanceReminders({ today: "2027-01-02", missing: 1 })[0]).toMatchObject({
-      detailKey: "remVacationBalanceMissingHintSpring",
-      detailParams: { year: "2026" },
+    expect(vacationBalanceReminders({ today: "2027-01-02", missing: people(1) })[0]).toMatchObject({
+      detailKey: "remVacationBalanceMissingDetail",
+      detailParams: { hint: { key: "remVacationBalanceMissingHintSpring", params: { year: "2026" } } },
     });
   });
 
   it("31 марта следующего года — ещё напоминаем", () => {
-    expect(vacationBalanceReminders({ today: "2027-03-31", missing: 1 })).toHaveLength(1);
+    expect(vacationBalanceReminders({ today: "2027-03-31", missing: people(1) })).toHaveLength(1);
   });
 
   it("1 апреля — окно закрыто", () => {
-    expect(vacationBalanceReminders({ today: "2027-04-01", missing: 1 })).toEqual([]);
+    expect(vacationBalanceReminders({ today: "2027-04-01", missing: people(1) })).toEqual([]);
   });
 
   it("никого без остатка — строки нет", () => {
-    expect(vacationBalanceReminders({ today: "2026-12-15", missing: 0 })).toEqual([]);
+    expect(vacationBalanceReminders({ today: "2026-12-15", missing: people(0) })).toEqual([]);
+  });
+});
+
+describe("vacationBalanceReminders — кого именно вписать", () => {
+  it("один человек — имя в подписи и ссылка прямо на его карточку", () => {
+    const [r] = vacationBalanceReminders({ today: "2026-12-01", missing: [{ id: "e7", name: "Olena Kravets" }] });
+    expect(r.href).toBe("/employees/e7");
+    expect(reminderDetail(r, "de")).toBe(
+      "Olena Kravets · Trag in der Mitarbeiterkarte „Urlaub übrig heute (gesamt)“ ein — daraus wird der Resturlaub für 2027 berechnet",
+    );
+  });
+
+  it("несколько — все имена по алфавиту, ссылка на список сотрудников", () => {
+    const [r] = vacationBalanceReminders({
+      today: "2027-01-10",
+      missing: [{ id: "b", name: "Zora" }, { id: "a", name: "Anna" }, { id: "c", name: "Ömer" }],
+    });
+    expect(r.href).toBe("/employees");
+    expect(reminderDetail(r, "ru")).toMatch(/^Anna, Ömer, Zora · /);
+  });
+
+  it("больше восьми — восемь имён и «и ещё N» на языке зрителя", () => {
+    const [r] = vacationBalanceReminders({ today: "2026-12-01", missing: people(11) });
+    expect(r.titleParams).toEqual({ count: 11 });
+    const de = reminderDetail(r, "de");
+    expect(de).toMatch(/^Person A, Person B, Person C, Person D, Person E, Person F, Person G, Person H und 3 weitere · /);
+    expect(de).not.toContain("Person I");
+    expect(reminderDetail(r, "ru")).toContain("и ещё 3");
+  });
+
+  it.each(LOCALES)("%s: подпись собирается без сырых {плейсхолдеров}", (locale) => {
+    const [r] = vacationBalanceReminders({ today: "2026-12-01", missing: people(10) });
+    expect(reminderDetail(r, locale)).not.toMatch(/[{}]/);
   });
 });
 

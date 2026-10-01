@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { mayReceiveVacationReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -294,5 +294,26 @@ describe("visibleReminders — невписанный остаток отпус�
     const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "view" } };
     expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "m-hr" })).toHaveLength(0);
     expect(visibleReminders([r("vacation")], { ...opts(hr), viewerMemberId: "owner" })).toHaveLength(1);
+  });
+});
+
+describe("mayReceiveVacationReminder — считать ли гроссбух отпуска для зрителя", () => {
+  // Гроссбух отпуска — самый дорогой блок декабрьской ленты (все отпуска и строки
+  // годов). Тому, до кого строка не дойдёт ни при каком маршруте, его не считаем.
+  const m = (module_access: Record<string, string>, is_owner = false) => ({ is_owner, module_access });
+
+  it("водитель / только просмотр / только планирование — никогда", () => {
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ fleet: "view" }) })).toBe(false);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ hr: "view", scheduling: "edit" }) })).toBe(false);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({}) })).toBe(false);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: null })).toBe(false);
+  });
+
+  it("владелец, админ, hr|fleet на запись, платформа — да", () => {
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({}, true) })).toBe(true);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ admin: "edit" }) })).toBe(true);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ hr: "edit" }) })).toBe(true);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ fleet: "edit" }) })).toBe(true);
+    expect(mayReceiveVacationReminder({ isPlatformAdmin: true, membership: null })).toBe(true);
   });
 });
