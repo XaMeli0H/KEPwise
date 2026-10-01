@@ -366,7 +366,10 @@ async function main() {
         birth_date: birth,
         is_flex: false,
         phone: `+49 170 ${String(2_400_100 + i * 137).slice(0, 7)}`,
-        address: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}, 1${String(2345 + i * 7).slice(0, 4)} Berlin`,
+        // Адрес — три поля (215); старую `address` код больше не пишет.
+        address_street: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}`,
+        address_postal_code: `1${String(2345 + i * 7).slice(0, 4)}`,
+        address_city: "Berlin",
         tax_id: taxId(i),
         social_security_number: svNumber(i, birth, name),
         health_insurance: KASSEN[i % KASSEN.length],

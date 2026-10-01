@@ -4140,6 +4140,8 @@ async function main() {
   //   • B03 Halil Demir — заведён в прошлом году, договор давний, ничего не
   //     вписано: «Resturlaub aus … unbekannt» в карточке (и строка в
   //     напоминаниях с декабря по март).
+  //   • B05 Sabine Kern — практика за две недели до договора (с понедельника
+  //     прошлой недели): в PDF строка «Praktikum» диапазоном.
   // Petra, Jens и Agnieszka — с полной анкетой: блок «Personalfragebogen» в
   // карточке показывает «alles vorhanden ✓», PDF — все графы. Остальные — как
   // были, с пробелами: «N fehlen» тоже надо видеть. IMP01 ниже — голый.
@@ -4213,8 +4215,10 @@ async function main() {
     const { error: halilErr } = await supabase.from("employees").update({ employed_since: "2018-04-01" }).eq("id", halil);
     if (halilErr) throw new Error(`halil employed_since failed: ${halilErr.message}`);
 
-    // Jens: два отпуска пн–пт в прошлом году (август и сентябрь — в Берлине без
-    // праздников) → перенос = право прошлого года − 10.
+    // Jens: два отпуска пн–пт в прошлом году → перенос = право прошлого года − 10.
+    // Праздники берутся по земле фирмы (federal_state «GLS Pilot» = BE, хотя
+    // адрес фирмы и сотрудников — Dortmund, NRW): в августе–сентябре праздников
+    // нет ни в Берлине, ни в NRW, так что 10 дней при любой из двух земель.
     const mondayOnOrAfter = (iso: string) => {
       const d = new Date(`${iso}T12:00:00Z`);
       while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
@@ -4247,7 +4251,9 @@ async function main() {
     }
 
     // Строки года — одним набором ключей (грабля PostgREST с NULL в пакете).
-    // Petra: «осталось сегодня» 17 до отпуска на следующей неделе → в карточке 12.
+    // Petra: «осталось сегодня» 17, отпуск на следующей неделе (сид кладёт его
+    // от сегодняшней даты; 01.10.2026 это чт 08.10–пн 12.10 = 3 рабочих дня при
+    // mon_fri) → в карточке 14 («вписано вручную … − 3 взято с тех пор»).
     // Agnieszka: перенос 6 дней вписан руками.
     const { error: yearsErr } = await supabase.from("employee_vacation_years").upsert(
       [
@@ -4257,8 +4263,31 @@ async function main() {
       { onConflict: "employee_id,year" },
     );
     if (yearsErr) throw new Error(`employee_vacation_years failed: ${yearsErr.message}`);
+    // Sabine (B05): практика перед договором — PDF показывает диапазон
+    // «Praktikum» (решение 16: конец — последний рабочий день перед договором).
+    // Договор — с понедельника прошлой недели, практика — с понедельника за две
+    // недели до него: 10 рабочих дней, если на них не выпал праздник.
+    {
+      const sabine = (await supabase
+        .from("employees")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("employee_code", "B05")
+        .single()).data?.id as string | undefined;
+      if (!sabine) throw new Error("personalfragebogen seed: B05 not found");
+      const today = new Date(`${berlinToday}T12:00:00Z`);
+      const thisMonday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000);
+      const contract = new Date(thisMonday.getTime() - 7 * 86_400_000);
+      const internFrom = new Date(contract.getTime() - 14 * 86_400_000);
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const { error } = await supabase
+        .from("employees")
+        .update({ internship_started_on: iso(internFrom), employed_since: iso(contract) })
+        .eq("id", sabine);
+      if (error) throw new Error(`sabine internship failed: ${error.message}`);
+    }
     console.log(
-      "Personalfragebogen: B01/B02/B04 full sheet; vacation — B01 anchor, B02 computed carry, B04 manual carry, B03 carry unknown",
+      "Personalfragebogen: B01/B02/B04 full sheet; vacation — B01 anchor, B02 computed carry, B04 manual carry, B03 carry unknown; B05 internship before contract",
     );
   }
 
