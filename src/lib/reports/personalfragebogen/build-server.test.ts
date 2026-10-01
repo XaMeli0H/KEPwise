@@ -2,6 +2,7 @@
 // Personalfragebogen: что печатается в графах (pfbFields) и кто вправе скачать
 // (гард по локации САМОГО сотрудника, как у досье). Люди и фирмы выдуманы.
 import { describe, expect, it, vi } from "vitest";
+import { holidaysBetween } from "@/lib/scheduling/holidays";
 import type { SessionContext } from "@/types/database";
 import { personalfragebogenGaps, type PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
 import {
@@ -52,6 +53,7 @@ const input = (over: Partial<PfbFieldsInput> = {}, emp: Partial<typeof employee>
   severeDisability: false,
   legalName: "Beispiel Logistik GmbH",
   vacation: null,
+  calendar: { week: "mon_fri", holidays: new Set() },
   ...over,
 });
 
@@ -77,14 +79,38 @@ describe("pfbFields — строки листа", () => {
     expect(rows.find((r) => r.label === "Praktikum")).toBeUndefined();
   });
 
-  it("Praktikum раньше договора: с начала по день перед Eintrittsdatum", () => {
+  it("Praktikum раньше договора: с начала по последний рабочий день перед Eintrittsdatum", () => {
+    // Договор с четверга — практика до среды.
     expect(pfbFields(input({}, { internship_started_on: "2026-06-08", employed_since: "2026-06-11" })).praktikum).toBe(
       "08.06.–10.06.2026",
     );
-    // Через границу года — обе даты полностью.
+    // Через границу года — обе даты полностью; договор с пн 05.01 → пт 02.01.
     expect(pfbFields(input({}, { internship_started_on: "2025-12-15", employed_since: "2026-01-05" })).praktikum).toBe(
-      "15.12.2025–04.01.2026",
+      "15.12.2025–02.01.2026",
     );
+  });
+
+  it("Praktikum: реальный случай владельца — договор с пн 28.09 → практика до пт 25.09, а не до вс 27.09", () => {
+    const dates = { internship_started_on: "2026-09-14", employed_since: "2026-09-28" };
+    expect(pfbFields(input({}, dates)).praktikum).toBe("14.09.–25.09.2026");
+    // Рабочая суббота у фирмы — практика до субботы.
+    expect(pfbFields(input({ calendar: { week: "mon_sat", holidays: new Set() } }, dates)).praktikum).toBe(
+      "14.09.–26.09.2026",
+    );
+  });
+
+  it("Praktikum: праздники земли пропускаются (договор с Ostermontag → до четверга перед Karfreitag)", () => {
+    const calendar = { week: "mon_fri" as const, holidays: holidaysBetween(2026, 2026, "BE") };
+    expect(
+      pfbFields(input({ calendar }, { internship_started_on: "2026-03-16", employed_since: "2026-04-06" })).praktikum,
+    ).toBe("16.03.–02.04.2026");
+  });
+
+  it("Praktikum: последний рабочий день раньше начала практики (кривые данные) — только начало", () => {
+    // Практика с воскресенья 27.09, договор с пн 28.09: рабочих дней практики нет.
+    expect(
+      pfbFields(input({}, { internship_started_on: "2026-09-27", employed_since: "2026-09-28" })).praktikum,
+    ).toBe("27.09.2026");
   });
 
   it("стажёр без договора: «seit …», Eintrittsdatum пусто", () => {
@@ -200,6 +226,7 @@ describe("pfbFields — строки листа", () => {
       severeDisability: null,
       legalName: "",
       vacation: null,
+      calendar: { week: "mon_fri", holidays: new Set() },
     });
     const sheet = pfbSheet(empty, []);
     expect(sheet.company).toBeNull();
@@ -264,6 +291,7 @@ function deps(over: Partial<PfbExportDeps> = {}, membership: Record<string, unkn
       severeDisability: false,
       legalName: "Beispiel Logistik GmbH",
       vacation: null,
+      calendar: { week: "mon_fri" as const, holidays: new Set<string>() },
       timezone: "Europe/Berlin",
     })),
     audit: vi.fn(async () => true),
@@ -335,6 +363,7 @@ describe("buildPersonalfragebogenFile — гард", () => {
         severeDisability: false,
         legalName: "",
         vacation: null,
+        calendar: { week: "mon_fri" as const, holidays: new Set<string>() },
         timezone: "Europe/Berlin",
       })),
     });

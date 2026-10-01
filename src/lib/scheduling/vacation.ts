@@ -47,6 +47,33 @@ export function workdaysInclusive(
   return n;
 }
 
+/**
+ * Последний рабочий день компании строго ДО `dateIso`: те же правила, что у
+ * списания отпуска — воскресенье выходной, суббота рабочая только при `mon_sat`,
+ * праздники земли пропускаются. Конец практики перед договором с понедельника —
+ * пятница, а не воскресенье (решение владельца 01.10: практика 14.09–25.09,
+ * договор с пн 28.09). Дальше месяца назад не ищет; кривая дата — null.
+ */
+export function lastWorkdayBefore(
+  dateIso: string,
+  week: VacationWeek = "mon_fri",
+  holidays?: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) return null;
+  const start = Date.parse(`${dateIso}T00:00:00Z`);
+  if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== dateIso) return null;
+  for (let i = 1; i <= 31; i++) {
+    const d = new Date(start - i * 86_400_000);
+    const dow = d.getUTCDay();
+    if (dow === 0) continue;
+    if (dow === 6 && week !== "mon_sat") continue;
+    const iso = d.toISOString().slice(0, 10);
+    if (holidays?.has(iso)) continue;
+    return iso;
+  }
+  return null;
+}
+
 /** Дни отпуска = рабочие дни компании. Отдельное имя, чтобы больничные не перепутать с отпуском. */
 export const vacationDays = workdaysInclusive;
 

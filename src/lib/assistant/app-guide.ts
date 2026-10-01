@@ -94,8 +94,10 @@ export const APP_GUIDE = `СПРАВОЧНИК ПО ПРИЛОЖЕНИЮ KEPwise
   «Personalfragebogen — Angaben für die Lohnbuchhaltung» — название фирмы по
   реестру (нет его — «Firma: —»), имя крупно, под ним должность и вид занятости
   с даты, разделы Persönliche Angaben, Anschrift, Beschäftigung (дата контракта,
-  должность, вид, часы, Probezeit, практика — только если она была ДО контракта,
-  вторая работа), Steuer und Sozialversicherung (дети и «Elterneigenschaft: ja»
+  должность, вид, часы, Probezeit, практика — только если она была ДО контракта;
+  её конец — последний рабочий день перед датой контракта по рабочей неделе
+  фирмы (пн–пт или пн–сб) и праздникам земли локации: контракт с понедельника
+  28.09 → «Praktikum 14.09.–25.09.2026», а не до воскресенья; вторая работа), Steuer und Sozialversicherung (дети и «Elterneigenschaft: ja»
   только при детях больше нуля — «nein» не печатается никогда), Urlaub (право в
   год и «Resturlaub aus <прошлый год>», только если перенос известен и больше
   нуля), Bankverbindung. Пустое поле — серое «—», под именем строка «Fehlende

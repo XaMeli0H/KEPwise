@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { holidaysBetween } from "./holidays";
 import {
+  lastWorkdayBefore,
   leaveDays,
   splitPaidUnpaid,
   vacationDaysUsed,
@@ -520,5 +522,30 @@ describe("splitPaidUnpaidByYear", () => {
   it("заявка целиком в другом году — молчим", () => {
     expect(splitPaidUnpaidByYear([{ year: 2028, days: 3 }], bal(0, 0))).toBeNull();
     expect(splitPaidUnpaidByYear([], bal(5, 5))).toBeNull();
+  });
+});
+
+describe("lastWorkdayBefore — последний рабочий день перед датой", () => {
+  // Реальный случай владельца: практика 14.09–25.09.2026, договор с пн 28.09.
+  it("договор с понедельника, пн–пт → пятница", () => {
+    expect(lastWorkdayBefore("2026-09-28", "mon_fri")).toBe("2026-09-25");
+  });
+  it("пн–сб → суббота", () => {
+    expect(lastWorkdayBefore("2026-09-28", "mon_sat")).toBe("2026-09-26");
+  });
+  it("договор со среды → вторник", () => {
+    expect(lastWorkdayBefore("2026-09-30", "mon_fri")).toBe("2026-09-29");
+  });
+  it("Ostermontag и Karfreitag земли пропускаются → четверг перед Karfreitag", () => {
+    const holidays = holidaysBetween(2026, 2026, "BE");
+    expect(lastWorkdayBefore("2026-04-06", "mon_fri", holidays)).toBe("2026-04-02");
+    expect(lastWorkdayBefore("2026-04-07", "mon_fri", holidays)).toBe("2026-04-02");
+  });
+  it("через Новый год", () => {
+    const holidays = holidaysBetween(2026, 2027, "BE");
+    expect(lastWorkdayBefore("2027-01-04", "mon_fri", holidays)).toBe("2026-12-31");
+  });
+  it("кривая дата — null", () => {
+    expect(lastWorkdayBefore("2026-13-40", "mon_fri")).toBeNull();
   });
 });

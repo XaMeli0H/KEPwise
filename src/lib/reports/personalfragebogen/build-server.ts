@@ -27,7 +27,7 @@ import { personalfragebogenGaps, pfbNameParts, type PfbEmployee } from "@/lib/pe
 import { removeStaleExports, REPORT_EXPORTS_BUCKET } from "@/lib/reports/export-storage-server";
 import type { recordReportExport } from "@/lib/reports/audit-server";
 import type { DossierMembership } from "@/lib/reports/employee/rights";
-import { resolveFederalState } from "@/lib/scheduling/holidays";
+import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import type { createAdminClient } from "@/lib/supabase/admin";
@@ -242,6 +242,16 @@ export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArg
   const root = chain[chain.length - 1];
   const legalName = await companyLegalName(db, root.id);
 
+  // Неделя фирмы и праздники земли — те же, что у отпуска: конец практики
+  // считается последним рабочим днём перед договором.
+  const week = (root.vacation_week ?? org.vacation_week) as VacationWeek;
+  const federalState = resolveFederalState(org, root);
+  const contractYear = e.employed_since ? Number(e.employed_since.slice(0, 4)) : null;
+  const calendar: PfbCollected["calendar"] = {
+    week,
+    holidays: contractYear ? holidaysBetween(contractYear - 1, contractYear, federalState) : new Set<string>(),
+  };
+
   let vacation: PfbCollected["vacation"] = null;
   try {
     const ledgers = await loadVacationLedgers(
@@ -250,8 +260,8 @@ export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArg
         id: args.orgId,
         timezone: org.timezone,
         // Какие дни списываются — настройка компании (134), одна на все локации.
-        vacation_week: (root.vacation_week ?? org.vacation_week) as VacationWeek,
-        federal_state: resolveFederalState(org, root),
+        vacation_week: week,
+        federal_state: federalState,
       },
       [e],
     );
@@ -270,6 +280,7 @@ export async function collectPersonalfragebogen(db: AdminDb, args: PfbCollectArg
       : "hidden",
     legalName,
     vacation,
+    calendar,
     timezone: org.timezone,
   };
 }

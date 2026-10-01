@@ -20,6 +20,9 @@
 //    дети вообще»; ошибочное «nein» стоит человеку Kinderlosenzuschlag.
 //  • Praktikum — только если он был ДО договора: галочка «со стажировки» с
 //    11.09 ставит дату многим, кто стажёром не был, и тогда даты совпадают.
+//    Конец практики — последний РАБОЧИЙ день перед договором (неделя фирмы и
+//    праздники земли), а не календарный: договор с пн 28.09 → практика до пт
+//    25.09 (решение владельца 01.10).
 //  • Resturlaub — только известный и больше нуля: неизвестный не печатаем.
 //  • Schwerbehindert — строки нет вовсе, когда запрашивающему её не видно
 //    (провайдер, ст. 9 DSGVO); «—» значило бы «не указано», а это неправда.
@@ -27,8 +30,9 @@ import { t } from "@/lib/i18n/messages";
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
 import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import { countryName } from "@/lib/personnel/licence";
+import { lastWorkdayBefore } from "@/lib/scheduling/vacation";
 import { pfbNameParts, type PfbEmployee, type PfbGap, type PfbGapField } from "@/lib/personnel/personalfragebogen-gaps";
-import type { EmploymentType } from "@/types/database";
+import type { EmploymentType, VacationWeek } from "@/types/database";
 
 export interface PfbFieldsInput {
   employee: PfbEmployee & { private_insured: boolean };
@@ -38,6 +42,8 @@ export interface PfbFieldsInput {
   legalName: string;
   /** Отпуск текущего года из гроссбуха; null — не посчитан. */
   vacation: { year: number; carry: number; carryUnknown: boolean } | null;
+  /** Рабочая неделя фирмы и праздники земли локации — для конца практики. */
+  calendar: { week: VacationWeek; holidays: ReadonlySet<string> | ReadonlyMap<string, unknown> };
 }
 
 /** Готовые строки листа; null — значения нет (печатается приглушённое «—»). */
@@ -100,13 +106,6 @@ export function deDate(iso: string | null | undefined): string | null {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : null;
 }
 
-/** День перед датой (конец практики — день перед договором), календарно в UTC. */
-function dayBefore(iso: string): string {
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
 /** «08.06.–10.06.2026»; через границу года — обе даты полностью. */
 function dateRange(from: string, to: string): string {
   const a = deDate(from)!;
@@ -129,7 +128,12 @@ export function pfbFields(input: PfbFieldsInput): PfbFields {
   if (e.internship_started_on) {
     if (!e.employed_since) praktikum = `seit ${deDate(e.internship_started_on)}`;
     else if (e.internship_started_on < e.employed_since) {
-      praktikum = dateRange(e.internship_started_on, dayBefore(e.employed_since));
+      const end = lastWorkdayBefore(e.employed_since.slice(0, 10), input.calendar.week, input.calendar.holidays);
+      // Рабочих дней практики нет (кривые данные) — только начало, без выдуманного конца.
+      praktikum =
+        end && end >= e.internship_started_on
+          ? dateRange(e.internship_started_on, end)
+          : deDate(e.internship_started_on);
     }
   }
 
