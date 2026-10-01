@@ -23,9 +23,12 @@ import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
-import { todayIn, dateIn } from "@/lib/i18n/datetime";
+import { vacationBalanceReminders, vacationReminderYear } from "@/lib/reminders/vacation-block";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
+import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { DEFAULT_TIMEZONE, todayIn, dateIn } from "@/lib/i18n/datetime";
 import { COVERAGE_SELECT, toCoverageCandidate } from "@/lib/briefings/query";
-import type { BriefingCategory, BriefingStatus, JobRole } from "@/types/database";
+import type { BriefingCategory, BriefingStatus, FederalState, JobRole, VacationWeek } from "@/types/database";
 import { newcomerSince } from "@/lib/personnel/internship";
 import { SICK_CERT_RULE_SINCE, sickCertState } from "@/lib/personnel/sick-certificate";
 import { policyDeadlines } from "@/lib/insurance/deadlines";
@@ -55,7 +58,8 @@ export type ReminderCategory =
   | "incident"
   | "onboarding"
   | "briefing"
-  | "sick_note";
+  | "sick_note"
+  | "vacation";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`).
@@ -195,6 +199,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Больничный без скана Krankenschein (186) — кадровое дело; заведший его
   // получает строку дополнительно, через `alsoUserIds`.
   sick_note: "hr",
+  // Невписанный остаток отпуска (спек 01.10) — кадровое дело. Вписать его может
+  // только тот, у кого право на запись (EDIT_GATED_REMINDERS ниже).
+  vacation: "hr",
 };
 
 /**
@@ -265,6 +272,22 @@ export function responsibleCanRead(
 }
 
 /**
+ * Категории, которые ответственному мало ЧИТАТЬ — он должен мочь исправить:
+ * строка «не вписан остаток отпуска» обращена к тому, кто впишет (спек 01.10:
+ * `hr` или `scheduling` на запись). Ответственный только с просмотром её не
+ * закроет, поэтому она уходит владельцу, как у ответственного без права.
+ */
+const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>> = {
+  vacation: ["hr", "scheduling"],
+};
+
+function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly string[]): boolean {
+  if (!member || !member.is_active) return false;
+  if (member.is_owner || member.module_access?.admin === "edit") return true;
+  return modules.some((k) => member.module_access?.[k] === "edit");
+}
+
+/**
  * Оставить уведомления, адресованные конкретному человеку: ответственный за категорию
  * (из настроек), а если ответственного нет — владелец компании. Чистая логика.
  *
@@ -305,7 +328,9 @@ export function visibleReminders(
       responsible != null &&
       responsible !== opts.ownerMemberId &&
       byId.size > 0 &&
-      !responsibleCanRead(byId.get(responsible), category)
+      !(EDIT_GATED_REMINDERS[r.category]
+        ? responsibleCanEdit(byId.get(responsible), EDIT_GATED_REMINDERS[r.category]!)
+        : responsibleCanRead(byId.get(responsible), category))
     ) {
       responsible = opts.ownerMemberId;
     }
@@ -368,7 +393,7 @@ export const getReminders = cache(
   const staffP = early(
     supabase
       .from("employees")
-      .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, onboarding_first_marks, employed_since, internship_started_on, employed_until, job_role_since")
+      .select("id, full_name, is_driver, archived_at, birth_date, job_role, onboarding, onboarding_first_marks, employed_since, internship_started_on, employed_until, job_role_since, created_at, vacation_days_per_year, vacation_prorated")
       .eq("organization_id", orgId)
       .is("archived_at", null),
   );
@@ -619,8 +644,71 @@ export const getReminders = cache(
     ),
   );
 
+  // Невписанный остаток отпуска (спек 01.10): только с 1 декабря по 31 марта —
+  // остальные восемь месяцев движок за ним в базу не ходит. Неделя отпуска и
+  // земля — как у карточки: неделя компании, земля локации, иначе компании.
+  const vacationYear = vacationReminderYear(today);
+  type VacationOrg = { id: string; vacation_week: VacationWeek | null; federal_state: FederalState | null };
+  const vacationOrgsP = early<{ data: VacationOrg[] | null; error: { message: string } | null }>(
+    vacationYear == null
+      ? Promise.resolve({ data: [], error: null })
+      : supabase
+          .from("organizations")
+          .select("id, vacation_week, federal_state")
+          .in("id", [...new Set([orgId, companyId])]),
+  );
+
   const [{ data: staffRows }, { data: vehicles }] = await Promise.all([staffP, vehiclesP]);
   const staff = staffRows ?? [];
+
+  // Гроссбух отпуска стартует сразу за сотрудниками — в одной волне с
+  // остальными запросами второй волны, а ждут его только в блоке 18.
+  const vacationMissingP = early(
+    vacationYear == null
+      ? Promise.resolve(0)
+      : vacationOrgsP
+          .then(async ({ data: orgRows, error }) => {
+            if (error) throw new Error(`organizations: ${error.message}`);
+            const location = orgRows?.find((o) => o.id === orgId);
+            const company = orgRows?.find((o) => o.id === companyId) ?? location;
+            // Уходит до начала года, за который спрашиваем, — переносить ему нечего.
+            const yearStart = `${vacationYear}-01-01`;
+            const cutoff = today > yearStart ? today : yearStart;
+            const working = staff.filter((e) => {
+              const until = e.employed_until as string | null;
+              return !until || until >= cutoff;
+            });
+            const ledgers = await loadVacationLedgers(
+              supabase,
+              {
+                id: orgId,
+                timezone: orgTimezone ?? DEFAULT_TIMEZONE,
+                vacation_week: company?.vacation_week ?? location?.vacation_week ?? "mon_fri",
+                federal_state: location?.federal_state ?? company?.federal_state ?? null,
+              },
+              working.map((e) => ({
+                id: e.id as string,
+                created_at: e.created_at as string,
+                vacation_days_per_year: (e.vacation_days_per_year as number | null) ?? null,
+                vacation_prorated: Boolean(e.vacation_prorated),
+                employed_since: e.employed_since as string | null,
+                internship_started_on: e.internship_started_on as string | null,
+                employed_until: e.employed_until as string | null,
+              })),
+            );
+            let missing = 0;
+            for (const input of ledgers.values()) {
+              if (vacationYearBalance(input, vacationYear)?.carryUnknown) missing++;
+            }
+            return missing;
+          })
+          .catch((err) => {
+            // Молчание честнее строки с неверным числом: колокольчик не падает
+            // из-за отпуска, а карточки по-прежнему говорят «unbekannt».
+            console.error("[reminders] остаток отпуска не посчитан", err);
+            return 0;
+          }),
+  );
 
   // ── Вторая волна: запросы по id из первой. ──
   //
@@ -1390,6 +1478,11 @@ export const getReminders = cache(
       alsoUserIds: s.created_by ? [s.created_by] : undefined,
     });
   }
+
+  // 18. Невписанный остаток отпуска (спек 01.10): одна строка на всех с
+  // 1 декабря по 31 марта. Считаем активных (без архива, не ушедших до года
+  // переноса), у кого перенос за год неизвестен — расчёт в vacation-ledger.ts.
+  out.push(...vacationBalanceReminders({ today, missing: await vacationMissingP }));
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   },

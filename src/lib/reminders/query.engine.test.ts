@@ -38,6 +38,8 @@ function fakeClient() {
       chain("range");
       chain("limit");
       chain("or");
+      // Узкая выборка гроссбуха отпуска (`.filter(col, op, value)`) — пропускаем.
+      chain("filter");
       chain("eq", (c, v) => filters.push((r) => !has(r, c as string) || r[c as string] === v));
       chain("neq", (c, v) => filters.push((r) => !has(r, c as string) || r[c as string] !== v));
       chain("is", (c, v) => filters.push((r) => !has(r, c as string) || (r[c as string] ?? null) === v));
@@ -304,6 +306,40 @@ describe("getReminders — движок целиком", () => {
     expect(hasOp(participants, "eq", "staff_briefings.status", "closed")).toBe(true);
     // Профили авторов рекламаций ленте не нужны.
     expect(opsOf("profiles")).toHaveLength(0);
+  });
+
+  it("остаток отпуска вне окна (сентябрь) не считается и в базу не ходит", async () => {
+    await getReminders("org", "Europe/Berlin", "org");
+    expect(opsOf("employee_vacation_years")).toHaveLength(0);
+    expect(opsOf("leaves")).toHaveLength(0);
+  });
+
+  it("в декабре — одна строка про невписанный остаток, по активным с неизвестным переносом", async () => {
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    tables.employees = [
+      // Импорт летом 2026, работает с 2020: перенос в 2027 неизвестен.
+      { ...tables.employees[1], created_at: "2026-07-10T08:00:00Z", vacation_days_per_year: 26, vacation_prorated: true },
+      // Принят в 2026 — история полная, перенос известен.
+      { ...tables.employees[0], created_at: "2026-08-20T08:00:00Z", vacation_days_per_year: 26, vacation_prorated: true },
+      // Уходит 31.12 — переносить в 2027 нечего.
+      {
+        ...tables.employees[1], id: "e4", full_name: "Dora", created_at: "2026-07-10T08:00:00Z",
+        vacation_days_per_year: 26, vacation_prorated: true, employed_until: "2026-12-31",
+      },
+    ];
+    tables.organizations = [{ id: "org", timezone: "Europe/Berlin", parent_id: null, vacation_week: "mon_fri", federal_state: "BE" }];
+    tables.leaves = [];
+    tables.employee_vacation_years = [];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const row = out.find((r) => r.key === "vacation-balance-missing");
+    expect(row).toMatchObject({ category: "vacation", titleParams: { count: 1 }, detailParams: { year: "2026" } });
+    // Строку года с вписанным остатком напоминание больше не считает.
+    tables.employee_vacation_years = [
+      { employee_id: "e2", year: 2026, entitlement_days: null, adjustment: 0, balance_days: 10, balance_as_of: "2026-07-10", carryover_override: null, organization_id: "org" },
+    ];
+    const after = await getReminders("org", "Europe/Berlin", "org");
+    expect(after.some((r) => r.key === "birthday-e1" || r.category === "service")).toBe(true);
+    expect(after.find((r) => r.key === "vacation-balance-missing")).toBeUndefined();
   });
 
   it("журнал склада не читается вовсе, когда позиций с минимумом нет", async () => {

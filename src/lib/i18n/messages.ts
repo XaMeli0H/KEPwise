@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    remVacationBalanceMissingHint: "Resturlaub aus {year} unbekannt — in der Mitarbeiterkarte eintragen",
+    remVacationBalanceMissing: "Resturlaub nicht eingetragen — Mitarbeitende: {count}",
     leaveSplitCarryUnknown: "Resturlaub aus {year} unbekannt — gerechnet ohne ihn: {paid} bezahlt, {unpaid} evtl. unbezahlt.",
     vacationFactAdjustment: "Korrektur {adj}",
     vacationFactUsedSince: "{days} genommen seitdem",
@@ -4790,6 +4792,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    remVacationBalanceMissingHint: "Перенос с {year} неизвестен — впиши в карточке сотрудника",
+    remVacationBalanceMissing: "Не вписан остаток отпуска — сотрудников: {count}",
     leaveSplitCarryUnknown: "Перенос с {year} неизвестен — расчёт без него: {paid} оплачиваемых, {unpaid} возможно за свой счёт.",
     vacationFactAdjustment: "поправка {adj}",
     vacationFactUsedSince: "{days} взято с тех пор",
@@ -9574,6 +9578,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    remVacationBalanceMissingHint: "Concediul reportat din {year} necunoscut — introdu-l în fișa angajatului",
+    remVacationBalanceMissing: "Concediu reportat neintrodus — angajați: {count}",
     leaveSplitCarryUnknown: "Reportul din {year} e necunoscut — calcul fără el: {paid} plătite, {unpaid} poate pe cont propriu.",
     vacationFactAdjustment: "corecție {adj}",
     vacationFactUsedSince: "{days} luate de atunci",
@@ -14358,6 +14364,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    remVacationBalanceMissingHint: "Carryover from {year} unknown — enter it on the employee card",
+    remVacationBalanceMissing: "Vacation carryover not entered — employees: {count}",
     leaveSplitCarryUnknown: "Carryover from {year} unknown — calculated without it: {paid} paid, {unpaid} possibly unpaid.",
     vacationFactAdjustment: "adjustment {adj}",
     vacationFactUsedSince: "{days} taken since",
@@ -19142,6 +19150,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    remVacationBalanceMissingHint: "{year} yılından devreden izin bilinmiyor — çalışan kartına gir",
+    remVacationBalanceMissing: "Devreden izin girilmedi — çalışan: {count}",
     leaveSplitCarryUnknown: "{year} yılından devreden bilinmiyor — onsuz hesaplandı: {paid} ücretli, {unpaid} belki ücretsiz.",
     vacationFactAdjustment: "düzeltme {adj}",
     vacationFactUsedSince: "o tarihten beri {days} kullanılan",
@@ -23926,6 +23936,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    remVacationBalanceMissingHint: "Urlop zaległy z {year} nieznany — wpisz go w karcie pracownika",
+    remVacationBalanceMissing: "Nie wpisano zaległego urlopu — pracownicy: {count}",
     leaveSplitCarryUnknown: "Zaległy urlop z {year} nieznany — liczone bez niego: {paid} płatnych, {unpaid} może bezpłatnych.",
     vacationFactAdjustment: "korekta {adj}",
     vacationFactUsedSince: "{days} wykorzystane od tego czasu",

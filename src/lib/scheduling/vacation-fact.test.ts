@@ -83,6 +83,26 @@ describe("vacationFact", () => {
     expect(vacationFact(bal({ mode: "legacy", remaining: 14 })).detail[2].params).toEqual({ adj: -2 });
   });
 
+  it("ничего не взято — без «− 0 взято»", () => {
+    expect(vacationFact(bal({ used: 0, remaining: 26 })).detail).toEqual([ent(26)]);
+    expect(vacationFact(bal({ used: 0, carry: 4, remaining: 30 })).detail).toEqual([
+      ent(26),
+      { key: "vacationFactCarry", params: { days: 4, year: 2026 }, op: "+" },
+    ]);
+    expect(vacationFact(bal({ used: 0, carryUnknown: true, remaining: 26 })).detail).toEqual([
+      ent(26),
+      { key: "vacationFactCarryUnknown", params: { year: 2026 }, op: "·", warn: true },
+    ]);
+  });
+
+  it("legacy без отпусков и с нулевой поправкой — без «− 0» и «поправка 0»", () => {
+    expect(vacationFact(bal({ mode: "legacy", used: 0, remaining: 29 })).detail).toEqual([
+      ent(26),
+      { key: "vacationFactAdjustment", params: { adj: 3 }, op: "," },
+    ]);
+    expect(vacationFact(bal({ mode: "legacy", used: 10, remaining: 16 })).detail).toEqual([ent(26), used(10)]);
+  });
+
   it("дробные дни округляются до двух знаков", () => {
     const f = vacationFact(bal({ entitlement: 8.333333, used: 0, remaining: 8.333333 }));
     expect(f.value.params.days).toBe(8.33);

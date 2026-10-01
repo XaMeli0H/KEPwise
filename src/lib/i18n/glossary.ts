@@ -130,6 +130,21 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Arbeitslohn",
     why: "Так называется позиция в счёте мастерской.",
   },
+  {
+    key: "vacationFactCarryUnknown",
+    de: "Resturlaub",
+    why: "Resturlaub в кадрах — ТОЛЬКО перенос неиспользованного отпуска с прошлого года (спек 01.10). В остальных языках — своим словом «перенос», не «остаток».",
+  },
+  {
+    key: "vacationBalance",
+    de: "Urlaub übrig heute",
+    why: "Поле — весь остаток на сегодня (право года + перенос − взятое). Называть его «Resturlaub» нельзя: это слово занято за переносом с прошлого года, и кадровик впишет не ту цифру.",
+  },
+  {
+    key: "obPersonnelQuestionnaire",
+    de: "Personalfragebogen",
+    why: "Анкета при приёме называется Personalfragebogen; так её спрашивает Steuerberater. В других языках немецкое слово остаётся в скобках после перевода.",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [

@@ -36,6 +36,12 @@ export interface VacationFact {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** «− N взято» — только если что-то взято: «− 0 взято» в строке лишь шумит. */
+function pushUsed(detail: VacationFactPart[], used: number) {
+  const days = r2(used);
+  if (days !== 0) detail.push({ key: "vacationFactUsed", params: { days }, op: "−" });
+}
+
 export function vacationFact(b: VacationYearBalance): VacationFact {
   const prev = b.year - 1;
   const detail: VacationFactPart[] = [];
@@ -49,8 +55,9 @@ export function vacationFact(b: VacationYearBalance): VacationFact {
   } else if (b.mode === "legacy") {
     // Поправка уже содержит перенос: показываем её, чтобы числа сходились.
     detail.push({ key: "vacationFactEnt", params: { days: ent } });
-    detail.push({ key: "vacationFactUsed", params: { days: r2(b.used) }, op: "−" });
-    detail.push({ key: "vacationFactAdjustment", params: { adj: r2(b.remaining - ent + b.used) }, op: "," });
+    pushUsed(detail, b.used);
+    const adj = r2(b.remaining - ent + b.used);
+    if (adj !== 0) detail.push({ key: "vacationFactAdjustment", params: { adj }, op: "," });
   } else {
     detail.push({ key: "vacationFactEnt", params: { days: ent } });
     if (!b.carryUnknown && (b.carry !== 0 || b.carryIsManual)) {
@@ -61,7 +68,7 @@ export function vacationFact(b: VacationYearBalance): VacationFact {
         ...(b.carryIsManual ? { manual: true } : {}),
       });
     }
-    detail.push({ key: "vacationFactUsed", params: { days: r2(b.used) }, op: "−" });
+    pushUsed(detail, b.used);
     if (b.carryUnknown) {
       detail.push({ key: "vacationFactCarryUnknown", params: { year: prev }, op: "·", warn: true });
     }

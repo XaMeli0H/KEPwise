@@ -66,6 +66,8 @@ Fuhrparkleiter, Disponent, Kraftfahrer, Werkstattmeister — узнаёт про
 | Ответственность владельца | **Halterhaftung** | Водитель не установлен — платит фирма как Halter. Отдельный штатный исход, а не недоделка. |
 | Чат фирмы | **Chat** | Так его называют и в офисе, и водители. `Unterhaltung` — развлечение или отдельная беседа. Про push на iPhone — «Mitteilungen» (так в iOS), про Android и настройки — «Benachrichtigungen» (этап 2). |
 | Экран «Домой» на iPhone | **Home-Bildschirm** | Push чата (203): iOS в меню «Teilen» пишет «Zum Home-Bildschirm», в настройках — «Mitteilungen». Другими словами человек пункт не найдёт. В остальных локалях — как пишет iOS на этом языке. |
+| Перенос отпуска с прошлого года | **Resturlaub** | Только перенос (`Resturlaub aus 2026`), а не весь остаток: весь остаток на сегодня — «Urlaub übrig heute (gesamt)». В остальных языках — своим словом «перенос» (ru «перенос», en «carryover», ro «report», pl «zaległy urlop»), не «остаток». Спек 01.10. |
+| Анкета сотрудника при приёме | **Personalfragebogen** | Не переводится (смешанный случай): перевод и немецкое слово в скобках — ru «Анкета сотрудника (Personalfragebogen)». Так бланк называет Steuerberater, и по нему его просят. |
 | Предупреждение до 55 € | **Verwarnungsgeld** | До Anhörung это ещё не Bußgeld; после него сумма растёт вместе с пошлиной. |
 
 ## Тон
