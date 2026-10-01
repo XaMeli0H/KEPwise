@@ -216,8 +216,8 @@ export default async function EmployeesPage({
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const filtered = statusFilter ? active.filter((e) => statusOf(e.id) === statusFilter) : active;
-  // Наверх закреплены незаполненные онбординги — стажёры первыми (решение
-  // владельца 01.10), потом именинники и годовщины, потом остальные по алфавиту.
+  // Наверху — именинники, потом годовщины, потом незаполненные онбординги
+  // (стажёры первыми), потом остальные по алфавиту (решения владельца 01.10).
   const obOpen = new Set(obList.map((e) => e.id));
   const shown = orderRoster(filtered, (e) => ({
     onboardingOpen: obOpen.has(e.id),

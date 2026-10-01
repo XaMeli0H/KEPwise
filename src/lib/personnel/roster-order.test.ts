@@ -4,7 +4,7 @@ import { orderRoster, type RosterFlags } from "./roster-order";
 const none: RosterFlags = { onboardingOpen: false, intern: false, birthday: false, anniversary: false };
 
 describe("порядок списка сотрудников", () => {
-  it("незаполненный онбординг — наверху, стажёры среди них первыми, алфавит внутри группы", () => {
+  it("именинники и годовщины — всегда наверху; дальше незаполненный онбординг, стажёры первыми", () => {
     const people = [
       { n: "Anna", f: { ...none } },
       { n: "Boris", f: { ...none, onboardingOpen: true } },
@@ -15,8 +15,16 @@ describe("порядок списка сотрудников", () => {
       { n: "Georg", f: { ...none, intern: true } },
     ];
     expect(orderRoster(people, (p) => p.f).map((p) => p.n)).toEqual([
-      "Dmitri", "Boris", "Emil", "Clara", "Fatma", "Anna", "Georg",
+      "Clara", "Fatma", "Dmitri", "Boris", "Emil", "Anna", "Georg",
     ]);
+  });
+
+  it("именинник с незакрытым онбордингом — всё равно в самом верху", () => {
+    const people = [
+      { n: "A", f: { ...none, onboardingOpen: true, intern: true } },
+      { n: "B", f: { ...none, onboardingOpen: true, birthday: true } },
+    ];
+    expect(orderRoster(people, (p) => p.f).map((p) => p.n)).toEqual(["B", "A"]);
   });
 
   it("онбординг заполнен — стажёр стоит на обычном месте", () => {
