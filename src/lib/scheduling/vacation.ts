@@ -83,6 +83,33 @@ export function vacationDaysUsed(
 }
 
 /**
+ * Дни отпуска года `year`, приходящиеся на даты не раньше `fromIso` (включительно).
+ * Нужен якорю «осталось на дату»: отпуск до даты якоря уже учтён во вписанной
+ * цифре, списывается только то, что от неё и позже.
+ */
+export function usedSince(
+  leaves: VacationLeaveLite[],
+  year: number,
+  fromIso: string,
+  opts?: Pick<VacationOpts, "countStatuses" | "week" | "holidays">,
+): number {
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const from = fromIso > yearStart ? fromIso : yearStart;
+  if (from > yearEnd) return 0;
+  let used = 0;
+  for (const l of leaves) {
+    if (l.leave_type !== "vacation") continue;
+    if (opts?.countStatuses && l.status && !opts.countStatuses.includes(l.status)) continue;
+    const start = l.starts_on < from ? from : l.starts_on;
+    const end = l.ends_on > yearEnd ? yearEnd : l.ends_on;
+    if (start > end) continue;
+    used += workdaysInclusive(start, end, opts?.week, opts?.holidays);
+  }
+  return used;
+}
+
+/**
  * С какой даты человеку начисляется отпуск. Дат в жизни две: «когда пришёл»
  * (первый день, включая стажировку) и «с какого дня отпуск» (начало рабочего
  * контракта). Стажировка в стаж не идёт, поэтому контракт, если он известен,
