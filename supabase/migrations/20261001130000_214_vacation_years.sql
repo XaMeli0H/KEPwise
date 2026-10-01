@@ -18,6 +18,9 @@
 -- запись — edit fleet/hr).
 
 begin;
+-- Как в 215: если таблицу employees держит долгий запрос, ждём 5 с и падаем,
+-- а не выстраиваем за собой очередь из всех запросов к employees на проде.
+set local lock_timeout = '5s';
 
 create table public.employee_vacation_years (
   id uuid primary key default gen_random_uuid(),

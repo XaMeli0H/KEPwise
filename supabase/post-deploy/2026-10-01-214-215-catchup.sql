@@ -43,18 +43,36 @@ on conflict (employee_id, year) do nothing;
 commit;
 
 -- ═══ Проверка ═══════════════════════════════════════════════════════════════
--- Ожидается одна строка:
---   address_not_split | adjustments_missing | adjustments_differ
---   ------------------+---------------------+-------------------
---                   0 |                   0 |                  0
+-- Ожидается одна строка, все нули:
+--   address_not_split | address_differs | adjustments_missing | adjustments_differ | adjustments_without_year
+--   ------------------+-----------------+---------------------+--------------------+-------------------------
+--                   0 |               0 |                   0 |                  0 |                        0
+--
+-- address_differs > 0 — старая строка `address` разбирается иначе, чем лежит в
+-- трёх полях. Догон (a) такие не трогает: поля уже не пустые. Две причины:
+--   • старый код в окне поправил `address` у человека, которого 215 уже разобрала,
+--     — в трёх полях устаревший адрес;
+--   • новый код уже поправил три поля (он `address` не пишет, старая строка
+--     осталась прежней) — тогда верны три поля, и делать ничего не надо.
+-- Поэтому запускать сразу после деплоя, пока правок новым кодом мало, и смотреть
+-- списком (запрос ниже): в карточке поправить те, где три поля устарели.
 -- adjustments_differ > 0 — строка года уже была, а старый код в окне сменил
 -- поправку; догон её намеренно не перезаписал. Показать владельцу списком
 -- (запрос ниже), решение — вручную в карточке («Urlaub übrig heute»).
+-- adjustments_without_year > 0 — поправка без года: ни 214, ни догон её не
+-- переносят (некуда), она пропадёт из остатка. Список — запрос ниже, решение —
+-- вручную в карточке («Urlaub übrig heute»).
 select
   (select count(*) from public.employees e
     where e.address <> ''
       and e.address_street = '' and e.address_postal_code = '' and e.address_city = '')
     as address_not_split,
+  (select count(*) from public.employees e
+     cross join lateral public.split_address_line(e.address) s
+    where e.address <> ''
+      and (s.street, s.postal_code, s.city)
+          is distinct from (e.address_street, e.address_postal_code, e.address_city))
+    as address_differs,
   (select count(*) from public.employees e
     where e.vacation_days_adjustment <> 0 and e.vacation_adjustment_year is not null
       and not exists (select 1 from public.employee_vacation_years y
@@ -65,9 +83,22 @@ select
        on y.employee_id = e.id and y.year = e.vacation_adjustment_year
     where e.vacation_days_adjustment <> 0
       and y.adjustment is distinct from e.vacation_days_adjustment)
-    as adjustments_differ;
+    as adjustments_differ,
+  (select count(*) from public.employees e
+    where e.vacation_days_adjustment <> 0 and e.vacation_adjustment_year is null)
+    as adjustments_without_year;
 
--- Список расхождений (если adjustments_differ > 0):
+-- Список адресов (если address_differs > 0):
+-- select e.organization_id, e.full_name, e.address as old_line,
+--        e.address_street, e.address_postal_code, e.address_city,
+--        s.street as split_street, s.postal_code as split_postal_code, s.city as split_city
+--   from public.employees e
+--   cross join lateral public.split_address_line(e.address) s
+--  where e.address <> ''
+--    and (s.street, s.postal_code, s.city)
+--        is distinct from (e.address_street, e.address_postal_code, e.address_city);
+
+-- Список расхождений поправок (если adjustments_differ > 0):
 -- select e.organization_id, e.full_name, e.vacation_adjustment_year,
 --        e.vacation_days_adjustment as old_column, y.adjustment as in_years_table
 --   from public.employees e
@@ -75,3 +106,8 @@ select
 --     on y.employee_id = e.id and y.year = e.vacation_adjustment_year
 --  where e.vacation_days_adjustment <> 0
 --    and y.adjustment is distinct from e.vacation_days_adjustment;
+
+-- Поправки без года (если adjustments_without_year > 0):
+-- select e.organization_id, e.full_name, e.vacation_days_adjustment
+--   from public.employees e
+--  where e.vacation_days_adjustment <> 0 and e.vacation_adjustment_year is null;
