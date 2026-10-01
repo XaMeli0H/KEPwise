@@ -119,7 +119,26 @@ export type EmployeeCandidate = Dup & {
   // Поля шаблонного импорта (см. комментарий у VehicleCandidate).
   first_name?: string;
   last_name?: string;
+  /**
+   * Адрес одной строкой — только старая колонка файла («Anschrift» до 215) и
+   * ИИ-разбор произвольного файла. В базу не пишется: разбирается
+   * splitAddressLine и переписывает все три поля адреса.
+   */
   address?: string;
+  // Поля анкеты (Personalfragebogen, 215). Schwerbehinderung сюда не входит:
+  // данные ст. 9, только hr и только в карточке.
+  address_street?: string;
+  address_postal_code?: string;
+  address_city?: string;
+  birth_name?: string;
+  birth_place?: string;
+  gender?: "m" | "w" | "d";
+  nationality?: string; // ISO-2; непонятое не пишется (как licence_country)
+  weekly_hours?: number;
+  probation?: boolean;
+  probation_months?: number;
+  other_employment?: boolean;
+  other_employment_marginal?: boolean;
   birth_date?: string; // YYYY-MM-DD
   is_flex?: boolean;
   tour_number?: string; // тур — свойство водителя, а не машины

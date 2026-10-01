@@ -123,6 +123,14 @@ const ROUTE_TYPE_OPTIONS: TemplateOption[] = [
   { value: "direct_home", labelKey: "empRouteDirectHome" },
 ];
 
+// Пол — как в карточке и бланке Personalfragebogen: m / w / d. Разбор принимает
+// и сами буквы, и подписи на любом из 6 языков («weiblich», «женский»).
+const GENDER_OPTIONS: TemplateOption[] = [
+  { value: "m", labelKey: "genderM" },
+  { value: "w", labelKey: "genderW" },
+  { value: "d", labelKey: "genderD" },
+];
+
 const CARD_FUEL_OPTIONS: TemplateOption[] = [
   ...FUEL_OPTIONS,
   { value: "adblue", labelKey: "fuelAdblue" },
@@ -205,8 +213,16 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
   { key: "employee_code", labelKey: "employeeCode", type: "text", width: 14 },
   { key: "phone", labelKey: "phone", type: "text", width: 18 },
   { key: "email", labelKey: "email", type: "text", width: 24 },
-  { key: "address", labelKey: "address", type: "text", width: 30 },
+  // Анкета (215): адрес тремя колонками — так его просит бланк и так его
+  // видит карточка. Старая колонка одной строкой — в LEGACY_COLUMNS ниже.
+  { key: "address_street", labelKey: "addressStreet", type: "text", width: 26 },
+  { key: "address_postal_code", labelKey: "postalCode", type: "text", width: 10 },
+  { key: "address_city", labelKey: "addressCity", type: "text", width: 18 },
   { key: "birth_date", labelKey: "birthDate", type: "date", width: 14 },
+  { key: "birth_name", labelKey: "birthName", type: "text", width: 18 },
+  { key: "birth_place", labelKey: "birthPlace", type: "text", width: 22 },
+  { key: "gender", labelKey: "genderLabel", type: "enum", width: 12, options: GENDER_OPTIONS },
+  { key: "nationality", labelKey: "nationality", type: "text", width: 12 },
   {
     key: "employed_since",
     labelKey: "employedSince",
@@ -223,6 +239,13 @@ const EMPLOYEE_COLUMNS: TemplateColumn[] = [
     width: 16,
     options: EMPLOYMENT_OPTIONS,
   },
+  // Часы и ответы бланка (215): Probezeit и вторая работа — «да / нет», пустая
+  // ячейка — «не указано». Месяцы и «geringfügig» осмысленны только при «да».
+  { key: "weekly_hours", labelKey: "weeklyHours", type: "number", width: 14 },
+  { key: "probation", labelKey: "probation", type: "bool", width: 12 },
+  { key: "probation_months", labelKey: "probationMonths", type: "number", width: 14 },
+  { key: "other_employment", labelKey: "otherEmployment", type: "bool", width: 14 },
+  { key: "other_employment_marginal", labelKey: "otherEmploymentMarginal", type: "bool", width: 14 },
   {
     key: "job_role",
     labelKey: "jobRole",
@@ -340,6 +363,20 @@ export const TEMPLATE_SHEETS: TemplateSheet[] = [
   { key: "vehicles", titleKey: "fleet", columns: VEHICLE_COLUMNS },
   { key: "cards", titleKey: "fcTitle", columns: CARD_COLUMNS },
 ];
+
+/**
+ * Колонки, которые разбор узнаёт, а генератор больше не пишет: старые файлы
+ * клиента (и выгрузки до переименования) не должны терять данные. Адрес одной
+ * строкой («Anschrift», до 215) разбирается splitAddressLine и переписывает все
+ * три поля адреса — см. insert-values.ts.
+ */
+const LEGACY_COLUMNS: Partial<Record<TemplateSheetKey, TemplateColumn[]>> = {
+  employees: [{ key: "address", labelKey: "address", type: "text", width: 30 }],
+};
+
+export function legacyColumnsOf(key: TemplateSheetKey): TemplateColumn[] {
+  return LEGACY_COLUMNS[key] ?? [];
+}
 
 export function templateSheet(key: TemplateSheetKey): TemplateSheet | undefined {
   return TEMPLATE_SHEETS.find((s) => s.key === key);

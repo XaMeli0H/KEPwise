@@ -13,6 +13,7 @@ import type { AnalyzeResult, TemplateIssue } from "./schema";
 import { MARKER_SHEET, TEMPLATE_MAGIC } from "./template-file";
 import {
   TEMPLATE_SHEETS,
+  legacyColumnsOf,
   type TemplateColumn,
   type TemplateSheet,
 } from "./template-schema";
@@ -38,10 +39,19 @@ function rawOf(cell: ExcelJS.Cell): Raw {
   return null;
 }
 
+/**
+ * Колонки, которые разбор узнаёт на листе: нынешние и старые, которых генератор
+ * больше не пишет (адрес одной строкой до 215), — старый файл клиента не должен
+ * терять данные.
+ */
+function readable(sheet: TemplateSheet): TemplateColumn[] {
+  return [...sheet.columns, ...legacyColumnsOf(sheet.key)];
+}
+
 /** Подписи шапки на всех языках → технический ключ (запасной путь). */
 function headerLookup(sheet: TemplateSheet): Map<string, string> {
   const map = new Map<string, string>();
-  for (const col of sheet.columns) {
+  for (const col of readable(sheet)) {
     for (const locale of LOCALES) map.set(norm(t(locale, col.labelKey)), col.key);
     for (const legacy of col.legacyLabels ?? []) map.set(norm(legacy), col.key);
   }
@@ -72,10 +82,10 @@ const DISTINCTIVE = new Map<string, Set<string>>(
  * и чужой файл ушёл бы мимо ИИ, потеряв всё, чего нет в шаблоне.
  */
 function technicalKeys(ws: ExcelJS.Worksheet, sheet: TemplateSheet): Map<number, TemplateColumn> {
-  const byKey = new Map(sheet.columns.map((c) => [c.key, c]));
+  const byKey = new Map(readable(sheet).map((c) => [c.key, c]));
   const found = new Map<number, TemplateColumn>();
   const row = ws.getRow(1);
-  for (let c = 1; c <= Math.max(ws.columnCount, sheet.columns.length); c++) {
+  for (let c = 1; c <= Math.max(ws.columnCount, readable(sheet).length); c++) {
     const raw = rawOf(row.getCell(c));
     if (typeof raw !== "string") continue;
     const col = byKey.get(raw.trim());
@@ -93,9 +103,9 @@ function looksLikeSheet(ws: ExcelJS.Worksheet, sheet: TemplateSheet): boolean {
 }
 
 function layoutOf(ws: ExcelJS.Worksheet, sheet: TemplateSheet): SheetLayout {
-  const byKey = new Map(sheet.columns.map((c) => [c.key, c]));
+  const byKey = new Map(readable(sheet).map((c) => [c.key, c]));
   const headers = headerLookup(sheet);
-  const width = Math.max(ws.columnCount, sheet.columns.length);
+  const width = Math.max(ws.columnCount, readable(sheet).length);
 
   // Обычный файл: строка 1 — технические ключи, строка 2 — шапка, данные с 3-й.
   const technical = technicalKeys(ws, sheet);

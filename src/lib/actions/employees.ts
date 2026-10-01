@@ -11,6 +11,7 @@ import { normalizePersonnelFields, readPersonnelFields, type PersonnelFields } f
 import { anchorForShown, balanceEditable, baseYearOf, startYearOf } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { snapshotEntitlement } from "@/lib/personnel/entitlement-snapshot";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
 import { canEditModule, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
@@ -125,72 +126,6 @@ async function writeVacationYear(
     action,
     payload: { employee_id: employeeId, year, before: beforeValue, after: afterValue },
   });
-}
-
-/**
- * Снимок права прошлых лет (спек 01.10): перенос пересчитывается вживую, и
- * смена `vacation_days_per_year` иначе переписала бы прошлые годы задним
- * числом (26→28 в марте прибавило бы +2 к переносу из прошлого года). Годам
- * цепочки startYear…year−1 без своего права записываем СТАРОЕ значение;
- * годы, где право уже снято, не трогаем.
- */
-async function snapshotEntitlement(
-  session: OrgSessionContext,
-  employeeId: string,
-  oldEntitlement: number,
-  startYear: number,
-  year: number,
-) {
-  if (startYear > year - 1) return;
-  const orgId = session.organization.id;
-  const supabase = await createClient();
-  // Годы одного сотрудника — десятки строк, не больше.
-  const { data: existing, error: readError } = await supabase
-    .from("employee_vacation_years")
-    .select("year, entitlement_days")
-    .eq("organization_id", orgId)
-    .eq("employee_id", employeeId)
-    .gte("year", startYear)
-    .lte("year", year - 1)
-    .order("year")
-    .limit(500);
-  if (readError) throw new ActionError(explainDbError(readError));
-  const taken = new Set(
-    ((existing ?? []) as { year: number; entitlement_days: number | null }[])
-      .filter((r) => r.entitlement_days != null)
-      .map((r) => r.year),
-  );
-  const years: number[] = [];
-  for (let y = startYear; y <= year - 1; y++) if (!taken.has(y)) years.push(y);
-  if (!years.length) return;
-  // Строки одинаковой формы — пакетная вставка не подставит NULL вместо умолчаний.
-  const { data, error } = await supabase
-    .from("employee_vacation_years")
-    .upsert(
-      years.map((y) => ({
-        organization_id: orgId,
-        employee_id: employeeId,
-        year: y,
-        entitlement_days: oldEntitlement,
-        updated_by: session.userId,
-      })),
-      { onConflict: "employee_id,year", ignoreDuplicates: false },
-    )
-    .select("id");
-  if (error) throw new ActionError(explainDbError(error));
-  if ((data?.length ?? 0) !== years.length) throw new ActionError("errNoRightsHere");
-  await Promise.all(
-    years.map((y) =>
-      recordAuditEvent({
-        organizationId: orgId,
-        actorId: session.userId,
-        entityType: "employee",
-        entityId: employeeId,
-        action: "vacation_entitlement_snapshot",
-        payload: { employee_id: employeeId, year: y, before: null, after: oldEntitlement },
-      }),
-    ),
-  );
 }
 
 export async function createEmployee(input: {
@@ -449,8 +384,11 @@ export async function setEmployeeDetails(input: {
     patch.vacation_days_per_year !== before.vacation_days_per_year
   ) {
     const tz = session.organization!.timezone;
+    // Общий снимок с импортом (entitlement-snapshot.ts): возврат выгрузки с
+    // новым правом обязан снимать прошлые годы так же, как карточка.
     await snapshotEntitlement(
-      session,
+      supabase,
+      { orgId: session.organization!.id, userId: session.userId },
       input.employee_id,
       Number(before.vacation_days_per_year),
       startYearOf(before.created_at, tz),

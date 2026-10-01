@@ -49,7 +49,20 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
     employee_code: null,
     phone: "",
     email: "",
-    address: "",
+    // Анкета (215). Старой колонки «Anschrift» здесь нет: её пустая ячейка в
+    // старом файле не стирает ничего — новые три поля стираются своими колонками.
+    address_street: "",
+    address_postal_code: "",
+    address_city: "",
+    birth_name: "",
+    birth_place: "",
+    gender: null,
+    nationality: null,
+    weekly_hours: null,
+    probation: null,
+    probation_months: null,
+    other_employment: null,
+    other_employment_marginal: null,
     birth_date: null,
     employed_since: null,
     internship_started_on: null,
@@ -90,6 +103,17 @@ const CLEARS: Record<TemplateSheetKey, Record<string, ClearValue>> = {
   },
 };
 
+/**
+ * Зависимые поля: стёрт главный ответ — стирается и уточнение к нему. Месяцы
+ * Probezeit без самой Probezeit — мусор, который печатался бы в анкете.
+ */
+const DEPENDENT: Partial<Record<TemplateSheetKey, Record<string, string[]>>> = {
+  employees: {
+    probation: ["probation_months"],
+    other_employment: ["other_employment_marginal"],
+  },
+};
+
 /** Колонки шаблона, которые вообще можно очистить на этом листе. */
 export function clearableColumns(sheet: TemplateSheetKey): string[] {
   return Object.keys(CLEARS[sheet]);
@@ -106,6 +130,7 @@ export function clearPatch(sheet: TemplateSheetKey, columns: string[]): Record<s
     if ((CLEAR_PROTECTED as readonly string[]).includes(key)) continue;
     if (!(key in allowed)) continue;
     out[DB_COLUMN[key] ?? key] = allowed[key];
+    for (const dep of DEPENDENT[sheet]?.[key] ?? []) out[dep] = allowed[dep];
   }
   return out;
 }

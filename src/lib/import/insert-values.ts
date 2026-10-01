@@ -15,6 +15,9 @@ import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import { normalizeIban, normalizeSvNumber, normalizeTaxId, normalizePersonengruppe } from "@/lib/personnel/ids";
 import { licenceCountryCode, parseLicenceCategories } from "@/lib/personnel/licence";
+import { splitAddressLine } from "@/lib/personnel/address";
+import { normalizePersonnelFields, type PersonnelFields } from "@/lib/personnel/personnel-fields";
+import { clearPatch } from "./clearing";
 import type { EmployeeCandidate, FuelCardCandidate, VehicleCandidate } from "./schema";
 
 type Values = Record<string, unknown>;
@@ -26,6 +29,22 @@ function put(out: Values, key: string, value: unknown) {
   out[key] = typeof value === "string" ? value.trim() : value;
 }
 
+/** Поля анкеты (215), которые ходят через файл. Schwerbehinderung — нет. */
+const PERSONNEL_FILE_KEYS = [
+  "address_street",
+  "address_postal_code",
+  "address_city",
+  "birth_name",
+  "birth_place",
+  "gender",
+  "nationality",
+  "weekly_hours",
+  "probation",
+  "probation_months",
+  "other_employment",
+  "other_employment_marginal",
+] as const satisfies readonly (keyof PersonnelFields & keyof EmployeeCandidate)[];
+
 export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: string): Values {
   const out: Values = { organization_id: orgId, full_name: fullName };
   put(out, "first_name", r.first_name);
@@ -33,7 +52,25 @@ export function employeeValues(orgId: string, r: EmployeeCandidate, fullName: st
   put(out, "employee_code", r.employee_code);
   put(out, "phone", r.phone);
   put(out, "email", r.email);
-  put(out, "address", r.address);
+  // Старый адрес одной строкой (колонка «Anschrift» до 215, ИИ-разбор) в базу
+  // больше не пишется: он разбирается и переписывает ВСЕ ТРИ поля адреса —
+  // даже пустыми PLZ и Ort, если строка не разобралась. Иначе неразобранная
+  // строка легла бы в улицу рядом со старыми PLZ/Ort другого адреса.
+  const legacy = r.address?.trim() ? splitAddressLine(r.address) : null;
+  if (legacy) {
+    out.address_street = legacy.street;
+    out.address_postal_code = legacy.postalCode;
+    out.address_city = legacy.city;
+  }
+  // Поля анкеты — тем же приведением, что и карточка (normalizePersonnelFields):
+  // чужое значение — «не указано», зависимые поля без своего «да» — пусто.
+  // Только то, что есть в файле: отсутствующий ключ колонку не трогает.
+  const personnel = normalizePersonnelFields(
+    Object.fromEntries(
+      PERSONNEL_FILE_KEYS.filter((k) => r[k] !== undefined && !(legacy && k.startsWith("address_"))).map((k) => [k, r[k]]),
+    ),
+  );
+  for (const [key, value] of Object.entries(personnel)) put(out, key, value);
   put(out, "birth_date", r.birth_date);
   put(out, "employed_since", r.employed_since);
   put(out, "internship_started_on", r.internship_started_on);
@@ -135,6 +172,43 @@ export function vehicleUpdatePatch(r: VehicleCandidate): Values {
   put(patch, "plate_number", r.plate_number);
   put(patch, "status", r.status);
   return patch;
+}
+
+const hasValue = (v: unknown) => v !== undefined && v !== null && v !== "";
+
+/**
+ * Что строка файла обязана СТЕРЕТЬ, хотя ячейки не пусты. updateRow выбрасывает
+ * из патча пустое ("" и null), поэтому такие значения идут очисткой:
+ * - старая колонка «Anschrift» не разобралась — PLZ и Ort пустые (все три поля
+ *   адреса переписываются строкой целиком);
+ * - «нет» у Probezeit или второй работы — месяцы и «geringfügig» снимаются, как
+ *   в карточке.
+ */
+function employeeForcedClears(r: EmployeeCandidate, patch: Values): Record<string, "" | null> {
+  const out: Record<string, "" | null> = {};
+  for (const key of ["address_street", "address_postal_code", "address_city"]) {
+    if (patch[key] === "") out[key] = "";
+  }
+  if (r.probation === false) out.probation_months = null;
+  if (r.other_employment === false) out.other_employment_marginal = null;
+  return out;
+}
+
+/**
+ * Очистка при обновлении строки сотрудника: опустевшие ячейки вернувшейся
+ * выгрузки (clearPatch) и вынужденные очистки строки. Ключ, которому файл
+ * тут же даёт значение, не стирается.
+ */
+export function employeeRowClears(
+  r: EmployeeCandidate,
+  patch: Values,
+): Record<string, "" | null | readonly string[]> {
+  const out: Record<string, "" | null | readonly string[]> = {
+    ...clearPatch("employees", r.cleared ?? []),
+    ...employeeForcedClears(r, patch),
+  };
+  for (const key of Object.keys(out)) if (hasValue(patch[key])) delete out[key];
+  return out;
 }
 
 /**

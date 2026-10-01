@@ -179,7 +179,15 @@ export function looksWrong(key: string, value: string | number | boolean): boole
     case "iban":
       return !isValidIban(normalizeIban(text));
     case "licence_country":
+    // Гражданство (215) — тот же код ISO-2 и та же причина: «Rumänien» не
+    // угадываем (обрезка дала бы «RU»), а подсвечиваем ячейку.
+    case "nationality":
       return !isValidLicenceCountry(normalizeLicenceCountry(text));
+    case "probation_months":
+      // Ограничение схемы (1..6, 215) — карточка приводит молча, файл подсвечивает.
+      return typeof value === "number" && (value < 1 || value > 6 || !Number.isInteger(value));
+    case "weekly_hours":
+      return typeof value === "number" && (value < 0 || value > 80);
     case "children_count":
       // Ограничение в схеме (0..20) уронило бы всю строку с сырым текстом
       // «violates check constraint» вместо подсветки ячейки.

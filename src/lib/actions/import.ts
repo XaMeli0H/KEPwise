@@ -26,6 +26,7 @@ import {
   cardAmountClears,
   cardAmountFromFile,
   cardValues,
+  employeeRowClears,
   employeeUpdatePatch,
   employeeValues,
   policyValues,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/import/insert-values";
 import { splitTourNumbers } from "@/lib/import/tour-list";
 import { clearPatch } from "@/lib/import/clearing";
+import { snapshotEntitlementBeforeChange } from "@/lib/personnel/entitlement-snapshot";
 import { cardUniqueError } from "@/lib/cards/unique-error";
 import { systemHandoverDate } from "@/lib/cards/journal-date";
 import { CARD_CREATED_NOTE_KEY, IMPORT_HOLDER_NOTE_KEY, changedCardNumbers, holderChangeHandovers, statusReturnNoteKey, type HolderHandoverRow } from "@/lib/cards/holder-change";
@@ -189,10 +191,30 @@ async function importEmployees(
       // Те же колонки, что у вставки (employeeUpdatePatch): свой список полей
       // здесь однажды уже разъехался — правка почты в файле пропадала молча.
       // updateRow выбрасывает из патча пустое; опустевшую ячейку закроет clearPatch.
+      // Новое право отпуска — как в карточке: прошлым годам сначала пишется
+      // СТАРОЕ право (снимок), иначе перенос задним числом сдвинулся бы молча.
+      // Снимок не удался — строку не трогаем: сдвинутый перенос хуже отказа.
+      const patch = employeeUpdatePatch(r, name);
+      if (patch.vacation_days_per_year !== undefined) {
+        try {
+          await snapshotEntitlementBeforeChange(
+            supabase,
+            { orgId, userId: session.userId, timezone: session.organization!.timezone },
+            r.record_id,
+            patch.vacation_days_per_year as number,
+          );
+        } catch (e) {
+          out.errors.push(`${name}: ${t(resolveLocale(session.profile?.locale), e instanceof ActionError ? e.digest : "errSaveFailed")}`);
+          out.skipped++;
+          continue;
+        }
+      }
+      // Очистка — опустевшие ячейки выгрузки и то, что строка стирает сама
+      // (неразобранная «Anschrift», «нет» у Probezeit): см. employeeRowClears.
       const err = await updateRow(
         supabase, "employees", orgId, r.record_id,
-        employeeUpdatePatch(r, name),
-        clearPatch("employees", r.cleared ?? []), archive,
+        patch,
+        employeeRowClears(r, patch), archive,
       );
       if (err) {
         out.errors.push(`${name}: ${err}`);

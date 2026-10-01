@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EMPLOYEE_SIDE_COLUMNS,
   VEHICLE_SIDE_COLUMNS,
+  employeeRowClears,
   employeeUpdatePatch,
   employeeValues,
   vehicleUpdatePatch,
@@ -32,6 +33,7 @@ function fullRow(sheet: TemplateSheetKey): Record<string, unknown> {
     social_security_number: "12150180B123",
     licence_categories: "B, C1E",
     licence_country: "DE",
+    nationality: "RO",
     birth_date: "1990-01-01",
     vin: "WDB9066331S123456",
   };
@@ -102,5 +104,104 @@ describe("машина: обновление пишет те же колонки
       .filter((k) => !(k in patch) && !(k in VEHICLE_SIDE_COLUMNS));
     expect(lost).toEqual([]);
     expect(VEHICLE_SIDE_COLUMNS).toHaveProperty("tuv_until");
+  });
+});
+
+/**
+ * Поля анкеты (215) в файле. Адрес — тремя колонками; старая колонка «Adresse»
+ * (одной строкой) по-прежнему принимается, разбирается тем же splitAddressLine и
+ * переписывает ВСЕ три поля: иначе неразобранная строка легла бы в улицу рядом
+ * со старыми PLZ/Ort другого адреса.
+ */
+describe("сотрудник: поля анкеты из файла", () => {
+  it("старая колонка «Adresse» разбирается на улицу, PLZ и Ort", () => {
+    const patch = employeeUpdatePatch({ address: "Oststr. 18, 07548 Gera" }, "Ute Berg");
+    expect(patch).toMatchObject({
+      address_street: "Oststr. 18",
+      address_postal_code: "07548",
+      address_city: "Gera",
+    });
+    // Старую колонку address импорт больше не пишет.
+    expect(patch).not.toHaveProperty("address");
+  });
+
+  it("неразборная «Adresse» переписывает все три поля: строка в улицу, PLZ и Ort пустые", () => {
+    const r: EmployeeCandidate = { address: "hinterm Bahnhof links", cleared: [] };
+    const patch = employeeUpdatePatch(r, "Ute Berg");
+    expect(patch.address_street).toBe("hinterm Bahnhof links");
+    expect(patch.address_postal_code).toBe("");
+    expect(patch.address_city).toBe("");
+    // updateRow выбрасывает пустые строки из патча — пустые PLZ/Ort обязаны
+    // доехать до базы как очистка, иначе старые значения останутся рядом.
+    expect(employeeRowClears(r, patch)).toMatchObject({ address_postal_code: "", address_city: "" });
+    expect(employeeRowClears(r, patch)).not.toHaveProperty("address_street");
+  });
+
+  it("«Adresse» в файле важнее трёх колонок рядом с ней", () => {
+    const patch = employeeUpdatePatch(
+      { address: "Oststr. 18, 07548 Gera", address_street: "Alt 1", address_city: "Jena" },
+      "Ute Berg",
+    );
+    expect(patch).toMatchObject({ address_street: "Oststr. 18", address_postal_code: "07548", address_city: "Gera" });
+  });
+
+  it("пустые новые ячейки ничего не стирают", () => {
+    const r: EmployeeCandidate = { first_name: "Ute", last_name: "Berg" };
+    const patch = employeeUpdatePatch(r, "Ute Berg");
+    for (const key of [
+      "address_street", "address_postal_code", "address_city", "birth_name", "birth_place",
+      "gender", "nationality", "weekly_hours", "probation", "probation_months",
+      "other_employment", "other_employment_marginal",
+    ]) {
+      expect(patch, key).not.toHaveProperty(key);
+    }
+    expect(employeeRowClears(r, patch)).toEqual({});
+  });
+
+  it("гражданство приводится к коду ISO заглавными", () => {
+    expect(employeeUpdatePatch({ nationality: "ro" }, "Ute Berg").nationality).toBe("RO");
+    expect(employeeValues("org-1", { nationality: " pl " }, "Ute Berg").nationality).toBe("PL");
+  });
+
+  it("непонятое гражданство не пишется, но строку не роняет", () => {
+    const patch = employeeUpdatePatch({ nationality: "Rumänien", phone: "+49 1" }, "Ute Berg");
+    expect(patch).not.toHaveProperty("nationality");
+    expect(patch.phone).toBe("+49 1");
+  });
+
+  it("пол, место рождения и часы — как в карточке", () => {
+    const patch = employeeUpdatePatch(
+      { gender: "w", birth_name: " Popescu ", birth_place: "Iași, RO", weekly_hours: 38.5 },
+      "Ute Berg",
+    );
+    expect(patch).toMatchObject({ gender: "w", birth_name: "Popescu", birth_place: "Iași, RO", weekly_hours: 38.5 });
+  });
+
+  it("зависимые поля: «нет» у Probezeit и второй работы снимает месяцы и «geringfügig»", () => {
+    const r: EmployeeCandidate = {
+      probation: false,
+      probation_months: 3,
+      other_employment: false,
+      other_employment_marginal: true,
+    };
+    const patch = employeeUpdatePatch(r, "Ute Berg");
+    expect(patch.probation).toBe(false);
+    expect(patch.other_employment).toBe(false);
+    // null из патча updateRow выбросил бы — снятие идёт очисткой.
+    expect(employeeRowClears(r, patch)).toMatchObject({ probation_months: null, other_employment_marginal: null });
+  });
+
+  it("месяцы Probezeit приводятся к 1–6, как в карточке", () => {
+    expect(employeeUpdatePatch({ probation: true, probation_months: 9 }, "Ute Berg").probation_months).toBe(6);
+  });
+
+  it("опустевшая Probezeit в вернувшейся выгрузке снимает и её месяцы", () => {
+    const r: EmployeeCandidate = { record_id: "e1", cleared: ["probation", "other_employment"] };
+    expect(employeeRowClears(r, employeeUpdatePatch(r, "Ute Berg"))).toEqual({
+      probation: null,
+      probation_months: null,
+      other_employment: null,
+      other_employment_marginal: null,
+    });
   });
 });

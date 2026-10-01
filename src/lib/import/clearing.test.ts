@@ -127,7 +127,11 @@ describe("имена колонок патча — из базы, а не из �
     // Сверяем со списком колонок, который знает выгрузка: она читает из базы.
     const TABLE_COLUMNS: Record<string, string[]> = {
       employees: [
-        "employee_code", "phone", "email", "address", "birth_date", "employed_since", "internship_started_on",
+        "employee_code", "phone", "email", "birth_date", "employed_since", "internship_started_on",
+        // Анкета (215): адрес тремя колонками вместо одной строки.
+        "address_street", "address_postal_code", "address_city", "birth_name", "birth_place",
+        "gender", "nationality", "weekly_hours", "probation", "probation_months",
+        "other_employment", "other_employment_marginal",
         "vacation_days_per_year", "notes", "tax_id", "social_security_number",
         "health_insurance", "personengruppe", "iban", "children_count",
         "licence_categories", "licence_country",

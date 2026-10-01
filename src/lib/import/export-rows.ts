@@ -10,12 +10,131 @@
 import type { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { formatLicenceCategories } from "@/lib/personnel/licence";
+import type { Employee } from "@/types/database";
 import type { TemplateRows } from "./template-file";
 import type { TemplateSheetKey } from "./template-schema";
 import { splitFullName } from "./values";
 import { joinTourNumbers } from "./tour-list";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
+
+/** Колонки сотрудника, которые уходят в файл (кроме id). */
+const EMPLOYEE_EXPORT_COLUMNS =
+  "full_name, first_name, last_name, employee_code, phone, email, " +
+  "address_street, address_postal_code, address_city, birth_date, birth_name, birth_place, gender, nationality, " +
+  "employed_since, internship_started_on, employment_type, weekly_hours, probation, probation_months, " +
+  "other_employment, other_employment_marginal, job_role, is_flex, route_type, extra_km, licence_categories, " +
+  "licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, " +
+  "personengruppe, iban, children_count, notes";
+
+export type ExportedEmployee = Pick<
+  Employee,
+  | "id"
+  | "full_name"
+  | "first_name"
+  | "last_name"
+  | "employee_code"
+  | "phone"
+  | "email"
+  | "address_street"
+  | "address_postal_code"
+  | "address_city"
+  | "birth_date"
+  | "birth_name"
+  | "birth_place"
+  | "gender"
+  | "nationality"
+  | "employed_since"
+  | "internship_started_on"
+  | "employment_type"
+  | "weekly_hours"
+  | "probation"
+  | "probation_months"
+  | "other_employment"
+  | "other_employment_marginal"
+  | "job_role"
+  | "is_flex"
+  | "route_type"
+  | "extra_km"
+  | "licence_categories"
+  | "licence_country"
+  | "vacation_days_per_year"
+  | "vacation_prorated"
+  | "tax_id"
+  | "social_security_number"
+  | "health_insurance"
+  | "personengruppe"
+  | "iban"
+  | "children_count"
+  | "notes"
+>;
+
+/** «Да / нет / не указано» в файл: «нет» пишем строкой, как у галочек; не указано — пустая ячейка. */
+const tri = (v: boolean | null | undefined) => (v === true ? "true" : v === false ? "false" : null);
+
+/**
+ * Строка сотрудника в форме шаблона. Чистая функция: по ней проверяется круг
+ * «выгрузка → Excel → загрузка» (employee-round-trip.test.ts).
+ */
+export function employeeExportRow(
+  e: ExportedEmployee,
+  extra: { withPersonalIds: boolean; tour?: string; plate?: string },
+): Record<string, unknown> {
+  const personal = extra.withPersonalIds
+    ? {
+        tax_id: e.tax_id,
+        social_security_number: e.social_security_number,
+        health_insurance: e.health_insurance,
+        personengruppe: e.personengruppe ?? "",
+        iban: e.iban,
+        children_count: e.children_count,
+      }
+    : {};
+  // В старых карточках заполнено только составное имя. Подставлять его
+  // целиком в «Имя» нельзя: возврат файла записал бы фамилию в имя.
+  const split = splitFullName(e.full_name ?? "");
+  return asRow({
+    record_id: e.id,
+    first_name: e.first_name || split.first,
+    last_name: e.last_name || split.last,
+    employee_code: e.employee_code,
+    phone: e.phone,
+    email: e.email,
+    // Анкета (215) — те же графы, что видит карточка (без права кадров тоже:
+    // карточка их не прячет). Schwerbehinderung в файл не идёт никогда.
+    address_street: e.address_street,
+    address_postal_code: e.address_postal_code,
+    address_city: e.address_city,
+    birth_date: e.birth_date,
+    birth_name: e.birth_name,
+    birth_place: e.birth_place,
+    gender: e.gender,
+    nationality: e.nationality,
+    employed_since: e.employed_since,
+    internship_started_on: e.internship_started_on,
+    employment_type: e.employment_type === "unknown" ? null : e.employment_type,
+    weekly_hours: e.weekly_hours,
+    probation: tri(e.probation),
+    probation_months: e.probation_months,
+    other_employment: tri(e.other_employment),
+    other_employment_marginal: tri(e.other_employment_marginal),
+    job_role: e.job_role,
+    tour_number: extra.tour,
+    is_flex: e.is_flex ? "true" : null,
+    // Маршрут и километры вне тура (159). Ноль asRow не выбрасывает — это
+    // значение, а не пустота, и в файл он обязан попасть нулём.
+    route_type: e.route_type,
+    extra_km: e.extra_km,
+    licence_categories: formatLicenceCategories(e.licence_categories ?? []),
+    licence_country: e.licence_country,
+    vehicle_ref: extra.plate,
+    vacation_days_per_year: e.vacation_days_per_year,
+    // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
+    vacation_prorated: e.vacation_prorated ? "true" : "false",
+    ...personal,
+    notes: e.notes,
+  });
+}
 
 /** Дата в БД хранится как YYYY-MM-DD; в файл отдаём её же — разбор поймёт. */
 const asRow = (o: Record<string, unknown>) =>
@@ -43,7 +162,7 @@ export async function exportRows(
         await supabase
           .from("employees")
           .select(
-            "id, full_name, first_name, last_name, employee_code, phone, email, address, birth_date, employed_since, internship_started_on, employment_type, job_role, is_flex, route_type, extra_km, licence_categories, licence_country, vacation_days_per_year, vacation_prorated, tax_id, social_security_number, health_insurance, personengruppe, iban, children_count, notes",
+            `id, ${EMPLOYEE_EXPORT_COLUMNS}`,
           )
           .eq("organization_id", orgId)
           .is("archived_at", null)
@@ -88,49 +207,13 @@ export async function exportRows(
       vehicles.filter((v) => v.assigned_employee_id).map((v) => [v.assigned_employee_id!, v.plate_number]),
     );
 
-    out.employees = employees.map((e) => {
-      const personal = withPersonalIds
-        ? {
-            tax_id: e.tax_id,
-            social_security_number: e.social_security_number,
-            health_insurance: e.health_insurance,
-            personengruppe: e.personengruppe ?? "",
-            iban: e.iban,
-            children_count: e.children_count,
-          }
-        : {};
-      // В старых карточках заполнено только составное имя. Подставлять его
-      // целиком в «Имя» нельзя: возврат файла записал бы фамилию в имя.
-      const split = splitFullName(e.full_name ?? "");
-      return asRow({
-        record_id: e.id,
-        first_name: e.first_name || split.first,
-        last_name: e.last_name || split.last,
-        employee_code: e.employee_code,
-        phone: e.phone,
-        email: e.email,
-        address: e.address,
-        birth_date: e.birth_date,
-        employed_since: e.employed_since,
-        internship_started_on: e.internship_started_on,
-        employment_type: e.employment_type === "unknown" ? null : e.employment_type,
-        job_role: e.job_role,
-        tour_number: tourByEmployee.get(e.id),
-        is_flex: e.is_flex ? "true" : null,
-        // Маршрут и километры вне тура (159). Ноль asRow не выбрасывает — это
-        // значение, а не пустота, и в файл он обязан попасть нулём.
-        route_type: e.route_type,
-        extra_km: e.extra_km,
-        licence_categories: formatLicenceCategories(e.licence_categories ?? []),
-        licence_country: e.licence_country,
-        vehicle_ref: plateByEmployee.get(e.id),
-        vacation_days_per_year: e.vacation_days_per_year,
-        // asRow выбрасывает пустое, поэтому «нет» пишем строкой, а не false.
-        vacation_prorated: e.vacation_prorated ? "true" : "false",
-        ...personal,
-        notes: e.notes,
-      });
-    });
+    out.employees = employees.map((e) =>
+      employeeExportRow(e as ExportedEmployee, {
+        withPersonalIds,
+        tour: tourByEmployee.get(e.id),
+        plate: plateByEmployee.get(e.id),
+      }),
+    );
   }
 
   if (wants("vehicles")) {

@@ -109,6 +109,22 @@ const TOOL: Anthropic.Tool = {
             },
             children_count: { type: "number", description: "Number of children" },
             vehicle_ref: { type: "string", description: "Assigned vehicle plate/number" },
+            // Анкета (215). Адрес одной ячейкой — `address` (разберём сами,
+            // splitAddressLine); тремя колонками — address_street/…_postal_code/…_city.
+            address: { type: "string", description: "Full address in ONE cell (street, PLZ, town) — only if the file keeps it in one cell" },
+            address_street: { type: "string", description: "Street and house number, when the file has a separate column" },
+            address_postal_code: { type: "string", description: "Postal code (PLZ), when the file has a separate column" },
+            address_city: { type: "string", description: "Town/city (Ort), when the file has a separate column" },
+            birth_date: { type: "string", description: "YYYY-MM-DD" },
+            birth_name: { type: "string", description: "Birth name (Geburtsname), if given" },
+            birth_place: { type: "string", description: "Place/country of birth (Geburtsort)" },
+            gender: { type: "string", enum: ["m", "w", "d"], description: "m = male, w = female (weiblich), d = diverse" },
+            nationality: { type: "string", description: "Citizenship (Staatsangehörigkeit), ISO 3166-1 alpha-2 (DE, RO, PL…)" },
+            weekly_hours: { type: "number", description: "Contracted working hours per week" },
+            probation: { type: "boolean", description: "Probation period (Probezeit) agreed" },
+            probation_months: { type: "number", description: "Probation length in months (1–6)" },
+            other_employment: { type: "boolean", description: "Has another job (weitere Beschäftigung)" },
+            other_employment_marginal: { type: "boolean", description: "That other job is a Minijob (geringfügig)" },
           },
         },
       },
@@ -172,7 +188,7 @@ function systemPrompt(): string {
   return `You ingest messy fleet/logistics files for a German delivery company. Files may contain SEVERAL data sets at once (Excel sheets are marked "# Sheet: <name>"). Map every sheet/section to the matching entity array:
 
 - vehicles: fleet_number, plate_number, vin, make, model, vehicle_class (N1/N2/N3/M1; vans ≤3.5t usually N1), fuel_type, year, current_odometer (km), avg_fuel_consumption (L/100km), warranty_until, tuv_until (TÜV/HU/ITP date), driver_ref (assigned driver), tour_number.
-- employees/drivers: full_name, employee_code, phone, email, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref.
+- employees/drivers: full_name, employee_code, phone, email, employed_since, employment_type (unbefristet/nedeterminat → unknown unless hours stated; Vollzeit → full_time; Teilzeit → part_time; Minijob → mini_job), licence_categories (EU classes like B, C1E), licence_country (ISO-2), children_count, vehicle_ref; Personalfragebogen fields when present: address (one cell) or address_street/address_postal_code/address_city, birth_date, birth_name, birth_place, gender (m/w/d), nationality (ISO-2), weekly_hours, probation, probation_months, other_employment, other_employment_marginal.
 - fuel: monthly per-vehicle totals. If the file lists individual fills with dates, aggregate them: one row per vehicle per month, liters = sum of that month's fills, period_month = YYYY-MM. Include odometer only if the file has end-of-month km.
 - leaves: employee_ref, starts_on, ends_on, leave_type (annual/vacation → vacation; unbezahlt/unpaid → unpaid; else other), note (put approver etc. here).
 - damages: body damage records. Map the free-text location to the van sketch catalog — pick the best view and zone_id EXACTLY from:
@@ -218,6 +234,12 @@ const DAMAGE_TYPES: DamageType[] = ["scratch", "dent", "chip", "glass_crack", "r
 const SEVERITIES: DamageSeverity[] = ["light", "medium", "severe"];
 const EMPLOYMENT = ["full_time", "part_time", "mini_job", "unknown"] as const;
 
+const GENDERS = ["m", "w", "d"] as const;
+
+function bool(v: unknown): boolean | undefined {
+  return typeof v === "boolean" ? v : undefined;
+}
+
 function ref(v: unknown): string | undefined {
   return str(v)?.toUpperCase().replace(/\s+/g, "");
 }
@@ -257,6 +279,22 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     licence_country: str(r.licence_country),
     children_count: num(r.children_count),
     vehicle_ref: ref(r.vehicle_ref),
+    // Анкета (215): значения приведёт запись (normalizePersonnelFields), адрес
+    // одной строкой разберёт splitAddressLine — как старую колонку шаблона.
+    address: str(r.address),
+    address_street: str(r.address_street),
+    address_postal_code: str(r.address_postal_code),
+    address_city: str(r.address_city),
+    birth_date: dateStr(r.birth_date),
+    birth_name: str(r.birth_name),
+    birth_place: str(r.birth_place),
+    gender: pick(r.gender, GENDERS),
+    nationality: str(r.nationality),
+    weekly_hours: num(r.weekly_hours),
+    probation: bool(r.probation),
+    probation_months: num(r.probation_months),
+    other_employment: bool(r.other_employment),
+    other_employment_marginal: bool(r.other_employment_marginal),
   }));
 
   const fuel: FuelCandidate[] = rows(raw.fuel).map((r) => ({

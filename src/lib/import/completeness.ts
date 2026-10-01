@@ -11,6 +11,7 @@ export const MISSING_FIELD_LABEL_KEYS: Record<string, string> = {
   employed_since: "employedSince",
   vin: "vin",
   licence_country: "licenceCountry",
+  nationality: "nationality",
   year: "year",
   odometer: "odometer",
 };
@@ -53,6 +54,8 @@ export function markMissing(result: AnalyzeResult): AnalyzeResult {
         // Непустая, но нечитаемая страна — тоже «дозаполнить»: пустой её
         // считать нельзя, человек что-то написал.
         ["licence_country", unreadableCountry(r.licence_country) ? "" : "ok"],
+        // Гражданство (215) — тот же код ISO-2: «Rumänien» не уедет, сказать до импорта.
+        ["nationality", unreadableCountry(r.nationality) ? "" : "ok"],
       ]),
     })),
     fuel: result.fuel.map((r) => ({

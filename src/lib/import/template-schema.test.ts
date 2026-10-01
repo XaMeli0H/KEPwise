@@ -7,6 +7,7 @@ import {
   TEMPLATE_SHEETS,
   TEMPLATE_VERSION,
   labelKeysOf,
+  legacyColumnsOf,
   templateSheet,
 } from "./template-schema";
 
@@ -94,6 +95,37 @@ describe("template sheets", () => {
     expect(route.accepts).toBeUndefined();
   });
 
+  it("carries the Personalfragebogen fields (215) and never the Schwerbehinderung", () => {
+    const keys = templateSheet("employees")!.columns.map((c) => c.key);
+    for (const key of [
+      "address_street", "address_postal_code", "address_city", "birth_name", "birth_place",
+      "gender", "nationality", "weekly_hours", "probation", "probation_months",
+      "other_employment", "other_employment_marginal",
+    ]) {
+      expect(keys, key).toContain(key);
+    }
+    // Адрес одной строкой больше не выгружается: его заменили три колонки.
+    expect(keys).not.toContain("address");
+    // Schwerbehinderung — данные ст. 9 DSGVO (employee_hr_health), только hr и
+    // только в карточке: в файл, который уносят по всему штату, не идёт.
+    expect(keys.filter((k) => /schwer|disab|hr_health/i.test(k))).toEqual([]);
+  });
+
+  it("still reads the old one-line «Adresse» column of earlier files", () => {
+    const legacy = legacyColumnsOf("employees").find((c) => c.key === "address");
+    expect(legacy?.labelKey).toBe("address");
+    expect(legacy?.type).toBe("text");
+  });
+
+  it("offers m, w and d for gender, labelled like the card", () => {
+    const gender = templateSheet("employees")!.columns.find((c) => c.key === "gender")!;
+    expect(gender.options).toEqual([
+      { value: "m", labelKey: "genderM" },
+      { value: "w", labelKey: "genderW" },
+      { value: "d", labelKey: "genderD" },
+    ]);
+  });
+
   it("offers yes and no for the checkbox columns", () => {
     expect(BOOL_OPTIONS.map((o) => o.value)).toEqual(["true", "false"]);
   });
@@ -164,7 +196,8 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     // Marktzugang (210): пока не вводятся нигде — частная страховка ставится
     // текстом кассы («privat» → код PKV); агентство и часы понадобятся для
     // Eigenerklärung (этап 5), тогда и в карточку, и в файл.
-    "private_insured", "agency_name", "weekly_hours",
+    "private_insured", "agency_name",
+    "address", // старый адрес одной строкой: с 215 — три колонки; старая колонка файла принимается разбором (legacyColumnsOf)
   ],
   Vehicle: [
     "id", "organization_id", "created_at", "updated_at", // служебное
