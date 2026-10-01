@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planRollback, rollbackBlock, rowWrite, ROW_MISSING_KEY, type SnapshotRow } from "./rollback";
+import { planRollback, restorePatch, rollbackBlock, rowWrite, ROW_MISSING_KEY, type SnapshotRow } from "./rollback";
 import { t } from "@/lib/i18n/messages";
 
 const IMPORTED_AT = "2026-09-10T10:00:00.000Z";
@@ -205,5 +205,48 @@ describe("rowWrite: ноль строк без ошибки — не «возв�
 
   it("ключ объяснения есть в словаре", () => {
     expect(t("ru", ROW_MISSING_KEY)).not.toBe(ROW_MISSING_KEY);
+  });
+});
+
+describe("restorePatch — откат через смену схемы (/qa 01.10: адрес до 215 одной строкой)", () => {
+  const SKIP = new Set(["id", "organization_id", "created_at", "updated_at"]);
+
+  it("снимок до 215: address есть, address_* нет — три колонки разбираются из строки", () => {
+    const patch = restorePatch("employees", { id: "e1", full_name: "Ion", address: "Hansastr. 4, 12345 Berlin" }, SKIP);
+    expect(patch).toEqual({
+      full_name: "Ion",
+      address: "Hansastr. 4, 12345 Berlin",
+      address_street: "Hansastr. 4",
+      address_postal_code: "12345",
+      address_city: "Berlin",
+    });
+  });
+
+  it("пустой или null адрес в старом снимке — три колонки пустые (адреса не было)", () => {
+    expect(restorePatch("employees", { address: null }, SKIP)).toMatchObject({
+      address_street: "",
+      address_postal_code: "",
+      address_city: "",
+    });
+  });
+
+  it("неразборчивая строка — целиком в улицу, как в миграции 215", () => {
+    expect(restorePatch("employees", { address: "bei Müller" }, SKIP)).toMatchObject({
+      address_street: "bei Müller",
+      address_postal_code: "",
+      address_city: "",
+    });
+  });
+
+  it("снимок после 215 — колонки из снимка как есть, ничего не разбираем", () => {
+    const before = { address: "", address_street: "Am Speicher 2", address_postal_code: "10115", address_city: "Berlin" };
+    expect(restorePatch("employees", before, SKIP)).toEqual(before);
+  });
+
+  it("не сотрудники и служебные колонки — как раньше", () => {
+    expect(restorePatch("vehicles", { id: "v1", address: "x", plate_number: "B-X 1" }, SKIP)).toEqual({
+      address: "x",
+      plate_number: "B-X 1",
+    });
   });
 });

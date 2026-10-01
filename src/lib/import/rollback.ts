@@ -9,11 +9,42 @@
 // карточку правили руками, откат унесёт и эти правки. Мы не запрещаем откат,
 // но обязаны назвать число — кнопку без него не показываем.
 
+import { splitAddressLine } from "@/lib/personnel/address";
+
 export interface SnapshotRow {
   table: string;
   record_id: string;
   /** Прежние значения строки. `null` — записи не было, её создал импорт. */
   before: Record<string, unknown> | null;
+}
+
+/**
+ * Что записать в строку при возврате снимка. Снимки пишутся целой строкой, но
+ * схема с тех пор могла измениться: снимок ДО 215 знает только `address` одной
+ * строкой, а адрес теперь живёт в трёх колонках. Вернув лишь `address`, откат
+ * оставил бы address_* от импорта, а карточка и анкета читают именно их — и
+ * «откат» молча не вернул бы адрес (/qa 01.10). Поэтому, если в снимке есть
+ * `address` и нет ни одной из трёх колонок, три колонки разбираются из него тем
+ * же правилом, что и миграция 215 (split_address_line ↔ splitAddressLine).
+ */
+export function restorePatch(
+  table: string,
+  before: Record<string, unknown>,
+  skip: ReadonlySet<string>,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(before)) {
+    if (!skip.has(key)) patch[key] = value;
+  }
+  const split = ["address_street", "address_postal_code", "address_city"];
+  if (table === "employees" && "address" in before && !split.some((k) => k in before)) {
+    const raw = typeof before.address === "string" ? before.address : "";
+    const parts = raw.trim() ? splitAddressLine(raw) : { street: "", postalCode: "", city: "" };
+    patch.address_street = parts.street;
+    patch.address_postal_code = parts.postalCode;
+    patch.address_city = parts.city;
+  }
+  return patch;
 }
 
 export interface RollbackPlan {

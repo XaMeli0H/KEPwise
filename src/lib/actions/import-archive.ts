@@ -19,6 +19,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import {
   planRollback,
+  restorePatch,
   rollbackBlock,
   type RollbackBlock,
   type SnapshotRow,
@@ -282,10 +283,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // последним применится самый ранний снимок — то есть исходное состояние.
   for (const row of [...plan.restore].reverse()) {
     if (!Object.hasOwn(MODULE_BY_TABLE, row.table) || !row.before) continue;
-    const patch: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row.before)) {
-      if (!SKIP_COLUMNS.has(key)) patch[key] = value;
-    }
+    // Снимок до 215 — адрес одной строкой: restorePatch разберёт его в три колонки.
+    const patch = restorePatch(row.table, row.before, SKIP_COLUMNS);
     // Снимок ДО может вернуть машину прежнему водителю (задача assignVehicles
     // закрепила нового) — читаем текущего ДО апдейта, чтобы после сравнить и
     // отметить смену в истории так же, как любой другой путь (спек § 6.5).
