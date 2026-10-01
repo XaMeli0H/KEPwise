@@ -135,6 +135,20 @@ describe("vacationYearBalance", () => {
     expect(vacationYearBalance(E2, 2027)).toMatchObject({ carry: 3.5, carryIsManual: true, remaining: 29.5 });
   });
 
+  it("E3: override(2027) → 2028 carry computed (not unknown)", () => {
+    // Импорт 2026 без остатка: 2026 и 2027 неизвестны, но кадровик вписал перенос
+    // в 2027 — дальше цепочка идёт сама, и в декабре 2027 напоминание молчит.
+    const E3 = input({
+      rows: [row(2027, { carryover_override: 4 })],
+      leaves: [v("2027-03-01", "2027-03-05")],
+    });
+    expect(vacationYearBalance(E3, 2027)).toMatchObject({ carry: 4, carryIsManual: true, remaining: 25 });
+    expect(vacationYearBalance(E3, 2028)).toMatchObject({ carry: 25, carryIsManual: false, carryUnknown: false, remaining: 51 });
+    // Перенос в 2026 (год заведения) вручную тоже делает год известным.
+    const E4 = input({ rows: [row(2026, { carryover_override: 2 })] });
+    expect(vacationYearBalance(E4, 2027)).toMatchObject({ carry: 28, carryUnknown: false });
+  });
+
   it("F: перерасход не становится долгом", () => {
     // 29 рабочих дней отпуска при праве 26
     const F = input({

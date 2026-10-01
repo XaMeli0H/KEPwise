@@ -2,7 +2,7 @@
 // Отпуск по годам с переносом (спек 2026-10-01, «Часть 1. Resturlaub»).
 // Чистая логика, без I/O.
 //
-//   carry(Y)     = override(Y)            если задан вручную
+//   carry(Y)     = override(Y)            если задан вручную (и год Y тогда «известен»)
 //                = remaining(Y−1)⁺        если Y−1 «известен»
 //                = 0, carryUnknown        иначе (только для Y > startYear)
 //   remaining(Y) = balance_days − used(Y, ≥ as_of)   — год с якорем
@@ -160,11 +160,15 @@ export function vacationYearBalance(input: VacationLedgerInput, year: number): V
     const anchored = hasAnchor(row);
     const legacy = hasLegacy(row);
 
-    // Год «известен»: якорь/поправка, база отпуска с этого года или позже, или цепочка.
+    // Год «известен»: якорь/поправка, ручной перенос, база отпуска с этого года
+    // или позже, или цепочка. Ручной перенос — такое же «вписано кадровиком»,
+    // как якорь: без него человек, у которого перенос вписали один раз,
+    // через год снова стал бы «unbekannt» и попал в декабрьское напоминание.
     const known: boolean =
       y >= input.startYear &&
       (anchored ||
         legacy ||
+        row?.carryover_override != null ||
         input.baseYear === "pending" ||
         (typeof input.baseYear === "number" && input.baseYear >= y) ||
         (prevKnown && y - 1 >= input.startYear));
