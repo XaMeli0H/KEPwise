@@ -96,6 +96,8 @@ export function PersonalfragebogenBlock({
         )}
 
         {emptyForViewer && <p className="text-sm text-muted-foreground">{t(locale, "pfbEmptyNoRight")}</p>}
+        {/* Стёртый: блок не раскрывается пустым — говорим почему (/qa 01.10). */}
+        {erased && <p className="text-sm text-muted-foreground">{t(locale, "pfbErased")}</p>}
 
         {health && <div className={facts.length > 0 ? "mt-3 border-t border-border pt-3" : ""}>{health}</div>}
 

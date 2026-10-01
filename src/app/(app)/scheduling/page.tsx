@@ -18,7 +18,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
-import { balanceEditable, vacationYearBalance, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
+import { balanceEditable, factYearOf, vacationYearBalance, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { leaveEmployeeVacation } from "@/lib/scheduling/leave-label";
 import { weekWorkdays } from "@/lib/scheduling/week-workdays";
@@ -143,7 +143,11 @@ export default async function SchedulingPage({
         ledger ? vacationYearBalance(ledger, thisYear) : null,
         ledger ? vacationYearBalance(ledger, thisYear + 1) : null,
         // Стажёр без договора / договор с будущего года: «ab Vertrag», не «noch 0».
-        { notYet: ledger ? !balanceEditable(ledger.baseYear, thisYear) : false },
+        // Ушёл в этом году (дата позади): «bei Austritt offen», не «noch N Tage».
+        {
+          notYet: ledger ? !balanceEditable(ledger.baseYear, thisYear) : false,
+          exited: ledger ? factYearOf(ledger, todayIn(tz)).exit != null : false,
+        },
       ),
     };
   });

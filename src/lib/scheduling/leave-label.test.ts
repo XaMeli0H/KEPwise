@@ -21,6 +21,7 @@ describe("leaveEmployeeVacation", () => {
   it("нет гроссбуха — остатка нет", () => {
     expect(leaveEmployeeVacation(null, null)).toEqual({
       notYet: false,
+      exited: false,
       year: null,
       remaining: null,
       remainingNext: null,
@@ -37,6 +38,7 @@ describe("leaveEmployeeVacation", () => {
       leaveEmployeeVacation(bal({ carry: 4, carryLeft: 4, remaining: 20.004 }), bal({ year: 2028, remaining: 46 })),
     ).toEqual({
       notYet: false,
+      exited: false,
       year: 2027,
       remaining: 20,
       remainingNext: 46,
@@ -101,6 +103,11 @@ describe("стажёр без договора в /scheduling (/qa 01.10)", () =
     const v = leaveEmployeeVacation(bal({ entitlement: 0, remaining: 0 }), bal({ year: 2028, remaining: 0 }), { notYet: true });
     expect(v.notYet).toBe(true);
     expect(remainingLabel(v)).toEqual({ key: "vacationNotYet", params: {} });
+  });
+
+  it("ушёл в этом году (дата позади) — «bei Austritt offen: N», а не «noch N»", () => {
+    const v = leaveEmployeeVacation(bal({ year: 2026, remaining: 7 }), null, { exited: true });
+    expect(remainingLabel(v)).toEqual({ key: "leaveRemainingAtExit", params: { days: 7 } });
   });
 
   it("ушедший (года нет) — подписи нет", () => {

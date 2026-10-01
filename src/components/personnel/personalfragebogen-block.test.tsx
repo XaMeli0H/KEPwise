@@ -43,8 +43,9 @@ describe("PersonalfragebogenBlock — пустые состояния", () => {
     expect(screen.getByText(t("de", "pfbDownload"))).toBeTruthy();
   });
 
-  it("стёртый: ни строки, ни списка, ни кнопки PDF", () => {
+  it("стёртый: ни строки, ни списка, ни кнопки PDF — только «удалено по ст. 17»", () => {
     renderBlock({ erased: true });
+    expect(screen.getByText(t("de", "pfbErased"))).toBeTruthy();
     expect(screen.queryByText(t("de", "pfbEmptyNoRight"))).toBeNull();
     expect(screen.queryByText(t("de", "pfbDownload"))).toBeNull();
   });

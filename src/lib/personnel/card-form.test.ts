@@ -150,6 +150,12 @@ describe("vacationYearPatch — ушедший (/qa 01.10)", () => {
     expect(vacationYearPatch(args({ ledger: left, balanceRaw: "12", carryRaw: "4" }))).toEqual({});
   });
 
+  it("ушёл в этом году (дата позади) — тоже ничего: число уже «offen bei Austritt»", () => {
+    const left = ledger({ opts: { ...ledger().opts, employedUntil: "2026-09-30" } });
+    expect(vacationYearPatch(args({ ledger: left, balanceRaw: "12", carryRaw: "4" }))).toEqual({});
+    expect(vacationYearPatch(args({ ledger: { ...left, rows: [row({ balance_days: 3, balance_as_of: "2026-02-01" })] }, anchorReset: true }))).toEqual({});
+  });
+
   it("уходит в этом году — поля работают", () => {
     const leaving = ledger({ opts: { ...ledger().opts, employedUntil: "2026-12-31" } });
     expect(vacationYearPatch(args({ ledger: leaving, carryRaw: "4" }))).toEqual({ carryover_override: 4 });

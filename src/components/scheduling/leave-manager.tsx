@@ -57,6 +57,7 @@ export function LeaveManager({
       year: e.year ?? null,
       remaining: e.remaining ?? null,
       notYet: e.notYet ?? false,
+      exited: e.exited ?? false,
       remainingNext: e.remainingNext ?? null,
       nextCarryLinked: e.nextCarryLinked ?? false,
       carryFrom: e.carryFrom ?? null,

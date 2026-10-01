@@ -596,9 +596,12 @@ export default async function EmployeeDetailPage({
     const ly = vacationLedger ? leavingYear(vacationLedger) : null;
     return ly != null && ly < year;
   })();
-  const vacationFieldsShown = vacationEditable && !leftBeforeYear;
   // Год факта: текущий, у ушедшего — год ухода с пометкой «при уходе» (/qa 01.10).
   const factYear = vacationLedger ? factYearOf(vacationLedger, today) : { year, exit: null };
+  // Ушёл (дата ухода позади, в т.ч. в этом году): карточка показывает «offen bei
+  // Austritt», и поле «Urlaub übrig heute» спорило бы с ней — полей нет.
+  const exited = factYear.exit != null;
+  const vacationFieldsShown = vacationEditable && !leftBeforeYear && !exited;
   const factVacation: VacationYearBalance | null =
     factYear.year === year ? vacation : vacationLedger ? vacationYearBalance(vacationLedger, factYear.year) : null;
   // Пропорциональный отпуск дробный (8,33): в поле и на карточке — не больше
@@ -1237,8 +1240,10 @@ export default async function EmployeeDetailPage({
             ) : (
               // Стажёр без договора или договор с будущего года: полей нет —
               // говорим почему, как в форме добавления (/qa 01.10).
-              vacationLedger && !leftBeforeYear && (
-                <p className="self-end text-[11px] text-muted-foreground">{t(locale, "vacationBalanceNotNow")}</p>
+              vacationLedger && (
+                <p className="self-end text-[11px] text-muted-foreground">
+                  {t(locale, exited || leftBeforeYear ? "vacationExitNoEdit" : "vacationBalanceNotNow")}
+                </p>
               )
             )}
           </div>

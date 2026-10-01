@@ -3,6 +3,7 @@
 // передаёт им правильные права и читает правильные строки.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { t } from "@/lib/i18n/messages";
 
 const card = readFileSync("src/app/(app)/employees/[id]/page.tsx", "utf8");
 const scheduling = readFileSync("src/app/(app)/scheduling/page.tsx", "utf8");
@@ -134,7 +135,7 @@ describe("отпуск и Personalfragebogen — проводка (/qa 01.10)", 
   });
 
   it("поля остатка скрыты (стажёр, договор с будущего года) — та же подсказка, что в форме добавления", () => {
-    expect(card).toMatch(/vacationFieldsShown \?[\s\S]{0,4000}vacationLedger && !leftBeforeYear && \([\s\S]{0,120}"vacationBalanceNotNow"/);
+    expect(card).toMatch(/vacationFieldsShown \?[\s\S]{0,4000}exited \|\| leftBeforeYear \? "vacationExitNoEdit" : "vacationBalanceNotNow"/);
   });
 
   it("стёртый по ст. 17: ни списка пробелов, ни PDF в карточке; маршрут отказывает", () => {
@@ -142,6 +143,28 @@ describe("отпуск и Personalfragebogen — проводка (/qa 01.10)", 
     expect(card).toContain("erased={erased}");
     expect(pfb).toMatch(/if \(data\.erased\) throw new PfbExportError\(410, "pfbErrErased"\)/);
     expect(pfb).not.toContain('"rptErrNoRight"');
+  });
+
+  it("ушедший (дата позади, и в год ухода): полей остатка нет — они спорили бы с «offen bei Austritt»", () => {
+    expect(card).toContain("const exited = factYear.exit != null;");
+    expect(card).toContain("const vacationFieldsShown = vacationEditable && !leftBeforeYear && !exited;");
+    // Поля и галочки отпуска — только под vacationFieldsShown.
+    expect(card).toMatch(/\{vacationFieldsShown \? \([\s\S]{0,200}name="vacation_balance"/);
+    expect(card).toContain('const carryApplies = vacation?.mode === "computed" && vacationFieldsShown;');
+    expect(card).toContain('const anchorApplies = vacation?.mode === "anchor" && vacationFieldsShown;');
+  });
+
+  it("«Stand bei Übernahme nicht eingetragen» доходит до факта карточки (кроме ушедшего)", () => {
+    expect(card).toContain("entryMissing: vacationLedger != null && !factYear.exit && needsBalanceEntry(vacationLedger, factYear.year)");
+    expect(card).toMatch(/part\.muted \? "text-muted-foreground"/);
+  });
+
+  it("справочник ассистента называет право hr так же, как UI и отказ (t(\"hr\"))", () => {
+    const guide = readFileSync("src/lib/assistant/app-guide.ts", "utf8");
+    expect(guide).not.toMatch(/прав(о|а|ом) «(Сотрудники|Кадры)»/);
+    expect(guide).not.toContain("«Кадры»");
+    expect(guide).toContain(`право «${t("ru", "hr")}»`);
+    expect(guide).toContain(`«${t("de", "hr")}»`);
   });
 
   it("откат импорта собирает строку через restorePatch (адрес снимков до 215)", () => {
@@ -153,6 +176,7 @@ describe("отпуск и Personalfragebogen — проводка (/qa 01.10)", 
   });
 
   it("/scheduling передаёт «права ещё нет» в подпись и подсказку", () => {
-    expect(scheduling).toContain("{ notYet: ledger ? !balanceEditable(ledger.baseYear, thisYear) : false }");
+    expect(scheduling).toContain("notYet: ledger ? !balanceEditable(ledger.baseYear, thisYear) : false,");
+    expect(scheduling).toContain("exited: ledger ? factYearOf(ledger, todayIn(tz)).exit != null : false,");
   });
 });

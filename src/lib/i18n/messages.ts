@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    leaveRemainingAtExit: "bei Austritt offen: {days} Tage",
+    vacationExitNoEdit: "Ausgetreten — der Urlaub bei Austritt steht in der Karte, eintragen lässt sich nichts mehr.",
+    pfbErased: "Daten nach Art. 17 DSGVO gelöscht.",
     leaveSplitNotYet: "Urlaubsanspruch erst ab Vertrag — {unpaid} davon wären unbezahlt.",
     pfbEmptyNoRight: "Noch keine Angaben für die Lohnbuchhaltung — pflegt die Personalabteilung.",
     pfbErrErased: "Die Person ist nach Art. 17 DSGVO gelöscht — einen Personalfragebogen gibt es nicht mehr.",
@@ -4842,6 +4845,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    leaveRemainingAtExit: "не отгулено при уходе: {days} дн.",
+    vacationExitNoEdit: "Сотрудник ушёл — отпуск при уходе виден в карточке, вписывать больше нечего.",
+    pfbErased: "Данные удалены по ст. 17 DSGVO.",
     leaveSplitNotYet: "Право на отпуск — только с договора: {unpaid} из них будут за свой счёт.",
     pfbEmptyNoRight: "Данных для бухгалтерии по зарплате пока нет — их ведёт отдел кадров.",
     pfbErrErased: "Человек удалён по ст. 17 DSGVO — анкеты Personalfragebogen больше нет.",
@@ -9678,6 +9684,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    leaveRemainingAtExit: "neefectuate la plecare: {days} zile",
+    vacationExitNoEdit: "A plecat — concediul la plecare e în fișă, nu mai e nimic de introdus.",
+    pfbErased: "Date șterse conform art. 17 DSGVO.",
     leaveSplitNotYet: "Dreptul la concediu începe abia de la contract — {unpaid} ar fi neplătite.",
     pfbEmptyNoRight: "Încă nu sunt date pentru contabilitatea salarială — le completează departamentul de personal.",
     pfbErrErased: "Persoana a fost ștearsă conform art. 17 DSGVO — nu mai există Personalfragebogen.",
@@ -14514,6 +14523,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    leaveRemainingAtExit: "open at exit: {days} days",
+    vacationExitNoEdit: "Has left — the vacation at exit is on the card, there is nothing more to enter.",
+    pfbErased: "Data erased under Art. 17 DSGVO.",
     leaveSplitNotYet: "Vacation entitlement only starts with the contract — {unpaid} of these would be unpaid.",
     pfbEmptyNoRight: "No payroll details yet — HR maintains them.",
     pfbErrErased: "This person was erased under Art. 17 DSGVO — there is no Personalfragebogen any more.",
@@ -19350,10 +19362,13 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    leaveRemainingAtExit: "ayrılışta kullanılmadı: {days} gün",
+    vacationExitNoEdit: "Ayrıldı — ayrılıştaki izin kartta, girilecek bir şey kalmadı.",
+    pfbErased: "Veriler DSGVO md. 17 uyarınca silindi.",
     leaveSplitNotYet: "İzin hakkı sözleşmeyle başlar — bunların {unpaid} ücretsiz olur.",
     pfbEmptyNoRight: "Bordro için henüz bilgi yok — personel bölümü doldurur.",
     pfbErrErased: "Kişi DSGVO md. 17 uyarınca silindi — Personalfragebogen artık yok.",
-    pfbErrNoRight: "Personalfragebogen için çalışanın lokasyonunda „Personel” yetkisi gerekir.",
+    pfbErrNoRight: "Personalfragebogen için çalışanın lokasyonunda “Personel” yetkisi gerekir.",
     vacationYearChanged: "Yıl değişti — diğer her şey kaydedildi, izin kaydedilmedi. Kartı yeniden aç ve izni tekrar gir.",
     vacationFactEntryMissing: "devralmadaki bakiye girilmedi",
     vacationFactOpenAtExit: "{days} gün kullanılmadı",
@@ -24186,6 +24201,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    leaveRemainingAtExit: "niewykorzystane przy odejściu: {days} dni",
+    vacationExitNoEdit: "Odszedł — urlop przy odejściu jest w karcie, nie ma już czego wpisywać.",
+    pfbErased: "Dane usunięte na podstawie art. 17 DSGVO.",
     leaveSplitNotYet: "Prawo do urlopu dopiero od umowy — {unpaid} z tego byłoby bezpłatne.",
     pfbEmptyNoRight: "Brak jeszcze danych dla płac — uzupełnia je dział kadr.",
     pfbErrErased: "Osoba usunięta na podstawie art. 17 DSGVO — Personalfragebogen już nie istnieje.",

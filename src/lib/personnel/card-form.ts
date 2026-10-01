@@ -83,7 +83,8 @@ export function vacationYearStale(postedYearRaw: string, serverYear: number, pat
  *   - в году с якорем или legacy-поправкой перенос не участвует в расчёте и не
  *     пишется вовсе — ни ввод, ни сброс (форма его там не показывает);
  *   - договор с будущего года или стажёр без договора — вписывать нечего;
- *   - ушёл до этого года — тоже (у года после ухода баланса нет).
+ *   - ушёл (дата ухода позади) — тоже: у года после ухода баланса нет, а в
+ *     год ухода число уже «offen bei Austritt».
  * Ввод округляется до половины дня.
  */
 export function vacationYearPatch(args: {
@@ -103,6 +104,10 @@ export function vacationYearPatch(args: {
   if (!balanceEditable(ledger.baseYear, year)) return {};
   const ly = leavingYear(ledger);
   if (ly != null && ly < year) return {};
+  // Ушёл (дата ухода позади) — остаток «на сегодня» уже «offen bei Austritt»,
+  // форма полей не показывает; запрос мимо формы тоже ничего не пишет.
+  const until = ledger.opts.employedUntil;
+  if (until && /^\d{4}-\d{2}-\d{2}$/.test(until) && until < args.today) return {};
 
   if (args.anchorReset && yearMode(ledger.rows, year) === "anchor") return { anchorReset: true };
 

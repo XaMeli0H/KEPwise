@@ -340,6 +340,12 @@ describe("needsBalanceEntry — Stand bei Übernahme не вписан (/qa 01.1
     expect(needsBalanceEntry(input({ entitlement: null }), 2026)).toBe(false);
   });
 
+  it("ушёл до года — нет (просить вписать остаток ушедшему незачем); уходит в этом году — да", () => {
+    const withUntil = (until: string) => input({ opts: { ...opts("2018-01-01"), employedUntil: until } });
+    expect(needsBalanceEntry(withUntil("2025-12-31"), 2026)).toBe(false);
+    expect(needsBalanceEntry(withUntil("2026-12-31"), 2026)).toBe(true);
+  });
+
   it("не год заведения — нет: дальше цепочка (или carryUnknown) отвечает сама", () => {
     expect(needsBalanceEntry(input({ startYear: 2025 }), 2026)).toBe(false);
     expect(needsBalanceEntry(input({}), 2027)).toBe(false);

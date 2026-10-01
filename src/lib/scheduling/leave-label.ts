@@ -30,6 +30,8 @@ export interface LeaveEmployeeVacation {
    * отгулял» — показываем «ab Vertrag» (/qa 01.10).
    */
   notYet?: boolean;
+  /** Ушёл (дата ухода позади): остаток — «bei Austritt offen», а не «noch». */
+  exited?: boolean;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -37,10 +39,11 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function leaveEmployeeVacation(
   cur: VacationYearBalance | null,
   next: VacationYearBalance | null,
-  opts: { notYet?: boolean } = {},
+  opts: { notYet?: boolean; exited?: boolean } = {},
 ): LeaveEmployeeVacation {
   return {
     notYet: Boolean(opts.notYet),
+    exited: Boolean(opts.exited),
     year: cur ? cur.year : null,
     remaining: cur ? round2(cur.remaining) : null,
     remainingNext: cur && next ? round2(next.remaining) : null,
@@ -56,11 +59,12 @@ export function leaveEmployeeVacation(
 export function remainingLabel(
   v: LeaveEmployeeVacation,
 ): {
-  key: "vacationLeft" | "leaveRemainingWithCarry" | "leaveRemainingCarryUnknown" | "vacationNotYet";
+  key: "vacationLeft" | "leaveRemainingWithCarry" | "leaveRemainingCarryUnknown" | "vacationNotYet" | "leaveRemainingAtExit";
   params: Record<string, number>;
 } | null {
   if (v.notYet) return { key: "vacationNotYet", params: {} };
   if (v.remaining == null) return null;
+  if (v.exited) return { key: "leaveRemainingAtExit", params: { days: v.remaining } };
   if (v.carryUnknown && v.carryFrom != null) {
     return { key: "leaveRemainingCarryUnknown", params: { days: v.remaining, year: v.carryFrom } };
   }
