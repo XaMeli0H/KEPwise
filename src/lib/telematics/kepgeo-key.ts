@@ -1,7 +1,7 @@
-// Секрет TELEMATICS_CREDENTIALS один на всех провайдеров: у Reveal там логин и
-// пароль, у KEPgeo — ключ. «Секрет непустой» не значит «ключ KEPgeo есть» —
-// на этом кабинет показывал «ключ сохранён» после перехода фирмы на Reveal и
-// включал KEPgeo без ключа (прогон 25.09).
+// В секрете TELEMATICS_CREDENTIALS у фирм, подключавших Reveal/Geotab до 01.10,
+// мог остаться их логин и пароль. «Секрет непустой» не значит «ключ KEPgeo
+// есть» — на этом кабинет показывал «ключ сохранён» и включал KEPgeo без
+// ключа (прогон 25.09).
 export function hasKepgeoKey(secret: string | null | undefined): boolean {
   if (!secret) return false;
   try {

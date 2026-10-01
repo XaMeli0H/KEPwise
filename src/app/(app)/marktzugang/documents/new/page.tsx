@@ -47,7 +47,10 @@ export default async function MaNewDocumentPage({
       {!batch && ai?.ready && (
         <nav className="flex gap-2" aria-label={t(locale, "maUploadAction")}>
           {(["ai", "manual"] as const).map((m) => (
+            // Режим заменяет адрес (01.10): «назад» уводит с формы, а не на прежний режим.
             <Link
+              replace
+              scroll={false}
               key={m}
               href={q(m)}
               aria-current={mode === m ? "page" : undefined}

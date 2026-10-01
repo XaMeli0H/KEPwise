@@ -5,7 +5,7 @@ describe("ключ KEPgeo в общем секрете телематики", ()
   it("есть только когда в JSON непустой apiKey", () => {
     expect(hasKepgeoKey('{"apiKey":"abc"}')).toBe(true);
   });
-  it("логин и пароль Reveal — не ключ KEPgeo", () => {
+  it("старый логин и пароль (Reveal до 01.10) — не ключ KEPgeo", () => {
     expect(hasKepgeoKey('{"username":"u","password":"p"}')).toBe(false);
   });
   it("пустой ключ, мусор и отсутствие секрета — нет ключа", () => {

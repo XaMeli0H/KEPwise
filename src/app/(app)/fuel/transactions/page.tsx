@@ -34,6 +34,7 @@ import {
 } from "@/lib/fuel-audit/filters";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { SectionMenu } from "@/components/ui/section-menu";
+import { ReplaceGetForm } from "@/components/ui/replace-get-form";
 import { PeriodPicker } from "@/components/fuel-audit/period-picker";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionCardGroups } from "@/components/fuel-audit/transaction-card-groups";
@@ -334,11 +335,12 @@ export default async function FuelTransactionsPage({
           «Очистить» — выйти можно только сменой периода. */}
       {(rows.length > 0 || query) && (
         <>
-          {/* Обычная форма GET, а не клиентский компонент: поиск живёт в адресе рядом с
-              периодом и фильтром, ссылкой делится, «назад» возвращает туда же — и всё это
-              работает без JS. Скрытые поля переносят период и чип: без них отправка формы
-              молча увезла бы человека на период по умолчанию. */}
-          <form action="/fuel/transactions" method="get" className="flex gap-2">
+          {/* Поиск живёт в адресе рядом с периодом и фильтром и ссылкой делится. Форма
+              адрес ЗАМЕНЯЕТ (решение владельца 01.10): «назад» ведёт на прежний экран, а не
+              на прежний запрос; без JS остаётся обычной GET-формой. Скрытые поля переносят
+              период и чип: без них отправка формы молча увезла бы человека на период по
+              умолчанию. */}
+          <ReplaceGetForm action="/fuel/transactions" className="flex gap-2">
             <input type="hidden" name="preset" value={period.preset} />
             <input type="hidden" name="anchor" value={period.from} />
             {period.preset === "custom" && (
@@ -363,7 +365,7 @@ export default async function FuelTransactionsPage({
             >
               {t(locale, "search")}
             </button>
-          </form>
+          </ReplaceGetForm>
 
           {query && (
             <p className="text-xs text-muted-foreground">

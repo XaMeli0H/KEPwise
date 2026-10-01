@@ -10,7 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
-import { monthMeasure, type VehicleDay } from "@/lib/billing/vehicle-days";
+import { prevMonth, type VehicleDay, type VehicleDayEvent } from "@/lib/billing/vehicle-days";
 type VehicleDayRow = VehicleDay & { organization_id: string };
 import { getSignedUrls } from "@/lib/storage/client";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
@@ -117,11 +117,14 @@ export default async function PlatformPage() {
   // решение записано в реестр, чтобы его не приняли за упущение.
 
   const periodMonth = `${new Date().toISOString().slice(0, 7)}-01`; // текущий UTC-месяц
+  // Счёт по факту (01.10): нужен и прошлый месяц — итог к выставлению.
+  // На месяц шире: границу считаем по UTC, а месяц — по поясу каждой компании.
+  const billingFrom = `${prevMonth(prevMonth(new Date().toISOString().slice(0, 7)))}-01`;
   // Всё независимое — ОДНОЙ волной (L, 27.09): до этого после первой волны
   // шли ещё восемь ожиданий ступенями, и кабинет платил их сложением.
   const [
     [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }],
-    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus],
+    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus, { data: dayEvents }],
   ] = await Promise.all([Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
@@ -166,8 +169,8 @@ export default async function PlatformPage() {
     readAll<VehicleDayRow>((from, to) =>
       createAdminClient()
         .from("organization_vehicle_days")
-        .select("organization_id, day, live_count, recent_archived_count, counted")
-        .gte("day", periodMonth)
+        .select("organization_id, day, live_count, recent_archived_count, counted, billable")
+        .gte("day", billingFrom)
         .order("day")
         .range(from, to),
     ),
@@ -197,6 +200,15 @@ export default async function PlatformPage() {
     listBriefingTemplates().catch(() => []),
     // Публичное демо (212): собрано ли и когда.
     readDemoStatus(),
+    // Исключённые из счёта дни замера (213) — сервисным ключом, как и сами замеры.
+    readAll<VehicleDayEvent & { organization_id: string }>((from, to) =>
+      createAdminClient()
+        .from("organization_vehicle_day_events")
+        .select("organization_id, day, action, reason, created_at")
+        .gte("day", billingFrom)
+        .order("created_at")
+        .range(from, to),
+    ),
   ])]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
@@ -222,18 +234,21 @@ export default async function PlatformPage() {
     if (!o.parent_id) continue;
     depotsOf.set(o.parent_id, [...(depotsOf.get(o.parent_id) ?? []), o]);
   }
-  // Замер парка за текущий месяц (142): максимум по дням. В карточке это
-  // подсказка владельцу, а не счёт — в подписку число переносит человек.
+  // Замеры парка (142) за прошлый и текущий месяц — основание счёта по факту
+  // (01.10). Месяц считается по поясу каждой компании внутри billingOverview.
   const daysByCompany = new Map<string, VehicleDayRow[]>();
   for (const d of (vehicleDays as VehicleDayRow[] | null) ?? []) {
     const list = daysByCompany.get(d.organization_id) ?? [];
     list.push(d);
     daysByCompany.set(d.organization_id, list);
   }
-  // Месяц замера считаем по поясу КАЖДОЙ компании, а не по UTC: 1-го числа с
-  // 00:00 до 02:00 по Берлину кабинет показывал бы прошлый месяц, пока клиент
-  // у себя видит уже новый.
-  const monthOfCompany = (tz: string | null | undefined) => todayIn(tz).slice(0, 7);
+  const eventsByCompany = new Map<string, VehicleDayEvent[]>();
+  for (const e of (dayEvents ?? []) as (VehicleDayEvent & { organization_id: string })[]) {
+    const list = eventsByCompany.get(e.organization_id) ?? [];
+    list.push(e);
+    eventsByCompany.set(e.organization_id, list);
+  }
+  const couponById = new Map(((coupons as Coupon[] | null) ?? []).map((c) => [c.id, c]));
   const pendingReqOrgIds = new Set((pendingReqs ?? []).map((r) => r.organization_id as string));
   const feedbackRows = (feedback as FeedbackMessage[] | null) ?? [];
   // Вторая (последняя) волна: то, что зависит от первой — ссылки на фото
@@ -378,14 +393,22 @@ export default async function PlatformPage() {
                 isActive={o.id === session.organization?.id}
                 isOwnOrg={ownOrgIds.has(o.id)}
                 subscription={subByOrg.get(o.id) ?? null}
-                fact={
+                billing={
                   depotOfName
                     ? null
-                    : monthMeasure(
-                        daysByCompany.get(o.id) ?? [],
-                        monthOfCompany(o.timezone),
-                        todayIn(o.timezone),
-                      )
+                    : {
+                        days: daysByCompany.get(o.id) ?? [],
+                        events: eventsByCompany.get(o.id) ?? [],
+                        coupon: (() => {
+                          const id = subByOrg.get(o.id)?.coupon_id;
+                          const c = id ? couponById.get(id) : null;
+                          return c ? { kind: c.kind, value: c.value, applies_to: c.applies_to, active: c.active, code: c.code } : null;
+                        })(),
+                        today: todayIn(o.timezone),
+                        tz: o.timezone ?? null,
+                        // Первый день фирмы: дни до него — не пропуск замера (qa 01.10).
+                        since: o.created_at ? todayIn(o.timezone, new Date(o.created_at)) : null,
+                      }
                 }
                 maProfile={maByOrg.get(o.id) ?? null}
                 charges={chargesByOrg.get(o.id) ?? []}

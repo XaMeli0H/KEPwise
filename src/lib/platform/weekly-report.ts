@@ -11,7 +11,16 @@ import { logAiUsage } from "@/lib/ai/usage-log";
 import { computeRows, monthEndPoints, EMPTY_MONTH_END, type OdometerPointRow } from "@/lib/fuel/query";
 import { DEFAULT_TIMEZONE } from "@/lib/i18n/datetime";
 import { complaintsBreakdown, fuelTrend } from "@/lib/assistant/aggregates";
-import { monthMeasure, type VehicleDay } from "@/lib/billing/vehicle-days";
+import { prevMonth, type VehicleDay, type VehicleDayEvent } from "@/lib/billing/vehicle-days";
+import { billingOverview, showPrevious, type MonthBillState, type MonthView } from "@/lib/billing/month-bill";
+import type { Subscription } from "@/types/database";
+
+/** Следующий день `YYYY-MM-DD`. */
+function nextDay(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
 
 /** Первое число месяца, следующего за `YYYY-MM`. */
 function nextMonthStart(month: string): string {
@@ -29,8 +38,26 @@ export interface OrgWeekSummary {
   fuelRisers: { vehicle: string; lastDelta: number; streak: number }[];
   leavesNow: number;
   newRepairs: number;
-  /** Счёт против факта (142): сколько машин в тарифе и сколько намерено за месяц. */
-  billing: { inPlan: number; measured: number | null } | null;
+  /** Счёт по факту автопарка (01.10): прошлый месяц — итог, текущий — пока. */
+  billing: { previous: BillLine | null; current: BillLine } | null;
+}
+
+export interface BillLine {
+  month: string;
+  state: MonthBillState;
+  vehicles: number;
+  netCents: number | null;
+}
+
+function billLine(v: MonthView): BillLine {
+  return { month: v.month, state: v.bill.state, vehicles: v.bill.vehicles, netCents: v.bill.price?.netCents ?? null };
+}
+
+function billText(b: BillLine): string {
+  if (b.state === "prepaid") return "оплачено за год";
+  if (b.state === "free") return "бесплатно (пробный период)";
+  if (b.state === "noData") return "нет данных для счёта";
+  return `${b.vehicles} машин, ${((b.netCents ?? 0) / 100).toFixed(2).replace(".", ",")} €`;
 }
 
 /** Прошлая завершённая ISO-неделя (пн–вс) в UTC. Чистая — тестируется. */
@@ -63,14 +90,13 @@ export function buildReportInput(orgs: OrgWeekSummary[]): string {
           `Локации: ${o.locations.map((l) => `${l.name} — ${l.vehicles}`).join(", ")}`,
         );
       }
-      // Счёт против факта (142): расхождение — повод выставить по факту.
+      // Счёт по факту (01.10): итог прошлого месяца виден и в первую неделю нового.
       if (o.billing) {
-        const { inPlan, measured } = o.billing;
+        const { previous, current } = o.billing;
         lines.push(
-          measured == null
-            ? `Подписка: в тарифе ${inPlan} машин; замеров парка за месяц пока нет.`
-            : `Подписка: в тарифе ${inPlan} машин, по факту за месяц ${measured}` +
-              (measured > inPlan ? ` — на ${measured - inPlan} больше, счёт стоит подтянуть.` : "."),
+          previous
+            ? `Подписка: счёт за ${previous.month} — ${billText(previous)}; ${current.month} пока — ${billText(current)}.`
+            : `Подписка: ${current.month} пока — ${billText(current)}.`,
         );
       }
       if (o.fuelRisers.length) {
@@ -235,39 +261,52 @@ async function collectOrgWeek(
     .sort((a, b) => b.streak - a.streak)
     .slice(0, 5);
 
-  // Счёт против факта (142). Fail-soft: пока таблицы нет в облаке, запрос
-  // вернёт ошибку — отчёт из-за этого не должен падать.
+  // Счёт по факту (01.10). Fail-soft: отчёт из-за подписки не должен падать.
+  // «Сегодня» для счёта — день после конца недели: строка замера описывает
+  // вчерашний день (213), и воскресенье недели должно войти в месяц.
   let billing: OrgWeekSummary["billing"] = null;
   try {
-    const [{ data: sub }, { data: days }] = await Promise.all([
-      admin
-        .from("subscriptions")
-        .select("billable_vehicle_count")
-        .eq("organization_id", org.id)
-        .maybeSingle(),
-      readAll<VehicleDay>((from, to) =>
+    const from = `${prevMonth(month)}-01`;
+    const [{ data: sub }, { data: days }, { data: events }] = await Promise.all([
+      admin.from("subscriptions").select("*").eq("organization_id", org.id).maybeSingle(),
+      readAll<VehicleDay>((f, t) =>
         admin
           .from("organization_vehicle_days")
-          .select("day, live_count, recent_archived_count, counted")
+          .select("day, live_count, recent_archived_count, counted, billable")
           .eq("organization_id", org.id)
-          .gte("day", `${month}-01`)
-          // Верхняя граница — первое число СЛЕДУЮЩЕГО месяца: `${month}-31`
-          // Postgres не принимает вовсе («date/time field value out of range»),
-          // и в сентябре, апреле, июне, ноябре и феврале строка про подписку не
-          // появлялась бы никогда.
+          .gte("day", from)
           .lt("day", nextMonthStart(month))
           .order("day")
-          .range(from, to),
+          .range(f, t),
+      ),
+      readAll<VehicleDayEvent>((f, t) =>
+        admin
+          .from("organization_vehicle_day_events")
+          .select("day, action, reason, created_at")
+          .eq("organization_id", org.id)
+          .gte("day", from)
+          .order("created_at")
+          .range(f, t),
       ),
     ]);
     if (sub) {
-      // Мера месяца — одна на весь проект: `monthMeasure` из vehicle-days.ts,
-      // та же, что показывает кабинет. Два своих «максимума» разошлись бы.
-      const m = monthMeasure((days ?? []) as VehicleDay[], month, end);
-      billing = {
-        inPlan: sub.billable_vehicle_count as number,
-        measured: m.measuredDays > 0 ? m.counted : null,
-      };
+      const s = sub as Subscription;
+      const coupon = s.coupon_id
+        ? ((await admin.from("coupons").select("kind, value, applies_to").eq("id", s.coupon_id).maybeSingle()).data ?? null)
+        : null;
+      // Одна мера на весь проект: `billingOverview`, тот же, что в кабинете и у клиента.
+      const o = billingOverview({
+        sub: s,
+        days: (days ?? []) as VehicleDay[],
+        events: (events ?? []) as VehicleDayEvent[],
+        coupon,
+        today: nextDay(end),
+        now: new Date(`${end}T23:59:59Z`),
+        // Отчёт и так считает недели по поясу платформы (компании — Германия).
+        tz: DEFAULT_TIMEZONE,
+      });
+      // Прошлый месяц — по тому же правилу, что экраны: фирмы тогда не было — не пишем.
+      billing = { previous: showPrevious(o.previous) ? billLine(o.previous) : null, current: billLine(o.current) };
     }
   } catch (e) {
     console.error("[platform/weekly-report] billing skipped:", org.id, e);

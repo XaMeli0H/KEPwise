@@ -15,6 +15,7 @@
 // организации в режиме чтения. Ошибочные штрафы в счёт не идут — их отсекает та же
 // чистая функция (спек § 4.1).
 import Link from "next/link";
+import { ReplaceGetForm } from "@/components/ui/replace-get-form";
 import { FinesTabs } from "@/components/incidents/fines-tabs";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
 import { redirect } from "next/navigation";
@@ -207,8 +208,9 @@ export default async function FinesByDriverPage({
             : ""}
         </p>
         {period.preset === "custom" && (
-          // Обычная GET-форма: свой период не требует ни состояния, ни JS.
-          <form method="get" className="flex flex-wrap items-end gap-2 rounded-2xl bg-card p-3 shadow-sm">
+          // GET-форма, которая адрес заменяет (решение владельца 01.10): «назад» —
+          // на прежний экран, а не на прежний период. Без JS — обычная GET-форма.
+          <ReplaceGetForm className="flex flex-wrap items-end gap-2 rounded-2xl bg-card p-3 shadow-sm">
             <input type="hidden" name="period" value="custom" />
             <label className="flex flex-col gap-1 text-xs text-muted-foreground">
               {t(locale, "rptDateFrom")}
@@ -234,7 +236,7 @@ export default async function FinesByDriverPage({
             >
               {t(locale, "statsShow")}
             </button>
-          </form>
+          </ReplaceGetForm>
         )}
       </div>
 

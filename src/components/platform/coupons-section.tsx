@@ -27,7 +27,8 @@ export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale:
   const [code, setCode] = useState("");
   const [kind, setKind] = useState<DiscountKind>("percent");
   const [value, setValue] = useState("");
-  const [appliesTo, setAppliesTo] = useState<"monthly" | "annual" | "both">("both");
+  // Оплата только помесячная (01.10): «к какому циклу» выбирать больше не из чего.
+  const appliesTo = "both" as const;
   const [maxRed, setMaxRed] = useState("");
   const [validUntil, setValidUntil] = useState("");
 
@@ -57,13 +58,6 @@ export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale:
         </Field>
         <Field label={t("couponValueLabel")} hint={kind === "percent" ? "%" : "€"}>
           <input type="number" min={0} step={kind === "percent" ? 1 : 0.01} value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === "percent" ? "20" : "10"} className={inputCls} />
-        </Field>
-        <Field label={t("couponAppliesLabel")}>
-          <select value={appliesTo} onChange={(e) => setAppliesTo(e.target.value as "monthly" | "annual" | "both")} className={inputCls}>
-            <option value="both">{t("couponAppliesBoth")}</option>
-            <option value="monthly">{t("subCycleMonthly")}</option>
-            <option value="annual">{t("subCycleAnnual")}</option>
-          </select>
         </Field>
         <Field label={t("couponMaxRedemptions")} hint="∞">
           <input type="number" min={0} value={maxRed} onChange={(e) => setMaxRed(e.target.value)} placeholder="∞" className={inputCls} />
@@ -110,8 +104,8 @@ export function CouponsSection({ coupons, locale }: { coupons: Coupon[]; locale:
             <li key={c.id} className={`flex items-center justify-between gap-2 ${c.active ? "" : "opacity-50"}`}>
               <span className="truncate">
                 <span className="font-mono font-semibold">{c.code}</span> · {fmtValue(c)} ·{" "}
-                {c.applies_to === "both" ? t("couponAppliesBoth") : c.applies_to === "monthly" ? t("subCycleMonthly") : t("subCycleAnnual")}
-                {" · "}
+                {/* Старый купон «только ежегодно»: годового платежа нет с 01.10, погасить нельзя. */}
+                {c.applies_to === "annual" && <span className="text-warning">{t("couponAnnualOnly")} · </span>}
                 {c.redeemed_count}
                 {c.max_redemptions != null ? `/${c.max_redemptions}` : ""}
               </span>

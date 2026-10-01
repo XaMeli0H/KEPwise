@@ -6,8 +6,6 @@
 
 /** Сколько всего можно отдать роуту до того, как Vercel его убьёт (300 с минус запас). */
 export const TELEMATICS_SWEEP_BUDGET_MS = 240_000;
-/** Один HTTP-запрос к Reveal/Geotab: дольше ждать нельзя, иначе бюджет не спасёт. */
-export const TELEMATICS_FETCH_TIMEOUT_MS = 15_000;
 
 export interface Deadline {
   /** Время вышло — новую фирму или машину не начинаем. */

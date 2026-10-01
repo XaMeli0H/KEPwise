@@ -101,7 +101,10 @@ export default async function MaDocumentsPage({ searchParams }: { searchParams: 
 
       <nav className="flex flex-wrap gap-2" aria-label={t(locale, "maFilterAll")}>
         {chips.map(([value, label]) => (
+          // Чип заменяет адрес, а не копит историю (01.10): «назад» — на прежний экран.
           <Link
+            replace
+            scroll={false}
             key={value}
             href={value === "all" ? "/marktzugang/documents" : `/marktzugang/documents?f=${value}`}
             aria-current={filter === value ? "page" : undefined}

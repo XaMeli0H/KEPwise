@@ -109,3 +109,17 @@ describe("M4, M6, M7: реестр и карточка", () => {
     expect(helper.indexOf("opts.fullHere")).toBeLessThan(helper.indexOf("recomputeQuietly("));
   });
 });
+
+// 01.10: в режиме поддержки пункта «Перенести» не было — цели считались по членствам
+// провайдера (их нет), а база дала бы запись в депо только по сессии на нём самом.
+describe("перенос карты из режима поддержки", () => {
+  const page = readFileSync("src/app/(app)/cards/registry/[id]/page.tsx", "utf8");
+  it("цели у поддержки — локации компании, не членства", () => {
+    expect(page).toMatch(/session\.observerMode[\s\S]{0,200}session\.supportMode \? session\.depots/);
+  });
+  it("действие переносит сессию поддержки на цель до вызова базы", () => {
+    const move = section("export async function moveCardToLocation", "export async function voidCardHandover");
+    expect(move.indexOf("carrySupportSession(")).toBeGreaterThan(-1);
+    expect(move.indexOf("carrySupportSession(")).toBeLessThan(move.indexOf('rpc("move_fuel_card_to_location"'));
+  });
+});

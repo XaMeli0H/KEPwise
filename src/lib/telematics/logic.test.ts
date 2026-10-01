@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_FORWARD_JUMP_KM, canOdometerUpdates, computeOdometerUpdates, manualClaimRefusal, metersToKm } from "./logic";
+import { MAX_FORWARD_JUMP_KM, canOdometerUpdates, computeOdometerUpdates, fleetMatchSummary, manualClaimRefusal } from "./logic";
 
 describe("canOdometerUpdates", () => {
   const now = Date.parse("2026-09-29T09:00:00Z");
@@ -99,12 +99,6 @@ describe("computeOdometerUpdates", () => {
   });
 });
 
-describe("metersToKm", () => {
-  it("переводит метры в километры", () => {
-    expect(metersToKm(123_456_000)).toBe(123_456);
-  });
-});
-
 // Аудит 27.09: отказ RLS у кулдауна ручного синка выглядел как «слишком часто».
 describe("почему ручной синк не забрал слот", () => {
   const now = Date.parse("2026-09-27T10:00:00Z");
@@ -115,5 +109,40 @@ describe("почему ручной синк не забрал слот", () => 
   it("прошлый запуск давно или не было — это отказ, а не кулдаун", () => {
     expect(manualClaimRefusal("2026-09-27T09:00:00Z", now, cd)).toBe("forbidden");
     expect(manualClaimRefusal(null, now, cd)).toBe("forbidden");
+  });
+});
+
+// 01.10: сопоставление машин — по госномеру, без ручных селектов.
+describe("сводка сшивки парка с KEPgeo", () => {
+  const v = (id: string, plateKey: string, archived = false) => ({ id, label: id, plateKey, archived });
+  const p = (externalId: string, plate: string, vehicleId: string | null) => ({ externalId, plate, plateKey: plate.replace(/\W/g, "").toUpperCase(), vehicleId });
+
+  it("пустой парк и ни одной точки — ноль, без падений", () => {
+    expect(fleetMatchSummary([], [])).toEqual({ matched: 0, noTracker: [], unknownTrackers: [], duplicateTrackers: [] });
+  });
+
+  it("сшитые, без трекера и трекер с чужим номером — раздельно", () => {
+    const s = fleetMatchSummary(
+      [v("a", "BKEP1"), v("b", "BKEP2")],
+      [p("veh_1", "B-KEP 1", "a"), p("veh_9", "B-XX 9", null)],
+    );
+    expect(s.matched).toBe(1);
+    expect(s.noTracker.map((x) => x.id)).toEqual(["b"]);
+    expect(s.unknownTrackers).toEqual([{ externalId: "veh_9", plate: "B-XX 9" }]);
+  });
+
+  it("трекер архивной машины — не «номер не найден», архивная — не «без трекера»", () => {
+    const s = fleetMatchSummary([v("old", "BKEP7", true)], [p("veh_7", "B-KEP 7", null)]);
+    expect(s).toEqual({ matched: 0, noTracker: [], unknownTrackers: [], duplicateTrackers: [] });
+  });
+
+  it("второй трекер на номер из парка — не «номер не найден», а отдельно", () => {
+    const s = fleetMatchSummary(
+      [v("a", "BKEP1")],
+      [p("veh_1", "B-KEP 1", "a"), p("veh_2", "B-KEP 1", null)],
+    );
+    expect(s.matched).toBe(1);
+    expect(s.unknownTrackers).toEqual([]);
+    expect(s.duplicateTrackers).toEqual([{ externalId: "veh_2", plate: "B-KEP 1" }]);
   });
 });

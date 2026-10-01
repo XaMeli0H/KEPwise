@@ -46,7 +46,14 @@ export default async function FuelCardPage({
   // Куда переносить (198) — одной волной с карточкой: у одной локации это пустой список без запроса.
   const [data, moveTargets] = await Promise.all([
     getCard(session.organization.id, id, today, tz),
-    menu === "menu" ? getCardMoveTargets(session.userId, session.organization.id, session.depots) : Promise.resolve([]),
+    menu !== "menu"
+      ? Promise.resolve([])
+      // Поддержка платформы (01.10): членств в депо у провайдера нет, и список по ним был
+      // пуст — пункт «Перенести» пропадал. В поддержке цель — любая локация компании, а
+      // сессию на ней действие откроет само (`carrySupportSession`), как смена локации в шапке.
+      : session.observerMode
+        ? Promise.resolve(session.supportMode ? session.depots.filter((d) => d.id !== session.organization?.id) : [])
+        : getCardMoveTargets(session.userId, session.organization.id, session.depots),
   ]);
   if (!data) notFound();
   const { card, history, historyMore, hasPin, refuels, voidable, latestMove } = data;

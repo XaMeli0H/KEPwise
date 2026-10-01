@@ -7,7 +7,9 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { todayIn } from "@/lib/i18n/datetime";
-import { countedForDay, peakLiveVehicles, type VehicleInterval } from "@/lib/billing/vehicle-days";
+import { countedForDay, measuredDay, peakLiveVehicles, type VehicleInterval } from "@/lib/billing/vehicle-days";
+import { billingAccessLevel, zonedDayStart } from "@/lib/billing/access";
+import type { Subscription } from "@/types/database";
 
 export interface VehicleDaysResult {
   /** Сколько компаний записано. */
@@ -66,6 +68,14 @@ export async function sweepVehicleDays(now: Date = new Date()): Promise<VehicleD
   // строка пишется на головную организацию и суммирует всё дерево.
   // Публичное демо (212) — не клиент: замер парка ему не пишем (счёта нет).
   const heads = (orgs ?? []).filter((o) => !o.parent_id && !o.is_demo);
+  // Оплачиваемый день (213): в счёт идут только дни «Активна» с полным доступом.
+  // Пробный период и «только чтение» — нет (решение владельца 01.10). Уровень —
+  // правилом приложения (статус и даты), не одной колонкой `status`.
+  const { data: subs, error: subErr } = await admin
+    .from("subscriptions")
+    .select("organization_id, status, trial_ends_at, current_period_end, read_only_since");
+  if (subErr) throw new Error(subErr.message);
+  const subOf = new Map((subs ?? []).map((x) => [x.organization_id as string, x as unknown as Subscription]));
   const headOf = new Map((orgs ?? []).map((o) => [o.id as string, (o.parent_id as string | null) ?? (o.id as string)]));
   const byCompany = new Map<string, VehicleInterval[]>();
   for (const r of [...live, ...justArchived]) {
@@ -83,10 +93,16 @@ export async function sweepVehicleDays(now: Date = new Date()): Promise<VehicleD
     // В колонке 142 `recent_archived_count` теперь лежит «сверх живых в пике»:
     // check `counted = live_count + recent_archived_count` держится без миграции.
     const recent = peak - liveCount;
-    // День — календарная дата в поясе КОМПАНИИ: строка описывает тот день, в
-    // который замер и сделан, без окна «24 часа назад» (иначе первый день
-    // месяца наследовал бы парк прошлого).
-    const day = todayIn(head.timezone as string | null, now);
+    // День — ВЧЕРАШНЯЯ дата в поясе компании (213): прогон в 05:00 меряет окно
+    // «последние 24 часа», то есть почти целиком вчерашний день. С сегодняшней
+    // датой машины, сданные 30-го днём, попадали в счёт следующего месяца.
+    const today = todayIn(head.timezone as string | null, now);
+    const day = measuredDay(today);
+    const sub = subOf.get(id) ?? null;
+    // Статус — на КОНЕЦ описываемого дня, а не на момент прогона: иначе последний
+    // оплаченный день периода («до 30.09», прогон 01.10) всегда выпадал из счёта.
+    const endOfDay = new Date(zonedDayStart(today, head.timezone as string | null).getTime() - 1);
+    const billable = sub?.status === "active" && billingAccessLevel(sub, endOfDay) === "full";
     const { error } = await admin
       .from("organization_vehicle_days")
       .upsert(
@@ -96,6 +112,7 @@ export async function sweepVehicleDays(now: Date = new Date()): Promise<VehicleD
           live_count: liveCount,
           recent_archived_count: recent,
           counted: countedForDay(liveCount, recent),
+          billable,
           measured_at: now.toISOString(),
         },
         // Перезапись только в пределах того же дня: прогон мог оборваться на

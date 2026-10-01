@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
+import { carrySupportSession } from "@/lib/platform/support-session";
 import { assertOwned } from "./ownership";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import type { FuelCardFuelType, FuelCardStatus, SessionContext } from "@/types/database";
@@ -794,6 +795,18 @@ export async function moveCardToLocation(
   }
   const supabase = await createClient();
   await assertOwned(supabase, "fuel_cards", cardId, orgId, "notFound");
+  // Поддержка платформы (01.10): право записи в депо база даёт только по сессии на нём
+  // самом (`edit_org_ids` 197) — переносим сессию на цель с той же причиной и сроком,
+  // как при смене локации в шапке. Без живой сессии на текущей — отказ.
+  if (session.observerMode) {
+    // Карта на руках — база всё равно откажет; проверяем ДО переноса сессии, иначе
+    // в журнале клиента оставался «вход» поддержки в депо без всякого переноса (qa 01.10).
+    const { data: card } = await supabase.from("fuel_cards").select("current_holder_id").eq("id", cardId).maybeSingle();
+    if (card?.current_holder_id) return { ok: false, error: "errCardHeldMove" };
+    if (!(await carrySupportSession(supabase, session.userId, orgId, targetId))) {
+      return { ok: false, error: "errNoRightsHere" };
+    }
+  }
   const { data, error } = await supabase.rpc("move_fuel_card_to_location", {
     p_card: cardId, p_target: targetId, p_restore_label: restoreLabel === true,
   });

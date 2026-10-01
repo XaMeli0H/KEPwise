@@ -215,7 +215,7 @@ async function resolveShots(): Promise<Shot[]> {
     // Возврат, а не выдача: в демо-парке занятых машин больше, чем свободных,
     // и экран возврата гарантированно не пустой.
     { route: "/fleet/handover?mode=return", filename: "handover.png", pickFirstOption: true },
-    { route: "/settings/telematics", filename: "telematics.png", scrollToKey: "telemMappingTitle" },
+    { route: "/settings/telematics", filename: "telematics.png", scrollToKey: "telemMatchTitle" },
     ...(birthdayEmp ? [{ route: `/employees/${birthdayEmp.id}`, filename: "birthday.png" }] : []),
     // Полный отчёт о повреждениях (схема, виновник, оценка, 3 подписи) —
     // витрина для лендинга. Самостоятельный HTML, вне app-shell.

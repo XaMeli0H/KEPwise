@@ -10,8 +10,10 @@
 // или список у верха, отпускают — она остаётся там; стрелки на ручке меняют
 // высоту шагами, нажатие сворачивает/раскрывает. Высота помнится на сессию.
 //
-// Что открыто — в адресе (kepgeo-view.ts): вкладки меняют его pushState,
-// «назад» возвращает прежнюю вкладку, старые адреса разделов ведут сюда.
+// Что открыто — в адресе (kepgeo-view.ts): вкладки адрес ЗАМЕНЯЮТ (решение
+// владельца 01.10: «назад» — на прежний экран, а не на прежнюю вкладку);
+// переходы из строки машины (события, действия, история) кладут адрес в
+// историю, и «назад» возвращает к списку. Старые адреса разделов ведут сюда.
 //
 // Данные карты приходят с сервера готовыми (`MapData`), экран их только
 // фильтрует и показывает. Обновление (28.09): раз в 30 с лёгкий опрос
@@ -163,8 +165,9 @@ export function KepgeoScreen({
   });
 
   // ── Адрес: вкладки и история ───────────────────────────────────────────
-  // Вкладки кладут новый адрес в историю браузера — «назад» возвращает
-  // прежнюю; фильтр событий адрес заменяет (его «назад» не листает).
+  // Вкладки и фильтр событий адрес заменяют (01.10): «назад» не листает
+  // вкладки, а уводит с экрана. Переход из строки машины на другую вкладку
+  // (onPick, openEvents/openActions, openHistory) кладёт адрес в историю.
   const cameFromList = useRef(false);
   const navigate = useCallback((next: Partial<KepgeoView>, mode: "push" | "replace" = "push") => {
     const href = kepgeoHref(next);
@@ -185,7 +188,7 @@ export function KepgeoScreen({
     // Нажали «Машины» из истории — к списку; ту же вкладку — ничего.
     if (tab === currentTab && !view.history) return;
     cameFromList.current = false;
-    navigate(tab === "events" ? { tab, ...nextEvents } : { tab });
+    navigate(tab === "events" ? { tab, ...nextEvents } : { tab }, "replace");
     // Свёрнутую шторку при смене вкладки приоткрываем: иначе вкладку не видно.
     if (sheetState.current.collapsed) animateToFraction(0.5);
   };
@@ -337,9 +340,11 @@ export function KepgeoScreen({
     [pointById, revealMap],
   );
 
+  // Лента и действия машины открываются из её строки в списке поверх него
+  // (pushState) — их «← Машины» вернётся браузерным «назад» (backToList).
   const openEvents = useCallback(
     (externalId: string) => {
-      cameFromList.current = false;
+      cameFromList.current = true;
       navigate({ tab: "events", vehicle: externalId });
     },
     [navigate],
@@ -347,7 +352,7 @@ export function KepgeoScreen({
   // «Действия» машины — журнал её команд (30.09: вкладки «Журнал» в ленте больше нет).
   const openActions = useCallback(
     (externalId: string) => {
-      cameFromList.current = false;
+      cameFromList.current = true;
       navigate({ tab: "journal", vehicle: externalId });
     },
     [navigate],
@@ -366,6 +371,20 @@ export function KepgeoScreen({
       cameFromList.current = false;
       window.history.back();
     } else navigate({ tab: "map" }, "replace");
+  };
+  // «← Машины» из ленты событий и действий машины (01.10): пришли из списка —
+  // «назад» браузера, иначе в истории остались бы два списка подряд и первое
+  // «назад» никуда не вело; по прямой ссылке — вкладка списка заменой адреса.
+  const backToList = (vehicle: string | null) => {
+    if (cameFromList.current) {
+      cameFromList.current = false;
+      window.history.back();
+      // Машину раскрываем всё равно: её строка — то, откуда пришли.
+      if (vehicle) setPicked(vehicle);
+      return;
+    }
+    onSelectTab("map");
+    if (vehicle) setPicked(vehicle);
   };
 
   // ── События: фильтр — в адресе ─────────────────────────────────────────
@@ -751,11 +770,7 @@ export function KepgeoScreen({
               {/* Вкладки «События» в ленте нет (30.09) — лента открыта из меню машины, назад к списку. */}
               <button
                 type="button"
-                onClick={() => {
-                  const back = eventVehicle;
-                  onSelectTab("map");
-                  if (back) setPicked(back);
-                }}
+                onClick={() => backToList(eventVehicle)}
                 className="mb-2 inline-flex items-center gap-1 px-1 text-sm font-medium text-accent"
               >
                 ← {t("kgTabVehicles")}
@@ -800,11 +815,7 @@ export function KepgeoScreen({
               {/* «Действия» машины из её меню ⋯ — назад к списку, к той же машине. */}
               <button
                 type="button"
-                onClick={() => {
-                  const back = view.tab === "journal" ? view.vehicle : null;
-                  onSelectTab("map");
-                  if (back) setPicked(back);
-                }}
+                onClick={() => backToList(view.tab === "journal" ? view.vehicle : null)}
                 className="mb-2 inline-flex items-center gap-1 px-1 text-sm font-medium text-accent"
               >
                 ← {t("kgTabVehicles")}

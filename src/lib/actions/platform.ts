@@ -34,7 +34,7 @@ import { setSubscriptionState, type SubscriptionPatch } from "@/lib/billing/muta
 import { extendedPeriodEnd, trialEndsAtFrom } from "@/lib/billing/access";
 import { hasKepgeoKey } from "@/lib/telematics/kepgeo-key";
 import { clearCompanyPositions } from "@/lib/telematics/positions-sync";
-import type { BriefingTemplate, BillingCycle, DiscountKind, SubscriptionStatus } from "@/types/database";
+import type { BriefingTemplate, DiscountKind, SubscriptionStatus } from "@/types/database";
 
 // Гарды `requirePlatformRole` / `requirePlatform` живут в `@/lib/auth/platform-guard`:
 // их делят два файла действий (этот и `platform-kepgeo.ts`), а экспорт из файла
@@ -287,8 +287,6 @@ export async function clearActiveOrg() {
 
 export async function createOrganization(input: {
   name: string;
-  /** Машин в тарифе — стартовое число для счёта, НЕ потолок: лимита по машинам нет. */
-  billableVehicles: number;
   ownerEmail: string;
   carrier?: string;
 }): Promise<{ ok: boolean; error?: string; email?: string }> {
@@ -402,7 +400,6 @@ export async function createOrganization(input: {
       {
         status: "trialing",
         trial_ends_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-        billable_vehicle_count: Math.max(1, Math.round(input.billableVehicles)),
       },
       { source: "system", eventType: "trial_started" },
     );
@@ -1191,27 +1188,6 @@ export async function extendAccess(
   }
 }
 
-export async function setOrgBillingCycle(orgId: string, cycle: BillingCycle) {
-  const session = await requirePlatform();
-  await setSubscriptionState(orgId, { billing_cycle: cycle }, {
-    source: "platform",
-    actorUserId: session.userId,
-  });
-  await logPlatformAction(session.userId, orgId, "set_subscription");
-  revalidatePath("/platform");
-}
-
-export async function setOrgBillableVehicles(orgId: string, count: number) {
-  const session = await requirePlatform();
-  await setSubscriptionState(orgId, { billable_vehicle_count: Math.max(0, Math.round(count)) }, {
-    source: "platform",
-    actorUserId: session.userId,
-    eventType: "vehicle_count_changed",
-  });
-  await logPlatformAction(session.userId, orgId, "set_subscription");
-  revalidatePath("/platform");
-}
-
 export async function setOrgTrialDates(orgId: string, trialEndsAt: string | null) {
   const session = await requirePlatform();
   await setSubscriptionState(orgId, {
@@ -1285,10 +1261,13 @@ export async function applyCouponToOrg(
   const normalized = code.trim().toUpperCase();
   const { data: coupon } = await admin
     .from("coupons")
-    .select("id")
+    .select("id, applies_to")
     .eq("code", normalized)
     .maybeSingle();
   if (!coupon) return { ok: false, error: "couponInvalid" };
+  // Оплата только помесячная (01.10): купон «только ежегодно» не к чему применить —
+  // погашенный, он молча ничего бы не дал.
+  if (coupon.applies_to === "annual") return { ok: false, error: "couponInvalid" };
   // Атомарное погашение (защита max_redemptions / повторного погашения орг).
   const { data: redeemed, error: rpcErr } = await admin.rpc("redeem_coupon", {
     p_coupon_id: coupon.id,
@@ -1308,9 +1287,48 @@ export async function applyCouponToOrg(
   return { ok: true };
 }
 
+/**
+ * Исключить день замера из счёта (213, решение владельца 01.10): ошибочный импорт
+ * или дубль, уже попавший в ночной замер. Строку замера править нельзя (142) —
+ * пишем событие с причиной; последнее событие дня решает, «Вернуть» — тоже событие.
+ * Только платформа: основание счёта клиент сам не меняет.
+ */
+export async function setVehicleDayExcluded(
+  orgId: string,
+  day: string,
+  exclude: boolean,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: "error" };
+  const why = reason.trim();
+  if (exclude && !why) return { ok: false, error: "billingDayReasonRequired" };
+  const admin = createAdminClient();
+  // День должен быть замером этой компании: иначе событие повисло бы в воздухе.
+  const { data: row } = await admin
+    .from("organization_vehicle_days")
+    .select("day")
+    .eq("organization_id", orgId)
+    .eq("day", day)
+    .maybeSingle();
+  if (!row) return { ok: false, error: "notFound" };
+  const { error } = await admin.from("organization_vehicle_day_events").insert({
+    organization_id: orgId,
+    day,
+    action: exclude ? "exclude" : "include",
+    reason: exclude ? why.slice(0, 300) : "",
+    actor_id: session.userId,
+  });
+  if (error) return { ok: false, error: error.message };
+  await logPlatformAction(session.userId, orgId, "set_subscription");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
 // Единое сохранение всех полей-настроек карточки компании одной кнопкой:
-// поля организации (перевозчик, лимиты ИИ/токенов) + блок подписки. Лимита по
-// машинам в кабинете нет: парк растёт — растёт счёт, потолка не ставим.
+// поля организации (перевозчик, лимиты ИИ/токенов) + блок подписки. Числа машин и
+// цикла здесь нет (01.10): счёт месяца — по факту автопарка, оплата только помесячно;
+// годовые договоры доживают свой срок, их `billing_cycle` форма не перезаписывает.
 // Подписку трогаем ТОЛЬКО если передана (UI шлёт её лишь при реальном изменении —
 // иначе grandfathered-орг случайно не создаст строку подписки).
 export async function saveOrgSettings(
@@ -1321,8 +1339,6 @@ export async function saveOrgSettings(
     aiTokenLimit: number;
     subscription?: {
       status: SubscriptionStatus;
-      billingCycle: BillingCycle;
-      billableVehicles: number;
       /** Цена этой фирмы в центах; null — общий прайс из pricing.ts. */
       basePriceCents: number | null;
       perVehiclePriceCents: number | null;
@@ -1354,8 +1370,6 @@ export async function saveOrgSettings(
     const s = input.subscription;
     const patch: SubscriptionPatch = {
       status: s.status,
-      billing_cycle: s.billingCycle,
-      billable_vehicle_count: Math.max(0, Math.round(s.billableVehicles)),
       base_price_cents: s.basePriceCents != null ? Math.max(0, Math.round(s.basePriceCents)) : null,
       per_vehicle_price_cents:
         s.perVehiclePriceCents != null ? Math.max(0, Math.round(s.perVehiclePriceCents)) : null,
@@ -1440,7 +1454,8 @@ export async function addSubscriptionCharge(
   return { ok: true };
 }
 
-// Удаление ошибочной записи списания (service role).
+// Удаление ошибочной записи списания (service role). След — в истории подписки
+// (qa 01.10): клиент мог уже видеть строку у себя, и «куда делась» должно быть видно.
 export async function deleteSubscriptionCharge(
   chargeId: string,
 ): Promise<{ ok: boolean; error?: string }> {
@@ -1448,12 +1463,74 @@ export async function deleteSubscriptionCharge(
   const admin = createAdminClient();
   const { data: row } = await admin
     .from("subscription_charges")
-    .select("organization_id")
+    .select("organization_id, subscription_id, amount_cents, status, note, charged_at")
     .eq("id", chargeId)
     .maybeSingle();
-  const { error } = await admin.from("subscription_charges").delete().eq("id", chargeId);
+  if (!row) return { ok: false, error: "notFound" };
+  const { data: gone, error } = await admin.from("subscription_charges").delete().eq("id", chargeId).select("id");
   if (error) return { ok: false, error: error.message };
-  if (row?.organization_id) await logPlatformAction(session.userId, row.organization_id, "add_charge");
+  if (!gone?.length) return { ok: false, error: "notFound" };
+  await admin.from("subscription_events").insert({
+    organization_id: row.organization_id,
+    subscription_id: row.subscription_id ?? null,
+    event_type: "charge_deleted",
+    source: "platform",
+    actor_user_id: session.userId,
+    metadata: { amount_cents: row.amount_cents, status: row.status, note: row.note, charged_at: row.charged_at },
+  });
+  await logPlatformAction(session.userId, row.organization_id as string, "add_charge");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+/**
+ * Статус записанного списания (qa 01.10): счёт за месяц пишется «ожидает», и до
+ * этого его можно было перевести в «оплачено» только удалением и повторным
+ * вводом — с риском потерять пометку месяца и выставить месяц дважды.
+ */
+export async function setSubscriptionChargeStatus(
+  chargeId: string,
+  status: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  if (!["paid", "pending", "refunded", "failed"].includes(status)) return { ok: false, error: "error" };
+  const admin = createAdminClient();
+  const { data: row } = await admin
+    .from("subscription_charges")
+    .select("organization_id, subscription_id, status")
+    .eq("id", chargeId)
+    .maybeSingle();
+  if (!row) return { ok: false, error: "notFound" };
+  if (row.status === status) return { ok: true };
+  const { data: saved, error } = await admin
+    .from("subscription_charges")
+    .update({ status })
+    .eq("id", chargeId)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!saved?.length) return { ok: false, error: "notFound" };
+  await admin.from("subscription_events").insert({
+    organization_id: row.organization_id,
+    subscription_id: row.subscription_id ?? null,
+    event_type: "charge_status_changed",
+    source: "platform",
+    actor_user_id: session.userId,
+    metadata: { charge_id: chargeId, from: row.status, to: status },
+  });
+  await logPlatformAction(session.userId, row.organization_id as string, "add_charge");
+  revalidatePath("/platform");
+  return { ok: true };
+}
+
+/** Снять промокод с подписки (qa 01.10): ошибочно применённый купон иначе входил в каждый счёт. */
+export async function removeCouponFromOrg(orgId: string): Promise<{ ok: boolean; error?: string }> {
+  const session = await requirePlatform();
+  await setSubscriptionState(orgId, { coupon_id: null }, {
+    source: "platform",
+    actorUserId: session.userId,
+    eventType: "coupon_removed",
+  });
+  await logPlatformAction(session.userId, orgId, "set_discount");
   revalidatePath("/platform");
   return { ok: true };
 }

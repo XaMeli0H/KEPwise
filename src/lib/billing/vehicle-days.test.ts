@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { countedForDay, monthMeasure, monthOf, daysInMonth, peakLiveVehicles } from "@/lib/billing/vehicle-days";
+import { billMeasure, countedForDay, excludedDays, measuredDay, monthOf, daysInMonth, peakLiveVehicles, prevMonth } from "@/lib/billing/vehicle-days";
 import type { VehicleDay, VehicleInterval } from "@/lib/billing/vehicle-days";
 
 const day = (d: string, counted: number): VehicleDay => ({
@@ -19,7 +19,7 @@ describe("countedForDay", () => {
   });
 });
 
-describe("monthMeasure", () => {
+describe("billMeasure", () => {
   it("берёт максимум по дням: спрятать машины на три дня перед счётом бесполезно", () => {
     const days = [
       day("2026-09-01", 60),
@@ -28,42 +28,112 @@ describe("monthMeasure", () => {
       day("2026-09-28", 30),
       day("2026-09-29", 30),
     ];
-    const m = monthMeasure(days, "2026-09", "2026-09-30");
+    const m = billMeasure(days, "2026-09", "2026-10-01");
     expect(m.counted).toBe(60);
     expect(m.peakDay).toBe("2026-09-01");
   });
 
-  it("считает измеренные дни отдельно от прошедших — пропуск прогона видно", () => {
-    const m = monthMeasure([day("2026-09-01", 10), day("2026-09-05", 12)], "2026-09", "2026-09-10");
+  it("строка описывает вчерашний день: сегодняшняя дата в месяц ещё не вошла", () => {
+    const m = billMeasure([day("2026-09-01", 10), day("2026-09-05", 12), day("2026-09-10", 99)], "2026-09", "2026-09-10");
     expect(m.measuredDays).toBe(2);
-    expect(m.elapsedDays).toBe(10);
+    // За вчера (09.09) строки ещё нет — ночной замер впереди, не пропуск.
+    expect(m.elapsedDays).toBe(8);
     expect(m.counted).toBe(12);
   });
 
+  it("ночью до замера «измерено 14 из 14», а не «14 из 15»", () => {
+    const days = Array.from({ length: 14 }, (_, i) => day(`2026-09-${String(i + 1).padStart(2, "0")}`, 10));
+    const m = billMeasure(days, "2026-09", "2026-09-16");
+    expect([m.measuredDays, m.elapsedDays]).toEqual([14, 14]);
+    const after = billMeasure([...days, day("2026-09-15", 10)], "2026-09", "2026-09-16");
+    expect([after.measuredDays, after.elapsedDays]).toEqual([15, 15]);
+  });
+
+  it("фирма с 25-го: дни до её появления — не пропуск", () => {
+    const days = [day("2026-10-25", 3), day("2026-10-26", 3), day("2026-10-27", 3)];
+    const m = billMeasure(days, "2026-10", "2026-10-28", { since: "2026-10-25" });
+    expect([m.measuredDays, m.elapsedDays]).toEqual([3, 3]);
+  });
+
+  it("дата появления фирмы позже месяца не обнуляет «прошло дней»", () => {
+    const days = [day("2026-09-10", 30), day("2026-09-11", 30)];
+    const m = billMeasure(days, "2026-09", "2026-10-02", { since: "2026-10-01" });
+    expect([m.measuredDays, m.elapsedDays]).toEqual([2, 30]);
+  });
+
+  it("месяц окончания годового договора: в счёт только дни после оплаченных", () => {
+    const days = [day("2026-09-03", 80), day("2026-09-07", 80), day("2026-09-08", 45), day("2026-09-20", 46)];
+    const m = billMeasure(days, "2026-09", "2026-10-01", { paidThrough: "2026-09-07" });
+    expect(m).toMatchObject({ counted: 46, billableDays: 2, peakDay: "2026-09-20" });
+  });
+
+  it("1-го числа текущий месяц ещё не измерен", () => {
+    const m = billMeasure([day("2026-09-30", 40)], "2026-10", "2026-10-01");
+    expect(m).toMatchObject({ counted: 0, measuredDays: 0, elapsedDays: 0, billableDays: 0, peakDay: null });
+  });
+
   it("ничего не измерено — ноль и пустой день, а не выдуманное число", () => {
-    const m = monthMeasure([], "2026-09", "2026-09-10");
+    const m = billMeasure([], "2026-09", "2026-09-10");
     expect(m.counted).toBe(0);
     expect(m.measuredDays).toBe(0);
     expect(m.peakDay).toBeNull();
   });
 
-  it("не берёт дни чужого месяца и дни будущего", () => {
-    const days = [day("2026-08-31", 99), day("2026-09-02", 12), day("2026-09-20", 80)];
-    const m = monthMeasure(days, "2026-09", "2026-09-10");
+  it("не берёт дни чужого месяца", () => {
+    const days = [day("2026-08-31", 99), day("2026-09-02", 12)];
+    const m = billMeasure(days, "2026-09", "2026-09-10");
     expect(m.counted).toBe(12);
     expect(m.measuredDays).toBe(1);
   });
 
   it("для прошедшего месяца прошедшими считаются все его дни", () => {
-    const m = monthMeasure([day("2026-08-05", 7)], "2026-08", "2026-09-10");
+    const m = billMeasure([day("2026-08-05", 7)], "2026-08", "2026-09-10");
     expect(m.elapsedDays).toBe(31);
   });
 
   it("день с нулём тоже измерен: у компании может не быть машин", () => {
-    const m = monthMeasure([day("2026-09-01", 0)], "2026-09", "2026-09-02");
+    const m = billMeasure([day("2026-09-01", 0)], "2026-09", "2026-09-02");
     expect(m.counted).toBe(0);
-    expect(m.measuredDays).toBe(1);
+    expect(m.billableDays).toBe(1);
     expect(m.peakDay).toBe("2026-09-01");
+  });
+
+  it("дни пробного периода и «только чтения» в счёт не идут", () => {
+    const days = [{ ...day("2026-09-01", 80), billable: false }, day("2026-09-20", 45)];
+    const m = billMeasure(days, "2026-09", "2026-10-01");
+    expect(m).toMatchObject({ counted: 45, measuredDays: 2, billableDays: 1, peakDay: "2026-09-20" });
+  });
+
+  it("исключённый платформой день (ошибочный импорт) пик не задаёт", () => {
+    const days = [day("2026-09-10", 120), day("2026-09-11", 60)];
+    const m = billMeasure(days, "2026-09", "2026-10-01", new Map([["2026-09-10", "дубль импорта"]]));
+    expect(m).toMatchObject({ counted: 60, billableDays: 1, excludedDays: 1 });
+  });
+});
+
+describe("measuredDay / prevMonth", () => {
+  it("замер подписывается вчерашней датой, и через границу месяца и года", () => {
+    expect(measuredDay("2026-10-01")).toBe("2026-09-30");
+    expect(measuredDay("2027-01-01")).toBe("2026-12-31");
+    expect(measuredDay("2028-03-01")).toBe("2028-02-29");
+  });
+  it("прошлый месяц", () => {
+    expect(prevMonth("2026-10")).toBe("2026-09");
+    expect(prevMonth("2027-01")).toBe("2026-12");
+  });
+});
+
+describe("excludedDays", () => {
+  const ev = (d: string, action: "exclude" | "include", at: string) => ({ day: d, action, reason: action === "exclude" ? "дубль" : "", created_at: at });
+  it("последнее событие дня решает", () => {
+    const m = excludedDays([
+      ev("2026-09-10", "exclude", "2026-09-12T10:00:00Z"),
+      ev("2026-09-10", "include", "2026-09-12T11:00:00Z"),
+      ev("2026-09-11", "include", "2026-09-12T09:00:00Z"),
+      ev("2026-09-11", "exclude", "2026-09-12T12:00:00Z"),
+    ]);
+    expect([...m.keys()]).toEqual(["2026-09-11"]);
+    expect(m.get("2026-09-11")).toBe("дубль");
   });
 });
 

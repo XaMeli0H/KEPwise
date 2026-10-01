@@ -36,11 +36,6 @@ export function computeOdometerUpdates(
   return updates;
 }
 
-/** Метры → километры, если провайдер отдаёт метры (Geotab). */
-export function metersToKm(value: number): number {
-  return value / 1000;
-}
-
 /**
  * Почему ручной синк не забрал слот (0 строк у условного UPDATE, аудит 27.09).
  * Отметка прошлого запуска свежее кулдауна — честный «слишком часто»; старая
@@ -115,4 +110,44 @@ export function canOdometerUpdates(
     out.push({ vehicleId: r.vehicleId, odometer: km });
   }
   return out;
+}
+
+/**
+ * Сводка сшивки для настроек (01.10): ручного сопоставления больше нет —
+ * машина находит трекер по госномеру, как на карте. Источник — строки
+ * `vehicle_positions`, которые крон уже сшил (`assignVehicles`), поэтому
+ * экран не может разойтись с картой и ночным пробегом.
+ *
+ *  - `matched` — машины парка, у которых есть точка;
+ *  - `noTracker` — машины без точки: трекера нет или номер в KEPgeo иной;
+ *  - `unknownTrackers` — трекеры, чей номер не нашёлся в парке. Номер
+ *    архивной машины сюда не попадает: «проверь номер» было бы ложным следом;
+ *  - `duplicateTrackers` — второй трекер на номер, который в парке есть:
+ *    машине достаётся самый свежий, остальные молча не считаются.
+ */
+export interface FleetMatchSummary {
+  matched: number;
+  noTracker: { id: string; label: string }[];
+  unknownTrackers: { externalId: string; plate: string }[];
+  duplicateTrackers: { externalId: string; plate: string }[];
+}
+
+export function fleetMatchSummary(
+  vehicles: { id: string; label: string; plateKey: string; archived: boolean }[],
+  positions: { externalId: string; plate: string; plateKey: string; vehicleId: string | null }[],
+): FleetMatchSummary {
+  const withPoint = new Set(positions.map((p) => p.vehicleId).filter(Boolean));
+  const archivedPlates = new Set(vehicles.filter((v) => v.archived && v.plateKey).map((v) => v.plateKey));
+  const active = vehicles.filter((v) => !v.archived);
+  const fleetPlates = new Set(active.map((v) => v.plateKey).filter(Boolean));
+  const loose = positions
+    .filter((p) => !p.vehicleId && !archivedPlates.has(p.plateKey))
+    .sort((a, b) => a.plate.localeCompare(b.plate));
+  const pick = (list: typeof loose) => list.map(({ externalId, plate }) => ({ externalId, plate }));
+  return {
+    matched: active.filter((v) => withPoint.has(v.id)).length,
+    noTracker: active.filter((v) => !withPoint.has(v.id)).map(({ id, label }) => ({ id, label })),
+    unknownTrackers: pick(loose.filter((p) => !fleetPlates.has(p.plateKey))),
+    duplicateTrackers: pick(loose.filter((p) => fleetPlates.has(p.plateKey))),
+  };
 }

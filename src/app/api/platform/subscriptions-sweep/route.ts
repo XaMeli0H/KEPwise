@@ -45,7 +45,11 @@ export async function GET(req: Request) {
   }
   const startedAt = Date.now();
 
-  // Биллинг — первым: ради него крон и существует.
+  // Замер парка компаний (142/213) — до перевода подписок: строка описывает
+  // вчерашний день, и подписка, которую проход ниже переведёт в «только чтение»,
+  // вчера ещё была активной — день идёт в счёт.
+  const vehicleDays = await guarded("vehicle days", () => sweepVehicleDays());
+  // Биллинг — первым после замера: ради него крон и существует.
   const subscriptions = await guarded("subscriptions", () => sweepSubscriptions());
   // Назначенные увольнения: у кого последний рабочий день позади — в архив, и только
   // тогда освобождаются машина, тур и карта (161). Кадровый прицеп сообщает о сбое
@@ -59,8 +63,6 @@ export async function GET(req: Request) {
   const fuelStatements = await guarded("fuel statement retention", () => sweepFuelStatementFiles());
   // Статистика активности: события 90 дней, присутствие 30 (спек 13.09).
   const activity = await guarded("activity retention", () => sweepActivity());
-  // Замер парка компаний (142): основание для счёта.
-  const vehicleDays = await guarded("vehicle days", () => sweepVehicleDays());
   // Выгрузки досье старше суток (150): при выгрузке убирается только своя организация,
   // а у той, что перестала выгружать, файлы лежали бы бессрочно. Наилучшее усилие.
   const reportExports = await guarded("report exports", () => sweepReportExports(createAdminClient()));

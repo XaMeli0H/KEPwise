@@ -12,7 +12,7 @@ import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
+import { comparePlates } from "@/lib/fleet/sort";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import {
   resolveVehicleStage,
@@ -133,9 +133,10 @@ export default async function FleetPage({
       ),
     );
 
-  // Номера числовые (миграция 063) — сортируем численно, не по алфавиту.
+  // По цифрам госномера (решение владельца 01.10): машину ищут по номеру на
+  // табличке, а не по внутреннему номеру программы.
   const allVehicles = ((vehicles as Vehicle[] | null) ?? []).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
+    comparePlates(a.plate_number, b.plate_number),
   );
   const filtered = allVehicles.filter(
     (v) =>

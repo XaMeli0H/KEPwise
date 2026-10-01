@@ -1463,6 +1463,8 @@ export interface Subscription {
   canceled_at: string | null;
   intro_price_cents: number | null;
   intro_ends_at: string | null;
+  /** Годовой договор до 01.10.2026: оплачено до этого момента, месячного счёта нет (213). */
+  annual_paid_until: string | null;
   manual_discount_kind: DiscountKind | null;
   manual_discount_value: number | null;
   manual_discount_note: string | null;
@@ -1485,6 +1487,19 @@ export interface OrganizationVehicleDay {
   recent_archived_count: number;
   counted: number;
   measured_at: string;
+  /** Подписка «Активна» на момент замера (213): только такие дни идут в счёт. */
+  billable: boolean;
+}
+
+// Исключение дня замера из счёта платформой (213), append-only: последнее событие дня решает.
+export interface OrganizationVehicleDayEvent {
+  id: string;
+  organization_id: string;
+  day: string;
+  action: "exclude" | "include";
+  reason: string;
+  actor_id: string;
+  created_at: string;
 }
 
 // Регламент обслуживания по модели (143). Интервал по километрам обязателен,

@@ -22,7 +22,7 @@ import { reportActionError } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { usagePercent, usageStatus } from "@/lib/ai/usage";
 import { tokenCostEur, totalTokenCostEur } from "@/lib/ai/cost";
-import { computePrice } from "@/lib/billing/pricing";
+import { billingOverview, referenceView } from "@/lib/billing/month-bill";
 import { trialEndsAtFrom, validUntilForSave, validUntilFromIso } from "@/lib/billing/access";
 import { Category } from "@/components/platform/category";
 import { supportEntryState } from "@/lib/platform/support-request";
@@ -33,12 +33,13 @@ import {
   SubscriptionRow,
   initialSubForm,
   centsFromInput,
-  priceOverride,
-  type FactMeasure,
+  formBillSub,
+  type BillingData,
   type SubForm,
 } from "@/components/platform/subscription-row";
 import type { MaCompanyProfile, Subscription, SubscriptionCharge, SubscriptionStatus } from "@/types/database";
 import { intlLocale } from "@/lib/i18n/datetime";
+import { localToday } from "@/lib/i18n/local-date";
 
 function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -76,7 +77,7 @@ export function OrgRow({
   isActive,
   isOwnOrg,
   subscription,
-  fact = null,
+  billing = null,
   maProfile,
   charges,
   locale,
@@ -115,8 +116,8 @@ export function OrgRow({
   isOwnOrg: boolean;
   /** Подписка орг (миграция 072); null — строки нет (grandfathered). */
   subscription: Subscription | null;
-  /** Замер парка компании за месяц (142); null — у локации своего счёта нет. */
-  fact?: FactMeasure | null;
+  /** Замеры парка за прошлый и текущий месяц (142/213); null — у локации своего счёта нет. */
+  billing?: BillingData | null;
   /** Профиль компании Marktzugang (контакты/адрес, § 6 PostG); null — не заполнена. */
   maProfile: MaCompanyProfile | null;
   /** История списаний орг (миграция 073). */
@@ -197,16 +198,16 @@ export function OrgRow({
   const usedCostEur = tokenCostEur(aiTokens.input, aiTokens.output);
 
   // Цена/статус подписки для компактной сводки (те же данные, что в блоке подписки).
-  const subPrice = computePrice({
-    vehicleCount: Number(subForm.vehicles) || 0,
-    cycle: subForm.cycle,
-    override: priceOverride(subForm),
-    manualDiscount:
-      subForm.discKind && subForm.discValue
-        ? { kind: subForm.discKind, value: Number(subForm.discValue) || 0 }
-        : undefined,
-    intro: subscription?.intro_price_cents ? { priceCents: subscription.intro_price_cents } : undefined,
-  });
+  const subBill = referenceView(billingOverview({
+    sub: formBillSub(subscription, subForm),
+    days: billing?.days ?? [],
+    events: billing?.events ?? [],
+    coupon: billing?.coupon ?? null,
+    today: billing?.today ?? localToday(),
+    now: new Date(),
+    tz: billing?.tz ?? org.timezone,
+    since: billing?.since ?? null,
+  })).bill;
   const subEuro = (cents: number) =>
     (cents / 100).toLocaleString(locale, { style: "currency", currency: subscription?.currency ?? "EUR" });
   const fmtDate = (yyyyMmDd: string) =>
@@ -251,8 +252,6 @@ export function OrgRow({
         subscription: subDirty && !depotOf
           ? {
               status: subForm.status,
-              billingCycle: subForm.cycle,
-              billableVehicles: Number(subForm.vehicles) || 0,
               basePriceCents: centsFromInput(subForm.base),
               perVehiclePriceCents: centsFromInput(subForm.perVehicle),
               // Дата — день включительно; нетронутое поле сохраняет момент как есть.
@@ -314,7 +313,7 @@ export function OrgRow({
               </span>
               <span className="tabular-nums text-muted-foreground">
                 {badgeEndDate && `${t("subValidUntil").replace("{date}", fmtDate(badgeEndDate))} · `}
-                {subEuro(subPrice.netCents)}
+                {subBill.price ? `≈ ${subEuro(subBill.price.netCents)}` : "—"}
               </span>
             </div>
           )}
@@ -372,7 +371,7 @@ export function OrgRow({
             charges={charges}
             locale={locale}
             form={subForm}
-            fact={fact}
+            billing={billing}
             onChange={updateSub}
           />
         )}

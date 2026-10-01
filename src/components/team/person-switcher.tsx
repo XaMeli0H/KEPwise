@@ -31,7 +31,8 @@ export function PersonSwitcher({
       <select
         aria-label={label}
         value={current}
-        onChange={(e) => router.push(`/settings/team/rights?user=${e.target.value}`)}
+        // Заменяем адрес, а не копим историю (01.10): «назад» — на прежний экран.
+        onChange={(e) => router.replace(`/settings/team/rights?user=${e.target.value}`, { scroll: false })}
         className="absolute inset-0 cursor-pointer opacity-0"
       >
         {people.map((p) => (

@@ -6,12 +6,15 @@ import { readAll } from "@/lib/supabase/paged";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onboarding-config";
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
+import { orderRoster } from "@/lib/personnel/roster-order";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
@@ -59,6 +62,7 @@ export default async function EmployeesPage({
     { data: vehicles },
     onboardingItems,
     onboardingGroupRoles,
+    { data: tours },
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
     readAll((from, to) =>
@@ -85,10 +89,20 @@ export default async function EmployeesPage({
         .order("id")
         .range(from, to),
     ),
-    supabase.from("vehicles").select("fleet_number, assigned_employee_id").eq("organization_id", orgId),
+    // Госномер в подписи — сервисным ключом после гарда страницы, только пары
+    // «номер — сотрудник» (qa 01.10): политика машин не пускает право «Сотрудники»,
+    // и кадровик видел водителя с машиной как водителя без неё.
+    createAdminClient().from("vehicles").select("plate_number, assigned_employee_id").eq("organization_id", orgId).eq("is_archived", false).not("assigned_employee_id", "is", null),
     // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не ступенями»).
     getOnboardingItems(orgId),
     getOnboardingGroupRoles(orgId),
+    // Туры в подписи карточки (01.10): у человека их может быть несколько.
+    supabase
+      .from("tours")
+      .select("tour_number, assigned_employee_id")
+      .eq("organization_id", orgId)
+      .eq("is_active", true)
+      .not("assigned_employee_id", "is", null),
   ]);
 
   const locale = resolveLocale(session.profile?.locale);
@@ -114,11 +128,21 @@ export default async function EmployeesPage({
     if (st === "expired" || st === "expiring") docWarn.add(d.employee_id);
   }
 
-  // Assigned vehicle per employee.
+  // Закреплённая машина — госномером (решение владельца 01.10): его знают все,
+  // а внутренний номер в парке — только программа.
   const vehByEmp = new Map<string, string>();
-  for (const v of (vehicles as { fleet_number: string; assigned_employee_id: string | null }[] | null) ?? []) {
-    if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.fleet_number);
+  for (const v of (vehicles as { plate_number: string; assigned_employee_id: string | null }[] | null) ?? []) {
+    if (v.assigned_employee_id) vehByEmp.set(v.assigned_employee_id, v.plate_number);
   }
+  const toursByEmp = new Map<string, string[]>();
+  for (const tr of (tours as { tour_number: string; assigned_employee_id: string }[] | null) ?? []) {
+    toursByEmp.set(tr.assigned_employee_id, [...(toursByEmp.get(tr.assigned_employee_id) ?? []), tr.tour_number]);
+  }
+  const tourLabel = (id: string) => {
+    const list = (toursByEmp.get(id) ?? []).sort(compareFleetNumbers);
+    // Только номера туров, без слова «Тур» (решение владельца 01.10).
+    return list.length ? list.join(", ") : null;
+  };
 
   // Метка «стажёр» в списке: практика началась, контракт ещё не начался (12.09:
   // две даты в карточке вместо периодов).
@@ -192,12 +216,15 @@ export default async function EmployeesPage({
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const filtered = statusFilter ? active.filter((e) => statusOf(e.id) === statusFilter) : active;
-  // Наверх — сначала именинники, потом годовщины: день рождения личнее.
-  const shown = [
-    ...filtered.filter((e) => celebrating.has(e.id)),
-    ...filtered.filter((e) => !celebrating.has(e.id) && tenure.has(e.id)),
-    ...filtered.filter((e) => !celebrating.has(e.id) && !tenure.has(e.id)),
-  ];
+  // Наверх закреплены незаполненные онбординги — стажёры первыми (решение
+  // владельца 01.10), потом именинники и годовщины, потом остальные по алфавиту.
+  const obOpen = new Set(obList.map((e) => e.id));
+  const shown = orderRoster(filtered, (e) => ({
+    onboardingOpen: obOpen.has(e.id),
+    intern: interns.has(e.id),
+    birthday: celebrating.has(e.id),
+    anniversary: tenure.has(e.id),
+  }));
 
   function names(list: Employee[], max = 4) {
     const shown = list.slice(0, max);
@@ -224,7 +251,9 @@ export default async function EmployeesPage({
     const years = tenure.get(e.id) ?? null;
     // Должность в подписи вместо прежнего «Водитель / ничего»: теперь по списку
     // видно и диспетчера, и бухгалтера, а не только тех, кто за рулём.
-    const sub = [t(locale, JOB_ROLE_KEY[e.job_role]), veh, e.employee_code]
+    // Должность, госномер и тур (решение владельца 01.10): табельный номер в
+    // списке лишний — он в карточке, импорте и отчётах (и в поиске).
+    const sub = [t(locale, JOB_ROLE_KEY[e.job_role]), veh, tourLabel(e.id)]
       .filter(Boolean)
       .join(" · ");
     return (
@@ -375,6 +404,7 @@ export default async function EmployeesPage({
             e.employee_code,
             t(locale, JOB_ROLE_KEY[e.job_role]),
             vehByEmp.get(e.id),
+            ...(toursByEmp.get(e.id) ?? []),
           ]
             .filter(Boolean)
             .join(" ")

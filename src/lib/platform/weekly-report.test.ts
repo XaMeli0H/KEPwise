@@ -28,7 +28,7 @@ describe("buildReportInput", () => {
           { name: "Berlin-Spandau", vehicles: 7 },
           { name: "Potsdam", vehicles: 3 },
         ],
-        billing: { inPlan: 8, measured: 10 },
+        billing: { previous: { month: "2026-09", state: "bill" as const, vehicles: 43, netCents: 8600 }, current: { month: "2026-10", state: "bill" as const, vehicles: 45, netCents: 9000 } },
         complaintsWeek: 5,
         complaintTop: [{ key: "Tour 7", count: 3, sharePct: 60 }],
         fuelRisers: [{ vehicle: "B-01", lastDelta: 12.5, streak: 3 }],
@@ -72,15 +72,12 @@ describe("buildReportInput", () => {
       leavesNow: 0,
       newRepairs: 0,
     };
-    const more = buildReportInput([{ ...base, name: "A", billing: { inPlan: 8, measured: 10 } }]);
-    expect(more).toContain("в тарифе 8 машин, по факту за месяц 10 — на 2 больше");
+    const bill = buildReportInput([{ ...base, name: "A", billing: { previous: { month: "2026-09", state: "bill" as const, vehicles: 43, netCents: 8600 }, current: { month: "2026-10", state: "bill" as const, vehicles: 45, netCents: 9000 } } }]);
+    expect(bill).toContain("счёт за 2026-09 — 43 машин, 86,00 €; 2026-10 пока — 45 машин, 90,00 €");
 
-    const same = buildReportInput([{ ...base, name: "B", billing: { inPlan: 10, measured: 10 } }]);
-    expect(same).toContain("по факту за месяц 10.");
-    expect(same).not.toContain("больше");
-
-    const none = buildReportInput([{ ...base, name: "C", billing: { inPlan: 8, measured: null } }]);
-    expect(none).toContain("замеров парка за месяц пока нет");
+    const trial = buildReportInput([{ ...base, name: "B", billing: { previous: { month: "2026-09", state: "free" as const, vehicles: 0, netCents: null }, current: { month: "2026-10", state: "noData" as const, vehicles: 0, netCents: null } } }]);
+    expect(trial).toContain("бесплатно (пробный период)");
+    expect(trial).toContain("нет данных для счёта");
   });
 
   it("пустые блоки не рендерит", () => {

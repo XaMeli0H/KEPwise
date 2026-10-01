@@ -63,18 +63,26 @@ export async function syncOrgTelematics(
   };
 
   try {
-    const [{ data: vehicles }, { data: mapRows }] = await Promise.all([
+    // Сшивка — та же, что у карты (01.10): строки `vehicle_positions`, которые
+    // минутный крон сшил по госномеру. Ручного сопоставления больше нет, и
+    // пробег не может приехать не той машине, которую карта показывает.
+    // Парк — компания и её депо: ключ KEPgeo один на компанию.
+    const { data: orgRows } = await admin.rpc("company_org_ids", { p_company: organizationId });
+    const orgIds = [...new Set([organizationId, ...((orgRows ?? []) as string[])])];
+    const [{ data: vehicles }, { data: pointRows }] = await Promise.all([
       admin
         .from("vehicles")
-        .select("id, current_odometer")
-        .eq("organization_id", organizationId)
+        .select("id, current_odometer, organization_id")
+        .in("organization_id", orgIds)
         .eq("is_archived", false),
       admin
-        .from("vehicle_telematics_map")
+        .from("vehicle_positions")
         .select("vehicle_id, external_id")
-        .eq("organization_id", organizationId),
+        .in("organization_id", orgIds)
+        .not("vehicle_id", "is", null),
     ]);
-    const mapping = (mapRows ?? []).map((m) => ({
+    const vehicleOrg = new Map((vehicles ?? []).map((v) => [v.id as string, v.organization_id as string]));
+    const mapping = (pointRows ?? []).map((m) => ({
       vehicleId: m.vehicle_id as string,
       externalId: m.external_id as string,
     }));
@@ -111,7 +119,7 @@ export async function syncOrgTelematics(
         .from("vehicle_odometer_entries")
         .insert(
           updates.map((u) => ({
-            organization_id: organizationId,
+            organization_id: vehicleOrg.get(u.vehicleId) ?? organizationId,
             vehicle_id: u.vehicleId,
             odometer: u.odometer,
             recorded_by: null,

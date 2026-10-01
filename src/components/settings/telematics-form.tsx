@@ -1,156 +1,56 @@
 "use client";
 
-// Настройки телематики: провайдер («Нет» = пробеги вручную), креды с
-// подсказками «?» у каждого поля, проверка связи, маппинг машин, ручной синк.
-// Все тексты — через i18n; сырые сообщения провайдера показываются как есть
-// (админ отлаживает свою интеграцию).
+// Настройки телематики — только KEPgeo (01.10, решение владельца: Reveal и
+// Geotab убраны). Выбора провайдера и полей ключа нет: ключ выдаёт платформа.
+// У фирмы — пауза синка, проверка связи, сводка сшивки машин по госномеру и
+// ручной синк. Все тексты — через i18n; сырые сообщения провайдера
+// показываются как есть (это отладка своей интеграции).
 
 import { useState, useTransition } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { AppIcon } from "@/components/ui/app-icon";
 import {
-  saveTelematicsMapping,
-  saveTelematicsSettings,
+  setTelematicsEnabled,
   syncTelematicsNow,
   testTelematicsConnection,
 } from "@/lib/actions/telematics";
-import type { TelematicsProblem, TelematicsVehicle } from "@/lib/telematics/types";
+import type { FleetMatchSummary } from "@/lib/telematics/logic";
+import type { TelematicsProblem } from "@/lib/telematics/types";
 
-const inputCls =
-  "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
 const btnCls =
   "min-h-11 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50";
+const cardCls = "space-y-2 rounded-2xl bg-card p-4 shadow-sm";
 
-// Поле с кружком «?»: по тапу раскрывается объяснение простым языком,
-// что сюда вписать и откуда это взять.
-function FieldWithHelp({
-  help,
-  helpLabel,
-  children,
-}: {
-  help: string;
-  helpLabel: string;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">{children}</div>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-label={helpLabel}
-          aria-expanded={open}
-          className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
-            open ? "bg-accent/15 text-accent" : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          <AppIcon name="help" className="size-4" />
-        </button>
-      </div>
-      {open && (
-        <p className="mt-1 rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-          {help}
-        </p>
-      )}
-    </div>
-  );
-}
+/**
+ * Что видит фирма:
+ *  - `connected` — платформа выдала ключ (галочка паузы, связь, сшивка, синк);
+ *  - `notConnected` — ключа нет: KEPgeo подключает команда KEPwise;
+ *  - `offByPlatform` — провайдер выключил KEPgeo фирме;
+ *  - `depot` — подключение живёт у компании, не у локации.
+ */
+export type TelematicsState = "connected" | "notConnected" | "offByPlatform" | "depot";
 
-// Хост провайдера: по стандарту заполнен европейским дефолтом и показан как
-// обычное заполненное поле — не пугает. Карандашик напротив открывает правку
-// для редких нестандартных случаев.
-function HostRow({
-  label,
-  value,
-  fallback,
-  editing,
-  onToggle,
-  onChange,
-  editLabel,
-}: {
-  label: string;
-  value: string;
-  fallback: string;
-  editing: boolean;
-  onToggle: () => void;
-  onChange: (v: string) => void;
-  editLabel: string;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      {editing ? (
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={fallback}
-          autoFocus
-          className={inputCls}
-        />
-      ) : (
-        <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-xl border border-border bg-muted/40 px-3 text-sm">
-          <span className="shrink-0 text-muted-foreground">{label}:&nbsp;</span>
-          <span className="truncate">{value || fallback}</span>
-        </div>
-      )}
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-label={editLabel}
-        aria-expanded={editing}
-        className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
-          editing ? "bg-accent/15 text-accent" : "text-muted-foreground hover:bg-muted"
-        }`}
-      >
-        <AppIcon name="pencil" className="size-4" />
-      </button>
-    </div>
-  );
-}
+const NOTE_KEY: Record<Exclude<TelematicsState, "connected">, string> = {
+  notConnected: "telemKepgeoNotConnected",
+  offByPlatform: "telemKepgeoOffByPlatform",
+  depot: "telemKepgeoCompanyOnly",
+};
 
 export interface TelematicsFormProps {
-  connection: {
-    provider: string;
-    enabled: boolean;
-    config: Record<string, string>;
-    last_sync_at: string | null;
-    last_sync_status: string;
-    last_sync_message: string;
-  } | null;
-  credsSaved: boolean;
-  vehicles: { id: string; label: string }[];
-  mapping: Record<string, { externalId: string; externalName: string }>;
+  state: TelematicsState;
+  /** Синк включён (у `connected`); на паузе — false. */
+  enabled: boolean;
   lastSyncText: string;
-  /** KEPgeo включён платформой для компании (180) — иначе пункта в провайдерах нет. */
-  kepgeoAllowed?: boolean;
-  /** Ключ словаря с пояснением про KEPgeo: отключён провайдером / подключается у компании. */
-  kepgeoNote?: string | null;
+  /** Сообщение провайдера о последнем неудачном синке; пусто — не было ошибки. */
+  lastSyncError: string;
+  /** Сводка сшивки; null — подключение на паузе или его нет. */
+  match: (FleetMatchSummary & { total: number }) | null;
 }
 
-export function TelematicsForm({
-  connection,
-  credsSaved,
-  vehicles,
-  mapping,
-  lastSyncText,
-  kepgeoAllowed = false,
-  kepgeoNote = null,
-}: TelematicsFormProps) {
+export function TelematicsForm({ state, enabled, lastSyncText, lastSyncError, match }: TelematicsFormProps) {
   const { t, tError } = useI18n();
-  const [provider, setProvider] = useState(connection?.provider ?? "none");
-  const [enabled, setEnabled] = useState(connection?.enabled ?? true);
-  const [database, setDatabase] = useState(connection?.config?.database ?? "");
-  // Хост скрыт за карандашиком: стандарт — Европа (EU-дефолты драйверов).
-  const [baseUrl, setBaseUrl] = useState(connection?.config?.baseUrl ?? "");
-  const [server, setServer] = useState(connection?.config?.server ?? "");
-  const [showHost, setShowHost] = useState(Boolean(baseUrl || server));
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [appId, setAppId] = useState("");
-  const [apiKey, setApiKey] = useState("");
 
+  const [on, setOn] = useState(enabled);
   const [saving, startSaving] = useTransition();
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
@@ -158,223 +58,65 @@ export function TelematicsForm({
   const [testResult, setTestResult] = useState<{
     ok: boolean;
     message: string;
-    vehicles: TelematicsVehicle[];
+    count: number;
     problems?: TelematicsProblem[];
   } | null>(null);
-
-  const [map, setMap] = useState(mapping);
-  const [mapSaving, startMapSaving] = useTransition();
-  const [mapMsg, setMapMsg] = useState<string | null>(null);
 
   const [syncing, startSyncing] = useTransition();
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
-  const units = testResult?.ok ? testResult.vehicles : [];
-  const live = provider !== "none";
-  const helpLabel = t("telemWhatIsThis");
+  if (state !== "connected") {
+    return (
+      <section className={cardCls}>
+        <p className="text-sm font-medium">KEPgeo</p>
+        <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+          {t(NOTE_KEY[state])}
+        </p>
+      </section>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {/* Подключение */}
-      <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <p className="text-sm font-medium">{t("telemProviderLabel")}</p>
-        <select
-          value={provider}
-          onChange={(e) => {
-            setProvider(e.target.value);
-            setTestResult(null);
-          }}
-          className={inputCls}
-        >
-          <option value="none">{t("telemProviderNone")}</option>
-          <option value="reveal">{t("telemProviderReveal")}</option>
-          <option value="geotab">{t("telemProviderGeotab")}</option>
-          {/* KEPgeo включает платформа (180): без флага фирма его не выбирает.
-              Уже выбран (платформой) — показываем, чтобы селект не врал. */}
-          {(kepgeoAllowed || provider === "kepgeo") && (
-            <option value="kepgeo">{t("telemProviderKepgeo")}</option>
-          )}
-        </select>
-
-        {kepgeoNote && (
-          <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">{t(kepgeoNote)}</p>
-        )}
-        {provider === "none" && (
-          <p className="text-xs text-muted-foreground">{t("telemNoneHint")}</p>
-        )}
-        {provider === "reveal" && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">{t("telemRevealHint")}</p>
-            <FieldWithHelp help={t("telemHelpRevealUser")} helpLabel={helpLabel}>
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t("telemUsernameLabel")}
-                autoComplete="off"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <FieldWithHelp help={t("telemHelpRevealPassword")} helpLabel={helpLabel}>
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t("telemPasswordLabel")}
-                type="password"
-                autoComplete="new-password"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <FieldWithHelp help={t("telemHelpRevealAppId")} helpLabel={helpLabel}>
-              <input
-                value={appId}
-                onChange={(e) => setAppId(e.target.value)}
-                placeholder={t("telemAppIdLabel")}
-                autoComplete="off"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <HostRow
-              label={t("telemBaseUrlLabel")}
-              value={baseUrl}
-              fallback="fim.api.eu.fleetmatics.com"
-              editing={showHost}
-              onToggle={() => setShowHost((v) => !v)}
-              onChange={setBaseUrl}
-              editLabel={t("edit")}
-            />
-          </div>
-        )}
-        {provider === "geotab" && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">{t("telemGeotabHint")}</p>
-            <FieldWithHelp help={t("telemHelpGeotabDatabase")} helpLabel={helpLabel}>
-              <input
-                value={database}
-                onChange={(e) => setDatabase(e.target.value)}
-                placeholder={t("telemDatabaseLabel")}
-                autoComplete="off"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <FieldWithHelp help={t("telemHelpGeotabUser")} helpLabel={helpLabel}>
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t("telemUsernameLabel")}
-                autoComplete="off"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <FieldWithHelp help={t("telemHelpGeotabPassword")} helpLabel={helpLabel}>
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t("telemPasswordLabel")}
-                type="password"
-                autoComplete="new-password"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <HostRow
-              label={t("telemServerLabel")}
-              value={server}
-              fallback="my.geotab.com"
-              editing={showHost}
-              onToggle={() => setShowHost((v) => !v)}
-              onChange={setServer}
-              editLabel={t("edit")}
-            />
-          </div>
-        )}
-        {provider === "kepgeo" && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">{t("telemKepgeoHint")}</p>
-            {/* Ни логина, ни пароля: ключ выдаётся в KEPgeo на фирму и
-                показывает ровно её машины. */}
-            <FieldWithHelp help={t("telemHelpKepgeoKey")} helpLabel={helpLabel}>
-              <input
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={t("telemApiKeyLabel")}
-                type="password"
-                autoComplete="new-password"
-                className={inputCls}
-              />
-            </FieldWithHelp>
-            <HostRow
-              label={t("telemBaseUrlLabel")}
-              value={baseUrl}
-              fallback="api.kepgeo.de"
-              editing={showHost}
-              onToggle={() => setShowHost((v) => !v)}
-              onChange={setBaseUrl}
-              editLabel={t("edit")}
-            />
-          </div>
-        )}
-        {live && credsSaved && (
-          <p className="text-xs text-muted-foreground">{t("telemCredsSavedHint")}</p>
-        )}
-
-        {live && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            {t("telemEnabledLabel")}
-          </label>
-        )}
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
+      {/* Подключение: ключ от платформы, у фирмы — только пауза. */}
+      <section className={cardCls}>
+        <p className="text-sm font-medium">KEPgeo</p>
+        <p className="text-xs text-muted-foreground">{t("telemKepgeoHint")}</p>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={on}
             disabled={saving}
-            onClick={() => {
+            onChange={(e) => {
+              const next = e.target.checked;
+              setOn(next);
               setSaveMsg(null);
               startSaving(async () => {
                 // Отказ гарда (нет права, подписка) приходит исключением — без
-                // catch кнопка просто переставала крутиться, и всё.
+                // catch галочка осталась бы в новом положении, а база в старом.
                 try {
-                  const r = await saveTelematicsSettings({
-                    provider,
-                    enabled,
-                    baseUrl,
-                    server,
-                    database,
-                    username,
-                    password,
-                    appId,
-                    apiKey,
-                  });
-                  setSaveMsg(r.ok ? "ok" : (r.error ?? "error"));
-                  if (r.ok) {
-                    setUsername("");
-                    setPassword("");
-                    setAppId("");
+                  const r = await setTelematicsEnabled(next);
+                  if (!r.ok) {
+                    setOn(!next);
+                    setSaveMsg(r.error ?? "error");
                   }
                 } catch (e) {
+                  setOn(!next);
                   setSaveMsg(errorCode(e) ?? "error");
                 }
               });
             }}
-            className={btnCls}
-          >
-            {t("save")}
-          </button>
-          {saveMsg === "ok" && <span className="text-sm text-success">✓</span>}
-          {saveMsg && saveMsg !== "ok" && (
-            <span className="text-sm text-danger">{tError(saveMsg)}</span>
-          )}
-        </div>
+            className="size-4 accent-[var(--accent)]"
+          />
+          {t("telemEnabledLabel")}
+        </label>
+        {saveMsg && <p className="text-sm text-danger">{tError(saveMsg)}</p>}
       </section>
 
-      {live && (
+      {on && (
         <>
           {/* Проверка связи */}
-          <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          <section className={cardCls}>
             <p className="text-sm font-medium">{t("telemTestTitle")}</p>
             <button
               type="button"
@@ -383,9 +125,10 @@ export function TelematicsForm({
                 setTestResult(null);
                 startTesting(async () => {
                   try {
-                    setTestResult(await testTelematicsConnection());
+                    const r = await testTelematicsConnection();
+                    setTestResult({ ok: r.ok, message: r.message, count: r.vehicles.length, problems: r.problems });
                   } catch (e) {
-                    setTestResult({ ok: false, message: tError(errorCode(e)), vehicles: [] });
+                    setTestResult({ ok: false, message: tError(errorCode(e)), count: 0 });
                   }
                 });
               }}
@@ -395,7 +138,7 @@ export function TelematicsForm({
             </button>
             {testResult?.ok && (
               <p className="text-sm text-success">
-                {t("telemTestOkMsg").replace("{count}", String(testResult.vehicles.length))}
+                {t("telemTestOkMsg").replace("{count}", String(testResult.count))}
               </p>
             )}
             {/* Машины провайдера вне связи: трекер без госномера карта и пробеги
@@ -417,91 +160,16 @@ export function TelematicsForm({
             )}
           </section>
 
-          {/* Маппинг машин */}
-          <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-            <p className="text-sm font-medium">{t("telemMappingTitle")}</p>
-            <p className="text-xs text-muted-foreground">{t("telemMappingHint")}</p>
-            <div className="space-y-2">
-              {vehicles.map((v) => {
-                const current = map[v.id];
-                return (
-                  <div key={v.id} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm">{v.label}</span>
-                    {units.length > 0 ? (
-                      <select
-                        value={current?.externalId ?? ""}
-                        onChange={(e) => {
-                          const unit = units.find((u) => u.externalId === e.target.value);
-                          setMap((m) => ({
-                            ...m,
-                            [v.id]: {
-                              externalId: e.target.value,
-                              externalName: unit?.name ?? "",
-                            },
-                          }));
-                        }}
-                        className="min-h-11 w-44 shrink-0 rounded-xl border border-border bg-card px-2 text-sm"
-                      >
-                        <option value="">{t("telemMappingNoUnit")}</option>
-                        {units.map((u) => (
-                          <option key={u.externalId} value={u.externalId}>
-                            {u.name || u.externalId}
-                            {u.plate ? ` · ${u.plate}` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {current
-                          ? current.externalName || current.externalId
-                          : t("telemMappingNoUnit")}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {units.length > 0 && (
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={mapSaving}
-                  onClick={() => {
-                    setMapMsg(null);
-                    startMapSaving(async () => {
-                      try {
-                        const r = await saveTelematicsMapping(
-                          vehicles.map((v) => ({
-                            vehicleId: v.id,
-                            externalId: map[v.id]?.externalId ?? "",
-                            externalName: map[v.id]?.externalName ?? "",
-                          })),
-                        );
-                        setMapMsg(r.ok ? "ok" : (r.error ?? "error"));
-                      } catch (e) {
-                        setMapMsg(errorCode(e) ?? "error");
-                      }
-                    });
-                  }}
-                  className={btnCls}
-                >
-                  {t("save")}
-                </button>
-                {mapMsg === "ok" && <span className="text-sm text-success">✓</span>}
-                {mapMsg && mapMsg !== "ok" && <span className="text-sm text-danger">{tError(mapMsg)}</span>}
-              </div>
-            )}
-          </section>
+          {/* Сшивка по госномеру — без ручного сопоставления. */}
+          {match && <FleetMatch match={match} />}
 
           {/* Синхронизация */}
-          <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+          <section className={cardCls}>
             <p className="text-sm font-medium">{t("telemSyncTitle")}</p>
             <p className="text-xs text-muted-foreground">{t("telemDailyHint")}</p>
             <p className="text-xs text-muted-foreground">
               {t("telemLastSyncLabel")}: {lastSyncText}
-              {connection?.last_sync_status === "error" && connection.last_sync_message ? (
-                <span className="text-danger"> · {connection.last_sync_message}</span>
-              ) : null}
+              {lastSyncError ? <span className="text-danger"> · {lastSyncError}</span> : null}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -512,7 +180,11 @@ export function TelematicsForm({
                   startSyncing(async () => {
                     try {
                       const r = await syncTelematicsNow();
-                      if (r.ok) {
+                      if (r.ok && r.noMapping) {
+                        // Ни одна машина не сшита с трекером: «Обновлено: 0» без
+                        // причины выглядело как поломка синка (qa 01.10).
+                        setSyncMsg(t("telemSyncNoMapping"));
+                      } else if (r.ok) {
                         setSyncMsg(t("telemSyncOkMsg").replace("{updated}", String(r.updated)));
                       } else if (r.error === "telemRateLimit") {
                         setSyncMsg(t("telemRateLimitMsg"));
@@ -534,5 +206,68 @@ export function TelematicsForm({
         </>
       )}
     </div>
+  );
+}
+
+// Машины находят трекер по госномеру, как на карте. Списки «без трекера» и
+// «номер не найден» свёрнуты: у парка в 60 машин они длинные, а нужны, только
+// когда счётчик не сходится.
+function FleetMatch({ match }: { match: FleetMatchSummary & { total: number } }) {
+  const { t } = useI18n();
+  return (
+    <section className={cardCls}>
+      <p className="text-sm font-medium">{t("telemMatchTitle")}</p>
+      <p className="text-xs text-muted-foreground">{t("telemMatchHint")}</p>
+      {/* Пустой автопарк: «0 из 0» и «поправь номер» вели не туда — сначала
+          нужно завести машины, трекеры найдутся сами (qa 01.10). */}
+      {match.total === 0 ? (
+        <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{t("telemMatchEmptyFleet")}</p>
+      ) : (
+        <p className="text-sm">
+          {t("telemMatchSummary")
+            .replace("{matched}", String(match.matched))
+            .replace("{total}", String(match.total))}
+        </p>
+      )}
+      {match.noTracker.length > 0 && (
+        <details className="rounded-xl bg-muted/40 px-3 py-2 text-sm">
+          <summary className="cursor-pointer text-sm">
+            {t("telemMatchNoTracker").replace("{count}", String(match.noTracker.length))}
+          </summary>
+          <p className="mt-1 text-xs text-muted-foreground">{t("telemMatchNoTrackerHint")}</p>
+          <ul className="mt-1 space-y-0.5">
+            {match.noTracker.map((v) => (
+              <li key={v.id} className="truncate">{v.label}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {match.total > 0 && match.unknownTrackers.length > 0 && (
+        <details className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm" open>
+          <summary className="cursor-pointer text-sm">
+            {t("telemMatchUnknown").replace("{count}", String(match.unknownTrackers.length))}
+          </summary>
+          <p className="mt-1 text-xs text-muted-foreground">{t("telemMatchUnknownHint")}</p>
+          <ul className="mt-1 space-y-0.5">
+            {match.unknownTrackers.map((u) => (
+              <li key={u.externalId} className="truncate">{u.plate || u.externalId}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {match.duplicateTrackers.length > 0 && (
+        <details className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm" open>
+          <summary className="cursor-pointer text-sm">
+            {t("telemMatchDuplicate").replace("{count}", String(match.duplicateTrackers.length))}
+          </summary>
+          <p className="mt-1 text-xs text-muted-foreground">{t("telemMatchDuplicateHint")}</p>
+          <ul className="mt-1 space-y-0.5">
+            {match.duplicateTrackers.map((u) => (
+              <li key={u.externalId} className="truncate">{u.plate}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 }

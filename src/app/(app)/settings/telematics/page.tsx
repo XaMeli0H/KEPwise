@@ -1,13 +1,14 @@
-// Настройки телематики (только админ организации): провайдер Reveal/Geotab/стаб,
-// проверка связи, маппинг машин, ручной синк. Ночной синк — крон 03:00.
+// Настройки телематики (админ или право «Телематика»). С 01.10 провайдер один —
+// KEPgeo: ключ выдаёт платформа, машины сшиваются по госномеру, у фирмы —
+// пауза синка, проверка связи, сводка сшивки, ручной синк и трекеры.
 import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, canWrite, canEditModule, hasModuleAccess } from "@/lib/auth/session";
-import { createClient } from "@/lib/supabase/server";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
-import { TelematicsForm } from "@/components/settings/telematics-form";
+import { TelematicsForm, type TelematicsState } from "@/components/settings/telematics-form";
 import { kepgeoFlagFor } from "@/lib/telematics/positions-query";
+import { loadFleetMatch } from "@/lib/telematics/fleet-match-query";
 import { Suspense } from "react";
 import { KepgeoTrackers } from "@/components/settings/kepgeo-trackers";
 import { listFirmTrackers, type FirmTrackerList } from "@/lib/actions/kepgeo-trackers";
@@ -30,47 +31,34 @@ export default async function TelematicsSettingsPage() {
   const canEdit = !readOnly && canEditModule(session, "telematics");
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
-  const supabase = await createClient();
-
-  const [{ data: conn }, { data: mapRows }, { data: vehicles }, credsSaved, kepgeoFlag] =
-    await Promise.all([
-      supabase
-        .from("telematics_connections")
-        .select("provider, enabled, config, last_sync_at, last_sync_status, last_sync_message")
-        .eq("organization_id", orgId)
-        .maybeSingle(),
-      supabase
-        .from("vehicle_telematics_map")
-        .select("vehicle_id, external_id, external_name")
-        .eq("organization_id", orgId),
-      supabase
-        .from("vehicles")
-        .select("id, plate_number, make, model")
-        .eq("organization_id", orgId)
-        .eq("is_archived", false)
-        .order("plate_number"),
-      orgSecretConfigured(orgId, "TELEMATICS_CREDENTIALS"),
-      // Флаг платформы живёт у компании (180); депо смотрит через неё.
-      kepgeoFlagFor(session.company?.id ?? orgId),
-    ]);
-
-  // KEPgeo подключается у компании: в депо пункт не предлагаем и говорим, куда
-  // идти; фирме, которую провайдер выключил, — почему пункта/карты нет.
   const isDepot = Boolean(session.organization.parent_id);
-  const kepgeoAllowed = kepgeoFlag && !isDepot;
-  const kepgeoNote = isDepot && kepgeoFlag
-    ? "telemKepgeoCompanyOnly"
-    : !isDepot && !kepgeoFlag && conn?.provider === "kepgeo"
-      ? "telemKepgeoOffByPlatform"
-      : null;
+  // Подключение — сервисным ключом после гарда страницы, узкий набор полей (qa
+  // 01.10): политика таблицы отдаёт строку только «изменять» и админу, и
+  // держатель «просмотра» (и платформа без поддержки) видел «KEPgeo не подключён,
+  // напиши в поддержку» у работающей фирмы. Ключ тут не читается.
+  const [{ data: conn }, kepgeoFlag] = await Promise.all([
+    createAdminClient()
+      .from("telematics_connections")
+      .select("provider, enabled, last_sync_at, last_sync_status, last_sync_message")
+      .eq("organization_id", orgId)
+      .maybeSingle(),
+    // Флаг платформы живёт у компании (180); депо смотрит через неё.
+    kepgeoFlagFor(session.company?.id ?? orgId),
+  ]);
 
-  const mapping: Record<string, { externalId: string; externalName: string }> = {};
-  for (const m of mapRows ?? []) {
-    mapping[m.vehicle_id as string] = {
-      externalId: m.external_id as string,
-      externalName: m.external_name as string,
-    };
-  }
+  // KEPgeo подключается у компании: в депо говорим, куда идти; фирме, которую
+  // провайдер выключил, — почему; без ключа от платформы — к кому обратиться.
+  // Прежние Reveal/Geotab в базе (до 01.10) — это «не подключено».
+  const hasKepgeo = conn?.provider === "kepgeo";
+  const state: TelematicsState = isDepot
+    ? kepgeoFlag ? "depot" : "notConnected"
+    : !kepgeoFlag
+      ? hasKepgeo ? "offByPlatform" : "notConnected"
+      : hasKepgeo ? "connected" : "notConnected";
+  const enabled = state === "connected" && Boolean(conn?.enabled);
+  // Сводка сшивки — только у живого подключения: на паузе точки стёрты, и
+  // «ни одна машина не на связи» было бы неправдой.
+  const match = enabled ? await loadFleetMatch(orgId) : null;
 
   const lastSyncText = conn?.last_sync_at
     ? formatDateTime(conn.last_sync_at, session.organization.timezone, locale)
@@ -88,36 +76,24 @@ export default async function TelematicsSettingsPage() {
         </p>
       )}
       {!readOnly && !canEdit && (
-        <p className="text-sm text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
+        <p className="text-sm text-muted-foreground">
+          {/* Платформе без сессии поддержки мешают не права фирмы, а закрытая
+              поддержка — «их выдаёт администратор» было бы неправдой (qa 01.10). */}
+          {t(locale, session.observerMode && !session.supportMode ? "telemObserverNeedsSupport" : "errNoRightsHere")}
+        </p>
       )}
       <fieldset disabled={!canEdit} className="contents">
         <TelematicsForm
-          kepgeoAllowed={kepgeoAllowed}
-          kepgeoNote={kepgeoNote}
-          connection={
-            conn
-              ? {
-                  provider: conn.provider as string,
-                  enabled: Boolean(conn.enabled),
-                  config: (conn.config ?? {}) as Record<string, string>,
-                  last_sync_at: conn.last_sync_at as string | null,
-                  last_sync_status: (conn.last_sync_status as string) ?? "",
-                  last_sync_message: (conn.last_sync_message as string) ?? "",
-                }
-              : null
-          }
-          credsSaved={credsSaved}
-          vehicles={(vehicles ?? []).map((v) => ({
-            id: v.id as string,
-            label: `${v.plate_number} · ${v.make} ${v.model}`.trim(),
-          }))}
-          mapping={mapping}
+          state={state}
+          enabled={enabled}
           lastSyncText={lastSyncText}
+          lastSyncError={conn?.last_sync_status === "error" ? ((conn.last_sync_message as string) ?? "") : ""}
+          match={match}
         />
       </fieldset>
       {/* Трекеры фирмы (этап 6) — только при живом подключении KEPgeo у компании.
           Список идёт к Telematic, поэтому стримится: страница не ждёт провайдера. */}
-      {kepgeoAllowed && conn?.provider === "kepgeo" && Boolean(conn.enabled) && (
+      {enabled && (
         <Suspense fallback={<TrackersSkeleton title={t(locale, "kgTrkTitle")} />}>
           <TrackersSection canEdit={canEdit} />
         </Suspense>

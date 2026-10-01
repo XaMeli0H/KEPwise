@@ -36,7 +36,7 @@ export interface ConnectHost {
 export interface ConnectStore {
   /** `organizations.kepgeo_room_id` сейчас. */
   roomId: number | null;
-  /** В секрете фирмы уже лежит ключ KEPgeo (не логин Reveal). */
+  /** В секрете фирмы уже лежит ключ KEPgeo (не старый логин Reveal). */
   hasKey: boolean;
   saveRoomId(roomId: number): Promise<void>;
   /** Бросает при неудаче — тогда выпущенный ключ отзывается. */

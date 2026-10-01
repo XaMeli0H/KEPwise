@@ -24,6 +24,11 @@ export interface VehicleDay {
    */
   recent_archived_count: number;
   counted: number;
+  /**
+   * Подписка была «Активна» на момент замера (213). Пробный период и «только
+   * чтение» в счёт не идут. Нет поля (старые тесты, строка до 213) — считаем.
+   */
+  billable?: boolean;
 }
 
 /**
@@ -116,43 +121,137 @@ export interface MonthMeasure {
   peakDay: string | null;
 }
 
+/**
+ * День, который описывает ночной замер (213). Прогон в 05:00 по Берлину меряет
+ * окно «последние 24 часа» — почти целиком вчерашний день, поэтому строка
+ * подписывается вчерашней датой в поясе компании. Иначе машины, сданные 30-го
+ * днём, попадали в строку «1-го» и в счёт следующего месяца (прогулка 01.10).
+ */
+export function measuredDay(todayInTz: string): string {
+  const d = new Date(`${todayInTz}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Событие исключения дня из счёта (213), как его отдаёт база. */
+export interface VehicleDayEvent {
+  day: string;
+  action: "exclude" | "include";
+  reason: string;
+  created_at: string;
+}
+
+/**
+ * Исключённые дни: последнее событие дня решает («не считать» → «вернуть» →
+ * снова «не считать»). Значение — причина последнего исключения.
+ */
+export function excludedDays(events: VehicleDayEvent[]): Map<string, string> {
+  const last = new Map<string, VehicleDayEvent>();
+  for (const e of [...events].sort((a, b) => a.created_at.localeCompare(b.created_at))) last.set(e.day, e);
+  const out = new Map<string, string>();
+  for (const [day, e] of last) if (e.action === "exclude") out.set(day, e.reason);
+  return out;
+}
+
+export interface BillMeasure extends MonthMeasure {
+  /** Сколько измеренных дней месяца идёт в счёт (подписка «Активна», не исключён). */
+  billableDays: number;
+  /** Сколько дней месяца исключено платформой. */
+  excludedDays: number;
+}
+
+/**
+ * Мера месяца ДЛЯ СЧЁТА (решения владельца 01.10): максимум только по дням со
+ * статусом «Активна» и не исключённым платформой. `counted` — машины в счёт;
+ * при `billableDays = 0` счёта за месяц нет (пробный период, нет замеров).
+ *
+ * Строка дня описывает вчерашний день (`measuredDay`), поэтому у текущего месяца
+ * «прошло» на день меньше сегодняшнего числа: 1-го числа месяц ещё не измерен.
+ */
+export interface BillMeasureOptions {
+  /** Дни замера, исключённые платформой: день → причина. */
+  excluded?: ReadonlyMap<string, string>;
+  /** Первый день фирмы (пояс компании): дней до него у неё не было — не «пропуск». */
+  since?: string | null;
+  /**
+   * Последний оплаченный день годового договора (213): эти дни уже оплачены за
+   * год — в месячный счёт не идут (месяц окончания договора — только дни после).
+   */
+  paidThrough?: string | null;
+}
+
+/** День `YYYY-MM-DD` ± n (календарно). */
+function shiftDay(day: string, n: number): string {
+  const d = new Date(`${day}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000) + 1;
+}
+
+export function billMeasure(
+  days: VehicleDay[],
+  month: string,
+  today: string,
+  opts: BillMeasureOptions | ReadonlyMap<string, string> = {},
+): BillMeasure {
+  const o: BillMeasureOptions = opts instanceof Map ? { excluded: opts } : (opts as BillMeasureOptions);
+  const excluded = o.excluded ?? new Map<string, string>();
+  const inMonth = days
+    .filter((d) => monthOf(d.day) === month && d.day < today)
+    .sort((a, b) => a.day.localeCompare(b.day));
+  let counted = 0;
+  let peakDay: string | null = null;
+  let billableDays = 0;
+  let excludedCount = 0;
+  for (const d of inMonth) {
+    if (excluded.has(d.day)) {
+      excludedCount++;
+      continue;
+    }
+    if (d.billable === false) continue;
+    if (o.paidThrough && d.day <= o.paidThrough) continue;
+    billableDays++;
+    if (peakDay === null || d.counted > counted) {
+      counted = d.counted;
+      peakDay = d.day;
+    }
+  }
+  // «Прошло дней» — честный знаменатель для «измерено n из d»: с первого дня
+  // фирмы (не с 1-го числа) и по последний день, который уже ДОЛЖЕН быть
+  // измерен. Строку за вчера ночной прогон пишет в 05:00 по Берлину — до этого
+  // вчерашний день ещё не пропуск, а ожидание (qa 01.10: «14 из 15» каждую ночь).
+  const yesterday = shiftDay(today, -1);
+  const lastOfMonth = `${month}-${String(daysInMonth(month)).padStart(2, "0")}`;
+  // Дата появления фирмы сдвигает начало, только если она внутри месяца; и
+  // знаменатель не бывает меньше числа самих замеров — данные важнее даты.
+  const first = o.since && o.since > `${month}-01` && o.since <= lastOfMonth ? o.since : `${month}-01`;
+  let last = lastOfMonth < yesterday ? lastOfMonth : yesterday;
+  if (last === yesterday && !inMonth.some((d) => d.day === yesterday)) last = shiftDay(yesterday, -1);
+  const elapsedDays = Math.max(last >= first ? daysBetween(first, last) : 0, inMonth.length);
+  return {
+    counted: billableDays > 0 ? counted : 0,
+    measuredDays: inMonth.length,
+    elapsedDays,
+    peakDay,
+    billableDays,
+    excludedDays: excludedCount,
+  };
+}
+
+/** Предыдущий месяц `YYYY-MM`. */
+export function prevMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
 /** `YYYY-MM` строки `YYYY-MM-DD`. */
 export function monthOf(day: string): string {
   return day.slice(0, 7);
 }
 
-/**
- * Мера месяца по дням. `today` — сегодняшний день в поясе компании: он задаёт,
- * сколько дней месяца уже прошло (для «измерено 27 из 30»). Дни будущего и
- * чужих месяцев игнорируются.
- */
-export function monthMeasure(
-  days: VehicleDay[],
-  month: string,
-  today: string,
-): MonthMeasure {
-  const inMonth = days
-    .filter((d) => monthOf(d.day) === month && d.day <= today)
-    .sort((a, b) => a.day.localeCompare(b.day));
-  let counted = 0;
-  let peakDay: string | null = null;
-  for (const d of inMonth) {
-    if (d.counted > counted || peakDay === null) {
-      counted = d.counted;
-      peakDay = d.day;
-    }
-  }
-  // Прошедшие дни месяца: для текущего месяца — по сегодняшнее число, для
-  // прошедшего — все дни месяца.
-  const elapsedDays =
-    monthOf(today) === month ? Number(today.slice(8, 10)) : daysInMonth(month);
-  return {
-    counted: inMonth.length > 0 ? counted : 0,
-    measuredDays: inMonth.length,
-    elapsedDays,
-    peakDay: inMonth.length > 0 ? peakDay : null,
-  };
-}
 
 /** Сколько дней в месяце `YYYY-MM`. */
 export function daysInMonth(month: string): number {

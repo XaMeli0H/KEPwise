@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { TELEMATICS_FETCH_TIMEOUT_MS, TELEMATICS_SWEEP_BUDGET_MS, deadlineAt, deadlineIn } from "./budget";
-import { createRevealDriver } from "./reveal";
+import { TELEMATICS_SWEEP_BUDGET_MS, deadlineAt, deadlineIn } from "./budget";
+import { KEPGEO_TIMEOUT_MS } from "./kepgeo";
 
 describe("бюджет телематики", () => {
   it("срок в будущем — не истёк, остаток считается", () => {
@@ -25,29 +25,8 @@ describe("бюджет телематики", () => {
   });
 
   it("бюджет и таймаут запроса укладываются в maxDuration = 300 с с запасом на запись прогона", () => {
-    // Худший случай Reveal: токен + запрос + повтор после 401 — три таймаута.
-    expect(TELEMATICS_SWEEP_BUDGET_MS + 3 * TELEMATICS_FETCH_TIMEOUT_MS).toBeLessThan(300_000);
-  });
-
-  it("Reveal: вышло время — следующую машину не запрашиваем", async () => {
-    const calls: string[] = [];
-    const orig = globalThis.fetch;
-    globalThis.fetch = (async (url: string) => {
-      calls.push(String(url));
-      if (String(url).endsWith("/token")) return new Response("tok");
-      return new Response(JSON.stringify({ CurrentOdometer: 1234 }));
-    }) as typeof fetch;
-    try {
-      let n = 0;
-      // Истекает после первой машины.
-      const deadline = { expired: () => n++ >= 1, remainingMs: () => 0 };
-      const driver = createRevealDriver({}, { username: "u", password: "p", appId: "a" });
-      const out = await driver.getOdometers(["A", "B", "C"], { deadline });
-      expect([...out.keys()]).toEqual(["A"]);
-      expect(calls.filter((c) => c.includes("/status"))).toHaveLength(1);
-    } finally {
-      globalThis.fetch = orig;
-    }
+    // Худший случай: запрос к KEPgeo начат в последний миг бюджета.
+    expect(TELEMATICS_SWEEP_BUDGET_MS + KEPGEO_TIMEOUT_MS).toBeLessThan(300_000);
   });
 });
 

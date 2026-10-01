@@ -104,8 +104,8 @@ describe("ночной крон: порядок и полнота", () => {
   });
 });
 
-describe("драйверы Reveal и Geotab: таймаут на каждый запрос", () => {
-  for (const f of ["src/lib/telematics/reveal.ts", "src/lib/telematics/geotab.ts"]) {
+describe("драйвер KEPgeo: таймаут на каждый запрос", () => {
+  for (const f of ["src/lib/telematics/kepgeo.ts"]) {
     it(f, () => {
       const s = readFileSync(f, "utf8");
       const fetches = s.match(/await fetch\(/g)?.length ?? 0;

@@ -1706,14 +1706,18 @@ async function main() {
       .select("*", { count: "exact", head: true })
       .eq("organization_id", orgId);
     if (!connCount) {
+      // Телематика — только KEPgeo (01.10). Флаг ставит платформа; сид идёт
+      // сервисным ключом, как «Подключить» в кабинете.
+      const { error: flagErr } = await supabase.from("organizations").update({ kepgeo_enabled: true }).eq("id", orgId);
+      if (flagErr) throw flagErr;
       const { error: connErr } = await supabase.from("telematics_connections").insert({
         organization_id: orgId,
-        provider: "reveal",
+        provider: "kepgeo",
         enabled: true,
-        config: { host: "fleet.verizonconnect.eu", odometerFromDevice: false },
+        config: {},
         last_sync_at: new Date(Date.now() - 9 * 3600_000).toISOString(),
         last_sync_status: "ok",
-        last_sync_message: "8 / 8",
+        last_sync_message: "8",
       });
       if (connErr) throw connErr;
       // Ключ лежит открытым текстом (см. readOrgDbSecret) — демо-значение,
@@ -1721,27 +1725,37 @@ async function main() {
       await supabase.from("organization_secrets").insert({
         organization_id: orgId,
         name: "TELEMATICS_CREDENTIALS",
-        value: JSON.stringify({ username: "demo@kepwise.local", password: "demo-only" }),
+        value: JSON.stringify({ apiKey: "demo-only" }),
         updated_by: userId,
       });
-      const { data: mapped } = await supabase
+      // Точки трекеров: сшивка по госномеру, как у минутного крона. Последняя
+      // машина — без трекера, чтобы сводка в настройках не была «всё идеально».
+      const { data: fleet } = await supabase
         .from("vehicles")
         .select("id, plate_number")
         .eq("organization_id", orgId)
         .eq("is_archived", false)
         .order("plate_number");
-      if (mapped?.length) {
-        const { error: mapErr } = await supabase.from("vehicle_telematics_map").insert(
-          mapped.map((v, i) => ({
+      const tracked = (fleet ?? []).slice(0, Math.max(0, (fleet?.length ?? 0) - 1));
+      if (tracked.length) {
+        const now = Date.now();
+        const { error: posErr } = await supabase.from("vehicle_positions").insert(
+          tracked.map((v, i) => ({
             organization_id: orgId,
+            external_id: `veh_${i + 1}`,
+            plate: v.plate_number as string,
             vehicle_id: v.id,
-            external_id: `35${820000000000 + i}`,
-            external_name: v.plate_number as string,
+            lat: 52.45 + (i % 5) * 0.03,
+            lon: 13.3 + Math.floor(i / 5) * 0.05,
+            ignition: i % 3 === 0,
+            moving: i % 3 === 0,
+            speed_kmh: i % 3 === 0 ? 38 : 0,
+            fixed_at: new Date(now - (i % 3 === 0 ? 1 : 40 + i * 7) * 60_000).toISOString(),
           })),
         );
-        if (mapErr) throw mapErr;
+        if (posErr) throw posErr;
       }
-      console.log("Seeded telematics connection and vehicle mapping");
+      console.log("Seeded KEPgeo connection and tracker positions");
     }
   }
 

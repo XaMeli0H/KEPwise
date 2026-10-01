@@ -376,7 +376,7 @@ const de: LandingCopy = {
   telematics: {
     badge: "Telematik",
     title: "Kilometerstände, die niemand eintippt — und niemand schönt.",
-    text: "Reveal, Geotab oder KEPgeo anschließen: KEPwise holt die Zahlen nachts selbst.",
+    text: "Eigene Telematik KEPgeo: Tracker ins Fahrzeug, und KEPwise holt die Zahlen selbst.",
     bullets: [
       "Kilometerstand und Tankfüllung kommen vom Fahrzeug — niemand tippt sie ab",
       "Im Protokoll steht der Wert vom Fahrzeug neben dem vom Menschen",
@@ -710,7 +710,7 @@ const ru: LandingCopy = {
   telematics: {
     badge: "Телематика",
     title: "Пробег, который никто не вбивает — и никто не подправляет.",
-    text: "Подключите Reveal, Geotab или KEPgeo: KEPwise заберёт цифры ночью сам.",
+    text: "Своя телематика KEPgeo: трекер в машину — и KEPwise забирает цифры сам.",
     bullets: [
       "Пробег и уровень бака приходят от машины — никто их не перепечатывает",
       "В акте показание машины стоит рядом с тем, что подтвердил человек",
@@ -1044,7 +1044,7 @@ const ro: LandingCopy = {
   telematics: {
     badge: "Telematică",
     title: "Kilometraj pe care nu-l tastează nimeni — și nu-l cosmetizează nimeni.",
-    text: "Conectați Reveal, Geotab sau KEPgeo: KEPwise ia cifrele singur, noaptea.",
+    text: "Telematica proprie KEPgeo: trackerul în mașină, iar KEPwise ia cifrele singur.",
     bullets: [
       "Kilometrajul și nivelul din rezervor vin de la vehicul — nu le retastează nimeni",
       "În proces-verbal, valoarea vehiculului stă lângă ce a confirmat omul",
@@ -1377,7 +1377,7 @@ const en: LandingCopy = {
   telematics: {
     badge: "Telematics",
     title: "Odometer readings nobody types in — and nobody rounds down.",
-    text: "Connect Reveal, Geotab or KEPgeo: KEPwise fetches the numbers overnight on its own.",
+    text: "Our own telematics, KEPgeo: a tracker in the vehicle, and KEPwise fetches the numbers on its own.",
     bullets: [
       "Odometer and tank level come from the vehicle — nobody retypes them",
       "In the protocol the vehicle's value sits next to the one the person confirmed",
@@ -1710,7 +1710,7 @@ const tr: LandingCopy = {
   telematics: {
     badge: "Telematik",
     title: "Kimsenin elle girmediği — ve kimsenin düzeltmediği kilometre.",
-    text: "Reveal, Geotab veya KEPgeo'yu bağlayın: KEPwise rakamları gece kendisi alır.",
+    text: "Kendi telematiğimiz KEPgeo: takip cihazı araca, rakamları KEPwise kendisi alır.",
     bullets: [
       "Kilometre ve depo seviyesi araçtan gelir — kimse yeniden yazmaz",
       "Tutanakta aracın değeri, insanın onayladığının yanında durur",
@@ -2043,7 +2043,7 @@ const pl: LandingCopy = {
   telematics: {
     badge: "Telematyka",
     title: "Przebieg, którego nikt nie wpisuje — i nikt nie poprawia.",
-    text: "Podłączcie Reveal, Geotab albo KEPgeo: KEPwise sam pobierze liczby w nocy.",
+    text: "Własna telematyka KEPgeo: tracker w aucie, a KEPwise sam pobiera liczby.",
     bullets: [
       "Przebieg i poziom paliwa przychodzą z pojazdu — nikt ich nie przepisuje",
       "W protokole wartość z pojazdu stoi obok tej, którą potwierdził człowiek",

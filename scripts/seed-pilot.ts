@@ -166,7 +166,6 @@ async function main() {
         organization_id: orgId,
         status: "active",
         billing_cycle: "monthly",
-        billable_vehicle_count: 60,
         current_period_start: now.toISOString(),
         current_period_end: plus(30),
       },
@@ -176,6 +175,50 @@ async function main() {
       { organization_id: nordId, status: "trialing", trial_ends_at: plus(30) },
       { onConflict: "organization_id" },
     );
+
+  // Замеры парка (142/213) за прошлый и текущий месяц для GLS Pilot — без них
+  // локально не видно ни «Счёт за прошлый месяц», ни дня пика, ни исключения.
+  // Первые пять дней прошлого месяца — пробный период (не в счёт), 10-е —
+  // ошибочный импорт (120 машин), исключённый платформой. Demo Nord замеров не
+  // получает: у неё пустое состояние «ещё не измерено» (урок «голого» сида).
+  {
+    const { count } = await supabase
+      .from("organization_vehicle_days")
+      .select("day", { count: "exact", head: true })
+      .eq("organization_id", orgId);
+    if (!count) {
+      const today = new Date();
+      const prevStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
+      const rows: { organization_id: string; day: string; live_count: number; recent_archived_count: number; counted: number; billable: boolean }[] = [];
+      for (let d = new Date(prevStart); d < new Date(today.getTime() - 86_400_000); d.setUTCDate(d.getUTCDate() + 1)) {
+        const dom = d.getUTCDate();
+        const counted = dom === 10 && d.getUTCMonth() === prevStart.getUTCMonth() ? 120 : 30 + (dom % 7);
+        rows.push({
+          organization_id: orgId,
+          day: d.toISOString().slice(0, 10),
+          live_count: counted,
+          recent_archived_count: 0,
+          counted,
+          billable: !(d.getUTCMonth() === prevStart.getUTCMonth() && dom <= 5),
+        });
+      }
+      const { error } = await supabase.from("organization_vehicle_days").insert(rows);
+      if (error) console.log("vehicle days skipped:", error.message);
+      else {
+        const { data: admin } = await supabase.from("organization_members").select("user_id").eq("organization_id", orgId).eq("is_owner", true).limit(1).maybeSingle();
+        const tenth = new Date(Date.UTC(prevStart.getUTCFullYear(), prevStart.getUTCMonth(), 10)).toISOString().slice(0, 10);
+        const { error: evErr } = await supabase.from("organization_vehicle_day_events").insert({
+          organization_id: orgId,
+          day: tenth,
+          action: "exclude",
+          reason: "Doppelter Import, am Folgetag zurückgerollt",
+          actor_id: (admin?.user_id as string | undefined) ?? orgId,
+        });
+        if (evErr) console.log("vehicle day event skipped:", evErr.message);
+        console.log("Inserted", rows.length, "vehicle days (prev + current month)");
+      }
+    }
+  }
 
   // Demo Nord: KEPgeo включён платформой, но первый обмен упал (ключа нет) —
   // «нулевое» состояние карты, которое богатый сид GLS Pilot прячет (урок
@@ -982,8 +1025,8 @@ async function main() {
     }
   }
 
-  // Телематика намеренно НЕ сидится: по умолчанию «Нет» — пробеги вручную,
-  // подключение Reveal/Geotab настраивает админ в «Настройки → Телематика».
+  // Телематика намеренно НЕ сидится: без подключения пробеги вручную;
+  // KEPgeo фирме подключает платформа («Подключить» в кабинете).
 
   // Scheduling: tours from distinct gls_tour_number, backfill vehicle tour_id, sample leaves.
   const { count: tourCount } = await supabase

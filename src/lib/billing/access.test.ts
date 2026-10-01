@@ -37,6 +37,7 @@ function sub(partial: Partial<Subscription> & { status: SubscriptionStatus }): S
     canceled_at: null,
     intro_price_cents: null,
     intro_ends_at: null,
+    annual_paid_until: null,
     manual_discount_kind: null,
     manual_discount_value: null,
     manual_discount_note: null,

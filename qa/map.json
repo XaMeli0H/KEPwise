@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-30T20:02:11.087Z",
+  "generatedAt": "2026-10-01T12:27:53.306Z",
   "routes": [
     {
       "route": "/cards",
@@ -2214,9 +2214,11 @@
       "name": "deleteSubscriptionCharge",
       "file": "platform.ts",
       "tables": [
-        "subscription_charges"
+        "subscription_charges",
+        "subscription_events"
       ],
       "ops": [
+        "insert",
         "delete"
       ],
       "guard": "requirePlatform",
@@ -2852,7 +2854,9 @@
     {
       "name": "moveCardToLocation",
       "file": "cards.ts",
-      "tables": [],
+      "tables": [
+        "fuel_cards"
+      ],
       "ops": [],
       "guard": "requireFuelAccess",
       "helper": false
@@ -3084,6 +3088,14 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "removeCouponFromOrg",
+      "file": "platform.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3628,30 +3640,6 @@
       "helper": false
     },
     {
-      "name": "saveTelematicsMapping",
-      "file": "telematics.ts",
-      "tables": [
-        "vehicles",
-        "vehicle_telematics_map"
-      ],
-      "ops": [
-        "delete"
-      ],
-      "guard": "requireAdmin",
-      "helper": false
-    },
-    {
-      "name": "saveTelematicsSettings",
-      "file": "telematics.ts",
-      "tables": [
-        "telematics_connections",
-        "organization_secrets"
-      ],
-      "ops": [],
-      "guard": "requireAdmin",
-      "helper": false
-    },
-    {
       "name": "saveTourNorms",
       "file": "scheduling.ts",
       "tables": [
@@ -4036,22 +4024,6 @@
       "helper": false
     },
     {
-      "name": "setOrgBillableVehicles",
-      "file": "platform.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requirePlatform",
-      "helper": false
-    },
-    {
-      "name": "setOrgBillingCycle",
-      "file": "platform.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requirePlatform",
-      "helper": false
-    },
-    {
       "name": "setOrgCarrier",
       "file": "platform.ts",
       "tables": [
@@ -4288,6 +4260,20 @@
       "helper": false
     },
     {
+      "name": "setSubscriptionChargeStatus",
+      "file": "platform.ts",
+      "tables": [
+        "subscription_charges",
+        "subscription_events"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "setSupportAccess",
       "file": "organization.ts",
       "tables": [
@@ -4298,6 +4284,18 @@
         "update"
       ],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "setTelematicsEnabled",
+      "file": "telematics.ts",
+      "tables": [
+        "telematics_connections"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -4330,6 +4328,19 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:run",
+      "helper": false
+    },
+    {
+      "name": "setVehicleDayExcluded",
+      "file": "platform.ts",
+      "tables": [
+        "organization_vehicle_days",
+        "organization_vehicle_day_events"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -5371,6 +5382,11 @@
       "rls": true
     },
     {
+      "name": "organization_vehicle_day_events",
+      "migration": "20261001120000_213_billing_by_fleet.sql",
+      "rls": true
+    },
+    {
       "name": "organization_vehicle_days",
       "migration": "20260914180000_142_vehicle_days.sql",
       "rls": true
@@ -5911,6 +5927,10 @@
     {
       "file": "src/lib/billing/alert-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/billing/month-bill.ts",
+      "tested": true
     },
     {
       "file": "src/lib/billing/mutate-server.ts",
@@ -6693,6 +6713,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/incidents/list-scope.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/incidents/lookup-server.ts",
       "tested": false
     },
@@ -6707,6 +6731,10 @@
     {
       "file": "src/lib/incidents/tracker-access-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/incidents/tracker-access.ts",
+      "tested": true
     },
     {
       "file": "src/lib/incidents/tracker-place.ts",
@@ -6970,6 +6998,10 @@
     },
     {
       "file": "src/lib/personnel/release-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/roster-order.ts",
       "tested": true
     },
     {
@@ -7457,7 +7489,7 @@
       "tested": false
     },
     {
-      "file": "src/lib/telematics/geotab.ts",
+      "file": "src/lib/telematics/fleet-match-query.ts",
       "tested": false
     },
     {
@@ -7551,10 +7583,6 @@
     {
       "file": "src/lib/telematics/readings.ts",
       "tested": true
-    },
-    {
-      "file": "src/lib/telematics/reveal.ts",
-      "tested": false
     },
     {
       "file": "src/lib/telematics/stub.ts",
@@ -7855,11 +7883,10 @@
       "src/lib/team/load-team.ts",
       "src/lib/telematics/command-memory.ts",
       "src/lib/telematics/driver.ts",
-      "src/lib/telematics/geotab.ts",
+      "src/lib/telematics/fleet-match-query.ts",
       "src/lib/telematics/kepgeo-guard.ts",
       "src/lib/telematics/positions-cron.ts",
       "src/lib/telematics/positions-query.ts",
-      "src/lib/telematics/reveal.ts",
       "src/lib/telematics/stub.ts",
       "src/lib/telematics/sync-server.ts",
       "src/lib/telematics/types.ts",
@@ -7897,12 +7924,13 @@
       "ma_turnover",
       "notifications",
       "organization_members",
+      "organization_vehicle_day_events",
+      "organization_vehicle_days",
       "platform_access_requests",
       "platform_admins",
       "platform_support_sessions",
       "profiles",
       "service_plan_items",
-      "subscription_events",
       "subscriptions",
       "telematics_connections",
       "tour_plan_entries",

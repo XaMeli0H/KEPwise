@@ -1,5 +1,6 @@
-// Общий шов телематики: драйверы (stub / Reveal / Geotab / KEPgeo) реализуют
-// один интерфейс, остальной код (крон, экшены, UI) провайдера не различает.
+// Шов телематики: драйвер KEPgeo (и stub для юнит-тестов) реализует один
+// интерфейс, остальной код (крон, экшены, UI) работает через него. Reveal и
+// Geotab убраны 01.10 (решение владельца): телематика только своя.
 
 // Драйверные id: stub живёт только в юнит-тестах, в БД и UI его нет
 // (там «none» = телематика не подключена).
@@ -9,14 +10,14 @@ import type { Deadline } from "./budget";
 
 export type { TelematicsReading };
 
-export type TelematicsProviderId = "stub" | "reveal" | "geotab" | "kepgeo";
+export type TelematicsProviderId = "stub" | "kepgeo";
 
 /**
  * Провайдеры, у которых есть что синкать. Держится ОДНИМ списком намеренно:
  * 24.09 копия в ночном обходе отстала от копии в настройках, и KEPgeo можно
  * было выбрать, но пробеги не приезжали — обход отвечал «disabled» и молчал.
  */
-export const LIVE_PROVIDERS: readonly TelematicsProviderId[] = ["reveal", "geotab", "kepgeo"];
+export const LIVE_PROVIDERS: readonly TelematicsProviderId[] = ["kepgeo"];
 
 export function isLiveProvider(value: unknown): boolean {
   return LIVE_PROVIDERS.includes(value as TelematicsProviderId);
@@ -86,7 +87,7 @@ export interface TelematicsProblem {
 export interface TelematicsDriver {
   /** Список юнитов аккаунта — для проверки связи и маппинга машин. */
   listVehicles(): Promise<TelematicsVehicle[]>;
-  /** Машины, выпавшие из связи, с причинами — умеет KEPgeo; у остальных нет. */
+  /** Машины, выпавшие из связи, с причинами. */
   listProblems?(): Promise<TelematicsProblem[]>;
   /**
    * Текущие пробеги по внешним id, в километрах. Нет данных → нет ключа.
@@ -98,24 +99,19 @@ export interface TelematicsDriver {
    * Полное показание: пробег, топливо и время замера. Нужно передаче авто —
    * там в акт попадает не только пробег, но и уровень бака.
    *
-   * Не всякий провайдер это умеет: Reveal и Geotab отдают только пробег, и
-   * тогда в снимке будет одно поле. Драйвер, не умеющий ничего сверх пробега,
-   * может не реализовывать метод — вызывающий откатится на getOdometers.
+   * Драйвер, не умеющий ничего сверх пробега (stub), может не реализовывать
+   * метод — вызывающий откатится на getOdometers.
    */
   getReadings?(externalIds: string[]): Promise<Map<string, TelematicsReading>>;
   /**
-   * Точки всего парка одним запросом. Умеет только KEPgeo: Reveal и Geotab в
-   * нашем контракте отдают лишь пробег, и карта у них не появится — метода
-   * просто нет, а экран скажет об этом словами, а не пустой картой.
+   * Точки всего парка одним запросом. У stub метода нет — и экран скажет об
+   * этом словами, а не пустой картой.
    */
   getPositions?(): Promise<TelematicsPosition[]>;
 }
 
 /** Секретная часть подключения — живёт в organization_secrets одной JSON-строкой. */
 export interface TelematicsCredentials {
-  username?: string;
-  password?: string;
-  appId?: string; // Reveal: Atmosphere App ID
   /**
    * KEPgeo: служебный ключ. Не логин и пароль сотрудника: ключ выдаётся на
    * фирму, не привязан к человеку, не протухает и отзывается поодиночке.
@@ -126,9 +122,7 @@ export interface TelematicsCredentials {
 
 /** Несекретная часть — колонка config в telematics_connections. */
 export interface TelematicsConfig {
-  baseUrl?: string; // Reveal и KEPgeo: адрес API
-  server?: string; // Geotab: my.geotab.com или свой сервер
-  database?: string; // Geotab: имя базы клиента
+  baseUrl?: string; // адрес API KEPgeo; пусто — api.kepgeo.de
   /**
    * KEPgeo: брать ли пробег из показания устройства (`odometer`) вместо
    * накопленного системой (`totalDistance`). Устройство отдаёт одометр машины

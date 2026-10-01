@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
-import { addSubscriptionCharge, deleteSubscriptionCharge } from "@/lib/actions/platform";
+import { addSubscriptionCharge, deleteSubscriptionCharge, setSubscriptionChargeStatus } from "@/lib/actions/platform";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { ChargeStatus, SubscriptionCharge } from "@/types/database";
 import { intlLocale } from "@/lib/i18n/datetime";
 
@@ -32,6 +33,7 @@ export function ChargesList({
   locale: string;
 }) {
   const { t, tError } = useI18n();
+  const { confirm, dialog } = useConfirm();
   const [pending, start] = useTransition();
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
@@ -44,6 +46,7 @@ export function ChargesList({
 
   return (
     <details className="mt-3 border-t border-border pt-3">
+      {dialog}
       <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
         <AppIcon name="chart" className="inline size-3 -translate-y-px" /> {t("chargesSection")} ({charges.length})
       </summary>
@@ -103,20 +106,40 @@ export function ChargesList({
               <li key={c.id} className="flex items-center justify-between gap-2">
                 <span className="truncate">
                   <span className="tabular-nums">{fmtDate(c.charged_at)}</span> ·{" "}
-                  <span className="font-semibold">{euro(c.amount_cents, c.currency)}</span> ·{" "}
-                  <span className={STATUS_COLOR[c.status]}>{t(STATUS_KEY[c.status])}</span>
-                  {c.note && <span className="text-muted-foreground"> · {c.note}</span>}
+                  <span className="font-semibold">{euro(c.amount_cents, c.currency)}</span>
+                  {c.note ? " · " : ""}
+                  {c.note && <span className="text-muted-foreground">{c.note}</span>}
                 </span>
+                {/* Статус меняется на месте (qa 01.10): «ожидает» → «оплачено» без удаления. */}
+                <select
+                  value={c.status}
+                  disabled={pending}
+                  aria-label={t("subStatus")}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    start(async () => {
+                      const r = await setSubscriptionChargeStatus(c.id, next);
+                      if (!r.ok) alert(tError(r.error));
+                    });
+                  }}
+                  className={`${inputCls} shrink-0 ${STATUS_COLOR[c.status]}`}
+                >
+                  {STATUSES.map((st) => (
+                    <option key={st} value={st}>{t(STATUS_KEY[st])}</option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() =>
+                  onClick={async () => {
+                    // Удаление — с подтверждением: строку видит и клиент, а вернуть её нечем.
+                    if (!(await confirm(t("chargeDeleteConfirm").replace("{sum}", euro(c.amount_cents, c.currency))))) return;
                     start(async () => {
                       const r = await deleteSubscriptionCharge(c.id);
                       if (!r.ok) alert(tError(r.error));
-                    })
-                  }
-                  className="shrink-0 px-1 text-danger hover:underline disabled:opacity-50"
+                    });
+                  }}
+                  className="min-h-9 shrink-0 px-2 text-danger hover:underline disabled:opacity-50"
                   aria-label={t("delete")}
                 >
                   ✕
