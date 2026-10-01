@@ -6,13 +6,23 @@ import {
   splitPaidUnpaid,
   vacationDaysUsed,
   workdaysInclusive,
-  remainingVacation,
   proratedEntitlement,
-  adjustmentForBalance,
   waitingPeriodLastDay,
   splitLeaveByYear,
   splitPaidUnpaidByYear,
+  type VacationOpts,
+  type VacationLeaveLite,
 } from "./vacation";
+
+/**
+ * Право года минус взятое — то, что карточка показывает в обычном году без
+ * переноса (vacationYearBalance). Помощник тестов: две функции вместе, чтобы
+ * держать их сочетание (пропорция + неделя + праздники + контракт).
+ */
+const entMinusUsed = (ent: number | null, leaves: VacationLeaveLite[], year: number, opts?: VacationOpts) => {
+  const e = proratedEntitlement(ent, opts?.employedSince, year, opts);
+  return e == null ? null : e - vacationDaysUsed(leaves, year, opts);
+};
 
 const v = (starts_on: string, ends_on: string, status: "planned" | "approved" = "approved") => ({
   leave_type: "vacation" as const,
@@ -55,28 +65,24 @@ describe("vacationDaysUsed", () => {
   });
 });
 
-describe("remainingVacation", () => {
+describe("право года минус взятое", () => {
   it("returns entitlement minus used", () => {
-    expect(remainingVacation(30, [v("2026-03-02", "2026-03-06")], 2026)).toBe(25);
+    expect(entMinusUsed(30, [v("2026-03-02", "2026-03-06")], 2026)).toBe(25);
   });
 
   it("returns null when no entitlement is set", () => {
-    expect(remainingVacation(null, [v("2026-03-02", "2026-03-06")], 2026)).toBeNull();
+    expect(entMinusUsed(null, [v("2026-03-02", "2026-03-06")], 2026)).toBeNull();
   });
 
   it("can go negative when overused", () => {
-    expect(remainingVacation(3, [v("2026-03-02", "2026-03-06")], 2026)).toBe(-2);
+    expect(entMinusUsed(3, [v("2026-03-02", "2026-03-06")], 2026)).toBe(-2);
   });
 
-  it("pro-rates entitlement in the hire year and applies adjustment", () => {
+  it("pro-rates entitlement in the hire year", () => {
     // Hired July 2026 → 6/12 of 24 = 12 days for 2026; minus 5 used = 7.
     expect(
-      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, { employedSince: "2026-07-01" }),
+      entMinusUsed(24, [v("2026-03-02", "2026-03-06")], 2026, { employedSince: "2026-07-01" }),
     ).toBe(7);
-    // +3 carryover adjustment.
-    expect(
-      remainingVacation(24, [], 2026, { employedSince: "2026-07-01", adjustment: 3 }),
-    ).toBe(15);
   });
 });
 
@@ -108,31 +114,6 @@ describe("proratedEntitlement with prorated=false", () => {
   });
 });
 
-describe("adjustmentForBalance", () => {
-  it("returns the delta that makes the shown balance equal the entered one", () => {
-    // Лимит 24, принят в июле → 12 дней; отгуляно 5 → система считает 7.
-    // Человек говорит «на самом деле 10» → поправка +3.
-    const delta = adjustmentForBalance(10, 24, [v("2026-03-02", "2026-03-06")], 2026, {
-      employedSince: "2026-07-01",
-    });
-    expect(delta).toBe(3);
-  });
-
-  it("round-trips: applying the delta reproduces the entered balance", () => {
-    const leaves = [v("2026-03-02", "2026-03-06")];
-    const delta = adjustmentForBalance(10, 24, leaves, 2026, { employedSince: "2026-07-01" });
-    expect(remainingVacation(24, leaves, 2026, { employedSince: "2026-07-01", adjustment: delta })).toBe(10);
-  });
-
-  it("returns 0 when there is no entitlement to correct", () => {
-    expect(adjustmentForBalance(10, null, [], 2026)).toBe(0);
-  });
-
-  it("can be negative when the real balance is lower", () => {
-    expect(adjustmentForBalance(20, 30, [], 2026)).toBe(-10);
-  });
-});
-
 describe("границы отпускного расчёта", () => {
   it("приём 1 января даёт полный лимит уже в год приёма", () => {
     expect(proratedEntitlement(24, "2026-01-01", 2026)).toBe(24);
@@ -150,7 +131,7 @@ describe("границы отпускного расчёта", () => {
 
   it("нулевой лимит остаётся нулём и не превращается в null", () => {
     expect(proratedEntitlement(0, "2026-07-01", 2026)).toBe(0);
-    expect(remainingVacation(0, [], 2026)).toBe(0);
+    expect(entMinusUsed(0, [], 2026)).toBe(0);
   });
 
   it("кривая дата приёма не роняет расчёт", () => {
@@ -158,34 +139,14 @@ describe("границы отпускного расчёта", () => {
     expect(proratedEntitlement(24, "", 2026)).toBe(24);
   });
 
-  it("остаток можно выставить в ноль", () => {
-    // Частый случай: человек отгулял всё, но прошлые отпуска в системе не заведены.
-    const delta = adjustmentForBalance(0, 24, [], 2026);
-    expect(delta).toBe(-24);
-    expect(remainingVacation(24, [], 2026, { adjustment: delta })).toBe(0);
-  });
-
-  it("остаток можно выставить отрицательным — отгулял вперёд", () => {
-    const delta = adjustmentForBalance(-3, 24, [], 2026);
-    expect(remainingVacation(24, [], 2026, { adjustment: delta })).toBe(-3);
-  });
-
   it("выключенная пропорция и заведённые отпуска считаются вместе", () => {
     // Принят в июле, лимит 24 без пропорции, отгулял 5 дней в марте → 19.
     expect(
-      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, {
+      entMinusUsed(24, [v("2026-03-02", "2026-03-06")], 2026, {
         employedSince: "2026-07-01",
         prorated: false,
       }),
     ).toBe(19);
-  });
-
-  it("поправка пересчитывается от того же режима, в каком показана", () => {
-    // Ловушка: посчитать поправку с пропорцией, а показать без неё — и цифра
-    // в карточке разойдётся с введённой.
-    const opts = { employedSince: "2026-07-01", prorated: false };
-    const delta = adjustmentForBalance(10, 24, [], 2026, opts);
-    expect(remainingVacation(24, [], 2026, { ...opts, adjustment: delta })).toBe(10);
   });
 });
 
@@ -296,17 +257,11 @@ describe("отпуск от даты контракта (стажировка в
   it("остаток считается от контракта: отпуск во время стажировки съедает контрактные дни", () => {
     // Стажировка с марта, контракт с июля → лимит 12; отгуляно 5 дней в марте → 7.
     expect(
-      remainingVacation(24, [v("2026-03-02", "2026-03-06")], 2026, {
+      entMinusUsed(24, [v("2026-03-02", "2026-03-06")], 2026, {
         employedSince: "2026-03-01",
         contractSince: "2026-07-01",
       }),
     ).toBe(7);
-  });
-
-  it("поправка остатка считается от той же базы, что и показ", () => {
-    const opts = { employedSince: "2026-03-01", contractSince: "2026-07-01" };
-    const delta = adjustmentForBalance(10, 24, [], 2026, opts);
-    expect(remainingVacation(24, [], 2026, { ...opts, adjustment: delta })).toBe(10);
   });
 });
 
@@ -334,7 +289,7 @@ describe("отпуск во время стажировки", () => {
 
   it("остаток тоже ноль, а не отрицательный", () => {
     expect(
-      remainingVacation(24, [], 2026, { employedSince: "2026-09-05", contractSince: null }),
+      entMinusUsed(24, [], 2026, { employedSince: "2026-09-05", contractSince: null }),
     ).toBe(0);
   });
 });
@@ -362,8 +317,8 @@ describe("vacation_week (134): рабочая суббота", () => {
   });
   it("остаток учитывает настройку: две недели при пн–сб — 12 дней", () => {
     const leaves = [{ leave_type: "vacation" as const, starts_on: "2026-09-14", ends_on: "2026-09-27" }];
-    expect(remainingVacation(30, leaves, 2026)).toBe(20);
-    expect(remainingVacation(30, leaves, 2026, { week: "mon_sat" })).toBe(18);
+    expect(entMinusUsed(30, leaves, 2026)).toBe(20);
+    expect(entMinusUsed(30, leaves, 2026, { week: "mon_sat" })).toBe(18);
   });
 });
 
@@ -404,7 +359,7 @@ describe("proratedEntitlement по BUrlG / DATEV (14.09.2026)", () => {
     const holidays = new Set(["2026-05-01"]);
     expect(workdaysInclusive("2026-04-27", "2026-05-01")).toBe(5);
     expect(workdaysInclusive("2026-04-27", "2026-05-01", "mon_fri", holidays)).toBe(4);
-    expect(remainingVacation(24, [v("2026-04-27", "2026-05-01")], 2026, { holidays })).toBe(20);
+    expect(entMinusUsed(24, [v("2026-04-27", "2026-05-01")], 2026, { holidays })).toBe(20);
   });
 });
 

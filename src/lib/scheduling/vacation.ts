@@ -281,51 +281,8 @@ export interface VacationOpts {
    *   не передано — истории нет вовсе, считаем по-старому от даты приёма.
    */
   contractSince?: string | null;
-  /** Служебная поправка. Её больше не вводят руками — см. adjustmentForBalance. */
-  adjustment?: number | null;
-  /** Год поправки (129): в другом году она не применяется; null — как раньше. */
-  adjustmentYear?: number | null;
   /** false = полный годовой лимит с первого дня, без пропорции за год приёма. */
   prorated?: boolean;
-}
-
-/**
- * Остаток отпуска = (пропорциональный) лимит + поправка − использовано.
- * `adjustment` закрывает разрыв между расчётом и жизнью: прошлые отпуска в
- * системе не заведены, переносы с прошлого года она не знает. Может быть
- * отрицательным (уже отгулял) или положительным (перенос).
- * null, если лимит не задан.
- */
-export function remainingVacation(
-  entitlement: number | null,
-  leaves: VacationLeaveLite[],
-  year: number,
-  opts?: VacationOpts,
-): number | null {
-  const ent = proratedEntitlement(entitlement, opts?.employedSince, year, opts);
-  if (ent == null) return null;
-  const adjustment =
-    opts?.adjustmentYear != null && opts.adjustmentYear !== year ? 0 : (opts?.adjustment ?? 0);
-  return ent + adjustment - vacationDaysUsed(leaves, year, opts);
-}
-
-/**
- * Обратная задача: человек вписал фактический остаток на сегодня — какой должна
- * быть поправка, чтобы система показывала именно эту цифру?
- *
- * Так поле в карточке спрашивает про то, что кадровик знает («у него осталось
- * 10 дней»), а не про дельту к невидимому расчёту («впишите +3»).
- */
-export function adjustmentForBalance(
-  balance: number,
-  entitlement: number | null,
-  leaves: VacationLeaveLite[],
-  year: number,
-  opts?: Omit<VacationOpts, "adjustment">,
-): number {
-  const computed = remainingVacation(entitlement, leaves, year, { ...opts, adjustment: 0 });
-  if (computed == null) return 0; // лимит не задан — поправлять нечего
-  return balance - computed;
 }
 
 /**

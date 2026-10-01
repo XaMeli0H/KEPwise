@@ -43,7 +43,7 @@ export interface VacationLedgerInput {
    *   null       — дат нет вовсе (vacationBase вернул undefined): правило 2 не действует.
    */
   baseYear: number | "pending" | null;
-  opts: Omit<VacationOpts, "adjustment" | "adjustmentYear">;
+  opts: VacationOpts;
 }
 
 export interface VacationYearBalance {
@@ -113,7 +113,7 @@ export interface LedgerEmployee extends InternshipDates {
 /**
  * Вход гроссбуха для одного сотрудника — одно место на всех читателей
  * (карточка, /scheduling, сохранение формы). Опции расчёта — те же, что
- * карточка передавала remainingVacation: contractSince = vacationBase (три
+ * карточка передавала прежнему расчёту остатка: contractSince = vacationBase (три
  * состояния), год ухода — по § 5 BUrlG.
  */
 export function ledgerInputFor(
