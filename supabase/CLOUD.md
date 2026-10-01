@@ -29,9 +29,10 @@
 стал Ready (старый код больше не пишет). Выполнил и проверка сошлась — строку
 вычеркнуть (`~~…~~ — выполнено ДД.ММ`).
 
-- **214/215 (отпуск по годам, анкета):** `supabase/post-deploy/2026-10-01-214-215-catchup.sql`
+~~- **214/215 (отпуск по годам, анкета):** `supabase/post-deploy/2026-10-01-214-215-catchup.sql`
   целиком, один раз, сразу после деплоя кода 214/215; повтор безопасен. Ожидается
   `UPDATE n` / `INSERT 0 n` и одна строка проверки, все нули:
   `address_not_split 0 | address_differs 0 | adjustments_missing 0 | adjustments_differ 0 | adjustments_without_year 0`.
   Не ноль в `address_differs`, `adjustments_differ` или `adjustments_without_year` —
   списки запросами из конца файла, решение вручную в карточке (пояснения там же).
+~~ — выполнено 01.10, проверка 0|0|0|0|0
