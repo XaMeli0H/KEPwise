@@ -1141,7 +1141,30 @@ export interface Employee {
   phone: string;
   /** Контактная почта. НЕ почта входа: та живёт в auth.users и принадлежит человеку (178). */
   email: string;
+  /** Старый адрес одной строкой. С 215 не читается и не пишется; удаление — позже. */
   address: string;
+  /** Straße und Hausnummer inkl. Zusatz (215). */
+  address_street: string;
+  /** PLZ (215); 5 цифр для DE — проверка в коде, не в CHECK. */
+  address_postal_code: string;
+  /** Ort (215). */
+  address_city: string;
+  /** Geburtsname, если отличается (215). */
+  birth_name: string;
+  /** Geburtsort, -land свободным текстом (215). */
+  birth_place: string;
+  /** Geschlecht (215); null — не указано. */
+  gender: "m" | "w" | "d" | null;
+  /** Staatsangehörigkeit, ISO-2 (215); null — не указано. */
+  nationality: string | null;
+  /** Probezeit (215); null — не указано, а не «нет». */
+  probation: boolean | null;
+  /** Длительность Probezeit, 1–6 месяцев (215). */
+  probation_months: number | null;
+  /** Weitere Beschäftigung (215); null — не указано. */
+  other_employment: boolean | null;
+  /** Weitere Beschäftigung geringfügig (215); осмысленно при other_employment. */
+  other_employment_marginal: boolean | null;
   birth_date: string | null;
   employed_since: string | null;
   /** Начало практики (стажировки); в стаж и отпуск не идёт. */
@@ -1193,6 +1216,21 @@ export interface Employee {
   archive_reason: string | null;
   /** Основание ухода (146); null — работает или архивирован без основания. */
   termination_type: TerminationType | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Данные здоровья сотрудника (215) — ст. 9 DSGVO. Только модуль hr, провайдеру
+ * закрыто политикой. Не в ai.*, не в досье; в audit_log — без значения.
+ */
+export interface EmployeeHrHealth {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  /** Schwerbehinderung; null — не указано, а не «нет». */
+  severe_disability: boolean | null;
+  updated_by: string | null;
   created_at: string;
   updated_at: string;
 }
