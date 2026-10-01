@@ -201,6 +201,7 @@ export function LeaveManager({
                 next: e.remainingNext ?? null,
                 nextCarryLinked: e.nextCarryLinked ?? false,
                 anchorDate: e.anchorDate ?? null,
+                carryUnknown: e.carryUnknown ?? false,
               },
             ]),
           )}

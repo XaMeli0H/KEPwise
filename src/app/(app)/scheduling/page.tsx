@@ -18,7 +18,7 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
-import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { vacationYearBalance, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { leaveEmployeeVacation } from "@/lib/scheduling/leave-label";
 import { weekWorkdays } from "@/lib/scheduling/week-workdays";
@@ -61,28 +61,9 @@ export default async function SchedulingPage({
   const supabase = await createClient();
   const orgId = session.organization.id;
 
-  const [{ data: employees }, { data: leaves }, { data: sick }] = await Promise.all([
-    // Только id и имя: строки уходят пропсами в клиентские компоненты, то есть
-    // в RSC-payload страницы. С select("*") туда попадали бы и кадровые номера
-    // с реквизитами — их видел бы диспетчер, которому карточка сотрудника закрыта.
-    // Плюс поля отпускного расчёта: остаток считаем здесь, а наружу отдаём
-    // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
-    supabase
-      .from("employees")
-      .select("id, full_name, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
-      .eq("organization_id", orgId)
-      .order("full_name"),
-    // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
-    // тысяче завышало его — система разрешала отгулять лишнее.
-    readAll((from, to) =>
-      supabase.from("leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
-    ),
-    readAll((from, to) =>
-      supabase.from("sick_leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
-    ),
-  ]);
-
-  const locale = resolveLocale(session.profile?.locale);
+  const vacationWeek = session.company?.vacation_week ?? session.organization.vacation_week;
+  const federalState = resolveFederalState(session.organization, session.company);
+  const tz = session.organization.timezone;
 
   type EmployeeRow = {
     id: string;
@@ -94,6 +75,51 @@ export default async function SchedulingPage({
     employed_since: string | null;
     employed_until: string | null;
   };
+  const employeesP = supabase
+    .from("employees")
+    // Только id и имя: строки уходят пропсами в клиентские компоненты, то есть
+    // в RSC-payload страницы. С select("*") туда попадали бы и кадровые номера
+    // с реквизитами — их видел бы диспетчер, которому карточка сотрудника закрыта.
+    // Плюс поля отпускного расчёта: остаток считаем здесь, а наружу отдаём
+    // только число — кадровые номера и реквизиты в payload по-прежнему не едут.
+    .select("id, full_name, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
+    .eq("organization_id", orgId)
+    .order("full_name");
+  // Страницами: из этой же выборки считается остаток отпуска, и обрезание на
+  // тысяче завышало его — система разрешала отгулять лишнее. Выборка полная
+  // (все виды, без фильтра дат) — поэтому гроссбух берёт отпуска из неё.
+  const leavesP = readAll<Leave>((from, to) =>
+    supabase.from("leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
+  );
+  // Отпуск по годам с переносом (спек 01.10) — в той же волне: как только есть
+  // сотрудники и отпуска, догружаются строки лет, пока идут больничные.
+  // Сбой — без остатка в списке и без подсказки «за свой счёт»: молчание
+  // честнее остатка без части отпусков.
+  const ledgersP = Promise.all([employeesP, leavesP])
+    .then(([emp, lv]) => {
+      if (lv.error) throw new Error(`leaves: ${lv.error.message}`);
+      return loadVacationLedgers(
+        supabase,
+        { id: orgId, timezone: tz, vacation_week: vacationWeek, federal_state: federalState },
+        (emp.data as EmployeeRow[] | null) ?? [],
+        { leaves: lv.data },
+      );
+    })
+    .catch((err) => {
+      console.error("scheduling: vacation ledger", err);
+      return new Map<string, VacationLedgerInput>();
+    });
+  const [{ data: employees }, { data: leaves }, { data: sick }, ledgers] = await Promise.all([
+    employeesP,
+    leavesP,
+    readAll((from, to) =>
+      supabase.from("sick_leaves").select("*").eq("organization_id", orgId).order("starts_on").order("id").range(from, to),
+    ),
+    ledgersP,
+  ]);
+
+  const locale = resolveLocale(session.profile?.locale);
+
   const rows = (employees as EmployeeRow[] | null) ?? [];
   const nameById = new Map(rows.map((e) => [e.id, e.full_name]));
 
@@ -101,24 +127,11 @@ export default async function SchedulingPage({
   // Год — по поясу фирмы: в новогоднюю ночь UTC ещё в прошлом году, и остаток
   // показывался декабрьский при январском календаре на том же экране.
   const thisYear = Number(todayIn(session.organization.timezone).slice(0, 4));
-  const vacationWeek = session.company?.vacation_week ?? session.organization.vacation_week;
   // Праздники земли локации (148): год назад и вперёд — отпуска через Новый год и годовой план.
-  const federalState = resolveFederalState(session.organization, session.company);
   const holidayMap = holidaysBetween(thisYear - 1, thisYear + 1, federalState);
   // Землю задаёт тот, кому открыты «Локации»; остальным — к кому идти.
   const canSetState = isAdmin(session) || canEditModule(session, "depots");
   const holidayIsos = [...holidayMap.keys()];
-  // Отпуск по годам с переносом (спек 01.10): одна загрузка на всех — отпуска
-  // с самого раннего года заведения и строки лет. Сбой — без остатка в списке
-  // и без подсказки «за свой счёт»: молчание честнее остатка без части отпусков.
-  const ledgers = await loadVacationLedgers(
-    supabase,
-    { id: orgId, timezone: session.organization.timezone, vacation_week: vacationWeek, federal_state: federalState },
-    rows,
-  ).catch((err) => {
-    console.error("scheduling: vacation ledger", err);
-    return new Map<string, never>();
-  });
   const empList = rows.map((e) => {
     const ledger = ledgers.get(e.id);
     return {

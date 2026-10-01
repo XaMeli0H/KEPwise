@@ -34,6 +34,12 @@ export async function loadVacationLedgers(
   supabase: SupabaseClient,
   org: { id: string; timezone: string; vacation_week: VacationWeek; federal_state: string | null },
   employees: ({ id: string } & LedgerEmployee)[],
+  /**
+   * Отпуска, уже загруженные страницей (/scheduling читает все отпуска
+   * организации через readAll): тогда своей выборки нет. Передавать только
+   * полную выборку — без фильтра по датам и видам, иначе остаток занизится.
+   */
+  preloaded?: { leaves: (VacationLeaveLite & { employee_id: string })[] },
 ): Promise<Map<string, VacationLedgerInput>> {
   const out = new Map<string, VacationLedgerInput>();
   if (employees.length === 0) return out;
@@ -53,18 +59,20 @@ export async function loadVacationLedgers(
   const [idOp, idValue] = narrow ? ["in", `(${ids.join(",")})`] : ["not.is", "null"];
 
   const [leaves, rows] = await Promise.all([
-    readAll<VacationLeaveLite & { employee_id: string }>((from, to) =>
-      supabase
-        .from("leaves")
-        .select("employee_id, leave_type, status, starts_on, ends_on")
-        .eq("organization_id", org.id)
-        .eq("leave_type", "vacation")
-        .gte("ends_on", `${minStart}-01-01`)
-        .filter("employee_id", idOp, idValue)
-        .order("starts_on")
-        .order("id")
-        .range(from, to),
-    ),
+    preloaded
+      ? Promise.resolve({ data: preloaded.leaves, error: null })
+      : readAll<VacationLeaveLite & { employee_id: string }>((from, to) =>
+        supabase
+          .from("leaves")
+          .select("employee_id, leave_type, status, starts_on, ends_on")
+          .eq("organization_id", org.id)
+          .eq("leave_type", "vacation")
+          .gte("ends_on", `${minStart}-01-01`)
+          .filter("employee_id", idOp, idValue)
+          .order("starts_on")
+          .order("id")
+          .range(from, to),
+      ),
     readAll<VacationYearRow & { employee_id: string }>((from, to) =>
       supabase
         .from("employee_vacation_years")
@@ -82,7 +90,10 @@ export async function loadVacationLedgers(
   if (rows.error) throw new Error(`vacation ledger: years: ${rows.error.message}`);
 
   const leavesBy = new Map<string, VacationLeaveLite[]>();
+  const wanted = new Set(ids);
   for (const l of leaves.data) {
+    // Чужие сотрудники и не-отпуск из общей выборки страницы — мимо.
+    if (l.leave_type !== "vacation" || !wanted.has(l.employee_id)) continue;
     const list = leavesBy.get(l.employee_id) ?? [];
     list.push({ leave_type: l.leave_type, status: l.status, starts_on: l.starts_on, ends_on: l.ends_on });
     leavesBy.set(l.employee_id, list);

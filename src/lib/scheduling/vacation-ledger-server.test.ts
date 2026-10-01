@@ -106,4 +106,24 @@ describe("loadVacationLedgers", () => {
     expect(map.size).toBe(101);
     for (const c of calls) expect(c.ops).toContainEqual(["filter", ["employee_id", "not.is", "null"]]);
   });
+
+  it("отпуска уже загружены страницей — не перечитывает их, берёт только отпуск", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-01T10:00:00Z"));
+    try {
+      const { client, calls } = fakeSupabase({});
+      const leaves = [
+        { employee_id: "a", leave_type: "vacation" as const, status: "approved" as const, starts_on: "2026-07-13", ends_on: "2026-07-17" },
+        { employee_id: "a", leave_type: "unpaid" as const, status: "approved" as const, starts_on: "2026-08-03", ends_on: "2026-08-07" },
+        { employee_id: "x", leave_type: "vacation" as const, status: "approved" as const, starts_on: "2026-07-13", ends_on: "2026-07-17" },
+      ];
+      const m = await loadVacationLedgers(client, org, [emp("a")], { leaves });
+      expect(calls.map((c) => c.table)).toEqual(["employee_vacation_years"]);
+      expect(m.get("a")!.leaves).toEqual([
+        { leave_type: "vacation", status: "approved", starts_on: "2026-07-13", ends_on: "2026-07-17" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

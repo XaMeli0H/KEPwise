@@ -18,8 +18,9 @@ describe("карточка сотрудника", () => {
   it("остаток: step=\"any\" и формат языка (S1-M2)", () => {
     expect(card).toMatch(/name="vacation_balance"[\s\S]{0,300}step="any"/);
     expect(card).toMatch(/name="vacation_carry"[\s\S]{0,300}step="any"/);
-    // Дни отпуска фактами — в формате языка, не больше двух знаков.
-    expect(card).toMatch(/const days = \(n: number\) => formatDays\(roundDays\(n\), locale\)/);
+    // Дни отпуска в факте — в формате языка (числа уже округлены vacationFact).
+    expect(card).toContain("vacationFact(vacation)");
+    expect(card).toMatch(/: formatDays\(Number\(n\), locale\)/);
   });
 
   it("отпуск — из гроссбуха по годам, не из старой поправки на employees (спек 01.10)", () => {

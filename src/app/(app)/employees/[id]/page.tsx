@@ -77,6 +77,7 @@ import { onboardingMarkLabel, parseMark } from "@/lib/personnel/onboarding-marks
 import { formatIban, formatSvNumber, formatTaxId } from "@/lib/personnel/ids";
 import { balanceEditable, vacationYearBalance, type VacationYearBalance } from "@/lib/scheduling/vacation-ledger";
 import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
+import { vacationFact } from "@/lib/scheduling/vacation-fact";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
@@ -554,11 +555,20 @@ export default async function EmployeeDetailPage({
   const firstNameValue = e.first_name || nameParts[0] || "";
   const lastNameValue = e.last_name || nameParts.slice(1).join(" ") || "";
 
-  type Fact = { label: string; value: string; copy?: string };
-  // Блок отпуска фактами (спек 01.10, «Карточка, блок фактов»).
+  type Fact = { label: string; value: string; copy?: string; detail?: React.ReactNode };
+  // Отпуск года одним фактом (решение владельца 01.10): крупно — сколько
+  // осталось, мелко — из чего число складывается.
   const vacationFacts = (): Fact[] => {
-    const days = (n: number) => formatDays(roundDays(n), locale);
-    const prevYear = year - 1;
+    const fmt = (k: string, n: number | string) =>
+      k === "year"
+        ? String(n)
+        : k === "date"
+          ? formatDate(String(n), session.organization!.timezone, locale)
+          : k === "adj"
+            ? `${Number(n) > 0 ? "+" : Number(n) < 0 ? "−" : ""}${formatDays(Math.abs(Number(n)), locale)}`
+            : formatDays(Number(n), locale);
+    const text = (p: { key: string; params: Record<string, number | string> }) =>
+      tFormat(locale, p.key, Object.fromEntries(Object.entries(p.params).map(([k, v]) => [k, fmt(k, v)])));
     // Стажёр без договора или договор с будущего года: «0 / 24» читалось бы
     // как «всё отгулял».
     if (vacationLedger && !vacationEditable && e.vacation_days_per_year != null) {
@@ -571,43 +581,18 @@ export default async function EmployeeDetailPage({
         ? [{ label: t(locale, "vacationEntitlement"), value: t(locale, "vacationNotSet") }]
         : [];
     }
-    // Год с якорем: вписанная цифра покрывает всё — право и перенос не участвуют.
-    if (vacation.mode === "anchor" && vacation.anchor) {
-      return [{
-        label: t(locale, "vacationLeftTotal"),
-        value: `${days(vacation.remaining)} · ${tFormat(locale, "vacationAnchorNote", {
-          date: formatDate(vacation.anchor.date, session.organization!.timezone, locale),
-        })}`,
-      }];
-    }
-    const out: Fact[] = [];
-    // Перенос скрыт, когда он ноль, известен и не вписан руками (новый сотрудник).
-    if (vacation.mode === "computed" && (vacation.carry !== 0 || vacation.carryIsManual || vacation.carryUnknown)) {
-      out.push({
-        label: tFormat(locale, "vacationCarryFrom", { year: prevYear }),
-        value: vacation.carryUnknown
-          ? t(locale, "vacationCarryUnknown")
-          : vacation.carryIsManual
-            ? `${days(vacation.carry)} · ${t(locale, "vacationCarryManual")}`
-            : days(vacation.carry),
-      });
-    }
-    out.push(
-      { label: tFormat(locale, "vacationEntitlementYear", { year }), value: days(vacation.entitlement ?? 0) },
-      { label: t(locale, "vacationUsedPlanned"), value: days(vacation.used) },
-      {
-        label: t(locale, "vacationLeftTotal"),
-        // Списание — сначала из переноса: «davon aus Y−1» — то, что от него осталось.
-        value:
-          vacation.carry > 0
-            ? `${days(vacation.remaining)} · ${tFormat(locale, "vacationFromCarry", {
-                year: prevYear,
-                days: days(vacation.carryLeft),
-              })}`
-            : days(vacation.remaining),
-      },
-    );
-    return out;
+    const fact = vacationFact(vacation);
+    return [{
+      label: text(fact.label),
+      value: text(fact.value),
+      detail: fact.detail.map((part, i) => (
+        <span key={i} className={part.warn ? "text-warning" : undefined}>
+          {part.op ? (part.op === "," ? ", " : ` ${part.op} `) : ""}
+          {text(part)}
+          {part.manual ? ` (${t(locale, "vacationCarryManual")})` : ""}
+        </span>
+      )),
+    }];
   };
 
   const employeeFacts: Fact[] = [
@@ -1168,6 +1153,9 @@ export default async function EmployeeDetailPage({
               <dd className="break-words text-sm font-semibold">
                 {f.copy ? <CopyValue value={f.value} copy={f.copy} /> : f.value}
               </dd>
+              {f.detail && (
+                <dd className="mt-0.5 break-words text-[11px] text-muted-foreground">{f.detail}</dd>
+              )}
             </div>
           ))}
         </dl>

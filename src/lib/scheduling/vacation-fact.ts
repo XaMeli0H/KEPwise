@@ -1,0 +1,75 @@
+// src/lib/scheduling/vacation-fact.ts
+// Отпуск года одним фактом карточки (решение владельца 01.10): крупно —
+// «N Tage übrig», мелко под ним — из чего это число складывается. Чистая
+// логика: ключи словаря и параметры, числа — уже округлённые до двух знаков;
+// формат дней и дат — у вызывающего.
+import type { VacationYearBalance } from "./vacation-ledger";
+
+export type VacationFactKey =
+  | "vacationFactLabel"
+  | "vacationFactLeft"
+  | "vacationFactEnt"
+  | "vacationFactCarry"
+  | "vacationFactCarryUnknown"
+  | "vacationFactUsed"
+  | "vacationFactAnchor"
+  | "vacationFactUsedSince"
+  | "vacationFactAdjustment";
+
+export interface VacationFactPart {
+  key: VacationFactKey;
+  /** year — год, date — ISO-дата, adj — поправка со знаком, прочее — дни. */
+  params: Record<string, number | string>;
+  /** Знак перед частью: «+», «−», «·» или «,». Нет — первая часть. */
+  op?: "+" | "−" | "·" | ",";
+  /** Перенос вписан вручную — пометка «(manuell)». */
+  manual?: boolean;
+  /** Подсветить предупреждением (перенос неизвестен). */
+  warn?: boolean;
+}
+
+export interface VacationFact {
+  label: { key: "vacationFactLabel"; params: { year: number } };
+  value: { key: "vacationFactLeft"; params: { days: number } };
+  detail: VacationFactPart[];
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export function vacationFact(b: VacationYearBalance): VacationFact {
+  const prev = b.year - 1;
+  const detail: VacationFactPart[] = [];
+  const ent = r2(b.entitlement ?? 0);
+
+  if (b.mode === "anchor" && b.anchor) {
+    // Вписанная цифра покрывает всё; с тех пор — только отпуска после даты.
+    detail.push({ key: "vacationFactAnchor", params: { date: b.anchor.date } });
+    const since = r2(b.anchor.days - b.remaining);
+    if (since > 0) detail.push({ key: "vacationFactUsedSince", params: { days: since }, op: "−" });
+  } else if (b.mode === "legacy") {
+    // Поправка уже содержит перенос: показываем её, чтобы числа сходились.
+    detail.push({ key: "vacationFactEnt", params: { days: ent } });
+    detail.push({ key: "vacationFactUsed", params: { days: r2(b.used) }, op: "−" });
+    detail.push({ key: "vacationFactAdjustment", params: { adj: r2(b.remaining - ent + b.used) }, op: "," });
+  } else {
+    detail.push({ key: "vacationFactEnt", params: { days: ent } });
+    if (!b.carryUnknown && (b.carry !== 0 || b.carryIsManual)) {
+      detail.push({
+        key: "vacationFactCarry",
+        params: { days: r2(b.carry), year: prev },
+        op: "+",
+        ...(b.carryIsManual ? { manual: true } : {}),
+      });
+    }
+    detail.push({ key: "vacationFactUsed", params: { days: r2(b.used) }, op: "−" });
+    if (b.carryUnknown) {
+      detail.push({ key: "vacationFactCarryUnknown", params: { year: prev }, op: "·", warn: true });
+    }
+  }
+
+  return {
+    label: { key: "vacationFactLabel", params: { year: b.year } },
+    value: { key: "vacationFactLeft", params: { days: r2(b.remaining) } },
+    detail,
+  };
+}
