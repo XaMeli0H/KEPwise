@@ -516,6 +516,9 @@ async function main() {
         postal_code: "44135",
         city: "Dortmund",
         homepage: "www.beispiel-kurier.de",
+        // «Firma» в Personalfragebogen (215) берётся отсюда: без названия анкета
+        // печатает пустую графу, а блок карточки пишет «Firmenname fehlt».
+        legal_name: "Beispiel Kurier GmbH",
         branches: [],
         clients: ["GLS"],
         contact_name: "Mustermann, Max",
@@ -4125,6 +4128,138 @@ async function main() {
         );
       }
     }
+  }
+
+  // ——— Personalfragebogen и перенос отпуска (214/215) ———
+  //
+  // Каждое состояние экрана — на своём человеке, иначе его никто не увидит:
+  //   • B01 Petra Lange — «Urlaub übrig heute» вписан сегодня (якорь года);
+  //   • B02 Jens Wolter — перенос с прошлого года ПОСЧИТАН: заведён в прошлом
+  //     году, договор с 1 января, два отпуска летом прошлого года;
+  //   • B04 Agnieszka Nowak — перенос вписан руками (carryover_override);
+  //   • B03 Halil Demir — заведён в прошлом году, договор давний, ничего не
+  //     вписано: «Resturlaub aus … unbekannt» в карточке (и строка в
+  //     напоминаниях с декабря по март).
+  // Petra, Jens и Agnieszka — с полной анкетой: блок «Personalfragebogen» в
+  // карточке показывает «alles vorhanden ✓», PDF — все графы. Остальные — как
+  // были, с пробелами: «N fehlen» тоже надо видеть. IMP01 ниже — голый.
+  // Год и «сегодня» — по Берлину, не UTC: ночью UTC ещё вчера, а 31.12 — прошлый год.
+  {
+    const berlinToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+    const Y = Number(berlinToday.slice(0, 4));
+    const { data: office } = await supabase
+      .from("employees")
+      .select("id, employee_code")
+      .eq("organization_id", orgId)
+      .in("employee_code", ["B01", "B02", "B03", "B04"]);
+    const idOf = new Map((office ?? []).map((e) => [e.employee_code as string, e.id as string]));
+    const petra = idOf.get("B01");
+    const jens = idOf.get("B02");
+    const halil = idOf.get("B03");
+    const agnieszka = idOf.get("B04");
+    if (!petra || !jens || !halil || !agnieszka) throw new Error("personalfragebogen seed: B01–B04 not found");
+
+    // Полная анкета — данные выдуманные. Номера формально валидны (IBAN по mod-97).
+    const full: Array<[string, Record<string, unknown>]> = [
+      [petra, {
+        first_name: "Petra", last_name: "Lange",
+        address_street: "Lindenallee 14", address_postal_code: "44137", address_city: "Dortmund",
+        birth_date: "1984-05-19", birth_name: "Krüger", birth_place: "Bochum", gender: "w", nationality: "DE",
+        tax_id: "47036892816", social_security_number: "12190584K503", health_insurance: "Techniker Krankenkasse",
+        iban: "DE89370400445320130007", children_count: 2, weekly_hours: 40, personengruppe: "101",
+        employment_type: "full_time", probation: false, probation_months: null,
+        other_employment: false, other_employment_marginal: null,
+      }],
+      [jens, {
+        first_name: "Jens", last_name: "Wolter",
+        address_street: "Hafenstraße 3a", address_postal_code: "44147", address_city: "Dortmund",
+        birth_date: "1990-11-02", birth_name: "", birth_place: "Hagen", gender: "m", nationality: "DE",
+        tax_id: "58214706391", social_security_number: "15021190W017", health_insurance: "AOK Bayern",
+        iban: "DE94370400445320130014", children_count: 0, weekly_hours: 40, personengruppe: "101",
+        employment_type: "full_time", employed_since: `${Y - 1}-01-01`,
+        probation: true, probation_months: 6, other_employment: false, other_employment_marginal: null,
+      }],
+      [agnieszka, {
+        first_name: "Agnieszka", last_name: "Nowak",
+        address_street: "Schillerstraße 27", address_postal_code: "44135", address_city: "Dortmund",
+        birth_date: "1987-02-23", birth_name: "Kowalska", birth_place: "Wrocław, Polen", gender: "w", nationality: "PL",
+        tax_id: "69305218470", social_security_number: "18230287K024", health_insurance: "Barmer",
+        iban: "DE02370400445320130021", children_count: 1, weekly_hours: 30, personengruppe: "101",
+        probation: true, probation_months: 3, other_employment: true, other_employment_marginal: true,
+      }],
+    ];
+    for (const [id, patch] of full) {
+      const { error } = await supabase.from("employees").update(patch).eq("id", id);
+      if (error) throw new Error(`personalfragebogen fields failed: ${error.message}`);
+    }
+
+    // Schwerbehinderung (ст. 9 DSGVO, только «Кадры»): «нет» — тоже ответ.
+    const { error: healthErr } = await supabase.from("employee_hr_health").upsert(
+      [petra, jens, agnieszka].map((employee_id) => ({ organization_id: orgId, employee_id, severe_disability: false })),
+      { onConflict: "employee_id" },
+    );
+    if (healthErr) throw new Error(`employee_hr_health failed: ${healthErr.message}`);
+
+    // Начало гроссбуха — год заведения (created_at): сдвигаем в прошлый год тем,
+    // у кого перенос должен быть виден в этом.
+    const lastYear = `${Y - 1}-01-15T09:00:00Z`;
+    const { error: createdErr } = await supabase
+      .from("employees")
+      .update({ created_at: lastYear })
+      .in("id", [jens, halil, agnieszka]);
+    if (createdErr) throw new Error(`created_at shift failed: ${createdErr.message}`);
+    // Halil: договор давний — прошлый год программе неизвестен (с договором из
+    // прошлого года перенос посчитался бы сам).
+    const { error: halilErr } = await supabase.from("employees").update({ employed_since: "2018-04-01" }).eq("id", halil);
+    if (halilErr) throw new Error(`halil employed_since failed: ${halilErr.message}`);
+
+    // Jens: два отпуска пн–пт в прошлом году (август и сентябрь — в Берлине без
+    // праздников) → перенос = право прошлого года − 10.
+    const mondayOnOrAfter = (iso: string) => {
+      const d = new Date(`${iso}T12:00:00Z`);
+      while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+      return d;
+    };
+    const week = (iso: string) => {
+      const mon = mondayOnOrAfter(iso);
+      const fri = new Date(mon.getTime() + 4 * 86_400_000);
+      const fmt = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+      return { starts_on: fmt(mon), ends_on: fmt(fri) };
+    };
+    const lastYearNote = "Seed: Urlaub Vorjahr";
+    const { count: lastYearLeaves } = await supabase
+      .from("leaves")
+      .select("*", { count: "exact", head: true })
+      .eq("employee_id", jens)
+      .eq("note", lastYearNote);
+    if (!lastYearLeaves) {
+      const { error } = await supabase.from("leaves").insert(
+        [week(`${Y - 1}-08-04`), week(`${Y - 1}-09-08`)].map((r) => ({
+          organization_id: orgId,
+          employee_id: jens,
+          leave_type: "vacation",
+          ...r,
+          status: "approved",
+          note: lastYearNote,
+        })),
+      );
+      if (error) throw new Error(`last-year leaves failed: ${error.message}`);
+    }
+
+    // Строки года — одним набором ключей (грабля PostgREST с NULL в пакете).
+    // Petra: «осталось сегодня» 17 до отпуска на следующей неделе → в карточке 12.
+    // Agnieszka: перенос 6 дней вписан руками.
+    const { error: yearsErr } = await supabase.from("employee_vacation_years").upsert(
+      [
+        { organization_id: orgId, employee_id: petra, year: Y, balance_days: 17, balance_as_of: berlinToday, carryover_override: null },
+        { organization_id: orgId, employee_id: agnieszka, year: Y, balance_days: null, balance_as_of: null, carryover_override: 6 },
+      ],
+      { onConflict: "employee_id,year" },
+    );
+    if (yearsErr) throw new Error(`employee_vacation_years failed: ${yearsErr.message}`);
+    console.log(
+      "Personalfragebogen: B01/B02/B04 full sheet; vacation — B01 anchor, B02 computed carry, B04 manual carry, B03 carry unknown",
+    );
   }
 
   // ——— «Голый» сотрудник: как он приезжает импортом из файла.

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { vacationBalanceReminders, vacationReminderYear } from "./vacation-block";
+import { LOCALES, messages } from "@/lib/i18n/messages";
 
 describe("vacationBalanceReminders — невписанный остаток отпуска", () => {
   it("30 ноября — ещё рано", () => {
@@ -60,5 +61,13 @@ describe("vacationReminderYear — за какой год спрашиваем �
   it("вне окна — null", () => {
     expect(vacationReminderYear("2026-11-30")).toBeNull();
     expect(vacationReminderYear("2027-04-01")).toBeNull();
+  });
+});
+
+describe("заголовок напоминания — число отдельно от слова", () => {
+  // «у 1 сотрудников», «for 1 employees»: множественное число со счётчиком
+  // ломается на единице. Формат «метка: {count}» верен при любом числе.
+  it.each(LOCALES)("%s: «…: {count}» в конце, без согласования числа", (locale) => {
+    expect(messages[locale].remVacationBalanceMissing).toMatch(/: \{count\}$/);
   });
 });

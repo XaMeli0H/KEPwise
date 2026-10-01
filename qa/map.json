@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-01T12:27:53.306Z",
+  "generatedAt": "2026-10-01T17:00:37.928Z",
   "routes": [
     {
       "route": "/cards",
@@ -226,7 +226,8 @@
         "compliance",
         "incidents",
         "scheduling",
-        "depots"
+        "depots",
+        "marktzugang"
       ],
       "redirects": true
     },
@@ -1949,7 +1950,8 @@
         "employee_documents",
         "employee_ausweis_notices",
         "audit_log",
-        "organizations"
+        "organizations",
+        "employee_hr_health"
       ],
       "ops": [
         "update",
@@ -2458,7 +2460,8 @@
         "employees",
         "employee_documents",
         "sick_leaves",
-        "leaves"
+        "leaves",
+        "employee_hr_health"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3478,8 +3481,7 @@
       "name": "saveEmployeeCard",
       "file": "employees.ts",
       "tables": [
-        "employees",
-        "leaves"
+        "employees"
       ],
       "ops": [],
       "guard": "requireEmployeeAccess",
@@ -4221,6 +4223,17 @@
       ],
       "ops": [],
       "guard": "делегирует:access",
+      "helper": false
+    },
+    {
+      "name": "setSevereDisability",
+      "file": "employee-health.ts",
+      "tables": [
+        "employees",
+        "employee_hr_health"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -5134,6 +5147,16 @@
     {
       "name": "employee_documents",
       "migration": "20260614130000_010_personnel.sql",
+      "rls": true
+    },
+    {
+      "name": "employee_hr_health",
+      "migration": "20261001140000_215_personalfragebogen_fields.sql",
+      "rls": true
+    },
+    {
+      "name": "employee_vacation_years",
+      "migration": "20261001130000_214_vacation_years.sql",
       "rls": true
     },
     {
@@ -6901,12 +6924,24 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/address-cases.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/personnel/address.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/personnel/card-form.ts",
       "tested": true
     },
     {
       "file": "src/lib/personnel/celebrations.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/personnel/company-legal-name-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/personnel/dismissal-access-server.ts",
@@ -6929,11 +6964,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/personnel/employee-card-columns.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/personnel/employee-history.ts",
       "tested": true
     },
     {
       "file": "src/lib/personnel/employee-paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/entitlement-snapshot.ts",
       "tested": true
     },
     {
@@ -6986,6 +7029,14 @@
     },
     {
       "file": "src/lib/personnel/onboarding.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/personalfragebogen-gaps.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/personnel/personnel-fields.ts",
       "tested": true
     },
     {
@@ -7111,6 +7162,10 @@
     {
       "file": "src/lib/reminders/query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/reminders/vacation-block.ts",
+      "tested": true
     },
     {
       "file": "src/lib/report/damage-report-html.ts",
@@ -7246,6 +7301,18 @@
     },
     {
       "file": "src/lib/reports/period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/personalfragebogen/build-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/personalfragebogen/fields.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/personalfragebogen/file-name.ts",
       "tested": true
     },
     {
@@ -7406,6 +7473,22 @@
     },
     {
       "file": "src/lib/scheduling/holidays.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/leave-label.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/vacation-fact.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/vacation-ledger-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/scheduling/vacation-ledger.ts",
       "tested": true
     },
     {
@@ -7812,9 +7895,12 @@
       "src/lib/marktzugang/reminders-server.ts",
       "src/lib/members/query.ts",
       "src/lib/org/carriers.ts",
+      "src/lib/personnel/address-cases.ts",
+      "src/lib/personnel/company-legal-name-server.ts",
       "src/lib/personnel/dismissal-access-server.ts",
       "src/lib/personnel/dismissal-sweep-server.ts",
       "src/lib/personnel/document-upload.ts",
+      "src/lib/personnel/employee-card-columns.ts",
       "src/lib/personnel/onboarding-items.ts",
       "src/lib/personnel/onboarding-query.ts",
       "src/lib/personnel/onboarding-standard-labels.ts",
@@ -7852,6 +7938,7 @@
       "src/lib/reports/employee/fixtures.ts",
       "src/lib/reports/employee/labels.ts",
       "src/lib/reports/employee/vehicle-label.ts",
+      "src/lib/reports/personalfragebogen/fields.ts",
       "src/lib/reports/render/fonts.ts",
       "src/lib/reports/render/text-paths.ts",
       "src/lib/reports/render/xlsx.ts",

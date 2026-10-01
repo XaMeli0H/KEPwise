@@ -337,7 +337,10 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       birth_date: birth,
       is_flex: p.flex,
       phone: `+49 170 ${String(2_400_100 + i * 137).slice(0, 7)}`,
-      address: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}, 1${String(2345 + i * 7).slice(0, 4)} Berlin`,
+      // Адрес тремя полями (215); старая колонка `address` больше не пишется.
+      address_street: `${["Hansastr.", "Lindenweg", "Am Speicher", "Gartenstr.", "Ruhlebener Str."][i % 5]} ${4 + i}`,
+      address_postal_code: `1${String(2345 + i * 7).slice(0, 4)}`,
+      address_city: "Berlin",
       tax_id: taxId(i),
       social_security_number: svNumber(i, birth, p.name),
       health_insurance: KASSEN[i % KASSEN.length],
@@ -418,6 +421,59 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   const companyDrivers = people.filter((p) => p.org === companyId && p.role === "driver" && p !== intern);
   const companyStaff = people.filter((p) => p.org === companyId);
   const depotStaff = people.filter((p) => p.org === depotId);
+
+  // ── Personalfragebogen и перенос отпуска (214/215) ──
+  // Три человека с полной анкетой — блок карточки «alles vorhanden ✓», PDF без «—»;
+  // у остальных пробелы (Wochenarbeitszeit, Staatsangehörigkeit…), «N fehlen» тоже
+  // видно. Три состояния отпуска, и ни одно не жёлтое (демо без тревог):
+  //   * Katharina Beck — перенос ПОСЧИТАН: заведена в прошлом году, остаток вписан
+  //     2 января прошлого года, отпуска прошлого года вычитаются из него;
+  //   * Olena Kravets — перенос вписан руками (иначе «unbekannt»: договор давний);
+  //   * Mihai Ionescu — «Urlaub übrig heute» вписан сегодня.
+  // Строки год/здоровье — в организации сотрудника (same-org-триггеры 214/215).
+  {
+    const katharina = emp("B-01");
+    const olena = emp("B-03");
+    const mihai = emp("F-01");
+    const sheet: Array<[Person, Row]> = [
+      [katharina, { birth_name: "Schulz", birth_place: "Berlin", gender: "w", nationality: "DE", probation: false, probation_months: null, other_employment: false, other_employment_marginal: null }],
+      [olena, { birth_name: "Melnyk", birth_place: "Lwiw, Ukraine", gender: "w", nationality: "UA", probation: true, probation_months: 6, other_employment: true, other_employment_marginal: true }],
+      [mihai, { birth_name: "", birth_place: "Iași, Rumänien", gender: "m", nationality: "RO", probation: true, probation_months: 3, other_employment: false, other_employment_marginal: null }],
+    ];
+    await pool(sheet, 3, async ([p, patch]) => {
+      await must(
+        admin
+          .from("employees")
+          .update({
+            ...patch,
+            weekly_hours: 40,
+            personengruppe: "101",
+            // Гроссбух начинается с года заведения: перенос виден только у тех, кто заведён раньше.
+            ...(p === mihai ? {} : { created_at: `${year - 1}-01-10T09:00:00Z` }),
+          })
+          .eq("id", p.id),
+        "personalfragebogen fields",
+      );
+    });
+    await insert(
+      admin,
+      "employee_hr_health",
+      sheet.map(([p]) => ({ organization_id: p.org, employee_id: p.id, severe_disability: false })),
+      "hr health",
+    );
+    await insert(
+      admin,
+      "employee_vacation_years",
+      [
+        { organization_id: katharina.org, employee_id: katharina.id, year: year - 1, balance_days: 28, balance_as_of: `${year - 1}-01-02`, carryover_override: null },
+        { organization_id: olena.org, employee_id: olena.id, year, balance_days: null, balance_as_of: null, carryover_override: 4 },
+        // Остаток ДО будущих отпусков этого года (как пишет anchorForShown): их не больше
+        // 12 будних дней, в карточке останется не меньше 12 — без минуса.
+        { organization_id: mihai.org, employee_id: mihai.id, year, balance_days: 24, balance_as_of: today, carryover_override: null },
+      ],
+      "vacation years",
+    );
+  }
 
   // Кадровая папка: договор и Führerschein со сроками далеко впереди.
   await insert(
