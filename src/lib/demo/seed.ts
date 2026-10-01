@@ -28,6 +28,8 @@ import { defaultWeek, weekday } from "@/lib/tourenplanung/week";
 import { todayIn } from "@/lib/i18n/datetime";
 import { addDaysIso, addMonthsClamped, daysBetween } from "@/lib/marktzugang/dates";
 import { germanTitle, variantForJobRole } from "@/lib/briefings/template-library";
+import { holidaysBetween } from "@/lib/scheduling/holidays";
+import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
 
@@ -350,6 +352,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       licence_country: LICENCE[i] ?? "DE",
       vacation_days_per_year: 28,
       vacation_prorated: true,
+      // Явно от `now`, а не умолчанием базы: засев «на другую дату» (qa:demo,
+      // тест декабря) должен видеть тот же год заведения, что и витрина.
+      created_at: nowIso,
       onboarding: {} as Row,
       ...over,
     };
@@ -1337,6 +1342,42 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     });
     await insert(admin, "leaves", leaves, "leaves");
     await insert(admin, "sick_leaves", sick, "sick leaves");
+
+    // Остаток отпуска «вписан» у каждого, кроме трёх показательных (у них свои
+    // строки выше) и стажёра (база отпуска — с договора, год и так известен).
+    // Без этого все заведены «сегодня» при давнем договоре: в декабре перенос в
+    // следующий год у всех «unbekannt», с января — «Stand bei Übernahme nicht
+    // eingetragen», и демо горело бы жёлтой строкой на всю фирму (/qa 01.10).
+    // Число — правдоподобный остаток на сегодня: чем ближе к концу года, тем
+    // меньше; будущие отпуска этого года уже внутри (anchorForShown).
+    const month = Number(today.slice(5, 7));
+    const shownSet = new Set([emp("B-01").id, emp("B-03").id, emp("F-01").id]);
+    const holidaysBy = new Map([
+      [companyId, holidaysBetween(year, year, "BE")],
+      [depotId, holidaysBetween(year, year, "BB")],
+    ]);
+    const anchors = workers
+      .filter((p) => !shownSet.has(p.id))
+      .map((p, i) => {
+        const shown = Math.max(2, Math.round((28 * (12 - month)) / 12) + (i % 4));
+        const personLeaves = leaves
+          .filter((l) => l.employee_id === p.id)
+          .map((l) => ({
+            leave_type: "vacation" as const,
+            status: l.status as "approved" | "planned",
+            starts_on: l.starts_on as string,
+            ends_on: l.ends_on as string,
+          }));
+        const anchor = anchorForShown(shown, personLeaves, today, {
+          week: "mon_fri",
+          holidays: holidaysBy.get(p.org),
+          employedSince: p.since,
+          contractSince: p.since,
+          prorated: true,
+        });
+        return { organization_id: p.org, employee_id: p.id, year, ...anchor, carryover_override: null };
+      });
+    await insert(admin, "employee_vacation_years", anchors, "vacation anchors");
   }
 
   // ── Tourenplanung: каждую дыру в турах закрывает FLEX, стажёр едет вторым ──
