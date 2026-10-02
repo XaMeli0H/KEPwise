@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { dayBounds, onlineByUser, type DayOnline } from "./aggregate";
 import type { ActivityDevice, UsageEvent } from "@/types/database";
+import { splitPerf, type PerfNavRow, type PerfOpenRow, type PerfSampleRow } from "./perf-split";
 
 export interface OnlineRow {
   user_id: string;
@@ -118,18 +119,6 @@ export async function getPersonDay(userId: string, dayIso: string): Promise<Usag
 
 // ── Нагрузка (131) ──────────────────────────────────────────────────────────
 
-export interface PerfPageRow {
-  path: string;
-  device: ActivityDevice;
-  samples: number;
-  p50_ttfb: number | null;
-  p95_ttfb: number | null;
-  p50_lcp: number | null;
-  p95_lcp: number | null;
-  p50_nav: number | null;
-  p95_nav: number | null;
-}
-
 export interface PerfHourRow {
   hour_start: string;
   samples: number;
@@ -159,11 +148,26 @@ export interface DbStats {
   error?: string;
 }
 
-export async function getPerfPages(days: number): Promise<PerfPageRow[]> {
+/**
+ * Скорость, разделённая на переходы и открытия приложения (02.10). Сырые замеры —
+ * только четыре узкие колонки; замер — один на переход, не на клик, и живёт 30
+ * дней, так что за неделю это тысячи строк, а не сотни тысяч, как у usage_events.
+ * Права — политика «perf_samples platform reads» (131).
+ */
+export async function getPerfSplit(days: number): Promise<{ nav: PerfNavRow[]; open: PerfOpenRow[] }> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("perf_pages", { p_days: days });
-  if (error) { console.error("[activity/query] perf pages:", error.message); return []; }
-  return ((data ?? []) as PerfPageRow[]).map((r) => ({ ...r, samples: Number(r.samples) }));
+  const since = new Date(Date.now() - Math.max(days, 1) * 86_400_000).toISOString();
+  const { data, error } = await readAll((from, to) =>
+    supabase
+      .from("perf_samples")
+      .select("path, device, ttfb_ms, nav_ms")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (error) { console.error("[activity/query] perf split:", error.message); return { nav: [], open: [] }; }
+  return splitPerf(data as PerfSampleRow[]);
 }
 
 export async function getPerfHours(hours: number): Promise<PerfHourRow[]> {

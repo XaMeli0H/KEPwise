@@ -1,5 +1,5 @@
 import { requirePlatformPage } from "@/lib/auth/platform-page";
-import { getDbStats, getHealth, getPerfPages } from "@/lib/activity/query";
+import { getDbStats, getHealth, getPerfSplit } from "@/lib/activity/query";
 import { isCronStale } from "@/lib/activity/cron-health";
 import { POSITIONS_CRON_JOB } from "@/lib/telematics/positions-cron";
 import { pathLabelKey } from "@/lib/activity/aggregate";
@@ -23,7 +23,9 @@ export default async function StatsLoadPage({
   const { locale } = gate;
   const sp = await searchParams;
   const days = sp.days === "7" ? 7 : 1;
-  const [pages, health, db] = await Promise.all([getPerfPages(days), getHealth(24), getDbStats()]);
+  // Переходы и открытия приложения — раздельно (02.10): стартовая страница краснела
+  // от холодных запусков, хотя переходы на неё шли за 40 мс.
+  const [{ nav: pages, open: opens }, health, db] = await Promise.all([getPerfSplit(days), getHealth(24), getDbStats()]);
   const unit = t(locale, "unitMs");
   const ms = (v: number | null | undefined) => (v == null ? "—" : `${v.toLocaleString(locale)} ${unit}`);
   const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
@@ -32,7 +34,7 @@ export default async function StatsLoadPage({
   const cronStale = health.cron ? isCronStale(health.cron.created_at) : false;
 
   const good = pages.filter((r) => r.samples >= MIN_PERF_SAMPLES);
-  const levels = good.map((r) => (r.p95_nav == null ? "ok" : usageLevel(r.p95_nav, NORMS.navMs)));
+  const levels = good.map((r) => (r.p95 == null ? "ok" : usageLevel(r.p95, NORMS.navMs)));
   const slowLevel = levels.includes("crit") ? "crit" : levels.includes("warn") ? "warn" : "ok";
   const few = pages.filter((r) => r.samples < MIN_PERF_SAMPLES);
   const device = (d: string) => t(locale, d === "phone" ? "statsDevicePhone" : "statsDeviceDesktop");
@@ -77,9 +79,9 @@ export default async function StatsLoadPage({
                     label={pageLabel(r.path)}
                     hint={device(r.device)}
                     note={`${r.path} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`}
-                    used={r.p95_nav}
+                    used={r.p95}
                     limit={NORMS.navMs}
-                    usedText={ms(r.p95_nav)}
+                    usedText={ms(r.p95)}
                     limitText={ms(NORMS.navMs)}
                   />
                 ))}
@@ -105,7 +107,7 @@ export default async function StatsLoadPage({
                         {pageLabel(r.path)} <span className="text-xs text-muted-foreground">{device(r.device)}</span>
                       </span>
                       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {t(locale, "loadSamples")}: {r.samples} · p95 {ms(r.p95_nav)}
+                        {t(locale, "loadSamples")}: {r.samples} · p95 {ms(r.p95)}
                       </span>
                     </li>
                   ))}
@@ -115,6 +117,36 @@ export default async function StatsLoadPage({
           </>
         )}
       </section>
+
+      {/* Открытие приложения: холодный старт — своя норма, по устройству. */}
+      {opens.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">{t(locale, "loadOpen")}</h2>
+          <p className="text-xs text-muted-foreground">{t(locale, "loadOpenHint")}</p>
+          <div className={card}>
+            {opens.map((r) =>
+              r.samples >= MIN_PERF_SAMPLES ? (
+                <Meter
+                  key={r.device}
+                  label={device(r.device)}
+                  note={`p50 ${ms(r.p50)} · ${t(locale, "loadSamples").toLowerCase()}: ${r.samples}`}
+                  used={r.p95}
+                  limit={NORMS.openMs}
+                  usedText={ms(r.p95)}
+                  limitText={ms(NORMS.openMs)}
+                />
+              ) : (
+                <p key={r.device} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                  <span>{device(r.device)}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {t(locale, "loadSamples")}: {r.samples} · p95 {ms(r.p95)}
+                  </span>
+                </p>
+              ),
+            )}
+          </div>
+        </section>
+      )}
 
       {/* База */}
       <section className="space-y-2">
