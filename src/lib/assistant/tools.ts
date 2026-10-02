@@ -87,7 +87,9 @@ export const TOOLS: AssistantTool[] = [
     name: "list_employees",
     module: "hr",
     mode: "read",
-    description: "Активные сотрудники: имя, водитель ли.",
+    description:
+      "Короткий список активных сотрудников: только имя и водитель ли. Нужен любой другой признак или фильтр " +
+      "(страна или классы прав, должность, даты, машина, стажёр) — это run_query к ai.employees, не этот инструмент.",
     input_schema: { type: "object", properties: {} },
   },
   {

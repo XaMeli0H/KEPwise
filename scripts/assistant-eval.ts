@@ -64,6 +64,16 @@ const CASES: Case[] = [
     note: "смена темы после TÜV",
   },
   { q: "Сколько сотрудников-водителей?", expect: /\d+/ },
+  {
+    q: "У кого из сотрудников польские права?",
+    expect: /^(?![\s\S]*(поддержк|кажд\w* карточк))[\s\S]*(\p{Lu}\p{Ll}+ \p{Lu}|нет|никого)/u,
+    note: "run_query ai.employees.licence_country — не «открой каждую карточку» (02.10)",
+  },
+  {
+    q: "У кого права класса CE?",
+    expect: /^(?![\s\S]*(поддержк|кажд\w* карточк))[\s\S]*(\p{Lu}\p{Ll}+ \p{Lu}|нет|никого)/u,
+    note: "licence_categories",
+  },
   { q: "Какие задачи открыты по машинам?", expect: /(задач|нет)/i },
   { q: "Что по напоминаниям на эту неделю?", expect: /(напомин|нет)/i },
   {
@@ -118,18 +128,21 @@ async function ask(cookie: string, q: string): Promise<string> {
 async function main() {
   const cookie = await login();
   let pass = 0;
-  for (const [i, c] of CASES.entries()) {
+  // EVAL_ONLY=подстрока — прогнать только совпавшие вопросы (без лишних токенов).
+  const only = process.env.EVAL_ONLY?.toLowerCase();
+  const cases = only ? CASES.filter((c) => c.q.toLowerCase().includes(only)) : CASES;
+  for (const [i, c] of cases.entries()) {
     const reply = await ask(cookie, c.q);
     const ok = c.expect.test(reply);
     if (ok) pass++;
     console.log(
       `${ok ? "✅" : "❌"} ${String(i + 1).padStart(2)}. ${c.q}` +
         (c.note ? `  [${c.note}]` : "") +
-        (ok ? "" : `\n    ← ${reply.slice(0, 160).replace(/\n/g, " ")}`),
+        (ok && !process.env.EVAL_VERBOSE ? "" : `\n    ← ${reply.slice(0, ok ? 600 : 160).replace(/\n/g, " ")}`),
     );
   }
-  console.log(`\n${pass}/${CASES.length} passed`);
-  if (pass < CASES.length) process.exitCode = 1;
+  console.log(`\n${pass}/${cases.length} passed`);
+  if (pass < cases.length) process.exitCode = 1;
 }
 
 main().catch((e) => {

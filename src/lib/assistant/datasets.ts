@@ -175,8 +175,8 @@ export const DATASETS: Dataset[] = [
     columns:
       "id uuid, employee_code text, full_name text, job_role text, is_driver bool, is_flex bool, " +
       "employment_type text (full_time|part_time|mini_job|temporary|lent_out|borrowed|managing_director|unknown), " +
-      "employed_since date, employed_until date, birth_date date, licence_categories text[], " +
-      "licence_country text, phone text, is_active bool, is_archived bool, assigned_vehicle text, " +
+      "employed_since date, employed_until date, birth_date date, licence_categories text[] (классы прав: B, C, CE…), " +
+      "licence_country text (ISO-2 страны выдачи прав: PL, DE, RO…), phone text, is_active bool, is_archived bool, assigned_vehicle text, " +
       "internship_started_on date, is_intern bool",
   },
   // ── Отпуска ───────────────────────────────────────────────────────────
