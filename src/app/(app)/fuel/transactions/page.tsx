@@ -145,6 +145,11 @@ export default async function FuelTransactionsPage({
                 href: transactionsHref(period, "all", "/api/fuel/transactions/export"),
                 icon: "chart",
               },
+              {
+                label: t(locale, "exportPdfPeriod"),
+                href: `${transactionsHref(period, "all", "/api/fuel/transactions/export")}&format=pdf`,
+                icon: "chart",
+              },
               { label: t(locale, "fuelStatementsTitle"), href: "/fuel/transactions/statements", icon: "list" },
             ]}
           />

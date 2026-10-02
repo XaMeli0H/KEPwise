@@ -7,12 +7,13 @@
 // библиотеку открытой на соседней вкладке, — кнопка молча вела бы в никуда.
 // Поэтому ссылку выпускает действие в момент нажатия.
 //
-// Уход по ссылке — `window.location.assign`, как у Nachweis: файл приходит
-// вложением (в подписи стоит `download`), страница остаётся на месте.
+// Файл забирает downloadSigned (02.10): переход по ссылке-вложению на iPhone с
+// экрана «Домой» запирал человека в просмотрщике без «назад».
 import { useState, useTransition } from "react";
 import { briefingTemplateDownloadUrl } from "@/lib/actions/briefing-templates";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 export function TemplateDownload({
   templateId,
@@ -34,9 +35,12 @@ export function TemplateDownload({
         disabled={pending}
         onClick={() => {
           setError(null);
+          const started = gestureStart();
           startTransition(async () => {
             try {
-              window.location.assign(await briefingTemplateDownloadUrl(templateId));
+              // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в
+              // просмотрщике без «назад» (02.10).
+              await downloadSigned(await briefingTemplateDownloadUrl(templateId), undefined, started);
             } catch (e) {
               setError(tError(errorCode(e)));
             }

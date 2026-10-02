@@ -89,7 +89,12 @@ export default async function FuelPage() {
             («Топливо») носит вкладка нижнего меню и весь раздел, и человек, нажавший
             «Учёт по машинам», попадал на экран с другим названием. */}
         <h1 className="text-xl font-semibold">{t(locale, "cardsFuelLog")}</h1>
-        <SectionMenu items={[{ label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "chart" }]} />
+        <SectionMenu
+          items={[
+            { label: t(locale, "exportExcel"), href: "/api/fuel/export", icon: "chart" },
+            { label: t(locale, "exportPdf"), href: "/api/fuel/export?format=pdf", icon: "chart" },
+          ]}
+        />
       </div>
 
       {/* Раздел обнулили — причина стоит на экране, а не в чужом кабинете.

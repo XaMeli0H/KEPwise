@@ -11,7 +11,6 @@
 import ExcelJS from "exceljs";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { KEPWISE_LOGO_PNG, KEPWISE_LOGO_SIZE } from "./logo";
-import { companyFileName } from "@/lib/export/file-name";
 import {
   BASE_MAKES,
   BASE_MODELS,
@@ -90,19 +89,6 @@ function colLetter(index: number): string {
   return out;
 }
 
-
-/**
- * Имя файла шаблона: название фирмы первым, потом направление и язык.
- *
- * Общая часть — в `companyFileName`: те же правила нужны и отчётным выгрузкам.
- */
-export function templateFileName(
-  orgName: string,
-  sheet: string | undefined,
-  locale: string,
-): string {
-  return companyFileName(orgName, sheet, locale);
-}
 
 /** Собирает шаблон импорта. Возвращает содержимое xlsx. */
 export async function buildTemplateWorkbook(

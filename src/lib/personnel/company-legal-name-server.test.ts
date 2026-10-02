@@ -11,24 +11,43 @@ describe("employerCompanyId — работодатель из сессии, бе
   });
 });
 
-describe("companyLegalName — один запрос к профилю Marktzugang", () => {
-  const db = (data: unknown, error: { message: string } | null = null) => {
+describe("companyLegalName — реестр Marktzugang, без него название компании", () => {
+  const db = (rows: Record<string, unknown>, errors: Record<string, { message: string }> = {}) => {
     const tables: string[] = [];
-    const chain = {
-      select: () => chain,
-      eq: () => chain,
-      maybeSingle: async () => ({ data, error }),
+    return {
+      tables,
+      from: (t: string) => {
+        tables.push(t);
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({ data: rows[t] ?? null, error: errors[t] ?? null }),
+        };
+        return chain;
+      },
     };
-    return { tables, from: (t: string) => (tables.push(t), chain) };
   };
 
-  it("имя обрезано; одна выборка", async () => {
-    const d = db({ legal_name: "  Beispiel GmbH " });
+  it("имя по реестру — первым, обрезано", async () => {
+    const d = db({ ma_company_profiles: { legal_name: "  Beispiel GmbH " }, organizations: { name: "GLS Pilot" } });
     expect(await companyLegalName(d as never, "c1")).toBe("Beispiel GmbH");
-    expect(d.tables).toEqual(["ma_company_profiles"]);
+    expect(d.tables.sort()).toEqual(["ma_company_profiles", "organizations"]);
   });
-  it("профиля нет — пустая строка; ошибка — исключение", async () => {
-    expect(await companyLegalName(db(null) as never, "c1")).toBe("");
-    await expect(companyLegalName(db(null, { message: "boom" }) as never, "c1")).rejects.toThrow("legal name: boom");
+  it("фирма не в Marktzugang — название головной компании (02.10)", async () => {
+    expect(await companyLegalName(db({ organizations: { name: " Sigma Spedition GmbH " } }) as never, "c1")).toBe(
+      "Sigma Spedition GmbH",
+    );
+    expect(
+      await companyLegalName(
+        db({ ma_company_profiles: { legal_name: "" }, organizations: { name: "Sigma Spedition GmbH" } }) as never,
+        "c1",
+      ),
+    ).toBe("Sigma Spedition GmbH");
+  });
+  it("нет ничего — пустая строка; ошибка — исключение", async () => {
+    expect(await companyLegalName(db({}) as never, "c1")).toBe("");
+    await expect(
+      companyLegalName(db({}, { ma_company_profiles: { message: "boom" } }) as never, "c1"),
+    ).rejects.toThrow("legal name: boom");
   });
 });

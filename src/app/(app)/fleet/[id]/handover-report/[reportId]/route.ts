@@ -11,6 +11,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { reportChromeHtml } from "@/lib/report/damage-report-html";
+import { contentDisposition } from "@/lib/export/file-name";
 
 export async function GET(
   request: Request,
@@ -80,7 +81,7 @@ export async function GET(
   return new NextResponse(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      ...(download ? { "Content-Disposition": `attachment; filename="${filename}"` } : {}),
+      ...(download ? { "Content-Disposition": contentDisposition(filename) } : {}),
     },
   });
 }

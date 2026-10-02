@@ -26,6 +26,7 @@ import type {
   SketchPoint,
   VehicleView,
 } from "@/types/vehicle-inspection";
+import { contentDisposition } from "@/lib/export/file-name";
 
 interface MarkRow {
   id: string;
@@ -160,7 +161,7 @@ export async function GET(
     return new NextResponse(await blob.text(), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `attachment; filename="kepwise-report-snapshot-${reportId.slice(0, 8)}.html"`,
+        "Content-Disposition": contentDisposition(`kepwise-report-snapshot-${reportId.slice(0, 8)}.html`),
       },
     });
   }
@@ -320,7 +321,7 @@ export async function GET(
   return new NextResponse(file.html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      ...(download ? { "Content-Disposition": `attachment; filename="${file.filename}"` } : {}),
+      ...(download ? { "Content-Disposition": contentDisposition(file.filename) } : {}),
     },
   });
 }

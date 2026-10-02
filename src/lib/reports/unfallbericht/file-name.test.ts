@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { unfallberichtFileName } from "./file-name";
+import { unfallberichtDownloadName, unfallberichtFileName } from "./file-name";
 
 describe("unfallberichtFileName", () => {
   it("дата и время момента сборки", () => {
@@ -31,5 +31,18 @@ describe("unfallberichtFileName", () => {
 
   it("битая метка не роняет сборку — имя всё равно есть", () => {
     expect(unfallberichtFileName("")).toBe("unfallbericht-0.pdf");
+  });
+});
+
+describe("unfallberichtDownloadName — имя для человека, ключ Storage не трогает", () => {
+  it("Unfallbericht – номер – фирма – день сборки", () => {
+    expect(
+      unfallberichtDownloadName({ what: "Unfallbericht", plate: "K-AB 123", company: "Sigma Spedition GmbH · Depot Köln", date: "2026-09-20" }),
+    ).toBe("Unfallbericht – K-AB 123 – Sigma Spedition GmbH · Depot Köln – 20.09.2026.pdf");
+  });
+  it("без машины — без пустой части", () => {
+    expect(unfallberichtDownloadName({ what: "Unfallbericht", plate: null, company: "Meier", date: "2026-09-20" })).toBe(
+      "Unfallbericht – Meier – 20.09.2026.pdf",
+    );
   });
 });

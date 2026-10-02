@@ -42,6 +42,15 @@ export function allowedReportOrgIds(session: SessionContext): string[] {
   return session.depots.map((d) => d.id);
 }
 
+/**
+ * Наблюдатель провайдера без открытой сессии поддержки: смотреть экраны может,
+ * выносить данные файлом — нет (массовая выгрузка, round 1). Одно правило для
+ * выгрузок модулей и для шаблона импорта, который приходит с данными фирмы.
+ */
+export function isObserverWithoutSupport(session: SessionContext): boolean {
+  return Boolean(session.isPlatformAdmin && session.observerMode && !session.supportMode);
+}
+
 export type ExportReader = "user" | "service" | "forbidden";
 
 /**
@@ -56,7 +65,7 @@ export type ExportReader = "user" | "service" | "forbidden";
  */
 export function chooseExportReader(session: SessionContext, module: string): ExportReader {
   if (!session.organization) return "forbidden";
-  if (session.isPlatformAdmin && session.observerMode && !session.supportMode) return "forbidden";
+  if (isObserverWithoutSupport(session)) return "forbidden";
   if (isAdmin(session) || hasModuleAccess(session, module)) return "user";
   if (!canExportReports(session)) return "forbidden";
   return allowedReportOrgIds(session).includes(session.organization.id) ? "service" : "forbidden";

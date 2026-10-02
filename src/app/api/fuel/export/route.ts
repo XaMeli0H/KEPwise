@@ -1,17 +1,20 @@
 import { getSessionContext } from "@/lib/auth/session";
 import { getFuelReport } from "@/lib/fuel/query";
-import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
+import { sendSheets, withEmptyNote } from "@/lib/export/send";
+import { parseExportFormat, pdfYearStart } from "@/lib/export/format";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import { companyFileName } from "@/lib/export/file-name";
+import { fileCompanyLabel } from "@/lib/export/file-name";
+import { todayIn } from "@/lib/i18n/datetime";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 
 // Доступ — право fuel или «Отчёты»: читатель и журнал выгрузки выбирает
 // beginReportExport (спек досье § 4, § 9). Не записан журнал — файла нет.
-export async function GET() {
+export async function GET(req: Request) {
+  const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
-  const start = await beginReportExport(session, { module: "fuel", report: "fuel_export", details: { format: "xlsx" } });
+  const start = await beginReportExport(session, { module: "fuel", report: "fuel_export", details: { format } });
   if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
@@ -56,10 +59,20 @@ export async function GET() {
     r.isArchived ? t(locale, "rptArchivedNoDate") : "",
   ]);
 
-  const buffer = await buildWorkbook({
-    sheetName: t(locale, "fuel"),
-    headers,
-    rows: data,
+  // PDF — только текущий год (решение владельца 02.10): «всё время» через пару
+  // лет — десятки страниц. Excel и CSV — по-прежнему за всё время.
+  const today = todayIn(session.organization.timezone);
+  const since = format === "pdf" ? pdfYearStart(today) : null;
+  const sheetRows = since ? data.filter((r) => String(r[3] ?? "") >= since.slice(0, 7)) : data;
+  return sendSheets({
+    sheets: [withEmptyNote({ sheetName: t(locale, "fuel"), headers, rows: sheetRows }, t(locale, "exportEmpty"))],
+    format,
+    file: {
+      what: t(locale, "fileNameFuelReport"),
+      company: fileCompanyLabel(session),
+      // День выгрузки — в поясе фирмы: ночью по Берлину UTC-дата была бы вчерашней.
+      ...(since ? { period: { from: since, to: today } } : { date: today }),
+    },
+    locale,
   });
-  return xlsxResponse(buffer, companyFileName(session.organization.name, "fuel-report"));
 }

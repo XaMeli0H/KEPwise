@@ -21,6 +21,7 @@ import {
 } from "@/lib/actions/import-archive";
 import type { ImportSheet } from "@/types/database";
 import type { RollbackBlock } from "@/lib/import/rollback";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 export interface RunView {
   id: string;
@@ -59,20 +60,13 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
   const download = async (run: RunView) => {
     setBusy(run.id);
     setMessage(null);
-    // Вкладку открываем СРАЗУ, в самом нажатии, и только потом идём за
-    // подписанной ссылкой. Safari на iPhone блокирует окно, открытое после
-    // ожидания: жест пользователя к тому моменту уже «истёк», и кнопка молча
-    // не делает ничего — проверено на живом iOS.
-    const tab = window.open("", "_blank");
+    // Ни новой вкладки, ни перехода (02.10): файл забирает downloadSigned. На
+    // iPhone с экрана «Домой» и то и другое запирало человека в просмотрщике без
+    // «назад»; протухший жест downloadSigned переживает плашкой «Файл готов».
+    const started = gestureStart();
     try {
-      const url = await importFileUrl(run.id);
-      if (tab && !tab.closed) tab.location.assign(url);
-      // Окно всё-таки не дали (жёсткая блокировка, режим экономии) — уходим по
-      // ссылке в текущей вкладке. Молчащая кнопка хуже потерянного списка:
-      // список открывается назад одним нажатием.
-      else window.location.assign(url);
+      await downloadSigned(await importFileUrl(run.id), run.fileName, started);
     } catch (e) {
-      tab?.close();
       setMessage(tError(errorCode(e)));
     } finally {
       setBusy(null);

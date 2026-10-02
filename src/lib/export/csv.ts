@@ -12,6 +12,7 @@
 // пустая строка между секциями. Иначе два листа пришлось бы отдавать двумя
 // файлами, и «Итоги» терялись бы по дороге.
 import type { Cell, SheetSpec } from "./workbook";
+import { contentDisposition } from "./file-name";
 
 const SEP = ";";
 const NEWLINE = "\r\n";
@@ -55,7 +56,8 @@ export function csvResponse(text: string, filename: string): Response {
   return new Response(text, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      // Имя — через помощник: UTF-8 в filename*, ASCII-замена в filename (П14).
+      "Content-Disposition": contentDisposition(filename),
       // Как и у .xlsx: данные фирмы не кэшируются, а повторное скачивание обязано
       // дойти до сервера — иначе оно не попадёт в журнал выгрузок (HGB).
       "Cache-Control": "private, no-store",

@@ -22,6 +22,8 @@
 // колонок; ключ не создаётся вовсе, пока не проверены сессия и адрес.
 import { allowedReportOrgIds } from "@/lib/auth/report-access";
 import { todayIn } from "@/lib/i18n/datetime";
+import { t } from "@/lib/i18n/messages";
+import { fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { companyLegalName, employerCompanyId } from "@/lib/personnel/company-legal-name-server";
 import { companyIdOf } from "@/lib/auth/active-org";
 import { personalfragebogenGaps, pfbNameParts, type PfbEmployee } from "@/lib/personnel/personalfragebogen-gaps";
@@ -200,14 +202,21 @@ export async function buildPersonalfragebogenFile(
   // Имя — тем же разбором, что лист и форма: у старых записей заполнено
   // только full_name, и файл иначе назывался бы просто «Personalfragebogen.pdf».
   const name = pfbNameParts(data.employee);
-  const fileName = personalfragebogenFileName(name.last, name.first);
+  // «Что» немецкое: бланк немецкий на любом языке интерфейса (спек 02.10 § 2).
+  const fileName = personalfragebogenFileName({
+    what: t("de", "pfbTitle"),
+    last: name.last,
+    first: name.first,
+    company: fileCompanyLabel(session),
+    date: today,
+  });
   const prefix = `${org}/personalfragebogen`;
   const path = `${prefix}/${deps.uuid()}.pdf`;
   const bucket = db.storage.from(REPORT_EXPORTS_BUCKET);
   try {
     const up = await bucket.upload(path, file, { contentType: "application/pdf", upsert: false });
     if (up.error) throw new Error(`upload: ${up.error.message}`);
-    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: fileName });
+    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: storageDownloadName(fileName) });
     if (signed.error || !signed.data?.signedUrl) throw new Error(`sign: ${signed.error?.message ?? "no url"}`);
     // Уборка старых выгрузок; ночной крон убирает и за теми, кто не выгружает.
     await removeStaleExports(bucket, prefix, deps.now());

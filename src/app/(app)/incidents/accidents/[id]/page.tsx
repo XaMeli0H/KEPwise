@@ -7,6 +7,8 @@ import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { dateIn, formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { fileCompanyLabel } from "@/lib/export/file-name";
+import { unfallberichtDownloadName } from "@/lib/reports/unfallbericht/file-name";
 import { setAccidentDriver, suggestAccidentDriver } from "@/lib/actions/accidents";
 import {
   incidentsDamageActs,
@@ -506,6 +508,16 @@ export default async function AccidentPage({
             reasonKey={readiness.reasonKey}
             reportUrl={acc.report_path ? (reportUrls.get(acc.report_path) ?? null) : null}
             builtAtLabel={acc.report_built_at ? formatDateTime(acc.report_built_at, tz, locale) : null}
+            reportFileName={
+              acc.report_built_at
+                ? unfallberichtDownloadName({
+                    what: t("de", "accReport"),
+                    plate: vehicle?.plate_number ?? null,
+                    company: fileCompanyLabel(session),
+                    date: dateIn(acc.report_built_at, tz),
+                  })
+                : null
+            }
           />
         }
       />

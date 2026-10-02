@@ -5,6 +5,7 @@ import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
 import { rowAvailability, showReportsHub, visibleReports, type ReportGroup } from "@/lib/reports/registry";
+import { DownloadLink } from "@/components/download/download-link";
 
 const GROUPS: { id: ReportGroup; titleKey: string }[] = [
   { id: "dossier", titleKey: "rptGroupDossier" },
@@ -66,8 +67,17 @@ export default async function ReportsPage() {
                 // не-RSC content-type и уходит в doMpaNavigation, браузер идёт по адресу и
                 // роут выполняется снова. Журнал выгрузок append-only и служит
                 // доказательством (HGB), поэтому удвоение врёт о том, сколько раз выгружали.
+                // С 02.10 у выгрузки два формата: Excel (как раньше) и PDF для чтения и печати.
+                const pill = "rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted";
+                const pdfHref = `${r.href!}${r.href!.includes("?") ? "&" : "?"}format=pdf`;
                 return r.href!.startsWith("/api/") ? (
-                  <a key={r.id} href={r.href!} className={rowClass}>{body}</a>
+                  <div key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-3">
+                    <span className="flex min-w-0 flex-1 items-center gap-3">{body}</span>
+                    <span className="flex gap-2">
+                      <DownloadLink href={r.href!} className={pill}>Excel</DownloadLink>
+                      <DownloadLink href={pdfHref} className={pill}>PDF</DownloadLink>
+                    </span>
+                  </div>
                 ) : (
                   <Link key={r.id} href={r.href!} prefetch={false} className={rowClass}>{body}</Link>
                 );

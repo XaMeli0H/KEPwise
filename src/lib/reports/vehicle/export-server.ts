@@ -15,6 +15,7 @@ import { canExportReports } from "@/lib/auth/report-access";
 import type { reportOrgIdsForUser } from "@/lib/auth/report-access-server";
 import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
 import { todayIn } from "@/lib/i18n/datetime";
+import { fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { ImageMap, ReportDocument } from "@/lib/reports/document";
 import { createPeople } from "@/lib/reports/people";
@@ -157,14 +158,20 @@ export async function exportVehicleDossier(
     return fail(500, "rptErrBuild");
   }
 
-  const fileName = dossierFileName(document, params.format, today);
+  // Имя — на языке документа и с фирмой (спек 02.10 § 2); в подписанную ссылку идёт
+  // только ASCII-вариант: storage-js кодирует `download` дважды (П1), а настоящее
+  // имя клиент берёт из `fileName` ответа.
+  const fileName = dossierFileName(document, params.format, today, {
+    what: t(params.locale, "rptVehicleDossier"),
+    company: fileCompanyLabel(session),
+  });
   const prefix = `${org}/dossier`;
   const path = `${prefix}/${deps.uuid()}.${params.format}`;
   const bucket = db.storage.from(REPORT_EXPORTS_BUCKET);
   try {
     const up = await bucket.upload(path, file, { contentType: CONTENT_TYPE[params.format], upsert: false });
     if (up.error) throw new Error(`upload: ${up.error.message}`);
-    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: fileName });
+    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: storageDownloadName(fileName) });
     if (signed.error || !signed.data?.signedUrl) throw new Error(`sign: ${signed.error?.message ?? "no url"}`);
     // Уборка старых выгрузок организации; ночной крон убирает и за теми, кто не выгружает.
     await removeStaleExports(bucket, prefix, deps.now());

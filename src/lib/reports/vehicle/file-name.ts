@@ -1,17 +1,19 @@
-const UMLAUTS: Record<string, string> = { Ä: "Ae", Ö: "Oe", Ü: "Ue", ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
-
-/** Имя загрузки — только ASCII: умлауты по-немецки, прочий не-ASCII отбрасывается. */
-function toAscii(s: string): string {
-  return s.replace(/[ÄÖÜäöüß]/g, (c) => UMLAUTS[c]).replace(/[^\x00-\x7F]/g, "");
-}
+// Имя файла досье машины: «Fahrzeugakte – K-AB 123 – Фирма – 02.10.2026.pdf» (спек 02.10 § 2).
+import { exportFileName } from "@/lib/export/file-name";
 
 /**
- * Имя файла одно на всех языках: Fahrzeugakte — термин рынка, номер машины ищется глазами.
- * Номер — первая часть subject с цифрой, кроме «№ …» (номер в парке); всё, кроме букв,
- * цифр и дефиса, схлопывается в дефис — кавычки и слэши в имя загрузки не попадут.
+ * Предмет — номер машины: первая часть subject с цифрой, кроме «№ …» (номер в
+ * парке). Номера нет — марка и модель из первой части: «Ford Transit» лучше,
+ * чем безликое «vehicle». «Что» — на языке документа (`rptVehicleDossier`),
+ * фирма — `fileCompanyLabel(session)`; санитария — в exportFileName.
  */
-export function dossierFileName(doc: { subject: string }, format: "pdf" | "xlsx", today: string): string {
-  const plate = doc.subject.split("·").map((s) => s.trim()).find((s) => /\d/.test(s) && !s.startsWith("№")) ?? "vehicle";
-  const safe = toAscii(plate).replace(/[^A-Za-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "vehicle";
-  return `Fahrzeugakte_${safe}_${today}.${format}`;
+export function dossierFileName(
+  doc: { subject: string },
+  format: "pdf" | "xlsx",
+  today: string,
+  names: { what: string; company: string },
+): string {
+  const parts = doc.subject.split("·").map((s) => s.trim()).filter(Boolean);
+  const plate = parts.find((s) => /\d/.test(s) && !s.startsWith("№")) ?? parts[0] ?? "";
+  return exportFileName({ what: names.what, subject: plate, company: names.company, date: today, ext: format });
 }

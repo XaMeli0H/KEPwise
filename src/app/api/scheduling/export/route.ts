@@ -1,19 +1,22 @@
 import { getSessionContext } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
-import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
+import { sendSheets, withEmptyNote } from "@/lib/export/send";
+import { overlapsPdfYear, parseExportFormat, pdfYearEnd, pdfYearStart } from "@/lib/export/format";
 import { t, resolveLocale } from "@/lib/i18n/messages";
-import { companyFileName } from "@/lib/export/file-name";
+import { fileCompanyLabel } from "@/lib/export/file-name";
+import { todayIn } from "@/lib/i18n/datetime";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { schedulingExportRows, type LeaveRow, type SickRow } from "@/lib/scheduling/export-rows";
 
 // Доступ — право scheduling или «Отчёты»: читатель и журнал выгрузки выбирает
 // beginReportExport (спек досье § 4, § 9). Больничные по праву «Отчёты» входят
 // (решение 12), провайдеру — никогда (038): правило в schedulingExportRows.
-export async function GET() {
+export async function GET(req: Request) {
+  const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
-  const start = await beginReportExport(session, { module: "scheduling", report: "scheduling_export", details: { format: "xlsx" } });
+  const start = await beginReportExport(session, { module: "scheduling", report: "scheduling_export", details: { format } });
   if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
@@ -69,10 +72,22 @@ export async function GET() {
     t(locale, "status"),
   ];
 
-  const buffer = await buildWorkbook({
-    sheetName: t(locale, "scheduling"),
-    headers,
-    rows,
+  // PDF — отсутствия, пересекающие текущий год с 1 января по 31 декабря: план
+  // отпусков на год вперёд бухгалтеру нужен, и подпись периода говорит ровно это
+  // (/qa 02.10). Строка-пометка без дат («больничные провайдеру не видны») —
+  // остаётся. Excel и CSV — за всё время.
+  const today = todayIn(session.organization.timezone);
+  const since = format === "pdf" ? pdfYearStart(today) : null;
+  const sheetRows = since ? rows.filter((r) => overlapsPdfYear(r[2] as string, r[3] as string, today)) : rows;
+  return sendSheets({
+    sheets: [withEmptyNote({ sheetName: t(locale, "scheduling"), headers, rows: sheetRows }, t(locale, "exportEmpty"))],
+    format,
+    file: {
+      what: t(locale, "rptAbsencesExport"),
+      company: fileCompanyLabel(session),
+      // День выгрузки — в поясе фирмы: ночью по Берлину UTC-дата была бы вчерашней.
+      ...(since ? { period: { from: since, to: pdfYearEnd(today) } } : { date: today }),
+    },
+    locale,
   });
-  return xlsxResponse(buffer, companyFileName(session.organization.name, "scheduling-plan"));
 }

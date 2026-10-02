@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 export function PersonalfragebogenDownload({ employeeId }: { employeeId: string }) {
   const { t, tError } = useI18n();
@@ -18,14 +19,16 @@ export function PersonalfragebogenDownload({ employeeId }: { employeeId: string 
     if (busy) return;
     setBusy(true);
     setError(null);
+    const started = gestureStart();
     try {
       const res = await fetch(`/api/reports/personalfragebogen?employee=${encodeURIComponent(employeeId)}`, {
         cache: "no-store",
       });
-      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
       if (res.ok && json?.url) {
-        // Ссылка отдаёт файл вложением: страница остаётся на месте.
-        window.location.assign(json.url);
+        // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
+        // без «назад» (02.10). Имя — из JSON: заголовок Storage кросс-доменно не прочесть.
+        await downloadSigned(json.url, json.fileName, started);
       } else {
         // Не-JSON (таймаут шлюза) — тоже «не собралось», а не безымянная «Ошибка».
         setError(tError(json?.error ?? "rptErrBuild"));

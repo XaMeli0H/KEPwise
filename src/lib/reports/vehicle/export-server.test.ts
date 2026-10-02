@@ -179,7 +179,7 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     const r = await exportVehicleDossier(session(), q(`vehicle=${VEH}&sections=damage&attachments=all&company=evil&org=evil`), d);
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("private, no-store");
-    expect(await body(r)).toEqual({ url: "https://s.example/signed", fileName: "Fahrzeugakte_B-KP-1001_2026-09-15.pdf" });
+    expect(await body(r)).toEqual({ url: "https://s.example/signed", fileName: "Fahrzeugakte – B-KP 1001 – KEP Nord GmbH – 15.09.2026.pdf" });
     expect(order).toEqual(["collect", "images", "audit", "track", "render"]);
 
     expect(d.collect).toHaveBeenCalledWith(storage.db, { orgIds: ["org1"], companyId: "org1" }, expect.objectContaining({ vehicleId: VEH }), { incidents: false });
@@ -205,7 +205,7 @@ describe("exportVehicleDossier — успешная выгрузка", () => {
     expect(path).toBe("org1/dossier/11111111-2222-4333-8444-555555555555.pdf");
     expect(Buffer.isBuffer(file)).toBe(true);
     expect(uploadOpts).toMatchObject({ contentType: "application/pdf", upsert: false });
-    expect(storage.calls.sign[0]).toEqual(["org1/dossier/11111111-2222-4333-8444-555555555555.pdf", 600, { download: "Fahrzeugakte_B-KP-1001_2026-09-15.pdf" }]);
+    expect(storage.calls.sign[0]).toEqual(["org1/dossier/11111111-2222-4333-8444-555555555555.pdf", 600, { download: "Fahrzeugakte_B-KP_1001_KEP_Nord_GmbH_15.09.2026.pdf" }]);
     expect(storage.calls.list[0][0]).toBe("org1/dossier");
   });
 

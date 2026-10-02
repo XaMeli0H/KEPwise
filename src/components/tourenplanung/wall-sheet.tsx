@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n/messages";
 import { stammLabel, type Sheet } from "@/lib/tourenplanung/sheet";
 import { dayIndexLabel, dayNum } from "@/lib/tourenplanung/format";
 import { PrintButton } from "./print-button";
+import { DownloadLink } from "@/components/download/download-link";
 
 const REASON_DE: Record<string, string> = { vacation: "Urlaub", unpaid: "unbezahlt", other: "abwesend", sick: "krank" };
 
@@ -28,7 +29,8 @@ export function WallSheet({
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">{t(locale, "tpSheetHint")}</p>
         <PrintButton targetId="tp-wall-sheet" title={title} label={t(locale, "tpPrint")} />
-        <a href={`/api/tourenplanung/export?week=${week}`} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">⤓ {t(locale, "tpExcel")}</a>
+        <DownloadLink href={`/api/tourenplanung/export?week=${week}`} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">⤓ {t(locale, "tpExcel")}</DownloadLink>
+        <DownloadLink href={`/api/tourenplanung/export?week=${week}&format=pdf`} className="rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm">⤓ {t(locale, "tpPdf")}</DownloadLink>
       </div>
       <div id="tp-wall-sheet" className="overflow-x-auto rounded-2xl bg-white p-3 text-black shadow-sm">
         <p className="mb-2 text-sm font-bold">{title}</p>

@@ -11,6 +11,7 @@ import { markMaExportSubmitted, revokeMaExportSubmission, saveMaHeadcountManual,
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { localToday } from "@/lib/i18n/local-date";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 export function MaExportButton({
   kind,
@@ -42,18 +43,23 @@ export function MaExportButton({
         onClick={async () => {
           setPending(true);
           setError(null);
+          const started = gestureStart();
           try {
             const res = await fetch("/api/marktzugang/export", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ kind, list, docId }),
             });
-            const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+            const json = (await res.json().catch(() => ({}))) as { url?: string; fileName?: string; error?: string };
             if (!res.ok || !json.url) {
               setError(tError(json.error ?? "error"));
               return;
             }
-            window.location.assign(json.url);
+            // Не переход по ссылке-вложению: на iPhone с экрана «Домой» он запирает
+            // в просмотрщике без «назад» (02.10).
+            // Сбой скачивания показывает плашка; подсказку «что дальше» рядом с
+            // ошибкой не ставим (/qa 02.10).
+            if (!(await downloadSigned(json.url, json.fileName, started))) return;
             setDone(true);
             router.refresh();
           } catch {

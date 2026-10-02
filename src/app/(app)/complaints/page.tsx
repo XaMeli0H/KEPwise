@@ -72,6 +72,7 @@ export default async function ComplaintsPage({
               ? [{ label: t(locale, "cbatchButton"), href: "/complaints/from-photos", icon: "camera" as const }]
               : []),
             { label: t(locale, "exportExcel"), href: "/api/complaints/export", icon: "chart" as const },
+            { label: t(locale, "exportPdf"), href: "/api/complaints/export?format=pdf", icon: "chart" as const },
           ]}
         />
       </div>

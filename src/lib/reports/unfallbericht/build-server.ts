@@ -33,7 +33,7 @@ import {
   svgToPng,
   takePhotosWithinBudget,
 } from "@/lib/reports/image-prep";
-import { registerReportFonts } from "@/lib/reports/render/fonts";
+import { prepareReportFonts } from "@/lib/reports/render/fonts";
 import { sketchMarks } from "@/lib/reports/vehicle/sketch-marks";
 import type { DamageMarkRow } from "@/lib/reports/vehicle/data";
 import { incidentsCompanyOrgIds, incidentsOpenMarkIds, incidentsPolicies } from "@/lib/incidents/lookup-server";
@@ -434,7 +434,7 @@ export async function buildUnfallberichtFile(
   };
 
   // Шрифты — до рендера: без Noto Sans в PDF нет умлаутов («Straße», «Schäden»).
-  registerReportFonts();
+  await prepareReportFonts();
   // createElement, а не JSX: файл сборки — .ts по плану, и заводить ради одного
   // узла .tsx незачем. Приведение типа — цена этого выбора: renderToBuffer ждёт
   // элемент с DocumentProps, а createElement выводит пропсы самого компонента.

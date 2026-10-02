@@ -2,15 +2,14 @@
 // ИИ здесь не участвует — файл детерминированный, поэтому роут доступен и тем
 // организациям, у которых ИИ-импорт не настроен.
 import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
-import { resolveLocale } from "@/lib/i18n/messages";
+import { resolveLocale, t } from "@/lib/i18n/messages";
 import { createClient } from "@/lib/supabase/server";
 import { xlsxResponse } from "@/lib/export/workbook";
-import {
-  buildTemplateWorkbook,
-  templateFileName,
-  type TemplateSuggestions,
-} from "@/lib/import/template-file";
-import { TEMPLATE_SHEETS, type TemplateSheetKey } from "@/lib/import/template-schema";
+import { buildTemplateWorkbook, type TemplateSuggestions } from "@/lib/import/template-file";
+import { templateSheetsFor } from "@/lib/import/template-access";
+import type { TemplateSheetKey } from "@/lib/import/template-schema";
+import { exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
+import { todayIn } from "@/lib/i18n/datetime";
 import { listVehicleCatalog } from "@/lib/import/catalog";
 import { exportRows } from "@/lib/import/export-rows";
 
@@ -49,35 +48,44 @@ async function suggestionsFor(orgId: string): Promise<TemplateSuggestions> {
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
-  if (
-    !session?.organization ||
-    (!isAdmin(session) &&
-      !hasModuleAccess(session, "fleet") &&
-      !hasModuleAccess(session, "fuel"))
-  ) {
-    return new Response("Forbidden", { status: 403 });
-  }
+  if (!session?.organization) return new Response("Forbidden", { status: 403 });
 
   // ?sheet=employees — отдельный файл на направление: кто заполняет по очереди,
   // получает во втором файле уже готовый список водителей из первого.
-  const asked = new URL(req.url).searchParams.get("sheet");
-  const only = TEMPLATE_SHEETS.find((s) => s.key === asked)?.key as TemplateSheetKey | undefined;
+  // Листы — по праву записи на каждый (как в мастере), наблюдатель провайдера без
+  // сессии поддержки не получает ничего: файл несёт данные фирмы (спек 02.10 § 4).
+  const sheets = templateSheetsFor(session, new URL(req.url).searchParams.get("sheet"));
+  if (!sheets) return new Response("Forbidden", { status: 403 });
 
   // Файл ВСЕГДА приходит с тем, что уже заведено в компании: отдельного пустого
   // бланка нет — у новой компании данных просто нет, и файл выходит пустым.
   // Возврат того же файла обновляет строки по скрытому идентификатору.
-  const sheets = only ? [only] : TEMPLATE_SHEETS.map((s) => s.key);
-
   const orgId = session.organization.id;
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
   const buffer = await buildTemplateWorkbook(
     locale,
     await suggestionsFor(orgId),
-    only ? [only] : undefined,
+    sheets,
     // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
     await exportRows(supabase, orgId, sheets, isAdmin(session) || hasModuleAccess(session, "hr")),
     session.organization.name,
   );
-  return xlsxResponse(buffer, templateFileName(session.organization.name, only, locale));
+  // Один лист — его имя («Mitarbeiter»), несколько — «Stammdaten». Язык — тот же,
+  // что у подписей внутри файла.
+  const what = t(locale, sheets.length === 1 ? SHEET_FILE_WORD[sheets[0]] : "fileNameImportAll");
+  const fileName = exportFileName({
+    what,
+    company: fileCompanyLabel(session),
+    date: todayIn(session.organization.timezone),
+    ext: "xlsx",
+  });
+  return xlsxResponse(buffer, fileName);
 }
+
+/** «Что» для файла с одним листом. */
+const SHEET_FILE_WORD: Record<TemplateSheetKey, string> = {
+  employees: "importSecEmployees",
+  vehicles: "importSecVehicles",
+  cards: "fcTitle",
+};

@@ -10,6 +10,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { createPeople } from "@/lib/reports/people";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
+import { fileCompanyLabel } from "@/lib/export/file-name";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
@@ -77,8 +78,8 @@ export async function GET(request: Request) {
       },
     ],
     format,
-    orgName: session.organization.name,
-    base: `fuel-audit-${period.from}_${period.to}`,
+    // «Что» — на языке документа, фирма — с депо, период — датами (спек § 2).
+    file: { what: t(locale, "fileNameFuelAudit"), company: fileCompanyLabel(session), period },
     locale,
   });
 }

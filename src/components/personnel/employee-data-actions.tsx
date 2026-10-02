@@ -6,6 +6,7 @@ import { exportEmployeeData, deleteEmployeeData, employeeErasurePreview } from "
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { downloadBlob } from "@/lib/download/client";
 
 /**
  * Права субъекта данных (DSGVO Art. 15–17): выгрузка всех данных сотрудника в JSON
@@ -42,14 +43,8 @@ export function EmployeeDataActions({
         return;
       }
       const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `employee-${employeeId}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      // Общий путь скачивания: на iPhone с экрана «Домой» — меню «Поделиться» (02.10).
+      await downloadBlob(blob, `employee-${employeeId}.json`);
     });
   }
 

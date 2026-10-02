@@ -39,7 +39,7 @@ export interface PfbFieldsInput {
   employee: PfbEmployee & { private_insured: boolean };
   /** "hidden" — запрашивающему графа закрыта (провайдер): строки нет. */
   severeDisability: boolean | null | "hidden";
-  /** ma_company_profiles.legal_name головной компании; "" — не заполнено. */
+  /** Имя работодателя: legal_name из Marktzugang, иначе название головной компании (companyLegalName). */
   legalName: string;
   /**
    * Отпуск из гроссбуха; null — не посчитан. Год — текущий, у ушедшего — год

@@ -91,7 +91,7 @@ vi.mock("@/lib/incidents/lookup-server", () => ({
   incidentsOpenMarkIds: async () => [],
   incidentsPolicies: async () => [],
 }));
-vi.mock("@/lib/reports/render/fonts", () => ({ registerReportFonts: () => {} }));
+vi.mock("@/lib/reports/render/fonts", () => ({ prepareReportFonts: async () => {} }));
 vi.mock("@/lib/reports/image-prep", () => ({
   downscalePhoto: async () => ({ data: Buffer.from([1]) }),
   isCompanyStoragePath: () => true,

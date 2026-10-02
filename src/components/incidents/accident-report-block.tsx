@@ -28,6 +28,12 @@ export function AccidentReportBlock({
   reportUrl,
   /** «собран 20.09.2026 10:15» — собрал сервер в поясе фирмы. */
   builtAtLabel,
+  /**
+   * Имя файла для человека («Unfallbericht – K-AB 123 – Фирма – 20.09.2026.pdf»).
+   * Ссылка Storage кросс-доменная, и `download` браузер у неё пропускает — имя
+   * понадобится общему пути скачивания (спек 02.10 § 1).
+   */
+  reportFileName = null,
 }: {
   accidentId: string;
   canEdit: boolean;
@@ -36,6 +42,7 @@ export function AccidentReportBlock({
   reasonKey: string | null;
   reportUrl: string | null;
   builtAtLabel: string | null;
+  reportFileName?: string | null;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -46,7 +53,7 @@ export function AccidentReportBlock({
     <StepCard step="report" active={active} title={t("accReport")}>
       {reportUrl ? (
         <p className="text-sm">
-          <a href={reportUrl} target="_blank" rel="noopener" className="text-blue-600 hover:underline">
+          <a href={reportUrl} target="_blank" rel="noopener" download={reportFileName ?? undefined} className="text-blue-600 hover:underline">
             📄 {t("accReportOpen")}
           </a>
           {builtAtLabel && (

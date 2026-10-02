@@ -22,6 +22,7 @@ import { listShortName, usageByDoc } from "@/lib/marktzugang/trackers";
 import { displayFileName, downloadUrl } from "@/lib/marktzugang/files";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
+import { DownloadLink } from "@/components/download/download-link";
 
 export default async function MaDocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -121,9 +122,12 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
               >
                 {t(locale, "maDocOpenFile")}
               </a>
-              <a href={downloadUrl(url, fileName)} className="font-medium text-accent hover:underline">
+              {/* Не переход по ссылке-вложению: на iPhone с экрана «Домой» он запирает
+                  в просмотрщике без «назад» (02.10). Имя — наше, UTF-8: параметр
+                  download у Storage кодируется дважды. */}
+              <DownloadLink href={downloadUrl(url, fileName)} name={fileName} className="font-medium text-accent hover:underline">
                 {t(locale, "maDocDownload")}
-              </a>
+              </DownloadLink>
             </>
           ) : (
             <span className="text-muted-foreground">{t(locale, "maNoFile")}</span>

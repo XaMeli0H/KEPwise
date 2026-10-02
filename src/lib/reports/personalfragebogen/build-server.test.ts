@@ -376,7 +376,7 @@ describe("buildPersonalfragebogenFile — гард", () => {
   it("hr view — 200: журнал, файл, ссылка; здоровье читается", async () => {
     const { d, bucket } = deps();
     const r = await buildPersonalfragebogenFile(session(), EMP, d);
-    expect(r).toEqual({ url: "https://s.example/signed", fileName: "Personalfragebogen_Beispiel_Erika.pdf" });
+    expect(r).toEqual({ url: "https://s.example/signed", fileName: "Personalfragebogen – Beispiel Erika – Beispiel – 01.10.2026.pdf" });
     expect(d.collect).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: "org2", companyId: "org1", withHealth: true }));
     expect(d.audit).toHaveBeenCalledWith(
       expect.anything(),
@@ -387,6 +387,10 @@ describe("buildPersonalfragebogenFile — гард", () => {
       expect.anything(),
       expect.objectContaining({ contentType: "application/pdf", upsert: false }),
     );
+    // В подписанную ссылку — только ASCII: storage-js кодирует `download` дважды (П1).
+    expect(bucket.createSignedUrl).toHaveBeenCalledWith(expect.any(String), 600, {
+      download: "Personalfragebogen_Beispiel_Erika_Beispiel_01.10.2026.pdf",
+    });
   });
 
   it("имя файла — из full_name, когда first/last пусты (старые записи)", async () => {
@@ -400,7 +404,7 @@ describe("buildPersonalfragebogenFile — гард", () => {
         timezone: "Europe/Berlin",
       })),
     });
-    expect((await buildPersonalfragebogenFile(session(), EMP, d)).fileName).toBe("Personalfragebogen_Muster_Ion.pdf");
+    expect((await buildPersonalfragebogenFile(session(), EMP, d)).fileName).toBe("Personalfragebogen – Muster Ion – Beispiel – 01.10.2026.pdf");
   });
 
   it("сотрудник чужой организации (вне границы) — 403, а не «не найдено» с данными", async () => {

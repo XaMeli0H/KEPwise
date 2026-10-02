@@ -18,6 +18,8 @@ import { recordReportExport } from "@/lib/reports/audit-server";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { todayIn } from "@/lib/i18n/datetime";
+import { t, tFormat } from "@/lib/i18n/messages";
+import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { fileSlug, packageComplete, packageFiles, type PackageEntry } from "@/lib/marktzugang/export-model";
 import {
   PACKAGE_MAX_BYTES,
@@ -93,9 +95,19 @@ export async function POST(req: Request) {
 
   const admin = createAdminClient();
   const stamp = today.replace(/-/g, "");
-  const company = fileSlug(ctx.companyName) || "Firma";
   const restrictedOut = !ctx.state.rights.canSeeRestricted && entries.some((e) => e.status === "later");
-  const suffix = restrictedOut ? "_ohne-vertrauliche-Unterlagen" : "";
+  // Сгенерированные листы и пакеты — немецкие документы, и «что» в имени немецкое:
+  // «PQ-KEP Unterlagen – Фирма – 02.10.2026.pdf» (спек 02.10 § 2). Ключ объекта
+  // Storage остаётся uuid; в подписанную ссылку идёт ASCII-вариант (П1).
+  const listLabel = list === "BNETZA" ? "BNetzA" : list === "PQKEP" ? "PQ-KEP" : list;
+  const docName = (what: string) =>
+    exportFileName({
+      what,
+      subject: restrictedOut ? t("de", "fileNameMaWithoutRestricted") : null,
+      company: fileCompanyLabel(session),
+      date: today,
+      ext: "pdf",
+    });
 
   let bytes: Uint8Array;
   let fileName: string;
@@ -112,7 +124,7 @@ export async function POST(req: Request) {
       bytes = orig.bytes;
       const ext = (doc.file_path ?? "").split(".").pop()?.toLowerCase() || "pdf";
       const typeName = ctx.state.catalog.docTypes.get(doc.doc_type)?.name_de ?? doc.doc_type;
-      fileName = `${list === "BNETZA" ? "BNetzA" : list === "PQKEP" ? "PQ-KEP" : list}_${String(fileEntry!.position).padStart(2, "0")}_${fileSlug(typeName)}${fileEntry!.instanceKey ? `_${fileSlug(fileEntry!.instanceKey)}` : ""}_${doc.issued_on ?? stamp}.${ext}`;
+      fileName = `${listLabel}_${String(fileEntry!.position).padStart(2, "0")}_${fileSlug(typeName)}${fileEntry!.instanceKey ? `_${fileSlug(fileEntry!.instanceKey)}` : ""}_${doc.issued_on ?? stamp}.${ext}`;
       bucket = "documents";
       path = orig.path; // оригинал отдаём как есть, подписанной ссылкой
       documents = [{ doc_id: doc.id, position: fileEntry!.position, status: fileEntry!.status, sha256: orig.sha256 }];
@@ -122,8 +134,13 @@ export async function POST(req: Request) {
       bytes = new Uint8Array(await renderPdf(doc, {}));
       fileName =
         kind === "bnetza_checklist"
-          ? `BNetzA_Checkliste_${company}_${stamp}${suffix}.pdf`
-          : `PQ-KEP_Ausfuellhilfe-Eigenerklaerung_${company}_${stamp}.pdf`;
+          ? docName(t("de", "fileNameMaChecklist"))
+          : exportFileName({
+              what: t("de", "fileNameMaAusfuellhilfe"),
+              company: fileCompanyLabel(session),
+              date: today,
+              ext: "pdf",
+            });
       // Постоянно — в приватный бакет без политик (не `documents`: там его
       // прочёл бы любой член организации, а в Ausfüllhilfe бывает оборот).
       bucket = "ma-exports";
@@ -140,7 +157,7 @@ export async function POST(req: Request) {
       bytes = await concatPdfs([new Uint8Array(cover), ...parts]);
       // Предел бакета выгрузок — 50 МБ: пересборка может перерасти оценку по оригиналам.
       if (bytes.byteLength > 50 * 1024 * 1024 - 1024) return fail(413, "maExportTooLarge");
-      fileName = `${list === "PQKEP" ? "PQ-KEP" : list}_Unterlagen_${company}_${stamp}${suffix}.pdf`;
+      fileName = docName(tFormat("de", "fileNameMaPackage", { list: listLabel }));
       bucket = REPORT_EXPORTS_BUCKET;
       path = `${orgId}/marktzugang/${crypto.randomUUID()}.pdf`;
       documents = entries.map((e) => {
@@ -190,7 +207,7 @@ export async function POST(req: Request) {
       if (kind !== "file") await storage.remove([path!]);
       throw new Error(`snapshot: ${snapError?.message ?? "no row"}`);
     }
-    const signed = await storage.createSignedUrl(path!, SIGNED_URL_SECONDS, { download: fileName });
+    const signed = await storage.createSignedUrl(path!, SIGNED_URL_SECONDS, { download: storageDownloadName(fileName) });
     if (signed.error || !signed.data?.signedUrl) throw new Error(`sign: ${signed.error?.message ?? "no url"}`);
     if (bucket === REPORT_EXPORTS_BUCKET) await removeStaleExports(storage, `${orgId}/marktzugang`, new Date());
     return NextResponse.json(

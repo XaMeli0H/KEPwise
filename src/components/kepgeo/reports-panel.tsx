@@ -37,6 +37,7 @@ import {
 import { AppIcon } from "@/components/ui/app-icon";
 import { Button } from "@/components/ui/button";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
+import { downloadBlob } from "@/lib/download/client";
 
 const PERIOD_LABEL: Record<ReportPeriod, string> = { day: "kgRepDay", week: "kgRepWeek", month: "kgRepMonthShort", custom: "kgHistPeriod" };
 const field = "min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm";
@@ -135,12 +136,8 @@ export function ReportsPanel({
       csvNumber(locale),
       locale,
     );
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `KEPgeo_${result.since}_${result.until}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    // Общий путь скачивания: на iPhone с экрана «Домой» — меню «Поделиться» (02.10).
+    void downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `KEPgeo_${result.since}_${result.until}.csv`);
   };
   const toggle = (id: string) =>
     setOpen((cur) => {

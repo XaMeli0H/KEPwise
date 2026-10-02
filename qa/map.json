@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-01T19:07:39.539Z",
+  "generatedAt": "2026-10-02T20:04:25.857Z",
   "routes": [
     {
       "route": "/cards",
@@ -433,10 +433,7 @@
       "params": [],
       "modules": [
         "fleet",
-        "fuel",
-        "hr",
-        "scheduling",
-        "inspection"
+        "fuel"
       ],
       "redirects": true
     },
@@ -6193,6 +6190,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/download/client.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/email/send.ts",
       "tested": false
     },
@@ -6655,6 +6656,10 @@
     {
       "file": "src/lib/import/schema.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/import/template-access.ts",
+      "tested": true
     },
     {
       "file": "src/lib/import/template-file.ts",
@@ -7828,6 +7833,7 @@
       "src/lib/demo/reset.ts",
       "src/lib/demo/seed.ts",
       "src/lib/demo/storage-cleanup.ts",
+      "src/lib/download/client.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",

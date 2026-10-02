@@ -16,6 +16,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { CloseDialog, type CloseDialogLabels } from "./close-dialog";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { BriefingCategory, BriefingStatus } from "@/types/database";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 export interface CardActionLabels {
   round: string;
@@ -100,10 +101,11 @@ export function BriefingCardActions({
     if (exporting) return;
     setExporting(true);
     setError(null);
+    const started = gestureStart();
     try {
       const res = await fetch(`/api/reports/briefing?briefing=${briefingId}`, { cache: "no-store" });
-      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
-      if (res.ok && json?.url) window.location.assign(json.url);
+      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
+      if (res.ok && json?.url) await downloadSigned(json.url, json.fileName, started);
       // Не-JSON (таймаут шлюза и прочее) — тоже «не собралось», а не безымянная ошибка.
       else setError(tError(json?.error ?? "rptErrBuild"));
     } catch {

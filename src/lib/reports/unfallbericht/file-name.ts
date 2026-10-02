@@ -2,6 +2,13 @@
 //
 // Имя одно на всех языках: Unfallbericht — термин рынка, и файл открывает
 // немецкая страховая, а не наш интерфейс (спек § 5.3, как у Fahrzeugakte).
+//
+// Два имени, и путать их нельзя (спек 02.10 § 2, П2):
+// - `unfallberichtFileName` — КЛЮЧ объекта Storage: ASCII с секундами, чтобы
+//   повторная сборка за день не упала (`upsert: false`), а UTF-8 ключ Storage
+//   отвергает («Invalid key»). Не меняется;
+// - `unfallberichtDownloadName` — имя для человека при скачивании.
+import { exportFileName } from "@/lib/export/file-name";
 
 /** Метка времени без разделителей: `20260920143207` из локального момента. */
 const MOMENT = /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/;
@@ -32,4 +39,20 @@ export function unfallberichtFileName(builtAtLocal: string): string {
   // из-за формата метки нельзя: бланк нужен человеку сейчас.
   const digits = String(builtAtLocal ?? "").replace(/\D/g, "").slice(0, 14) || "0";
   return `unfallbericht-${digits}.pdf`;
+}
+
+/**
+ * Имя для человека: «Unfallbericht – K-AB 123 – Фирма – 20.09.2026.pdf».
+ * Дата — день сборки бланка в поясе фирмы: файл не меняется до пересборки, и
+ * два скачивания одного бланка не должны называться по-разному.
+ */
+export function unfallberichtDownloadName(input: {
+  /** «Unfallbericht» — `t("de", "accReport")`. */
+  what: string;
+  plate: string | null;
+  company: string;
+  /** День сборки, ISO, в поясе фирмы. */
+  date: string;
+}): string {
+  return exportFileName({ what: input.what, subject: input.plate, company: input.company, date: input.date, ext: "pdf" });
 }

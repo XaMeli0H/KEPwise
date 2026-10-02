@@ -20,7 +20,12 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { Input, Label, Select } from "@/components/ui/input";
 import { resolvePeriod, type Period, type PeriodPreset } from "@/lib/fuel-audit/period";
 import { fuelExportHref, type FuelReportId } from "@/lib/fuel-audit/export-params";
-import type { ExportFormat } from "@/lib/export/format";
+import { EXPORT_FORMATS, type ExportFormat } from "@/lib/export/format";
+import { DownloadLink } from "@/components/download/download-link";
+
+/** Подписи формата — по таблице, не тернарием: третий формат иначе подписался бы «CSV». */
+const FORMAT_LABEL: Record<ExportFormat, string> = { xlsx: "Excel", csv: "CSV", pdf: "PDF" };
+const DOWNLOAD_KEY: Record<ExportFormat, string> = { xlsx: "rptDownloadXlsx", csv: "rptDownloadCsv", pdf: "rptDownloadPdf" };
 
 const PRESETS: { preset: PeriodPreset; key: string }[] = [
   { preset: "invoice_1_15", key: "fuelPeriodInvoice1" },
@@ -77,7 +82,7 @@ export function FuelExportForm({
   const line = [
     `${day(period.from)} – ${day(period.to)}`,
     language,
-    format === "xlsx" ? "Excel" : "CSV",
+    FORMAT_LABEL[format],
     t(names ? "rptLineNames" : "rptLineNoNames"),
   ].join(" · ");
 
@@ -166,7 +171,7 @@ export function FuelExportForm({
         <fieldset>
           <legend className="mb-1 block text-sm font-medium text-foreground">{t("rptFormat")}</legend>
           <div className="flex gap-1 rounded-xl bg-muted p-1">
-            {(["xlsx", "csv"] as ExportFormat[]).map((value) => (
+            {EXPORT_FORMATS.map((value) => (
               <label
                 key={value}
                 className="flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-lg px-2 text-center text-sm leading-tight text-muted-foreground transition-colors has-checked:bg-card has-checked:font-semibold has-checked:text-foreground has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-blue-500"
@@ -179,7 +184,7 @@ export function FuelExportForm({
                   onChange={() => setFormat(value)}
                   className="sr-only"
                 />
-                {value === "xlsx" ? "Excel" : "CSV"}
+                {FORMAT_LABEL[value]}
               </label>
             ))}
           </div>
@@ -212,12 +217,12 @@ export function FuelExportForm({
           {datesMissing ? (
             <p className="rounded-xl bg-muted px-3 py-3 text-center text-sm text-muted-foreground">{t("rptPickDates")}</p>
           ) : (
-            <a
+            <DownloadLink
               href={href}
               className="flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"
             >
-              {format === "xlsx" ? t("rptDownloadXlsx") : t("rptDownloadCsv")}
-            </a>
+              {t(DOWNLOAD_KEY[format])}
+            </DownloadLink>
           )}
           <p className="mt-2 text-center text-xs text-muted-foreground">{line}</p>
         </div>

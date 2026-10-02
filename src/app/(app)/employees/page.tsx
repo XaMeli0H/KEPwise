@@ -26,6 +26,7 @@ import { JOB_ROLE_KEY } from "@/lib/personnel/job-roles";
 import type { Employee, EmployeeDocument } from "@/types/database";
 import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
 import { InitialsAvatar } from "@/components/ui/initials-avatar";
+import { SectionMenu } from "@/components/ui/section-menu";
 
 type Status = "available" | "vacation" | "sick";
 
@@ -337,11 +338,15 @@ export default async function EmployeesPage({
       {(celebrating.size > 0 || tenure.size > 0) && <BirthdayConfetti today={orgToday} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
-        {canEdit && (
-          <Link href="/employees/new">
-            <Button>{t(locale, "addEmployee")}</Button>
-          </Link>
-        )}
+        <div className="flex items-center gap-1">
+          {canEdit && (
+            <Link href="/employees/new">
+              <Button>{t(locale, "addEmployee")}</Button>
+            </Link>
+          )}
+          {/* Список в PDF (02.10) — для чтения и печати, без реквизитов. */}
+          <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
+        </div>
       </div>
 
       {/* Today's availability — tap to filter the roster, tap again to clear */}

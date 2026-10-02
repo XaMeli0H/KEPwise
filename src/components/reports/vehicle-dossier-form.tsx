@@ -22,6 +22,7 @@ import { ATTACH_DESC_KEY, summaryLine } from "@/lib/reports/vehicle/summary-line
 import { canDownload, defaultSections, dossierQuery, PERIOD_ISSUE_KEY, periodIssue } from "@/lib/reports/vehicle/dossier-query";
 import type { AttachmentLevel, VehicleDossierRights, VehicleSectionId } from "@/lib/reports/vehicle/params";
 import type { ReportVehicleOption } from "@/lib/reports/vehicle/vehicles-server";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 type SectionOption = {
   id: VehicleSectionId;
@@ -181,12 +182,14 @@ export function VehicleDossierForm({
       { vehicleId, periodMode, from, to, locale: docLocale, format, attachments, names, sections: [...checked].filter((id) => available.some((s) => s.id === id)) },
       sections,
     );
+    const started = gestureStart();
     try {
       const res = await fetch(`/api/reports/vehicle-dossier?${qs}`, { cache: "no-store" });
-      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
       if (res.ok && json?.url) {
-        // Подписанная ссылка отдаёт файл вложением: страница остаётся на месте.
-        window.location.assign(json.url);
+        // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
+        // без «назад» (02.10). Имя — из JSON: заголовок Storage кросс-доменно не прочесть.
+        await downloadSigned(json.url, json.fileName, started);
       } else {
         // Не-JSON (таймаут шлюза и т. п.) — это тоже «не собралось», а не безымянная «Ошибка».
         setError(tError(json?.error ?? "rptErrBuild"));

@@ -9,7 +9,7 @@ import {
   type ImageBlock, type ImageCell, type ImageMap, type ImageRef, type KeyValueBlock, type ReportBlock, type ReportDocument, type ReportSection,
   type SignLineBlock, type TableBlock, type TimelineBlock, type TimelineItem, type TimelineTone,
 } from "@/lib/reports/document";
-import { REPORT_FONT_STACK, REPORT_SYMBOLS, registerReportFonts } from "./fonts";
+import { REPORT_FONT_STACK, REPORT_SYMBOLS, prepareReportFonts } from "./fonts";
 
 const C = {
   ink: "#0f172a", inkSoft: "#334155", muted: "#5b6478", wise: "#64748b", accent: "#2563eb", alert: "#b91c1c",
@@ -664,7 +664,7 @@ export async function renderPdf(
   images: ImageMap,
   onPass?: (pass: Pass["kind"], ms: number, map: PageMap) => void,
 ): Promise<Buffer> {
-  registerReportFonts();
+  await prepareReportFonts();
   const render = async (pass: Pass, track: PageMap) => {
     const t0 = performance.now();
     const buf = await renderToBuffer(<ReportPdf doc={doc} images={images} pass={pass} track={track} />);

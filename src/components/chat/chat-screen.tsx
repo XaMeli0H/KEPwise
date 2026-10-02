@@ -9,6 +9,7 @@
 // Чтение — браузерным клиентом под RLS; запись — действиями (`actions/chat.ts`).
 // Живые события — приватный канал Realtime (`live-client.ts`); не поднялся —
 // дешёвый дозапрос раз в 20 с, пока вкладка на экране (тоже мимо Vercel).
+import { storageDownloadName } from "@/lib/export/file-name";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -72,6 +73,7 @@ import {
 } from "@/lib/chat/live-client";
 import { onUserResume, userIsActive } from "@/lib/activity/user-input";
 import { QUICK_REACTIONS, emojiOnlyCount, firstEmoji, graphemeCount, summarizeReactions } from "@/lib/chat/emoji";
+import { downloadSigned } from "@/lib/download/client";
 
 interface Upload {
   key: string;
@@ -976,8 +978,14 @@ function Bubble({
   async function download(path: string, name: string) {
     // Любой файл — только загрузкой (Content-Disposition: attachment), не в браузере.
     const supabase = await chatClient();
-    const { data } = await supabase.storage.from(CHAT_BUCKET).createSignedUrl(path, 60, { download: name || true });
-    if (data?.signedUrl) window.location.assign(data.signedUrl);
+    // Имя в `download` — только ASCII: storage-js кодирует его дважды, и «Счёт.pdf»
+    // доезжал бы как «%D0%A1…» (спек 02.10 § 2, П1).
+    const { data } = await supabase.storage
+      .from(CHAT_BUCKET)
+      .createSignedUrl(path, 60, { download: name ? storageDownloadName(name) : true });
+    // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
+    // без «назад» (02.10). Имя — исходное: у Storage UTF-8 кросс-доменно не прочесть.
+    if (data?.signedUrl) await downloadSigned(data.signedUrl, name || undefined);
   }
 
   return (

@@ -471,7 +471,7 @@ export default async function EmployeeDetailPage({
         console.error("employee card: vacation ledger", err);
         return null;
       }),
-    // Название фирмы для анкеты — только из Marktzugang головной компании;
+    // Название фирмы для анкеты — из Marktzugang, иначе головной компании;
     // служебным ключом после гарда страницы (профиль открывает право
     // Marktzugang, а кадровику без него пробел знать нужно). Сбой — null:
     // пункт «Firmenname fehlt» тогда не показываем, а не врём им.

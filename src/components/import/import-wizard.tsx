@@ -23,6 +23,7 @@ import {
 import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
 import { coerceCell, looksWrong } from "@/lib/import/values";
 import { MISSING_FIELD_LABEL_KEYS } from "@/lib/import/completeness";
+import { DownloadLink } from "@/components/download/download-link";
 
 type Annotated = { duplicate?: boolean; missing?: string[]; update?: boolean };
 
@@ -457,14 +458,14 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             и машина. Поэтому шаги пронумерованы. */}
         <div className="flex flex-wrap gap-2">
           {TEMPLATE_SHEETS.filter((sheet) => allowed.includes(sheet.key)).map((sheet, i) => (
-            <a
+            <DownloadLink
               key={sheet.key}
               href={`/api/import/template?sheet=${sheet.key}`}
               className="min-h-11 flex-1 rounded-xl border border-border px-3 py-2.5 text-center text-sm font-medium"
             >
               <span className="mr-1.5 text-muted-foreground">{i + 1}</span>
               {t(sheet.titleKey)}
-            </a>
+            </DownloadLink>
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t("tplExportHint")}</p>

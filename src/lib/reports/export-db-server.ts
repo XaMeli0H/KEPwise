@@ -4,7 +4,7 @@
 // организации, которую этот гард проверил.
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { chooseExportReader } from "@/lib/auth/report-access";
+import { chooseExportReader, isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { trackAction } from "@/lib/activity/track-server";
 import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
@@ -43,6 +43,18 @@ export async function beginReportExport(
 ): Promise<{ ok: true; orgId: string; db: ReportDb; reader: "user" | "service" } | { ok: false; response: Response }> {
   const org = session.organization;
   if (!org) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
+  // Наблюдатель провайдера без сессии поддержки: право смотреть есть, выносить
+  // файлом — нет. Причину называем (/qa 02.10): «нет права» звучало бы как
+  // «попроси администратора», а выход — открыть сессию поддержки.
+  if (isObserverWithoutSupport(session)) {
+    return {
+      ok: false,
+      response: new Response("Forbidden", {
+        status: 403,
+        headers: { "x-error-code": "rptSupportOnly", "cache-control": "no-store" },
+      }),
+    };
+  }
   const access = await exportDb(session, opts.module);
   if (!access) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
   const locale = resolveLocale(session.profile?.locale);

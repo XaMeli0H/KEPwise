@@ -9,6 +9,7 @@ import { VehicleCard } from "@/components/fleet/vehicle-card";
 import { FleetSearchList, type FleetCard } from "@/components/fleet/fleet-search-list";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
@@ -224,6 +225,10 @@ export default async function FleetPage({
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
+      {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
+      <div className="mb-2 flex justify-end">
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" }]} />
+      </div>
       {canEdit && (
         <div className="mb-3 grid grid-cols-2 gap-2">
           <HandoverMenu />

@@ -31,6 +31,7 @@ import {
 } from "@/lib/reports/employee/dossier-query";
 import type { EmployeeSectionId } from "@/lib/reports/employee/params";
 import type { ReportEmployeeOption } from "@/lib/reports/employee/employees-server";
+import { downloadSigned, gestureStart } from "@/lib/download/client";
 
 type SectionOption = { id: EmployeeSectionId; titleKey: string; descKey: string; internal: boolean; personal: boolean };
 
@@ -153,12 +154,14 @@ export function EmployeeDossierForm({
       { employeeId, periodMode, from, to, locale: docLocale, format, names, sections: [...checked] },
       sections,
     );
+    const started = gestureStart();
     try {
       const res = await fetch(`/api/reports/employee-dossier?${qs}`, { cache: "no-store" });
-      const json = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
       if (res.ok && json?.url) {
-        // Подписанная ссылка отдаёт файл вложением: страница остаётся на месте.
-        window.location.assign(json.url);
+        // Не переход по ссылке: на iPhone с экрана «Домой» он запирает в просмотрщике
+        // без «назад» (02.10). Имя — из JSON: заголовок Storage кросс-доменно не прочесть.
+        await downloadSigned(json.url, json.fileName, started);
       } else {
         // Не-JSON (таймаут шлюза и т. п.) — это тоже «не собралось», а не безымянная «Ошибка».
         setError(tError(json?.error ?? "rptErrBuild"));

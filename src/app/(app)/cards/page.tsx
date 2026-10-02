@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
+import { SectionMenu } from "@/components/ui/section-menu";
 
 // Хаб «Tankkarten» (колонка 3 схемы Миши). Порядок пунктов — из спека аудита
 // топлива (§ 7): реестр карт, «Заправки», «Аудит», «Обход одометра», «Договорные
@@ -22,9 +23,13 @@ export default async function CardsPage() {
 
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="text-xl font-semibold">{t(locale, "cardsNav")}</h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "cardsSubtitle")}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{t(locale, "cardsNav")}</h1>
+          <p className="text-sm text-muted-foreground">{t(locale, "cardsSubtitle")}</p>
+        </div>
+        {/* Реестр карт в PDF (02.10) — для чтения и печати. */}
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/cards", icon: "download" }]} />
       </div>
       <HubLink
         href="/cards/registry"

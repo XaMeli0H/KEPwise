@@ -11,6 +11,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { beginReportExport, type ReportDb } from "@/lib/reports/export-db-server";
 import { createPeople } from "@/lib/reports/people";
 import { sendSheets, withEmptyNote } from "@/lib/export/send";
+import { fileCompanyLabel } from "@/lib/export/file-name";
 import { readAll } from "@/lib/supabase/paged";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDateTime, todayIn } from "@/lib/i18n/datetime";
@@ -73,8 +74,8 @@ export async function GET(request: Request) {
       { sheetName: t(locale, "fuelExportSheetVoided"), ...voidedTotalsSheet(rows, labels) },
     ],
     format,
-    orgName: session.organization.name,
-    base: `fuel-transactions-${period.from}_${period.to}`,
+    // «Что» — на языке документа, фирма — с депо, период — датами (спек § 2).
+    file: { what: t(locale, "fileNameFuelTransactions"), company: fileCompanyLabel(session), period },
     locale,
   });
 }

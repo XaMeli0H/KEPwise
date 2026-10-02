@@ -16,7 +16,7 @@
 // Только React: все строки приходят готовыми из fields.ts.
 import React from "react";
 import { Document, Page, StyleSheet, Text, View, renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
-import { REPORT_FONT_STACK, registerReportFonts } from "@/lib/reports/render/fonts";
+import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import type { PfbRow, PfbSection, PfbSheet } from "./fields";
 
 const MM = 72 / 25.4;
@@ -202,7 +202,7 @@ export function PersonalfragebogenPdf({ sheet, createdOn }: { sheet: PfbSheet; c
 
 /** Лист → PDF. Шрифты — до рендера: без Noto Sans нет умлаутов. */
 export async function renderPersonalfragebogen(data: { sheet: PfbSheet; createdOn: string }): Promise<Buffer> {
-  registerReportFonts();
+  await prepareReportFonts();
   const element = React.createElement(PersonalfragebogenPdf, data) as React.ReactElement<DocumentProps>;
   return renderToBuffer(element);
 }

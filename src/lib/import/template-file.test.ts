@@ -9,7 +9,6 @@ import {
   HEADER_ROW,
   MARKER_SHEET,
   TEMPLATE_MAGIC,
-  templateFileName,
 } from "./template-file";
 import { TEMPLATE_SHEETS, TEMPLATE_VERSION, templateSheet } from "./template-schema";
 
@@ -276,43 +275,6 @@ describe("buildTemplateWorkbook", () => {
     expect(ws.getCell(4, at("is_flex")).value).toBe(t("de", "yes"));
     expect(ws.getCell(4, at("vacation_days_per_year")).value).toBe(28);
     expect(ws.getCell(4, at("last_name")).value).toBeNull();
-  });
-});
-
-describe("templateFileName — имя файла с фирмой", () => {
-  it("ставит название фирмы первым", () => {
-    // Один офис нередко ведёт две фирмы: без названия в имени файла две
-    // одинаковые «kepwise-de.xlsx» в загрузках путаются мгновенно.
-    expect(templateFileName("Meier Logistik GmbH", undefined, "de")).toBe(
-      "meier-logistik-gmbh-de.xlsx",
-    );
-  });
-
-  it("добавляет направление, когда файл на один лист", () => {
-    expect(templateFileName("Meier Logistik GmbH", "employees", "de")).toBe(
-      "meier-logistik-gmbh-employees-de.xlsx",
-    );
-  });
-
-  it("умляуты и знаки не ломают имя файла", () => {
-    expect(templateFileName("Müller & Söhne KG", undefined, "de")).toBe("mueller-soehne-kg-de.xlsx");
-  });
-
-  it("нелатинское название не оставляет пустоты", () => {
-    // Кириллица в имени файла ломает часть почтовых клиентов, поэтому она
-    // выбрасывается — но пустое имя хуже безымянного.
-    expect(templateFileName("Логистика", undefined, "ru")).toBe("kepwise-ru.xlsx");
-  });
-
-  it("без названия фирмы остаётся прежнее имя", () => {
-    expect(templateFileName("", "vehicles", "de")).toBe("kepwise-vehicles-de.xlsx");
-  });
-
-  it("длинное название обрезается", () => {
-    const long = "Internationale Speditions und Logistik Gesellschaft Nord West mbH und Co KG";
-    const name = templateFileName(long, undefined, "de");
-    expect(name.length).toBeLessThanOrEqual(60);
-    expect(name.endsWith("-de.xlsx")).toBe(true);
   });
 });
 

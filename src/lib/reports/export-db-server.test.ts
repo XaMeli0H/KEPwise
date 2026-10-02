@@ -9,7 +9,10 @@ const trackAction = vi.fn();
 const userDb = { kind: "user-db" };
 const serviceDb = { kind: "service-db" };
 
-vi.mock("@/lib/auth/report-access", () => ({ chooseExportReader: (...a: unknown[]) => chooseExportReader(...a) }));
+vi.mock("@/lib/auth/report-access", async (orig) => ({
+  ...(await orig<typeof import("@/lib/auth/report-access")>()),
+  chooseExportReader: (...a: unknown[]) => chooseExportReader(...a),
+}));
 vi.mock("@/lib/reports/audit-server", () => ({ recordReportExport: (...a: unknown[]) => recordReportExport(...a) }));
 vi.mock("@/lib/activity/track-server", () => ({ trackAction: (...a: unknown[]) => trackAction(...a) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => userDb }));
@@ -55,6 +58,17 @@ describe("beginReportExport", () => {
       expect(await r.response.text()).not.toBe(REPORT_AUDIT_FAILED); // текст словами, не код
     }
     expect(trackAction).not.toHaveBeenCalled();
+  });
+
+  it("наблюдатель без сессии поддержки — 403 с причиной rptSupportOnly, журнал не пишется (/qa 02.10)", async () => {
+    const observer = { ...session, isPlatformAdmin: true, observerMode: true, supportMode: false } as SessionContext;
+    const r = await beginReportExport(observer, opts);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(403);
+      expect(r.response.headers.get("x-error-code")).toBe("rptSupportOnly");
+    }
+    expect(recordReportExport).not.toHaveBeenCalled();
   });
 
   it("сессия без организации — 403 до гарда", async () => {

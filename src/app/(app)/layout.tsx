@@ -20,6 +20,7 @@ import { SupportRequestBanner } from "@/components/layout/support-request-banner
 import { ChatLauncher } from "@/components/chat/chat-launcher";
 import { orgSecretConfigured } from "@/lib/platform/secrets";
 import { ReminderBell } from "@/components/layout/reminder-bell";
+import { DownloadHost } from "@/components/download/download-host";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
 import { NavProgress } from "@/components/layout/nav-progress";
@@ -239,6 +240,9 @@ export default async function AppLayout({
       </AppShell>
       {/* Кабинет без компании — установка PWA не предлагается: это не рабочее место водителя. */}
       {!(session.isPlatformAdmin && !session.organization) && <InstallPrompt />}
+      {/* Скачивание файлов (02.10): на iPhone с экрана «Домой» файл уходит в меню
+          «Поделиться», а не в просмотрщик без «назад». Клиентский, без ожиданий. */}
+      <DownloadHost />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
       {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}

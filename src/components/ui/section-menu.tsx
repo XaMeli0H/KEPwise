@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
+import { downloadFile } from "@/lib/download/client";
 
 export type SectionMenuItem = { label: string; href: string; icon?: AppIconName };
 
@@ -36,7 +37,10 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
                 адресу, и роут выполняется второй раз (next/dist/client/components/
                 router-reducer/fetch-server-response.js). Журнал выгрузок append-only и
                 служит доказательством (HGB), поэтому двойная запись — не косметика.
-                Обычная <a> — ровно один запуск. Образец: tourenplanung/wall-sheet.tsx. */}
+                Обычная <a> — ровно один запуск. С 02.10 файл забирает downloadFile (один
+                fetch — один запуск; на iPhone с экрана «Домой» переход по ссылке-вложению
+                запирал человека в просмотрщике без «назад»). href остаётся для
+                «открыть в новой вкладке» и без JS. */}
             {items.map((it) => {
               const body = (
                 <>
@@ -46,7 +50,16 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
               );
               const key = it.href + it.label;
               return it.href.startsWith("/api/") ? (
-                <a key={key} href={it.href} className={item} onClick={() => setOpen(false)}>
+                <a
+                  key={key}
+                  href={it.href}
+                  className={item}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setOpen(false);
+                    void downloadFile(it.href);
+                  }}
+                >
                   {body}
                 </a>
               ) : (

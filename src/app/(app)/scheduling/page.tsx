@@ -247,6 +247,7 @@ export default async function SchedulingPage({
           items={[
             ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),
             { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "chart" as const },
+            { label: t(locale, "exportPdf"), href: "/api/scheduling/export?format=pdf", icon: "chart" as const },
           ]}
         />
       </div>

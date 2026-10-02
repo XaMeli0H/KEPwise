@@ -22,6 +22,7 @@
 // произвольный объект платформенного бакета.
 "use server";
 
+import { storageDownloadName } from "@/lib/export/file-name";
 import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -63,7 +64,7 @@ export async function briefingTemplateDownloadUrl(templateId: string): Promise<s
   }
   const { data, error } = await admin.storage
     .from(TEMPLATE_BUCKET)
-    .createSignedUrl(template.storage_path, SIGNED_URL_SECONDS, { download: template.file_name });
+    .createSignedUrl(template.storage_path, SIGNED_URL_SECONDS, { download: storageDownloadName(template.file_name) });
   if (error || !data?.signedUrl) {
     console.error(
       "briefingTemplateDownloadUrl: ссылка не подписалась",

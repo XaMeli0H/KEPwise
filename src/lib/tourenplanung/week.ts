@@ -40,6 +40,17 @@ export function isoWeekNumber(iso: string): number {
 }
 
 /**
+ * Метка недели для имени файла: «KW 40 2026». Год — ISO-недели (год её
+ * четверга), а не календарный: понедельник 29.12.2025 стоит в KW 1 2026, и
+ * «KW 1 2025» отправил бы человека на год назад.
+ */
+export function weekFileLabel(iso: string): string {
+  const d = new Date(Date.parse(`${iso}T00:00:00Z`));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return `KW ${isoWeekNumber(iso)} ${d.getUTCFullYear()}`;
+}
+
+/**
  * Неделя «по умолчанию»: та, в которой лежит сегодня, а если рабочие дни уже
  * прошли (воскресенье; суббота у компании без рабочей субботы) — следующая:
  * в выходные диспетчер планирует понедельник, а не смотрит на прошедшее.

@@ -1,5 +1,6 @@
 // src/lib/export/workbook.ts — build a localized .xlsx workbook from tabular data.
 import ExcelJS from "exceljs";
+import { contentDisposition } from "./file-name";
 
 export type Cell = string | number | null | undefined;
 
@@ -51,7 +52,8 @@ export function xlsxResponse(
   return new Response(buffer as ArrayBuffer, {
     headers: {
       "Content-Type": XLSX_MIME,
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      // Имя — через помощник: UTF-8 в filename*, ASCII-замена в filename (П14).
+      "Content-Disposition": contentDisposition(filename),
       // Данные фирмы: ни общий прокси, ни браузер копию не держат. Заодно повторное
       // скачивание обязано дойти до сервера — иначе оно не попадёт в журнал выгрузок,
       // а журнал и есть доказательство того, кто и что выгружал (HGB).

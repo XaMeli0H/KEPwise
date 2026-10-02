@@ -43,6 +43,7 @@ import {
 } from "@/lib/telematics/kepgeo-history";
 import { AppIcon } from "@/components/ui/app-icon";
 import { PeriodPicker, periodChip as chip } from "./period-picker";
+import { downloadBlob } from "@/lib/download/client";
 
 export interface HistoryVehicle {
   plate: string;
@@ -234,12 +235,8 @@ export function HistoryPanel({
     if (!vehicle) return;
     const csv = buildCsv(kind);
     if (csv === null) return;
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = historyFileName(kind, vehicle.plate, range, today);
-    a.click();
-    URL.revokeObjectURL(url);
+    // Общий путь скачивания: на iPhone с экрана «Домой» — меню «Поделиться» (02.10).
+    void downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), historyFileName(kind, vehicle.plate, range, today));
   };
 
   const btn = "inline-flex items-center gap-1.5 rounded-full border border-foreground/15 bg-foreground/[0.07] px-3 py-1.5 text-[13px] text-foreground active:scale-95 disabled:opacity-50";

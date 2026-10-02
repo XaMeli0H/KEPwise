@@ -24,7 +24,8 @@ import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { todayIn } from "@/lib/i18n/datetime";
-import { LOCALES, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { LOCALES, resolveLocale, t, type Locale } from "@/lib/i18n/messages";
+import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import { getBriefing, getRoundList } from "@/lib/briefings/query";
 import { isSheetScanPath } from "@/lib/briefings/paper-scan";
 import { listTemplates } from "@/lib/briefings/template-copy-server";
@@ -58,12 +59,6 @@ const SIGNATURE_MIME: Record<string, "image/png" | "image/jpeg"> = {
 
 function fail(status: number, code: string) {
   return NextResponse.json({ error: code }, { status, headers: { "cache-control": "private, no-store" } });
-}
-
-/** Имя файла — на немецком: Nachweis это термин, который ищут глазами в папке. */
-function fileName(date: string, category: string): string {
-  const safe = category.replace(/[^a-z_]/gi, "") || "unterweisung";
-  return `Unterweisung_${safe}_${date}.pdf`;
 }
 
 export async function GET(request: Request) {
@@ -265,14 +260,22 @@ export async function GET(request: Request) {
     return fail(503, "errReportAuditFailed");
   }
 
-  const name = fileName(briefing.briefing_date, briefing.category);
+  // «Unterweisung – <тема> – Фирма – Дата» на языке документа (спек 02.10 § 2).
+  // В подписанную ссылку — ASCII-вариант (П1); настоящее имя — в `fileName` ответа.
+  const name = exportFileName({
+    what: t(locale, "fileNameBriefing"),
+    subject: briefing.title,
+    company: fileCompanyLabel(session),
+    date: today,
+    ext: "pdf",
+  });
   const prefix = `${orgId}/briefing`;
   const path = `${prefix}/${crypto.randomUUID()}.pdf`;
   const bucket = admin.storage.from(REPORT_EXPORTS_BUCKET);
   try {
     const up = await bucket.upload(path, file, { contentType: "application/pdf", upsert: false });
     if (up.error) throw new Error(`upload: ${up.error.message}`);
-    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: name });
+    const signed = await bucket.createSignedUrl(path, SIGNED_URL_SECONDS, { download: storageDownloadName(name) });
     if (signed.error || !signed.data?.signedUrl) throw new Error(`sign: ${signed.error?.message ?? "no url"}`);
     // Уборка прошлых выгрузок этой организации; ночной проход убирает за теми,
     // кто перестал выгружать.
