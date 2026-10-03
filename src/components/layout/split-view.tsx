@@ -22,11 +22,11 @@ export function SplitView({ list, children }: { list: React.ReactNode; children:
   // прокручивает `main` как обычную страницу; «назад» там ставит оболочка.
   if (splitSectionOf(pathname) === null) return <>{children}</>;
   return (
-    <div className="xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6">
+    <div className="split-view xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6">
       {list && (
         // Запас снизу (pb-24): плавающие кнопки чата в углу окна не должны
         // закрывать последнюю строку списка.
-        <aside className="desk-scroll hidden xl:flex xl:w-[420px] shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-4 xl:pb-24 empty:hidden">
+        <aside className="split-list desk-scroll hidden xl:flex xl:w-[420px] shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-4 xl:pb-24 empty:hidden">
           {list}
         </aside>
       )}
@@ -35,7 +35,7 @@ export function SplitView({ list, children }: { list: React.ReactNode; children:
           старом WebKit меняет containing block у fixed-потомков (конфетти,
           подложка меню), телефону это ни к чему. pb-28 — запас под плавающие
           кнопки чата. */}
-      <div className="lg:@container desk-scroll min-w-0 flex-1 xl:overflow-y-auto xl:px-6 xl:pt-4 xl:pb-28">
+      <div className="split-pane lg:@container desk-scroll min-w-0 flex-1 xl:overflow-y-auto xl:px-6 xl:pt-4 xl:pb-28">
         {/* «Назад» на ПК (решение № 9): на lg строку ставит оболочка, с xl — панель. */}
         <div className="hidden xl:block">
           <DesktopBackBar show={canGoBackFrom(pathname, true)} />

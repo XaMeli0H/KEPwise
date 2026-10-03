@@ -33,7 +33,7 @@ export function CardColumns({
   return (
     <div className={className}>
       {head}
-      <div className="space-y-4 @min-[40rem]:grid @min-[40rem]:grid-cols-2 @min-[40rem]:items-start @min-[40rem]:gap-4 @min-[40rem]:space-y-0 @min-[40rem]:has-[>:empty]:grid-cols-1">
+      <div className="card-cols space-y-4 @min-[40rem]:grid @min-[40rem]:grid-cols-2 @min-[40rem]:items-start @min-[40rem]:gap-4 @min-[40rem]:space-y-0 @min-[40rem]:has-[>:empty]:grid-cols-1">
         <div className="space-y-4 empty:hidden">{left}</div>
         <div className="space-y-4 empty:hidden">{right}</div>
       </div>

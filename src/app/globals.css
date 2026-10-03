@@ -71,7 +71,7 @@ body {
    растянутым телефоном (решение владельца 03.10). Ширины меню и колонки списка
    заданы в px и не растут. Правило 16px для полей iOS ниже этого не касается:
    телефон уже 1024. Только для оболочки приложения (html:has(.app-root)):
-   лендинг, вход, юридические страницы и админ-хост — своя вёрстка и свой набор
+   лендинг, вход и юридические страницы остаются 16 px — своя вёрстка и свой набор
    скриншотов, им база не меняется. */
 @media (min-width: 1024px) {
   html:has(.app-root) {
@@ -315,10 +315,49 @@ html[data-inapp-browser] [data-landing-header] {
   }
 }
 
-/* Печать: меню — не содержимое (решение прогулки 03.10 № 15). */
+/* Печать (решение прогулки 03.10 № 15): меню, колонка списка, «назад», оглавление
+   и плавающие кнопки чата — не содержимое карточки, на бумаге их нет. Правила без
+   min-width: на бумаге ширина страницы (A4 ≈ 794 px) меньше lg, так что раскладка
+   при печати и так телефонная, а эти узлы нужно убрать независимо от неё.
+   Оболочка (h-dvh + overflow:hidden) и панели с собственной прокруткой (main,
+   правая панель SplitView) на бумаге обрезали бы карточку по высоте одной
+   страницы — раскрываем их по содержимому. Основной путь печати документов —
+   PDF-выгрузки программы; это лишь страховка для Ctrl+P. */
 @media print {
-  .app-sidebar {
-    display: none;
+  .app-sidebar,
+  .app-header,
+  .app-nav,
+  .split-list,
+  .desk-back,
+  .card-toc,
+  .chat-launcher,
+  .cookie-notice {
+    display: none !important;
+  }
+  .app-root {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+  .app-root main,
+  .split-view,
+  .split-pane {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .tab-split,
+  .tab-split > .page-in {
+    display: block;
+    min-height: 0;
+  }
+  /* Две колонки блоков — одной: ничего не режется по краю листа. */
+  .card-cols {
+    display: block;
+  }
+  .card-cols > * + * {
+    margin-top: 1rem;
   }
 }
 

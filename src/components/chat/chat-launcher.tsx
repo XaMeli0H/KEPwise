@@ -112,7 +112,7 @@ export function ChatLauncher({
         <AssistantWidget userKey={userKey} open={assistantOpen && !onChat} onClose={() => setAssistantOpen(false)} />
       )}
       {!onChat && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg lg:inset-x-auto lg:right-0 lg:mx-0 lg:w-auto lg:max-w-none">
+        <div className="chat-launcher pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg lg:inset-x-auto lg:right-0 lg:mx-0 lg:w-auto lg:max-w-none">
           {expanded && (
             // Тап мимо лепестков — свернуть.
             <button
