@@ -1,6 +1,7 @@
 // src/components/fleet/vehicle-documents-section.tsx
 import { addVehicleDocument, updateVehicleDocument, deleteVehicleDocument } from "@/lib/actions/vehicle-documents";
-import { documentStatus, type DocumentStatus } from "@/lib/personnel/documents";
+import { documentStatus, DOCUMENT_STATUS_KEY, type DocumentStatus } from "@/lib/personnel/documents";
+import { VEHICLE_DOC_KEY } from "@/lib/reports/labels";
 import { Input, Label } from "@/components/ui/input";
 import { DirectUploadForm } from "@/components/ui/direct-upload-form";
 import { VehicleDocTypeFields } from "./doc-type-fields";
@@ -10,32 +11,16 @@ import { DocFacts } from "@/components/ui/doc-facts";
 import type { VehicleDocument, VehicleDocumentType } from "@/types/database";
 import { DocumentDeleteButton } from "@/components/ui/document-delete-button";
 
-// Страховка в списке остаётся: старые документы могли её застать, пока их не
+// Подписи типов — общая карта `VEHICLE_DOC_KEY` (та же у плиток ПК и отчётов).
+// Страховка в ней остаётся: старые документы могли её застать, пока их не
 // убрала миграция. Заводить новые через эту форму уже нельзя — полисы в разделе
 // «Страховки».
-const DOC_TYPE_KEY: Record<string, string> = {
-  registration: "vdocRegistration",
-  accounting_control: "vdocAccounting",
-  insurance: "vdocInsurance",
-  tuv_hu: "vdocTuvHu",
-  leasing: "vdocLeasing",
-  warranty: "vdocWarranty",
-  maintenance_package: "vdocMaintenancePackage",
-  other: "otherDoc",
-};
 
 // Типы, по которым показываем «есть / нет». Гарантия и пакет есть не у всех —
 // пунктиром их не просим; всё остальное, что заведено (в т.ч. старые лизинг,
 // «контроль бухгалтерии», страховка), рисуется по факту — иначе документ
 // пропадал с экрана, как страховка после 091.
 const CHECKLIST: VehicleDocumentType[] = ["registration", "tuv_hu"];
-
-const STATUS_KEY: Record<DocumentStatus, string> = {
-  ok: "docValid",
-  expiring: "docExpiring",
-  expired: "docExpired",
-  no_expiry: "noExpiry",
-};
 
 const STATUS_BADGE: Record<DocumentStatus, string> = {
   ok: "bg-success/15 text-success",
@@ -111,7 +96,7 @@ export function VehicleDocumentsSection({
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-medium">
                 <span className="text-success">✓</span>
-                {t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc")}
+                {t(locale, VEHICLE_DOC_KEY[doc.doc_type] ?? "otherDoc")}
                 {doc.number ? <span className="text-muted-foreground">· {doc.number}</span> : null}
               </p>
               <p className="pl-5 text-xs text-muted-foreground">
@@ -121,7 +106,7 @@ export function VehicleDocumentsSection({
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_BADGE[status]}`}>
-                {t(locale, STATUS_KEY[status])}
+                {t(locale, DOCUMENT_STATUS_KEY[status])}
               </span>
               <span className="text-xs text-muted-foreground transition group-open:rotate-90">›</span>
             </div>
@@ -129,7 +114,7 @@ export function VehicleDocumentsSection({
           {/* Раскрытие — факты и скан; правка отдельно, за карандашом. */}
           <DocFacts
             rows={[
-              { label: t(locale, "documentType"), value: t(locale, DOC_TYPE_KEY[doc.doc_type] ?? "otherDoc") },
+              { label: t(locale, "documentType"), value: t(locale, VEHICLE_DOC_KEY[doc.doc_type] ?? "otherDoc") },
               { label: t(locale, "provider"), value: doc.provider },
               { label: t(locale, "docNumber"), value: doc.number },
               { label: t(locale, "issuedOn"), value: doc.issued_on ? formatDate(doc.issued_on, null, locale) : null },
@@ -217,7 +202,7 @@ export function VehicleDocumentsSection({
                 >
                   <span className="flex items-center gap-1.5">
                     <span>✗</span>
-                    {t(locale, DOC_TYPE_KEY[type])}
+                    {t(locale, VEHICLE_DOC_KEY[type])}
                   </span>
                   <span className="text-xs">{t(locale, "docAbsent")}</span>
                 </li>
