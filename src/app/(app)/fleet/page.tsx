@@ -170,6 +170,7 @@ export default async function FleetPage({
 
       <FleetSearchList
         className={column ? "xl:hidden" : undefined}
+        dialogClassName={column ? "xl:hidden" : undefined}
         cards={cards}
         bulk={roster.bulk}
         placeholder={t(locale, "search")}

@@ -10,7 +10,7 @@
 // статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
 // фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
@@ -66,6 +66,9 @@ export function EmployeeSearchList({
   syncParam,
   filterScope,
   className,
+  dialogClassName,
+  header,
+  footer,
 }: {
   cards: EmployeeCard[];
   placeholder: string;
@@ -87,6 +90,12 @@ export function EmployeeSearchList({
   filterScope?: string;
   /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
   className?: string;
+  /** Класс диалога массового перевода (портал в body): страница — `xl:hidden`, колонка — `hidden xl:flex`. */
+  dialogClassName?: string;
+  /** Колонка ПК: шапка раздела (заголовок, «Добавить») — липкая у верха вместе с поиском и чипами. */
+  header?: ReactNode;
+  /** Колонка ПК: хвост под строками (архив) — внутри корня, чтобы липкая шапка держалась до конца колонки. */
+  footer?: ReactNode;
 }) {
   const sel = useBulkSelection("employee");
   const [q, setQ] = useState("");
@@ -127,8 +136,29 @@ export function EmployeeSearchList({
     activeBase && pathname.startsWith(activeBase) ? pathname.slice(activeBase.length).split("/")[0] : null;
   // Выбранная строка видна сразу после загрузки, даже если она ниже сгиба.
   // Ref стабильный: иначе каждый символ поиска заново прокручивал бы колонку.
+  // Отступ прокрутки — высота липкой шапки, снятая здесь же: ref срабатывает
+  // раньше эффектов, и переменная из ResizeObserver к первой прокрутке не поспела бы.
+  const headRef = useRef<HTMLDivElement>(null);
   const revealActive = useCallback((el: HTMLDivElement | null) => {
-    el?.scrollIntoView?.({ block: "nearest" });
+    if (!el) return;
+    const reveal = () => {
+      const headH = headRef.current?.offsetHeight ?? 0;
+      if (headH) el.style.scrollMarginTop = `${headH}px`;
+      el.scrollIntoView?.({ block: "nearest" });
+    };
+    reveal();
+    // В стекле карточки вне экрана стоят заглушками (content-visibility: auto,
+    // globals.css) и раскрываются уже ПОСЛЕ первой прокрутки, сдвигая строку
+    // на сотни пикселей (замер 04.10: верх строки 1083 px при высоте колонки
+    // 850; через кадр ещё рано, через секунду — поздно). Доводим по факту:
+    // ResizeObserver на контейнере строк срабатывает, когда заглушки выросли.
+    // Окно короткое, чтобы не спорить с прокруткой человека.
+    const rows = el.parentElement;
+    if (rows && typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(reveal);
+      ro.observe(rows);
+      window.setTimeout(() => ro.disconnect(), 1200);
+    }
   }, []);
 
   const query = q.trim().toLowerCase();
@@ -140,8 +170,10 @@ export function EmployeeSearchList({
     : cards;
   const shown = query ? byStatus.filter((c) => c.haystack.includes(query)) : byStatus;
 
-  return (
-    <div className={className}>
+  // Поиск, чипы и панель выбора — один блок: на телефоне он просто в потоке,
+  // в колонке ПК липнет к верху вместе с шапкой раздела.
+  const head = (
+    <>
       <div className="relative mb-3">
         <AppIcon
           name="search"
@@ -185,7 +217,29 @@ export function EmployeeSearchList({
           currentId={bulk.currentId}
           onCancel={sel.exit}
           onDone={sel.exit}
+          dialogClassName={dialogClassName}
         />
+      )}
+    </>
+  );
+
+  return (
+    <div className={className}>
+      {/* Колонка ПК: шапка раздела, поиск и чипы липнут к верху колонки — при
+          открытии карточки по ссылке колонка прокручена к выбранной строке, и
+          поиск иначе уезжал за край (проверка 04.10, M2). Выезд на -mx-3/-mt-4
+          с теми же px-3/pt-4 внутри — поля aside: липкий блок держится от
+          content-box контейнера, и без этого над шапкой проезжала полоса строк
+          в 1rem (как у оглавления карточки, lg:-top-6/xl:-top-4). Фон и
+          заморозка — .split-head в globals.css. На телефоне шапки нет, и
+          разметка прежняя. */}
+      {header !== undefined ? (
+        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-4">
+          {header}
+          {head}
+        </div>
+      ) : (
+        head
       )}
       <div className="stagger space-y-2">
         {shown.length ? (
@@ -213,6 +267,7 @@ export function EmployeeSearchList({
           </p>
         )}
       </div>
+      {footer}
     </div>
   );
 }

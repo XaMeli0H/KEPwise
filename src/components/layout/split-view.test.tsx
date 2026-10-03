@@ -50,6 +50,8 @@ describe("SplitView", () => {
     view(null);
     const back = screen.getByRole("button", { name: ru.back });
     expect(back.closest(".hidden.xl\\:block")).not.toBeNull();
+    // Кнопка в DOM первая — до неё с клавиатуры один Tab.
+    expect(screen.getByText("карточка").parentElement!.querySelector("button")).toBe(back);
     cleanup();
     pathname = "/employees";
     view(null);
@@ -58,18 +60,37 @@ describe("SplitView", () => {
 });
 
 describe("SplitView — широкая страница", () => {
-  it("/fleet/usage: ни колонки, ни своей панели прокрутки — страница как обычная", () => {
+  it("/fleet/usage: колонка остаётся в дереве, но спрятана; панели прокрутки и полей нет — страница как обычная", () => {
     pathname = "/fleet/usage";
     const { container } = view(<span>список</span>);
-    expect(container.querySelector("aside")).toBeNull();
-    expect(screen.queryByText("список")).toBeNull();
+    // Aside не размонтирован: текст поиска и фильтр колонки переживают
+    // «⋯ → Ведомость → Назад» (ревью стыков 04.10, S2).
+    const aside = container.querySelector("aside")!;
+    expect(aside).not.toBeNull();
+    expect(aside).toHaveClass("hidden");
+    expect(aside).not.toHaveClass("xl:flex");
+    expect(screen.getByText("список").closest("aside")).toBe(aside);
     expect(screen.getByText("карточка")).toBeInTheDocument();
-    expect(container.querySelector(".desk-scroll")).toBeNull();
+    expect(container.querySelector(".desk-scroll:not(aside)")).toBeNull();
+    expect(container.querySelector(".split-pane")).toBeNull();
     expect(container.querySelector(".xl\\:-mx-6")).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.back })).toBeNull();
   });
-  it("/fleet/<id>: колонка есть", () => {
+  it("/fleet/<id>: колонка есть и видна с xl", () => {
     pathname = "/fleet/abc";
     const { container } = view(<span>список</span>);
-    expect(container.querySelector("aside")).not.toBeNull();
+    expect(container.querySelector("aside")).toHaveClass("hidden", "xl:flex");
+  });
+});
+
+describe("SplitView — «назад» в одну линию с первой строкой страницы (M1)", () => {
+  it("с xl обёртка «назад» — поплавок слева без нижнего отступа у строки", () => {
+    view(null);
+    const back = screen.getByRole("button", { name: ru.back });
+    const row = back.parentElement!;
+    expect(row).toHaveClass("desk-back", "xl:mb-0");
+    expect(row.parentElement).toHaveClass("hidden", "xl:block", "xl:float-left", "xl:mr-3", "xl:-mb-1");
+    // До xl ничего не плавает: телефон не меняется.
+    expect(row.parentElement!.className).not.toMatch(/(^|\s)float-left/);
   });
 });

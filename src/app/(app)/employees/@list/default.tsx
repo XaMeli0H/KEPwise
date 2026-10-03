@@ -64,19 +64,37 @@ async function RosterColumn({ session }: { session: SessionContext }) {
           автопарка: та же подпись и доступное имя, что в шапке телефонной
           страницы (сторож qa:desktop, правило «ПК = телефон»), а полная подпись
           рядом с заголовком в 420 px не помещалась ни по-немецки, ни по-русски. */}
-      <div className="mb-2 flex items-center justify-between gap-2 px-1">
-        <h2 className="truncate text-lg font-semibold">
-          {t(locale, "employees")}{" "}
-          <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
-        </h2>
-        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
-      </div>
-      {canEdit && (
-        <Link href="/employees/new" className="mb-3 block">
-          <Button className="w-full">{t(locale, "addEmployee")}</Button>
-        </Link>
-      )}
+      {/* Шапка и архив — внутри списка: шапка липнет к верху колонки вместе с
+          поиском и чипами (M2), а архив идёт под строками в том же корне. */}
       <EmployeeSearchList
+        header={
+          <>
+            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+              <h2 className="truncate text-lg font-semibold">
+                {t(locale, "employees")}{" "}
+                <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
+              </h2>
+              <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
+            </div>
+            {canEdit && (
+              <Link href="/employees/new" className="mb-3 block">
+                <Button className="w-full">{t(locale, "addEmployee")}</Button>
+              </Link>
+            )}
+          </>
+        }
+        // Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки.
+        footer={
+          roster.archivedCards.length > 0 && (
+            <details className="mt-3">
+              <summary className="cursor-pointer px-1 text-sm text-muted-foreground">
+                {t(locale, "showArchived")} ({roster.archivedCards.length})
+              </summary>
+              <div className="mt-2 space-y-2 opacity-60">{roster.archivedCards.map((c) => c.node)}</div>
+            </details>
+          )
+        }
+        dialogClassName="hidden xl:flex"
         bulk={roster.bulk}
         cards={roster.cards}
         activeBase="/employees/"
@@ -88,15 +106,6 @@ async function RosterColumn({ session }: { session: SessionContext }) {
         emptyForFilter={t(locale, "noEmployeesForFilter")}
         noResults={t(locale, "nothingFound")}
       />
-      {/* Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки. */}
-      {roster.archivedCards.length > 0 && (
-        <details className="mt-3">
-          <summary className="cursor-pointer px-1 text-sm text-muted-foreground">
-            {t(locale, "showArchived")} ({roster.archivedCards.length})
-          </summary>
-          <div className="mt-2 space-y-2 opacity-60">{roster.archivedCards.map((c) => c.node)}</div>
-        </details>
-      )}
     </>
   );
 }

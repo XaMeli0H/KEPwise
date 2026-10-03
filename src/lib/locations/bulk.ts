@@ -10,3 +10,6 @@
 export const BULK_MOVE_MAX = 50;
 
 export type BulkKind = "vehicle" | "employee";
+
+/** Корень раздела, где живёт режим выбора: туда ведёт «Выбрать несколько», там же запись в историю. */
+export const BULK_LIST_PATH: Record<BulkKind, string> = { vehicle: "/fleet", employee: "/employees" };

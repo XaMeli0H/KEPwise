@@ -164,4 +164,25 @@ describe("EmployeeSearchList — колонка на ПК", () => {
     expect(row).toHaveClass("ring-2", "ring-accent");
     expect(screen.getByText("Anna").parentElement).not.toHaveAttribute("aria-current");
   });
+
+  it("шапка колонки липнет к верху вместе с поиском и чипами, архив — под строками в том же корне (M2)", () => {
+    const { container } = render(
+      <EmployeeSearchList
+        cards={cards}
+        {...texts}
+        filters={filters}
+        activeBase="/employees/"
+        header={<h2>Сотрудники 3</h2>}
+        footer={<details>архив</details>}
+      />,
+    );
+    const head = container.querySelector(".split-head")!;
+    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-4");
+    expect(head.querySelector("h2")?.textContent).toBe("Сотрудники 3");
+    expect(head.querySelector('input[type="search"]')).not.toBeNull();
+    expect(head.querySelector('[aria-pressed]')).not.toBeNull();
+    // Строки — вне липкого блока, архив — последний в корне.
+    expect(screen.getByText("Anna").closest(".split-head")).toBeNull();
+    expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
+  });
 });

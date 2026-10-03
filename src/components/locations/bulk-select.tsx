@@ -16,7 +16,8 @@
 //     человек ждёт именно этого; уход со страницы стоил бы ему всех галочек.
 //     Пишем в историю запись с тем же адресом — навигации не происходит.
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bulk";
+import { usePathname } from "next/navigation";
+import { BULK_LIST_PATH, BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bulk";
 
 export { BULK_MOVE_MAX };
 export type { BulkKind };
@@ -110,15 +111,26 @@ export function useBulkSelection(kind: BulkKind) {
   // Запись в историю одна на режим: на ПК список страницы (xl:hidden) и
   // колонка держат по экземпляру хука, и без проверки «назад» пришлось бы
   // нажимать дважды.
+  //
+  // Запись делаем ТОЛЬКО на корне раздела. На ПК колонка стоит и на карточке:
+  // «Выбрать несколько» из шторки перевода включает режим (sessionStorage) и
+  // тут же зовёт router.replace("/employees"); пока Next ждёт ответ сервера,
+  // этот эффект успевал сделать pushState с адресом карточки, а Next любой
+  // чужой pushState считает навигацией (ACTION_RESTORE) и ОТБРАСЫВАЕТ
+  // незавершённый replace — адрес оставался на карточке, шторка не закрывалась
+  // (проверка 04.10, D1). На телефоне хук монтируется уже в списке, то есть
+  // после навигации, — там и раньше было так.
+  const pathname = usePathname();
+  const onListRoot = pathname === BULK_LIST_PATH[kind];
   useEffect(() => {
     if (!active) return;
-    if (!(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
+    const onPop = () => writeRaw(kind, null);
+    if (onListRoot && !(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
       window.history.pushState({ kwBulk: true }, "", window.location.href);
     }
-    const onPop = () => writeRaw(kind, null);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [active, kind]);
+  }, [active, kind, onListRoot]);
 
   return { active, ids, toggle, enter, exit, atLimit: ids.length >= BULK_MOVE_MAX };
 }

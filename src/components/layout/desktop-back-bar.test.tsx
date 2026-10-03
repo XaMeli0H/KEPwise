@@ -15,10 +15,10 @@ vi.mock("next/navigation", () => ({
 const { DesktopBackBar } = await import("./desktop-back-bar");
 const ru = messagesFor("ru");
 
-function bar(show: boolean, hideAtXl = false) {
+function bar(show: boolean, hideAtXl = false, className?: string) {
   return render(
     <I18nProvider locale="ru" messages={ru}>
-      <DesktopBackBar show={show} hideAtXl={hideAtXl} />
+      <DesktopBackBar show={show} hideAtXl={hideAtXl} className={className} />
     </I18nProvider>,
   );
 }
@@ -45,5 +45,10 @@ describe("DesktopBackBar", () => {
   it("в разделе с колонкой строка живёт только на lg: с xl её ставит панель карточки", () => {
     const { container } = bar(true, true);
     expect(container.firstElementChild).toHaveClass("lg:flex", "xl:hidden");
+  });
+
+  it("className добавляется к строке — панель карточки снимает им нижний отступ", () => {
+    const { container } = bar(true, false, "xl:mb-0");
+    expect(container.firstElementChild).toHaveClass("desk-back", "mb-3", "xl:mb-0");
   });
 });

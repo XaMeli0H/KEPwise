@@ -138,6 +138,7 @@ export default async function EmployeesPage({
           чем приходит («кто на B-12?», «где Иванов?»). */}
       <EmployeeSearchList
         className={column ? "xl:hidden" : undefined}
+        dialogClassName={column ? "xl:hidden" : undefined}
         bulk={roster.bulk}
         cards={shown}
         placeholder={t(locale, "search")}

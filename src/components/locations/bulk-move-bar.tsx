@@ -32,6 +32,7 @@ export function BulkMoveBar({
   currentId,
   onCancel,
   onDone,
+  dialogClassName,
 }: {
   kind: BulkKind;
   ids: string[];
@@ -41,6 +42,12 @@ export function BulkMoveBar({
   currentId: string;
   onCancel: () => void;
   onDone: () => void;
+  /**
+   * Класс корня диалога (портал в body). На ПК список страницы (xl:hidden) и
+   * колонка держат по экземпляру панели, а портал под CSS списка не попадает —
+   * без своего класса оба диалога встали бы в body друг на друге.
+   */
+  dialogClassName?: string;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -137,7 +144,7 @@ export function BulkMoveBar({
       {open &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0"
+            className={`fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0${dialogClassName ? ` ${dialogClassName}` : ""}`}
             role="dialog"
             aria-modal="true"
             onClick={() => !pending && (finished ? (onDone(), setOpen(false)) : setOpen(false))}

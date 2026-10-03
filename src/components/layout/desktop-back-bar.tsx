@@ -19,16 +19,19 @@ export function BackIcon({ className = "size-5" }: { className?: string }) {
 export function DesktopBackBar({
   show,
   hideAtXl = false,
+  className,
 }: {
   show: boolean;
   /** Разделы с колонкой: с xl строку «назад» ставит сама панель карточки. */
   hideAtXl?: boolean;
+  /** Добавка к классам строки (панель карточки снимает нижний отступ, чтобы строка стала в линию с действиями). */
+  className?: string;
 }) {
   const router = useRouter();
   const { t } = useI18n();
   if (!show) return null;
   return (
-    <div className={`desk-back mb-3 hidden items-center lg:flex${hideAtXl ? " xl:hidden" : ""}`}>
+    <div className={`desk-back mb-3 hidden items-center lg:flex${hideAtXl ? " xl:hidden" : ""}${className ? ` ${className}` : ""}`}>
       <button
         type="button"
         onClick={() => router.back()}

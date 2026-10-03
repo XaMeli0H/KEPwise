@@ -178,4 +178,16 @@ describe("FleetSearchList — колонка на ПК", () => {
     expect(row).toHaveClass("ring-2", "ring-accent");
     expect(screen.getByText("Alpha").parentElement).not.toHaveAttribute("aria-current");
   });
+
+  it("шапка колонки липнет к верху вместе с поиском и чипами, архив — под строками в том же корне (M2)", () => {
+    const { container } = render(
+      <FleetSearchList {...texts} cards={cards} {...column} header={<h2>Автопарк 3</h2>} footer={<details>архив</details>} />,
+    );
+    const head = container.querySelector(".split-head")!;
+    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-4");
+    expect(head.querySelector("h2")?.textContent).toBe("Автопарк 3");
+    expect(head.querySelector('input[type="search"]')).not.toBeNull();
+    expect(head.querySelector("[aria-pressed]")).not.toBeNull();
+    expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
+  });
 });

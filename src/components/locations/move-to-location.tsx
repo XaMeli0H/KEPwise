@@ -12,6 +12,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import { startBulkSelection } from "@/components/locations/bulk-select";
+import { BULK_LIST_PATH } from "@/lib/locations/bulk";
 
 const subscribeNoop = () => () => {};
 
@@ -47,7 +48,7 @@ export function MoveToLocation({
   const current = locations.find((l) => l.id === currentId);
   const label = (l: DepotInfo) => depotLabel(l, t("depotHead"));
   // Список своей локации: переводят пачкой, и следующий человек — здесь же.
-  const listPath = kind === "vehicle" ? "/fleet" : "/employees";
+  const listPath = BULK_LIST_PATH[kind];
   const close = () => router.replace(moved ? listPath : basePath);
   // Портал в document.body на сервере не отрисовать: без этой защиты страница
   // с открытой панелью в адресе отдаёт React #419 и дорисовывается уже клиентом.
@@ -94,8 +95,10 @@ export function MoveToLocation({
           <button
             type="button"
             onClick={() => {
+              // Режим включается здесь, а запись в историю хук делает уже на
+              // корне раздела — иначе на ПК pushState колонки обрывал этот replace (D1).
               startBulkSelection(kind, [id]);
-              router.replace(kind === "vehicle" ? "/fleet" : "/employees");
+              router.replace(listPath);
             }}
             className="mt-3 min-h-11 w-full rounded-xl border border-border px-3 text-sm text-foreground hover:bg-muted"
           >
