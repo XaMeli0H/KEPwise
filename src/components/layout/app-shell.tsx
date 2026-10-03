@@ -14,31 +14,13 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
+import { canGoBackFrom } from "@/lib/layout/desktop";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
   if (!iso) return 0;
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60_000));
 }
-
-// Корневые экраны разделов: на них кнопка «назад» в шапке не нужна; на любых
-// вложенных страницах (детали, формы) — показываем, чтобы можно было вернуться.
-// /complaints, /scheduling, /inspection, /import, /reminders живут внутри
-// хаба /tools (см. HubLink в app/(app)/tools/page.tsx) — они больше не
-// корневые, иначе из них некуда вернуться кнопкой «назад» в хаб.
-const ROOT_PATHS = new Set([
-  "/kepgeo",
-  "/fleet",
-  "/fuel",
-  "/cards",
-  "/workshop",
-  "/tools",
-  "/employees",
-  "/marktzugang",
-  "/settings",
-  "/settings/team",
-  "/settings/responsibilities",
-]);
 
 // Tints the tapped tab immediately while its route is loading, so navigation
 // feels instant even before the new page streams in. Must live inside <Link>.
@@ -107,7 +89,7 @@ export function AppShell({
   const { t, tError } = useI18n();
   const [exiting, startExit] = useTransition();
   // «Мастерская» без своей вкладки живёт в хабе «Инструменты» — из неё нужен «назад».
-  const canGoBack = !ROOT_PATHS.has(pathname) || (pathname === "/workshop" && !canWorkshop);
+  const canGoBack = canGoBackFrom(pathname, canWorkshop);
   const fullBleed = pathname === "/kepgeo";
   // Чат фирмы (202) тоже занимает всю область под шапкой: лента прокручивается
   // сама, поле ввода стоит над нижним меню. Шапка при этом остаётся.
