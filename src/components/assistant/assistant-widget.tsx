@@ -265,7 +265,7 @@ export function AssistantWidget({
         // pointer-events-none на обёртке: прозрачная зона (в т.ч. под шаром)
         // не должна перехватывать клики — иначе ассистент не закрыть.
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40 lg:inset-x-auto lg:right-4 lg:mx-0 lg:w-[28rem] lg:max-w-none lg:pb-24"
+          className="assistant-panel pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-2 pb-40 lg:inset-x-auto lg:right-4 lg:mx-0 lg:w-[28rem] lg:max-w-none lg:pb-24"
           // Клавиатура открыта: панель встаёт прямо над ней (вместо pb-40 под таб-бар).
           // На ПК (lg+) панель прижата к правому краю окна, снизу pb-24 — над кнопкой в углу
           style={kbInset > 0 ? { paddingBottom: kbInset + 8 } : undefined}

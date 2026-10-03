@@ -331,13 +331,23 @@ html[data-inapp-browser] [data-landing-header] {
   .desk-back,
   .card-toc,
   .chat-launcher,
+  .assistant-panel,
   .cookie-notice {
     display: none !important;
   }
   .app-root {
     display: block;
     height: auto;
+    max-width: none;
     overflow: visible;
+  }
+  /* WebKit не печатает карточки вне экрана (content-visibility: auto — заглушка
+     110 px) и размытие стекла; в печати рисуем всё целиком. */
+  [data-style^="liquid"] .bg-card {
+    content-visibility: visible;
+    contain-intrinsic-size: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .app-root main,
   .split-view,
