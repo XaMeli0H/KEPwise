@@ -1358,9 +1358,18 @@ export default async function EmployeeDetailPage({
     { id: "emp-history", label: t(locale, "empHistory") },
     { id: "emp-docs", label: t(locale, "documents") },
     { id: "emp-absence", label: t(locale, "sickLeaves") },
-    // Блок без заголовка: увольнение/восстановление — «Увольнение» (ключ
-    // события отчёта), только выгрузка — «Выгрузить данные».
-    ...(showExitBlock ? [{ id: "emp-exit", label: t(locale, canEdit ? "rptEvLeft" : "exportData") }] : []),
+    // Блок без заголовка — подпись по его действию: в архиве «Восстановить»
+    // (стёртому по ст. 17 возврата нет — остаётся выгрузка), у работающего
+    // «Увольнение» (ключ события отчёта), без права увольнять — «Выгрузить данные».
+    ...(showExitBlock
+      ? [{
+          id: "emp-exit",
+          label: t(
+            locale,
+            e.archived_at && !erased && canEdit ? "restoreEmployee" : canEdit && !e.archived_at ? "rptEvLeft" : "exportData",
+          ),
+        }]
+      : []),
   ];
 
   // Две колонки на широкой панели (CardColumns): стопкой — прежний порядок
