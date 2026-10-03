@@ -2,6 +2,14 @@ export type DocumentStatus = "no_expiry" | "ok" | "expiring" | "expired";
 
 export const DOCUMENT_EXPIRY_WARN_DAYS = 60;
 
+/** Подпись состояния документа — ключи i18n бейджей в блоках документов. */
+export const DOCUMENT_STATUS_KEY: Record<DocumentStatus, string> = {
+  ok: "docValid",
+  expiring: "docExpiring",
+  expired: "docExpired",
+  no_expiry: "noExpiry",
+};
+
 // Whole days from `fromIso` to `toIso` (both "YYYY-MM-DD"), positive if to is later.
 function daysBetween(fromIso: string, toIso: string): number {
   const from = Date.parse(`${fromIso}T00:00:00Z`);

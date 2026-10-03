@@ -23,6 +23,9 @@ import { visibleVehicleTasks } from "@/lib/vehicle-tasks/visible";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
+import { VehicleKeyTiles, type VehicleKeyTile } from "@/components/fleet/vehicle-key-tiles";
+import { documentStatus, DOCUMENT_STATUS_KEY } from "@/lib/personnel/documents";
+import { VEHICLE_DOC_KEY } from "@/lib/reports/labels";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { VehicleServicePlan, servicePlanShown } from "@/components/workshop/vehicle-service-plan";
@@ -258,6 +261,16 @@ export default async function VehicleDetailPage({
       .filter((d) => d.doc_type === "registration" && d.issued_on)
       .map((d) => d.issued_on as string)
       .sort()[0] ?? null;
+  // Пробег и «до ТО» — одни строки для фактов шапки и плиток ПК ниже: плитка
+  // не может разойтись с фактом, потому что считается из той же переменной.
+  const odometerValue = `${v.current_odometer.toLocaleString(locale)} km`;
+  // «До ТО» показываем, только когда первое ТО внесено (решение владельца 22.09):
+  // до этого число считалось бы от нулевого пробега последнего ТО и ничего не значило.
+  // Жёлтое от 2000 км — тот же порог, что у бейджа стадии (yellow).
+  const untilService =
+    h && Number.isFinite(h.km_until_service) && hasServiceBase(v.last_service_odometer)
+      ? { value: `${h.km_until_service.toLocaleString(locale)} km`, warn: h.km_until_service <= 2000 }
+      : null;
   const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
     { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
     {
@@ -273,15 +286,13 @@ export default async function VehicleDetailPage({
         ],
       ),
     },
-    { label: t(locale, "odometer"), value: `${v.current_odometer.toLocaleString(locale)} km` },
-    // «До ТО» показываем, только когда первое ТО внесено (решение владельца 22.09):
-    // до этого число считалось бы от нулевого пробега последнего ТО и ничего не значило.
-    // Вместо него — прямая подсказка, что делать, чтобы счётчик появился.
-    ...(h && Number.isFinite(h.km_until_service) && hasServiceBase(v.last_service_odometer)
+    { label: t(locale, "odometer"), value: odometerValue },
+    // Без первого ТО вместо числа — прямая подсказка, что делать, чтобы счётчик появился.
+    ...(untilService
       ? [{
           label: t(locale, "untilService"),
-          value: `${h.km_until_service.toLocaleString(locale)} km`,
-          accent: h.km_until_service <= 2000 ? "text-warning" : undefined,
+          value: untilService.value,
+          accent: untilService.warn ? "text-warning" : undefined,
         }]
       : [{ label: t(locale, "untilService"), value: t(locale, "serviceNoBase") }]),
     ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
@@ -576,6 +587,31 @@ export default async function VehicleDetailPage({
 
   const planVehicle = { id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer };
   const planShown = servicePlanShown(planItems, planVehicle);
+  // Плитки ключевых цифр на ПК (задача 6b) — ПК-вид тех же фактов: пробег и «до
+  // ТО» из шапки (те же строки), ближайший срок — из блока документов ниже (тот
+  // же список, тот же documentStatus и та же подпись состояния). Прав у плиток
+  // своих нет: шапку и документы видит каждый, кто открыл карточку. Нет данных —
+  // нет плитки (импорт с пробегом 0 не получает «0 km»), ни одной — ряда нет.
+  const nearestDoc =
+    ((vehicleDocs as VehicleDocument[] | null) ?? [])
+      .filter((d): d is VehicleDocument & { expires_on: string } => !!d.expires_on)
+      .sort((a, b) => a.expires_on.localeCompare(b.expires_on))[0] ?? null;
+  const nearestDocStatus = nearestDoc ? documentStatus(nearestDoc.expires_on, today) : null;
+  const keyTiles: VehicleKeyTile[] = [
+    ...(v.current_odometer > 0 ? [{ label: t(locale, "odometer"), value: odometerValue }] : []),
+    ...(untilService
+      ? [{ label: t(locale, "untilService"), value: untilService.value, tone: untilService.warn ? ("warning" as const) : undefined }]
+      : []),
+    ...(nearestDoc && nearestDocStatus
+      ? [{
+          label: t(locale, VEHICLE_DOC_KEY[nearestDoc.doc_type] ?? "otherDoc"),
+          value: formatDate(nearestDoc.expires_on, null, locale),
+          sub: t(locale, DOCUMENT_STATUS_KEY[nearestDocStatus]),
+          tone:
+            nearestDocStatus === "expired" ? ("danger" as const) : nearestDocStatus === "expiring" ? ("warning" as const) : undefined,
+        }]
+      : []),
+  ];
   // Оглавление карточки на ПК — только по блокам, которые отрисованы ниже
   // (без права — без блока и без пункта); подписи — заголовки самих блоков.
   const toc: CardTocItem[] = [
@@ -650,6 +686,11 @@ export default async function VehicleDetailPage({
               ))}
             </dl>
           </section>
+
+          {/* Плитки ключевых цифр — только на ПК (hidden до lg), между шапкой и
+              оглавлением: сводка к шапке, а оглавление остаётся последним перед
+              блоками, которые ведёт, и липнет к верху панели над ними. */}
+          <VehicleKeyTiles tiles={keyTiles} />
 
           {/* Оглавление по блокам ниже — только на ПК (CardToc: hidden lg:flex). */}
           <CardToc items={toc} label={t(locale, "rptSections")} />
