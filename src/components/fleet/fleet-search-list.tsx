@@ -88,6 +88,7 @@ export function FleetSearchList({
   className,
   dialogClassName,
   header,
+  actions,
   footer,
 }: {
   cards: FleetCard[];
@@ -112,8 +113,10 @@ export function FleetSearchList({
   className?: string;
   /** Класс диалога массового перевода (портал в body): страница — `xl:hidden`, колонка — `hidden xl:flex`. */
   dialogClassName?: string;
-  /** Колонка ПК: шапка раздела (заголовок, «Добавить») — липкая у верха вместе с поиском и чипами. */
+  /** Колонка ПК: строка заголовка раздела — липкая у верха вместе с поиском и чипами. */
   header?: ReactNode;
+  /** Колонка ПК: кнопки раздела («Добавить», «Передача») — сразу под липкой шапкой, уезжают со списком (R22). */
+  actions?: ReactNode;
   /** Колонка ПК: хвост под строками (архив) — внутри корня, чтобы липкая шапка держалась до конца колонки. */
   footer?: ReactNode;
 }) {
@@ -219,7 +222,9 @@ export function FleetSearchList({
     <>
       {/* Лупа внутри поля: без неё строка читается как «ещё одно поле ввода», а
           не как поиск — особенно на телефоне, где подпись не помещается. */}
-      <div className="relative mb-4">
+      {/* В колонке (есть header) поле и чипы теснее: шапка липкая, и каждый
+          пиксель её высоты отнимается у строк (R22). Без header — телефон, как было. */}
+      <div className={`relative ${header !== undefined ? "mb-2" : "mb-4"}`}>
         <AppIcon
           name="search"
           className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -233,9 +238,11 @@ export function FleetSearchList({
         />
       </div>
       {filters && (
-        // Та же сетка 3×2, что у плиток на телефоне: пять стадий и «Электро»
-        // шестой ячейкой; тап по нажатому чипу сбрасывает только свою ось.
-        <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
+        // Одна полоса чипов с горизонтальной прокруткой (решение R22, 04.10):
+        // шапка колонки липкая, и сетка 3×2 съедала треть окна; пять стадий и
+        // «Электро» в ряд, как у оглавления карточки. Тап по нажатому чипу
+        // сбрасывает только свою ось.
+        <div className="no-scrollbar mb-2 flex flex-nowrap gap-2 overflow-x-auto text-sm">
           {filters.stages.map((f) => {
             const pressed = filter.stage === f.key;
             return (
@@ -244,12 +251,12 @@ export function FleetSearchList({
                 type="button"
                 aria-pressed={pressed}
                 onClick={() => setFilter({ ...filter, stage: pressed ? "" : f.key })}
-                className={`min-h-11 rounded-xl p-2 shadow-sm transition-colors ${
-                  pressed ? "bg-accent/15 ring-1 ring-accent" : "bg-card hover:bg-muted"
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium transition-colors ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
                 }`}
               >
-                <p className="font-semibold tabular-nums">{stageCount(f.key)}</p>
-                <p className="text-muted-foreground">{f.label}</p>
+                <span className="tabular-nums">{stageCount(f.key)}</span>
+                {f.label}
               </button>
             );
           })}
@@ -261,15 +268,13 @@ export function FleetSearchList({
                 type="button"
                 aria-pressed={pressed}
                 onClick={() => setFilter({ ...filter, fuel: pressed ? "" : f.key })}
-                className={`min-h-11 rounded-xl p-2 shadow-sm transition-colors ${
-                  pressed ? "bg-success/15 ring-1 ring-success" : "bg-card hover:bg-muted"
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium transition-colors ${
+                  pressed ? "bg-success/10 text-success ring-1 ring-success" : "bg-card text-muted-foreground hover:bg-muted"
                 }`}
               >
-                <p className={`font-semibold tabular-nums ${pressed ? "text-success" : ""}`}>{fuelCount(f.key)}</p>
-                <p className={`inline-flex items-center gap-0.5 ${pressed ? "text-success" : "text-muted-foreground"}`}>
-                  <AppIcon name="zap" className="size-3" />
-                  {f.label}
-                </p>
+                <span className="tabular-nums">{fuelCount(f.key)}</span>
+                <AppIcon name="zap" className="size-3" />
+                {f.label}
               </button>
             );
           })}
@@ -294,7 +299,9 @@ export function FleetSearchList({
 
   return (
     <div className={className}>
-      {/* Колонка ПК: шапка раздела, поиск и чипы липнут к верху колонки — при
+      {/* Колонка ПК: строка заголовка, поиск и одна полоса чипов липнут к верху
+          колонки (R22: кнопки раздела не липнут — они под шапкой и уезжают со
+          списком, иначе шапка съедала треть окна) — при
           открытии карточки по ссылке колонка прокручена к выбранной строке, и
           поиск иначе уезжал за край (проверка 04.10, M2). Выезд на -mx-3/-mt-4
           с теми же px-3/pt-4 внутри — поля aside: липкий блок держится от
@@ -303,13 +310,14 @@ export function FleetSearchList({
           заморозка — .split-head в globals.css. На телефоне шапки нет, и
           разметка прежняя. */}
       {header !== undefined ? (
-        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-4">
+        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-3">
           {header}
           {head}
         </div>
       ) : (
         head
       )}
+      {actions}
       <div className="stagger space-y-3">
         {shown.length ? (
           shown.map((c) =>

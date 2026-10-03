@@ -181,13 +181,31 @@ describe("FleetSearchList — колонка на ПК", () => {
 
   it("шапка колонки липнет к верху вместе с поиском и чипами, архив — под строками в том же корне (M2)", () => {
     const { container } = render(
-      <FleetSearchList {...texts} cards={cards} {...column} header={<h2>Автопарк 3</h2>} footer={<details>архив</details>} />,
+      <FleetSearchList
+        {...texts}
+        cards={cards}
+        {...column}
+        header={<h2>Автопарк 3</h2>}
+        actions={<button type="button">Добавить</button>}
+        footer={<details>архив</details>}
+      />,
     );
     const head = container.querySelector(".split-head")!;
-    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-4");
+    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-3");
     expect(head.querySelector("h2")?.textContent).toBe("Автопарк 3");
     expect(head.querySelector('input[type="search"]')).not.toBeNull();
-    expect(head.querySelector("[aria-pressed]")).not.toBeNull();
+    // Шесть чипов (пять стадий + «Электро») — одной полосой с горизонтальной
+    // прокруткой, а не сеткой 3×2 (R22).
+    const chips = head.querySelectorAll("[aria-pressed]");
+    expect(chips).toHaveLength(6);
+    const strip = chips[0].parentElement!;
+    expect(strip).toHaveClass("no-scrollbar", "flex", "flex-nowrap", "overflow-x-auto");
+    expect(strip.className).not.toMatch(/grid/);
+    for (const c of chips) expect(c).toHaveClass("shrink-0", "whitespace-nowrap");
+    // Кнопки раздела — сразу под липкой шапкой, не в ней (R22).
+    const add = screen.getByText("Добавить");
+    expect(add.closest(".split-head")).toBeNull();
+    expect(head.nextElementSibling).toBe(add);
     expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
   });
 });

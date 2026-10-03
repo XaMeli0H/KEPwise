@@ -173,14 +173,23 @@ describe("EmployeeSearchList — колонка на ПК", () => {
         filters={filters}
         activeBase="/employees/"
         header={<h2>Сотрудники 3</h2>}
+        actions={<button type="button">Добавить</button>}
         footer={<details>архив</details>}
       />,
     );
     const head = container.querySelector(".split-head")!;
-    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-4");
+    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-3");
     expect(head.querySelector("h2")?.textContent).toBe("Сотрудники 3");
     expect(head.querySelector('input[type="search"]')).not.toBeNull();
     expect(head.querySelector('[aria-pressed]')).not.toBeNull();
+    // Полоса чипов — одна строка с горизонтальной прокруткой (R22).
+    const strip = head.querySelector("[aria-pressed]")!.parentElement!;
+    expect(strip).toHaveClass("no-scrollbar", "flex", "flex-nowrap", "overflow-x-auto");
+    expect(head.querySelector("[aria-pressed]")).toHaveClass("shrink-0", "whitespace-nowrap");
+    // Кнопка раздела — сразу под липкой шапкой, не в ней (R22).
+    const add = screen.getByText("Добавить");
+    expect(add.closest(".split-head")).toBeNull();
+    expect(head.nextElementSibling).toBe(add);
     // Строки — вне липкого блока, архив — последний в корне.
     expect(screen.getByText("Anna").closest(".split-head")).toBeNull();
     expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");

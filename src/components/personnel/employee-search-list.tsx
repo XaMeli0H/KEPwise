@@ -68,6 +68,7 @@ export function EmployeeSearchList({
   className,
   dialogClassName,
   header,
+  actions,
   footer,
 }: {
   cards: EmployeeCard[];
@@ -92,8 +93,10 @@ export function EmployeeSearchList({
   className?: string;
   /** Класс диалога массового перевода (портал в body): страница — `xl:hidden`, колонка — `hidden xl:flex`. */
   dialogClassName?: string;
-  /** Колонка ПК: шапка раздела (заголовок, «Добавить») — липкая у верха вместе с поиском и чипами. */
+  /** Колонка ПК: строка заголовка раздела — липкая у верха вместе с поиском и чипами. */
   header?: ReactNode;
+  /** Колонка ПК: кнопки раздела («Добавить», «Передача») — сразу под липкой шапкой, уезжают со списком (R22). */
+  actions?: ReactNode;
   /** Колонка ПК: хвост под строками (архив) — внутри корня, чтобы липкая шапка держалась до конца колонки. */
   footer?: ReactNode;
 }) {
@@ -172,9 +175,11 @@ export function EmployeeSearchList({
 
   // Поиск, чипы и панель выбора — один блок: на телефоне он просто в потоке,
   // в колонке ПК липнет к верху вместе с шапкой раздела.
+  // В колонке (есть header) поле поиска и чипы теснее: шапка липкая, и каждый
+  // пиксель её высоты отнимается у строк (R22). Без header — телефон, как было.
   const head = (
     <>
-      <div className="relative mb-3">
+      <div className={`relative ${header !== undefined ? "mb-2" : "mb-3"}`}>
         <AppIcon
           name="search"
           className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -188,7 +193,7 @@ export function EmployeeSearchList({
         />
       </div>
       {filters && (
-        <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
+        <div className="no-scrollbar mb-2 flex flex-nowrap gap-2 overflow-x-auto">
           {filters.map((f) => {
             const pressed = filter === f.status;
             return (
@@ -197,7 +202,7 @@ export function EmployeeSearchList({
                 type="button"
                 aria-pressed={pressed}
                 onClick={() => setFilter(pressed ? "" : f.status)}
-                className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors ${
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors ${
                   pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
                 }`}
               >
@@ -225,7 +230,9 @@ export function EmployeeSearchList({
 
   return (
     <div className={className}>
-      {/* Колонка ПК: шапка раздела, поиск и чипы липнут к верху колонки — при
+      {/* Колонка ПК: строка заголовка, поиск и одна полоса чипов липнут к верху
+          колонки (R22: кнопки раздела не липнут — они под шапкой и уезжают со
+          списком, иначе шапка съедала треть окна) — при
           открытии карточки по ссылке колонка прокручена к выбранной строке, и
           поиск иначе уезжал за край (проверка 04.10, M2). Выезд на -mx-3/-mt-4
           с теми же px-3/pt-4 внутри — поля aside: липкий блок держится от
@@ -234,13 +241,14 @@ export function EmployeeSearchList({
           заморозка — .split-head в globals.css. На телефоне шапки нет, и
           разметка прежняя. */}
       {header !== undefined ? (
-        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-4">
+        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-3">
           {header}
           {head}
         </div>
       ) : (
         head
       )}
+      {actions}
       <div className="stagger space-y-2">
         {shown.length ? (
           shown.map((c) =>

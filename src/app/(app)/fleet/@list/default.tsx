@@ -68,14 +68,14 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
   return (
     <>
       {/* Кнопки раздела при открытой карточке — в шапке колонки (решение № 12):
-          «⋯» с ведомостью и PDF по праву чтения, передача и «＋ Добавить» — по
-          праву записи, той же парой, что на телефоне. */}
-      {/* Шапка и архив — внутри списка: шапка липнет к верху колонки вместе с
-          поиском и чипами (M2), а архив идёт под строками в том же корне. */}
+          «⋯» с ведомостью и PDF по праву чтения; передача и «＋ Добавить» — по
+          праву записи, той же парой, что на телефоне, под липкой шапкой (R22). */}
+      {/* Шапка, кнопки и архив — внутри списка: строка заголовка, поиск и полоса
+          чипов липнут к верху колонки (M2), кнопки и архив идут в потоке. */}
       <FleetSearchList
         header={
           <>
-            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <div className="mb-1 flex items-center justify-between gap-2 px-1">
               {/* Счётчик — с макета (решение владельца 03.10). */}
               <h2 className="truncate text-lg font-semibold">
                 {t(locale, "fleet")}{" "}
@@ -88,20 +88,22 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
                 ]}
               />
             </div>
-            {canEdit && (
-              <div className="mb-3 grid grid-cols-2 gap-2">
-                <HandoverMenu />
-                {/* Та же ссылка, что на телефонной странице: подпись и доступное имя
-                    совпадают буквально (сторож qa:desktop, правило 03.10 «ПК = телефон»). */}
-                <Link
-                  href="/fleet/new"
-                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
-                >
-                  ＋ {t(locale, "addVehicle")}
-                </Link>
-              </div>
-            )}
           </>
+        }
+        actions={
+          canEdit && (
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <HandoverMenu />
+              {/* Та же ссылка, что на телефонной странице: подпись и доступное имя
+                  совпадают буквально (сторож qa:desktop, правило 03.10 «ПК = телефон»). */}
+              <Link
+                href="/fleet/new"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+              >
+                ＋ {t(locale, "addVehicle")}
+              </Link>
+            </div>
+          )
         }
         // Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки, строки —
         // ссылки; «Вернуть в парк» и «Удалить» остаются в архиве страницы /fleet.

@@ -60,28 +60,30 @@ async function RosterColumn({ session }: { session: SessionContext }) {
     <>
       {/* Кнопки раздела при открытой карточке — в шапке колонки (решение № 12):
           заголовок со счётчиком (с макета, решение владельца 03.10) и «⋯» в
-          одной строке, «Добавить сотрудника» — строкой ниже, как в колонке
-          автопарка: та же подпись и доступное имя, что в шапке телефонной
-          страницы (сторож qa:desktop, правило «ПК = телефон»), а полная подпись
-          рядом с заголовком в 420 px не помещалась ни по-немецки, ни по-русски. */}
-      {/* Шапка и архив — внутри списка: шапка липнет к верху колонки вместе с
-          поиском и чипами (M2), а архив идёт под строками в том же корне. */}
+          одной строке; «Добавить сотрудника» — под липкой шапкой (R22), та же
+          подпись и доступное имя, что в шапке телефонной страницы (сторож
+          qa:desktop, правило «ПК = телефон»), а полная подпись рядом с
+          заголовком в 420 px не помещалась ни по-немецки, ни по-русски. */}
+      {/* Шапка, кнопка и архив — внутри списка: строка заголовка, поиск и чипы
+          липнут к верху колонки (M2), кнопка и архив идут в потоке. */}
       <EmployeeSearchList
         header={
           <>
-            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <div className="mb-1 flex items-center justify-between gap-2 px-1">
               <h2 className="truncate text-lg font-semibold">
                 {t(locale, "employees")}{" "}
                 <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
               </h2>
               <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
             </div>
-            {canEdit && (
-              <Link href="/employees/new" className="mb-3 block">
-                <Button className="w-full">{t(locale, "addEmployee")}</Button>
-              </Link>
-            )}
           </>
+        }
+        actions={
+          canEdit && (
+            <Link href="/employees/new" className="mb-3 block">
+              <Button className="w-full">{t(locale, "addEmployee")}</Button>
+            </Link>
+          )
         }
         // Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки.
         footer={
