@@ -58,7 +58,8 @@ describe("триггер первой отметки (205)", () => {
       "src/types/database.ts",
       "src/lib/personnel/onboarding-config.ts",
       "src/components/personnel/onboarding-checklist.tsx",
-      "src/app/(app)/employees/page.tsx",
+      // Список сотрудников (с 03.10 — общий загрузчик страницы и колонки ПК).
+      "src/lib/personnel/roster-view.tsx",
       "src/app/(app)/employees/[id]/page.tsx",
       // Список колонок той же карточки (спек 01.10): выбор, а не чтение отметок.
       "src/lib/personnel/employee-card-columns.ts",

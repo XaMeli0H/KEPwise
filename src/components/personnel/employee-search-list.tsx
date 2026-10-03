@@ -9,7 +9,10 @@ import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-se
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
-export type EmployeeCard = { key: string; haystack: string; node: ReactNode };
+/** Статус строки на сегодня — тег для фильтра (страница по `?status=`, колонка ПК по чипам). */
+export type EmployeeStatus = "available" | "vacation" | "sick";
+
+export type EmployeeCard = { key: string; haystack: string; node: ReactNode; tags?: EmployeeStatus[] };
 
 export function EmployeeSearchList({
   cards,

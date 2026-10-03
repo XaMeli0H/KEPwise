@@ -3,6 +3,8 @@ import {
   DESKTOP_MIN_WIDTH,
   DESKTOP_QUERY,
   ROOT_PATHS,
+  SPLIT_MIN_WIDTH,
+  SPLIT_QUERY,
   canGoBackFrom,
   isMobileDevice,
   isWidePage,
@@ -33,6 +35,11 @@ describe("константы", () => {
     expect(DESKTOP_MIN_WIDTH).toBe(1024);
     expect(DESKTOP_QUERY).toBe("(min-width: 1024px)");
     expect(ROOT_PATHS.has("/employees")).toBe(true);
+  });
+  it("колонка списка — с xl (1280), и запрос согласован с порогом", () => {
+    expect(SPLIT_MIN_WIDTH).toBe(1280);
+    expect(SPLIT_QUERY).toBe("(min-width: 1280px)");
+    expect(SPLIT_MIN_WIDTH).toBeGreaterThan(DESKTOP_MIN_WIDTH);
   });
 });
 
