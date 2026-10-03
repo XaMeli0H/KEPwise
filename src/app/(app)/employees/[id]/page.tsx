@@ -6,6 +6,8 @@ import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AppIcon } from "@/components/ui/app-icon";
+import { CardBlock, CardColumns } from "@/components/layout/card-columns";
+import { CardToc, type CardTocItem } from "@/components/layout/card-toc";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { cancelScheduledDismissal, restoreEmployee } from "@/lib/actions/personnel";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
@@ -1341,341 +1343,403 @@ export default async function EmployeeDetailPage({
     if (label) markLabels[key] = label;
   }
 
+  // Оглавление карточки на ПК — только по блокам, которые отрисованы ниже
+  // (без права — без блока и без пункта); подписи — заголовки самих блоков.
+  const showVehicleBlock = canEditModule(session, "fleet");
+  const showToursBlock = canEditModule(session, "scheduling") || canEditModule(session, "hr");
+  const showExitBlock = canEdit || canExportData;
+  const toc: CardTocItem[] = [
+    { id: "emp-pfb", label: t(locale, "pfbTitle") },
+    ...(showVehicleBlock ? [{ id: "emp-vehicle", label: t(locale, "empAssignedVehicle") }] : []),
+    ...(showToursBlock ? [{ id: "emp-tours", label: t(locale, "assignedTours") }] : []),
+    { id: "emp-onboarding", label: t(locale, "onboarding") },
+    { id: "emp-briefings", label: t(locale, "empBriefingsTitle") },
+    { id: "emp-access", label: t(locale, "appAccessSection") },
+    { id: "emp-history", label: t(locale, "empHistory") },
+    { id: "emp-docs", label: t(locale, "documents") },
+    { id: "emp-absence", label: t(locale, "sickLeaves") },
+    // Блок без заголовка: увольнение/восстановление — «Увольнение» (ключ
+    // события отчёта), только выгрузка — «Выгрузить данные».
+    ...(showExitBlock ? [{ id: "emp-exit", label: t(locale, canEdit ? "rptEvLeft" : "exportData") }] : []),
+  ];
+
+  // Две колонки на широкой панели (CardColumns): стопкой — прежний порядок
+  // телефона: шапка, левая колонка, правая. Делим после онбординга: слева
+  // анкета, переезд, машина, туры, онбординг; справа инструктажи, доступ,
+  // история, документы, больничные, плашки архива, увольнение/выгрузка.
+  // Онбординг — самый высокий блок (19 пунктов, ~900 px на 1920), и деление
+  // по брифу (инструктажи и доступ слева) оставляло справа пустой хвост в
+  // 800–1400 px; так хвост не длиннее одного блока инструктажей на шести
+  // сидовых карточках (спек «Плотность»).
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-end gap-2">
-        {canEdit && (
-          <EmployeeActionsMenu
-            employeeId={id}
-            canAddSickLeave={canEditSickLeave}
-            canAddLeave={canEditModule(session, "scheduling") || canEditModule(session, "hr")}
-            canMove={canMove}
-          />
-        )}
-      </div>
-      {/* Сохранили после полуночи 31.12: остальное записано, отпуск — нет. */}
-      {sp.vacationYearChanged && (
-        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
-          {t(locale, "vacationYearChanged")}
-        </p>
-      )}
-
-
-      {/* Карточка сотрудника — ключевая информация */}
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            {photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={photoUrl} alt={e.full_name} className="size-14 shrink-0 rounded-full object-cover" />
-            ) : (
-              <InitialsAvatar name={e.full_name} seed={e.id} size={56} />
+    <CardColumns
+      className="space-y-4"
+      head={
+        <>
+          <div className="flex items-center justify-end gap-2">
+            {canEdit && (
+              <EmployeeActionsMenu
+                employeeId={id}
+                canAddSickLeave={canEditSickLeave}
+                canAddLeave={canEditModule(session, "scheduling") || canEditModule(session, "hr")}
+                canMove={canMove}
+              />
             )}
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
-              {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}
-            </div>
           </div>
-          {e.archived_at && (
-            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {t(locale, "archivedLabel")}
-            </span>
+          {/* Сохранили после полуночи 31.12: остальное записано, отпуск — нет. */}
+          {sp.vacationYearChanged && (
+            <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+              {t(locale, "vacationYearChanged")}
+            </p>
           )}
-        </div>
-
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
-          {employeeFacts.map((f) => (
-            <div key={f.label} className="min-w-0">
-              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className="break-words text-sm font-semibold">
-                {f.copy ? <CopyValue value={f.value} copy={f.copy} /> : f.value}
-              </dd>
-              {f.detail && (
-                <dd className="mt-0.5 break-words text-[11px] text-muted-foreground">{f.detail}</dd>
-              )}
-            </div>
-          ))}
-        </dl>
-
-        {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
-      </section>
-
-      {/* Personalfragebogen (решение владельца 01.10): свёрнутый блок с
-          зарплатными данными, списком пробелов и PDF для Lohnbüro. */}
-      <PersonalfragebogenBlock
-        employeeId={id}
-        locale={locale}
-        facts={payrollFacts}
-        gaps={pfbGaps}
-        canLink={canLinkPfbGaps}
-        erased={erased}
-        companyHref={hasModuleAccess(session, "marktzugang") ? "/marktzugang/profile" : null}
-        health={
-          // Schwerbehinderung (215): своим действием — общую форму карточки
-          // правит и автопарк. Без права «Сотрудники» строки нет вовсе;
-          // провайдеру — словами, почему пусто.
-          canSeeHealth || session.isPlatformAdmin ? (
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "severeDisability")}</p>
-              {session.isPlatformAdmin ? (
-                <p className="text-sm text-muted-foreground">{t(locale, "severeDisabilityProviderLocked")}</p>
-              ) : healthFailed ? (
-                <p role="alert" className="text-sm text-danger">{t(locale, "errHealthReadFailed")}</p>
-              ) : canEditHealth && !erased ? (
-                <>
-                  <SevereDisabilityField employeeId={id} value={severeDisability} />
-                  <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "severeDisabilityHint")}</p>
-                </>
-              ) : (
-                <p className="text-sm font-semibold">
-                  {t(locale, severeDisability === true ? "yes" : severeDisability === false ? "no" : "notSpecified")}
-                </p>
-              )}
-            </div>
-          ) : null
-        }
-      />
-
-      {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
-      {canMove && sp.move === "1" && (
-        <MoveToLocation kind="employee" id={id} name={e.full_name} currentId={session.organization!.id} locations={session.depots} basePath={`/employees/${id}`} />
-      )}
-
-      {canEditModule(session, "fleet") && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium"><AppIcon name="truck" className="inline size-4 -translate-y-px" /> {t(locale, "empAssignedVehicle")}</p>
-          <EmployeeVehicleForm
-            employeeId={id}
-            vehicles={vehicleOptions}
-            currentVehicleId={currentVehicleId}
-          />
-        </section>
-      )}
-
-      {(canEditModule(session, "scheduling") || canEditModule(session, "hr")) && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-2 text-sm font-medium"><AppIcon name="globe" className="inline size-4 -translate-y-px" /> {t(locale, "assignedTours")}</p>
-          <EmployeeTourForm employeeId={id} tours={tourOptions} assignedTourIds={assignedTourIds} />
-        </section>
-      )}
-
-      <OnboardingChecklist
-        employeeId={id}
-        jobRole={e.job_role}
-        onboarding={e.onboarding}
-        firstMarks={e.onboarding_first_marks}
-        items={onboardingItems}
-        groupRoles={onboardingGroupRoles}
-        canEdit={canEdit}
-        markLabels={markLabels}
-      />
-
-      {/* Инструктажи — рядом с приёмом: кадровик, оформляющий новичка, решает
-          оба дела в одном месте. Без права на Compliance раздел говорит об
-          этом словами: пустота на его месте читалась бы как «инструктажей
-          нет», и человек пошёл бы проводить их заново. */}
-      {canSeeBriefings ? (
-        <EmployeeBriefingsSection
-          employeeId={id}
-          rows={briefingRows}
-          locale={locale}
-          timezone={session.organization.timezone}
-          canEdit={canEditBriefings}
-          archived={Boolean(e.archived_at)}
-        />
-      ) : (
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
-          {t(locale, "empBriefingsNoAccess")}
-        </p>
-      )}
-
-      <EmployeeAccessSection
-        employeeId={id}
-        employeeName={e.full_name}
-        employeeEmail={e.email}
-        linked={linkedAccount}
-        archived={Boolean(e.archived_at)}
-        linkedElsewhere={linkedElsewhere}
-        unlinkedMembers={unlinkedMembers}
-        canManage={canManageAccess}
-      />
-
-      {/* Одна лента вместо «Истории отсутствий», «Передач» и плитки штрафов.
-          Штрафы в ней есть только у того, у кого право «ДТП и штрафы»: без
-          права строк нет вовсе — это «не видно», а не «ноль» (спек § 6). */}
-      <div className="mb-4">
-        <EmployeeHistorySection
-          events={history}
-          title={t(locale, "empHistory")}
-          showAllLabel={tFormat(locale, "historyShowAll", { count: history.length })}
-          emptyLabel={t(locale, "historyNone")}
-        />
-      </div>
-
-      <DocumentsSection
-        employeeId={id}
-        orgId={orgId}
-        documents={(documents as EmployeeDocument[]) ?? []}
-        fileUrls={docFileUrls}
-        today={today}
-        locale={locale}
-        licenceCategories={e.licence_categories ?? []}
-        licenceCountry={e.licence_country ?? null}
-        showAdd={false}
-        canEdit={canEdit}
-      />
 
 
-      {canSeeSickLeave ? (
-        <SickLeaveSection
-          orgId={orgId}
-          employeeId={id}
-          leaves={sickLeaveList}
-          certificateUrls={sickCertUrls}
-          canSeeSickNotes={canSeeSickNotes}
-          focusLeaveId={typeof sp.leave === "string" ? sp.leave : undefined}
-          today={today}
-          locale={locale}
-          timezone={session.organization.timezone}
-          showAdd={false}
-          canEdit={canEditSickLeave}
-        />
-      ) : (
-        // Пустой список здесь врал бы: «больничных нет» и «больничные не видны»
-        // — разные вещи, и по первому принимают решения.
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          <p className="mb-1 text-sm font-semibold">{t(locale, "sickLeaves")}</p>
-          <p className="text-sm text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
-        </section>
-      )}
-
-      {sp.notReleased && e.archived_at && (
-        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
-          {t(locale, "archiveReleaseIncomplete")}
-        </p>
-      )}
-      {sp.accessNotClosed && e.archived_at && (
-        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
-          {/* Не-админ «Команду и права» не откроет: говорим, кто закроет вход (SEC1a). */}
-          {t(locale, isAdmin(session) ? "dismissalAccessNotClosed" : "dismissalAccessNotClosedAsk")}
-        </p>
-      )}
-      {sp.scanNotSaved && e.archived_at && (
-        <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
-          {t(locale, "dismissalScanNotSaved")}
-        </p>
-      )}
-
-      {(canEdit || canExportData) && (
-        <section className="rounded-2xl bg-card p-4 shadow-sm">
-          {!canEdit ? null : e.archived_at && erased ? (
-            // Стёртого по ст. 17 DSGVO не возвращаем (S2-M5): действие откажет,
-            // а кнопка обещала бы то, чего не будет.
-            <p className="text-sm text-muted-foreground">{t(locale, "employeeErasedNoRestore")}</p>
-          ) : e.archived_at ? (
-            <form
-              action={async () => {
-                "use server";
-                await restoreEmployee({ id });
-              }}
-            >
-              <SubmitButton variant="secondary" className="w-full">
-                {t(locale, "restoreEmployee")}
-              </SubmitButton>
-            </form>
-          ) : dueTonight ? (
-            // Дата прошла, ночной архив ещё впереди (T4). Отмена — тем же
-            // действием, что и до даты: человек ещё не в архиве.
-            <div className="space-y-3">
-              <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
-                <p className="text-sm font-semibold text-danger">
-                  {tFormat(locale, canSeeDismissal ? "empDismissalInEffect" : "empWorkedUntilBadge", {
-                    date: formatDate(e.employed_until, session.organization.timezone, locale),
-                  })}
-                  {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
-                </p>
-                <p className="mt-1 text-xs leading-snug text-muted-foreground">
-                  {t(locale, "empDismissalInEffectHint")}
-                </p>
+          {/* Карточка сотрудника — ключевая информация */}
+          <section id="emp-main" className="rounded-2xl bg-card p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                {photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photoUrl} alt={e.full_name} className="size-14 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <InitialsAvatar name={e.full_name} seed={e.id} size={56} />
+                )}
+                <div className="min-w-0">
+                  <h1 className="truncate text-xl font-extrabold leading-tight">{e.full_name}</h1>
+                  {e.employee_code && <p className="text-xs text-muted-foreground">{e.employee_code}</p>}
+                </div>
               </div>
-              {canEdit && (
-                <form
-                  action={async () => {
-                    "use server";
-                    await cancelScheduledDismissal({ id });
-                  }}
-                >
-                  <SubmitButton variant="secondary" className="w-full">
-                    {t(locale, "cancelDismissal")}
-                  </SubmitButton>
-                </form>
+              {e.archived_at && (
+                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {t(locale, "archivedLabel")}
+                </span>
               )}
             </div>
-          ) : leaving ? (
-            // Увольнение назначено: формы здесь больше нет. Повторное нажатие
-            // перезаписало бы дату, добавив второй скан и второе событие в журнал,
-            // поэтому путь ровно один — отменить и при необходимости оформить заново.
-            <div className="space-y-3">
-              <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
-                <p className="text-sm font-semibold text-danger">
-                  {/* То же правило, что в списке: слово «увольняется» видит только
-                      тот, кто вправе увольнять, остальным — нейтральное «работает
-                      до». Иначе один и тот же человек читается на двух экранах
-                      по-разному, и решение о приватности обходится вторым экраном. */}
-                  {tFormat(locale, canSeeDismissal ? "empLeavingBadge" : "empWorksUntilBadge", {
-                    date: formatDate(e.employed_until, session.organization.timezone, locale),
-                  })}
-                  {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
-                </p>
-                <p className="mt-1 text-xs leading-snug text-muted-foreground">
-                  {t(locale, "empLeavingBannerHint")}
-                </p>
-              </div>
-              {/* Отмена — по тому же праву, что и само увольнение (`canEdit`), а не
-                  по праву видеть основание. Увольнять вправе и автопарк: гард
-                  действия у обоих одинаков. Прятать кнопку от того, кто только что
-                  нажал «Уволить», значит запереть его в тупике — исправить дату
-                  негде, а «Восстановить» появится лишь после ночного архива и
-                  технику обратно не закрепит. */}
-              {canEdit && (
-                <form
-                  action={async () => {
-                    "use server";
-                    await cancelScheduledDismissal({ id });
-                  }}
-                >
-                  <SubmitButton variant="secondary" className="w-full">
-                    {t(locale, "cancelDismissal")}
-                  </SubmitButton>
-                </form>
-              )}
-            </div>
-          ) : (
-            // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
-            // «Сегодня» форма берёт с часов устройства в момент раскрытия (T5): день
-            // сервера устаревает, если карточку открыли до полуночи.
-            <EmployeeDismissal
-              orgId={orgId}
+
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
+              {employeeFacts.map((f) => (
+                <div key={f.label} className="min-w-0">
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
+                  <dd className="break-words text-sm font-semibold">
+                    {f.copy ? <CopyValue value={f.value} copy={f.copy} /> : f.value}
+                  </dd>
+                  {f.detail && (
+                    <dd className="mt-0.5 break-words text-[11px] text-muted-foreground">{f.detail}</dd>
+                  )}
+                </div>
+              ))}
+            </dl>
+
+            {e.notes && <p className="mt-3 whitespace-pre-line text-sm text-muted-foreground">{e.notes}</p>}
+          </section>
+
+          {/* Оглавление по блокам ниже — только на ПК (CardToc: hidden lg:flex). */}
+          <CardToc items={toc} label={t(locale, "rptSections")} />
+        </>
+      }
+      left={
+        <>
+          {/* Personalfragebogen (решение владельца 01.10): свёрнутый блок с
+              зарплатными данными, списком пробелов и PDF для Lohnbüro. */}
+          <CardBlock id="emp-pfb">
+            <PersonalfragebogenBlock
               employeeId={id}
-              presetDate={e.employed_until}
-              accessNotice={dismissalAccess}
-              callerIsAdmin={isAdmin(session)}
-              aside={canExportData ? <EmployeeDataActions employeeId={id} canExport wide /> : undefined}
+              locale={locale}
+              facts={payrollFacts}
+              gaps={pfbGaps}
+              canLink={canLinkPfbGaps}
+              erased={erased}
+              companyHref={hasModuleAccess(session, "marktzugang") ? "/marktzugang/profile" : null}
+              health={
+                // Schwerbehinderung (215): своим действием — общую форму карточки
+                // правит и автопарк. Без права «Сотрудники» строки нет вовсе;
+                // провайдеру — словами, почему пусто.
+                canSeeHealth || session.isPlatformAdmin ? (
+                  <div>
+                    <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{t(locale, "severeDisability")}</p>
+                    {session.isPlatformAdmin ? (
+                      <p className="text-sm text-muted-foreground">{t(locale, "severeDisabilityProviderLocked")}</p>
+                    ) : healthFailed ? (
+                      <p role="alert" className="text-sm text-danger">{t(locale, "errHealthReadFailed")}</p>
+                    ) : canEditHealth && !erased ? (
+                      <>
+                        <SevereDisabilityField employeeId={id} value={severeDisability} />
+                        <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "severeDisabilityHint")}</p>
+                      </>
+                    ) : (
+                      <p className="text-sm font-semibold">
+                        {t(locale, severeDisability === true ? "yes" : severeDisability === false ? "no" : "notSpecified")}
+                      </p>
+                    )}
+                  </div>
+                ) : null
+              }
             />
+          </CardBlock>
+
+          {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
+          {canMove && sp.move === "1" && (
+            <MoveToLocation kind="employee" id={id} name={e.full_name} currentId={session.organization!.id} locations={session.depots} basePath={`/employees/${id}`} />
           )}
-          {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление.
-              У работающего выгрузка стоит в паре с «Уволить сотрудника», а стирания
-              нет (решение владельца 29.09): стирают по ст. 17 ушедшего — оно здесь,
-              у сотрудника в архиве, рядом с «Восстановить». Выгрузка — и под
-              read-only подпиской (ответ по ст. 15 фирма обязана дать и тогда);
-              удаление — только админу с правом записи (LM7). */}
-          {!dismissPair && (
-            <div className={canEdit ? "mt-3 border-t border-border pt-3" : ""}>
-              <EmployeeDataActions employeeId={id} canExport={canExportData} canErase={canEraseData && !!e.archived_at} />
+
+          {showVehicleBlock && (
+            <CardBlock id="emp-vehicle">
+              <section className="rounded-2xl bg-card p-4 shadow-sm">
+                <p className="mb-2 text-sm font-medium"><AppIcon name="truck" className="inline size-4 -translate-y-px" /> {t(locale, "empAssignedVehicle")}</p>
+                <EmployeeVehicleForm
+                  employeeId={id}
+                  vehicles={vehicleOptions}
+                  currentVehicleId={currentVehicleId}
+                />
+              </section>
+            </CardBlock>
+          )}
+
+          {showToursBlock && (
+            <CardBlock id="emp-tours">
+              <section className="rounded-2xl bg-card p-4 shadow-sm">
+                <p className="mb-2 text-sm font-medium"><AppIcon name="globe" className="inline size-4 -translate-y-px" /> {t(locale, "assignedTours")}</p>
+                <EmployeeTourForm employeeId={id} tours={tourOptions} assignedTourIds={assignedTourIds} />
+              </section>
+            </CardBlock>
+          )}
+
+          <CardBlock id="emp-onboarding">
+            <OnboardingChecklist
+              employeeId={id}
+              jobRole={e.job_role}
+              onboarding={e.onboarding}
+              firstMarks={e.onboarding_first_marks}
+              items={onboardingItems}
+              groupRoles={onboardingGroupRoles}
+              canEdit={canEdit}
+              markLabels={markLabels}
+            />
+          </CardBlock>
+        </>
+      }
+      right={
+        <>
+          {/* Инструктажи — рядом с приёмом: кадровик, оформляющий новичка, решает
+              оба дела в одном месте. Без права на Compliance раздел говорит об
+              этом словами: пустота на его месте читалась бы как «инструктажей
+              нет», и человек пошёл бы проводить их заново. */}
+          <CardBlock id="emp-briefings">
+            {canSeeBriefings ? (
+              <EmployeeBriefingsSection
+                employeeId={id}
+                rows={briefingRows}
+                locale={locale}
+                timezone={session.organization.timezone}
+                canEdit={canEditBriefings}
+                archived={Boolean(e.archived_at)}
+              />
+            ) : (
+              <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+                {t(locale, "empBriefingsNoAccess")}
+              </p>
+            )}
+          </CardBlock>
+
+          <CardBlock id="emp-access">
+            <EmployeeAccessSection
+              employeeId={id}
+              employeeName={e.full_name}
+              employeeEmail={e.email}
+              linked={linkedAccount}
+              archived={Boolean(e.archived_at)}
+              linkedElsewhere={linkedElsewhere}
+              unlinkedMembers={unlinkedMembers}
+              canManage={canManageAccess}
+            />
+          </CardBlock>
+
+          {/* Одна лента вместо «Истории отсутствий», «Передач» и плитки штрафов.
+              Штрафы в ней есть только у того, у кого право «ДТП и штрафы»: без
+              права строк нет вовсе — это «не видно», а не «ноль» (спек § 6). */}
+          <CardBlock id="emp-history">
+            <div className="mb-4">
+              <EmployeeHistorySection
+                events={history}
+                title={t(locale, "empHistory")}
+                showAllLabel={tFormat(locale, "historyShowAll", { count: history.length })}
+                emptyLabel={t(locale, "historyNone")}
+              />
             </div>
+          </CardBlock>
+
+          <CardBlock id="emp-docs">
+            <DocumentsSection
+              employeeId={id}
+              orgId={orgId}
+              documents={(documents as EmployeeDocument[]) ?? []}
+              fileUrls={docFileUrls}
+              today={today}
+              locale={locale}
+              licenceCategories={e.licence_categories ?? []}
+              licenceCountry={e.licence_country ?? null}
+              showAdd={false}
+              canEdit={canEdit}
+            />
+          </CardBlock>
+
+
+          <CardBlock id="emp-absence">
+            {canSeeSickLeave ? (
+              <SickLeaveSection
+                orgId={orgId}
+                employeeId={id}
+                leaves={sickLeaveList}
+                certificateUrls={sickCertUrls}
+                canSeeSickNotes={canSeeSickNotes}
+                focusLeaveId={typeof sp.leave === "string" ? sp.leave : undefined}
+                today={today}
+                locale={locale}
+                timezone={session.organization.timezone}
+                showAdd={false}
+                canEdit={canEditSickLeave}
+              />
+            ) : (
+              // Пустой список здесь врал бы: «больничных нет» и «больничные не видны»
+              // — разные вещи, и по первому принимают решения.
+              <section className="rounded-2xl bg-card p-4 shadow-sm">
+                <p className="mb-1 text-sm font-semibold">{t(locale, "sickLeaves")}</p>
+                <p className="text-sm text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+              </section>
+            )}
+          </CardBlock>
+
+          {sp.notReleased && e.archived_at && (
+            <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+              {t(locale, "archiveReleaseIncomplete")}
+            </p>
           )}
-        </section>
-      )}
-    </div>
+          {sp.accessNotClosed && e.archived_at && (
+            <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+              {/* Не-админ «Команду и права» не откроет: говорим, кто закроет вход (SEC1a). */}
+              {t(locale, isAdmin(session) ? "dismissalAccessNotClosed" : "dismissalAccessNotClosedAsk")}
+            </p>
+          )}
+          {sp.scanNotSaved && e.archived_at && (
+            <p role="status" className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 shadow-sm dark:bg-amber-950/40 dark:text-amber-200">
+              {t(locale, "dismissalScanNotSaved")}
+            </p>
+          )}
+
+          {showExitBlock && (
+            <CardBlock id="emp-exit">
+              <section className="rounded-2xl bg-card p-4 shadow-sm">
+                {!canEdit ? null : e.archived_at && erased ? (
+                  // Стёртого по ст. 17 DSGVO не возвращаем (S2-M5): действие откажет,
+                  // а кнопка обещала бы то, чего не будет.
+                  <p className="text-sm text-muted-foreground">{t(locale, "employeeErasedNoRestore")}</p>
+                ) : e.archived_at ? (
+                  <form
+                    action={async () => {
+                      "use server";
+                      await restoreEmployee({ id });
+                    }}
+                  >
+                    <SubmitButton variant="secondary" className="w-full">
+                      {t(locale, "restoreEmployee")}
+                    </SubmitButton>
+                  </form>
+                ) : dueTonight ? (
+                  // Дата прошла, ночной архив ещё впереди (T4). Отмена — тем же
+                  // действием, что и до даты: человек ещё не в архиве.
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
+                      <p className="text-sm font-semibold text-danger">
+                        {tFormat(locale, canSeeDismissal ? "empDismissalInEffect" : "empWorkedUntilBadge", {
+                          date: formatDate(e.employed_until, session.organization.timezone, locale),
+                        })}
+                        {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
+                      </p>
+                      <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                        {t(locale, "empDismissalInEffectHint")}
+                      </p>
+                    </div>
+                    {canEdit && (
+                      <form
+                        action={async () => {
+                          "use server";
+                          await cancelScheduledDismissal({ id });
+                        }}
+                      >
+                        <SubmitButton variant="secondary" className="w-full">
+                          {t(locale, "cancelDismissal")}
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </div>
+                ) : leaving ? (
+                  // Увольнение назначено: формы здесь больше нет. Повторное нажатие
+                  // перезаписало бы дату, добавив второй скан и второе событие в журнал,
+                  // поэтому путь ровно один — отменить и при необходимости оформить заново.
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-danger/40 bg-danger/10 p-3">
+                      <p className="text-sm font-semibold text-danger">
+                        {/* То же правило, что в списке: слово «увольняется» видит только
+                            тот, кто вправе увольнять, остальным — нейтральное «работает
+                            до». Иначе один и тот же человек читается на двух экранах
+                            по-разному, и решение о приватности обходится вторым экраном. */}
+                        {tFormat(locale, canSeeDismissal ? "empLeavingBadge" : "empWorksUntilBadge", {
+                          date: formatDate(e.employed_until, session.organization.timezone, locale),
+                        })}
+                        {canSeeDismissal && e.termination_type ? ` · ${t(locale, TERMINATION_KEY[e.termination_type])}` : ""}
+                      </p>
+                      <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                        {t(locale, "empLeavingBannerHint")}
+                      </p>
+                    </div>
+                    {/* Отмена — по тому же праву, что и само увольнение (`canEdit`), а не
+                        по праву видеть основание. Увольнять вправе и автопарк: гард
+                        действия у обоих одинаков. Прятать кнопку от того, кто только что
+                        нажал «Уволить», значит запереть его в тупике — исправить дату
+                        негде, а «Восстановить» появится лишь после ночного архива и
+                        технику обратно не закрепит. */}
+                    {canEdit && (
+                      <form
+                        action={async () => {
+                          "use server";
+                          await cancelScheduledDismissal({ id });
+                        }}
+                      >
+                        <SubmitButton variant="secondary" className="w-full">
+                          {t(locale, "cancelDismissal")}
+                        </SubmitButton>
+                      </form>
+                    )}
+                  </div>
+                ) : (
+                  // Двухшаговое увольнение: кнопка → компактная форма с основанием, датой и сканом.
+                  // «Сегодня» форма берёт с часов устройства в момент раскрытия (T5): день
+                  // сервера устаревает, если карточку открыли до полуночи.
+                  <EmployeeDismissal
+                    orgId={orgId}
+                    employeeId={id}
+                    presetDate={e.employed_until}
+                    accessNotice={dismissalAccess}
+                    callerIsAdmin={isAdmin(session)}
+                    aside={canExportData ? <EmployeeDataActions employeeId={id} canExport wide /> : undefined}
+                  />
+                )}
+                {/* Права субъекта данных (DSGVO Art. 15–17): выгрузка / безвозвратное удаление.
+                    У работающего выгрузка стоит в паре с «Уволить сотрудника», а стирания
+                    нет (решение владельца 29.09): стирают по ст. 17 ушедшего — оно здесь,
+                    у сотрудника в архиве, рядом с «Восстановить». Выгрузка — и под
+                    read-only подпиской (ответ по ст. 15 фирма обязана дать и тогда);
+                    удаление — только админу с правом записи (LM7). */}
+                {!dismissPair && (
+                  <div className={canEdit ? "mt-3 border-t border-border pt-3" : ""}>
+                    <EmployeeDataActions employeeId={id} canExport={canExportData} canErase={canEraseData && !!e.archived_at} />
+                  </div>
+                )}
+              </section>
+            </CardBlock>
+          )}
+        </>
+      }
+    />
   );
 }

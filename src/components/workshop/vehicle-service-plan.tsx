@@ -20,6 +20,15 @@ const TONE = {
   red: "text-danger",
 } as const;
 
+/**
+ * Есть ли у машины что показать в «Регламенте». Тем же правилом карточка машины
+ * решает, ставить ли пункт в оглавление: блок возвращает null, и пункт без
+ * блока вёл бы в никуда.
+ */
+export function servicePlanShown(items: ServicePlanItem[], vehicle: VehicleLite): boolean {
+  return items.some((i) => itemAppliesTo(i, vehicle)) || rangedItemsWithoutYear(items, vehicle) > 0;
+}
+
 export function VehicleServicePlan({
   items,
   points,
@@ -36,11 +45,11 @@ export function VehicleServicePlan({
   odometerOn?: string | null;
   locale: Locale;
 }) {
+  if (!servicePlanShown(items, vehicle)) return null;
   const mine = items.filter((i) => itemAppliesTo(i, vehicle));
   // Пункты с диапазоном лет, которые мимо машины без года: молчание здесь было бы
   // невидимостью — блока нет, напоминаний нет, и никто не знает почему (E4).
   const noYear = rangedItemsWithoutYear(items, vehicle);
-  if (mine.length === 0 && noYear === 0) return null;
   const pointOf = new Map(points.map((p) => [p.item_id, p]));
 
   return (

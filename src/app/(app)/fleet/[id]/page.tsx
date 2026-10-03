@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { AppIcon } from "@/components/ui/app-icon";
+import { CardBlock, CardColumns } from "@/components/layout/card-columns";
+import { CardToc, type CardTocItem } from "@/components/layout/card-toc";
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, hasModuleAccess, canEditModule, canWrite, isAdmin } from "@/lib/auth/session";
@@ -23,7 +25,7 @@ import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
-import { VehicleServicePlan } from "@/components/workshop/vehicle-service-plan";
+import { VehicleServicePlan, servicePlanShown } from "@/components/workshop/vehicle-service-plan";
 import { todayIn, formatDate } from "@/lib/i18n/datetime";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
@@ -383,8 +385,10 @@ export default async function VehicleDetailPage({
     );
   }
 
-  return (
-    <div>
+  // Верх карточки на обеих вкладках: действия, листы статуса/переезда,
+  // предупреждение огнетушителя, вкладки «Машина/Ремонты».
+  const topBar = (
+    <>
       <div className="mb-3 flex items-center justify-end gap-2">
         {/* Повреждения вносят только отсюда (из списка автопарка кнопка убрана
             27.09): право — как у самого экрана, не «мастерская». */}
@@ -455,361 +459,417 @@ export default async function VehicleDetailPage({
           </Link>
         )}
       </div>
+    </>
+  );
 
-      {tab === "repairs" && !canSeeRepairs ? (
-        // Адрес вкладки открыли напрямую без права «Мастерская»: объясняем, а не
-        // показываем «ремонтов нет» (RLS отдала бы пустоту).
-        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
-          {t(locale, "repairsNoRight")}
-        </p>
-      ) : tab === "repairs" ? (
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
-              {t(locale, "fuelLog")}
-            </Link>
-            <Link replace href={`/fleet/${id}?tab=repairs&rtab=stats`} scroll={false} className={tabCls(rtab === "stats")}>
-              {t(locale, "statistics")}
-            </Link>
-          </div>
+  if (tab === "repairs") {
+    return (
+      <div>
+        {topBar}
+        {!canSeeRepairs ? (
+          // Адрес вкладки открыли напрямую без права «Мастерская»: объясняем, а не
+          // показываем «ремонтов нет» (RLS отдала бы пустоту).
+          <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">
+            {t(locale, "repairsNoRight")}
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <Link replace href={`/fleet/${id}?tab=repairs`} scroll={false} className={tabCls(rtab === "log")}>
+                {t(locale, "fuelLog")}
+              </Link>
+              <Link replace href={`/fleet/${id}?tab=repairs&rtab=stats`} scroll={false} className={tabCls(rtab === "stats")}>
+                {t(locale, "statistics")}
+              </Link>
+            </div>
 
-          {rtab === "log" ? (
-            <>
-              {canEditMaint && (
-                <Link
-                  href={`/maintenance/new?vehicle=${id}`}
-                  className="block rounded-2xl bg-accent px-4 py-3 text-center text-sm font-medium text-accent-foreground"
-                >
-                  {t(locale, "repairAdd")}
-                </Link>
-              )}
-              {repairRows.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
-              ) : (
-                <RepairsList repairs={repairRows} canEdit={canEditMaint} />
-              )}
-            </>
-          ) : (
-            <section className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-                {PERIODS.map((p) => {
-                  const href =
-                    p === DEFAULT_PERIOD
-                      ? `/fleet/${id}?tab=repairs&rtab=stats`
-                      : `/fleet/${id}?tab=repairs&rtab=stats&period=${p}`;
-                  return (
+            {rtab === "log" ? (
+              <>
+                {canEditMaint && (
+                  <Link
+                    href={`/maintenance/new?vehicle=${id}`}
+                    className="block rounded-2xl bg-accent px-4 py-3 text-center text-sm font-medium text-accent-foreground"
+                  >
+                    {t(locale, "repairAdd")}
+                  </Link>
+                )}
+                {repairRows.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
+                ) : (
+                  <RepairsList repairs={repairRows} canEdit={canEditMaint} />
+                )}
+              </>
+            ) : (
+              <section className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                  {PERIODS.map((p) => {
+                    const href =
+                      p === DEFAULT_PERIOD
+                        ? `/fleet/${id}?tab=repairs&rtab=stats`
+                        : `/fleet/${id}?tab=repairs&rtab=stats&period=${p}`;
+                    return (
+                      <Link replace
+                        key={p}
+                        href={href}
+                        scroll={false}
+                        className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
+                          period === p
+                            ? "border-accent bg-accent text-accent-foreground"
+                            : "border-border bg-card text-muted-foreground"
+                        }`}
+                      >
+                        {t(locale, PERIOD_LABEL[p])}
+                      </Link>
+                    );
+                  })}
+                </div>
+
+                {period === "all" && repairYear != null && (
+                  <div className="flex items-center justify-center gap-6">
                     <Link replace
-                      key={p}
-                      href={href}
+                      href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear - 1}`}
                       scroll={false}
-                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium ${
-                        period === p
-                          ? "border-accent bg-accent text-accent-foreground"
-                          : "border-border bg-card text-muted-foreground"
-                      }`}
+                      aria-label="‹"
+                      className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear <= rMinYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
                     >
-                      {t(locale, PERIOD_LABEL[p])}
+                      ‹
                     </Link>
-                  );
-                })}
-              </div>
+                    <span className="min-w-12 text-center text-sm font-bold tabular-nums">{repairYear}</span>
+                    <Link replace
+                      href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear + 1}`}
+                      scroll={false}
+                      aria-label="›"
+                      className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear >= rMaxYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
+                    >
+                      ›
+                    </Link>
+                  </div>
+                )}
 
-              {period === "all" && repairYear != null && (
-                <div className="flex items-center justify-center gap-6">
-                  <Link replace
-                    href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear - 1}`}
-                    scroll={false}
-                    aria-label="‹"
-                    className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear <= rMinYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
-                  >
-                    ‹
-                  </Link>
-                  <span className="min-w-12 text-center text-sm font-bold tabular-nums">{repairYear}</span>
-                  <Link replace
-                    href={`/fleet/${id}?tab=repairs&rtab=stats&period=all&year=${repairYear + 1}`}
-                    scroll={false}
-                    aria-label="›"
-                    className={`rounded-lg px-3 py-1 text-lg leading-none ${repairYear >= rMaxYear ? "pointer-events-none opacity-25" : "text-muted-foreground hover:bg-muted"}`}
-                  >
-                    ›
-                  </Link>
+                <div className="flex items-baseline justify-between">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    {t(locale, "repairsTotal")} · {repairsInPeriod.length} {t(locale, "repairsCount")}
+                  </p>
+                  <p className="text-lg font-bold tabular-nums">{repairsSum.toFixed(0)} €</p>
+                </div>
+                {repairsChart.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
+                ) : (
+                  <>
+                    <BarChart points={repairsChart} format={(n) => `${n.toFixed(0)}€`} />
+                    <StatTable
+                      rows={repairsTable}
+                      valueLabel="€"
+                      periodLabel={t(locale, "periodMonth")}
+                      format={(n) => n.toFixed(0)}
+                      moreLabel={t(locale, "showMore")}
+                    />
+                  </>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const planVehicle = { id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer };
+  const planShown = servicePlanShown(planItems, planVehicle);
+  // Оглавление карточки на ПК — только по блокам, которые отрисованы ниже
+  // (без права — без блока и без пункта); подписи — заголовки самих блоков.
+  const toc: CardTocItem[] = [
+    { id: "veh-tasks", label: t(locale, "vehicleTasks") },
+    { id: "veh-handovers", label: t(locale, "handoverHistoryTitle") },
+    ...(planShown ? [{ id: "veh-plan", label: t(locale, "servicePlan") }] : []),
+    ...(canSeeIncidents ? [{ id: "veh-incidents", label: t(locale, "incidents") }] : []),
+    ...(canSeeInsurance ? [{ id: "veh-insurance", label: t(locale, "insTitle") }] : []),
+    { id: "veh-docs", label: t(locale, "documents") },
+    ...(history ? [{ id: "veh-history", label: t(locale, "vehicleHistory") }] : []),
+  ];
+  // Две колонки на широкой панели (CardColumns): стопкой — прежний порядок.
+  // Слева кнопки и поломка, задачи, передачи; справа регламент, штрафы/ДТП,
+  // страховка — колонки вровень; документы и история — на всю ширину после
+  // них (спек «Плотность»: у длинного блока не должно быть пустого соседа).
+  return (
+    <CardColumns
+      head={
+        <>
+          {topBar}
+          {/* Карточка авто — ключевая информация */}
+          <section id="veh-main" className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-16 w-20 shrink-0 items-center justify-center">
+                  <MakeLogo make={v.make} className="max-h-14 max-w-full" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
+                    {v.make?.toUpperCase() || v.fleet_number}
+                  </p>
+                  {/* Модель · год · исполнение — год виден и без модели. */}
+                  {(v.model || v.year || v.trim) && (
+                    <p className="truncate text-sm font-medium text-foreground/80">
+                      {[v.model, v.year, v.trim].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
+                  <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
+                  {v.is_archived && (
+                    <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      <AppIcon name="archive" className="mr-1 inline size-3 translate-y-px" />
+                      {t(locale, "archivedLabel")}
+                      {v.archived_at ? ` · ${formatDate(v.archived_at, session.organization.timezone, locale)}` : ""}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
+                <StageBadge
+                  status={v.status}
+                  health={h?.health_status ?? "green"}
+                  hasDriver={Boolean(v.assigned_employee_id)}
+                  hasServiceBase={hasServiceBase(v.last_service_odometer)}
+                />
+              </div>
+            </div>
+
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
+              {facts.map((f) => (
+                <div key={f.label} className="min-w-0">
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
+                  <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
+                    {f.photoUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />
+                    )}
+                    <span className="min-w-0 break-words">{f.value}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          {/* Оглавление по блокам ниже — только на ПК (CardToc: hidden lg:flex). */}
+          <CardToc items={toc} label={t(locale, "rptSections")} />
+        </>
+      }
+      left={
+        <>
+          {canEditFleet && (
+            <div className="mb-4 flex gap-2">
+              <Link href={`/fleet/${id}/odometer`} className="flex-1">
+                <Button variant="secondary" className="w-full">
+                  {t(locale, "recordOdometer")}
+                </Button>
+              </Link>
+              {!v.is_archived && (
+                <div className="flex-1">
+                  <ArchiveVehicleButton vehicleId={id} driverName={driverName} />
                 </div>
               )}
-
-              <div className="flex items-baseline justify-between">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  {t(locale, "repairsTotal")} · {repairsInPeriod.length} {t(locale, "repairsCount")}
-                </p>
-                <p className="text-lg font-bold tabular-nums">{repairsSum.toFixed(0)} €</p>
-              </div>
-              {repairsChart.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">{t(locale, "noRepairs")}</p>
-              ) : (
-                <>
-                  <BarChart points={repairsChart} format={(n) => `${n.toFixed(0)}€`} />
-                  <StatTable
-                    rows={repairsTable}
-                    valueLabel="€"
-                    periodLabel={t(locale, "periodMonth")}
-                    format={(n) => n.toFixed(0)}
-                    moreLabel={t(locale, "showMore")}
-                  />
-                </>
-              )}
-            </section>
-          )}
-        </div>
-      ) : (
-      <>
-      {/* Карточка авто — ключевая информация */}
-      <section className="mb-4 rounded-2xl bg-card p-4 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <span className="flex h-16 w-20 shrink-0 items-center justify-center">
-              <MakeLogo make={v.make} className="max-h-14 max-w-full" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-lg font-extrabold leading-tight tracking-tight">
-                {v.make?.toUpperCase() || v.fleet_number}
-              </p>
-              {/* Модель · год · исполнение — год виден и без модели. */}
-              {(v.model || v.year || v.trim) && (
-                <p className="truncate text-sm font-medium text-foreground/80">
-                  {[v.model, v.year, v.trim].filter(Boolean).join(" · ")}
-                </p>
-              )}
-              <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
-              <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
-              {v.is_archived && (
-                <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                  <AppIcon name="archive" className="mr-1 inline size-3 translate-y-px" />
-                  {t(locale, "archivedLabel")}
-                  {v.archived_at ? ` · ${formatDate(v.archived_at, session.organization.timezone, locale)}` : ""}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1.5">
-            <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-            <StageBadge
-              status={v.status}
-              health={h?.health_status ?? "green"}
-              hasDriver={Boolean(v.assigned_employee_id)}
-              hasServiceBase={hasServiceBase(v.last_service_odometer)}
-            />
-          </div>
-        </div>
-
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
-          {facts.map((f) => (
-            <div key={f.label} className="min-w-0">
-              <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
-              <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
-                {f.photoUrl && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={f.photoUrl} alt={f.value} className="size-9 shrink-0 rounded-full object-cover" />
-                )}
-                <span className="min-w-0 break-words">{f.value}</span>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      {canEditFleet && (
-        <div className="mb-4 flex gap-2">
-          <Link href={`/fleet/${id}/odometer`} className="flex-1">
-            <Button variant="secondary" className="w-full">
-              {t(locale, "recordOdometer")}
-            </Button>
-          </Link>
-          {!v.is_archived && (
-            <div className="flex-1">
-              <ArchiveVehicleButton vehicleId={id} driverName={driverName} />
             </div>
           )}
-        </div>
-      )}
 
-      {v.is_archived && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
-        <div className="mb-4 flex justify-end">
-          <ArchivedVehicleActions
-            vehicleId={id}
-            plate={v.plate_number}
-            canDelete={isAdmin(session) && canWrite(session)}
-            canRestore={canEditFleetRight}
-            afterDeleteHref="/fleet"
-            returnsWithoutDriver={!v.assigned_employee_id}
-          />
-        </div>
-      )}
-
-      {canEditFleetRight && v.replacement_suggested_vehicle_id && replacement && v.assigned_employee_id && (
-        <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
-          <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
-          <p className="mt-2 font-extrabold tracking-wide">
-            {replacement.plate_number}
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              {[replacement.make, replacement.model].filter(Boolean).join(" ")} · № {replacement.fleet_number}
-            </span>
-          </p>
-          <Link
-            href={`/fleet/replace?employee=${v.assigned_employee_id}&vehicle=${v.replacement_suggested_vehicle_id}&reason=archive_replacement&archived=${id}`}
-            className="mt-3 block rounded-full bg-accent px-4 py-2.5 text-center text-sm font-medium text-accent-foreground"
-          >
-            {t(locale, "confirmReplacement")}
-          </Link>
-        </div>
-      )}
-
-      {/* «Авто сломалось» создаёт ремонт — это право «Мастерская» (M2, 27.09). У
-          автопарка без него кнопка ведёт на смену статуса: машину вывести из
-          работы можно, а ремонт заведёт мастерская. */}
-      {!v.is_archived && !canEditMaint && canEditFleet && (
-        <div className="mb-4">
-          <Link href={`/fleet/${id}?status=1`} className="block">
-            <Button variant="danger" className="w-full">
-              <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
-            </Button>
-          </Link>
-        </div>
-      )}
-      {/* Мастерская без автопарка (F-R1, 27.09): ремонт она заведёт, а вывести машину
-          из работы не может — политика `vehicles update` только для автопарка, и
-          UPDATE молча давал ноль строк. Объясняем, кто ставит статус, вместо формы. */}
-      {!v.is_archived && canEditMaint && !canEditFleetRight && (
-        <p className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-          <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
-          {t(locale, "breakdownNeedsFleet")}
-        </p>
-      )}
-      {!v.is_archived && canEditMaint && canEditFleetRight && (
-        <div className="mb-4">
-          {showBreakdown ? (
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-semibold">{t(locale, "breakdownReport")}</p>
-                <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
-                  ✕ {t(locale, "cancel")}
-                </Link>
-              </div>
-              <RepairForm
-                breakdown
-                servicePlanItems={planItems}
-                planVehicle={{ id, make: v.make, model: v.model, year: v.year }}
-                today={today}
-                defaultVehicleId={id}
-                vehicleLabel={[v.plate_number, v.make, v.model].filter(Boolean).join(" · ")}
+          {v.is_archived && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
+            <div className="mb-4 flex justify-end">
+              <ArchivedVehicleActions
+                vehicleId={id}
+                plate={v.plate_number}
+                canDelete={isAdmin(session) && canWrite(session)}
+                canRestore={canEditFleetRight}
+                afterDeleteHref="/fleet"
+                returnsWithoutDriver={!v.assigned_employee_id}
               />
             </div>
-          ) : (
-            <Link href={`/fleet/${id}?breakdown=1`} className="block">
-              <Button variant="danger" className="w-full">
-                <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
-              </Button>
-            </Link>
           )}
-        </div>
-      )}
 
-      <div className="mb-4">
-        <VehicleTasksSection
-          vehicleId={id}
-          // Открытые и недавно закрытые (M6): промах «Готово» можно вернуть.
-          tasks={visibleVehicleTasks(tasks)}
-          showAdd={false}
-          canEdit={canEditFleet}
-        />
-      </div>
+          {canEditFleetRight && v.replacement_suggested_vehicle_id && replacement && v.assigned_employee_id && (
+            <div className="mb-4 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm text-foreground">
+              <p className="font-semibold">{t(locale, "replacementSuggested")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t(locale, "replacementHint")}</p>
+              <p className="mt-2 font-extrabold tracking-wide">
+                {replacement.plate_number}
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  {[replacement.make, replacement.model].filter(Boolean).join(" ")} · № {replacement.fleet_number}
+                </span>
+              </p>
+              <Link
+                href={`/fleet/replace?employee=${v.assigned_employee_id}&vehicle=${v.replacement_suggested_vehicle_id}&reason=archive_replacement&archived=${id}`}
+                className="mt-3 block rounded-full bg-accent px-4 py-2.5 text-center text-sm font-medium text-accent-foreground"
+              >
+                {t(locale, "confirmReplacement")}
+              </Link>
+            </div>
+          )}
 
-      <div className="mb-4">
-        <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
-      </div>
+          {/* «Авто сломалось» создаёт ремонт — это право «Мастерская» (M2, 27.09). У
+              автопарка без него кнопка ведёт на смену статуса: машину вывести из
+              работы можно, а ремонт заведёт мастерская. */}
+          {!v.is_archived && !canEditMaint && canEditFleet && (
+            <div className="mb-4">
+              <Link href={`/fleet/${id}?status=1`} className="block">
+                <Button variant="danger" className="w-full">
+                  <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
+                </Button>
+              </Link>
+            </div>
+          )}
+          {/* Мастерская без автопарка (F-R1, 27.09): ремонт она заведёт, а вывести машину
+              из работы не может — политика `vehicles update` только для автопарка, и
+              UPDATE молча давал ноль строк. Объясняем, кто ставит статус, вместо формы. */}
+          {!v.is_archived && canEditMaint && !canEditFleetRight && (
+            <p className="mb-4 rounded-2xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+              <AppIcon name="warn" className="mr-1 inline size-3.5 -translate-y-px" />
+              {t(locale, "breakdownNeedsFleet")}
+            </p>
+          )}
+          {!v.is_archived && canEditMaint && canEditFleetRight && (
+            <div className="mb-4">
+              {showBreakdown ? (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-sm font-semibold">{t(locale, "breakdownReport")}</p>
+                    <Link href={`/fleet/${id}`} className="text-xs text-muted-foreground hover:underline">
+                      ✕ {t(locale, "cancel")}
+                    </Link>
+                  </div>
+                  <RepairForm
+                    breakdown
+                    servicePlanItems={planItems}
+                    planVehicle={{ id, make: v.make, model: v.model, year: v.year }}
+                    today={today}
+                    defaultVehicleId={id}
+                    vehicleLabel={[v.plate_number, v.make, v.model].filter(Boolean).join(" · ")}
+                  />
+                </div>
+              ) : (
+                <Link href={`/fleet/${id}?breakdown=1`} className="block">
+                  <Button variant="danger" className="w-full">
+                    <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "breakdownReport")}
+                  </Button>
+                </Link>
+              )}
+            </div>
+          )}
 
-      {/* Регламент (143): сроки расходников этой модели. Пусто — блока нет. */}
-      <div className="mb-4">
-        <VehicleServicePlan
-          items={planItems}
-          points={planPoints}
-          vehicle={{ id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer }}
-          today={today}
-          locale={locale}
-        />
-      </div>
+          <CardBlock id="veh-tasks">
+            <div className="mb-4">
+              <VehicleTasksSection
+                vehicleId={id}
+                // Открытые и недавно закрытые (M6): промах «Готово» можно вернуть.
+                tasks={visibleVehicleTasks(tasks)}
+                showAdd={false}
+                canEdit={canEditFleet}
+              />
+            </div>
+          </CardBlock>
 
-      {/* Штрафы машины. Строка есть только у права «ДТП и штрафы» — у остальных
-          на её месте пусто, а не «0 открытых»: ноль здесь прочли бы как факт
-          «штрафов нет», хотя человек просто не видит строк (спек § 6). */}
-      {canSeeIncidents && (
-        <div className="mb-4">
-          <Link
-            href={`/incidents/fines?vehicle=${id}`}
-            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-          >
-            <span className="text-sm font-medium tabular-nums">
-              <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-              {tFormat(locale, "fineOpenCount", { n: openFines })}
-            </span>
-            <span className="text-sm text-muted-foreground">›</span>
-          </Link>
-        </div>
-      )}
+          <CardBlock id="veh-handovers">
+            <div className="mb-4">
+              <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
+            </div>
+          </CardBlock>
+        </>
+      }
+      right={
+        <>
+          {/* Регламент (143): сроки расходников этой модели. Пусто — блока нет. */}
+          {planShown && (
+            <CardBlock id="veh-plan">
+              <div className="mb-4">
+                <VehicleServicePlan
+                  items={planItems}
+                  points={planPoints}
+                  vehicle={planVehicle}
+                  today={today}
+                  locale={locale}
+                />
+              </div>
+            </CardBlock>
+          )}
 
-      {/* ДТП машины — по тому же правилу, что и штрафы: без права «ДТП и штрафы»
-          строки нет вовсе, а не «ДТП: 0» (спек § 6, находка A2). */}
-      {canSeeIncidents && (
-        <div className="mb-4">
-          <Link
-            href={`/incidents/accidents?vehicle=${id}`}
-            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
-          >
-            <span className="text-sm font-medium tabular-nums">
-              <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
-              {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
-            </span>
-            <span className="text-sm text-muted-foreground">›</span>
-          </Link>
-        </div>
-      )}
+          {/* Штрафы машины. Строка есть только у права «ДТП и штрафы» — у остальных
+              на её месте пусто, а не «0 открытых»: ноль здесь прочли бы как факт
+              «штрафов нет», хотя человек просто не видит строк (спек § 6). */}
+          {canSeeIncidents && (
+            <CardBlock id="veh-incidents">
+              <div className="mb-4">
+                <Link
+                  href={`/incidents/fines?vehicle=${id}`}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                >
+                  <span className="text-sm font-medium tabular-nums">
+                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                    {tFormat(locale, "fineOpenCount", { n: openFines })}
+                  </span>
+                  <span className="text-sm text-muted-foreground">›</span>
+                </Link>
+              </div>
+              {/* ДТП машины — по тому же правилу, что и штрафы: без права «ДТП и штрафы»
+                  строки нет вовсе, а не «ДТП: 0» (спек § 6, находка A2). */}
+              <div className="mb-4">
+                <Link
+                  href={`/incidents/accidents?vehicle=${id}`}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm"
+                >
+                  <span className="text-sm font-medium tabular-nums">
+                    <AppIcon name="warn" className="inline size-4 -translate-y-px" />{" "}
+                    {tFormat(locale, "accVehicleCount", { n: accidentsLabel })}
+                  </span>
+                  <span className="text-sm text-muted-foreground">›</span>
+                </Link>
+              </div>
+            </CardBlock>
+          )}
 
-      {canSeeInsurance && (
-      <div className="mb-4">
-        <VehicleCoverage
-          policy={coverage}
-          locale={locale}
-                  addHref={canEditModule(session, "insurance") ? `/insurance?add=1&vehicle=${id}` : null}
-        />
-      </div>
-      )}
+          {canSeeInsurance && (
+            <CardBlock id="veh-insurance">
+              <div className="mb-4">
+                <VehicleCoverage
+                  policy={coverage}
+                  locale={locale}
+                          addHref={canEditModule(session, "insurance") ? `/insurance?add=1&vehicle=${id}` : null}
+                />
+              </div>
+            </CardBlock>
+          )}
+        </>
+      }
+      wide={
+        <>
+          <CardBlock id="veh-docs">
+            <div className="mb-4">
+              <VehicleDocumentsSection
+                orgId={session.organization!.id}
+                vehicleId={id}
+                documents={(vehicleDocs as VehicleDocument[]) ?? []}
+                fileUrls={docFileUrls}
+                today={today}
+                locale={locale}
+                showAdd={false}
+                canEdit={canEditDocs}
+              />
+            </div>
+          </CardBlock>
 
-      <div className="mb-4">
-        <VehicleDocumentsSection
-          orgId={session.organization!.id}
-          vehicleId={id}
-          documents={(vehicleDocs as VehicleDocument[]) ?? []}
-          fileUrls={docFileUrls}
-          today={today}
-          locale={locale}
-          showAdd={false}
-          canEdit={canEditDocs}
-        />
-      </div>
-
-      {history && (
-        <div className="mb-4">
-          <VehicleHistorySection
-            events={history.events}
-            title={t(locale, "vehicleHistory")}
-            showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
-            emptyLabel={t(locale, "historyNone")}
-            showReportLinks={hasModuleAccess(session, "fleet")}
-            reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
-          />
-        </div>
-      )}
-      </>
-      )}
-    </div>
+          {history && (
+            <CardBlock id="veh-history">
+              <div className="mb-4">
+                <VehicleHistorySection
+                  events={history.events}
+                  title={t(locale, "vehicleHistory")}
+                  showAllLabel={tFormat(locale, "historyShowAll", { count: history.events.length })}
+                  emptyLabel={t(locale, "historyNone")}
+                  showReportLinks={hasModuleAccess(session, "fleet")}
+                  reportLinkAriaLabel={t(locale, "historyReportLinkAria")}
+                />
+              </div>
+            </CardBlock>
+          )}
+        </>
+      }
+    />
   );
 }

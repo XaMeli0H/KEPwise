@@ -290,6 +290,18 @@ html[data-inapp-browser] [data-landing-header] {
   scrollbar-color: color-mix(in srgb, var(--foreground) 28%, transparent) transparent;
 }
 
+/* Оглавление карточки (card-toc.tsx) — липкое у верха прокручиваемой панели:
+   блоки проезжают под ним, поэтому фон — цвет страницы; в стекле — та же
+   заморозка, что у шапки. На телефоне оглавления нет (hidden lg:flex). */
+.card-toc {
+  background: var(--background);
+}
+[data-style^="liquid"] .card-toc {
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+}
+
 /* Раздел «список + карточка» с xl: обёртка template.tsx (.page-in) лежит между
    колонкой оболочки (.tab-split, app-shell.tsx) и SplitView. Блок не передаёт
    высоту flex-детям — SplitView рос до содержимого, и панели не прокручивались
