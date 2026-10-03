@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    mainMenu: "Hauptmenü",
     fuTodayProvisional: "heute – vorläufig",
     fuNoteTodayProvisional: "Heute – vorläufig: Der Tag läuft noch und zählt erst ab morgen in den Anteilen.",
     fuNotePlanDriverFallback: "{n} Fahrzeuge ohne Zuordnungsverlauf: E laut Tourenplanung nach dem heutigen Fahrer.",
@@ -4932,6 +4933,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    mainMenu: "Главное меню",
     fuTodayProvisional: "сегодня — предварительно",
     fuNoteTodayProvisional: "Сегодня — предварительно: день ещё идёт и войдёт в доли только завтра.",
     fuNotePlanDriverFallback: "У {n} машин нет истории закреплений: E по Tourenplanung — по сегодняшнему водителю.",
@@ -9858,6 +9860,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    mainMenu: "Meniu principal",
     fuTodayProvisional: "azi – provizoriu",
     fuNoteTodayProvisional: "Azi – provizoriu: ziua încă nu s-a încheiat și intră în procente abia de mâine.",
     fuNotePlanDriverFallback: "{n} vehicule fără istoric de alocare: E conform Tourenplanung după șoferul de azi.",
@@ -14784,6 +14787,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    mainMenu: "Main menu",
     fuTodayProvisional: "today – provisional",
     fuNoteTodayProvisional: "Today – provisional: the day isn't over yet and only counts in the shares from tomorrow.",
     fuNotePlanDriverFallback: "{n} vehicles without assignment history: E per Tourenplanung uses today's driver.",
@@ -19710,6 +19714,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    mainMenu: "Ana menü",
     fuTodayProvisional: "bugün – geçici",
     fuNoteTodayProvisional: "Bugün – geçici: gün henüz bitmedi, oranlara ancak yarından itibaren girer.",
     fuNotePlanDriverFallback: "{n} aracın atama geçmişi yok: Tourenplanung'a göre E bugünkü şoföre göre.",
@@ -24636,6 +24641,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    mainMenu: "Menu główne",
     fuTodayProvisional: "dziś – wstępnie",
     fuNoteTodayProvisional: "Dziś – wstępnie: dzień jeszcze trwa i wejdzie do udziałów dopiero od jutra.",
     fuNotePlanDriverFallback: "{n} pojazdów bez historii przypisań: E według Tourenplanung wg dzisiejszego kierowcy.",

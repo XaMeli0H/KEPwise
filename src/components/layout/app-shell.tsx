@@ -470,7 +470,9 @@ export function AppShell({
 
       {/* Only the content scrolls; header + nav stay put (no iOS fixed-bar jitter).
           pb leaves room so the floating install banner never covers buttons.
-          pb-20 меняется вместе с липкой панелью в src/components/reports/vehicle-dossier-form.tsx (тень 5rem закрывает этот отступ). */}
+          pb-20 (телефон) и lg:pb-28 (ПК) меняются вместе с липкими панелями отчётов
+          (src/components/reports/*-form.tsx): их тень shadow-[0_5rem…] / lg:shadow-[0_7rem…]
+          закрывает ровно этот отступ, иначе под панелью просвечивает список. */}
       <main
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}

@@ -48,9 +48,13 @@ function shell(props: Partial<React.ComponentProps<typeof AppShell>>) {
   );
 }
 // С 03.10 кнопка фирмы стоит в разметке дважды — в шапке телефона и в меню
-// слева на ПК (видна одна, CSS в jsdom нет), поэтому берём все и смотрим первую.
+// слева на ПК (видна одна, CSS в jsdom нет): ждём ровно две и жмём первую.
 const headerButton = () => screen.queryAllByRole("button", { expanded: false, name: /Сменить/ })[0] ?? null;
-const switchButton = (name: string | RegExp) => screen.getAllByRole("button", { name })[0];
+const switchButton = (name: string | RegExp) => {
+  const all = screen.getAllByRole("button", { name });
+  expect(all).toHaveLength(2);
+  return all[0];
+};
 
 afterEach(() => {
   cleanup();

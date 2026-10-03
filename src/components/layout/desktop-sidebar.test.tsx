@@ -38,6 +38,8 @@ afterEach(() => cleanup());
 describe("DesktopSidebar", () => {
   it("рисует разделы теми же ссылками, активный помечен aria-current=page", () => {
     sidebar({ label: "Инструменты", active: false, badge: 0 });
+    // Меню названо для читалок: «Главное меню», а не безымянный landmark.
+    expect(screen.getByRole("navigation", { name: ru.mainMenu })).toBeInTheDocument();
     const links = modules.map((m) => screen.getByRole("link", { name: m.label }));
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/employees", "/fleet", "/cards"]);
     expect(links[1]).toHaveAttribute("aria-current", "page");

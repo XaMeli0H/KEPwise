@@ -40,7 +40,7 @@ function SidebarLink({ href, icon, label, active, badge = 0 }: SidebarModule) {
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+      className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
         active ? "bg-accent/15 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
       }`}
     >
@@ -86,7 +86,7 @@ export function DesktopSidebar({
         </p>
       </div>
       {companyButton && <div className="px-3 pb-2">{companyButton}</div>}
-      <nav className="desk-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
+      <nav aria-label={t("mainMenu")} className="desk-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 py-2">
         {modules.map((m) => (
           <SidebarLink key={m.href} {...m} />
         ))}

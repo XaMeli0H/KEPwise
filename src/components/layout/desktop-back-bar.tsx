@@ -33,7 +33,7 @@ export function DesktopBackBar({
         type="button"
         onClick={() => router.back()}
         aria-label={t("back")}
-        className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
       >
         <BackIcon />
         {t("back")}

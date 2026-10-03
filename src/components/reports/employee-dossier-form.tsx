@@ -395,7 +395,7 @@ export function EmployeeDossierForm({
 
         {/* Липкий низ: ошибка → кнопка → строка словами. Устройство и заливка — как в
             досье машины (см. комментарий там): --card непрозрачен во всех стилях. */}
-        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]">
           <div role="status" aria-live="polite">
             {error && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
           </div>

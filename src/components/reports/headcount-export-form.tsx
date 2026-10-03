@@ -114,7 +114,7 @@ export function HeadcountExportForm({
       </fieldset>
 
       {/* Липкий низ: кнопка и строка словами — что именно уйдёт в файл. */}
-      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
+      <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]">
         <DownloadLink
           href={href}
           className="flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"

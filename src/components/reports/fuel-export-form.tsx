@@ -213,7 +213,7 @@ export function FuelExportForm({
         </label>
 
         {/* Липкий низ: кнопка и строка словами — что именно уйдёт в файл. */}
-        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)]">
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]">
           {datesMissing ? (
             <p className="rounded-xl bg-muted px-3 py-3 text-center text-sm text-muted-foreground">{t("rptPickDates")}</p>
           ) : (
