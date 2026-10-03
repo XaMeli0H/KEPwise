@@ -131,7 +131,7 @@ export function ChatLauncher({
                   setExpanded(false);
                   setAssistantOpen(true);
                 }}
-                className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-lg"
+                className="flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-medium shadow-lg"
               >
                 <AppIcon name="sparkles" className="size-4.5 text-accent" />
                 {t("assistantShort")}
@@ -139,7 +139,7 @@ export function ChatLauncher({
               <Link
                 href="/chat"
                 onClick={() => setExpanded(false)}
-                className="relative flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium shadow-lg"
+                className="relative flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border border-border bg-card px-4 text-sm font-medium shadow-lg"
               >
                 <AppIcon name="chat" className="size-4.5 text-accent" />
                 {t("chat")}
