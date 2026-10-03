@@ -1,0 +1,125 @@
+// Колонка списка парка на ПК — параллельный слот `@list` (спек 03.10, этап 2;
+// решения прогулки № 1, 2, 4, 5, 6, 12, 14). Живёт в layout раздела, поэтому
+// переходы между карточками её не перерисовывают: поиск, фильтр и прокрутка
+// остаются. Строки — те же серверные `VehicleCard`, что на телефоне
+// (`loadFleetRoster`), на `/fleet` страница и слот делят один набор запросов
+// через `cache()`.
+//
+// Слот НИКОГДА не делает redirect: нет организации, нет права на список или
+// телефон по подсказке сервера — просто null, ни одного запроса. Колонка тогда
+// схлопывается (`empty:hidden` в SplitView), и страница занимает всю ширину —
+// механик с одной «Мастерской» на `/fleet/<id>` видит карточку целиком.
+import { headers } from "next/headers";
+import { Suspense } from "react";
+import Link from "next/link";
+import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { t, resolveLocale } from "@/lib/i18n/messages";
+import { AppIcon } from "@/components/ui/app-icon";
+import { SectionMenu } from "@/components/ui/section-menu";
+import { HandoverMenu } from "@/components/fleet/handover-menu";
+import { FleetSearchList } from "@/components/fleet/fleet-search-list";
+import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS } from "@/lib/fleet/stage";
+import { ArchivedVehicleLink, ELECTRIC_TAG, listColumnShown, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import type { SessionContext } from "@/types/database";
+
+export default async function FleetListSlot() {
+  const session = await getSessionContext();
+  if (!session?.organization) return null;
+  if (!listColumnShown(session, await headers())) return null;
+
+  // Смена фирмы или локации пересоздаёт колонку: поиск и фильтр сбрасываются
+  // (решение прогулки № 14). Корень — обычный блок (см. employees/@list).
+  return (
+    <div key={session.organization.id}>
+      {/* Строки едут отдельно от оболочки и страницы: каждый await в layout
+          платит каждая страница, а здесь он один на раздел. */}
+      <Suspense fallback={<ColumnSkeleton />}>
+        <FleetColumn session={session} />
+      </Suspense>
+    </div>
+  );
+}
+
+function ColumnSkeleton() {
+  return (
+    <div className="space-y-2" aria-hidden="true">
+      <div className="mb-3 h-7 w-40 animate-pulse rounded-lg bg-muted/60" />
+      <div className="mb-3 h-11 animate-pulse rounded-xl bg-muted/60" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted/40" />
+      ))}
+    </div>
+  );
+}
+
+async function FleetColumn({ session }: { session: SessionContext }) {
+  const locale = resolveLocale(session.profile?.locale);
+  const canEdit = canEditModule(session, "fleet");
+  const tz = session.organization!.timezone;
+  const roster = await loadFleetRoster(session);
+
+  return (
+    <>
+      {/* Кнопки раздела при открытой карточке — в шапке колонки (решение № 12):
+          «⋯» с ведомостью и PDF по праву чтения, передача и «＋ Добавить» — по
+          праву записи, той же парой, что на телефоне. */}
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <h2 className="truncate text-lg font-semibold">
+          {t(locale, "fleet")}{" "}
+          <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
+        </h2>
+        <SectionMenu
+          items={[
+            { label: t(locale, "fuTitle"), href: "/fleet/usage", icon: "calendar" },
+            { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+          ]}
+        />
+      </div>
+      {canEdit && (
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <HandoverMenu />
+          <Link
+            href="/fleet/new"
+            aria-label={t(locale, "addVehicle")}
+            title={t(locale, "addVehicle")}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+          >
+            ＋ {t(locale, "addShort")}
+          </Link>
+        </div>
+      )}
+      <FleetSearchList
+        bulk={roster.bulk}
+        cards={roster.cards}
+        activeBase="/fleet/"
+        filters={{
+          stages: VEHICLE_STAGE_FILTERS.map((s) => ({ key: s, label: t(locale, STAGE_FILTER_LABEL_KEY[s]) })),
+          fuel: [{ key: ELECTRIC_TAG, label: t(locale, "fuelElectric") }],
+        }}
+        syncParam={{ stage: "stage", fuel: "fuel" }}
+        filterScope={session.organization?.id}
+        placeholder={t(locale, "search")}
+        empty={t(locale, "noVehicles")}
+        emptyForFilter={t(locale, "noVehiclesForFilter")}
+        noResults={t(locale, "nothingFound")}
+      />
+      {/* Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки, строки —
+          ссылки; «Вернуть в парк» и «Удалить» остаются в архиве страницы /fleet. */}
+      {roster.archived.length > 0 && (
+        <details className="group mt-4">
+          <summary className="cursor-pointer list-none rounded-2xl bg-card px-4 py-3 text-sm font-semibold shadow-sm">
+            <AppIcon name="archive" className="inline size-4 -translate-y-px" /> {t(locale, "fleetArchive")} ({roster.archived.length})
+            <span className="ml-1 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>
+          </summary>
+          <div className="mt-2 space-y-2">
+            {roster.archived.map((a) => (
+              <div key={a.id} className="flex items-center rounded-2xl bg-card p-3 opacity-70 shadow-sm">
+                <ArchivedVehicleLink row={a} tz={tz} locale={locale} />
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}

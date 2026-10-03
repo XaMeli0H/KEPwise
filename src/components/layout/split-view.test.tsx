@@ -56,3 +56,20 @@ describe("SplitView", () => {
     expect(screen.queryByRole("button", { name: ru.back })).toBeNull();
   });
 });
+
+describe("SplitView — широкая страница", () => {
+  it("/fleet/usage: ни колонки, ни своей панели прокрутки — страница как обычная", () => {
+    pathname = "/fleet/usage";
+    const { container } = view(<span>список</span>);
+    expect(container.querySelector("aside")).toBeNull();
+    expect(screen.queryByText("список")).toBeNull();
+    expect(screen.getByText("карточка")).toBeInTheDocument();
+    expect(container.querySelector(".desk-scroll")).toBeNull();
+    expect(container.querySelector(".xl\\:-mx-6")).toBeNull();
+  });
+  it("/fleet/<id>: колонка есть", () => {
+    pathname = "/fleet/abc";
+    const { container } = view(<span>список</span>);
+    expect(container.querySelector("aside")).not.toBeNull();
+  });
+});

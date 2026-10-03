@@ -62,3 +62,120 @@ describe("FleetSearchList — телефон без новых пропсов", 
     expect(screen.getByText(texts.noResults)).toBeInTheDocument();
   });
 });
+
+describe("FleetSearchList — колонка на ПК", () => {
+  it("«Электро» + стадия «Скоро сервис» оставляют только машины с обоими тегами", () => {
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    fireEvent.click(screen.getByRole("button", { name: /Электро/ }));
+    expect(screen.getByText("Bravo")).toBeInTheDocument();
+    expect(screen.getByText("Charlie")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Скоро сервис/ }));
+    expect(screen.getByText("Charlie")).toBeInTheDocument();
+    expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
+    expect(screen.queryByText("Delta")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Скоро сервис/ })).toHaveAttribute("aria-pressed", "true");
+    // Повторный клик снимает только свою ось.
+    fireEvent.click(screen.getByRole("button", { name: /Скоро сервис/ }));
+    expect(screen.getByText("Bravo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("счётчики стадий — по электро-срезу, когда тумблер включён; «Электро» — по всему парку", () => {
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.getByRole("button", { name: /Скоро сервис/ })).toHaveTextContent("2");
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveTextContent("2");
+    fireEvent.click(screen.getByRole("button", { name: /Электро/ }));
+    expect(screen.getByRole("button", { name: /Скоро сервис/ })).toHaveTextContent("1");
+    expect(screen.getByRole("button", { name: /Свободна/ })).toHaveTextContent("0");
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveTextContent("2");
+  });
+
+  it("на корне раздела начальный фильтр берётся из ?stage= и ?fuel=", () => {
+    search = "stage=service&fuel=electric";
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.getByRole("button", { name: /Скоро сервис/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Charlie")).toBeInTheDocument();
+    expect(screen.queryByText("Delta")).not.toBeInTheDocument();
+  });
+
+  it("на корне чип ведёт адрес (как плитка обзора), в карточке — только состояние колонки", () => {
+    search = "fuel=electric";
+    const { unmount } = render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    fireEvent.click(screen.getByRole("button", { name: /В работе/ }));
+    expect(replace).toHaveBeenCalledWith("/fleet?stage=working&fuel=electric", { scroll: false });
+    fireEvent.click(screen.getByRole("button", { name: /Электро/ }));
+    expect(replace).toHaveBeenLastCalledWith("/fleet", { scroll: false });
+    unmount();
+
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    fireEvent.click(screen.getByRole("button", { name: /Скоро сервис/ }));
+    expect(replace).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Charlie")).toBeInTheDocument();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    // «Электро» с корня уже ушёл в состояние, стадия добавилась к нему.
+    expect(JSON.parse(sessionStorage.getItem(STORE)!)).toEqual({ stage: "service", fuel: "electric" });
+  });
+
+  it("чип выбран, а машин в этом состоянии нет — своё объяснение", () => {
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={cards} {...texts} {...column} emptyForFilter="Нет машин в этом состоянии" />);
+    fireEvent.click(screen.getByRole("button", { name: /Сломана/ }));
+    expect(screen.getByText("Нет машин в этом состоянии")).toBeInTheDocument();
+  });
+
+  it("открытая карточка остаётся в колонке при чужом фильтре", () => {
+    pathname = "/fleet/a";
+    sessionStorage.setItem(STORE, JSON.stringify({ fuel: "electric" }));
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.getByText("Bravo")).toBeInTheDocument();
+    expect(screen.getByText("Alpha").parentElement).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("Delta")).not.toBeInTheDocument();
+  });
+
+  it("фильтр хранится на фирму: другой filterScope чипа не наследует", () => {
+    pathname = "/fleet/zzz";
+    const a = render(<FleetSearchList cards={cards} {...texts} {...column} filterScope="org-a" />);
+    fireEvent.click(screen.getByRole("button", { name: /Электро/ }));
+    expect(JSON.parse(sessionStorage.getItem(`${STORE}:org-a`)!)).toEqual({ fuel: "electric" });
+    a.unmount();
+    render(<FleetSearchList cards={cards} {...texts} {...column} filterScope="org-b" />);
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("?stage=foo и ?fuel=gas — без фильтра, в хранилище ничего; мусор в хранилище тоже не фильтр", () => {
+    search = "stage=foo&fuel=gas";
+    const r = render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(screen.getByText("Delta")).toBeInTheDocument();
+    expect(sessionStorage.getItem(STORE)).toBeNull();
+    r.unmount();
+    search = "";
+    pathname = "/fleet/zzz";
+    sessionStorage.setItem(STORE, JSON.stringify({ stage: "foo", fuel: "electric" }));
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    // Неизвестная стадия отброшена, известное топливо действует.
+    expect(screen.getByRole("button", { name: /Электро/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    cleanup();
+    sessionStorage.setItem(STORE, "not json");
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+  });
+
+  it("выбранная строка помечена aria-current=page и рамкой", () => {
+    pathname = "/fleet/b";
+    render(<FleetSearchList cards={cards} {...texts} activeBase="/fleet/" />);
+    const row = screen.getByText("Bravo").parentElement!;
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(row).toHaveClass("ring-2", "ring-accent");
+    expect(screen.getByText("Alpha").parentElement).not.toHaveAttribute("aria-current");
+  });
+});

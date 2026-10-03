@@ -4,8 +4,10 @@
 import { AppIcon } from "@/components/ui/app-icon";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, canEditModule, isAdmin , canWrite } from "@/lib/auth/session";
+import { Button } from "@/components/ui/button";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
@@ -16,7 +18,14 @@ import {
   STAGE_FILTER_LABEL_KEY,
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
-import { ArchivedVehicleLink, ELECTRIC_TAG, fleetStageCounts, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import {
+  ArchivedVehicleLink,
+  ELECTRIC_TAG,
+  fleetImportRight,
+  fleetStageCounts,
+  listColumnShown,
+  loadFleetRoster,
+} from "@/lib/fleet/fleet-view";
 
 export default async function FleetPage({
   searchParams,
@@ -33,8 +42,18 @@ export default async function FleetPage({
   const canEdit = canEditModule(session, "fleet");
   const tz = session.organization.timezone;
 
+  // На ПК с xl список стоит колонкой слева (`@list/default.tsx`), и страница
+  // свои кнопки и список прячет — по ТОМУ ЖЕ правилу, что показывает колонку
+  // слот, чтобы на экране был ровно один список. Плитки стадий (обзор) и архив
+  // с «Вернуть в парк»/«Удалить» остаются справа (решение № 4). На телефоне — как прежде.
+  const column = listColumnShown(session, await headers());
+  const hideAtXl = column ? " xl:hidden" : "";
   const roster = await loadFleetRoster(session);
   const { archived, electricCount } = roster;
+  // Новая фирма на ПК: вместо нулей — один призыв «Добавить / Импорт»
+  // (решение прогулки 03.10 № 13). Импорт открыт тем же, кому открыт /import.
+  const emptyCall = column && roster.cards.length === 0;
+  const canImport = fleetImportRight(session);
 
   const stageFilter = VEHICLE_STAGE_FILTERS.includes(
     params.stage as VehicleStageFilter,
@@ -71,7 +90,7 @@ export default async function FleetPage({
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
-      <div className="mb-2 flex justify-end">
+      <div className={`mb-2 flex justify-end${hideAtXl}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
             доходит только тот, кто видит автопарк, а лист открыт и планированию туров. */}
         <SectionMenu
@@ -82,7 +101,7 @@ export default async function FleetPage({
         />
       </div>
       {canEdit && (
-        <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className={`mb-3 grid grid-cols-2 gap-2${hideAtXl}`}>
           <HandoverMenu />
           <Link
             href="/fleet/new"
@@ -93,10 +112,31 @@ export default async function FleetPage({
         </div>
       )}
 
+      {emptyCall && (
+        <div className="mb-4 hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
+          <p className="text-sm text-muted-foreground">{t(locale, "noVehicles")}</p>
+          {(canEdit || canImport) && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {canEdit && (
+                <Link href="/fleet/new">
+                  <Button>{t(locale, "addVehicle")}</Button>
+                </Link>
+              )}
+              {canImport && (
+                <Link href="/import">
+                  <Button variant="secondary">{t(locale, "importNav")}</Button>
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2).
           Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален
-          стадиям (фуел-фильтр) и комбинируется с ними. */}
-      <div className="mb-4 grid grid-cols-3 gap-2 text-center text-xs">
+          стадиям (фуел-фильтр) и комбинируется с ними. На ПК плитки — обзор
+          справа от колонки: клик меняет адрес, колонка на корне идёт за ним. */}
+      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs${emptyCall ? " xl:hidden" : ""}`}>
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (
@@ -137,6 +177,7 @@ export default async function FleetPage({
       </div>
 
       <FleetSearchList
+        className={column ? "xl:hidden" : undefined}
         cards={cards}
         bulk={roster.bulk}
         placeholder={t(locale, "search")}

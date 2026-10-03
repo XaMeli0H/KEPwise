@@ -1,24 +1,91 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+// Живой поиск по парку: фильтрация после каждого символа по всем полям сразу
+// (госномер, парковый №, марка, модель, год, водитель, тур, статус, топливо).
+// Карточки приходят уже отрендеренными с сервера — i18n в клиент не утекает.
+//
+// На ПК (03.10) тот же компонент стоит колонкой слева от карточки
+// (`fleet/@list/default.tsx`) и получает необязательные пропсы: `activeBase` —
+// подсветка выбранной строки по адресу, `filters` — чипы пяти стадий и
+// тумблер «Электро» с клиентским фильтром по тегам строк (две оси, сочетаются,
+// как `?stage=&fuel=` на телефоне), `syncParam` — на корне раздела фильтр
+// читается из адреса и ведёт его. Без этих пропсов разметка — прежняя, телефонная.
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
-export type FleetCard = { key: string; haystack: string; node: ReactNode };
+export type FleetCard = { key: string; haystack: string; node: ReactNode; tags?: string[] };
 
-/**
- * Живой поиск по парку: фильтрация после каждого символа по всем полям сразу
- * (госномер, парковый №, марка, модель, год, водитель, тур, статус, топливо).
- * Карточки приходят уже отрендеренными с сервера — i18n в клиент не утекает.
- */
+/** Чип фильтра: ключ — тег строки, подпись готовая с сервера. */
+export type FleetFilterChip = { key: string; label: string };
+
+/** Две оси фильтра: стадия и топливо; пустая строка — без фильтра по оси. */
+type Filter = { stage: string; fuel: string };
+const NONE: Filter = { stage: "", fuel: "" };
+
+// Фильтр колонки — её клиентское состояние (решение прогулки 03.10 № 6):
+// переживает клики по строкам и перезагрузку, а не живёт в адресе карточки.
+// Подписка через useSyncExternalStore — как выбор в bulk-select: на сервере
+// фильтра нет, в браузере он читается из sessionStorage без каскада эффектов.
+const FILTER_KEY = "kepwise-roster-filter-vehicle";
+const FILTER_CHANGED = "kepwise-roster-filter-changed";
+
+// Ключ хранилища — на фирму/локацию (`filterScope`): смена места пересоздаёт
+// колонку (решение № 14), и чип прежней фирмы не должен остаться нажатым.
+const filterKey = (scope?: string) => (scope ? `${FILTER_KEY}:${scope}` : FILTER_KEY);
+
+/** В хранилище — JSON только непустых осей; без осей ключа нет. */
+function serialize(f: Filter): string {
+  const o: Partial<Filter> = {};
+  if (f.stage) o.stage = f.stage;
+  if (f.fuel) o.fuel = f.fuel;
+  return Object.keys(o).length ? JSON.stringify(o) : "";
+}
+function readFilter(key: string): string {
+  try {
+    return sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+function writeFilter(key: string, value: string) {
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Без хранилища фильтр просто не переживёт перезагрузку.
+  }
+  window.dispatchEvent(new Event(FILTER_CHANGED));
+}
+function subscribeFilter(cb: () => void) {
+  window.addEventListener(FILTER_CHANGED, cb);
+  return () => window.removeEventListener(FILTER_CHANGED, cb);
+}
+function parseStored(raw: string): Partial<Filter> {
+  if (!raw) return {};
+  try {
+    const o = JSON.parse(raw);
+    return o && typeof o === "object" ? (o as Partial<Filter>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function FleetSearchList({
   cards,
   placeholder,
   empty,
   noResults,
+  emptyForFilter,
   bulk,
+  activeBase,
+  filters,
+  syncParam,
+  filterScope,
+  className,
 }: {
   cards: FleetCard[];
   placeholder: string;
@@ -26,16 +93,98 @@ export function FleetSearchList({
   empty: string;
   /** Есть машины, но поиск ничего не нашёл. */
   noResults: string;
+  /** Чип выбран, а машин в таком состоянии нет (колонка ПК). */
+  emptyForFilter?: string;
   /** Массовый перевод: только когда у компании есть куда переводить и есть право. */
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
+  /** Колонка ПК: строка, чей `key` стоит в адресе после этого префикса, подсвечена. */
+  activeBase?: string;
+  /** Колонка ПК: чипы стадий и тумблер топлива; счётчики — по тегам строк. */
+  filters?: { stages: FleetFilterChip[]; fuel: FleetFilterChip[] };
+  /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этих параметров адреса. */
+  syncParam?: { stage: string; fuel: string };
+  /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
+  filterScope?: string;
+  /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
+  className?: string;
 }) {
   const sel = useBulkSelection("vehicle");
   const [q, setQ] = useState("");
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const key = filterKey(filterScope);
+  const readStored = useCallback(() => readFilter(key), [key]);
+  const storedRaw = useSyncExternalStore(subscribeFilter, readStored, () => "");
+
+  // Только значения из `filters` — и из адреса, и из хранилища: `?stage=foo`
+  // или чужое топливо значат «без фильтра по этой оси», и в хранилище такое не
+  // пишется. Оси независимы: мусор в одной не гасит другую.
+  const validStage = useMemo(() => new Set((filters?.stages ?? []).map((f) => f.key)), [filters]);
+  const validFuel = useMemo(() => new Set((filters?.fuel ?? []).map((f) => f.key)), [filters]);
+  const accept = (f: Partial<Filter> | null | undefined): Filter => ({
+    stage: f?.stage && validStage.has(f.stage) ? f.stage : "",
+    fuel: f?.fuel && validFuel.has(f.fuel) ? f.fuel : "",
+  });
+  const stored = accept(parseStored(storedRaw));
+
+  // Корень раздела: адрес — источник фильтра (ссылки `?stage=&fuel=` и плитки
+  // обзора работают как на телефоне); вне корня — сохранённое состояние.
+  const root = activeBase ? activeBase.replace(/\/$/, "") : null;
+  const onRoot = root !== null && pathname === root && Boolean(syncParam);
+  const urlFilter =
+    onRoot && syncParam
+      ? accept({ stage: searchParams?.get(syncParam.stage) ?? "", fuel: searchParams?.get(syncParam.fuel) ?? "" })
+      : null;
+  const filter: Filter = filters ? (urlFilter ?? stored) : NONE;
+  // С корня фильтр уходит в состояние — клик по строке его не теряет.
+  const urlSerialized = urlFilter ? serialize(urlFilter) : null;
+  useEffect(() => {
+    if (urlSerialized !== null && urlSerialized !== readFilter(key)) writeFilter(key, urlSerialized);
+  }, [urlSerialized, key]);
+
+  // Адрес корня с фильтрами — тот же вид, что строит страница (`buildHref`).
+  function setFilter(next: Filter) {
+    if (onRoot && root && syncParam) {
+      const qs = new URLSearchParams();
+      if (next.stage) qs.set(syncParam.stage, next.stage);
+      if (next.fuel) qs.set(syncParam.fuel, next.fuel);
+      const s = qs.toString();
+      router.replace(s ? `${root}?${s}` : root, { scroll: false });
+    } else {
+      writeFilter(key, serialize(next));
+    }
+  }
+
+  const activeKey =
+    activeBase && pathname.startsWith(activeBase) ? pathname.slice(activeBase.length).split("/")[0] : null;
+  // Выбранная строка видна сразу после загрузки, даже если она ниже сгиба.
+  // Ref стабильный: иначе каждый символ поиска заново прокручивал бы колонку.
+  const revealActive = useCallback((el: HTMLDivElement | null) => {
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  const has = (c: FleetCard, tag: string) => Boolean(c.tags?.includes(tag));
+  // Счётчики стадий — по «электро-срезу», когда тумблер включён (как плитки
+  // страницы); «Электро» — по всему парку, он от стадии не зависит.
+  const stageCount = (stage: string) =>
+    cards.filter((c) => has(c, stage) && (!filter.fuel || has(c, filter.fuel))).length;
+  const fuelCount = (fuel: string) => cards.filter((c) => has(c, fuel)).length;
+
   const query = q.trim().toLowerCase();
-  const shown = query ? cards.filter((c) => c.haystack.includes(query)) : cards;
+  const filtered = filter.stage || filter.fuel;
+  // Открытая карточка видна в колонке и при чужом фильтре: человек открыл
+  // ссылку на дизель, а тумблер «Электро» остался с прошлого раза, — строка
+  // с подсветкой остаётся, иначе выбранного нет в списке.
+  const byFilter = filtered
+    ? cards.filter(
+        (c) => c.key === activeKey || ((!filter.stage || has(c, filter.stage)) && (!filter.fuel || has(c, filter.fuel))),
+      )
+    : cards;
+  const shown = query ? byFilter.filter((c) => c.haystack.includes(query)) : byFilter;
 
   return (
-    <div>
+    <div className={className}>
       {/* Лупа внутри поля: без неё строка читается как «ещё одно поле ввода», а
           не как поиск — особенно на телефоне, где подпись не помещается. */}
       <div className="relative mb-4">
@@ -51,6 +200,49 @@ export function FleetSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
+      {filters && (
+        // Та же сетка 3×2, что у плиток на телефоне: пять стадий и «Электро»
+        // шестой ячейкой; тап по нажатому чипу сбрасывает только свою ось.
+        <div className="mb-3 grid grid-cols-3 gap-2 text-center text-xs">
+          {filters.stages.map((f) => {
+            const pressed = filter.stage === f.key;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setFilter({ ...filter, stage: pressed ? "" : f.key })}
+                className={`min-h-11 rounded-xl p-2 shadow-sm transition-colors ${
+                  pressed ? "bg-accent/15 ring-1 ring-accent" : "bg-card hover:bg-muted"
+                }`}
+              >
+                <p className="font-semibold tabular-nums">{stageCount(f.key)}</p>
+                <p className="text-muted-foreground">{f.label}</p>
+              </button>
+            );
+          })}
+          {filters.fuel.map((f) => {
+            const pressed = filter.fuel === f.key;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setFilter({ ...filter, fuel: pressed ? "" : f.key })}
+                className={`min-h-11 rounded-xl p-2 shadow-sm transition-colors ${
+                  pressed ? "bg-success/15 ring-1 ring-success" : "bg-card hover:bg-muted"
+                }`}
+              >
+                <p className={`font-semibold tabular-nums ${pressed ? "text-success" : ""}`}>{fuelCount(f.key)}</p>
+                <p className={`inline-flex items-center gap-0.5 ${pressed ? "text-success" : "text-muted-foreground"}`}>
+                  <AppIcon name="zap" className="size-3" />
+                  {f.label}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {/* Отступ снизу в режиме выбора: нижняя панель не должна накрывать
           последнюю карточку — до неё человек не долистает. */}
       {bulk && sel.active && (
@@ -76,13 +268,17 @@ export function FleetSearchList({
               >
                 {c.node}
               </SelectableCard>
+            ) : c.key === activeKey ? (
+              <div key={c.key} ref={revealActive} aria-current="page" className="rounded-2xl ring-2 ring-accent">
+                {c.node}
+              </div>
             ) : (
               <div key={c.key}>{c.node}</div>
             ),
           )
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {query ? noResults : empty}
+            {query ? noResults : filtered && emptyForFilter ? emptyForFilter : empty}
           </p>
         )}
       </div>

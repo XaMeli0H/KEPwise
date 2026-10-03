@@ -11,12 +11,16 @@
 // null. Поэтому колонка схлопывается по `:empty`, а не по пропсу: без права
 // карточка занимает всю ширину (решение прогулки 03.10 № 1).
 import { usePathname } from "next/navigation";
-import { canGoBackFrom } from "@/lib/layout/desktop";
+import { canGoBackFrom, splitSectionOf } from "@/lib/layout/desktop";
 import { DesktopBackBar } from "@/components/layout/desktop-back-bar";
 import { DesktopRefresh } from "@/components/layout/desktop-refresh";
 
 export function SplitView({ list, children }: { list: React.ReactNode; children: React.ReactNode }) {
   const pathname = usePathname();
+  // Широкая страница раздела (/fleet/usage — ведомость по дням, решение № 12):
+  // ни колонки, ни своей панели прокрутки — оболочка отдаёт ей всю ширину и
+  // прокручивает `main` как обычную страницу; «назад» там ставит оболочка.
+  if (splitSectionOf(pathname) === null) return <>{children}</>;
   return (
     <div className="xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6">
       {list && (
