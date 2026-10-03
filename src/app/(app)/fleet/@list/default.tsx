@@ -71,6 +71,7 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
           «⋯» с ведомостью и PDF по праву чтения, передача и «＋ Добавить» — по
           праву записи, той же парой, что на телефоне. */}
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        {/* Счётчик — с макета (решение владельца 03.10). */}
         <h2 className="truncate text-lg font-semibold">
           {t(locale, "fleet")}{" "}
           <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
@@ -85,13 +86,13 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
       {canEdit && (
         <div className="mb-3 grid grid-cols-2 gap-2">
           <HandoverMenu />
+          {/* Та же ссылка, что на телефонной странице: подпись и доступное имя
+              совпадают буквально (сторож qa:desktop, правило 03.10 «ПК = телефон»). */}
           <Link
             href="/fleet/new"
-            aria-label={t(locale, "addVehicle")}
-            title={t(locale, "addVehicle")}
             className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
           >
-            ＋ {t(locale, "addShort")}
+            ＋ {t(locale, "addVehicle")}
           </Link>
         </div>
       )}

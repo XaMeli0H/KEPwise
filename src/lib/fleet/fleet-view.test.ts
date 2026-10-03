@@ -2,7 +2,7 @@
 // (стадия + «электро»), счётчики чипов и право на колонку — то же, что гард /fleet.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { fleetImportRight, fleetListRight, fleetStageCounts, fleetTags } from "./fleet-view";
+import { fleetListRight, fleetStageCounts, fleetTags } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -61,14 +61,5 @@ describe("fleetListRight", () => {
     expect(fleetListRight(sessionWith({ scheduling: "edit" }))).toBe(false);
     expect(fleetListRight(sessionWith({ inspection: "edit" }))).toBe(false);
     expect(fleetListRight(sessionWith({}))).toBe(false);
-  });
-});
-
-describe("fleetImportRight", () => {
-  it("как гард /import: admin, fleet, fuel — да; только maintenance — нет", () => {
-    expect(fleetImportRight(sessionWith({ admin: "edit" }))).toBe(true);
-    expect(fleetImportRight(sessionWith({ fleet: "view" }))).toBe(true);
-    expect(fleetImportRight(sessionWith({ fuel: "view" }))).toBe(true);
-    expect(fleetImportRight(sessionWith({ maintenance: "edit" }))).toBe(false);
   });
 });

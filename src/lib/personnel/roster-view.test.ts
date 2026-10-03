@@ -2,7 +2,7 @@
 // тег статуса строки и право на колонку списка — то же, что гард /employees.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { employeesImportRight, employeesListRight, rosterTags } from "./roster-view";
+import { employeesListRight, rosterTags } from "./roster-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -50,14 +50,5 @@ describe("employeesListRight", () => {
     expect(employeesListRight(sessionWith({ scheduling: "edit" }))).toBe(false);
     expect(employeesListRight(sessionWith({ fuel: "edit" }))).toBe(false);
     expect(employeesListRight(sessionWith({}))).toBe(false);
-  });
-});
-
-describe("employeesImportRight", () => {
-  it("как гард /import: admin, fleet, fuel — да; только hr — нет", () => {
-    expect(employeesImportRight(sessionWith({ admin: "edit" }))).toBe(true);
-    expect(employeesImportRight(sessionWith({ fleet: "view" }))).toBe(true);
-    expect(employeesImportRight(sessionWith({ fuel: "view" }))).toBe(true);
-    expect(employeesImportRight(sessionWith({ hr: "edit" }))).toBe(false);
   });
 });

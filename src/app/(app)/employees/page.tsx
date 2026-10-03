@@ -13,7 +13,7 @@ import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
-import { employeesImportRight, employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
+import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 
 export default async function EmployeesPage({
   searchParams,
@@ -39,12 +39,12 @@ export default async function EmployeesPage({
   // «Внимание», конфетти) остаётся справа. На телефоне — как прежде.
   const column = listColumnShown(session, await headers());
   const hideAtXl = column ? " xl:hidden" : "";
-  // Новая фирма на ПК: вместо нулей — один призыв «Добавить / Импорт»
-  // (решение прогулки 03.10 № 13). Импорт открыт тем же, кому открыт /import.
+  // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
+  // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
+  // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
   const roster = await loadEmployeeRoster(session);
   const { summary, docList, obList, archivedCards } = roster;
   const emptyCall = column && roster.cards.length === 0;
-  const canImport = employeesImportRight(session);
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const shown = statusFilter ? roster.cards.filter((c) => c.tags.includes(statusFilter)) : roster.cards;
@@ -85,19 +85,10 @@ export default async function EmployeesPage({
       {emptyCall && (
         <div className="hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
           <p className="text-sm text-muted-foreground">{t(locale, "noEmployees")}</p>
-          {(canEdit || canImport) && (
-            <div className="flex flex-wrap justify-center gap-2">
-              {canEdit && (
-                <Link href="/employees/new">
-                  <Button>{t(locale, "addEmployee")}</Button>
-                </Link>
-              )}
-              {canImport && (
-                <Link href="/import">
-                  <Button variant="secondary">{t(locale, "importNav")}</Button>
-                </Link>
-              )}
-            </div>
+          {canEdit && (
+            <Link href="/employees/new">
+              <Button>{t(locale, "addEmployee")}</Button>
+            </Link>
           )}
         </div>
       )}

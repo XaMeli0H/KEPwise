@@ -7,7 +7,6 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, canEditModule, isAdmin , canWrite } from "@/lib/auth/session";
-import { Button } from "@/components/ui/button";
 import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
@@ -21,7 +20,6 @@ import {
 import {
   ArchivedVehicleLink,
   ELECTRIC_TAG,
-  fleetImportRight,
   fleetStageCounts,
   listColumnShown,
   loadFleetRoster,
@@ -50,10 +48,10 @@ export default async function FleetPage({
   const hideAtXl = column ? " xl:hidden" : "";
   const roster = await loadFleetRoster(session);
   const { archived, electricCount } = roster;
-  // Новая фирма на ПК: вместо нулей — один призыв «Добавить / Импорт»
-  // (решение прогулки 03.10 № 13). Импорт открыт тем же, кому открыт /import.
+  // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
+  // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
+  // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
   const emptyCall = column && roster.cards.length === 0;
-  const canImport = fleetImportRight(session);
 
   const stageFilter = VEHICLE_STAGE_FILTERS.includes(
     params.stage as VehicleStageFilter,
@@ -115,19 +113,13 @@ export default async function FleetPage({
       {emptyCall && (
         <div className="mb-4 hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
           <p className="text-sm text-muted-foreground">{t(locale, "noVehicles")}</p>
-          {(canEdit || canImport) && (
-            <div className="flex flex-wrap justify-center gap-2">
-              {canEdit && (
-                <Link href="/fleet/new">
-                  <Button>{t(locale, "addVehicle")}</Button>
-                </Link>
-              )}
-              {canImport && (
-                <Link href="/import">
-                  <Button variant="secondary">{t(locale, "importNav")}</Button>
-                </Link>
-              )}
-            </div>
+          {canEdit && (
+            <Link
+              href="/fleet/new"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-3 text-center text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
+            >
+              ＋ {t(locale, "addVehicle")}
+            </Link>
           )}
         </div>
       )}

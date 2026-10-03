@@ -86,15 +86,6 @@ export function fleetListRight(session: SessionContext): boolean {
 }
 
 /**
- * Кому открыт импорт — тот же гард, что у страницы `/import` (admin | fleet |
- * fuel): призыв «Импорт» на пустом парке не должен вести в отказ. Здесь, а не в
- * page.tsx, чтобы карта QA не записала «fuel» в права самого раздела.
- */
-export function fleetImportRight(session: SessionContext): boolean {
-  return isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "fuel");
-}
-
-/**
  * Показывается ли колонка списка на ПК: право на список И не телефон по
  * подсказке сервера. Страница и слот решают по ОДНОЙ функции, чтобы на экране
  * был ровно один список: слот с колонкой — страница свой список прячет.

@@ -57,8 +57,21 @@
 //       («Kilometerstand»); регистр — оформление, не информация.
 //   N4. Имя `<select>` — подпись (aria-label/label/title) или выбранный пункт,
 //       а не innerText всех пунктов; сами пункты сравниваются как строки текста.
+//   N5. Заголовок раздела — навигация. `h1`/`h2`, текст которого равен имени
+//       раздела из меню (ссылки `.app-sidebar` / `.app-nav`), с необязательным
+//       целым числом в конце («Fuhrpark 36»), не считается ни на одной стороне:
+//       счётчик в шапке колонки — решение владельца 03.10 по макету (счётчик с
+//       макета), а само имя раздела на телефоне стоит во вкладке (`/employees`
+//       повторяет его в `h1`, `/fleet` — нет). Только заголовки, только имена
+//       разделов, только целое число в конце; других числовых нормализаций нет.
 // Больше нормализаций нет: счётчик, бейдж, ссылка «⋯», пустое состояние —
 // всё сравнивается буквально.
+//
+// Исключённые маршруты (`SKIPPED`): остаются в списке и в выводе как
+// «пропущен: причина», в счёт расхождений не идут. Сейчас один — `/fleet/usage`:
+// ведомость v0.54.0 на телефоне показывает один день (‹ › и E/W/S), на ПК —
+// таблицу месяца; раскладка сделана до правила паритета 03.10, владелец
+// в курсе. Новое исключение — только явной строкой здесь с причиной.
 //
 // Для разбора расхождений рядом со скриншотом лежит `<маршрут>-<ширина>.json`
 // с полными множествами строк и элементов.
@@ -70,6 +83,10 @@ const EMAIL = process.env.EMAIL ?? "eval@kepwise.local";
 const PASSWORD = process.env.PASSWORD ?? "kepwise-demo";
 const OUT_DIR = process.env.OUT ?? "qa/desktop";
 const LIST_ROUTES = new Set(["/employees", "/fleet"]);
+// Маршрут → причина пропуска (см. шапку файла).
+const SKIPPED = {
+  "/fleet/usage": "ведомость v0.54.0: телефон — один день, ПК — таблица месяца; раскладка до правила 03.10, владелец в курсе",
+};
 
 const CHROME = [".app-sidebar", ".app-header", ".app-nav", ".desk-back", ".card-toc", ".chat-launcher"];
 const PHONE = {
@@ -147,7 +164,25 @@ async function collect(page, exclude, { tiles = "keep" } = {}) {
       reveal.textContent = "* { content-visibility: visible !important; contain-intrinsic-size: none !important; }";
       document.head.append(reveal);
 
-      const lines = document.body.innerText.split("\n").map(norm).filter(Boolean);
+      // N5: заголовок «Имя раздела» или «Имя раздела 24» — навигация, не
+      // считается (решение владельца 03.10 — счётчик с макета). Имена разделов —
+      // из меню; textContent, потому что меню одной из сторон скрыто.
+      const sections = new Set(
+        [...document.querySelectorAll(".app-sidebar a, .app-nav a")]
+          // Бейдж счётчика в ссылке меню («Tools3») — не часть имени.
+          .map((a) => norm(a.textContent).replace(/\d+$/, "").trim())
+          .filter(Boolean),
+      );
+      const navHeadings = new Set();
+      for (const h of document.querySelectorAll("h1, h2")) {
+        const text = norm(h.innerText);
+        const m = text.match(/^(.*?\S)(?:\s+\d+)?$/);
+        if (m && sections.has(m[1])) navHeadings.add(text);
+      }
+      const lines = document.body.innerText
+        .split("\n")
+        .map(norm)
+        .filter((l) => l && !navHeadings.has(l));
 
       // checkVisibility: не видно и то, что внутри закрытого <details> (Chrome
       // прячет его через content-visibility: hidden, а прямоугольники у таких
@@ -297,6 +332,11 @@ console.log(`Стенд ${BASE}, аккаунт ${EMAIL}, маршрутов: ${
 let failures = 0;
 const summary = [];
 for (const route of routes) {
+  if (SKIPPED[route]) {
+    console.log(`\n${route} — пропущен: ${SKIPPED[route]}`);
+    summary.push({ route, "строк тел/ПК": "—", "элементов тел/ПК": "—", расхождений: "пропущен" });
+    continue;
+  }
   const isList = LIST_ROUTES.has(route);
   const phone = await snapshot(pages[PHONE.width], route, PHONE, isList);
   const desk = await snapshot(pages[DESKTOP.width], route, DESKTOP, isList);

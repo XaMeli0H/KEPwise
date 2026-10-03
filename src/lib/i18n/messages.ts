@@ -6,7 +6,6 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    addShort: "Hinzufügen",
     backToEmployees: "Zu den Mitarbeitern",
     mainMenu: "Hauptmenü",
     fuTodayProvisional: "heute – vorläufig",
@@ -4935,7 +4934,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
-    addShort: "Добавить",
     backToEmployees: "К сотрудникам",
     mainMenu: "Главное меню",
     fuTodayProvisional: "сегодня — предварительно",
@@ -9864,7 +9862,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
-    addShort: "Adaugă",
     backToEmployees: "La angajați",
     mainMenu: "Meniu principal",
     fuTodayProvisional: "azi – provizoriu",
@@ -14793,7 +14790,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
-    addShort: "Add",
     backToEmployees: "To employees",
     mainMenu: "Main menu",
     fuTodayProvisional: "today – provisional",
@@ -19722,7 +19718,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
-    addShort: "Ekle",
     backToEmployees: "Çalışanlara",
     mainMenu: "Ana menü",
     fuTodayProvisional: "bugün – geçici",
@@ -24651,7 +24646,6 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
-    addShort: "Dodaj",
     backToEmployees: "Do pracowników",
     mainMenu: "Menu główne",
     fuTodayProvisional: "dziś – wstępnie",

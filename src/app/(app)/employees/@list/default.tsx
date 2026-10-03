@@ -58,23 +58,24 @@ async function RosterColumn({ session }: { session: SessionContext }) {
 
   return (
     <>
-      {/* Кнопки раздела при открытой карточке — в шапке колонки (решение № 12). */}
-      <div className="mb-3 flex items-center justify-between gap-2 px-1">
+      {/* Кнопки раздела при открытой карточке — в шапке колонки (решение № 12):
+          заголовок со счётчиком (с макета, решение владельца 03.10) и «⋯» в
+          одной строке, «Добавить сотрудника» — строкой ниже, как в колонке
+          автопарка: та же подпись и доступное имя, что в шапке телефонной
+          страницы (сторож qa:desktop, правило «ПК = телефон»), а полная подпись
+          рядом с заголовком в 420 px не помещалась ни по-немецки, ни по-русски. */}
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
         <h2 className="truncate text-lg font-semibold">
           {t(locale, "employees")}{" "}
           <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
         </h2>
-        <div className="flex shrink-0 items-center gap-1">
-          {canEdit && (
-            // Коротко «+ Добавить» (в 420 px «Добавить сотрудника» вытеснял
-            // заголовок); полное название — в aria-label и подсказке.
-            <Link href="/employees/new" aria-label={t(locale, "addEmployee")} title={t(locale, "addEmployee")}>
-              <Button className="px-3" tabIndex={-1}>+ {t(locale, "addShort")}</Button>
-            </Link>
-          )}
-          <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
-        </div>
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
       </div>
+      {canEdit && (
+        <Link href="/employees/new" className="mb-3 block">
+          <Button className="w-full">{t(locale, "addEmployee")}</Button>
+        </Link>
+      )}
       <EmployeeSearchList
         bulk={roster.bulk}
         cards={roster.cards}
