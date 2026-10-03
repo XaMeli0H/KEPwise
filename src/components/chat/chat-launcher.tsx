@@ -101,8 +101,10 @@ export function ChatLauncher({
       className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-background bg-red-600"
     />
   );
+  // На ПК (lg+) кнопка уходит в правый нижний угол окна: колонка телефона
+  // (max-w-lg) там посреди экрана, а таб-бара снизу нет — отступ меньше.
   const fabClass =
-    "pointer-events-auto absolute bottom-24 right-4 flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-[0_4px_14px_rgba(37,99,235,0.5)] transition-transform active:scale-90";
+    "pointer-events-auto absolute bottom-24 right-4 lg:bottom-6 lg:right-6 flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-[0_4px_14px_rgba(37,99,235,0.5)] transition-transform active:scale-90";
 
   return (
     <>
@@ -110,7 +112,7 @@ export function ChatLauncher({
         <AssistantWidget userKey={userKey} open={assistantOpen && !onChat} onClose={() => setAssistantOpen(false)} />
       )}
       {!onChat && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg">
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg lg:inset-x-auto lg:right-0 lg:mx-0 lg:w-auto lg:max-w-none">
           {expanded && (
             // Тап мимо лепестков — свернуть.
             <button
@@ -122,7 +124,7 @@ export function ChatLauncher({
             />
           )}
           {expanded && (
-            <div className="pointer-events-auto absolute bottom-40 right-4 flex flex-col items-end gap-2">
+            <div className="pointer-events-auto absolute bottom-40 right-4 lg:bottom-22 lg:right-6 flex flex-col items-end gap-2">
               <button
                 type="button"
                 onClick={() => {
