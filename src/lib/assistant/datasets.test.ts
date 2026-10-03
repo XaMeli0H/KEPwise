@@ -1,23 +1,32 @@
 // Проверки каталога витрин. Две из них стерегут не код, а согласованность с
 // базой: выдуманная колонка и забытая витрина ломаются молча — модель напишет
 // запрос, база ответит ошибкой, а человек увидит «не смог посчитать».
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ModuleAccess } from "@/types/database";
 import { DATASETS, catalogText, closedModulesFor, datasetsFor } from "./datasets";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
-const MIGRATION = join(ROOT, "supabase", "migrations", "20260910150000_105_ai_views.sql");
+const MIGRATIONS = join(ROOT, "supabase", "migrations");
 
-/** Имена витрин, реально созданных миграцией 105. */
+/**
+ * Имена витрин, которые живут в базе после всех миграций по порядку: создание
+ * добавляет, `drop view` без пересоздания в той же миграции убирает. До 02.10
+ * сверка шла только с 105, и витрины из поздних миграций (216) она не видела.
+ */
 function viewsInMigration(): Set<string> {
-  const sql = readFileSync(MIGRATION, "utf8");
-  const names = [...sql.matchAll(/create or replace view\s+ai\.([a-z_]+)/gi)].map(
-    (m) => `ai.${m[1]}`,
-  );
-  if (names.length === 0) throw new Error(`В ${MIGRATION} не найдено ни одного представления ai.*`);
-  return new Set(names);
+  const names = new Set<string>();
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
+    const sql = readFileSync(join(MIGRATIONS, file), "utf8").replace(/--[^\n]*/g, "");
+    const events = [...sql.matchAll(/\b(create(?: or replace)? view|drop view(?: if exists)?)\s+ai\.([a-z_]+)/gi)];
+    for (const m of events) {
+      if (m[1].toLowerCase().startsWith("drop")) names.delete(`ai.${m[2]}`);
+      else names.add(`ai.${m[2]}`);
+    }
+  }
+  if (names.size === 0) throw new Error(`В ${MIGRATIONS} не найдено ни одного представления ai.*`);
+  return names;
 }
 
 const full = (): ModuleAccess => ({
@@ -31,10 +40,12 @@ const full = (): ModuleAccess => ({
   insurance: "view",
   // Витрина Marktzugang — на своём праве с 207, не на compliance.
   marktzugang: "view",
+  compliance: "view",
+  incidents: "view",
 });
 
 describe("каталог витрин", () => {
-  it("совпадает с тем, что создано миграцией 105", () => {
+  it("совпадает с тем, что создано миграциями", () => {
     const inMigration = viewsInMigration();
     const inCatalog = new Set(DATASETS.map((d) => d.name));
 
@@ -62,9 +73,9 @@ describe("каталог витрин", () => {
     }
   });
 
-  it("у админа доступны все девятнадцать", () => {
+  it("у админа доступны все двадцать четыре", () => {
     const all = datasetsFor({}, true);
-    expect(all).toHaveLength(19);
+    expect(all).toHaveLength(24);
     expect(all).toHaveLength(DATASETS.length);
     expect(closedModulesFor({}, true)).toEqual([]);
   });
@@ -117,10 +128,10 @@ describe("каталог витрин", () => {
     expect(text).not.toContain("«Страховки»");
   });
 
-  it("прав нет вовсе: витрин нет, но все девять разделов названы", () => {
+  it("прав нет вовсе: витрин нет, но все одиннадцать разделов названы", () => {
     const text = catalogText(datasetsFor({}, false), closedModulesFor({}, false));
 
-    expect(closedModulesFor({}, false)).toHaveLength(9);
+    expect(closedModulesFor({}, false)).toHaveLength(11);
     expect(text).not.toContain("ai.");
     for (const label of [
       "«Автопарк»",
@@ -132,6 +143,8 @@ describe("каталог витрин", () => {
       "«Отпуска»",
       "«Страховки»",
       "«Marktzugang»",
+      "«Compliance»",
+      "«ДТП и штрафы»",
     ]) {
       expect(text, `не назван закрытый раздел ${label}`).toContain(label);
     }
@@ -140,7 +153,7 @@ describe("каталог витрин", () => {
   it("у полного доступа закрытых разделов нет и упоминания о них тоже", () => {
     const access = full();
     const text = catalogText(datasetsFor(access, false), closedModulesFor(access, false));
-    expect(datasetsFor(access, false)).toHaveLength(19);
+    expect(datasetsFor(access, false)).toHaveLength(24);
     expect(text).not.toContain("ЗАКРЫТЫЕ РАЗДЕЛЫ");
   });
 });

@@ -130,6 +130,8 @@ export function photoErrorKey(code: unknown): string {
       return "aiLimitReached";
     case "provider_limit":
       return "aiProviderLimit";
+    case "ai_disabled":
+      return "aiDisabledByOrg";
     case "forbidden":
       return "aiNoAccess";
     case "not_configured":

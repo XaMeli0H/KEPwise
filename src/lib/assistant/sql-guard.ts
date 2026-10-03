@@ -416,3 +416,13 @@ export function checkQuery(
 
   return checkRelations(tokens, collectCteNames(tokens), allowed, known);
 }
+
+/**
+ * Обезличивание запроса для журнала `ai_query_log` (02.10): строковые литералы
+ * — имена, госномера, тексты — заменяются на `'…'`. Журнал помнит, ЧТО
+ * спрашивали (витрины, фильтры, группировки), но не ПРО КОГО. `''` внутри
+ * строки — экранированная кавычка, литерал на ней не кончается.
+ */
+export function redactSqlLiterals(sql: string): string {
+  return sql.replace(/'(?:[^']|'')*'/g, "'…'");
+}

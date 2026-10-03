@@ -18,7 +18,7 @@ import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
 import { SupportRequestBanner } from "@/components/layout/support-request-banner";
 import { ChatLauncher } from "@/components/chat/chat-launcher";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgConfigured } from "@/lib/ai/client";
 import { ReminderBell } from "@/components/layout/reminder-bell";
 import { DownloadHost } from "@/components/download/download-host";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
@@ -99,7 +99,7 @@ export default async function AppLayout({
       ? supabase.rpc("celebrations_today", { p_org: session.organization.id, p_today: orgToday })
       : Promise.resolve({ data: null }),
     session.organization && hasAiAccess(session)
-      ? orgSecretConfigured(session.organization.id, "ANTHROPIC_API_KEY")
+      ? aiOrgConfigured(session.organization.id)
       : Promise.resolve(false),
     // Вкладка «KEPgeo» (179): у компании включён KEPgeo и у человека право на
     // карту. В той же волне — один лёгкий запрос, не ступень.

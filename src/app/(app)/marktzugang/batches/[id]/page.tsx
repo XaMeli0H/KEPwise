@@ -44,7 +44,7 @@ export default async function MaBatchPage({ params }: { params: Promise<{ id: st
   // «Повторить» — только если ИИ сейчас доступен; иначе причина, как в форме загрузки.
   const ai = retryable ? await maAiAvailability(session) : null;
   const canRetry = retryable && Boolean(ai?.ready);
-  const AI_REASON = { no_access: "maAiReasonNoAccess", not_configured: "maAiReasonNotConfigured", limit: "maAiReasonLimit", support: "maAiSupportClosed" } as const;
+  const AI_REASON = { no_access: "maAiReasonNoAccess", not_configured: "maAiReasonNotConfigured", limit: "maAiReasonLimit", support: "maAiSupportClosed", off: "aiDisabledByOrg" } as const;
   const anyConfirmed = docs.some((d) => d.status === "ok");
   const hiddenCount = docs.filter((d) => d.hiddenRestricted).length;
   const own = batch.created_by === userId;

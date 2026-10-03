@@ -2,8 +2,8 @@
 // вопроса из компактной сводки реальных данных пользователя (права, автопарк,
 // отпуска, жалобы, его туры/машина). Кэш — на клиенте (localStorage, на день),
 // поэтому генерация редкая и копеечная. Ничего не пишет в БД.
-import Anthropic from "@anthropic-ai/sdk";
-import { getOrgSecret } from "@/lib/platform/secrets";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, createOrgAiClient } from "@/lib/ai/client";
 import type { Locale } from "@/lib/i18n/messages";
 
 // Подсказки — декоративная функция: всегда самая дешёвая модель, без настройки
@@ -63,12 +63,10 @@ export async function generateSuggestions(
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   model: string;
 }> {
-  const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("not_configured");
-  const anthropic = new Anthropic({ apiKey });
+  const anthropic = await createOrgAiClient(organizationId);
 
   const res = await anthropic.messages.create({
-    model: MODEL,
+    model: aiModelId(MODEL),
     max_tokens: 300,
     tools: [TOOL],
     tool_choice: { type: "tool", name: TOOL.name },

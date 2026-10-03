@@ -18,6 +18,7 @@ import { OrgRow } from "@/components/platform/org-row";
 import { kepgeoKeyOrgs } from "@/lib/telematics/positions-query";
 import { CreateOrgForm } from "@/components/platform/create-org-form";
 import { IntegrationsSection } from "@/components/platform/integrations-section";
+import { aiProvider } from "@/lib/ai/client";
 import { AiModelsSection } from "@/components/platform/ai-models-section";
 import { ReportsSection } from "@/components/platform/reports-section";
 import { BriefingTemplatesSection } from "@/components/platform/briefing-templates-section";
@@ -336,6 +337,10 @@ export default async function PlatformPage() {
 
       <CreateOrgForm />
 
+      {/* Режим ЕС (216): ключи Anthropic в нём не используются — карточки ниже не обманывают. */}
+      {aiProvider() === "bedrock" && (
+        <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground">{t(locale, "platformAiBedrockNote")}</p>
+      )}
       <IntegrationsSection statuses={secretStatuses} />
 
       <AiModelsSection settings={aiModelSettings} />

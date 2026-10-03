@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgConfigured } from "@/lib/ai/client";
 import { getComplaints, getComplaintDrivers } from "@/lib/complaints/query";
 import { complaintStatsByDriver, monthlyComplaintStats } from "@/lib/complaints/stats";
 import { typeLabel, glsLabel, internalLabel } from "@/lib/complaints/labels";
@@ -51,7 +51,7 @@ export default async function ComplaintsPage({
   const [all, drivers, aiKey] = await Promise.all([
     getComplaints(orgId, null, undefined, { strict: true }),
     tab === "stats" ? getComplaintDrivers(orgId) : Promise.resolve([]),
-    aiPossible ? orgSecretConfigured(orgId, "ANTHROPIC_API_KEY") : Promise.resolve(false),
+    aiPossible ? aiOrgConfigured(orgId) : Promise.resolve(false),
   ]);
 
   const tabCls = (active: boolean) =>

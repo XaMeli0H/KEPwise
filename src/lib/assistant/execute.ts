@@ -28,7 +28,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import type { ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
-import { checkQuery } from "./sql-guard";
+import { checkQuery, redactSqlLiterals } from "./sql-guard";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
@@ -44,7 +44,6 @@ export type ExecResult = { ok: true; json: unknown } | { ok: false; error: strin
 async function logQuery(
   orgId: string,
   userId: string,
-  purpose: string,
   sql: string,
   rowCount: number | null,
   ms: number,
@@ -55,11 +54,14 @@ async function logQuery(
     await supabase.from("ai_query_log").insert({
       organization_id: orgId,
       user_id: userId,
-      purpose,
-      sql: sql.slice(0, 4000),
+      // Текст «зачем» пишет модель, и имя туда может попасть вопреки просьбе —
+      // в журнал не кладём (прогулка 02.10): по обезличенному SQL и так видно, что спрашивали.
+      purpose: "",
+      sql: redactSqlLiterals(sql).slice(0, 4000),
       row_count: rowCount,
       duration_ms: ms,
-      error: error?.slice(0, 500) ?? null,
+      // Postgres цитирует значение в двойных кавычках («invalid input syntax: "Müller"»).
+      error: error ? redactSqlLiterals(error).replace(/"[^"]*"/g, '"…"').slice(0, 500) : null,
     });
   } catch {
     // Намеренно молча: см. комментарий выше.
@@ -206,7 +208,6 @@ export async function executeReadTool(
       case "run_query": {
         if (!ctx) return { ok: false, error: "context required" };
         const sql = typeof input.sql === "string" ? input.sql : "";
-        const purpose = typeof input.purpose === "string" ? input.purpose.slice(0, 300) : "";
 
         const available = datasetsFor(ctx.access, ctx.adminBypass);
         const allowed = new Map(available.map((d) => [d.name, d.module as string]));
@@ -215,7 +216,7 @@ export async function executeReadTool(
         const verdict = checkQuery(sql, allowed, known);
         if (!verdict.ok) {
           const e = verdict.error;
-          await logQuery(orgId, ctx.userId, purpose, sql, null, 0, e.kind);
+          await logQuery(orgId, ctx.userId, sql, null, 0, e.kind);
           if (e.kind === "module_forbidden") {
             return { ok: true, json: { error: "module_forbidden", module: e.module } };
           }
@@ -234,7 +235,7 @@ export async function executeReadTool(
           // Второй слой проверки живёт в базе и говорит на своём языке: имя
           // закрытого модуля приходит внутри текста ошибки.
           const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
-          await logQuery(orgId, ctx.userId, purpose, sql, null, ms, error.message);
+          await logQuery(orgId, ctx.userId, sql, null, ms, error.message);
           if (forbidden) {
             return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
           }
@@ -245,7 +246,7 @@ export async function executeReadTool(
         if (JSON.stringify(rows).length > MAX_RESULT_BYTES) {
           // Резать строки молча нельзя: модель посчитает по обрезку и выдаст
           // цифру, которая выглядит полной. Пусть лучше сузит запрос сама.
-          await logQuery(orgId, ctx.userId, purpose, sql, rows.length, ms, "too_much");
+          await logQuery(orgId, ctx.userId, sql, rows.length, ms, "too_much");
           return {
             ok: true,
             json: {
@@ -255,7 +256,7 @@ export async function executeReadTool(
             },
           };
         }
-        await logQuery(orgId, ctx.userId, purpose, sql, rows.length, ms, null);
+        await logQuery(orgId, ctx.userId, sql, rows.length, ms, null);
         // sql возвращаем вместе с данными: на нём держится «показать, как
         // посчитано» — единственный способ для человека проверить цифру.
         return { ok: true, json: { rows, sql, row_count: rows.length } };
@@ -469,54 +470,47 @@ export async function executeReadTool(
         };
       }
       case "complaints_stats": {
+        // Разреза по водителям нет намеренно (02.10): рейтинг людей ИИ — высокий
+        // риск по AI Act, Anhang III п. 4(b). Сравнение по турам — complaints_breakdown.
         const rows = await getComplaints(orgId);
-        const byDriver = new Map<string, { count: number; value: number }>();
-        const byType = new Map<string, number>();
+        const byType = new Map<string, { count: number; value: number }>();
         for (const c of rows) {
-          const key = c.driverName || "—";
-          const d = byDriver.get(key) ?? { count: 0, value: 0 };
+          const d = byType.get(c.type) ?? { count: 0, value: 0 };
           d.count += 1;
           d.value += c.value ?? 0;
-          byDriver.set(key, d);
-          byType.set(c.type, (byType.get(c.type) ?? 0) + 1);
+          byType.set(c.type, d);
         }
         return {
           ok: true,
           json: {
             total: rows.length,
-            byDriver: [...byDriver]
-              .map(([driver, v]) => ({ driver, ...v }))
-              .sort((a, b) => b.count - a.count)
-              .slice(0, MAX_ROWS),
-            byType: [...byType].map(([type, count]) => ({ type, count })),
+            totalValue: rows.reduce((sum, c) => sum + (c.value ?? 0), 0),
+            byType: [...byType].map(([type, v]) => ({ type, ...v })),
           },
         };
       }
       case "complaints_breakdown": {
-        const by =
-          input.by === "tour" || input.by === "driver" || input.by === "type"
-            ? input.by
-            : "tour";
+        // «driver» больше не принимается (02.10, AI Act): просьба о водителях
+        // получает разрез по турам — модель объяснит это по правилу промпта.
+        const by = input.by === "type" ? "type" : "tour";
         const months = Math.min(Math.max(Number(input.months) || 3, 1), 6);
         const since = new Date();
         since.setUTCDate(1);
         since.setUTCMonth(since.getUTCMonth() - (months - 1));
         const sinceIso = since.toISOString().slice(0, 10);
 
-        const [{ data: complaints }, { data: employees }, { data: tours }] =
+        const [{ data: complaints }, { data: tours }] =
           await Promise.all([
             supabase
               .from("complaints")
               .select("driver_id, type, occurred_on, comment")
               .eq("organization_id", orgId)
               .gte("occurred_on", sinceIso),
-            supabase.from("employees").select("id, full_name").eq("organization_id", orgId),
             supabase
               .from("tours")
               .select("tour_number, assigned_employee_id")
               .eq("organization_id", orgId),
           ]);
-        const nameOf = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
         const tourOfDriver = new Map(
           (tours ?? [])
             .filter((t) => t.assigned_employee_id)
@@ -525,7 +519,6 @@ export async function executeReadTool(
         const rows = (complaints ?? []).map((c) => {
           let key = "—";
           if (by === "type") key = c.type;
-          else if (by === "driver") key = (c.driver_id && nameOf.get(c.driver_id)) || "—";
           else {
             const viaDriver = c.driver_id ? tourOfDriver.get(c.driver_id) : undefined;
             const viaComment = /tour\s+(\S+)/i.exec(c.comment ?? "")?.[1];

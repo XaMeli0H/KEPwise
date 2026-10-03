@@ -4,7 +4,7 @@
 // подсказки. Гарды и учёт токенов — по образцу /api/assistant/complaint-photo.
 import { getSessionContext, hasModuleAccess, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgConfigured } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { generateSuggestions, type SuggestionFacts } from "@/lib/assistant/suggestions";
@@ -18,7 +18,7 @@ export async function POST() {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const orgId = session.organization.id;
-  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
+  if (!(await aiOrgConfigured(orgId))) {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
   let usage;

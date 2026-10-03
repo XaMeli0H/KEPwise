@@ -37,7 +37,7 @@ export default async function MaNewDocumentPage({
     p.set("mode", m);
     return `/marktzugang/documents/new?${p.toString()}`;
   };
-  const AI_REASON = { no_access: "maAiReasonNoAccess", not_configured: "maAiReasonNotConfigured", limit: "maAiReasonLimit", support: "maAiSupportClosed" } as const;
+  const AI_REASON = { no_access: "maAiReasonNoAccess", not_configured: "maAiReasonNotConfigured", limit: "maAiReasonLimit", support: "maAiSupportClosed", off: "aiDisabledByOrg" } as const;
 
   return (
     <FocusScreen

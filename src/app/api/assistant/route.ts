@@ -2,10 +2,10 @@
 // Чтение исполняется сразу, propose_* уходят карточками клиенту — записи здесь нет.
 // Образец гардов: src/app/api/ai/damage-marks/route.ts.
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, aiOrgStatus, createOrgAiClient, isProviderLimitError } from "@/lib/ai/client";
 import { getSessionContext, canAdmin, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -70,7 +70,10 @@ export async function POST(req: Request) {
   if (!hasAiAccess(session)) return Response.json({ error: "forbidden" }, { status: 403 });
   const orgId = session.organization.id;
 
-  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
+  // Выключатель фирмы (216) — до любых обходов ролей: админ и поддержка тоже.
+  const aiStatus = await aiOrgStatus(orgId);
+  if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });
+  if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
   let usage;
@@ -114,8 +117,7 @@ export async function POST(req: Request) {
   const tools = toolsForUser(access, adminBypass).filter(
     (tool) => !(session.isPlatformAdmin && /sick_leave/.test(tool.name)),
   );
-  const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
-  const anthropic = new Anthropic({ apiKey: apiKey! });
+  const anthropic = await createOrgAiClient(orgId);
   // Кэшируем стабильную часть (инструменты + промпт, ~30K токенов): метка на
   // первом блоке накрывает и tools (они в префиксе раньше system). Волатильный
   // путь страницы — отдельным блоком ПОСЛЕ метки, чтобы навигация не рушила кэш.
@@ -161,7 +163,7 @@ export async function POST(req: Request) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       moveCacheMarker(messages);
       const res = await anthropic.messages.create({
-        model: MODEL,
+        model: aiModelId(MODEL),
         max_tokens: 1024,
         system,
         tools: tools.map((t) => ({
@@ -234,7 +236,7 @@ export async function POST(req: Request) {
       if (proposals.length > 0) {
         moveCacheMarker(messages);
         const final = await anthropic.messages.create({
-          model: MODEL,
+          model: aiModelId(MODEL),
           max_tokens: 512,
           system,
           tools: tools.map((t) => ({
@@ -284,7 +286,7 @@ export async function POST(req: Request) {
     // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное
     // «ИИ временно недоступен», платформенному админу — авто-обращение.
     const msg = e instanceof Error ? e.message : "";
-    if (/usage limits|credit balance|billing/i.test(msg)) {
+    if (isProviderLimitError(msg)) {
       await notifyProviderLimit(session.organization.id, "чат ассистента");
       return Response.json({ error: "provider_limit" }, { status: 503 });
     }

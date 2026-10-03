@@ -104,7 +104,7 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "read",
     description:
-      "Сводка жалоб: количество и суммы по водителям и типам — для вопросов «кто даёт больше всего жалоб».",
+      "Сводка жалоб: всего, сумма ущерба и разрез по типам. Разреза по водителям нет: людей не сравниваем (AI Act).",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -112,14 +112,15 @@ export const TOOLS: AssistantTool[] = [
     module: "claims",
     mode: "read",
     description:
-      "Жалобы сгруппированно по туру, водителю или типу: количество, доля в %, динамика по месяцам. " +
-      "Call this when the user asks which tour/driver generates complaints, shares in percent, or complaint trends over months.",
+      "Жалобы сгруппированно по туру или типу: количество, доля в %, динамика по месяцам. " +
+      "Call this when the user asks which tour generates complaints, shares in percent, or complaint trends over months. " +
+      "No per-driver grouping: employees are never ranked (EU AI Act, Annex III).",
     input_schema: {
       type: "object",
       properties: {
         by: {
           type: "string",
-          enum: ["tour", "driver", "type"],
+          enum: ["tour", "type"],
           description: "Группировка",
         },
         months: {
@@ -564,7 +565,7 @@ export const RUN_QUERY_TOOL: AssistantTool = {
       },
       purpose: {
         type: "string",
-        description: "Зачем этот запрос, одной строкой — попадёт в журнал.",
+        description: "Зачем этот запрос, одной строкой. Без имён, госномеров и других значений: «отпуск по водителям», а не «отпуск Müller».",
       },
     },
     required: ["sql"],

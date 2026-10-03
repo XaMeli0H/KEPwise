@@ -11,14 +11,22 @@ gemäß AVV).
 | Supabase (Datenbank, Auth, Storage) | Hosting der Anwendungsdatenbank, Authentifizierung, Datei-Speicher | EU — **Frankfurt (eu-central-1)** | DPA des Anbieters einholen/unterzeichnen |
 | Vercel (Hosting der Webanwendung) | Ausführung/Auslieferung der Web-App | EU — Region **fra1 (Frankfurt)** | DPA des Anbieters einholen/unterzeichnen |
 | DeepL SE (maschinelle Übersetzung) | Übersetzung von Freitext-Notizen der Schadensdokumentation in die 6 App-Sprachen | EU (DeepL SE, Köln) | DPA des Anbieters einholen/unterzeichnen |
-| Anthropic (KI-Analyse, Claude API) | KI-gestützte Analyse von Schadensfotos (Vorschlag von Schadensmarkierungen; Bestätigung stets durch den Nutzer). API-Daten werden nicht zum Training verwendet; Aufbewahrung beim Anbieter max. 30 Tage | USA (Drittland — geeignete Garantien erforderlich) | DPA inkl. EU-Standardvertragsklauseln des Anbieters einholen/unterzeichnen |
+| Amazon Web Services EMEA SARL (Amazon Bedrock; Sprachmodell Claude von Anthropic) | KI-Funktionen: Assistent (Antworten auf Fragen zu den Daten des Kunden), Vorschläge für Schadensmarkierungen auf Fotos, Zuordnung von Import-Spalten, Erkennen von Marktzugang-Dokumenten, Auswertung von Reklamationsfotos. Bestätigung stets durch den Nutzer; keine automatisierten Entscheidungen. Keine Verwendung zum Training | EU — EU-Inferenzprofil, Anfragen über **eu-central-1 (Frankfurt)**, Verarbeitung nur in EU-Regionen | AWS-DPA (in den AWS Service Terms enthalten) |
 
 \<Falls weitere Dienste hinzukommen (z. B. E-Mail-Versand wie Resend, Sprach-Dienste),
 hier ergänzen — inkl. Zweck, Ort, AVG/DPA und ggf. Garantien für Drittlandübermittlung.\>
 
-**Hinweis Drittland:** Datenbank, Storage und Hosting erfolgen ausschließlich in der EU
-(Frankfurt). Für die KI-Fotoanalyse (Anthropic, USA) liegt eine Drittlandübermittlung vor —
-geeignete Garantien (EU-Standardvertragsklauseln / EU-US Data Privacy Framework) sind vor
-Produktivsetzung zu prüfen und zu dokumentieren. Es werden nur die für die Analyse
-erforderlichen Daten übermittelt (Schadensfoto ohne Namens-/Personenbezug im Prompt);
-besondere Kategorien (z. B. Gesundheitsdaten) werden **nie** an KI-Dienste übermittelt.
+**Hinweis Drittland:** Datenbank, Storage, Hosting und KI-Verarbeitung erfolgen ausschließlich
+in der EU. Die KI-Funktionen laufen über Amazon Bedrock mit EU-Inferenzprofil; Anthropic als
+Modellhersteller hat keinen Zugriff auf die Inferenz-Infrastruktur. AWS ist eine Tochter eines
+US-Unternehmens — die Teilnahme von Amazon am EU-US Data Privacy Framework ist vor
+Veröffentlichung zu prüfen und zu dokumentieren.
+
+An KI-Funktionen werden nur die für die jeweilige Anfrage erforderlichen Daten übermittelt, und
+nur im Rahmen der Rechte des anfragenden Nutzers. **Nie** übermittelt werden: Steuer-ID,
+Sozialversicherungsnummer, Bankverbindung, Krankenkasse, Schwerbehinderung, Diagnosen und
+Krankenscheine, Unterschriften, Dokumentdateien und -nummern, Daten Dritter aus
+Unfallberichten, GPS-Positionen, Chat-Nachrichten. Von Gesundheitsdaten nur: die Tatsache
+einer **laufenden oder künftigen** Arbeitsunfähigkeit mit Datum, ohne Grund — für die
+Einsatzplanung (Art. 9 Abs. 2 lit. b DSGVO, § 26 Abs. 3 BDSG); vergangene Krankmeldungen
+erreichen die KI nicht.

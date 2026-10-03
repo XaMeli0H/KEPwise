@@ -5,7 +5,8 @@
 // Opus запрещён ТЗ (§ 13) — поэтому модели зафиксированы здесь, а не берутся из
 // настройки кабинета, где Opus есть в списке.
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, createOrgAiClient } from "@/lib/ai/client";
 import { PDFDocument } from "pdf-lib";
 import type { MaDocType } from "@/types/database";
 import {
@@ -56,7 +57,8 @@ function addTokens(a: RecognitionTokens, u: Anthropic.Usage | undefined): Recogn
  * только для куска, где первая не уверена; токены — сумма всех вызовов.
  */
 export async function recognizePackage(args: {
-  apiKey: string;
+  /** Фирма, чьи документы распознаём: фабрика проверит её выключатель ИИ (216). */
+  organizationId: string;
   bytes: Uint8Array;
   contentType: string;
   pageCount: number;
@@ -72,7 +74,7 @@ export async function recognizePackage(args: {
   /** Токены каждого вызова — сразу, чтобы сбой на третьем куске тоже попал в учёт. */
   onUsage?: (model: string, u: RecognitionTokens) => void;
 }): Promise<RecognitionResult> {
-  const client = new Anthropic({ apiKey: args.apiKey, timeout: CALL_TIMEOUT_MS, maxRetries: 1 });
+  const client = await createOrgAiClient(args.organizationId, { timeout: CALL_TIMEOUT_MS, maxRetries: 1 });
   const active = args.types.filter((t) => t.active_to === null);
   const codes = active.map((t) => t.code);
   const typeCodes = new Set(codes);
@@ -89,7 +91,7 @@ export async function recognizePackage(args: {
       ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64 } }
       : { type: "image", source: { type: "base64", media_type: "image/jpeg", data: base64 } };
     const res = await client.messages.create({
-      model,
+      model: aiModelId(model),
       max_tokens: 8000,
       // Промпт со справочником одинаковый для всех фирм — кэшируется (спек Р15).
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],

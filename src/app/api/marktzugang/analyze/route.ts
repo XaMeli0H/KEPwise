@@ -10,7 +10,7 @@ import { companyIdOf } from "@/lib/auth/active-org";
 import { canEditModule, canWrite, getSessionContext, hasAiAccess, hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getOrgSecret } from "@/lib/platform/secrets";
+import { aiOrgStatus } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { usageStatus } from "@/lib/ai/usage";
 import { logAiUsage } from "@/lib/ai/usage-log";
@@ -67,8 +67,10 @@ export async function POST(req: Request) {
   const { data: editIds } = await supabase.rpc("ma_edit_company_ids");
   if (!((editIds as string[] | null) ?? []).includes(companyId)) return fail("Forbidden", 403);
 
-  const apiKey = await getOrgSecret(orgId, "ANTHROPIC_API_KEY");
-  if (!apiKey) return fail("maAiNotConfigured", 503);
+  // Выключатель фирмы (216) — раньше квоты: выключенный ИИ не «закончился».
+  const aiStatus = await aiOrgStatus(orgId);
+  if (aiStatus === "off") return fail("aiDisabledByOrg", 403);
+  if (aiStatus !== "ready") return fail("maAiNotConfigured", 503);
   let usage;
   try {
     usage = await getUsageStatus(orgId);
@@ -257,7 +259,7 @@ export async function POST(req: Request) {
         spent.cacheReadTokens += u.cacheReadTokens;
         spent.cacheCreationTokens += u.cacheCreationTokens;
       },
-      apiKey,
+      organizationId: orgId,
       bytes,
       contentType,
       pageCount,

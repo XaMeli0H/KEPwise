@@ -1,11 +1,11 @@
 // Еженедельный AI-отчёт владельца платформы: admin client собирает компактные
 // агрегаты по КАЖДОЙ организации → один вызов модели → markdown на русском →
-// upsert в platform_reports. Ключ — платформенный (getSecret), НЕ ключи
+// upsert в platform_reports. Ключ — платформенный (aiPlatformKey), НЕ ключи
 // организаций; в квоты организаций не считается (расход владельца).
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiConfigured, aiModelId, aiOrgEnabled, aiPlatformKey, createPlatformAiClient } from "@/lib/ai/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
-import { getSecret } from "@/lib/platform/secrets";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 import { logAiUsage } from "@/lib/ai/usage-log";
 import { computeRows, monthEndPoints, EMPTY_MONTH_END, type OdometerPointRow } from "@/lib/fuel/query";
@@ -70,6 +70,33 @@ export function lastCompletedWeek(now: Date): { start: string; end: string } {
   return { start, end: d.toISOString().slice(0, 10) };
 }
 
+/**
+ * Названия фирм и локаций в модель не уходят (02.10, «чтобы клиенты не
+ * переживали»): вместо них «Фирма 1», «Локация 1.2», а в готовый текст
+ * настоящие названия возвращаются здесь же. Чистая — тестируется.
+ */
+export function pseudonymizeSummaries(orgs: OrgWeekSummary[]): {
+  masked: OrgWeekSummary[];
+  restore: (text: string) => string;
+} {
+  const pairs: [string, string][] = [];
+  const masked = orgs.map((o, i) => {
+    const alias = `Фирма ${i + 1}`;
+    pairs.push([alias, o.name]);
+    const locations = o.locations.map((l, j) => {
+      const locAlias = `Локация ${i + 1}.${j + 1}`;
+      pairs.push([locAlias, l.name]);
+      return { ...l, name: locAlias };
+    });
+    return { ...o, name: alias, locations };
+  });
+  // Длинные псевдонимы первыми: «Фирма 12» не должна стать «<Фирма 1>2».
+  const ordered = [...pairs].sort((a, b) => b[0].length - a[0].length);
+  const restore = (text: string) =>
+    ordered.reduce((acc, [alias, real]) => acc.split(alias).join(real), text);
+  return { masked, restore };
+}
+
 /** Чистый рендер входа для модели: компактно, только сигнал. */
 export function buildReportInput(orgs: OrgWeekSummary[]): string {
   return orgs
@@ -118,7 +145,9 @@ const SYSTEM = `Ты — аналитик курьерского автопар�
 Строка «Локации» — это площадки ОДНОЙ фирмы, а не разные фирмы: их не сравнивают как конкурентов,
 но перекос между ними (весь парк на одной, ремонты на другой) стоит назвать.
 Строка «Подписка» — счёт против факта: если машин по факту больше, чем в тарифе, это первое, что
-надо вынести в рекомендации; если замеров ещё нет, про подписку не пиши вовсе.`;
+надо вынести в рекомендации; если замеров ещё нет, про подписку не пиши вовсе.
+Фирмы и локации названы «Фирма N» и «Локация N.M» — пиши эти названия ДОСЛОВНО, без склонений и
+кавычек: настоящие имена подставятся после.`;
 
 interface Company {
   id: string;
@@ -340,8 +369,8 @@ export async function generateWeeklyReport(period?: {
   start: string;
   end: string;
 }): Promise<{ id: string }> {
-  const apiKey = await getSecret("ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("platform ANTHROPIC_API_KEY is not configured");
+  const apiKey = await aiPlatformKey();
+  if (!aiConfigured(apiKey)) throw new Error("platform ANTHROPIC_API_KEY is not configured");
   const admin = createAdminClient();
 
   const hasReport = async (periodStart: string) => {
@@ -395,28 +424,35 @@ export async function generateWeeklyReport(period?: {
       return { id: head.id, name: head.name, orgIds: [head.id, ...locations.map((l) => l.id)], locations };
     });
 
+  // Фирма выключила ИИ (216) — её данные модели не уходят и в отчёт владельца.
+  const enabled = await Promise.all(companies.map((c) => aiOrgEnabled(c.id)));
+  const aiCompanies = companies.filter((_, i) => enabled[i]);
+
   // Месяц, за который считаем замер парка: месяц конца недели.
   const month = end.slice(0, 7);
   const summaries: OrgWeekSummary[] = [];
-  for (const company of companies) {
+  for (const company of aiCompanies) {
     summaries.push(await collectOrgWeek(admin, company, start, end, month));
   }
 
+  const { masked, restore } = pseudonymizeSummaries(summaries);
   const model = await getFeatureModel("report");
-  const client = new Anthropic({ apiKey });
+  const client = await createPlatformAiClient();
   const msg = await client.messages.create({
-    model,
+    model: aiModelId(model),
     max_tokens: 4000,
     system: SYSTEM,
     messages: [
-      { role: "user", content: `Неделя ${start} — ${end}.\n\n${buildReportInput(summaries)}` },
+      { role: "user", content: `Неделя ${start} — ${end}.\n\n${buildReportInput(masked)}` },
     ],
   });
-  const content = msg.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
+  const content = restore(
+    msg.content
+      .filter((b): b is Anthropic.TextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("\n")
+      .trim(),
+  );
   logAiUsage({
     feature: "report",
     model,

@@ -6,7 +6,7 @@ import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session"
 import { allowedImportSections } from "@/lib/import/template-access";
 import type { ImportSection } from "@/lib/import/schema";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { importConfigured } from "@/lib/import/ai";
+import { aiOrgStatus } from "@/lib/ai/client";
 import { ImportWizard } from "@/components/import/import-wizard";
 
 export default async function ImportPage() {
@@ -20,7 +20,7 @@ export default async function ImportPage() {
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
-  const configured = await importConfigured(session.organization.id);
+  const aiStatus = await aiOrgStatus(session.organization.id);
   // Листы — по праву записи (то же правило, что и в самом импорте и в
   // маршруте шаблона): роль «топливо» не получает шаблон сотрудников.
   const allowed: ImportSection[] = allowedImportSections(session);
@@ -38,9 +38,9 @@ export default async function ImportPage() {
       </div>
       {/* Без ключа ИИ разбор чужих файлов не работает, но шаблонный — работает:
           мастер показываем всегда, предупреждение ставим над ним. */}
-      {!configured && (
+      {aiStatus !== "ready" && (
         <p className="mb-4 rounded-2xl bg-card p-4 text-sm text-warning">
-          {t(locale, "importNotConfigured")}
+          {t(locale, aiStatus === "off" ? "aiDisabledByOrg" : "importNotConfigured")}
         </p>
       )}
       <ImportWizard allowed={allowed} />

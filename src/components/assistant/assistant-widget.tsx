@@ -148,7 +148,9 @@ export function AssistantWidget({
         const key =
           data.error === "ai_limit_reached"
             ? "assistLimit"
-            : data.error === "provider_limit"
+            : data.error === "ai_disabled"
+              ? "aiDisabledByOrg"
+              : data.error === "provider_limit"
               ? "aiProviderLimit"
               : "assistError";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);
@@ -222,7 +224,9 @@ export function AssistantWidget({
         const key =
           data.error === "ai_limit_reached"
             ? "assistLimit"
-            : data.error === "provider_limit"
+            : data.error === "ai_disabled"
+              ? "aiDisabledByOrg"
+              : data.error === "provider_limit"
               ? "aiProviderLimit"
               : "assistPhotoFail";
         setEntries((cur) => [...cur, { kind: "msg", role: "assistant", text: t(key) }]);

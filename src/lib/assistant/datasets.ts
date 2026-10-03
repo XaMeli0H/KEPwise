@@ -118,7 +118,9 @@ export const DATASETS: Dataset[] = [
     name: "ai.inspections",
     module: "inspection",
     purpose: "Обходы машин: когда, кем и насколько машина чистая. По ней отвечают на «самая грязная машина» и «список грязных».",
-    columns: "plate_number text, inspected_on date, odometer int, condition int (1–10 — ЧИСТОТА машины, 10 чисто, 1 грязно), inspected_by text",
+    columns:
+      "plate_number text, inspected_on date, odometer int, condition int (1–10 — ЧИСТОТА машины, 10 чисто, 1 грязно), inspected_by text, " +
+      "fire_extinguisher_due date (срок проверки огнетушителя по этому обходу; актуален последний обход машины)",
   },
   {
     name: "ai.damages",
@@ -177,14 +179,26 @@ export const DATASETS: Dataset[] = [
       "employment_type text (full_time|part_time|mini_job|temporary|lent_out|borrowed|managing_director|unknown), " +
       "employed_since date, employed_until date, birth_date date, licence_categories text[] (классы прав: B, C, CE…), " +
       "licence_country text (ISO-2 страны выдачи прав: PL, DE, RO…), phone text, is_active bool, is_archived bool, assigned_vehicle text, " +
-      "internship_started_on date, is_intern bool",
+      "internship_started_on date, is_intern bool, nationality text (ISO-2 гражданства: DE, PL, RO…; null — не указано)",
+  },
+  {
+    name: "ai.employee_documents",
+    module: "hr",
+    purpose:
+      "Документы сотрудников и сроки: договор, удостоверение личности, права, страховка. Номеров и файлов здесь нет. " +
+      "Вопросы «у кого истекают права / Ausweis» — сюда.",
+    columns:
+      "employee text, job_role text, doc_type text (contract|ausweis|drivers_license|insurance|other), " +
+      "issued_on date, expires_on date (null — бессрочно или не указано). Тип other без названия: что именно " +
+      "это за документ (Aufenthaltstitel, Gesundheitszeugnis…), здесь не видно — не угадывай, отправь в карточку",
   },
   // ── Отпуска ───────────────────────────────────────────────────────────
   {
     name: "ai.absences",
     module: "scheduling",
     purpose:
-      "Отсутствия с числом дней; сотрудники БЕЗ отсутствий тоже в выборке (kind = null) — так решается «кто не был в отпуске».",
+      "Отсутствия с числом дней; сотрудники БЕЗ отсутствий тоже в выборке (kind = null) — так решается «кто не был в отпуске». " +
+      "Больничные (sick) — ТОЛЬКО идущие и будущие: прошлых здесь нет намеренно (ст. 9 DSGVO), историю болезней не считай.",
     columns:
       "employee text, job_role text, kind text (vacation|unpaid|other|sick, null — отсутствий не было), " +
       "starts_on date, ends_on date, days int, status text (planned|approved), year int",
@@ -208,6 +222,50 @@ export const DATASETS: Dataset[] = [
     module: "scheduling",
     purpose: "Туры: номер, зона, закреплённый водитель и его машина.",
     columns: "tour_number text, zone text, is_active bool, driver text, vehicle text",
+  },
+  {
+    name: "ai.tour_plan",
+    module: "scheduling",
+    purpose:
+      "Tourenplanung по дням, только ±7 дней от сегодня: строка ЗАМЕНЯЕТ закреплённого водителя тура (ai.tours) " +
+      "на этот день; нет строки — едет закреплённый. «Кто завтра на туре N» = строка здесь, иначе driver из ai.tours.",
+    columns: "plan_date date, tour_number text (у стажёра null), employee text, kind text (replacement|flex|intern), with_employee text",
+  },
+  // ── Инструктажи ───────────────────────────────────────────────────────
+  {
+    name: "ai.briefings",
+    module: "compliance",
+    purpose:
+      "Инструктажи (Unterweisungen): строка = участник. Кто подписал, кто ещё нет, когда следующий срок.",
+    columns:
+      "category text (gesamtunterweisung|datenschutz|gleichbehandlung|ausweispflicht|fahrer_jahresunterweisung|" +
+      "arbeitsschutz|fahrer_uvv|ladungssicherung|brandschutz|gefahrstoffe), title text, briefing_date date, " +
+      "briefing_status text (draft|closed), employee text, job_role text, " +
+      "participant_status text (pending|signed|paper|absent), signed_on date, cycle_months int (6|12), " +
+      "counted bool (засчитан: подписан на закрытом инструктаже), " +
+      "next_due date (дата инструктажа + цикл; null — не засчитан или тема «при приёме» без повтора)",
+  },
+  // ── ДТП и штрафы ──────────────────────────────────────────────────────
+  {
+    name: "ai.fines",
+    module: "incidents",
+    purpose: "Штрафы (Bußgeld): вид, сумма, машина, водитель, сроки ответа и оплаты, удержано ли с водителя.",
+    columns:
+      "kind text (speed|parking|phone|distance|red_light|other), amount numeric, occurred_at timestamptz, " +
+      "plate_number text, driver text, driver_confirmed bool (false — водитель подставлен по плану/закреплению, " +
+      "называй его «по плану был …», а не виновником), received_on date, hearing_due_on date, payment_due_on date, " +
+      "forwarded_on date, paid_on date (null — не оплачен), appealed_on date, charged_to_driver bool, charged_amount numeric",
+  },
+  {
+    name: "ai.accidents",
+    module: "incidents",
+    purpose:
+      "ДТП: когда, машина, водитель, чья вина, суммы и урегулирование. Данных второй стороны и места здесь нет — " +
+      "за ними в карточку ДТП.",
+    columns:
+      "occurred_at timestamptz, plate_number text, driver text, fault text (ours|third_party|unknown), " +
+      "police_called bool, deductible numeric, insurer_amount numeric, company_amount numeric, " +
+      "insurer_reported_on date, settled_on date (null — не урегулировано)",
   },
   // ── Страховки ─────────────────────────────────────────────────────────
   {
@@ -265,6 +323,7 @@ const SECTION_LABEL: Record<string, string> = {
   scheduling: "Отпуска",
   insurance: "Страховки",
   compliance: "Compliance",
+  incidents: "ДТП и штрафы",
   marktzugang: "Marktzugang",
 };
 

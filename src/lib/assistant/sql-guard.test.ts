@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkQuery } from "./sql-guard";
+import { checkQuery, redactSqlLiterals } from "./sql-guard";
 
 // Все существующие витрины схемы `ai` (в задаче их девятнадцать — здесь хватает
 // пяти: проверяется логика шлюза, а не полнота каталога).
@@ -366,5 +366,17 @@ describe("checkQuery: обходные пути", () => {
       kind: "module_forbidden",
       module: "insurance",
     });
+  });
+});
+
+describe("redactSqlLiterals — журнал не помнит, про кого спрашивали (02.10)", () => {
+  it("строки заменяются, витрины и числа остаются", () => {
+    expect(
+      redactSqlLiterals("select * from ai.employees where full_name ilike '%Müller%' and licence_country = 'PL' limit 5"),
+    ).toBe("select * from ai.employees where full_name ilike '…' and licence_country = '…' limit 5");
+  });
+
+  it("экранированная кавычка не рвёт литерал", () => {
+    expect(redactSqlLiterals("select 1 where x = 'O''Brien' and y = 2")).toBe("select 1 where x = '…' and y = 2");
   });
 });

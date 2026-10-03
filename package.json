@@ -32,6 +32,7 @@
     "qa:demo": "tsx scripts/qa-demo.ts"
   },
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "0.32.0",
     "@anthropic-ai/sdk": "^0.105.0",
     "@react-pdf/renderer": "^4.9.0",
     "@supabase/ssr": "^0.10.3",

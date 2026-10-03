@@ -5,7 +5,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getComplaintDrivers, getRecentParcelNumbers } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgConfigured } from "@/lib/ai/client";
 import { PhotoBatch } from "@/components/complaints/photo-batch";
 import type { ComplaintType } from "@/types/database";
 
@@ -22,7 +22,7 @@ export default async function ComplaintsFromPhotosPage() {
 
   // Ключ, водители и номера посылок независимы — одной волной.
   const [aiKey, drivers, parcels] = await Promise.all([
-    orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"),
+    aiOrgConfigured(orgId),
     getComplaintDrivers(orgId),
     getRecentParcelNumbers(orgId, todayIn(session.organization.timezone)),
   ]);
@@ -46,6 +46,7 @@ export default async function ComplaintsFromPhotosPage() {
     "aiProviderLimit",
     "aiNoAccess",
     "aiUnavailable",
+    "aiDisabledByOrg",
     "error",
   ] as const;
   const labels: Record<string, string> = {};

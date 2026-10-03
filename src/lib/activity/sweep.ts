@@ -33,13 +33,17 @@ export interface ActivitySweepResult {
   perf: number;
   health: number;
   pings: number;
+  /** Журнал запросов ассистента (216): 90 дней — минимизация, ст. 5(1)(e) DSGVO. */
+  aiQueries: number;
+  /** Строки учёта ИИ старше 90 дней, отвязанные от человека. */
+  aiUsageUnlinked: number;
   errors: string[];
 }
 
 export async function sweepActivity(now = new Date()): Promise<ActivitySweepResult> {
   const supabase = createAdminClient();
   const cut = retentionCutoffs(now);
-  const result: ActivitySweepResult = { events: 0, presence: 0, perf: 0, health: 0, pings: 0, errors: [] };
+  const result: ActivitySweepResult = { events: 0, presence: 0, perf: 0, health: 0, pings: 0, aiQueries: 0, aiUsageUnlinked: 0, errors: [] };
 
   for (let i = 0; i < MAX_BATCHES; i++) {
     const { data: batch, error: selErr } = await supabase
@@ -84,6 +88,36 @@ export async function sweepActivity(now = new Date()): Promise<ActivitySweepResu
     else if (table === "health_samples") result.health = total;
     else result.pings = total;
   }
+
+  // Журнал запросов ассистента — тот же срок, что события (90 дней): «кто что
+  // спрашивал» пригодно для контроля сотрудников (BetrVG §87), бессрочно не храним.
+  for (let i = 0; i < MAX_BATCHES; i++) {
+    const { data: batch, error: selErr } = await supabase
+      .from("ai_query_log")
+      .select("id")
+      .lt("created_at", cut.events)
+      .order("created_at", { ascending: true })
+      .limit(SWEEP_BATCH);
+    if (selErr) { result.errors.push(selErr.message); break; }
+    const ids = (batch ?? []).map((r) => r.id as string);
+    if (!ids.length) break;
+    const { data: gone, error: delErr } = await supabase.from("ai_query_log").delete().in("id", ids).select("id");
+    if (delErr) { result.errors.push(delErr.message); break; }
+    result.aiQueries += gone?.length ?? 0;
+    if (ids.length < SWEEP_BATCH) break;
+  }
+
+  // Учёт расхода ИИ (065) — тоже «кто и когда пользовался ИИ». Суммы фирмы нужны
+  // кабинету дольше, поэтому строки не удаляем, а через 90 дней отвязываем от
+  // человека (216, прогулка 02.10).
+  const { data: unlinked, error: usageErr } = await supabase
+    .from("ai_usage_events")
+    .update({ user_id: null })
+    .lt("created_at", cut.events)
+    .not("user_id", "is", null)
+    .select("id");
+  if (usageErr) result.errors.push(usageErr.message);
+  else result.aiUsageUnlinked = unlinked?.length ?? 0;
 
   return result;
 }

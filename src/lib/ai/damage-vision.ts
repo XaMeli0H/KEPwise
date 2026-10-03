@@ -3,9 +3,9 @@
 // Образец интеграции: src/lib/import/ai.ts. Fail-soft: вызывающий код обязан
 // переживать отсутствие ключа (damageAiConfigured) и любые ошибки.
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, aiOrgConfigured, createOrgAiClient } from "@/lib/ai/client";
 import { sketchForView } from "@/components/fleet/van-sketch/paths";
-import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
 import type { VehicleView } from "@/types/vehicle-inspection";
 import {
   normalizeAiMarks,
@@ -17,7 +17,7 @@ import { getFeatureModel } from "@/lib/ai/feature-models";
 
 /** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
 export async function damageAiConfigured(organizationId: string): Promise<boolean> {
-  return orgSecretConfigured(organizationId, "ANTHROPIC_API_KEY");
+  return aiOrgConfigured(organizationId);
 }
 
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
@@ -129,9 +129,8 @@ export async function analyzeDamagePhoto(
   jpegs: Buffer[],
   viewHint?: VehicleView,
 ): Promise<AiAnalysisResult & { tokens: AiTokenUsage; model: string }> {
-  const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
-  const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
+  // Выключатель фирмы и провайдер проверяет фабрика (216).
+  const client = await createOrgAiClient(organizationId);
 
   const content: Anthropic.ContentBlockParam[] = [
     ...jpegs.map(
@@ -159,7 +158,7 @@ export async function analyzeDamagePhoto(
 
   const model = await getFeatureModel("damage");
   const msg = await client.messages.create({
-    model,
+    model: aiModelId(model),
     max_tokens: 2000,
     system: systemPrompt(),
     tools: [TOOL],

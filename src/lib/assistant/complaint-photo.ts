@@ -1,8 +1,8 @@
 // Разбор фото/скана бумаги рекламации: Haiku (дёшево — бумаг много) извлекает
 // поля строго tool-вызовом. Ничего не пишет: результат идёт в buildProposal →
 // карточка-подтверждение в чате. Образец интеграции: src/lib/ai/damage-vision.ts.
-import Anthropic from "@anthropic-ai/sdk";
-import { getOrgSecret } from "@/lib/platform/secrets";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, createOrgAiClient } from "@/lib/ai/client";
 import { getFeatureModel } from "@/lib/ai/feature-models";
 
 
@@ -106,9 +106,7 @@ export async function extractComplaintFromFile(
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   model: string;
 }> {
-  const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("not_configured");
-  const anthropic = new Anthropic({ apiKey });
+  const anthropic = await createOrgAiClient(organizationId);
   const model = await getFeatureModel("complaint");
 
   const fileBlock: Anthropic.ContentBlockParam =
@@ -131,7 +129,7 @@ export async function extractComplaintFromFile(
         };
 
   const res = await anthropic.messages.create({
-    model,
+    model: aiModelId(model),
     max_tokens: 1024,
     tools: [TOOL],
     tool_choice: { type: "tool", name: TOOL.name },

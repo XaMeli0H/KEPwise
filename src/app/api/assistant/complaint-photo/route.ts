@@ -3,7 +3,7 @@
 // пользователь кнопкой. Гарды по образцу /api/ai/damage-marks.
 import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgStatus, isProviderLimitError } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -23,7 +23,9 @@ export async function POST(req: Request) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const orgId = session.organization.id;
-  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) {
+  const aiStatus = await aiOrgStatus(orgId);
+  if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });
+  if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
   let usage;
@@ -133,7 +135,7 @@ export async function POST(req: Request) {
     // Ключ Anthropic упёрся в лимит расходов/баланс: клиенту — нейтральное
     // «ИИ временно недоступен», платформенному админу — авто-обращение.
     const msg = e instanceof Error ? e.message : "";
-    if (/usage limits|credit balance|billing/i.test(msg)) {
+    if (isProviderLimitError(msg)) {
       await notifyProviderLimit(orgId, "жалоба по фото");
       return Response.json({ error: "provider_limit" }, { status: 503 });
     }

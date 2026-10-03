@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReportInput, lastCompletedWeek } from "./weekly-report";
+import { buildReportInput, lastCompletedWeek, pseudonymizeSummaries } from "./weekly-report";
 
 describe("lastCompletedWeek", () => {
   it("возвращает прошлые пн–вс для среды", () => {
@@ -97,5 +97,35 @@ describe("buildReportInput", () => {
     expect(text).toContain("Firma B");
     expect(text).not.toContain("Расход растёт");
     expect(text).not.toContain("топ:");
+  });
+});
+
+describe("pseudonymizeSummaries — названия фирм в модель не уходят (02.10)", () => {
+  const base = {
+    fleet: { total: 1, inRepair: 0 },
+    complaintsWeek: 0,
+    complaintTop: [],
+    fuelRisers: [],
+    leavesNow: 0,
+    newRepairs: 0,
+    billing: null,
+  };
+  const orgs = Array.from({ length: 12 }, (_, i) => ({
+    ...base,
+    name: `Sigma ${i + 1} GmbH`,
+    locations: i === 0 ? [{ name: "Depot Köln", vehicles: 1 }] : [],
+  }));
+
+  it("во входе модели нет настоящих названий", () => {
+    const { masked } = pseudonymizeSummaries(orgs);
+    const input = buildReportInput(masked);
+    expect(input).not.toMatch(/Sigma|Köln/);
+    expect(input).toContain("Фирма 12");
+    expect(input).toContain("Локация 1.1");
+  });
+
+  it("restore возвращает настоящие названия, «Фирма 12» не путается с «Фирма 1»", () => {
+    const { restore } = pseudonymizeSummaries(orgs);
+    expect(restore("## Фирма 12\n## Фирма 1, Локация 1.1")).toBe("## Sigma 12 GmbH\n## Sigma 1 GmbH, Depot Köln");
   });
 });

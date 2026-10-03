@@ -54,6 +54,27 @@ export async function setSupportAccess(enabled: boolean) {
   revalidatePath("/settings");
 }
 
+// Выключатель всех ИИ-функций фирмы (216, BetrVG §87). Как согласие на доступ
+// провайдера: только админ фирмы своим аккаунтом, на компанию (депо следует за
+// ней), биллингом не гейтится — выключить ИИ можно и в read-only. Провайдер в
+// сессии поддержки не меняет: решение фирмы и её Betriebsrat. Триггер 216 держит то же.
+export async function setAiEnabled(enabled: boolean) {
+  const session = await getSessionContext();
+  if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
+  if (!session.membership) throw new ActionError("Forbidden");
+  assertNotDemo(session);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("organizations")
+    .update({ ai_enabled: enabled })
+    .eq("id", session.company?.id ?? session.organization.id)
+    .select("id");
+  if (error) throw new ActionError(explainDbError(error));
+  if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Кнопка ассистента живёт в оболочке — её состояние меняется на всех страницах.
+  revalidatePath("/", "layout");
+}
+
 // Решение по запросу поддержки на наблюдение (миграция 062). Только реальный
 // владелец/админ клиента: платформенный оператор без членства (наблюдатель или
 // активная support-сессия) одобрить собственный запрос не может — этот гейт

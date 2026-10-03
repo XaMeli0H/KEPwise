@@ -15,6 +15,8 @@ import { TimezoneForm } from "@/components/settings/timezone-form";
 import { VacationWeekForm } from "@/components/settings/vacation-week-form";
 import { OrgNameForm } from "@/components/settings/org-name-form";
 import { SupportSection } from "@/components/settings/support-section";
+import { AiSwitch } from "@/components/settings/ai-switch";
+import { aiOrgEnabled } from "@/lib/ai/client";
 import { PushSettingsSection } from "@/components/settings/push-settings-section";
 import { pushPublicKey } from "@/lib/push/vapid-server";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
@@ -356,6 +358,16 @@ export default async function SettingsPage() {
         <p className="rounded-2xl border border-dashed border-border p-4 text-xs text-muted-foreground">
           {t(locale, "depotNoticeSettingsHead")}
         </p>
+      )}
+      {!inDepot && isAdmin(session) && (
+        <section className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="mb-2 text-sm font-medium"><AppIcon name="shield" className="inline size-4 -translate-y-px" /> {t(locale, "aiSwitchTitle")}</p>
+          {/* Галочка — на компании (216); поддержка видит, но не меняет. */}
+          <AiSwitch
+            enabled={await aiOrgEnabled(session.company?.id ?? session.organization.id)}
+            canChange={Boolean(session.membership)}
+          />
+        </section>
       )}
       {!inDepot && (
       <section className="rounded-2xl bg-card p-4 shadow-sm">

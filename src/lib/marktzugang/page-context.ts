@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
 import { companyIdOf } from "@/lib/auth/active-org";
 import { canWrite, getSessionContext, hasAiAccess, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
-import { orgSecretConfigured } from "@/lib/platform/secrets";
+import { aiOrgStatus } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -73,7 +73,7 @@ export function safeMaBack(raw: string | undefined, fallback: string): string {
   return raw && /^\/marktzugang(\/[A-Za-z0-9/_-]*)?(\?[A-Za-z0-9=&_-]*)?$/.test(raw) ? raw : fallback;
 }
 
-export type MaAiAvailability = { ready: true } | { ready: false; reason: "no_access" | "not_configured" | "limit" | "support" };
+export type MaAiAvailability = { ready: true } | { ready: false; reason: "no_access" | "not_configured" | "limit" | "support" | "off" };
 
 /**
  * Можно ли распознавать пакет ИИ: доступ человека к ИИ, ключ, квота компании.
@@ -86,7 +86,10 @@ export async function maAiAvailability(
   if (session.isPlatformAdmin && session.observerMode) return { ready: false, reason: "support" };
   if (!hasAiAccess(session)) return { ready: false, reason: "no_access" };
   const orgId = session.organization!.id;
-  if (!(await orgSecretConfigured(orgId, "ANTHROPIC_API_KEY"))) return { ready: false, reason: "not_configured" };
+  // Выключатель фирмы (216) — своей причиной: «не настроено» отправляло бы в поддержку.
+  const status = await aiOrgStatus(orgId);
+  if (status === "off") return { ready: false, reason: "off" };
+  if (status !== "ready") return { ready: false, reason: "not_configured" };
   try {
     const usage = await getUsageStatus(orgId);
     if (usage.status === "blocked") return { ready: false, reason: "limit" };

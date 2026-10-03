@@ -1,8 +1,8 @@
 // src/lib/import/ai.ts — ask Claude to classify and structure raw file content.
 // Файл может содержать НЕСКОЛЬКО сущностей сразу (вкладки Excel): машины,
 // сотрудники, заправки, отпуска, повреждения — модель заполняет все разделы.
-import Anthropic from "@anthropic-ai/sdk";
-import { getOrgSecret, orgSecretConfigured } from "@/lib/platform/secrets";
+import type Anthropic from "@anthropic-ai/sdk";
+import { aiModelId, aiOrgConfigured, createOrgAiClient } from "@/lib/ai/client";
 import { sketchForView } from "@/components/fleet/van-sketch/paths";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import type { ExtractedPart } from "./extract";
@@ -27,7 +27,7 @@ import { getFeatureModel } from "@/lib/ai/feature-models";
 
 /** Ключ ищется по цепочке: ключ организации → кабинет владельца → env. */
 export async function importConfigured(organizationId: string): Promise<boolean> {
-  return orgSecretConfigured(organizationId, "ANTHROPIC_API_KEY");
+  return aiOrgConfigured(organizationId);
 }
 
 const VIEWS: VehicleView[] = ["front", "rear", "left", "right", "top"];
@@ -370,9 +370,8 @@ export async function analyze(
   organizationId: string,
   hint?: ImportHint | null,
 ): Promise<AnalyzeResult & { tokens: ImportTokenUsage; model: string }> {
-  const apiKey = await getOrgSecret(organizationId, "ANTHROPIC_API_KEY");
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not configured");
-  const client = new Anthropic({ apiKey }); // ключ орги → кабинет → env
+  // Выключатель фирмы и провайдер проверяет фабрика (216).
+  const client = await createOrgAiClient(organizationId);
 
   // Несколько файлов = несколько блоков одного сообщения; каждый подписан
   // именем файла, чтобы модель понимала границы источников.
@@ -403,7 +402,7 @@ export async function analyze(
 
   const model = await getFeatureModel("import");
   const msg = await client.messages.create({
-    model,
+    model: aiModelId(model),
     max_tokens: 16000,
     system: systemPrompt(),
     tools: [TOOL],
