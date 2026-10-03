@@ -35,9 +35,6 @@ const read = (p) => readFileSync(p, "utf8");
 function collectRoutes() {
   return walk(APP_DIR)
     .filter((p) => p.endsWith("page.tsx"))
-    // Параллельные слоты (`fleet/@list/usage/page.tsx`) — часть экрана раздела,
-    // не свой экран: у них нет адреса, гарда и справки ассистента.
-    .filter((p) => !/\/@[^/]+\//.test(p))
     .map((file) => {
       const src = read(file);
       const route =

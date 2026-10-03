@@ -9,6 +9,13 @@
 // телефон по подсказке сервера — просто null, ни одного запроса. Колонка тогда
 // схлопывается (`empty:hidden` в SplitView), и страница занимает всю ширину —
 // механик с одной «Мастерской» на `/fleet/<id>` видит карточку целиком.
+//
+// Слот — всегда этот `default.tsx`, и на `/fleet/usage` тоже (там SplitView
+// колонку просто не ставит): своя страница слота `@list/usage/page.tsx`,
+// отдающая null, при мягком переходе оставалась активным сегментом слота, и
+// после «⋯ → Использование машин» колонка пропадала на всём разделе до жёсткой
+// загрузки (ревью 03.10, C1). Цена — одна стримящаяся волна парка на ведомости
+// с ПК; телефон по подсказке сервера её не платит.
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -34,7 +41,7 @@ export default async function FleetListSlot() {
       {/* Строки едут отдельно от оболочки и страницы: каждый await в layout
           платит каждая страница, а здесь он один на раздел. */}
       <Suspense fallback={<ColumnSkeleton />}>
-        <FleetColumn session={session} />
+        <FleetColumn session={session} organization={session.organization} />
       </Suspense>
     </div>
   );
@@ -52,11 +59,11 @@ function ColumnSkeleton() {
   );
 }
 
-async function FleetColumn({ session }: { session: SessionContext }) {
+async function FleetColumn({ session, organization }: { session: SessionContext; organization: NonNullable<SessionContext["organization"]> }) {
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fleet");
-  const tz = session.organization!.timezone;
   const roster = await loadFleetRoster(session);
+  const tz = organization.timezone;
 
   return (
     <>
