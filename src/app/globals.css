@@ -290,6 +290,19 @@ html[data-inapp-browser] [data-landing-header] {
   scrollbar-color: color-mix(in srgb, var(--foreground) 28%, transparent) transparent;
 }
 
+/* Раздел «список + карточка» с xl: обёртка template.tsx (.page-in) лежит между
+   колонкой оболочки (.tab-split, app-shell.tsx) и SplitView. Блок не передаёт
+   высоту flex-детям — SplitView рос до содержимого, и панели не прокручивались
+   (main с xl overflow:hidden). Здесь она сама становится flex-колонкой. */
+@media (min-width: 1280px) {
+  .tab-split > .page-in {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 0%;
+  }
+}
+
 /* Печать: меню — не содержимое (решение прогулки 03.10 № 15). */
 @media print {
   .app-sidebar {

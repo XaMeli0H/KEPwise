@@ -3,7 +3,15 @@
 // Живой поиск по сотрудникам. Устроен как поиск в автопарке (fleet-search-list):
 // карточки приходят уже отрисованными с сервера, в клиент уезжает только строка
 // для сравнения — i18n и личные данные в клиентский бандл не утекают.
-import { useState, type ReactNode } from "react";
+//
+// На ПК (03.10) тот же компонент стоит колонкой слева от карточки
+// (`employees/@list/default.tsx`) и получает три необязательных пропса:
+// `activeBase` — подсветка выбранной строки по адресу, `filters` — чипы
+// статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
+// фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
+// работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
@@ -14,12 +22,45 @@ export type EmployeeStatus = "available" | "vacation" | "sick";
 
 export type EmployeeCard = { key: string; haystack: string; node: ReactNode; tags?: EmployeeStatus[] };
 
+// Фильтр колонки — её клиентское состояние (решение прогулки 03.10 № 6):
+// переживает клики по строкам и перезагрузку, а не живёт в адресе карточки.
+// Подписка через useSyncExternalStore — как выбор в bulk-select: на сервере
+// фильтра нет, в браузере он читается из sessionStorage без каскада эффектов.
+const FILTER_KEY = "kepwise-roster-filter-employee";
+const FILTER_CHANGED = "kepwise-roster-filter-changed";
+
+function readFilter(): string {
+  try {
+    return sessionStorage.getItem(FILTER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function writeFilter(value: string) {
+  try {
+    if (value) sessionStorage.setItem(FILTER_KEY, value);
+    else sessionStorage.removeItem(FILTER_KEY);
+  } catch {
+    // Без хранилища фильтр просто не переживёт перезагрузку.
+  }
+  window.dispatchEvent(new Event(FILTER_CHANGED));
+}
+function subscribeFilter(cb: () => void) {
+  window.addEventListener(FILTER_CHANGED, cb);
+  return () => window.removeEventListener(FILTER_CHANGED, cb);
+}
+
 export function EmployeeSearchList({
   cards,
   placeholder,
   empty,
   noResults,
+  emptyForFilter,
   bulk,
+  activeBase,
+  filters,
+  syncParam,
+  className,
 }: {
   cards: EmployeeCard[];
   placeholder: string;
@@ -27,16 +68,64 @@ export function EmployeeSearchList({
   empty: string;
   /** Люди есть, но поиск ничего не нашёл. */
   noResults: string;
+  /** Чип статуса выбран, а людей с таким статусом нет (колонка ПК). */
+  emptyForFilter?: string;
   /** Массовый перевод: только когда есть куда переводить и есть право. */
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
+  /** Колонка ПК: строка, чей `key` стоит в адресе после этого префикса, подсвечена. */
+  activeBase?: string;
+  /** Колонка ПК: чипы статуса, фильтруют по `tags` строк. */
+  filters?: { status: string; label: string; n: number }[];
+  /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этого параметра адреса. */
+  syncParam?: string;
+  /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
+  className?: string;
 }) {
   const sel = useBulkSelection("employee");
   const [q, setQ] = useState("");
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const stored = useSyncExternalStore(subscribeFilter, readFilter, () => "");
+
+  // Корень раздела: адрес — источник фильтра (ссылки `?status=` и счётчики
+  // обзора работают как на телефоне); вне корня — сохранённое состояние.
+  const root = activeBase ? activeBase.replace(/\/$/, "") : null;
+  const onRoot = root !== null && pathname === root && Boolean(syncParam);
+  const urlFilter = onRoot && syncParam ? (searchParams?.get(syncParam) ?? "") : null;
+  const filter = filters ? (urlFilter ?? stored) : "";
+  // С корня фильтр уходит в состояние — клик по строке его не теряет.
+  useEffect(() => {
+    if (urlFilter !== null && urlFilter !== readFilter()) writeFilter(urlFilter);
+  }, [urlFilter]);
+
+  function setFilter(next: string) {
+    if (onRoot && root && syncParam) {
+      router.replace(next ? `${root}?${syncParam}=${next}` : root, { scroll: false });
+    } else {
+      writeFilter(next);
+    }
+  }
+
+  const activeKey =
+    activeBase && pathname.startsWith(activeBase) ? pathname.slice(activeBase.length).split("/")[0] : null;
+  // Выбранная строка видна сразу после загрузки, даже если она ниже сгиба.
+  // Ref стабильный: иначе каждый символ поиска заново прокручивал бы колонку.
+  const revealActive = useCallback((el: HTMLDivElement | null) => {
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
   const query = q.trim().toLowerCase();
-  const shown = query ? cards.filter((c) => c.haystack.includes(query)) : cards;
+  // Открытая карточка видна в колонке и при чужом фильтре: человек открыл
+  // ссылку на больного, а чип «Отпуск» остался с прошлого раза, — строка с
+  // подсветкой остаётся, иначе выбранного нет в списке.
+  const byStatus = filter
+    ? cards.filter((c) => c.tags?.includes(filter as EmployeeStatus) || c.key === activeKey)
+    : cards;
+  const shown = query ? byStatus.filter((c) => c.haystack.includes(query)) : byStatus;
 
   return (
-    <div>
+    <div className={className}>
       <div className="relative mb-3">
         <AppIcon
           name="search"
@@ -50,6 +139,27 @@ export function EmployeeSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
+      {filters && (
+        <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
+          {filters.map((f) => {
+            const pressed = filter === f.status;
+            return (
+              <button
+                key={f.status}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setFilter(pressed ? "" : f.status)}
+                className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                <span className="tabular-nums">{f.n}</span>
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {bulk && sel.active && (
         <BulkMoveBar
           kind="employee"
@@ -73,13 +183,17 @@ export function EmployeeSearchList({
               >
                 {c.node}
               </SelectableCard>
+            ) : c.key === activeKey ? (
+              <div key={c.key} ref={revealActive} aria-current="page" className="rounded-2xl ring-2 ring-accent">
+                {c.node}
+              </div>
             ) : (
               <div key={c.key}>{c.node}</div>
             ),
           )
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {query ? noResults : empty}
+            {query ? noResults : filter && emptyForFilter ? emptyForFilter : empty}
           </p>
         )}
       </div>

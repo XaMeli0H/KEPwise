@@ -510,7 +510,7 @@ export function AppShell({
             fillMain
               ? "kg-full absolute inset-0 flex flex-col"
               : `lg:mx-auto lg:w-full ${widePage ? "lg:max-w-none" : "lg:max-w-3xl"}${
-                  splitSection ? " xl:mx-0 xl:max-w-none xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:px-6 xl:pt-4" : ""
+                  splitSection ? " tab-split xl:mx-0 xl:max-w-none xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:px-6 xl:pt-4" : ""
                 }`
           }`}
         >

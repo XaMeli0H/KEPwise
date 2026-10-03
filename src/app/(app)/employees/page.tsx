@@ -4,6 +4,7 @@
 // те же строки стоят колонкой слева (`@list/default.tsx`).
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
@@ -12,7 +13,7 @@ import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
-import { employeesListRight, loadEmployeeRoster } from "@/lib/personnel/roster-view";
+import { employeesImportRight, employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 
 export default async function EmployeesPage({
   searchParams,
@@ -32,8 +33,18 @@ export default async function EmployeesPage({
       : null;
 
   const locale = resolveLocale(session.profile?.locale);
+  // На ПК с xl список стоит колонкой слева (`@list/default.tsx`), и страница
+  // свой список, шапку и архив прячет — по ТОМУ ЖЕ правилу, что показывает
+  // колонку слот, чтобы на экране был ровно один список. Обзор (счётчики,
+  // «Внимание», конфетти) остаётся справа. На телефоне — как прежде.
+  const column = listColumnShown(session, await headers());
+  const hideAtXl = column ? " xl:hidden" : "";
+  // Новая фирма на ПК: вместо нулей — один призыв «Добавить / Импорт»
+  // (решение прогулки 03.10 № 13). Импорт открыт тем же, кому открыт /import.
   const roster = await loadEmployeeRoster(session);
   const { summary, docList, obList, archivedCards } = roster;
+  const emptyCall = column && roster.cards.length === 0;
+  const canImport = employeesImportRight(session);
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const shown = statusFilter ? roster.cards.filter((c) => c.tags.includes(statusFilter)) : roster.cards;
@@ -58,7 +69,7 @@ export default async function EmployeesPage({
   return (
     <div className="space-y-4">
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
-      <div className="flex items-center justify-between gap-3">
+      <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
         <div className="flex items-center gap-1">
           {canEdit && (
@@ -71,8 +82,28 @@ export default async function EmployeesPage({
         </div>
       </div>
 
+      {emptyCall && (
+        <div className="hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
+          <p className="text-sm text-muted-foreground">{t(locale, "noEmployees")}</p>
+          {(canEdit || canImport) && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {canEdit && (
+                <Link href="/employees/new">
+                  <Button>{t(locale, "addEmployee")}</Button>
+                </Link>
+              )}
+              {canImport && (
+                <Link href="/import">
+                  <Button variant="secondary">{t(locale, "importNav")}</Button>
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Today's availability — tap to filter the roster, tap again to clear */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid grid-cols-3 gap-2${emptyCall ? " xl:hidden" : ""}`}>
         {session.isPlatformAdmin && (
           <p className="w-full text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
         )}
@@ -115,6 +146,7 @@ export default async function EmployeesPage({
           машине и туру — то есть по тому, что человек видит в самой строке и с
           чем приходит («кто на B-12?», «где Иванов?»). */}
       <EmployeeSearchList
+        className={column ? "xl:hidden" : undefined}
         bulk={roster.bulk}
         cards={shown}
         placeholder={t(locale, "search")}
@@ -123,7 +155,7 @@ export default async function EmployeesPage({
       />
 
       {archivedCards.length > 0 && (
-        <details className="mt-2">
+        <details className={`mt-2${hideAtXl}`}>
           <summary className="cursor-pointer text-sm text-muted-foreground">
             {t(locale, "showArchived")} ({archivedCards.length})
           </summary>

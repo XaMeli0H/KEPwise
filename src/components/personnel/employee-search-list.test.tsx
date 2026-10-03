@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 let pathname = "/employees";
 let search = "";
+const replace = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(search),
-  useRouter: () => ({ back: () => {}, refresh: () => {}, push: () => {}, replace: () => {} }),
+  useRouter: () => ({ back: () => {}, refresh: () => {}, push: () => {}, replace }),
 }));
 
 const { EmployeeSearchList } = await import("./employee-search-list");
@@ -28,6 +29,7 @@ const filters = [
 
 afterEach(() => {
   cleanup();
+  replace.mockClear();
   pathname = "/employees";
   search = "";
   try {
@@ -50,5 +52,80 @@ describe("EmployeeSearchList — телефон без новых пропсов
     expect(screen.queryByText("Anna")).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
     expect(screen.getByText(texts.noResults)).toBeInTheDocument();
+  });
+});
+
+describe("EmployeeSearchList — колонка на ПК", () => {
+  it("фильтр «Отпуск» оставляет только карточки с этим тегом; повторный клик снимает", () => {
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} />);
+    const chip = screen.getByRole("button", { name: /Отпуск/ });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+    expect(screen.queryByText("Clara")).not.toBeInTheDocument();
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+  });
+
+  it("на корне раздела начальный фильтр берётся из ?status=", () => {
+    search = "status=sick";
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" />);
+    expect(screen.getByRole("button", { name: /Больничный/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Clara")).toBeInTheDocument();
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+  });
+
+  it("на корне чип ведёт адрес (как счётчик обзора), в карточке — только состояние колонки", () => {
+    pathname = "/employees";
+    const { unmount } = render(
+      <EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Отпуск/ }));
+    expect(replace).toHaveBeenCalledWith("/employees?status=vacation", { scroll: false });
+    unmount();
+
+    pathname = "/employees/zzz";
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" />);
+    fireEvent.click(screen.getByRole("button", { name: /Больничный/ }));
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Clara")).toBeInTheDocument();
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee")).toBe("sick");
+  });
+
+  it("чип выбран, а людей с таким статусом нет — своё объяснение, не «пока нет сотрудников»", () => {
+    pathname = "/employees/zzz";
+    render(
+      <EmployeeSearchList
+        cards={cards.filter((c) => c.key !== "b")}
+        {...texts}
+        emptyForFilter="По этому фильтру никого"
+        filters={filters}
+        activeBase="/employees/"
+        syncParam="status"
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Отпуск/ }));
+    expect(screen.getByText("По этому фильтру никого")).toBeInTheDocument();
+  });
+
+  it("открытая карточка остаётся в колонке при чужом фильтре", () => {
+    pathname = "/employees/c";
+    sessionStorage.setItem("kepwise-roster-filter-employee", "vacation");
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" />);
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+    expect(screen.getByText("Clara").parentElement).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+  });
+
+  it("выбранная строка помечена aria-current=page и рамкой", () => {
+    pathname = "/employees/b";
+    render(<EmployeeSearchList cards={cards} {...texts} activeBase="/employees/" />);
+    const row = screen.getByText("Boris").parentElement!;
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(row).toHaveClass("ring-2", "ring-accent");
+    expect(screen.getByText("Anna").parentElement).not.toHaveAttribute("aria-current");
   });
 });

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    addShort: "Hinzufügen",
+    backToEmployees: "Zu den Mitarbeitern",
     mainMenu: "Hauptmenü",
     fuTodayProvisional: "heute – vorläufig",
     fuNoteTodayProvisional: "Heute – vorläufig: Der Tag läuft noch und zählt erst ab morgen in den Anteilen.",
@@ -4933,6 +4935,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    addShort: "Добавить",
+    backToEmployees: "К сотрудникам",
     mainMenu: "Главное меню",
     fuTodayProvisional: "сегодня — предварительно",
     fuNoteTodayProvisional: "Сегодня — предварительно: день ещё идёт и войдёт в доли только завтра.",
@@ -9860,6 +9864,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    addShort: "Adaugă",
+    backToEmployees: "La angajați",
     mainMenu: "Meniu principal",
     fuTodayProvisional: "azi – provizoriu",
     fuNoteTodayProvisional: "Azi – provizoriu: ziua încă nu s-a încheiat și intră în procente abia de mâine.",
@@ -14787,6 +14793,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    addShort: "Add",
+    backToEmployees: "To employees",
     mainMenu: "Main menu",
     fuTodayProvisional: "today – provisional",
     fuNoteTodayProvisional: "Today – provisional: the day isn't over yet and only counts in the shares from tomorrow.",
@@ -19714,6 +19722,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    addShort: "Ekle",
+    backToEmployees: "Çalışanlara",
     mainMenu: "Ana menü",
     fuTodayProvisional: "bugün – geçici",
     fuNoteTodayProvisional: "Bugün – geçici: gün henüz bitmedi, oranlara ancak yarından itibaren girer.",
@@ -24641,6 +24651,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    addShort: "Dodaj",
+    backToEmployees: "Do pracowników",
     mainMenu: "Menu główne",
     fuTodayProvisional: "dziś – wstępnie",
     fuNoteTodayProvisional: "Dziś – wstępnie: dzień jeszcze trwa i wejdzie do udziałów dopiero od jutra.",

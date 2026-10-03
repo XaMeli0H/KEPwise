@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-03T15:40:42.632Z",
+  "generatedAt": "2026-10-03T18:15:27.453Z",
   "routes": [
     {
       "route": "/cards",
@@ -6899,6 +6899,10 @@
     {
       "file": "src/lib/landing/shots-version.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/layout/desktop.ts",
+      "tested": true
     },
     {
       "file": "src/lib/locations/bulk.ts",
