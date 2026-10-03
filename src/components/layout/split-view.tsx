@@ -26,10 +26,12 @@ export function SplitView({ list, children }: { list: React.ReactNode; children:
           {list}
         </aside>
       )}
-      {/* @container — ширина самой панели решает, в одну или две колонки
-          карточка (решение прогулки 03.10 № 7); pb-28 — запас под плавающие
+      {/* lg:@container — ширина самой панели решает, в одну или две колонки
+          карточка (решение прогулки 03.10 № 7); только с lg: container-type в
+          старом WebKit меняет containing block у fixed-потомков (конфетти,
+          подложка меню), телефону это ни к чему. pb-28 — запас под плавающие
           кнопки чата. */}
-      <div className="@container desk-scroll min-w-0 flex-1 xl:overflow-y-auto xl:px-6 xl:pt-4 xl:pb-28">
+      <div className="lg:@container desk-scroll min-w-0 flex-1 xl:overflow-y-auto xl:px-6 xl:pt-4 xl:pb-28">
         {/* «Назад» на ПК (решение № 9): на lg строку ставит оболочка, с xl — панель. */}
         <div className="hidden xl:block">
           <DesktopBackBar show={canGoBackFrom(pathname, true)} />

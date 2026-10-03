@@ -10,7 +10,7 @@
 // статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
 // фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
-import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
@@ -29,17 +29,21 @@ export type EmployeeCard = { key: string; haystack: string; node: ReactNode; tag
 const FILTER_KEY = "kepwise-roster-filter-employee";
 const FILTER_CHANGED = "kepwise-roster-filter-changed";
 
-function readFilter(): string {
+// Ключ хранилища — на фирму/локацию (`filterScope`): смена места пересоздаёт
+// колонку (решение № 14), и чип прежней фирмы не должен остаться нажатым.
+const filterKey = (scope?: string) => (scope ? `${FILTER_KEY}:${scope}` : FILTER_KEY);
+
+function readFilter(key: string): string {
   try {
-    return sessionStorage.getItem(FILTER_KEY) ?? "";
+    return sessionStorage.getItem(key) ?? "";
   } catch {
     return "";
   }
 }
-function writeFilter(value: string) {
+function writeFilter(key: string, value: string) {
   try {
-    if (value) sessionStorage.setItem(FILTER_KEY, value);
-    else sessionStorage.removeItem(FILTER_KEY);
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
   } catch {
     // Без хранилища фильтр просто не переживёт перезагрузку.
   }
@@ -60,6 +64,7 @@ export function EmployeeSearchList({
   activeBase,
   filters,
   syncParam,
+  filterScope,
   className,
 }: {
   cards: EmployeeCard[];
@@ -78,6 +83,8 @@ export function EmployeeSearchList({
   filters?: { status: string; label: string; n: number }[];
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этого параметра адреса. */
   syncParam?: string;
+  /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
+  filterScope?: string;
   /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
   className?: string;
 }) {
@@ -86,24 +93,33 @@ export function EmployeeSearchList({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const stored = useSyncExternalStore(subscribeFilter, readFilter, () => "");
+  const key = filterKey(filterScope);
+  const readStored = useCallback(() => readFilter(key), [key]);
+  const storedRaw = useSyncExternalStore(subscribeFilter, readStored, () => "");
+
+  // Только статус из `filters` — и из адреса, и из хранилища: `?status=foo`
+  // или закладка `?status=sick` у провайдера (чипа «Больничный» у него нет)
+  // значат «без фильтра», и в хранилище такое не пишется.
+  const valid = useMemo(() => new Set((filters ?? []).map((f) => f.status)), [filters]);
+  const accept = (v: string | null | undefined) => (v && valid.has(v) ? v : "");
+  const stored = accept(storedRaw);
 
   // Корень раздела: адрес — источник фильтра (ссылки `?status=` и счётчики
   // обзора работают как на телефоне); вне корня — сохранённое состояние.
   const root = activeBase ? activeBase.replace(/\/$/, "") : null;
   const onRoot = root !== null && pathname === root && Boolean(syncParam);
-  const urlFilter = onRoot && syncParam ? (searchParams?.get(syncParam) ?? "") : null;
+  const urlFilter = onRoot && syncParam ? accept(searchParams?.get(syncParam)) : null;
   const filter = filters ? (urlFilter ?? stored) : "";
   // С корня фильтр уходит в состояние — клик по строке его не теряет.
   useEffect(() => {
-    if (urlFilter !== null && urlFilter !== readFilter()) writeFilter(urlFilter);
-  }, [urlFilter]);
+    if (urlFilter !== null && urlFilter !== readFilter(key)) writeFilter(key, urlFilter);
+  }, [urlFilter, key]);
 
   function setFilter(next: string) {
     if (onRoot && root && syncParam) {
       router.replace(next ? `${root}?${syncParam}=${next}` : root, { scroll: false });
     } else {
-      writeFilter(next);
+      writeFilter(key, next);
     }
   }
 

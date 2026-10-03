@@ -120,6 +120,42 @@ describe("EmployeeSearchList — колонка на ПК", () => {
     expect(screen.queryByText("Anna")).not.toBeInTheDocument();
   });
 
+  it("фильтр хранится на фирму: другой filterScope чипа не наследует", () => {
+    pathname = "/employees/zzz";
+    const a = render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" filterScope="org-a" />);
+    fireEvent.click(screen.getByRole("button", { name: /Отпуск/ }));
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee:org-a")).toBe("vacation");
+    a.unmount();
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" filterScope="org-b" />);
+    expect(screen.getByRole("button", { name: /Отпуск/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+  });
+
+  it("?status=foo — без фильтра и ничего не пишется в хранилище", () => {
+    search = "status=foo";
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" syncParam="status" />);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+    expect(screen.getByText("Clara")).toBeInTheDocument();
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee")).toBeNull();
+  });
+
+  it("закладка ?status=sick у провайдера без чипа «Больничный» — без фильтра; чужое значение в хранилище тоже", () => {
+    search = "status=sick";
+    const noSick = filters.filter((f) => f.status !== "sick");
+    const r = render(<EmployeeSearchList cards={cards} {...texts} filters={noSick} activeBase="/employees/" syncParam="status" />);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee")).toBeNull();
+    r.unmount();
+    search = "";
+    pathname = "/employees/zzz";
+    sessionStorage.setItem("kepwise-roster-filter-employee", "sick");
+    render(<EmployeeSearchList cards={cards} {...texts} filters={noSick} activeBase="/employees/" syncParam="status" />);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+  });
+
   it("выбранная строка помечена aria-current=page и рамкой", () => {
     pathname = "/employees/b";
     render(<EmployeeSearchList cards={cards} {...texts} activeBase="/employees/" />);

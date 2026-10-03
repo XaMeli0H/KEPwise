@@ -41,7 +41,8 @@ describe("SplitView", () => {
   it("правая панель — контейнер со своей прокруткой и запасом под плавающие кнопки", () => {
     const { container } = view(<span>список</span>);
     const pane = screen.getByText("карточка").parentElement!;
-    expect(pane).toHaveClass("@container", "desk-scroll", "xl:overflow-y-auto", "xl:pb-28");
+    expect(pane).toHaveClass("lg:@container", "desk-scroll", "xl:overflow-y-auto", "xl:pb-28");
+    expect(pane).not.toHaveClass("@container");
     expect(container.firstElementChild).toHaveClass("xl:flex", "xl:min-h-0", "xl:flex-1", "xl:-mx-6");
   });
 

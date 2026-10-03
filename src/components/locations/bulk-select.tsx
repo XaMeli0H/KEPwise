@@ -107,9 +107,14 @@ export function useBulkSelection(kind: BulkKind) {
   const exit = useCallback(() => writeRaw(kind, null), [kind]);
 
   // «Назад» в режиме выбора снимает режим, а не уводит со страницы.
+  // Запись в историю одна на режим: на ПК список страницы (xl:hidden) и
+  // колонка держат по экземпляру хука, и без проверки «назад» пришлось бы
+  // нажимать дважды.
   useEffect(() => {
     if (!active) return;
-    window.history.pushState({ kwBulk: true }, "", window.location.href);
+    if (!(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
+      window.history.pushState({ kwBulk: true }, "", window.location.href);
+    }
     const onPop = () => writeRaw(kind, null);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
