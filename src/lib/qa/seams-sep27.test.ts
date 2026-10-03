@@ -11,11 +11,11 @@ const read = (f: string) => readFileSync(f, "utf8");
 
 describe("фото сотрудника после переезда", () => {
   it("списки подписывают фото через employeePhotoSignedUrls (служебный ключ, локации компании)", () => {
-    // Список сотрудников с 03.10 собирает общий загрузчик (`roster-view.tsx`):
-    // его зовут и страница, и колонка ПК.
+    // Списки сотрудников и парка с 03.10 собирают общие загрузчики
+    // (`roster-view.tsx`, `fleet-view.tsx`): их зовут и страница, и колонка ПК.
     for (const f of [
       "src/lib/personnel/roster-view.tsx",
-      "src/app/(app)/fleet/page.tsx",
+      "src/lib/fleet/fleet-view.tsx",
       "src/app/(app)/fleet/[id]/page.tsx",
     ]) {
       const src = read(f);
