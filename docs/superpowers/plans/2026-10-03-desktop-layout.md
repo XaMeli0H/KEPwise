@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **Окно 1024–1279 px (ноутбук 1280/1366, iPad 1180):** меню + колонка + карточка влезают без горизонтальной прокрутки, карточка в одну колонку (две — только от 720 px ширины самой панели). Тест: визуальная проверка в Task 9 на 1024, 1280, 1440.
+1. **Окно 1024–1279 px (iPad 1180) и 1280/1366 (ноутбук):** на 1024–1279 меню 336 + карточка по центру, без колонки; на 1280/1366 меню + колонка 420 + карточка влезают без горизонтальной прокрутки, карточка в одну колонку (две — только от 40rem панели, т.е. от ~1700 px окна). Тест: визуальная проверка в Task 9 на 1024, 1280, 1440.
 2. **Человек без права на список, но с правом на подстраницу** (механик на `/fleet/<id>`, право ДТП на `/fleet/<id>/damage`, диспетчер на `/fleet/usage`): колонки нет, данных списка нет в HTML. Тест: Task 4/5 — юнит на `listRightFor` + проверка HTML в Task 9.
 3. **Узкое окно браузера на ПК (< 1024)** и **телефон с десктопным UA**: мобильная раскладка, ничего не съехало. Тест: Task 9, ширина 900 px на ПК-UA и 390 px на мобильном UA.
 4. **Устаревание колонки:** правка в карточке (переименование, архив, машина, тур, перевод) видна в колонке без F5. Тест: Task 9, сценарии «без F5».
@@ -128,18 +128,19 @@
 - Modify: `src/components/personnel/employee-search-list.tsx` (подсветка выбранного, клиентские фильтры)
 
 **Interfaces:**
-- Consumes: `isMobileDevice`, `DESKTOP_QUERY` (Task 1); `DesktopBackBar`, `.desk-scroll` (Task 2)
+- Consumes: `isMobileDevice` (Task 1); `DesktopBackBar`, `.desk-scroll` (Task 2)
 - Produces:
   - `loadEmployeeRoster = cache(async (session: SessionContext) => EmployeeRoster)` где `EmployeeRoster = { cards: EmployeeCard[]; archivedCards: EmployeeCard[]; summary: { n: number; key: string; cls: string; status: "available" | "vacation" | "sick" }[]; docList: …; obList: …; bulk?: …; celebratingAny: boolean; orgToday: string }` — вынесено **без изменения логики** из нынешнего `page.tsx` (запросы одной волной, порядок `orderRoster`, `card(e)` с теми же классами и бейджами). `EmployeeCard` расширяется: `{ key; haystack; node; tags: ("available" | "vacation" | "sick")[] }`
   - `employeesListRight(session): boolean` — `isAdmin || hasModuleAccess(hr) || hasModuleAccess(fleet)` (то же, что гард `/employees`)
   - `EmployeeSearchList` получает необязательные `activeBase?: string` (например `"/employees/"`: строка с `key` из текущего `usePathname()` после `activeBase` получает `aria-current="page"` и `rounded-2xl ring-2 ring-accent` на обёртке) и `filters?: { status: string; label: string; n: number }[]` + `syncParam?: string` (на корне раздела берёт начальный фильтр из `useSearchParams().get(syncParam)` и следует за ним при изменении). Без этих пропсов поведение и разметка — прежние
-  - `SplitView({ list, children }: { list: React.ReactNode; children: React.ReactNode })` — клиентский: `<div className="lg:flex lg:min-h-0 lg:flex-1">` + `{list && <aside className="desk-scroll hidden lg:flex lg:w-[300px] xl:w-[340px] shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-4">}` + правая панель `<div className="@container min-w-0 flex-1 lg:overflow-y-auto desk-scroll lg:px-6 lg:pt-4 lg:pb-28">` с `<DesktopBackBar show={canGoBackFrom(pathname, true)} />` и `<DesktopRefresh />` внутри
-  - `DesktopRefresh()` — только при `matchMedia(DESKTOP_QUERY).matches`: `router.refresh()` на `visibilitychange → visible` (не чаще раза в 60 с) и по интервалу 10 мин; на телефоне ничего не делает
+  - `SplitView({ list, children }: { list: React.ReactNode; children: React.ReactNode })` — клиентский: `<div className="xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6">` + `{list && <aside className="desk-scroll hidden xl:flex xl:w-[420px] shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-4">}` + правая панель `<div className="@container min-w-0 flex-1 xl:overflow-y-auto desk-scroll xl:px-6 xl:pt-4 xl:pb-28">` с `<DesktopBackBar show={canGoBackFrom(pathname, true)} />` и `<DesktopRefresh />` внутри
+  - `SPLIT_MIN_WIDTH = 1280`, `SPLIT_QUERY = "(min-width: 1280px)"` — добавить в `src/lib/layout/desktop.ts` (с тестом на значение)
+  - `DesktopRefresh()` — только при `matchMedia(SPLIT_QUERY).matches`: `router.refresh()` на `visibilitychange → visible` (не чаще раза в 60 с) и по интервалу 10 мин; на телефоне ничего не делает
 
 Поведение:
 - `employees/layout.tsx`: `({ children, list }) => <SplitView list={list}>{children}</SplitView>`; без `redirect`, без запросов
 - `@list/default.tsx`: `getSessionContext()` → нет организации или `!employeesListRight(session)` → `null`; `isMobileDevice({ chUaMobile: headers().get("sec-ch-ua-mobile"), userAgent: headers().get("user-agent") })` → `null`; иначе `loadEmployeeRoster(session)` и разметка колонки: шапка (заголовок «Сотрудники» + счётчик, «+ Добавить» при `canEdit`, тот же `SectionMenu` с PDF списка), `EmployeeSearchList` с `activeBase="/employees/"`, `filters` из `summary` (у платформенного админа без «Больничного» — как в `summary`), `syncParam="status"`, `bulk` как у страницы; внизу свёрнутый `<details>` «Показать архив (N)» с `archivedCards` (ключ `showArchived` уже есть)
-- `page.tsx` на `lg`: заголовок с кнопками, `EmployeeSearchList` и архивный `<details>` получают `lg:hidden` **только если колонка есть** — проверять тем же `employeesListRight` (без права колонки нет, а страница этого раздела всё равно уводит такого человека); обзор (счётчики-ссылки `?status=`, «Внимание», конфетти) остаётся видимым на `lg`; при `active.length === 0` на `lg` — один призыв с кнопками «Добавить» и «Импорт» (`/import`, ключи уже есть; проверить через `i18n`-поиск)
+- `page.tsx` на `xl`: заголовок с кнопками, `EmployeeSearchList` и архивный `<details>` получают `xl:hidden` **только если колонка есть** — проверять тем же `employeesListRight` (без права колонки нет, а страница этого раздела всё равно уводит такого человека); обзор (счётчики-ссылки `?status=`, «Внимание», конфетти) остаётся видимым на `xl`; при `active.length === 0` на `xl` — один призыв с кнопками «Добавить» и «Импорт» (`/import`, ключи уже есть; проверить через `i18n`-поиск)
 - `not-found.tsx`: тот же текст, что у корневого `src/app/not-found.tsx`, ссылкой на `/employees`
 - смена фирмы/локации: колонка получает `key={session.organization.id}` на корневом элементе — пересоздаётся
 - `cache()` гарантирует один набор запросов на `/employees`, когда и страница, и слот зовут загрузчик
@@ -172,13 +173,13 @@
 Поведение — как Task 4, отличия:
 - фильтры колонки: пять стадий + «Электро»; «Электро» сочетается со стадией (тот же смысл, что `buildHref`); `syncParam` читает `stage` и `fuel`
 - `SplitView` в `fleet/layout.tsx` не показывает колонку на `/fleet/usage` (`splitSectionOf(pathname) === null` → `list` не рендерить; там же `main` прокручивается как обычная страница — согласовано с Task 2)
-- шапка колонки: `SectionMenu` (`/fleet/usage`, PDF списка), при `canEdit` — `HandoverMenu` и «＋ Добавить»; внизу «Архив (N)» — строки-ссылки на списанные машины; кнопки «Вернуть в парк»/«Удалить» остаются в архивном блоке страницы `/fleet` справа (на `lg` архивный блок страницы **не** скрывается)
+- шапка колонки: `SectionMenu` (`/fleet/usage`, PDF списка), при `canEdit` — `HandoverMenu` и «＋ Добавить»; внизу «Архив (N)» — строки-ссылки на списанные машины; кнопки «Вернуть в парк»/«Удалить» остаются в архивном блоке страницы `/fleet` справа (на `xl` архивный блок страницы **не** скрывается)
 - механик/ДТП/диспетчер без `fleet` на `/fleet/<id>…` — `fleetListRight` false → колонки нет, карточка во всю ширину
 
 - [ ] **Step 1: Write the failing tests** — `fleet-view.test.ts`: `fleetTags(stage, fuelType)` → `["working"]`, `["service","electric"]`; `fleetListRight` → true при `fleet`, false при `maintenance`-only, `incidents`-only, `scheduling`-only; `fleet-search-list.test.tsx`: фильтр «Электро» + стадия «service» оставляет только карточки с обоими тегами
 - [ ] **Step 2:** запустить → FAIL
 - [ ] **Step 3:** вынести загрузчик, переключить `page.tsx`, `npm run test:run` → прежнее зелёное
-- [ ] **Step 4:** слот, layout, not-found, расширение `FleetSearchList`, `lg:hidden` у шапки и списка страницы
+- [ ] **Step 4:** слот, layout, not-found, расширение `FleetSearchList`, `xl:hidden` у шапки и списка страницы
 - [ ] **Step 5:** `npm run test:run`, `npm run lint`, `npm run build`, `npm run qa:map` → успешно
 - [ ] **Step 6: Визуальная проверка** как в Task 4, плюс: `/fleet/<id>/damage`, `/history`, `/odometer`, `/fleet/new`, `/fleet/handover`, `/fleet/replace` — справа от колонки; `/fleet/usage` — во всю ширину без колонки; под механиком (maintenance-only) `/fleet/<id>` без колонки
 - [ ] **Step 7: Commit** `feat(fleet): список и карточка рядом на ПК`
@@ -196,17 +197,36 @@
 
 **Interfaces:**
 - Produces:
-  - `CardColumns({ head, left, right }: { head: React.ReactNode; left: React.ReactNode; right: React.ReactNode })` — `head` на всю ширину; ниже `<div className="space-y-4 @min-[720px]:grid @min-[720px]:grid-cols-2 @min-[720px]:items-start @min-[720px]:gap-4 @min-[720px]:space-y-0">` с `<div className="space-y-4">{left}</div><div className="space-y-4">{right}</div>`. Стопкой (узкая панель и телефон) порядок = `head, left, right` = нынешний порядок страницы. Если нынешние отступы блоков — `mb-4`, а не `space-y-4`, на телефоне вертикальный ритм должен остаться прежним (сверить скриншотом)
+  - `CardColumns({ head, left, right }: { head: React.ReactNode; left: React.ReactNode; right: React.ReactNode })` — `head` на всю ширину; ниже `<div className="space-y-4 @min-[40rem]:grid @min-[40rem]:grid-cols-2 @min-[40rem]:items-start @min-[40rem]:gap-4 @min-[40rem]:space-y-0">` с `<div className="space-y-4">{left}</div><div className="space-y-4">{right}</div>`. Стопкой (узкая панель и телефон) порядок = `head, left, right` = нынешний порядок страницы. Если нынешние отступы блоков — `mb-4`, а не `space-y-4`, на телефоне вертикальный ритм должен остаться прежним (сверить скриншотом)
   - `CardToc({ items }: { items: { id: string; label: string }[] })` — `hidden lg:flex`, ряд якорей `<a href="#id">`; активный пункт — по `IntersectionObserver` внутри ближайшего прокручиваемого предка; прокрутка к блоку — плавная, внутри правой панели
 - Раскладка сотрудника: `head` = строка действий + `vacationYearChanged` + профиль (строки 467–521); `left` = Personalfragebogen, перевод, машина, туры, онбординг, инструктажи, доступ; `right` = история, документы, больничные, уведомления об архиве, экспорт/увольнение. Блокам — `id` (`emp-main`, `emp-docs`, `emp-absence`, `emp-briefings`, `emp-access`, `emp-history` и т. п.); подписи оглавления — существующие ключи заголовков этих блоков (новых ключей не заводить, если заголовок уже есть)
 - Раскладка машины: `head` = действия, листы статуса/перевода, предупреждение огнетушителя, вкладки «Машина/Ремонты», шапка машины; остальные блоки — первая половина по порядку в `left`, вторая в `right` (порядок стопкой не меняется)
 
-- [ ] **Step 1: Write the failing test** — `card-columns.test.tsx`: порядок текста в DOM = `head`, затем `left`, затем `right`; контейнер колонок имеет класс `@min-[720px]:grid-cols-2`; `CardToc` с двумя пунктами рендерит две ссылки `#…` и корень с `hidden lg:flex`
+- [ ] **Step 1: Write the failing test** — `card-columns.test.tsx`: порядок текста в DOM = `head`, затем `left`, затем `right`; контейнер колонок имеет класс `@min-[40rem]:grid-cols-2`; `CardToc` с двумя пунктами рендерит две ссылки `#…` и корень с `hidden lg:flex`
 - [ ] **Step 2:** запустить → FAIL
-- [ ] **Step 3:** реализовать компоненты; разложить обе страницы; убедиться, что Tailwind 4 генерирует `@min-[720px]:` (поиск класса в собранном CSS после `npm run build`); правая панель из Task 4 несёт `@container`
+- [ ] **Step 3:** реализовать компоненты; разложить обе страницы; убедиться, что Tailwind 4 генерирует `@min-[40rem]:` (поиск класса в собранном CSS после `npm run build`); правая панель из Task 4 несёт `@container`
 - [ ] **Step 4:** `npm run test:run`, `npm run lint`, `npm run build` → успешно
 - [ ] **Step 5: Визуальная проверка:** 390 — обе карточки совпадают со скриншотами «до» (в т.ч. режимы `?edit=1`, `add=doc`, вкладка «Ремонты»); 1440 — две колонки, оглавление ведёт к блокам внутри правой панели; 1280 и 1024 — одна колонка без горизонтальной прокрутки
 - [ ] **Step 6: Commit** `feat(cards): карточки сотрудника и машины в две колонки на ПК`
+
+---
+
+### Task 6b: Плитки ключевых цифр машины (ПК)
+
+**Files:**
+- Create: `src/components/fleet/vehicle-key-tiles.tsx`
+- Create: `src/components/fleet/vehicle-key-tiles.test.tsx`
+- Modify: `src/app/(app)/fleet/[id]/page.tsx` (основной вид, над блоками; данные — уже вычисленные там факты: `odometer`, `untilService`, ближайший истекающий документ машины)
+
+**Interfaces:**
+- Produces: `VehicleKeyTiles({ tiles }: { tiles: { label: string; value: string; sub?: string; tone?: "warning" | "danger" }[] })` — `hidden lg:grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3` (три плитки в ряд уже на 476 px панели; ряд «2 + пустота» недопустим — спек, «Плотность»); внутри плитки подпись (`text-xs text-muted-foreground truncate`), значение (`font-semibold tabular-nums whitespace-nowrap`, размер `clamp(1rem, 1.6vw, 1.375rem)`), подпись под ним. Значение **никогда не режется и не переносится**: при нехватке ширины плитки перестраиваются в 2+1 (auto-fit), проверка значения «1 000 000 km» на панели 476 px (1280) и 636 px (1440) — помещается.
+- Данные: пробег (`current_odometer` + источник/время последней записи, если есть), «до ТО» (`km_until_service`, тон `warning` при ≤ 2000, как в фактах страницы), ближайший истекающий документ машины (тип + дата, тон по `documentStatus`). Нет данных → плитки нет (не «0 km»), ни одной → компонент не рендерится. Это те же факты, что в блоках ниже (на телефоне плиток нет — паритет информации держат блоки).
+- [ ] **Step 1: Write the failing test** — рендер с тремя плитками: значения на месте, у значения классы `whitespace-nowrap` и `tabular-nums`; с пустым массивом → `null`; длинное значение «1 000 000 km» не получает перенос (`white-space: nowrap` в стиле)
+- [ ] **Step 2:** запустить → FAIL
+- [ ] **Step 3:** реализовать; вставить в `fleet/[id]/page.tsx` над `CardColumns` (внутри `head`)
+- [ ] **Step 4:** `npm run test:run`, `npm run lint`, `npm run build`
+- [ ] **Step 5: Визуальная проверка:** 390 — плиток нет, скриншот «до» совпадает; 1280 и 1440 — три плитки в ряд или 2+1, с подменённым пробегом 1 000 000 км (через сид/правку в карточке) значение целиком
+- [ ] **Step 6: Commit** `feat(fleet): плитки пробега, ТО и ближайшего срока в карточке машины на ПК`
 
 ---
 
@@ -254,6 +274,6 @@
 - [ ] **Step 3:** `npm run qa:timing` до (на `main`) и после: `/employees/<id>` и `/fleet/<id>` с мобильным UA — не хуже прежнего; с десктопным — рост объяснён одной волной загрузчика
 - [ ] **Step 4:** сценарии «без F5» на 1440 (по спеку, решение 5): переименовать сотрудника, архивировать и вернуть, закрепить машину, добавить тур, внести отпуск и больничный, сменить фото, перевести в другую локацию (одиночно и массово), создать сотрудника и машину, списать и вернуть машину — колонка показывает изменение без перезагрузки
 - [ ] **Step 5:** права (Review Focus 2): под `fuel`-only, `maintenance`-only, `incidents`-only, `scheduling`-only, `hr`-only, `fleet`-only, платформенный админ внутри фирмы — открыть `/employees/<id>` и `/fleet/<id>`; в HTML ответа нет имён/госномеров колонки там, где права нет (`curl` с куками или `page.content()`)
-- [ ] **Step 6:** ширины 1024, 1280, 1366, 1440, 1920 и окно 900 px на ПК — без горизонтальной прокрутки, раскладка по правилам; три стиля + светлая тема на 1440
+- [ ] **Step 6:** ширины 1024, 1280, 1366, 1440, 1920 и окно 900 px на ПК — без горизонтальной прокрутки, раскладка по правилам; три стиля + светлая тема на 1440; **плотность** (спек): ни на одном экране «Сотрудников»/«Автопарка» нет пустой области шире блока, пока ниже есть контент
 - [ ] **Step 7:** полный `/qa` (сторожа + ревьюеры); находки — в соответствующие задачи
 - [ ] **Step 8:** скилл `whats-new` — заметка «На компьютере KEPwise теперь во весь экран: меню слева, список и карточка рядом» во всех 6 локалях, запись в `CHANGELOG.md`; **не пушить** — релиз по команде владельца
