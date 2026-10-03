@@ -42,7 +42,7 @@ npm run build && kill $(lsof -tnP -iTCP:3100 -sTCP:LISTEN); PORT=3100 npm run st
 QA_BASE_URL=http://localhost:3100 npm run qa:routes     # 4. обход: 4 прохода (QA_PASS=пустая — один)
 npm run qa:timing                                       # 4а. TTFB по страницам: ориентир 130–180 мс, >250 — искать ступень
 npm run qa:load                                         # 4б. 6 сессий с префетчами вкладок: p50 ≤ 300 мс, p90 ≤ 600 мс
-npm run qa:desktop                                      # 4в. паритет телефона и ПК: текст и элементы 390 = 1440 на экранах «Сотрудников» и «Автопарка»
+npm run qa:desktop                                      # 4в. паритет телефона и ПК: текст и элементы 390 = 1440 — «Сотрудники», «Автопарк», /tools, /cards под eval@, затем пустая фирма empty@ (/employees, /fleet); /fleet/usage пропущен явно (ведомость до правила 03.10)
 /qa                                                     # 5. ревьюеры + проверяющий
 ```
 
