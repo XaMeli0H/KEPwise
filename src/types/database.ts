@@ -2333,3 +2333,15 @@ export interface ChatMessageEvent {
   action: "edit" | "delete_author" | "delete_admin" | "erasure";
   created_at: string;
 }
+
+/** Ручная отметка дня машины на листе «Использование машин» (217), append-only. */
+export interface VehicleDayMark {
+  id: string;
+  organization_id: string;
+  vehicle_id: string;
+  day: string;
+  /** E — Einsatz, W — Werkstatt, S — Standby; null — «авто» (отметка снята). */
+  code: "E" | "W" | "S" | null;
+  created_by: string | null;
+  created_at: string;
+}

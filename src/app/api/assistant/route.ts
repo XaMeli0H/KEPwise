@@ -129,6 +129,7 @@ export async function POST(req: Request) {
         orgName: session.organization.name,
         userName: session.profile?.full_name ?? "",
         today: todayIn(session.organization.timezone),
+        sickHidden: session.isPlatformAdmin,
         // Стабилен для пользователя, поэтому попадает в кэшируемый блок вместе
         // с промптом; меняется только когда меняют права.
         dataCatalog: catalogText(

@@ -86,6 +86,8 @@ export type VehicleCandidate = Dup & {
   service_interval_km?: number;
   warranty_dealer_name?: string;
   postal_code?: string;
+  /** «В парке с» (210) — YYYY-MM-DD; пусто — лист «Использование машин» считает с даты заведения. */
+  in_fleet_since?: string;
   has_fire_extinguisher?: boolean;
   has_cargo_net?: boolean;
   has_blaue_mappe?: boolean;

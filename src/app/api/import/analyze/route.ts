@@ -8,7 +8,8 @@ import { parseTemplateWorkbook, type TemplateParse } from "@/lib/import/template
 import { applyCatalogSpelling, listVehicleCatalog } from "@/lib/import/catalog";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { clearableColumns, pruneCleared } from "@/lib/import/clearing";
-import { analyze, importConfigured } from "@/lib/import/ai";
+import { analyze } from "@/lib/import/ai";
+import { aiOrgStatus } from "@/lib/ai/client";
 import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import {
@@ -339,7 +340,10 @@ export async function POST(req: Request) {
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
-  if (!(await importConfigured(orgId))) {
+  // Выключатель фирмы (216) — своей причиной: «нет ключа» отправлял бы в поддержку (/qa 03.10).
+  const aiStatus = await aiOrgStatus(orgId);
+  if (aiStatus === "off") return Response.json({ error: "ai_disabled" }, { status: 403 });
+  if (aiStatus !== "ready") {
     return Response.json({ error: "not_configured" }, { status: 503 });
   }
   let usage;

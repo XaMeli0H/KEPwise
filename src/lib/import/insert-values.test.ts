@@ -219,3 +219,21 @@ describe("норма и лимит карты: 0 — «нет», как в фо�
     expect(src).toContain("...cardAmountClears(r)");
   });
 });
+
+/**
+ * «В парке с» (210) в файле с 03.10: у импортированного парка даты нет, и лист
+ * «Использование машин» считал машину с даты заведения — прошлые месяцы пусты.
+ * Обе ветки записи берут поле из vehicleValues; пустая ячейка его не стирает:
+ * снятая дата вернула бы отсчёт «с заведения» молча.
+ */
+describe("машина: «В парке с» из файла", () => {
+  it("вставка и обновление пишут дату, пустая ячейка — ничего", async () => {
+    const { vehicleUpdatePatch } = await import("./insert-values");
+    const { clearPatch } = await import("./clearing");
+    expect(vehicleValues("org-1", { in_fleet_since: "2024-03-01" }, "K-AB 1").in_fleet_since).toBe("2024-03-01");
+    expect(vehicleUpdatePatch({ plate_number: "K-AB 1", in_fleet_since: "2024-03-01" }).in_fleet_since).toBe("2024-03-01");
+    expect(vehicleValues("org-1", {}, "K-AB 1")).not.toHaveProperty("in_fleet_since");
+    expect(vehicleUpdatePatch({ plate_number: "K-AB 1" })).not.toHaveProperty("in_fleet_since");
+    expect(clearPatch("vehicles", ["in_fleet_since"])).toEqual({});
+  });
+});

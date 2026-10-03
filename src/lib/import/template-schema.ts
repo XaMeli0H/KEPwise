@@ -335,6 +335,9 @@ const VEHICLE_COLUMNS: TemplateColumn[] = [
   },
   { key: "warranty_until", labelKey: "warranty", type: "date", width: 14 },
   { key: "postal_code", labelKey: "postalCode", type: "text", width: 10 },
+  // «В парке с» (210): у парка из импорта даты нет, и лист «Использование машин»
+  // считал бы машину с даты заведения в системе — прошлые месяцы пусты.
+  { key: "in_fleet_since", labelKey: "vehInFleetSince", type: "date", width: 14 },
   { key: "has_fire_extinguisher", labelKey: "fireExtinguisher", type: "bool", width: 12 },
   { key: "has_cargo_net", labelKey: "cargoNet", type: "bool", width: 12 },
   { key: "has_blaue_mappe", labelKey: "blaueMappe", type: "bool", width: 12 },

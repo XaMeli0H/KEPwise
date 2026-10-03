@@ -227,7 +227,14 @@ export default async function FleetPage({
           пикер машины здесь был лишним шагом перед той же карточкой. */}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
       <div className="mb-2 flex justify-end">
-        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" }]} />
+        {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
+            доходит только тот, кто видит автопарк, а лист открыт и планированию туров. */}
+        <SectionMenu
+          items={[
+            { label: t(locale, "fuTitle"), href: "/fleet/usage", icon: "calendar" },
+            { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+          ]}
+        />
       </div>
       {canEdit && (
         <div className="mb-3 grid grid-cols-2 gap-2">

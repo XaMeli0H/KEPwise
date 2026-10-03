@@ -39,6 +39,7 @@ export function AiSwitch({ enabled, canChange }: { enabled: boolean; canChange: 
         <span>{t("aiSwitchLabel")}</span>
       </label>
       <p className="text-xs text-muted-foreground">{t("aiSwitchHint")}</p>
+      {!canChange && <p className="text-xs text-muted-foreground">{t("consentOwnAccountOnly")}</p>}
       {error && <p role="alert" className="text-xs text-danger">{tError(error)}</p>}
     </div>
   );

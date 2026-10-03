@@ -20,10 +20,13 @@ export function SupportSection({
   orgId,
   supportEnabled,
   isAdmin = false,
+  ownAccount = true,
 }: {
   orgId: string;
   supportEnabled: boolean;
   isAdmin?: boolean;
+  /** false — сессия поддержки KEPwise без членства: согласие меняет только клиент (/qa 03.10). */
+  ownAccount?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<Kind | null>(null);
@@ -143,15 +146,22 @@ export function SupportSection({
       {isAdmin && <p className="text-xs text-muted-foreground">{t("activityLogNote")}</p>}
       {isAdmin && supportEnabled && (
         <p className="text-xs text-muted-foreground">
-          ✓ {t("supportEnabled")} ·{" "}
-          <button
-            type="button"
-            disabled={disablePending}
-            onClick={() => startDisable(async () => { await setSupportAccess(false); })}
-            className="underline disabled:opacity-50"
-          >
-            {t("supportDisable")}
-          </button>
+          ✓ {t("supportEnabled")}
+          {ownAccount ? (
+            <>
+              {" · "}
+              <button
+                type="button"
+                disabled={disablePending}
+                onClick={() => startDisable(async () => { await setSupportAccess(false); })}
+                className="underline disabled:opacity-50"
+              >
+                {t("supportDisable")}
+              </button>
+            </>
+          ) : (
+            <> · {t("consentOwnAccountOnly")}</>
+          )}
         </p>
       )}
     </div>

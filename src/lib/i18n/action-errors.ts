@@ -81,6 +81,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errDemoRestricted",
   "errDemoNotReady",
   "errDemoResetFailed",
+  // Отметка дня на листе «Использование машин» (217): дальше месяца вперёд — опечатка.
+  "errUsageDayTooFar",
   "error",
 ]);
 

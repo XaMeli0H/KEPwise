@@ -50,6 +50,8 @@ const GROWING = [
   // Отпуск по годам (214): строка на сотрудника на год — на фирме в 60 человек
   // за 17 лет тысяча строк, и /scheduling читает их на всю организацию.
   "employee_vacation_years",
+  // Отметки дня машины (217): append-only, строка на каждую правку дня — без потолка.
+  "vehicle_day_marks",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

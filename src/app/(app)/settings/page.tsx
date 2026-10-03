@@ -376,6 +376,7 @@ export default async function SettingsPage() {
           orgId={session.organization.id}
           supportEnabled={session.organization.support_access_enabled ?? false}
           isAdmin={isAdmin(session)}
+          ownAccount={Boolean(session.membership)}
         />
       </section>
       )}

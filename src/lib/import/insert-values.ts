@@ -131,6 +131,7 @@ export function vehicleValues(orgId: string, r: VehicleCandidate, fleet: string)
   put(out, "avg_kwh_consumption", r.avg_kwh_consumption);
   put(out, "avg_adblue_consumption", r.avg_adblue_consumption);
   put(out, "postal_code", r.postal_code);
+  put(out, "in_fleet_since", r.in_fleet_since);
   put(out, "trim", r.trim);
   put(out, "has_fire_extinguisher", r.has_fire_extinguisher);
   put(out, "has_cargo_net", r.has_cargo_net);

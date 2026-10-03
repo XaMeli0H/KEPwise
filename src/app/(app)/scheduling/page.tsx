@@ -16,6 +16,7 @@ import { YearPlanGrid } from "@/components/scheduling/year-plan-grid";
 import { LeaveManager } from "@/components/scheduling/leave-manager";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { SectionMenu } from "@/components/ui/section-menu";
+import { canViewUsage } from "@/lib/fleet-usage/load-server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import type { Leave, SickLeave } from "@/types/database";
 import { balanceEditable, factYearOf, vacationYearBalance, type VacationLedgerInput } from "@/lib/scheduling/vacation-ledger";
@@ -248,6 +249,8 @@ export default async function SchedulingPage({
             ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),
             { label: t(locale, "exportExcel"), href: "/api/scheduling/export", icon: "chart" as const },
             { label: t(locale, "exportPdf"), href: "/api/scheduling/export?format=pdf", icon: "chart" as const },
+            // «Использование машин» (03.10) — лист открыт и праву scheduling.
+            ...(canViewUsage(session) ? [{ label: t(locale, "fuTitle"), href: "/fleet/usage", icon: "calendar" as const }] : []),
           ]}
         />
       </div>

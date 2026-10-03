@@ -211,8 +211,9 @@ const NOT_IN_TEMPLATE: Record<string, string[]> = {
     "is_archived", "archived_at", "archived_by", "archive_reason", // архив — из карточки
     "photo_path", "image_key", // файлы
     // Marktzugang (210): пока только в карточке машины. В файл — следующим шагом
-    // (масса и «в парке с» у парка на 60 машин быстрее через Excel).
-    "gross_weight_kg", "ownership", "in_fleet_since", "used_for_kep",
+    // (масса у парка на 60 машин быстрее через Excel). «В парке с» в файле с 03.10:
+    // без него лист «Использование машин» пуст за прошлые месяцы у импортированного парка.
+    "gross_weight_kg", "ownership", "used_for_kep",
   ],
   VehicleDocument: [
     "id", "organization_id", "vehicle_id", "created_at", "updated_at", // служебное

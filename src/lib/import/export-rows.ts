@@ -177,7 +177,7 @@ export async function exportRows(
         await supabase
           .from("vehicles")
           .select(
-            "id, plate_number, make, model, trim, year, vin, tank_liters, adblue_tank_liters, battery_kwh, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption, status, assigned_employee_id, postal_code, has_fire_extinguisher, has_cargo_net, has_blaue_mappe, has_warning_triangle, has_first_aid_kit, has_hand_truck, has_safety_shoes, has_safety_vest",
+            "id, plate_number, make, model, trim, year, vin, tank_liters, adblue_tank_liters, battery_kwh, vehicle_class, fuel_type, current_odometer, last_service_odometer, service_interval_km, avg_fuel_consumption, avg_kwh_consumption, avg_adblue_consumption, status, assigned_employee_id, postal_code, in_fleet_since, has_fire_extinguisher, has_cargo_net, has_blaue_mappe, has_warning_triangle, has_first_aid_kit, has_hand_truck, has_safety_shoes, has_safety_vest",
           )
           .eq("organization_id", orgId)
           .eq("is_archived", false)
@@ -311,6 +311,7 @@ export async function exportRows(
         premium_period: premiumByPolicy.get(policyByVehicle.get(v.id)?.id ?? "")?.period,
         warranty_until: warrantyByVehicle.get(v.id),
         postal_code: v.postal_code,
+        in_fleet_since: v.in_fleet_since,
         has_fire_extinguisher: v.has_fire_extinguisher ? "true" : null,
         has_cargo_net: v.has_cargo_net ? "true" : null,
         has_blaue_mappe: v.has_blaue_mappe ? "true" : null,

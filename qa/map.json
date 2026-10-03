@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-02T20:04:25.857Z",
+  "generatedAt": "2026-10-03T15:40:42.632Z",
   "routes": [
     {
       "route": "/cards",
@@ -326,6 +326,16 @@
       "params": [],
       "modules": [
         "fleet"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fleet/usage",
+      "file": "src/app/(app)/fleet/usage/page.tsx",
+      "params": [],
+      "modules": [
+        "fleet",
+        "scheduling"
       ],
       "redirects": true
     },
@@ -803,6 +813,13 @@
     {
       "route": "/reports/fuel",
       "file": "src/app/(app)/reports/fuel/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/reports/headcount",
+      "file": "src/app/(app)/reports/headcount/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -3747,6 +3764,19 @@
       "helper": false
     },
     {
+      "name": "setAiEnabled",
+      "file": "organization.ts",
+      "tables": [
+        "organizations",
+        "platform_access_requests"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "setAiFeatureModel",
       "file": "platform.ts",
       "tables": [
@@ -4288,8 +4318,7 @@
       "name": "setSupportAccess",
       "file": "organization.ts",
       "tables": [
-        "organizations",
-        "platform_access_requests"
+        "organizations"
       ],
       "ops": [
         "update"
@@ -4352,6 +4381,19 @@
         "insert"
       ],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setVehicleDayMark",
+      "file": "fleet-usage.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_day_marks"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -5643,6 +5685,11 @@
       "rls": true
     },
     {
+      "name": "vehicle_day_marks",
+      "migration": "20261003120000_217_vehicle_day_marks.sql",
+      "rls": true
+    },
+    {
       "name": "vehicle_documents",
       "migration": "20260624120200_027_vehicle_documents.sql",
       "rls": true
@@ -5754,6 +5801,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/activity/perf-split.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/activity/query.ts",
       "tested": false
     },
@@ -5772,6 +5823,10 @@
     {
       "file": "src/lib/activity/user-input.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/ai/client.ts",
+      "tested": true
     },
     {
       "file": "src/lib/ai/cost.ts",
@@ -6191,7 +6246,7 @@
     },
     {
       "file": "src/lib/download/client.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/email/send.ts",
@@ -6210,6 +6265,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/export/list-access.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/export/send.ts",
       "tested": false
     },
@@ -6223,6 +6282,26 @@
     },
     {
       "file": "src/lib/feedback/photo.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet-usage/calendar.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet-usage/grid.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet-usage/load-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet-usage/plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet-usage/sheet.ts",
       "tested": false
     },
     {
@@ -7294,6 +7373,18 @@
       "tested": true
     },
     {
+      "file": "src/lib/reports/headcount/load-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/reports/headcount/model.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/headcount/sheet.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reports/image-prep.ts",
       "tested": true
     },
@@ -7710,6 +7801,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/tourenplanung/sheet-pdf.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/tourenplanung/sheet.ts",
       "tested": false
     },
@@ -7833,12 +7928,13 @@
       "src/lib/demo/reset.ts",
       "src/lib/demo/seed.ts",
       "src/lib/demo/storage-cleanup.ts",
-      "src/lib/download/client.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",
       "src/lib/export/send.ts",
       "src/lib/export/workbook.ts",
       "src/lib/feedback/photo.ts",
+      "src/lib/fleet-usage/load-server.ts",
+      "src/lib/fleet-usage/sheet.ts",
       "src/lib/fleet/archive-rules.ts",
       "src/lib/fleet/damage-date.ts",
       "src/lib/fleet/damage-view.ts",
@@ -7944,6 +8040,7 @@
       "src/lib/reports/employee/fixtures.ts",
       "src/lib/reports/employee/labels.ts",
       "src/lib/reports/employee/vehicle-label.ts",
+      "src/lib/reports/headcount/load-server.ts",
       "src/lib/reports/personalfragebogen/fields.ts",
       "src/lib/reports/render/fonts.ts",
       "src/lib/reports/render/text-paths.ts",
@@ -8029,6 +8126,7 @@
       "tour_plan_entries",
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
+      "vehicle_day_marks",
       "vehicle_inspections",
       "vehicle_status_events",
       "workshop_equipment",

@@ -289,6 +289,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       if (!res.ok) {
         const map: Record<string, string> = {
           not_configured: "importNotConfigured",
+          ai_disabled: "aiDisabledByOrg",
           unsupported: "importUnsupported",
           too_large: "importUnsupported",
           ai_limit_reached: "aiLimitReached",
