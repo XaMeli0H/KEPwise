@@ -47,7 +47,10 @@ function shell(props: Partial<React.ComponentProps<typeof AppShell>>) {
     </I18nProvider>,
   );
 }
-const headerButton = () => screen.queryByRole("button", { expanded: false, name: /Сменить/ });
+// С 03.10 кнопка фирмы стоит в разметке дважды — в шапке телефона и в меню
+// слева на ПК (видна одна, CSS в jsdom нет), поэтому берём все и смотрим первую.
+const headerButton = () => screen.queryAllByRole("button", { expanded: false, name: /Сменить/ })[0] ?? null;
+const switchButton = (name: string | RegExp) => screen.getAllByRole("button", { name })[0];
 
 afterEach(() => {
   cleanup();
@@ -58,12 +61,12 @@ describe("кнопка на названии компании", () => {
   it("одна фирма и одна локация — названия как текст, кнопки нет", () => {
     shell({ companies: [two[0]], depots: [head] });
     expect(headerButton()).toBeNull();
-    expect(screen.getByText("Demo Nord")).toBeInTheDocument();
+    expect(screen.getAllByText("Demo Nord").length).toBeGreaterThan(0);
   });
 
   it("две фирмы — кнопка «Сменить фирму», в панели только фирмы", () => {
     shell({ companies: two, depots: [head] });
-    fireEvent.click(screen.getByRole("button", { name: ru.companySwitch }));
+    fireEvent.click(switchButton(ru.companySwitch));
     const dialog = screen.getByRole("dialog", { name: ru.companySwitch });
     expect(dialog).toHaveTextContent("Zweite GmbH");
     expect(dialog).not.toHaveTextContent(ru.depots);
@@ -71,7 +74,7 @@ describe("кнопка на названии компании", () => {
 
   it("одна фирма, две локации — кнопка «Сменить локацию», в панели только локации с «Основной»", () => {
     shell({ companies: [two[0]], depots: [head, nord] });
-    fireEvent.click(screen.getByRole("button", { name: ru.depotSwitch }));
+    fireEvent.click(switchButton(ru.depotSwitch));
     const dialog = screen.getByRole("dialog", { name: ru.depotSwitch });
     expect(dialog).toHaveTextContent(ru.depotHead);
     expect(dialog).toHaveTextContent("Hamburg");
@@ -80,7 +83,7 @@ describe("кнопка на названии компании", () => {
 
   it("и фирмы, и локации — обе секции, текущие отмечены", () => {
     shell({ companies: two, depots: [head, nord] });
-    fireEvent.click(screen.getByRole("button", { name: ru.placeSwitch }));
+    fireEvent.click(switchButton(ru.placeSwitch));
     screen.getByRole("dialog", { name: ru.placeSwitch });
     const current = screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "true");
     expect(current.map((b) => b.textContent)).toEqual([`Demo Nord${ru.companyCurrent}`, `${ru.depotHead}${ru.companyCurrent}`]);
@@ -102,7 +105,7 @@ describe("кнопка на названии компании", () => {
       supportExpiresAt: soon,
       activeOrgName: "Demo Nord",
     });
-    fireEvent.click(screen.getByRole("button", { name: ru.depotSwitch }));
+    fireEvent.click(switchButton(ru.depotSwitch));
     const dialog = screen.getByRole("dialog", { name: ru.depotSwitch });
     expect(dialog).toHaveTextContent("Hamburg");
     expect(dialog).not.toHaveTextContent(ru.placeCompanies);
@@ -119,7 +122,7 @@ describe("кнопка на названии компании", () => {
 describe("смена из шапки", () => {
   it("локация из шапки зовёт switchDepot с текущей страницей", async () => {
     shell({ companies: [two[0]], depots: [head, nord] });
-    fireEvent.click(screen.getByRole("button", { name: ru.depotSwitch }));
+    fireEvent.click(switchButton(ru.depotSwitch));
     fireEvent.click(screen.getByRole("button", { name: /Hamburg/ }));
     await vi.waitFor(() => expect(switchDepot).toHaveBeenCalledWith("org-nord", "/fleet"));
     expect(switchCompany).not.toHaveBeenCalled();
@@ -128,7 +131,7 @@ describe("смена из шапки", () => {
   it("фирма — switchCompany; отказ сервера показан текстом, а не молчанием", async () => {
     switchCompany.mockRejectedValueOnce(new Error("Forbidden"));
     shell({ companies: two, depots: [head] });
-    fireEvent.click(screen.getByRole("button", { name: ru.companySwitch }));
+    fireEvent.click(switchButton(ru.companySwitch));
     fireEvent.click(screen.getByRole("button", { name: /Zweite GmbH/ }));
     await vi.waitFor(() => expect(switchCompany).toHaveBeenCalledWith("org-b", "/fleet"));
     expect(await screen.findByRole("alert")).not.toBeEmptyDOMElement();

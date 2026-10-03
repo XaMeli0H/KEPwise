@@ -18,7 +18,7 @@
 // значок и лента совпадают сразу, а не через минуту.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 
 /** Моложе этого — не спрашиваем: значок может отстать от ленты максимум на минуту. */
@@ -31,6 +31,11 @@ interface Stored {
 }
 
 const storageKey = (cacheKey: string) => `kw-bell:${cacheKey}`;
+
+// Значок с 03.10 стоит в оболочке дважды — в шапке телефона и в меню слева на
+// ПК (виден один, в разметке оба), поэтому «уже спрашиваем» — общий на модуль,
+// а не на экземпляр: иначе первый заход слал бы два одинаковых запроса.
+let inFlight = false;
 
 function read(cacheKey: string): Stored | null {
   try {
@@ -99,14 +104,13 @@ export function ReminderBell({ label, cacheKey, extra = 0 }: { label: string; ca
     () => null,
   );
   const count = raw ? (read(cacheKey)?.count ?? 0) : 0;
-  const inFlight = useRef(false);
   const pathname = usePathname();
 
   const refresh = useCallback(async () => {
     const stored = read(cacheKey);
     if (stored && Date.now() - stored.at < FRESH_MS) return;
-    if (inFlight.current || document.visibilityState !== "visible") return;
-    inFlight.current = true;
+    if (inFlight || document.visibilityState !== "visible") return;
+    inFlight = true;
     try {
       const res = await fetch("/api/reminders/badge", { cache: "no-store", credentials: "same-origin" });
       if (!res.ok) return;
@@ -115,7 +119,7 @@ export function ReminderBell({ label, cacheKey, extra = 0 }: { label: string; ca
     } catch {
       // Значок не критичен: сеть пропала — остаётся прежняя цифра.
     } finally {
-      inFlight.current = false;
+      inFlight = false;
     }
   }, [cacheKey]);
 

@@ -1,0 +1,43 @@
+"use client";
+
+// Тонкая строка «назад» над содержимым на ПК (решение прогулки 03.10 № 9).
+// Шапка с кнопкой «назад» с ширины lg скрыта, а установленное приложение и
+// iPad без браузерной кнопки всё равно должны возвращаться с вложенных страниц
+// (всё, что не в ROOT_PATHS). До lg строки нет — телефон не меняется.
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+
+/** Стрелка «назад» — одна и та же в шапке телефона и в строке на ПК. */
+export function BackIcon({ className = "size-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M15 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+export function DesktopBackBar({
+  show,
+  hideAtXl = false,
+}: {
+  show: boolean;
+  /** Разделы с колонкой: с xl строку «назад» ставит сама панель карточки. */
+  hideAtXl?: boolean;
+}) {
+  const router = useRouter();
+  const { t } = useI18n();
+  if (!show) return null;
+  return (
+    <div className={`desk-back mb-3 hidden items-center lg:flex${hideAtXl ? " xl:hidden" : ""}`}>
+      <button
+        type="button"
+        onClick={() => router.back()}
+        aria-label={t("back")}
+        className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <BackIcon />
+        {t("back")}
+      </button>
+    </div>
+  );
+}

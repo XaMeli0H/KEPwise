@@ -67,6 +67,21 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
 }
 
+/* На ПК база крупнее: размеры в rem растут вместе с текстом, экран не выглядит
+   растянутым телефоном (решение владельца 03.10). Ширины меню и колонки списка
+   заданы в px и не растут. Правило 16px для полей iOS ниже этого не касается:
+   телефон уже 1024. */
+@media (min-width: 1024px) {
+  html {
+    font-size: 17px;
+  }
+}
+@media (min-width: 1280px) {
+  html {
+    font-size: 18px;
+  }
+}
+
 /* Текст чата и реакции (202): тот же стек, явно — на случай утилиты font-* у предка. */
 .chat-text {
   font-family: var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
@@ -242,6 +257,41 @@ html[data-inapp-browser] [data-landing-header] {
 .app-root main::-webkit-scrollbar,
 .no-scrollbar::-webkit-scrollbar {
   display: none; /* WebKit / Blink */
+}
+
+/* ── ПК: меню слева (спек 03.10, этап 1) ──────────────────────────────────
+   .app-sidebar есть в разметке всегда, но видно только с lg (hidden lg:flex),
+   поэтому телефон этих правил не чувствует. В classic — карточная поверхность
+   с правой кромкой; в стекле — то же стекло, что у шапки и вкладок, но без
+   полей-«пилюли» и скругления: меню стоит у края окна на всю высоту. */
+.app-sidebar {
+  background: var(--card);
+  border-right: 1px solid var(--border);
+}
+[data-style^="liquid"] .app-sidebar {
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-right: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
+  box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
+}
+[data-style="liquid_black"] .app-sidebar {
+  background: color-mix(in srgb, #141a26 64%, transparent);
+}
+
+/* Тонкая, но видимая полоса прокрутки — для колонки списка под мышью: на ста
+   машинах должно быть видно, что список длиннее экрана. На телефоне полосы
+   скрыты (правило .app-root main выше), и этот класс там не нужен. */
+.desk-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 28%, transparent) transparent;
+}
+
+/* Печать: меню — не содержимое (решение прогулки 03.10 № 15). */
+@media print {
+  .app-sidebar {
+    display: none;
+  }
 }
 
 /* iOS Safari (и Chrome на iOS — тот же WebKit): авто-зум страницы срабатывает
@@ -432,6 +482,12 @@ html[data-inapp-browser] [data-landing-header] {
    её целиком, и карта не рисовалась, пока плашку не закроют (27.09). На карте
    плашек нет — на любой другой странице они на месте. */
 .kg-full > :not(.page-in) { display: none; }
+/* …кроме строки «назад» на ПК (03.10): чат тоже занимает всю область, а шапки
+   с кнопкой с lg нет — без этой строки из чата не вернуться. Правило стоит
+   ПОСЛЕ предыдущего: специфичность у них одна, решает порядок. */
+@media (min-width: 1024px) {
+  .kg-full > .desk-back { display: flex; }
+}
 
 /* Маркер машины: кружок цвета состояния с номером парка; едущая — стрелка по курсу. */
 .kg-marker {

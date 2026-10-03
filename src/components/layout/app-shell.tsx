@@ -14,7 +14,9 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
-import { canGoBackFrom } from "@/lib/layout/desktop";
+import { canGoBackFrom, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
+import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
+import { BackIcon, DesktopBackBar } from "@/components/layout/desktop-back-bar";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
@@ -94,6 +96,11 @@ export function AppShell({
   // Чат фирмы (202) тоже занимает всю область под шапкой: лента прокручивается
   // сама, поле ввода стоит над нижним меню. Шапка при этом остаётся.
   const fillMain = fullBleed || pathname === "/chat";
+  // ПК (спек 03.10): «Сотрудники» и «Автопарк» с lg делятся на список и
+  // карточку — там `main` не прокручивается, панели прокручиваются сами.
+  // Ведомость по дням (/fleet/usage) — без колонки и во всю ширину.
+  const splitSection = splitSectionOf(pathname) !== null;
+  const widePage = isWidePage(pathname);
 
   // Баннер платформенного админа: живой отсчёт минут support-сессии. Тик раз
   // в 30 с форсит ререндер, минуты считаются при рендере. По нулю баннер сам
@@ -228,6 +235,45 @@ export function AppShell({
     setPlaceOpen(false);
   }
   const headerLocation = depots.length > 1 && activeDepot ? depotLabel(activeDepot, t("depotHead")) : null;
+  const placeLabel =
+    placeShow.companies && placeShow.depots
+      ? t("placeSwitch")
+      : placeShow.companies
+        ? t("companySwitch")
+        : t("depotSwitch");
+
+  // Меню слева на ПК: те же пункты, что у нижних вкладок (и те же права), в
+  // кабинете — вкладки кабинета. Кнопка фирмы/локации открывает ту же панель,
+  // что и название в шапке телефона; без выбора — просто название.
+  const sidebarModules = cabinetOnly
+    ? cabinetTabs.map((c) => ({ href: c.href, label: c.label, icon: c.icon, active: c.active, badge: c.href === "/platform" ? feedbackCount : 0 }))
+    : modules.map((m) => ({ href: m.href, label: m.label, icon: m.icon, active: m.match.some((p) => pathname.startsWith(p)) }));
+  const sidebarTools = cabinetOnly ? null : { label: t("toolsNav"), active: toolsActive, badge: feedbackCount };
+  const sidebarCompany = headerCompany ? (
+    canSwitchPlace ? (
+      <button
+        type="button"
+        onClick={() => setPlaceOpen(true)}
+        aria-label={placeLabel}
+        aria-haspopup="dialog"
+        aria-expanded={placeOpen}
+        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold leading-tight text-foreground">{headerCompany}</span>
+          {headerLocation && (
+            <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">{headerLocation}</span>
+          )}
+        </span>
+        <AppIcon name="chevron" className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    ) : (
+      <div className="px-3 py-2">
+        <p className="truncate font-semibold leading-tight text-foreground">{headerCompany}</p>
+        {headerLocation && <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{headerLocation}</p>}
+      </div>
+    )
+  ) : null;
 
   const tabBase =
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
@@ -235,11 +281,17 @@ export function AppShell({
   const tabIdle = "text-muted-foreground hover:bg-background";
 
   return (
-    <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background">
+    // С lg (1024 px) корень — строка «меню слева + область»: колонка телефона
+    // целиком лежит в обёртке справа, а до lg обёртка — единственный ребёнок,
+    // и телефон не меняется ни на пиксель.
+    <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background lg:max-w-none lg:flex-row">
+      <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} bell={bell} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* На карте KEPgeo шапки нет: весь экран под карту (просьба владельца 27.09).
-          Фирма/локация и колокольчик доступны на любой другой вкладке. */}
+          Фирма/локация и колокольчик доступны на любой другой вкладке.
+          С lg шапки нет нигде: фирма и колокольчик — в меню слева. */}
       {!fullBleed && (
-      <header className="app-header z-10 shrink-0 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
+      <header className="app-header z-10 shrink-0 border-b border-border bg-card/95 px-4 py-3 backdrop-blur lg:hidden">
         {/* С компанией шапка — сетка из трёх колонок с РАВНЫМИ краями
             (minmax(0,1fr)): середина стоит по центру экрана, а не по центру
             свободного места. На подстраницах слева ещё кнопка «назад», поэтому
@@ -259,9 +311,7 @@ export function AppShell({
                 aria-label={t("back")}
                 className="-ml-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="size-5">
-                  <path d="M15 6l-6 6 6 6" />
-                </svg>
+                <BackIcon />
               </button>
             )}
             <div className="min-w-0">
@@ -290,13 +340,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => setPlaceOpen(true)}
-                  aria-label={
-                    placeShow.companies && placeShow.depots
-                      ? t("placeSwitch")
-                      : placeShow.companies
-                        ? t("companySwitch")
-                        : t("depotSwitch")
-                  }
+                  aria-label={placeLabel}
                   aria-haspopup="dialog"
                   aria-expanded={placeOpen}
                   className="w-full rounded-lg px-1 hover:bg-muted focus-visible:outline-2 focus-visible:outline-accent"
@@ -433,7 +477,17 @@ export function AppShell({
         // Карта KEPgeo занимает всю область без полей и не прокручивается:
         // прокручивается её шторка. Обёртка вкладки на ней — absolute inset-0:
         // h-full у ребёнка flex-1 без явной высоты main схлопывается в ноль.
-        className={`relative flex-1 overscroll-contain ${fillMain ? "overflow-hidden" : "overflow-y-auto px-4 pt-4 pb-20"}`}
+        // ПК: поля шире и запас снизу под плавающие кнопки чата. В разделах с
+        // колонкой с xl (1280) main не прокручивается — панели сами; на lg
+        // (1024–1279) колонки ещё нет (меню 336 + список 360 оставили бы
+        // карточке ~280 px — решение владельца 03.10), и раздел — обычная страница.
+        className={`relative flex-1 overscroll-contain ${
+          fillMain
+            ? "overflow-hidden"
+            : `overflow-y-auto px-4 pt-4 pb-20 lg:px-8 lg:pt-6 lg:pb-28${
+                splitSection ? " xl:flex xl:flex-col xl:overflow-hidden xl:px-0 xl:pt-0 xl:pb-0" : ""
+              }`
+        }`}
         // Без шапки верх карты сам отступает от «чёлки» и часов телефона.
         style={fullBleed ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
       >
@@ -445,7 +499,22 @@ export function AppShell({
         {/* Ключ только по вкладке: перемонтирование после оверлея давало вспышку.
             Пока идёт логотип, анимация въезда стоит на первом кадре (tab-wait)
             и стартует, когда оверлей исчезает. */}
-        <div key={sectionKey} className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""} ${fillMain ? "kg-full absolute inset-0 flex flex-col" : ""}`}>
+        {/* ПК: обычная страница — по центру, max-w-3xl; широкая ведомость — во
+            всю ширину; раздел с колонкой с xl — колонка на всю высоту (плашки
+            из layout стоят в ней над разделом, отступ — их). */}
+        <div
+          key={sectionKey}
+          className={`tab-enter ${direction > 0 ? "from-right" : direction < 0 ? "from-left" : ""} ${switching ? "tab-wait" : ""} ${
+            fillMain
+              ? "kg-full absolute inset-0 flex flex-col"
+              : `lg:mx-auto lg:w-full ${widePage ? "lg:max-w-none" : "lg:max-w-3xl"}${
+                  splitSection ? " xl:mx-0 xl:max-w-none xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:px-6 xl:pt-4" : ""
+                }`
+          }`}
+        >
+          {/* «Назад» на ПК — строкой над содержимым; в разделах с колонкой с xl
+              её ставит сама панель карточки, здесь — только на lg. На карте — нет. */}
+          <DesktopBackBar show={canGoBack && !fullBleed} hideAtXl={splitSection} />
           {children}
         </div>
       </main>
@@ -453,7 +522,7 @@ export function AppShell({
       {cabinetOnly ? (
         // Вкладки кабинета: «Платформа» и «Активность». Клиентских вкладок
         // здесь нет — они появляются после «Зайти в компанию».
-        <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
           <div className="relative flex gap-0.5">
             <TabPill count={tabCount} index={activeIndex} />
             {cabinetTabs.map((item) => (
@@ -471,7 +540,7 @@ export function AppShell({
           </div>
         </nav>
       ) : (
-      <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <nav className="app-nav shrink-0 border-t border-border bg-card px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
         <div className="relative flex gap-0.5">
           <TabPill count={tabCount} index={activeIndex} />
           {modules.map((item) => {
@@ -504,6 +573,7 @@ export function AppShell({
         </div>
       </nav>
       )}
+      </div>
     </div>
   );
 }
