@@ -25,6 +25,7 @@
     "qa:rls": "node scripts/qa-rls.mjs",
     "seed:heavy": "tsx scripts/seed-heavy.ts",
     "qa:timing": "node scripts/qa-timing.mjs",
+    "qa:desktop": "node scripts/qa-desktop.mjs",
     "qa:load": "node scripts/qa-load.mjs",
     "qa:rls-counts": "node scripts/qa-rls-counts.mjs",
     "prepare": "git config core.hooksPath .githooks",

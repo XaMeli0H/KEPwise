@@ -1,0 +1,334 @@
+// scripts/qa-desktop.mjs — сторож паритета телефона и ПК (спек 03.10, «Весь
+// функционал остаётся»): на компьютере есть каждая функция и каждая строка
+// информации телефона, расхождение — дефект.
+//
+// Запуск: npm run qa:desktop (стенд — прод-сборка на :3100, см. docs/QA.md).
+// Переменные: BASE (http://localhost:3100), EMAIL (eval@kepwise.local — рабочий
+// сотрудник сида с hr+fleet), PASSWORD (kepwise-demo), ROUTES (свои маршруты
+// через запятую вместо списка ниже). Код выхода 1 при любом расхождении.
+//
+// Как сравниваем. Каждый маршрут открываем дважды: телефон 390×844 с UA iPhone
+// (срабатывает серверная подсказка «мобила» — колонка списка не грузится) и
+// ПК 1440×900 с UA Chrome. Ждём networkidle, исчезновения скелетов
+// (`.animate-pulse`, `.kw-anim-loop`) и пока текст не перестанет меняться
+// 600 мс (стримящиеся страницы: снимок сразу после перехода — скелет). Потом
+// снимаем два множества: видимые строки текста (`innerText` документа по
+// строкам — display:none он не отдаёт, так что `xl:hidden`-дубли страницы не
+// считаются дважды) и управляющие элементы (`a, button, input, select,
+// textarea, summary, [role=button]` с клиентским прямоугольником и не
+// visibility:hidden → `роль|доступное имя|href-или-type`).
+//
+// Что НЕ считаем — только навигационная оболочка, одинаковая по построению,
+// одним списком для обеих сторон: `.app-sidebar` (меню ПК), `.app-header` и
+// `.app-nav` (шапка и вкладки телефона), `.desk-back` («Назад» ПК; на телефоне
+// он в шапке), `.card-toc` (оглавление-якоря — навигация по той же карточке),
+// `.chat-launcher`. Список один, а не по устройству: на сборке без ПК-раскладки
+// шапка и вкладки телефона видны и в широком окне, и раздельные списки
+// записали бы их как «только ПК» (так выглядел прогон на main).
+// Баннер «Установить приложение» (InstallPrompt) — это не функция программы, а
+// подсказка браузера: iPhone Safari показывает её, Chrome без beforeinstallprompt
+// нет. Его гасим заранее через localStorage (`kepwise-pwa-dismissed`), как
+// сделал бы человек кнопкой «Скрыть».
+// Карточки `.bg-card` в стеклянных стилях получают `content-visibility: auto`,
+// и `innerText` не отдаёт текст карточек за экраном (на телефоне — почти всех).
+// На время снимка принудительно `content-visibility: visible` обеим сторонам:
+// это только раскрывает, скрыть ничего не может.
+// Колонка списка (`.split-list`) считается ТОЛЬКО на /employees и /fleet (там
+// ПК = обзор справа ∪ колонка, и это сравнивается с телефонной страницей). На
+// карточках колонка — это тот же список /employees рядом, она исключена,
+// чтобы не маскировать пропажу строки из самой карточки (имя сотрудника в
+// колонке закрыло бы его отсутствие в карточке).
+//
+// Нормализации — короткий список, каждая не может скрыть пропажу:
+//   N1. Вложенный элемент управления (кнопка внутри ссылки `<a><button>`) —
+//       один элемент: считается внешний. Иначе «+ Добавить» внутри ссылки
+//       «Добавить сотрудника» выглядел бы второй кнопкой, а пропажа ссылки
+//       всё равно видна.
+//   N2. Переключатель фильтра (`aria-pressed`) сравнивается как
+//       `toggle|текст`, без роли и href: на телефоне плитка «3 Доступны» —
+//       ссылка на `?status=`, в колонке тот же фильтр — кнопка с синхронизацией
+//       адреса. Пропавший фильтр по-прежнему виден по тексту.
+//   N3. Плитки ключевых цифр машины (`[data-tile]`, только ПК) из сравнения
+//       строк исключены, но проверены отдельно: каждая строка, которую плитка
+//       вводит на ПК, обязана быть и на телефоне (та же цифра в блоках ниже),
+//       иначе — расхождение «плитка вводит текст, которого нет на телефоне».
+//       Сравнение здесь без учёта регистра: подписи блоков набраны капителью
+//       через CSS text-transform («KILOMETERSTAND»), плитка — обычным
+//       («Kilometerstand»); регистр — оформление, не информация.
+//   N4. Имя `<select>` — подпись (aria-label/label/title) или выбранный пункт,
+//       а не innerText всех пунктов; сами пункты сравниваются как строки текста.
+// Больше нормализаций нет: счётчик, бейдж, ссылка «⋯», пустое состояние —
+// всё сравнивается буквально.
+//
+// Для разбора расхождений рядом со скриншотом лежит `<маршрут>-<ширина>.json`
+// с полными множествами строк и элементов.
+import { chromium } from "playwright";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+const BASE = process.env.BASE ?? "http://localhost:3100";
+const EMAIL = process.env.EMAIL ?? "eval@kepwise.local";
+const PASSWORD = process.env.PASSWORD ?? "kepwise-demo";
+const OUT_DIR = process.env.OUT ?? "qa/desktop";
+const LIST_ROUTES = new Set(["/employees", "/fleet"]);
+
+const CHROME = [".app-sidebar", ".app-header", ".app-nav", ".desk-back", ".card-toc", ".chat-launcher"];
+const PHONE = {
+  width: 390,
+  viewport: { width: 390, height: 844 },
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  isMobile: true,
+  hasTouch: true,
+};
+const DESKTOP = {
+  width: 1440,
+  viewport: { width: 1440, height: 900 },
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+  isMobile: false,
+  hasTouch: false,
+};
+
+const CONTROL_SELECTOR = "a, button, input, select, textarea, summary, [role=button]";
+
+async function login(page) {
+  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+  await page.locator('input[type="email"]').fill(EMAIL);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  const c = page.locator('input[type="checkbox"]').first();
+  if (await c.count()) {
+    try {
+      await c.check({ timeout: 1500 });
+    } catch {}
+  }
+  await page.getByRole("button", { name: /Войти|Anmelden|Sign in|Intră|Giriş|Zaloguj/ }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 20000 });
+}
+
+/** Страница «улеглась»: нет скелетов и текст не менялся 600 мс (потолок 20 с). */
+async function settle(page) {
+  const deadline = Date.now() + 20000;
+  let last = null;
+  let stableSince = 0;
+  while (Date.now() < deadline) {
+    const state = await page.evaluate(() => {
+      const vis = (el) => el.getClientRects().length > 0;
+      const skeleton = [...document.querySelectorAll(".animate-pulse, .kw-anim-loop, .tab-switch-overlay")].some(vis);
+      return { skeleton, text: document.body.innerText };
+    });
+    const now = Date.now();
+    if (state.skeleton || state.text !== last) {
+      last = state.text;
+      stableSince = now;
+    } else if (now - stableSince >= 600) return;
+    await page.waitForTimeout(200);
+  }
+  console.warn("  ! страница не улеглась за 20 с, снимаем как есть");
+}
+
+/**
+ * Снимок видимого: строки текста и элементы управления. Исключаемые узлы на
+ * время снимка прячем (display:none) — innerText и клиентские прямоугольники
+ * их тогда не видят. `tiles: "hide"` — для отдельной проверки N3.
+ */
+async function collect(page, exclude, { tiles = "keep" } = {}) {
+  return page.evaluate(
+    ({ exclude, tiles, sel }) => {
+      const norm = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+      const hidden = [];
+      const hide = (el) => {
+        hidden.push([el, el.style.display]);
+        el.style.display = "none";
+      };
+      for (const s of exclude) for (const el of document.querySelectorAll(s)) hide(el);
+      if (tiles === "hide") for (const el of document.querySelectorAll("[data-tile]")) hide(el);
+      // Карточки за экраном (content-visibility: auto) — раскрыть на время снимка.
+      const reveal = document.createElement("style");
+      reveal.textContent = "* { content-visibility: visible !important; contain-intrinsic-size: none !important; }";
+      document.head.append(reveal);
+
+      const lines = document.body.innerText.split("\n").map(norm).filter(Boolean);
+
+      // checkVisibility: не видно и то, что внутри закрытого <details> (Chrome
+      // прячет его через content-visibility: hidden, а прямоугольники у таких
+      // узлов есть); visibility:hidden — тоже невидимое.
+      const visible = (el) =>
+        el.getClientRects().length > 0 &&
+        (typeof el.checkVisibility === "function"
+          ? el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })
+          : getComputedStyle(el).visibility !== "hidden");
+      const name = (el) => {
+        const aria = norm(el.getAttribute("aria-label"));
+        if (aria) return aria;
+        const label = el.labels && el.labels[0] ? norm(el.labels[0].innerText) : "";
+        if (label) return label;
+        const own = norm(el.getAttribute("placeholder")) || norm(el.getAttribute("title"));
+        if (own) return own;
+        // N4: select — выбранный пункт, не весь список.
+        if (el.tagName === "SELECT") return norm(el.selectedOptions[0]?.text);
+        return norm(el.innerText) || norm(el.getAttribute("value")) || "";
+      };
+      const controls = [];
+      for (const el of document.querySelectorAll(sel)) {
+        if (!visible(el)) continue;
+        // N1: вложенный элемент управления считается один раз — внешним.
+        if (el.parentElement && el.parentElement.closest(sel)) continue;
+        const tag = el.tagName.toLowerCase();
+        // N2: переключатель фильтра — по тексту, без роли и адреса.
+        if (el.hasAttribute("aria-pressed")) {
+          controls.push(`toggle|${name(el)}`);
+          continue;
+        }
+        const role = el.getAttribute("role") || tag;
+        const extra = tag === "a" ? el.getAttribute("href") || "" : tag === "input" ? el.type : "";
+        controls.push(`${role}|${name(el)}|${extra}`);
+      }
+      const tileCount = [...document.querySelectorAll("[data-tile]")].filter(visible).length;
+      reveal.remove();
+      for (const [el, d] of hidden) el.style.display = d;
+      return { lines, controls, tileCount };
+    },
+    { exclude, tiles, sel: CONTROL_SELECTOR },
+  );
+}
+
+const diff = (a, b) => [...new Set(a)].filter((x) => !b.includes(x));
+const slug = (route) => route.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-").replace(/-$/, "") || "root";
+
+async function snapshot(page, route, device, isList) {
+  const url = `${BASE}${route}`;
+  await page.goto(url, { waitUntil: "networkidle" });
+  await settle(page);
+  const at = page.url().replace(BASE, "");
+  const exclude = isList ? CHROME : [...CHROME, ".split-list"];
+  const full = await collect(page, exclude);
+  // N3: плитки только на ПК; строки сравниваем без них, их вклад — отдельно.
+  const noTiles = device === DESKTOP ? await collect(page, exclude, { tiles: "hide" }) : full;
+  const file = `${OUT_DIR}/${slug(route)}-${device.width}`;
+  await page.screenshot({ path: `${file}.png` });
+  const result = {
+    at,
+    lines: noTiles.lines,
+    controls: noTiles.controls,
+    tiles: full.tileCount,
+    tileLines: diff(full.lines, noTiles.lines),
+  };
+  writeFileSync(`${file}.json`, JSON.stringify(result, null, 2));
+  return result;
+}
+
+/** Голый сотрудник IMP01: список ищет и по табельному номеру — набираем его в поиске. */
+async function findBare(page) {
+  const search = page.locator('input[type="search"]:visible').first();
+  if (!(await search.count())) return null;
+  await search.fill("IMP01");
+  await page.waitForTimeout(400);
+  const href = await page.evaluate(() => {
+    // В колонке — только строки; в обзоре справа есть ссылки «Внимание» на людей.
+    const scope = document.querySelector(".split-list") ?? document;
+    const reveal = document.createElement("style");
+    reveal.textContent = "* { content-visibility: visible !important; }";
+    document.head.append(reveal);
+    const links = [...scope.querySelectorAll('a[href^="/employees/"]')]
+      .filter((a) => a.getClientRects().length > 0 && (a.innerText ?? "").trim())
+      .map((a) => a.getAttribute("href"))
+      .filter((h) => /^\/employees\/[0-9a-f-]{36}$/.test(h));
+    reveal.remove();
+    return links.length === 1 ? links[0] : null;
+  });
+  await search.fill("");
+  return href;
+}
+
+async function discoverRoutes(page) {
+  if (process.env.ROUTES) return process.env.ROUTES.split(",").map((s) => s.trim()).filter(Boolean);
+  const routes = ["/employees"];
+  await page.goto(`${BASE}/employees`, { waitUntil: "networkidle" });
+  await settle(page);
+  const first = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('a[href^="/employees/"]')]
+        .map((a) => a.getAttribute("href"))
+        .find((h) => /^\/employees\/[0-9a-f-]{36}$/.test(h)) ?? null,
+  );
+  if (first) routes.push(first);
+  const bare = process.env.BARE ? `/employees/${process.env.BARE}` : await findBare(page);
+  if (bare && bare !== first) routes.push(bare);
+  else if (!bare) console.warn("  ! голый сотрудник IMP01 поиском не найден — его карточку не проверяем (BARE=<id>)");
+  routes.push("/employees/new", "/fleet");
+  await page.goto(`${BASE}/fleet`, { waitUntil: "networkidle" });
+  await settle(page);
+  const veh = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('a[href^="/fleet/"]')]
+        .map((a) => a.getAttribute("href"))
+        .find((h) => /^\/fleet\/[0-9a-f-]{36}$/.test(h)) ?? null,
+  );
+  if (veh) routes.push(veh, `${veh}/history`);
+  routes.push("/fleet/usage", "/tools", "/cards");
+  return routes;
+}
+
+mkdirSync(OUT_DIR, { recursive: true });
+const browser = await chromium.launch();
+const ctx = {};
+const pages = {};
+for (const device of [PHONE, DESKTOP]) {
+  ctx[device.width] = await browser.newContext({
+    viewport: device.viewport,
+    userAgent: device.userAgent,
+    isMobile: device.isMobile,
+    hasTouch: device.hasTouch,
+    deviceScaleFactor: 1,
+  });
+  // Баннер «Установить» скрыт, как после кнопки «Скрыть» (см. шапку файла).
+  await ctx[device.width].addInitScript(() => {
+    try {
+      localStorage.setItem("kepwise-pwa-dismissed", String(Date.now()));
+    } catch {}
+  });
+  pages[device.width] = await ctx[device.width].newPage();
+  await login(pages[device.width]);
+}
+
+const routes = await discoverRoutes(pages[DESKTOP.width]);
+console.log(`Стенд ${BASE}, аккаунт ${EMAIL}, маршрутов: ${routes.length}`);
+
+let failures = 0;
+const summary = [];
+for (const route of routes) {
+  const isList = LIST_ROUTES.has(route);
+  const phone = await snapshot(pages[PHONE.width], route, PHONE, isList);
+  const desk = await snapshot(pages[DESKTOP.width], route, DESKTOP, isList);
+  const rows = [];
+  const push = (kind, items) => items.forEach((text) => rows.push({ kind, text }));
+  if (phone.at !== desk.at) rows.push({ kind: "адрес", text: `телефон ${phone.at} ≠ ПК ${desk.at}` });
+  push("только телефон: строка", diff(phone.lines, desk.lines));
+  push("только ПК: строка", diff(desk.lines, phone.lines));
+  push("только телефон: элемент", diff(phone.controls, desk.controls));
+  push("только ПК: элемент", diff(desk.controls, phone.controls));
+  const phoneFolded = phone.lines.map((l) => l.toLowerCase());
+  push(
+    "ПК: плитка вводит текст, которого нет на телефоне",
+    desk.tileLines.filter((l) => !phoneFolded.includes(l.toLowerCase())),
+  );
+  summary.push({
+    route,
+    "строк тел/ПК": `${new Set(phone.lines).size}/${new Set(desk.lines).size}`,
+    "элементов тел/ПК": `${new Set(phone.controls).size}/${new Set(desk.controls).size}`,
+    расхождений: rows.length,
+  });
+  if (rows.length) {
+    failures += rows.length;
+    console.log(`\n${route} — расхождений: ${rows.length}`);
+    console.table(rows);
+  }
+}
+console.log("");
+console.table(summary);
+await browser.close();
+if (failures) {
+  console.log(`\nРасхождений: ${failures}. Каждое — дефект: на ПК должно быть всё, что на телефоне, и ничего сверх.`);
+  process.exit(1);
+}
+console.log(`\nПаритет: ${routes.length} маршрутов, телефон = ПК. Скриншоты в ${OUT_DIR}/.`);
