@@ -18,6 +18,16 @@ const ANDROID_TABLET =
 const IPAD_DESKTOP_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
+const IPAD_MOBILE_TOKEN =
+  "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const FIREFOX_ANDROID = "Mozilla/5.0 (Android 14; Mobile; rv:128.0) Gecko/128.0 Firefox/128.0";
+const SAMSUNG_PHONE =
+  "Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36";
+const SAMSUNG_TABLET =
+  "Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-X910) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Safari/537.36";
+const WINDOWS_CHROME =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
 describe("константы", () => {
   it("порог и запрос согласованы", () => {
     expect(DESKTOP_MIN_WIDTH).toBe(1024);
@@ -52,6 +62,7 @@ describe("splitSectionOf", () => {
   it("остальное — null", () => {
     expect(splitSectionOf("/fleetx")).toBeNull();
     expect(splitSectionOf("/employees-foo")).toBeNull();
+    expect(splitSectionOf("/employeesx")).toBeNull();
     expect(splitSectionOf("/tools")).toBeNull();
   });
 });
@@ -60,6 +71,7 @@ describe("isWidePage", () => {
   it("/fleet/usage и всё под ним", () => {
     expect(isWidePage("/fleet/usage")).toBe(true);
     expect(isWidePage("/fleet/usage/2026")).toBe(true);
+    expect(isWidePage("/fleet/usage/")).toBe(true);
   });
   it("остальное — нет", () => {
     expect(isWidePage("/fleet")).toBe(false);
@@ -78,6 +90,14 @@ describe("isMobileDevice", () => {
     expect(isMobileDevice({ chUaMobile: null, userAgent: ANDROID_PHONE })).toBe(true);
     expect(isMobileDevice({ chUaMobile: null, userAgent: ANDROID_TABLET })).toBe(false);
     expect(isMobileDevice({ chUaMobile: null, userAgent: IPAD_DESKTOP_UA })).toBe(false);
+    expect(isMobileDevice({ chUaMobile: null, userAgent: IPAD_MOBILE_TOKEN })).toBe(false);
+    expect(isMobileDevice({ chUaMobile: null, userAgent: FIREFOX_ANDROID })).toBe(true);
+    expect(isMobileDevice({ chUaMobile: null, userAgent: SAMSUNG_PHONE })).toBe(true);
+    expect(isMobileDevice({ chUaMobile: null, userAgent: SAMSUNG_TABLET })).toBe(false);
+    expect(isMobileDevice({ chUaMobile: null, userAgent: WINDOWS_CHROME })).toBe(false);
+  });
+  it("?1 авторитетен даже с UA iPad", () => {
+    expect(isMobileDevice({ chUaMobile: "?1", userAgent: IPAD_MOBILE_TOKEN })).toBe(true);
   });
   it("нет данных — считаем ПК", () => {
     expect(isMobileDevice({ chUaMobile: null, userAgent: null })).toBe(false);
