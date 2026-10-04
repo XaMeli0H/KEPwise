@@ -51,3 +51,40 @@ describe("useBulkSelection — история", () => {
     push.mockRestore();
   });
 });
+
+describe("useBulkSelection — область выбора (U-1, 04.10)", () => {
+  it("выбор хранится на фирму/локацию: другой scope галочек не наследует", () => {
+    const a = renderHook(() => useBulkSelection("employee", "org-a"));
+    act(() => a.result.current.enter());
+    act(() => a.result.current.toggle("x"));
+    expect(sessionStorage.getItem("kepwise-bulk-employee:org-a")).toBe('["x"]');
+    const b = renderHook(() => useBulkSelection("employee", "org-b"));
+    expect(b.result.current.active).toBe(false);
+    expect(b.result.current.ids).toEqual([]);
+  });
+
+  it("без scope — прежний ключ (телефон без локаций)", () => {
+    const hook = renderHook(() => useBulkSelection("vehicle"));
+    act(() => hook.result.current.enter());
+    expect(sessionStorage.getItem("kepwise-bulk-vehicle")).toBe("[]");
+  });
+});
+
+describe("startBulkSelection — слияние с уже отмеченным (U-3, 04.10)", () => {
+  it("[a, b] + id → [a, b, id]; уже отмеченный — без изменений", () => {
+    sessionStorage.setItem("kepwise-bulk-employee", JSON.stringify(["a", "b"]));
+    startBulkSelection("employee", ["id"]);
+    expect(JSON.parse(sessionStorage.getItem("kepwise-bulk-employee")!)).toEqual(["a", "b", "id"]);
+    startBulkSelection("employee", ["a"]);
+    expect(JSON.parse(sessionStorage.getItem("kepwise-bulk-employee")!)).toEqual(["a", "b", "id"]);
+  });
+
+  it("без сохранённого выбора — прежнее поведение; потолок держится", () => {
+    startBulkSelection("employee", ["z"], "org-a");
+    expect(JSON.parse(sessionStorage.getItem("kepwise-bulk-employee:org-a")!)).toEqual(["z"]);
+    const many = Array.from({ length: 60 }, (_, i) => `e${i}`);
+    sessionStorage.setItem("kepwise-bulk-vehicle", JSON.stringify(many));
+    startBulkSelection("vehicle", ["last"]);
+    expect(JSON.parse(sessionStorage.getItem("kepwise-bulk-vehicle")!)).toHaveLength(50);
+  });
+});

@@ -208,4 +208,24 @@ describe("FleetSearchList — колонка на ПК", () => {
     expect(head.nextElementSibling).toBe(add);
     expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
   });
+
+  it("переход на «Добавить авто» сбрасывает строку поиска (U-4)", () => {
+    pathname = "/fleet/a";
+    const { rerender } = render(<FleetSearchList cards={cards} {...texts} activeBase="/fleet/" />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "1001" } });
+    expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
+    pathname = "/fleet/new";
+    rerender(<FleetSearchList cards={cards} {...texts} activeBase="/fleet/" />);
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByText("Bravo")).toBeInTheDocument();
+  });
+
+  it("парк без машин при нажатом чипе — «пока нет», а не текст фильтра (E-2)", () => {
+    pathname = "/fleet/zzz";
+    sessionStorage.setItem(STORE, JSON.stringify({ stage: "broken" }));
+    render(<FleetSearchList cards={[]} {...texts} {...column} emptyForFilter="Нет машин в этом состоянии" />);
+    expect(screen.getByRole("button", { name: /Сломана/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(texts.empty)).toBeInTheDocument();
+    expect(screen.queryByText("Нет машин в этом состоянии")).not.toBeInTheDocument();
+  });
 });

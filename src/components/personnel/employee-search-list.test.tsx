@@ -194,4 +194,29 @@ describe("EmployeeSearchList — колонка на ПК", () => {
     expect(screen.getByText("Anna").closest(".split-head")).toBeNull();
     expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
   });
+
+  it("переход на «Добавить сотрудника» сбрасывает строку поиска (U-4)", () => {
+    pathname = "/employees/a";
+    const { rerender } = render(<EmployeeSearchList cards={cards} {...texts} activeBase="/employees/" />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ann" } });
+    expect(screen.queryByText("Boris")).not.toBeInTheDocument();
+    pathname = "/employees/b";
+    rerender(<EmployeeSearchList cards={cards} {...texts} activeBase="/employees/" />);
+    expect(screen.getByRole("searchbox")).toHaveValue("ann"); // обычный переход поиск не трогает
+    pathname = "/employees/new";
+    rerender(<EmployeeSearchList cards={cards} {...texts} activeBase="/employees/" />);
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+  });
+
+  it("фирма без сотрудников при нажатом чипе — «пока нет», а не текст фильтра (E-2)", () => {
+    pathname = "/employees/zzz";
+    sessionStorage.setItem("kepwise-roster-filter-employee", "vacation");
+    render(
+      <EmployeeSearchList cards={[]} {...texts} emptyForFilter="По этому фильтру никого" filters={filters} activeBase="/employees/" syncParam="status" />,
+    );
+    expect(screen.getByRole("button", { name: /Отпуск/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(texts.empty)).toBeInTheDocument();
+    expect(screen.queryByText("По этому фильтру никого")).not.toBeInTheDocument();
+  });
 });
