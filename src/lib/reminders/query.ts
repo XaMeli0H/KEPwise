@@ -7,6 +7,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { applicableItems, requiredItems } from "@/lib/personnel/onboarding-config";
 import { hasServiceBase } from "@/lib/maintenance/calc";
+import { SERVICE_DOC_TYPES } from "@/lib/fleet/service-doc-types";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
 import { readAll } from "@/lib/supabase/paged";
@@ -923,8 +924,8 @@ export const getReminders = cache(
   };
   // Гарантия и пакет: за месяц, чтобы успеть загнать на ремонт; истёкшие — не
   // в ленте (как гарантии работ), иначе после переноса 123 сотня машин 2019
-  // года засыпала бы колокольчик красным без действия.
-  const SERVICE_DOC_TYPES = new Set(["warranty", "maintenance_package"]);
+  // года засыпала бы колокольчик красным без действия. Набор типов общий с
+  // плитками карточки (`SERVICE_DOC_TYPES`).
   const serviceSoonCutoff = addDays(today, 30);
 
   const { data: vDocs } = await vDocsP;

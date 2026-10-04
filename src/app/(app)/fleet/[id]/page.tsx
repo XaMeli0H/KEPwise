@@ -24,7 +24,7 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { VehicleTasksSection } from "@/components/fleet/vehicle-tasks-section";
 import { VehicleDocumentsSection } from "@/components/fleet/vehicle-documents-section";
 import { VehicleKeyTiles } from "@/components/fleet/vehicle-key-tiles";
-import { formatKm, SERVICE_WARN_KM, vehicleKeyTiles } from "@/lib/fleet/key-tiles";
+import { formatKm, serviceTone, vehicleKeyTiles } from "@/lib/fleet/key-tiles";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { VehicleServicePlan, servicePlanShown } from "@/components/workshop/vehicle-service-plan";
@@ -109,6 +109,9 @@ export default async function VehicleDetailPage({
   // Без права на страховки полисы не прочитать (RLS), и блок покрытия сказал бы
   // «полиса нет» там, где он есть, — просто не показываем его такому человеку.
   const canSeeInsurance = isAdmin(session) || hasModuleAccess(session, "insurance");
+  // Передачи: RLS актов пускает только «Автопарк» — механику с одной «Мастерской»
+  // блок отвечал бы «Передач пока не было», а оглавление обещало пункт (R-2, 04.10).
+  const canSeeHandovers = isAdmin(session) || hasModuleAccess(session, "fleet");
   const locale = resolveLocale(session.profile?.locale);
 
   // ОДНОЙ волной всё, что зависит только от id машины (M9, 27.09): раньше карточка
@@ -179,7 +182,7 @@ export default async function VehicleDetailPage({
           .eq("organization_id", orgId)
           .in("scope", ["fleet", "vehicle"])
       : Promise.resolve({ data: null }),
-    getHandoverHistory(orgId, { vehicleId: id }),
+    canSeeHandovers ? getHandoverHistory(orgId, { vehicleId: id }) : Promise.resolve([]),
     // История внизу карточки — только на вкладке «Авто» (на «Ремонтах» не нужна).
     tab === "vehicle" ? getVehicleHistory(orgId, id, locale, session.organization.timezone) : Promise.resolve(null),
     tab === "repairs" && canSeeRepairs ? getVehicleRepairs(orgId, id) : Promise.resolve(null),
@@ -266,6 +269,7 @@ export default async function VehicleDetailPage({
   // плитка не может разойтись с фактом, потому что считается тем же кодом.
   const untilServiceKm =
     h && Number.isFinite(h.km_until_service) && hasServiceBase(v.last_service_odometer) ? h.km_until_service : null;
+  const serviceAccent = untilServiceKm != null ? serviceTone(untilServiceKm) : undefined;
   const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
     { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
     {
@@ -287,7 +291,8 @@ export default async function VehicleDetailPage({
       ? [{
           label: t(locale, "untilService"),
           value: formatKm(untilServiceKm, locale),
-          accent: untilServiceKm <= SERVICE_WARN_KM ? "text-warning" : undefined,
+          // Тон общий с плиткой (`serviceTone`): красный от 500 км, как строка статуса рядом.
+          accent: serviceAccent === "danger" ? "text-danger" : serviceAccent === "warning" ? "text-warning" : undefined,
         }]
       : [{ label: t(locale, "untilService"), value: t(locale, "serviceNoBase") }]),
     ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
@@ -603,7 +608,7 @@ export default async function VehicleDetailPage({
   // (без права — без блока и без пункта); подписи — заголовки самих блоков.
   const toc: CardTocItem[] = [
     { id: "veh-tasks", label: t(locale, "vehicleTasks") },
-    { id: "veh-handovers", label: t(locale, "handoverHistoryTitle") },
+    ...(canSeeHandovers ? [{ id: "veh-handovers", label: t(locale, "handoverHistoryTitle") }] : []),
     ...(planShown ? [{ id: "veh-plan", label: t(locale, "servicePlan") }] : []),
     ...(canSeeIncidents ? [{ id: "veh-incidents", label: t(locale, "incidents") }] : []),
     ...(canSeeInsurance ? [{ id: "veh-insurance", label: t(locale, "insTitle") }] : []),
@@ -794,11 +799,13 @@ export default async function VehicleDetailPage({
             </div>
           </CardBlock>
 
-          <CardBlock id="veh-handovers">
-            <div className="mb-4">
-              <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
-            </div>
-          </CardBlock>
+          {canSeeHandovers && (
+            <CardBlock id="veh-handovers">
+              <div className="mb-4">
+                <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
+              </div>
+            </CardBlock>
+          )}
         </>
       }
       right={
