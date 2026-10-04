@@ -365,14 +365,16 @@ export async function moveImpactPreview(
       .select("id, fleet_number")
       .in("id", picked)
       .eq("organization_id", sourceOrgId);
+    // Поедут только машины, прошедшие проверку активной локацией, — их и считаем.
+    const movable = (mine ?? []).length;
     const numbers = (mine ?? []).map((v) => v.fleet_number as string).filter(Boolean);
-    if (!numbers.length) return empty;
+    if (!numbers.length) return { ...empty, movable };
     const { data: taken } = await supabase
       .from("vehicles")
       .select("fleet_number")
       .eq("organization_id", targetId)
       .in("fleet_number", numbers);
-    return { ...empty, numberChanges: (taken ?? []).length };
+    return { ...empty, movable, numberChanges: (taken ?? []).length };
   }
 
   const { data: mine } = await supabase
@@ -381,6 +383,10 @@ export async function moveImpactPreview(
     .in("id", picked)
     .eq("organization_id", sourceOrgId);
   const rows = mine ?? [];
+  // Карты, туры и «поедут» — только по людям активной локации: id чужой
+  // локации (выбор пережил смену в соседней вкладке) переезд всё равно пропустит.
+  const ownIds = rows.map((r) => r.id as string);
+  if (!ownIds.length) return { ...empty, movable: 0 };
   const codes = rows.map((e) => e.employee_code as string | null).filter(Boolean) as string[];
   let numberChanges = 0;
   if (codes.length) {
@@ -394,17 +400,18 @@ export async function moveImpactPreview(
   const { count: cards } = await supabase
     .from("fuel_cards")
     .select("id", { count: "exact", head: true })
-    .in("current_holder_id", picked)
+    .in("current_holder_id", ownIds)
     .in("organization_id", depotIds.filter((d) => d !== targetId));
 
   // Занятый номер тура: сверяем туры выбранных с турами целевой локации.
   const { data: myTours } = await supabase
     .from("tours")
     .select("tour_number, assigned_employee_id")
-    .in("assigned_employee_id", picked)
+    .in("assigned_employee_id", ownIds)
     .in("organization_id", depotIds.filter((d) => d !== targetId));
   const tourNumbers = (myTours ?? []).map((t) => t.tour_number as string).filter(Boolean);
   const tourBlocked: { name: string; tour: string }[] = [];
+  const blockedIds = new Set<string>();
   if (tourNumbers.length) {
     const { data: clash } = await supabase
       .from("tours")
@@ -416,12 +423,13 @@ export async function moveImpactPreview(
     for (const t of myTours ?? []) {
       const num = t.tour_number as string;
       if (!busy.has(num)) continue;
+      blockedIds.add(t.assigned_employee_id as string);
       const name = nameById.get(t.assigned_employee_id as string) ?? "";
       if (!tourBlocked.some((b) => b.name === name && b.tour === num)) tourBlocked.push({ name, tour: num });
     }
   }
   return {
-    movable: picked.length - new Set(tourBlocked.map((b) => b.name)).size,
+    movable: ownIds.length - blockedIds.size,
     numberChanges,
     cardsReleased: cards ?? 0,
     tourBlocked,

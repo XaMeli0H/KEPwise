@@ -22,6 +22,7 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const item = "flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted";
 
   useEffect(() => {
@@ -38,6 +39,14 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
       window.removeEventListener("resize", place);
     };
   }, [open]);
+
+  // Портал увёл список в конец body, и Tab с кнопки «⋯» его перепрыгивал: при
+  // открытии фокус встаёт на первый пункт, Escape закрывает и возвращает фокус
+  // на кнопку. Прокрутку фокус не трогает (preventScroll) — меню встаёт как раньше.
+  const placed = pos !== null;
+  useEffect(() => {
+    if (open && placed) menu.current?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
+  }, [open, placed]);
 
   return (
     <div className="relative shrink-0">
@@ -58,7 +67,14 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
           <>
             <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} aria-hidden="true" />
             <div
+              ref={menu}
               role="menu"
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.preventDefault();
+                setOpen(false);
+                trigger.current?.focus();
+              }}
               style={{ top: pos.top, right: pos.right }}
               className="fixed z-50 mt-1 w-56 rounded-xl border border-border bg-card p-1 shadow-lg"
             >

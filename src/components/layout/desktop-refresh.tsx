@@ -11,7 +11,10 @@
 // нет (U-2, 04.10): смена локации в соседней вкладке делала карточку «не
 // найдено» при возврате — вместе с набранным текстом. Метка «правит» ставится
 // по `input`/`change` внутри формы и снимается на `submit` и при смене адреса.
-import { useEffect } from "react";
+// Форма, которая сохраняется на месте обработчиком кнопки `type="button"` (без
+// нативного submit), держит метку до смены адреса — колонка в это время не
+// освежается по таймеру; принято: правку видно сразу через revalidatePath.
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SPLIT_QUERY } from "@/lib/layout/desktop";
 
@@ -21,21 +24,29 @@ export const REFRESH_INTERVAL_MS = 10 * 60_000;
 export function DesktopRefresh() {
   const router = useRouter();
   const pathname = usePathname();
+  // Метка в ref, а не в эффекте таймера: переход по ссылке не должен
+  // перезапускать 10-минутный отсчёт и сбрасывать момент последнего обновления.
+  const dirty = useRef(false);
+
+  // Смена адреса (в том числе переход Next без нативного submit) снимает метку.
+  useEffect(() => {
+    dirty.current = false;
+  }, [pathname]);
+
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const split = () => window.matchMedia(SPLIT_QUERY).matches;
     let last = Date.now();
-    let dirty = false;
     const inPaneForm = (e: Event) =>
       e.target instanceof Element && e.target.closest(".split-pane form") !== null;
     const onEdit = (e: Event) => {
-      if (inPaneForm(e)) dirty = true;
+      if (inPaneForm(e)) dirty.current = true;
     };
     const onSubmit = (e: Event) => {
-      if (inPaneForm(e)) dirty = false;
+      if (inPaneForm(e)) dirty.current = false;
     };
     const refresh = () => {
-      if (dirty) return;
+      if (dirty.current) return;
       last = Date.now();
       router.refresh();
     };
@@ -58,7 +69,6 @@ export function DesktopRefresh() {
       document.removeEventListener("change", onEdit, true);
       document.removeEventListener("submit", onSubmit, true);
     };
-    // Смена адреса пересоздаёт эффект — и метка «правит» сбрасывается вместе с ним.
-  }, [router, pathname]);
+  }, [router]);
   return null;
 }

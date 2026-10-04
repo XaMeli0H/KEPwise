@@ -4,9 +4,11 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const refresh = vi.fn();
+// Один и тот же объект, как у Next: эффект таймера зависит только от router.
+const router = { refresh, back: () => {}, push: () => {} };
 let pathname = "/employees/a";
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh, back: () => {}, push: () => {} }),
+  useRouter: () => router,
   usePathname: () => pathname,
 }));
 
@@ -61,6 +63,38 @@ describe("DesktopRefresh", () => {
     setVisibility("hidden");
     setVisibility("visible");
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("переход по адресу не перезапускает 10-минутный таймер", () => {
+    const { rerender } = render(<DesktopRefresh />);
+    vi.advanceTimersByTime(9 * 60_000);
+    pathname = "/employees/b";
+    rerender(<DesktopRefresh />);
+    vi.advanceTimersByTime(60_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("переход по адресу не сбрасывает момент последнего обновления", () => {
+    const { rerender } = render(<DesktopRefresh />);
+    vi.advanceTimersByTime(REFRESH_MIN_GAP_MS);
+    pathname = "/employees/b";
+    rerender(<DesktopRefresh />);
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(refresh).toHaveBeenCalledTimes(1); // минута с открытия прошла — переход её не обнулил
+  });
+
+  it("смена адреса снимает метку «правит», оставленную без submit", () => {
+    document.body.innerHTML = '<div class="split-pane"><form><input name="n"></form></div>';
+    const { rerender } = render(<DesktopRefresh />);
+    document.querySelector(".split-pane input")!.dispatchEvent(new Event("input", { bubbles: true }));
+    vi.advanceTimersByTime(REFRESH_INTERVAL_MS);
+    expect(refresh).not.toHaveBeenCalled();
+    pathname = "/employees/b";
+    rerender(<DesktopRefresh />);
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("пока правят форму в панели карточки — ни возврат на вкладку, ни таймер не обновляют (U-2)", () => {
