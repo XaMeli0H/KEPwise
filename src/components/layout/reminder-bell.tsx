@@ -63,6 +63,29 @@ export function publishReminderBadge(cacheKey: string, count: number) {
   window.dispatchEvent(new Event(EVENT));
 }
 
+/** Пункт «Уведомления» в меню на ПК (04.10): вся строка — ссылка, как у остальных
+ *  пунктов (`SidebarLink`), а не только иконка; счётчик — справа, как бейдж
+ *  «Инструментов». Классы повторяют SidebarLink — меню и строка должны совпадать. */
+export function BellRow({ label, count = 0, active = false }: { label: string; count?: number; active?: boolean }) {
+  return (
+    <Link
+      href="/reminders"
+      aria-current={active ? "page" : undefined}
+      className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+        active ? "bg-accent/15 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      }`}
+    >
+      <AppIcon name="bell" className="size-5 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count > 0 && (
+        <span className="min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-semibold leading-5 text-white">
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 export function BellLink({ label, count = 0 }: { label: string; count?: number }) {
   return (
     <Link href="/reminders" aria-label={label} className="relative shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted">
@@ -89,7 +112,7 @@ function subscribe(onChange: () => void) {
  * Цифра — внешнее хранилище (память вкладки), поэтому `useSyncExternalStore`, а
  * не состояние: эффект только сходит за свежим числом и объявит о нём событием.
  */
-export function ReminderBell({ label, cacheKey, extra = 0 }: { label: string; cacheKey: string; extra?: number }) {
+export function ReminderBell({ label, cacheKey, extra = 0, variant = "icon" }: { label: string; cacheKey: string; extra?: number; /** `row` — пункт меню на ПК; `icon` — колокольчик в шапке телефона. */ variant?: "icon" | "row" }) {
   // Снимок — строка из sessionStorage: строки сравниваются по значению, и
   // React не перерисовывает значок, пока число действительно не сменилось.
   const raw = useSyncExternalStore(
@@ -137,6 +160,7 @@ export function ReminderBell({ label, cacheKey, extra = 0 }: { label: string; ca
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
+  if (variant === "row") return <BellRow label={label} count={count + extra} active={pathname.startsWith("/reminders")} />;
   return <BellLink label={label} count={count + extra} />;
 }
 

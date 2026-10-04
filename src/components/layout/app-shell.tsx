@@ -51,6 +51,7 @@ export function AppShell({
   supportReasonPrefill = "",
   feedbackCount = 0,
   bell = null,
+  bellRow = null,
   depots = [],
   companyName = null,
   companyId = null,
@@ -75,6 +76,8 @@ export function AppShell({
   feedbackCount?: number;
   /** Колокольчик с бейджем — серверный элемент из layout (см. reminder-bell.tsx). */
   bell?: React.ReactNode;
+  /** Тот же значок строкой для меню на ПК («Уведомления» — вся строка ссылка). */
+  bellRow?: React.ReactNode;
   /** Депо человека внутри компании (127); переключатель — только если их больше одного. */
   depots?: DepotInfo[];
   /** Название компании над переключателем локаций (в «Инструментах»). */
@@ -285,7 +288,7 @@ export function AppShell({
     // целиком лежит в обёртке справа, а до lg обёртка — единственный ребёнок,
     // и телефон не меняется ни на пиксель.
     <div className="app-root mx-auto flex h-dvh w-full max-w-lg flex-col overflow-hidden bg-background lg:max-w-none lg:flex-row">
-      <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} bell={bell} />
+      <DesktopSidebar modules={sidebarModules} tools={sidebarTools} companyButton={sidebarCompany} bellRow={bellRow} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* На карте KEPgeo шапки нет: весь экран под карту (просьба владельца 27.09).
           Фирма/локация и колокольчик доступны на любой другой вкладке.

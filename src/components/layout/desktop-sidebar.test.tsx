@@ -28,7 +28,7 @@ function sidebar(tools: { label: string; active: boolean; badge: number } | null
         modules={modules}
         tools={tools}
         companyButton={<button type="button">Demo Nord</button>}
-        bell={<span data-testid="bell" />}
+        bellRow={<a href="/reminders" data-testid="bell">Уведомления</a>}
       />
     </I18nProvider>,
   );
@@ -70,7 +70,8 @@ describe("DesktopSidebar", () => {
     expect(document.querySelector('a[href="/tools"]')).toBeNull();
     // И «Настроек» фирмы в кабинете нет (R25).
     expect(document.querySelector('a[href="/settings"]')).toBeNull();
-    expect(screen.getAllByRole("link")).toHaveLength(3);
+    // Три модуля + «Уведомления» (вся строка — ссылка, 04.10).
+    expect(screen.getAllByRole("link")).toHaveLength(4);
   });
 
   it("«Настройки» внизу меню ведут на /settings; на /settings подсвечены они, а не «Инструменты» (R25)", () => {

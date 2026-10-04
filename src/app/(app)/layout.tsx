@@ -203,6 +203,16 @@ export default async function AppLayout({
         companies={session.companies}
         userId={session.userId}
         feedbackCount={feedbackCount}
+        bellRow={
+          // Тот же значок строкой меню на ПК (04.10): цифру оба берут из одного
+          // хранилища вкладки, запрос — один (inFlight в reminder-bell.tsx).
+          <ReminderBell
+            variant="row"
+            label={t(locale, "notifications")}
+            cacheKey={`${session.userId}:${session.organization?.id ?? "none"}`}
+            extra={supportRequest ? 1 : 0}
+          />
+        }
         bell={
           // Ожидающий запрос доступа — это уведомление: +1 к бейджу, чтобы
           // владелец не пропустил его (баннер ниже — на каждой странице).

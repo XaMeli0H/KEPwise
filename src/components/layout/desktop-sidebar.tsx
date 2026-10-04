@@ -61,15 +61,15 @@ export function DesktopSidebar({
   modules,
   tools,
   companyButton,
-  bell,
+  bellRow,
 }: {
   modules: SidebarModule[];
   /** `null` — кабинет платформы: пункта «Инструменты» там нет. */
   tools: SidebarTools | null;
   /** Кнопка фирмы/локации из оболочки (открывает ту же PlaceSheet) или просто название. */
   companyButton: React.ReactNode;
-  /** Колокольчик напоминаний — серверный элемент из layout, тот же, что в шапке. */
-  bell: React.ReactNode;
+  /** «Уведомления» строкой меню — элемент из layout с тем же счётчиком, что у колокольчика в шапке. */
+  bellRow: React.ReactNode;
 }) {
   const { t } = useI18n();
   // «Настройки» (R25, 04.10): на телефоне профиль открывают через «Инструменты»,
@@ -98,14 +98,9 @@ export function DesktopSidebar({
         ))}
         {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active && !settingsActive} badge={tools.badge} />}
       </nav>
-      {/* Колокольчик приходит готовым элементом с собственным отступом p-2 (8 px):
-          px-4 + 8 = 24 px до иконки и 8 + gap-1 = 12 px до подписи — ровно как у
-          пунктов меню (px-3 внутри nav px-3, gap-3). Иначе строка стояла со сдвигом
-          (замечание владельца 04.10). */}
-      <div className="flex items-center gap-1 border-t border-border px-4 py-0.5 pt-2">
-        {bell}
-        <span className="truncate text-sm font-medium text-muted-foreground">{t("notifications")}</span>
-      </div>
+      {/* «Уведомления» — вся строка ссылка, как остальные пункты (замечание
+          владельца 04.10: текст не кликался, ссылкой была только иконка). */}
+      <div className="border-t border-border px-3 pt-2">{bellRow}</div>
       {/* В кабинете платформы (tools: null) настроек фирмы нет — как и «Инструментов». */}
       {tools && (
         <div className="px-3 pb-3">
