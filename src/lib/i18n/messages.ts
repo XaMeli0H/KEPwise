@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    backToHome: "Zur Startseite",
     whatsNew8: "Nichts ist weg: jede Taste, jedes Feld, jedes Menü „⋯“ und jede Aktion vom Handy gibt es auch am Computer, mit denselben Rechten — nur anders angeordnet.",
     whatsNew7: "Drucken (Strg+P) gibt die Karte ohne Menü, Liste und schwebende Tasten aus. Für Dokumente bleiben die PDF-Exporte aus dem Programm der beste Weg.",
     backToEmployees: "Zu den Mitarbeitern",
@@ -4936,6 +4937,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    backToHome: "На главную",
     whatsNew8: "Ничего не убрано: каждая кнопка, поле, меню «⋯» и действие с телефона есть и на компьютере, права те же — только расположено иначе.",
     whatsNew7: "Печать (Ctrl+P) выводит карточку без меню, списка и плавающих кнопок. Для документов по-прежнему лучше PDF-выгрузки из программы.",
     backToEmployees: "К сотрудникам",
@@ -9866,6 +9868,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    backToHome: "La pagina principală",
     whatsNew8: "Nimic nu a dispărut: fiecare buton, câmp, meniu „⋯” și acțiune de pe telefon există și pe computer, cu aceleași drepturi — doar așezate altfel.",
     whatsNew7: "Imprimarea (Ctrl+P) scoate fișa fără meniu, listă și butoane plutitoare. Pentru documente rămân cea mai bună cale exporturile PDF din program.",
     backToEmployees: "La angajați",
@@ -14796,6 +14799,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    backToHome: "To home",
     whatsNew8: "Nothing is gone: every button, field, “⋯” menu and action from the phone is on the computer too, with the same rights — just arranged differently.",
     whatsNew7: "Print (Ctrl+P) outputs the card without the menu, the list and the floating buttons. For documents the PDF exports from the app remain the best way.",
     backToEmployees: "To employees",
@@ -19726,6 +19730,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    backToHome: "Ana sayfaya",
     whatsNew8: "Hiçbir şey kaldırılmadı: telefondaki her düğme, alan, „⋯“ menüsü ve işlem bilgisayarda da var, aynı yetkilerle — sadece farklı yerleştirilmiş.",
     whatsNew7: "Yazdırma (Ctrl+P) kartı menü, liste ve yüzen düğmeler olmadan verir. Belgeler için en iyi yol yine programdaki PDF dışa aktarmalarıdır.",
     backToEmployees: "Çalışanlara",
@@ -24656,6 +24661,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    backToHome: "Na stronę główną",
     whatsNew8: "Nic nie zniknęło: każdy przycisk, pole, menu „⋯” i czynność z telefonu są też na komputerze, z tymi samymi uprawnieniami — tylko inaczej rozmieszczone.",
     whatsNew7: "Drukowanie (Ctrl+P) wyprowadza kartę bez menu, listy i pływających przycisków. Dla dokumentów najlepszą drogą pozostają eksporty PDF z programu.",
     backToEmployees: "Do pracowników",

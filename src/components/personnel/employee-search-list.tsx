@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
+import { BULK_LIST_PATH } from "@/lib/locations/bulk";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
@@ -100,9 +101,20 @@ export function EmployeeSearchList({
   /** Колонка ПК: хвост под строками (архив) — внутри корня, чтобы липкая шапка держалась до конца колонки. */
   footer?: ReactNode;
 }) {
-  const sel = useBulkSelection("employee");
+  // Выбор — на фирму/локацию (`bulk.currentId`), как фильтр колонки: галочки
+  // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
+  const sel = useBulkSelection("employee", bulk?.currentId);
   const [q, setQ] = useState("");
   const pathname = usePathname();
+  // Переход на «Добавить» сбрасывает строку поиска (U-4, 04.10): на ПК колонка
+  // живёт в layout и переживает переход, и новая запись после сохранения была
+  // бы скрыта старым поиском. Сброс — при смене адреса прямо в рендере (образец
+  // React «adjusting state on prop change»), без эффекта и лишней отрисовки.
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (pathname !== seenPath) {
+    setSeenPath(pathname);
+    if (pathname === `${BULK_LIST_PATH.employee}/new`) setQ("");
+  }
   const router = useRouter();
   const searchParams = useSearchParams();
   const key = filterKey(filterScope);
@@ -216,7 +228,9 @@ export function EmployeeSearchList({
       {bulk && sel.active && (
         <BulkMoveBar
           kind="employee"
-          ids={sel.ids}
+          // В панель — только id из этого списка: архивные и чужие (другая
+          // локация в соседней вкладке) до диалога не доходят (U-1).
+          ids={sel.ids.filter((id) => Object.hasOwn(bulk.labels, id))}
           labels={bulk.labels}
           locations={bulk.locations}
           currentId={bulk.currentId}
@@ -271,7 +285,9 @@ export function EmployeeSearchList({
           )
         ) : (
           <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {query ? noResults : filter && emptyForFilter ? emptyForFilter : empty}
+            {/* Фирма без сотрудников при нажатом чипе — всё равно «пока нет»,
+                а не «по этому фильтру никого» (E-2, 04.10). */}
+            {query ? noResults : filter && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
           </p>
         )}
       </div>

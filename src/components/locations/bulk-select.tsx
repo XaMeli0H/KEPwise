@@ -22,7 +22,11 @@ import { BULK_LIST_PATH, BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bu
 export { BULK_MOVE_MAX };
 export type { BulkKind };
 
-const storageKey = (kind: BulkKind) => `kepwise-bulk-${kind}`;
+// Ключ хранилища — на фирму/локацию (`scope` = id активной организации), как у
+// фильтра колонки: смена места в другой вкладке или в этой не должна тащить за
+// собой галочки чужой локации — их владелец в новом списке не видит, а панель
+// «Переместить» отправила бы их на сервер (U-1, 04.10). Без scope — прежний ключ.
+const storageKey = (kind: BulkKind, scope?: string) => (scope ? `kepwise-bulk-${kind}:${scope}` : `kepwise-bulk-${kind}`);
 const CHANGED = "kepwise-bulk-changed";
 
 /**
@@ -37,19 +41,19 @@ const CHANGED = "kepwise-bulk-changed";
  * Наличие ключа = режим выбора включён (даже когда не отмечено ничего). Так
  * «включил режим, снял все галочки» не выбрасывает человека из режима.
  */
-function readRaw(kind: BulkKind): string {
+function readRaw(kind: BulkKind, scope?: string): string {
   try {
-    return sessionStorage.getItem(storageKey(kind)) ?? "";
+    return sessionStorage.getItem(storageKey(kind, scope)) ?? "";
   } catch {
     // Приватное окно или запрет хранилища: режим просто не переживёт навигацию.
     return "";
   }
 }
 
-function writeRaw(kind: BulkKind, value: string | null) {
+function writeRaw(kind: BulkKind, value: string | null, scope?: string) {
   try {
-    if (value === null) sessionStorage.removeItem(storageKey(kind));
-    else sessionStorage.setItem(storageKey(kind), value);
+    if (value === null) sessionStorage.removeItem(storageKey(kind, scope));
+    else sessionStorage.setItem(storageKey(kind, scope), value);
   } catch {
     // См. выше: без хранилища работаем, но выбор не переживает переход.
   }
@@ -66,32 +70,39 @@ function subscribe(cb: () => void) {
   };
 }
 
+function parseIds(raw: string): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Включить режим выбора снаружи — из панели перевода одного объекта (23.09).
  * Человек нажал «⋯ → Переместить в…», увидел «Выбрать несколько» и ушёл в
  * список: тот, с чьей карточки он пришёл, уже отмечен — иначе пришлось бы
  * искать его в списке заново.
+ *
+ * Уже отмеченное НЕ затирается (U-3, 04.10): человек набрал галочки в списке,
+ * открыл карточку, нажал «Выбрать несколько» — его набор остаётся, новый id
+ * добавляется к нему (без дублей, до потолка).
  */
-export function startBulkSelection(kind: BulkKind, ids: string[] = []) {
-  writeRaw(kind, JSON.stringify(ids.slice(0, BULK_MOVE_MAX)));
+export function startBulkSelection(kind: BulkKind, ids: string[] = [], scope?: string) {
+  const merged = [...new Set([...parseIds(readRaw(kind, scope)), ...ids])];
+  writeRaw(kind, JSON.stringify(merged.slice(0, BULK_MOVE_MAX)), scope);
 }
 
-export function useBulkSelection(kind: BulkKind) {
+export function useBulkSelection(kind: BulkKind, scope?: string) {
   const raw = useSyncExternalStore(
     subscribe,
-    () => readRaw(kind),
+    () => readRaw(kind, scope),
     () => "", // на сервере выбора нет: режим включается только в браузере
   );
   const active = raw !== "";
-  const ids = useMemo(() => {
-    if (!raw) return [] as string[];
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [] as string[];
-    }
-  }, [raw]);
+  const ids = useMemo(() => parseIds(raw), [raw]);
 
   const toggle = useCallback(
     (id: string) => {
@@ -99,13 +110,13 @@ export function useBulkSelection(kind: BulkKind) {
       // Потолок держим на входе: набрать 80 галочек и узнать об этом на
       // подтверждении — потерянная работа.
       if (next.length > BULK_MOVE_MAX) return;
-      writeRaw(kind, JSON.stringify(next));
+      writeRaw(kind, JSON.stringify(next), scope);
     },
-    [ids, kind],
+    [ids, kind, scope],
   );
 
-  const enter = useCallback(() => writeRaw(kind, "[]"), [kind]);
-  const exit = useCallback(() => writeRaw(kind, null), [kind]);
+  const enter = useCallback(() => writeRaw(kind, "[]", scope), [kind, scope]);
+  const exit = useCallback(() => writeRaw(kind, null, scope), [kind, scope]);
 
   // «Назад» в режиме выбора снимает режим, а не уводит со страницы.
   // Запись в историю одна на режим: на ПК список страницы (xl:hidden) и
@@ -124,13 +135,13 @@ export function useBulkSelection(kind: BulkKind) {
   const onListRoot = pathname === BULK_LIST_PATH[kind];
   useEffect(() => {
     if (!active) return;
-    const onPop = () => writeRaw(kind, null);
+    const onPop = () => writeRaw(kind, null, scope);
     if (onListRoot && !(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
       window.history.pushState({ kwBulk: true }, "", window.location.href);
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [active, kind, onListRoot]);
+  }, [active, kind, onListRoot, scope]);
 
   return { active, ids, toggle, enter, exit, atLimit: ids.length >= BULK_MOVE_MAX };
 }

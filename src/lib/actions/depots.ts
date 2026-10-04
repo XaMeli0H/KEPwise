@@ -201,19 +201,25 @@ async function moveTo(
   const session = await requireCompanyAdmin();
   if (!session.depots.some((d) => d.id === targetId)) throw new ActionError("Forbidden");
   const depotIds = session.depots.map((d) => d.id);
+  // Источник переезда — только АКТИВНАЯ локация (R24, 04.10): id приходит от
+  // клиента, а выбор в браузере переживает смену локации в соседней вкладке.
+  // Человек видит список одной локации и переводит именно из неё; строка другой
+  // локации компании, попавшая в выбор невидимо, уехала бы без его ведома — и
+  // обратного пути у переезда нет (номер парка, табельный, карты).
+  const sourceOrgId = session.organization!.id;
   const supabase = await createClient();
 
   let cardsBefore: MovedCard[] = [];
   let cardsUnread = false;
   if (rpc === "move_employee_to_location") {
-    // Сотрудник обязан быть из локации ЭТОЙ компании: id приходит от клиента, а «та же
-    // компания» проверяет только функция базы — и уже ПОСЛЕ того, как мы прочитали его
-    // карты. Своей сессией, не сервисным ключом.
+    // Сотрудник обязан быть из активной локации: «та же компания» проверяет только
+    // функция базы — и уже ПОСЛЕ того, как мы прочитали его карты. Своей сессией,
+    // не сервисным ключом.
     const { data: employee, error: employeeError } = await supabase
       .from("employees")
       .select("id")
       .eq("id", id)
-      .in("organization_id", depotIds)
+      .eq("organization_id", sourceOrgId)
       .maybeSingle();
     if (employeeError) throw new ActionError(explainDbError(employeeError));
     if (!employee) throw new ActionError("notFound");
@@ -221,6 +227,16 @@ async function moveTo(
     const read = await heldCards(supabase, id, depotIds);
     cardsBefore = read.cards;
     cardsUnread = read.failed;
+  } else {
+    // Машина — та же проверка источника: функция базы сверяет только компанию.
+    const { data: vehicle, error: vehicleError } = await supabase
+      .from("vehicles")
+      .select("id")
+      .eq("id", id)
+      .eq("organization_id", sourceOrgId)
+      .maybeSingle();
+    if (vehicleError) throw new ActionError(explainDbError(vehicleError));
+    if (!vehicle) throw new ActionError("notFound");
   }
 
   const { data, error } = await supabase.rpc(rpc, { [param]: id, p_target: targetId });
@@ -333,6 +349,8 @@ export async function moveImpactPreview(
   const session = await requireCompanyAdmin();
   if (!session.depots.some((d) => d.id === targetId)) throw new ActionError("Forbidden");
   const depotIds = session.depots.map((d) => d.id);
+  // Цена считается только по строкам АКТИВНОЙ локации — как и сам переезд (R24).
+  const sourceOrgId = session.organization!.id;
   const supabase = await createClient();
   const picked = ids.slice(0, BULK_MOVE_MAX);
   const empty: MoveImpact = { movable: picked.length, numberChanges: 0, cardsReleased: 0, tourBlocked: [] };
@@ -346,7 +364,7 @@ export async function moveImpactPreview(
       .from("vehicles")
       .select("id, fleet_number")
       .in("id", picked)
-      .in("organization_id", depotIds);
+      .eq("organization_id", sourceOrgId);
     const numbers = (mine ?? []).map((v) => v.fleet_number as string).filter(Boolean);
     if (!numbers.length) return empty;
     const { data: taken } = await supabase
@@ -361,7 +379,7 @@ export async function moveImpactPreview(
     .from("employees")
     .select("id, full_name, employee_code")
     .in("id", picked)
-    .in("organization_id", depotIds);
+    .eq("organization_id", sourceOrgId);
   const rows = mine ?? [];
   const codes = rows.map((e) => e.employee_code as string | null).filter(Boolean) as string[];
   let numberChanges = 0;

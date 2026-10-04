@@ -79,11 +79,19 @@ async function RosterColumn({ session }: { session: SessionContext }) {
           </>
         }
         actions={
-          canEdit && (
-            <Link href="/employees/new" className="mb-3 block">
-              <Button className="w-full">{t(locale, "addEmployee")}</Button>
-            </Link>
-          )
+          <>
+            {/* Провайдеру больничные закрыты базой (038, ст. 9 DSGVO): без чипа
+                «Больничный» и без объяснения колонка показывала бы больного как
+                «Работает» (R-1, 04.10) — та же строка, что на телефонной странице. */}
+            {session.isPlatformAdmin && (
+              <p className="mb-3 px-1 text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+            )}
+            {canEdit && (
+              <Link href="/employees/new" className="mb-3 block">
+                <Button className="w-full">{t(locale, "addEmployee")}</Button>
+              </Link>
+            )}
+          </>
         }
         // Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки.
         footer={

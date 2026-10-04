@@ -142,7 +142,9 @@ export default async function EmployeesPage({
         bulk={roster.bulk}
         cards={shown}
         placeholder={t(locale, "search")}
-        empty={t(locale, statusFilter ? "noEmployeesForFilter" : "noEmployees")}
+        // Фирма без сотрудников — «пока нет» и под фильтром (E-2, 04.10);
+        // «по этому фильтру никого» — только когда люди вообще есть.
+        empty={t(locale, roster.cards.length === 0 ? "noEmployees" : statusFilter ? "noEmployeesForFilter" : "noEmployees")}
         noResults={t(locale, "nothingFound")}
       />
 

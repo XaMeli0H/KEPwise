@@ -25,7 +25,8 @@ import { orderRoster } from "@/lib/personnel/roster-order";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { dueForArchive, isLeaving } from "@/lib/personnel/leaving";
 import { anniversaryPeople, birthdayPeople, todayIso, yearsLabel } from "@/lib/personnel/celebrations";
-import { documentStatus } from "@/lib/personnel/documents";
+import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
+import { addDays } from "@/lib/tourenplanung/week";
 import { absentEmployeesInRange, type AbsencePeriod } from "@/lib/scheduling/absence";
 import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
@@ -105,11 +106,21 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     { data: tours },
   ] = await Promise.all([
     supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
+    // Фильтры по датам (T-4, 04.10): списку нужны только документы, что истекают
+    // в окне предупреждения или истекли, и только отсутствия, захватывающие
+    // сегодня, — а колонка на ПК перечитывает всё это каждые 10 минут. Результат
+    // тот же, что без фильтра: `documentStatus` даёт expired/expiring ровно при
+    // expires_on ≤ today + DOCUMENT_EXPIRY_WARN_DAYS (без срока — no_expiry, в
+    // docWarn не попадает), а `absentEmployeesInRange(…, today, today)` берёт
+    // ровно периоды с starts_on ≤ today и (ends_on ≥ today или без конца).
+    // Страницы и `.range()` остаются — сторож растущих таблиц.
     readAll((from, to) =>
       supabase
         .from("employee_documents")
         .select("employee_id, expires_on")
         .eq("organization_id", orgId)
+        .not("expires_on", "is", null)
+        .lte("expires_on", addDays(today, DOCUMENT_EXPIRY_WARN_DAYS))
         .order("id")
         .range(from, to),
     ),
@@ -118,6 +129,8 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
         .from("leaves")
         .select("employee_id, starts_on, ends_on")
         .eq("organization_id", orgId)
+        .lte("starts_on", today)
+        .gte("ends_on", today)
         .order("id")
         .range(from, to),
     ),
@@ -126,6 +139,8 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
         .from("sick_leaves")
         .select("employee_id, starts_on, ends_on")
         .eq("organization_id", orgId)
+        .lte("starts_on", today)
+        .or(`ends_on.is.null,ends_on.gte.${today}`)
         .order("id")
         .range(from, to),
     ),
@@ -291,6 +306,9 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
           <img
             src={photoUrls.get(e.photo_path)}
             alt={e.full_name}
+            // Фото за экраном не качаются заранее (T-3): раскладку это не меняет.
+            loading="lazy"
+            decoding="async"
             className={`size-12 shrink-0 rounded-full object-cover ${birthday ? "ring-2 ring-amber-400/70" : ""}`}
           />
         ) : (

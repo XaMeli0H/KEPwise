@@ -75,6 +75,7 @@ export async function employeeFileSignedUrls(
 export async function employeePhotoSignedUrls(
   org: OrgLike,
   rows: { id: string; photo_path: string | null | undefined }[],
+  now: number = Date.now(),
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const withPhoto = rows.filter((r): r is { id: string; photo_path: string } => Boolean(r.photo_path));
@@ -86,17 +87,62 @@ export async function employeePhotoSignedUrls(
     ),
   ];
   if (!allowed.length) return out;
+  // Сначала — из памяти процесса: ссылка, которой ещё жить дольше запаса,
+  // отдаётся прежней (см. `PHOTO_URL_REUSE_MS`). Подписываем только недостающие.
+  const missing: string[] = [];
+  for (const path of allowed) {
+    const cached = photoUrlCache.get(path);
+    if (cached && cached.exp - now > PHOTO_URL_REUSE_MS) out.set(path, cached.url);
+    else missing.push(path);
+  }
+  if (!missing.length) return out;
   try {
     const { data } = await createAdminClient()
       .storage.from(STORAGE_BUCKETS.documents)
-      .createSignedUrls(allowed, 3600);
+      .createSignedUrls(missing, PHOTO_URL_TTL_S);
     for (const item of data ?? []) {
-      if (item.path && item.signedUrl) out.set(item.path, item.signedUrl);
+      if (item.path && item.signedUrl) {
+        out.set(item.path, item.signedUrl);
+        rememberPhotoUrl(item.path, item.signedUrl, now);
+      }
     }
   } catch {
     // Без ключа — без фото: список покажет инициалы.
   }
   return out;
+}
+
+/** Срок подписи фото, секунд (как было: 60 минут). */
+export const PHOTO_URL_TTL_S = 3600;
+/** Ссылку отдаём из памяти, пока ей жить дольше этого запаса (15 минут). */
+export const PHOTO_URL_REUSE_MS = 15 * 60_000;
+/** Потолок записей в памяти: сверх него самые старые забываются. */
+export const PHOTO_URL_CACHE_MAX = 5000;
+
+// Подписанные ссылки на фото — в памяти процесса, по пути файла (T-3, 04.10).
+// Колонка списка на ПК обновляется раз в 10 минут и при возврате на вкладку;
+// новая подпись — новый URL, и браузер качал 60 фото заново при каждом
+// обновлении (2–5 МБ впустую). Один и тот же URL между обновлениями браузер
+// берёт из своего кэша. Память — ТОЛЬКО после проверки `isCompanyEmployeePath`
+// (выше): путь, не прошедший гард, сюда не попадает, а ключ — путь файла, так
+// что чужая фирма чужую ссылку не получит (её путь у неё гард не пропустит).
+const photoUrlCache = new Map<string, { url: string; exp: number }>();
+
+function rememberPhotoUrl(path: string, url: string, now: number) {
+  // Map хранит порядок вставки: при переполнении забываем самые старые.
+  photoUrlCache.delete(path);
+  photoUrlCache.set(path, { url, exp: now + PHOTO_URL_TTL_S * 1000 });
+  if (photoUrlCache.size > PHOTO_URL_CACHE_MAX) {
+    for (const key of photoUrlCache.keys()) {
+      photoUrlCache.delete(key);
+      if (photoUrlCache.size <= PHOTO_URL_CACHE_MAX) break;
+    }
+  }
+}
+
+/** Только для тестов: забыть все запомненные ссылки. */
+export function resetPhotoUrlCacheForTests() {
+  photoUrlCache.clear();
 }
 
 /**

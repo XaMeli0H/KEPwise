@@ -45,7 +45,7 @@ describe("BulkMoveBar — два списка на ПК", () => {
         <EmployeeSearchList cards={cards} {...texts} bulk={bulk} activeBase="/employees/" dialogClassName="hidden xl:flex" />
       </I18nProvider>,
     );
-    act(() => startBulkSelection("employee", ["a"]));
+    act(() => startBulkSelection("employee", ["a"], "l1"));
     // Обе панели в режиме, у каждой своя кнопка «Verschieben» — открываем оба диалога.
     const open = screen.getAllByRole("button", { name: de.locMove });
     expect(open).toHaveLength(2);
@@ -66,7 +66,7 @@ describe("BulkMoveBar — два списка на ПК", () => {
         <EmployeeSearchList cards={cards} {...texts} bulk={bulk} />
       </I18nProvider>,
     );
-    act(() => startBulkSelection("employee", ["a"]));
+    act(() => startBulkSelection("employee", ["a"], "l1"));
     fireEvent.click(screen.getByRole("button", { name: de.locMove }));
     expect(screen.getByRole("dialog").className).toBe(
       "fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0",

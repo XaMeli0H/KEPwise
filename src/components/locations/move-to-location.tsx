@@ -97,7 +97,7 @@ export function MoveToLocation({
             onClick={() => {
               // Режим включается здесь, а запись в историю хук делает уже на
               // корне раздела — иначе на ПК pushState колонки обрывал этот replace (D1).
-              startBulkSelection(kind, [id]);
+              startBulkSelection(kind, [id], currentId);
               router.replace(listPath);
             }}
             className="mt-3 min-h-11 w-full rounded-xl border border-border px-3 text-sm text-foreground hover:bg-muted"

@@ -6,8 +6,13 @@
 // сверх того `router.refresh()`: при возврате на вкладку (не чаще раза в
 // минуту) и раз в 10 минут. Старые строки видны до прихода новых, без мигания.
 // На телефоне (окно уже 1280) ничего не делает: колонки там нет.
+//
+// Пока человек правит форму в панели карточки (`.split-pane form`), обновления
+// нет (U-2, 04.10): смена локации в соседней вкладке делала карточку «не
+// найдено» при возврате — вместе с набранным текстом. Метка «правит» ставится
+// по `input`/`change` внутри формы и снимается на `submit` и при смене адреса.
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { SPLIT_QUERY } from "@/lib/layout/desktop";
 
 export const REFRESH_MIN_GAP_MS = 60_000;
@@ -15,11 +20,22 @@ export const REFRESH_INTERVAL_MS = 10 * 60_000;
 
 export function DesktopRefresh() {
   const router = useRouter();
+  const pathname = usePathname();
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const split = () => window.matchMedia(SPLIT_QUERY).matches;
     let last = Date.now();
+    let dirty = false;
+    const inPaneForm = (e: Event) =>
+      e.target instanceof Element && e.target.closest(".split-pane form") !== null;
+    const onEdit = (e: Event) => {
+      if (inPaneForm(e)) dirty = true;
+    };
+    const onSubmit = (e: Event) => {
+      if (inPaneForm(e)) dirty = false;
+    };
     const refresh = () => {
+      if (dirty) return;
       last = Date.now();
       router.refresh();
     };
@@ -32,10 +48,17 @@ export function DesktopRefresh() {
       if (document.visibilityState === "visible" && split()) refresh();
     }, REFRESH_INTERVAL_MS);
     document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("input", onEdit, true);
+    document.addEventListener("change", onEdit, true);
+    document.addEventListener("submit", onSubmit, true);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("input", onEdit, true);
+      document.removeEventListener("change", onEdit, true);
+      document.removeEventListener("submit", onSubmit, true);
     };
-  }, [router]);
+    // Смена адреса пересоздаёт эффект — и метка «правит» сбрасывается вместе с ним.
+  }, [router, pathname]);
   return null;
 }

@@ -76,6 +76,28 @@ describe("массовый перевод", () => {
     expect(bar).toContain("bulkTourBlocked");
   });
 
+  it("источник переезда и цены — только активная локация, для людей и машин (R24, 04.10)", () => {
+    // Выбор в браузере переживает смену локации в соседней вкладке; строка
+    // другой локации компании не должна уехать невидимо — обратного пути нет.
+    const move = fn(action, "moveTo");
+    expect(move).toContain('.from("employees")');
+    expect(move).toContain('.from("vehicles")');
+    expect(move.match(/\.eq\("organization_id", sourceOrgId\)/g)).toHaveLength(2);
+    expect(move).not.toContain('.in("organization_id", depotIds)');
+    expect(preview.match(/\.eq\("organization_id", sourceOrgId\)/g)).toHaveLength(2);
+    expect(preview).not.toContain('.in("organization_id", depotIds)');
+    // А в панель с клиента уходят только id из этого списка.
+    expect(bar).toContain("ids");
+    const lists = [
+      readFileSync("src/components/personnel/employee-search-list.tsx", "utf8"),
+      readFileSync("src/components/fleet/fleet-search-list.tsx", "utf8"),
+    ];
+    for (const l of lists) {
+      expect(l).toContain("sel.ids.filter((id) => Object.hasOwn(bulk.labels, id))");
+      expect(l).toContain("bulk?.currentId)");
+    }
+  });
+
   it("выбор переживает смену фильтра и «назад» выходит из режима", () => {
     expect(select).toContain("sessionStorage");
     expect(select).toContain("popstate");
