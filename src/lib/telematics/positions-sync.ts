@@ -81,6 +81,69 @@ export function carryKnownRelay(
   });
 }
 
+/** Радиус «то же место» у стоящей машины: дрожание GPS на стоянке — десятки метров. */
+export const SAME_PLACE_M = 150;
+
+/** Расстояние по поверхности Земли в метрах (гаверсинус). */
+export function metersBetween(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Прежняя точка машины — то, что нужно, чтобы не стереть момент остановки. */
+export interface PrevPoint {
+  lat: number;
+  lon: number;
+  course_deg: number | null;
+  fixed_at: string | null;
+  ignition: boolean | null;
+  moving: boolean | null;
+}
+
+/** Стоит без мотора — то же правило, что у карты (`pointState`): не едет и зажигание не включено. */
+const atRest = (p: { moving: boolean | null; ignition: boolean | null }) => p.moving !== true && p.ignition !== true;
+
+/** Более позднее из двух времён ISO; null — если нет ни одного. */
+function laterIso(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
+
+/**
+ * Стоянка: часовая отметка трекера не стирает момент остановки (04.10).
+ *
+ * С конфига FMC150 v5 трекер на стоянке пишет раз в час — иначе через сутки он
+ * закрывал связь и машину нельзя было заблокировать. Но карта говорит «стоит с
+ * 14:20» по времени замера в строке, и без этого правила каждая отметка
+ * сдвигала бы «стоит с» на последний час. Поэтому, если машина стояла и стоит
+ * на том же месте (не дальше SAME_PLACE_M), в строке остаются прежние время,
+ * координаты и курс, а свежими приходят реле, питание, топливо и
+ * `last_update_at` — по нему видно, что трекер жив (признак «давно без
+ * данных» на карте смотрит на него). Тронулась, завела мотор или её увезли
+ * эвакуатором — строка пишется как пришла. Чистая — правило под тестом.
+ */
+export function keepStopMoment(rows: PositionRow[], prev: ReadonlyMap<string, PrevPoint>): PositionRow[] {
+  return rows.map((r) => {
+    const old = prev.get(r.external_id);
+    if (!old?.fixed_at || !r.fixed_at) return r;
+    if (!atRest(r) || !atRest(old)) return r;
+    if (Date.parse(old.fixed_at) > Date.parse(r.fixed_at)) return r;
+    if (metersBetween(old, r) > SAME_PLACE_M) return r;
+    return {
+      ...r,
+      lat: old.lat,
+      lon: old.lon,
+      course_deg: old.course_deg ?? r.course_deg,
+      fixed_at: old.fixed_at,
+      last_update_at: laterIso(r.last_update_at, r.fixed_at),
+    };
+  });
+}
+
 /** Строка `vehicle_positions` к записи. */
 export interface PositionRow {
   organization_id: string;
@@ -261,25 +324,37 @@ export async function syncOrgPositions(organizationId: string): Promise<Position
       organizationId,
       new Date(),
     );
-    // Последнее известное реле — только для машин, о реле которых провайдер
-    // сейчас молчит; выборка ограничена ими (не больше машин в ответе).
-    const unknownRelay = fresh.filter((r) => r.relay === null).map((r) => r.external_id);
+    // Прежние строки этих машин (одна на машину — не больше машин в ответе):
+    // последнее известное реле, когда провайдер о нём молчит, и момент
+    // остановки, который не должна стирать часовая отметка стоящей машины.
     const prevRelay = new Map<string, { relay: boolean | null; blocked_by_schedule_at: string | null }>();
-    if (unknownRelay.length > 0) {
-      const { data: prevRows } = await admin
+    const prevPoint = new Map<string, PrevPoint>();
+    if (fresh.length > 0) {
+      const { data: prevRows, error: prevError } = await admin
         .from("vehicle_positions")
-        .select("external_id, relay, blocked_by_schedule_at")
+        .select("external_id, relay, blocked_by_schedule_at, lat, lon, course_deg, fixed_at, ignition, moving")
         .in("organization_id", orgIds)
-        .in("external_id", unknownRelay)
-        .not("relay", "is", null);
+        .in("external_id", fresh.map((r) => r.external_id));
+      if (prevError) throw new Error(prevError.message);
       for (const r of prevRows ?? []) {
-        prevRelay.set(r.external_id as string, {
-          relay: r.relay as boolean | null,
-          blocked_by_schedule_at: (r.blocked_by_schedule_at as string | null) ?? null,
+        const id = r.external_id as string;
+        if (r.relay != null) {
+          prevRelay.set(id, {
+            relay: r.relay as boolean,
+            blocked_by_schedule_at: (r.blocked_by_schedule_at as string | null) ?? null,
+          });
+        }
+        prevPoint.set(id, {
+          lat: r.lat as number,
+          lon: r.lon as number,
+          course_deg: (r.course_deg as number | null) ?? null,
+          fixed_at: (r.fixed_at as string | null) ?? null,
+          ignition: (r.ignition as boolean | null) ?? null,
+          moving: (r.moving as boolean | null) ?? null,
         });
       }
     }
-    const rows = carryKnownRelay(fresh, prevRelay);
+    const rows = keepStopMoment(carryKnownRelay(fresh, prevRelay), prevPoint);
 
     // Запись — тремя идемпотентными шагами, чтобы наложение крона и кнопки
     // (окно в один round-trip) не роняло ни одну сторону дублем ключа:

@@ -17,15 +17,18 @@ import { parseCan, type VehicleCan } from "./can";
 /**
  * Пороги — свои, не `FRESH_HOURS` из пробегов. Они выведены из конфига
  * трекера (Telematic, docs/fmc150-config.md): в движении запись раз в 60 с,
- * на стоянке плановой записи НЕТ вовсе — только события. Отсюда:
+ * на стоянке — раз в час (с конфига v5, 04.10; до него не было вовсе). Крон
+ * (`keepStopMoment`) хранит у стоящей машины момент остановки, а часовую
+ * отметку кладёт в `last_update_at`. Отсюда:
  *
  *  - едущая машина, от которой нет замера MOVING_SILENCE_MIN, — `stale`:
  *    трекер замолчал в поездке;
- *  - стоящая машина молчит по замыслу: время её последнего замера — это
- *    момент остановки, и возраст сам по себе ничего не значит;
- *  - замер старше LONG_SILENCE_HOURS (72 ч, решение владельца 28.09) —
- *    `silentLong`. До трёх суток стоянка с выключенным зажиганием остаётся
- *    «стоит с …»: выходные и праздники — обычная стоянка.
+ *  - у стоящей машины время замера — момент остановки, и его возраст сам
+ *    по себе ничего не значит;
+ *  - от трекера ничего (ни замера, ни отметки) дольше LONG_SILENCE_HOURS
+ *    (72 ч, решение владельца 28.09) — `silentLong`. Живой трекер на
+ *    стоянке остаётся «стоит с …» сколько угодно: выходные и праздники —
+ *    обычная стоянка.
  *
  * Слов «нет связи» / «offline» клиент не видит НИКОГДА (решение владельца
  * 28.09): FMC150 на стоянке по замыслу не пишет, Traccar через 10 минут
@@ -157,6 +160,15 @@ export interface MapData {
  */
 export function plateKey(plate: string | null | undefined): string {
   return (plate ?? "").replace(/[^0-9A-Za-zÄÖÜäöü]/g, "").toUpperCase();
+}
+
+/** Более позднее из двух времён ISO; непарсящееся проигрывает. */
+function laterOf(a: string | null, b: string | null): string | null {
+  const ta = a ? Date.parse(a) : NaN;
+  const tb = b ? Date.parse(b) : NaN;
+  if (Number.isNaN(tb)) return a;
+  if (Number.isNaN(ta)) return b;
+  return tb > ta ? b : a;
 }
 
 /** Возраст замера в минутах на заданный «сейчас»; null — времени нет. */
@@ -297,6 +309,10 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
     }
     if (v) seen.add(v.id);
     const age = ageMinutes(r.fixed_at, now);
+    // «Давно без данных» — по последней вести от трекера, а не по замеру:
+    // у стоящей машины замер — момент остановки (крон его хранит), а жив ли
+    // трекер, говорит часовая отметка в `last_update_at` (конфиг v5, 04.10).
+    const heard = ageMinutes(laterOf(r.fixed_at, r.last_update_at ?? null), now);
     points.push({
       vehicleId: v?.id ?? null,
       externalId: r.external_id,
@@ -310,7 +326,7 @@ export function buildMapData(rows: StoredPosition[], vehicles: MapVehicle[], now
       courseDeg: r.course_deg,
       speedKmh: r.speed_kmh,
       state: pointState(r, age),
-      silentLong: age !== null && age > LONG_SILENCE_HOURS * 60,
+      silentLong: heard !== null && heard > LONG_SILENCE_HOURS * 60,
       at: r.fixed_at,
       ageMin: age,
       unmatched,

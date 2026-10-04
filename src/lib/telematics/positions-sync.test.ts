@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { buildPositionRows, canStartNextOrg, carryKnownRelay, inList, rotateTargets, rowsByOrg, SWEEP_FUNCTION_LIMIT_MS, SWEEP_ORG_HEADROOM_MS, sweepTargets, syncOrgPositions } from "./positions-sync";
+import { buildPositionRows, canStartNextOrg, carryKnownRelay, inList, keepStopMoment, metersBetween, SAME_PLACE_M, type PrevPoint, rotateTargets, rowsByOrg, SWEEP_FUNCTION_LIMIT_MS, SWEEP_ORG_HEADROOM_MS, sweepTargets, syncOrgPositions } from "./positions-sync";
 import { positionsCronFailed } from "./positions-cron";
 import { KEPGEO_TIMEOUT_MS } from "./kepgeo";
 import type { TelematicsPosition } from "./types";
@@ -270,6 +270,67 @@ describe("реле: «не знаю» не стирает известное", (
     const r = await syncOrgPositions("company");
     expect(r.ok).toBe(true);
     expect((db.positions[0] as unknown as { relay: boolean | null }).relay).toBe(true);
+  });
+});
+
+// 04.10: с конфига FMC150 v5 стоящая машина отмечается раз в час. Отметка не
+// должна сдвигать «стоит с …» на карте — момент остановки остаётся прежним.
+describe("стоянка: часовая отметка не стирает момент остановки", () => {
+  const STOP = "2026-09-25T06:00:00Z";
+  const parkedPrev = (over: Partial<PrevPoint> = {}): Map<string, PrevPoint> =>
+    new Map([["veh_1", { lat: 52.5, lon: 13.4, course_deg: 90, fixed_at: STOP, ignition: false, moving: false, ...over }]]);
+  const beat = (over: Partial<TelematicsPosition> = {}) =>
+    buildPositionRows([pos({ lat: 52.5003, lon: 13.4002, ignition: false, moving: false, powerV: 12.6, lastUpdate: "2026-09-25T09:59:30Z", ...over })], [], "company", AT);
+
+  it("стояла и стоит на том же месте — время, координаты и курс прежние, показания и отметка свежие", () => {
+    const [row] = keepStopMoment(beat(), parkedPrev());
+    expect(row.fixed_at).toBe(STOP);
+    expect([row.lat, row.lon, row.course_deg]).toEqual([52.5, 13.4, 90]);
+    expect(row.power_v).toBe(12.6);
+    expect(row.last_update_at).toBe("2026-09-25T09:59:30Z");
+  });
+
+  it("провайдер не прислал lastUpdate — отметкой служит время нового замера", () => {
+    const [row] = keepStopMoment(beat({ lastUpdate: undefined }), parkedPrev());
+    expect(row.fixed_at).toBe(STOP);
+    expect(row.last_update_at).toBe("2026-09-25T09:59:00Z");
+  });
+
+  it("завели мотор или поехали — строка как пришла", () => {
+    expect(keepStopMoment(beat({ ignition: true }), parkedPrev())[0].fixed_at).toBe("2026-09-25T09:59:00Z");
+    expect(keepStopMoment(beat({ moving: true, ignition: true }), parkedPrev())[0].fixed_at).toBe("2026-09-25T09:59:00Z");
+  });
+
+  it("до этого ехала — новая стоянка начинается с нового замера", () => {
+    expect(keepStopMoment(beat(), parkedPrev({ moving: true, ignition: true }))[0].fixed_at).toBe("2026-09-25T09:59:00Z");
+  });
+
+  it("увезли эвакуатором (дальше радиуса) — новое место и новое время", () => {
+    const [row] = keepStopMoment(beat({ lat: 52.52, lon: 13.4 }), parkedPrev());
+    expect(row.fixed_at).toBe("2026-09-25T09:59:00Z");
+    expect(row.lat).toBe(52.52);
+  });
+
+  it("прежней строки нет или прежний замер новее пришедшего — строка как пришла", () => {
+    expect(keepStopMoment(beat(), new Map())[0].fixed_at).toBe("2026-09-25T09:59:00Z");
+    expect(keepStopMoment(beat(), parkedPrev({ fixed_at: "2026-09-25T10:30:00Z" }))[0].fixed_at).toBe("2026-09-25T09:59:00Z");
+  });
+
+  it("радиус: дрожание GPS в десятки метров — то же место, 150 м — граница", () => {
+    expect(metersBetween({ lat: 52.5, lon: 13.4 }, { lat: 52.5003, lon: 13.4002 })).toBeLessThan(50);
+    expect(metersBetween({ lat: 52.5, lon: 13.4 }, { lat: 52.502, lon: 13.4 })).toBeGreaterThan(SAME_PLACE_M);
+  });
+
+  it("синк целиком: прежняя стоянка в базе переживает часовую отметку", async () => {
+    db.conn = { provider: "kepgeo", enabled: true, config: {} };
+    db.org = { kepgeo_enabled: true };
+    db.duringFetch = () => {};
+    db.positions = [
+      { organization_id: "company", external_id: "veh_1", lat: 52.5, lon: 13.4, course_deg: null, fixed_at: STOP, ignition: false, moving: false } as never,
+    ];
+    const r = await syncOrgPositions("company");
+    expect(r.ok).toBe(true);
+    expect((db.positions[0] as unknown as { fixed_at: string }).fixed_at).toBe(STOP);
   });
 });
 

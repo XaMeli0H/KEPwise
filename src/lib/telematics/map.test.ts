@@ -188,6 +188,26 @@ describe("сшивка при чтении", () => {
     expect(LONG_SILENCE_HOURS).toBe(72);
   });
 
+  it("стоит пять суток, но трекер отмечается раз в час — «стоит с …», не «давно без данных» (конфиг v5, 04.10)", () => {
+    const { points } = buildMapData(
+      [row({ fixed_at: "2026-09-20T10:00:00Z", last_update_at: "2026-09-25T09:30:00Z", ignition: false, moving: false })],
+      [veh()],
+      NOW,
+    );
+    expect(points[0].silentLong).toBe(false);
+    expect(points[0].at).toBe("2026-09-20T10:00:00Z"); // «стоит с» — момент остановки
+    expect(pointLook(points[0])).toBe("parked");
+  });
+
+  it("последняя отметка тоже старше 72 ч — «давно без данных»", () => {
+    const { points } = buildMapData(
+      [row({ fixed_at: "2026-09-20T10:00:00Z", last_update_at: "2026-09-21T10:00:00Z", ignition: false, moving: false })],
+      [veh()],
+      NOW,
+    );
+    expect(points[0].silentLong).toBe(true);
+  });
+
   it("стоянка на выходные (50 ч) — ещё «стоит», не «давно без данных» (решение 28.09)", () => {
     const { points } = buildMapData([row({ fixed_at: "2026-09-22T10:00:00Z", ignition: false, moving: false })], [veh()], NOW);
     expect(points[0].silentLong).toBe(false);
