@@ -10,7 +10,7 @@
 // статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
 // фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
@@ -104,6 +104,7 @@ export function EmployeeSearchList({
   // Выбор — на фирму/локацию (`bulk.currentId`), как фильтр колонки: галочки
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("employee", bulk?.currentId);
+  const rowsRef = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const pathname = usePathname();
   // Переход на «Добавить» сбрасывает строку поиска (U-4, 04.10): на ПК колонка
@@ -291,13 +292,23 @@ export function EmployeeSearchList({
     );
   }
   return (
-    <div className={`${className ? `${className} ` : ""}xl:flex xl:min-h-0 xl:flex-1 xl:flex-col`}>
+    <div
+      // Колёсико над шапкой (заголовок, поиск, чипы, кнопки) тоже листает строки:
+      // шапка стоит вне прокрутки, и при низком окне она занимает две трети
+      // колонки — без этого «скролл не работает» (владелец 04.10). Над самими
+      // строками браузер листает сам, туда не вмешиваемся.
+      onWheel={(e) => {
+        const s = rowsRef.current;
+        if (!s || s.contains(e.target as Node)) return;
+        s.scrollTop += e.deltaY;
+      }}
+      className={`${className ? `${className} ` : ""}xl:flex xl:min-h-0 xl:flex-1 xl:flex-col`}>
       <div className="shrink-0 -mx-3 px-3">
         {header}
         {head}
       </div>
       {actions}
-      <div className="desk-scroll xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:-mx-3 xl:px-3 xl:pt-1 xl:pb-24 xl:scroll-pt-1 xl:scroll-pb-24">
+      <div ref={rowsRef} className="desk-scroll xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:-mx-3 xl:px-3 xl:pt-1 xl:pb-24 xl:scroll-pt-1 xl:scroll-pb-24">
         {rows}
         {footer}
       </div>

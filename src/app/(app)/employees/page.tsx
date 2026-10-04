@@ -67,7 +67,9 @@ export default async function EmployeesPage({
   }
 
   return (
-    <div className="space-y-4">
+    // С колонкой обзор раздела справа — не шире ~820 px и по центру: на широком
+    // мониторе плитки по 450 px и пустота под ними читались как поломка (04.10).
+    <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-3xl" : ""}`}>
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
       <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
@@ -95,8 +97,9 @@ export default async function EmployeesPage({
 
       {/* Today's availability — tap to filter the roster, tap again to clear */}
       <div className={`grid grid-cols-3 gap-2${emptyCall ? " xl:hidden" : ""}`}>
+        {/* С колонкой то же пояснение стоит в ней — на ПК не дублируем. */}
         {session.isPlatformAdmin && (
-          <p className="w-full text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
+          <p className={`w-full text-xs text-muted-foreground${column ? " xl:hidden" : ""}`}>{t(locale, "sickProviderBlocked")}</p>
         )}
         {summary.map((s) => {
           const isActive = statusFilter === s.status;

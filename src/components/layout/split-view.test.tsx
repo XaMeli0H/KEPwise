@@ -42,7 +42,11 @@ describe("SplitView", () => {
 
   it("правая панель — контейнер со своей прокруткой и запасом под плавающие кнопки", () => {
     const { container } = view(<span>список</span>);
-    const pane = screen.getByText("карточка").parentElement!;
+    // Содержимое лежит в обёртке с ограничением ширины (04.10: на широком
+    // мониторе карточка и обзор не шире ~1300 px, по центру), сама панель — над ней.
+    const wrap = screen.getByText("карточка").parentElement!;
+    expect(wrap).toHaveClass("xl:mx-auto", "xl:w-full", "xl:max-w-6xl");
+    const pane = wrap.parentElement!;
     expect(pane).toHaveClass("lg:@container", "desk-scroll", "xl:overflow-y-auto", "xl:pb-28");
     expect(pane).not.toHaveClass("@container");
     expect(container.firstElementChild).toHaveClass("xl:flex", "xl:min-h-0", "xl:flex-1", "xl:-mx-6");
@@ -50,14 +54,16 @@ describe("SplitView", () => {
 
   it("«назад» в панели — на вложенной странице и только с xl; на корне раздела нет", () => {
     view(null);
-    const back = screen.getByRole("button", { name: ru.back });
+    // «Назад» в разделе с колонкой — ссылка на уровень выше (04.10), не история браузера.
+    const back = screen.getByRole("link", { name: ru.back });
+    expect(back).toHaveAttribute("href", "/employees");
     expect(back.closest(".hidden.xl\\:block")).not.toBeNull();
-    // Кнопка в DOM первая — до неё с клавиатуры один Tab.
-    expect(screen.getByText("карточка").parentElement!.querySelector("button")).toBe(back);
+    // Ссылка в DOM первая — до неё с клавиатуры один Tab.
+    expect(screen.getByText("карточка").parentElement!.parentElement!.querySelector("a")).toBe(back);
     cleanup();
     pathname = "/employees";
     view(null);
-    expect(screen.queryByRole("button", { name: ru.back })).toBeNull();
+    expect(screen.queryByRole("link", { name: ru.back })).toBeNull();
   });
 });
 
@@ -101,7 +107,7 @@ describe("SplitView — широкая страница", () => {
 describe("SplitView — «назад» в одну линию с первой строкой страницы (M1)", () => {
   it("с xl обёртка «назад» — поплавок слева без нижнего отступа у строки", () => {
     view(null);
-    const back = screen.getByRole("button", { name: ru.back });
+    const back = screen.getByRole("link", { name: ru.back });
     const row = back.parentElement!;
     expect(row).toHaveClass("desk-back", "xl:mb-0");
     expect(row.parentElement).toHaveClass("hidden", "xl:block", "xl:float-left", "xl:mr-3", "xl:-mb-1");

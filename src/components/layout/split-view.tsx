@@ -12,7 +12,7 @@
 // null. Поэтому колонка схлопывается по `:empty`, а не по пропсу: без права
 // карточка занимает всю ширину (решение прогулки 03.10 № 1).
 import { usePathname } from "next/navigation";
-import { canGoBackFrom, splitSectionOf } from "@/lib/layout/desktop";
+import { canGoBackFrom, parentPath, splitSectionOf } from "@/lib/layout/desktop";
 import { DesktopBackBar } from "@/components/layout/desktop-back-bar";
 import { DesktopRefresh } from "@/components/layout/desktop-refresh";
 
@@ -67,11 +67,14 @@ export function SplitView({ list, children, listWidth = "default" }: { list: Rea
             кнопка по-прежнему первая — с клавиатуры до неё один Tab. */}
         {!wide && (
           <div className="hidden xl:float-left xl:mr-3 xl:-mb-1 xl:block">
-            <DesktopBackBar show={canGoBackFrom(pathname, true)} className="xl:mb-0" />
+            <DesktopBackBar show={canGoBackFrom(pathname, true)} href={parentPath(pathname)} className="xl:mb-0" />
           </div>
         )}
         {!wide && <DesktopRefresh />}
-        {children}
+        {/* На широких мониторах содержимое панели не тянется на всю ширину: карточка
+            и обзор раздела — не шире ~1300 px и по центру, иначе на 2560 px плитки
+            и блоки расползались, а под ними зияла пустота (владелец 04.10). */}
+        {wide ? children : <div className="xl:mx-auto xl:w-full xl:max-w-6xl">{children}</div>}
       </div>
     </div>
   );

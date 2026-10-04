@@ -67,3 +67,12 @@ export function isMobileDevice(h: {
   if (/iPad/i.test(ua) || (/Macintosh/i.test(ua) && !/Mobile/i.test(ua))) return false;
   return /Android.+Mobile|iPhone|iPod|Windows Phone|Mobi/i.test(ua);
 }
+
+/** «Назад» в разделах с колонкой ведёт на уровень выше, а не по истории браузера:
+ *  `/employees/<id>` → `/employees`, `/fleet/<id>/damage` → `/fleet/<id>`,
+ *  `/employees/new` → `/employees`. Корень раздела возвращает себя. */
+export function parentPath(pathname: string): string {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length <= 1) return "/" + parts.join("/");
+  return "/" + parts.slice(0, -1).join("/");
+}

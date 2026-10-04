@@ -4,6 +4,7 @@
 // Шапка с кнопкой «назад» с ширины lg скрыта, а установленное приложение и
 // iPad без браузерной кнопки всё равно должны возвращаться с вложенных страниц
 // (всё, что не в ROOT_PATHS). До lg строки нет — телефон не меняется.
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -20,8 +21,13 @@ export function DesktopBackBar({
   show,
   hideAtXl = false,
   className,
+  href,
 }: {
   show: boolean;
+  /** Куда ведёт «назад» вместо истории браузера: в разделах с колонкой — на уровень выше
+   *  (с карточки — в раздел, с подстраницы машины — на её карточку). Иначе после
+   *  десятка карточек стрелка возвращала к предыдущему сотруднику (владелец 04.10). */
+  href?: string;
   /** Разделы с колонкой: с xl строку «назад» ставит сама панель карточки. */
   hideAtXl?: boolean;
   /** Добавка к классам строки (панель карточки снимает нижний отступ, чтобы строка стала в линию с действиями). */
@@ -32,15 +38,26 @@ export function DesktopBackBar({
   if (!show) return null;
   return (
     <div className={`desk-back mb-3 hidden items-center lg:flex${hideAtXl ? " xl:hidden" : ""}${className ? ` ${className}` : ""}`}>
-      <button
-        type="button"
-        onClick={() => router.back()}
-        aria-label={t("back")}
-        className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <BackIcon />
-        {t("back")}
-      </button>
+      {href ? (
+        <Link
+          href={href}
+          aria-label={t("back")}
+          className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <BackIcon />
+          {t("back")}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={() => router.back()}
+          aria-label={t("back")}
+          className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <BackIcon />
+          {t("back")}
+        </button>
+      )}
     </div>
   );
 }

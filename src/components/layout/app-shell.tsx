@@ -14,7 +14,7 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
-import { canGoBackFrom, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
+import { canGoBackFrom, isWidePage, splitSectionOf, parentPath } from "@/lib/layout/desktop";
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { BackIcon, DesktopBackBar } from "@/components/layout/desktop-back-bar";
 
@@ -519,7 +519,7 @@ export function AppShell({
         >
           {/* «Назад» на ПК — строкой над содержимым; в разделах с колонкой с xl
               её ставит сама панель карточки, здесь — только на lg. На карте — нет. */}
-          <DesktopBackBar show={canGoBack && !fullBleed} hideAtXl={splitSection} />
+          <DesktopBackBar show={canGoBack && !fullBleed} hideAtXl={splitSection} href={splitSection ? parentPath(pathname) : undefined} />
           {children}
         </div>
       </main>

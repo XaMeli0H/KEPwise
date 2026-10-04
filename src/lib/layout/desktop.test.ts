@@ -1,15 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DESKTOP_MIN_WIDTH,
-  DESKTOP_QUERY,
-  ROOT_PATHS,
-  SPLIT_MIN_WIDTH,
-  SPLIT_QUERY,
-  canGoBackFrom,
-  isMobileDevice,
-  isWidePage,
-  splitSectionOf,
-} from "./desktop";
+import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, canGoBackFrom, isMobileDevice, isWidePage, splitSectionOf, parentPath } from "./desktop";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -108,5 +98,15 @@ describe("isMobileDevice", () => {
   });
   it("нет данных — считаем ПК", () => {
     expect(isMobileDevice({ chUaMobile: null, userAgent: null })).toBe(false);
+  });
+});
+
+describe("parentPath — «назад» на уровень выше в разделах с колонкой", () => {
+  it("с карточки — в раздел, с подстраницы — на карточку, с корня — корень", () => {
+    expect(parentPath("/employees/abc")).toBe("/employees");
+    expect(parentPath("/employees/new")).toBe("/employees");
+    expect(parentPath("/fleet/abc/damage")).toBe("/fleet/abc");
+    expect(parentPath("/fleet/abc/damage/report")).toBe("/fleet/abc/damage");
+    expect(parentPath("/fleet")).toBe("/fleet");
   });
 });

@@ -52,3 +52,17 @@ describe("DesktopBackBar", () => {
     expect(container.firstElementChild).toHaveClass("desk-back", "mb-3", "xl:mb-0");
   });
 });
+
+describe("DesktopBackBar с href — «назад» на уровень выше, а не по истории", () => {
+  it("рисует ссылку на href и не трогает router.back()", () => {
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <DesktopBackBar show href="/employees" />
+      </I18nProvider>,
+    );
+    const link = screen.getByRole("link", { name: ru.back });
+    expect(link).toHaveAttribute("href", "/employees");
+    fireEvent.click(link);
+    expect(back).not.toHaveBeenCalled();
+  });
+});

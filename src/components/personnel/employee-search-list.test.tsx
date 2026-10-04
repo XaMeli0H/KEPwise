@@ -230,3 +230,21 @@ describe("EmployeeSearchList — колонка на ПК", () => {
     expect(screen.queryByText("По этому фильтру никого")).not.toBeInTheDocument();
   });
 });
+
+describe("EmployeeSearchList — колёсико над шапкой колонки листает строки", () => {
+  it("wheel вне контейнера строк прибавляет deltaY к его scrollTop", () => {
+    const { container } = render(
+      <EmployeeSearchList cards={cards} {...texts} filters={filters} activeBase="/employees/" header={<h2>Сотрудники</h2>} />,
+    );
+    const rows = container.querySelector('[class*="xl:overflow-y-auto"]') as HTMLDivElement;
+    expect(rows).toBeTruthy();
+    Object.defineProperty(rows, "scrollHeight", { value: 2000, configurable: true });
+    Object.defineProperty(rows, "clientHeight", { value: 300, configurable: true });
+    rows.scrollTop = 0;
+    fireEvent.wheel(screen.getByText("Сотрудники"), { deltaY: 120 });
+    expect(rows.scrollTop).toBe(120);
+    // Над самими строками браузер листает сам — наш обработчик не вмешивается.
+    fireEvent.wheel(rows, { deltaY: 120 });
+    expect(rows.scrollTop).toBe(120);
+  });
+});
