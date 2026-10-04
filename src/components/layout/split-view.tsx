@@ -1,9 +1,10 @@
 "use client";
 
 // Раздел «список + карточка» на ПК (спек 03.10, этап 2): с xl (1280) слева
-// колонка списка 420 px, справа — страница раздела. Обе панели прокручиваются
-// сами (`main` в таких разделах с xl не прокручивается — app-shell.tsx), поэтому
-// поиск, фильтр и позиция колонки переживают переходы между карточками. Ниже
+// колонка списка 420 px (автопарк шире), справа — страница раздела. Обе панели
+// прокручиваются сами, у колонки — только строки под неподвижной шапкой (`main`
+// в таких разделах с xl не прокручивается — app-shell.tsx), поэтому поиск,
+// фильтр и позиция колонки переживают переходы между карточками. Ниже
 // xl обёртки — обычные блоки без полей: телефон не меняется ни на пиксель.
 //
 // `list` — параллельный слот `@list`: Next всегда передаёт элемент, а пусто ли
@@ -15,7 +16,17 @@ import { canGoBackFrom, splitSectionOf } from "@/lib/layout/desktop";
 import { DesktopBackBar } from "@/components/layout/desktop-back-bar";
 import { DesktopRefresh } from "@/components/layout/desktop-refresh";
 
-export function SplitView({ list, children }: { list: React.ReactNode; children: React.ReactNode }) {
+/** Ширина колонки списка: сотрудники — 420 px; автопарк шире (карточка машины
+ *  с логотипом, водителем, номером и пробегом в 420 px тесна — просьба владельца
+ *  04.10): 460 px на ноутбуке 1280 и 560 px от 1440, чтобы карточке справа
+ *  оставалось не меньше телефонных ~480 px. */
+export type SplitListWidth = "default" | "wide";
+const LIST_WIDTH: Record<SplitListWidth, string> = {
+  default: "xl:w-[420px]",
+  wide: "xl:w-[460px] min-[1440px]:w-[560px]",
+};
+
+export function SplitView({ list, children, listWidth = "default" }: { list: React.ReactNode; children: React.ReactNode; listWidth?: SplitListWidth }) {
   const pathname = usePathname();
   // Широкая страница раздела (/fleet/usage — ведомость по дням, решение № 12):
   // ни колонки, ни своей панели прокрутки — оболочка отдаёт ей всю ширину и
@@ -27,12 +38,16 @@ export function SplitView({ list, children }: { list: React.ReactNode; children:
   return (
     <div className={wide ? "split-view" : "split-view xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6"}>
       {list && (
-        // Запас снизу (pb-24): плавающие кнопки чата в углу окна не должны
-        // закрывать последнюю строку списка.
+        // Колонка сама НЕ прокручивается (просьба владельца 04.10): шапка списка
+        // (заголовок, поиск, чипы) стоит на месте, прокручиваются только строки —
+        // это контейнер внутри списка (employee/fleet-search-list), и запас снизу
+        // под плавающие кнопки чата (pb-24) теперь у него. Поэтому шапке не нужна
+        // заливка: под ней ничего не проезжает, и колонка показывает тот же фон
+        // страницы, что меню слева.
         <aside
-          className={`split-list desk-scroll hidden ${
+          className={`split-list hidden ${
             wide ? "" : "xl:flex "
-          }xl:w-[420px] shrink-0 flex-col overflow-y-auto border-r border-border px-3 py-4 xl:pb-24 empty:hidden`}
+          }${LIST_WIDTH[listWidth]} shrink-0 flex-col xl:overflow-hidden border-r border-border px-3 py-4 empty:hidden`}
         >
           {list}
         </aside>

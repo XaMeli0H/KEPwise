@@ -179,7 +179,7 @@ describe("FleetSearchList — колонка на ПК", () => {
     expect(screen.getByText("Alpha").parentElement).not.toHaveAttribute("aria-current");
   });
 
-  it("шапка колонки липнет к верху вместе с поиском и чипами, архив — под строками в том же корне (M2)", () => {
+  it("шапка колонки неподвижна и без заливки, прокручиваются только строки с архивом (04.10)", () => {
     const { container } = render(
       <FleetSearchList
         {...texts}
@@ -190,8 +190,13 @@ describe("FleetSearchList — колонка на ПК", () => {
         footer={<details>архив</details>}
       />,
     );
-    const head = container.querySelector(".split-head")!;
-    expect(head).toHaveClass("sticky", "-top-4", "z-10", "-mx-3", "-mt-4", "px-3", "pt-3");
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass("xl:flex", "xl:min-h-0", "xl:flex-1", "xl:flex-col");
+    const head = root.firstElementChild!;
+    expect(head).toHaveClass("shrink-0", "-mx-3", "px-3");
+    // Не липнет и без заливки: под шапкой ничего не проезжает.
+    expect(head.className).not.toMatch(/sticky|split-head|bg-/);
+    expect(container.querySelector(".split-head, .sticky")).toBeNull();
     expect(head.querySelector("h2")?.textContent).toBe("Автопарк 3");
     expect(head.querySelector('input[type="search"]')).not.toBeNull();
     // Шесть чипов (пять стадий + «Электро») — одной полосой с горизонтальной
@@ -204,9 +209,15 @@ describe("FleetSearchList — колонка на ПК", () => {
     for (const c of chips) expect(c).toHaveClass("shrink-0", "whitespace-nowrap");
     // Кнопки раздела — сразу под липкой шапкой, не в ней (R22).
     const add = screen.getByText("Добавить");
-    expect(add.closest(".split-head")).toBeNull();
+    expect(head.contains(add)).toBe(false);
     expect(head.nextElementSibling).toBe(add);
-    expect(container.firstElementChild!.lastElementChild!.tagName).toBe("DETAILS");
+    // Строки и архив — в своей прокрутке под кнопками, с запасом под чат.
+    const scroller = add.nextElementSibling!;
+    expect(scroller).toHaveClass("desk-scroll", "xl:min-h-0", "xl:flex-1", "xl:overflow-y-auto", "xl:pb-24");
+    expect(scroller.firstElementChild).toHaveClass("stagger");
+    expect(scroller.lastElementChild!.tagName).toBe("DETAILS");
+    expect(root.lastElementChild).toBe(scroller);
+    expect(scroller.contains(screen.getByText("Alpha"))).toBe(true);
   });
 
   it("переход на «Добавить авто» сбрасывает строку поиска (U-4)", () => {

@@ -12,5 +12,5 @@ export default function FleetLayout({
   children: React.ReactNode;
   list: React.ReactNode;
 }) {
-  return <SplitView list={list}>{children}</SplitView>;
+  return <SplitView list={list} listWidth="wide">{children}</SplitView>;
 }

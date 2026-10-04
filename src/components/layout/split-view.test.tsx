@@ -30,10 +30,12 @@ afterEach(() => {
 });
 
 describe("SplitView", () => {
-  it("колонка — aside с видимой полосой прокрутки, скрыт до xl и когда слот пуст", () => {
+  it("колонка — aside без своей прокрутки (прокручиваются строки внутри списка), скрыт до xl и когда слот пуст", () => {
     const { container } = view(<span>список</span>);
     const aside = container.querySelector("aside")!;
-    expect(aside).toHaveClass("desk-scroll", "hidden", "xl:flex", "xl:w-[420px]", "empty:hidden", "xl:pb-24");
+    expect(aside).toHaveClass("hidden", "xl:flex", "flex-col", "xl:overflow-hidden", "xl:w-[420px]", "empty:hidden");
+    // Запас под кнопки чата и тонкая полоса — у контейнера строк, не у aside (04.10).
+    expect(aside).not.toHaveClass("overflow-y-auto", "desk-scroll", "xl:pb-24");
     expect(screen.getByText("список").closest("aside")).toBe(aside);
     expect(screen.getByText("карточка")).toBeInTheDocument();
   });
@@ -80,6 +82,19 @@ describe("SplitView — широкая страница", () => {
     pathname = "/fleet/abc";
     const { container } = view(<span>список</span>);
     expect(container.querySelector("aside")).toHaveClass("hidden", "xl:flex");
+  });
+  it("широкая колонка автопарка: 460 px на 1280 и 560 px от 1440", () => {
+    pathname = "/fleet/abc";
+    const { container } = render(
+      <I18nProvider locale="ru" messages={ru}>
+        <SplitView list={<span>список</span>} listWidth="wide">
+          <p>карточка</p>
+        </SplitView>
+      </I18nProvider>,
+    );
+    const aside = container.querySelector("aside")!;
+    expect(aside).toHaveClass("xl:w-[460px]", "min-[1440px]:w-[560px]");
+    expect(aside).not.toHaveClass("xl:w-[420px]");
   });
 });
 

@@ -98,9 +98,13 @@ export function DesktopSidebar({
         ))}
         {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active && !settingsActive} badge={tools.badge} />}
       </nav>
-      <div className="flex items-center gap-1 border-t border-border px-3 py-2">
+      {/* Колокольчик приходит готовым элементом с собственным отступом p-2 (8 px):
+          px-4 + 8 = 24 px до иконки и 8 + gap-1 = 12 px до подписи — ровно как у
+          пунктов меню (px-3 внутри nav px-3, gap-3). Иначе строка стояла со сдвигом
+          (замечание владельца 04.10). */}
+      <div className="flex items-center gap-1 border-t border-border px-4 py-0.5 pt-2">
         {bell}
-        <span className="truncate text-sm text-muted-foreground">{t("notifications")}</span>
+        <span className="truncate text-sm font-medium text-muted-foreground">{t("notifications")}</span>
       </div>
       {/* В кабинете платформы (tools: null) настроек фирмы нет — как и «Инструментов». */}
       {tools && (

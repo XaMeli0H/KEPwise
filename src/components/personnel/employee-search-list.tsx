@@ -10,7 +10,7 @@
 // статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
 // фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
@@ -94,11 +94,11 @@ export function EmployeeSearchList({
   className?: string;
   /** Класс диалога массового перевода (портал в body): страница — `xl:hidden`, колонка — `hidden xl:flex`. */
   dialogClassName?: string;
-  /** Колонка ПК: строка заголовка раздела — липкая у верха вместе с поиском и чипами. */
+  /** Колонка ПК: строка заголовка раздела — неподвижна вместе с поиском и чипами, строки прокручиваются под ней. */
   header?: ReactNode;
-  /** Колонка ПК: кнопки раздела («Добавить», «Передача») — сразу под липкой шапкой, уезжают со списком (R22). */
+  /** Колонка ПК: кнопки раздела («Добавить», «Передача») — сразу под шапкой, тоже неподвижны. */
   actions?: ReactNode;
-  /** Колонка ПК: хвост под строками (архив) — внутри корня, чтобы липкая шапка держалась до конца колонки. */
+  /** Колонка ПК: хвост под строками (архив) — в той же прокрутке, что и строки. */
   footer?: ReactNode;
 }) {
   // Выбор — на фирму/локацию (`bulk.currentId`), как фильтр колонки: галочки
@@ -151,16 +151,11 @@ export function EmployeeSearchList({
     activeBase && pathname.startsWith(activeBase) ? pathname.slice(activeBase.length).split("/")[0] : null;
   // Выбранная строка видна сразу после загрузки, даже если она ниже сгиба.
   // Ref стабильный: иначе каждый символ поиска заново прокручивал бы колонку.
-  // Отступ прокрутки — высота липкой шапки, снятая здесь же: ref срабатывает
-  // раньше эффектов, и переменная из ResizeObserver к первой прокрутке не поспела бы.
-  const headRef = useRef<HTMLDivElement>(null);
+  // В колонке ПК прокручивается только контейнер строк (шапка над ним не едет),
+  // поэтому отступа под шапку не нужно: «nearest» двигает сам контейнер строк.
   const revealActive = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
-    const reveal = () => {
-      const headH = headRef.current?.offsetHeight ?? 0;
-      if (headH) el.style.scrollMarginTop = `${headH}px`;
-      el.scrollIntoView?.({ block: "nearest" });
-    };
+    const reveal = () => el.scrollIntoView?.({ block: "nearest" });
     reveal();
     // В стекле карточки вне экрана стоят заглушками (content-visibility: auto,
     // globals.css) и раскрываются уже ПОСЛЕ первой прокрутки, сдвигая строку
@@ -186,9 +181,9 @@ export function EmployeeSearchList({
   const shown = query ? byStatus.filter((c) => c.haystack.includes(query)) : byStatus;
 
   // Поиск, чипы и панель выбора — один блок: на телефоне он просто в потоке,
-  // в колонке ПК липнет к верху вместе с шапкой раздела.
-  // В колонке (есть header) поле поиска и чипы теснее: шапка липкая, и каждый
-  // пиксель её высоты отнимается у строк (R22). Без header — телефон, как было.
+  // в колонке ПК стоит неподвижно вместе с шапкой раздела над прокруткой строк.
+  // В колонке (есть header) поле поиска и чипы теснее: шапка не прокручивается,
+  // и каждый пиксель её высоты отнимается у строк (R22). Без header — телефон, как было.
   const head = (
     <>
       <div className={`relative ${header !== undefined ? "mb-2" : "mb-3"}`}>
@@ -242,56 +237,70 @@ export function EmployeeSearchList({
     </>
   );
 
-  return (
-    <div className={className}>
-      {/* Колонка ПК: строка заголовка, поиск и одна полоса чипов липнут к верху
-          колонки (R22: кнопки раздела не липнут — они под шапкой и уезжают со
-          списком, иначе шапка съедала треть окна) — при
-          открытии карточки по ссылке колонка прокручена к выбранной строке, и
-          поиск иначе уезжал за край (проверка 04.10, M2). Выезд на -mx-3/-mt-4
-          с теми же px-3/pt-4 внутри — поля aside: липкий блок держится от
-          content-box контейнера, и без этого над шапкой проезжала полоса строк
-          в 1rem (как у оглавления карточки, lg:-top-6/xl:-top-4). Фон и
-          заморозка — .split-head в globals.css. На телефоне шапки нет, и
-          разметка прежняя. */}
-      {header !== undefined ? (
-        <div ref={headRef} className="split-head sticky -top-4 z-10 -mx-3 -mt-4 px-3 pt-3">
-          {header}
-          {head}
-        </div>
+  // Строки (с текстом «пусто»): на телефоне — в потоке страницы, в колонке ПК —
+  // внутри собственной прокрутки под неподвижной шапкой.
+  const rows = (
+    <div className="stagger space-y-2">
+      {shown.length ? (
+        shown.map((c) =>
+          bulk && sel.active ? (
+            <SelectableCard
+              key={c.key}
+              selected={sel.ids.includes(c.key)}
+              disabled={sel.atLimit && !sel.ids.includes(c.key)}
+              onToggle={() => sel.toggle(c.key)}
+            >
+              {c.node}
+            </SelectableCard>
+          ) : c.key === activeKey ? (
+            <div key={c.key} ref={revealActive} aria-current="page" className="rounded-2xl ring-2 ring-accent">
+              {c.node}
+            </div>
+          ) : (
+            <div key={c.key}>{c.node}</div>
+          ),
+        )
       ) : (
-        head
+        <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
+          {/* Фирма без сотрудников при нажатом чипе — всё равно «пока нет»,
+              а не «по этому фильтру никого» (E-2, 04.10). */}
+          {query ? noResults : filter && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
+        </p>
       )}
-      {actions}
-      <div className="stagger space-y-2">
-        {shown.length ? (
-          shown.map((c) =>
-            bulk && sel.active ? (
-              <SelectableCard
-                key={c.key}
-                selected={sel.ids.includes(c.key)}
-                disabled={sel.atLimit && !sel.ids.includes(c.key)}
-                onToggle={() => sel.toggle(c.key)}
-              >
-                {c.node}
-              </SelectableCard>
-            ) : c.key === activeKey ? (
-              <div key={c.key} ref={revealActive} aria-current="page" className="rounded-2xl ring-2 ring-accent">
-                {c.node}
-              </div>
-            ) : (
-              <div key={c.key}>{c.node}</div>
-            ),
-          )
-        ) : (
-          <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
-            {/* Фирма без сотрудников при нажатом чипе — всё равно «пока нет»,
-                а не «по этому фильтру никого» (E-2, 04.10). */}
-            {query ? noResults : filter && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
-          </p>
-        )}
+    </div>
+  );
+
+  // Колонка ПК (есть header): шапка — заголовок, поиск, чипы — и кнопки раздела
+  // стоят на месте, прокручиваются только строки с архивом (просьба владельца
+  // 04.10). Раньше шапка липла внутри прокручиваемой колонки и требовала
+  // непрозрачной заливки: размытие под липким элементом в прокрутке Chrome не
+  // рисует, и строки читались сквозь неё. Теперь под шапкой ничего не едет, и
+  // у колонки тот же фон страницы, что у меню слева. Корень — flex-колонка на
+  // всю высоту aside (SplitView); `xl:pb-24` у прокрутки — запас под плавающие
+  // кнопки чата, `scroll-pb-24` — чтобы выбранная строка не вставала под них,
+  // `pt-1`/`scroll-pt-1` — рамка выбранной первой строки не срезана краем.
+  // На телефоне шапки нет, и разметка прежняя.
+  if (header === undefined) {
+    return (
+      <div className={className}>
+        {head}
+        {actions}
+        {rows}
+        {footer}
       </div>
-      {footer}
+    );
+  }
+  return (
+    <div className={`${className ? `${className} ` : ""}xl:flex xl:min-h-0 xl:flex-1 xl:flex-col`}>
+      <div className="shrink-0 -mx-3 px-3">
+        {header}
+        {head}
+      </div>
+      {actions}
+      <div className="desk-scroll xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:-mx-3 xl:px-3 xl:pt-1 xl:pb-24 xl:scroll-pt-1 xl:scroll-pb-24">
+        {rows}
+        {footer}
+      </div>
     </div>
   );
 }

@@ -293,24 +293,15 @@ html[data-inapp-browser] [data-landing-header] {
 /* Оглавление карточки (card-toc.tsx) — липкое у верха прокручиваемой панели:
    блоки проезжают под ним, поэтому фон — цвет страницы; в стекле — та же
    заморозка, что у шапки. На телефоне оглавления нет (hidden lg:flex).
-   .split-head — шапка колонки списка (заголовок, «Добавить», поиск, чипы),
-   липкая по той же причине: строки проезжают под ней. */
-.card-toc,
-.split-head {
+   Шапке колонки списка заливка не нужна: с 04.10 она не липнет, а стоит над
+   отдельной прокруткой строк, и под ней ничего не проезжает (SplitView). */
+.card-toc {
   background: var(--background);
 }
-[data-style^="liquid"] .card-toc,
-[data-style^="liquid"] .split-head {
+[data-style^="liquid"] .card-toc {
   background: color-mix(in srgb, var(--background) 72%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
-}
-/* Шапка колонки выше оглавления в разы (заголовок, кнопки, поиск, чипы —
-   до 330 px), а размытие под липким элементом внутри прокручиваемой колонки
-   Chrome не рисует (проверено 04.10 и в headless, и с GPU): при 72 % имена и
-   номера строк читались сквозь шапку. Плотнее тон — строки под ней не видны. */
-[data-style^="liquid"] .split-head {
-  background: color-mix(in srgb, var(--background) 94%, transparent);
 }
 
 /* Раздел «список + карточка» с xl: обёртка template.tsx (.page-in) лежит между
