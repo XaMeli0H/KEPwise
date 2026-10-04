@@ -1,0 +1,649 @@
+// src/lib/demo/seed-fuel.ts — топливо демо по выписке и счёту Hoyer (151/168/176) и ручные
+// отметки дня машины (217) для «Использования машин».
+//
+// Зачем: без этого блока экраны «Заправки», «Цены», «Аудит», «Аналитика», журнал выписок
+// и заправки в карточке карты на демо пустые — модуль, ради которого фирмы и берут
+// KEPwise, выглядел бы ненастроенным. Здесь живой год: выписка Umsatzliste за каждый
+// месяц, договорные цены по половинам счёта, счёт Hoyer (PDF) за последнюю закрытую
+// половину, сведённый в ноль.
+//
+// Решения владельца для демо (шапка seed.ts) держит так:
+//   * НИЧЕГО красного: аудит «готов» (все заправки привязаны, у каждой машины точки
+//     одометра) и без открытых находок. Данные подобраны под правила, а не находки
+//     спрятаны: в конце — тот же пересчёт находок, что после загрузки выписки, и его
+//     результат уходит в отчёт qa:demo;
+//   * литры месяца = литры ручной месячной строки (`fuel_entries`, 90–98 % нормы): экран
+//     машины показывает оба числа рядом, и расхождение читалось бы как ошибка;
+//   * заправка — только в будни 06:00–15:59 по Берлину (окно правила «вне часов» 05–19,
+//     и раньше месячной точки одометра 15:00 UTC: литры месяца ложатся в свой интервал),
+//     не в праздник земли, не в отпуск/больничный водителя, не в день акта передачи машины
+//     (правило «заправка у передачи», ±2 ч), раз в сутки на карту, 25–68 л при баке 75;
+//   * привязка (карта → держатель → машина → цена) считается ТЕМ ЖЕ резолвером, что у
+//     импорта (`resolveTransaction` + `loadResolveContext`), а не руками; после вставки —
+//     контрольный `recomputeTransactions`: он обязан не найти, что менять.
+//
+// Все даты — от `now` в поясе фирмы. Однородные строки — пачками, без fs и process.exit:
+// работает внутри функции Vercel, служебный клиент приходит параметром.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createHash, randomUUID } from "node:crypto";
+import { dateIn, todayIn } from "@/lib/i18n/datetime";
+import { addDaysIso } from "@/lib/marktzugang/dates";
+import { holidaysBetween } from "@/lib/scheduling/holidays";
+import { readAll } from "@/lib/supabase/paged";
+import { invoicePeriodFor } from "@/lib/fuel-audit/period";
+import { localToUtcIso } from "@/lib/fuel-audit/normalize";
+import { loadResolveContext } from "@/lib/fuel-audit/query";
+import { resolveTransaction, type ResolveContext, type Resolved } from "@/lib/fuel-audit/resolve";
+import { recomputeTransactions, type RecomputeClient } from "@/lib/fuel-audit/recompute-server";
+import { recomputeFindings } from "@/lib/fuel-audit/findings-server";
+import type { FederalState } from "@/types/database";
+
+type Admin = SupabaseClient;
+type Row = Record<string, unknown>;
+
+class SeedFuelError extends Error {}
+
+async function must<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>, what: string): Promise<T> {
+  const { data, error } = await p;
+  if (error) throw new SeedFuelError(`${what}: ${error.message}`);
+  return data;
+}
+
+async function insert(admin: Admin, table: string, rows: Row[], what = table): Promise<void> {
+  for (let i = 0; i < rows.length; i += 500) {
+    await must(admin.from(table).insert(rows.slice(i, i + 500)), `${what} insert`);
+  }
+}
+
+// ── Чистая часть (seed-fuel.test.ts) ─────────────────────────────────────────
+
+/** Провайдер выписки — как пишет импорт (карты в реестре — «Hoyer», резолвер сравнивает без регистра). */
+export const PROVIDER = "hoyer";
+/** Литры одной заправки, в сотых: не «долив на глазок» (правило 15 л) и с запасом до бака 75 л. */
+export const LITERS_MIN = 2_500;
+export const LITERS_MAX = 6_800;
+const LITERS_TARGET = 4_800;
+/** Окно заправки по Берлину: 06:00–15:59 (см. шапку). */
+const HOUR_FROM = 6;
+const HOURS = 10;
+
+/** Детерминированное число 0…1 из частей (id машины, день): разброс без Math.random, повторяемый в тесте. */
+export function hash01(...parts: Array<string | number>): number {
+  return createHash("sha1").update(parts.join("|")).digest().readUInt32BE(0) / 2 ** 32;
+}
+
+/**
+ * Сколько заправок разложить на месяц: около 48 л каждая, каждая в 25–68 л, не больше
+ * доступных дней. `null` — так не разложить (литров меньше одной заправки или дней мало).
+ */
+export function refuelCount(totalCents: number, availableDays: number): number | null {
+  const min = Math.ceil(totalCents / LITERS_MAX);
+  const max = Math.min(Math.floor(totalCents / LITERS_MIN), availableDays);
+  if (min < 1 || min > max) return null;
+  return Math.min(max, Math.max(min, Math.round(totalCents / LITERS_TARGET)));
+}
+
+/**
+ * Литры по заправкам в сотых: сумма ровно `totalCents`, каждая в [LITERS_MIN, LITERS_MAX].
+ * `jitter(j)` ∈ [−1, 1] — разброс ±20 % вокруг среднего; не уложились в границы —
+ * ровная раскладка (она укладывается всегда, раз `refuelCount` дал `n`).
+ */
+export function splitLiters(totalCents: number, n: number, jitter: (j: number) => number): number[] {
+  const weights = Array.from({ length: n }, (_, j) => 1 + 0.2 * Math.max(-1, Math.min(1, jitter(j))));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const out = weights.map((w) => Math.floor((totalCents * w) / sum));
+  out[n - 1] += totalCents - out.reduce((a, b) => a + b, 0);
+  if (out.every((c) => c >= LITERS_MIN && c <= LITERS_MAX)) return out;
+  const even = Array.from({ length: n }, () => Math.floor(totalCents / n));
+  even[n - 1] += totalCents - even.reduce((a, b) => a + b, 0);
+  return even;
+}
+
+/** `n` элементов, равномерно по списку (середины n равных отрезков). */
+export function pickEvenly<T>(items: readonly T[], n: number): T[] {
+  if (n <= 0 || items.length === 0) return [];
+  if (n >= items.length) return [...items];
+  return Array.from({ length: n }, (_, j) => items[Math.floor(((j + 0.5) * items.length) / n)]);
+}
+
+/** Половины счёта (1–15 / 16–конец), накрывающие [from, to] включительно. */
+export function halvesCovering(from: string, to: string): Array<{ from: string; to: string }> {
+  const out: Array<{ from: string; to: string }> = [];
+  for (let h = invoicePeriodFor(from); h.from <= to; h = invoicePeriodFor(addDaysIso(h.to, 1))) out.push(h);
+  return out;
+}
+
+/** Последняя ЗАКРЫТАЯ половина счёта: та, что кончилась до сегодняшней. */
+export function lastClosedHalf(today: string): { from: string; to: string } {
+  return invoicePeriodFor(addDaysIso(invoicePeriodFor(today).from, -1));
+}
+
+/**
+ * Договорная нетто-цена дизеля половины `k` (0 — самая старая): 1,41–1,50 €/л с мягкой
+ * волной и лёгким ростом к сегодняшнему дню, четыре знака, как в договоре Hoyer.
+ */
+export function contractNetPrice(k: number): number {
+  const p = 1.445 + 0.03 * Math.sin(k * 0.55) + 0.0007 * k;
+  return Math.round(Math.min(1.52, Math.max(1.38, p)) * 10_000) / 10_000;
+}
+
+/** Станции — ровно как их заведёт импорт выписки (`splitStation`: адрес, PLZ, город, «(AP)» = партнёр). */
+export type DemoStation = {
+  name_raw: string;
+  short_name: string;
+  address: string;
+  postal_code: string;
+  city: string;
+  is_partner: boolean;
+  /** Доля заправок на станции. */
+  weight: number;
+};
+export const COMPANY_STATIONS: DemoStation[] = [
+  { name_raw: "Hoyer Automatenstation - Am Juliusturm 40, 13599 Berlin", short_name: "Juliusturm", address: "Am Juliusturm 40", postal_code: "13599", city: "Berlin", is_partner: false, weight: 0.45 },
+  { name_raw: "Hoyer Automatenstation - Nonnendammallee 101, 13629 Berlin", short_name: "Siemensstadt", address: "Nonnendammallee 101", postal_code: "13629", city: "Berlin", is_partner: false, weight: 0.3 },
+  { name_raw: "Hoyer Automatenstation - Heerstraße 400, 14055 Berlin", short_name: "Heerstraße", address: "Heerstraße 400", postal_code: "14055", city: "Berlin", is_partner: false, weight: 0.15 },
+  { name_raw: "Sprint Tankstelle (AP) - Falkenseer Chaussee 200, 13583 Berlin", short_name: "Sprint Falkensee", address: "Falkenseer Chaussee 200", postal_code: "13583", city: "Berlin", is_partner: true, weight: 0.1 },
+];
+export const DEPOT_STATIONS: DemoStation[] = [
+  { name_raw: "Hoyer Automatenstation - Großbeerenstraße 231, 14480 Potsdam", short_name: "Potsdam Süd", address: "Großbeerenstraße 231", postal_code: "14480", city: "Potsdam", is_partner: false, weight: 0.5 },
+  { name_raw: "Hoyer Automatenstation - Michendorfer Chaussee 30, 14473 Potsdam", short_name: "Michendorfer Ch.", address: "Michendorfer Chaussee 30", postal_code: "14473", city: "Potsdam", is_partner: false, weight: 0.3 },
+  { name_raw: "Hoyer Automatenstation - Am Golfplatz 1, 14979 Großbeeren", short_name: "Großbeeren", address: "Am Golfplatz 1", postal_code: "14979", city: "Großbeeren", is_partner: false, weight: 0.12 },
+  { name_raw: "Sprint Tankstelle (AP) - Potsdamer Straße 50, 14513 Teltow", short_name: "Sprint Teltow", address: "Potsdamer Straße 50", postal_code: "14513", city: "Teltow", is_partner: true, weight: 0.08 },
+];
+
+/** Станция по числу 0…1 и весам. */
+export function pickStation<T extends { weight: number }>(stations: readonly T[], x: number): T {
+  let acc = 0;
+  for (const s of stations) {
+    acc += s.weight;
+    if (x < acc) return s;
+  }
+  return stations[stations.length - 1];
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+/** Последний день месяца даты `iso`. */
+export const lastDayOfMonth = (iso: string) =>
+  `${iso.slice(0, 7)}-${pad2(new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate())}`;
+/** ISO-день недели: 1 — понедельник … 7 — воскресенье. */
+const isoWeekday = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+};
+const cents = (n: number) => Math.round(n * 100);
+
+// ── Засев ────────────────────────────────────────────────────────────────────
+
+export interface SeedDemoFuelOptions {
+  companyId: string;
+  depotId: string;
+  ownerUserId: string;
+  now: Date;
+  timezone: string;
+}
+
+/** Что засеяно — для отчёта qa:demo. */
+export interface SeedDemoFuelSummary {
+  stations: number;
+  prices: number;
+  statements: number;
+  transactions: number;
+  invoices: number;
+  dayMarks: number;
+  /** Заправок без привязки к машине — должно быть 0 (аудит «готов»). */
+  unresolved: number;
+  /** Строк, которые контрольный пересчёт привязки и цены переписал, — должно быть 0. */
+  recomputeChanged: number;
+  /** Находки аудита после пересчёта: всего живых и из них открытых — открытых должно быть 0. */
+  findings: number;
+  openFindings: number;
+  findingRules: string[];
+}
+
+type Vehicle = {
+  id: string;
+  organization_id: string;
+  plate_number: string;
+  fuel_type: string;
+  status: string;
+  avg_fuel_consumption: number | string | null;
+  assigned_employee_id: string | null;
+};
+type OdoPoint = { vehicle_id: string; odometer: number; recorded_at: string };
+type Assignment = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null };
+type Tx = Row & {
+  organization_id: string;
+  occurred_local: string;
+  liters: number;
+  net_amount: number;
+  _month: string;
+};
+
+export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Promise<SeedDemoFuelSummary> {
+  const { companyId, depotId, ownerUserId, now, timezone: tz } = opts;
+  const orgIds = [companyId, depotId];
+  const today = todayIn(tz, now);
+  const yesterday = addDaysIso(today, -1);
+  const nowIso = now.toISOString();
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
+  const local = (day: string, hhmm: string) => localToUtcIso(`${day}T${hhmm}`, tz);
+
+  // ── Что уже засеяно: машины, журнал одометра, месячные литры, закрепления, акты, отсутствия ──
+  const [orgs, vehicles, points, entries, assignments, acts, leaves, sick, repairs] = await Promise.all([
+    must(admin.from("organizations").select("id, federal_state").in("id", orgIds), "orgs"),
+    must(
+      admin.from("vehicles")
+        .select("id, organization_id, plate_number, fuel_type, status, avg_fuel_consumption, assigned_employee_id")
+        .in("organization_id", orgIds).order("plate_number").limit(200),
+      "vehicles",
+    ),
+    readAll<OdoPoint>((from, to) =>
+      admin.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at")
+        .in("organization_id", orgIds).is("voided_at", null).order("recorded_at").order("id").range(from, to)),
+    readAll<{ vehicle_id: string; period_month: string; liters: number | string }>((from, to) =>
+      admin.from("fuel_entries").select("vehicle_id, period_month, liters")
+        .in("organization_id", orgIds).order("period_month").order("id").range(from, to)),
+    must(
+      admin.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at")
+        .in("organization_id", orgIds).order("assigned_at").limit(1000),
+      "assignments",
+    ),
+    readAll<{ vehicle_id: string; submitted_at: string | null }>((from, to) =>
+      admin.from("vehicle_handovers").select("vehicle_id, submitted_at")
+        .in("organization_id", orgIds).order("id").range(from, to)),
+    readAll<{ employee_id: string; starts_on: string; ends_on: string }>((from, to) =>
+      admin.from("leaves").select("employee_id, starts_on, ends_on")
+        .in("organization_id", orgIds).order("id").range(from, to)),
+    readAll<{ employee_id: string; starts_on: string; ends_on: string }>((from, to) =>
+      admin.from("sick_leaves").select("employee_id, starts_on, ends_on")
+        .in("organization_id", orgIds).order("id").range(from, to)),
+    readAll<{ vehicle_id: string; occurred_on: string }>((from, to) =>
+      admin.from("repairs").select("vehicle_id, occurred_on")
+        .in("organization_id", orgIds).eq("status", "in_progress").order("id").range(from, to)),
+  ]);
+  for (const r of [points, entries, acts, leaves, sick, repairs]) {
+    if (r.error) throw new SeedFuelError(`fuel seed read: ${r.error.message}`);
+  }
+
+  const vehicleList = vehicles as Vehicle[];
+  const diesel = vehicleList.filter((v) => v.fuel_type === "diesel" && Number(v.avg_fuel_consumption) > 0);
+  // Нечего заправлять — нечего и сеять (так же засев без машин в тестах на фейковой базе).
+  if (diesel.length === 0) {
+    return { stations: 0, prices: 0, statements: 0, transactions: 0, invoices: 0, dayMarks: 0, unresolved: 0, recomputeChanged: 0, findings: 0, openFindings: 0, findingRules: [] };
+  }
+  const pointsBy = new Map<string, OdoPoint[]>();
+  for (const p of points.data) pointsBy.set(p.vehicle_id, [...(pointsBy.get(p.vehicle_id) ?? []), { ...p, odometer: Number(p.odometer) }]);
+  const absent = new Map<string, Set<string>>();
+  for (const l of [...leaves.data, ...sick.data]) {
+    const set = absent.get(l.employee_id) ?? new Set<string>();
+    for (let d = l.starts_on; d <= l.ends_on; d = addDaysIso(d, 1)) set.add(d);
+    absent.set(l.employee_id, set);
+  }
+  const actDays = new Set(acts.data.filter((a) => a.submitted_at).map((a) => `${a.vehicle_id}|${dateIn(a.submitted_at as string, tz)}`));
+  const holidays = new Map<string, Set<string>>();
+  const firstYear = Number(today.slice(0, 4)) - 2;
+  for (const o of orgs as { id: string; federal_state: string | null }[]) {
+    holidays.set(o.id, new Set(holidaysBetween(firstYear, firstYear + 3, o.federal_state as FederalState | null).keys()));
+  }
+  /** Кто вёл машину в момент `at` — по журналу закреплений (как резолвер). */
+  const driverAt = (vehicleId: string, at: string) => {
+    const t = Date.parse(at);
+    return (assignments as Assignment[]).find(
+      (a) => a.vehicle_id === vehicleId && Date.parse(a.assigned_at) <= t && (a.released_at === null || t < Date.parse(a.released_at)),
+    )?.employee_id ?? null;
+  };
+
+  // ── Машина в ремонте: событие статуса в момент начала ремонта ──
+  // Без истории статусов правило «заправка, когда машина не на ходу» берёт ТЕКУЩИЙ статус
+  // как статус всей жизни машины — и каждая заправка Ducato за год стала бы жёсткой находкой.
+  // Событие говорит правду: на ходу до ремонта, в мастерской с его первого дня.
+  const offRoadFrom = new Map<string, string>();
+  const statusRows: Row[] = [];
+  for (const v of vehicleList.filter((x) => x.status === "in_maintenance")) {
+    const since = repairs.data.filter((r) => r.vehicle_id === v.id).map((r) => r.occurred_on).sort()[0] ?? addDaysIso(today, -2);
+    offRoadFrom.set(v.id, since);
+    statusRows.push({
+      organization_id: v.organization_id,
+      vehicle_id: v.id,
+      previous_status: "active",
+      new_status: "in_maintenance",
+      event_type: "manual",
+      actor_id: ownerUserId,
+      comment: "Werkstatt: Kupplung prüfen",
+      created_at: local(since, "07:30"),
+    });
+  }
+  await insert(admin, "vehicle_status_events", statusRows, "status events");
+
+  // ── «Использование машин» (217): шесть ручных отметок за последние недели ──
+  // Ducato дважды в мастерской без смены статуса (W), подменная машина в резерве (S),
+  // машина Potsdam в работе там, где плана нет (E). Журнал append-only — только вставка.
+  const workdays: string[] = [];
+  for (let d = yesterday; workdays.length < 30; d = addDaysIso(d, -1)) {
+    if (isoWeekday(d) <= 5 && !holidays.get(companyId)?.has(d)) workdays.push(d);
+  }
+  const ducato = vehicleList.find((v) => v.organization_id === companyId && v.status === "in_maintenance");
+  const spare = vehicleList.find((v) => v.organization_id === companyId && !v.assigned_employee_id);
+  const depotVan = vehicleList.find((v) => v.organization_id === depotId);
+  const markPlan: Array<{ v: Vehicle | undefined; code: "E" | "W" | "S"; days: string[] }> = [
+    { v: ducato, code: "W", days: [workdays[11], workdays[12]] },
+    { v: spare, code: "S", days: [workdays[1], workdays[2]] },
+    { v: depotVan, code: "E", days: [workdays[4], workdays[16]] },
+  ];
+  const markRows: Row[] = markPlan.flatMap((m) =>
+    m.v ? m.days.map((day) => ({ organization_id: (m.v as Vehicle).organization_id, vehicle_id: (m.v as Vehicle).id, day, code: m.code, created_by: ownerUserId })) : [],
+  );
+  await insert(admin, "vehicle_day_marks", markRows, "day marks");
+  const workshopDays = new Set(markPlan.filter((m) => m.code === "W" && m.v).flatMap((m) => m.days.map((d) => `${(m.v as Vehicle).id}|${d}`)));
+
+  // ── Станции ──
+  const stationsBy = new Map<string, Array<DemoStation & { id: string }>>([
+    [companyId, COMPANY_STATIONS.map((s) => ({ ...s, id: randomUUID() }))],
+    [depotId, DEPOT_STATIONS.map((s) => ({ ...s, id: randomUUID() }))],
+  ]);
+  await insert(
+    admin,
+    "fuel_stations",
+    orgIds.flatMap((org) =>
+      (stationsBy.get(org) ?? []).map((s) => ({
+        id: s.id,
+        organization_id: org,
+        provider: PROVIDER,
+        name_raw: s.name_raw,
+        short_name: s.short_name,
+        address: s.address,
+        postal_code: s.postal_code,
+        city: s.city,
+        is_partner: s.is_partner,
+      })),
+    ),
+    "fuel stations",
+  );
+
+  // ── Договорные цены по половинам счёта: от первой заправки до текущей половины ──
+  const firstMonth = entries.data.map((e) => e.period_month).sort()[0] ?? `${today.slice(0, 7)}-01`;
+  const halves = halvesCovering(firstMonth, today);
+  // Одно исключение по станции: партнёрская станция фирмы дороже базы в одной половине.
+  const exceptionHalf = halves[Math.max(0, halves.length - 5)];
+  const partner = (stationsBy.get(companyId) ?? []).find((s) => s.is_partner);
+  const priceRows: Row[] = orgIds.flatMap((org) =>
+    halves.map((h, k) => ({
+      organization_id: org,
+      provider: PROVIDER,
+      product: "diesel",
+      valid_from: h.from,
+      valid_to: h.to,
+      station_id: null as string | null,
+      net_price: contractNetPrice(k),
+      note: "",
+      created_by: ownerUserId,
+    })),
+  );
+  if (partner && exceptionHalf) {
+    priceRows.push({
+      organization_id: companyId,
+      provider: PROVIDER,
+      product: "diesel",
+      valid_from: exceptionHalf.from,
+      valid_to: exceptionHalf.to,
+      station_id: partner.id,
+      net_price: Math.round((contractNetPrice(halves.length - 5) + 0.035) * 10_000) / 10_000,
+      note: "Akzeptanzpartner: Sonderkondition laut Hoyer-Schreiben",
+      created_by: ownerUserId,
+    });
+  }
+  await insert(admin, "fuel_prices", priceRows, "fuel prices");
+
+  // ── Контекст привязки — тот же, что у импорта выписки ──
+  const client = admin as unknown as RecomputeClient;
+  const ctxBy = new Map<string, ResolveContext>();
+  for (const org of orgIds) ctxBy.set(org, await loadResolveContext(org, tz, client));
+
+  // ── Заправки: месячные литры раскладываются по будним дням месяца ──
+  const txs: Tx[] = [];
+  diesel.forEach((v, vi) => {
+    const org = v.organization_id;
+    const ctx = ctxBy.get(org) as ResolveContext;
+    const cards = ctx.cards.filter((c) => c.status !== "archived");
+    const stations = stationsBy.get(org) ?? [];
+    const norm = Number(v.avg_fuel_consumption);
+    const targets: Array<{ from: string; to: string; cents: number; closed: boolean }> = [];
+    for (const e of entries.data.filter((x) => x.vehicle_id === v.id)) {
+      const to = lastDayOfMonth(e.period_month);
+      if (to >= today) continue;
+      targets.push({ from: e.period_month, to, cents: cents(Number(e.liters)), closed: true });
+    }
+    // Текущий месяц: по пробегу от точки конца прошлого месяца до сегодняшней, 90–96 % нормы.
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const pts = pointsBy.get(v.id) ?? [];
+    const base = [...pts].reverse().find((p) => dateIn(p.recorded_at, tz) < monthStart);
+    const last = pts[pts.length - 1];
+    if (base && last && last !== base && yesterday >= monthStart) {
+      const km = last.odometer - base.odometer;
+      targets.push({ from: monthStart, to: yesterday, cents: Math.round(km * norm * (0.9 + (vi % 5) * 0.015)), closed: false });
+    }
+
+    for (const tgt of targets) {
+      // Кандидаты: будни месяца, где карта водителя на момент привязывается именно к этой машине.
+      const candidates: Array<{ day: string; local: string; at: string; station: string; card: string; resolved: Resolved }> = [];
+      for (let day = tgt.from; day <= tgt.to; day = addDaysIso(day, 1)) {
+        if (isoWeekday(day) > 5 || holidays.get(org)?.has(day)) continue;
+        if (actDays.has(`${v.id}|${day}`) || workshopDays.has(`${v.id}|${day}`)) continue;
+        const off = offRoadFrom.get(v.id);
+        if (off && day >= off) continue;
+        const hhmm = `${pad2(HOUR_FROM + Math.floor(hash01(v.id, day, "h") * HOURS))}:${pad2(Math.floor(hash01(v.id, day, "m") * 60))}`;
+        const at = local(day, hhmm);
+        const driver = driverAt(v.id, at);
+        if (!driver || absent.get(driver)?.has(day)) continue;
+        const station = pickStation(stations, hash01(v.id, day, "s")).id;
+        for (const c of cards) {
+          const resolved = resolveTransaction(
+            { provider: PROVIDER, card_number_raw: c.card_number, occurred_at: at, occurred_local: `${day}T${hhmm}`, product: "diesel", station_id: station, liters: 50, vehicle_override_id: null },
+            ctx,
+          );
+          if (resolved.resolution === "resolved" && resolved.vehicle_id === v.id && resolved.employee_id === driver) {
+            candidates.push({ day, local: `${day}T${hhmm}`, at, station, card: c.card_number, resolved });
+            break;
+          }
+        }
+      }
+      const n = refuelCount(tgt.cents, candidates.length);
+      if (n === null) {
+        // Текущий месяц в первые дни — законно без заправок; закрытый месяц обязан сойтись.
+        if (!tgt.closed) continue;
+        throw new SeedFuelError(`fuel: ${v.plate_number} ${tgt.from}: ${tgt.cents / 100} l on ${candidates.length} days`);
+      }
+      const liters = splitLiters(tgt.cents, n, (j) => hash01(v.id, tgt.from, j) * 2 - 1);
+      pickEvenly(candidates, n).forEach((c, j) => {
+        const l = liters[j] / 100;
+        const fresh = resolveTransaction(
+          { provider: PROVIDER, card_number_raw: c.card, occurred_at: c.at, occurred_local: c.local, product: "diesel", station_id: c.station, liters: l, vehicle_override_id: null },
+          ctx,
+        );
+        if (fresh.net_price === null || fresh.net_amount === null) throw new SeedFuelError(`fuel: no contract price for ${c.local}`);
+        // Цена на колонке (брутто) — договорная плюс наценка колонки и НДС 19 %.
+        const pump = Math.round((fresh.net_price + 0.055 + 0.03 * hash01(c.local, "p")) * 1.19 * 1_000) / 1_000;
+        txs.push({
+          organization_id: org,
+          statement_id: "",
+          provider: PROVIDER,
+          card_number_raw: c.card,
+          card_label_raw: v.plate_number,
+          occurred_local: c.local,
+          occurred_at: c.at,
+          liters: l,
+          product: "diesel",
+          product_raw: "Diesel",
+          pump_amount_gross: Math.round(l * pump * 100) / 100,
+          station_id: c.station,
+          card_id: fresh.card_id,
+          employee_id: fresh.employee_id,
+          vehicle_id: fresh.vehicle_id,
+          resolution: fresh.resolution,
+          resolved_at: nowIso,
+          price_id: fresh.price_id,
+          net_price: fresh.net_price,
+          net_amount: fresh.net_amount,
+          doc_statement_id: null as string | null,
+          doc_net_price: null as number | null,
+          doc_net_amount: null as number | null,
+          doc_gross_amount: null as number | null,
+          doc_vat_rate: null as number | null,
+          _month: c.local.slice(0, 7),
+        });
+      });
+    }
+  });
+
+  // ── Выписки: Umsatzliste за каждый месяц, загружена через пару дней после конца месяца ──
+  const statementRows: Row[] = [];
+  const statementOf = new Map<string, { id: string; uploadedAt: string }>();
+  const sha = (...parts: string[]) => createHash("sha256").update(`kepwise-demo:${parts.join(":")}`).digest("hex");
+  for (const org of orgIds) {
+    const months = [...new Set(txs.filter((t) => t.organization_id === org).map((t) => t._month))].sort();
+    for (const month of months) {
+      const rows = txs.filter((t) => t.organization_id === org && t._month === month);
+      const days = rows.map((t) => t.occurred_local.slice(0, 10)).sort();
+      const id = randomUUID();
+      const planned = local(addDaysIso(lastDayOfMonth(`${month}-01`), 2), "08:30");
+      const uploadedAt = planned < ago(3) ? planned : ago(3);
+      statementOf.set(`${org}|${month}`, { id, uploadedAt });
+      rows.forEach((t) => (t.statement_id = id));
+      statementRows.push({
+        id,
+        organization_id: org,
+        provider: PROVIDER,
+        file_name: `Hoyer_Umsatzliste_${month}${org === depotId ? "_Potsdam" : ""}.xlsx`,
+        file_sha256: sha(org, month),
+        archive_path: null,
+        period_from: days[0],
+        period_to: days[days.length - 1],
+        rows_total: rows.length,
+        rows_new: rows.length,
+        rows_known: 0,
+        uploaded_by: ownerUserId,
+        uploaded_at: uploadedAt,
+        source_kind: "umsatzliste_xlsx",
+        invoice_no: "",
+        invoice_date: null as string | null,
+        doc_period_from: null as string | null,
+        doc_period_to: null as string | null,
+      });
+    }
+  }
+
+  // ── Счёт Hoyer (PDF) за последнюю закрытую половину: подтверждает строки выписки ──
+  // Деньги документа = договорная цена строки (НДС 19 %), сбор 0: итог периода сходится
+  // с заправками ровно в 0,00 € — так выглядит период, который бухгалтер уже закрыл.
+  const half = lastClosedHalf(today);
+  const invoiceRows: Row[] = [];
+  const partRows: Row[] = [];
+  orgIds.forEach((org, oi) => {
+    const rows = txs.filter((t) => t.organization_id === org && t.occurred_local.slice(0, 10) >= half.from && t.occurred_local.slice(0, 10) <= half.to);
+    if (rows.length === 0) return;
+    const id = randomUUID();
+    const halfNo = (Number(half.from.slice(5, 7)) - 1) * 2 + (half.from.endsWith("-01") ? 1 : 2);
+    const invoiceNo = `D${half.to.slice(0, 4)}-${String(4_400 + halfNo * 2 + oi).padStart(5, "0")}`;
+    const invoiceDate = addDaysIso(half.to, 3) < today ? addDaysIso(half.to, 3) : today;
+    const stmt = statementOf.get(`${org}|${half.from.slice(0, 7)}`);
+    const after = stmt ? new Date(Date.parse(stmt.uploadedAt) + 3_600_000).toISOString() : ago(2);
+    const onDate = local(invoiceDate, "09:15");
+    const wanted = onDate > after ? onDate : after;
+    const uploadedAt = wanted < ago(1) ? wanted : ago(1);
+    let net = 0;
+    let gross = 0;
+    let liters = 0;
+    for (const t of rows) {
+      const g = Math.round(t.net_amount * 119) / 100;
+      t.doc_statement_id = id;
+      t.doc_net_price = t.net_price;
+      t.doc_net_amount = t.net_amount;
+      t.doc_gross_amount = g;
+      t.doc_vat_rate = 19;
+      net += cents(t.net_amount);
+      gross += cents(g);
+      liters += cents(t.liters);
+    }
+    statementRows.push({
+      id,
+      organization_id: org,
+      provider: PROVIDER,
+      file_name: `Hoyer_Rechnung_${invoiceNo}.pdf`,
+      file_sha256: sha(org, "invoice", invoiceNo),
+      archive_path: null,
+      period_from: half.from,
+      period_to: half.to,
+      rows_total: rows.length,
+      rows_new: 0,
+      rows_known: rows.length,
+      uploaded_by: ownerUserId,
+      uploaded_at: uploadedAt,
+      source_kind: "invoice_pdf",
+      invoice_no: invoiceNo,
+      invoice_date: invoiceDate,
+      doc_period_from: half.from,
+      doc_period_to: half.to,
+    });
+    const invoiceId = randomUUID();
+    const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
+    invoiceRows.push({
+      id: invoiceId,
+      organization_id: org,
+      provider: PROVIDER,
+      period_from: half.from,
+      period_to: half.to,
+      invoice_no: invoiceNo,
+      note: "",
+      created_by: ownerUserId,
+      statement_id: id,
+      source: "invoice_pdf",
+      ...totals,
+    });
+    // Слагаемое периода (176) — то, что пишет `apply_fuel_invoice_totals`; итог = сумма слагаемых.
+    partRows.push({ organization_id: org, invoice_id: invoiceId, statement_id: id, invoice_no: invoiceNo, ...totals });
+  });
+
+  await insert(admin, "fuel_statements", statementRows, "fuel statements");
+  await insert(
+    admin,
+    "fuel_transactions",
+    txs.map(({ _month, ...row }) => {
+      void _month;
+      return row;
+    }),
+    "fuel transactions",
+  );
+  await insert(admin, "fuel_invoices", invoiceRows, "fuel invoices");
+  await insert(admin, "fuel_invoice_parts", partRows, "fuel invoice parts");
+
+  // ── Контроль: пересчёт привязки и цены приложения не должен найти, что менять ──
+  let recomputeChanged = 0;
+  for (const org of orgIds) {
+    const { updated, failed } = await recomputeTransactions(org, tz, { client });
+    if (failed > 0) throw new SeedFuelError(`fuel recompute failed rows: ${failed}`);
+    recomputeChanged += updated;
+  }
+  // ── Находки аудита — тем же пересчётом, что после загрузки выписки, по всей истории ──
+  for (const org of orgIds) {
+    const { failed } = await recomputeFindings(org, tz);
+    if (failed > 0) throw new SeedFuelError(`fuel findings failed rows: ${failed}`);
+  }
+  const live = await must(
+    admin.from("fuel_audit_findings").select("rule, status").in("organization_id", orgIds).eq("resolved_gone", false).limit(1000),
+    "findings",
+  ) as Array<{ rule: string; status: string }>;
+
+  return {
+    stations: COMPANY_STATIONS.length + DEPOT_STATIONS.length,
+    prices: priceRows.length,
+    statements: statementRows.length,
+    transactions: txs.length,
+    invoices: invoiceRows.length,
+    dayMarks: markRows.length,
+    unresolved: txs.filter((t) => t.resolution !== "resolved").length,
+    recomputeChanged,
+    findings: live.length,
+    openFindings: live.filter((f) => f.status === "open").length,
+    findingRules: [...new Set(live.map((f) => `${f.rule}:${f.status}`))].sort(),
+  };
+}

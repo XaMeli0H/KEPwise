@@ -122,6 +122,27 @@ async function main() {
   }
   check((result.seed?.openTourDays ?? 1) === 0, `every absence of a Stammfahrer is covered by FLEX (open tour days: ${result.seed?.openTourDays})`);
 
+  // ── Топливо: аудит «готов» и без открытых находок, привязка совпадает с пересчётом приложения ──
+  const fuel = result.seed?.fuel;
+  console.log("  fuel:", JSON.stringify(fuel));
+  check(Boolean(fuel && fuel.transactions > 0), `fuel transactions seeded (${fuel?.transactions ?? 0})`);
+  check(fuel?.unresolved === 0, `every refuel linked to card, holder and vehicle (unresolved: ${fuel?.unresolved})`);
+  check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
+  check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
+  {
+    const { data: inv } = await admin.from("fuel_invoices")
+      .select("organization_id, statement_id, period_from, period_to, net_total, gross_total")
+      .in("organization_id", [companyId, depotId]).limit(10);
+    check((inv ?? []).length > 0, `Hoyer invoice for the last closed half seeded (${(inv ?? []).length})`);
+    for (const i of inv ?? []) {
+      const { data: rows } = await admin.from("fuel_transactions").select("doc_net_amount, doc_gross_amount")
+        .eq("organization_id", i.organization_id).eq("doc_statement_id", i.statement_id).limit(1000);
+      const net = Math.round((rows ?? []).reduce((s, r) => s + Number(r.doc_net_amount) * 100, 0)) / 100;
+      const gross = Math.round((rows ?? []).reduce((s, r) => s + Number(r.doc_gross_amount) * 100, 0)) / 100;
+      check(net === Number(i.net_total) && gross === Number(i.gross_total), `invoice ${i.period_from}–${i.period_to} reconciles to 0.00 (net ${net} vs ${i.net_total}, gross ${gross} vs ${i.gross_total})`);
+    }
+  }
+
   // ── Наполнение ──
   const TABLES = [
     "employees", "vehicles", "tours", "vehicle_documents", "employee_documents", "vehicle_odometer_entries",
@@ -129,10 +150,13 @@ async function main() {
     "vehicle_handovers", "workshop_items", "workshop_movements", "workshop_equipment", "fuel_cards",
     "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "staff_briefings",
     "staff_briefing_participants", "accidents", "fines", "ma_documents", "company_chat_messages", "org_responsibilities",
+    // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
+    "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",
+    "vehicle_day_marks",
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
-  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities"]) {
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_transactions", "fuel_invoices", "vehicle_day_marks"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
   }
   const empty = Object.entries(counts).filter(([, n]) => n === 0).map(([t]) => t);

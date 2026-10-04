@@ -7,7 +7,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("sharp", () => ({
-  default: () => ({ png: () => ({ toBuffer: async () => Buffer.from("") }) }),
+  default: () => ({
+    png: () => ({ toBuffer: async () => Buffer.from("") }),
+    jpeg: () => ({ toBuffer: async () => Buffer.from("") }),
+  }),
 }));
 
 const { seedDemoCompany } = await import("./seed");

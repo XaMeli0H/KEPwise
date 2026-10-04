@@ -16,13 +16,19 @@
 //   * посетитель — не владелец: все модули на запись, кроме «Команды» и KEPgeo; он
 //     же ответственный за каждую область, чтобы напоминания приходили именно ему.
 //
+// Что покрыто: люди и анкеты, туры и Tourenplanung, машины с журналом пробега и
+// закреплений за 13 месяцев, обходы, ремонты, задачи, рекламации, акты, мастерская,
+// топливные карты, ДТП и штрафы, страховки, отпуска, инструктажи, Marktzugang, чат —
+// и топливо по Hoyer (seed-fuel.ts): станции, договорные цены, год выписок Umsatzliste,
+// счёт PDF за последнюю закрытую половину, сведённый в ноль, аудит без открытых находок;
+// плюс ручные отметки E/W/S листа «Использование машин».
+//
 // Работает внутри функции Vercel: без fs/dotenv/process.exit, клиент приходит
 // параметром. Однородные строки — пачками (PostgREST в пакетной вставке подставляет
 // NULL вместо умолчания там, где ключа нет, — AGENTS.md), разнородные — раздельно.
 // Проверка результата — `npm run qa:demo` (тот же движок напоминаний, что у приложения).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import sharp from "sharp";
 import { WHATS_NEW_VERSION } from "@/lib/whats-new";
 import { defaultWeek, weekday } from "@/lib/tourenplanung/week";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -32,6 +38,9 @@ import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
+import { uploadSignatures } from "./signatures";
+import { seedDemoAccidentCase } from "./seed-accident-case";
+import { seedDemoFuel, type SeedDemoFuelSummary } from "./seed-fuel";
 
 export const DEMO_TIMEZONE = "Europe/Berlin";
 
@@ -48,6 +57,8 @@ export interface SeedDemoSummary {
   yellowPlanned: string[];
   /** Дни тура без водителя и без замены (все FLEX заняты) — должно быть 0. */
   openTourDays: number;
+  /** Топливо по выписке и счёту Hoyer: объёмы и итог аудита (открытых находок — 0). */
+  fuel: SeedDemoFuelSummary;
 }
 
 /**
@@ -165,35 +176,7 @@ const DEPOT_VANS = [
   { make: "Fiat", model: "Ducato", year: 2023, kmLeft: 11000, tuvInDays: 580 },
 ];
 
-// ── Подписи ──────────────────────────────────────────────────────────────────
-
-const WAVES = [
-  "M 20 110 C 60 30, 95 150, 140 80 S 220 40, 260 95 S 340 130, 385 70",
-  "M 20 90 C 70 140, 110 30, 160 100 S 240 140, 290 60 S 360 100, 388 88",
-  "M 18 100 C 50 60, 120 60, 150 105 S 230 150, 280 75 S 350 45, 386 105",
-  "M 20 105 C 60 40, 100 145, 145 85 S 225 45, 262 98 S 340 128, 385 72",
-];
-
-const pngCache = new Map<number, Promise<Buffer>>();
-function signaturePng(wave: number): Promise<Buffer> {
-  const i = wave % WAVES.length;
-  let p = pngCache.get(i);
-  if (!p) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="${WAVES[i]}" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`;
-    p = sharp(Buffer.from(svg)).png().toBuffer();
-    pngCache.set(i, p);
-  }
-  return p;
-}
-
-async function uploadSignatures(admin: Admin, files: Array<{ path: string; wave: number }>): Promise<void> {
-  await pool(files, 8, async (f) => {
-    const { error } = await admin.storage
-      .from("signatures")
-      .upload(f.path, await signaturePng(f.wave), { contentType: "image/png", upsert: true });
-    if (error) throw new SeedError(`signature upload ${f.path}: ${error.message}`);
-  });
-}
+// ── Подписи — src/lib/demo/signatures.ts (общие с витринным ДТП) ──────────────
 
 // ── Главная функция ──────────────────────────────────────────────────────────
 
@@ -644,28 +627,46 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   );
   const van = (plate: string) => vans.find((v) => v.plate === plate) as Van;
 
-  // История закреплений (150): у первой машины — смена водителя.
+  // История закреплений (150): у первой машины — смена водителя. Глубина — 13 месяцев
+  // (HISTORY_BACK): заправки года по выписке Hoyer (seed-fuel.ts) привязываются к машине
+  // через закрепление на момент, и без него старые заправки остались бы «без машины».
+  // Первая машина: Mihai (F-01) → FLEX Kamil (F-13) с его первого рабочего дня → снова Mihai;
+  // карта машины ходит вместе с ней (журнал передач карт ниже).
+  const HISTORY_BACK = 398;
+  const flexBack = daysBetween(emp("F-13").since as string, today) - 1;
   const withDriver = vans.filter((v) => v.driver);
   const assignRows: Row[] = withDriver.map((v) => ({
     organization_id: v.org,
     vehicle_id: v.id,
     employee_id: (v.driver as Person).id,
-    assigned_at: T(v === withDriver[0] ? -91 : -Math.min(v.sinceBack - 5, 200)),
+    assigned_at: T(v === withDriver[0] ? -91 : -Math.min(v.sinceBack - 5, HISTORY_BACK)),
     released_at: null as string | null,
     assigned_by: ownerUserId,
     comment: "",
     start_known: true,
   }));
-  assignRows.push({
-    organization_id: companyId,
-    vehicle_id: withDriver[0].id,
-    employee_id: emp("F-13").id,
-    assigned_at: T(-(withDriver[0].sinceBack - 5)),
-    released_at: T(-92, 15),
-    assigned_by: ownerUserId,
-    comment: "",
-    start_known: true,
-  });
+  assignRows.push(
+    {
+      organization_id: companyId,
+      vehicle_id: withDriver[0].id,
+      employee_id: (withDriver[0].driver as Person).id,
+      assigned_at: T(-HISTORY_BACK),
+      released_at: T(-(flexBack + 1), 15),
+      assigned_by: ownerUserId,
+      comment: "",
+      start_known: true,
+    },
+    {
+      organization_id: companyId,
+      vehicle_id: withDriver[0].id,
+      employee_id: emp("F-13").id,
+      assigned_at: T(-flexBack),
+      released_at: T(-92, 15),
+      assigned_by: ownerUserId,
+      comment: "",
+      start_known: true,
+    },
+  );
   await insert(admin, "vehicle_assignments", assignRows, "assignments");
 
   // Документы машин: TÜV и Zulassung всем (без Zulassung лента краснеет «отсутствует»).
@@ -1143,7 +1144,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       holder: h,
       valid: D(200 + ((i * 53) % 500)),
       pin: i % 2 === 0 ? String(1000 + ((i * 7919) % 9000)) : null,
-      issuedBack: 40 + i * 9,
+      // Выдана 13 месяцев назад (не раньше приёма): год заправок по выписке находит держателя.
+      issuedBack: Math.min(HISTORY_BACK, daysBetween(h.since ?? today, today)),
     }));
     const spare = { id: randomUUID(), org: companyId, number: "7008 4412 0099", valid: D(610) };
     await insert(
@@ -1159,7 +1161,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           status: "active",
           fuel_type: vans.find((v) => v.driver === c.holder)?.fuel === "electric" ? "electric" : "diesel",
           consumption_norm: vans.find((v) => v.driver === c.holder && v.fuel === "diesel")?.norm ?? null,
-          monthly_limit_liters: 320,
+          // 400 л: месяц самой «прожорливой» машины ~300 л — полоса лимита не желтеет к концу месяца.
+          monthly_limit_liters: 400,
           current_holder_id: c.holder.id,
         })),
         {
@@ -1192,6 +1195,29 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       })),
       "card handovers",
     );
+    // Карта первой машины ходит с машиной: на время FLEX-водителя — у него (закрепления выше).
+    const firstCard = cards.find((c) => c.holder === withDriver[0].driver);
+    if (firstCard) {
+      await insert(
+        admin,
+        "fuel_card_handovers",
+        [
+          { action: "returned", employee: firstCard.holder.id, back: flexBack + 1 },
+          { action: "issued", employee: emp("F-13").id, back: flexBack },
+          { action: "returned", employee: emp("F-13").id, back: 92 },
+          { action: "issued", employee: firstCard.holder.id, back: 91 },
+        ].map((h) => ({
+          organization_id: firstCard.org,
+          card_id: firstCard.id,
+          action: h.action,
+          employee_id: h.employee,
+          occurred_on: D(-h.back),
+          note: "",
+          recorded_by: ownerUserId,
+        })),
+        "first card journal",
+      );
+    }
     await insert(
       admin,
       "fuel_card_pins",
@@ -1531,6 +1557,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   {
     const a1 = van("B-DT 2008");
     const a2 = van("B-DT 2011");
+    // Первое ДТП — витринное полное дело (seed-accident-case.ts), id нужен заранее.
+    const showcaseId = randomUUID();
     await insert(
       admin,
       "accidents",
@@ -1538,6 +1566,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         { v: a1, back: 118, fault: "third_party", text: "Beim Abbiegen von einem Pkw seitlich touchiert, Spiegel und Kotflügel links beschädigt.", place: "Heerstraße / Am Postfenn, 14052 Berlin", other: "B-KL 4412", insurer: 1450, company: 0, deductible: null as number | null },
         { v: a2, back: 262, fault: "ours", text: "Beim Rückwärtsfahren an der Laderampe gegen Poller gestoßen, Stoßfänger hinten eingedrückt.", place: "GLS Depot Berlin-Spandau, Rampe 4", other: "", insurer: 900, company: 500, deductible: 500 },
       ].map((a) => ({
+        id: a.v === a1 ? showcaseId : randomUUID(),
         organization_id: companyId,
         vehicle_id: a.v.id,
         occurred_at: T(-a.back, 10),
@@ -1556,13 +1585,25 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         company_amount: a.company,
         insurer_reported_on: D(-a.back + 1),
         settled_on: D(-a.back + 34),
-        no_photos_at: T(-a.back + 1, 9),
-        no_photos_by: ownerUserId,
-        no_photos_reason: "Fotos liegen beim Versicherer",
+        // «Фото нет» — только у второго: оно показывает это состояние, у первого снимки есть.
+        no_photos_at: a.v === a1 ? null : T(-a.back + 1, 9),
+        no_photos_by: a.v === a1 ? null : ownerUserId,
+        no_photos_reason: a.v === a1 ? null : "Fotos liegen beim Versicherer",
         created_by: ownerUserId,
       })),
       "accidents",
     );
+    await seedDemoAccidentCase(admin, {
+      orgId: companyId,
+      accidentId: showcaseId,
+      vehicleId: a1.id,
+      driverId: (a1.driver as Person).id,
+      driverName: (a1.driver as Person).name,
+      ownerUserId,
+      now,
+      back: 118,
+      timezone: DEMO_TIMEZONE,
+    });
     await insert(
       admin,
       "fines",
@@ -1766,6 +1807,10 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
+  // ── Топливо по Hoyer и отметки «Использования машин» — в конце: раскладка заправок
+  // обходит отпуска, больничные и акты передачи, засеянные выше ──
+  const fuel = await seedDemoFuel(admin, { companyId, depotId, ownerUserId, now, timezone: DEMO_TIMEZONE });
+
   // ── Уведомления (сервисные — от триггеров) прочитаны: спокойный колокольчик ──
   for (const orgId of [companyId, depotId]) {
     await must(
@@ -1774,5 +1819,5 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
-  return { yellowPlanned, openTourDays };
+  return { yellowPlanned, openTourDays, fuel };
 }
