@@ -4,9 +4,13 @@
 // за водителем, машина только показывает их. Туров может быть несколько:
 // список закреплённых с кнопкой снятия + селект добавления + создание нового
 // тура на месте (номер + индекс/зона).
+//
+// FLEX — первым вариантом того же выбора (решение владельца 04.10, вместо
+// галочки в редактировании): курьер без своего тура, на доске Tourenplanung
+// идёт вниз списка. Выбран — наверху строка «FLEX» с крестиком.
 
 import { useState, useTransition } from 'react'
-import { assignTourToEmployee, createTourForEmployee } from '@/lib/actions/scheduling'
+import { assignTourToEmployee, createTourForEmployee, setEmployeeFlex } from '@/lib/actions/scheduling'
 import { useI18n } from '@/lib/i18n/context'
 
 export interface TourOption {
@@ -17,15 +21,18 @@ export interface TourOption {
 }
 
 const NEW = '__new__'
+const FLEX = '__flex__'
 
 export function EmployeeTourForm({
   employeeId,
   tours,
   assignedTourIds,
+  isFlex = false,
 }: {
   employeeId: string
   tours: TourOption[]
   assignedTourIds: string[]
+  isFlex?: boolean
 }) {
   const { t } = useI18n()
   const [allTours, setAllTours] = useState<TourOption[]>(tours)
@@ -35,6 +42,16 @@ export function EmployeeTourForm({
   const [newZone, setNewZone] = useState('')
   const [pending, start] = useTransition()
   const [error, setError] = useState(false)
+  const [flex, setFlex] = useState(isFlex)
+
+  function toggleFlex(next: boolean) {
+    setError(false)
+    start(async () => {
+      const res = await setEmployeeFlex({ employee_id: employeeId, is_flex: next })
+      if (res.ok) setFlex(next)
+      else setError(true)
+    })
+  }
 
   const assignedTours = allTours.filter((tr) => assigned.includes(tr.id))
   const available = allTours.filter((tr) => !assigned.includes(tr.id))
@@ -43,6 +60,10 @@ export function EmployeeTourForm({
     if (!tourId) return
     if (tourId === NEW) {
       setCreating(true)
+      return
+    }
+    if (tourId === FLEX) {
+      toggleFlex(true)
       return
     }
     setError(false)
@@ -91,6 +112,23 @@ export function EmployeeTourForm({
 
   return (
     <div className="space-y-2">
+      {flex && (
+        <div className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3 text-sm">
+          <span className="min-w-0">
+            <span className="font-semibold">FLEX</span>
+            <span className="block truncate text-xs text-muted-foreground">{t('tourFlexHint')}</span>
+          </span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => toggleFlex(false)}
+            aria-label="✕ FLEX"
+            className="shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-muted disabled:opacity-50"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {assignedTours.length > 0 && (
         <ul className="space-y-1.5">
           {assignedTours.map((tr) => (
@@ -155,6 +193,7 @@ export function EmployeeTourForm({
           className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm disabled:opacity-60"
         >
           <option value="">＋ {t('addTourAssignment')}</option>
+          {!flex && <option value={FLEX}>FLEX — {t('tourFlexHint')}</option>}
           {available.map((tr) => (
             <option key={tr.id} value={tr.id}>
               {tr.label}

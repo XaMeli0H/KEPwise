@@ -1065,7 +1065,7 @@ export default async function EmployeeDetailPage({
               <Input id="last_name" name="last_name" defaultValue={lastNameValue} />
             </div>
           </div>
-          <Checkbox name="is_flex" label={t(locale, "flexDriver")} defaultChecked={e.is_flex} />
+          {/* FLEX — не здесь, а первым вариантом в «Закреплённых турах» (04.10). */}
           {/* Маршрут (159): тип и километры вне тура. Поле километров пустое, а
               не предзаполненное нулём — ноль здесь осмысленный ответ. */}
           <div className="grid grid-cols-2 gap-2">
@@ -1507,7 +1507,7 @@ export default async function EmployeeDetailPage({
             <CardBlock id="emp-tours">
               <section className="rounded-2xl bg-card p-4 shadow-sm">
                 <p className="mb-2 text-sm font-medium"><AppIcon name="globe" className="inline size-4 -translate-y-px" /> {t(locale, "assignedTours")}</p>
-                <EmployeeTourForm employeeId={id} tours={tourOptions} assignedTourIds={assignedTourIds} />
+                <EmployeeTourForm employeeId={id} tours={tourOptions} assignedTourIds={assignedTourIds} isFlex={e.is_flex} />
               </section>
             </CardBlock>
           )}

@@ -61,6 +61,8 @@ export async function POST(req: Request) {
         organization_id,
         company_id,
         device: body.presence.device,
+        // Уход закрывает отрезок онлайна: время после него не считается (219).
+        leaving: body.presence.leaving,
       });
       if (sErr) console.error("[activity] presence sample failed:", sErr.message);
     }

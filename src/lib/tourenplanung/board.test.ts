@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoard, candidatesFor, internDaysOnTour, internPairingsOn, internsWithoutDay, pairCardState, pairSuggestions, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
+import { buildBoard, vehicleLabel, candidatesFor, internDaysOnTour, internPairingsOn, internsWithoutDay, pairCardState, pairSuggestions, type BoardEmployee, type BoardInput, type BoardTour } from "./board";
 import { tourSegments, personSegments } from "./segments";
 import { buildSheet, stammLabel } from "./sheet";
 import { addDays, defaultWeek, isoWeekNumber, mondayOf, resolveDay, resolveWeek, weekDays, weekday } from "./week";
@@ -76,12 +76,13 @@ describe("buildBoard — пусто", () => {
   });
   it("импорт: 36 туров без ответственного — все flex, не дыры; машина из vehicles.tour_id", () => {
     const tours = Array.from({ length: 36 }, (_, i) => tour(`t${i}`, String(6400 + i), null));
-    const b = buildBoard(input({ tours, vehicles: [{ id: "v1", fleet_number: "#12", assigned_employee_id: null, tour_id: "t0" }] }));
+    const b = buildBoard(input({ tours, vehicles: [{ id: "v1", fleet_number: "12", plate_number: "B-KEP 1012", assigned_employee_id: null, tour_id: "t0" }] }));
     expect(b.no_owner_tours).toBe(36);
     expect(b.counters[0].holes).toBe(0);
     expect(b.counters[0].flex_open).toBe(36);
     expect(b.tours[0].cells[0].kind).toBe("flex");
-    expect(b.tours[0].cells[0].fleet_number).toBe("#12");
+    expect(b.tours[0].cells[0].vehicle_label).toBe("B-KEP 1012");
+    expect(b.tours[0].cells[0].vehicle_id).toBe("v1");
   });
   it("офис и не вышедший в «Людях» не появляются; стажёр без записи — без водителя", () => {
     const employees = [
@@ -190,7 +191,7 @@ describe("buildBoard — отсутствия и замены", () => {
     expect(rusu.cells[4].with).toMatchObject({ employee_id: "sivodin", entry_id: entries[4].id, absent: { reason: "sick" }, gone: false, moved: false });
     expect(rusu.cells[0].with).toMatchObject({ employee_id: "sivodin", absent: null, gone: false });
     // На листе стажёр «mit sivodin» — по живому дню, а не по первой попавшейся записи.
-    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: "sivodin" }]);
+    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: "sivodin", days: [] }]);
   });
 
   it("стажёр едет с тем, кого нет в локации (переехал): без водителя, запись видна как moved", () => {
@@ -202,7 +203,7 @@ describe("buildBoard — отсутствия и замены", () => {
     expect(rusu.cells[0].with).toMatchObject({ employee_id: "somebody-else", entry_id: entries[0].id, absent: null, gone: true, moved: true });
     expect(b.tours.every((r) => r.cells[0].interns.length === 0)).toBe(true);
     expect(b.counters[0].interns_without).toBe(1);
-    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: null }]);
+    expect(buildSheet(b).pools.interns).toEqual([{ name: "rusu", with: null, days: [] }]);
   });
 
   it("замена из другой локации (employee_id не среди сотрудников): дыра остаётся дырой, запись — moved", () => {
@@ -342,7 +343,7 @@ describe("buildSheet — лист на стену", () => {
     expect(f.interns).toEqual(["rusu"]);
     expect(sheet.pools.absent).toEqual([{ name: "krauter", reason: "vacation", days: [3, 4, 5] }]);
     expect(sheet.pools.flex.find((p) => p.name === "krol")!.free_days).toEqual([1, 2, 3, 4, 5]);
-    expect(sheet.pools.interns).toEqual([{ name: "rusu", with: "krol" }]);
+    expect(sheet.pools.interns).toEqual([{ name: "rusu", with: "krol", days: [] }]);
   });
 });
 
@@ -582,5 +583,37 @@ describe("пары стажёра в листе тура (QA F4, F5)", () => {
     ]);
     expect(internPairingsOn(b, "rusu", [DAYS5[3]])).toEqual([]);
     expect(internPairingsOn(b, "nobody", DAYS5)).toEqual([]);
+  });
+});
+
+describe("vehicleLabel", () => {
+  it("госномер, а не номер программы (04.10)", () => {
+    expect(vehicleLabel({ fleet_number: "37", plate_number: "B-KEP 1005" })).toBe("B-KEP 1005");
+  });
+  it("без госномера — «#номер программы», пробелы не считаются номером", () => {
+    expect(vehicleLabel({ fleet_number: "37", plate_number: "  " })).toBe("#37");
+    expect(vehicleLabel({ fleet_number: "37", plate_number: null })).toBe("#37");
+  });
+  it("нет ничего — пусто", () => {
+    expect(vehicleLabel({ fleet_number: "", plate_number: null })).toBeNull();
+  });
+});
+
+describe("стажёр — по показанной неделе, а не по сегодняшнему дню (04.10)", () => {
+  // Сегодня 10.09 (прошлая неделя): практика идёт, контракт с понедельника 14.09.
+  const oleksandr = emp("oleksandr", { internship_started_on: "2026-08-01", employed_since: MON });
+  const tours = [tour("t1", "6412", "oleksandr")];
+
+  it("на неделе, когда уже действует контракт, он водитель — не в «Praktikanten»", () => {
+    const b = buildBoard(input({ days: DAYS5, today: "2026-09-10", tours, employees: [oleksandr] }));
+    expect(b.people.find((p) => p.employee.id === "oleksandr")?.group).toBe("driver");
+    expect(buildSheet(b).pools.interns).toEqual([]);
+  });
+
+  it("контракт посреди недели — в стажёрах с днями практики", () => {
+    const midweek = emp("oleksandr", { internship_started_on: "2026-08-01", employed_since: "2026-09-16" });
+    const b = buildBoard(input({ days: DAYS5, today: "2026-09-10", tours, employees: [midweek] }));
+    expect(b.people.find((p) => p.employee.id === "oleksandr")?.group).toBe("intern");
+    expect(buildSheet(b).pools.interns).toEqual([{ name: "oleksandr", with: null, days: [0, 1] }]);
   });
 });

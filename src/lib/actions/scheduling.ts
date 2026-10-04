@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
@@ -100,6 +101,93 @@ export async function createTour(input: {
   revalidatePath("/scheduling");
   revalidatePath("/daily/tours");
   revalidatePath("/tourenplanung");
+}
+
+/** Индекс тура (колонка zone): почтовые индексы района, свободным текстом. */
+const MAX_TOUR_ZONE = 120;
+
+/**
+ * Правка тура: номер и индекс (просьба владельца 04.10 — «дозаполнить индекс,
+ * поменять»). После импорта туры приходят с номером без индекса, а GLS иногда
+ * перенумеровывает районы. Пустой индекс — стереть его.
+ *
+ * Номер — та же уникальность, что у создания: занят живым туром — «уже есть»,
+ * архивным — «в архиве», вернуть можно его. Ссылки на тур везде по id, кроме
+ * старой текстовой копии `vehicles.gls_tour_number` (по ней ищет разбор фото
+ * жалобы) — её переписываем вместе с номером, иначе фото с новым номером не
+ * найдёт машину.
+ */
+export async function updateTour(input: {
+  tour_id: string;
+  tour_number: string;
+  zone?: string | null;
+}): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireSchedulingAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof ActionError ? e.message : "Forbidden" };
+  }
+  const tourNumber = normalizeTourNumber(input.tour_number);
+  if (!tourNumber) return { ok: false, error: "errTourNumberEmpty" };
+  const zone = typeof input.zone === "string" && input.zone.trim() ? input.zone.trim().slice(0, MAX_TOUR_ZONE) : null;
+  const supabase = await createClient();
+  const orgId = session.organization!.id;
+  const { data: before } = await supabase
+    .from("tours")
+    .select("id, tour_number, zone")
+    .eq("id", input.tour_id)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  if (!before) return { ok: false, error: "errRecordGone" };
+  const renamed = before.tour_number !== tourNumber;
+  if (!renamed && (before.zone ?? null) === zone) return { ok: true };
+  if (renamed) {
+    const { data: taken } = await supabase
+      .from("tours")
+      .select("id, is_active")
+      .eq("organization_id", orgId)
+      .eq("tour_number", tourNumber)
+      .neq("id", input.tour_id)
+      .maybeSingle();
+    if (taken) return { ok: false, error: `${taken.is_active ? "errTourExists" : "errTourInArchive"}:${tourNumber}` };
+  }
+  const { data: updated, error } = await supabase
+    .from("tours")
+    .update({ tour_number: tourNumber, zone })
+    .eq("id", input.tour_id)
+    .eq("organization_id", orgId)
+    .select("id");
+  // Гонка двух вкладок: номер успели занять между проверкой и записью.
+  if (error?.code === "23505") return { ok: false, error: `errTourExists:${tourNumber}` };
+  if (error) return { ok: false, error: "errSaveFailed" };
+  if (!updated?.length) return { ok: false, error: "errRecordGone" };
+  if (renamed) {
+    // Служебным ключом и после гарда: UPDATE машин требует права «Автопарк»
+    // (116), а у диспетчера туров его может не быть — его сессией копия
+    // обновила бы ноль строк без ошибки.
+    const { error: vErr } = await createAdminClient()
+      .from("vehicles")
+      .update({ gls_tour_number: tourNumber })
+      .eq("organization_id", orgId)
+      .eq("tour_id", input.tour_id);
+    if (vErr) console.error("[scheduling] updateTour: vehicles copy:", vErr.message);
+  }
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "tour",
+    entityId: input.tour_id,
+    action: "updated",
+    payload: { from: { tour_number: before.tour_number, zone: before.zone ?? null }, to: { tour_number: tourNumber, zone } },
+  });
+  await trackAction(session, "updateTour", "ok");
+  revalidatePath("/scheduling");
+  revalidatePath("/daily/tours");
+  revalidatePath("/tourenplanung");
+  revalidatePath("/employees");
+  revalidatePath("/fleet");
+  return { ok: true };
 }
 
 /** Строка таблицы норм: пусто — пропуск, `clear` — снять уже заданную норму. */
@@ -359,6 +447,51 @@ export async function setTourActive(input: {
   revalidatePath("/scheduling");
   revalidatePath("/daily/tours");
   revalidatePath("/employees");
+  return { ok: true };
+}
+
+/**
+ * FLEX — первым вариантом в выборе тура у сотрудника (решение владельца 04.10):
+ * раньше это была галочка в редактировании, а курьера без своего тура ставят
+ * там же, где закрепляют туры. FLEX остаётся свойством водителя (`is_flex`) и
+ * на доске Tourenplanung уходит вниз списка, как раньше. Свои туры FLEX не
+ * снимает — их снимают отдельно.
+ *
+ * Гард — тот же, что у закрепления тура (scheduling или hr). Пишем служебным
+ * ключом: UPDATE сотрудников база даёт только правам «Автопарк»/«Кадры», а
+ * блок туров открыт и диспетчеру — его сессией запись дала бы ноль строк.
+ */
+export async function setEmployeeFlex(input: {
+  employee_id: string;
+  is_flex: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  let session;
+  try {
+    session = await requireSchedulingAccess();
+  } catch (e) {
+    return { ok: false, error: e instanceof ActionError ? e.message : "Forbidden" };
+  }
+  const orgId = session.organization!.id;
+  const { data: updated, error } = await createAdminClient()
+    .from("employees")
+    .update({ is_flex: input.is_flex === true })
+    .eq("id", input.employee_id)
+    .eq("organization_id", orgId)
+    .select("id");
+  if (error) return { ok: false, error: "errSaveFailed" };
+  if (!updated?.length) return { ok: false, error: "errRecordGone" };
+  await recordAuditEvent({
+    organizationId: orgId,
+    actorId: session.userId,
+    entityType: "employee",
+    entityId: input.employee_id,
+    action: "updated",
+    payload: { is_flex: input.is_flex === true },
+  });
+  await trackAction(session, "setEmployeeFlex", "ok");
+  revalidatePath(`/employees/${input.employee_id}`);
+  revalidatePath("/employees");
+  revalidatePath("/tourenplanung");
   return { ok: true };
 }
 

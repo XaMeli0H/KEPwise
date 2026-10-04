@@ -227,17 +227,17 @@ export async function suggestDriverAt(
 
   const { input } = await loadPeriod(db as unknown as Db, orgId, [day], today, { includeArchived: day <= today, tz });
   const board = buildBoard(input);
-  const fleetNumber = (vehicleRes.data.fleet_number as string | null) ?? null;
+  const vehicleIdOfCase = vehicleRes.data.id as string;
   const planCandidates: { employeeId: string; tourNumber: string }[] = [];
   let stammDisplaced = false;
   for (const row of board.tours) {
     const cell = row.cells.find((c) => c.date === day);
     if (!cell) continue;
-    // Пустой номер сравнивать нельзя: у машины без номера пустая строка совпала бы
-    // с любой клеткой, которой доска номера не дала, и штраф получил бы чужой тур.
-    // Машина в архиве сюда тоже не попадает — доска её номера не знает (load.ts
-    // берёт только живые), и подсказка честно опирается на журнал закреплений.
-    if (fleetNumber && cell.fleet_number === fleetNumber) {
+    // Машину сравниваем ссылкой, а не номером: доска с 04.10 подписывает машину
+    // госномером, а пустой номер совпал бы с любой клеткой без машины, и штраф
+    // получил бы чужой тур. Машина в архиве сюда не попадает — доска её не знает
+    // (load.ts берёт только живые), и подсказка опирается на журнал закреплений.
+    if (cell.vehicle_id === vehicleIdOfCase) {
       for (const p of cell.people) {
         if (p.absent || p.gone || p.displaced) continue;
         if (assignmentDriver && p.employee_id === assignmentDriver) continue; // это и есть закрепление

@@ -59,6 +59,8 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   completeRepair: "actCompleteRepair",
   addInspection: "actAddInspection",
   createTourForEmployee: "actCreateTour",
+  updateTour: "actUpdateTour",
+  setEmployeeFlex: "actSetEmployeeFlex",
   saveServicePlanItem: "actSaveServicePlanItem",
   [REPORT_EXPORTED_ACTION]: "actReportExported",
   // Аудит топлива (151): выписка, цены, счёт, станции и правки заправок.

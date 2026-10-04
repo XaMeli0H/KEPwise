@@ -13,12 +13,15 @@ export function TeamTabs({
   active,
   peopleCount,
   canTeam,
+  canOnline = false,
   canResp,
 }: {
   locale: Locale;
-  active: "people" | "rights" | "resp";
+  active: "people" | "rights" | "online" | "resp";
   peopleCount?: number;
   canTeam: boolean;
+  /** «Онлайн» (219) — владельцу и админу компании; провайдеру — только в своей фирме, не наблюдателем в чужой. */
+  canOnline?: boolean;
   canResp: boolean;
 }) {
   const tabs = [
@@ -32,15 +35,14 @@ export function TeamTabs({
           { key: "rights", href: "/settings/team/rights", label: t(locale, "teamTabRights") },
         ]
       : []),
+    ...(canOnline ? [{ key: "online", href: "/settings/team/online", label: t(locale, "teamTabOnline") }] : []),
     ...(canResp ? [{ key: "resp", href: "/settings/responsibilities", label: t(locale, "responsibilities") }] : []),
   ];
   if (tabs.length < 2) return null;
   return (
-    <nav
-      aria-label={t(locale, "team")}
-      className="grid gap-1 rounded-2xl bg-card p-1 shadow-sm"
-      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
-    >
+    // Ширина вкладки — по подписи (flex-auto), а не поровну: с «Онлайн» вкладок
+    // четыре, и на телефоне «Ответственные» в равной колонке обрезались.
+    <nav aria-label={t(locale, "team")} className="flex gap-1 rounded-2xl bg-card p-1 shadow-sm">
       {tabs.map((tab) => (
         <Link
           replace
@@ -49,7 +51,7 @@ export function TeamTabs({
           href={tab.href}
           prefetch={false}
           aria-current={tab.key === active ? "page" : undefined}
-          className={`flex min-h-10 items-center justify-center truncate rounded-xl px-1.5 text-[13px] ${
+          className={`flex min-h-10 min-w-0 flex-auto items-center justify-center truncate rounded-xl px-2 text-[13px] ${
             tab.key === active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground hover:text-foreground"
           }`}
         >

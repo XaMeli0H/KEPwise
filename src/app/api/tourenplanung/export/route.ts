@@ -55,7 +55,7 @@ export async function GET(req: Request) {
       const absent = r.absent_days.length > 0 || r.gone_days.length > 0;
       return [
         `${r.tour_number}${r.zone ? ` (${r.zone})` : ""}`,
-        r.fleet_number ? `#${r.fleet_number}` : "",
+        r.vehicle_label ?? "",
         absent ? { text: stamm.text, tone: "alert", strike: stamm.struck } : stamm.text,
         r.ersatz.map((e) => `${e.name} ${dl(e.days)}${e.struck ? " ✗" : ""}`).join("; "),
         r.start_ab != null ? dl([r.start_ab]) : "",
@@ -99,7 +99,7 @@ export async function GET(req: Request) {
     ...sheet.pools.flex.map((f) => `${f.name}${f.free_days.length ? ` (frei ${dl(f.free_days)})` : ""}`),
     "",
     "Praktikanten",
-    ...sheet.pools.interns.map((i) => `${i.name}${i.with ? ` (mit ${i.with})` : " (ohne Fahrer)"}`),
+    ...sheet.pools.interns.map((i) => `${i.name}${i.with ? ` (mit ${i.with}` : " (ohne Fahrer"}${i.days.length ? ` ${dl(i.days)}` : ""})`),
   ];
   const n = Math.max(sheet.rows.length, pools.length);
   for (let i = 0; i < n; i++) {
@@ -108,7 +108,7 @@ export async function GET(req: Request) {
       r
         ? [
             `${r.tour_number}${r.zone ? ` (${r.zone})` : ""}`,
-            r.fleet_number ? `#${r.fleet_number}` : "",
+            r.vehicle_label ?? "",
             stammLabel(r, dl).text,
             r.ersatz.map((e) => `${e.name} ${dl(e.days)}${e.struck ? " ✗" : ""}`).join("; "),
             r.start_ab != null ? dl([r.start_ab]) : "",

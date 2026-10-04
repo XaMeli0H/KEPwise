@@ -17,10 +17,14 @@
 //
 // Архив вместо удаления — правило проекта: тур уходит из селектов, история
 // жалоб и планов на него не теряется.
+//
+// «Изменить» (04.10): номер и индекс правятся прямо в строке — после импорта
+// туры приходят без индекса, а GLS иногда перенумеровывает районы. Норма
+// остаётся в общей таблице: её правят пачкой, номер — по одному.
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createTour, saveTourNorms, setTourActive } from '@/lib/actions/scheduling'
+import { createTour, saveTourNorms, setTourActive, updateTour } from '@/lib/actions/scheduling'
 import { useI18n } from '@/lib/i18n/context'
 import { interpolate } from '@/lib/i18n/interpolate'
 import { errorCode } from '@/lib/i18n/action-errors'
@@ -298,31 +302,103 @@ function TourRow({
   onToggleClear: () => void
   onArchive: () => void
 }) {
-  const { t } = useI18n()
+  const { t, tError } = useI18n()
+  const router = useRouter()
+  const [editing, setEditing] = useState(false)
+  const [number, setNumber] = useState(tour.tour_number)
+  const [zone, setZone] = useState(tour.zone ?? '')
+  const [editError, setEditError] = useState<string | null>(null)
+  const [saving, runSave] = useGuardedSubmit()
+
+  function startEdit() {
+    setNumber(tour.tour_number)
+    setZone(tour.zone ?? '')
+    setEditError(null)
+    setEditing(true)
+  }
+
+  function saveEdit() {
+    setEditError(null)
+    runSave(async () => {
+      try {
+        const res = await updateTour({ tour_id: tour.id, tour_number: number, zone })
+        if (res.ok) {
+          setEditing(false)
+          router.refresh()
+        } else {
+          setEditError(tError(res.error))
+        }
+      } catch (e) {
+        setEditError(tError(errorCode(e)))
+      }
+    })
+  }
 
   return (
     <div className="space-y-2">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">
-            {tour.tour_number}
-            {tour.zone && <span className="font-normal text-muted-foreground"> · {tour.zone}</span>}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {tour.holder ?? t('tourNoHolder')}
-          </p>
+      {editing ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              {t('tour')}
+              <Input value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+              {t('postalCode')}
+              <Input value={zone} onChange={(e) => setZone(e.target.value)} autoComplete="off" />
+            </label>
+          </div>
+          {editError && (
+            <p role="alert" className="text-sm text-danger">
+              {editError}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button onClick={saveEdit} loading={saving} disabled={saving || !number.trim()} className="flex-1">
+              {t('save')}
+            </Button>
+            <Button variant="secondary" disabled={saving} onClick={() => setEditing(false)} className="flex-1">
+              {t('cancel')}
+            </Button>
+          </div>
         </div>
-        {canEdit && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={onArchive}
-            className="min-h-11 shrink-0 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
-          >
-            {t('tourArchive')}
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">
+              {tour.tour_number}
+              {tour.zone ? (
+                <span className="font-normal text-muted-foreground"> · {tour.zone}</span>
+              ) : (
+                canEdit && <span className="font-normal text-muted-foreground"> · {t('tourNoZone')}</span>
+              )}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              {tour.holder ?? t('tourNoHolder')}
+            </p>
+          </div>
+          {canEdit && (
+            <div className="flex shrink-0">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={startEdit}
+                className="min-h-11 rounded-lg px-2 text-xs font-medium text-accent hover:bg-muted disabled:opacity-50"
+              >
+                {t('edit')}
+              </button>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={onArchive}
+                className="min-h-11 rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
+              >
+                {t('tourArchive')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {canEdit ? (
         <div className="flex items-center gap-2">

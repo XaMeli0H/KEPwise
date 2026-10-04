@@ -24,11 +24,17 @@ const PRESENCE_MS = 600_000;
 // запроса — уход со старой страницы срабатывал дважды (visibilitychange и
 // pagehide идут подряд), и новая страница тут же пинговала снова. Поэтому:
 // повторный уход без новых данных не отправляем, а пинг при появлении
-// пропускаем, если эта вкладка отчитывалась недавно. 3 минуты + 10 минут до
-// следующего тика = 13 < 15, окна «онлайн» (131) хватает с запасом.
+// пропускаем, если эта вкладка отчитывалась недавно и отрезок онлайна открыт.
+// 3 минуты + 10 минут до следующего тика = 13 < 15, окна «онлайн» (131) хватает.
+// С 04.10 (219) перезагрузка стоит два запроса, а не один: уход ставит отметку
+// «ушёл», и новая страница открывает отрезок сразу — цена честного времени.
 const MOUNT_PING_AFTER_MS = 180_000;
-const LEAVE_DEDUP_MS = 5_000;
 const LAST_SENT_KEY = "kw-track:last";
+// Открыт ли отрезок онлайна (219): последняя отметка — обычная, не уход и не
+// простой. Закрытый отрезок открывается первой же отметкой — при появлении
+// страницы, возврате во вкладку или первом действии после простоя, — а не через
+// десять минут на тике: иначе время до тика выпадало бы из онлайна.
+const OPEN_KEY = "kw-track:open";
 
 function lastSentAt(): number {
   try {
@@ -46,6 +52,22 @@ function markSent() {
   }
 }
 
+function sessionOpen(): boolean {
+  try {
+    return sessionStorage.getItem(OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setSessionOpen(open: boolean) {
+  try {
+    sessionStorage.setItem(OPEN_KEY, open ? "1" : "0");
+  } catch {
+    /* без памяти вкладки отрезок просто откроется заново при появлении */
+  }
+}
+
 interface PerfSample {
   path: string;
   device: ActivityDevice;
@@ -55,7 +77,7 @@ interface PerfSample {
 }
 
 interface TrackBody {
-  presence?: { path: string; device: ActivityDevice };
+  presence?: { path: string; device: ActivityDevice; leaving?: boolean };
   events?: ActivityEvent[];
   perf?: PerfSample[];
 }
@@ -141,9 +163,7 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     // Чистый онлайн (27.09): присутствие — только если за последнее окно был ввод
     // (`idle.ts`). Появление страницы и возврат во вкладку — тоже действие человека.
     let lastInputAt = Date.now();
-    const markInput = () => {
-      lastInputAt = Date.now();
-    };
+    let open = sessionOpen();
     const presence = () =>
       presenceIsActive(lastInputAt, Date.now())
         ? { path: pathPattern(pathRef.current), device: currentDevice() }
@@ -162,6 +182,9 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       const p = presence();
       const events = pending();
       const perf = pendingPerf();
+      // Простой (за окно ни одного действия) закрывает отрезок онлайна.
+      open = !!p;
+      setSessionOpen(open);
       // Без ввода и без накопленного — запрос не нужен вовсе.
       if (!p && !events && !perf) return;
       markSent();
@@ -170,12 +193,21 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
     const leave = () => {
       const events = pending();
       const perf = pendingPerf();
-      // Второй «уход» подряд (pagehide сразу за visibilitychange) несёт только
-      // присутствие, которое первый уже отметил.
-      const p = presence();
-      if (!events && !perf && (!p || Date.now() - lastSentAt() < LEAVE_DEDUP_MS)) return;
+      // Отметка ухода закрывает отрезок онлайна (219). Второй «уход» подряд
+      // (pagehide сразу за visibilitychange) уже нечего закрывать. Открытый
+      // отрезок закрываем, даже если последние 10 минут не было ввода (/qa
+      // 04.10): иначе время в свёрнутом виде до возврата засчитывалось.
+      const p = open ? (presence() ?? { path: pathPattern(pathRef.current), device: currentDevice() }) : undefined;
+      open = false;
+      setSessionOpen(false);
+      if (!events && !perf && !p) return;
       markSent();
-      send({ presence: p, events, perf }, true);
+      send({ presence: p ? { ...p, leaving: true } : undefined, events, perf }, true);
+    };
+    // Действие человека; отрезок закрыт (уход, простой) — открываем сразу.
+    const markInput = () => {
+      lastInputAt = Date.now();
+      if (!open) ping();
     };
     // LCP: последнее значение наблюдателя — оно и есть «до отрисовки».
     let lcpObserver: PerformanceObserver | null = null;
@@ -195,10 +227,10 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
         leave();
         return;
       }
+      // Вернулись: уход закрыл отрезок, и markInput открывает новый отметкой
+      // сразу. Запасной путь — пропущенный тик: браузер на телефоне
+      // замораживает таймеры в фоне, и сам тик не догоняется.
       markInput();
-      // Вернулись: браузер на телефоне замораживает таймеры в фоне, и
-      // пропущенный тик сам не догоняется — человек, ушедший в другое
-      // приложение на двенадцать минут, терял окно присутствия целиком.
       if (Date.now() - lastPingRef.current >= PRESENCE_MS) ping();
     };
     const onClick = (e: MouseEvent) => {
@@ -225,10 +257,11 @@ export function ActivityTracker({ enabled }: { enabled: boolean }) {
       queue.push({ kind: "click", name, path: pathPattern(pathRef.current), device: currentDevice() });
     };
 
-    // Вкладка отчитывалась только что (перезагрузка, уход и возврат) — присутствие
-    // свежее; накопленное уйдёт со следующим тиком или при уходе.
+    // Вкладка отчитывалась только что и отрезок открыт — присутствие свежее;
+    // накопленное уйдёт со следующим тиком или при уходе. После ухода
+    // (перезагрузка закрыла отрезок) — отметка сразу, иначе время до тика пропадёт.
     lastPingRef.current = lastSentAt();
-    if (Date.now() - lastPingRef.current >= MOUNT_PING_AFTER_MS) ping();
+    if (!open || Date.now() - lastPingRef.current >= MOUNT_PING_AFTER_MS) ping();
     const pingTimer = setInterval(ping, PRESENCE_MS);
     for (const ev of USER_INPUT_EVENTS) document.addEventListener(ev, markInput, { capture: true, passive: true });
     document.addEventListener("click", onClick, true);

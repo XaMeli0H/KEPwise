@@ -6,7 +6,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { dayBounds, onlineByUser, type DayOnline } from "./aggregate";
+import { dayBounds } from "./aggregate";
 import type { ActivityDevice, UsageEvent } from "@/types/database";
 import { splitPerf, type PerfNavRow, type PerfOpenRow, type PerfSampleRow } from "./perf-split";
 
@@ -216,49 +216,53 @@ export async function getAccounts(days: number): Promise<AccountRow[]> {
   return (data ?? []) as AccountRow[];
 }
 
-// ── Онлайн-время по аккаунту за конкретный день (не за период) ─────────────
+// ── Онлайн-время (219) ──────────────────────────────────────────────────────
 //
-// activity_accounts (138) считает минуты за «последние N дней» одним числом
-// на весь период — этого хватало для сводки, но не отвечает на «сколько был
-// онлайн вот в ЭТОТ день». Читаем presence_samples напрямую (RLS: только
-// платформенный админ, политика "presence_samples platform reads", 131) и
-// считаем окна в JS той же функцией onlineByUser, что и SQL в activity_accounts.
-// readAll — таблица растущая (пинг раз в 10 минут на человека), одного запроса
-// на 1000 строк не хватит даже на средний день.
+// Время — сумма промежутков между отметками присутствия не длиннее 11 минут,
+// кроме промежутка после отметки ухода; день — по Берлину. Считает база
+// (activity_online_days / activity_online_time, гейт платформы внутри): правило
+// одно для дня, недели и месяца, и сумма дней равна итогу за период.
 
-/** Онлайн-время каждого аккаунта за один календарный день (Берлин). */
-export async function getAccountsDay(dayIso: string): Promise<Map<string, DayOnline>> {
-  const supabase = await createClient();
-  const { from, to } = dayBounds(dayIso);
-  const { data, error } = await readAll<{ user_id: string; seen_at: string }>((a, b) =>
-    supabase
-      .from("presence_samples")
-      .select("user_id, seen_at")
-      .gte("seen_at", from)
-      .lt("seen_at", to)
-      .order("seen_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(a, b),
-  );
-  if (error) console.error("[activity/query] accounts day:", error.message);
-  return onlineByUser(data);
+export interface OnlineDayRow {
+  user_id: string;
+  /** YYYY-MM-DD по Берлину. */
+  day: string;
+  seconds: number;
+  first_seen: string;
+  last_seen: string;
 }
 
-/** Онлайн-время одного человека за день — дешевле, чем тянуть всех ради одной строки (лента человека). */
-export async function getUserDayOnline(userId: string, dayIso: string): Promise<DayOnline | null> {
+export interface OnlineTotal {
+  seconds: number;
+  days_active: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+/** Онлайн одного человека по дням за [fromDay; toDay] — для плиток и полоски дней. */
+export async function getOnlineDays(userId: string, fromDay: string, toDay: string): Promise<OnlineDayRow[]> {
   const supabase = await createClient();
-  const { from, to } = dayBounds(dayIso);
-  const { data, error } = await readAll<{ user_id: string; seen_at: string }>((a, b) =>
-    supabase
-      .from("presence_samples")
-      .select("user_id, seen_at")
-      .eq("user_id", userId)
-      .gte("seen_at", from)
-      .lt("seen_at", to)
-      .order("seen_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(a, b),
+  const { data, error } = await supabase.rpc("activity_online_days", { p_from: fromDay, p_to: toDay, p_user: userId });
+  if (error) {
+    console.error("[activity/query] online days:", error.message);
+    return [];
+  }
+  return ((data ?? []) as OnlineDayRow[]).map((r) => ({ ...r, seconds: Number(r.seconds) }));
+}
+
+/** Онлайн каждого аккаунта за [fromDay; toDay] одним числом на человека. */
+export async function getOnlineTime(fromDay: string, toDay: string): Promise<Map<string, OnlineTotal>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("activity_online_time", { p_from: fromDay, p_to: toDay });
+  if (error) {
+    console.error("[activity/query] online time:", error.message);
+    return new Map();
+  }
+  const rows = (data ?? []) as (OnlineTotal & { user_id: string })[];
+  return new Map(
+    rows.map((r) => [
+      r.user_id,
+      { seconds: Number(r.seconds), days_active: Number(r.days_active), first_seen: r.first_seen, last_seen: r.last_seen },
+    ]),
   );
-  if (error) console.error("[activity/query] user day online:", error.message);
-  return onlineByUser(data).get(userId) ?? null;
 }

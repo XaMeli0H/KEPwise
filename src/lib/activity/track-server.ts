@@ -31,7 +31,8 @@ export interface PerfSample {
 }
 
 export interface TrackBody {
-  presence: { path: string; device: ActivityDevice } | null;
+  /** leaving — отметка ухода: промежуток после неё в онлайн не входит (219). */
+  presence: { path: string; device: ActivityDevice; leaving: boolean } | null;
   events: ActivityEvent[];
   /** Замеры скорости (131): TTFB/LCP при полной загрузке, длительность перехода внутри. */
   perf: PerfSample[];
@@ -73,7 +74,9 @@ export function parseTrackBody(raw: unknown): TrackBody | null {
   let presence: TrackBody["presence"] = null;
   if (isRecord(raw.presence)) {
     const path = pathOf(raw.presence.path);
-    if (path && isDevice(raw.presence.device)) presence = { path, device: raw.presence.device };
+    if (path && isDevice(raw.presence.device)) {
+      presence = { path, device: raw.presence.device, leaving: raw.presence.leaving === true };
+    }
   }
   const events: ActivityEvent[] = [];
   if (Array.isArray(raw.events)) {

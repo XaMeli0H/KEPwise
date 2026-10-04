@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  dayBounds, displayName, formatOnlineMinutes, groupByHour, isOnline, onlineByUser,
+  dayBounds, displayName, formatOnlineSeconds, groupByHour, isOnline, periodStart,
   isCalendarDay, pathLabelKey, shiftDayIso, todayInStatsTz,
 } from "./aggregate";
 import type { UsageEvent } from "@/types/database";
@@ -81,50 +81,28 @@ describe("isOnline", () => {
   });
 });
 
-describe("onlineByUser", () => {
-  it("пусто — пустая карта", () => {
-    expect(onlineByUser([]).size).toBe(0);
+describe("formatOnlineSeconds", () => {
+  it("заход на пару секунд — «меньше минуты», а не десять минут и не ноль", () => {
+    expect(formatOnlineSeconds(0)).toBe("< 1 min");
+    expect(formatOnlineSeconds(2)).toBe("< 1 min");
+    expect(formatOnlineSeconds(59)).toBe("< 1 min");
   });
-
-  it("несколько пингов в одно десятиминутное окно считаются как одно окно (две вкладки/перезагрузка)", () => {
-    const map = onlineByUser([
-      { user_id: "u1", seen_at: "2026-09-13T10:01:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T10:05:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T10:09:59Z" },
-    ]);
-    expect(map.get("u1")).toEqual({ minutes: 10, first: "2026-09-13T10:01:00Z", last: "2026-09-13T10:09:59Z" });
+  it("меньше часа — минуты с округлением", () => {
+    expect(formatOnlineSeconds(60)).toBe("1 min");
+    expect(formatOnlineSeconds(2407)).toBe("40 min");
   });
-
-  it("окна в разных десятиминутках за час суммируются, разные пользователи считаются раздельно", () => {
-    const map = onlineByUser([
-      { user_id: "u1", seen_at: "2026-09-13T10:00:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T10:10:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T10:20:00Z" },
-      { user_id: "u2", seen_at: "2026-09-13T10:05:00Z" },
-    ]);
-    expect(map.get("u1")).toEqual({ minutes: 30, first: "2026-09-13T10:00:00Z", last: "2026-09-13T10:20:00Z" });
-    expect(map.get("u2")).toEqual({ minutes: 10, first: "2026-09-13T10:05:00Z", last: "2026-09-13T10:05:00Z" });
-  });
-
-  it("первый/последний пинг не зависят от порядка строк на входе", () => {
-    const map = onlineByUser([
-      { user_id: "u1", seen_at: "2026-09-13T12:00:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T08:00:00Z" },
-      { user_id: "u1", seen_at: "2026-09-13T10:00:00Z" },
-    ]);
-    expect(map.get("u1")?.first).toBe("2026-09-13T08:00:00Z");
-    expect(map.get("u1")?.last).toBe("2026-09-13T12:00:00Z");
+  it("час и больше — часы и минуты", () => {
+    expect(formatOnlineSeconds(3600)).toBe("1 h 0 min");
+    expect(formatOnlineSeconds(5400)).toBe("1 h 30 min");
+    expect(formatOnlineSeconds(3599)).toBe("1 h 0 min");
   });
 });
 
-describe("formatOnlineMinutes", () => {
-  it("меньше часа — только минуты", () => {
-    expect(formatOnlineMinutes(0)).toBe("0 min");
-    expect(formatOnlineMinutes(40)).toBe("40 min");
-  });
-  it("час и больше — часы и минуты", () => {
-    expect(formatOnlineMinutes(60)).toBe("1 h 0 min");
-    expect(formatOnlineMinutes(90)).toBe("1 h 30 min");
+describe("periodStart", () => {
+  it("неделя и месяц заканчиваются выбранным днём включительно", () => {
+    expect(periodStart("2026-10-04", 1)).toBe("2026-10-04");
+    expect(periodStart("2026-10-04", 7)).toBe("2026-09-28");
+    expect(periodStart("2026-10-04", 30)).toBe("2026-09-05");
   });
 });
 

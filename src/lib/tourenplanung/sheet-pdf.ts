@@ -12,6 +12,6 @@ export function pdfPoolRows(pools: SheetPools, dl: (idx: number[]) => string): [
   return [
     ...group("Urlaub / Krank", pools.absent.map((a) => `${a.name} (${REASON_DE[a.reason]} ${dl(a.days)})`)),
     ...group("Flex", pools.flex.map((f) => `${f.name}${f.free_days.length ? ` (frei ${dl(f.free_days)})` : ""}`)),
-    ...group("Praktikanten", pools.interns.map((i) => `${i.name}${i.with ? ` (mit ${i.with})` : " (ohne Fahrer)"}`)),
+    ...group("Praktikanten", pools.interns.map((i) => `${i.name}${i.with ? ` (mit ${i.with}` : " (ohne Fahrer"}${i.days.length ? ` ${dl(i.days)}` : ""})`)),
   ];
 }

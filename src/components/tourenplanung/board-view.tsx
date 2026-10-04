@@ -152,14 +152,14 @@ function TourStrip({
   row, n, onPick, t, tf,
 }: { row: TourRow; n: number; onPick: (t: Target) => void; t: (k: string) => string; tf: (k: string, p: Record<string, string | number>) => string }) {
   const segs = tourSegments(row.cells);
-  const fleet = row.cells.find((c) => c.fleet_number)?.fleet_number;
+  const fleet = row.cells.find((c) => c.vehicle_label)?.vehicle_label;
   return (
     <div className="grid items-center gap-1" style={{ gridTemplateColumns: `4.2rem repeat(${n}, minmax(0, 1fr))` }}>
       <div className="min-w-0 pr-1 text-[11px] leading-tight">
         <span className="font-semibold">{row.tour.tour_number}</span>
         {row.tour.zone && <span className="ml-1 text-[9px] text-muted-foreground">{row.tour.zone}</span>}
         {!row.tour.is_active && <span className="ml-1 text-[9px] text-muted-foreground">{t("tpArchived")}</span>}
-        {fleet && <span className="block text-[9px] text-muted-foreground">#{fleet}</span>}
+        {fleet && <span className="block truncate text-[9px] text-muted-foreground">{fleet}</span>}
       </div>
       {segs.map((s) => {
         const c = s.cell;
@@ -344,7 +344,7 @@ function DayView({
           </small>
         </span>
         {(c.kind === "hole" || c.kind === "flex") && <span className="shrink-0 rounded-full bg-danger/15 px-2.5 py-1 text-[11px] font-medium text-danger">{t("tpCloseBtn")}</span>}
-        {c.fleet_number && c.kind !== "hole" && c.kind !== "flex" && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">#{c.fleet_number}</span>}
+        {c.vehicle_label && c.kind !== "hole" && c.kind !== "flex" && <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{c.vehicle_label}</span>}
       </button>
     );
   };

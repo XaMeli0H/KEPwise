@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-03T22:47:16.465Z",
+  "generatedAt": "2026-10-04T20:20:09.393Z",
   "routes": [
     {
       "route": "/cards",
@@ -895,6 +895,16 @@
     {
       "route": "/settings/team",
       "file": "src/app/(app)/settings/team/page.tsx",
+      "params": [],
+      "modules": [
+        "team",
+        "responsibilities"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/team/online",
+      "file": "src/app/(app)/settings/team/online/page.tsx",
       "params": [],
       "modules": [
         "team",
@@ -3848,6 +3858,18 @@
       "helper": false
     },
     {
+      "name": "setEmployeeFlex",
+      "file": "scheduling.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
       "name": "setEmployeePhoto",
       "file": "employee-photo.ts",
       "tables": [
@@ -4921,6 +4943,19 @@
         "update"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "updateTour",
+      "file": "scheduling.ts",
+      "tables": [
+        "tours",
+        "vehicles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireSchedulingAccess",
       "helper": false
     },
     {
@@ -6237,7 +6272,19 @@
       "tested": false
     },
     {
+      "file": "src/lib/demo/seed-accident-case.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/seed-fuel.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/demo/seed.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/demo/signatures.ts",
       "tested": false
     },
     {
@@ -6390,6 +6437,10 @@
     },
     {
       "file": "src/lib/fleet/replacement.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/service-doc-types.ts",
       "tested": false
     },
     {
@@ -7158,7 +7209,7 @@
     },
     {
       "file": "src/lib/personnel/sick-notes-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/personnel/sick-notes-sweep-server.ts",
@@ -7657,6 +7708,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/team/online.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/ago.ts",
       "tested": true
     },
@@ -7934,7 +7989,9 @@
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",
       "src/lib/demo/reset.ts",
+      "src/lib/demo/seed-accident-case.ts",
       "src/lib/demo/seed.ts",
+      "src/lib/demo/signatures.ts",
       "src/lib/demo/storage-cleanup.ts",
       "src/lib/email/send.ts",
       "src/lib/export/format.ts",
@@ -7953,6 +8010,7 @@
       "src/lib/fleet/odometer-rules.ts",
       "src/lib/fleet/photo-upload.ts",
       "src/lib/fleet/replacement.ts",
+      "src/lib/fleet/service-doc-types.ts",
       "src/lib/fuel-audit/analytics-query.ts",
       "src/lib/fuel-audit/archive-path.ts",
       "src/lib/fuel-audit/audit-export-server.ts",
@@ -8015,7 +8073,6 @@
       "src/lib/personnel/onboarding-query.ts",
       "src/lib/personnel/onboarding-standard-labels.ts",
       "src/lib/personnel/photo-crop-client.ts",
-      "src/lib/personnel/sick-notes-server.ts",
       "src/lib/platform/provider-alert.ts",
       "src/lib/platform/secrets.ts",
       "src/lib/platform/support-session.ts",

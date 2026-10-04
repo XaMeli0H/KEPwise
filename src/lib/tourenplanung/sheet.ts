@@ -6,7 +6,8 @@ import type { Board, Absence } from "./board";
 export interface SheetRow {
   tour_number: string;
   zone: string | null;
-  fleet_number: string | null;
+  /** Госномер машины тура (или «#номер программы», если госномера нет). */
+  vehicle_label: string | null;
   stamm_name: string | null;
   /** Stammfahrer отсутствует хоть один день недели: индексы дней. */
   absent_days: number[];
@@ -27,7 +28,8 @@ export interface SheetRow {
 export interface SheetPools {
   absent: { name: string; reason: Absence["reason"]; days: number[] }[];
   flex: { name: string; free_days: number[] }[];
-  interns: { name: string; with: string | null }[];
+  /** days — дни практики (индексы), если она кончается или начинается посреди недели; иначе пусто. */
+  interns: { name: string; with: string | null; days: number[] }[];
 }
 
 export interface Sheet {
@@ -58,7 +60,7 @@ export function buildSheet(board: Board): Sheet {
     return {
       tour_number: r.tour.tour_number,
       zone: r.tour.zone,
-      fleet_number: r.cells.find((c) => c.fleet_number)?.fleet_number ?? null,
+      vehicle_label: r.cells.find((c) => c.vehicle_label)?.vehicle_label ?? null,
       stamm_name: r.stamm_name,
       absent_days: absentDays,
       gone_days: goneDays,
@@ -84,7 +86,10 @@ export function buildSheet(board: Board): Sheet {
     if (p.group === "intern") {
       // Только живой водитель: запись с отсутствующим/ушедшим — «ohne Fahrer».
       const w = p.cells.find((c) => c.kind === "intern_ok")?.with?.name ?? null;
-      interns.push({ name: p.employee.full_name, with: w });
+      const internDays = p.cells.map((c, i) => (c.kind === "intern_ok" || c.kind === "intern_none" ? i : -1)).filter((i) => i >= 0);
+      // Практика всю рабочую неделю — дни не пишем; кончается в понедельник — «Mo».
+      const working = p.cells.filter((c) => c.kind !== "gone" && c.kind !== "not_started" && c.kind !== "absent").length;
+      interns.push({ name: p.employee.full_name, with: w, days: internDays.length < working ? internDays : [] });
     }
   }
   return { rows, pools: { absent, flex, interns } };

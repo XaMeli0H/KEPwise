@@ -48,7 +48,7 @@ export function WallSheet({
             {sheet.rows.map((r) => (
               <tr key={r.tour_number}>
                 <td className="border border-black px-1.5 py-0.5 text-center">{r.tour_number}{r.zone ? ` (${r.zone})` : ""}</td>
-                <td className="border border-black px-1.5 py-0.5 text-center">{r.fleet_number ? `#${r.fleet_number}` : ""}</td>
+                <td className="border border-black px-1.5 py-0.5 text-center">{r.vehicle_label ?? ""}</td>
                 {(() => {
                   const stamm = stammLabel(r, dl);
                   return (
@@ -83,7 +83,7 @@ export function WallSheet({
           </div>
           <div>
             <p className="font-bold">Praktikanten</p>
-            {sheet.pools.interns.map((i) => <p key={i.name}>{i.name} <span className="text-[9px]">{i.with ? `mit ${i.with}` : "ohne Fahrer"}</span></p>)}
+            {sheet.pools.interns.map((i) => <p key={i.name}>{i.name} <span className="text-[9px]">{i.with ? `mit ${i.with}` : "ohne Fahrer"}{i.days.length ? ` ${dl(i.days)}` : ""}</span></p>)}
             {!sheet.pools.interns.length && <p>—</p>}
           </div>
         </div>

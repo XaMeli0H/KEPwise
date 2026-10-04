@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requirePlatformPage } from "@/lib/auth/platform-page";
-import { getAccounts, getAccountsDay, getOnline, getPeaks } from "@/lib/activity/query";
-import { formatOnlineMinutes, isCalendarDay, pathLabelKey, shiftDayIso, todayInStatsTz } from "@/lib/activity/aggregate";
+import { getAccounts, getOnline, getOnlineTime, getPeaks } from "@/lib/activity/query";
+import { formatOnlineSeconds, isCalendarDay, pathLabelKey, periodStart, shiftDayIso, todayInStatsTz } from "@/lib/activity/aggregate";
 import { SAMPLES_RETENTION_DAYS } from "@/lib/activity/sweep";
 import { formatDate, formatShortDateTime, formatTime, formatWeekdayDay } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
@@ -31,8 +31,9 @@ export default async function StatsPeoplePage({
   // а не показываем страницу с заведомо пустым результатом.
   const minDay = shiftDayIso(today, -(SAMPLES_RETENTION_DAYS - 1));
   const day = isCalendarDay(sp.day) && sp.day >= minDay && sp.day <= today ? sp.day : today;
-  const [online, peaks, accounts, dayOnline] = await Promise.all([
-    getOnline(), getPeaks(7), getAccounts(days), getAccountsDay(day),
+  // Время за день и за период — одним правилом (219), а не окнами по 10 минут.
+  const [online, peaks, accounts, dayOnline, periodOnline] = await Promise.all([
+    getOnline(), getPeaks(7), getAccounts(days), getOnlineTime(day, day), getOnlineTime(periodStart(today, days), today),
   ]);
   const section = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
   const href = (d: number, dayIso: string) => `/platform/stats?days=${d}&day=${dayIso}`;
@@ -41,8 +42,8 @@ export default async function StatsPeoplePage({
   const onlineIds = new Set(online.map((r) => r.user_id));
   const phones = online.filter((r) => r.device === "phone").length;
   const peakToday = peaks.find((p) => p.day === today) ?? null;
-  const activeInPeriod = accounts.filter((a) => a.active_minutes > 0).length;
-  const dayMinutes = [...dayOnline.values()].reduce((s, d) => s + d.minutes, 0);
+  const activeInPeriod = accounts.filter((a) => periodOnline.has(a.user_id)).length;
+  const daySeconds = [...dayOnline.values()].reduce((s, d) => s + d.seconds, 0);
 
   // График пика: семь дней подряд, дни без пингов — нулевой столбик, а не дыра.
   const peakByDay = new Map(peaks.map((p) => [p.day, p]));
@@ -76,7 +77,7 @@ export default async function StatsPeoplePage({
         />
         <StatTile
           label={t(locale, "statsKpiDayTime")}
-          value={<span className="text-xl">{dayMinutes > 0 ? formatOnlineMinutes(dayMinutes) : "—"}</span>}
+          value={<span className="text-xl">{dayOnline.size > 0 ? formatOnlineSeconds(daySeconds) : "—"}</span>}
           sub={formatDate(day, TZ, locale)}
         />
       </div>
@@ -185,7 +186,8 @@ export default async function StatsPeoplePage({
               const name = r.full_name || r.email;
               const facts = [
                 r.last_seen_at && tFormat(locale, "statsAccSeen", { at: formatShortDateTime(r.last_seen_at, TZ, locale) }),
-                r.active_minutes > 0 && tFormat(locale, "statsAccPeriod", { time: formatOnlineMinutes(r.active_minutes), days }),
+                periodOnline.has(r.user_id) &&
+                  tFormat(locale, "statsAccPeriod", { time: formatOnlineSeconds(periodOnline.get(r.user_id)!.seconds), days }),
                 r.days_active > 0 && tFormat(locale, "statsAccDays", { n: r.days_active }),
                 r.last_sign_in_at
                   ? tFormat(locale, "statsAccLogin", { at: formatShortDateTime(r.last_sign_in_at, TZ, locale) })
@@ -210,11 +212,11 @@ export default async function StatsPeoplePage({
                       </div>
                       <div className="shrink-0 text-right">
                         <span className={`block text-base font-semibold leading-tight tabular-nums ${onDay ? "" : "text-muted-foreground"}`}>
-                          {onDay ? formatOnlineMinutes(onDay.minutes) : "—"}
+                          {onDay ? formatOnlineSeconds(onDay.seconds) : "—"}
                         </span>
                         {onDay && (
                           <span className="block text-xs tabular-nums text-muted-foreground">
-                            {formatTime(onDay.first, TZ, locale)}–{formatTime(onDay.last, TZ, locale)}
+                            {formatTime(onDay.first_seen, TZ, locale)}–{formatTime(onDay.last_seen, TZ, locale)}
                           </span>
                         )}
                       </div>

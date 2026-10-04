@@ -30,6 +30,8 @@ export interface BoardEmployee {
 export interface BoardVehicle {
   id: string;
   fleet_number: string;
+  /** Госномер: его и пишем в Tourenplanung (просьба владельца 04.10). */
+  plate_number: string | null;
   assigned_employee_id: string | null;
   tour_id: string | null;
 }
@@ -106,8 +108,21 @@ export interface TourCell {
   stamm_absent: { employee_id: string; name: string; absence: Absence } | null;
   /** Стажёры, едущие с водителями этого тура в этот день. */
   interns: { employee_id: string; name: string; entry_id: string; with_employee_id: string }[];
-  /** Машина: по водителю дня, иначе по vehicles.tour_id. */
-  fleet_number: string | null;
+  /**
+   * Машина: по водителю дня, иначе по vehicles.tour_id. Госномер, а не номер
+   * программы — на стене и в выгрузке машину узнают по номеру на кузове
+   * (04.10); без госномера — «#» и номер программы.
+   */
+  vehicle_label: string | null;
+  /** Та же машина ссылкой — сравнивать по ней, а не по подписи (поиск водителя для ДТП). */
+  vehicle_id: string | null;
+}
+
+/** Подпись машины в Tourenplanung: госномер, без него — «#номер программы». */
+export function vehicleLabel(v: Pick<BoardVehicle, "fleet_number" | "plate_number">): string | null {
+  const plate = v.plate_number?.trim();
+  if (plate) return plate;
+  return v.fleet_number ? `#${v.fleet_number}` : null;
 }
 
 export interface TourRow {
@@ -318,7 +333,7 @@ export function buildBoard(input: BoardInput): Board {
       }
       const driverVehicle = driversToday.map((id) => vehicleByDriver.get(id)).find(Boolean);
       const fleet = driverVehicle ?? (stamm && !ownerGone ? vehicleByDriver.get(stamm.id) : undefined) ?? vehicleByTour.get(tour.id);
-      return { tour_id: tour.id, date, kind, people, stamm_absent: stammAbsent, interns: [], fleet_number: fleet?.fleet_number ?? null };
+      return { tour_id: tour.id, date, kind, people, stamm_absent: stammAbsent, interns: [], vehicle_label: fleet ? vehicleLabel(fleet) : null, vehicle_id: fleet?.id ?? null };
     });
     tourRows.push({ tour, stamm_name: stamm?.full_name ?? null, cells });
   }
@@ -356,7 +371,6 @@ export function buildBoard(input: BoardInput): Board {
   for (const emp of employees) {
     // Архивный — только если на показанных днях он уже ушёл: в прошлых неделях он ещё работал.
     if (!emp.is_driver || (emp.archived_at && days.every((d) => isGone(emp, d, input.tz)))) continue;
-    const intern = isIntern(emp, input.today);
     const cells: PersonCell[] = days.map((date) => {
       const gone = isGone(emp, date, input.tz);
       const abs = absenceOn(absences, emp.id, date);
@@ -373,6 +387,11 @@ export function buildBoard(input: BoardInput): Board {
     });
     if (cells.every((c) => c.kind === "gone")) continue;
     const absentAll = cells.every((c) => c.kind === "absent" || c.kind === "gone");
+    // Стажёр — по показанным дням, а не по сегодняшнему (просьба владельца 04.10):
+    // у кого контракт начинается в понедельник, на следующей неделе уже водитель,
+    // а раньше он висел в «Praktikanten» на любой неделе вперёд, пока не настанет
+    // этот понедельник. Стажёр хотя бы в один показанный день — в группе стажёров.
+    const intern = cells.some((c) => c.kind === "intern_ok" || c.kind === "intern_none");
     const group: PersonGroup = emp.is_flex ? "flex" : intern ? "intern" : absentAll ? "absent" : "driver";
     people.push({ employee: emp, group, cells });
   }

@@ -16,7 +16,10 @@ describe("parseTrackBody", () => {
     expect(parseTrackBody({})).toEqual({ presence: null, events: [], perf: [] });
   });
   it("присутствие — путь и устройство; иное отбрасывается", () => {
-    expect(parseTrackBody({ presence: { path: "/fleet", device: "phone" } })?.presence).toEqual({ path: "/fleet", device: "phone" });
+    expect(parseTrackBody({ presence: { path: "/fleet", device: "phone" } })?.presence).toEqual({ path: "/fleet", device: "phone", leaving: false });
+    // Отметка ухода (219): только настоящее true, строка "true" — не уход.
+    expect(parseTrackBody({ presence: { path: "/fleet", device: "phone", leaving: true } })?.presence?.leaving).toBe(true);
+    expect(parseTrackBody({ presence: { path: "/fleet", device: "phone", leaving: "true" } })?.presence?.leaving).toBe(false);
     expect(parseTrackBody({ presence: { path: "/fleet", device: "tablet" } })?.presence).toBeNull();
     expect(parseTrackBody({ presence: { path: "x".repeat(200), device: "phone" } })?.presence).toBeNull();
   });

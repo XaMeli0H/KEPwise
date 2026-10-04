@@ -510,7 +510,9 @@ export async function saveEmployeeCard(employeeId: string, formData: FormData) {
     employed_since: employedSince,
     internship_started_on: internshipStartedOn,
     notes: read("notes"),
-    is_flex: formData.get("is_flex") === "on",
+    // is_flex форма больше не шлёт (04.10): FLEX ставится в «Закреплённых турах»
+    // (setEmployeeFlex). Передать сюда false — значит сбрасывать FLEX каждым
+    // сохранением карточки.
     route_type: routeTypeOrNull(read("route_type")),
     extra_km: extraKmRaw ? (parseFormNumber(extraKmRaw) ?? null) : null,
     personal_ids: personalIds.values,
