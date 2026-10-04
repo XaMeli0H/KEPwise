@@ -17,6 +17,7 @@ import { cache } from "react";
 import Link from "next/link";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
+import { ActionError } from "@/lib/actions/action-error";
 import { canWrite, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import type { FleetCard } from "@/components/fleet/fleet-search-list";
@@ -113,6 +114,8 @@ export function ArchivedVehicleLink({ row, tz, locale }: { row: ArchivedVehicleR
 export const loadFleetRoster = cache(async (session: SessionContext): Promise<FleetRoster> => {
   const organization = session.organization;
   if (!organization) throw new Error("fleet_without_organization");
+  // Второй слой (M-1, 04.10): гард страницы и колонки — та же функция, но загрузчик не должен на них полагаться.
+  if (!fleetListRight(session)) throw new ActionError("Forbidden");
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
   const orgId = organization.id;

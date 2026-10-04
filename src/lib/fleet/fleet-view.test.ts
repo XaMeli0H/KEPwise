@@ -2,7 +2,7 @@
 // (стадия + «электро»), счётчики чипов и право на колонку — то же, что гард /fleet.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { fleetListRight, fleetStageCounts, fleetTags } from "./fleet-view";
+import { fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -61,5 +61,13 @@ describe("fleetListRight", () => {
     expect(fleetListRight(sessionWith({ scheduling: "edit" }))).toBe(false);
     expect(fleetListRight(sessionWith({ inspection: "edit" }))).toBe(false);
     expect(fleetListRight(sessionWith({}))).toBe(false);
+  });
+});
+
+// Второй слой (M-1, 04.10): загрузчик сам отказывает без права на список —
+// до первого запроса к базе.
+describe("loadFleetRoster — без права на список", () => {
+  it("сессия без права → Forbidden", async () => {
+    await expect(loadFleetRoster(sessionWith({ hr: "edit" }))).rejects.toMatchObject({ name: "ActionError", digest: "Forbidden" });
   });
 });

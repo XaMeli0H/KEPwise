@@ -2,7 +2,7 @@
 // тег статуса строки и право на колонку списка — то же, что гард /employees.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { employeesListRight, rosterTags } from "./roster-view";
+import { employeesListRight, loadEmployeeRoster, rosterTags } from "./roster-view";
 import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange } from "@/lib/scheduling/absence";
 import { addDays } from "@/lib/tourenplanung/week";
@@ -83,5 +83,13 @@ describe("loadEmployeeRoster — фильтры по датам совпадаю
     const byQuery = periods.filter((p) => p.starts_on <= today && (p.ends_on === null || p.ends_on >= today));
     expect(absentEmployeesInRange(byQuery, today, today)).toEqual(absentEmployeesInRange(periods, today, today));
     expect([...absentEmployeesInRange(periods, today, today)].sort()).toEqual(["ends-today", "open", "starts-today"]);
+  });
+});
+
+// Второй слой (M-1, 04.10): загрузчик сам отказывает без права на список —
+// до первого запроса к базе.
+describe("loadEmployeeRoster — без права на список", () => {
+  it("сессия без права → Forbidden", async () => {
+    await expect(loadEmployeeRoster(sessionWith({ scheduling: "edit" }))).rejects.toMatchObject({ name: "ActionError", digest: "Forbidden" });
   });
 });

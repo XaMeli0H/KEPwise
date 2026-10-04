@@ -131,12 +131,16 @@ export function useBulkSelection(kind: BulkKind, scope?: string) {
   // незавершённый replace — адрес оставался на карточке, шторка не закрывалась
   // (проверка 04.10, D1). На телефоне хук монтируется уже в списке, то есть
   // после навигации, — там и раньше было так.
+  //
+  // И слушатель «назад» — тоже только на корне (I-3, 04.10): колонка держит хук и
+  // на карточке, и «назад» браузера С КАРТОЧКИ (обычный уход к списку) иначе
+  // стирал бы набранные галочки.
   const pathname = usePathname();
   const onListRoot = pathname === BULK_LIST_PATH[kind];
   useEffect(() => {
-    if (!active) return;
+    if (!active || !onListRoot) return;
     const onPop = () => writeRaw(kind, null, scope);
-    if (onListRoot && !(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
+    if (!(window.history.state as { kwBulk?: boolean } | null)?.kwBulk) {
       window.history.pushState({ kwBulk: true }, "", window.location.href);
     }
     window.addEventListener("popstate", onPop);

@@ -9,6 +9,7 @@
 // Чат и ассистент в меню не живут: они остаются плавающими кнопками справа
 // снизу (решение владельца 03.10).
 import Link, { useLinkStatus } from "next/link";
+import { usePathname } from "next/navigation";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { useI18n } from "@/lib/i18n/context";
@@ -71,6 +72,11 @@ export function DesktopSidebar({
   bell: React.ReactNode;
 }) {
   const { t } = useI18n();
+  // «Настройки» (R25, 04.10): на телефоне профиль открывают через «Инструменты»,
+  // на ПК — ещё и прямым пунктом внизу меню. Оболочка считает /settings частью
+  // «Инструментов»; здесь подсвечиваем один пункт — «Настройки».
+  const pathname = usePathname();
+  const settingsActive = pathname.startsWith("/settings");
   return (
     <aside className="app-sidebar hidden h-full w-[336px] shrink-0 flex-col lg:flex">
       <div className="px-5 pb-2 pt-5">
@@ -90,12 +96,18 @@ export function DesktopSidebar({
         {modules.map((m) => (
           <SidebarLink key={m.href} {...m} />
         ))}
-        {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active} badge={tools.badge} />}
+        {tools && <SidebarLink href="/tools" icon="grid" label={tools.label} active={tools.active && !settingsActive} badge={tools.badge} />}
       </nav>
       <div className="flex items-center gap-1 border-t border-border px-3 py-2">
         {bell}
         <span className="truncate text-sm text-muted-foreground">{t("notifications")}</span>
       </div>
+      {/* В кабинете платформы (tools: null) настроек фирмы нет — как и «Инструментов». */}
+      {tools && (
+        <div className="px-3 pb-3">
+          <SidebarLink href="/settings" icon="settings" label={t("settings")} active={settingsActive} />
+        </div>
+      )}
     </aside>
   );
 }

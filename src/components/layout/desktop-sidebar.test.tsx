@@ -6,8 +6,9 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import type { AppIconName } from "@/components/ui/app-icon";
 
+let pathname = "/fleet";
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/fleet",
+  usePathname: () => pathname,
   useRouter: () => ({ back: () => {}, refresh: () => {}, push: () => {} }),
 }));
 
@@ -33,7 +34,10 @@ function sidebar(tools: { label: string; active: boolean; badge: number } | null
   );
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  pathname = "/fleet";
+});
 
 describe("DesktopSidebar", () => {
   it("рисует разделы теми же ссылками, активный помечен aria-current=page", () => {
@@ -64,7 +68,22 @@ describe("DesktopSidebar", () => {
     sidebar(null);
     expect(screen.queryByRole("link", { name: /Инструменты/ })).toBeNull();
     expect(document.querySelector('a[href="/tools"]')).toBeNull();
+    // И «Настроек» фирмы в кабинете нет (R25).
+    expect(document.querySelector('a[href="/settings"]')).toBeNull();
     expect(screen.getAllByRole("link")).toHaveLength(3);
+  });
+
+  it("«Настройки» внизу меню ведут на /settings; на /settings подсвечены они, а не «Инструменты» (R25)", () => {
+    sidebar({ label: "Инструменты", active: false, badge: 0 });
+    const settings = screen.getByRole("link", { name: ru.settings });
+    expect(settings).toHaveAttribute("href", "/settings");
+    expect(settings).not.toHaveAttribute("aria-current");
+    cleanup();
+    pathname = "/settings/team";
+    // Оболочка считает /settings частью «Инструментов» — в меню горит один пункт.
+    sidebar({ label: "Инструменты", active: true, badge: 0 });
+    expect(screen.getByRole("link", { name: ru.settings })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /Инструменты/ })).not.toHaveAttribute("aria-current");
   });
 
   it("до ширины lg меню скрыто: корень несёт hidden и lg:flex", () => {

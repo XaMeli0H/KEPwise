@@ -52,6 +52,26 @@ describe("useBulkSelection — история", () => {
   });
 });
 
+describe("useBulkSelection — «назад» на карточке (I-3, 04.10)", () => {
+  it("на карточке popstate выбор не снимает; на корне раздела — снимает", () => {
+    pathname = "/employees/abc";
+    const hook = renderHook(() => useBulkSelection("employee"));
+    act(() => startBulkSelection("employee", ["a"]));
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(hook.result.current.active).toBe(true);
+    expect(hook.result.current.ids).toEqual(["a"]);
+
+    pathname = "/employees";
+    hook.rerender();
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(hook.result.current.active).toBe(false);
+  });
+});
+
 describe("useBulkSelection — область выбора (U-1, 04.10)", () => {
   it("выбор хранится на фирму/локацию: другой scope галочек не наследует", () => {
     const a = renderHook(() => useBulkSelection("employee", "org-a"));

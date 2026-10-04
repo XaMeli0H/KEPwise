@@ -16,6 +16,7 @@ import Link from "next/link";
 import { todayIn, formatDate } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
+import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
 import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onboarding-config";
@@ -90,6 +91,8 @@ const CHIP: Record<RosterStatus, { key: string; cls: string }> = {
 export const loadEmployeeRoster = cache(async (session: SessionContext): Promise<EmployeeRoster> => {
   const organization = session.organization;
   if (!organization) throw new Error("roster_without_organization");
+  // Второй слой (M-1, 04.10): гард страницы и колонки — та же функция, но загрузчик не должен на них полагаться.
+  if (!employeesListRight(session)) throw new ActionError("Forbidden");
   const supabase = await createClient();
   const orgId = organization.id;
   const tz = organization.timezone;
