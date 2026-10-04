@@ -125,11 +125,12 @@ export default async function FleetPage({
         </div>
       )}
 
-      {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2).
+      {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2). С колонкой на ПК
+          плитки скрыты — те же чипы-фильтры стоят в колонке (владелец 04.10).
           Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален
           стадиям (фуел-фильтр) и комбинируется с ними. На ПК плитки — обзор
           справа от колонки: клик меняет адрес, колонка на корне идёт за ним. */}
-      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs min-[1440px]:grid-cols-6 ${emptyCall ? "xl:hidden" : ""}`}>
+      <div className={`mb-4 grid grid-cols-3 gap-2 text-center text-xs${column ? " xl:hidden" : ""}`}>
         {VEHICLE_STAGE_FILTERS.map((stage) => {
           const active = stageFilter === stage;
           return (

@@ -95,8 +95,10 @@ export default async function EmployeesPage({
         </div>
       )}
 
-      {/* Today's availability — tap to filter the roster, tap again to clear */}
-      <div className={`grid grid-cols-3 gap-2${emptyCall ? " xl:hidden" : ""}`}>
+      {/* Today's availability — tap to filter the roster, tap again to clear.
+          С колонкой на ПК плитки не нужны: те же счётчики-фильтры стоят чипами в
+          колонке, и рядом они читались как дубль (владелец 04.10). */}
+      <div className={`grid grid-cols-3 gap-2${column ? " xl:hidden" : ""}`}>
         {/* С колонкой то же пояснение стоит в ней — на ПК не дублируем. */}
         {session.isPlatformAdmin && (
           <p className={`w-full text-xs text-muted-foreground${column ? " xl:hidden" : ""}`}>{t(locale, "sickProviderBlocked")}</p>
