@@ -15,6 +15,7 @@ import { loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
 import type { SessionContext } from "@/types/database";
 import { BlockSkeleton } from "./block-skeleton";
+import { FailedBlock } from "./failed-block";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
 import { TrendChart } from "./trend-chart";
@@ -107,12 +108,10 @@ export async function EmployeesDashboard({
   );
 }
 
-/** Отказ одного блока не роняет страницу: на его месте — короткая строка. */
-function Failed({ locale, where, error }: { locale: Locale; where: string; error: unknown }) {
+/** Отказ одного блока не роняет страницу: на его месте — его заголовок и короткая строка. */
+function Failed({ locale, where, title, error }: { locale: Locale; where: string; title: string; error: unknown }) {
   console.error(`[employees-dashboard] ${where}`, error);
-  return (
-    <section className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, "dashBlockFailed")}</section>
-  );
+  return <FailedBlock title={title} text={t(locale, "dashBlockFailed")} />;
 }
 
 async function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
@@ -134,7 +133,7 @@ async function AttentionBlock({
   locale: Locale;
 }) {
   const r = await settle(groups);
-  if (!r.ok) return <Failed locale={locale} where="attention" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="attention" title={t(locale, "attention")} error={r.error} />;
   return (
     <DashAttentionCard
       title={t(locale, "attention")}
@@ -153,7 +152,7 @@ function weekLineText(l: WeekLine, today: string, locale: Locale): string {
 
 async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>; today: string; locale: Locale }) {
   const r = await settle(lines);
-  if (!r.ok) return <Failed locale={locale} where="week" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="week" title={t(locale, "dashWeekTitle")} error={r.error} />;
   return (
     <DashListCard
       title={t(locale, "dashWeekTitle")}
@@ -165,7 +164,7 @@ async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>;
 
 async function HeadcountBlock({ headcount, locale }: { headcount: Promise<HeadcountTrend>; locale: Locale }) {
   const r = await settle(headcount);
-  if (!r.ok) return <Failed locale={locale} where="headcount" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="headcount" title={t(locale, "dashHeadcountTitle")} error={r.error} />;
   const { months, values, dataStart } = r.value;
   // Численность — по списку программы, не по договору (спек): говорим, где число по договору.
   const notes = [t(locale, "dashCurrentStaff"), t(locale, "dashHeadcountBasis")];
@@ -197,7 +196,7 @@ async function AbsenceBlock({
   locale: Locale;
 }) {
   const [a, h] = await Promise.all([settle(absences), settle(headcount)]);
-  if (!a.ok) return <Failed locale={locale} where="absences" error={a.error} />;
+  if (!a.ok) return <Failed locale={locale} where="absences" title={t(locale, "dashAbsenceTitle")} error={a.error} />;
   const { months, vacation, sick, other } = a.value;
   // Начало данных — то же, что у численности: до первой карточки месяц пустой, а не «0».
   const dataStart = h.ok ? h.value.dataStart : null;

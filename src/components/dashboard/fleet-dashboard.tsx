@@ -16,6 +16,7 @@ import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
 import { BlockSkeleton } from "./block-skeleton";
+import { FailedBlock } from "./failed-block";
 import { DeadlineStrip } from "./deadline-strip";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles, type DashTile } from "./tiles";
@@ -135,12 +136,10 @@ export async function FleetDashboard({
   );
 }
 
-/** Отказ одного блока не роняет страницу: на его месте — короткая строка. */
-function Failed({ locale, where, error }: { locale: Locale; where: string; error: unknown }) {
+/** Отказ одного блока не роняет страницу: на его месте — его заголовок и короткая строка. */
+function Failed({ locale, where, title, error }: { locale: Locale; where: string; title: string; error: unknown }) {
   console.error(`[fleet-dashboard] ${where}`, error);
-  return (
-    <section className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{t(locale, "dashBlockFailed")}</section>
-  );
+  return <FailedBlock title={title} text={t(locale, "dashBlockFailed")} />;
 }
 
 async function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
@@ -162,7 +161,7 @@ async function AttentionBlock({
   locale: Locale;
 }) {
   const r = await settle(groups);
-  if (!r.ok) return <Failed locale={locale} where="attention" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="attention" title={t(locale, "attention")} error={r.error} />;
   return (
     <DashAttentionCard
       title={t(locale, "attention")}
@@ -175,7 +174,7 @@ async function AttentionBlock({
 
 async function MileageBlock({ mileage, today, locale }: { mileage: Promise<MileageTrend>; today: string; locale: Locale }) {
   const r = await settle(mileage);
-  if (!r.ok) return <Failed locale={locale} where="mileage" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="mileage" title={t(locale, "dashMileageTitle")} error={r.error} />;
   const { months, km, dataStart } = r.value;
   // Километры → тысячи; у малого парка (меньше 10 тыс. км в месяц) — с десятыми, иначе 400 км стали бы «0».
   const kkm = km.map((v) => (v === null ? null : v / 1000));
@@ -212,7 +211,7 @@ async function DeadlinesBlock({
   locale: Locale;
 }) {
   const r = await settle(deadlines);
-  if (!r.ok) return <Failed locale={locale} where="deadlines" error={r.error} />;
+  if (!r.ok) return <Failed locale={locale} where="deadlines" title={t(locale, "dashDeadlinesTitle")} error={r.error} />;
   const kindLabels = Object.fromEntries(
     (Object.keys(KIND_KEY) as DeadlineKind[]).map((k) => [k, t(locale, KIND_KEY[k])]),
   ) as Record<DeadlineKind, string>;

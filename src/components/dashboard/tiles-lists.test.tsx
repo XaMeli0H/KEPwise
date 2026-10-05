@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { deadlineMonths, type DeadlineItem } from "@/lib/dashboard/deadlines";
 import { BlockSkeleton } from "./block-skeleton";
+import { FailedBlock } from "./failed-block";
 import { DashTiles } from "./tiles";
 import { DeadlineStrip } from "./deadline-strip";
 import { ListCard } from "./list-card";
@@ -90,5 +91,15 @@ describe("«Свободны сегодня» — пустой список", ()
     expect(t("ru", "dashFreeEmpty")).toBe("Свободных машин нет");
     expect(t("de", "dashFreeEmpty")).toBe("Keine freien Fahrzeuge");
     for (const l of LOCALES) expect(t(l, "dashFreeEmpty")).not.toMatch(/в работе|im Einsatz|în lucru|in use|kullanımda|w użyciu/i);
+  });
+});
+
+describe("FailedBlock", () => {
+  it("называет блок: заголовок и строка об отказе", () => {
+    render(<FailedBlock title="Сроки на 90 дней" text="Блок не загрузился — обнови страницу." />);
+    const card = screen.getByTestId("dash-failed");
+    expect(card).toHaveTextContent("Сроки на 90 дней");
+    expect(screen.getByRole("heading", { name: "Сроки на 90 дней" })).toBeInTheDocument();
+    expect(card).toHaveTextContent("Блок не загрузился — обнови страницу.");
   });
 });
