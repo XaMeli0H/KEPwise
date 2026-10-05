@@ -5,16 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
-type Row = { vehicleId: string; day: string; distanceKm: number; liters: number | null };
+type Row = { vehicleId: string; day: string; distanceKm: number; liters: number | null; driverId: string | null; split: boolean };
 const fleetDaily = vi.fn(async (input: { since: string; until: string }) => ({
   rows: [
-    { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null },
-    { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: 24 },
-    { vehicleId: "veh_2", day: "2026-09-28", distanceKm: 50, liters: 5 },
+    { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null, driverId: "e_ion", split: false },
+    { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: 24, driverId: "e_ion", split: false },
+    { vehicleId: "veh_2", day: "2026-09-28", distanceKm: 50, liters: 5, driverId: "e_marek", split: false },
   ] as Row[],
   clamped: {},
   plates: { veh_1: "B-KW 214", veh_2: "P-KD 552" } as Record<string, string>,
-  drivers: { veh_1: "Ion Popescu", veh_2: "Marek Nowak" } as Record<string, string>,
+  driverNames: { e_ion: "Ion Popescu", e_marek: "Marek Nowak" } as Record<string, string>,
   inFleet: ["veh_1", "veh_2"],
   since: input.since,
   until: input.until,
@@ -61,12 +61,12 @@ describe("отчёты по дням", () => {
   it("литров нет ни за один день — «нет данных» в строке машины и у парка, не 0,0 (QA 30.09)", async () => {
     fleetDaily.mockImplementationOnce(async (input) => ({
       rows: [
-        { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null },
-        { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: null },
+        { vehicleId: "veh_1", day: "2026-09-27", distanceKm: 180, liters: null, driverId: "e_ion", split: false },
+        { vehicleId: "veh_1", day: "2026-09-28", distanceKm: 200, liters: null, driverId: "e_ion", split: false },
       ],
       clamped: {},
       plates: { veh_1: "B-KW 214" },
-      drivers: { veh_1: "Ion Popescu" },
+      driverNames: { e_ion: "Ion Popescu" },
       inFleet: ["veh_1"],
       since: input.since,
       until: input.until,
@@ -91,5 +91,50 @@ describe("отчёты по дням", () => {
     expect(screen.getByRole("button", { name: /B-KW 214/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(ru.kgSearchPlaceholder), { target: { value: "zzz" } });
     expect(screen.getByText(ru.nothingFound)).toBeInTheDocument();
+  });
+
+  it("передача посреди дня: у машины оба водителя, у дня — части; вид «По водителям» делит км (05.10)", async () => {
+    fleetDaily.mockImplementationOnce(async (input) => ({
+      rows: [
+        { vehicleId: "veh_1", day: "2026-09-30", distanceKm: 220, liters: 33, driverId: "e_grecu", split: false },
+        { vehicleId: "veh_1", day: "2026-10-05", distanceKm: 20, liters: 3, driverId: "e_grecu", split: true },
+        { vehicleId: "veh_1", day: "2026-10-05", distanceKm: 70, liters: 10, driverId: "e_victorin", split: true },
+      ],
+      clamped: {},
+      plates: { veh_1: "KW-BL 21" },
+      driverNames: { e_grecu: "Gheorghe Grecu", e_victorin: "Victorin Ciobotaru" },
+      inFleet: ["veh_1"],
+      since: input.since,
+      until: input.until,
+    }));
+    show();
+    const row = await screen.findByRole("button", { name: /KW-BL 21/ });
+    expect(row).toHaveTextContent("Gheorghe Grecu 240 km · Victorin Ciobotaru 70 km");
+    fireEvent.click(row);
+    expect(screen.getAllByText(new RegExp(ru.kgRepPartOfDay))).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: ru.kgRepByDriver }));
+    expect(screen.getByRole("button", { name: /Gheorghe Grecu/ })).toHaveTextContent("36,0 л · 240 km");
+    expect(screen.getByRole("button", { name: /Victorin Ciobotaru/ })).toHaveTextContent("10,0 л · 70 km");
+  });
+
+  it("поиск по фамилии оставляет только дни этого водителя — итог парка не считает сменщика", async () => {
+    fleetDaily.mockImplementationOnce(async (input) => ({
+      rows: [
+        { vehicleId: "veh_1", day: "2026-09-30", distanceKm: 220, liters: 33, driverId: "e_grecu", split: false },
+        { vehicleId: "veh_1", day: "2026-10-05", distanceKm: 70, liters: 10, driverId: "e_victorin", split: true },
+      ],
+      clamped: {},
+      plates: { veh_1: "KW-BL 21" },
+      driverNames: { e_grecu: "Gheorghe Grecu", e_victorin: "Victorin Ciobotaru" },
+      inFleet: ["veh_1"],
+      since: input.since,
+      until: input.until,
+    }));
+    show();
+    await screen.findByRole("button", { name: /KW-BL 21/ });
+    fireEvent.change(screen.getByLabelText(ru.kgSearchPlaceholder), { target: { value: "grecu" } });
+    expect(screen.getByRole("button", { name: /KW-BL 21/ })).toHaveTextContent("220 km");
+    expect(screen.getByRole("button", { name: /KW-BL 21/ })).not.toHaveTextContent("290");
   });
 });

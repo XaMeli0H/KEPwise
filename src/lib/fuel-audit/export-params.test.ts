@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fuelExportHref, fuelExportScreenHref, parseFuelReport, FUEL_REPORTS } from "./export-params";
+import { fuelExportHref, fuelExportScreenHref, fuelReportHasNamesToggle, parseFuelReport, FUEL_REPORTS } from "./export-params";
 import { resolvePeriod } from "./period";
 
 const period = resolvePeriod("invoice_1_15", "2026-09-04");
@@ -8,6 +8,7 @@ describe("выбор отчёта", () => {
   it("мусор из адреса — «Заправки», а не пустой экран", () => {
     expect(parseFuelReport("audit")).toBe("audit");
     expect(parseFuelReport("groups")).toBe("groups");
+    expect(parseFuelReport("cards")).toBe("cards");
     expect(parseFuelReport("../etc")).toBe("transactions");
     expect(parseFuelReport(undefined)).toBe("transactions");
   });
@@ -17,6 +18,7 @@ describe("выбор отчёта", () => {
       "/api/fuel/transactions/export",
       "/api/fuel/audit/export",
       "/api/fuel/groups/export",
+      "/api/fuel/cards/export",
     ]);
   });
 
@@ -39,6 +41,14 @@ describe("адрес выгрузки", () => {
   it("галочки имён нет — параметра нет; есть — names=1", () => {
     expect(fuelExportHref({ report: "transactions", period, locale: "de", format: "xlsx", names: false })).not.toContain("names");
     expect(fuelExportHref({ report: "transactions", period, locale: "de", format: "xlsx", names: true })).toContain("names=1");
+  });
+
+  it("у передач карт галочки имён нет: имена в протоколе всегда, и names=1 в адрес не попадает", () => {
+    expect(fuelReportHasNamesToggle("cards")).toBe(false);
+    expect(fuelReportHasNamesToggle("transactions")).toBe(true);
+    const href = fuelExportHref({ report: "cards", period, locale: "de", format: "pdf", names: true });
+    expect(href.startsWith("/api/fuel/cards/export?")).toBe(true);
+    expect(href).not.toContain("names");
   });
 
   it("свой отрезок несёт обе даты: без них маршрут взял бы один день якоря", () => {

@@ -33,6 +33,9 @@ import {
   type VehicleStageFilter,
 } from "@/lib/fleet/stage";
 import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
+import { loadDriversAway } from "@/lib/fleet/driver-away-server";
+import { driverOnDuty } from "@/lib/fleet/driver-away";
+import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { isMobileDevice } from "@/lib/layout/desktop";
 import type { Employee, SessionContext, Vehicle, VehicleFuelType, VehicleHealth } from "@/types/database";
 
@@ -127,7 +130,9 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     .eq("is_archived", false)
     .order("fleet_number");
 
-  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues] =
+  // «Сегодня» — в поясе фирмы до волны: от него зависят отсутствия ответственных.
+  const today = todayIn(organization.timezone);
+  const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues, away] =
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
@@ -145,8 +150,9 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         .eq("is_active", true),
       // Огнетушители (211) — метка на строке; не прочитали — без метки, список не падает.
       getFxDuesByVehicle(orgId).catch(() => new Map<string, string>()),
+      // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
+      loadDriversAway(orgId, today, session.isPlatformAdmin),
     ]);
-  const today = todayIn(organization.timezone);
   const fxWarnOf = (vehicleId: string): { tone: "yellow" | "red"; text: string } | null => {
     const due = fxDues.get(vehicleId);
     if (!due) return null;
@@ -186,7 +192,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       resolveVehicleStage(
         v.status,
         healthMap.get(v.id)?.health_status ?? "green",
-        Boolean(v.assigned_employee_id),
+        driverOnDuty(v.assigned_employee_id, away),
         hasServiceBase(v.last_service_odometer),
       ),
     );
@@ -241,6 +247,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         driverPhotoUrl={driverPhotoOf(v)}
         locale={locale}
         fxWarn={fxWarnOf(v.id)}
+        driverAwayText={v.assigned_employee_id ? driverAwayText(away.get(v.assigned_employee_id), today, locale) : null}
       />
     ),
     tags: fleetTags(stageOf(v), v.fuel_type),

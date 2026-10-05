@@ -15,7 +15,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { handOverVehicle, getVehicleReplaceInfo } from "@/lib/actions/vehicle-handover-actions";
-import { uploadDamagePhoto } from "@/lib/fleet/photo-upload";
+import { compressImage, uploadDamageBlob } from "@/lib/fleet/photo-upload";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { DamageMarksEditor, MarksList } from "@/components/fleet/van-damage-inspector";
 import { SignaturePad } from "@/components/fleet/signature-pad";
@@ -135,8 +135,11 @@ export function HandoverWizard({
     setError(null);
     setPhotoUploading(true);
     try {
-      const path = await uploadDamagePhoto(orgId, file);
-      setPhotos((s) => [...s, { path, previewUrl: URL.createObjectURL(file) }]);
+      // Превью — из сжатого JPEG, а не из оригинала: HEIC из галереи айфона Chrome не
+      // показывает, и фото на весь экран осталось бы пустым.
+      const blob = await compressImage(file);
+      const path = await uploadDamageBlob(orgId, blob);
+      setPhotos((s) => [...s, { path, previewUrl: URL.createObjectURL(blob) }]);
     } catch {
       setError(t("saveFailed"));
     } finally {

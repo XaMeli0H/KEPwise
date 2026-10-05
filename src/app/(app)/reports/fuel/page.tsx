@@ -1,14 +1,15 @@
-// Общий экран выгрузок топлива (решение 54): «Заправки», «Аудит» и «Расход по группам»
-// выбираются здесь вместе с периодом, языком документа и форматом.
+// Общий экран выгрузок топлива (решение 54): «Заправки», «Аудит», «Расход по группам» и
+// «Передачи карт» выбираются здесь вместе с периодом, языком документа и форматом.
 //
 // Гард — тот же, что у самих маршрутов (`chooseExportReader`): право модуля «Топливо»
 // (хватает просмотра — выгрузка это чтение) ИЛИ право «Отчёты». Наблюдателю провайдера
-// без открытой сессии поддержки экран закрыт целиком, как и маршрут: форма, которая
-// отдаст 403 на кнопке, — обещание, которого экран не держит.
+// без открытой сессии поддержки формы нет — вместо неё объяснение (форма, которая отдаст
+// 403 на кнопке, — обещание, которого экран не держит).
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { chooseExportReader } from "@/lib/auth/report-access";
+import { chooseExportReader, isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { FocusScreen } from "@/components/ui/focus-screen";
 import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
@@ -28,9 +29,22 @@ export default async function FuelExportsPage({
   if (!session) redirect("/login");
   // Запасной выход — homePath, а не жёсткий адрес: /fleet без права уводил бы на /login,
   // а /login вошедшего — обратно.
-  if (!session.organization || chooseExportReader(session, "fuel") === "forbidden") redirect(homePath(session));
-
+  if (!session.organization) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
+  // Наблюдатель провайдера без сессии поддержки: экран не прячем, а объясняем, как у
+  // «Численности» (QA 05.10, R3). С 05.10 сюда ведёт пункт «⋯ → Передачи карт» в
+  // «Топливе», который наблюдатель видит, — молчаливый уход в автопарк читался как сбой.
+  if (isObserverWithoutSupport(session)) {
+    return (
+      <FocusScreen title={t(locale, "rptFuelExports")}>
+        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          {t(locale, "rptSupportOnly")}
+        </p>
+      </FocusScreen>
+    );
+  }
+  if (chooseExportReader(session, "fuel") === "forbidden") redirect(homePath(session));
+
   const tz = session.organization.timezone;
   const sp = await searchParams;
   // «Сегодня» — в поясе фирмы: в UTC до двух ночи по Берлину это вчера, и период по

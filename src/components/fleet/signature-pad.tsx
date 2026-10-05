@@ -21,6 +21,23 @@ function drawFitted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: num
   ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
 }
 
+/**
+ * Пока палец на холсте, текст страницы не выделяется (05.10, владелец: на iPhone во время
+ * подписи выделялись соседние строки и всплывало меню «Скопировать»). Палец съезжает с
+ * холста или задерживается — и Safari начинает выделение там, куда он попал. Снимаем
+ * выделение целиком на время штриха и возвращаем, когда палец отпущен.
+ */
+function lockTextSelection(locked: boolean) {
+  const style = document.body.style as CSSStyleDeclaration & { webkitUserSelect?: string; webkitTouchCallout?: string }
+  style.userSelect = locked ? 'none' : ''
+  style.webkitUserSelect = locked ? 'none' : ''
+  style.webkitTouchCallout = locked ? 'none' : ''
+  if (locked) window.getSelection()?.removeAllRanges()
+}
+
+/** Сам блок подписи не выделяется никогда — ни холст, ни кнопки под ним. */
+const NO_SELECT = { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as const
+
 interface SignaturePadProps {
   /** Уже сохранённая подпись (data URL) — рисуется при монтировании. */
   value: string | null
@@ -95,6 +112,7 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
       // указатель мог уже быть отпущен
     }
     drawingRef.current = true
+    lockTextSelection(true)
     const ctx = canvas.getContext('2d')!
     ctx.beginPath()
     ctx.moveTo(...pos(e))
@@ -116,6 +134,7 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
   function up() {
     if (!drawingRef.current) return
     drawingRef.current = false
+    lockTextSelection(false)
     if (inkedRef.current) emit(canvasRef.current!.toDataURL('image/png'))
   }
 
@@ -134,8 +153,11 @@ export function SignaturePad({ value, onChange, labels }: SignaturePadProps) {
   // Кнопки — рядом под холстом, а не мелко в его углу (29.09, владелец: «трудно
   // попасть, особенно с небольшого телефона»): по 44 px высотой, половина ширины.
   const tool = 'flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border text-sm font-medium'
+  // Ушли со страницы посреди штриха — выделение не должно остаться выключенным.
+  useEffect(() => () => lockTextSelection(false), [])
+
   return (
-    <div className="space-y-2">
+    <div className="select-none space-y-2" style={NO_SELECT}>
     <div
       className={
         'relative overflow-hidden rounded-xl border-[1.5px] ' +
@@ -226,6 +248,7 @@ function FullscreenSignature({
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = ''
+      lockTextSelection(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -247,6 +270,7 @@ function FullscreenSignature({
       // указатель мог уже быть отпущен
     }
     drawingRef.current = true
+    lockTextSelection(true)
     const ctx = canvasRef.current!.getContext('2d')!
     ctx.beginPath()
     ctx.moveTo(...pos(e))
@@ -262,6 +286,7 @@ function FullscreenSignature({
 
   function up() {
     drawingRef.current = false
+    lockTextSelection(false)
   }
 
   function clearFull() {
@@ -275,8 +300,8 @@ function FullscreenSignature({
   // портал: fixed внутри карточек ломается о backdrop-filter оболочки
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden"
-      style={{ backgroundColor: PAPER }}
+      className="fixed inset-0 z-[100] flex select-none items-center justify-center overflow-hidden"
+      style={{ backgroundColor: PAPER, ...NO_SELECT }}
     >
       {/* весь блок собран «в ландшафте»; в портрете поворачивается целиком */}
       <div style={dims.portrait ? { transform: 'rotate(90deg)' } : undefined}>

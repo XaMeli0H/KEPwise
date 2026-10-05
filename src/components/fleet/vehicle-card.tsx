@@ -19,6 +19,7 @@ export function VehicleCard({
   driverPhotoUrl,
   locale,
   fxWarn = null,
+  driverAwayText = null,
 }: {
   vehicle: Vehicle;
   health?: VehicleHealth | null;
@@ -27,6 +28,8 @@ export function VehicleCard({
   locale: Locale;
   /** Огнетушитель (211): жёлтая за месяц, красная за неделю — метка на строке парка. */
   fxWarn?: { tone: "yellow" | "red"; text: string } | null;
+  /** Ответственный сегодня в отпуске/отсутствует (05.10): машина свободна, но за ним. Готовая подпись. */
+  driverAwayText?: string | null;
 }) {
   const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
   // Пока первое ТО не внесено, счётчика нет вовсе (решение владельца 22.09): иначе
@@ -67,7 +70,7 @@ export function VehicleCard({
           <StageBadge
             status={vehicle.status}
             health={health?.health_status ?? "green"}
-            hasDriver={Boolean(vehicle.assigned_employee_id)}
+            hasDriver={Boolean(vehicle.assigned_employee_id) && !driverAwayText}
             hasServiceBase={hasServiceBase(vehicle.last_service_odometer)}
           />
         </div>
@@ -94,7 +97,11 @@ export function VehicleCard({
                 {initials(driverName)}
               </span>
             )}
-            <span className="truncate text-muted-foreground">{driverName}</span>
+            <span className="min-w-0 truncate text-muted-foreground">
+              {driverName}
+              {/* Причина — только у отпуска; больничный строке парка не называем (ст. 9 DSGVO). */}
+              {driverAwayText && <span className="text-sky-600 dark:text-sky-400">{` · ${driverAwayText}`}</span>}
+            </span>
           </>
         ) : (
           <span className="truncate text-xs text-muted-foreground/70">

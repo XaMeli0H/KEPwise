@@ -7,10 +7,10 @@
 import type { ExportFormat } from "@/lib/export/format";
 import type { Period } from "./period";
 
-export type FuelReportId = "transactions" | "audit" | "groups";
+export type FuelReportId = "transactions" | "audit" | "groups" | "cards";
 
 /**
- * Три строки реестра отчётов ведут на один экран (решение 54): бухгалтер закрывает
+ * Строки реестра отчётов ведут на один экран (решение 54): бухгалтер закрывает
  * август, и ему нужны обе половины месяца, а не «текущий период» молча.
  */
 export const FUEL_REPORTS: readonly {
@@ -27,7 +27,14 @@ export const FUEL_REPORTS: readonly {
   },
   { id: "audit", titleKey: "rptFuelAuditExport", descKey: "rptFuelAuditExportDesc", path: "/api/fuel/audit/export" },
   { id: "groups", titleKey: "rptFuelGroupsExport", descKey: "rptFuelGroupsExportDesc", path: "/api/fuel/groups/export" },
+  // Передачи карт (05.10): протокол «у кого была карта» — имена в нём всегда, галочки нет.
+  { id: "cards", titleKey: "rptFuelCardsExport", descKey: "rptFuelCardsExportDesc", path: "/api/fuel/cards/export" },
 ];
+
+/** У отчёта есть галочка «Имена водителей» (решение 47). У передач карт её нет: без имени протокол пуст. */
+export function fuelReportHasNamesToggle(report: FuelReportId): boolean {
+  return report !== "cards";
+}
 
 const IDS: FuelReportId[] = FUEL_REPORTS.map((r) => r.id);
 
@@ -65,6 +72,6 @@ export function fuelExportHref(choice: FuelExportChoice): string {
   q.set("format", choice.format);
   // Галочки нет — параметра нет: «names=0» в ссылке, которой поделились, читалось бы
   // как «имена выключил я», хотя это просто умолчание.
-  if (choice.names) q.set("names", "1");
+  if (choice.names && fuelReportHasNamesToggle(choice.report)) q.set("names", "1");
   return `${entry.path}?${q}`;
 }

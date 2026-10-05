@@ -165,6 +165,17 @@ function sumLiters(days: readonly DailyRow[]): number | null {
   return days.reduce((s, d) => s + (d.liters ?? 0), 0);
 }
 
+function distinctDayCounts(days: readonly DailyRow[]): { knownDays: number; unknownDays: number } {
+  const known = new Set<string>();
+  const unknown = new Set<string>();
+  for (const d of days) {
+    if (d.distanceKm <= 0) continue;
+    (d.liters === null ? unknown : known).add(d.day);
+  }
+  for (const k of unknown) known.delete(k);
+  return { knownDays: known.size, unknownDays: unknown.size };
+}
+
 /** Итоги по машинам — больше км сверху; дни внутри — по порядку. */
 export function vehicleTotals(rows: readonly DailyRow[]): VehicleTotals[] {
   const by = new Map<string, DailyRow[]>();
@@ -174,9 +185,10 @@ export function vehicleTotals(rows: readonly DailyRow[]): VehicleTotals[] {
       vehicleId,
       km: days.reduce((s, d) => s + d.distanceKm, 0),
       liters: sumLiters(days),
-      knownDays: days.filter((d) => d.liters !== null && d.distanceKm > 0).length,
-      unknownDays: days.filter((d) => d.liters === null && d.distanceKm > 0).length,
+      // По дням, а не по строкам: день с передачей приходит двумя строками (05.10).
+      ...distinctDayCounts(days),
       per100: per100(days),
+      // Части одного дня (передача) — в порядке, в каком пришли: до передачи, потом после.
       days: [...days].sort((a, b) => a.day.localeCompare(b.day)),
     }))
     .sort((a, b) => b.km - a.km || a.vehicleId.localeCompare(b.vehicleId));
@@ -216,7 +228,8 @@ export function buildDailyCsv(
   list: readonly VehicleTotals[],
   labels: DailyCsvLabels,
   plateOf: (id: string) => string,
-  driverOf: (id: string) => string,
+  /** Водитель строки: у дня с передачей их две, у каждой свой (05.10). */
+  driverOf: (row: DailyRow) => string,
   num: (n: number, digits: number) => string,
   locale: string,
 ): string {
@@ -226,7 +239,7 @@ export function buildDailyCsv(
     for (const d of v.days) {
       const p = d.liters !== null && d.distanceKm >= FUEL_MIN_KM ? num((d.liters / d.distanceKm) * 100, 1) : "";
       lines.push(
-        [plateOf(v.vehicleId), driverOf(v.vehicleId), formatDate(`${d.day}T12:00:00Z`, "UTC", locale), num(d.distanceKm, 1), d.liters === null ? labels.noData : num(d.liters, 1), p]
+        [plateOf(v.vehicleId), driverOf(d), formatDate(`${d.day}T12:00:00Z`, "UTC", locale), num(d.distanceKm, 1), d.liters === null ? labels.noData : num(d.liters, 1), p]
           .map(cell)
           .join(";"),
       );

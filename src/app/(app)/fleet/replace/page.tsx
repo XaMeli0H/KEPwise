@@ -4,6 +4,9 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getDriverOccupancy } from "@/lib/fleet/occupancy";
 import { t, resolveLocale } from "@/lib/i18n/messages";
+import { todayIn } from "@/lib/i18n/datetime";
+import { loadDriversAway } from "@/lib/fleet/driver-away-server";
+import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { AppIcon } from "@/components/ui/app-icon";
 import { VehicleReplaceWizard } from "@/components/fleet/vehicle-replace-wizard";
 import type { HandoverReason } from "@/types/vehicle-handover";
@@ -31,7 +34,8 @@ export default async function ReplaceVehiclePage({
   const supabase = await createClient();
   const locale = resolveLocale(session.profile?.locale);
 
-  const [{ data: employees }, { data: vehicles }, occupiedBy] = await Promise.all([
+  const today = todayIn(session.organization.timezone);
+  const [{ data: employees }, { data: vehicles }, occupiedBy, away] = await Promise.all([
     supabase
       .from("employees")
       .select("id, full_name")
@@ -46,7 +50,11 @@ export default async function ReplaceVehiclePage({
       .eq("is_archived", false)
       .order("fleet_number"),
     getDriverOccupancy(orgId),
+    // Чья машина стоит из-за отпуска (05.10) — её и отдают подменному на это время.
+    loadDriversAway(orgId, today, session.isPlatformAdmin),
   ]);
+  // Причина — только у отпуска; больничный не называем (ст. 9 DSGVO), см. driver-away.ts.
+  const awayLabel = (employeeId: string | null) => (employeeId ? driverAwayText(away.get(employeeId), today, locale) : null);
 
   const nameByEmployeeId = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
 
@@ -73,6 +81,7 @@ export default async function ReplaceVehiclePage({
             occupantName: v.assigned_employee_id
               ? (nameByEmployeeId.get(v.assigned_employee_id) ?? null)
               : null,
+            occupantAway: awayLabel(v.assigned_employee_id),
           }))}
           fixedEmployeeId={sp.employee || undefined}
           fixedVehicleId={sp.vehicle || undefined}

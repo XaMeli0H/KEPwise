@@ -15,7 +15,7 @@ import {
   type EmployeeCurrentVehicleInfo,
   type VehicleReplaceInfo,
 } from '@/lib/actions/vehicle-handover-actions'
-import { uploadDamagePhoto } from '@/lib/fleet/photo-upload'
+import { compressImage, uploadDamageBlob } from '@/lib/fleet/photo-upload'
 import { compareFleetNumbers } from '@/lib/fleet/sort'
 import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-inspector'
 import { SignaturePad } from '@/components/fleet/signature-pad'
@@ -39,6 +39,8 @@ export interface ReplaceVehicleOption {
   make: string
   model: string
   occupantName: string | null
+  /** Ответственный сегодня в отпуске / отсутствует — готовая подпись (05.10). */
+  occupantAway?: string | null
 }
 
 interface LegState {
@@ -82,7 +84,7 @@ export function VehicleReplaceWizard({
   archivedVehicleId,
   performerName,
 }: VehicleReplaceWizardProps) {
-  const { t, tError } = useI18n()
+  const { t, tf, tError } = useI18n()
   const router = useRouter()
   // fixed* приходят из query-параметров и могут не резолвиться в переданных
   // списках (сотрудник не is_driver/архивирован, машина архивная — реальный
@@ -101,6 +103,8 @@ export function VehicleReplaceWizard({
   const [reason, setReason] = useState<HandoverReason | ''>(resolvedFixedReason ?? '')
   const [reasonNote, setReasonNote] = useState('')
   const [vehicleId, setVehicleId] = useState(resolvedFixedVehicleId ?? '')
+  // Согласие снять прежнего водителя — для КОНКРЕТНОЙ машины: выбрал другую — спросим снова.
+  const [donorConfirmedFor, setDonorConfirmedFor] = useState<string | null>(null)
 
   const [oldInfo, setOldInfo] = useState<EmployeeCurrentVehicleInfo | null>(null)
   const [newInfo, setNewInfo] = useState<VehicleReplaceInfo | null>(null)
@@ -175,8 +179,10 @@ export function VehicleReplaceWizard({
     setError(null)
     setPhotoUploading(true)
     try {
-      const path = await uploadDamagePhoto(orgId, file)
-      const previewUrl = URL.createObjectURL(file)
+      // Превью — из сжатого JPEG: HEIC из галереи айфона Chrome не показывает.
+      const blob = await compressImage(file)
+      const path = await uploadDamageBlob(orgId, blob)
+      const previewUrl = URL.createObjectURL(blob)
       if (target === 'old') setOldLeg((s) => ({ ...s, photos: [...s.photos, { path, previewUrl }] }))
       else setNewLeg((s) => ({ ...s, photos: [...s.photos, { path, previewUrl }] }))
     } catch {
@@ -206,8 +212,10 @@ export function VehicleReplaceWizard({
   const newOdometerUnconfirmed =
     actOdometerNeedsConfirm(newLeg.odometerKm, newInfo?.vehicle?.current_odometer) &&
     newOdometerConfirmed !== newLeg.odometerKm
+  const donorConfirmed = Boolean(vehicle?.occupantName) && donorConfirmedFor === vehicle?.id
   const canSubmit = Boolean(
     employee &&
+      (!vehicle?.occupantName || donorConfirmed) &&
       reason &&
       (reason !== 'other' || reasonNote.trim()) &&
       vehicle &&
@@ -246,6 +254,7 @@ export function VehicleReplaceWizard({
         },
         signature: { name: employee.full_name, dataUrl: signatureDataUrl },
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
+        donorConfirmed,
         archivedVehicleId,
       })
       if (result.success) {
@@ -266,7 +275,9 @@ export function VehicleReplaceWizard({
       value: v.id,
       label: `№ ${v.fleet_number} · ${v.plate_number} · ${v.make} ${v.model}`,
       searchText: `${v.fleet_number} ${v.plate_number} ${v.make} ${v.model}`.toLowerCase(),
-      hint: v.occupantName ? `${t('replaceOccupiedBy')}: ${v.occupantName}` : undefined,
+      hint: v.occupantName
+        ? `${t('replaceOccupiedBy')}: ${v.occupantName}${v.occupantAway ? ` · ${v.occupantAway}` : ''}`
+        : undefined,
     }))
 
   return (
@@ -325,8 +336,21 @@ export function VehicleReplaceWizard({
             onChange={setVehicleId}
             placeholder={t('repairVehicleSearch')}
           />
+          {/* Машина занята (05.10): прежний водитель сдаёт её отдельным актом с подписью
+              фирмы, и только после явного согласия — не мелкой серой строкой, как раньше. */}
           {vehicle?.occupantName && (
-            <p className="mt-2 text-xs text-muted-foreground">{t('replaceOccupiedHint')}</p>
+            <div className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+              <p>{tf('replaceDonorWarning', { name: vehicle.occupantName })}</p>
+              <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+                <input
+                  type="checkbox"
+                  checked={donorConfirmed}
+                  onChange={(e) => setDonorConfirmedFor(e.target.checked ? vehicle.id : null)}
+                  className="size-5 shrink-0 accent-blue-600"
+                />
+                {tf('replaceDonorConfirm', { name: vehicle.occupantName })}
+              </label>
+            </div>
           )}
         </div>
       )}

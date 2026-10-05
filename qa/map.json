@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-04T20:20:09.393Z",
+  "generatedAt": "2026-10-05T10:19:05.547Z",
   "routes": [
     {
       "route": "/cards",
@@ -1717,6 +1717,20 @@
       "helper": false
     },
     {
+      "name": "correctHandoverOdometer",
+      "file": "fuel-odometer.ts",
+      "tables": [
+        "vehicle_handovers",
+        "vehicle_odometer_entries"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "countOnboardingItemUsage",
       "file": "onboarding.ts",
       "tables": [
@@ -2507,7 +2521,8 @@
       "file": "kepgeo-reports.ts",
       "tables": [
         "vehicles",
-        "employees"
+        "employees",
+        "vehicle_assignments"
       ],
       "ops": [],
       "guard": "firmContext",
@@ -6040,6 +6055,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/billing/banner.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/billing/month-bill.ts",
       "tested": true
     },
@@ -6153,6 +6172,10 @@
     },
     {
       "file": "src/lib/cards/corrections.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/cards/handover-report.ts",
       "tested": true
     },
     {
@@ -6352,6 +6375,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fleet/act-odometer.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/archive-rules.ts",
       "tested": false
     },
@@ -6381,6 +6408,18 @@
     },
     {
       "file": "src/lib/fleet/driver-at.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/driver-away-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/driver-away-text.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fleet/driver-away.ts",
       "tested": true
     },
     {
@@ -6429,7 +6468,7 @@
     },
     {
       "file": "src/lib/fleet/odometer-rules.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/fleet/photo-upload.ts",
@@ -7752,6 +7791,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/telematics/kepgeo-drivers.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/telematics/kepgeo-events.ts",
       "tested": true
     },
@@ -8003,11 +8046,12 @@
       "src/lib/fleet/archive-rules.ts",
       "src/lib/fleet/damage-date.ts",
       "src/lib/fleet/damage-view.ts",
+      "src/lib/fleet/driver-away-server.ts",
+      "src/lib/fleet/driver-away-text.ts",
       "src/lib/fleet/geozone.ts",
       "src/lib/fleet/handover-history.ts",
       "src/lib/fleet/note-backfill.ts",
       "src/lib/fleet/occupancy.ts",
-      "src/lib/fleet/odometer-rules.ts",
       "src/lib/fleet/photo-upload.ts",
       "src/lib/fleet/replacement.ts",
       "src/lib/fleet/service-doc-types.ts",
@@ -8192,7 +8236,9 @@
       "vehicle_damage_repair_items",
       "vehicle_damage_repairs",
       "vehicle_day_marks",
+      "vehicle_handovers",
       "vehicle_inspections",
+      "vehicle_odometer_entries",
       "vehicle_status_events",
       "workshop_equipment",
       "workshop_equipment_checks",

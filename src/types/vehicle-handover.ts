@@ -64,6 +64,11 @@ export interface ReplaceDriverVehiclePayload {
   companySignature: { name: string; dataUrl: string }
   /** Только для reason='archive_replacement': какую архивную машину подтверждаем. */
   archivedVehicleId?: string
+  /**
+   * Новая машина занята — человек явно согласился снять прежнего водителя (05.10).
+   * Без согласия сервер откажет `donor_not_confirmed`: машину могли занять, пока мастер был открыт.
+   */
+  donorConfirmed?: boolean
 }
 
 export interface ReplaceDriverVehicleResult {

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import { requiredHandoverSignatureRole } from "@/lib/fleet/handover";
+import { HANDOVER_MAX_PHOTOS, replacementLegs, requiredHandoverSignatureRole } from "@/lib/fleet/handover";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
 import { isValidMark } from "@/lib/fleet/damage-marks";
@@ -32,7 +32,6 @@ import type {
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 const MAX_NOTE = 2000;
-const MAX_PHOTOS = 12;
 const MAX_NEW_MARKS = 30;
 const MAX_REASON_NOTE = 500;
 const REASONS = new Set<HandoverReason>([
@@ -60,11 +59,11 @@ function signatureOk(sig: { name?: unknown; dataUrl?: unknown } | null | undefin
 }
 
 /**
- * Что не так с ногой передачи — код, а не «нет». Отдельный код нужен ровно одному
- * отказу: показание одометра. Остальное («подделали форму») человеку объяснить нечем,
+ * Что не так с ногой передачи — код, а не «нет». Отдельный код — у отказов, которые
+ * человек может исправить сам: показание одометра и число фото. Остальное («подделали форму») человеку объяснить нечем,
  * и оно остаётся общим `invalid_payload`.
  */
-type LegProblem = "odometer_zero" | "odometer_too_high" | "invalid_payload";
+type LegProblem = "odometer_zero" | "odometer_too_high" | "handover_too_many_photos" | "invalid_payload";
 
 function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProblem | null {
   if (!leg) return null;
@@ -84,7 +83,9 @@ function legProblem(orgId: string, leg: HandoverVehicleLegInput | null): LegProb
   if (km > MAX_ODOMETER) return "odometer_too_high";
   if (!noteOk(leg.note)) return "invalid_payload";
   const photos = leg.photos ?? [];
-  if (photos.length > MAX_PHOTOS) return "invalid_payload";
+  // Свой код (QA 05.10, U1): мастер сам не пускает больше, но если всё же пришло —
+  // человек слышит «слишком много фото», а не «Ошибка».
+  if (photos.length > HANDOVER_MAX_PHOTOS) return "handover_too_many_photos";
   if (
     !photos.every(
       (p) =>
@@ -149,6 +150,19 @@ async function storeReportSnapshotForAll(
   }
 }
 
+/** Вернуть водителя на машину после сорванной замены (best-effort, без акта). */
+async function restoreDriver(
+  supabase: Supabase,
+  orgId: string,
+  vehicleId: string | null,
+  employeeId: string,
+  userId: string,
+): Promise<void> {
+  if (!vehicleId) return;
+  await supabase.from("vehicles").update({ assigned_employee_id: employeeId }).eq("id", vehicleId).eq("organization_id", orgId);
+  await syncVehicleAssignment(supabase, orgId, vehicleId, employeeId, userId);
+}
+
 interface CreateLegParams {
   orgId: string;
   vehicleId: string;
@@ -170,6 +184,13 @@ interface CreateLegParams {
   statusAfter?: "active" | "at_base";
   /** Подпись представителя фирмы, если он был при передаче. */
   companySignature?: { name: string; dataUrl: string } | null;
+  /**
+   * false — акт без подписи водителя: сдача машины прежним водителем при замене (05.10),
+   * его на месте нет. Тогда обязательна подпись фирмы, а осмотра (новых меток) у ноги нет.
+   */
+  driverSigns?: boolean;
+  /** false — точку журнала пробега пишет другая нога той же замены (не задваивать). */
+  recordOdometer?: boolean;
 }
 
 // Одна нога замены: draft → подпись (PNG в Storage) → фото → назначение
@@ -180,8 +201,12 @@ async function createHandoverLeg(
   p: CreateLegParams,
 ): Promise<{ id: string } | { error: string }> {
   const role = requiredHandoverSignatureRole(p.toEmployeeId);
-  const png = parseSignatureDataUrl(p.signatureDataUrl);
-  if (!png) return { error: "invalid_signature_image" };
+  const driverSigns = p.driverSigns !== false;
+  // Акт без подписи водителя держится только на подписи фирмы, и осмотра у него нет:
+  // подпись под осмотром — та же подпись водителя.
+  if (!driverSigns && (!p.companySignature || (p.leg.newMarks ?? []).length)) return { error: "invalid_payload" };
+  const png = driverSigns ? parseSignatureDataUrl(p.signatureDataUrl) : null;
+  if (driverSigns && !png) return { error: "invalid_signature_image" };
 
   const { data: handover, error: handoverError } = await supabase
     .from("vehicle_handovers")
@@ -259,26 +284,28 @@ async function createHandoverLeg(
     if (delError) console.error("createHandoverLeg: откат не удалился", delError);
   };
 
-  const path = `${p.orgId}/handover/${handover.id}/${role}.png`;
-  const { error: uploadError } = await supabase.storage
-    .from("signatures")
-    .upload(path, png, { contentType: "image/png", upsert: false });
-  if (uploadError) {
-    await rollback();
-    return { error: uploadError.message };
-  }
-  uploaded.push(path);
-  const { error: sigError } = await supabase.from("vehicle_handover_signatures").insert({
-    organization_id: p.orgId,
-    handover_id: handover.id,
-    role,
-    signer_employee_id: p.signerEmployeeId,
-    signer_name: p.signatureName.trim(),
-    signature_path: path,
-  });
-  if (sigError) {
-    await rollback();
-    return { error: sigError.message };
+  if (driverSigns && png) {
+    const path = `${p.orgId}/handover/${handover.id}/${role}.png`;
+    const { error: uploadError } = await supabase.storage
+      .from("signatures")
+      .upload(path, png, { contentType: "image/png", upsert: false });
+    if (uploadError) {
+      await rollback();
+      return { error: uploadError.message };
+    }
+    uploaded.push(path);
+    const { error: sigError } = await supabase.from("vehicle_handover_signatures").insert({
+      organization_id: p.orgId,
+      handover_id: handover.id,
+      role,
+      signer_employee_id: p.signerEmployeeId,
+      signer_name: p.signatureName.trim(),
+      signature_path: path,
+    });
+    if (sigError) {
+      await rollback();
+      return { error: sigError.message };
+    }
   }
 
   // Подпись представителя фирмы — второй строкой на том же акте. Своего
@@ -368,21 +395,26 @@ async function createHandoverLeg(
   // акт подписывался бы с показанием, которого в журнале нет.
   // Ноль сюда не доезжает: его отсекает `legProblem` выше, а с 169 не примет и сама
   // таблица (`check (odometer > 0)`) — точка «0 км» ломала расчёт расхода за месяц.
-  const { data: odoRows, error: odoError } = await supabase
-    .from("vehicle_odometer_entries")
-    .insert({
-      organization_id: p.orgId,
-      vehicle_id: p.vehicleId,
-      odometer: Math.round(p.leg.odometerKm),
-      recorded_by: p.createdBy,
-      source: "handover",
-      comment: "",
-      // Связь точки с актом (221): по ней акт исправляют на самом акте, а история и
-      // досье показывают «~~неверное~~ → верное». Без неё связь пришлось бы угадывать
-      // по машине и времени.
-      handover_id: handover.id,
-    })
-    .select("id");
+  // Акт сдачи донора при замене точку не пишет (`recordOdometer: false`): то же показание
+  // в тот же момент запишет акт приёма, и журнал не получит дубль.
+  const { data: odoRows, error: odoError } =
+    p.recordOdometer === false
+      ? { data: [{ id: "skipped" }], error: null }
+      : await supabase
+          .from("vehicle_odometer_entries")
+          .insert({
+            organization_id: p.orgId,
+            vehicle_id: p.vehicleId,
+            odometer: Math.round(p.leg.odometerKm),
+            recorded_by: p.createdBy,
+            source: "handover",
+            comment: "",
+            // Связь точки с актом (221): по ней акт исправляют на самом акте, а история и
+            // досье показывают «~~неверное~~ → верное». Без неё связь пришлось бы угадывать
+            // по машине и времени.
+            handover_id: handover.id,
+          })
+          .select("id");
   if (odoError || !odoRows?.length) {
     await rollback();
     return { error: odoError?.message ?? "odometer_entry_failed" };
@@ -427,7 +459,7 @@ async function createHandoverLeg(
     const inspectionSigPath = `${p.orgId}/${inspection.id}/driver.png`;
     const { error: inspectionSigUploadError } = await supabase.storage
       .from("signatures")
-      .upload(inspectionSigPath, png, { contentType: "image/png", upsert: false });
+      .upload(inspectionSigPath, png!, { contentType: "image/png", upsert: false });
     if (inspectionSigUploadError) {
       await rollback();
       return { error: inspectionSigUploadError.message };
@@ -480,8 +512,9 @@ async function legReportPhotos(supabase: Supabase, photos: HandoverPhotoInput[] 
  * Замена автомобиля водителю одним действием: возвращает старую машину (если
  * была — обязательно ПЕРВОЙ, иначе новую не назначить из-за уникального
  * индекса "один водитель — одна активная машина"), затем занимает новую.
- * Прежний водитель новой машины (донор), если был, тихо снимается — без
- * осмотра и подписи с его стороны. Одна подпись водителя А покрывает обе
+ * Прежний водитель новой машины (донор), если был, сдаёт её отдельным актом — с
+ * пробегом и подписью фирмы, без своей подписи (05.10; до этого снимался молча), и
+ * только после явного согласия в мастере (`donorConfirmed`). Одна подпись водителя А покрывает обе
  * ноги; один комбинированный HTML-отчёт сохраняется под обоими id.
  */
 export async function replaceDriverVehicle(
@@ -553,11 +586,18 @@ export async function replaceDriverVehicle(
   if (currentVehicle?.id === targetVehicle.id) return { success: false, error: "invalid_payload" };
 
   const donorId = (targetVehicle.assigned_employee_id as string | null) ?? null;
+  // Снять прежнего водителя — только после явного согласия в мастере (05.10): машину
+  // могли занять, пока мастер был открыт, и человек снял бы того, о ком не знал.
+  if (donorId && payload.donorConfirmed !== true) return { success: false, error: "donor_not_confirmed" };
   let donorName: string | null = null;
   if (donorId) {
     const { data: donor } = await supabase.from("employees").select("full_name").eq("id", donorId).maybeSingle();
     donorName = donor?.full_name ?? null;
   }
+  // Порядок и правила ног — чистая функция (тест: handover.test.ts).
+  const plan = replacementLegs({ employeeId, currentVehicleId: currentVehicle?.id ?? null, targetVehicleId: targetVehicle.id, donorId });
+  const donorLeg = plan.find((l) => l.kind === "donor_return");
+  const receiveLeg = plan.find((l) => l.kind === "receive")!;
 
   let oldHandoverId: string | undefined;
   if (currentVehicle && oldVehicle) {
@@ -580,10 +620,39 @@ export async function replaceDriverVehicle(
     oldHandoverId = result.id;
   }
 
+  // Прежний водитель сдаёт машину отдельным актом (05.10): с пробегом приёма и подписью
+  // фирмы, без своей подписи — его на месте нет. До этого он снимался молча, и ни в его
+  // истории, ни в «Передачах» машины не было ни строки о сдаче.
+  let donorHandoverId: string | undefined;
+  if (donorLeg && donorId) {
+    const donorResult = await createHandoverLeg(supabase, {
+      orgId,
+      vehicleId: donorLeg.vehicleId,
+      fromEmployeeId: donorId,
+      toEmployeeId: null,
+      leg: { odometerKm: newVehicle.odometerKm, note: null, photos: [], newMarks: [] },
+      reason,
+      reasonNote,
+      signerEmployeeId: employeeId,
+      signatureName: signature.name,
+      signatureDataUrl: signature.dataUrl,
+      createdBy: session.userId,
+      activate: false,
+      companySignature,
+      driverSigns: donorLeg.driverSigns,
+      recordOdometer: donorLeg.recordOdometer,
+    });
+    if ("error" in donorResult) {
+      await restoreDriver(supabase, orgId, currentVehicle?.id ?? null, employeeId, session.userId);
+      return { success: false, error: donorResult.error };
+    }
+    donorHandoverId = donorResult.id;
+  }
+
   const newResult = await createHandoverLeg(supabase, {
     orgId,
     vehicleId: targetVehicle.id,
-    fromEmployeeId: donorId,
+    fromEmployeeId: receiveLeg.from,
     toEmployeeId: employeeId,
     leg: newVehicle,
     reason,
@@ -596,17 +665,11 @@ export async function replaceDriverVehicle(
     companySignature,
   });
   if ("error" in newResult) {
-    // Старая машина уже отдана — best-effort вернуть водителя на неё, чтобы
-    // он не остался совсем без машины (настоящей транзакции между двумя
-    // vehicles-апдейтами нет).
-    if (currentVehicle) {
-      await supabase
-        .from("vehicles")
-        .update({ assigned_employee_id: employeeId })
-        .eq("id", currentVehicle.id)
-        .eq("organization_id", orgId);
-      await syncVehicleAssignment(supabase, orgId, currentVehicle.id, employeeId, session.userId);
-    }
+    // Старая машина уже отдана, донор уже сдал новую — best-effort вернуть обоих на свои
+    // машины, чтобы никто не остался без машины (настоящей транзакции между vehicles-
+    // апдейтами нет). Акты сдачи остаются в журнале: он append-only.
+    await restoreDriver(supabase, orgId, currentVehicle?.id ?? null, employeeId, session.userId);
+    if (donorHandoverId && donorId) await restoreDriver(supabase, orgId, targetVehicle.id, donorId, session.userId);
     return { success: false, error: newResult.error };
   }
 
@@ -707,7 +770,7 @@ export async function replaceDriverVehicle(
       ],
       sessionId: newResult.id,
     });
-    const ids = oldHandoverId ? [newResult.id, oldHandoverId] : [newResult.id];
+    const ids = [newResult.id, oldHandoverId, donorHandoverId].filter((x): x is string => Boolean(x));
     await storeReportSnapshotForAll(supabase, orgId, ids, file.html);
   }
 

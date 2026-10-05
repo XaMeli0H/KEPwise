@@ -248,6 +248,10 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   forbidden_consent: "errConsentMemberOnly",
   invalid_mark: "error",
   invalid_payload: "error",
+  // Больше 12 фото на машину в акте (QA 05.10, U1): убрать лишние крестиком и сохранить снова.
+  handover_too_many_photos: "handoverTooManyPhotos",
+  // Замена: машину заняли, пока мастер был открыт, — снять прежнего водителя без согласия нельзя (05.10).
+  donor_not_confirmed: "replaceDonorNotConfirmed",
   // Передача авто без показания одометра (21.09): ноль — пустое поле, а не измерение.
   // Общее «Ошибка» здесь особенно дорого: человек перезаходит в мастер и подписывает
   // акт заново, а нужно вписать одно число — и без него месяц учёта топлива слепой.

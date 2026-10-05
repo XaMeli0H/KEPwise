@@ -47,6 +47,7 @@ describe("реестр отчётов", () => {
       "fuel_transactions_export",
       "fuel_audit_export",
       "fuel_groups_export",
+      "fuel_cards_export",
     ]);
   });
   it("нет ни reports, ни модулей с выгрузкой — хаба нет", () => {

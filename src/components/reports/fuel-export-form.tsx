@@ -19,7 +19,7 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { Input, Label, Select } from "@/components/ui/input";
 import { resolvePeriod, type Period, type PeriodPreset } from "@/lib/fuel-audit/period";
-import { fuelExportHref, type FuelReportId } from "@/lib/fuel-audit/export-params";
+import { fuelExportHref, fuelReportHasNamesToggle, type FuelReportId } from "@/lib/fuel-audit/export-params";
 import { EXPORT_FORMATS, type ExportFormat } from "@/lib/export/format";
 import { DownloadLink } from "@/components/download/download-link";
 
@@ -79,11 +79,13 @@ export function FuelExportForm({
   // Календарная дата — полдень UTC, иначе пояс сдвинет её на сутки.
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, timezone, locale);
   const language = languages.find((l) => l.value === docLocale)?.label ?? docLocale;
+  const namesToggle = fuelReportHasNamesToggle(report);
   const line = [
     `${day(period.from)} – ${day(period.to)}`,
     language,
     FORMAT_LABEL[format],
-    t(names ? "rptLineNames" : "rptLineNoNames"),
+    // У передач карт имена всегда — строку «без имён» там не пишем: она бы соврала.
+    ...(namesToggle ? [t(names ? "rptLineNames" : "rptLineNoNames")] : []),
   ].join(" · ");
 
   const href = fuelExportHref({ report, period, locale: docLocale, format, names });
@@ -190,27 +192,29 @@ export function FuelExportForm({
           </div>
         </fieldset>
 
-        {/* 5. Имена водителей — по умолчанию сняты (решение 47) */}
-        <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-border bg-card px-3 py-3">
-          <input
-            type="checkbox"
-            checked={names}
-            onChange={(e) => setNames(e.target.checked)}
-            className="mt-0.5 size-5 shrink-0 rounded accent-blue-600"
-            aria-describedby="fx-names-why"
-          />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold">
-              {t("rptDriverNamesToggle")}
-              <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                {t("rptPersonalMark")}
+        {/* 5. Имена водителей — по умолчанию сняты (решение 47); у передач карт галочки нет */}
+        {namesToggle && (
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border border-border bg-card px-3 py-3">
+            <input
+              type="checkbox"
+              checked={names}
+              onChange={(e) => setNames(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 rounded accent-blue-600"
+              aria-describedby="fx-names-why"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold">
+                {t("rptDriverNamesToggle")}
+                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {t("rptPersonalMark")}
+                </span>
+              </span>
+              <span id="fx-names-why" className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                {t("rptDriverNamesWhy")}
               </span>
             </span>
-            <span id="fx-names-why" className="mt-0.5 block text-xs leading-snug text-muted-foreground">
-              {t("rptDriverNamesWhy")}
-            </span>
-          </span>
-        </label>
+          </label>
+        )}
 
         {/* Липкий низ: кнопка и строка словами — что именно уйдёт в файл. */}
         <div className="sticky bottom-0 z-10 -mx-4 border-t border-border bg-[var(--card)] px-4 pb-3 pt-3 shadow-[0_5rem_0_0_var(--card)] lg:shadow-[0_7rem_0_0_var(--card)]">

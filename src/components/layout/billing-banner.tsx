@@ -5,56 +5,44 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { CONTACT_HREF } from "@/lib/landing/copy";
 import type { BillingContext } from "@/types/database";
+import { billingBannerState } from "@/lib/billing/banner";
 
-// Порог «скоро истекает»: с этого числа оставшихся дней баннер желтеет.
-const URGENT_DAYS = 3;
-
-type Severity = "info" | "warning" | "danger";
+type Severity = "warning" | "danger";
 
 const STYLE: Record<Severity, string> = {
-  // Спокойный, «слитый» с интерфейсом (как приглушённая карточка).
-  info: "border-border bg-muted/50 text-muted-foreground",
-  // Жёлтый — скоро истекает / просрочка в грейсе.
+  // Жёлтый — до конца пробного периода неделя.
   warning: "border-amber-500/40 bg-amber-500/12 text-amber-700 dark:text-amber-300",
-  // Красный — доступ к изменениям закрыт (только просмотр).
+  // Красный — три дня и меньше, или доступ к изменениям уже закрыт (только просмотр).
   danger: "border-red-500/45 bg-red-500/12 text-red-700 dark:text-red-300",
 };
-const ICON: Record<Severity, AppIconName> = { info: "clock", warning: "warn", danger: "lock" };
 
-// Тонкая карточка состояния подписки по центру контентной колонки. Цвет — по серьёзности.
-export function BillingBanner({ billing }: { billing: BillingContext }) {
+// Тонкая карточка состояния подписки по центру контентной колонки. Когда и кому её
+// показывать, решает billingBannerState (пороги 7/3 дня, решение владельца 05.10).
+export function BillingBanner({ billing, canSeeBilling }: { billing: BillingContext; canSeeBilling: boolean }) {
   const { t } = useI18n();
+  const state = billingBannerState(billing, canSeeBilling);
+  if (!state) return null;
 
-  let severity: Severity | null = null;
-  let text = "";
-  let showPay = false;
-  // Когда доступ уже только на чтение (подписка окончена) — даём прямой контакт.
-  const showSupport = billing.accessLevel === "read_only";
-
-  if (billing.accessLevel === "read_only") {
-    severity = "danger";
-    text = t("billingReadOnlyBanner");
-    showPay = true;
-  } else if (billing.inTrial) {
-    const urgent = billing.daysLeft != null && billing.daysLeft <= URGENT_DAYS;
-    severity = urgent ? "warning" : "info";
-    text = t("billingTrialEndsIn").replace("{days}", String(billing.daysLeft ?? 0));
-    showPay = urgent;
-  }
-
-  if (!severity) return null;
+  const severity: Severity = state.kind === "read_only" ? "danger" : state.severity;
+  const icon: AppIconName = state.kind === "read_only" ? "lock" : severity === "danger" ? "warn" : "clock";
+  const text =
+    state.kind === "read_only" ? t("billingReadOnlyBanner") : t("billingTrialEndsIn").replace("{days}", String(state.daysLeft));
+  // Прямой контакт — когда доступ уже только на чтение и в последние три дня пробного:
+  // оплаты в программе нет, это разговор с нами, и ссылка «Оплатить» на страницу без
+  // оплаты была обещанием, которого страница не держит (QA 05.10, R5).
+  const showSupport = state.kind === "read_only" || state.severity === "danger";
 
   return (
     <div
       className={`mb-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border px-4 py-2.5 text-center text-sm ${STYLE[severity]}`}
     >
       <span className="inline-flex items-center gap-1.5">
-        <AppIcon name={ICON[severity]} className="inline size-4 shrink-0 -translate-y-px" />
+        <AppIcon name={icon} className="inline size-4 shrink-0 -translate-y-px" />
         {text}
       </span>
-      {showPay && (
-        <Link href="/" className="font-medium underline underline-offset-2">
-          {t("billingPayCta")}
+      {state.showPay && (
+        <Link href="/settings/billing" className="font-medium underline underline-offset-2">
+          {t("billingMyTitle")}
         </Link>
       )}
       {showSupport && (

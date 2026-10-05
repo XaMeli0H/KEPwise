@@ -29,6 +29,9 @@ import { FocusScreen } from "@/components/ui/focus-screen";
 import { VehicleCoverage } from "@/components/insurance/vehicle-coverage";
 import { VehicleServicePlan, servicePlanShown } from "@/components/workshop/vehicle-service-plan";
 import { todayIn, formatDate } from "@/lib/i18n/datetime";
+import { loadDriversAway } from "@/lib/fleet/driver-away-server";
+import type { DriverAway } from "@/lib/fleet/driver-away";
+import { driverAwayText } from "@/lib/fleet/driver-away-text";
 import { coverageForVehicle } from "@/lib/insurance/coverage";
 import { VehicleHistorySection } from "@/components/fleet/vehicle-history-section";
 import { HandoverHistorySection } from "@/components/fleet/handover-history-section";
@@ -225,7 +228,7 @@ export default async function VehicleDetailPage({
   // Вторая (последняя) волна — то, что зависит от машины и водителя.
   // Тур машины НЕ хранится на машине — подтягивается от закреплённого водителя
   // (водитель — якорь: сменил машину — тур и индекс уехали с ним).
-  const [{ data: replacement }, { data: driverTours }, signedUrls, driverPhotoUrls] = await Promise.all([
+  const [{ data: replacement }, { data: driverTours }, signedUrls, driverPhotoUrls, away] = await Promise.all([
     v.replacement_suggested_vehicle_id
       ? supabase
           .from("vehicles")
@@ -247,7 +250,12 @@ export default async function VehicleDetailPage({
     // Фото водителя — служебным ключом после гарда, по его папке под локациями компании:
     // после переезда файл лежит под старой локацией (employeePhotoSignedUrls).
     driver ? employeePhotoSignedUrls(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
+    // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
+    v.assigned_employee_id ? loadDriversAway(orgId, today, session.isPlatformAdmin) : Promise.resolve(new Map<string, DriverAway>()),
   ]);
+  const driverAway = v.assigned_employee_id ? (away.get(v.assigned_employee_id) ?? null) : null;
+  // Причина — только у отпуска; больничный не называем (ст. 9 DSGVO), см. driver-away.ts.
+  const driverAwayLabel = driverAwayText(driverAway, today, locale);
   const docFileUrls = Object.fromEntries(docFilePaths.map((p) => [p, signedUrls.get(p)]).filter(([, u]) => u));
   const driverTourLabel: string | null = driverTours?.length
     ? (driverTours as { tour_number: string; zone: string | null }[])
@@ -270,8 +278,15 @@ export default async function VehicleDetailPage({
   const untilServiceKm =
     h && Number.isFinite(h.km_until_service) && hasServiceBase(v.last_service_odometer) ? h.km_until_service : null;
   const serviceAccent = untilServiceKm != null ? serviceTone(untilServiceKm) : undefined;
-  const facts: { label: string; value: string; accent?: string; photoUrl?: string | null }[] = [
-    { label: t(locale, "driver"), value: driverName || t(locale, "noDriver"), photoUrl: driverPhotoUrl },
+  // `wideHidden` — факт, который на ПК уже стоит крупной плиткой (`vehicleKeyTiles`):
+  // в шапке его прячем от lg, чтобы число не дублировалось (владелец 05.10). На телефоне
+  // плиток нет — там факт остаётся. Условие то же, что у плитки: нет плитки — факт виден.
+  const facts: { label: string; value: string; accent?: string; photoUrl?: string | null; wideHidden?: boolean }[] = [
+    {
+      label: t(locale, "driver"),
+      value: [driverName || t(locale, "noDriver"), driverAwayLabel].filter(Boolean).join(" · "),
+      photoUrl: driverPhotoUrl,
+    },
     {
       label: t(locale, "status"),
       value: t(
@@ -280,12 +295,12 @@ export default async function VehicleDetailPage({
           resolveVehicleStage(
             v.status,
             h?.health_status ?? "green",
-            Boolean(v.assigned_employee_id),
+            Boolean(v.assigned_employee_id) && !driverAway,
           )
         ],
       ),
     },
-    { label: t(locale, "odometer"), value: formatKm(v.current_odometer, locale) },
+    { label: t(locale, "odometer"), value: formatKm(v.current_odometer, locale), wideHidden: v.current_odometer > 0 },
     // Без первого ТО вместо числа — прямая подсказка, что делать, чтобы счётчик появился.
     ...(untilServiceKm != null
       ? [{
@@ -293,6 +308,7 @@ export default async function VehicleDetailPage({
           value: formatKm(untilServiceKm, locale),
           // Тон общий с плиткой (`serviceTone`): красный от 500 км, как строка статуса рядом.
           accent: serviceAccent === "danger" ? "text-danger" : serviceAccent === "warning" ? "text-warning" : undefined,
+          wideHidden: true,
         }]
       : [{ label: t(locale, "untilService"), value: t(locale, "serviceNoBase") }]),
     ...(driverTourLabel ? [{ label: t(locale, "tour"), value: driverTourLabel }] : []),
@@ -657,15 +673,26 @@ export default async function VehicleDetailPage({
                 <StageBadge
                   status={v.status}
                   health={h?.health_status ?? "green"}
-                  hasDriver={Boolean(v.assigned_employee_id)}
+                  hasDriver={Boolean(v.assigned_employee_id) && !driverAway}
                   hasServiceBase={hasServiceBase(v.last_service_odometer)}
                 />
               </div>
             </div>
+            {driverAway && driverName && (
+              <p className="mt-3 rounded-xl bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300">
+                {tFormat(locale, "fleetDriverAwayHint", { name: driverName })}
+              </p>
+            )}
+            {/* Платформа больничных не видит (038) — статус выше может быть неполным (QA 05.10, R1). */}
+            {session.isPlatformAdmin && v.assigned_employee_id && !driverAway && (
+              <p className="mt-3 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                {t(locale, "fleetSickHiddenProvider")}
+              </p>
+            )}
 
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
               {facts.map((f) => (
-                <div key={f.label} className="min-w-0">
+                <div key={f.label} className={`min-w-0 ${f.wideHidden ? "lg:hidden" : ""}`}>
                   <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{f.label}</dt>
                   <dd className={`flex items-start gap-1.5 text-sm font-semibold ${f.accent ?? ""}`}>
                     {f.photoUrl && (

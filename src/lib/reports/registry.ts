@@ -24,6 +24,7 @@ export const REPORTS: ReportEntry[] = [
   { id: "fuel_transactions_export", group: "exports", titleKey: "rptFuelTransactionsExport", descKey: "rptFuelTransactionsExportDesc", href: "/reports/fuel?report=transactions", module: "fuel", format: "xlsx" },
   { id: "fuel_audit_export", group: "exports", titleKey: "rptFuelAuditExport", descKey: "rptFuelAuditExportDesc", href: "/reports/fuel?report=audit", module: "fuel", format: "xlsx" },
   { id: "fuel_groups_export", group: "exports", titleKey: "rptFuelGroupsExport", descKey: "rptFuelGroupsExportDesc", href: "/reports/fuel?report=groups", module: "fuel", format: "xlsx" },
+  { id: "fuel_cards_export", group: "exports", titleKey: "rptFuelCardsExport", descKey: "rptFuelCardsExportDesc", href: "/reports/fuel?report=cards", module: "fuel", format: "xlsx" },
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx" },

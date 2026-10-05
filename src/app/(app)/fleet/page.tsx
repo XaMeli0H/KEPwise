@@ -125,6 +125,14 @@ export default async function FleetPage({
         </div>
       )}
 
+      {/* Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у него
+          не наступает — сказать, а не показывать неполный парк как полный (QA 05.10, R1). */}
+      {session.isPlatformAdmin && (
+        <p className="mb-3 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+          {t(locale, "fleetSickHiddenProvider")}
+        </p>
+      )}
+
       {/* Фильтры: 5 стадий + «Электро» шестой ячейкой (сетка 3×2). С колонкой на ПК
           плитки скрыты — те же чипы-фильтры стоят в колонке (владелец 04.10).
           Тап по активному чипу сбрасывает свой фильтр; «Электро» ортогонален

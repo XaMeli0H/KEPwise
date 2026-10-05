@@ -245,7 +245,9 @@ export default async function AppLayout({
             createdAt={supportRequest.created_at}
           />
         )}
-        {session.billing && !session.isPlatformAdmin && <BillingBanner billing={session.billing} />}
+        {session.billing && !session.isPlatformAdmin && (
+          <BillingBanner billing={session.billing} canSeeBilling={isAdmin(session) || hasModuleAccess(session, "billing")} />
+        )}
         {children}
       </AppShell>
       {/* Кабинет без компании — установка PWA не предлагается: это не рабочее место водителя. */}
