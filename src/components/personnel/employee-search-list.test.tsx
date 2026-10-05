@@ -290,7 +290,7 @@ describe("EmployeeSearchList — chips=active", () => {
   it("без filters метки нет и фильтр из адреса не применяется", () => {
     search = "status=vacation";
     render(
-      <EmployeeSearchList cards={cards} {...texts} chips="active" activeBase="/employees/" syncParam="status" />,
+      <EmployeeSearchList cards={cards} {...texts} chips="active" clearFilterLabel="Снять фильтр «{label}»" activeBase="/employees/" syncParam="status" />,
     );
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Anna")).toBeInTheDocument();

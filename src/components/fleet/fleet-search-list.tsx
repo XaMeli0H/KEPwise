@@ -77,6 +77,15 @@ function parseStored(raw: string): Partial<Filter> {
   }
 }
 
+/**
+ * `"all"` — чипы (телефон и прежняя колонка); `"active"` — без чипов, только метка
+ * активного фильтра: тогда `clearFilterLabel` обязателен (доступное имя кнопки ✕ —
+ * шаблон с `{label}`, готовая строка с сервера: i18n в клиент не уезжает).
+ */
+type ChipsProps =
+  | { chips?: "all"; clearFilterLabel?: string }
+  | { chips: "active"; clearFilterLabel: string };
+
 export function FleetSearchList({
   cards,
   placeholder,
@@ -110,10 +119,6 @@ export function FleetSearchList({
   activeBase?: string;
   /** Колонка ПК: чипы стадий и тумблер топлива; счётчики — по тегам строк. */
   filters?: { stages: FleetFilterChip[]; fuel: FleetFilterChip[] };
-  /** `"all"` — чипы (телефон и прежняя колонка); `"active"` — без чипов, только метки активных осей. */
-  chips?: "all" | "active";
-  /** Доступное имя метки ✕ — шаблон с `{label}` (готовая строка с сервера: i18n в клиент не уезжает). */
-  clearFilterLabel?: string;
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этих параметров адреса. */
   syncParam?: { stage: string; fuel: string };
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
@@ -128,7 +133,7 @@ export function FleetSearchList({
   actions?: ReactNode;
   /** Колонка ПК: хвост под строками (архив) — в той же прокрутке, что и строки. */
   footer?: ReactNode;
-}) {
+} & ChipsProps) {
   // Выбор — на фирму/локацию (`bulk.currentId`), как фильтр колонки: галочки
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("vehicle", bulk?.currentId);

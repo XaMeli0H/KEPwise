@@ -279,7 +279,7 @@ describe("FleetSearchList — chips=active", () => {
 
   it("без filters метки нет и фильтр из адреса не применяется", () => {
     search = "stage=free";
-    render(<FleetSearchList cards={cards} {...texts} chips="active" activeBase="/fleet/" syncParam={{ stage: "stage", fuel: "fuel" }} />);
+    render(<FleetSearchList cards={cards} {...texts} chips="active" clearFilterLabel="Снять фильтр «{label}»" activeBase="/fleet/" syncParam={{ stage: "stage", fuel: "fuel" }} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Delta")).toBeInTheDocument();
   });

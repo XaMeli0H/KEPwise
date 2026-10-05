@@ -57,6 +57,15 @@ function subscribeFilter(cb: () => void) {
   return () => window.removeEventListener(FILTER_CHANGED, cb);
 }
 
+/**
+ * `"all"` — чипы (телефон и прежняя колонка); `"active"` — без чипов, только метка
+ * активного фильтра: тогда `clearFilterLabel` обязателен (доступное имя кнопки ✕ —
+ * шаблон с `{label}`, готовая строка с сервера: i18n в клиент не уезжает).
+ */
+type ChipsProps =
+  | { chips?: "all"; clearFilterLabel?: string }
+  | { chips: "active"; clearFilterLabel: string };
+
 export function EmployeeSearchList({
   cards,
   placeholder,
@@ -90,10 +99,6 @@ export function EmployeeSearchList({
   activeBase?: string;
   /** Колонка ПК: чипы статуса, фильтруют по `tags` строк. */
   filters?: { status: string; label: string; n: number }[];
-  /** `"all"` — чипы статуса (телефон и прежняя колонка); `"active"` — без чипов, только метка активного фильтра. */
-  chips?: "all" | "active";
-  /** Доступное имя метки ✕ — шаблон с `{label}` (готовая строка с сервера: i18n в клиент не уезжает). */
-  clearFilterLabel?: string;
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этого параметра адреса. */
   syncParam?: string;
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
@@ -108,7 +113,7 @@ export function EmployeeSearchList({
   actions?: ReactNode;
   /** Колонка ПК: хвост под строками (архив) — в той же прокрутке, что и строки. */
   footer?: ReactNode;
-}) {
+} & ChipsProps) {
   // Выбор — на фирму/локацию (`bulk.currentId`), как фильтр колонки: галочки
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("employee", bulk?.currentId);
