@@ -180,7 +180,10 @@ export function TrendChart({
                 </text>
               </g>
             ))}
-            {bars}
+            {/* Столбики вырастают от оси при первом появлении (.dash-bars, globals.css). */}
+            <g className="dash-bars" style={{ transformOrigin: `0 ${TOP + PLOT_H}px` }}>
+              {bars}
+            </g>
             {/* Без JS — та же подсказка нативным <title>. */}
             {hover.map((c) => (
               <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { deadlineMonths, type DeadlineItem } from "@/lib/dashboard/deadlines";
-import { BlockSkeleton } from "./block-skeleton";
+import { BlockSkeleton, upTo } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DashTiles } from "./tiles";
 import { DeadlineStrip } from "./deadline-strip";
@@ -140,9 +140,33 @@ describe("DeadlineStrip — одна дата на нескольких маши
 });
 
 describe("BlockSkeleton", () => {
-  it("высота из пропса", () => {
-    const { container } = render(<BlockSkeleton h="h-40" />);
-    expect(container.firstElementChild).toHaveClass("h-40", "animate-pulse");
+  // Заглушка — уже карточка: тот же заголовок сразу, мерцают только строки (05.10),
+  // и размер блока, чтобы подмена не двигала соседей.
+  it("список: заголовок сразу, типичная высота, тянется на ряд", () => {
+    const { container } = render(<BlockSkeleton kind="list" title="Требует внимания" icon="warn" />);
+    const card = container.firstElementChild!;
+    expect(card).toHaveClass("h-full", "min-h-50");
+    expect(card).not.toHaveClass("animate-pulse");
+    expect(screen.getByRole("heading", { name: /Требует внимания/ })).toBeInTheDocument();
+    expect(card.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+  });
+  it("график: заголовок сразу, поле с пропорцией viewBox графика", () => {
+    const { container } = render(<BlockSkeleton kind="chart" title="Пробег, тыс. км" />);
+    expect(screen.getByRole("heading", { name: "Пробег, тыс. км" })).toBeInTheDocument();
+    expect(container.querySelector(".aspect-\\[460\\/182\\].animate-pulse")).not.toBeNull();
+  });
+});
+
+describe("upTo", () => {
+  it("ждёт обещание, пока оно успевает", async () => {
+    let done = false;
+    await upTo(new Promise((r) => setTimeout(() => r((done = true)), 5)), 1000);
+    expect(done).toBe(true);
+  });
+  it("не ждёт дольше предела", async () => {
+    const t0 = Date.now();
+    await upTo(new Promise(() => {}), 20);
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 });
 

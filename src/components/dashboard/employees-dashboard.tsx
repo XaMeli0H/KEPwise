@@ -2,7 +2,6 @@
 // списка, пока никто не выбран. Только при колонке и только с xl — телефон не
 // меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь, а блоки только ждут свои обещания.
-import { Suspense } from "react";
 import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { loadAbsenceDaily, loadUpcomingEvents, type AbsenceDaily } from "@/lib/dashboard/absences-server";
@@ -15,12 +14,15 @@ import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
 import type { SessionContext } from "@/types/database";
-import { BlockSkeleton } from "./block-skeleton";
+import { DashSlot, riseStyle, upTo } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
 import { DailyChart } from "./daily-chart";
 import { TrendChart } from "./trend-chart";
+
+/** Сколько графики ждут ряд «Внимания» над собой (см. upTo). */
+const ROW_GRACE_MS = 250;
 
 export async function EmployeesDashboard({
   session,
@@ -39,6 +41,10 @@ export async function EmployeesDashboard({
   const attention = employeeAttentionGroups(session, roster);
   // Обещания ждут блоки ниже; отказ, не дождавшийся блока, не должен стать «необработанным».
   for (const p of [headcount, absences, upcoming, attention]) p.catch(() => {});
+  // Графики ждут ряд над собой, но не дольше ROW_GRACE_MS (upTo): обычно всё
+  // приходит почти вместе, и рост «Внимания» не сдвигает уже показанные графики;
+  // долгое «Внимание» (лента движка) их не держит. Сам ряд «Внимания» не ждёт никого.
+  const row1 = upTo(Promise.allSettled([attention, upcoming]), ROW_GRACE_MS);
 
   const today = roster.orgToday;
   const dateText = new Intl.DateTimeFormat(intlLocale(locale), {
@@ -64,7 +70,9 @@ export async function EmployeesDashboard({
 
   return (
     <div data-dash className="hidden space-y-4 xl:block">
-      <div className="flex items-baseline justify-between gap-3">
+      {/* Рамки и заголовки — сразу, без ожидания данных; каскад 0/60/120 мс сверху вниз
+          только при первом показе (.dash-rise). Плитки — из уже загруженного списка. */}
+      <div className="dash-rise flex items-baseline justify-between gap-3" style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashEmpTitle")}</h2>
         <p className="text-sm text-muted-foreground">
           {dateText} · {session.organization?.name}
@@ -72,30 +80,38 @@ export async function EmployeesDashboard({
       </div>
 
       {/* Провайдеру больничные закрыты (038, ст. 9 DSGVO): плитки нет, вместо неё — объяснение. */}
-      {session.isPlatformAdmin && <p className="text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>}
-      <DashTiles tiles={tiles} />
+      {session.isPlatformAdmin && (
+        <p className="dash-rise text-xs text-muted-foreground" style={riseStyle(0)}>
+          {t(locale, "sickProviderBlocked")}
+        </p>
+      )}
+      <div className="dash-rise" style={riseStyle(0)}>
+        <DashTiles tiles={tiles} />
+      </div>
 
-      <div className="grid grid-cols-5 gap-4">
+      <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
         <div className="col-span-3">
-          <Suspense fallback={<BlockSkeleton h="h-40" />}>
+          <DashSlot kind="list" title={t(locale, "attention")} icon="warn">
             <AttentionBlock groups={attention} hidden={hiddenAttention(session, "employees")} locale={locale} />
-          </Suspense>
+          </DashSlot>
         </div>
         <div className="col-span-2">
-          <Suspense fallback={<BlockSkeleton h="h-40" />}>
+          <DashSlot kind="list" title={t(locale, "dashUpcomingTitle")}>
             <UpcomingBlock upcoming={upcoming} locale={locale} />
-          </Suspense>
+          </DashSlot>
         </div>
       </div>
 
-      <p className="pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t(locale, "dashCharts")}</p>
-      <div className="grid grid-cols-2 gap-4">
-        <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <HeadcountBlock headcount={headcount} locale={locale} />
-        </Suspense>
-        <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <AbsenceBlock absences={absences} locale={locale} />
-        </Suspense>
+      <p className="dash-rise pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase" style={riseStyle(2)}>
+        {t(locale, "dashCharts")}
+      </p>
+      <div className="dash-rise grid grid-cols-2 gap-4" style={riseStyle(2)}>
+        <DashSlot kind="chart" title={t(locale, "dashHeadcountTitle")}>
+          <HeadcountBlock headcount={headcount} after={row1} locale={locale} />
+        </DashSlot>
+        <DashSlot kind="chart" title={t(locale, "dashAbsDailyTitle")}>
+          <AbsenceBlock absences={absences} after={row1} locale={locale} />
+        </DashSlot>
       </div>
     </div>
   );
@@ -162,7 +178,9 @@ async function UpcomingBlock({
   );
 }
 
-async function HeadcountBlock({ headcount, locale }: { headcount: Promise<HeadcountTrend>; locale: Locale }) {
+/** `after` — ряд «Внимания» над графиком, ограниченный upTo (не отказывает). */
+async function HeadcountBlock({ headcount, after, locale }: { headcount: Promise<HeadcountTrend>; after: Promise<unknown>; locale: Locale }) {
+  await after;
   const r = await settle(headcount);
   if (!r.ok) return <Failed locale={locale} where="headcount" title={t(locale, "dashHeadcountTitle")} error={r.error} />;
   const { months, values, dataStart } = r.value;
@@ -184,7 +202,8 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
   );
 }
 
-async function AbsenceBlock({ absences, locale }: { absences: Promise<AbsenceDaily>; locale: Locale }) {
+async function AbsenceBlock({ absences, after, locale }: { absences: Promise<AbsenceDaily>; after: Promise<unknown>; locale: Locale }) {
+  await after;
   const a = await settle(absences);
   const title = t(locale, "dashAbsDailyTitle");
   if (!a.ok) return <Failed locale={locale} where="absences" title={title} error={a.error} />;

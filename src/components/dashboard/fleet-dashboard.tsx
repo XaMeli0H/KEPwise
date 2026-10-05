@@ -2,7 +2,6 @@
 // списка, пока машина не выбрана. Только при колонке и только с xl — телефон не
 // меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь (и раньше — на странице), а блоки только ждут свои обещания.
-import { Suspense } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
 import { fleetAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
@@ -15,7 +14,7 @@ import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
 import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
-import { BlockSkeleton } from "./block-skeleton";
+import { DashSlot, riseStyle, upTo } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DeadlineStrip } from "./deadline-strip";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
@@ -44,6 +43,9 @@ const KIND_KEY: Record<DeadlineKind, string> = {
   extinguisher: "fireExtinguisher",
 };
 
+/** Сколько графики ждут ряд «Внимания» над собой (см. upTo). */
+const ROW_GRACE_MS = 250;
+
 export async function FleetDashboard({
   session,
   stageFilter,
@@ -64,6 +66,10 @@ export async function FleetDashboard({
   const attention = fleetAttentionGroups(session, roster.service);
   // Обещания ждут блоки ниже; отказ, не дождавшийся блока, не должен стать «необработанным».
   for (const p of [mileage, deadlines, attention]) p.catch(() => {});
+  // Графики ждут «Требует внимания» над собой, но не дольше ROW_GRACE_MS (upTo):
+  // обычно всё приходит почти вместе, и рост «Внимания» не сдвигает уже
+  // показанные графики; долгое «Внимание» (лента движка) их не держит.
+  const row1 = upTo(Promise.allSettled([attention]), ROW_GRACE_MS);
 
   const today = todayIn(organization.timezone);
   const dateText = new Intl.DateTimeFormat(intlLocale(locale), {
@@ -95,7 +101,9 @@ export async function FleetDashboard({
 
   return (
     <div data-dash className="hidden space-y-4 xl:block">
-      <div className="flex items-baseline justify-between gap-3">
+      {/* Рамки и заголовки — сразу, без ожидания данных; каскад 0/60/120 мс сверху вниз
+          только при первом показе (.dash-rise). Плитки — из уже загруженного парка. */}
+      <div className="dash-rise flex items-baseline justify-between gap-3" style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashFleetTitle")}</h2>
         <p className="text-sm text-muted-foreground">
           {dateText} · {organization.name}
@@ -103,15 +111,19 @@ export async function FleetDashboard({
       </div>
 
       {providerNote && (
-        <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{providerNote}</p>
+        <p className="dash-rise rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground" style={riseStyle(0)}>
+          {providerNote}
+        </p>
       )}
-      <DashTiles tiles={tiles} />
+      <div className="dash-rise" style={riseStyle(0)}>
+        <DashTiles tiles={tiles} />
+      </div>
 
-      <div className="grid grid-cols-5 gap-4">
+      <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
         <div className="col-span-3">
-          <Suspense fallback={<BlockSkeleton h="h-40" />}>
+          <DashSlot kind="list" title={t(locale, "attention")} icon="warn">
             <AttentionBlock groups={attention} hidden={hiddenAttention(session, "fleet")} locale={locale} />
-          </Suspense>
+          </DashSlot>
         </div>
         <div className="col-span-2 space-y-2">
           <DashListCard
@@ -123,14 +135,16 @@ export async function FleetDashboard({
         </div>
       </div>
 
-      <p className="pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t(locale, "dashTrendsAhead")}</p>
-      <div className="grid grid-cols-2 gap-4">
-        <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <MileageBlock mileage={mileage} today={today} locale={locale} />
-        </Suspense>
-        <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <DeadlinesBlock deadlines={deadlines} today={today} locale={locale} />
-        </Suspense>
+      <p className="dash-rise pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase" style={riseStyle(2)}>
+        {t(locale, "dashTrendsAhead")}
+      </p>
+      <div className="dash-rise grid grid-cols-2 gap-4" style={riseStyle(2)}>
+        <DashSlot kind="chart" title={t(locale, "dashMileageTitle")}>
+          <MileageBlock mileage={mileage} after={row1} today={today} locale={locale} />
+        </DashSlot>
+        <DashSlot kind="chart" title={t(locale, "dashDeadlinesTitle")}>
+          <DeadlinesBlock deadlines={deadlines} after={row1} today={today} locale={locale} />
+        </DashSlot>
       </div>
     </div>
   );
@@ -172,7 +186,19 @@ async function AttentionBlock({
   );
 }
 
-async function MileageBlock({ mileage, today, locale }: { mileage: Promise<MileageTrend>; today: string; locale: Locale }) {
+async function MileageBlock({
+  mileage,
+  after,
+  today,
+  locale,
+}: {
+  mileage: Promise<MileageTrend>;
+  /** Ряд «Внимания» над графиком, ограниченный upTo (не отказывает). */
+  after: Promise<unknown>;
+  today: string;
+  locale: Locale;
+}) {
+  await after;
   const r = await settle(mileage);
   if (!r.ok) return <Failed locale={locale} where="mileage" title={t(locale, "dashMileageTitle")} error={r.error} />;
   const { months, km, dataStart } = r.value;
@@ -204,13 +230,16 @@ async function MileageBlock({ mileage, today, locale }: { mileage: Promise<Milea
 
 async function DeadlinesBlock({
   deadlines,
+  after,
   today,
   locale,
 }: {
   deadlines: Promise<{ items: DeadlineItem[]; policiesHidden: boolean }>;
+  after: Promise<unknown>;
   today: string;
   locale: Locale;
 }) {
+  await after;
   const r = await settle(deadlines);
   if (!r.ok) return <Failed locale={locale} where="deadlines" title={t(locale, "dashDeadlinesTitle")} error={r.error} />;
   const kindLabels = Object.fromEntries(

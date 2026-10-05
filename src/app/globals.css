@@ -461,6 +461,31 @@ html[data-inapp-browser] [data-landing-header] {
   .nav-progress { animation: none; transform: scaleX(0.6); }
 }
 
+/* Дашборды на ПК (05.10, «как будто с пингом», «как будто долго загружается»).
+   Рамки и заголовки стоят сразу; при первом показе ряды проявляются каскадом
+   сверху вниз (.dash-rise, задержка --dash-i × 60 мс). Пришедшее из Suspense
+   содержимое блока проявляется под неподвижным заголовком: анимируются все
+   дети карточки, кроме первого (строки заголовка), — заголовок заглушки и
+   заголовок блока стоят в одной точке, и подмена не мигает. Столбики графиков
+   один раз вырастают от оси. Обёртка .dash-in монтируется только с
+   содержимым (DashSlot), router.refresh() те же узлы не перемонтирует —
+   анимация не повторяется. Имена не из ожиданий qa-desktop (animate-pulse /
+   kw-anim-loop): анимации конечны. */
+@keyframes dash-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dash-bars {
+  from { transform: scaleY(0); }
+  to { transform: none; }
+}
+.dash-rise { animation: dash-in 0.24s ease-out both; animation-delay: calc(var(--dash-i, 0) * 60ms); }
+.dash-in > section > :not(:first-child) { animation: dash-in 0.22s ease-out both; }
+.dash-in .dash-bars { animation: dash-bars 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
+@media (prefers-reduced-motion: reduce) {
+  .dash-rise, .dash-in > section > :not(:first-child), .dash-in .dash-bars { animation: none; }
+}
+
 /* ── Логотип KEPwise (kepwise-logo/NEW, 13.09) ─────────────────────────────
    Порт веб-компонента <kepwise-logo>: знак + надпись, анимации once/loop.
    font-size элемента = высота надписи; знак 1.4em. */
