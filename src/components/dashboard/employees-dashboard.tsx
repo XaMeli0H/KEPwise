@@ -5,8 +5,8 @@
 import { Suspense } from "react";
 import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
-import { loadAbsenceTrend, loadWeekAbsences, type AbsenceTrend } from "@/lib/dashboard/absences-server";
-import { weekLineDays, type WeekLine } from "@/lib/dashboard/absences";
+import { loadAbsenceTrend, loadUpcomingEvents, type AbsenceTrend } from "@/lib/dashboard/absences-server";
+import { upcomingLineText, type UpcomingEvent } from "@/lib/dashboard/upcoming";
 import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
@@ -20,15 +20,6 @@ import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
 import { TrendChart } from "./trend-chart";
 
-/** Подпись вида отсутствия в строке недели — те же ключи, что в истории карточки. */
-const KIND_KEY: Record<WeekLine["kind"], string> = {
-  vacation: "vacation",
-  unpaid: "unpaid",
-  other: "otherLeave",
-  sick: "sickLeave",
-  birthday: "birthday",
-};
-
 export async function EmployeesDashboard({
   session,
   statusFilter,
@@ -41,11 +32,11 @@ export async function EmployeesDashboard({
   // страницей и колонкой — список уже загружен страницей).
   const headcount = loadHeadcountTrend(session);
   const absences = loadAbsenceTrend(session);
-  const week = loadWeekAbsences(session);
+  const upcoming = loadUpcomingEvents(session);
   const roster = await loadEmployeeRoster(session);
   const attention = employeeAttentionGroups(session, roster);
   // Обещания ждут блоки ниже; отказ, не дождавшийся блока, не должен стать «необработанным».
-  for (const p of [headcount, absences, week, attention]) p.catch(() => {});
+  for (const p of [headcount, absences, upcoming, attention]) p.catch(() => {});
 
   const today = roster.orgToday;
   const dateText = new Intl.DateTimeFormat(intlLocale(locale), {
@@ -90,7 +81,7 @@ export async function EmployeesDashboard({
         </div>
         <div className="col-span-2">
           <Suspense fallback={<BlockSkeleton h="h-40" />}>
-            <WeekBlock lines={week} locale={locale} />
+            <UpcomingBlock upcoming={upcoming} locale={locale} />
           </Suspense>
         </div>
       </div>
@@ -144,20 +135,27 @@ async function AttentionBlock({
   );
 }
 
-/** «Пн 5–Ср 7 · Ciobotaru · Отпуск»; дальше окна — «с Пн 5 · …»; день рождения — «Чт 8 · Plesca · 🎂 День рождения». */
-function weekLineText(l: WeekLine, locale: Locale): string {
-  const kind = t(locale, KIND_KEY[l.kind]);
-  return `${weekLineDays(l.from, l.to, locale, l.openEnd)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
-}
-
-async function WeekBlock({ lines, locale }: { lines: Promise<WeekLine[]>; locale: Locale }) {
-  const r = await settle(lines);
-  if (!r.ok) return <Failed locale={locale} where="week" title={t(locale, "dashWeekTitle")} error={r.error} />;
+/** Праздник — без ссылки; день рождения ведёт в карточку человека. */
+async function UpcomingBlock({
+  upcoming,
+  locale,
+}: {
+  upcoming: Promise<{ events: UpcomingEvent[]; stateMissing: boolean }>;
+  locale: Locale;
+}) {
+  const r = await settle(upcoming);
+  const title = t(locale, "dashUpcomingTitle");
+  if (!r.ok) return <Failed locale={locale} where="upcoming" title={title} error={r.error} />;
   return (
     <DashListCard
-      title={t(locale, "dashWeekTitle")}
-      lines={r.value.map((l) => ({ text: weekLineText(l, locale), href: `/employees/${l.employeeId}` }))}
-      emptyText={t(locale, "dashWeekEmpty")}
+      title={title}
+      lines={r.value.events.map((e) => ({
+        text: upcomingLineText(e, locale),
+        href: e.kind === "birthday" ? `/employees/${e.employeeId}` : undefined,
+      }))}
+      emptyText={t(locale, "dashUpcomingEmpty")}
+      // Без земли праздников не знаем — говорим, почему их нет.
+      note={r.value.stateMissing ? t(locale, "dashUpcomingNoState") : undefined}
     />
   );
 }

@@ -1,7 +1,5 @@
-// Отсутствия для дашборда «Сотрудники»: дни по месяцам и список «Нет в ближайшие 14 дней».
+// Отсутствия для дашборда «Сотрудники»: дни по месяцам для графика.
 // Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
-import { formatWeekdayDay, intlLocale } from "@/lib/i18n/datetime";
-import { tFormat, type Locale } from "@/lib/i18n/messages";
 import type { AbsenceKind } from "@/lib/personnel/absence-history";
 import { workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
 import { addDays } from "@/lib/tourenplanung/week";
@@ -13,23 +11,6 @@ export type AbsenceRow = {
   starts_on: string;
   ends_on: string | null; // null — больничный ещё не закрыт
 };
-
-export type WeekLine = {
-  employeeId: string;
-  name: string;
-  kind: AbsenceKind | "birthday";
-  from: string;
-  to: string;
-  /**
-   * Отсутствие идёт дальше окна (больничный открыт или конец позже +14 дней):
-   * строка пишет «с Пн 5», а не «Пн 5–Пн 12» — иначе читалось бы «вернётся
-   * через неделю» (QA 05.10).
-   */
-  openEnd: boolean;
-};
-
-/** Дней вперёд от сегодня (владелец 05.10: две недели, а не одна — отпуск планируют заранее). */
-const WEEK_AHEAD_DAYS = 14;
 
 /**
  * Рабочие дни отсутствий по месяцам. Единица одна для всех видов, включая
@@ -77,63 +58,4 @@ export function clipAtArchive(rows: AbsenceRow[], archivedOn: ReadonlyMap<string
     out.push(r.ends_on !== null && r.ends_on <= lastDay ? r : { ...r, ends_on: lastDay });
   }
   return out;
-}
-
-/** Ближайшая дата дня рождения в окне [from, to] или null; год-агностично, 29.02 → 01.03. */
-function birthdayInWindow(birthDate: string, from: string, to: string): string | null {
-  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(birthDate);
-  if (!m) return null;
-  const y = Number(from.slice(0, 4));
-  // Окно может перейти через Новый год — смотрим этот и следующий год.
-  for (const year of [y, y + 1]) {
-    const iso = new Date(Date.UTC(year, Number(m[1]) - 1, Number(m[2]))).toISOString().slice(0, 10);
-    if (iso >= from && iso <= to) return iso;
-  }
-  return null;
-}
-
-/** Кто отсутствует в окне «сегодня … +14 дней»; прошедшее не показываем. */
-export function weekAbsences(
-  rows: AbsenceRow[],
-  names: Map<string, string>,
-  birthdays: { id: string; name: string; birth_date: string | null }[],
-  today: string,
-): WeekLine[] {
-  const end = addDays(today, WEEK_AHEAD_DAYS);
-  const window = { start: today, end };
-  const lines: WeekLine[] = [];
-  for (const r of rows) {
-    // Имени нет — человека нет в активном списке (архив): строку не показываем.
-    const name = names.get(r.employee_id);
-    if (!name) continue;
-    const clipped = clipDays(r.starts_on, r.ends_on, window);
-    if (clipped) {
-      const openEnd = r.ends_on === null || r.ends_on > end;
-      lines.push({ employeeId: r.employee_id, name, kind: r.kind, from: clipped[0], to: clipped[1], openEnd });
-    }
-  }
-  for (const b of birthdays) {
-    const date = b.birth_date ? birthdayInWindow(b.birth_date, today, end) : null;
-    if (date) lines.push({ employeeId: b.id, name: b.name, kind: "birthday", from: date, to: date, openEnd: false });
-  }
-  return lines.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.name.localeCompare(b.name)));
-}
-
-/** «пн» → «Пн», «Mo.» → «Mo»: начало строки, точка сокращения лишняя. */
-function capDay(s: string, locale: string): string {
-  const v = s.replace(/\.$/, "");
-  return v.charAt(0).toLocaleUpperCase(intlLocale(locale)) + v.slice(1);
-}
-
-/**
- * Дни строки «Нет в ближайшие 14 дней»: «Ср 7–Пт 9». В окне из пятнадцати дней
- * (сегодня … +14) каждый день недели встречается дважды, поэтому день всегда с
- * числом — иначе «Пн» читался бы и как сегодня, и как через неделю (прогон 05.10).
- * `openEnd` — отсутствие идёт дальше окна: «с Пн 5».
- */
-export function weekLineDays(from: string, to: string, locale: Locale, openEnd = false): string {
-  // Идёт дальше окна — только начало: «с Пн 5», «с Чт 8».
-  if (openEnd) return tFormat(locale, "dashWeekSince", { day: capDay(formatWeekdayDay(from, locale), locale) });
-  const day = (d: string) => capDay(formatWeekdayDay(d, locale), locale);
-  return from === to ? day(from) : `${day(from)}–${day(to)}`;
 }

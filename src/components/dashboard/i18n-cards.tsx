@@ -38,11 +38,13 @@ export function DashListCard({
   lines,
   emptyText,
   limit,
+  note,
 }: {
   title: string;
   lines: { text: string; href?: string }[];
   emptyText: string;
   limit?: number;
+  note?: string;
 }) {
   const { t, tf } = useI18n();
   return (
@@ -51,6 +53,7 @@ export function DashListCard({
       lines={lines}
       emptyText={emptyText}
       limit={limit}
+      note={note}
       moreLabel={(n) => tf("dashMore", { n })}
       lessLabel={t("dashLess")}
     />

@@ -12,6 +12,7 @@ export function ListCard({
   limit = 6,
   moreLabel,
   lessLabel,
+  note,
 }: {
   title: string;
   lines: { text: string; href?: string }[];
@@ -19,6 +20,8 @@ export function ListCard({
   limit?: number;
   moreLabel: (n: number) => string;
   lessLabel: string;
+  /** Приглушённая строка под списком (почему чего-то нет). */
+  note?: string;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? lines : lines.slice(0, limit);
@@ -51,6 +54,7 @@ export function ListCard({
           )}
         </>
       )}
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </section>
   );
 }

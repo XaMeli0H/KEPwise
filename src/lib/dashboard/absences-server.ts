@@ -9,8 +9,9 @@ import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays"
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types/database";
-import { absenceSeries, clipAtArchive, weekAbsences, type AbsenceRow, type WeekLine } from "./absences";
+import { absenceSeries, clipAtArchive, type AbsenceRow } from "./absences";
 import { trendMonths, type TrendMonth } from "./months";
+import { upcomingForState, type UpcomingEvent } from "./upcoming";
 
 export type AbsenceTrend = {
   months: TrendMonth[];
@@ -28,7 +29,8 @@ type Loaded = {
   employees: { id: string; full_name: string; birth_date: string | null }[];
 };
 
-// Одна выборка на оба виджета: график и «Нет на неделе» не должны платить базе дважды.
+// Одна выборка на оба виджета: график и «Ближайшие праздники» (дни рождения
+// активных) не должны платить базе дважды.
 const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> => {
   const organization = session.organization;
   if (!organization) throw new Error("absences_without_organization");
@@ -64,7 +66,7 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
             .range(from, to),
         ),
     // Все карточки, включая архив: дата архива обрезает отсутствия ушедших
-    // (clipAtArchive); имена и дни рождения недели — только активных.
+    // (clipAtArchive); дни рождения в «Ближайших праздниках» — только активных.
     readAll((from, to) =>
       supabase
         .from("employees")
@@ -114,9 +116,18 @@ export const loadAbsenceTrend = cache(async (session: SessionContext): Promise<A
   return { months, vacation: s.vacation, sick: sickHidden ? null : s.sick, other: s.other };
 });
 
-export const loadWeekAbsences = cache(async (session: SessionContext): Promise<WeekLine[]> => {
-  const { today, rows, employees } = await loadAbsenceRows(session);
-  const names = new Map(employees.map((e) => [e.id, e.full_name]));
-  const birthdays = employees.map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date }));
-  return weekAbsences(rows, names, birthdays, today);
-});
+/**
+ * «Ближайшие праздники»: праздники земли депо и дни рождения активных на 30 дней.
+ * Людей берёт из общей выборки отсутствий (cache) — второго похода в базу нет.
+ */
+export const loadUpcomingEvents = cache(
+  async (session: SessionContext): Promise<{ events: UpcomingEvent[]; stateMissing: boolean }> => {
+    // Свой гард, хотя loadAbsenceRows его повторяет: загрузчик не полагается на соседа.
+    if (!employeesListRight(session)) throw new ActionError("Forbidden");
+    const { today, employees } = await loadAbsenceRows(session);
+    // Земля — как в карточке сотрудника и в графике отсутствий.
+    const state = resolveFederalState(session.organization, session.company);
+    const birthdays = employees.map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date }));
+    return upcomingForState(state, birthdays, today);
+  },
+);
