@@ -5,7 +5,7 @@
 // счёт дописывает ей свои денежные колонки, не меняя владельца строки.
 import { invoicePeriodFor } from "./period";
 import { txKey } from "./normalize";
-import { PRODUCT_ORDER, type PlanCard } from "./import-plan";
+import { PRODUCT_ORDER, hasHolderOn, type PlanCard } from "./import-plan";
 import type { ParsedInvoice, ParsedInvoiceRow } from "./providers";
 import type { FuelProduct } from "@/types/database";
 
@@ -70,7 +70,7 @@ export function planInvoice(
 
     const card = active.get(r.cardNumber);
     if (!card) unknown.set(r.cardNumber, (unknown.get(r.cardNumber) ?? 0) + 1);
-    else if (!card.current_holder_id) noHolder.set(r.cardNumber, (noHolder.get(r.cardNumber) ?? 0) + 1);
+    else if (!hasHolderOn(card, r.occurredLocal.slice(0, 10))) noHolder.set(r.cardNumber, (noHolder.get(r.cardNumber) ?? 0) + 1);
 
     // Имя станции — как напечатано; разбор адреса к счёту не применяется.
     if (!stationNames.has(r.stationRaw)) stations.add(r.stationRaw);

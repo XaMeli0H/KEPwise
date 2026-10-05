@@ -49,9 +49,6 @@ export type InvoiceAck = { overlap: boolean; conflict: boolean };
 export function InvoicePreview({
   plan,
   tz,
-  uid,
-  shortNames,
-  onShortName,
   cardHref,
   ack,
   onAck,
@@ -59,9 +56,6 @@ export function InvoicePreview({
   plan: PreviewInvoicePlan;
   /** Пояс организации — даты документа показываем в нём, а не в поясе браузера. */
   tz: string;
-  uid: string;
-  shortNames: Record<string, string>;
-  onShortName: (raw: string, value: string) => void;
   cardHref: (card: PreviewCard) => string;
   ack: InvoiceAck;
   onAck: (what: keyof InvoiceAck, value: boolean) => void;
@@ -164,11 +158,8 @@ export function InvoicePreview({
       <NewStations
         title={t("fuelStatementNewStations")}
         stations={plan.newStations}
-        shortNames={shortNames}
-        onChange={onShortName}
-        placeholder={t("fuelStatementShortName")}
-        uid={uid}
-        note={t("fuelInvoiceStationFromDoc")}
+        names={plan.stationNames}
+        note={t("fuelStationsAutoNamed")}
       />
 
       {/* ── Два места, на которых взгляд обязан остановиться ────────────────────

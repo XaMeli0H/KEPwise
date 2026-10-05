@@ -81,7 +81,7 @@ function pickCard(cards: ResolveCard[], provider: string, number: string, home?:
  * передача датой D действует с 00:00 D; в один день побеждает созданная последней.
  * До первой записи — сотрудник первой записи, если она `returned`, иначе держателя нет.
  */
-function holderAt(handovers: ResolveHandover[], cardId: string, localDate: string): string | null {
+export function holderAt(handovers: ResolveHandover[], cardId: string, localDate: string): string | null {
   const rows = handovers
     .filter((h) => h.card_id === cardId)
     .sort((a, b) => a.occurred_on.localeCompare(b.occurred_on) || instant(a.created_at) - instant(b.created_at));

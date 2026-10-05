@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { AppIcon } from "@/components/ui/app-icon";
 import type { FuelProduct } from "@/types/database";
+import { stationLabel } from "@/lib/fuel-audit/station-name";
 
 const PRODUCTS: FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
 const NOTE_MAX = 500;
@@ -190,7 +191,7 @@ export function PriceForm({
             <option value="">{t("fuelPriceBase")}</option>
             {stationChoices.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.short_name || s.name_raw}
+                {stationLabel(s)}
               </option>
             ))}
           </Select>

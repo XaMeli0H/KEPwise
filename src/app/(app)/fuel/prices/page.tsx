@@ -32,6 +32,8 @@ import { groupPricesByPeriod } from "@/lib/fuel-audit/prices";
 import { getPrices, getStations } from "@/lib/fuel-audit/query";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { PriceDeleteButton, PriceForm } from "@/components/fuel-audit/price-form";
+import { StationNames } from "@/components/fuel-audit/station-names";
+import { stationLabel } from "@/lib/fuel-audit/station-name";
 
 /** Пока провайдер выписок один; экран заведомо готов ко второму (фаза 2). */
 const PROVIDER = "hoyer";
@@ -170,9 +172,7 @@ export default async function FuelPricesPage({
                           стоит длинное имя из выписки, и «Hoyer Tankstel…» на телефоне не
                           говорит, какая это станция — а именно это в строке и главное. */}
                       <p className="text-sm font-medium break-words">
-                        {p.station_id
-                          ? p.station?.short_name || p.station?.name_raw || ""
-                          : t(locale, "fuelPriceBase")}
+                        {p.station_id ? stationLabel(p.station) : t(locale, "fuelPriceBase")}
                       </p>
                       <p className="text-xs text-muted-foreground">{t(locale, productLabelKey(p.product))}</p>
                       {p.note && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{p.note}</p>}
@@ -218,6 +218,12 @@ export default async function FuelPricesPage({
           period={period}
           basePath={BASE_PATH}
         />
+      )}
+
+      {/* Короткие имена станций (05.10): при загрузке они составляются сами, поправить
+          их можно только здесь. Только с правом записи — правка имени тоже запись. */}
+      {canEdit && (
+        <StationNames stations={stations.map((s) => ({ id: s.id, name_raw: s.name_raw, short_name: s.short_name }))} />
       )}
     </div>
   );

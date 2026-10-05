@@ -24,6 +24,7 @@ import { CardHistoryList } from "@/components/cards/card-history-list";
 import { CardSheet } from "@/components/cards/card-sheet";
 import { CardRefuelsEmpty } from "@/components/fuel-audit/card-refuels-empty";
 import { cardMenuMode } from "@/lib/cards/history";
+import { stationLabel } from "@/lib/fuel-audit/station-name";
 
 export default async function FuelCardPage({
   params,
@@ -148,7 +149,7 @@ export default async function FuelCardPage({
                       {formatDateTime(r.occurred_at, tz, locale)}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {[r.station?.short_name || r.station?.name_raw, r.vehicle?.plate_number]
+                      {[stationLabel(r.station), r.vehicle?.plate_number]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>

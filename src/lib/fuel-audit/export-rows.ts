@@ -16,6 +16,7 @@ import { productLabelKey, productUnitKey, resolutionLabelKey } from "./labels";
 import type { TransactionListRow } from "./query";
 import type { Totals } from "./totals";
 import type { FuelProduct } from "@/types/database";
+import { stationLabel } from "./station-name";
 
 export type ExportLabels = {
   t: (key: string) => string;
@@ -47,9 +48,8 @@ export function transactionSheet(rows: TransactionListRow[], l: ExportLabels): S
         r.card_number_raw,
         personName(r, l),
         r.vehicle ? `${r.vehicle.fleet_number} · ${r.vehicle.plate_number}` : "",
-        // Короткое имя станции — то же, что во всех списках; длинная строка из файла
-        // остаётся запасным вариантом, пока короткого имени не завели.
-        r.station?.short_name || r.station?.name_raw || "",
+        // Короткое имя станции — то же, что во всех списках: заданное или составленное.
+        stationLabel(r.station),
         l.t(productLabelKey(r.product)),
         r.liters,
         l.t(productUnitKey(r.product)),

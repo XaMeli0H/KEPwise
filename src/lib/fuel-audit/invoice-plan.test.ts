@@ -47,6 +47,30 @@ describe("planInvoice", () => {
     expect(plan.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
   });
 
+  it("держатель — на ДЕНЬ заправки, а не сейчас: карта вернулась на базу после периода счёта", () => {
+    // 05.10, BRO Logistik: карта 489485 выдана 14.09, возвращена 01.10. Счёт за 16–30.09
+    // называл её «без держателя», хотя привязка (resolve.ts) отдала заправки водителю.
+    const handovers = [
+      { card_id: "c1", action: "issued" as const, employee_id: "illia", occurred_on: "2026-09-14", created_at: "2026-09-14T08:00:00Z" },
+      { card_id: "c1", action: "returned" as const, employee_id: "illia", occurred_on: "2026-10-01", created_at: "2026-10-01T08:00:00Z" },
+    ];
+    const returned = { ...card, id: "c1", current_holder_id: null, handovers };
+    const during = planInvoice(
+      invoice([row({ occurredLocal: "2026-09-20T10:00" }), row({ row: 2, occurredLocal: "2026-09-30T23:50" })]),
+      new Set(), [returned], new Set(["Großbeeren"]), noOverlap, null,
+    );
+    expect(during.cardsWithoutHolder).toEqual([]);
+
+    // До выдачи держателя и правда не было — тут предупреждение честное.
+    const before = planInvoice(invoice([row({ occurredLocal: "2026-09-11T09:43" })]), new Set(), [returned], new Set(["Großbeeren"]), noOverlap, null);
+    expect(before.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
+
+    // И наоборот: держатель есть сейчас, а в день заправки карты у него ещё не было.
+    const issuedLater = { ...card, id: "c1", current_holder_id: "illia", handovers: [handovers[0]] };
+    const early = planInvoice(invoice([row({ occurredLocal: "2026-09-03T09:55" })]), new Set(), [issuedLater], new Set(["Großbeeren"]), noOverlap, null);
+    expect(early.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
+  });
+
   it("новые станции — как напечатано, без разбора адреса", () => {
     const plan = planInvoice(invoice([row()]), new Set(), [card], new Set(), noOverlap, null);
     expect(plan.newStations).toEqual(["Großbeeren"]);

@@ -16,6 +16,7 @@ import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import type { TransactionListRow } from "@/lib/fuel-audit/query";
+import { stationLabel } from "@/lib/fuel-audit/station-name";
 
 export function TransactionList({
   rows,
@@ -63,7 +64,7 @@ export function TransactionList({
                   </p>
                   <p className="truncate text-xs text-muted-foreground">{who.join(" · ")}</p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {r.station?.short_name || r.station?.name_raw || ""}
+                    {stationLabel(r.station)}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">

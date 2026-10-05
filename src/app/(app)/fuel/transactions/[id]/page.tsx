@@ -19,6 +19,7 @@ import { getTransactionCard, getVehicleOptions } from "@/lib/fuel-audit/query";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
+import { stationLabel } from "@/lib/fuel-audit/station-name";
 
 function Pair({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -51,7 +52,8 @@ export default async function FuelTransactionCardPage({
   const vehicles = canEdit && !voided ? await getVehicleOptions(session.organization.id) : [];
   const resolutionKey = resolutionLabelKey(tx.resolution);
   const unit = t(locale, productUnitKey(tx.product));
-  const stationShort = tx.station?.short_name ?? "";
+  // Заданное или составленное имя (05.10): у станций без имени оно больше не пустое.
+  const stationShort = stationLabel(tx.station);
   const stationRaw = tx.station?.name_raw ?? "";
 
   return (
@@ -130,7 +132,7 @@ export default async function FuelTransactionCardPage({
           <Pair label={t(locale, "fuelStation")}>
             <span className="block">{stationShort || stationRaw}</span>
             {/* Полное имя из выписки — под коротким: по нему человек узнаёт строку в файле. */}
-            {stationShort && stationRaw && (
+            {stationShort && stationRaw && stationShort !== stationRaw && (
               <span className="block text-xs leading-snug text-muted-foreground">{stationRaw}</span>
             )}
           </Pair>

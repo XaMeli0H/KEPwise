@@ -9,6 +9,7 @@
 // в «без привязки» их нет, потому что они вне сумм — иначе список и итоги расходятся.
 import type { FuelProduct, FuelTransaction } from "@/types/database";
 import type { Period } from "./period";
+import { stationLabel } from "./station-name";
 
 const PRODUCTS: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
 
@@ -79,6 +80,7 @@ export function matchesQuery(row: SearchableRow, query: string): boolean {
     row.vehicle?.plate_number,
     row.station?.short_name,
     row.station?.name_raw,
+    stationLabel(row.station),
   ];
   return fields.some((f) => typeof f === "string" && squash(f).includes(needle));
 }
