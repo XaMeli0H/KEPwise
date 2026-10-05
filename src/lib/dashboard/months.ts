@@ -40,7 +40,7 @@ export function trendMonths(today: string, count = 13): TrendMonth[] {
  * maxDivisions делений. Шаг не меньше 1: считаем штуки и километры.
  */
 export function niceTicks(max: number, maxDivisions = 4): number[] {
-  if (!(max > 0)) return [0, 1];
+  if (!Number.isFinite(max) || max <= 0) return [0, 1];
   let step = 1;
   search: for (let pow = 1; ; pow *= 10) {
     for (const k of [1, 2, 5]) {

@@ -23,6 +23,11 @@ describe("niceTicks", () => {
     expect(niceTicks(3)).toEqual([0, 1, 2, 3]);
     expect(niceTicks(0)).toEqual([0, 1]);
   });
+  it("не число, бесконечность и минус — [0, 1], без зависания", () => {
+    expect(niceTicks(Infinity)).toEqual([0, 1]);
+    expect(niceTicks(NaN)).toEqual([0, 1]);
+    expect(niceTicks(-5)).toEqual([0, 1]);
+  });
 });
 
 describe("clipDays", () => {
