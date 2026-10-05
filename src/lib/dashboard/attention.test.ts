@@ -101,6 +101,7 @@ describe("serviceGroup", () => {
     expect(g).toMatchObject({ id: "service", severity: "red", count: 2 });
     expect(g!.items.map((i) => i.label)).toEqual(["B-2", "A-1"]);
     expect(g!.items[0].href).toBe("/fleet/b");
+    expect(g!.href).toBe("/fleet?stage=service");
   });
   it("никого — группы нет", () => {
     expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 5000 }], "ru")).toBeNull();

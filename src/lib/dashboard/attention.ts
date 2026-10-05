@@ -205,6 +205,7 @@ export function serviceGroup(
         km: formatNumber(Math.abs(r.kmLeft), locale, 0),
       }),
     })),
-    href: "/maintenance",
+    // Фильтр стадии «сервис» в автопарке: у зрителя права на «Обслуживание» может не быть.
+    href: "/fleet?stage=service",
   };
 }

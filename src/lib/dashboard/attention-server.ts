@@ -1,7 +1,7 @@
 import "server-only";
 
 import { ActionError } from "@/lib/actions/action-error";
-import { hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { hasModuleAccess } from "@/lib/auth/session";
 import { fleetListRight } from "@/lib/fleet/fleet-view";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { employeesListRight, type EmployeeRoster } from "@/lib/personnel/roster-view";
@@ -10,14 +10,15 @@ import { getReminders, mayReceiveVacationReminder, type Reminder } from "@/lib/r
 import type { SessionContext } from "@/types/database";
 import { groupReminders, rosterGroups, serviceGroup, sortGroups, type AttentionGroup, type AttentionRights } from "./attention";
 
-function rightsOf(session: SessionContext): AttentionRights {
+/** hasModuleAccess уже пускает владельца и админа — отдельный isAdmin не нужен. */
+export function rightsOf(session: SessionContext): AttentionRights {
   return {
     health: viewerCanSeeHealth(session),
-    compliance: isAdmin(session) || hasModuleAccess(session, "compliance"),
+    compliance: hasModuleAccess(session, "compliance"),
     vacationCarry: mayReceiveVacationReminder(session),
     fleet: fleetListRight(session),
-    inspection: isAdmin(session) || hasModuleAccess(session, "inspection"),
-    insurance: isAdmin(session) || hasModuleAccess(session, "insurance"),
+    inspection: hasModuleAccess(session, "inspection"),
+    insurance: hasModuleAccess(session, "insurance"),
   };
 }
 
