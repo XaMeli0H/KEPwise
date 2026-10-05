@@ -50,9 +50,9 @@ describe("rightsOf", () => {
 });
 
 describe("hiddenAttention", () => {
-  it("провайдер: в «Сотрудниках» скрыты больничные, в «Автопарке» — ничего", () => {
+  it("провайдер: в «Сотрудниках» скрыта группа сканов больничных, в «Автопарке» — ничего", () => {
     const s = { ...session({ platform: true }), profile: { locale: "ru" } } as unknown as SessionContext;
-    expect(hiddenAttention(s, "employees")).toEqual(["больничные"]);
+    expect(hiddenAttention(s, "employees")).toEqual(["сканы больничных"]);
     expect(hiddenAttention(s, "fleet")).toEqual([]);
   });
 

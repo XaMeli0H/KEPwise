@@ -193,7 +193,8 @@ async function MileageBlock({ mileage, today, locale }: { mileage: Promise<Milea
       unit={t(locale, "dashUnitKkm")}
       currentLabel={monthUpTo(today, locale)}
       digits={digits}
-      // Показаний нет вовсе (dataStart null): пустые оси читались бы как «парк стоит».
+      // Ни одного посчитанного месяца (dataStart null: показаний нет или у каждой машины одно —
+      // первый месяц не считается): пустые оси читались бы как «парк стоит».
       emptyText={t(locale, "dashMileageEmpty")}
       footnote={notes.join(" · ")}
       locale={locale}

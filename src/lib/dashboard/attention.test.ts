@@ -214,7 +214,7 @@ describe("hiddenByRights — что прячут права", () => {
     expect(hiddenByRights(all, "fleet", "ru")).toEqual([]);
   });
 
-  it("кадровик без инструктажей и переноса: «больничные» не в списке, остальные — да", () => {
+  it("кадровик без инструктажей и переноса: «сканы больничных» не в списке, остальные — да", () => {
     expect(hiddenByRights(hr, "employees", "ru")).toEqual(["инструктажи", "перенос отпуска"]);
   });
 
@@ -222,7 +222,12 @@ describe("hiddenByRights — что прячут права", () => {
     expect(hiddenByRights(mech, "fleet", "ru")).toEqual(["повреждения", "полисы"]);
   });
 
-  it("провайдер (без больничных, остальное по байпасу): «больничные»", () => {
-    expect(hiddenByRights({ ...all, health: false }, "employees", "ru")).toEqual(["больничные"]);
+  it("провайдер (без больничных, остальное по байпасу): «сканы больничных»", () => {
+    expect(hiddenByRights({ ...all, health: false }, "employees", "ru")).toEqual(["сканы больничных"]);
+  });
+
+  it("один «Автопарк» в «Сотрудниках»: скрыта группа СКАНОВ — сами больничные он видит в неделе и графике", () => {
+    expect(hiddenByRights(mech, "employees", "ru")).toEqual(["сканы больничных", "инструктажи", "перенос отпуска"]);
+    expect(hiddenByRights(mech, "employees", "de")[0]).toBe("Krankenschein-Scans");
   });
 });

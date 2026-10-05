@@ -127,7 +127,8 @@ const redFirst = (a: Reminder, b: Reminder) => Number(b.severity === "red") - Nu
  * Что карточка «Внимание» не показывает из-за прав зрителя — подписи групп для
  * строки «Не показано по правам: …». Иначе «Всё в порядке» у кадровика без права
  * на инструктажи читалось бы как «инструктажи в порядке» (QA 05.10). Провайдер
- * больничных не видит никогда — у него в списке «больничные».
+ * больничных не видит никогда — у него в списке «сканы больничных» (скрыта именно
+ * группа сканов; сами больничные у него закрыты отдельно — sickProviderBlocked).
  */
 export function hiddenByRights(rights: AttentionRights, section: "employees" | "fleet", locale: Locale): string[] {
   return SPECS.filter((s) => s.section === section && s.hiddenKey && !s.right(rights)).map((s) => t(locale, s.hiddenKey!));
