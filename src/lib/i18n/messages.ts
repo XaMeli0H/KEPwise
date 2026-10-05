@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashNoDriver: "ohne Fahrer",
     dashAttnKmOver: "{km} km überfällig",
     dashAttnKmLeft: "noch {km} km",
     dashAttnTasks: "Offene Aufgaben",
@@ -5060,6 +5061,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashNoDriver: "без водителя",
     dashAttnKmOver: "просрочено на {km} км",
     dashAttnKmLeft: "осталось {km} км",
     dashAttnTasks: "Открытые задачи",
@@ -10114,6 +10116,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashNoDriver: "fără șofer",
     dashAttnKmOver: "întârziat cu {km} km",
     dashAttnKmLeft: "mai sunt {km} km",
     dashAttnTasks: "Sarcini deschise",
@@ -15168,6 +15171,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashNoDriver: "no driver",
     dashAttnKmOver: "overdue by {km} km",
     dashAttnKmLeft: "{km} km left",
     dashAttnTasks: "Open tasks",
@@ -20222,6 +20226,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashNoDriver: "sürücü yok",
     dashAttnKmOver: "{km} km gecikti",
     dashAttnKmLeft: "{km} km kaldı",
     dashAttnTasks: "Açık görevler",
@@ -25276,6 +25281,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashNoDriver: "bez kierowcy",
     dashAttnKmOver: "przeterminowane o {km} km",
     dashAttnKmLeft: "zostało {km} km",
     dashAttnTasks: "Otwarte zadania",

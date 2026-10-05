@@ -21,7 +21,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { canWrite, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import type { FleetCard } from "@/components/fleet/fleet-search-list";
-import { tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
 import { comparePlates } from "@/lib/fleet/sort";
@@ -36,6 +36,7 @@ import { employeePhotoSignedUrls } from "@/lib/personnel/sick-notes-server";
 import { loadDriversAway } from "@/lib/fleet/driver-away-server";
 import { driverOnDuty } from "@/lib/fleet/driver-away";
 import { driverAwayText } from "@/lib/fleet/driver-away-text";
+import { freeToday, serviceRows, type FreeRow } from "@/lib/fleet/roster-rows";
 import { isMobileDevice } from "@/lib/layout/desktop";
 import type { Employee, SessionContext, Vehicle, VehicleFuelType, VehicleHealth } from "@/types/database";
 
@@ -62,6 +63,10 @@ export type FleetRoster = {
   archived: ArchivedVehicleRow[];
   /** Электро во всём парке — счётчик тумблера не зависит от стадии. */
   electricCount: number;
+  /** Свободные сегодня с причиной (стадия «free»); из уже прочитанных данных. */
+  free: FreeRow[];
+  /** ТО по пробегу — вход группы «Требует внимания»; только машины с внесённой базой ТО. */
+  service: { id: string; plate: string; kmLeft: number }[];
   /** Массовый перевод между локациями: только админ с правом записи и двумя+ локациями. */
   bulk?: { labels: Record<string, string>; locations: SessionContext["depots"]; currentId: string };
 };
@@ -224,6 +229,8 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     const path = driverOf(v)?.photo_path;
     return path ? photoUrls.get(path) ?? null : null;
   };
+  const awayTextOf = (v: Vehicle) =>
+    v.assigned_employee_id ? driverAwayText(away.get(v.assigned_employee_id), today, locale) : null;
   const cards: FleetRosterCard[] = allVehicles.map((v) => ({
     key: v.id,
     haystack: [
@@ -247,7 +254,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         driverPhotoUrl={driverPhotoOf(v)}
         locale={locale}
         fxWarn={fxWarnOf(v.id)}
-        driverAwayText={v.assigned_employee_id ? driverAwayText(away.get(v.assigned_employee_id), today, locale) : null}
+        driverAwayText={awayTextOf(v)}
       />
     ),
     tags: fleetTags(stageOf(v), v.fuel_type),
@@ -257,6 +264,14 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     cards,
     archived,
     electricCount,
+    free: freeToday(
+      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, stage: stageOf(v), awayText: awayTextOf(v) })),
+      t(locale, "dashNoDriver"),
+    ),
+    service: serviceRows(
+      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer })),
+      new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),
+    ),
     // Массовый перевод: то же правило, что у одиночного в карточке —
     // админ компании с правом записи и хотя бы двумя локациями.
     bulk:

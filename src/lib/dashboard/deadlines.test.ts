@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+import type { PolicyDeadlineInput } from "@/lib/insurance/deadlines";
+import { deadlineItems, deadlineMonths } from "./deadlines";
+
+const plates = new Map([
+  ["v1", "KW BL 43"],
+  ["v2", "KW BL 75"],
+]);
+const today = "2026-10-05";
+const base = { policies: [] as PolicyDeadlineInput[], fx: new Map<string, string>(), plates, today };
+
+describe("deadlineItems", () => {
+  it("истёкшая гарантия не идёт, будущая в окне — идёт", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "warranty", expires_on: "2024-01-01" },
+        { vehicle_id: "v2", doc_type: "warranty", expires_on: "2026-11-20" },
+      ],
+    });
+    expect(r.items.map((i) => i.vehicleId)).toEqual(["v2"]);
+  });
+
+  it("просроченный HU — overdue, вне окна 90 дней — нет", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-09-30" },
+        { vehicle_id: "v2", doc_type: "tuv_hu", expires_on: "2027-03-01" },
+      ],
+    });
+    expect(r.items).toEqual([expect.objectContaining({ vehicleId: "v1", overdue: true, kind: "hu" })]);
+  });
+
+  it("граница окна: +90 дней идёт, +91 — нет", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "registration", expires_on: "2027-01-03" },
+        { vehicle_id: "v2", doc_type: "registration", expires_on: "2027-01-04" },
+      ],
+    });
+    expect(r.items.map((i) => i.vehicleId)).toEqual(["v1"]);
+  });
+
+  it("сегодняшний срок не просрочен", () => {
+    const r = deadlineItems({ ...base, docs: [{ vehicle_id: "v1", doc_type: "leasing", expires_on: today }] });
+    expect(r.items).toEqual([expect.objectContaining({ kind: "leasing", overdue: false })]);
+  });
+
+  it("прочие типы документов (other, accounting_control) на шкалу не идут", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "other", expires_on: "2026-10-20" },
+        { vehicle_id: "v1", doc_type: "accounting_control", expires_on: "2026-10-20" },
+      ],
+    });
+    expect(r.items).toEqual([]);
+  });
+
+  it("архивная машина не идёт", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [{ vehicle_id: "v9", doc_type: "tuv_hu", expires_on: "2026-10-20" }],
+      fx: new Map([["v9", "2026-10-31"]]),
+    });
+    expect(r.items).toEqual([]);
+  });
+
+  it("без права на полисы — пометка", () => {
+    expect(deadlineItems({ ...base, docs: [], policies: null }).policiesHidden).toBe(true);
+    expect(deadlineItems({ ...base, docs: [] }).policiesHidden).toBe(false);
+  });
+
+  it("полис: окончание и последний день расторжения — свои даты, активный только", () => {
+    const active: PolicyDeadlineInput & { vehicle_id: string } = {
+      vehicle_id: "v1",
+      expires_on: "2026-12-24",
+      main_due_on: "2027-01-15", // −3 мес = 15.10
+      notice_months: 3,
+      status: "active",
+    };
+    const cancelled = { ...active, vehicle_id: "v2", status: "cancelled" as const };
+    const r = deadlineItems({ ...base, docs: [], policies: [active, cancelled] });
+    expect(r.items.map((i) => [i.kind, i.date, i.vehicleId])).toEqual(
+      expect.arrayContaining([
+        ["policyEnd", "2026-12-24", "v1"],
+        ["policyNotice", "2026-10-15", "v1"],
+      ]),
+    );
+    expect(r.items).toHaveLength(2);
+  });
+
+  it("огнетушитель: срок-месяц в окне идёт, просроченный — overdue", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [],
+      fx: new Map([
+        ["v1", "2026-09-30"],
+        ["v2", "2026-11-30"],
+      ]),
+    });
+    expect(r.items.map((i) => [i.kind, i.vehicleId, i.overdue])).toEqual([
+      ["extinguisher", "v1", true],
+      ["extinguisher", "v2", false],
+    ]);
+  });
+
+  it("третий месяц окна не пуст для полиса через 80 дней", () => {
+    const policy: PolicyDeadlineInput & { vehicle_id: string } = {
+      vehicle_id: "v1",
+      expires_on: "2026-12-24",
+      main_due_on: null,
+      notice_months: null,
+      status: "active",
+    };
+    const r = deadlineItems({ ...base, docs: [], policies: [policy] });
+    const dec = deadlineMonths(r.items, today).find((m) => m.month === "2026-12")!;
+    expect(dec.items).toEqual([expect.objectContaining({ kind: "policyEnd", date: "2026-12-24" })]);
+  });
+});
+
+describe("deadlineMonths", () => {
+  it("три месяца окна, просроченные — в начале первого, дальше по дате", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v2", doc_type: "tuv_hu", expires_on: "2026-10-20" },
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-10-10" },
+        { vehicle_id: "v1", doc_type: "registration", expires_on: "2026-09-01" },
+        { vehicle_id: "v2", doc_type: "leasing", expires_on: "2026-11-02" },
+      ],
+    });
+    const months = deadlineMonths(r.items, today);
+    expect(months.map((m) => m.month)).toEqual(["2026-10", "2026-11", "2026-12"]);
+    expect(months[0].items.map((i) => i.date)).toEqual(["2026-09-01", "2026-10-10", "2026-10-20"]);
+    expect(months[0].items[0].overdue).toBe(true);
+    expect(months[2].items).toEqual([]);
+  });
+
+  it("сроки 1–3 числа четвёртого месяца не теряются — ложатся в последний", () => {
+    const r = deadlineItems({ ...base, docs: [{ vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2027-01-02" }] });
+    const months = deadlineMonths(r.items, today);
+    expect(months[2].items).toEqual([expect.objectContaining({ date: "2027-01-02" })]);
+  });
+
+  it("переход через год: окт–дек и ноя–янв", () => {
+    expect(deadlineMonths([], "2026-11-30").map((m) => m.month)).toEqual(["2026-11", "2026-12", "2027-01"]);
+  });
+});
