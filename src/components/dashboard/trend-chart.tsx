@@ -1,7 +1,8 @@
 // Тренд за 13 месяцев — свой SVG без библиотек (спек 05.10): столбики, шкала
 // круглыми шагами (niceTicks, ≤4 деления), справа «сейчас N». Цвета только
 // токенами темы: серия задаёт `fill-*` класс, оси — muted-foreground/border.
-// Серверный компонент: ни хуков, ни событий.
+// Серверный компонент: рисует SVG сам, а наведение и фокус столбиков отдаёт
+// клиентскому TrendHover (подсказка — единственное, что живёт в браузере).
 import { niceTicks, type TrendMonth } from "@/lib/dashboard/months";
 import { formatNumber, intlLocale } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/messages";
