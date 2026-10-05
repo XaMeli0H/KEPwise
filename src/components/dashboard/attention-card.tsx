@@ -17,7 +17,8 @@ function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
   const [open, setOpen] = useState(false);
   const names = open ? g.items : g.items.slice(0, INLINE_ITEMS);
   const rest = g.items.length - INLINE_ITEMS;
-  const head = `${g.label} (${g.count})`;
+  // Сводная группа несёт число в своей строке («тем: 6») — в заголовке «(N)» был бы дублем.
+  const head = g.summary ? g.label : `${g.label} (${g.count})`;
   return (
     <li data-testid="attn-group" className="text-sm">
       {/* Без flex-wrap: длинная строка переносится внутри текста, а точка остаётся слева у первой строки. */}

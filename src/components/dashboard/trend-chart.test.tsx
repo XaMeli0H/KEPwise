@@ -1,6 +1,6 @@
 // График трендов дашбордов: SVG, пустой месяц (null) без подписи «0»,
 // шкала круглыми шагами, «сейчас N» справа, стопка = сумма серий.
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { trendMonths } from "@/lib/dashboard/months";
 import { TrendChart } from "./trend-chart";
@@ -74,5 +74,46 @@ describe("TrendChart", () => {
     expect(screen.getByText("Пробег")).toBeInTheDocument();
     expect(screen.getByText("по нынешнему составу депо")).toBeInTheDocument();
     expect(screen.queryByText(/сейчас/)).toBeNull();
+  });
+
+  describe("цифры месяца при наведении", () => {
+    const stackedSeries = (first: number | null) => [
+      { key: "v", label: "Отпуск", values: months.map((_, i) => (i === 0 ? first : 12)), className: "fill-warning" },
+      { key: "s", label: "Больничный", values: months.map((_, i) => (i === 0 ? first : 3)), className: "fill-danger" },
+      { key: "o", label: "Прочее", values: months.map((_, i) => (i === 0 ? first : 1)), className: "fill-muted-foreground" },
+    ];
+
+    it("stacked: наведение и фокус на столбике показывают разбивку и сумму", () => {
+      const { container } = render(
+        <TrendChart {...base} title="Отсутствия" stacked unit="раб. дн." totalLabel="всего" series={stackedSeries(5)} />,
+      );
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      const cols = container.querySelectorAll("[data-col]");
+      expect(cols).toHaveLength(13);
+      fireEvent.mouseEnter(cols[12]);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(/^сентябрь 2026( г\.)?: Отпуск 12 · Больничный 3 · Прочее 1 — всего 16 раб\. дн\.$/);
+      fireEvent.mouseLeave(cols[12].parentElement!);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      fireEvent.focus(cols[0]);
+      expect(screen.getByRole("tooltip")).toHaveTextContent("Отпуск 5 · Больничный 5 · Прочее 5 — всего 15 раб. дн.");
+    });
+
+    it("одна серия: «месяц: N единица»", () => {
+      const { container } = render(
+        <TrendChart {...base} title="Численность" unit="чел." series={[{ key: "h", label: "Люди", values: months.map(() => 52), className: "fill-accent" }]} />,
+      );
+      fireEvent.mouseEnter(container.querySelectorAll("[data-col]")[12]);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(/^сентябрь 2026( г\.)?: 52 чел\.$/);
+    });
+
+    it("пустой месяц — ни колонки, ни <title>; у остальных <title> есть", () => {
+      const { container } = render(<TrendChart {...base} title="Отсутствия" stacked unit="раб. дн." totalLabel="всего" series={stackedSeries(null)} />);
+      expect(container.querySelectorAll("[data-col]")).toHaveLength(12);
+      const titles = [...container.querySelectorAll("svg [data-col-title] title")].map((n) => n.textContent);
+      expect(titles).toHaveLength(12);
+      expect(titles.some((x) => /сентябрь 2025/.test(x ?? ""))).toBe(false);
+      expect(titles.at(-1)).toMatch(/всего 16 раб\. дн\.$/);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
   });
 });

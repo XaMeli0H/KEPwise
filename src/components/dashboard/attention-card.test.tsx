@@ -44,6 +44,9 @@ describe("AttentionCard", () => {
     render(<AttentionCard {...props} groups={[g]} />);
     expect(screen.getByText("У 3 машин нет Zulassung")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Нет Zulassung/ })).toHaveAttribute("href", "/fleet");
+    // число несёт сводная строка: в заголовке «(N)» нет, иначе «(3)» и «у 3 машин» дублируют друг друга
+    expect(screen.getByRole("link", { name: "Нет Zulassung" })).toBeInTheDocument();
+    expect(screen.queryByText(/\(3\)/)).toBeNull();
   });
 
   const people = (n: number): AttentionGroup => ({

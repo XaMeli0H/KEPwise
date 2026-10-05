@@ -184,6 +184,7 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
       months={months}
       series={[{ key: "headcount", label: t(locale, "dashHeadcountTitle"), values, className: "fill-accent" }]}
       nowLabel={t(locale, "dashNow")}
+      unit={t(locale, "dashUnitPeople")}
       footnote={notes.join(" · ")}
       locale={locale}
     />
@@ -220,6 +221,8 @@ async function AbsenceBlock({
       series={series}
       stacked
       nowLabel={t(locale, "dashNow")}
+      unit={t(locale, "dashUnitWorkdays")}
+      totalLabel={t(locale, "dashSumTotal")}
       footnote={notes.join(" · ")}
       locale={locale}
     />

@@ -5,6 +5,7 @@
 import { niceTicks, type TrendMonth } from "@/lib/dashboard/months";
 import { formatNumber, intlLocale } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/messages";
+import { TrendHover, type HoverColumn } from "./trend-hover";
 
 export type TrendSeries = {
   key: string;
@@ -24,6 +25,10 @@ type Props = {
   nowLabel: string;
   footnote?: string;
   locale: Locale;
+  /** Единица в подсказке столбика: «раб. дн.», «чел.». */
+  unit?: string;
+  /** Слово перед суммой стопки в подсказке: «всего». */
+  totalLabel?: string;
 };
 
 const W = 460;
@@ -40,7 +45,13 @@ function monthLabel(month: string, locale: Locale): string {
   return `${name} ${y}`;
 }
 
-export function TrendChart({ title, months, series, stacked = false, nowLabel, footnote, locale }: Props) {
+/** «сентябрь 2026 г.» — месяц в подсказке столбика полностью. */
+function monthLong(month: string, locale: Locale): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+export function TrendChart({ title, months, series, stacked = false, nowLabel, footnote, locale, unit, totalLabel }: Props) {
   const n = months.length;
   // Сумма месяца по сериям; null, если во всех сериях месяц пуст.
   const totals = months.map((_, i) => {
@@ -79,6 +90,20 @@ export function TrendChart({ title, months, series, stacked = false, nowLabel, f
     });
   });
 
+  // Подсказка столбика (владелец 05.10): тексты здесь, на сервере; пустой месяц
+  // (все серии null) — без колонки. Больничный — только числом, имён тут нет.
+  const withUnit = (v: number) => (unit ? `${formatNumber(v, locale, 0)} ${unit}` : formatNumber(v, locale, 0));
+  const hover: (HoverColumn & { month: string })[] = [];
+  months.forEach((m, i) => {
+    const total = totals[i];
+    if (total === null) return;
+    const body =
+      series.length > 1
+        ? `${series.map((s) => `${s.label} ${formatNumber(s.values[i] ?? 0, locale, 0)}`).join(" · ")} — ${totalLabel ? `${totalLabel} ` : ""}${withUnit(total)}`
+        : withUnit(total);
+    hover.push({ month: m.month, left: ((LEFT + slot * i) / W) * 100, width: (slot / W) * 100, text: `${monthLong(m.month, locale)}: ${body}` });
+  });
+
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <div className="flex items-baseline justify-between gap-3">
@@ -96,42 +121,50 @@ export function TrendChart({ title, months, series, stacked = false, nowLabel, f
           </p>
         )}
       </div>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={nowText ? `${title}: ${nowText}` : title}
-        data-plot-h={PLOT_H}
-        className="mt-2 block w-full"
-      >
-        {ticks.map((t, i) => (
-          <g key={t}>
-            <line
-              x1={LEFT}
-              x2={W - 4}
-              y1={yOf(t)}
-              y2={yOf(t)}
-              className="stroke-border"
-              strokeWidth={i === 0 ? 1.5 : 1}
-              strokeDasharray={i === 0 ? undefined : "4 6"}
-            />
-            <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-              {formatNumber(t, locale, 0)}
+      <TrendHover columns={hover} top={(TOP / H) * 100} height={(PLOT_H / H) * 100}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={nowText ? `${title}: ${nowText}` : title}
+          data-plot-h={PLOT_H}
+          className="mt-2 block w-full"
+        >
+          {ticks.map((t, i) => (
+            <g key={t}>
+              <line
+                x1={LEFT}
+                x2={W - 4}
+                y1={yOf(t)}
+                y2={yOf(t)}
+                className="stroke-border"
+                strokeWidth={i === 0 ? 1.5 : 1}
+                strokeDasharray={i === 0 ? undefined : "4 6"}
+              />
+              <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+                {formatNumber(t, locale, 0)}
+              </text>
+            </g>
+          ))}
+          {bars}
+          {/* Без JS — та же подсказка нативным <title>. */}
+          {hover.map((c) => (
+            <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">
+              <title>{c.text}</title>
+            </rect>
+          ))}
+          {nowText && (
+            <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
+              {nowText}
             </text>
-          </g>
-        ))}
-        {bars}
-        {nowText && (
-          <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
-            {nowText}
+          )}
+          <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
+            {monthLabel(months[0].month, locale)}
           </text>
-        )}
-        <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
-          {monthLabel(months[0].month, locale)}
-        </text>
-        <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-          {monthLabel(months[last].month, locale)}
-        </text>
-      </svg>
+          <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+            {monthLabel(months[last].month, locale)}
+          </text>
+        </svg>
+      </TrendHover>
       {footnote && <p className="mt-1 text-xs text-muted-foreground">{footnote}</p>}
     </section>
   );

@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashUnitPeople: "Personen",
+    dashUnitWorkdays: "Arbeitstage",
+    dashSumTotal: "gesamt",
     dashHeadcountBasis: "nach Mitarbeiterliste; nach Vertrag — Bericht Personalbestand",
     dashAttnBriefingSummary: "Themen: {count}",
     dashBlockFailed: "Dieser Block konnte nicht geladen werden — lade die Seite neu.",
@@ -5081,6 +5084,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashUnitPeople: "чел.",
+    dashUnitWorkdays: "раб. дн.",
+    dashSumTotal: "всего",
     dashHeadcountBasis: "по списку сотрудников; по договору — отчёт Personalbestand",
     dashAttnBriefingSummary: "тем: {count}",
     dashBlockFailed: "Блок не загрузился — обнови страницу.",
@@ -10156,6 +10162,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashUnitPeople: "pers.",
+    dashUnitWorkdays: "zile lucr.",
+    dashSumTotal: "total",
     dashHeadcountBasis: "după lista de angajați; după contract — raportul Personalbestand",
     dashAttnBriefingSummary: "teme: {count}",
     dashBlockFailed: "Blocul nu s-a încărcat — reîncarcă pagina.",
@@ -15231,6 +15240,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashUnitPeople: "people",
+    dashUnitWorkdays: "working days",
+    dashSumTotal: "total",
     dashHeadcountBasis: "by the employee list; by contract — Personalbestand report",
     dashAttnBriefingSummary: "topics: {count}",
     dashBlockFailed: "This block didn't load — reload the page.",
@@ -20306,6 +20318,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashUnitPeople: "kişi",
+    dashUnitWorkdays: "iş günü",
+    dashSumTotal: "toplam",
     dashHeadcountBasis: "çalışan listesine göre; sözleşmeye göre — Personalbestand raporu",
     dashAttnBriefingSummary: "konu: {count}",
     dashBlockFailed: "Bu bölüm yüklenemedi — sayfayı yenile.",
@@ -25381,6 +25396,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashUnitPeople: "os.",
+    dashUnitWorkdays: "dni rob.",
+    dashSumTotal: "razem",
     dashHeadcountBasis: "według listy pracowników; według umowy — raport Personalbestand",
     dashAttnBriefingSummary: "tematów: {count}",
     dashBlockFailed: "Ten blok się nie załadował — odśwież stronę.",
