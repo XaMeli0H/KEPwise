@@ -7,7 +7,7 @@ import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attent
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { loadAbsenceTrend, loadWeekAbsences, type AbsenceTrend } from "@/lib/dashboard/absences-server";
 import { weekLineDays, type WeekLine } from "@/lib/dashboard/absences";
-import { monthUpTo } from "@/lib/dashboard/month-label";
+import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -163,14 +163,6 @@ async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>;
   );
 }
 
-/** «03.2026» — месяц начала данных, без падежей. */
-function monthNumeric(month: string, locale: Locale): string {
-  const [y, m] = month.split("-").map(Number);
-  return new Intl.DateTimeFormat(intlLocale(locale), { month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(y, m - 1, 1)),
-  );
-}
-
 async function HeadcountBlock({ headcount, locale }: { headcount: Promise<HeadcountTrend>; locale: Locale }) {
   const r = await settle(headcount);
   if (!r.ok) return <Failed locale={locale} where="headcount" error={r.error} />;
@@ -178,7 +170,8 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
   // Численность — по списку программы, не по договору (спек): говорим, где число по договору.
   const notes = [t(locale, "dashCurrentStaff"), t(locale, "dashHeadcountBasis")];
   // Фирма моложе окна: месяцы до первой карточки пустые, и это надо сказать словами.
-  if (dataStart && dataStart > months[0].month) notes.push(tFormat(locale, "dashDataSince", { month: monthNumeric(dataStart, locale) }));
+  const since = dataSinceNote(dataStart, months[0].month, locale);
+  if (since) notes.push(since);
   return (
     <TrendChart
       title={t(locale, "dashHeadcountTitle")}
@@ -217,6 +210,9 @@ async function AbsenceBlock({
   const notes = [t(locale, "dashWorkdays"), t(locale, "dashCurrentStaff")];
   // Провайдер: слоя больничных нет (загрузчик отдаёт null) — говорим об этом под графиком.
   if (sick === null) notes.push(t(locale, "dashSickHidden"));
+  // Месяцы до первой карточки пусты (clip выше) — та же сноска, что у численности.
+  const since = dataSinceNote(dataStart, months[0].month, locale);
+  if (since) notes.push(since);
   return (
     <TrendChart
       title={t(locale, "dashAbsenceTitle")}

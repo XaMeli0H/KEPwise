@@ -11,7 +11,7 @@ import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadMileageTrend, type MileageTrend } from "@/lib/dashboard/mileage-server";
 import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
-import { monthUpTo } from "@/lib/dashboard/month-label";
+import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
 import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
@@ -173,14 +173,6 @@ async function AttentionBlock({
   );
 }
 
-/** «03.2026» — месяц начала данных, без падежей. */
-function monthNumeric(month: string, locale: Locale): string {
-  const [y, m] = month.split("-").map(Number);
-  return new Intl.DateTimeFormat(intlLocale(locale), { month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(y, m - 1, 1)),
-  );
-}
-
 async function MileageBlock({ mileage, today, locale }: { mileage: Promise<MileageTrend>; today: string; locale: Locale }) {
   const r = await settle(mileage);
   if (!r.ok) return <Failed locale={locale} where="mileage" error={r.error} />;
@@ -190,7 +182,8 @@ async function MileageBlock({ mileage, today, locale }: { mileage: Promise<Milea
   const digits = Math.max(0, ...kkm.map((v) => v ?? 0)) < 10 ? 1 : 0;
   const notes = [t(locale, "dashCurrentStaff")];
   // Парк моложе окна (или показаний раньше не было): месяцы до первых данных пусты — говорим словами.
-  if (dataStart && dataStart > months[0].month) notes.push(tFormat(locale, "dashDataSince", { month: monthNumeric(dataStart, locale) }));
+  const since = dataSinceNote(dataStart, months[0].month, locale);
+  if (since) notes.push(since);
   const title = t(locale, "dashMileageTitle");
   return (
     <TrendChart
