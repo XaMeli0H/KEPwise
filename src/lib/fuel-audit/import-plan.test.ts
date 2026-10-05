@@ -73,6 +73,17 @@ describe("planImport", () => {
     expect(p.newRows).toEqual([]);
     expect(p.errors).toEqual([{ row: 3, message: "duplicate_row" }]);
   });
+  it("держатель — на день заправки, как у резолвера, а не сейчас", () => {
+    const handovers = [
+      { card_id: "c1", action: "issued" as const, employee_id: "e1", occurred_on: "2026-08-15", created_at: "2026-08-15T08:00:00Z" },
+      { card_id: "c1", action: "returned" as const, employee_id: "e1", occurred_on: "2026-09-01", created_at: "2026-09-01T08:00:00Z" },
+    ];
+    const returned = card({ id: "c1", current_holder_id: null, handovers });
+    expect(planImport(parsed([row()]), new Set(), [returned], new Set()).cardsWithoutHolder).toEqual([]);
+    expect(planImport(parsed([row({ occurredLocal: "2026-08-10T09:00" })]), new Set(), [returned], new Set()).cardsWithoutHolder)
+      .toEqual([{ cardNumber: "482682", label: "KURIER 2", count: 1 }]);
+  });
+
   it("empty statement gives empty plan and passes parse errors through", () => {
     const p = planImport({ ...parsed([]), errors: [{ row: 3, message: "bad_date" }] }, new Set(), [], new Set());
     expect(p).toMatchObject({ periodFrom: "", periodTo: "", rowsTotal: 0, newRows: [], byProduct: [], errors: [{ row: 3, message: "bad_date" }] });

@@ -337,18 +337,26 @@ export async function loadResolveContext(
   };
 }
 
-export type CompanyCard = ResolveContext["cards"][number] & { current_holder_id: string | null };
+/**
+ * `handovers` — журнал передач ЭТОЙ карты, как его видит резолвер. Нужен плану импорта:
+ * «карта без держателя» решается на дату заправки, а не по держателю сейчас (05.10 —
+ * карта вернулась на базу 01.10, и счёт за 16–30.09 ложно называл её картой без держателя).
+ */
+export type CompanyCard = ResolveContext["cards"][number] & {
+  current_holder_id: string | null;
+  handovers: ResolveContext["handovers"];
+};
 
 /** Ответ `fuel_resolve_context` → поля контекста. Не тот вид — отказ, а не пустой контекст. */
 export function parseCompanyContext(raw: unknown): {
-  cards: CompanyCard[]; handovers: ResolveContext["handovers"]; assignments: ResolveContext["assignments"];
+  cards: Omit<CompanyCard, "handovers">[]; handovers: ResolveContext["handovers"]; assignments: ResolveContext["assignments"];
 } {
   const obj = raw as { cards?: unknown; handovers?: unknown; assignments?: unknown } | null;
   if (!obj || !Array.isArray(obj.cards) || !Array.isArray(obj.handovers) || !Array.isArray(obj.assignments)) {
     throw new Error("fuel-audit context company: unexpected shape");
   }
   return {
-    cards: obj.cards as CompanyCard[],
+    cards: obj.cards as Omit<CompanyCard, "handovers">[],
     handovers: obj.handovers as ResolveContext["handovers"],
     assignments: obj.assignments as ResolveContext["assignments"],
   };
@@ -362,5 +370,8 @@ export async function loadCompanyCards(orgId: string): Promise<CompanyCard[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("fuel_resolve_context", { p_org: orgId });
   failed("company cards", error);
-  return parseCompanyContext(data).cards;
+  const ctx = parseCompanyContext(data);
+  const byCard = new Map<string, ResolveContext["handovers"]>();
+  for (const h of ctx.handovers) byCard.set(h.card_id, [...(byCard.get(h.card_id) ?? []), h]);
+  return ctx.cards.map((c) => ({ ...c, handovers: byCard.get(c.id) ?? [] }));
 }

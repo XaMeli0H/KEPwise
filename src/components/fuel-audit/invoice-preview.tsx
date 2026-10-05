@@ -16,6 +16,7 @@
 // Общие с выпиской блоки (незнакомые карты, короткие имена станций) берём из
 // `preview-parts.tsx`, а не копируем: см. комментарий там.
 import { useI18n } from "@/lib/i18n/context";
+import { interpolate } from "@/lib/i18n/interpolate";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { productLabelKey, productUnitKey } from "@/lib/fuel-audit/labels";
 import { invoiceHalfKey } from "@/lib/fuel-audit/period";
@@ -48,9 +49,6 @@ export type InvoiceAck = { overlap: boolean; conflict: boolean };
 export function InvoicePreview({
   plan,
   tz,
-  uid,
-  shortNames,
-  onShortName,
   cardHref,
   ack,
   onAck,
@@ -58,9 +56,6 @@ export function InvoicePreview({
   plan: PreviewInvoicePlan;
   /** Пояс организации — даты документа показываем в нём, а не в поясе браузера. */
   tz: string;
-  uid: string;
-  shortNames: Record<string, string>;
-  onShortName: (raw: string, value: string) => void;
   cardHref: (card: PreviewCard) => string;
   ack: InvoiceAck;
   onAck: (what: keyof InvoiceAck, value: boolean) => void;
@@ -148,6 +143,8 @@ export function InvoicePreview({
         )}
       </dl>
 
+      {plan.checkNotes.length > 0 && <InvoiceCheckNotes notes={plan.checkNotes} />}
+
       <UnknownCards
         title={t("fuelStatementUnknownCards")}
         cards={plan.unknownCards}
@@ -161,11 +158,8 @@ export function InvoicePreview({
       <NewStations
         title={t("fuelStatementNewStations")}
         stations={plan.newStations}
-        shortNames={shortNames}
-        onChange={onShortName}
-        placeholder={t("fuelStatementShortName")}
-        uid={uid}
-        note={t("fuelInvoiceStationFromDoc")}
+        names={plan.stationNames}
+        note={t("fuelStationsAutoNamed")}
       />
 
       {/* ── Два места, на которых взгляд обязан остановиться ────────────────────
@@ -227,7 +221,60 @@ function Warning({ title, children }: { title: string; children: React.ReactNode
 }
 
 /**
- * Отказ шлагбаума. Счёт отклоняется ЦЕЛИКОМ, и это правильно — но отказ обязан
+ * Оговорки шлагбаума (05.10): печатные итоги Hoyer разошлись с пересчётом, но
+ * строки и итоги карт целы — счёт грузится. Спокойный вид и без галочки: это не
+ * решение, которое человек обязан принять, а справка, где посмотреть в бумаге.
+ */
+const NOTES_PER_LEVEL = 3;
+
+/** Оговорки по уровню, в порядке уровней: первые три и сколько ещё. */
+function groupNotes(notes: VerifyIssue[]) {
+  const byLevel = new Map<VerifyIssue["level"], VerifyIssue[]>();
+  for (const n of notes) byLevel.set(n.level, [...(byLevel.get(n.level) ?? []), n]);
+  return [...byLevel.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([level, list]) => ({ level, shown: list.slice(0, NOTES_PER_LEVEL), more: Math.max(0, list.length - NOTES_PER_LEVEL) }));
+}
+
+function InvoiceCheckNotes({ notes }: { notes: VerifyIssue[] }) {
+  const { t } = useI18n();
+  return (
+    <section className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
+      <p className="text-sm font-medium">
+        <AppIcon name="help" className="mr-1.5 inline size-4 -translate-y-px text-muted-foreground" />
+        {t("fuelInvoiceNotesTitle")}
+      </p>
+      <p className="text-xs leading-snug text-muted-foreground">{t("fuelInvoiceNotesHint")}</p>
+      {/* По виду — не больше трёх строк: перенос на цент бывает на каждой странице,
+          и длинный счёт иначе давал бы десятки одинаковых строк, среди которых
+          тонет единственная содержательная. */}
+      <ul className="max-h-48 space-y-1.5 overflow-y-auto text-sm">
+        {groupNotes(notes).map(({ level, shown, more }) => (
+          <li key={level} className="space-y-1 border-l-2 border-border pl-2">
+            {shown.map((i, n) => (
+              <div key={`${i.code}-${i.where}-${n}`}>
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t(LEVEL_KEY[i.level])}
+                  {i.where && <span className="font-normal"> · {i.where}</span>}
+                </p>
+                <p className="tabular-nums">
+                  {t("fuelInvoiceExpected")}: {i.expected} · {t("fuelInvoiceGot")}: {i.got}
+                </p>
+              </div>
+            ))}
+            {more > 0 && (
+              <p className="text-xs text-muted-foreground">{interpolate(t("fuelInvoiceNotesMore"), { n: more })}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Отказ шлагбаума. Счёт отклоняется ЦЕЛИКОМ — только на том, что значит «данные
+ * потеряны или прочитаны неверно» (оговорки выше не отклоняют), — и отказ обязан
  * учить, а не просто отказывать: где не сошлось, что ждали, что нашли, и что
  * человеку делать дальше. Оба выхода настоящие: выписка даёт заправки без счёта,
  * а присланный нам счёт чинит разбор для всех.

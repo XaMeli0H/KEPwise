@@ -147,10 +147,6 @@ export async function parseHoyerXlsx(buffer: ArrayBuffer | Buffer): Promise<Pars
   return { provider: "hoyer", customerNo, rows, errors };
 }
 
-/** «Sprint Tankstelle (AP) - Chausseestr. 1, 15745 Wildau» → части. (AP) — партнёрская станция. */
-export function splitStation(raw: string): { name: string; address: string; postalCode: string; city: string; isPartner: boolean } {
-  const isPartner = /\(AP\)/i.test(raw);
-  const m = raw.match(/^(.*?)\s+-\s+(.*?),\s*(\d{5})\s+(.+)$/);
-  if (!m) return { name: raw.trim(), address: "", postalCode: "", city: "", isPartner };
-  return { name: m[1].trim(), address: m[2].trim(), postalCode: m[3], city: m[4].trim(), isPartner };
-}
+// Разбор названия станции живёт в лёгком модуле без ExcelJS: им пользуются и экраны
+// (короткое имя станции), а этот файл тянет в браузер весь разбор xlsx.
+export { splitStation } from "../station-name";

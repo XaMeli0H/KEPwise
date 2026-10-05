@@ -69,8 +69,17 @@ if (!issues.length) {
   process.exit(0);
 }
 
-console.log(`Расхождений: ${issues.length}`);
-for (const i of issues) {
-  console.log(`  уровень ${i.level} · ${i.code} · ${i.where} — ожидалось ${i.expected}, получено ${i.got}`);
+// Отказ дают только отклоняющие; оговорки счёт грузят, человек видит их в предпросмотре.
+const blocking = issues.filter((i) => i.blocking);
+const line = (i: (typeof issues)[number]) =>
+  `  уровень ${i.level} · ${i.code} · ${i.where} — ожидалось ${i.expected}, получено ${i.got}`;
+if (blocking.length) {
+  console.log(`ОТКАЗ — отклоняющих расхождений: ${blocking.length}`);
+  for (const i of blocking) console.log(line(i));
 }
-process.exit(1);
+const notes = issues.filter((i) => !i.blocking);
+if (notes.length) {
+  console.log(`${blocking.length ? "Ещё оговорок" : "Счёт грузится, оговорок"}: ${notes.length}`);
+  for (const i of notes) console.log(line(i));
+}
+process.exit(blocking.length ? 1 : 0);

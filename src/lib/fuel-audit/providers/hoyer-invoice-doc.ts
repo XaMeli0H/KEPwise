@@ -280,6 +280,16 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
           continue;
         }
         if (liters === null || netPrice === null) {
+          // В колонке количества или цены ЧТО-ТО напечатано, но не прочиталось —
+          // это заправка с испорченными литрами, а не сбор. Раньше она молча
+          // становилась сбором: деньги сходились, а литры пропадали (05.10).
+          if (one("menge") || one("epnet")) {
+            unreadable.push({
+              page: page.page, kind: "row",
+              where: `${block.card} · ${asDate} ${one("time")}`.trim(), raw,
+            });
+            continue;
+          }
           // Сбор (Servicegebühr, Kartengebühr, Maut): без литров и без цены.
           block.fees.push({ page: page.page, card: block.card, labelRaw: one("station") || one("product"), net, gross, vatRate });
           continue;
@@ -312,10 +322,13 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         continue;
       }
 
-      if (normLabel(lead) === normLabel("Summe") && block) {
+      // «Summe» или «Summe Karte …»: подпись итога карты у разных выгрузок разная,
+      // а без неё карта теперь отклоняется («Summe Karte» — проверка того, что
+      // заправка у своей машины). Второй «Summe…» тот же блок не перезаписывает.
+      if (normLabel(lead).startsWith(normLabel("Summe")) && block) {
         const net = parseDe(one("net"));
         const gross = parseDe(one("gross"));
-        if (net !== null && gross !== null) block.cardTotal = { net, gross };
+        if (net !== null && gross !== null && block.cardTotal === null) block.cardTotal = { net, gross };
         continue;
       }
 

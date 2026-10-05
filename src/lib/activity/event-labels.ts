@@ -71,6 +71,7 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   recomputeFuelTransactions: "actRecomputeFuelTransactions",
   saveFuelPrice: "actSaveFuelPrice",
   deleteFuelPrice: "actDeleteFuelPrice",
+  renameFuelStation: "actRenameFuelStation",
   saveFuelInvoice: "actSaveFuelInvoice",
   clearFuelInvoice: "actClearFuelInvoice",
   // Счёт Hoyer (168) — отдельно от выписки: у владельца в статистике должно быть

@@ -59,7 +59,6 @@ export function StatementImport({
   const [kind, setKind] = useState<StatementSourceKind | null>(null);
   const [plan, setPlan] = useState<PreviewPlan | null>(null);
   const [invoice, setInvoice] = useState<PreviewInvoicePlan | null>(null);
-  const [shortNames, setShortNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   // Расхождения шлагбаума живут отдельно от текста ошибки: их не две строки, а список,
   // и рядом с ним стоит выход из положения.
@@ -90,7 +89,6 @@ export function StatementImport({
     setPlan(null);
     setInvoice(null);
     setDone(null);
-    setShortNames({});
     setError(null);
     setIssues(null);
     setAck({ overlap: false, conflict: false });
@@ -148,7 +146,6 @@ export function StatementImport({
     setDone({ text, archived, recomputed });
     setPlan(null);
     setInvoice(null);
-    setShortNames({});
     setAck({ overlap: false, conflict: false });
     // Файл снимаем: следующий шаг человека — другой документ, а тот же файл теперь
     // ответит «уже загружен». Значение input сбрасываем, иначе он держит имя файла.
@@ -169,7 +166,7 @@ export function StatementImport({
           // равно решил загрузить». Поэтому шлём его от галочек, а не константой `true`:
           // иначе серверный шлагбаум отключался бы всегда, в том числе когда данные
           // изменились после предпросмотра и предупреждение человеку не показывали.
-          const r = await importInvoice(body(file), shortNames, ack.overlap || ack.conflict);
+          const r = await importInvoice(body(file), ack.overlap || ack.conflict);
           if (!r.ok) return fail(r);
           finish(
             interpolate(t("fuelInvoiceDone"), { no: r.invoiceNo, new: r.rowsNew, confirmed: r.rowsConfirmed }),
@@ -178,7 +175,7 @@ export function StatementImport({
           );
           return;
         }
-        const r = await importStatement(body(file), shortNames);
+        const r = await importStatement(body(file));
         if (!r.ok) return fail(r);
         finish(
           interpolate(t("fuelStatementDone"), { new: r.rowsNew, known: r.rowsKnown }),
@@ -194,9 +191,6 @@ export function StatementImport({
   // Метку из файла в форму больше не несём (21.09): поле убрано из card-form.tsx.
   const cardHref = (c: PreviewCard) =>
     `${cardFormPath}?${new URLSearchParams({ new: "1", number: c.cardNumber })}`;
-
-  const onShortName = (raw: string, value: string) =>
-    setShortNames((prev) => ({ ...prev, [raw]: value }));
 
   // Счёт не грузится, пока человек не подтвердил то, что грозит молча испортить данные.
   const invoiceBlocked =
@@ -269,9 +263,6 @@ export function StatementImport({
         <InvoicePreview
           plan={invoice}
           tz={tz}
-          uid={uid}
-          shortNames={shortNames}
-          onShortName={onShortName}
           cardHref={cardHref}
           ack={ack}
           onAck={(what, value) => setAck((prev) => ({ ...prev, [what]: value }))}
@@ -344,10 +335,8 @@ export function StatementImport({
           <NewStations
             title={t("fuelStatementNewStations")}
             stations={plan.newStations}
-            shortNames={shortNames}
-            onChange={onShortName}
-            placeholder={t("fuelStatementShortName")}
-            uid={uid}
+            names={plan.stationNames}
+            note={t("fuelStationsAutoNamed")}
           />
         </div>
       )}

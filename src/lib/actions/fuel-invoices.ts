@@ -40,6 +40,7 @@ import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { loadCompanyCards } from "@/lib/fuel-audit/query";
+import { shortNamesFor } from "@/lib/fuel-audit/station-name";
 import { companyDuplicate } from "@/lib/fuel-audit/company-check";
 import { txKey } from "@/lib/fuel-audit/normalize";
 import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
@@ -53,7 +54,6 @@ const INSERT_CHUNK = 200;
  * последовательных запросов к облаку.
  */
 const CONFIRM_CHUNK = 20;
-const SHORT_NAME_MAX = 40;
 const PDF_TYPE = "application/pdf";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -227,7 +227,10 @@ async function auditInvoice(session: SessionContext, entityId: string, action: s
 
 // Без отпечатка файла и без самих строк: экрану нужны счётчики и предупреждения,
 // а содержимое чужого счёта в payload страницы — лишний след.
-export type PreviewInvoicePlan = Omit<InvoicePlan, "newRows" | "confirmRows"> & { rowsNew: number; rowsConfirm: number };
+/** `stationNames` — короткие имена новых станций, как их заведёт загрузка (station-name.ts). */
+export type PreviewInvoicePlan = Omit<InvoicePlan, "newRows" | "confirmRows"> & {
+  rowsNew: number; rowsConfirm: number; stationNames: Record<string, string>;
+};
 
 export async function previewInvoice(form: FormData): Promise<{ ok: true; plan: PreviewInvoicePlan } | InvoiceFail> {
   const session = await requireFuelEdit();
@@ -254,7 +257,8 @@ export async function previewInvoice(form: FormData): Promise<{ ok: true; plan: 
   const full = await buildPlan(orgId, parsed);
   if (!full) return { ok: false, error: "error" };
   const { newRows, confirmRows, ...plan } = full;
-  return { ok: true, plan: { ...plan, rowsNew: newRows.length, rowsConfirm: confirmRows.length } };
+  const stationNames = shortNamesFor(plan.newStations, session.organization.site_city);
+  return { ok: true, plan: { ...plan, rowsNew: newRows.length, rowsConfirm: confirmRows.length, stationNames } };
 }
 
 export type InvoiceImportResult =
@@ -271,7 +275,6 @@ export type InvoiceImportResult =
 
 export async function importInvoice(
   form: FormData,
-  stationShortNames: Record<string, string>,
   confirmOverlap: boolean,
 ): Promise<InvoiceImportResult> {
   const session = await requireFuelEdit();
@@ -308,17 +311,14 @@ export async function importInvoice(
 
   const supabase = await createClient();
 
-  // ── Станции. Имя из счёта — своё («Wildau (AP)»): адреса и PLZ там нет, разбор
-  // строки выписки к нему не применяется (решение владельца 21.09).
-  const shortNames = stationShortNames && typeof stationShortNames === "object" ? stationShortNames : {};
+  // ── Станции. Имя из счёта — своё («Berlin, Barnackufer 25 (AP)»): адреса и PLZ там
+  // нет, разбор строки выписки к нему не применяется (решение владельца 21.09).
+  // Короткое имя составляется само (05.10), правится потом в «Договорных ценах».
   if (plan.newStations.length) {
-    const stationRows = plan.newStations.map((raw) => {
-      const given = Object.prototype.hasOwnProperty.call(shortNames, raw) ? shortNames[raw] : "";
-      return {
-        organization_id: orgId, provider: parsed.provider, name_raw: raw,
-        short_name: typeof given === "string" ? given.trim().slice(0, SHORT_NAME_MAX) : "",
-      };
-    });
+    const names = shortNamesFor(plan.newStations, session.organization.site_city);
+    const stationRows = plan.newStations.map((raw) => ({
+      organization_id: orgId, provider: parsed.provider, name_raw: raw, short_name: names[raw] ?? "",
+    }));
     // Однородные строки — пакетная вставка безопасна. Параллельная загрузка могла
     // завести ту же станцию: дубль пропускаем, id читаем ниже.
     const { error } = await supabase.from("fuel_stations")
@@ -450,7 +450,10 @@ export async function importInvoice(
     return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
   }
   const invoiceId = invoiceIdRaw;
-  await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals });
+  // Оговорки шлагбаума — в журнал: счёт загружен, хотя не всё сошлось с его
+  // печатными итогами, и через год бухгалтер должен видеть, что именно.
+  const checkNotes = plan.checkNotes.map(({ level, code, where, expected, got }) => ({ level, code, where, expected, got }));
+  await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals, checkNotes });
 
   // ── Архив исходника. Провал не откатывает загрузку: archive_path остаётся пустым.
   // Счёт — бухгалтерский документ, чистка 90 дней на него не распространяется.

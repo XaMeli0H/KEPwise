@@ -19,13 +19,13 @@ import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { MAX_STATEMENT_BYTES, MAX_UNCOMPRESSED_BYTES, zipUncompressedSize } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { loadCompanyCards } from "@/lib/fuel-audit/query";
+import { shortNamesFor } from "@/lib/fuel-audit/station-name";
 import { companyDuplicate } from "@/lib/fuel-audit/company-check";
 import { txKey } from "@/lib/fuel-audit/normalize";
 import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 
 /** Строк в одной вставке заправок. */
 const INSERT_CHUNK = 200;
-const SHORT_NAME_MAX = 40;
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -136,7 +136,8 @@ async function buildPlan(orgId: string, parsed: ParsedStatement): Promise<Import
 
 // Без fileSha256: отпечаток файла клиенту не нужен (загрузку он повторяет тем же файлом),
 // а в payload страницы это лишний след содержимого чужой выписки.
-export type PreviewPlan = Omit<ImportPlan, "newRows"> & { rowsNew: number };
+/** `stationNames` — короткие имена новых станций, как их заведёт загрузка (station-name.ts). */
+export type PreviewPlan = Omit<ImportPlan, "newRows"> & { rowsNew: number; stationNames: Record<string, string> };
 
 export async function previewStatement(
   form: FormData,
@@ -161,7 +162,8 @@ export async function previewStatement(
   const full = await buildPlan(orgId, parsed);
   if (!full) return { ok: false, error: "error" };
   const { newRows, ...plan } = full;
-  return { ok: true, plan: { ...plan, rowsNew: newRows.length } };
+  const stationNames = shortNamesFor(plan.newStations, session.organization.site_city);
+  return { ok: true, plan: { ...plan, rowsNew: newRows.length, stationNames } };
 }
 
 export type ImportResult =
@@ -170,7 +172,6 @@ export type ImportResult =
 
 export async function importStatement(
   form: FormData,
-  stationShortNames: Record<string, string>,
 ): Promise<ImportResult> {
   const session = await requireFuelEdit();
   const orgId = session.organization.id;
@@ -197,15 +198,15 @@ export async function importStatement(
 
   const supabase = await createClient();
 
-  // ── Станции: новые заводим. Короткое имя — только для станций из плана, обрезанное.
-  const shortNames = stationShortNames && typeof stationShortNames === "object" ? stationShortNames : {};
+  // ── Станции: новые заводим. Короткое имя составляется само (05.10: человека больше
+  // не спрашиваем), правится потом в «Договорных ценах».
   if (plan.newStations.length) {
+    const names = shortNamesFor(plan.newStations, session.organization.site_city);
     const stationRows = plan.newStations.map((raw) => {
       const parts = splitStation(raw);
-      const given = Object.prototype.hasOwnProperty.call(shortNames, raw) ? shortNames[raw] : "";
       return {
         organization_id: orgId, provider, name_raw: raw,
-        short_name: typeof given === "string" ? given.trim().slice(0, SHORT_NAME_MAX) : "",
+        short_name: names[raw] ?? "",
         address: parts.address, postal_code: parts.postalCode, city: parts.city, is_partner: parts.isPartner,
       };
     });

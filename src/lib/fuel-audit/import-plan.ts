@@ -2,6 +2,7 @@
 // Чистая функция: сервер собирает ключи, карты и станции, план считается здесь.
 import { txKey } from "./normalize";
 import type { ParsedRow, ParsedStatement } from "./providers";
+import { holderAt, type ResolveHandover } from "./resolve";
 import type { FuelCardStatus, FuelProduct } from "@/types/database";
 
 export type ImportPlan = {
@@ -11,7 +12,22 @@ export type ImportPlan = {
   newStations: string[]; byProduct: { product: FuelProduct; count: number }[]; errors: { row: number; message: string }[];
 };
 
-export type PlanCard = { provider: string; card_number: string; status: FuelCardStatus; current_holder_id: string | null };
+export type PlanCard = {
+  provider: string; card_number: string; status: FuelCardStatus; current_holder_id: string | null;
+  /** Журнал передач карты (`loadCompanyCards`). Есть — держатель решается на день заправки. */
+  id?: string; handovers?: ResolveHandover[];
+};
+
+/**
+ * Был ли у карты держатель в день заправки. Тот же `holderAt`, что у резолвера: предпросмотр
+ * обязан предсказывать ровно то, что сделает привязка. Раньше план смотрел держателя СЕЙЧАС —
+ * карта, вернувшаяся на базу 01.10, в счёте за 16–30.09 значилась «без держателя», хотя все
+ * её заправки привязывались к водителю (05.10). Без журнала (старые вызовы) — держатель сейчас.
+ */
+export function hasHolderOn(card: PlanCard, day: string): boolean {
+  if (card.handovers && card.id) return holderAt(card.handovers, card.id, day) !== null;
+  return Boolean(card.current_holder_id);
+}
 
 /** Порядок продуктов в разбивке — один на все экраны (решение 1: продукты не смешиваем). */
 export const PRODUCT_ORDER: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
@@ -69,7 +85,7 @@ export function planImport(
     if (!stationNames.has(r.stationRaw)) stations.add(r.stationRaw);
     const card = active.get(r.cardNumber.trim());
     if (!card) bump(unknown, r);
-    else if (!card.current_holder_id) bump(noHolder, r);
+    else if (!hasHolderOn(card, day)) bump(noHolder, r);
   }
 
   return {

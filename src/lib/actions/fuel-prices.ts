@@ -14,6 +14,7 @@ import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { STATION_SHORT_MAX } from "@/lib/fuel-audit/station-name";
 import type { FuelProduct, SessionContext } from "@/types/database";
 
 const PRODUCTS: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
@@ -181,6 +182,31 @@ export async function deletePrice(id: string): Promise<Result> {
   await trackAction(session, "deleteFuelPrice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, recomputed };
+}
+
+/**
+ * Короткое имя станции (05.10). Имя составляется само при загрузке выписки или счёта
+ * (station-name.ts), и человека больше не спрашивают — значит, поправить его надо уметь
+ * потом. Пустое значение законно: на экранах тогда снова составленное имя (stationLabel).
+ * Имя не деньги — в журнал денег не пишем, только в активность.
+ */
+export async function renameStation(id: string, shortName: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  if (!isUuid(id)) return { ok: false, error: "notFound" };
+  const supabase = await createClient();
+  // `.select("id")`: отказ RLS — ноль строк без ошибки, а не «сохранено».
+  const { data, error } = await supabase.from("fuel_stations")
+    .update({ short_name: cleanText(shortName, STATION_SHORT_MAX) })
+    .eq("id", id).eq("organization_id", session.organization.id).select("id");
+  if (error) {
+    console.error("[fuel-prices] station rename:", error.message);
+    await trackAction(session, "renameFuelStation", errorResult(error.code));
+    return { ok: false, error: "error" };
+  }
+  if (!data?.length) return { ok: false, error: "notFound" };
+  await trackAction(session, "renameFuelStation", "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true };
 }
 
 export type InvoiceInput = {

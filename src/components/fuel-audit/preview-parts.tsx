@@ -8,7 +8,6 @@
 // читается в списках. Разойдись эти два места хоть в подписи, хоть в ширине поля —
 // и человек решит, что перед ним разные вещи. Расходятся у счёта и выписки только
 // шапка, итоги и предупреждения: они и живут каждая у себя.
-import { Input } from "@/components/ui/input";
 
 /** Карта в предпросмотре: номер и сколько её строк. Форма одна у обоих планов. */
 export type PreviewCard = { cardNumber: string; count: number };
@@ -110,48 +109,32 @@ export function CardsWithoutHolder({ title, cards }: { title: string; cards: Pre
 }
 
 /**
- * Новые станции с коротким именем. Имя даётся здесь же: в списках заправок станция
- * «Großbeeren» читается, а полное имя из файла — нет. Пустое поле допустимо.
- *
- * `note` — откуда взялось полное имя. У выписки это очевидно, у счёта нет: там имя
- * печатается по-своему («Wildau (AP)»), и человек должен понимать, что переименовать
- * станцию в счёте он не может — может только дать ей короткое имя здесь.
+ * Новые станции и их короткие имена — только чтобы человек видел, что заведётся.
+ * До 05.10 здесь было поле ввода на каждую станцию, и его никто не понимал
+ * («что мы тут должны писать?»). Теперь имя составляется само (station-name.ts),
+ * а поправить его можно потом: «Договорные цены» → «Станции».
  */
 export function NewStations({
   title,
   stations,
-  shortNames,
-  onChange,
-  placeholder,
-  uid,
+  names,
   note,
 }: {
   title: string;
   stations: string[];
-  shortNames: Record<string, string>;
-  onChange: (raw: string, value: string) => void;
-  placeholder: string;
-  uid: string;
-  note?: string;
+  /** Короткое имя по полному, как его заведёт загрузка. */
+  names: Record<string, string>;
+  note: string;
 }) {
   if (stations.length === 0) return null;
   return (
     <Section title={title} count={stations.length}>
-      {note && <p className="mb-2 text-xs text-muted-foreground">{note}</p>}
-      <ul className="space-y-2">
-        {stations.map((s, i) => (
+      <p className="mb-2 text-xs leading-snug text-muted-foreground">{note}</p>
+      <ul className="space-y-1.5 text-sm">
+        {stations.map((s) => (
           <li key={s}>
-            <label htmlFor={`${uid}-station-${i}`} className="block text-xs leading-snug text-muted-foreground">
-              {s}
-            </label>
-            <Input
-              id={`${uid}-station-${i}`}
-              className="mt-1"
-              value={shortNames[s] ?? ""}
-              onChange={(e) => onChange(s, e.target.value)}
-              placeholder={placeholder}
-              maxLength={40}
-            />
+            <p className="font-medium">{names[s] || s}</p>
+            {names[s] && names[s] !== s && <p className="text-xs leading-snug text-muted-foreground">{s}</p>}
           </li>
         ))}
       </ul>

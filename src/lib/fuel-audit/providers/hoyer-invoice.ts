@@ -35,9 +35,14 @@ export type ParsedInvoice = {
   feeTotal: string;
   totals: { net: string; vat: string; gross: string };
   litersByProduct: Record<string, string>;
+  /**
+   * Оговорки шлагбаума: расхождения с печатными итогами, которые счёт НЕ
+   * отклоняют (округление и названия у Hoyer). Человек видит их в предпросмотре.
+   */
+  checkNotes: VerifyIssue[];
 };
 
-/** Счёт не сошёлся. Наружу уходят все расхождения: человек увидит, где именно. */
+/** Счёт не сошёлся. Наружу уходят отклоняющие расхождения: человек увидит, где именно. */
 export class InvoiceVerifyError extends Error {
   // Обычное поле, а не параметрическое свойство конструктора: node в режиме
   // снятия типов последнее не поддерживает, а скрипт сверки с настоящим счётом
@@ -53,7 +58,8 @@ export class InvoiceVerifyError extends Error {
 export async function parseHoyerInvoicePdf(buffer: Buffer): Promise<ParsedInvoice> {
   const doc = buildInvoiceDoc(await readInvoiceTextPages(buffer));
   const issues = verifyInvoiceDoc(doc);
-  if (issues.length) throw new InvoiceVerifyError(issues);
+  const blocking = issues.filter((i) => i.blocking);
+  if (blocking.length) throw new InvoiceVerifyError(blocking);
 
   const rows: ParsedInvoiceRow[] = [];
   let n = 0;
@@ -98,5 +104,6 @@ export async function parseHoyerInvoicePdf(buffer: Buffer): Promise<ParsedInvoic
     litersByProduct: Object.fromEntries(
       [...litersByProduct.entries()].map(([p, v]) => [p, microToDbNumber(v, 2)]),
     ),
+    checkNotes: issues.filter((i) => !i.blocking),
   };
 }
