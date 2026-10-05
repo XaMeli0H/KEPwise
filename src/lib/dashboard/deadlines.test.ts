@@ -180,3 +180,28 @@ describe("deadlineItems — продление документа", () => {
     expect(r.items.map((i) => [i.date, i.overdue])).toEqual([["2026-11-15", false]]);
   });
 });
+
+describe("deadlineItems — истёкший активный полис", () => {
+  it("окончание в прошлом — overdue в начале первого месяца; прошедшее расторжение — нет", () => {
+    const expired: PolicyDeadlineInput & { vehicle_id: string } = {
+      vehicle_id: "v1",
+      expires_on: "2026-08-31",
+      main_due_on: "2026-08-31", // −3 мес = 31.05 — давно прошло
+      notice_months: 3,
+      status: "active",
+    };
+    const r = deadlineItems({ ...base, docs: [], policies: [expired] });
+    expect(r.items).toEqual([expect.objectContaining({ kind: "policyEnd", date: "2026-08-31", vehicleId: "v1", overdue: true })]);
+    const first = deadlineMonths(r.items, today)[0];
+    expect(first.items[0]).toMatchObject({ kind: "policyEnd", overdue: true });
+  });
+
+  it("расторгнутый истёкший полис — не на шкале", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [],
+      policies: [{ vehicle_id: "v1", expires_on: "2026-08-31", main_due_on: null, notice_months: null, status: "cancelled" }],
+    });
+    expect(r.items).toEqual([]);
+  });
+});

@@ -95,8 +95,12 @@ export function deadlineItems(input: {
     if (vehicleId && plate === undefined) continue;
     const label = vehicleId ? undefined : p.insurer || p.kind || undefined;
     const base = { vehicleId, plate: plate ?? null, ...(label ? { label } : {}), overdue: false };
-    // Прошедшее окончание/расторжение не показываем: напоминать уже не о чем (как в ленте).
-    if (p.expires_on && inWindow(p.expires_on)) items.push({ ...base, date: p.expires_on, kind: "policyEnd" });
+    // Истёкший, но всё ещё активный полис — долг, как просроченный документ: красным
+    // в начале первого месяца (лента тоже держит его красным, policyDeadlines).
+    if (p.expires_on && p.expires_on < today) items.push({ ...base, date: p.expires_on, kind: "policyEnd", overdue: true });
+    else if (p.expires_on && inWindow(p.expires_on)) items.push({ ...base, date: p.expires_on, kind: "policyEnd" });
+    // Прошедший последний день расторжения не показываем: договор уже продлился,
+    // делать нечего — лента о нём тоже молчит.
     const notice = noticeDeadline(p);
     if (notice && inWindow(notice)) items.push({ ...base, date: notice, kind: "policyNotice" });
   }
