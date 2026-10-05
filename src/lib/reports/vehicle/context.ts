@@ -1,6 +1,7 @@
 // Контекст построителей досье: язык документа, пояс компании и имена людей.
 // Всё, что зависит от языка и пояса, живёт здесь — построители остаются чистыми.
 import { intlLocale } from "@/lib/i18n/datetime";
+import { actKmText } from "@/lib/fleet/act-odometer";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { EmptyBlock, EmptyReason, NumCell, NumFormat, ReportSection } from "@/lib/reports/document";
 import type { createPeople } from "@/lib/reports/people";
@@ -88,6 +89,26 @@ export function numCell(n: number | null, text: string, fmt: NumFormat): NumCell
 /** Пробег ячейкой: текст — kmText, число — только внесённый пробег. */
 export function kmCell(ctx: BuildContext, km: number | null): NumCell {
   return numCell(km ? km : null, kmText(ctx, km), "km");
+}
+
+/** Исправление пробега акта (221): верное число и причина; акт при этом не меняется. */
+export type ActKmFix = { correctKm: number | null; reason: string } | null | undefined;
+
+/**
+ * Пробег акта передачи в досье. Акт подписан под своим числом и не меняется, поэтому
+ * с исправлением строка говорит обе вещи: «1 111 395 → 111 395 км · Пробег исправлен:
+ * причина». Число ячейки (для выгрузки) — верное: на нём держатся расчёты.
+ */
+export function actKmCell(ctx: Pick<BuildContext, "number" | "tr">, km: number, fix: ActKmFix): NumCell {
+  if (!fix) return kmCell(ctx as BuildContext, km);
+  return numCell(fix.correctKm ?? km, actKmLine(ctx, km, fix), "km");
+}
+
+/** То же строкой — для хронологии. */
+export function actKmLine(ctx: Pick<BuildContext, "number" | "tr">, km: number, fix: ActKmFix): string {
+  if (!fix) return kmText(ctx as BuildContext, km);
+  const nums = `${actKmText(km, fix, (n) => ctx.number(n))} ${ctx.tr("km")}`;
+  return `${nums} · ${ctx.tr("odoActFixed")}${fix.reason ? `: ${fix.reason}` : ""}`;
 }
 
 /** Пробег с единицей; 0 и пусто — «не внесён», а не «0 км». */

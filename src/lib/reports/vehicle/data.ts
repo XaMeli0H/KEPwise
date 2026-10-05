@@ -15,6 +15,8 @@ export type AssignmentRow = { id: string; employee_id: string; assigned_at: stri
 export type HandoverRow = {
   id: string; from_employee_id: string | null; to_employee_id: string | null; odometer_km: number;
   reason: string; reason_note: string | null; fuel_percent: number | null; submitted_at: string | null;
+  /** Исправление пробега акта (221) — собирается из журнала пробега, не из строки акта. */
+  odometer_fix?: { correctKm: number | null; reason: string } | null;
 };
 /** Подпись акта передачи или осмотра; parent_id — handover_id или inspection_id. */
 export type SignatureRow = { id: string; parent_id: string; role: string; signer_employee_id: string | null; signature_path: string; signed_at: string };

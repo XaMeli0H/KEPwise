@@ -21,6 +21,7 @@ import { DamageMarksEditor, MarksList } from "@/components/fleet/van-damage-insp
 import { SignaturePad } from "@/components/fleet/signature-pad";
 import { PhotoPicker, type PendingPhoto } from "@/components/fleet/photo-picker";
 import { IssueActBlock } from "@/components/fleet/issue-act-block";
+import { ActOdometerWarning, actOdometerNeedsConfirm } from "@/components/fleet/act-odometer-warning";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import type { HandoverMode, HandoverPhotoInput, HandoverReason } from "@/types/vehicle-handover";
@@ -86,6 +87,8 @@ export function HandoverWizard({
   const [reasonNote, setReasonNote] = useState("");
   // null — человек поля не касался, показываем последний известный пробег.
   const [odometerEdit, setOdometerEdit] = useState<string | null>(null);
+  // Число, сверенное с одометром галочкой (предупреждение о скачке или «ниже текущего»).
+  const [odometerConfirmed, setOdometerConfirmed] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<PendingPhoto[]>([]);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -146,6 +149,9 @@ export function HandoverWizard({
   // Поле подставляется из карточки, а у новой машины там стоит ноль: без этой
   // проверки «0» проходило как измеренное число.
   const odometerZero = odometerKm.trim() !== "" && !(Math.round(Number(odometerKm)) > 0);
+  // Подозрительное число (лишняя цифра, меньше текущего) — только после галочки у поля.
+  const odometerUnconfirmed =
+    actOdometerNeedsConfirm(odometerKm, vehicle?.current_odometer) && odometerConfirmed !== odometerKm;
 
   const canSubmit = Boolean(
     employee &&
@@ -154,6 +160,7 @@ export function HandoverWizard({
       (reason !== "other" || reasonNote.trim()) &&
       odometerKm &&
       !odometerZero &&
+      !odometerUnconfirmed &&
       driverSignature &&
       // Вторая подпись обязательна (25.09): кто выдал или принял, расписывается тоже.
       companySignature &&
@@ -357,6 +364,12 @@ export function HandoverWizard({
               {t("odoZeroReading")}
             </p>
           )}
+          <ActOdometerWarning
+            km={odometerKm}
+            current={vehicle.current_odometer}
+            confirmedFor={odometerConfirmed}
+            onConfirm={setOdometerConfirmed}
+          />
           <label className="mb-1 block text-sm text-muted-foreground">{t("comment")}</label>
           <textarea
             value={note}

@@ -39,6 +39,8 @@ export type AssignmentRow = { id: string; vehicle_id: string; assigned_at: strin
 export type HandoverRow = {
   id: string; vehicle_id: string; from_employee_id: string | null; to_employee_id: string | null;
   odometer_km: number; reason: string; reason_note: string | null; submitted_at: string | null;
+  /** Исправление пробега акта (221) — собирается из журнала пробега, не из строки акта. */
+  odometer_fix?: { correctKm: number | null; reason: string } | null;
 };
 export type CardHandoverRow = { id: string; card_id: string; action: "issued" | "returned"; occurred_on: string; note: string };
 export type DocumentRow = { id: string; doc_type: DocumentType; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };

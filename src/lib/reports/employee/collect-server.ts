@@ -17,6 +17,7 @@
 // Метки времени отдаются сырыми; период по timestamptz фильтруют построители.
 // Любая ошибка запроса — исключение: частичное досье выглядело бы целым.
 import { readAll } from "@/lib/supabase/paged";
+import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { PersonRow } from "@/lib/reports/people";
 import type { EmployeeDossierParams, EmployeeDossierRights } from "./params";
@@ -206,6 +207,10 @@ export async function collectEmployeeDossier(
     };
   });
 
+  // Исправления пробега актов (221): «~~неверное~~ → верное» в досье человека.
+  const handoverRows = must<HandoverRow>("vehicle_handovers", handovers);
+  const actFixes = await loadActOdometerFixes(db, companyOrgIds, handoverRows.map((h) => h.id));
+
   return {
     employee: employee as EmployeeRow,
     rights,
@@ -228,7 +233,10 @@ export async function collectEmployeeDossier(
     fines: must<FineRow>("fines", fines),
     accidents: must<AccidentRow>("accidents", accidents),
     assignments: must<AssignmentRow>("vehicle_assignments", assignments),
-    handovers: must<HandoverRow>("vehicle_handovers", handovers),
+    handovers: handoverRows.map((h) => {
+      const fix = actFixes.get(h.id);
+      return { ...h, odometer_fix: fix ? { correctKm: fix.correctKm, reason: fix.reason } : null };
+    }),
     cardHandovers: must<CardHandoverRow>("fuel_card_handovers", cardHandovers),
     documents: must<DocumentRow>("employee_documents", documents),
     briefings: briefingRows,

@@ -7,6 +7,7 @@
 //
 // Выбор акта — чистая функция: её проверяет тест, а не глаз на живых данных.
 import { createClient } from "@/lib/supabase/server";
+import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
 
 type ActRow = {
   id: string;
@@ -33,6 +34,8 @@ export interface IssueActSummary {
   /** YYYY-MM-DD */
   issuedOn: string;
   odometerKm: number;
+  /** Верный пробег, если пробег акта исправлен (221); акт при этом не меняется. */
+  correctedKm: number | null;
   note: string | null;
   signerNames: string[];
   /** Ссылка на просмотр акта внутри приложения. */
@@ -60,16 +63,20 @@ export async function getIssueActForReturn(
   const act = pickIssueAct(rows ?? [], employeeId);
   if (!act) return null;
 
-  const { data: signatures } = await supabase
-    .from("vehicle_handover_signatures")
-    .select("signer_name")
-    .eq("organization_id", orgId)
-    .eq("handover_id", act.id);
+  const [{ data: signatures }, fixes] = await Promise.all([
+    supabase
+      .from("vehicle_handover_signatures")
+      .select("signer_name")
+      .eq("organization_id", orgId)
+      .eq("handover_id", act.id),
+    loadActOdometerFixes(supabase, orgId, [act.id]),
+  ]);
 
   return {
     handoverId: act.id,
     issuedOn: (act.submitted_at ?? "").slice(0, 10),
     odometerKm: (act as unknown as { odometer_km: number }).odometer_km,
+    correctedKm: fixes.get(act.id)?.correctKm ?? null,
     note: (act as unknown as { note: string | null }).note,
     signerNames: (signatures ?? []).map((s) => s.signer_name).filter(Boolean),
     // Ведём на свой маршрут просмотра, а не на подписанную ссылку в бакет: там
@@ -117,14 +124,21 @@ export async function getIssueActsForPairs(
   }
   if (!picked.length) return out;
 
-  const { data: signatures } = await supabase
-    .from("vehicle_handover_signatures")
-    .select("handover_id, signer_name")
-    .eq("organization_id", orgId)
-    .in(
-      "handover_id",
+  const [{ data: signatures }, fixes] = await Promise.all([
+    supabase
+      .from("vehicle_handover_signatures")
+      .select("handover_id, signer_name")
+      .eq("organization_id", orgId)
+      .in(
+        "handover_id",
+        picked.map((p) => p.act.id),
+      ),
+    loadActOdometerFixes(
+      supabase,
+      orgId,
       picked.map((p) => p.act.id),
-    );
+    ),
+  ]);
   const namesByAct = new Map<string, string[]>();
   for (const sig of signatures ?? []) {
     const list = namesByAct.get(sig.handover_id) ?? [];
@@ -137,6 +151,7 @@ export async function getIssueActsForPairs(
       handoverId: act.id,
       issuedOn: (act.submitted_at ?? "").slice(0, 10),
       odometerKm: act.odometer_km,
+      correctedKm: fixes.get(act.id)?.correctKm ?? null,
       note: act.note,
       signerNames: namesByAct.get(act.id) ?? [],
       reportUrl: `/fleet/${pair.vehicleId}/handover-report/${act.id}`,

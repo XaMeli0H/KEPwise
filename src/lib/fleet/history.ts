@@ -8,6 +8,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { dateIn } from "@/lib/i18n/datetime";
 import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
+import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { AppIconName } from "@/components/ui/app-icon";
 
@@ -194,13 +195,19 @@ export async function getVehicleHistory(
   // 404; без этой проверки история молча ссылалась бы в никуда).
   const handoverIds = (handovers.data ?? []).map((h) => h.id as string);
   const reportedHandoverIds = new Set<string>();
+  // Исправленный пробег акта (221) — той же волной, что и снимки отчётов.
+  let actFixes = new Map<string, ActOdometerFix>();
   if (handoverIds.length) {
-    const { data: reportHashes } = await supabase
-      .from("vehicle_handover_report_hashes")
-      .select("handover_id")
-      .eq("organization_id", orgId)
-      .in("handover_id", handoverIds);
+    const [{ data: reportHashes }, fixes] = await Promise.all([
+      supabase
+        .from("vehicle_handover_report_hashes")
+        .select("handover_id")
+        .eq("organization_id", orgId)
+        .in("handover_id", handoverIds),
+      loadActOdometerFixes(supabase, orgId, handoverIds),
+    ]);
     for (const r of reportHashes ?? []) reportedHandoverIds.add(r.handover_id as string);
+    actFixes = fixes;
   }
   // Автор действия (auth.users → profiles) — одним запросом для всех типов событий.
   const authors = await authorNames(supabase, [
@@ -346,7 +353,14 @@ export async function getVehicleHistory(
       date: day(at, tz),
       icon: "key",
       title: t(locale, "handoverHistoryEntry"),
-      detail: `${fromName} → ${toName} · ${h.odometer_km} km`,
+      // Акт с опечаткой в пробеге: «подписанное → верное» и причина (221). Сам акт и его
+      // PDF не меняются, иначе подписи стояли бы под числом, которого не подписывали.
+      detail: (() => {
+        const fix = actFixes.get(h.id as string);
+        const km = `${fromName} → ${toName} · ${actKmText(h.odometer_km as number, fix, String)} km`;
+        if (!fix) return km;
+        return `${km} · ${t(locale, "odoActFixed")}${fix.reason ? `: ${fix.reason}` : ""}`;
+      })(),
       author: authorOf(h.created_by),
       reportUrl: reportedHandoverIds.has(h.id as string)
         ? `/fleet/${vehicleId}/handover-report/${h.id as string}`

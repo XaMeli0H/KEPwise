@@ -1380,9 +1380,10 @@ export interface Vehicle {
 }
 
 /**
- * Точка одометра (append-only). Строку не правят: ошибочную аннулируют, и только ту,
- * что ввёл человек — точки handover и telematics страж БД аннулировать не даст
- * (157, решение 31), потому что это подпись в акте и показание прибора.
+ * Точка одометра (append-only). Строку не правят: ошибочную аннулируют. Точку
+ * телематики страж БД аннулировать не даст (157) — это показание прибора. Точку акта
+ * передачи с 221 аннулируют, но только вместе с верным числом — исправлением пробега
+ * на самом акте (`correctHandoverOdometer`); сам акт и его PDF не меняются.
  */
 export interface VehicleOdometerEntry {
   id: string;
@@ -1397,6 +1398,11 @@ export interface VehicleOdometerEntry {
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string;
+  /**
+   * Акт передачи, к которому относится точка (221). У `handover` — точка самого акта;
+   * у `manual` — исправление пробега этого акта (верное число вместо аннулированного).
+   */
+  handover_id: string | null;
 }
 
 export interface VehicleHealth {

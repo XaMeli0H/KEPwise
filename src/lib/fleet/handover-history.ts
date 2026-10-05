@@ -6,6 +6,7 @@
 // карточки, чтобы список выглядел одинаково с любой стороны.
 import { createClient } from "@/lib/supabase/server";
 import { dateIn } from "@/lib/i18n/datetime";
+import { loadActOdometerState } from "@/lib/fleet/act-odometer";
 
 export interface HandoverHistoryRow {
   id: string;
@@ -16,7 +17,15 @@ export interface HandoverHistoryRow {
   vehicleId: string;
   vehicleLabel: string;
   employeeName: string | null;
+  /** Число, вписанное в акт и подписанное, — как есть, даже если оно ошибочное. */
   odometerKm: number;
+  /**
+   * Исправление пробега акта (221): верное число и причина. Сам акт не меняется —
+   * экран показывает «~~неверное~~ → верное» рядом с ним.
+   */
+  odometerFix: { correctKm: number | null; reason: string } | null;
+  /** У акта есть живая точка в журнале пробега — его можно исправить (221). */
+  odometerCorrectable: boolean;
   reportUrl: string;
 }
 
@@ -59,7 +68,7 @@ export async function getHandoverHistory(
   ] as string[];
   const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id))];
 
-  const [{ data: employees }, { data: vehicles }] = await Promise.all([
+  const [{ data: employees }, { data: vehicles }, odo] = await Promise.all([
     employeeIds.length
       ? supabase
           .from("employees")
@@ -72,6 +81,7 @@ export async function getHandoverHistory(
       .select("id, fleet_number, plate_number")
       .in("organization_id", orgIds)
       .in("id", vehicleIds),
+    loadActOdometerState(supabase, orgIds, rows.map((r) => r.id)),
   ]);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
   const labelById = new Map(
@@ -90,6 +100,11 @@ export async function getHandoverHistory(
       vehicleLabel: labelById.get(r.vehicle_id) ?? "",
       employeeName: nameById.get((r.to_employee_id ?? r.from_employee_id) as string) ?? null,
       odometerKm: r.odometer_km,
+      odometerFix: (() => {
+        const fix = odo.fixes.get(r.id);
+        return fix ? { correctKm: fix.correctKm, reason: fix.reason } : null;
+      })(),
+      odometerCorrectable: odo.correctable.has(r.id),
       reportUrl: `/fleet/${r.vehicle_id}/handover-report/${r.id}`,
     };
   });

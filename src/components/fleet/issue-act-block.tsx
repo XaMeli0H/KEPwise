@@ -23,7 +23,16 @@ export function IssueActBlock({ act }: { act: IssueActSummary | null }) {
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 p-4 text-sm">
         <span className="font-semibold">{t("handoverIssueAct")}</span>
         <span className="text-muted-foreground">
-          {act.issuedOn} · {act.odometerKm.toLocaleString(locale)} {t("km")}
+          {act.issuedOn} ·{" "}
+          {/* Пробег акта исправлен (221): подписанное зачёркнуто, рядом верное. */}
+          {act.correctedKm != null ? (
+            <>
+              <s>{act.odometerKm.toLocaleString(locale)}</s> → {act.correctedKm.toLocaleString(locale)}
+            </>
+          ) : (
+            act.odometerKm.toLocaleString(locale)
+          )}{" "}
+          {t("km")}
         </span>
       </summary>
       <div className="space-y-2 border-t border-border p-4 text-sm">

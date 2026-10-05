@@ -12,7 +12,7 @@ import type { AccidentFault, TerminationType } from "@/types/database";
 import type { ReportSection, TimelineItem } from "@/lib/reports/document";
 import { HANDOVER_REASON_KEY } from "@/lib/reports/labels";
 import { eventInPeriod } from "@/lib/reports/period";
-import { kmText } from "@/lib/reports/vehicle/context";
+import { actKmLine } from "@/lib/reports/vehicle/context";
 import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
 import { absencesOf } from "./build-absences";
 import { briefingStateText, briefingTitleText } from "./build-briefings";
@@ -106,7 +106,7 @@ export function buildTimeline(data: EmployeeDossierData, params: EmployeeDossier
         text: join(
           vehicleLabel(data, h.vehicle_id),
           `${who(h.from_employee_id)} → ${who(h.to_employee_id)}`,
-          kmText(ctx, h.odometer_km),
+          actKmLine(ctx, h.odometer_km, h.odometer_fix),
           ctx.tr(HANDOVER_REASON_KEY[h.reason] ?? "replaceReasonOther"),
         ),
       };

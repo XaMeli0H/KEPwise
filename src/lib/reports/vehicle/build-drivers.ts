@@ -3,7 +3,7 @@
 import type { ImageRef, ReportBlock, ReportSection } from "@/lib/reports/document";
 import { HANDOVER_REASON_KEY } from "@/lib/reports/labels";
 import { eventInPeriod, stateIntersects } from "@/lib/reports/period";
-import { emptyBlock, emptyReason, kmCell, numCell, sectionShell, type BuildContext, type ImageRequest } from "./context";
+import { actKmCell, emptyBlock, emptyReason, numCell, sectionShell, type BuildContext, type ImageRequest } from "./context";
 import type { AssignmentRow, SignatureRow, VehicleDossierData } from "./data";
 import type { DossierParams } from "./params";
 
@@ -104,7 +104,7 @@ export function buildDrivers(data: VehicleDossierData, params: DossierParams, ct
           ctx.date(h.submitted_at),
           ctx.people.name(h.from_employee_id),
           ctx.people.name(h.to_employee_id),
-          kmCell(ctx, h.odometer_km),
+          actKmCell(ctx, h.odometer_km, h.odometer_fix),
           h.reason_note ? `${reason} — ${h.reason_note}` : reason,
           numCell(h.fuel_percent, h.fuel_percent === null ? "—" : `${ctx.number(h.fuel_percent)} %`, "percent"),
           hash.get(h.id) ?? "—",

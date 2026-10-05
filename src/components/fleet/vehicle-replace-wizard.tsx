@@ -21,6 +21,7 @@ import { DamageMarksEditor, MarksList } from '@/components/fleet/van-damage-insp
 import { SignaturePad } from '@/components/fleet/signature-pad'
 import { PhotoPicker, type PendingPhoto } from '@/components/fleet/photo-picker'
 import { AppIcon } from '@/components/ui/app-icon'
+import { ActOdometerWarning, actOdometerNeedsConfirm } from '@/components/fleet/act-odometer-warning'
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox'
 import type { HandoverPhotoInput, HandoverReason } from '@/types/vehicle-handover'
 import type { DamageMark } from '@/types/vehicle-inspection'
@@ -105,6 +106,10 @@ export function VehicleReplaceWizard({
   const [newInfo, setNewInfo] = useState<VehicleReplaceInfo | null>(null)
   const [oldLeg, setOldLeg] = useState<LegState>(EMPTY_LEG)
   const [newLeg, setNewLeg] = useState<LegState>(EMPTY_LEG)
+  // Сверенные галочкой числа — у каждой ноги своё: типичная ошибка замены — числа,
+  // перепутанные местами, и ловит её только сверка каждой ноги со своей машиной.
+  const [oldOdometerConfirmed, setOldOdometerConfirmed] = useState<string | null>(null)
+  const [newOdometerConfirmed, setNewOdometerConfirmed] = useState<string | null>(null)
   const [oldDamageChecked, setOldDamageChecked] = useState(false)
   const [newDamageChecked, setNewDamageChecked] = useState(false)
   const [oldDamageMarks, setOldDamageMarks] = useState<DamageMark[]>([])
@@ -194,6 +199,13 @@ export function VehicleReplaceWizard({
   const zeroReading = (v: string) => v.trim() !== '' && !(Math.round(Number(v)) > 0)
   const oldOdometerZero = hasOldVehicle && zeroReading(oldLeg.odometerKm)
   const newOdometerZero = zeroReading(newLeg.odometerKm)
+  const oldOdometerUnconfirmed =
+    hasOldVehicle &&
+    actOdometerNeedsConfirm(oldLeg.odometerKm, oldInfo?.vehicle?.current_odometer) &&
+    oldOdometerConfirmed !== oldLeg.odometerKm
+  const newOdometerUnconfirmed =
+    actOdometerNeedsConfirm(newLeg.odometerKm, newInfo?.vehicle?.current_odometer) &&
+    newOdometerConfirmed !== newLeg.odometerKm
   const canSubmit = Boolean(
     employee &&
       reason &&
@@ -202,7 +214,8 @@ export function VehicleReplaceWizard({
       newInfo?.vehicle &&
       newLeg.odometerKm &&
       !newOdometerZero &&
-      (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero)) &&
+      !newOdometerUnconfirmed &&
+      (!hasOldVehicle || (oldLeg.odometerKm && !oldOdometerZero && !oldOdometerUnconfirmed)) &&
       signatureDataUrl &&
       companySignature &&
       companyName.trim(),
@@ -371,6 +384,12 @@ export function VehicleReplaceWizard({
               {t('odoZeroReading')}
             </p>
           )}
+          <ActOdometerWarning
+            km={oldLeg.odometerKm}
+            current={oldInfo?.vehicle?.current_odometer}
+            confirmedFor={oldOdometerConfirmed}
+            onConfirm={setOldOdometerConfirmed}
+          />
           <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
           <textarea
             value={oldLeg.note}
@@ -439,6 +458,12 @@ export function VehicleReplaceWizard({
               {t('odoZeroReading')}
             </p>
           )}
+          <ActOdometerWarning
+            km={newLeg.odometerKm}
+            current={newInfo?.vehicle?.current_odometer}
+            confirmedFor={newOdometerConfirmed}
+            onConfirm={setNewOdometerConfirmed}
+          />
           <label className="mb-1 block text-sm text-muted-foreground">{t('comment')}</label>
           <textarea
             value={newLeg.note}

@@ -47,6 +47,8 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   archiveVehicle: "actArchiveVehicle",
   setVehicleStatus: "actSetVehicleStatus",
   recordOdometer: "actRecordOdometer",
+  // Исправление пробега акта передачи (221): верная точка + аннулирование точки акта.
+  correctHandoverOdometer: "actCorrectHandoverOdometer",
   // Аудит топлива, фазы 2–3: обход одометра и разбор находок. Сторож двусторонний —
   // подпись без вызова он тоже не пропустит, поэтому здесь ровно пять живых действий.
   voidOdometerEntry: "actVoidOdometerEntry",

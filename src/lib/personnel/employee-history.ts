@@ -23,6 +23,7 @@ import { accidentStatus } from "@/lib/incidents/accident-status";
 import { BRIEFING_CATEGORY_KEY } from "@/lib/briefings/labels";
 import { TERMINATION_KEY } from "@/lib/personnel/termination";
 import type { HandoverHistoryRow } from "@/lib/fleet/handover-history";
+import { actKmText } from "@/lib/fleet/act-odometer";
 import type { Absence, AbsenceKind } from "./absence-history";
 import type {
   AccidentFault,
@@ -246,7 +247,12 @@ export function employeeHistory(
       date: h.date,
       icon: "truck",
       title: t(locale, h.direction === "issued" ? "handoverWasIssued" : "handoverWasReturned"),
-      detail: [h.vehicleLabel, `${formatNumber(h.odometerKm, locale)} ${t(locale, "km")}`]
+      // Исправленный пробег акта (221): «подписанное → верное» и пометка — акт не меняется.
+      detail: [
+        h.vehicleLabel,
+        `${actKmText(h.odometerKm, h.odometerFix, (n) => formatNumber(n, locale))} ${t(locale, "km")}`,
+        h.odometerFix ? t(locale, "odoActFixed") : "",
+      ]
         .filter(Boolean)
         .join(" · "),
       link: {

@@ -6,7 +6,7 @@ import { eventInPeriod } from "@/lib/reports/period";
 import type { ImageRef, ReportSection, TimelineItem } from "@/lib/reports/document";
 import { FAULT_KEY, HANDOVER_REASON_KEY, insuranceKindKey } from "@/lib/reports/labels";
 import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
-import { emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
+import { actKmLine, emptyBlock, emptyReason, kmText, sectionShell, type BuildContext } from "./context";
 import { conditionText } from "./build-checks";
 import { inspectionMoment } from "./build-damage";
 import { docTypeText } from "./build-documents";
@@ -53,7 +53,7 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
       const who = (id: string | null) => (id ? ctx.people.name(id) : ctx.tr("replaceReturnToBase"));
       const item: Built = {
         kindLabel: ctx.tr("handoverHistoryEntry"),
-        text: join(`${who(h.from_employee_id)} → ${who(h.to_employee_id)}`, kmText(ctx, h.odometer_km), ctx.tr(HANDOVER_REASON_KEY[h.reason] ?? "replaceReasonOther")),
+        text: join(`${who(h.from_employee_id)} → ${who(h.to_employee_id)}`, actKmLine(ctx, h.odometer_km, h.odometer_fix), ctx.tr(HANDOVER_REASON_KEY[h.reason] ?? "replaceReasonOther")),
       };
       const hash = hashes.get(h.id);
       if (hash) item.hash = hash;

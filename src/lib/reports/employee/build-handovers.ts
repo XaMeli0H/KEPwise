@@ -10,7 +10,7 @@
 import type { ReportBlock, ReportSection } from "@/lib/reports/document";
 import { HANDOVER_REASON_KEY } from "@/lib/reports/labels";
 import { eventInPeriod, stateIntersects } from "@/lib/reports/period";
-import { kmCell } from "@/lib/reports/vehicle/context";
+import { actKmCell } from "@/lib/reports/vehicle/context";
 import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
 import { CARD_ACTION_KEY } from "./labels";
 import type { AssignmentRow, CardHandoverRow, EmployeeDossierData, HandoverRow } from "./data";
@@ -81,7 +81,7 @@ export function buildHandovers(data: EmployeeDossierData, params: EmployeeDossie
               vehicleLabel(data, h.vehicle_id),
               who(h.from_employee_id),
               who(h.to_employee_id),
-              kmCell(ctx, h.odometer_km),
+              actKmCell(ctx, h.odometer_km, h.odometer_fix),
               h.reason_note ? `${reason} — ${h.reason_note}` : reason,
             ];
           }),

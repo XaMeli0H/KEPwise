@@ -802,7 +802,7 @@ export default async function VehicleDetailPage({
           {canSeeHandovers && (
             <CardBlock id="veh-handovers">
               <div className="mb-4">
-                <HandoverHistorySection rows={handovers} locale={locale} show="employee" />
+                <HandoverHistorySection rows={handovers} locale={locale} show="employee" canCorrect={isAdmin(session) && canWrite(session)} />
               </div>
             </CardBlock>
           )}

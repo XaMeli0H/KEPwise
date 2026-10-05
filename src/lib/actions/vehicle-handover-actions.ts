@@ -377,6 +377,10 @@ async function createHandoverLeg(
       recorded_by: p.createdBy,
       source: "handover",
       comment: "",
+      // Связь точки с актом (221): по ней акт исправляют на самом акте, а история и
+      // досье показывают «~~неверное~~ → верное». Без неё связь пришлось бы угадывать
+      // по машине и времени.
+      handover_id: handover.id,
     })
     .select("id");
   if (odoError || !odoRows?.length) {

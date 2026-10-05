@@ -61,6 +61,8 @@ describe("employeeHistory", () => {
             vehicleLabel: "№ 12 · B-KE 1234",
             employeeName: "George Radu",
             odometerKm: 120500,
+            odometerFix: null,
+            odometerCorrectable: true,
             reportUrl: "/fleet/v1/handover-report/h1",
           },
         ],
@@ -292,6 +294,8 @@ describe("employeeHistory", () => {
             vehicleLabel: "№ 12 · B-KE 1234",
             employeeName: null,
             odometerKm: 120500,
+            odometerFix: null,
+            odometerCorrectable: true,
             reportUrl: "/fleet/v1/handover-report/h1",
           },
         ],
@@ -308,5 +312,31 @@ describe("employeeHistory", () => {
       newTab: true,
       ariaLabel: "Открыть акт передачи",
     });
+  });
+
+  it("исправленный пробег акта: подписанное → верное и пометка (221)", () => {
+    const [ev] = employeeHistory(
+      input({
+        handovers: [
+          {
+            id: "h1",
+            date: "2026-10-05",
+            direction: "issued",
+            vehicleId: "v1",
+            vehicleLabel: "№ 36 · KW-BL 421",
+            employeeName: "Vlad Dodica",
+            odometerKm: 1_111_395,
+            odometerFix: { correctKm: 111_395, reason: "лишняя единица" },
+            odometerCorrectable: false,
+            reportUrl: "/fleet/v1/handover-report/h1",
+          },
+        ],
+      }),
+      "ru",
+      TODAY,
+    );
+    expect(ev.detail).toBe(
+      `№ 36 · KW-BL 421 · ${formatNumber(1_111_395, "ru")} → ${formatNumber(111_395, "ru")} км · Пробег исправлен`,
+    );
   });
 });

@@ -10,6 +10,7 @@
 // Метки времени отдаются сырыми; период по timestamptz фильтруют построители.
 // Любая ошибка запроса — исключение: частичное досье выглядело бы целым.
 import { readAll } from "@/lib/supabase/paged";
+import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { PersonRow } from "@/lib/reports/people";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
@@ -145,6 +146,9 @@ export async function collectVehicleDossier(
       : none,
   ]);
 
+  // Исправления пробега актов (221) — вместе со вторым кругом, одной волной.
+  const actFixesWave = loadActOdometerFixes(db, org, hIds);
+
   // Второй круг: дочерние строки по id родителей первого круга. Пустые id — без
   // запроса (PostgREST на `in.()` отвечает ошибкой разбора).
   const [hSigs, hPhotos, hHashes, marks, completions, dSigs, dHashes, items, parts, planItems, employees, fuelBefore, snaps, moves] = await Promise.all([
@@ -173,6 +177,7 @@ export async function collectVehicleDossier(
   ]);
 
   const [accidents, fines] = await incidentsWave;
+  const actFixes = await actFixesWave;
 
   // Откат импорта: машина создана загрузкой (снимок «до» пуст), которую потом откатили.
   const runIds = [...new Set(must<{ run_id: string }>("import_row_snapshots", snaps).map((s) => s.run_id))];
@@ -197,7 +202,10 @@ export async function collectVehicleDossier(
     locationNames: new Map(orgRows.map((o) => [o.id as string, (o.location_name as string | null) || (o.name as string)])),
     people: must<PersonRow>("employees", employees),
     assignments: must<AssignmentRow>("vehicle_assignments", assignments),
-    handovers: handoverRows,
+    handovers: handoverRows.map((h) => {
+      const fix = actFixes.get(h.id);
+      return { ...h, odometer_fix: fix ? { correctKm: fix.correctKm, reason: fix.reason } : null };
+    }),
     handoverSignatures: toSig(must<Row>("vehicle_handover_signatures", hSigs), "handover_id"),
     handoverPhotos: must<HandoverPhotoRow>("vehicle_handover_photos", hPhotos),
     handoverHashes: must<{ handover_id: string; report_html_sha256: string }>("vehicle_handover_report_hashes", hHashes),
