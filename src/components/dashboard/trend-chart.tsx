@@ -37,6 +37,11 @@ type Props = {
   currentLabel?: string;
   /** Знаков после запятой у «сейчас N» и в подсказке (тыс. км малого парка). */
   digits?: number;
+  /**
+   * Текст вместо пустых осей, когда во всех сериях все месяцы null (данных нет
+   * вовсе): «показаний ещё нет — график появится после…». Без него — пустые оси.
+   */
+  emptyText?: string;
 };
 
 const W = 460;
@@ -71,6 +76,7 @@ export function TrendChart({
   totalLabel,
   currentLabel,
   digits = 0,
+  emptyText,
 }: Props) {
   const n = months.length;
   // Сумма месяца по сериям; null, если во всех сериях месяц пуст.
@@ -142,50 +148,59 @@ export function TrendChart({
           </p>
         )}
       </div>
-      <TrendHover columns={hover} top={(TOP / H) * 100} height={(PLOT_H / H) * 100}>
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          role="img"
-          aria-label={nowText ? `${title}: ${nowText}` : title}
-          data-plot-h={PLOT_H}
-          className="mt-2 block w-full"
+      {emptyText && totals.every((v) => v === null) ? (
+        <p
+          data-empty=""
+          className="mt-2 flex min-h-32 items-center justify-center rounded-xl border border-dashed border-border px-4 text-center text-sm text-muted-foreground"
         >
-          {ticks.map((t, i) => (
-            <g key={t}>
-              <line
-                x1={LEFT}
-                x2={W - 4}
-                y1={yOf(t)}
-                y2={yOf(t)}
-                className="stroke-border"
-                strokeWidth={i === 0 ? 1.5 : 1}
-                strokeDasharray={i === 0 ? undefined : "4 6"}
-              />
-              <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-                {formatNumber(t, locale, 0)}
+          {emptyText}
+        </p>
+      ) : (
+        <TrendHover columns={hover} top={(TOP / H) * 100} height={(PLOT_H / H) * 100}>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            role="img"
+            aria-label={nowText ? `${title}: ${nowText}` : title}
+            data-plot-h={PLOT_H}
+            className="mt-2 block w-full"
+          >
+            {ticks.map((t, i) => (
+              <g key={t}>
+                <line
+                  x1={LEFT}
+                  x2={W - 4}
+                  y1={yOf(t)}
+                  y2={yOf(t)}
+                  className="stroke-border"
+                  strokeWidth={i === 0 ? 1.5 : 1}
+                  strokeDasharray={i === 0 ? undefined : "4 6"}
+                />
+                <text data-tick="" x={LEFT - 6} y={yOf(t) + 4} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+                  {formatNumber(t, locale, 0)}
+                </text>
+              </g>
+            ))}
+            {bars}
+            {/* Без JS — та же подсказка нативным <title>. */}
+            {hover.map((c) => (
+              <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">
+                <title>{c.text}</title>
+              </rect>
+            ))}
+            {nowText && (
+              <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
+                {nowText}
               </text>
-            </g>
-          ))}
-          {bars}
-          {/* Без JS — та же подсказка нативным <title>. */}
-          {hover.map((c) => (
-            <rect key={`t-${c.month}`} data-col-title="" x={(c.left / 100) * W} y={TOP} width={(c.width / 100) * W} height={PLOT_H} fill="transparent">
-              <title>{c.text}</title>
-            </rect>
-          ))}
-          {nowText && (
-            <text x={W - 4} y={12} textAnchor="end" fontSize="12" fontWeight="700" className="fill-foreground">
-              {nowText}
+            )}
+            <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
+              {monthLabel(months[0].month, locale)}
             </text>
-          )}
-          <text x={LEFT} y={H - 6} fontSize="11" className="fill-muted-foreground">
-            {monthLabel(months[0].month, locale)}
-          </text>
-          <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-            {currentLabel ?? monthLabel(months[last].month, locale)}
-          </text>
-        </svg>
-      </TrendHover>
+            <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
+              {currentLabel ?? monthLabel(months[last].month, locale)}
+            </text>
+          </svg>
+        </TrendHover>
+      )}
       {footnote && <p className="mt-1 text-xs text-muted-foreground">{footnote}</p>}
     </section>
   );

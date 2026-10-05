@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashMileageEmpty: "Noch keine Kilometerstände — die Grafik erscheint nach den ersten Ständen (Fahrzeugkontrolle, Tanken, Telematik)",
     dashAttnSickSince: "seit {date}",
     dashOverdue: "überfällig",
     dashDlPolicyNotice: "Kündigung",
@@ -5100,6 +5101,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashMileageEmpty: "Показаний пробега ещё нет — график появится после первых показаний (обход, заправка, телематика)",
     dashAttnSickSince: "с {date}",
     dashOverdue: "просрочено",
     dashDlPolicyNotice: "Расторжение",
@@ -10194,6 +10196,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashMileageEmpty: "Încă nu există indicații de kilometraj — graficul apare după primele indicații (inspecția mașinii, alimentare, telematică)",
     dashAttnSickSince: "din {date}",
     dashOverdue: "expirat",
     dashDlPolicyNotice: "Reziliere",
@@ -15288,6 +15291,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashMileageEmpty: "No odometer readings yet — the chart appears after the first readings (vehicle check, refuelling, telematics)",
     dashAttnSickSince: "since {date}",
     dashOverdue: "overdue",
     dashDlPolicyNotice: "Notice",
@@ -20382,6 +20386,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashMileageEmpty: "Henüz kilometre kaydı yok — grafik ilk kayıtlardan sonra görünür (araç kontrolü, yakıt alımı, telematik)",
     dashAttnSickSince: "{date} itibarıyla",
     dashOverdue: "süresi geçti",
     dashDlPolicyNotice: "Fesih",
@@ -25476,6 +25481,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashMileageEmpty: "Brak jeszcze stanów licznika — wykres pojawi się po pierwszych odczytach (kontrola pojazdu, tankowanie, telematyka)",
     dashAttnSickSince: "od {date}",
     dashOverdue: "po terminie",
     dashDlPolicyNotice: "Wypowiedzenie",

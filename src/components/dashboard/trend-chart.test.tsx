@@ -76,6 +76,33 @@ describe("TrendChart", () => {
     expect(screen.queryByText(/сейчас/)).toBeNull();
   });
 
+  it("emptyText: данных нет вовсе — вместо пустых осей текст; есть хоть месяц — график как обычно", () => {
+    const empty = "Показаний пробега ещё нет — график появится после первых показаний";
+    const { container, rerender } = render(
+      <TrendChart
+        {...base}
+        title="Пробег"
+        emptyText={empty}
+        footnote="по нынешнему составу депо"
+        series={[{ key: "k", label: "km", values: months.map(() => null), className: "fill-accent" }]}
+      />,
+    );
+    expect(screen.getByText(empty)).toBeInTheDocument();
+    expect(container.querySelector("svg[role=img]")).toBeNull();
+    expect(container.querySelectorAll("text[data-tick]")).toHaveLength(0);
+    expect(screen.getByText("Пробег")).toBeInTheDocument();
+    rerender(
+      <TrendChart
+        {...base}
+        title="Пробег"
+        emptyText={empty}
+        series={[{ key: "k", label: "km", values: months.map((_, i) => (i === 12 ? 3 : null)), className: "fill-accent" }]}
+      />,
+    );
+    expect(screen.queryByText(empty)).toBeNull();
+    expect(container.querySelector("svg[role=img]")).not.toBeNull();
+  });
+
   describe("цифры месяца при наведении", () => {
     const stackedSeries = (first: number | null) => [
       { key: "v", label: "Отпуск", values: months.map((_, i) => (i === 0 ? first : 12)), className: "fill-warning" },
