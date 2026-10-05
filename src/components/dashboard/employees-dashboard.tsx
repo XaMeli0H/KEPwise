@@ -7,6 +7,7 @@ import { employeeAttentionGroups } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { loadAbsenceTrend, loadWeekAbsences, type AbsenceTrend } from "@/lib/dashboard/absences-server";
 import { weekLineDays, type WeekLine } from "@/lib/dashboard/absences";
+import { monthUpTo } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -99,7 +100,7 @@ export async function EmployeesDashboard({
           <HeadcountBlock headcount={headcount} locale={locale} />
         </Suspense>
         <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <AbsenceBlock absences={absences} headcount={headcount} locale={locale} />
+          <AbsenceBlock absences={absences} headcount={headcount} today={today} locale={locale} />
         </Suspense>
       </div>
     </div>
@@ -178,10 +179,12 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
 async function AbsenceBlock({
   absences,
   headcount,
+  today,
   locale,
 }: {
   absences: Promise<AbsenceTrend>;
   headcount: Promise<HeadcountTrend>;
+  today: string;
   locale: Locale;
 }) {
   const [a, h] = await Promise.all([settle(absences), settle(headcount)]);
@@ -207,6 +210,7 @@ async function AbsenceBlock({
       nowLabel={t(locale, "dashNow")}
       unit={t(locale, "dashUnitWorkdays")}
       totalLabel={t(locale, "dashSumTotal")}
+      currentLabel={monthUpTo(today, locale)}
       footnote={notes.join(" · ")}
       locale={locale}
     />

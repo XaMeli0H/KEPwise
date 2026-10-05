@@ -11,6 +11,7 @@ import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadMileageTrend, type MileageTrend } from "@/lib/dashboard/mileage-server";
 import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
+import { monthUpTo } from "@/lib/dashboard/month-label";
 import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
@@ -162,13 +163,6 @@ function monthNumeric(month: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { month: "2-digit", year: "numeric", timeZone: "UTC" }).format(
     new Date(Date.UTC(y, m - 1, 1)),
   );
-}
-
-/** «октябрь, по 5-е» — текущий месяц неполный, и это надо сказать на оси. */
-function monthUpTo(today: string, locale: Locale): string {
-  const [y, m, d] = today.split("-").map(Number);
-  const month = new Intl.DateTimeFormat(intlLocale(locale), { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
-  return tFormat(locale, "dashMonthUpTo", { month, day: String(d) });
 }
 
 async function MileageBlock({ mileage, today, locale }: { mileage: Promise<MileageTrend>; today: string; locale: Locale }) {
