@@ -133,7 +133,10 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
           stages: VEHICLE_STAGE_FILTERS.map((s) => ({ key: s, label: t(locale, STAGE_FILTER_LABEL_KEY[s]) })),
           fuel: [{ key: ELECTRIC_TAG, label: t(locale, "fuelElectric") }],
         }}
-        chips="active"
+        // Пустой парк — без дашборда (спек: «как сейчас», призыв), значит и без
+        // его плиток: нулевые фильтры телефона остаются чипами колонки, как до
+        // дашбордов (сторож qa:desktop, проход пустой фирмы).
+        chips={roster.cards.length > 0 ? "active" : "all"}
         clearFilterLabel={t(locale, "dashClearFilter")}
         syncParam={{ stage: "stage", fuel: "fuel" }}
         filterScope={session.organization?.id}

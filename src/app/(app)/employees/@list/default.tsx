@@ -109,7 +109,10 @@ async function RosterColumn({ session }: { session: SessionContext }) {
         cards={roster.cards}
         activeBase="/employees/"
         filters={roster.summary.map((s) => ({ status: s.status, label: t(locale, s.key), n: s.n }))}
-        chips="active"
+        // Пустая фирма — без дашборда (спек: «как сейчас», призыв), значит и без
+        // его плиток: нулевые фильтры телефона остаются чипами колонки, как до
+        // дашбордов (сторож qa:desktop, проход пустой фирмы).
+        chips={roster.cards.length > 0 ? "active" : "all"}
         clearFilterLabel={t(locale, "dashClearFilter")}
         syncParam="status"
         filterScope={session.organization?.id}
