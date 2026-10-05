@@ -248,3 +248,52 @@ describe("EmployeeSearchList — колёсико над шапкой колон
     expect(rows.scrollTop).toBe(120);
   });
 });
+
+// Задача 9 (дашборды ПК): колонка без чипов — фильтр задаёт плитка дашборда,
+// а в колонке остаётся метка активного фильтра «Отпуск ✕».
+describe("EmployeeSearchList — chips=active", () => {
+  const column = { filters, activeBase: "/employees/", syncParam: "status", chips: "active", clearFilterLabel: "Снять фильтр «{label}»" } as const;
+
+  it("чипов нет, при фильтре — метка с крестиком без aria-pressed", () => {
+    search = "status=vacation";
+    const { container } = render(<EmployeeSearchList cards={cards} {...texts} {...column} />);
+    expect(container.querySelector("[aria-pressed]")).toBeNull();
+    const tag = screen.getByRole("button", { name: "Снять фильтр «Отпуск»" });
+    expect(tag).toHaveTextContent("Отпуск ✕");
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+    // Без фильтра метки нет совсем.
+    cleanup();
+    search = "";
+    render(<EmployeeSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("на корне ✕ уводит адрес на корень", () => {
+    search = "status=vacation";
+    render(<EmployeeSearchList cards={cards} {...texts} {...column} />);
+    fireEvent.click(screen.getByRole("button", { name: /Снять фильтр/ }));
+    expect(replace).toHaveBeenCalledWith("/employees", { scroll: false });
+  });
+
+  it("вне корня ✕ чистит память, адрес не меняет", () => {
+    pathname = "/employees/abc";
+    sessionStorage.setItem("kepwise-roster-filter-employee", "vacation");
+    render(<EmployeeSearchList cards={cards} {...texts} {...column} />);
+    fireEvent.click(screen.getByRole("button", { name: "Снять фильтр «Отпуск»" }));
+    expect(replace).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Снять фильтр/ })).toBeNull();
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+  });
+
+  it("без filters метки нет и фильтр из адреса не применяется", () => {
+    search = "status=vacation";
+    render(
+      <EmployeeSearchList cards={cards} {...texts} chips="active" activeBase="/employees/" syncParam="status" />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+  });
+});

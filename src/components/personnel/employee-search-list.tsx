@@ -10,6 +10,8 @@
 // статуса с клиентским фильтром по тегам строк, `syncParam` — на корне раздела
 // фильтр читается из адреса (`?status=`), чтобы счётчики обзора и ссылки
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
+// `chips="active"` (дашборды ПК, задача 9): чипов нет — фильтр ставит плитка
+// дашборда, а под поиском остаётся метка активного фильтра «Отпуск ✕».
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -64,6 +66,8 @@ export function EmployeeSearchList({
   bulk,
   activeBase,
   filters,
+  chips = "all",
+  clearFilterLabel,
   syncParam,
   filterScope,
   className,
@@ -86,6 +90,10 @@ export function EmployeeSearchList({
   activeBase?: string;
   /** Колонка ПК: чипы статуса, фильтруют по `tags` строк. */
   filters?: { status: string; label: string; n: number }[];
+  /** `"all"` — чипы статуса (телефон и прежняя колонка); `"active"` — без чипов, только метка активного фильтра. */
+  chips?: "all" | "active";
+  /** Доступное имя метки ✕ — шаблон с `{label}` (готовая строка с сервера: i18n в клиент не уезжает). */
+  clearFilterLabel?: string;
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этого параметра адреса. */
   syncParam?: string;
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
@@ -139,6 +147,8 @@ export function EmployeeSearchList({
   useEffect(() => {
     if (urlFilter !== null && urlFilter !== readFilter(key)) writeFilter(key, urlFilter);
   }, [urlFilter, key]);
+
+  const activeLabel = filter ? filters?.find((f) => f.status === filter)?.label : undefined;
 
   function setFilter(next: string) {
     if (onRoot && root && syncParam) {
@@ -200,7 +210,21 @@ export function EmployeeSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
-      {filters && (
+      {filters && chips === "active" && activeLabel && (
+        // Без aria-pressed: это не переключатель, а снятие фильтра (сторож qa:desktop
+        // считает aria-pressed признаком чипа-фильтра).
+        <div className="mb-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-label={clearFilterLabel?.replace("{label}", activeLabel)}
+            onClick={() => setFilter("")}
+            className="flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/10 px-3 text-sm font-medium text-accent ring-1 ring-accent transition-colors hover:bg-accent/20"
+          >
+            {activeLabel} ✕
+          </button>
+        </div>
+      )}
+      {filters && chips === "all" && (
         <div className="no-scrollbar mb-2 flex flex-nowrap gap-2 overflow-x-auto">
           {filters.map((f) => {
             const pressed = filter === f.status;

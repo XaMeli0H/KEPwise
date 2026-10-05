@@ -133,6 +133,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
           stages: VEHICLE_STAGE_FILTERS.map((s) => ({ key: s, label: t(locale, STAGE_FILTER_LABEL_KEY[s]) })),
           fuel: [{ key: ELECTRIC_TAG, label: t(locale, "fuelElectric") }],
         }}
+        chips="active"
+        clearFilterLabel={t(locale, "dashClearFilter")}
         syncParam={{ stage: "stage", fuel: "fuel" }}
         filterScope={session.organization?.id}
         placeholder={t(locale, "search")}

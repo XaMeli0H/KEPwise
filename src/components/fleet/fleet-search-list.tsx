@@ -10,6 +10,8 @@
 // тумблер «Электро» с клиентским фильтром по тегам строк (две оси, сочетаются,
 // как `?stage=&fuel=` на телефоне), `syncParam` — на корне раздела фильтр
 // читается из адреса и ведёт его. Без этих пропсов разметка — прежняя, телефонная.
+// `chips="active"` (дашборды ПК, задача 9): чипов нет — фильтр ставит плитка
+// дашборда, а под поиском остаётся по метке «Свободна ✕» на каждую активную ось.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -84,6 +86,8 @@ export function FleetSearchList({
   bulk,
   activeBase,
   filters,
+  chips = "all",
+  clearFilterLabel,
   syncParam,
   filterScope,
   className,
@@ -106,6 +110,10 @@ export function FleetSearchList({
   activeBase?: string;
   /** Колонка ПК: чипы стадий и тумблер топлива; счётчики — по тегам строк. */
   filters?: { stages: FleetFilterChip[]; fuel: FleetFilterChip[] };
+  /** `"all"` — чипы (телефон и прежняя колонка); `"active"` — без чипов, только метки активных осей. */
+  chips?: "all" | "active";
+  /** Доступное имя метки ✕ — шаблон с `{label}` (готовая строка с сервера: i18n в клиент не уезжает). */
+  clearFilterLabel?: string;
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этих параметров адреса. */
   syncParam?: { stage: string; fuel: string };
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
@@ -181,6 +189,9 @@ export function FleetSearchList({
     }
   }
 
+  const stageLabel = filter.stage ? filters?.stages.find((f) => f.key === filter.stage)?.label : undefined;
+  const fuelLabel = filter.fuel ? filters?.fuel.find((f) => f.key === filter.fuel)?.label : undefined;
+
   const activeKey =
     activeBase && pathname.startsWith(activeBase) ? pathname.slice(activeBase.length).split("/")[0] : null;
   // Выбранная строка видна сразу после загрузки, даже если она ниже сгиба.
@@ -245,7 +256,34 @@ export function FleetSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
-      {filters && (
+      {filters && chips === "active" && (stageLabel || fuelLabel) && (
+        // Без aria-pressed: это не переключатель, а снятие фильтра (сторож qa:desktop
+        // считает aria-pressed признаком чипа-фильтра). Каждая метка снимает свою
+        // ось, вторая сохраняется.
+        <div className="mb-2 flex flex-wrap gap-2 text-sm">
+          {stageLabel && (
+            <button
+              type="button"
+              aria-label={clearFilterLabel?.replace("{label}", stageLabel)}
+              onClick={() => setFilter({ ...filter, stage: "" })}
+              className="flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/10 px-3 font-medium text-accent ring-1 ring-accent transition-colors hover:bg-accent/20"
+            >
+              {stageLabel} ✕
+            </button>
+          )}
+          {fuelLabel && (
+            <button
+              type="button"
+              aria-label={clearFilterLabel?.replace("{label}", fuelLabel)}
+              onClick={() => setFilter({ ...filter, fuel: "" })}
+              className="flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full bg-success/10 px-3 font-medium text-success ring-1 ring-success transition-colors hover:bg-success/20"
+            >
+              {fuelLabel} ✕
+            </button>
+          )}
+        </div>
+      )}
+      {filters && chips === "all" && (
         // Одна полоса чипов с горизонтальной прокруткой (решение R22, 04.10):
         // шапка колонки не прокручивается, и сетка 3×2 съедала треть окна; пять стадий и
         // «Электро» в ряд, как у оглавления карточки. Тап по нажатому чипу

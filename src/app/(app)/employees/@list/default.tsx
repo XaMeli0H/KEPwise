@@ -109,6 +109,8 @@ async function RosterColumn({ session }: { session: SessionContext }) {
         cards={roster.cards}
         activeBase="/employees/"
         filters={roster.summary.map((s) => ({ status: s.status, label: t(locale, s.key), n: s.n }))}
+        chips="active"
+        clearFilterLabel={t(locale, "dashClearFilter")}
         syncParam="status"
         filterScope={session.organization?.id}
         placeholder={t(locale, "search")}

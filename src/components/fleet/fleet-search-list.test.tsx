@@ -240,3 +240,47 @@ describe("FleetSearchList — колонка на ПК", () => {
     expect(screen.queryByText("Нет машин в этом состоянии")).not.toBeInTheDocument();
   });
 });
+
+// Задача 9 (дашборды ПК): колонка без чипов — метка активного фильтра по оси.
+describe("FleetSearchList — chips=active", () => {
+  const active = { ...column, chips: "active", clearFilterLabel: "Снять фильтр «{label}»" } as const;
+
+  it("чипов нет, при фильтре — по метке на ось, без aria-pressed", () => {
+    search = "stage=free&fuel=electric";
+    const { container } = render(<FleetSearchList cards={cards} {...texts} {...active} />);
+    expect(container.querySelector("[aria-pressed]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Снять фильтр «Свободна»" })).toHaveTextContent("Свободна ✕");
+    expect(screen.getByRole("button", { name: "Снять фильтр «Электро»" })).toHaveTextContent("Электро ✕");
+    cleanup();
+    search = "";
+    render(<FleetSearchList cards={cards} {...texts} {...active} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("автопарк: ✕ стадии сохраняет ⚡", () => {
+    search = "stage=free&fuel=electric";
+    render(<FleetSearchList cards={cards} {...texts} {...active} />);
+    fireEvent.click(screen.getByRole("button", { name: "Снять фильтр «Свободна»" }));
+    expect(replace).toHaveBeenCalledWith("/fleet?fuel=electric", { scroll: false });
+    fireEvent.click(screen.getByRole("button", { name: "Снять фильтр «Электро»" }));
+    expect(replace).toHaveBeenLastCalledWith("/fleet?stage=free", { scroll: false });
+  });
+
+  it("вне корня ✕ чистит свою ось в памяти, адрес не меняет", () => {
+    pathname = "/fleet/zzz";
+    sessionStorage.setItem(STORE, JSON.stringify({ stage: "free", fuel: "electric" }));
+    render(<FleetSearchList cards={cards} {...texts} {...active} />);
+    fireEvent.click(screen.getByRole("button", { name: "Снять фильтр «Свободна»" }));
+    expect(replace).not.toHaveBeenCalled();
+    expect(JSON.parse(sessionStorage.getItem(STORE)!)).toEqual({ fuel: "electric" });
+    fireEvent.click(screen.getByRole("button", { name: "Снять фильтр «Электро»" }));
+    expect(sessionStorage.getItem(STORE)).toBeNull();
+  });
+
+  it("без filters метки нет и фильтр из адреса не применяется", () => {
+    search = "stage=free";
+    render(<FleetSearchList cards={cards} {...texts} chips="active" activeBase="/fleet/" syncParam={{ stage: "stage", fuel: "fuel" }} />);
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("Delta")).toBeInTheDocument();
+  });
+});

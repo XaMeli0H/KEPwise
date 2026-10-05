@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashClearFilter: "Filter „{label}“ aufheben",
     dashNoDriver: "ohne Fahrer",
     dashAttnKmOver: "{km} km überfällig",
     dashAttnKmLeft: "noch {km} km",
@@ -5061,6 +5062,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashClearFilter: "Снять фильтр «{label}»",
     dashNoDriver: "без водителя",
     dashAttnKmOver: "просрочено на {km} км",
     dashAttnKmLeft: "осталось {km} км",
@@ -10116,6 +10118,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashClearFilter: "Elimină filtrul „{label}”",
     dashNoDriver: "fără șofer",
     dashAttnKmOver: "întârziat cu {km} km",
     dashAttnKmLeft: "mai sunt {km} km",
@@ -15171,6 +15174,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashClearFilter: "Clear filter “{label}”",
     dashNoDriver: "no driver",
     dashAttnKmOver: "overdue by {km} km",
     dashAttnKmLeft: "{km} km left",
@@ -20226,6 +20230,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashClearFilter: "“{label}” filtresini kaldır",
     dashNoDriver: "sürücü yok",
     dashAttnKmOver: "{km} km gecikti",
     dashAttnKmLeft: "{km} km kaldı",
@@ -25281,6 +25286,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashClearFilter: "Wyczyść filtr „{label}”",
     dashNoDriver: "bez kierowcy",
     dashAttnKmOver: "przeterminowane o {km} km",
     dashAttnKmLeft: "zostało {km} km",
