@@ -21,7 +21,7 @@ describe("deadlineItems", () => {
     expect(r.items.map((i) => i.vehicleId)).toEqual(["v2"]);
   });
 
-  it("просроченный HU — overdue, вне окна 90 дней — нет", () => {
+  it("просроченный HU — overdue, вне окна — нет", () => {
     const r = deadlineItems({
       ...base,
       docs: [
@@ -32,12 +32,12 @@ describe("deadlineItems", () => {
     expect(r.items).toEqual([expect.objectContaining({ vehicleId: "v1", overdue: true, kind: "hu" })]);
   });
 
-  it("граница окна: +90 дней идёт, +91 — нет", () => {
+  it("граница окна: 31.12 идёт, 01.01 — нет", () => {
     const r = deadlineItems({
       ...base,
       docs: [
-        { vehicle_id: "v1", doc_type: "registration", expires_on: "2027-01-03" },
-        { vehicle_id: "v2", doc_type: "registration", expires_on: "2027-01-04" },
+        { vehicle_id: "v1", doc_type: "registration", expires_on: "2026-12-31" },
+        { vehicle_id: "v2", doc_type: "registration", expires_on: "2027-01-01" },
       ],
     });
     expect(r.items.map((i) => i.vehicleId)).toEqual(["v1"]);
@@ -139,10 +139,17 @@ describe("deadlineMonths", () => {
     expect(months[2].items).toEqual([]);
   });
 
-  it("сроки 1–3 числа четвёртого месяца не теряются — ложатся в последний", () => {
-    const r = deadlineItems({ ...base, docs: [{ vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2027-01-02" }] });
-    const months = deadlineMonths(r.items, today);
-    expect(months[2].items).toEqual([expect.objectContaining({ date: "2027-01-02" })]);
+  it("конец месяца: сегодня 30.11 → окно до 31.01, 01.02 — вне", () => {
+    const r = deadlineItems({
+      ...base,
+      today: "2026-11-30",
+      docs: [
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2027-01-31" },
+        { vehicle_id: "v2", doc_type: "tuv_hu", expires_on: "2027-02-01" },
+      ],
+    });
+    expect(r.items.map((i) => i.vehicleId)).toEqual(["v1"]);
+    expect(deadlineMonths(r.items, "2026-11-30")[2]).toEqual({ month: "2027-01", items: [expect.objectContaining({ date: "2027-01-31" })] });
   });
 
   it("переход через год: окт–дек и ноя–янв", () => {

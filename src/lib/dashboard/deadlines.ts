@@ -1,11 +1,10 @@
 // «Сроки на 90 дней» — чистая часть шкалы автопарка (ПК 05.10, задача 7).
-// Свои даты и своё окно сегодня … +90: окна ленты напоминаний (60 дней на
-// окончание полиса, 30 на расторжение) оставили бы третий месяц шкалы пустым.
+// Свои даты и своё окно: сегодня … последний день второго следующего месяца (три
+// календарных столбца шкалы; «90 дней» — только название). Окна ленты напоминаний
+// (60 дней на окончание полиса, 30 на расторжение) оставили бы третий месяц пустым.
 // Без I/O: «сегодня» приходит снаружи (todayIn организации).
 import { noticeDeadline, type PolicyDeadlineInput } from "@/lib/insurance/deadlines";
 import { SERVICE_DOC_TYPES } from "@/lib/fleet/service-doc-types";
-
-export const DEADLINE_WINDOW_DAYS = 90;
 
 export type DeadlineKind =
   | "hu"
@@ -47,10 +46,16 @@ const DOC_KIND: Record<string, DeadlineKind> = {
   maintenance_package: "maintenancePackage",
 };
 
-/** Последний день окна: сегодня + 90 (календарь через UTC, без часового пояса). */
+/**
+ * Последний день окна: конец месяца через два после текущего. Шкала — три
+ * календарных месяца, и срок 2 января не должен попасть под «декабрь».
+ * Календарь через UTC: «сегодня» приходит уже в поясе организации.
+ */
 export function windowEnd(today: string): string {
-  const t = Date.parse(`${today}T00:00:00Z`) + DEADLINE_WINDOW_DAYS * 86_400_000;
-  return new Date(t).toISOString().slice(0, 10);
+  const y = Number(today.slice(0, 4));
+  const m0 = Number(today.slice(5, 7)) - 1;
+  // День 0 четвёртого месяца = последний день третьего (високосный февраль учтён).
+  return new Date(Date.UTC(y, m0 + 3, 0)).toISOString().slice(0, 10);
 }
 
 export function deadlineItems(input: {
@@ -105,9 +110,8 @@ export function deadlineItems(input: {
 }
 
 /**
- * Три месяца шкалы (текущий + 2). Просроченное — в начале первого месяца. Окно 90
- * дней длиннее трёх календарных месяцев на пару дней: сроки с 1-го по 3-е
- * четвёртого месяца складываем в последний, чтобы они не пропадали со шкалы.
+ * Три месяца шкалы (текущий + 2). Просроченное — в начале первого месяца. Сроки
+ * за пределами окна сюда не приходят (их отсекает deadlineItems по windowEnd).
  */
 export function deadlineMonths(items: DeadlineItem[], today: string): { month: string; items: DeadlineItem[] }[] {
   const y = Number(today.slice(0, 4));
@@ -118,9 +122,9 @@ export function deadlineMonths(items: DeadlineItem[], today: string): { month: s
   });
   for (const it of items) {
     const key = it.date.slice(0, 7);
-    // Просроченное (месяц раньше текущего) — в первый; позже последнего — в последний.
-    const target = key <= months[0].month ? months[0] : (months.find((m) => m.month === key) ?? months[2]);
-    target.items.push(it);
+    // Просроченное (месяц раньше текущего) — в первый.
+    const target = key <= months[0].month ? months[0] : months.find((m) => m.month === key);
+    target?.items.push(it);
   }
   for (const m of months) m.items.sort((a, b) => a.date.localeCompare(b.date));
   return months;
