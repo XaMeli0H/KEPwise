@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import type { SessionContext } from "@/types/database";
-import { rightsOf } from "./attention-server";
+import { hiddenAttention, rightsOf } from "./attention-server";
 
 // Сессия нужна только полями прав — остальное хелперы не читают.
 const session = (o: {
@@ -46,5 +46,18 @@ describe("rightsOf", () => {
 
   it("админ-область (admin: edit) = владелец", () => {
     expect(rightsOf(session({ access: { admin: "edit" } })).insurance).toBe(true);
+  });
+});
+
+describe("hiddenAttention", () => {
+  it("провайдер: в «Сотрудниках» скрыты больничные, в «Автопарке» — ничего", () => {
+    const s = { ...session({ platform: true }), profile: { locale: "ru" } } as unknown as SessionContext;
+    expect(hiddenAttention(s, "employees")).toEqual(["больничные"]);
+    expect(hiddenAttention(s, "fleet")).toEqual([]);
+  });
+
+  it("только автопарк: повреждения и полисы", () => {
+    const s = { ...session({ access: { fleet: "view" } }), profile: { locale: "ru" } } as unknown as SessionContext;
+    expect(hiddenAttention(s, "fleet")).toEqual(["повреждения", "полисы"]);
   });
 });

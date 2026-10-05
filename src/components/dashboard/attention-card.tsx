@@ -2,7 +2,8 @@
 
 // «Требует внимания»: закреплённые группы (документы и онбординг — как на
 // телефоне) видны всегда и первыми; к ним до четырёх остальных, прочие — «Ещё N».
-// Нет права на источник — группы в списке просто нет (это решает сборка групп).
+// Нет права на источник — группы в списке нет (это решает сборка групп), а под
+// карточкой строка «Не показано по правам: …» называет, чего зритель не видит.
 import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -66,12 +67,15 @@ export function AttentionCard({
   okText,
   moreLabel,
   lessLabel,
+  hiddenText,
 }: {
   title: string;
   groups: AttentionGroup[];
   okText: string;
   moreLabel: (n: number) => string;
   lessLabel: string;
+  /** «Не показано по правам: …» — всегда, когда права прячут группы (и при пустой карточке тоже). */
+  hiddenText?: string;
 }) {
   const [all, setAll] = useState(false);
   // Закреплённые — вперёд и мимо лимита (паритет с телефоном, где их строки всегда на экране).
@@ -101,6 +105,11 @@ export function AttentionCard({
             </button>
           )}
         </>
+      )}
+      {hiddenText && (
+        <p data-testid="attn-hidden" className="text-xs text-muted-foreground">
+          {hiddenText}
+        </p>
       )}
     </section>
   );

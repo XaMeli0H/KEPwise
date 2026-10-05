@@ -8,7 +8,15 @@ import { employeesListRight, type EmployeeRoster } from "@/lib/personnel/roster-
 import { viewerCanSeeHealth } from "@/lib/reminders/personal";
 import { getReminders, mayReceiveVacationReminder, type Reminder } from "@/lib/reminders/query";
 import type { SessionContext } from "@/types/database";
-import { groupReminders, rosterGroups, serviceGroup, sortGroups, type AttentionGroup, type AttentionRights } from "./attention";
+import {
+  groupReminders,
+  hiddenByRights,
+  rosterGroups,
+  serviceGroup,
+  sortGroups,
+  type AttentionGroup,
+  type AttentionRights,
+} from "./attention";
 
 /** hasModuleAccess уже пускает владельца и админа — отдельный isAdmin не нужен. */
 export function rightsOf(session: SessionContext): AttentionRights {
@@ -20,6 +28,11 @@ export function rightsOf(session: SessionContext): AttentionRights {
     inspection: hasModuleAccess(session, "inspection"),
     insurance: hasModuleAccess(session, "insurance"),
   };
+}
+
+/** Подписи групп «Внимания», скрытых правами зрителя, на его языке (строка под карточкой). */
+export function hiddenAttention(session: SessionContext, section: "employees" | "fleet"): string[] {
+  return hiddenByRights(rightsOf(session), section, resolveLocale(session.profile?.locale));
 }
 
 /**

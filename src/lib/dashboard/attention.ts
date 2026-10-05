@@ -55,12 +55,17 @@ type Spec = {
   href?: string;
   /** item — по объекту (ссылка без query/hash); topics — одна строка «тем: N»; summary — одна сводная. */
   mode: "item" | "topics" | "summary";
+  /**
+   * Подпись в строке «Не показано по правам: …» — у групп со своим правом сверх
+   * права на раздел. Без неё группа скрываться не может (право раздела уже есть).
+   */
+  hiddenKey?: string;
 };
 
 const SPECS: Spec[] = [
-  { id: "sickNote", section: "employees", right: (r) => r.health, match: (r) => r.category === "sick_note", labelKey: "dashAttnSickNote", mode: "item" },
-  { id: "briefing", section: "employees", right: (r) => r.compliance, match: (r) => r.category === "briefing", labelKey: "dashAttnBriefing", mode: "topics" },
-  { id: "vacationCarry", section: "employees", right: (r) => r.vacationCarry, match: (r) => r.category === "vacation", labelKey: "dashAttnVacationCarry", mode: "summary" },
+  { id: "sickNote", section: "employees", right: (r) => r.health, match: (r) => r.category === "sick_note", labelKey: "dashAttnSickNote", mode: "item", hiddenKey: "dashHiddenSick" },
+  { id: "briefing", section: "employees", right: (r) => r.compliance, match: (r) => r.category === "briefing", labelKey: "dashAttnBriefing", mode: "topics", hiddenKey: "dashHiddenBriefings" },
+  { id: "vacationCarry", section: "employees", right: (r) => r.vacationCarry, match: (r) => r.category === "vacation", labelKey: "dashAttnVacationCarry", mode: "summary", hiddenKey: "dashHiddenVacationCarry" },
   {
     id: "vehicleDocs",
     section: "fleet",
@@ -73,8 +78,8 @@ const SPECS: Spec[] = [
   { id: "inspection", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("inspection-"), labelKey: "dashAttnInspection", href: "/inspection", mode: "item" },
   // Огнетушитель — своя группа: срок с наклейки, а не обход (спек).
   { id: "extinguisher", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("fx-"), labelKey: "dashAttnExtinguisher", href: "/inspection", mode: "item" },
-  { id: "damage", section: "fleet", right: (r) => r.fleet && r.inspection, match: (r) => r.category === "damage", labelKey: "dashAttnDamage", mode: "item" },
-  { id: "policies", section: "fleet", right: (r) => r.fleet && r.insurance, match: (r) => r.category === "insurance", labelKey: "dashAttnPolicies", href: "/insurance", mode: "item" },
+  { id: "damage", section: "fleet", right: (r) => r.fleet && r.inspection, match: (r) => r.category === "damage", labelKey: "dashAttnDamage", mode: "item", hiddenKey: "dashHiddenDamage" },
+  { id: "policies", section: "fleet", right: (r) => r.fleet && r.insurance, match: (r) => r.category === "insurance", labelKey: "dashAttnPolicies", href: "/insurance", mode: "item", hiddenKey: "dashHiddenPolicies" },
   { id: "tasks", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "task", labelKey: "dashAttnTasks", mode: "item" },
 ];
 
@@ -118,6 +123,16 @@ const sevOf = (list: Reminder[]): "red" | "yellow" => (list.some((r) => r.severi
 const redFirst = (a: Reminder, b: Reminder) => Number(b.severity === "red") - Number(a.severity === "red");
 
 /** Красные группы первыми; внутри — порядок исходного списка. */
+/**
+ * Что карточка «Внимание» не показывает из-за прав зрителя — подписи групп для
+ * строки «Не показано по правам: …». Иначе «Всё в порядке» у кадровика без права
+ * на инструктажи читалось бы как «инструктажи в порядке» (QA 05.10). Провайдер
+ * больничных не видит никогда — у него в списке «больничные».
+ */
+export function hiddenByRights(rights: AttentionRights, section: "employees" | "fleet", locale: Locale): string[] {
+  return SPECS.filter((s) => s.section === section && s.hiddenKey && !s.right(rights)).map((s) => t(locale, s.hiddenKey!));
+}
+
 export function sortGroups(groups: AttentionGroup[]): AttentionGroup[] {
   return [...groups].sort((a, b) => Number(b.severity === "red") - Number(a.severity === "red"));
 }

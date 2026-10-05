@@ -128,4 +128,14 @@ describe("AttentionCard", () => {
       "ТО по пробегу (2): KW BL 421 — осталось 300 км, KW BL 43 — просрочено на 100 км",
     );
   });
+  it("строка «Не показано по правам» — и при группах, и при пустой карточке; без скрытого — нет", () => {
+    const hiddenText = "Не показано по правам: инструктажи, полисы";
+    const { rerender } = render(<AttentionCard {...props} groups={groups.slice(0, 1)} hiddenText={hiddenText} />);
+    expect(screen.getByTestId("attn-hidden")).toHaveTextContent(hiddenText);
+    rerender(<AttentionCard {...props} groups={[]} hiddenText={hiddenText} />);
+    expect(screen.getByText("Всё в порядке")).toBeInTheDocument();
+    expect(screen.getByTestId("attn-hidden")).toHaveTextContent(hiddenText);
+    rerender(<AttentionCard {...props} groups={[]} />);
+    expect(screen.queryByTestId("attn-hidden")).toBeNull();
+  });
 });

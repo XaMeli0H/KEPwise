@@ -9,9 +9,28 @@ import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { AttentionCard } from "./attention-card";
 import { ListCard } from "./list-card";
 
-export function DashAttentionCard({ title, groups, okText }: { title: string; groups: AttentionGroup[]; okText: string }) {
+export function DashAttentionCard({
+  title,
+  groups,
+  okText,
+  hiddenText,
+}: {
+  title: string;
+  groups: AttentionGroup[];
+  okText: string;
+  hiddenText?: string;
+}) {
   const { t, tf } = useI18n();
-  return <AttentionCard title={title} groups={groups} okText={okText} moreLabel={(n) => tf("dashMore", { n })} lessLabel={t("dashLess")} />;
+  return (
+    <AttentionCard
+      title={title}
+      groups={groups}
+      okText={okText}
+      moreLabel={(n) => tf("dashMore", { n })}
+      lessLabel={t("dashLess")}
+      hiddenText={hiddenText}
+    />
+  );
 }
 
 export function DashListCard({

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Reminder } from "@/lib/reminders/query";
-import { groupReminders, rosterGroups, serviceGroup, type AttentionRights } from "./attention";
+import { groupReminders, hiddenByRights, rosterGroups, serviceGroup, type AttentionRights } from "./attention";
 
 const mech: AttentionRights = { health: false, compliance: false, vacationCarry: false, fleet: true, inspection: false, insurance: false };
 const hr: AttentionRights = { health: true, compliance: false, vacationCarry: false, fleet: false, inspection: false, insurance: false };
@@ -203,5 +203,26 @@ describe("serviceGroup", () => {
   });
   it("никого — группы нет", () => {
     expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 5000 }], "ru")).toBeNull();
+  });
+});
+
+describe("hiddenByRights — что прячут права", () => {
+  const all: AttentionRights = { health: true, compliance: true, vacationCarry: true, fleet: true, inspection: true, insurance: true };
+
+  it("всё есть — ничего не скрыто ни в одном разделе", () => {
+    expect(hiddenByRights(all, "employees", "ru")).toEqual([]);
+    expect(hiddenByRights(all, "fleet", "ru")).toEqual([]);
+  });
+
+  it("кадровик без инструктажей и переноса: «больничные» не в списке, остальные — да", () => {
+    expect(hiddenByRights(hr, "employees", "ru")).toEqual(["инструктажи", "перенос отпуска"]);
+  });
+
+  it("механик (только автопарк): повреждения и полисы", () => {
+    expect(hiddenByRights(mech, "fleet", "ru")).toEqual(["повреждения", "полисы"]);
+  });
+
+  it("провайдер (без больничных, остальное по байпасу): «больничные»", () => {
+    expect(hiddenByRights({ ...all, health: false }, "employees", "ru")).toEqual(["больничные"]);
   });
 });

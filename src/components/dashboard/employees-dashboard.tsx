@@ -3,7 +3,7 @@
 // меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь, а блоки только ждут свои обещания.
 import { Suspense } from "react";
-import { employeeAttentionGroups } from "@/lib/dashboard/attention-server";
+import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { loadAbsenceTrend, loadWeekAbsences, type AbsenceTrend } from "@/lib/dashboard/absences-server";
 import { weekLineDays, type WeekLine } from "@/lib/dashboard/absences";
@@ -84,7 +84,7 @@ export async function EmployeesDashboard({
       <div className="grid grid-cols-5 gap-4">
         <div className="col-span-3">
           <Suspense fallback={<BlockSkeleton h="h-40" />}>
-            <AttentionBlock groups={attention} locale={locale} />
+            <AttentionBlock groups={attention} hidden={hiddenAttention(session, "employees")} locale={locale} />
           </Suspense>
         </div>
         <div className="col-span-2">
@@ -123,10 +123,26 @@ async function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: 
   }
 }
 
-async function AttentionBlock({ groups, locale }: { groups: Promise<AttentionGroup[]>; locale: Locale }) {
+async function AttentionBlock({
+  groups,
+  hidden,
+  locale,
+}: {
+  groups: Promise<AttentionGroup[]>;
+  /** Подписи групп, скрытых правами зрителя (hiddenAttention). */
+  hidden: string[];
+  locale: Locale;
+}) {
   const r = await settle(groups);
   if (!r.ok) return <Failed locale={locale} where="attention" error={r.error} />;
-  return <DashAttentionCard title={t(locale, "attention")} groups={r.value} okText={t(locale, "dashAllOk")} />;
+  return (
+    <DashAttentionCard
+      title={t(locale, "attention")}
+      groups={r.value}
+      okText={t(locale, "dashAllOk")}
+      hiddenText={hidden.length ? tFormat(locale, "dashHiddenByRights", { list: hidden.join(", ") }) : undefined}
+    />
+  );
 }
 
 /** «Пн–Ср · Ciobotaru · Отпуск»; день рождения — «Чт · Plesca · 🎂 День рождения». */

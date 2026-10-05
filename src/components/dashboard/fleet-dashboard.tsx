@@ -4,7 +4,7 @@
 // волной здесь (и раньше — на странице), а блоки только ждут свои обещания.
 import { Suspense } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
-import { fleetAttentionGroups } from "@/lib/dashboard/attention-server";
+import { fleetAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { deadlineMonths, type DeadlineItem, type DeadlineKind } from "@/lib/dashboard/deadlines";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
@@ -109,7 +109,7 @@ export async function FleetDashboard({
       <div className="grid grid-cols-5 gap-4">
         <div className="col-span-3">
           <Suspense fallback={<BlockSkeleton h="h-40" />}>
-            <AttentionBlock groups={attention} locale={locale} />
+            <AttentionBlock groups={attention} hidden={hiddenAttention(session, "fleet")} locale={locale} />
           </Suspense>
         </div>
         <div className="col-span-2 space-y-2">
@@ -151,10 +151,26 @@ async function settle<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok: 
   }
 }
 
-async function AttentionBlock({ groups, locale }: { groups: Promise<AttentionGroup[]>; locale: Locale }) {
+async function AttentionBlock({
+  groups,
+  hidden,
+  locale,
+}: {
+  groups: Promise<AttentionGroup[]>;
+  /** Подписи групп, скрытых правами зрителя (hiddenAttention). */
+  hidden: string[];
+  locale: Locale;
+}) {
   const r = await settle(groups);
   if (!r.ok) return <Failed locale={locale} where="attention" error={r.error} />;
-  return <DashAttentionCard title={t(locale, "attention")} groups={r.value} okText={t(locale, "dashAllOk")} />;
+  return (
+    <DashAttentionCard
+      title={t(locale, "attention")}
+      groups={r.value}
+      okText={t(locale, "dashAllOk")}
+      hiddenText={hidden.length ? tFormat(locale, "dashHiddenByRights", { list: hidden.join(", ") }) : undefined}
+    />
+  );
 }
 
 /** «03.2026» — месяц начала данных, без падежей. */
