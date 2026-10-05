@@ -2,6 +2,7 @@
 // и подписями. По умолчанию открывается в браузере (печать → PDF);
 // ?download=1 отдаёт как файл. Доступ — просмотр автопарка или осмотров (28.09).
 
+import { authorNames } from "@/lib/auth/authors";
 import { NextResponse } from "next/server";
 import { damageDateStr } from "@/lib/fleet/damage-date";
 import { createClient } from "@/lib/supabase/server";
@@ -183,7 +184,7 @@ export async function GET(
   const { data: inspection } = await supabase
     .from("vehicle_damage_inspections")
     .select(
-      "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
+      "id, submitted_at, created_at, created_by, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
         "culprit:employees(full_name), " +
         "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
         "signatures:vehicle_damage_signatures(role, signer_name, signature_path, signed_at), " +
@@ -197,6 +198,7 @@ export async function GET(
 
   if (inspection) {
     const insp = inspection as unknown as {
+      created_by: string | null;
       id: string;
       submitted_at: string | null;
       created_at: string;
@@ -244,6 +246,8 @@ export async function GET(
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
       inspectorName:
         insp.signatures.find((s) => s.role === "inspector")?.signer_name ?? "—",
+      // Ответственный — тот, кто провёл осмотр в программе (05.10).
+      responsibleName: insp.created_by ? ((await authorNames(supabase, [insp.created_by])).get(insp.created_by) ?? null) : null,
       culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
       culpritNote: insp.culprit_note ?? completion?.culprit_note ?? null,
       culpritNoteTr: insp.culprit_note

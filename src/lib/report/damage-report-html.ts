@@ -28,6 +28,8 @@ export interface InspectionReportFile {
   vehicleLabel: string
   dateStr: string
   inspectorName: string
+  /** Ответственный — тот, кто провёл осмотр в программе (решение владельца 05.10). */
+  responsibleName?: string | null
   culpritName: string | null
   culpritNote: string | null
   /** Машинный перевод на язык зрителя; в документе оригинал первичен. */
@@ -207,6 +209,9 @@ export function buildInspectionReportFile(
     `<h1>${t(locale, 'dmgMailInspectionTitle')} — ${esc(d.vehicleLabel)}</h1>` +
     `<div class="sub">${esc(d.orgName)} · ${esc(d.dateStr)}</div>` +
     `<div class="kv"><b>${t(locale, 'roleInspector')}:</b> ${esc(d.inspectorName)}</div>` +
+    (d.responsibleName !== undefined
+      ? `<div class="kv"><b>${t(locale, 'authorResponsible')}:</b> ${esc(d.responsibleName || '—')}</div>`
+      : '') +
     `<div class="kv"><b>${t(locale, 'dmgStepCulprit')}:</b> ${esc(d.culpritName ?? t(locale, 'dmgCulpritUnknown'))}${d.culpritNote ? ` — ${esc(d.culpritNote)}${trNote(locale, d.culpritNoteTr)}` : ''}</div>` +
     `<div class="kv"><b>${t(locale, 'dmgEstimateLabel')}:</b> ${d.estimate != null ? `${d.estimate} €` : '—'}${d.estimateNote ? ` (${esc(d.estimateNote)})${trNote(locale, d.estimateNoteTr)}` : ''}</div>` +
     `<h2>${t(locale, 'damagesLabel')} (${d.marks.length})</h2>` +

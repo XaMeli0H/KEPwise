@@ -199,7 +199,7 @@ export default async function MaProfilePage({ searchParams }: { searchParams: Pr
             </Select>
             <p className="mt-1 text-[11px] text-muted-foreground">{t(locale, "maHasEmployeesHint")}</p>
           </div>
-          <div>
+          <div id="ma-clients" className="scroll-mt-24">
             <p className="mb-1 text-sm font-medium">{t(locale, "maClients")}</p>
             {clientCodes.map((code) => (
               <Checkbox

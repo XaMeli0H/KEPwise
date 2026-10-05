@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T10:19:05.547Z",
+  "generatedAt": "2026-10-05T11:58:44.185Z",
   "routes": [
     {
       "route": "/cards",
@@ -16,6 +16,15 @@
       "params": [
         "mode"
       ],
+      "modules": [
+        "fuel"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/cards/handovers",
+      "file": "src/app/(app)/cards/handovers/page.tsx",
+      "params": [],
       "modules": [
         "fuel"
       ],
@@ -6175,6 +6184,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/cards/handover-period.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/cards/handover-report-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/cards/handover-report.ts",
       "tested": true
     },
@@ -8019,6 +8036,7 @@
       "src/lib/briefings/material-upload.ts",
       "src/lib/briefings/seal-server.ts",
       "src/lib/briefings/template-copy-server.ts",
+      "src/lib/cards/handover-report-server.ts",
       "src/lib/cards/labels.ts",
       "src/lib/cards/pins.ts",
       "src/lib/cards/query.ts",

@@ -17,6 +17,7 @@ import type { Locale } from "@/lib/i18n/messages";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { parsePaperScanDataUrl } from "@/lib/briefings/paper-scan";
+import { isReadablePdf } from "@/lib/briefings/annex-server";
 import {
   canClose,
   cycleMonths,
@@ -1009,6 +1010,10 @@ export async function markParticipantPaper(input: MarkParticipantPaperInput) {
 
   const scan = parsePaperScanDataUrl(input.dataUrl);
   if (!scan.ok) throw new ActionError(scan.code === "too_large" ? "briefingScanTooLarge" : "briefingSignatureInvalid");
+  // PDF, который не вклеится приложением в Nachweis (зашифрован, битый), —
+  // отказ сейчас, пока лист под рукой: после закрытия ведомости заменить скан
+  // уже нельзя, и он навсегда остался бы «предъявить отдельно».
+  if (scan.ext === "pdf" && !(await isReadablePdf(scan.buf))) throw new ActionError("briefingScanPdfUnreadable");
 
   const { employeeId, signerName } = await loadSigningTarget(supabase, orgId, input.briefingId, input.participantId);
   // Метка времени в имени — как у подписи пальцем: сирота прошлой неудачной

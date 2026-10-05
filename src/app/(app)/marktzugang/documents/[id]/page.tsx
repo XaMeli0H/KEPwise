@@ -24,8 +24,14 @@ import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { DownloadLink } from "@/components/download/download-link";
 
-export default async function MaDocumentPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function MaDocumentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string }>;
+}) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { session, locale, state, canEdit, companyId, isCompanyAdmin, userId, editElsewhere } = await maPageContext();
   // Без права на реестр — объяснение, а не «не найдено» (R6).
   if (!state.rights.canRead) return <MaNoAccess locale={locale} />;
@@ -160,6 +166,18 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
             ))}
           </dl>
           <p className="text-[11px] text-muted-foreground">{t(locale, "maRecognizedHint")}</p>
+          {/* Сам блок только показывает прочитанное — править его негде, и люди искали
+              (05.10). Ссылка раскрывает форму ниже, где правятся вид, даты и привязка. */}
+          {canEdit && !(session.isPlatformAdmin && session.observerMode) && (
+            <Link
+              prefetch={false}
+              replace
+              href={`/marktzugang/documents/${doc.id}?edit=1#ma-confirm`}
+              className="inline-block text-sm font-medium text-accent hover:underline"
+            >
+              {t(locale, "maRecognizedFix")} ↓
+            </Link>
+          )}
         </section>
       )}
 
@@ -223,7 +241,7 @@ export default async function MaDocumentPage({ params }: { params: Promise<{ id:
       </section>
 
       {canEdit && (
-        <details open={unconfirmed} className="rounded-2xl bg-card p-4 shadow-sm">
+        <details id="ma-confirm" open={unconfirmed || sp.edit === "1"} className="scroll-mt-24 rounded-2xl bg-card p-4 shadow-sm">
           <summary className="cursor-pointer text-sm font-semibold">
             {unconfirmed ? t(locale, "maConfirmTitle") : t(locale, "maEditTitle")}
           </summary>

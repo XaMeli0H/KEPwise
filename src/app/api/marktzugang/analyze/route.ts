@@ -23,6 +23,7 @@ import {
   MAX_PAGES,
   MIN_CONFIDENCE,
   UNKNOWN_TYPE,
+  docTypeForCompany,
   insurerMatchIsExact,
   matchDirectorName,
   matchGemeinde,
@@ -277,10 +278,12 @@ export async function POST(req: Request) {
   await bill();
 
   const insurers = [...catalog.insurers.values()] as HealthInsurer[];
-  const [{ data: directors }, gemeinden] = await Promise.all([
+  const [{ data: directors }, gemeinden, { data: profileRow }] = await Promise.all([
     admin.from("ma_directors").select("id, full_name").eq("organization_id", companyId),
     readSites(companyId, true),
+    admin.from("ma_company_profiles").select("legal_form_code").eq("organization_id", companyId).maybeSingle(),
   ]);
+  const legalFormCode = (profileRow?.legal_form_code as string | null | undefined) ?? null;
 
   // ── Разрезка и записи ──
   const created: { id: string; path: string }[] = [];
@@ -291,7 +294,9 @@ export async function POST(req: Request) {
     if (src?.isEncrypted) throw new Error("encrypted");
     const base = (fileName || "dokument").replace(/\.(pdf|jpe?g)$/i, "");
     for (const d of result.docs) {
-      const type = d.docType === UNKNOWN_TYPE ? undefined : catalog.docTypes.get(d.docType);
+      // У ИП справка «на владельца» — справка фирмы, а не «на представителя».
+      const docType = docTypeForCompany(d.docType, legalFormCode);
+      const type = docType === UNKNOWN_TYPE ? undefined : catalog.docTypes.get(docType);
       const restricted = type?.sensitivity === "high";
       if (restricted) restrictedCount++;
       let instanceKey: string | null = null;
@@ -309,7 +314,7 @@ export async function POST(req: Request) {
         exact = g.exact;
       }
       const resolved = !type || type.instance_kind === "none" || (instanceKey !== null && exact);
-      const bucket = recognitionBucket(d, type, resolved, minConfidence);
+      const bucket = recognitionBucket({ ...d, docType }, type, resolved, minConfidence);
       buckets[bucket]++;
 
       // Документ на весь файл — оригинал как есть: пересборка pdf-lib испортила

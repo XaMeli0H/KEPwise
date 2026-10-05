@@ -43,6 +43,8 @@ export interface HubInspection {
   id: string
   dateStr: string
   culpritName: string | null
+  /** Ответственный — тот, кто провёл осмотр (решение владельца 05.10); пусто — запись удалена. */
+  responsibleName?: string | null
   /** Чья вина (144); 'unknown' у всех записей до 14.09 — и это честно. */
   fault?: DamageFault
   otherParty?: { name: string; plate: string; insurer: string } | null
@@ -373,6 +375,9 @@ function InspectionCard({
             </span>
           )}
         </div>
+        <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+          <AppIcon name="user" className="inline size-3 -translate-y-px" /> {t('authorResponsible')}: {inspection.responsibleName || '—'}
+        </p>
       </div>
       {open && (
         <div className="mt-2 border-t border-border pt-2">

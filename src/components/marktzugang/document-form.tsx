@@ -66,6 +66,7 @@ export function MaDocumentForm({
   gemeinden,
   companyId,
   isCompanyAdmin,
+  soleProprietor = false,
   back,
 }: {
   mode: Mode;
@@ -76,6 +77,8 @@ export function MaDocumentForm({
   gemeinden: string[];
   companyId: string;
   isCompanyAdmin: boolean;
+  /** Фирма — ИП (Einzelunternehmen, e.K.): Geschäftsführer у неё нет. */
+  soleProprietor?: boolean;
   /** Куда вернуться после сохранения. */
   back: string;
 }) {
@@ -218,7 +221,24 @@ export function MaDocumentForm({
               </option>
             ))}
           </Select>
-          {directors.length === 0 && <p className="mt-1 text-[11px] text-warning">{t("maWhyDirectors")}</p>}
+          {/* У ИП справка «на представителя» — ошибка вида (05.10): владельцу выписывают
+              справку самой фирмы, а Geschäftsführer, которого просит это поле, у ИП нет. */}
+          {soleProprietor && type.code === "STEUER_FA_VERTRETER" ? (
+            <div className="mt-1 space-y-1">
+              <p className="text-[11px] text-warning">{t("maSoleProprietorTaxHint")}</p>
+              {allowedTypes.some((x) => x.code === "STEUER_FA") && (
+                <button
+                  type="button"
+                  className="text-sm font-medium text-accent hover:underline"
+                  onClick={() => setV((prev) => ({ ...prev, doc_type: "STEUER_FA", instance_key: "" }))}
+                >
+                  {t("maSoleProprietorTaxSwitch")}
+                </button>
+              )}
+            </div>
+          ) : (
+            directors.length === 0 && <p className="mt-1 text-[11px] text-warning">{t("maWhyDirectors")}</p>
+          )}
         </div>
       )}
       {type?.instance_kind === "gemeinde" && (

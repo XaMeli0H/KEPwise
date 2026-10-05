@@ -26,6 +26,9 @@ export type AppIconName =
   | "plus"
   | "camera"
   | "image"
+  | "arrowOut"
+  | "arrowIn"
+  | "swap"
   | "chart"
   | "more"
   | "logout"
@@ -237,6 +240,27 @@ const PATHS: Record<AppIconName, ReactNode> = {
     <>
       <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
       <circle cx="12" cy="13" r="3" />
+    </>
+  ),
+  // Передачи карт (05.10): выдана — стрелка наружу, возвращена — внутрь, перенос — обмен.
+  arrowOut: (
+    <>
+      <path d="M7 17 17 7" />
+      <path d="M7 7h10v10" />
+    </>
+  ),
+  arrowIn: (
+    <>
+      <path d="M17 7 7 17" />
+      <path d="M17 17H7V7" />
+    </>
+  ),
+  swap: (
+    <>
+      <path d="m8 3-4 4 4 4" />
+      <path d="M4 7h16" />
+      <path d="m16 21 4-4-4-4" />
+      <path d="M20 17H4" />
     </>
   ),
   // Галерея телефона — фото из медиатеки, а не снимок сейчас (передача авто, 05.10).

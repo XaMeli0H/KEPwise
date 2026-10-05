@@ -6,6 +6,7 @@
 // Пробег акта с опечаткой (221): число в акте подписано и не меняется, поэтому здесь
 // оно зачёркнуто рядом с верным, а под строкой — причина исправления. Исправляет тут же,
 // карандашом у акта, только админ фирмы — обычным сотрудникам кнопка не нужна (05.10).
+import { AppIcon } from "@/components/ui/app-icon";
 import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
@@ -41,6 +42,11 @@ export function HandoverHistorySection({
         </span>
         <span className="block truncate text-xs text-muted-foreground">
           {show === "employee" ? (r.employeeName ?? "—") : r.vehicleLabel}
+        </span>
+        {/* Ответственный — тот, кто оформил акт (решение владельца 05.10). */}
+        <span className="block truncate text-[11px] text-muted-foreground/80">
+          <AppIcon name="user" className="inline size-3 -translate-y-px" /> {t(locale, "authorResponsible")}:{" "}
+          {r.responsibleName || "—"}
         </span>
       </span>
       <span className="shrink-0 text-right text-xs text-muted-foreground">

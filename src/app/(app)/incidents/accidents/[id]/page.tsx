@@ -1,3 +1,5 @@
+import { AuthorLine } from "@/components/ui/author-line";
+import { authorNames } from "@/lib/auth/authors";
 import Link from "next/link";
 import { AccidentMoment } from "@/components/incidents/accident-moment";
 import { notFound, redirect } from "next/navigation";
@@ -65,12 +67,11 @@ const ACCIDENT_COLUMNS =
   "police_called, police_case_number, other_name, other_address, other_insurer, " +
   "other_policy_number, other_make, other_plate, witnesses, fault, policy_id, deductible, " +
   "insurer_amount, company_amount, insurer_reported_on, settled_on, report_path, report_built_at, " +
-  "no_own_damage_at, no_own_damage_by, no_photos_at, no_photos_by, no_photos_reason, voided_at, void_reason, note";
+  "no_own_damage_at, no_own_damage_by, no_photos_at, no_photos_by, no_photos_reason, voided_at, void_reason, note, " +
+  // Ответственный — тот, кто завёл ДТП; отменивший — отдельной строкой (05.10).
+  "created_by, created_at, voided_by";
 
-type AccidentRow = Omit<
-  Accident,
-  "organization_id" | "voided_by" | "created_by" | "created_at" | "updated_at"
->;
+type AccidentRow = Omit<Accident, "organization_id" | "updated_at">;
 type SignatureRow = Pick<AccidentSignature, "id" | "role" | "signer_name" | "signature_path" | "signed_at">;
 type PhotoRow = Pick<AccidentPhoto, "id" | "file_path" | "kind" | "taken_at" | "in_report_at" | "created_at">;
 type EventRow = { id: string; action: string; created_at: string; payload: Record<string, unknown> };
@@ -178,7 +179,7 @@ export default async function AccidentPage({
 
   // Вторая волна: и полисы, и акты, и ссылка на собранный бланк зависят от
   // машины ДТП — раньше её было не узнать, но между собой они независимы.
-  const [policies, acts, openMarkIds, reportUrls, photoUrls, trackerOn] = await Promise.all([
+  const [policies, acts, openMarkIds, reportUrls, photoUrls, trackerOn, authors] = await Promise.all([
     incidentsPolicies(session),
     incidentsDamageActs(session, acc.vehicle_id, acc.id),
     // Открытые отметки связанных актов: «Завести ремонт» показываем, только
@@ -189,6 +190,8 @@ export default async function AccidentPage({
     incidentsFileUrls(session, "accidents", acc.id, acc.report_path ? [acc.report_path] : []),
     incidentsPhotoUrls(session, acc.id, photoRows.map((p) => p.file_path)),
     trackerPlaceEnabled(session, acc.vehicle_id),
+    // Ответственный (кто завёл) и отменивший — имена коллег по RLS профилей (05.10).
+    authorNames(supabase, [acc.created_by, acc.voided_by]),
   ]);
 
   const vehicle = lookup.vehicles.find((v) => v.id === acc.vehicle_id) ?? null;
@@ -321,6 +324,10 @@ export default async function AccidentPage({
           {/* Пометка — не приговор: в тексте баннера сразу сказано, что её
               снимают, иначе человек ищет выход там, где его нет. */}{" "}
           {t(locale, "accVoidedRevertHint")}
+          <span className="mt-1 block">
+            {t(locale, "authorVoided")}: {(acc.voided_by && authors.get(acc.voided_by)) || "—"}
+            {acc.voided_at ? ` · ${formatDateTime(acc.voided_at, tz, locale)}` : ""}
+          </span>
         </p>
       )}
 
@@ -336,6 +343,13 @@ export default async function AccidentPage({
               // ни подписи, ни собранного бланка. Сервер держит то же правило.
               canEdit={editable && !acc.report_built_at && signatures.length === 0}
               lockedHint={editable && (acc.report_built_at || signatures.length > 0) ? t(locale, "accMomentLocked") : null}
+            />
+            {/* Ответственный — тот, кто завёл ДТП (решение владельца 05.10). */}
+            <AuthorLine
+              label={t(locale, "authorResponsible")}
+              name={acc.created_by ? authors.get(acc.created_by) : null}
+              date={formatDate(acc.created_at, tz, locale)}
+              className="mt-1"
             />
           </div>
           <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">

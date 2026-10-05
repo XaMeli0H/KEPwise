@@ -79,6 +79,25 @@ export type ExtractedFields = {
   note?: string;
 };
 
+/** Правовые формы, где фирма — это сам владелец (Einzelunternehmen, e.K.). */
+const SOLE_PROPRIETOR_FORMS = new Set(["einzel", "ek"]);
+
+/** Фирма — индивидуальный предприниматель: справка «на владельца» и есть справка фирмы. */
+export function isSoleProprietor(legalFormCode: string | null | undefined): boolean {
+  return SOLE_PROPRIETOR_FORMS.has(legalFormCode ?? "");
+}
+
+/**
+ * Вид документа с поправкой на правовую форму фирмы (05.10, Sigma Spedition Inh.).
+ * У Einzelunternehmen Finanzamt выписывает Bescheinigung in Steuersachen на владельца —
+ * это справка САМОЙ фирмы (STEUER_FA), а не «gesetzlicher Vertreter»: та нужна только
+ * юрлицам (каталог 208, условие legal_person), требует выбрать Geschäftsführer, которого
+ * у ИП нет, — и документ нельзя было подтвердить вовсе.
+ */
+export function docTypeForCompany(docType: string, legalFormCode: string | null | undefined): string {
+  return docType === "STEUER_FA_VERTRETER" && isSoleProprietor(legalFormCode) ? "STEUER_FA" : docType;
+}
+
 export type RecognizedDoc = {
   /** Код справочника или UNKNOWN. */
   docType: string;
@@ -455,7 +474,7 @@ Rules:
 - The input may contain several documents one after another. Report every document with its page range (1-based, inclusive). A page that only continues the previous document (e.g. "Seite 2 von 2", a page with only a Datenschutzhinweis / legal notice, an Anlage) belongs to that document — do NOT report it as a separate document.
 - BNETZA_36_OLD = the old "Registrierungsbestätigung / Anzeige nach § 36 Postgesetz". BNETZA_AV = the new Anbieterverzeichnis entry or application confirmation (§ 4 PostG). Do not confuse them.
 - UBB_BG_QUAL = qualified Unbedenklichkeitsbescheinigung of the Berufsgenossenschaft WITH Lohnsummen / Gefahrtarifstellen (usually "qualifizierte"); UBB_BG_SIMPLE = without them.
-- STEUER_FA = Bescheinigung in Steuersachen from a Finanzamt for the company; STEUER_GEMEINDE = from a Gemeinde / Stadtkasse / Steueramt of a municipality (report gemeinde); STEUER_FA_VERTRETER = issued for a person (legal representative).
+- STEUER_FA = Bescheinigung in Steuersachen from a Finanzamt for the company; STEUER_GEMEINDE = from a Gemeinde / Stadtkasse / Steueramt of a municipality (report gemeinde); STEUER_FA_VERTRETER = issued for a person (legal representative) of a GmbH/UG/AG. A certificate for the OWNER of a sole proprietorship (Einzelunternehmen, "Inh.", e.K.) is the company's own certificate → STEUER_FA.
 - UB_KK = Unbedenklichkeitsbescheinigung of a Krankenkasse or the Minijob-Zentrale: report insurer_name exactly as printed (with region, e.g. "AOK Nordost"), employee_count (number of insured employees if printed), betriebsnummer, contributions_paid (true if contributions are confirmed as paid on time).
 - Dates as YYYY-MM-DD. issued_on = date of issue (Ausstellungsdatum / Datum). valid_until = only an explicitly printed validity end ("gültig bis", "Gültigkeit bis"); a date of first prequalification (Erstpräqualifikation), registration or founding is NOT valid_until. Never compute dates.
 - addressee_name / addressee_address = the company the document is ABOUT (whose taxes, contributions, registration it certifies), exactly as printed — NOT a tax adviser, "z. Hd." or c/o postal recipient. legal_form_text = its legal form as printed (GmbH, UG, KG, e.K., …).

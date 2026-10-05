@@ -3,10 +3,20 @@
 // первых байтов. Неподходящий — удаляется, но только если на него никто не
 // ссылается (BS1). Сервисный ключ — заглушка.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PDFDocument } from "pdf-lib";
+
+/** Настоящий PDF: с 05.10 PDF-лист обязан разбираться — его вклеивают в Nachweis. */
+const realPdf = await (async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage().drawText("Teilnehmerliste", { x: 50, y: 700 });
+  return doc.save();
+})();
 
 const removed: string[][] = [];
 let info: { size: number; contentType?: string } | null = { size: 3_000_000, contentType: "application/pdf" };
 let head: number[] = [0x25, 0x50, 0x44, 0x46];
+/** Тело PDF-объекта: по умолчанию настоящий PDF; `null` — только первые байты. */
+let pdfBody: Uint8Array | null = realPdf;
 /** Пути, на которые «ссылается» строка ведомости или подпись проводившего. */
 let referenced = new Set<string>();
 let refsFail = false;
@@ -35,7 +45,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           removed.push(paths);
           return { error: null };
         },
-        download: async () => ({ data: new Blob([new Uint8Array([...head, 0x20, 0x20])]), error: null }),
+        download: async () => ({
+          data: new Blob([(head[0] === 0x25 && pdfBody ? pdfBody : new Uint8Array([...head, 0x20, 0x20])) as Uint8Array<ArrayBuffer>]),
+          error: null,
+        }),
       }),
     },
   }),
@@ -53,6 +66,7 @@ beforeEach(() => {
   removed.length = 0;
   info = { size: 3_000_000, contentType: "application/pdf" };
   head = [0x25, 0x50, 0x44, 0x46];
+  pdfBody = realPdf;
   referenced = new Set();
   refsFail = false;
 });
@@ -61,6 +75,16 @@ describe("verifySheetScan", () => {
   it("PDF на 3 МБ в папке своей ведомости — принят (2 МБ здесь не действуют)", async () => {
     await expect(verifySheetScan(`${folder}1727-abcd-scan.pdf`, folder)).resolves.toBeUndefined();
     expect(removed).toEqual([]);
+  });
+
+  it("PDF, который не разбирается (пароль, повреждён), — отказ сразу и объект убран", async () => {
+    // После закрытия ведомости лист уже не заменить, а вклеить его в Nachweis
+    // приложением нельзя — он навсегда остался бы «предъявить отдельно».
+    pdfBody = null;
+    await expect(verifySheetScan(`${folder}locked.pdf`, folder)).rejects.toMatchObject({
+      digest: "briefingScanPdfUnreadable",
+    });
+    expect(removed).toEqual([[`${folder}locked.pdf`]]);
   });
 
   it("чужая папка — отказ без обращения к бакету", async () => {

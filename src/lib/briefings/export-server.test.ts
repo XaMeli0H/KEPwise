@@ -219,10 +219,16 @@ describe("buildBriefingDocument", () => {
     expect(scopeOf(de)).toContain("namentlich ausgewählte Beschäftigte");
   });
 
-  it("подписи на одном бумажном листе названы пометкой, а не встроены в каждую клетку", () => {
-    const doc = buildBriefingDocument(data({ paperSheetSigned: 3 }), "ru");
-    const text = JSON.stringify(doc.sections);
-    expect(text).toContain("Подписи 3 участников стоят на бумажном листе");
+  it("сканы бумажных подписей — приложения в конце: пометка с диапазоном и где оригиналы", () => {
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ status: "paper", signatureKey: null, annex: 1 })], annexCount: 3 }),
+      "ru",
+    );
+    const notes = doc.sections.find((s) => s.id === "signatures")!.blocks;
+    // Ровно одна пометка: «подписей нет» здесь было бы неправдой — они в приложениях.
+    expect(notes).toHaveLength(1);
+    expect(notes[0].kind === "note" && notes[0].text).toContain("Приложения 1–3");
+    expect(notes[0].kind === "note" && notes[0].text).toContain("оригиналы хранятся в компании");
   });
 
   it("подпись позже даты инструктажа помечается, иначе расхождение дат выглядит подделкой", () => {
@@ -435,19 +441,22 @@ describe("buildBriefingDocument", () => {
     expect(String(rosterTable(doc).rows[0][COL.name])).toContain("Ion Popescu");
   });
 
-  it("бумажный скан в PDF не печатается картинкой, но объявлен пометкой", () => {
-    // PDF картинкой не является: раньше роут объявлял любой файл подписи как PNG,
-    // и на таком скане рендерер падал — ведомость не выгружалась ВООБЩЕ. Теперь
-    // скан остаётся в системе, а документ говорит, сколько таких и где искать.
+  it("бумажная подпись: в клетке ссылка на приложение, а не картинка листа", () => {
+    // Лист A4, ужатый до клетки подписи, был серым пятном (05.10): теперь клетка
+    // говорит, где искать, а сам лист — приложением в конце документа.
     const doc = buildBriefingDocument(
-      data({ participants: [participant({ status: "paper", signatureKey: null })], paperPdfScans: 1 }),
+      data({ participants: [participant({ status: "paper", signatureKey: null, annex: 2 })], annexCount: 2 }),
+      "de",
+    );
+    expect(signatureCell(doc).image).toBeNull();
+    expect(signatureCell(doc).text).toBe("Auf Papier unterschrieben → Anlage 2");
+  });
+
+  it("бумажная строка без файла (старая запись) — «На бумаге», без ссылки в никуда", () => {
+    const doc = buildBriefingDocument(
+      data({ participants: [participant({ status: "paper", signatureKey: null, annex: null })] }),
       "ru",
     );
-    const notes = doc.sections.find((s) => s.id === "signatures")!.blocks;
-    // Ровно одна пометка: «подписей нет» здесь было бы неправдой — они есть.
-    expect(notes).toHaveLength(1);
-    expect(notes[0].kind === "note" && notes[0].text).toContain("PDF");
-    // В клетке — «На бумаге», а не пустота: строка сама объясняет, где подпись.
     expect(signatureCell(doc).image).toBeNull();
     expect(signatureCell(doc).text).toBe("На бумаге");
   });
@@ -465,7 +474,6 @@ describe("buildBriefingDocument", () => {
         participants: [
           participant({ status: "paper", signatureKey: null, onSheet: true, confirm_locale: null, signed_at: "2026-09-28T09:00:00Z" }),
         ],
-        paperSheetSigned: 1,
       }),
       "de",
     );
@@ -483,14 +491,34 @@ describe("buildBriefingDocument", () => {
     expect(notes).toContain("Elektronisch unterschrieben am");
   });
 
-  it("DT2: без момента проведения (старая ведомость) лист печатается как раньше — с пометкой «позже»", () => {
+  it("бумага без момента проведения: дата — когда загружен скан, без «nachgeholt»", () => {
+    // «nachgeholt am <день загрузки>» читалось бы как «расписался в тот день»;
+    // известно же только, когда загрузили скан, — так и пишем.
     const doc = buildBriefingDocument(
       data({
         participants: [participant({ status: "paper", signatureKey: null, onSheet: true, signed_at: "2026-09-20T09:00:00Z" })],
       }),
       "de",
     );
-    expect(String(rosterTable(doc).rows[0][COL.date])).toContain("nachgeholt");
+    const date = String(rosterTable(doc).rows[0][COL.date]);
+    expect(date).toContain("Papier · Scan hochgeladen 20.09.2026");
+    expect(date).not.toContain("nachgeholt");
+  });
+
+  it("DT2: скан на одного (не лист) тоже получает момент проведения", () => {
+    const doc = buildBriefingDocument(
+      data({
+        briefing: { ...data().briefing, briefing_date: "2026-09-17", held_at: "2026-09-17T08:00:00Z" },
+        participants: [participant({ status: "paper", signatureKey: null, onSheet: false, signed_at: "2026-09-25T16:00:00Z", annex: 1 })],
+        annexCount: 1,
+      }),
+      "de",
+    );
+    const date = String(rosterTable(doc).rows[0][COL.date]);
+    expect(date).toContain("17.09.2026");
+    expect(date).not.toContain("25.09.2026");
+    // Служебная пометка о дне загрузки — только про общий лист.
+    expect(rosterNotes(doc).join(" ")).not.toContain("Servicevermerk");
   });
 
   it("§ 16: id выгрузки и отпечаток печатаются; совпадение — подтверждение, расхождение — плашка на первом листе", () => {

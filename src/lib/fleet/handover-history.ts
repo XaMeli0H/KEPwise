@@ -7,6 +7,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { dateIn } from "@/lib/i18n/datetime";
 import { loadActOdometerState } from "@/lib/fleet/act-odometer";
+import { authorNames } from "@/lib/auth/authors";
 
 export interface HandoverHistoryRow {
   id: string;
@@ -26,6 +27,8 @@ export interface HandoverHistoryRow {
   odometerFix: { correctKm: number | null; reason: string } | null;
   /** У акта есть живая точка в журнале пробега — его можно исправить (221). */
   odometerCorrectable: boolean;
+  /** Ответственный — тот, кто оформил акт (решение владельца 05.10); пусто — запись удалена. */
+  responsibleName: string | null;
   reportUrl: string;
 }
 
@@ -48,7 +51,7 @@ export async function getHandoverHistory(
   let query = supabase
     .from("vehicle_handovers")
     .select(
-      "id, vehicle_id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_at, status",
+      "id, vehicle_id, from_employee_id, to_employee_id, odometer_km, submitted_at, created_at, status, created_by",
     )
     .in("organization_id", orgIds)
     .eq("status", "submitted");
@@ -68,7 +71,7 @@ export async function getHandoverHistory(
   ] as string[];
   const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id))];
 
-  const [{ data: employees }, { data: vehicles }, odo] = await Promise.all([
+  const [{ data: employees }, { data: vehicles }, odo, authors] = await Promise.all([
     employeeIds.length
       ? supabase
           .from("employees")
@@ -82,6 +85,7 @@ export async function getHandoverHistory(
       .in("organization_id", orgIds)
       .in("id", vehicleIds),
     loadActOdometerState(supabase, orgIds, rows.map((r) => r.id)),
+    authorNames(supabase, rows.map((r) => r.created_by as string | null)),
   ]);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
   const labelById = new Map(
@@ -105,6 +109,7 @@ export async function getHandoverHistory(
         return fix ? { correctKm: fix.correctKm, reason: fix.reason } : null;
       })(),
       odometerCorrectable: odo.correctable.has(r.id),
+      responsibleName: r.created_by ? (authors.get(r.created_by as string) ?? null) : null,
       reportUrl: `/fleet/${r.vehicle_id}/handover-report/${r.id}`,
     };
   });

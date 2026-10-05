@@ -10,6 +10,8 @@ import { getComplaint } from "@/lib/complaints/query";
 import { typeLabel } from "@/lib/complaints/labels";
 import { getSignedUrls } from "@/lib/storage/client";
 import { StatusForm } from "@/components/complaints/status-form";
+import { AuthorLine } from "@/components/ui/author-line";
+import { authorNames } from "@/lib/auth/authors";
 
 export default async function ComplaintDetailPage({
   params,
@@ -29,7 +31,7 @@ export default async function ComplaintDetailPage({
 
   // Номер тура (Vision предзаполняет из Tour-Nr на бумаге) и ссылки на фото
   // бумаг независимы — одной волной. Битые ключи фото не роняют страницу.
-  const [tourNumber, photoUrls] = await Promise.all([
+  const [tourNumber, photoUrls, authors] = await Promise.all([
     complaint.tour_id
       ? createClient().then(async (supabase) => {
           const { data: tour } = await supabase
@@ -43,6 +45,8 @@ export default async function ComplaintDetailPage({
     complaint.source_photo_paths.length
       ? getSignedUrls("documents", complaint.source_photo_paths, 3600)
       : Promise.resolve(new Map<string, string>()),
+    // Ответственный — тот, кто завёл жалобу (решение владельца 05.10).
+    createClient().then((supabase) => authorNames(supabase, [complaint.recorded_by])),
   ]);
   const photos = complaint.source_photo_paths
     .map((p) => ({ path: p, url: photoUrls.get(p) }))
@@ -58,6 +62,12 @@ export default async function ComplaintDetailPage({
           <p className="text-xs text-muted-foreground">
             {formatDate(complaint.occurred_on, null, locale)} · {driverName || t(locale, "noDriver")} · {typeLabel(complaint.type, locale)}
           </p>
+          <AuthorLine
+            label={t(locale, "authorResponsible")}
+            name={complaint.recorded_by ? authors.get(complaint.recorded_by) : null}
+            date={formatDate(complaint.recorded_at, null, locale)}
+            className="mt-0.5"
+          />
         </div>
         {canEdit && (
           <Link

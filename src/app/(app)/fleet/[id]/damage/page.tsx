@@ -1,3 +1,4 @@
+import { authorNames } from "@/lib/auth/authors";
 import { redirect, notFound } from "next/navigation";
 import { damageDateStr } from "@/lib/fleet/damage-date";
 import { homePath } from "@/lib/auth/home";
@@ -174,6 +175,8 @@ export default async function VehicleDamagePage({
     id: string;
     submitted_at: string | null;
     created_at: string;
+    /** Ответственный — тот, кто провёл осмотр (решение владельца 05.10). */
+    created_by: string | null;
     culprit_note: string | null;
     culprit_note_i18n: NoteTranslations | null;
     repair_cost_estimate: number | string | null;
@@ -211,7 +214,7 @@ export default async function VehicleDamagePage({
     db
       .from("vehicle_damage_inspections")
       .select(
-        "id, submitted_at, created_at, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
+        "id, submitted_at, created_at, created_by, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
           "culprit:employees(full_name), " +
           "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
           "signatures:vehicle_damage_signatures(role, signer_name, signer_employee_id, signature_path), " +
@@ -233,6 +236,8 @@ export default async function VehicleDamagePage({
   ]);
 
   const inspections = (inspectionsRaw ?? []) as unknown as InspRow[];
+  // Ответственный за осмотр — тот, кто его провёл (05.10): имена коллег по RLS профилей.
+  const inspectionAuthors = await authorNames(supabase, inspections.map((i) => i.created_by));
 
   // Ремонты нужны не сами по себе, а чтобы вычеркнуть закрытые отметки из
   // бледного слоя: без них человеку из потока ДТП показали бы как «открытые» уже
@@ -318,6 +323,7 @@ export default async function VehicleDamagePage({
       id: insp.id,
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
       culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
+      responsibleName: insp.created_by ? (inspectionAuthors.get(insp.created_by) ?? null) : null,
       // Вина живёт на дозаполнении (144). Осмотры до 14.09 — «не установлена»,
       // и это честно: про них мы действительно не знаем.
       fault: (completion?.fault as "ours" | "third_party" | "unknown" | undefined) ?? "unknown",

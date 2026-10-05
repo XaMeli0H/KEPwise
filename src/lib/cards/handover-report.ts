@@ -69,7 +69,92 @@ export type HandoverReport = {
   anyVoided: boolean;
 };
 
-type Line = { day: string; at: string; cells: Cell[]; voided: boolean };
+/**
+ * Одно событие журнала карты для экрана и файла: передача под подпись или перенос между
+ * локациями. Экран «Передачи карт» и выгрузка строятся из одного списка — расходиться им
+ * нечему.
+ */
+export type HandoverEvent = {
+  id: string;
+  kind: "issued" | "returned" | "move";
+  /** День события в календаре компании. */
+  day: string;
+  /** Момент записи — порядок внутри дня. */
+  at: string;
+  cardId: string;
+  employeeId: string | null;
+  /** Переносы: откуда и куда (пусто — основная локация без своего имени). */
+  fromName: string;
+  toName: string;
+  /** Замена карты (124): две строки одной операции. */
+  replace: boolean;
+  /** Отменена как ошибочная (198): причина; null — запись действует. */
+  voidReason: string | null;
+  driverSigned: boolean;
+  /** Подпись фирмы: имя подписавшего, "" — подписано без имени, null — подписи нет. */
+  companySigner: string | null;
+  note: string;
+  recordedBy: string | null;
+  /** Ночное освобождение по дате увольнения (161) — автора нет. */
+  system: boolean;
+};
+
+/** События периода по порядку: по дню, внутри дня — по моменту записи. */
+export function collectHandoverEvents(handovers: ReportHandover[], moves: ReportMove[]): HandoverEvent[] {
+  const events: HandoverEvent[] = [
+    ...handovers.map((h): HandoverEvent => ({
+      id: h.id,
+      kind: h.action,
+      day: h.occurred_on,
+      at: h.created_at,
+      cardId: h.card_id,
+      employeeId: h.employee_id,
+      fromName: "",
+      toName: "",
+      replace: Boolean(h.operation_id),
+      voidReason: h.voided_at !== null ? (h.void_reason ?? "") : null,
+      driverSigned: Boolean(h.signature_path),
+      companySigner: h.company_signature_path ? (h.company_signer_name ?? "") : null,
+      note: h.note,
+      recordedBy: h.recorded_by,
+      system: h.source === "system",
+    })),
+    ...moves.map((m): HandoverEvent => ({
+      id: m.id,
+      kind: "move",
+      day: m.day,
+      at: m.created_at,
+      cardId: m.card_id,
+      employeeId: null,
+      fromName: m.from_name,
+      toName: m.to_name,
+      replace: false,
+      voidReason: null,
+      driverSigned: false,
+      companySigner: null,
+      note: "",
+      recordedBy: m.moved_by,
+      system: false,
+    })),
+  ];
+  // По дню, внутри дня — по моменту записи: выдача после возврата того же дня идёт второй.
+  return events.sort((a, b) => (a.day === b.day ? a.at.localeCompare(b.at) : a.day.localeCompare(b.day)));
+}
+
+export type HandoverSummary = { issued: number; returned: number; moved: number; cards: number };
+
+/** Итог периода — без отменённых записей. */
+export function summarizeHandoverEvents(events: HandoverEvent[]): HandoverSummary {
+  const out = { issued: 0, returned: 0, moved: 0, cards: 0 };
+  const cards = new Set<string>();
+  for (const e of events) {
+    if (e.voidReason !== null) continue;
+    if (e.kind === "move") out.moved++;
+    else out[e.kind]++;
+    cards.add(e.cardId);
+  }
+  return { ...out, cards: cards.size };
+}
 
 export function buildHandoverReport(
   handovers: ReportHandover[],
@@ -97,75 +182,46 @@ export function buildHandoverReport(
     if (!a) return "—";
     return a.support ? l.t("authorKepwiseSupport") : a.name || "—";
   };
+  const place = (name: string) => name || l.t("depotHead");
 
-  const lines: Line[] = [];
-  const counted = { issued: 0, returned: 0, moved: 0 };
-  const cards = new Set<string>();
-
-  for (const h of handovers) {
-    const voided = h.voided_at !== null;
-    let event = l.t(h.action === "issued" ? "fcEvIssued" : "fcEvReturned");
-    if (h.operation_id) event += ` · ${l.t("fcRptReplace")}`;
-    if (voided) event += ` · ${l.tf("fcEvVoided", { reason: h.void_reason ?? "" })}`;
+  const events = collectHandoverEvents(handovers, moves);
+  const rows: Cell[][] = events.map((e) => {
+    if (e.kind === "move") {
+      return [
+        l.day(e.day),
+        ...cardCells(e.cardId),
+        l.tf("fcEvMoved", { from: place(e.fromName), to: place(e.toName) }),
+        "",
+        "",
+        authorText(e.recordedBy),
+        "",
+      ];
+    }
+    let event = l.t(e.kind === "issued" ? "fcEvIssued" : "fcEvReturned");
+    if (e.replace) event += ` · ${l.t("fcRptReplace")}`;
+    if (e.voidReason !== null) event += ` · ${l.tf("fcEvVoided", { reason: e.voidReason })}`;
     const signatures = [
-      h.signature_path ? `✓ ${l.t("handoverRoleDriver")}` : "",
-      h.company_signature_path ? `✓ ${h.company_signer_name || l.t("handoverRoleCompany")}` : "",
+      e.driverSigned ? `✓ ${l.t("handoverRoleDriver")}` : "",
+      e.companySigner !== null ? `✓ ${e.companySigner || l.t("handoverRoleCompany")}` : "",
     ]
       .filter(Boolean)
       .join(" · ");
-    lines.push({
-      day: h.occurred_on,
-      at: h.created_at,
-      voided,
-      cells: [
-        l.day(h.occurred_on),
-        ...cardCells(h.card_id),
-        event,
-        l.employee(h.employee_id),
-        signatures,
-        authorText(h.recorded_by, h.source === "system"),
-        h.note,
-      ],
-    });
-    if (!voided) {
-      counted[h.action]++;
-      cards.add(h.card_id);
-    }
-  }
-
-  const place = (name: string) => name || l.t("depotHead");
-  for (const m of moves) {
-    lines.push({
-      day: m.day,
-      at: m.created_at,
-      voided: false,
-      cells: [
-        l.day(m.day),
-        ...cardCells(m.card_id),
-        l.tf("fcEvMoved", { from: place(m.from_name), to: place(m.to_name) }),
-        "",
-        "",
-        authorText(m.moved_by),
-        "",
-      ],
-    });
-    counted.moved++;
-    cards.add(m.card_id);
-  }
-
-  // По дню, внутри дня — по моменту записи: выдача после возврата того же дня идёт второй.
-  lines.sort((a, b) => (a.day === b.day ? a.at.localeCompare(b.at) : a.day.localeCompare(b.day)));
+    return [l.day(e.day), ...cardCells(e.cardId), event, l.employee(e.employeeId), signatures, authorText(e.recordedBy, e.system), e.note];
+  });
+  const sum = summarizeHandoverEvents(events);
 
   return {
     headers,
-    rows: lines.map((x) => x.cells),
-    pdfRows: lines.map((x) => (x.voided ? x.cells.map((c) => ({ text: c == null ? "" : String(c), strike: true })) : x.cells)),
+    rows,
+    pdfRows: rows.map((cells, i) =>
+      events[i].voidReason !== null ? cells.map((c) => ({ text: c == null ? "" : String(c), strike: true })) : cells,
+    ),
     summary: l.tf("fcRptSummary", {
-      issued: String(counted.issued),
-      returned: String(counted.returned),
-      moved: String(counted.moved),
-      cards: String(cards.size),
+      issued: String(sum.issued),
+      returned: String(sum.returned),
+      moved: String(sum.moved),
+      cards: String(sum.cards),
     }),
-    anyVoided: lines.some((x) => x.voided),
+    anyVoided: events.some((e) => e.voidReason !== null),
   };
 }

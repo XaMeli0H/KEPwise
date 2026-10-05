@@ -1,3 +1,5 @@
+import { AuthorLine } from "@/components/ui/author-line";
+import { authorNames } from "@/lib/auth/authors";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -32,9 +34,11 @@ import type { Fine, FineFile } from "@/types/database";
 const FINE_COLUMNS =
   "id, vehicle_id, occurred_at, kind, amount, authority, case_number, received_on, hearing_due_on, " +
   "payment_due_on, driver_id, driver_source, driver_unresolved, forwarded_on, paid_on, appealed_on, " +
-  "charged_to_driver, charged_amount, voided_at, void_reason, note";
+  "charged_to_driver, charged_amount, voided_at, void_reason, note, " +
+  // Ответственный — тот, кто завёл штраф; отменивший — отдельной строкой (05.10).
+  "created_by, created_at, voided_by";
 
-type FineRow = Omit<Fine, "organization_id" | "voided_by" | "created_by" | "created_at" | "updated_at">;
+type FineRow = Omit<Fine, "organization_id" | "updated_at">;
 type FileRow = Pick<FineFile, "id" | "file_path" | "title">;
 type EventRow = { id: string; action: string; created_at: string; payload: Record<string, unknown> };
 
@@ -118,12 +122,16 @@ export default async function FinePage({
   const events = (eventsRes.data as EventRow[] | null) ?? [];
   // Служебным ключом после гарда (M6, 27.09): после переезда машины файлы штрафа
   // остаются под префиксом старого депо, и пользовательская подпись ссылки не давала.
-  const fileUrls = await incidentsFileUrls(
-    session,
-    "fines",
-    fine.id,
-    files.map((f) => f.file_path),
-  );
+  const [fileUrls, authors] = await Promise.all([
+    incidentsFileUrls(
+      session,
+      "fines",
+      fine.id,
+      files.map((f) => f.file_path),
+    ),
+    // Ответственный (кто завёл) и отменивший — имена коллег по RLS профилей (05.10).
+    authorNames(supabase, [fine.created_by, fine.voided_by]),
+  ]);
 
   const plate = lookup.vehicles.find((v) => v.id === fine.vehicle_id)?.plate_number ?? "—";
   const status = fineStatus(fine);
@@ -168,6 +176,10 @@ export default async function FinePage({
           {/* Пометка — не приговор: в тексте баннера сразу сказано, что её
               снимают, иначе человек ищет выход там, где его нет. */}{" "}
           {t(locale, "fineVoidedRevertHint")}
+          <span className="mt-1 block">
+            {t(locale, "authorVoided")}: {(fine.voided_by && authors.get(fine.voided_by)) || "—"}
+            {fine.voided_at ? ` · ${formatDateTime(fine.voided_at, tz, locale)}` : ""}
+          </span>
         </p>
       )}
 
@@ -176,6 +188,13 @@ export default async function FinePage({
           <div>
             <h1 className="text-lg font-semibold">{plate}</h1>
             <p className="text-xs text-muted-foreground">{formatDateTime(fine.occurred_at, tz, locale)}</p>
+            {/* Ответственный — тот, кто завёл штраф (решение владельца 05.10). */}
+            <AuthorLine
+              label={t(locale, "authorResponsible")}
+              name={fine.created_by ? authors.get(fine.created_by) : null}
+              date={formatDate(fine.created_at, tz, locale)}
+              className="mt-1"
+            />
           </div>
           <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
             {t(locale, FINE_STATUS_KEY[status])}

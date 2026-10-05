@@ -52,6 +52,7 @@ export function RegistrationPanel({ state, locale, canEdit }: { state: MaState; 
             bnetza_customer_reported_on: profile?.bnetza_customer_reported_on ?? "",
           }}
           defaultProvisionalUntil={state.catalog.provisionalUntil}
+          clients={profile?.clients ?? []}
         />
       </section>
 

@@ -9,6 +9,7 @@ import { getUsageStatus } from "@/lib/ai/usage-server";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { getMaState } from "./query";
+import { isSoleProprietor } from "./recognition";
 import { issueDateRequired } from "./trackers";
 
 export type GapLinks = { employees: boolean; fleet: boolean; depots: boolean };
@@ -65,6 +66,7 @@ export function documentFormOptions(state: Awaited<ReturnType<typeof maPageConte
     insurers,
     directors: state.directors.map((d) => ({ id: d.id, name: d.full_name })),
     gemeinden: state.gemeinden,
+    soleProprietor: isSoleProprietor(state.profile?.legal_form_code),
   };
 }
 

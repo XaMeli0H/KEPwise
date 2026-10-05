@@ -72,6 +72,13 @@ export interface NachweisParticipant {
    * загрузки скана.
    */
   onSheet?: boolean;
+  /**
+   * Номер приложения со сканом бумажной подписи (05.10). Есть — в клетке
+   * подписи «Auf Papier unterschrieben → Anlage N» вместо картинки: лист A4,
+   * ужатый до клетки, был серым пятном. Нет у бумажной строки — файла нет
+   * вовсе (старые записи), в клетке остаётся состояние «Auf Papier».
+   */
+  annex?: number | null;
 }
 
 export interface NachweisData {
@@ -141,18 +148,12 @@ export interface NachweisData {
    */
   missingSignatures?: number;
   /**
-   * Сколько бумажных подписей приложено файлом PDF. Картинкой такой скан не
-   * является и в документ не встраивается — но молчать о нём нельзя: в составе
-   * у человека стоит «подписал на бумаге», и проверяющий должен знать, где
-   * лежит сам файл.
+   * Сколько приложений «Anlage» со сканами бумажных подписей идёт в конце PDF
+   * (05.10). Сами страницы приклеивает `appendAnnexes` после рендера; документ
+   * обязан сказать о них в разделе подписей — иначе «→ Anlage 3» в клетке
+   * ведёт в никуда для того, кто читает только первые страницы.
    */
-  paperPdfScans?: number;
-  /**
-   * Сколько подписей стоит на одном бумажном ЛИСТЕ, приложенном сканом на всю
-   * ведомость (200). Сам лист в документ не встраивается — в клетке каждого
-   * «на бумаге», а пометка говорит, что лист хранится в системе.
-   */
-  paperSheetSigned?: number;
+  annexCount?: number;
 }
 
 /**
@@ -182,23 +183,24 @@ function yesNo(locale: Locale, value: boolean): string {
   return value ? t(locale, "yes") : t(locale, "no");
 }
 
-export function buildBriefingDocument(data: NachweisData, locale: Locale): ReportDocument {
-  const b = data.briefing;
-  const tz = data.timeZone;
-  const missing = data.missingSignatures ?? 0;
-  const paperPdf = data.paperPdfScans ?? 0;
-  const paperSheet = data.paperSheetSigned ?? 0;
-  const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
-  /**
-   * Порядок ведомости — по ФАМИЛИИ, а не по времени добавления: проверяющий
-   * ищет в списке человека, которого назвал, и ведёт пальцем по алфавиту.
-   * Он же держит нумерацию на месте: отменённая подпись номера не занимает
-   * (см. `alive`), а когда человек подписывается заново, его новая строка
-   * встаёт в тот же алфавитный слот — распечатка, сделанная до правки, всё
-   * ещё сходится с этой построчно.
-   */
+/**
+ * Порядок ведомости — по ФАМИЛИИ, а не по времени добавления: проверяющий
+ * ищет в списке человека, которого назвал, и ведёт пальцем по алфавиту.
+ * Он же держит нумерацию на месте: отменённая подпись номера не занимает
+ * (её здесь нет), а когда человек подписывается заново, его новая строка
+ * встаёт в тот же алфавитный слот — распечатка, сделанная до правки, всё
+ * ещё сходится с этой построчно.
+ *
+ * Отдельной функцией — потому что тем же порядком роут нумерует приложения
+ * со сканами (`planAnnexes`): «Anlage 1» стоит у первой бумажной строки
+ * сверху, а не у той, что загрузили первой.
+ */
+export function rosterOrder<T extends Pick<NachweisParticipant, "id" | "employee_name" | "employee_code" | "status">>(
+  participants: T[],
+  locale: Locale,
+): T[] {
   const collator = new Intl.Collator(intlLocale(locale), { sensitivity: "base", numeric: true });
-  const alive = data.participants
+  return participants
     .filter((p) => p.status !== "voided")
     .sort(
       (x, y) =>
@@ -208,6 +210,15 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
         // всё равно должны идти в одном и том же порядке при каждой выгрузке.
         (x.id < y.id ? -1 : x.id > y.id ? 1 : 0),
     );
+}
+
+export function buildBriefingDocument(data: NachweisData, locale: Locale): ReportDocument {
+  const b = data.briefing;
+  const tz = data.timeZone;
+  const missing = data.missingSignatures ?? 0;
+  const annexCount = data.annexCount ?? 0;
+  const roles = b.job_roles.map((r) => t(locale, JOB_ROLE_KEY[r])).join(" · ");
+  const alive = rosterOrder(data.participants, locale);
   const voided = data.participants.filter((p) => p.status === "voided");
   const signed = alive.filter((p) => p.signatureKey);
   const annulledText = tFormat(locale, "briefingNachweisAnnulled", {
@@ -237,14 +248,19 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
    *   • табельный номер и полугодовой цикл JArbSchG — к имени (это про человека);
    *   • язык листа и пометка «подписано позже» — к дате (это про подтверждение).
    */
-  // Подпись на бумажном листе получает момент проведения, который поставил
+  // Подпись на бумаге получает момент проведения, который поставил
   // проводивший при закрытии (DT2): «nachgeholt am <день загрузки>» у неё было
   // бы неправдой — люди расписались на беседе, а позже только загрузили скан.
-  const heldFor = (p: NachweisParticipant) => (p.onSheet && b.held_at ? b.held_at : null);
+  // С 05.10 — у ЛЮБОЙ бумажной строки, не только с общего листа: скан на
+  // одного — та же бумага с той же беседы.
+  const heldFor = (p: NachweisParticipant) => (p.status === "paper" && b.held_at ? b.held_at : null);
   const rosterRows: TableCell[][] = alive.map((p, i) => {
     const held = heldFor(p);
+    // Бумага без момента проведения: известно только, когда загрузили скан.
+    // Так и пишем — «nachgeholt am» читалось бы как «расписался в тот день».
+    const paperScan = p.status === "paper" && !held && p.signed_at;
     const later =
-      !held && p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
+      !held && !paperScan && p.signed_at && dateIn(p.signed_at, tz) > b.briefing_date
         ? ` · ${tFormat(locale, "briefingNachweisSignedLater", { date: stampDate(p.signed_at, tz, locale) })}`
         : "";
     const code = p.employee_code ? ` · ${p.employee_code}` : "";
@@ -257,8 +273,18 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
       `${p.employee_name}${code}${cycle}`,
       // Дата И ВРЕМЯ подтверждения: юридически важно, когда именно человек
       // подписал, а не только в какой день.
-      held ? `${stamp(held, tz, locale)}${sheet}` : p.signed_at ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}` : "—",
-      p.signatureKey
+      held
+        ? `${stamp(held, tz, locale)}${sheet}`
+        : paperScan
+          ? tFormat(locale, "briefingNachweisPaperScanDate", { date: stamp(p.signed_at, tz, locale) })
+          : p.signed_at
+            ? `${stamp(p.signed_at, tz, locale)}${sheet}${later}`
+            : "—",
+      // Бумага со сканом — ссылка на приложение в конце документа, а не
+      // картинка: лист A4 в клетке размером с подпись был серым пятном.
+      p.status === "paper" && p.annex
+        ? { image: null, text: tFormat(locale, "briefingNachweisPaperAnnex", { n: p.annex }) }
+        : p.signatureKey
         ? { image: { key: p.signatureKey }, text: "" }
         : // Не подписал — в клетке подписи стоит состояние с причиной, серым.
           // Ни пропустить строку (список выглядел бы полным), ни оставить клетку
@@ -356,7 +382,7 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   const uploads = [
     ...new Set(
       alive
-        .filter((p) => heldFor(p) && p.signed_at)
+        .filter((p) => p.onSheet && heldFor(p) && p.signed_at)
         .map((p) => stampDate(p.signed_at, tz, locale)),
     ),
   ];
@@ -427,13 +453,15 @@ export function buildBriefingDocument(data: NachweisData, locale: Locale): Repor
   if (missing > 0) {
     signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisSignatureMissing", { n: missing }) });
   }
-  if (paperPdf > 0) {
-    signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperPdf", { n: paperPdf }) });
+  // Сканы бумажных подписей — приложениями в конце документа (05.10). Одна
+  // пометка на все: где они и где бумажный оригинал.
+  if (annexCount > 0) {
+    signatureBlocks.push({
+      kind: "note",
+      text: tFormat(locale, "briefingNachweisAnnexNote", { range: annexCount === 1 ? "1" : `1–${annexCount}` }),
+    });
   }
-  if (paperSheet > 0) {
-    signatureBlocks.push({ kind: "note", text: tFormat(locale, "briefingNachweisPaperSheet", { n: paperSheet }) });
-  }
-  if (signed.length === 0 && missing === 0 && paperPdf === 0 && paperSheet === 0) {
+  if (signed.length === 0 && missing === 0 && annexCount === 0) {
     signatureBlocks.push({ kind: "note", text: t(locale, "briefingNachweisNoSignatures") });
   }
 
@@ -583,3 +611,82 @@ export function signatureImageKey(participantId: string): string {
 }
 
 export type { ImageMap };
+
+/** Что печатается в шапке приложения со сканом бумажной подписи (05.10). */
+export interface AnnexText {
+  title: string;
+  lines: string[];
+  alert: string | null;
+  note: string;
+}
+
+/**
+ * Шапка приложения «Anlage N»: страницу отрывают и показывают отдельно, как
+ * лист ведомости, поэтому она сама говорит, к какому инструктажу и к какой
+ * выгрузке относится (Dok-ID), чья на ней подпись, когда загружен скан и
+ * какой у исходного файла SHA-256. «Кем загружено» не печатаем: журнал
+ * действий читает только админ (197), и выгрузки админа и кадровика
+ * различались бы.
+ */
+export function buildAnnexText(
+  input: {
+    no: number;
+    people: Pick<NachweisParticipant, "employee_name" | "employee_code" | "signed_at">[];
+    revoked: Pick<NachweisParticipant, "employee_name" | "employee_code">[];
+    hash: string | null;
+    kind: "image" | "pdf" | "none";
+    exportId: string;
+    briefing: Pick<NachweisData["briefing"], "title" | "briefing_date" | "status" | "annulled_at" | "annul_reason">;
+    timeZone: string | null;
+  },
+  locale: Locale,
+): AnnexText {
+  const tz = input.timeZone;
+  const person = (p: { employee_name: string; employee_code: string | null }) =>
+    p.employee_code ? `${p.employee_name} · ${p.employee_code}` : p.employee_name;
+  const lines = [
+    tFormat(locale, "briefingAnnexBriefing", {
+      title: input.briefing.title,
+      date: plainDate(input.briefing.briefing_date, locale),
+    }),
+  ];
+  if (input.people.length === 1 && input.revoked.length === 0) {
+    lines.push(tFormat(locale, "briefingAnnexPerson", { name: person(input.people[0]) }));
+  } else {
+    const revoked = t(locale, "briefingAnnexRevoked");
+    lines.push(
+      tFormat(locale, "briefingAnnexList", {
+        n: input.people.length,
+        names: [
+          ...input.people.map((p) => p.employee_name),
+          ...input.revoked.map((p) => `${p.employee_name} (${revoked})`),
+        ].join(", "),
+      }),
+    );
+  }
+  // Момент загрузки скана — самый ранний у людей с этого файла (у листа он
+  // общий; у склеенных копий — когда появилась первая).
+  const uploaded = input.people
+    .map((p) => p.signed_at)
+    .filter((v): v is string => Boolean(v))
+    .sort()[0];
+  if (uploaded) lines.push(tFormat(locale, "briefingAnnexUploaded", { date: stamp(uploaded, tz, locale) }));
+  if (input.hash) lines.push(tFormat(locale, "briefingAnnexHash", { hash: input.hash }));
+  lines.push(`${t(locale, "briefingNachweisDocId")}: ${input.exportId}`);
+  return {
+    title: tFormat(locale, "briefingAnnexTitle", { n: input.no }),
+    lines,
+    // Аннулированная ведомость: оторванная страница приложения не должна
+    // выглядеть действующим доказательством.
+    alert:
+      input.briefing.status === "annulled"
+        ? tFormat(locale, "briefingNachweisAnnulled", {
+            date: stampDate(input.briefing.annulled_at, tz, locale),
+            reason: input.briefing.annul_reason ?? "—",
+          })
+        : null,
+    // Файла в документе нет — и говорить «контраст подправлен» не о чем.
+    note:
+      input.kind === "none" ? "" : t(locale, input.kind === "pdf" ? "briefingAnnexPdfNote" : "briefingAnnexImageNote"),
+  };
+}

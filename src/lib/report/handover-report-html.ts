@@ -82,7 +82,7 @@ export function buildReplacementReportFile(
       ? `<div class="kv"><b>${t(locale, 'replaceDonorLabel')}:</b> ${esc(d.donorName)}</div>`
       : '') +
     `<div class="kv"><b>${t(locale, 'replaceStepReason')}:</b> ${esc(t(locale, REASON_LABEL_KEYS[d.reason]))}${d.reason === 'other' && d.reasonNote ? ` — ${esc(d.reasonNote)}` : ''}</div>` +
-    `<div class="kv"><b>${t(locale, 'replacePerformedByLabel')}:</b> ${esc(d.performedByName)}</div>` +
+    `<div class="kv"><b>${t(locale, 'authorResponsible')}:</b> ${esc(d.performedByName)}</div>` +
     d.legs.map((leg) => legBlock(locale, leg)).join('') +
     `<h2>${t(locale, 'handoverStepSignatures')}</h2>` +
     d.signatures

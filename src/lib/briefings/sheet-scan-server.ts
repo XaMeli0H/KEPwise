@@ -23,6 +23,7 @@ import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { allowedStoredType } from "@/lib/storage/upload-rules";
 import { PAPER_SHEET_MAX_BYTES, sniffPaperScan } from "./paper-scan";
+import { isReadablePdf } from "./annex-server";
 
 /** Папка листов ведомости в бакете `signatures` — со слэшем на конце. */
 export function briefingSheetFolder(orgId: string, briefingId: string): string {
@@ -117,4 +118,9 @@ export async function verifySheetScan(path: string, folder: string): Promise<voi
   // Первые байты обязаны совпасть с типом, который записало хранилище: PDF,
   // объявленный картинкой (и наоборот), — не наш загрузчик.
   if (!sniffed || sniffed.contentType !== declaredType) await reject("briefingSignatureInvalid");
+  // PDF-лист, который не вклеится приложением в Nachweis (зашифрован, битый):
+  // отказ сейчас — после закрытия ведомости лист уже не заменить.
+  if (sniffed?.contentType === "application/pdf" && !(await isReadablePdf(new Uint8Array(await file.data.arrayBuffer())))) {
+    await reject("briefingScanPdfUnreadable");
+  }
 }

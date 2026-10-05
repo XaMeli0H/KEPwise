@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { HealthInsurer } from "@/types/database";
 import {
+  docTypeForCompany,
+  isSoleProprietor,
   splitAddressee,
   matchGemeinde,
   UNKNOWN_TYPE,
@@ -276,5 +278,28 @@ describe("matchGemeinde — община со справки к общине ф�
   it("не узнали — как напечатано, но «проверить»", () => {
     expect(matchGemeinde("Stadt Cottbus", known)).toEqual({ key: "Stadt Cottbus", exact: false });
     expect(matchGemeinde("", known)).toEqual({ key: null, exact: false });
+  });
+});
+
+describe("docTypeForCompany — справка в Steuersachen у ИП", () => {
+  it("у Einzelunternehmen и e.K. справка «на представителя» становится справкой фирмы", () => {
+    // 05.10, Sigma Spedition Inh.: справку на владельца ИИ отнёс к «gesetzlicher
+    // Vertreter», а тот вид требует Geschäftsführer, которого у ИП нет.
+    expect(docTypeForCompany("STEUER_FA_VERTRETER", "einzel")).toBe("STEUER_FA");
+    expect(docTypeForCompany("STEUER_FA_VERTRETER", "ek")).toBe("STEUER_FA");
+  });
+
+  it("у юрлиц, товариществ и без формы — как распознал ИИ", () => {
+    expect(docTypeForCompany("STEUER_FA_VERTRETER", "gmbh")).toBe("STEUER_FA_VERTRETER");
+    expect(docTypeForCompany("STEUER_FA_VERTRETER", "gbr")).toBe("STEUER_FA_VERTRETER");
+    expect(docTypeForCompany("STEUER_FA_VERTRETER", null)).toBe("STEUER_FA_VERTRETER");
+    expect(docTypeForCompany("UB_KK", "einzel")).toBe("UB_KK");
+  });
+
+  it("isSoleProprietor — только Einzelunternehmen и e.K.", () => {
+    expect(isSoleProprietor("einzel")).toBe(true);
+    expect(isSoleProprietor("ek")).toBe(true);
+    expect(isSoleProprietor("ohg")).toBe(false);
+    expect(isSoleProprietor(undefined)).toBe(false);
   });
 });
