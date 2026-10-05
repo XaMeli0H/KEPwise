@@ -127,7 +127,9 @@ export async function loadTeam(session: SessionContext): Promise<{ error: string
     readOnly,
     canEdit,
     full,
-    viewerIsOwner: isOwner(session),
+    // Галочку «Администрирование» видит владелец и платформа: база (177) и
+    // действие (team.ts) им обоим это разрешают, без платформы экран её прятал.
+    viewerIsOwner: isOwner(session) || Boolean(session.isPlatformAdmin),
     hiddenModules,
     // Потолок кнопки «Выдать все права»: у не-админа — его собственные права.
     grantCeiling: full ? null : (session.membership?.module_access ?? {}),
