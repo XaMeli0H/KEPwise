@@ -238,11 +238,14 @@ export function rosterGroups(roster: { docList: RosterPerson[]; obList: RosterPe
 
 /** Порог ТО по пробегу — тот же, что у стадии «сервис» (SERVICE_SOON движка). */
 export const SERVICE_KM_THRESHOLD = 2000;
+/** Красный порог — как `calc_health_status` в базе (≤ 500 км) и стадия «просрочено» у карточки. */
+export const SERVICE_KM_RED = 500;
 
 /**
  * ТО по пробегу из строк автопарка (`vehicle_health.km_until_service`), а не из
  * категории `service` движка: километры — факт, «заказано ли уже» здесь не
- * учитываем. Отрицательный остаток — просрочено, красным.
+ * учитываем. Красный — остаток ≤ 500 км (как стадия у карточки), иначе жёлтый;
+ * текст «просрочено на N км» — только при отрицательном остатке.
  */
 export function serviceGroup(
   rows: { id: string; plate: string; kmLeft: number }[],
@@ -252,7 +255,7 @@ export function serviceGroup(
   if (due.length === 0) return null;
   return {
     id: "service",
-    severity: due.some((r) => r.kmLeft < 0) ? "red" : "yellow",
+    severity: due.some((r) => r.kmLeft <= SERVICE_KM_RED) ? "red" : "yellow",
     count: due.length,
     label: t(locale, "dashAttnService"),
     items: due.map((r) => ({

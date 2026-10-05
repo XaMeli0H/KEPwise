@@ -194,6 +194,13 @@ describe("serviceGroup", () => {
     expect(g!.items[0].href).toBe("/fleet/b");
     expect(g!.href).toBe("/fleet?stage=service");
   });
+  it("красный при остатке ≤ 500 км (как стадия карточки), выше — жёлтый", () => {
+    expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 500 }], "ru")?.severity).toBe("red");
+    expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 200 }], "ru")?.severity).toBe("red");
+    expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 501 }], "ru")?.severity).toBe("yellow");
+    const g = serviceGroup([{ id: "a", plate: "A", kmLeft: 300 }], "ru")!;
+    expect(g.items[0].note).not.toMatch(/просроч/i);
+  });
   it("никого — группы нет", () => {
     expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 5000 }], "ru")).toBeNull();
   });
