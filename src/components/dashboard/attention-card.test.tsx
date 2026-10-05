@@ -13,7 +13,7 @@ const groups: AttentionGroup[] = ids.map((id, i) => ({
   label: `Группа ${i + 1}`,
   items: [{ label: `Имя ${i + 1}`, href: `/employees/${i}`, note: "через 3 дня" }],
 }));
-const props = { title: "Требует внимания", okText: "Всё в порядке", moreLabel: (n: number) => `Ещё ${n}` };
+const props = { title: "Требует внимания", okText: "Всё в порядке", moreLabel: (n: number) => `Ещё ${n}`, lessLabel: "Свернуть" };
 
 describe("AttentionCard", () => {
   it("6 групп: видно 4 и кнопка «Ещё 2»; клик раскрывает все 6", () => {
@@ -21,7 +21,11 @@ describe("AttentionCard", () => {
     expect(screen.getAllByTestId("attn-group")).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "Ещё 2" }));
     expect(screen.getAllByTestId("attn-group")).toHaveLength(6);
-    expect(screen.queryByRole("button", { name: /Ещё/ })).toBeNull();
+    // кнопка остаётся и сворачивает обратно
+    const btn = screen.getByRole("button", { name: "Свернуть" });
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(btn);
+    expect(screen.getAllByTestId("attn-group")).toHaveLength(4);
   });
 
   it("4 группы — кнопки нет", () => {
@@ -40,5 +44,33 @@ describe("AttentionCard", () => {
     render(<AttentionCard {...props} groups={[g]} />);
     expect(screen.getByText("У 3 машин нет Zulassung")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Нет Zulassung/ })).toHaveAttribute("href", "/fleet");
+  });
+
+  const people = (n: number): AttentionGroup => ({
+    id: "empDocs",
+    severity: "yellow",
+    count: n,
+    label: "Документы",
+    items: "ABCDEF".slice(0, n).split("").map((c) => ({ label: c, href: `/employees/${c}` })),
+  });
+
+  it("строка как на телефоне: «Label (5): A, B, C, D +1»", () => {
+    render(<AttentionCard {...props} groups={[people(5)]} />);
+    expect(screen.getByTestId("attn-group").textContent).toBe("Документы (5): A, B, C, D +1");
+  });
+
+  it("6 имён: видно 4 и «+2»; клик раскрывает все 6 у этой группы", () => {
+    render(<AttentionCard {...props} groups={[people(6)]} />);
+    expect(screen.queryByRole("link", { name: "E" })).toBeNull();
+    const more = screen.getByRole("button", { name: "+2" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(screen.getByRole("link", { name: "F" })).toHaveAttribute("href", "/employees/F");
+    expect(screen.getAllByRole("link")).toHaveLength(6);
+  });
+
+  it("с href заголовок вместе с числом — ссылка", () => {
+    render(<AttentionCard {...props} groups={[{ ...people(2), href: "/employees?x=1" }]} />);
+    expect(screen.getByRole("link", { name: "Документы (2)" })).toHaveAttribute("href", "/employees?x=1");
   });
 });

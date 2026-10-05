@@ -29,14 +29,18 @@ describe("DashTiles", () => {
 describe("ListCard", () => {
   const lines = Array.from({ length: 8 }, (_, i) => ({ text: `Строка ${i + 1}`, href: i === 0 ? "/x" : undefined }));
   it("лимит 6, «Ещё 2» раскрывает", () => {
-    render(<ListCard title="Свободны" lines={lines} emptyText="Никого" moreLabel={(n) => `Ещё ${n}`} />);
+    render(<ListCard title="Свободны" lines={lines} emptyText="Никого" moreLabel={(n) => `Ещё ${n}`} lessLabel="Свернуть" />);
     expect(screen.getAllByRole("listitem")).toHaveLength(6);
     expect(screen.getByRole("link", { name: "Строка 1" })).toHaveAttribute("href", "/x");
     fireEvent.click(screen.getByRole("button", { name: "Ещё 2" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(8);
+    const btn = screen.getByRole("button", { name: "Свернуть" });
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(btn);
+    expect(screen.getAllByRole("listitem")).toHaveLength(6);
   });
   it("пусто — emptyText", () => {
-    render(<ListCard title="Свободны" lines={[]} emptyText="Никого" moreLabel={(n) => `Ещё ${n}`} />);
+    render(<ListCard title="Свободны" lines={[]} emptyText="Никого" moreLabel={(n) => `Ещё ${n}`} lessLabel="Свернуть" />);
     expect(screen.getByText("Никого")).toBeInTheDocument();
   });
 });

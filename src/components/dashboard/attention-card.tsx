@@ -8,73 +8,87 @@ import { AppIcon } from "@/components/ui/app-icon";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 
 const VISIBLE = 4;
-const INLINE_ITEMS = 3; // имён в строке группы; остальное — «+N»
+// Имён в строке — как на телефоне (names(list, 4) в employees/page.tsx): сторож
+// qa:desktop сверяет видимый текст строк телефон↔ПК.
+const INLINE_ITEMS = 4;
+
+/** Строка группы: «Название (N): имя, имя, имя, имя +M»; «+M» раскрывает остальных на месте. */
+function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
+  const [open, setOpen] = useState(false);
+  const names = open ? g.items : g.items.slice(0, INLINE_ITEMS);
+  const rest = g.items.length - INLINE_ITEMS;
+  const head = `${g.label} (${g.count})`;
+  return (
+    <li data-testid="attn-group" className="text-sm">
+      <p className="flex flex-wrap items-baseline gap-x-1">
+        <span aria-hidden="true" className={`size-2 shrink-0 self-center rounded-full ${g.severity === "red" ? "bg-danger" : "bg-warning"}`} />
+        <span>
+          {g.href ? (
+            <Link prefetch={false} href={g.href} className="font-medium hover:underline">
+              {head}
+            </Link>
+          ) : (
+            <span className="font-medium">{head}</span>
+          )}
+          {!g.summary && g.items.length > 0 && ": "}
+          {!g.summary &&
+            names.map((it, i) => (
+              <span key={it.href + i}>
+                <Link prefetch={false} href={it.href} title={it.note} className="text-muted-foreground underline-offset-2 hover:underline">
+                  {it.label}
+                </Link>
+                {i < names.length - 1 ? ", " : ""}
+              </span>
+            ))}
+          {!g.summary && rest > 0 && (
+            <>
+              {" "}
+              <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-accent hover:underline">
+                {open ? lessLabel : `+${rest}`}
+              </button>
+            </>
+          )}
+        </span>
+      </p>
+      {g.summary && <p className="pl-4 text-xs text-muted-foreground">{g.summary}</p>}
+    </li>
+  );
+}
 
 export function AttentionCard({
   title,
   groups,
   okText,
   moreLabel,
+  lessLabel,
 }: {
   title: string;
   groups: AttentionGroup[];
   okText: string;
   moreLabel: (n: number) => string;
+  lessLabel: string;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? groups : groups.slice(0, VISIBLE);
-  const hidden = groups.length - shown.length;
+  const extra = groups.length - VISIBLE;
 
   return (
     <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-      <p className="text-sm font-semibold">
+      <h3 className="text-sm font-semibold">
         <AppIcon name="warn" className="inline size-4 -translate-y-px" /> {title}
-      </p>
+      </h3>
       {groups.length === 0 ? (
         <p className="text-sm text-success">{okText}</p>
       ) : (
         <>
           <ul className="space-y-2">
             {shown.map((g) => (
-              <li key={g.id} data-testid="attn-group" className="text-sm">
-                <p className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className={`size-2 shrink-0 rounded-full ${g.severity === "red" ? "bg-danger" : "bg-warning"}`}
-                  />
-                  {g.href ? (
-                    <Link prefetch={false} href={g.href} className="font-medium hover:underline">
-                      {g.label}
-                    </Link>
-                  ) : (
-                    <span className="font-medium">{g.label}</span>
-                  )}
-                  <span className="text-muted-foreground tabular-nums">({g.count})</span>
-                </p>
-                {g.summary ? (
-                  <p className="pl-4 text-xs text-muted-foreground">{g.summary}</p>
-                ) : (
-                  g.items.length > 0 && (
-                    <p className="pl-4 text-xs text-muted-foreground">
-                      {g.items.slice(0, INLINE_ITEMS).map((it, i) => (
-                        <span key={it.href + i}>
-                          {i > 0 && ", "}
-                          <Link prefetch={false} href={it.href} className="hover:underline">
-                            {it.label}
-                          </Link>
-                          {it.note && ` — ${it.note}`}
-                        </span>
-                      ))}
-                      {g.items.length > INLINE_ITEMS && ` +${g.items.length - INLINE_ITEMS}`}
-                    </p>
-                  )
-                )}
-              </li>
+              <GroupLine key={g.id} g={g} lessLabel={lessLabel} />
             ))}
           </ul>
-          {hidden > 0 && (
-            <button type="button" onClick={() => setAll(true)} className="text-xs font-medium text-accent hover:underline">
-              {moreLabel(hidden)}
+          {extra > 0 && (
+            <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="text-xs font-medium text-accent hover:underline">
+              {all ? lessLabel : moreLabel(extra)}
             </button>
           )}
         </>

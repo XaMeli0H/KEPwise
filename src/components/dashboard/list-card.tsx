@@ -11,20 +11,22 @@ export function ListCard({
   emptyText,
   limit = 6,
   moreLabel,
+  lessLabel,
 }: {
   title: string;
   lines: { text: string; href?: string }[];
   emptyText: string;
   limit?: number;
   moreLabel: (n: number) => string;
+  lessLabel: string;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? lines : lines.slice(0, limit);
-  const hidden = lines.length - shown.length;
+  const extra = lines.length - limit;
 
   return (
     <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
-      <p className="text-sm font-semibold">{title}</p>
+      <h3 className="text-sm font-semibold">{title}</h3>
       {lines.length === 0 ? (
         <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : (
@@ -42,9 +44,9 @@ export function ListCard({
               </li>
             ))}
           </ul>
-          {hidden > 0 && (
-            <button type="button" onClick={() => setAll(true)} className="text-xs font-medium text-accent hover:underline">
-              {moreLabel(hidden)}
+          {extra > 0 && (
+            <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="text-xs font-medium text-accent hover:underline">
+              {all ? lessLabel : moreLabel(extra)}
             </button>
           )}
         </>

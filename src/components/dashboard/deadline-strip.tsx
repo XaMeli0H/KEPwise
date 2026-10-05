@@ -15,7 +15,11 @@ function monthNameOf(month: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
-const dayMonth = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
+// День и месяц по правилам языка зрителя («01.10», «01/10»); UTC — дата без пояса.
+function dayMonth(iso: string, locale: Locale): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+}
 
 /** Доля месяца для точки; просроченное и всё «до месяца» — в начале сегмента. */
 function fraction(it: DeadlineItem, month: string): number {
@@ -67,14 +71,14 @@ export function DeadlineStrip({
           <div key={m.month} className="min-w-0 space-y-0.5">
             <p className="font-semibold text-muted-foreground">{monthNameOf(m.month, locale)}</p>
             {m.items.map((it, i) => {
-              const text = `${kindLabels[it.kind]} ${it.plate ?? it.label ?? ""} · ${dayMonth(it.date)}`.replace("  ", " ");
+              const text = `${[kindLabels[it.kind], it.plate ?? it.label].filter(Boolean).join(" ")} · ${dayMonth(it.date, locale)}`;
               const cls = it.overdue ? "text-danger" : "";
               return it.vehicleId ? (
-                <Link key={i} prefetch={false} href={`/fleet/${it.vehicleId}`} className={`block truncate hover:underline ${cls}`}>
+                <Link key={i} prefetch={false} href={`/fleet/${it.vehicleId}`} title={text} className={`block truncate hover:underline ${cls}`}>
                   {text}
                 </Link>
               ) : (
-                <p key={i} className={`truncate ${cls}`}>
+                <p key={i} title={text} className={`truncate ${cls}`}>
                   {text}
                 </p>
               );
