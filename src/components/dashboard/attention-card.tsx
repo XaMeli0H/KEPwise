@@ -37,6 +37,8 @@ function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
                 <Link prefetch={false} href={it.href} title={it.note} className="text-muted-foreground underline-offset-2 hover:underline">
                   {it.label}
                 </Link>
+                {/* пояснение («осталось 300 км») видно; у групп телефона заметок нет — их строка не меняется */}
+                {it.note && <span className="text-muted-foreground"> — {it.note}</span>}
                 {i < names.length - 1 ? ", " : ""}
               </span>
             ))}

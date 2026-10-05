@@ -73,4 +73,21 @@ describe("AttentionCard", () => {
     render(<AttentionCard {...props} groups={[{ ...people(2), href: "/employees?x=1" }]} />);
     expect(screen.getByRole("link", { name: "Документы (2)" })).toHaveAttribute("href", "/employees?x=1");
   });
+
+  it("пояснения строк видны: «KW BL 421 — осталось 300 км»", () => {
+    const g: AttentionGroup = {
+      id: "service",
+      severity: "yellow",
+      count: 2,
+      label: "ТО по пробегу",
+      items: [
+        { label: "KW BL 421", href: "/fleet/1", note: "осталось 300 км" },
+        { label: "KW BL 43", href: "/fleet/2", note: "просрочено на 100 км" },
+      ],
+    };
+    render(<AttentionCard {...props} groups={[g]} />);
+    expect(screen.getByTestId("attn-group").textContent).toBe(
+      "ТО по пробегу (2): KW BL 421 — осталось 300 км, KW BL 43 — просрочено на 100 км",
+    );
+  });
 });
