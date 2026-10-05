@@ -1,6 +1,7 @@
 "use client";
 
-// «Требует внимания»: до четырёх групп сразу, остальные — «Ещё N» на месте.
+// «Требует внимания»: закреплённые группы (документы и онбординг — как на
+// телефоне) видны всегда и первыми; к ним до четырёх остальных, прочие — «Ещё N».
 // Нет права на источник — группы в списке просто нет (это решает сборка групп).
 import Link from "next/link";
 import { useState } from "react";
@@ -73,8 +74,12 @@ export function AttentionCard({
   lessLabel: string;
 }) {
   const [all, setAll] = useState(false);
-  const shown = all ? groups : groups.slice(0, VISIBLE);
-  const extra = groups.length - VISIBLE;
+  // Закреплённые — вперёд и мимо лимита (паритет с телефоном, где их строки всегда на экране).
+  const pinned = groups.filter((g) => g.pinned);
+  const rest = groups.filter((g) => !g.pinned);
+  const ordered = [...pinned, ...rest];
+  const shown = all ? ordered : [...pinned, ...rest.slice(0, VISIBLE)];
+  const extra = Math.max(0, rest.length - VISIBLE);
 
   return (
     <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">

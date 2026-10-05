@@ -33,6 +33,8 @@ export type AttentionGroup = {
   href?: string;
   /** Сводная группа (одно условие на всех): готовый текст вместо списка имён. */
   summary?: string;
+  /** Группа телефона (документы, онбординг): карточка показывает её всегда, первой, и не прячет под «Ещё N». */
+  pinned?: boolean;
 };
 
 export type AttentionRights = {
@@ -225,6 +227,7 @@ export function rosterGroups(roster: { docList: RosterPerson[]; obList: RosterPe
           {
             id,
             severity: "yellow",
+            pinned: true,
             count: list.length,
             label: t(locale, labelKey),
             items: list.map((p) => ({ label: p.full_name, href: `/employees/${p.id}` })),

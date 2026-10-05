@@ -28,6 +28,34 @@ describe("AttentionCard", () => {
     expect(screen.getAllByTestId("attn-group")).toHaveLength(4);
   });
 
+  it("закреплённые группы всегда видны первыми и не считаются в лимит: 2 + 5 → видно 2 + 4, «Ещё 1»", () => {
+    const mk = (id: AttentionGroup["id"], n: number, pinned = false): AttentionGroup => ({
+      id,
+      severity: pinned ? "yellow" : "red",
+      count: 1,
+      label: `Г${n}`,
+      items: [{ label: `И${n}`, href: `/x/${n}` }],
+      ...(pinned ? { pinned: true } : {}),
+    });
+    // закреплённые стоят в массиве ПОСЛЕ красных — карточка всё равно ставит их вперёд
+    const list = [mk("sickNote", 1), mk("briefing", 2), mk("vacationCarry", 3), mk("vehicleDocs", 4), mk("inspection", 5), mk("empDocs", 6, true), mk("onboarding", 7, true)];
+    render(<AttentionCard {...props} groups={list} />);
+    const rows = screen.getAllByTestId("attn-group");
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent("Г6");
+    expect(rows[1]).toHaveTextContent("Г7");
+    expect(screen.getByRole("button", { name: "Ещё 1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ещё 1" }));
+    expect(screen.getAllByTestId("attn-group")).toHaveLength(7);
+  });
+
+  it("только закреплённые (хоть 3 штуки) — все видны, кнопки нет", () => {
+    const pinnedOnly: AttentionGroup[] = groups.slice(0, 3).map((g) => ({ ...g, pinned: true }));
+    render(<AttentionCard {...props} groups={pinnedOnly} />);
+    expect(screen.getAllByTestId("attn-group")).toHaveLength(3);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("4 группы — кнопки нет", () => {
     render(<AttentionCard {...props} groups={groups.slice(0, 4)} />);
     expect(screen.queryByRole("button")).toBeNull();

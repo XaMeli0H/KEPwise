@@ -167,6 +167,16 @@ describe("rosterGroups", () => {
     expect(g[0]).toMatchObject({ id: "empDocs", count: 1 });
     expect(g[0].items[0]).toEqual({ label: "A", href: "/employees/a" });
   });
+
+  it("обе группы закреплены (карточка не прячет их под «Ещё N»); группы движка — нет", () => {
+    const g = rosterGroups({ docList: [{ id: "a", full_name: "A" }], obList: [{ id: "b", full_name: "B" }] }, "ru");
+    expect(g.map((x) => [x.id, x.pinned])).toEqual([
+      ["empDocs", true],
+      ["onboarding", true],
+    ]);
+    const e = groupReminders([rem("task", "task-1", "/fleet/v1")], mech, "fleet", "ru");
+    expect(e[0].pinned).toBeUndefined();
+  });
 });
 
 describe("serviceGroup", () => {
