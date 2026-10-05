@@ -14,6 +14,7 @@ const invoice = (rows: ParsedInvoiceRow[]): ParsedInvoice => ({
   provider: "hoyer", sourceKind: "invoice_pdf", invoiceNo: "D900001", invoiceDate: "2026-09-15",
   docPeriodFrom: "2026-09-03", docPeriodTo: "2026-09-09", rows, feeTotal: "2.00",
   totals: { net: "298.10", vat: "56.64", gross: "354.74" }, litersByProduct: { diesel: "150.19" },
+  checkNotes: [],
 });
 const card = { provider: "hoyer", card_number: "482682", status: "active" as const, current_holder_id: "e1" };
 const noOverlap = { hasStatementInPeriod: false };

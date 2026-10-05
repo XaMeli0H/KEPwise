@@ -34,6 +34,8 @@ export type InvoicePlan = {
   existingInvoiceNo: string;
   /** За этот период уже есть итог с ДРУГИМИ суммами (ручной ввод). */
   invoiceConflict: { net: number; gross: number | null } | null;
+  /** Оговорки шлагбаума — не отклонили счёт, но человек их видит до записи. */
+  checkNotes: ParsedInvoice["checkNotes"];
 };
 
 export function planInvoice(
@@ -122,6 +124,7 @@ export function planInvoice(
     invoiceConflict: conflict,
     addsToInvoice: Boolean(addsToInvoice),
     existingInvoiceNo: knownNumbers.join(", "),
+    checkNotes: parsed.checkNotes,
   };
 }
 

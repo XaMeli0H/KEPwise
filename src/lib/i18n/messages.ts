@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelInvoiceNotesMore: "und {n} weitere",
+    fuelInvoiceNotesHint: "Jede Tankung und jede Kartensumme stimmt. Unten steht, wo die gedruckten Summen von Hoyer von der Nachrechnung abweichen — meist Rundung oder ein anderer Produktname. Gleiche sie bei Bedarf mit der Rechnung ab.",
+    fuelInvoiceNotesTitle: "Kleine Abweichungen bei den Rechnungssummen — auf den Import hat das keinen Einfluss",
     maSoleProprietorTaxSwitch: "Als Bescheinigung der Firma (Finanzamt) erfassen",
     maSoleProprietorTaxHint: "Einzelunternehmen: Die Bescheinigung auf den Inhaber ist die Bescheinigung der Firma — ein Geschäftsführer ist dafür nicht nötig.",
     maRecognizedFix: "Falsch gelesen? Korrigieren",
@@ -5046,6 +5049,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelInvoiceNotesMore: "и ещё {n}",
+    fuelInvoiceNotesHint: "Каждая заправка и итог каждой карты сошлись. Ниже — где печатные итоги Hoyer разошлись с пересчётом: обычно это округление или другое название продукта. Если сумма важна — сверь с бумажным счётом.",
+    fuelInvoiceNotesTitle: "Мелкие расхождения с итогами счёта — на загрузку не влияют",
     maSoleProprietorTaxSwitch: "Записать как справку фирмы (Finanzamt)",
     maSoleProprietorTaxHint: "Einzelunternehmen: справка на владельца — это справка фирмы, Geschäftsführer для неё не нужен.",
     maRecognizedFix: "Прочитано неверно? Исправить",
@@ -10086,6 +10092,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelInvoiceNotesMore: "și încă {n}",
+    fuelInvoiceNotesHint: "Fiecare alimentare și totalul fiecărui card se potrivesc. Mai jos vezi unde totalurile tipărite de Hoyer diferă de recalculare — de obicei rotunjire sau alt nume de produs. Dacă suma contează, verifică cu factura.",
+    fuelInvoiceNotesTitle: "Mici diferențe față de totalurile facturii — nu afectează încărcarea",
     maSoleProprietorTaxSwitch: "Înregistrează ca adeverință a firmei (Finanzamt)",
     maSoleProprietorTaxHint: "Einzelunternehmen: adeverința pe numele titularului este adeverința firmei — nu e nevoie de Geschäftsführer.",
     maRecognizedFix: "Citit greșit? Corectează",
@@ -15126,6 +15135,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelInvoiceNotesMore: "and {n} more",
+    fuelInvoiceNotesHint: "Every fuel-up and every card total matches. Below is where Hoyer's printed totals differ from our recalculation — usually rounding or a different product name. If the amount matters, check it against the invoice.",
+    fuelInvoiceNotesTitle: "Minor differences from the invoice totals — they don't affect the import",
     maSoleProprietorTaxSwitch: "Record as the company's certificate (Finanzamt)",
     maSoleProprietorTaxHint: "Sole proprietorship: the certificate in the owner's name is the company's certificate — no Geschäftsführer needed.",
     maRecognizedFix: "Read wrong? Correct it",
@@ -20166,6 +20178,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelInvoiceNotesMore: "ve {n} tane daha",
+    fuelInvoiceNotesHint: "Her yakıt alımı ve her kart toplamı tutuyor. Aşağıda Hoyer'in basılı toplamlarının yeniden hesaplamadan nerede ayrıldığı var — genelde yuvarlama ya da farklı ürün adı. Tutar önemliyse faturayla karşılaştır.",
+    fuelInvoiceNotesTitle: "Fatura toplamlarında küçük farklar — yüklemeyi etkilemez",
     maSoleProprietorTaxSwitch: "Firmanın belgesi olarak kaydet (Finanzamt)",
     maSoleProprietorTaxHint: "Şahıs işletmesi: sahibin adına olan belge firmanın belgesidir — Geschäftsführer gerekmez.",
     maRecognizedFix: "Yanlış mı okundu? Düzelt",
@@ -25206,6 +25221,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelInvoiceNotesMore: "i jeszcze {n}",
+    fuelInvoiceNotesHint: "Każde tankowanie i suma każdej karty się zgadzają. Poniżej widać, gdzie wydrukowane sumy Hoyer różnią się od przeliczenia — zwykle to zaokrąglenie lub inna nazwa produktu. Jeśli kwota jest ważna, porównaj z fakturą.",
+    fuelInvoiceNotesTitle: "Drobne różnice w sumach faktury — nie wpływają na import",
     maSoleProprietorTaxSwitch: "Zapisz jako zaświadczenie firmy (Finanzamt)",
     maSoleProprietorTaxHint: "Działalność jednoosobowa: zaświadczenie na właściciela to zaświadczenie firmy — Geschäftsführer nie jest potrzebny.",
     maRecognizedFix: "Źle odczytane? Popraw",

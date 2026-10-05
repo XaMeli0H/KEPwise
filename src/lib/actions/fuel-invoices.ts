@@ -450,7 +450,10 @@ export async function importInvoice(
     return { ok: false, error: rolledBack ? "error" : "fuelStatementRollbackFailed" };
   }
   const invoiceId = invoiceIdRaw;
-  await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals });
+  // Оговорки шлагбаума — в журнал: счёт загружен, хотя не всё сошлось с его
+  // печатными итогами, и через год бухгалтер должен видеть, что именно.
+  const checkNotes = plan.checkNotes.map(({ level, code, where, expected, got }) => ({ level, code, where, expected, got }));
+  await auditInvoice(session, invoiceId, "invoice_imported", { statementId, ...totals, checkNotes });
 
   // ── Архив исходника. Провал не откатывает загрузку: archive_path остаётся пустым.
   // Счёт — бухгалтерский документ, чистка 90 дней на него не распространяется.

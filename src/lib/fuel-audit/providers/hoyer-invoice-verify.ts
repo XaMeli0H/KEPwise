@@ -1,7 +1,15 @@
 // src/lib/fuel-audit/providers/hoyer-invoice-verify.ts — шлагбаум счёта.
 //
 // Счёт проверяет себя сам, и это главная причина, по которой он стал первичным
-// источником. Пять уровней; любое расхождение отклоняет файл ЦЕЛИКОМ.
+// источником. Пять уровней.
+//
+// ОТКЛОНЯЕТ файл не всякое расхождение, а только то, что значит «данные
+// потеряны или прочитаны неверно» (решение владельца 05.10, см. `blocking`).
+// До этого счёт отклонялся целиком на любой копейке — и каждый новый месяц
+// приходил с новой: перенос страницы, округление нетто группы, другое название
+// продукта в Warengruppensummen, цент НДС. Ни разу это не была ошибка в данных:
+// так Hoyer округляет и называет. Остальное теперь — ОГОВОРКА: счёт грузится,
+// а человек видит, что не сошлось с печатными итогами.
 //
 // Деньги строки берём как напечатано — они и есть счёт. Пересчёт служит
 // проверкой правдоподобия с допуском ОДИН ЦЕНТ: на настоящем счёте две строки
@@ -37,13 +45,53 @@ export const CARRY_CENT_TOLERANCE = 1_000_000n;
 /** Налог документа: цент (см. уровень 5). */
 export const VAT_CENT_TOLERANCE = 10_000n;
 
+/**
+ * Итог карты и брутто документа — это суммы НАПЕЧАТАННЫХ строк, на обоих
+ * настоящих счетах они сошлись до цента по всем 69 картам. Цент — оговорка (вдруг
+ * Hoyer однажды округлит иначе), два и больше — отказ: прогон «на излом» показал,
+ * что нетто строки, прочитанное на два цента мимо, проходит допуск строки и
+ * ловится только здесь.
+ */
+export const SUM_BLOCK_TOLERANCE = 10_000n;
+/**
+ * Нетто документа ХРАНИТСЯ и ведёт сверку периода у бухгалтера, поэтому неверно
+ * прочитанный `Warenwert` — отказ. Но пересчёт от «литры × цена» расходится с
+ * ним на центы (цена напечатана с четырьмя знаками), так что до евро — оговорка:
+ * неверно прочитанное число ошибается не на копейки.
+ */
+export const NET_BLOCK_TOLERANCE = 1_000_000n;
+
 export type VerifyIssue = {
   level: 1 | 2 | 3 | 4 | 5;
   code: string;
   where: string;
   expected: string;
   got: string;
+  /** true — счёт отклоняется; false — оговорка, счёт грузится. */
+  blocking: boolean;
 };
+
+/**
+ * Что ОТКЛОНЯЕТ счёт. Вместе эти проверки отвечают на вопросы о том, что мы
+ * ЗАПИСЫВАЕМ, и только на них:
+ *   • каждая строка прочитана верно — её арифметика «литры × цена» и налог;
+ *   • строки у своих карт, то есть у своих машин, — итог каждой карты
+ *     («Summe Karte» обязана найтись);
+ *   • литры не потерялись — литры карты против суммы её подытогов (Zw.-Summe),
+ *     без оглядки на названия: строка с непрочитанными литрами иначе молча
+ *     становилась «сбором», и деньги сходились, а расход машины — нет;
+ *   • строк ровно столько, сколько напечатано, — брутто документа;
+ *   • хранимое нетто документа прочитано верно (см. NET_BLOCK_TOLERANCE).
+ * Остальное (подытоги по названию, переносы, товарные группы, НДС, тождество
+ * итогов) пересчитывает те же строки другим путём и при целых строках и итогах
+ * ничего нового о данных не говорит — зато падает на каждом новом округлении
+ * или названии у Hoyer. Это оговорки.
+ * Суммы решаются по порогу: SUM_BLOCK_TOLERANCE, NET_BLOCK_TOLERANCE.
+ */
+const BLOCKING_CODES = new Set([
+  "rowNet", "rowGross", "feeGross", "rowUnreadable",
+  "cardTotalMissing", "cardLiters", "totalGrossMissing", "totalNetMissing",
+]);
 
 const off = (a: bigint, b: bigint, tol = 0n) => (a > b ? a - b : b - a) > tol;
 const sum = (xs: bigint[]) => xs.reduce((s, x) => s + x, 0n);
@@ -101,12 +149,19 @@ const UNREADABLE_CODE: Record<string, string> = {
 
 export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   const issues: VerifyIssue[] = [];
-  const add = (level: VerifyIssue["level"], code: string, where: string, expected: bigint | string, got: bigint | string) =>
+  const add = (
+    level: VerifyIssue["level"], code: string, where: string,
+    expected: bigint | string, got: bigint | string,
+    blocking = BLOCKING_CODES.has(code),
+  ) =>
     issues.push({
       level, code, where,
       expected: typeof expected === "string" ? expected : fmtDe(expected),
       got: typeof got === "string" ? got : fmtDe(got),
+      blocking,
     });
+  /** Итог карты или документа: копейки — оговорка, больше — потеря строки. */
+  const lost = (a: bigint, b: bigint) => off(a, b, SUM_BLOCK_TOLERANCE);
 
   // ── Уровень 1: строка сама по себе ─────────────────────────────────────────
   for (const b of doc.blocks) {
@@ -152,13 +207,22 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
     for (const product of new Set(b.rows.map((r) => normProduct(r.productRaw)))) {
       if (!covered.has(product)) add(2, "subMissingProduct", `${b.card} · ${product}`, "Zw.-Summe", "—");
     }
+    // Литры карты — без названий: сумма всех её подытогов против всех её строк.
+    // Сверяем, только если подытогов не меньше, чем продуктов: один не
+    // прочитался — сравнивать не с чем, это оговорка «подытога нет».
+    const productCount = new Set(b.rows.map((r) => normProduct(r.productRaw))).size;
+    if (b.subtotals.length > 0 && b.subtotals.length >= productCount) {
+      const printed = sum(b.subtotals.map((st) => st.liters));
+      const read = sum(b.rows.map((r) => r.liters));
+      if (off(printed, read)) add(2, "cardLiters", b.card, printed, read);
+    }
     // Итог карты включает сборы.
     const cardNet = sum([...b.rows.map((r) => r.net), ...b.fees.map((f) => f.net)]);
     const cardGross = sum([...b.rows.map((r) => r.gross), ...b.fees.map((f) => f.gross)]);
     if (!b.cardTotal) add(2, "cardTotalMissing", b.card, "Summe Karte", "—");
     else {
-      if (off(cardNet, b.cardTotal.net)) add(2, "cardNet", b.card, b.cardTotal.net, cardNet);
-      if (off(cardGross, b.cardTotal.gross)) add(2, "cardGross", b.card, b.cardTotal.gross, cardGross);
+      if (off(cardNet, b.cardTotal.net)) add(2, "cardNet", b.card, b.cardTotal.net, cardNet, lost(cardNet, b.cardTotal.net));
+      if (off(cardGross, b.cardTotal.gross)) add(2, "cardGross", b.card, b.cardTotal.gross, cardGross, lost(cardGross, b.cardTotal.gross));
     }
   }
 
@@ -188,10 +252,14 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   const printedGross = sum([...allRows.map((r) => r.gross), ...allFees.map((f) => f.gross)]);
 
   if (doc.totals.net === null) add(4, "totalNetMissing", "Warenwert (netto)", "число", "—");
-  else if (off(exactNet, doc.totals.net, TOTAL_NET_TOLERANCE)) add(4, "totalNet", "Warenwert (netto)", doc.totals.net, exactNet);
+  else if (off(exactNet, doc.totals.net, TOTAL_NET_TOLERANCE)) {
+    add(4, "totalNet", "Warenwert (netto)", doc.totals.net, exactNet, off(exactNet, doc.totals.net, NET_BLOCK_TOLERANCE));
+  }
 
   if (doc.totals.gross === null) add(4, "totalGrossMissing", "Rechnungsbetrag", "число", "—");
-  else if (off(printedGross, doc.totals.gross)) add(4, "totalGross", "Rechnungsbetrag", doc.totals.gross, printedGross);
+  else if (off(printedGross, doc.totals.gross)) {
+    add(4, "totalGross", "Rechnungsbetrag", doc.totals.gross, printedGross, lost(printedGross, doc.totals.gross));
+  }
 
   // Печатные итоги сверяются и МЕЖДУ СОБОЙ: без этого два цента, приписанные к
   // нетто, не ловил никто — ни один из уровней не сравнивал их друг с другом.
