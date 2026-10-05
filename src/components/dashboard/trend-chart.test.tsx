@@ -106,6 +106,29 @@ describe("TrendChart", () => {
       expect(screen.getByRole("tooltip")).toHaveTextContent(/^сентябрь 2026( г\.)?: 52 чел\.$/);
     });
 
+    it("текущий месяц подписан currentLabel на оси и в подсказке; digits — десятые у «сейчас» и в подсказке", () => {
+      const values = months.map((_, i) => (i === 12 ? 2.45 : 3.2));
+      const { container } = render(
+        <TrendChart
+          {...base}
+          title="Пробег, тыс. км"
+          unit="тыс. км"
+          currentLabel="сентябрь, по 30-е"
+          digits={1}
+          series={[{ key: "km", label: "Пробег", values, className: "fill-accent" }]}
+        />,
+      );
+      expect(screen.getByText("сентябрь, по 30-е")).toBeInTheDocument();
+      expect(screen.queryByText(/^сент\.? 2026$/i)).toBeNull();
+      expect(screen.getByText(/^сейчас 2,5$/)).toBeInTheDocument();
+      const cols = container.querySelectorAll("[data-col]");
+      fireEvent.mouseEnter(cols[12]);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(/^сентябрь, по 30-е: 2,5 тыс\. км$/);
+      fireEvent.mouseLeave(cols[12].parentElement!);
+      fireEvent.mouseEnter(cols[0]);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(/^сентябрь 2025( г\.)?: 3,2 тыс\. км$/);
+    });
+
     it("пустой месяц — ни колонки, ни <title>; у остальных <title> есть", () => {
       const { container } = render(<TrendChart {...base} title="Отсутствия" stacked unit="раб. дн." totalLabel="всего" series={stackedSeries(null)} />);
       expect(container.querySelectorAll("[data-col]")).toHaveLength(12);

@@ -20,10 +20,14 @@ import {
 import {
   ArchivedVehicleLink,
   ELECTRIC_TAG,
+  fleetFilterHref,
   fleetStageCounts,
   listColumnShown,
   loadFleetRoster,
 } from "@/lib/fleet/fleet-view";
+import { FleetDashboard } from "@/components/dashboard/fleet-dashboard";
+import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
+import { loadMileageTrend } from "@/lib/dashboard/mileage-server";
 
 export default async function FleetPage({
   searchParams,
@@ -46,6 +50,12 @@ export default async function FleetPage({
   // с «Вернуть в парк»/«Удалить» остаются справа (решение № 4). На телефоне — как прежде.
   const column = listColumnShown(session, await headers());
   const hideAtXl = column ? " xl:hidden" : "";
+  // Дашборд ПК: его загрузчики (cache) стартуют до ожидания списка — одной волной
+  // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
+  // стать «необработанным».
+  if (column) {
+    for (const p of [loadMileageTrend(session), loadDeadlines(session)]) p.catch(() => {});
+  }
   const roster = await loadFleetRoster(session);
   const { archived, electricCount } = roster;
   // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
@@ -72,19 +82,14 @@ export default async function FleetPage({
   const stageCounts = fleetStageCounts(roster.cards, electricOnly);
 
   // Build a /fleet URL, changing only the named filter and keeping the other.
-  const buildHref = (next: { stage?: string | null; fuel?: string | null }) => {
-    const stage = next.stage !== undefined ? next.stage : stageFilter;
-    const fuel = next.fuel !== undefined ? next.fuel : electricOnly ? "electric" : null;
-    const qs = new URLSearchParams();
-    if (stage) qs.set("stage", stage);
-    if (fuel) qs.set("fuel", fuel);
-    const s = qs.toString();
-    return `/fleet${s ? `?${s}` : ""}`;
-  };
+  // Тот же построитель у плиток дашборда ПК (fleetFilterHref).
+  const buildHref = (next: { stage?: string | null; fuel?: string | null }) =>
+    fleetFilterHref({ stage: stageFilter, electricOnly }, next);
 
   return (
-    // С колонкой обзор раздела справа — не шире ~820 px и по центру (как у сотрудников).
-    <div className={column ? "xl:mx-auto xl:w-full xl:max-w-3xl" : undefined}>
+    // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
+    // ширина как у карточки в SplitView (max-w-6xl), по центру (как у сотрудников).
+    <div className={column ? "xl:mx-auto xl:w-full xl:max-w-6xl" : undefined}>
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
@@ -125,10 +130,19 @@ export default async function FleetPage({
         </div>
       )}
 
+      {/* ПК с колонкой: дашборд раздела вместо плиток ниже (они с xl спрятаны).
+          Пустой парк — только призыв выше, без дашборда. */}
+      {column && !emptyCall && (
+        <div className="xl:mb-4">
+          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} />
+        </div>
+      )}
+
       {/* Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у него
-          не наступает — сказать, а не показывать неполный парк как полный (QA 05.10, R1). */}
+          не наступает — сказать, а не показывать неполный парк как полный (QA 05.10, R1).
+          С дашбордом на ПК та же строка стоит в нём — не дублируем. */}
       {session.isPlatformAdmin && (
-        <p className="mb-3 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+        <p className={`mb-3 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground${column && !emptyCall ? " xl:hidden" : ""}`}>
           {t(locale, "fleetSickHiddenProvider")}
         </p>
       )}

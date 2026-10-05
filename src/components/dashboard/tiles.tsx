@@ -1,6 +1,7 @@
 // Плитки-счётчики дашборда: те же ссылки-фильтры, что на телефоне, — «N подпись».
 // Серверный компонент. aria-pressed + replace — как у плиток статусов списка.
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 export type DashTile = {
   label: string;
@@ -11,6 +12,8 @@ export type DashTile = {
   tone?: string;
   /** Мелкая плитка (второй ряд). */
   small?: boolean;
+  /** Значок перед подписью (⚡ у «Электро»); aria-hidden — имя плитки то же, что на телефоне. */
+  icon?: ReactNode;
 };
 
 export function DashTiles({ tiles }: { tiles: DashTile[] }) {
@@ -28,7 +31,10 @@ export function DashTiles({ tiles }: { tiles: DashTile[] }) {
           <p className={`font-semibold tabular-nums ${t.small ? "text-xl" : "text-3xl"} ${t.tone ?? ""}`}>{t.n}</p>
           {/* пробел между блоками: имя ссылки и текст читаются как «41 в работе» */}
           {" "}
-          <p className="text-xs text-muted-foreground">{t.label}</p>
+          <p className={`text-xs text-muted-foreground${t.icon ? " inline-flex items-center gap-0.5" : ""}`}>
+            {t.icon}
+            {t.label}
+          </p>
         </Link>
       ))}
     </div>

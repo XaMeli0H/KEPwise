@@ -2,7 +2,7 @@
 // (стадия + «электро»), счётчики чипов и право на колонку — то же, что гард /fleet.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
+import { fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -47,6 +47,18 @@ describe("fleetStageCounts", () => {
   it("по всему парку, а при тумблере «Электро» — по электро-срезу", () => {
     expect(fleetStageCounts(cards, false)).toEqual({ free: 1, working: 1, service: 2, in_repair: 0, broken: 0 });
     expect(fleetStageCounts(cards, true)).toEqual({ free: 0, working: 1, service: 1, in_repair: 0, broken: 0 });
+  });
+});
+
+describe("fleetFilterHref — две оси, как у плиток телефона", () => {
+  it("стадия сохраняет ⚡, ⚡ сохраняет стадию", () => {
+    expect(fleetFilterHref({ stage: null, electricOnly: true }, { stage: "free" })).toBe("/fleet?stage=free&fuel=electric");
+    expect(fleetFilterHref({ stage: "service", electricOnly: false }, { fuel: "electric" })).toBe("/fleet?stage=service&fuel=electric");
+  });
+  it("null снимает только свою ось; без фильтров — корень", () => {
+    expect(fleetFilterHref({ stage: "free", electricOnly: true }, { stage: null })).toBe("/fleet?fuel=electric");
+    expect(fleetFilterHref({ stage: "free", electricOnly: true }, { fuel: null })).toBe("/fleet?stage=free");
+    expect(fleetFilterHref({ stage: "free", electricOnly: false }, { stage: null })).toBe("/fleet");
   });
 });
 

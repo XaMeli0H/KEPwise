@@ -21,6 +21,11 @@ function dayMonth(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+/** Неразрывно: пробелы → U+00A0, после дефиса — U+2060 (перенос по дефису браузер иначе делает сам). */
+function glue(s: string): string {
+  return s.replace(/ /g, "\u00a0").replace(/-/g, "-\u2060");
+}
+
 /** Доля месяца для точки; просроченное и всё «до месяца» — в начале сегмента. */
 function fraction(it: DeadlineItem, month: string): number {
   if (it.date.slice(0, 7) !== month) return 0.04;
@@ -66,6 +71,7 @@ export function DeadlineStrip({
         )}
       </svg>
       {total === 0 && emptyText && <p className="mt-2 text-sm text-muted-foreground">{emptyText}</p>}
+      {/* Строки переносятся, а не обрезаются: в трети карточки «Расторжение B-KEP 1016 · 08.10» не помещается. */}
       <div className="mt-2 grid grid-cols-3 gap-3 text-xs">
         {months.map((m) => (
           <div key={m.month} className="min-w-0 space-y-0.5">
@@ -73,13 +79,16 @@ export function DeadlineStrip({
             {m.items.map((it, i) => {
               const text = `${[kindLabels[it.kind], it.plate ?? it.label].filter(Boolean).join(" ")} · ${dayMonth(it.date, locale)}`;
               const cls = it.overdue ? "text-danger" : "";
+              // Перенос — только после вида срока: номер и дата не рвутся («B-KEP\n1016»).
+              const who = it.plate ?? it.label;
+              const shown = `${kindLabels[it.kind]} ${glue(`${who ? `${who} ` : ""}· ${dayMonth(it.date, locale)}`)}`;
               return it.vehicleId ? (
-                <Link key={i} prefetch={false} href={`/fleet/${it.vehicleId}`} title={text} className={`block truncate hover:underline ${cls}`}>
-                  {text}
+                <Link key={i} prefetch={false} href={`/fleet/${it.vehicleId}`} title={text} className={`block break-words hover:underline ${cls}`}>
+                  {shown}
                 </Link>
               ) : (
-                <p key={i} title={text} className={`truncate ${cls}`}>
-                  {text}
+                <p key={i} title={text} className={`break-words ${cls}`}>
+                  {shown}
                 </p>
               );
             })}

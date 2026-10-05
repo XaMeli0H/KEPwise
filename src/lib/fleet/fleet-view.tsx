@@ -89,6 +89,24 @@ export function fleetStageCounts(cards: { tags: string[] }[], electricOnly: bool
   return counts;
 }
 
+/**
+ * Адрес `/fleet` с фильтрами по двум осям (стадия и ⚡): меняется только
+ * названная ось, другая сохраняется; `null` снимает свою. Один построитель у
+ * плиток телефона и дашборда ПК — клик по стадии держит ⚡ и наоборот.
+ */
+export function fleetFilterHref(
+  current: { stage: VehicleStageFilter | null; electricOnly: boolean },
+  next: { stage?: string | null; fuel?: string | null },
+): string {
+  const stage = next.stage !== undefined ? next.stage : current.stage;
+  const fuel = next.fuel !== undefined ? next.fuel : current.electricOnly ? "electric" : null;
+  const qs = new URLSearchParams();
+  if (stage) qs.set("stage", stage);
+  if (fuel) qs.set("fuel", fuel);
+  const s = qs.toString();
+  return `/fleet${s ? `?${s}` : ""}`;
+}
+
 /** Право видеть список парка — то же, что гард страницы `/fleet`. */
 export function fleetListRight(session: SessionContext): boolean {
   return hasModuleAccess(session, "fleet");

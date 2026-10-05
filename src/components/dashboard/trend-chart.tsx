@@ -29,6 +29,13 @@ type Props = {
   unit?: string;
   /** Слово перед суммой стопки в подсказке: «всего». */
   totalLabel?: string;
+  /**
+   * Подпись текущего (последнего, неполного) месяца — на оси и в подсказке
+   * вместо «окт. 2026»: «октябрь, по 5-е». Без неё — как у прошлых месяцев.
+   */
+  currentLabel?: string;
+  /** Знаков после запятой у «сейчас N» и в подсказке (тыс. км малого парка). */
+  digits?: number;
 };
 
 const W = 460;
@@ -51,7 +58,19 @@ function monthLong(month: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
 }
 
-export function TrendChart({ title, months, series, stacked = false, nowLabel, footnote, locale, unit, totalLabel }: Props) {
+export function TrendChart({
+  title,
+  months,
+  series,
+  stacked = false,
+  nowLabel,
+  footnote,
+  locale,
+  unit,
+  totalLabel,
+  currentLabel,
+  digits = 0,
+}: Props) {
   const n = months.length;
   // Сумма месяца по сериям; null, если во всех сериях месяц пуст.
   const totals = months.map((_, i) => {
@@ -71,7 +90,7 @@ export function TrendChart({ title, months, series, stacked = false, nowLabel, f
 
   const last = n - 1;
   const nowValue = totals[last];
-  const nowText = nowValue === null ? null : `${nowLabel} ${formatNumber(nowValue, locale, 0)}`;
+  const nowText = nowValue === null ? null : `${nowLabel} ${formatNumber(nowValue, locale, digits)}`;
 
   const bars: React.ReactNode[] = [];
   months.forEach((m, i) => {
@@ -92,16 +111,17 @@ export function TrendChart({ title, months, series, stacked = false, nowLabel, f
 
   // Подсказка столбика (владелец 05.10): тексты здесь, на сервере; пустой месяц
   // (все серии null) — без колонки. Больничный — только числом, имён тут нет.
-  const withUnit = (v: number) => (unit ? `${formatNumber(v, locale, 0)} ${unit}` : formatNumber(v, locale, 0));
+  const withUnit = (v: number) => (unit ? `${formatNumber(v, locale, digits)} ${unit}` : formatNumber(v, locale, digits));
   const hover: (HoverColumn & { month: string })[] = [];
   months.forEach((m, i) => {
     const total = totals[i];
     if (total === null) return;
     const body =
       series.length > 1
-        ? `${series.map((s) => `${s.label} ${formatNumber(s.values[i] ?? 0, locale, 0)}`).join(" · ")} — ${totalLabel ? `${totalLabel} ` : ""}${withUnit(total)}`
+        ? `${series.map((s) => `${s.label} ${formatNumber(s.values[i] ?? 0, locale, digits)}`).join(" · ")} — ${totalLabel ? `${totalLabel} ` : ""}${withUnit(total)}`
         : withUnit(total);
-    hover.push({ month: m.month, left: ((LEFT + slot * i) / W) * 100, width: (slot / W) * 100, text: `${monthLong(m.month, locale)}: ${body}` });
+    const name = i === last && currentLabel ? currentLabel : monthLong(m.month, locale);
+    hover.push({ month: m.month, left: ((LEFT + slot * i) / W) * 100, width: (slot / W) * 100, text: `${name}: ${body}` });
   });
 
   return (
@@ -161,7 +181,7 @@ export function TrendChart({ title, months, series, stacked = false, nowLabel, f
             {monthLabel(months[0].month, locale)}
           </text>
           <text x={W - 4} y={H - 6} textAnchor="end" fontSize="11" className="fill-muted-foreground">
-            {monthLabel(months[last].month, locale)}
+            {currentLabel ?? monthLabel(months[last].month, locale)}
           </text>
         </svg>
       </TrendHover>
