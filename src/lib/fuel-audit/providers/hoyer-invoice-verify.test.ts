@@ -357,6 +357,64 @@ describe("verifyInvoiceDoc: счёт, которого в опоре нет", ()
     expect(verifyInvoiceDoc(d).some((i) => i.level === 4 && i.code === "groupGross")).toBe(true);
   });
 
+  // ── Название продукта в строке ≠ название товарной группы ─────────────────
+  // Счёт D944824 (16–30.09): строка печатает «HVO100 (DIN EN15940» и
+  // «AdBlue(R)», а Warengruppensummen — «HVO 100» и «ADBLUE® - AUS32, lose».
+  // Это один продукт: Hoyer обрезает название в таблице и пишет полное в группе.
+  // Буквальное сравнение отклоняло правильный счёт («получено 0,00»).
+  const renamedGroups = (names: Record<string, string>): InvoiceDoc => {
+    const d = docOf([blockOf("482682", [
+      row(DIESEL_20),
+      row({ ...ADBLUE_10, product: "AdBlue(R)" }),
+      row({ product: "HVO100 (DIN EN15940", liters: 10_000_000n, price: 2_000_000n, net: 20_000_000n, gross: 23_800_000n }),
+    ])]);
+    for (const g of d.groups) g.nameRaw = names[g.nameRaw] ?? g.nameRaw;
+    return d;
+  };
+  const D944824_NAMES = { "ADBLUE(R)": "ADBLUE® - AUS32, lose", "HVO100 (DIN EN15940": "HVO 100" };
+
+  it("строка и группа зовут продукт по-разному: обрезка и ® — тот же продукт", () => {
+    expect(verifyInvoiceDoc(renamedGroups(D944824_NAMES))).toEqual([]);
+  });
+
+  it("переименованная группа по-прежнему сверяется со своими строками", () => {
+    const d = renamedGroups(D944824_NAMES);
+    d.groups.find((g) => g.nameRaw === "HVO 100")!.liters += 1_000_000n;
+    expect(verifyInvoiceDoc(d).some((i) => i.code === "groupLiters" && i.where === "HVO 100")).toBe(true);
+  });
+
+  it("название группы непохоже вовсе: группу находят литры, деньги сверяются как обычно", () => {
+    const d = renamedGroups({ "HVO100 (DIN EN15940": "Paraffinischer Kraftstoff" });
+    expect(verifyInvoiceDoc(d)).toEqual([]);
+
+    const badGross = renamedGroups({ "HVO100 (DIN EN15940": "Paraffinischer Kraftstoff" });
+    badGross.groups.find((g) => g.nameRaw === "Paraffinischer Kraftstoff")!.gross += 10_000n;
+    expect(verifyInvoiceDoc(badGross).some((i) => i.code === "groupGross")).toBe(true);
+  });
+
+  it("ни название, ни литры: продукт без группы — расхождение, а не догадка", () => {
+    const d = renamedGroups({ "HVO100 (DIN EN15940": "Paraffinischer Kraftstoff" });
+    d.blocks[0].rows.find((r) => r.productRaw.startsWith("HVO"))!.liters += 1_000_000n;
+    const codes = verifyInvoiceDoc(d).map((i) => i.code);
+    expect(codes).toContain("groupForProductMissing");
+  });
+
+  it("НДС: Hoyer считает его от напечатанного нетто, цент мимо пересчёта — не ошибка", () => {
+    // D944824: «19,00% auf 12.379,34» = 2 352,07, а точная сумма строк 12 379,36
+    // даёт 2 352,08. Нетто документа и так держится с допуском два цента, налог
+    // от него — с допуском цент; брутто и тождество нетто + налог = брутто точные.
+    const whole = docOf([blockOf("482682", [row(DIESEL_20)])]);
+    const cent = clone(whole);
+    cent.totals.vat! -= 10_000n;
+    cent.totals.net! += 10_000n; // тождество с брутто остаётся целым
+    expect(verifyInvoiceDoc(cent).some((i) => i.level === 5)).toBe(false);
+
+    const twoCents = clone(whole);
+    twoCents.totals.vat! -= 20_000n;
+    twoCents.totals.net! += 20_000n;
+    expect(verifyInvoiceDoc(twoCents).some((i) => i.level === 5 && i.code === "vat")).toBe(true);
+  });
+
   it("у сбора своя арифметика: нетто, своя ставка, брутто", () => {
     const fee: InvoiceFee = {
       page: 1, card: "482682", labelRaw: "Servicegebühr",

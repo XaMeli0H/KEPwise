@@ -9,7 +9,9 @@ import type { FuelProduct } from "@/types/database";
 
 export function normalizeProduct(raw: string): FuelProduct {
   const s = raw.trim().toLowerCase();
-  if (s.includes("diesel")) return "diesel";
+  // HVO — парафиновый дизель (EN 15940), заливается в тот же бак: для расхода
+  // это дизель. В счёте Hoyer печатается «HVO100 (DIN EN15940» (D944824).
+  if (s.includes("diesel") || s.includes("hvo")) return "diesel";
   if (s.includes("adblue")) return "adblue";
   if (s.includes("strom") || s.includes("laden") || s.includes("kwh")) return "electric";
   if (s.includes("super") || s.includes("benzin") || s.includes("e10") || s.includes("e5")) return "petrol";

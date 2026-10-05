@@ -34,6 +34,8 @@ export const TOTAL_NET_TOLERANCE = 20_000n;
  * подытоги — точно. То есть ошибка в рубль не пройдёт мимо: её поймает итог.
  */
 export const CARRY_CENT_TOLERANCE = 1_000_000n;
+/** Налог документа: цент (см. уровень 5). */
+export const VAT_CENT_TOLERANCE = 10_000n;
 
 export type VerifyIssue = {
   level: 1 | 2 | 3 | 4 | 5;
@@ -52,6 +54,39 @@ const sum = (xs: bigint[]) => xs.reduce((s, x) => s + x, 0n);
  * правильном счёте. Нормализуем ОДИНАКОВО на всех уровнях.
  */
 const normProduct = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase();
+
+/**
+ * Строка и товарная группа называют продукт ПО-РАЗНОМУ (счёт D944824, 16–30.09):
+ * в таблице «HVO100 (DIN EN15940» и «AdBlue(R)» — название обрезано по ширине
+ * колонки, в Warengruppensummen полное: «HVO 100», «ADBLUE® - AUS32, lose».
+ * Сравнение `normProduct` давало группе ноль литров, и правильный счёт
+ * отклонялся. Поэтому группу ищем по ключу из одних букв и цифр («®» и «(R)» —
+ * знак марки, не название), и одно название должно начинаться с другого.
+ *
+ * Совпадение целиком важнее совпадения по началу. Если по началу подходят две
+ * группы с равной длиной общего ключа — не гадаем: продукт остаётся без группы,
+ * и это расхождение «groupForProductMissing», а не тихая привязка к чужой.
+ */
+const productKey = (s: string) => s.toUpperCase().replace(/\(R\)|®/g, "").replace(/[^A-Z0-9]/g, "");
+
+function groupOfProduct(product: string, groups: InvoiceDoc["groups"]): InvoiceDoc["groups"][number] | null {
+  const key = productKey(product);
+  if (!key) return null;
+  const exact = groups.filter((g) => productKey(g.nameRaw) === key);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  let best: InvoiceDoc["groups"][number] | null = null;
+  let bestLen = 0;
+  let tie = false;
+  for (const g of groups) {
+    const gk = productKey(g.nameRaw);
+    if (!gk || !(gk.startsWith(key) || key.startsWith(gk))) continue;
+    const len = Math.min(gk.length, key.length);
+    if (len > bestLen) { best = g; bestLen = len; tie = false; }
+    else if (len === bestLen) tie = true;
+  }
+  return tie ? null : best;
+}
 
 /** Ожидаемый налог строки или сбора от её собственной нетто-суммы. */
 const grossOf = (net: bigint, vatRate: bigint) => toCents(mulMicro(net, MICRO + vatRate / 100n));
@@ -168,16 +203,31 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   }
 
   if (doc.groups.length === 0) add(4, "groupsMissing", "Warengruppensummen", "строки", "—");
-  const groupNames = new Set(doc.groups.map((g) => normProduct(g.nameRaw)));
-  // Продукт есть в строках, а товарной группы у него нет: раньше пропавшую
-  // группу не проверял никто — обход шёл по списку групп, а не по продуктам.
-  for (const product of new Set(allRows.map((r) => normProduct(r.productRaw)))) {
-    if (!groupNames.has(product)) add(4, "groupForProductMissing", product, "Warengruppe", "—");
+  // Продукт строки → его товарная группа. Сначала по названию (`groupOfProduct`).
+  const groupOf = new Map<string, InvoiceDoc["groups"][number] | null>();
+  const products = [...new Set(allRows.map((r) => normProduct(r.productRaw)))];
+  for (const product of products) groupOf.set(product, groupOfProduct(product, doc.groups));
+  // Название не помогло — по литрам. Hoyer волен назвать группу как угодно, и
+  // каждое новое написание не должно отклонять правильный счёт. Привязка по
+  // литрам не круговая: у такой группы дальше сверяются нетто и брутто, а
+  // потерянная строка разведёт литры, и группа не найдётся. Только однозначно:
+  // ровно одна свободная группа с теми же литрами.
+  const claimed = new Set([...groupOf.values()].filter(Boolean));
+  for (const product of products) {
+    if (groupOf.get(product)) continue;
+    const liters = sum(allRows.filter((r) => normProduct(r.productRaw) === product).map((r) => r.liters));
+    const free = doc.groups.filter((g) => !claimed.has(g) && g.liters === liters);
+    if (free.length === 1) { groupOf.set(product, free[0]); claimed.add(free[0]); }
+  }
+  for (const product of products) {
+    // Продукт есть в строках, а товарной группы у него нет: раньше пропавшую
+    // группу не проверял никто — обход шёл по списку групп, а не по продуктам.
+    if (!groupOf.get(product)) add(4, "groupForProductMissing", product, "Warengruppe", "—");
   }
   for (const g of doc.groups) {
     // Товарная группа сверяется с литрами ПО СВОЕМУ продукту: дизель и AdBlue
     // не складываются (решение 1 фазы 1).
-    const rows = allRows.filter((r) => normProduct(r.productRaw) === normProduct(g.nameRaw));
+    const rows = allRows.filter((r) => groupOf.get(normProduct(r.productRaw)) === g);
     const liters = sum(rows.map((r) => r.liters));
     if (off(liters, g.liters)) add(4, "groupLiters", `${g.nameRaw}`, g.liters, liters);
     // НЕТТО группы Hoyer считает ТАК ЖЕ, КАК ИТОГ ДОКУМЕНТА: округлением
@@ -215,13 +265,21 @@ export function verifyInvoiceDoc(doc: InvoiceDoc): VerifyIssue[] {
   // Maut и мелочь под 7 %. Налог ждём как сумму по ставкам, каждая от своего
   // нетто; ставка первой строки, наложенная на весь документ, отклоняла бы
   // правильный счёт со смешанными ставками.
+  //
+  // Нетто ставки — округление ТОЧНОЙ суммы «литры × цена» (как у итога и групп),
+  // а не сумма округлённых строк. Hoyer же берёт налог от НАПЕЧАТАННОГО нетто
+  // («19,00% auf 12.379,34»), а оно и само сходится с пересчётом лишь до двух
+  // центов (TOTAL_NET_TOLERANCE). Отсюда допуск в цент: на счёте D944824
+  // (16–30.09) пересчёт даёт 2 352,08, напечатано 2 352,07, и правильный счёт
+  // отклонялся. Точность налога это не снижает: брутто документа сверяется со
+  // строками без допуска, тождество нетто + налог = брутто — тоже.
   const netByRate = new Map<bigint, bigint>();
-  for (const r of allRows) netByRate.set(r.vatRate, (netByRate.get(r.vatRate) ?? 0n) + r.net);
+  for (const r of allRows) netByRate.set(r.vatRate, (netByRate.get(r.vatRate) ?? 0n) + mulMicro(r.liters, r.netPrice));
   for (const f of allFees) netByRate.set(f.vatRate, (netByRate.get(f.vatRate) ?? 0n) + f.net);
-  const expVat = sum([...netByRate.entries()].map(([rate, net]) => toCents(mulMicro(net, rate / 100n))));
+  const expVat = sum([...netByRate.entries()].map(([rate, net]) => toCents(mulMicro(toCents(net), rate / 100n))));
 
   if (doc.totals.vat === null) add(5, "vatMissing", "Umsatzsteuer", "число", "—");
-  else if (netByRate.size && off(expVat, doc.totals.vat)) add(5, "vat", "Umsatzsteuer", doc.totals.vat, expVat);
+  else if (netByRate.size && off(expVat, doc.totals.vat, VAT_CENT_TOLERANCE)) add(5, "vat", "Umsatzsteuer", doc.totals.vat, expVat);
 
   return issues;
 }

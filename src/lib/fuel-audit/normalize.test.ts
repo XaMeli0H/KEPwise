@@ -13,6 +13,10 @@ describe("normalizeProduct", () => {
   it("maps additional real-world variants", () => {
     expect(normalizeProduct("Diesel B7")).toBe("diesel");
     expect(normalizeProduct("Super Plus")).toBe("petrol");
+    // Счёт Hoyer D944824: HVO — парафиновый дизель (EN 15940) для того же мотора.
+    expect(normalizeProduct("HVO100 (DIN EN15940")).toBe("diesel");
+    expect(normalizeProduct("HVO 100")).toBe("diesel");
+    expect(normalizeProduct("AdBlue(R)")).toBe("adblue");
   });
 });
 
