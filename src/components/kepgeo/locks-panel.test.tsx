@@ -154,13 +154,18 @@ describe("«Разблокировать» в строке — как в лис�
       </I18nProvider>,
     );
     await screen.findByText(ru.kgLocksNone);
-    fireEvent.click(screen.getByRole("button", { name: ru.kgUnblock }));
-    fireEvent.click(screen.getByRole("button", { name: ru.kgConfirmSend }));
+    // Пока панель грузится, её кнопки неактивны, и клик по «Разблокировать» молча ничего не
+    // делает. Под нагрузкой полного прогона загрузка не успевала к синхронному клику — тест
+    // падал в pre-push 05.10 (отдельно проходил 5 из 5). Ждём активную кнопку.
+    const enabledUnblock = async () => {
+      const button = await screen.findByRole("button", { name: ru.kgUnblock });
+      await waitFor(() => expect(button).toBeEnabled());
+      return button;
+    };
+    fireEvent.click(await enabledUnblock());
+    fireEvent.click(await screen.findByRole("button", { name: ru.kgConfirmSend }));
     expect(await screen.findByText(ru.kgUnblocked)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: ru.kgUnblock }));
-    // Окно подтверждения — ждём, а не берём сразу: после первой отправки строка
-    // перерисовывается асинхронно, и под нагрузкой полного прогона синхронный поиск
-    // не успевал (падал в pre-push 05.10, отдельно проходил 5 из 5).
+    fireEvent.click(await enabledUnblock());
     fireEvent.click(await screen.findByRole("button", { name: ru.kgConfirmSend }));
     expect(await screen.findByText(ru.kgRepeatSoon)).toBeInTheDocument();
     expect(unblockVehicle).toHaveBeenCalledTimes(1);
