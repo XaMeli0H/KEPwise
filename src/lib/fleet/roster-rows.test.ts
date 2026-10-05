@@ -24,10 +24,10 @@ describe("serviceRows", () => {
   it("только машины с внесённой базой ТО; kmLeft — из здоровья", () => {
     const r = serviceRows(
       [
-        { id: "a", plate: "A", last_service_odometer: 100000 },
-        { id: "b", plate: "B", last_service_odometer: 0 }, // импорт без ТО
-        { id: "c", plate: "C", last_service_odometer: null },
-        { id: "d", plate: "D", last_service_odometer: 5000 }, // нет строки здоровья
+        { id: "a", plate: "A", last_service_odometer: 100000, stage: "service" as const },
+        { id: "b", plate: "B", last_service_odometer: 0, stage: "service" as const }, // импорт без ТО
+        { id: "c", plate: "C", last_service_odometer: null, stage: "service" as const },
+        { id: "d", plate: "D", last_service_odometer: 5000, stage: "service" as const }, // нет строки здоровья
       ],
       new Map([
         ["a", -120],
@@ -36,5 +36,21 @@ describe("serviceRows", () => {
       ]),
     );
     expect(r).toEqual([{ id: "a", plate: "A", kmLeft: -120 }]);
+  });
+
+  it("машина на ремонте или сломанная с остатком ≤ 2000 км — не в группе (стадия не «service»)", () => {
+    const r = serviceRows(
+      [
+        { id: "a", plate: "A", last_service_odometer: 100000, stage: "service" as const },
+        { id: "b", plate: "B", last_service_odometer: 100000, stage: "in_repair" as const },
+        { id: "c", plate: "C", last_service_odometer: 100000, stage: "broken" as const },
+      ],
+      new Map([
+        ["a", 1500],
+        ["b", 1200],
+        ["c", -50],
+      ]),
+    );
+    expect(r).toEqual([{ id: "a", plate: "A", kmLeft: 1500 }]);
   });
 });

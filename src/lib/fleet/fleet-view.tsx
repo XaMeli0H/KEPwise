@@ -324,7 +324,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       t(locale, "dashNoDriver"),
     ),
     service: serviceRows(
-      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer })),
+      allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stageOf(v) })),
       new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),
     ),
     // Массовый перевод: то же правило, что у одиночного в карточке —

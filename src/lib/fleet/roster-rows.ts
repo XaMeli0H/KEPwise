@@ -19,16 +19,19 @@ export function freeToday(
 
 /**
  * ТО по пробегу: только машины с внесённой базой (`hasServiceBase`) — у импорта
- * без первого ТО база считает огромный минус и горела бы просрочкой (23.09).
+ * без первого ТО база считает огромный минус и горела бы просрочкой (23.09) — и
+ * только со стадией «service» (та же, что плитка «Сервис» и ссылка заголовка
+ * /fleet?stage=service): машина на ремонте или сломанная в группу не попадает,
+ * иначе число в карточке не сойдётся со списком по ссылке.
  */
 export function serviceRows(
-  vehicles: { id: string; plate: string; last_service_odometer: number | null }[],
+  vehicles: { id: string; plate: string; last_service_odometer: number | null; stage: VehicleStageFilter }[],
   kmUntilService: Map<string, number>,
 ): { id: string; plate: string; kmLeft: number }[] {
   const out: { id: string; plate: string; kmLeft: number }[] = [];
   for (const v of vehicles) {
     const km = kmUntilService.get(v.id);
-    if (km === undefined || !hasServiceBase(v.last_service_odometer)) continue;
+    if (v.stage !== "service" || km === undefined || !hasServiceBase(v.last_service_odometer)) continue;
     out.push({ id: v.id, plate: v.plate, kmLeft: km });
   }
   return out;
