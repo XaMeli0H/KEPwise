@@ -1,10 +1,9 @@
-// Отсутствия для дашборда «Сотрудники»: дни по месяцам и список «Нет на неделе».
+// Отсутствия для дашборда «Сотрудники»: дни по месяцам и список «Нет в ближайшие 14 дней».
 // Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
 import { formatWeekdayDay, intlLocale } from "@/lib/i18n/datetime";
 import { tFormat, type Locale } from "@/lib/i18n/messages";
 import type { AbsenceKind } from "@/lib/personnel/absence-history";
 import { workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
-import { dayShort } from "@/lib/tourenplanung/format";
 import { addDays } from "@/lib/tourenplanung/week";
 import { clipDays, type TrendMonth } from "./months";
 
@@ -22,15 +21,15 @@ export type WeekLine = {
   from: string;
   to: string;
   /**
-   * Отсутствие идёт дальше окна (больничный открыт или конец позже +7 дней):
+   * Отсутствие идёт дальше окна (больничный открыт или конец позже +14 дней):
    * строка пишет «с Пн 5», а не «Пн 5–Пн 12» — иначе читалось бы «вернётся
    * через неделю» (QA 05.10).
    */
   openEnd: boolean;
 };
 
-/** Дней вперёд от сегодня: пятница видит до следующей пятницы. */
-const WEEK_AHEAD_DAYS = 7;
+/** Дней вперёд от сегодня (владелец 05.10: две недели, а не одна — отпуск планируют заранее). */
+const WEEK_AHEAD_DAYS = 14;
 
 /**
  * Рабочие дни отсутствий по месяцам. Единица одна для всех видов, включая
@@ -93,7 +92,7 @@ function birthdayInWindow(birthDate: string, from: string, to: string): string |
   return null;
 }
 
-/** Кто отсутствует в окне «сегодня … +7 дней»; прошедшее не показываем. */
+/** Кто отсутствует в окне «сегодня … +14 дней»; прошедшее не показываем. */
 export function weekAbsences(
   rows: AbsenceRow[],
   names: Map<string, string>,
@@ -127,15 +126,14 @@ function capDay(s: string, locale: string): string {
 }
 
 /**
- * Дни строки «Нет на неделе»: «Ср–Пт». Окно — восемь дней (сегодня … +7), и
- * день недели сегодняшнего дня встречается в нём дважды: такой день пишем с
- * числом («Пн 12»), иначе отпуск со следующего понедельника читался бы как
- * «сегодня» (прогон 05.10). `openEnd` — отсутствие идёт дальше окна: «с Пн 5».
+ * Дни строки «Нет в ближайшие 14 дней»: «Ср 7–Пт 9». В окне из пятнадцати дней
+ * (сегодня … +14) каждый день недели встречается дважды, поэтому день всегда с
+ * числом — иначе «Пн» читался бы и как сегодня, и как через неделю (прогон 05.10).
+ * `openEnd` — отсутствие идёт дальше окна: «с Пн 5».
  */
-export function weekLineDays(from: string, to: string, today: string, locale: Locale, openEnd = false): string {
-  // Идёт дальше окна — только начало, с числом: «с Пн 5», «с Чт 8».
+export function weekLineDays(from: string, to: string, locale: Locale, openEnd = false): string {
+  // Идёт дальше окна — только начало: «с Пн 5», «с Чт 8».
   if (openEnd) return tFormat(locale, "dashWeekSince", { day: capDay(formatWeekdayDay(from, locale), locale) });
-  const repeated = new Set([today, addDays(today, WEEK_AHEAD_DAYS)]);
-  const day = (d: string) => capDay(repeated.has(d) ? formatWeekdayDay(d, locale) : dayShort(d, locale), locale);
+  const day = (d: string) => capDay(formatWeekdayDay(d, locale), locale);
   return from === to ? day(from) : `${day(from)}–${day(to)}`;
 }

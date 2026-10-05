@@ -53,17 +53,18 @@ describe("absenceSeries", () => {
 });
 
 describe("weekAbsences", () => {
-  it("неделя в пятницу — до следующей пятницы, прошедшее не показываем", () => {
+  it("в пятницу — две недели вперёд (до пятницы через одну), прошедшее не показываем", () => {
     const rows = [
       { employee_id: "a", kind: "vacation" as const, starts_on: "2026-10-01", ends_on: "2026-10-08" },
       { employee_id: "b", kind: "vacation" as const, starts_on: "2026-09-28", ends_on: "2026-10-01" },
-      { employee_id: "c", kind: "vacation" as const, starts_on: "2026-10-09", ends_on: "2026-10-20" },
+      { employee_id: "c", kind: "vacation" as const, starts_on: "2026-10-16", ends_on: "2026-10-20" },
+      { employee_id: "d", kind: "vacation" as const, starts_on: "2026-10-17", ends_on: "2026-10-20" },
     ];
-    const names = new Map([["a", "Ciobotaru"], ["b", "Drozdz"], ["c", "Plesca"]]);
+    const names = new Map([["a", "Ciobotaru"], ["b", "Drozdz"], ["c", "Plesca"], ["d", "Rusu"]]);
     const w = weekAbsences(rows, names, [], "2026-10-02");
     expect(w.map((l) => [l.name, l.from, l.to])).toEqual([
       ["Ciobotaru", "2026-10-02", "2026-10-08"],
-      ["Plesca", "2026-10-09", "2026-10-09"],
+      ["Plesca", "2026-10-16", "2026-10-16"],
     ]);
   });
 
@@ -107,7 +108,7 @@ describe("weekAbsences", () => {
       "2026-10-05",
     );
     expect(w.map((l) => [l.name, l.from, l.to])).toEqual([
-      ["Abel", "2026-10-05", "2026-10-12"],
+      ["Abel", "2026-10-05", "2026-10-19"],
       ["Zed", "2026-10-05", "2026-10-05"],
     ]);
   });
@@ -123,15 +124,16 @@ describe("weekAbsences", () => {
   });
 });
 
-describe("«Нет на неделе» — отсутствие дальше окна", () => {
-  const today = "2026-10-05"; // понедельник, окно до пн 12.10
-  const names = new Map([["s", "Abel"], ["v", "Brandt"], ["c", "Cole"], ["l", "Dorn"]]);
+describe("«Нет в ближайшие 14 дней» — отсутствие дальше окна", () => {
+  const today = "2026-10-05"; // понедельник, окно до пн 19.10 (владелец 05.10: 14 дней)
+  const names = new Map([["s", "Abel"], ["v", "Brandt"], ["c", "Cole"], ["l", "Dorn"], ["e", "Eck"]]);
   const w = weekAbsences(
     [
       { employee_id: "s", kind: "sick", starts_on: "2026-09-30", ends_on: null },
       { employee_id: "v", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-20" },
       { employee_id: "l", kind: "vacation", starts_on: "2026-10-08", ends_on: "2026-10-20" },
       { employee_id: "c", kind: "vacation", starts_on: "2026-10-06", ends_on: "2026-10-12" },
+      { employee_id: "e", kind: "vacation", starts_on: "2026-10-15", ends_on: "2026-10-19" },
     ],
     names,
     [],
@@ -139,7 +141,7 @@ describe("«Нет на неделе» — отсутствие дальше о�
   );
   const text = (name: string) => {
     const l = w.find((x) => x.name === name)!;
-    return weekLineDays(l.from, l.to, today, "ru", l.openEnd);
+    return weekLineDays(l.from, l.to, "ru", l.openEnd);
   };
 
   it("открытый больничный — «с Пн 5», а не «Пн 5–Пн 12»", () => {
@@ -147,7 +149,7 @@ describe("«Нет на неделе» — отсутствие дальше о�
     expect(text("Abel")).toBe("с Пн 5");
   });
 
-  it("отпуск 5–20 октября, смотрим 5-го — «с Пн 5»", () => {
+  it("отпуск 5–20 октября, смотрим 5-го — дальше 19-го, «с Пн 5»", () => {
     expect(text("Brandt")).toBe("с Пн 5");
   });
 
@@ -155,38 +157,34 @@ describe("«Нет на неделе» — отсутствие дальше о�
     expect(text("Dorn")).toBe("с Чт 8");
   });
 
-  it("кончается последним днём окна — закрыт, обычный диапазон", () => {
+  it("закрытый внутри окна — диапазон с числами", () => {
     expect(w.find((l) => l.name === "Cole")?.openEnd).toBe(false);
-    expect(text("Cole")).toBe("Вт–Пн 12");
+    expect(text("Cole")).toBe("Вт 6–Пн 12");
+  });
+
+  it("кончается последним днём окна (+14) — закрыт, обычный диапазон", () => {
+    expect(w.find((l) => l.name === "Eck")?.openEnd).toBe(false);
+    expect(text("Eck")).toBe("Чт 15–Пн 19");
   });
 
   it("немецкий: «ab Do 8»", () => {
     const l = w.find((x) => x.name === "Dorn")!;
-    expect(weekLineDays(l.from, l.to, today, "de", l.openEnd)).toBe("ab Do 8");
+    expect(weekLineDays(l.from, l.to, "de", l.openEnd)).toBe("ab Do 8");
   });
 });
 
 describe("weekLineDays", () => {
-  // Окно «сегодня … +7» — восемь дней: день недели сегодняшнего дня встречается
-  // в нём дважды. «Пн» для отпуска со следующего понедельника читалось как
-  // «сегодня» (прогон 05.10: Petra Lange, отпуск с 12.10, в понедельник 5.10).
-  const today = "2026-10-05"; // понедельник
-
-  it("один день через неделю — с числом", () => {
-    expect(weekLineDays("2026-10-12", "2026-10-12", today, "ru")).toBe("Пн 12");
+  // Окно «сегодня … +14» — пятнадцать дней: каждый день недели в нём дважды,
+  // поэтому день всегда с числом. «Пн» для отпуска со следующего понедельника
+  // читался бы как «сегодня» (прогон 05.10: Petra Lange, отпуск с 12.10).
+  it("один день — с числом", () => {
+    expect(weekLineDays("2026-10-12", "2026-10-12", "ru")).toBe("Пн 12");
+    expect(weekLineDays("2026-10-05", "2026-10-05", "ru")).toBe("Пн 5");
   });
 
-  it("сегодня — тоже с числом, его день недели в окне не один", () => {
-    expect(weekLineDays(today, today, today, "ru")).toBe("Пн 5");
-  });
-
-  it("всё окно — числа на обоих концах", () => {
-    expect(weekLineDays(today, "2026-10-12", today, "ru")).toBe("Пн 5–Пн 12");
-  });
-
-  it("остальные дни недели в окне по одному разу — без чисел", () => {
-    expect(weekLineDays("2026-10-07", "2026-10-09", today, "ru")).toBe("Ср–Пт");
-    expect(weekLineDays("2026-10-09", "2026-10-12", today, "de")).toBe("Fr–Mo 12");
+  it("диапазон — числа на обоих концах", () => {
+    expect(weekLineDays("2026-10-07", "2026-10-09", "ru")).toBe("Ср 7–Пт 9");
+    expect(weekLineDays("2026-10-09", "2026-10-12", "de")).toBe("Fr 9–Mo 12");
   });
 });
 

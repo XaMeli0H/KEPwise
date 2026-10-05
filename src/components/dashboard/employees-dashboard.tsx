@@ -90,7 +90,7 @@ export async function EmployeesDashboard({
         </div>
         <div className="col-span-2">
           <Suspense fallback={<BlockSkeleton h="h-40" />}>
-            <WeekBlock lines={week} today={today} locale={locale} />
+            <WeekBlock lines={week} locale={locale} />
           </Suspense>
         </div>
       </div>
@@ -144,19 +144,19 @@ async function AttentionBlock({
   );
 }
 
-/** «Пн–Ср · Ciobotaru · Отпуск»; дальше окна — «с Пн 5 · …»; день рождения — «Чт · Plesca · 🎂 День рождения». */
-function weekLineText(l: WeekLine, today: string, locale: Locale): string {
+/** «Пн 5–Ср 7 · Ciobotaru · Отпуск»; дальше окна — «с Пн 5 · …»; день рождения — «Чт 8 · Plesca · 🎂 День рождения». */
+function weekLineText(l: WeekLine, locale: Locale): string {
   const kind = t(locale, KIND_KEY[l.kind]);
-  return `${weekLineDays(l.from, l.to, today, locale, l.openEnd)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
+  return `${weekLineDays(l.from, l.to, locale, l.openEnd)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
 }
 
-async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>; today: string; locale: Locale }) {
+async function WeekBlock({ lines, locale }: { lines: Promise<WeekLine[]>; locale: Locale }) {
   const r = await settle(lines);
   if (!r.ok) return <Failed locale={locale} where="week" title={t(locale, "dashWeekTitle")} error={r.error} />;
   return (
     <DashListCard
       title={t(locale, "dashWeekTitle")}
-      lines={r.value.map((l) => ({ text: weekLineText(l, today, locale), href: `/employees/${l.employeeId}` }))}
+      lines={r.value.map((l) => ({ text: weekLineText(l, locale), href: `/employees/${l.employeeId}` }))}
       emptyText={t(locale, "dashWeekEmpty")}
     />
   );
