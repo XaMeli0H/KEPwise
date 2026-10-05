@@ -81,3 +81,14 @@ describe("BlockSkeleton", () => {
     expect(container.firstElementChild).toHaveClass("h-40", "animate-pulse");
   });
 });
+
+describe("«Свободны сегодня» — пустой список", () => {
+  // Пусто не значит «все в работе»: машины в ремонте и сломанные тоже не свободны
+  // (QA 05.10). Текст нейтральный во всех шести языках.
+  it("нейтральная подпись, без «все в работе»", async () => {
+    const { t, LOCALES } = await import("@/lib/i18n/messages");
+    expect(t("ru", "dashFreeEmpty")).toBe("Свободных машин нет");
+    expect(t("de", "dashFreeEmpty")).toBe("Keine freien Fahrzeuge");
+    for (const l of LOCALES) expect(t(l, "dashFreeEmpty")).not.toMatch(/в работе|im Einsatz|în lucru|in use|kullanımda|w użyciu/i);
+  });
+});
