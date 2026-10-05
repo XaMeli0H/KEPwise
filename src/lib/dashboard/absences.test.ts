@@ -79,7 +79,7 @@ describe("weekAbsences", () => {
 
   it("день рождения в окне", () => {
     const w = weekAbsences([], new Map(), [{ id: "p", name: "Plesca", birth_date: "1990-10-08" }], "2026-10-05");
-    expect(w).toEqual([{ employeeId: "p", name: "Plesca", kind: "birthday", from: "2026-10-08", to: "2026-10-08" }]);
+    expect(w).toEqual([{ employeeId: "p", name: "Plesca", kind: "birthday", from: "2026-10-08", to: "2026-10-08", openEnd: false }]);
   });
 
   it("день рождения через границу года и вне окна", () => {
@@ -120,6 +120,49 @@ describe("weekAbsences", () => {
       "2026-10-05",
     );
     expect(w).toEqual([]);
+  });
+});
+
+describe("«Нет на неделе» — отсутствие дальше окна", () => {
+  const today = "2026-10-05"; // понедельник, окно до пн 12.10
+  const names = new Map([["s", "Abel"], ["v", "Brandt"], ["c", "Cole"], ["l", "Dorn"]]);
+  const w = weekAbsences(
+    [
+      { employee_id: "s", kind: "sick", starts_on: "2026-09-30", ends_on: null },
+      { employee_id: "v", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-20" },
+      { employee_id: "l", kind: "vacation", starts_on: "2026-10-08", ends_on: "2026-10-20" },
+      { employee_id: "c", kind: "vacation", starts_on: "2026-10-06", ends_on: "2026-10-12" },
+    ],
+    names,
+    [],
+    today,
+  );
+  const text = (name: string) => {
+    const l = w.find((x) => x.name === name)!;
+    return weekLineDays(l.from, l.to, today, "ru", l.openEnd);
+  };
+
+  it("открытый больничный — «с Пн 5», а не «Пн 5–Пн 12»", () => {
+    expect(w.find((l) => l.name === "Abel")?.openEnd).toBe(true);
+    expect(text("Abel")).toBe("с Пн 5");
+  });
+
+  it("отпуск 5–20 октября, смотрим 5-го — «с Пн 5»", () => {
+    expect(text("Brandt")).toBe("с Пн 5");
+  });
+
+  it("начинается внутри окна и идёт дальше — «с Чт 8»", () => {
+    expect(text("Dorn")).toBe("с Чт 8");
+  });
+
+  it("кончается последним днём окна — закрыт, обычный диапазон", () => {
+    expect(w.find((l) => l.name === "Cole")?.openEnd).toBe(false);
+    expect(text("Cole")).toBe("Вт–Пн 12");
+  });
+
+  it("немецкий: «ab Do 8»", () => {
+    const l = w.find((x) => x.name === "Dorn")!;
+    expect(weekLineDays(l.from, l.to, today, "de", l.openEnd)).toBe("ab Do 8");
   });
 });
 

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashWeekSince: "ab {day}",
     dashHiddenPolicies: "Policen",
     dashHiddenDamage: "Schadensaufnahmen",
     dashHiddenVacationCarry: "Resturlaub",
@@ -5107,6 +5108,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashWeekSince: "с {day}",
     dashHiddenPolicies: "полисы",
     dashHiddenDamage: "повреждения",
     dashHiddenVacationCarry: "перенос отпуска",
@@ -10208,6 +10210,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashWeekSince: "din {day}",
     dashHiddenPolicies: "polițe",
     dashHiddenDamage: "fișe de daune",
     dashHiddenVacationCarry: "reportul concediului",
@@ -15309,6 +15312,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashWeekSince: "from {day}",
     dashHiddenPolicies: "policies",
     dashHiddenDamage: "damage reports",
     dashHiddenVacationCarry: "leave carryover",
@@ -20410,6 +20414,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashWeekSince: "{day} itibarıyla",
     dashHiddenPolicies: "poliçeler",
     dashHiddenDamage: "hasar tespitleri",
     dashHiddenVacationCarry: "devreden izin",
@@ -25511,6 +25516,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashWeekSince: "od {day}",
     dashHiddenPolicies: "polisy",
     dashHiddenDamage: "protokoły szkód",
     dashHiddenVacationCarry: "zaległy urlop",

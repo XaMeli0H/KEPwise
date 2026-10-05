@@ -145,10 +145,10 @@ async function AttentionBlock({
   );
 }
 
-/** «Пн–Ср · Ciobotaru · Отпуск»; день рождения — «Чт · Plesca · 🎂 День рождения». */
+/** «Пн–Ср · Ciobotaru · Отпуск»; дальше окна — «с Пн 5 · …»; день рождения — «Чт · Plesca · 🎂 День рождения». */
 function weekLineText(l: WeekLine, today: string, locale: Locale): string {
   const kind = t(locale, KIND_KEY[l.kind]);
-  return `${weekLineDays(l.from, l.to, today, locale)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
+  return `${weekLineDays(l.from, l.to, today, locale, l.openEnd)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
 }
 
 async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>; today: string; locale: Locale }) {

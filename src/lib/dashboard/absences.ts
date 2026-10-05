@@ -1,6 +1,7 @@
 // Отсутствия для дашборда «Сотрудники»: дни по месяцам и список «Нет на неделе».
 // Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
 import { formatWeekdayDay, intlLocale } from "@/lib/i18n/datetime";
+import { tFormat, type Locale } from "@/lib/i18n/messages";
 import type { AbsenceKind } from "@/lib/personnel/absence-history";
 import { workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
 import { dayShort } from "@/lib/tourenplanung/format";
@@ -20,6 +21,12 @@ export type WeekLine = {
   kind: AbsenceKind | "birthday";
   from: string;
   to: string;
+  /**
+   * Отсутствие идёт дальше окна (больничный открыт или конец позже +7 дней):
+   * строка пишет «с Пн 5», а не «Пн 5–Пн 12» — иначе читалось бы «вернётся
+   * через неделю» (QA 05.10).
+   */
+  openEnd: boolean;
 };
 
 /** Дней вперёд от сегодня: пятница видит до следующей пятницы. */
@@ -101,11 +108,14 @@ export function weekAbsences(
     const name = names.get(r.employee_id);
     if (!name) continue;
     const clipped = clipDays(r.starts_on, r.ends_on, window);
-    if (clipped) lines.push({ employeeId: r.employee_id, name, kind: r.kind, from: clipped[0], to: clipped[1] });
+    if (clipped) {
+      const openEnd = r.ends_on === null || r.ends_on > end;
+      lines.push({ employeeId: r.employee_id, name, kind: r.kind, from: clipped[0], to: clipped[1], openEnd });
+    }
   }
   for (const b of birthdays) {
     const date = b.birth_date ? birthdayInWindow(b.birth_date, today, end) : null;
-    if (date) lines.push({ employeeId: b.id, name: b.name, kind: "birthday", from: date, to: date });
+    if (date) lines.push({ employeeId: b.id, name: b.name, kind: "birthday", from: date, to: date, openEnd: false });
   }
   return lines.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.name.localeCompare(b.name)));
 }
@@ -120,9 +130,11 @@ function capDay(s: string, locale: string): string {
  * Дни строки «Нет на неделе»: «Ср–Пт». Окно — восемь дней (сегодня … +7), и
  * день недели сегодняшнего дня встречается в нём дважды: такой день пишем с
  * числом («Пн 12»), иначе отпуск со следующего понедельника читался бы как
- * «сегодня» (прогон 05.10).
+ * «сегодня» (прогон 05.10). `openEnd` — отсутствие идёт дальше окна: «с Пн 5».
  */
-export function weekLineDays(from: string, to: string, today: string, locale: string): string {
+export function weekLineDays(from: string, to: string, today: string, locale: Locale, openEnd = false): string {
+  // Идёт дальше окна — только начало, с числом: «с Пн 5», «с Чт 8».
+  if (openEnd) return tFormat(locale, "dashWeekSince", { day: capDay(formatWeekdayDay(from, locale), locale) });
   const repeated = new Set([today, addDays(today, WEEK_AHEAD_DAYS)]);
   const day = (d: string) => capDay(repeated.has(d) ? formatWeekdayDay(d, locale) : dayShort(d, locale), locale);
   return from === to ? day(from) : `${day(from)}–${day(to)}`;
