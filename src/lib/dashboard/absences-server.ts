@@ -2,14 +2,14 @@ import "server-only";
 
 import { cache } from "react";
 import { ActionError } from "@/lib/actions/action-error";
-import { todayIn } from "@/lib/i18n/datetime";
+import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { leaveKind } from "@/lib/personnel/absence-history";
 import { employeesListRight } from "@/lib/personnel/roster-view";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types/database";
-import { absenceSeries, weekAbsences, type AbsenceRow, type WeekLine } from "./absences";
+import { absenceSeries, clipAtArchive, weekAbsences, type AbsenceRow, type WeekLine } from "./absences";
 import { trendMonths, type TrendMonth } from "./months";
 
 export type AbsenceTrend = {
@@ -63,12 +63,13 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
             .order("id")
             .range(from, to),
         ),
+    // Все карточки, включая архив: дата архива обрезает отсутствия ушедших
+    // (clipAtArchive); имена и дни рождения недели — только активных.
     readAll((from, to) =>
       supabase
         .from("employees")
-        .select("id, full_name, birth_date")
+        .select("id, full_name, birth_date, archived_at")
         .eq("organization_id", orgId)
-        .is("archived_at", null)
         .order("id")
         .range(from, to),
     ),
@@ -79,7 +80,11 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
   if (sick.error) throw new Error(`absences_sick_failed: ${sick.error.message}`);
   if (employees.error) throw new Error(`absences_employees_failed: ${employees.error.message}`);
 
-  const rows: AbsenceRow[] = [
+  // Дата архива — в поясе фирмы, как у численности (headcount-server).
+  const archivedOn = new Map(
+    employees.data.filter((e) => e.archived_at).map((e) => [e.id, dateIn(e.archived_at as string, organization.timezone)]),
+  );
+  const raw: AbsenceRow[] = [
     ...leaves.data.map((l) => ({
       employee_id: l.employee_id,
       kind: leaveKind(l.leave_type),
@@ -93,7 +98,9 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
       ends_on: s.ends_on,
     })),
   ];
-  return { today, months, rows, sickHidden, employees: employees.data };
+  const rows = clipAtArchive(raw, archivedOn);
+  const active = employees.data.filter((e) => !e.archived_at);
+  return { today, months, rows, sickHidden, employees: active };
 });
 
 export const loadAbsenceTrend = cache(async (session: SessionContext): Promise<AbsenceTrend> => {

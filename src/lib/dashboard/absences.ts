@@ -52,6 +52,27 @@ export function absenceSeries(
   return out;
 }
 
+/**
+ * Отсутствие человека в архиве — только до дня архива: день архива и всё после
+ * не считаются (как у численности: в месяце человек есть, пока archived_on > конца
+ * месяца). Иначе открытый больничный уволенного прибавлял бы дни каждый месяц
+ * после ухода (QA 05.10). `archivedOn` — дата архива в поясе фирмы по людям в архиве.
+ */
+export function clipAtArchive(rows: AbsenceRow[], archivedOn: ReadonlyMap<string, string>): AbsenceRow[] {
+  const out: AbsenceRow[] = [];
+  for (const r of rows) {
+    const archived = archivedOn.get(r.employee_id);
+    if (!archived) {
+      out.push(r);
+      continue;
+    }
+    const lastDay = addDays(archived, -1);
+    if (r.starts_on > lastDay) continue;
+    out.push(r.ends_on !== null && r.ends_on <= lastDay ? r : { ...r, ends_on: lastDay });
+  }
+  return out;
+}
+
 /** Ближайшая дата дня рождения в окне [from, to] или null; год-агностично, 29.02 → 01.03. */
 function birthdayInWindow(birthDate: string, from: string, to: string): string | null {
   const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(birthDate);

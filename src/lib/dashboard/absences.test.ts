@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { absenceSeries, weekAbsences, weekLineDays } from "./absences";
+import { absenceSeries, clipAtArchive, weekAbsences, weekLineDays } from "./absences";
 import { trendMonths } from "./months";
 
 const months = trendMonths("2026-10-05");
@@ -144,5 +144,36 @@ describe("weekLineDays", () => {
   it("остальные дни недели в окне по одному разу — без чисел", () => {
     expect(weekLineDays("2026-10-07", "2026-10-09", today, "ru")).toBe("Ср–Пт");
     expect(weekLineDays("2026-10-09", "2026-10-12", today, "de")).toBe("Fr–Mo 12");
+  });
+});
+
+describe("clipAtArchive — отсутствия ушедших до дня архива", () => {
+  it("открытый больничный человека в архиве 3 месяца: после месяца архива — ноль", () => {
+    // Архив 15.07.2026 (ср): последний день — вт 14.07.
+    const rows = clipAtArchive(
+      [{ employee_id: "gone", kind: "sick", starts_on: "2026-07-01", ends_on: null }],
+      new Map([["gone", "2026-07-15"]]),
+    );
+    const s = absenceSeries(rows, months, "mon_fri", noHol);
+    const jul = months.findIndex((m) => m.month === "2026-07");
+    expect(s.sick[jul]).toBe(10); // ср 1 – вт 14: 1,2,3,6,7,8,9,10,13,14
+    expect(s.sick.slice(jul + 1)).toEqual([0, 0, 0]); // август, сентябрь, октябрь
+  });
+
+  it("день архива не считается; отсутствие после архива выпадает; активные — как есть", () => {
+    const rows = clipAtArchive(
+      [
+        { employee_id: "gone", kind: "vacation", starts_on: "2026-07-13", ends_on: "2026-07-24" },
+        { employee_id: "gone", kind: "vacation", starts_on: "2026-08-03", ends_on: "2026-08-07" },
+        { employee_id: "gone", kind: "vacation", starts_on: "2026-07-01", ends_on: "2026-07-03" },
+        { employee_id: "here", kind: "sick", starts_on: "2026-07-01", ends_on: null },
+      ],
+      new Map([["gone", "2026-07-15"]]),
+    );
+    expect(rows).toEqual([
+      { employee_id: "gone", kind: "vacation", starts_on: "2026-07-13", ends_on: "2026-07-14" },
+      { employee_id: "gone", kind: "vacation", starts_on: "2026-07-01", ends_on: "2026-07-03" },
+      { employee_id: "here", kind: "sick", starts_on: "2026-07-01", ends_on: null },
+    ]);
   });
 });
