@@ -1,0 +1,36 @@
+// Плитки-счётчики дашборда: те же ссылки-фильтры, что на телефоне, — «N подпись».
+// Серверный компонент. aria-pressed + replace — как у плиток статусов списка.
+import Link from "next/link";
+
+export type DashTile = {
+  label: string;
+  n: number;
+  href: string;
+  pressed: boolean;
+  /** Класс цвета числа: text-success / text-warning / text-danger. */
+  tone?: string;
+  /** Мелкая плитка (второй ряд). */
+  small?: boolean;
+};
+
+export function DashTiles({ tiles }: { tiles: DashTile[] }) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+      {tiles.map((t) => (
+        <Link
+          key={t.href + t.label}
+          replace
+          prefetch={false}
+          href={t.href}
+          aria-pressed={t.pressed}
+          className={`rounded-2xl p-3 shadow-sm ${t.pressed ? "bg-accent/10 ring-1 ring-accent" : "bg-card"}`}
+        >
+          <p className={`font-semibold tabular-nums ${t.small ? "text-xl" : "text-3xl"} ${t.tone ?? ""}`}>{t.n}</p>
+          {/* пробел между блоками: имя ссылки и текст читаются как «41 в работе» */}
+          {" "}
+          <p className="text-xs text-muted-foreground">{t.label}</p>
+        </Link>
+      ))}
+    </div>
+  );
+}
