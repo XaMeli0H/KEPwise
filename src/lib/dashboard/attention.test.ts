@@ -111,6 +111,20 @@ describe("groupReminders", () => {
     expect(g[0]).toMatchObject({ id: "sickNote", count: 1 });
   });
 
+  it("больничный без скана: имя и «с даты», без повтора названия группы", () => {
+    // Заголовок ленты «Нет больничного листа — Jens, с 29.09.2026» под группой
+    // «Нет скана больничного (1)» повторял её название (прогон 05.10).
+    const sick = {
+      ...rem("sick_note", "sick-note-1", "/employees/a?leave=1#l1"),
+      title: "",
+      titleKey: "remSickCertMissing",
+      titleParams: { name: "Jens Wolter" },
+      titleDate: "2026-09-29",
+    } as Reminder;
+    const g = groupReminders([sick], hr, "employees", "ru");
+    expect(g[0].items).toEqual([{ label: "Jens Wolter", href: "/employees/a?leave=1#l1", note: "с 29.09" }]);
+  });
+
   it("нет права на раздел автопарка — группы автопарка нет совсем", () => {
     const g = groupReminders([rem("task", "task-1", "/fleet/v1")], hr, "fleet", "ru");
     expect(g).toEqual([]);

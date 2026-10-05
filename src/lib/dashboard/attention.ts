@@ -149,17 +149,28 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
   // По объекту: строки одного человека/машины склеиваем, подписи через «;».
   // Документы машины — коротко: госномер и «HU/TÜV 15.09; Гарантия 26.10».
   const docs = spec.id === "vehicleDocs";
+  // Больничный без скана: заголовок ленты «Нет больничного листа — Имя, с 29.09.2026»
+  // повторял название группы — на дашборде имя и «с 29.09» (прогон 05.10).
+  const sick = spec.id === "sickNote";
   const byObject = new Map<string, { label: string; href: string; notes: string[] }>();
   for (const r of [...list].sort(redFirst)) {
     const key = baseHref(r.href);
-    const note = docs ? vehicleDocNote(r, locale) : reminderDetail(r, locale);
+    const note = docs
+      ? vehicleDocNote(r, locale)
+      : sick
+        ? r.titleDate
+          ? tFormat(locale, "dashAttnSickSince", { date: dayMonth(r.titleDate, locale) })
+          : ""
+        : reminderDetail(r, locale);
     const cur = byObject.get(key);
     if (cur) {
       if (note && !cur.notes.includes(note)) cur.notes.push(note);
     } else {
       // Заголовок ленты — «B-KEP 1002 · Ford Transit»; на дашборде хватает номера.
       const title = reminderTitle(r, locale);
-      byObject.set(key, { label: docs ? title.split(" · ")[0] : title, href: r.href, notes: note ? [note] : [] });
+      const name = sick ? r.titleParams?.name : undefined;
+      const label = docs ? title.split(" · ")[0] : name ? String(name) : title;
+      byObject.set(key, { label, href: r.href, notes: note ? [note] : [] });
     }
   }
   const items = [...byObject.values()].map((o) => ({
