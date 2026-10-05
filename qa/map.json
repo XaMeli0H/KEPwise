@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T11:58:44.185Z",
+  "generatedAt": "2026-10-05T17:24:16.144Z",
   "routes": [
     {
       "route": "/cards",
@@ -709,7 +709,9 @@
     {
       "route": "/marktzugang/documents/[id]",
       "file": "src/app/(app)/marktzugang/documents/[id]/page.tsx",
-      "params": [],
+      "params": [
+        "edit"
+      ],
       "modules": [],
       "redirects": false
     },
@@ -6096,6 +6098,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/briefings/annex-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/briefings/coverage.ts",
       "tested": true
     },
@@ -6289,6 +6295,54 @@
     },
     {
       "file": "src/lib/complaints/stats.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/absences-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/absences.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/attention-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/attention.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/deadlines-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/deadlines.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/headcount-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/headcount.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/mileage-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/mileage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/month-label.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/months.ts",
       "tested": true
     },
     {
@@ -6494,6 +6548,10 @@
     {
       "file": "src/lib/fleet/replacement.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/fleet/roster-rows.ts",
+      "tested": true
     },
     {
       "file": "src/lib/fleet/service-doc-types.ts",
@@ -8046,6 +8104,11 @@
       "src/lib/complaints/labels.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
+      "src/lib/dashboard/absences-server.ts",
+      "src/lib/dashboard/attention-server.ts",
+      "src/lib/dashboard/deadlines-server.ts",
+      "src/lib/dashboard/headcount-server.ts",
+      "src/lib/dashboard/mileage-server.ts",
       "src/lib/demo/constants.ts",
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",
