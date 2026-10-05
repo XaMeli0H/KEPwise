@@ -1,0 +1,62 @@
+import "server-only";
+
+import { ActionError } from "@/lib/actions/action-error";
+import { hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { fleetListRight } from "@/lib/fleet/fleet-view";
+import { resolveLocale } from "@/lib/i18n/messages";
+import { employeesListRight, type EmployeeRoster } from "@/lib/personnel/roster-view";
+import { viewerCanSeeHealth } from "@/lib/reminders/personal";
+import { getReminders, mayReceiveVacationReminder, type Reminder } from "@/lib/reminders/query";
+import type { SessionContext } from "@/types/database";
+import { groupReminders, rosterGroups, serviceGroup, sortGroups, type AttentionGroup, type AttentionRights } from "./attention";
+
+function rightsOf(session: SessionContext): AttentionRights {
+  return {
+    health: viewerCanSeeHealth(session),
+    compliance: isAdmin(session) || hasModuleAccess(session, "compliance"),
+    vacationCarry: mayReceiveVacationReminder(session),
+    fleet: fleetListRight(session),
+    inspection: isAdmin(session) || hasModuleAccess(session, "inspection"),
+    insurance: isAdmin(session) || hasModuleAccess(session, "insurance"),
+  };
+}
+
+/**
+ * Лента движка с теми же четырьмя аргументами, что у `routedReminders` (колокольчик):
+ * React cache() склеивает вызовы по аргументам, и дашборд не платит вторым проходом
+ * по базе. Маршрутизацию и скрытие крестиком НЕ применяем — это личные задачи.
+ * Меняешь аргументы тут — меняй и в personal.ts, иначе кэш разъедется.
+ */
+function engineReminders(session: SessionContext): Promise<Reminder[]> {
+  const org = session.organization;
+  if (!org) return Promise.resolve([]);
+  return getReminders(
+    org.id,
+    org.timezone ?? null,
+    org.parent_id === undefined ? undefined : (org.parent_id ?? org.id),
+    mayReceiveVacationReminder(session),
+  );
+}
+
+export async function employeeAttentionGroups(session: SessionContext, roster: EmployeeRoster): Promise<AttentionGroup[]> {
+  // Второй слой: загрузчик не полагается на гард страницы.
+  if (!employeesListRight(session)) throw new ActionError("Forbidden");
+  const locale = resolveLocale(session.profile?.locale);
+  const rights = rightsOf(session);
+  // Ни одного права на группы движка — ленту не читаем вовсе.
+  const needsEngine = rights.health || rights.compliance || rights.vacationCarry;
+  const fromEngine = needsEngine ? groupReminders(await engineReminders(session), rights, "employees", locale) : [];
+  return sortGroups([...rosterGroups(roster, locale), ...fromEngine]);
+}
+
+export async function fleetAttentionGroups(
+  session: SessionContext,
+  serviceRows: { id: string; plate: string; kmLeft: number }[],
+): Promise<AttentionGroup[]> {
+  if (!fleetListRight(session)) throw new ActionError("Forbidden");
+  const locale = resolveLocale(session.profile?.locale);
+  const rights = rightsOf(session);
+  const service = serviceGroup(serviceRows, locale);
+  const fromEngine = groupReminders(await engineReminders(session), rights, "fleet", locale);
+  return sortGroups([...(service ? [service] : []), ...fromEngine]);
+}

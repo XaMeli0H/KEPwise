@@ -1,0 +1,108 @@
+import { describe, it, expect } from "vitest";
+import type { Reminder } from "@/lib/reminders/query";
+import { groupReminders, rosterGroups, serviceGroup, type AttentionRights } from "./attention";
+
+const mech: AttentionRights = { health: false, compliance: false, vacationCarry: false, fleet: true, inspection: false, insurance: false };
+const hr: AttentionRights = { health: true, compliance: false, vacationCarry: false, fleet: false, inspection: false, insurance: false };
+const rem = (category: string, key: string, href: string, severity: "red" | "yellow" = "yellow") =>
+  ({ key, category, title: "T", detail: "", href, severity, actionRequired: true }) as Reminder;
+
+describe("groupReminders", () => {
+  it("механик: нет больничных, инструктажей, полисов", () => {
+    const g = groupReminders(
+      [
+        rem("sick_note", "sick-note-1", "/employees/a?leave=1#x"),
+        rem("briefing", "brief-1", "/compliance-management/briefings"),
+        rem("insurance", "policy-end-1", "/insurance/1"),
+      ],
+      mech,
+      "employees",
+      "ru",
+    );
+    expect(g).toEqual([]);
+  });
+
+  it("огнетушитель — отдельная группа от обхода", () => {
+    const g = groupReminders(
+      [rem("inspection", "inspection-v1", "/inspection/v1"), rem("inspection", "fx-v1-2026-11", "/inspection/v1")],
+      mech,
+      "fleet",
+      "ru",
+    );
+    expect(g.map((x) => x.id).sort()).toEqual(["extinguisher", "inspection"]);
+  });
+
+  it("count — разные объекты, не строки", () => {
+    const g = groupReminders(
+      [rem("document", "vdoc-1", "/fleet/v1"), rem("document", "vdoc-2", "/fleet/v1"), rem("document", "vdoc-3", "/fleet/v2")],
+      mech,
+      "fleet",
+      "ru",
+    );
+    expect(g[0]).toMatchObject({ id: "vehicleDocs", count: 2 });
+  });
+
+  it("сводная «нет Zulassung» — своей группой без имён", () => {
+    const g = groupReminders([rem("document", "vdoc-missing-reg", "/fleet")], mech, "fleet", "ru");
+    expect(g[0].id).toBe("missingReg");
+    expect(g[0].summary).toBeTruthy();
+  });
+
+  it("красные выше жёлтых", () => {
+    const g = groupReminders(
+      [rem("task", "task-1", "/fleet/v1"), rem("inspection", "inspection-v2", "/inspection/v2", "red")],
+      mech,
+      "fleet",
+      "ru",
+    );
+    expect(g[0].severity).toBe("red");
+  });
+
+  it("больничный: ссылки на одного человека с разными ?leave считаются одним", () => {
+    const g = groupReminders(
+      [rem("sick_note", "sick-note-1", "/employees/a?leave=1#l1"), rem("sick_note", "sick-note-2", "/employees/a?leave=2#l2")],
+      hr,
+      "employees",
+      "ru",
+    );
+    expect(g[0]).toMatchObject({ id: "sickNote", count: 1 });
+  });
+
+  it("нет права на раздел автопарка — группы автопарка нет совсем", () => {
+    const g = groupReminders([rem("task", "task-1", "/fleet/v1")], hr, "fleet", "ru");
+    expect(g).toEqual([]);
+  });
+
+  it("гарантия/пакет и прочие vdoc не смешиваются с vdoc-missing-reg", () => {
+    const g = groupReminders([rem("document", "vdoc-x", "/fleet/v1"), rem("document", "vdoc-missing-reg", "/fleet")], mech, "fleet", "ru");
+    expect(g.map((x) => x.id).sort()).toEqual(["missingReg", "vehicleDocs"]);
+  });
+});
+
+describe("rosterGroups", () => {
+  it("документы и онбординг — подписи телефона, ссылка на карточку", () => {
+    const g = rosterGroups({ docList: [{ id: "a", full_name: "A" }], obList: [] }, "ru");
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ id: "empDocs", count: 1 });
+    expect(g[0].items[0]).toEqual({ label: "A", href: "/employees/a" });
+  });
+});
+
+describe("serviceGroup", () => {
+  it("ТО: до 2000 км, просрочка красная и первой", () => {
+    const g = serviceGroup(
+      [
+        { id: "a", plate: "A-1", kmLeft: 1500 },
+        { id: "b", plate: "B-2", kmLeft: -300 },
+        { id: "c", plate: "C-3", kmLeft: 2001 },
+      ],
+      "ru",
+    );
+    expect(g).toMatchObject({ id: "service", severity: "red", count: 2 });
+    expect(g!.items.map((i) => i.label)).toEqual(["B-2", "A-1"]);
+    expect(g!.items[0].href).toBe("/fleet/b");
+  });
+  it("никого — группы нет", () => {
+    expect(serviceGroup([{ id: "a", plate: "A", kmLeft: 5000 }], "ru")).toBeNull();
+  });
+});

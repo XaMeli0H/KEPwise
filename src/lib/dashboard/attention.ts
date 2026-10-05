@@ -1,0 +1,210 @@
+// «Требует внимания» на ПК-дашбордах: чистая сборка групп. У каждой группы свой
+// источник и своё право; нет права — группы нет совсем, а не «0» (спек
+// 2026-10-05, «общий механизм»). Ни базы, ни сессии: права приходят готовыми.
+import { formatNumber } from "@/lib/i18n/datetime";
+import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
+import type { Reminder } from "@/lib/reminders/query";
+
+export type AttentionGroupId =
+  | "empDocs"
+  | "onboarding"
+  | "sickNote"
+  | "briefing"
+  | "vacationCarry"
+  | "service"
+  | "vehicleDocs"
+  | "missingReg"
+  | "inspection"
+  | "extinguisher"
+  | "damage"
+  | "policies"
+  | "tasks";
+
+export type AttentionGroup = {
+  id: AttentionGroupId;
+  severity: "red" | "yellow";
+  /** Сколько людей / машин (разных объектов), а не строк ленты. */
+  count: number;
+  /** Подпись группы на языке зрителя. */
+  label: string;
+  items: { label: string; href: string; note?: string }[];
+  /** Куда вести заголовок группы — туда, где это чинят. */
+  href?: string;
+  /** Сводная группа (одно условие на всех): готовый текст вместо списка имён. */
+  summary?: string;
+};
+
+export type AttentionRights = {
+  health: boolean;
+  compliance: boolean;
+  vacationCarry: boolean;
+  fleet: boolean;
+  inspection: boolean;
+  insurance: boolean;
+};
+
+type Spec = {
+  id: AttentionGroupId;
+  section: "employees" | "fleet";
+  right: (r: AttentionRights) => boolean;
+  match: (r: Reminder) => boolean;
+  labelKey: string;
+  href?: string;
+  /** item — по объекту (ссылка без query/hash); row — строка на тему; summary — одна сводная. */
+  mode: "item" | "row" | "summary";
+};
+
+const SPECS: Spec[] = [
+  { id: "sickNote", section: "employees", right: (r) => r.health, match: (r) => r.category === "sick_note", labelKey: "dashAttnSickNote", mode: "item" },
+  { id: "briefing", section: "employees", right: (r) => r.compliance, match: (r) => r.category === "briefing", labelKey: "dashAttnBriefing", mode: "row" },
+  { id: "vacationCarry", section: "employees", right: (r) => r.vacationCarry, match: (r) => r.category === "vacation", labelKey: "dashAttnVacationCarry", mode: "summary" },
+  {
+    id: "vehicleDocs",
+    section: "fleet",
+    right: (r) => r.fleet,
+    match: (r) => r.category === "document" && r.key.startsWith("vdoc-") && r.key !== "vdoc-missing-reg",
+    labelKey: "dashAttnVehicleDocs",
+    mode: "item",
+  },
+  { id: "missingReg", section: "fleet", right: (r) => r.fleet, match: (r) => r.key === "vdoc-missing-reg", labelKey: "dashAttnMissingReg", href: "/fleet", mode: "summary" },
+  { id: "inspection", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("inspection-"), labelKey: "dashAttnInspection", href: "/inspection", mode: "item" },
+  // Огнетушитель — своя группа: срок с наклейки, а не обход (спек).
+  { id: "extinguisher", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("fx-"), labelKey: "dashAttnExtinguisher", href: "/inspection", mode: "item" },
+  { id: "damage", section: "fleet", right: (r) => r.fleet && r.inspection, match: (r) => r.category === "damage", labelKey: "dashAttnDamage", mode: "item" },
+  { id: "policies", section: "fleet", right: (r) => r.fleet && r.insurance, match: (r) => r.category === "insurance", labelKey: "dashAttnPolicies", href: "/insurance", mode: "item" },
+  { id: "tasks", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "task", labelKey: "dashAttnTasks", mode: "item" },
+];
+
+/** Ссылка без query и якоря: два больничных одного человека — один объект. */
+function baseHref(href: string): string {
+  return href.split(/[?#]/)[0];
+}
+
+const sevOf = (list: Reminder[]): "red" | "yellow" => (list.some((r) => r.severity === "red") ? "red" : "yellow");
+const redFirst = (a: Reminder, b: Reminder) => Number(b.severity === "red") - Number(a.severity === "red");
+
+/** Красные группы первыми; внутри — порядок исходного списка. */
+export function sortGroups(groups: AttentionGroup[]): AttentionGroup[] {
+  return [...groups].sort((a, b) => Number(b.severity === "red") - Number(a.severity === "red"));
+}
+
+function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGroup {
+  const label = t(locale, spec.labelKey);
+  const severity = sevOf(list);
+  const first = list[0];
+
+  if (spec.mode === "summary") {
+    // Сводная строка движка уже говорит число: «у N машин», «сотрудников: N».
+    const raw = spec.id === "missingReg" ? Number.parseInt(first.detail, 10) : Number(first.titleParams?.count);
+    const count = Number.isFinite(raw) && raw > 0 ? raw : 1;
+    const summary =
+      spec.id === "missingReg"
+        ? Number.isFinite(raw) && raw > 0
+          ? tFormat(locale, "dashAttnMissingRegSummary", { count })
+          : label
+        : reminderTitle(first, locale) || label;
+    return { id: spec.id, severity, count, label, items: [], href: spec.href ?? first.href, summary };
+  }
+
+  if (spec.mode === "row") {
+    // Инструктаж: движок уже свернул людей в строки «N сотрудников (тема)» с одной
+    // ссылкой. Темы пересекаются, поэтому число людей — не меньше самой большой строки.
+    const counts = list.map((r) => Number(r.titleParams?.count)).filter((n) => Number.isFinite(n) && n > 0);
+    const count = counts.length ? Math.max(...counts) : 1;
+    const items = [...list].sort(redFirst).map((r) => ({ label: reminderTitle(r, locale), href: r.href }));
+    return { id: spec.id, severity, count, label, items, href: spec.href ?? first.href };
+  }
+
+  // По объекту: строки одного человека/машины склеиваем, подписи через «;».
+  const byObject = new Map<string, { label: string; href: string; notes: string[] }>();
+  for (const r of [...list].sort(redFirst)) {
+    const key = baseHref(r.href);
+    const note = reminderDetail(r, locale);
+    const cur = byObject.get(key);
+    if (cur) {
+      if (note && !cur.notes.includes(note)) cur.notes.push(note);
+    } else {
+      byObject.set(key, { label: reminderTitle(r, locale), href: r.href, notes: note ? [note] : [] });
+    }
+  }
+  const items = [...byObject.values()].map((o) => ({
+    label: o.label,
+    href: o.href,
+    ...(o.notes.length ? { note: o.notes.join("; ") } : {}),
+  }));
+  return { id: spec.id, severity, count: byObject.size, label, items, href: spec.href };
+}
+
+/**
+ * Группы из ленты движка для одного раздела. Ленту зовёт вызывающий БЕЗ
+ * маршрутизации и скрытия крестиком: дашборд показывает состояние раздела, а не
+ * личные задачи зрителя.
+ */
+export function groupReminders(
+  reminders: Reminder[],
+  rights: AttentionRights,
+  section: "employees" | "fleet",
+  locale: Locale,
+): AttentionGroup[] {
+  const out: AttentionGroup[] = [];
+  for (const spec of SPECS) {
+    if (spec.section !== section || !spec.right(rights)) continue;
+    const list = reminders.filter(spec.match);
+    if (list.length > 0) out.push(buildGroup(spec, list, locale));
+  }
+  return sortGroups(out);
+}
+
+type RosterPerson = { id: string; full_name: string };
+
+/**
+ * Документы и онбординг — из списка сотрудников (те же числа, что на телефоне),
+ * подписи — те же ключи `docExpiring` / `onboardingIncomplete`. Строка списка не
+ * различает «истёк» и «скоро», поэтому обе группы жёлтые.
+ */
+export function rosterGroups(roster: { docList: RosterPerson[]; obList: RosterPerson[] }, locale: Locale): AttentionGroup[] {
+  const make = (id: AttentionGroupId, labelKey: string, list: RosterPerson[]): AttentionGroup[] =>
+    list.length === 0
+      ? []
+      : [
+          {
+            id,
+            severity: "yellow",
+            count: list.length,
+            label: t(locale, labelKey),
+            items: list.map((p) => ({ label: p.full_name, href: `/employees/${p.id}` })),
+          },
+        ];
+  return [...make("empDocs", "docExpiring", roster.docList), ...make("onboarding", "onboardingIncomplete", roster.obList)];
+}
+
+/** Порог ТО по пробегу — тот же, что у стадии «сервис» (SERVICE_SOON движка). */
+export const SERVICE_KM_THRESHOLD = 2000;
+
+/**
+ * ТО по пробегу из строк автопарка (`vehicle_health.km_until_service`), а не из
+ * категории `service` движка: километры — факт, «заказано ли уже» здесь не
+ * учитываем. Отрицательный остаток — просрочено, красным.
+ */
+export function serviceGroup(
+  rows: { id: string; plate: string; kmLeft: number }[],
+  locale: Locale,
+): AttentionGroup | null {
+  const due = rows.filter((r) => r.kmLeft <= SERVICE_KM_THRESHOLD).sort((a, b) => a.kmLeft - b.kmLeft);
+  if (due.length === 0) return null;
+  return {
+    id: "service",
+    severity: due.some((r) => r.kmLeft < 0) ? "red" : "yellow",
+    count: due.length,
+    label: t(locale, "dashAttnService"),
+    items: due.map((r) => ({
+      label: r.plate,
+      href: `/fleet/${r.id}`,
+      note: tFormat(locale, r.kmLeft < 0 ? "dashAttnKmOver" : "dashAttnKmLeft", {
+        km: formatNumber(Math.abs(r.kmLeft), locale, 0),
+      }),
+    })),
+    href: "/maintenance",
+  };
+}
