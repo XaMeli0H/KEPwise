@@ -36,7 +36,7 @@ interface SickRow {
 
 const KINDS: AbsenceKind[] = ["vacation", "unpaid", "other", "sick"];
 
-function leaveKind(type: string): AbsenceKind {
+export function leaveKind(type: string): AbsenceKind {
   return type === "unpaid" || type === "other" ? type : "vacation";
 }
 
