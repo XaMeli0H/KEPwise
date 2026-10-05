@@ -212,8 +212,10 @@ export default async function FleetPage({
         noResults={t(locale, "nothingFound")}
       />
 
+      {/* На ПК при колонке архив живёт внизу колонки (@list/default.tsx): под дашбордом
+          он читался как часть обзора (владелец 05.10). Действия — в карточке машины из архива. */}
       {archived.length > 0 && (
-        <details className="group mt-4">
+        <details className={`group mt-4${hideAtXl}`}>
           <summary className="cursor-pointer list-none rounded-2xl bg-card px-4 py-3 text-sm font-semibold shadow-sm">
             <AppIcon name="archive" className="inline size-4 -translate-y-px" /> {t(locale, "fleetArchive")} ({archived.length})
             <span className="ml-1 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>

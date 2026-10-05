@@ -107,7 +107,9 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
           )
         }
         // Архив на ПК не пропадает (решение № 4): свёрнут внизу колонки, строки —
-        // ссылки; «Вернуть в парк» и «Удалить» остаются в архиве страницы /fleet.
+        // ссылки. Под дашбордом /fleet на ПК его больше нет (владелец 05.10):
+        // «Вернуть в парк» и «Удалить» — в карточке машины из архива
+        // (ArchivedVehicleActions в fleet/[id]/page.tsx); на телефоне архив страницы прежний.
         footer={
           roster.archived.length > 0 && (
             <details className="group mt-4">
