@@ -15,6 +15,8 @@ import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/
 import { SectionMenu } from "@/components/ui/section-menu";
 import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
+import { loadAbsenceTrend, loadWeekAbsences } from "@/lib/dashboard/absences-server";
+import { loadHeadcountTrend } from "@/lib/dashboard/headcount-server";
 
 export default async function EmployeesPage({
   searchParams,
@@ -43,6 +45,12 @@ export default async function EmployeesPage({
   // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
   // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
   // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
+  // Дашборд ПК: его загрузчики (cache) стартуют до ожидания списка — одной волной
+  // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
+  // стать «необработанным».
+  if (column) {
+    for (const p of [loadHeadcountTrend(session), loadAbsenceTrend(session), loadWeekAbsences(session)]) p.catch(() => {});
+  }
   const roster = await loadEmployeeRoster(session);
   const { summary, docList, obList, archivedCards } = roster;
   const emptyCall = column && roster.cards.length === 0;

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashHeadcountBasis: "nach Mitarbeiterliste; nach Vertrag — Bericht Personalbestand",
+    dashAttnBriefingSummary: "Themen: {count}",
     dashBlockFailed: "Dieser Block konnte nicht geladen werden — lade die Seite neu.",
     dashTrends: "Trends über 12 Monate",
     dashSickHidden: "Krankmeldungen ausgeblendet",
@@ -5079,6 +5081,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashHeadcountBasis: "по списку сотрудников; по договору — отчёт Personalbestand",
+    dashAttnBriefingSummary: "тем: {count}",
     dashBlockFailed: "Блок не загрузился — обнови страницу.",
     dashTrends: "Тренды за 12 месяцев",
     dashSickHidden: "Больничные скрыты",
@@ -10152,6 +10156,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashHeadcountBasis: "după lista de angajați; după contract — raportul Personalbestand",
+    dashAttnBriefingSummary: "teme: {count}",
     dashBlockFailed: "Blocul nu s-a încărcat — reîncarcă pagina.",
     dashTrends: "Tendințe pe 12 luni",
     dashSickHidden: "Concediile medicale sunt ascunse",
@@ -15225,6 +15231,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashHeadcountBasis: "by the employee list; by contract — Personalbestand report",
+    dashAttnBriefingSummary: "topics: {count}",
     dashBlockFailed: "This block didn't load — reload the page.",
     dashTrends: "12-month trends",
     dashSickHidden: "Sick leave hidden",
@@ -20298,6 +20306,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashHeadcountBasis: "çalışan listesine göre; sözleşmeye göre — Personalbestand raporu",
+    dashAttnBriefingSummary: "konu: {count}",
     dashBlockFailed: "Bu bölüm yüklenemedi — sayfayı yenile.",
     dashTrends: "12 aylık eğilim",
     dashSickHidden: "İstirahat raporları gizli",
@@ -25371,6 +25381,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashHeadcountBasis: "według listy pracowników; według umowy — raport Personalbestand",
+    dashAttnBriefingSummary: "tematów: {count}",
     dashBlockFailed: "Ten blok się nie załadował — odśwież stronę.",
     dashTrends: "Trendy z 12 miesięcy",
     dashSickHidden: "Zwolnienia lekarskie ukryte",

@@ -48,6 +48,31 @@ describe("groupReminders", () => {
     expect(g[0].summary).toBeTruthy();
   });
 
+  it("инструктажи — одна сводная строка: число тем, без имён и тем", () => {
+    const comp: AttentionRights = { ...hr, health: false, compliance: true };
+    const g = groupReminders(
+      [
+        rem("briefing", "briefing-annual-overdue", "/compliance-management/briefings", "red"),
+        rem("briefing", "briefing-annual-due-soon", "/compliance-management/briefings"),
+        rem("briefing", "briefing-gdpr-never", "/compliance-management/briefings"),
+        rem("briefing", "briefing-agg-due-soon", "/compliance-management/briefings"),
+      ],
+      comp,
+      "employees",
+      "ru",
+    );
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({
+      id: "briefing",
+      severity: "red",
+      count: 3,
+      items: [],
+      summary: "тем: 3",
+      label: "Инструктажи: срок вышел или скоро",
+      href: "/compliance-management/briefings",
+    });
+  });
+
   it("красные выше жёлтых", () => {
     const g = groupReminders(
       [rem("task", "task-1", "/fleet/v1"), rem("inspection", "inspection-v2", "/inspection/v2", "red")],

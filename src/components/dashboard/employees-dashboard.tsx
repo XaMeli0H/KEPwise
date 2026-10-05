@@ -174,7 +174,8 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
   const r = await settle(headcount);
   if (!r.ok) return <Failed locale={locale} where="headcount" error={r.error} />;
   const { months, values, dataStart } = r.value;
-  const notes = [t(locale, "dashCurrentStaff")];
+  // Численность — по списку программы, не по договору (спек): говорим, где число по договору.
+  const notes = [t(locale, "dashCurrentStaff"), t(locale, "dashHeadcountBasis")];
   // Фирма моложе окна: месяцы до первой карточки пустые, и это надо сказать словами.
   if (dataStart && dataStart > months[0].month) notes.push(tFormat(locale, "dashDataSince", { month: monthNumeric(dataStart, locale) }));
   return (

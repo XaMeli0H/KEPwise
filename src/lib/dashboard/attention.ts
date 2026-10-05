@@ -51,13 +51,13 @@ type Spec = {
   match: (r: Reminder) => boolean;
   labelKey: string;
   href?: string;
-  /** item — по объекту (ссылка без query/hash); row — строка на тему; summary — одна сводная. */
-  mode: "item" | "row" | "summary";
+  /** item — по объекту (ссылка без query/hash); topics — одна строка «тем: N»; summary — одна сводная. */
+  mode: "item" | "topics" | "summary";
 };
 
 const SPECS: Spec[] = [
   { id: "sickNote", section: "employees", right: (r) => r.health, match: (r) => r.category === "sick_note", labelKey: "dashAttnSickNote", mode: "item" },
-  { id: "briefing", section: "employees", right: (r) => r.compliance, match: (r) => r.category === "briefing", labelKey: "dashAttnBriefing", mode: "row" },
+  { id: "briefing", section: "employees", right: (r) => r.compliance, match: (r) => r.category === "briefing", labelKey: "dashAttnBriefing", mode: "topics" },
   { id: "vacationCarry", section: "employees", right: (r) => r.vacationCarry, match: (r) => r.category === "vacation", labelKey: "dashAttnVacationCarry", mode: "summary" },
   {
     id: "vehicleDocs",
@@ -107,13 +107,15 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
     return { id: spec.id, severity, count, label, items: [], href: spec.href ?? first.href, summary };
   }
 
-  if (spec.mode === "row") {
-    // Инструктаж: движок уже свернул людей в строки «N сотрудников (тема)» с одной
-    // ссылкой. Темы пересекаются, поэтому число людей — не меньше самой большой строки.
-    const counts = list.map((r) => Number(r.titleParams?.count)).filter((n) => Number.isFinite(n) && n > 0);
-    const count = counts.length ? Math.max(...counts) : 1;
-    const items = [...list].sort(redFirst).map((r) => ({ label: reminderTitle(r, locale), href: r.href }));
-    return { id: spec.id, severity, count, label, items, href: spec.href ?? first.href };
+  if (spec.mode === "topics") {
+    // Инструктаж: строки движка — «N сотрудников (тема)» по корзинам срока, и
+    // полные тексты тем растягивали карточку на восемь строк (ревью 05.10).
+    // Одна сводная строка: сколько тем требуют действия; подробности — по ссылке,
+    // туда же, куда ведёт колокольчик. Ключ строки: briefing-<тема>-<корзина>.
+    const topics = new Set(list.map((r) => r.key.match(/^briefing-(.+)-(?:overdue|never|due-soon)$/)?.[1] ?? r.key));
+    const count = topics.size;
+    const summary = tFormat(locale, "dashAttnBriefingSummary", { count });
+    return { id: spec.id, severity, count, label, items: [], href: spec.href ?? first.href, summary };
   }
 
   // По объекту: строки одного человека/машины склеиваем, подписи через «;».
