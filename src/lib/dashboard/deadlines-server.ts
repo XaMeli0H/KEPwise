@@ -9,7 +9,7 @@ import { getFxDuesByVehicle } from "@/lib/inspection/extinguisher-query";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types/database";
-import { deadlineItems, windowEnd, type DeadlinePolicyInput } from "./deadlines";
+import { deadlineItems, type DeadlinePolicyInput } from "./deadlines";
 
 export const loadDeadlines = cache(async (session: SessionContext): Promise<ReturnType<typeof deadlineItems>> => {
   const organization = session.organization;
@@ -19,19 +19,19 @@ export const loadDeadlines = cache(async (session: SessionContext): Promise<Retu
   const supabase = await createClient();
   const orgId = organization.id;
   const today = todayIn(organization.timezone);
-  const end = windowEnd(today);
   // hasModuleAccess уже пускает админа; без права на «Страхование» полисы не читаем вовсе.
   const policiesAllowed = hasModuleAccess(session, "insurance");
 
   const [docs, policies, vehicles, fx] = await Promise.all([
     // Документы растут вместе с парком: страницами, иначе тихо обрежет на 1000 строк.
+    // Все датированные, без отсечки по окну: продлённый срок лежит за окном и
+    // должен вытеснить старую строку (currentVehicleDocs в deadlineItems).
     readAll((from, to) =>
       supabase
         .from("vehicle_documents")
         .select("vehicle_id, doc_type, expires_on")
         .eq("organization_id", orgId)
         .not("expires_on", "is", null)
-        .lte("expires_on", end)
         .order("id")
         .range(from, to),
     ),

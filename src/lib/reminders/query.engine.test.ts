@@ -376,6 +376,23 @@ describe("getReminders — движок целиком", () => {
     expect(row.detailParams?.names).toBe(tables.employees[0].full_name);
   });
 
+  it("продлённый документ: старая строка того же типа не тревожит, `other` — каждая сама", async () => {
+    tables.vehicle_documents = [
+      ...tables.vehicle_documents,
+      // HU продлён новой строкой: старая (d1, 10.10) вытеснена.
+      { id: "d4", vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2028-10-10", organization_id: "org" },
+      // Просроченная страховка, продлённая на год вперёд.
+      { id: "d5", vehicle_id: "v2", doc_type: "insurance", expires_on: "2026-09-01", organization_id: "org" },
+      { id: "d6", vehicle_id: "v2", doc_type: "insurance", expires_on: "2027-09-01", organization_id: "org" },
+      // Две разные бумаги «прочее»: старая истекает — напоминание остаётся.
+      { id: "d7", vehicle_id: "v2", doc_type: "other", expires_on: "2026-10-01", organization_id: "org" },
+      { id: "d8", vehicle_id: "v2", doc_type: "other", expires_on: "2029-01-01", organization_id: "org" },
+    ];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const vdocs = out.filter((r) => r.key.startsWith("vdoc-")).map((r) => r.key);
+    expect(vdocs.sort()).toEqual(["vdoc-d3", "vdoc-d7", "vdoc-missing-reg"]);
+  });
+
   it("журнал склада не читается вовсе, когда позиций с минимумом нет", async () => {
     tables.workshop_items = [];
     await getReminders("org", "Europe/Berlin", "org");

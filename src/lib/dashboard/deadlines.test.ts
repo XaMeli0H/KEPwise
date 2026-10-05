@@ -156,3 +156,27 @@ describe("deadlineMonths", () => {
     expect(deadlineMonths([], "2026-11-30").map((m) => m.month)).toEqual(["2026-11", "2026-12", "2027-01"]);
   });
 });
+
+describe("deadlineItems — продление документа", () => {
+  it("старый просроченный HU вытеснен новым за окном: на шкале ничего", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-09-30" },
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2028-09-30" },
+      ],
+    });
+    expect(r.items).toEqual([]);
+  });
+
+  it("новый срок в окне — одна строка с новой датой, не две", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "registration", expires_on: "2026-08-01" },
+        { vehicle_id: "v1", doc_type: "registration", expires_on: "2026-11-15" },
+      ],
+    });
+    expect(r.items.map((i) => [i.date, i.overdue])).toEqual([["2026-11-15", false]]);
+  });
+});

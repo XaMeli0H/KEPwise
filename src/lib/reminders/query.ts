@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { applicableItems, requiredItems } from "@/lib/personnel/onboarding-config";
 import { hasServiceBase } from "@/lib/maintenance/calc";
 import { SERVICE_DOC_TYPES } from "@/lib/fleet/service-doc-types";
+import { currentVehicleDocs } from "@/lib/fleet/current-docs";
 import { isJobRole } from "@/lib/personnel/job-roles";
 import type { OnboardingGroup, OnboardingGroupRoles } from "@/lib/personnel/onboarding-items";
 import { readAll } from "@/lib/supabase/paged";
@@ -934,9 +935,13 @@ export const getReminders = cache(
     (vehicles ?? []).map((v) => [v.id, vehicleTitle(v.plate_number, v.make, v.model)]),
   );
   const hasRegistration = new Set<string>();
+  // Продление документа — новая строка; старая остаётся историей и не тревожит
+  // (правило общее с карточкой и шкалой ПК, `currentVehicleDocs`).
+  const currentDocs = new Set(currentVehicleDocs(vDocs ?? []));
   for (const d of vDocs ?? []) {
     if (d.doc_type === "registration") hasRegistration.add(d.vehicle_id);
     if (!fleetById.has(d.vehicle_id)) continue; // только активные авто
+    if (!currentDocs.has(d)) continue; // без срока или вытеснен новым сроком того же типа
     if (SERVICE_DOC_TYPES.has(d.doc_type)) {
       if (!d.expires_on || d.expires_on < today || d.expires_on > serviceSoonCutoff) continue;
       out.push({

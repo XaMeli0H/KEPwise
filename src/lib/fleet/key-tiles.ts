@@ -5,6 +5,7 @@
 import { documentStatus, DOCUMENT_STATUS_KEY } from "@/lib/personnel/documents";
 import { VEHICLE_DOC_KEY } from "@/lib/reports/labels";
 import { SERVICE_DOC_TYPES } from "@/lib/fleet/service-doc-types";
+import { currentVehicleDocs } from "@/lib/fleet/current-docs";
 import { formatDate } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/messages";
 
@@ -50,20 +51,10 @@ export function nearestVehicleDoc(
   docs: { doc_type: string; expires_on: string | null }[],
   today: string,
 ): DatedDoc | null {
-  const latestByType = new Map<string, DatedDoc>();
-  const others: DatedDoc[] = [];
-  for (const d of docs) {
-    if (!d.expires_on) continue;
-    const dated: DatedDoc = { doc_type: d.doc_type, expires_on: d.expires_on };
-    if (d.doc_type === "other") {
-      others.push(dated);
-      continue;
-    }
-    const cur = latestByType.get(d.doc_type);
-    if (!cur || dated.expires_on > cur.expires_on) latestByType.set(d.doc_type, dated);
-  }
+  // Пункты 1–2 — общее правило `currentVehicleDocs` (то же у шкалы и ленты).
   return (
-    [...latestByType.values(), ...others]
+    currentVehicleDocs(docs)
+      .map((d): DatedDoc => ({ doc_type: d.doc_type, expires_on: d.expires_on }))
       .filter((d) => !(SERVICE_DOC_TYPES.has(d.doc_type) && d.expires_on < today))
       .sort((a, b) => a.expires_on.localeCompare(b.expires_on))[0] ?? null
   );

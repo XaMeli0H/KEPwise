@@ -4,6 +4,7 @@
 // (60 дней на окончание полиса, 30 на расторжение) оставили бы третий месяц пустым.
 // Без I/O: «сегодня» приходит снаружи (todayIn организации).
 import { noticeDeadline, type PolicyDeadlineInput } from "@/lib/insurance/deadlines";
+import { currentVehicleDocs } from "@/lib/fleet/current-docs";
 import { SERVICE_DOC_TYPES } from "@/lib/fleet/service-doc-types";
 
 export type DeadlineKind =
@@ -70,11 +71,13 @@ export function deadlineItems(input: {
   const items: DeadlineItem[] = [];
   const inWindow = (d: string) => d >= today && d <= end;
 
-  for (const d of input.docs) {
+  // Сначала действующий срок типа (продление — новая строка), потом окно: иначе
+  // старая строка продлённого HU горела бы «просрочено», а новая вне окна её не перекрыла.
+  for (const d of currentVehicleDocs(input.docs)) {
     const kind = DOC_KIND[d.doc_type];
     const plate = plates.get(d.vehicle_id);
     // Нет в plates — машина в архиве (или чужая): шкала архива не знает.
-    if (!kind || !d.expires_on || plate === undefined) continue;
+    if (!kind || plate === undefined) continue;
     if (d.expires_on > end) continue;
     if (d.expires_on < today) {
       // Истёкшая гарантия/пакет — не долг: сотня машин из импорта горела бы красным (04.10).
