@@ -23,10 +23,12 @@ export function rightsOf(session: SessionContext): AttentionRights {
 }
 
 /**
- * Лента движка с теми же четырьмя аргументами, что у `routedReminders` (колокольчик):
- * React cache() склеивает вызовы по аргументам, и дашборд не платит вторым проходом
- * по базе. Маршрутизацию и скрытие крестиком НЕ применяем — это личные задачи.
- * Меняешь аргументы тут — меняй и в personal.ts, иначе кэш разъедется.
+ * Лента движка с теми же четырьмя аргументами, что у `routedReminders` (колокольчик).
+ * React cache() склеивает вызовы по аргументам ТОЛЬКО внутри одного рендера
+ * страницы: колокольчик — отдельный клиентский запрос (/api/reminders/badge), с ним
+ * кэш не делится. Здесь он нужен, чтобы прогрев (`warmAttention`) и сама группа
+ * шли одним обращением к базе. Маршрутизацию и скрытие крестиком НЕ применяем —
+ * это личные задачи. Меняешь аргументы тут — держи их в согласии с personal.ts.
  */
 function engineReminders(session: SessionContext): Promise<Reminder[]> {
   const org = session.organization;
@@ -37,6 +39,23 @@ function engineReminders(session: SessionContext): Promise<Reminder[]> {
     org.parent_id === undefined ? undefined : (org.parent_id ?? org.id),
     mayReceiveVacationReminder(session),
   );
+}
+
+/**
+ * Прогрев: страница зовёт его рядом с загрузчиком списка, и самая тяжёлая часть
+ * «Внимания» (лента движка) стартует одной волной с ним, а не после его ожидания.
+ * Те же аргументы, что у групп, — cache() отдаст ту же задачу. Читает ленту лишь
+ * тогда, когда группы её действительно спросят (то же условие, что ниже), —
+ * без права прогрев не должен платить за запрос, которого не будет. Сам права
+ * не «решает»: отказ по-прежнему бросают группы.
+ */
+export async function warmAttention(session: SessionContext, section: "employees" | "fleet"): Promise<unknown> {
+  const rights = rightsOf(session);
+  const wanted =
+    section === "employees"
+      ? employeesListRight(session) && (rights.health || rights.compliance || rights.vacationCarry)
+      : fleetListRight(session);
+  return wanted ? engineReminders(session) : undefined;
 }
 
 export async function employeeAttentionGroups(session: SessionContext, roster: EmployeeRoster): Promise<AttentionGroup[]> {

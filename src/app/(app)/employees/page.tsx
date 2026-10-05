@@ -16,6 +16,7 @@ import { SectionMenu } from "@/components/ui/section-menu";
 import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
 import { loadAbsenceTrend, loadWeekAbsences } from "@/lib/dashboard/absences-server";
+import { warmAttention } from "@/lib/dashboard/attention-server";
 import { loadHeadcountTrend } from "@/lib/dashboard/headcount-server";
 
 export default async function EmployeesPage({
@@ -49,7 +50,9 @@ export default async function EmployeesPage({
   // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
   // стать «необработанным».
   if (column) {
-    for (const p of [loadHeadcountTrend(session), loadAbsenceTrend(session), loadWeekAbsences(session)]) p.catch(() => {});
+    // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
+    // прогрева стартовала бы только после списка (ревью стыков 05.10).
+    for (const p of [loadHeadcountTrend(session), loadAbsenceTrend(session), loadWeekAbsences(session), warmAttention(session, "employees")]) p.catch(() => {});
   }
   const roster = await loadEmployeeRoster(session);
   const { summary, docList, obList, archivedCards } = roster;

@@ -26,6 +26,7 @@ import {
   loadFleetRoster,
 } from "@/lib/fleet/fleet-view";
 import { FleetDashboard } from "@/components/dashboard/fleet-dashboard";
+import { warmAttention } from "@/lib/dashboard/attention-server";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadMileageTrend } from "@/lib/dashboard/mileage-server";
 
@@ -54,7 +55,9 @@ export default async function FleetPage({
   // с ним. Блоки сами ждут и сами показывают отказ; здесь отказ лишь не должен
   // стать «необработанным».
   if (column) {
-    for (const p of [loadMileageTrend(session), loadDeadlines(session)]) p.catch(() => {});
+    // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
+    // прогрева стартовала бы только после списка (ревью стыков 05.10).
+    for (const p of [loadMileageTrend(session), loadDeadlines(session), warmAttention(session, "fleet")]) p.catch(() => {});
   }
   const roster = await loadFleetRoster(session);
   const { archived, electricCount } = roster;
