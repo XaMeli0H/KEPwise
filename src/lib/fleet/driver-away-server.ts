@@ -15,9 +15,12 @@
 import "server-only";
 
 import { cache } from "react";
+import { ActionError } from "@/lib/actions/action-error";
+import { hasModuleAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
+import type { SessionContext } from "@/types/database";
 import { driversAwayOn, type AwayLeaveRow, type AwaySickRow, type DriverAway } from "./driver-away";
 
 export type AwayRows = {
@@ -27,17 +30,9 @@ export type AwayRows = {
   error: string | null;
 };
 
-/**
- * Отпуска и больничные, ещё не кончившиеся к `today`, — одна выборка на запрос
- * (cache): список парка и график «Свободные машины по дням» (05.10) читают одно и
- * то же, и «сейчас N» графика сходится со «Свободны сегодня» по построению.
- */
-export const loadAwayRows = cache(async (
-  orgId: string,
-  today: string,
-  /** true — платформенный аккаунт: читать как он сам, больничные база ему не отдаст. */
-  asProvider: boolean,
-): Promise<AwayRows> => {
+// Кэш запроса — по примитивам: cache() сравнивает аргументы по значению только у них,
+// поэтому дедуп работает, даже если сессия пришла отдельным объектом.
+const readAwayRows = cache(async (orgId: string, today: string, asProvider: boolean): Promise<AwayRows> => {
   const supabase = asProvider ? await createClient() : createAdminClient();
   const [leaves, sick] = await Promise.all([
     readAll<AwayLeaveRow>((from, to) =>
@@ -66,13 +61,28 @@ export const loadAwayRows = cache(async (
   return { leaves: leaves.data, sick: sick.data, error };
 });
 
-export async function loadDriversAway(
-  orgId: string,
-  today: string,
-  /** true — платформенный аккаунт: читать как он сам, больничные база ему не отдаст. */
-  asProvider: boolean,
-): Promise<Map<string, DriverAway>> {
-  const { leaves, sick, error } = await loadAwayRows(orgId, today, asProvider);
+/**
+ * Отпуска и больничные, ещё не кончившиеся к `today`, — одна выборка на запрос
+ * (cache): список парка и график «Свободные машины по дням» (05.10) читают одно и
+ * то же, и «сейчас N» графика сходится со «Свободны сегодня» по построению.
+ *
+ * Клиент выбирается ЗДЕСЬ, по сессии, а не по флагу от вызывающего: платформенный
+ * аккаунт читает собой (RLS, больничные ему закрыты), остальные — сервисным ключом
+ * после гарда. Гард — «Автопарк» или «Мастерская»: карточку машины открывает и
+ * механик без «Автопарка», а RLS отпусков его не пускает.
+ */
+export async function loadAwayRows(session: SessionContext, today: string): Promise<AwayRows> {
+  const orgId = session.organization?.id;
+  if (!orgId) throw new ActionError("Forbidden");
+  const asProvider = session.isPlatformAdmin;
+  if (!asProvider && !hasModuleAccess(session, "fleet") && !hasModuleAccess(session, "maintenance")) {
+    throw new ActionError("Forbidden");
+  }
+  return readAwayRows(orgId, today, asProvider);
+}
+
+export async function loadDriversAway(session: SessionContext, today: string): Promise<Map<string, DriverAway>> {
+  const { leaves, sick, error } = await loadAwayRows(session, today);
   if (error) console.error("[fleet] drivers away,", error);
   return driversAwayOn(leaves, sick, today);
 }

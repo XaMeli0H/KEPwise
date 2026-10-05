@@ -51,7 +51,7 @@ export default async function ReplaceVehiclePage({
       .order("fleet_number"),
     getDriverOccupancy(orgId),
     // Чья машина стоит из-за отпуска (05.10) — её и отдают подменному на это время.
-    loadDriversAway(orgId, today, session.isPlatformAdmin),
+    loadDriversAway(session, today),
   ]);
   // Причина — только у отпуска; больничный не называем (ст. 9 DSGVO), см. driver-away.ts.
   const awayLabel = (employeeId: string | null) => (employeeId ? driverAwayText(away.get(employeeId), today, locale) : null);

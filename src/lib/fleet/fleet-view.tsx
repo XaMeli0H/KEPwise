@@ -215,7 +215,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       // Огнетушители (211) — метка на строке; не прочитали — без метки, список не падает.
       getFxDuesByVehicle(orgId).catch(() => new Map<string, string>()),
       // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
-      loadDriversAway(orgId, today, session.isPlatformAdmin),
+      loadDriversAway(session, today),
     ]);
   const fxWarnOf = (vehicleId: string): { tone: "yellow" | "red"; text: string } | null => {
     const due = fxDues.get(vehicleId);

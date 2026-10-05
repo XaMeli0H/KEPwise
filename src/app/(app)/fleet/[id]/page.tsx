@@ -251,7 +251,7 @@ export default async function VehicleDetailPage({
     // после переезда файл лежит под старой локацией (employeePhotoSignedUrls).
     driver ? employeePhotoSignedUrls(session.organization, [driver]) : Promise.resolve(new Map<string, string>()),
     // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
-    v.assigned_employee_id ? loadDriversAway(orgId, today, session.isPlatformAdmin) : Promise.resolve(new Map<string, DriverAway>()),
+    v.assigned_employee_id ? loadDriversAway(session, today) : Promise.resolve(new Map<string, DriverAway>()),
   ]);
   const driverAway = v.assigned_employee_id ? (away.get(v.assigned_employee_id) ?? null) : null;
   // Причина — только у отпуска; больничный не называем (ст. 9 DSGVO), см. driver-away.ts.

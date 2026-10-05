@@ -217,19 +217,19 @@ async function FreeDailyBlock({
     date: d.date,
     off: d.holiday ? t(locale, HOLIDAY_LABEL_KEY[d.holiday]) : d.offDay ? t(locale, "dashDayOff") : null,
   }));
+  // Пометка провайдера — в сноске самого графика, а не отдельной обёрткой: плавное
+  // появление (.dash-in > section > :not(:first-child)) берёт только прямых детей секции.
+  const footnote = [t(locale, "dashFreeDailyNote"), providerNote].filter(Boolean).join(" · ");
   return (
-    <div className="space-y-2">
-      <DailyChart
-        title={title}
-        days={columns}
-        series={series}
-        nowLabel={t(locale, "dashNow")}
-        totalTemplate={t(locale, "dashFreeDailyTotal")}
-        footnote={t(locale, "dashFreeDailyNote")}
-        locale={locale}
-      />
-      {providerNote && <p className="px-1 text-xs text-muted-foreground">{providerNote}</p>}
-    </div>
+    <DailyChart
+      title={title}
+      days={columns}
+      series={series}
+      nowLabel={t(locale, "dashNow")}
+      totalTemplate={t(locale, "dashFreeDailyTotal")}
+      footnote={footnote}
+      locale={locale}
+    />
   );
 }
 

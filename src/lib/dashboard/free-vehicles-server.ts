@@ -30,7 +30,7 @@ export const loadFreeVehiclesDaily = cache(async (session: SessionContext): Prom
   // Второй слой: загрузчик не полагается на гард страницы.
   if (!fleetListRight(session)) throw new ActionError("Forbidden");
   const roster = await loadFleetRoster(session);
-  const away = await loadAwayRows(organization.id, roster.today, session.isPlatformAdmin);
+  const away = await loadAwayRows(session, roster.today);
   if (away.error) throw new Error(`free_vehicles_away_failed: ${away.error}`);
 
   // Неделя и праздники — как у графика отсутствий (одна настройка на компанию).
