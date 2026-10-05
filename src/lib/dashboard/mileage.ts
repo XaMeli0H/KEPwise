@@ -12,6 +12,23 @@ export type EndReading = {
   recordedAt: string; // ISO, момент записи последнего показания до границы
 };
 
+export type RpcReadingRow = { bound: string; vehicle_id: string; odometer: number; recorded_at: string };
+
+/**
+ * Строки RPC `fleet_month_end_odometers` → показания. Postgres может переформатировать
+ * timestamptz ("+00" вместо "Z"), поэтому границу сопоставляем по моменту. Строка с
+ * границей вне запрошенных — рассинхрон SQL и кода: тихий пропуск дал бы заниженный
+ * пробег без признака, поэтому бросаем (блок покажет свою границу ошибки).
+ */
+export function readingsFromRpc(rows: RpcReadingRow[], bounds: string[]): EndReading[] {
+  const indexByMs = new Map(bounds.map((b, i) => [new Date(b).getTime(), i]));
+  return rows.map((row) => {
+    const boundIndex = indexByMs.get(new Date(row.bound).getTime());
+    if (boundIndex === undefined) throw new Error(`mileage_unknown_bound: ${row.bound}`);
+    return { boundIndex, vehicleId: row.vehicle_id, odometer: row.odometer, recordedAt: row.recorded_at };
+  });
+}
+
 export type MileageSeries = { km: (number | null)[]; dataStart: string | null };
 
 /**

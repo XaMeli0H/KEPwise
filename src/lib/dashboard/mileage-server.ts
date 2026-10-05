@@ -7,7 +7,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types/database";
-import { mileageSeries, monthBounds, type EndReading } from "./mileage";
+import { mileageSeries, monthBounds, readingsFromRpc, type RpcReadingRow } from "./mileage";
 import { trendMonths, type TrendMonth } from "./months";
 
 export type MileageTrend = {
@@ -15,8 +15,6 @@ export type MileageTrend = {
   km: (number | null)[];
   dataStart: string | null;
 };
-
-type RpcRow = { bound: string; vehicle_id: string; odometer: number; recorded_at: string };
 
 export const loadMileageTrend = cache(async (session: SessionContext): Promise<MileageTrend> => {
   const organization = session.organization;
@@ -29,7 +27,7 @@ export const loadMileageTrend = cache(async (session: SessionContext): Promise<M
   const bounds = monthBounds(months, organization.timezone);
 
   // 14 границ × машины легко больше 1000 строк — PostgREST молча обрежет, поэтому страницами.
-  const { data, error } = await readAll<RpcRow>((from, to) =>
+  const { data, error } = await readAll<RpcReadingRow>((from, to) =>
     supabase
       .rpc("fleet_month_end_odometers", { p_org: organization.id, p_bounds: bounds })
       .order("bound")
@@ -39,19 +37,7 @@ export const loadMileageTrend = cache(async (session: SessionContext): Promise<M
   // Неполный ряд дал бы заниженный пробег без признака — лучше упасть (блок покажет свою границу ошибки).
   if (error) throw new Error(`mileage_read_failed: ${error.message}`);
 
-  // Postgres может переформатировать timestamptz ("+00" вместо "Z") — сопоставляем по моменту.
-  const indexByMs = new Map(bounds.map((b, i) => [new Date(b).getTime(), i]));
-  const readings: EndReading[] = [];
-  for (const row of data) {
-    const boundIndex = indexByMs.get(new Date(row.bound).getTime());
-    if (boundIndex === undefined) continue;
-    readings.push({
-      boundIndex,
-      vehicleId: row.vehicle_id,
-      odometer: row.odometer,
-      recordedAt: row.recorded_at,
-    });
-  }
+  const readings = readingsFromRpc(data, bounds);
 
   return { months, ...mileageSeries(readings, bounds, months.map((m) => m.month)) };
 });

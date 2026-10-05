@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mileageSeries, monthBounds } from "./mileage";
+import { mileageSeries, monthBounds, readingsFromRpc } from "./mileage";
 import { trendMonths } from "./months";
 
 // bound 0 = 2026-07-01, 1 = 08-01, 2 = 09-01, 3 = 10-01 (UTC для простоты)
@@ -86,5 +86,21 @@ describe("monthBounds", () => {
   it("переход на зимнее время учтён: ноябрь — UTC+1", () => {
     const b = monthBounds(trendMonths("2026-11-10", 2), "Europe/Berlin");
     expect(b).toEqual(["2026-09-30T22:00:00.000Z", "2026-10-31T23:00:00.000Z", "2026-11-10T23:00:00.000Z"]);
+  });
+});
+
+describe("readingsFromRpc", () => {
+  const bs = ["2026-07-01T00:00:00Z", "2026-08-01T00:00:00Z"];
+  it("сопоставляет границу по моменту, а не по строке (+00 вместо Z)", () => {
+    const out = readingsFromRpc(
+      [{ bound: "2026-08-01T00:00:00+00:00", vehicle_id: "v1", odometer: 1200, recorded_at: "2026-07-30T10:00:00Z" }],
+      bs,
+    );
+    expect(out).toEqual([{ boundIndex: 1, vehicleId: "v1", odometer: 1200, recordedAt: "2026-07-30T10:00:00Z" }]);
+  });
+  it("граница вне запрошенных — ошибка, а не тихий пропуск", () => {
+    expect(() =>
+      readingsFromRpc([{ bound: "2026-09-01T00:00:00Z", vehicle_id: "v1", odometer: 1, recorded_at: "2026-08-30T00:00:00Z" }], bs),
+    ).toThrow(/mileage_unknown_bound/);
   });
 });
