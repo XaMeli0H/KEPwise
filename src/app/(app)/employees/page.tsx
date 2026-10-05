@@ -15,7 +15,7 @@ import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/
 import { SectionMenu } from "@/components/ui/section-menu";
 import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
-import { loadAbsenceTrend, loadUpcomingEvents } from "@/lib/dashboard/absences-server";
+import { loadAbsenceDaily, loadUpcomingEvents } from "@/lib/dashboard/absences-server";
 import { warmAttention } from "@/lib/dashboard/attention-server";
 import { loadHeadcountTrend } from "@/lib/dashboard/headcount-server";
 
@@ -52,7 +52,7 @@ export default async function EmployeesPage({
   if (column) {
     // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
     // прогрева стартовала бы только после списка (ревью стыков 05.10).
-    for (const p of [loadHeadcountTrend(session), loadAbsenceTrend(session), loadUpcomingEvents(session), warmAttention(session, "employees")]) p.catch(() => {});
+    for (const p of [loadHeadcountTrend(session), loadAbsenceDaily(session), loadUpcomingEvents(session), warmAttention(session, "employees")]) p.catch(() => {});
   }
   const roster = await loadEmployeeRoster(session);
   const { summary, docList, obList, archivedCards } = roster;

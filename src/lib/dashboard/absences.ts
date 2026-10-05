@@ -1,9 +1,10 @@
-// Отсутствия для дашборда «Сотрудники»: дни по месяцам для графика.
+// Отсутствия для дашборда «Сотрудники»: кто отсутствует по дням на две недели
+// вперёд (владелец 05.10 — вместо дней отсутствий за 12 месяцев).
 // Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
 import type { AbsenceKind } from "@/lib/personnel/absence-history";
-import { workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
-import { addDays } from "@/lib/tourenplanung/week";
-import { clipDays, type TrendMonth } from "./months";
+import type { HolidayKey } from "@/lib/scheduling/holidays";
+import type { VacationWeek } from "@/lib/scheduling/vacation";
+import { addDays, weekday } from "@/lib/tourenplanung/week";
 
 export type AbsenceRow = {
   employee_id: string;
@@ -12,50 +13,67 @@ export type AbsenceRow = {
   ends_on: string | null; // null — больничный ещё не закрыт
 };
 
-/**
- * Рабочие дни отсутствий по месяцам. Единица одна для всех видов, включая
- * больничный (решение спека): вопрос дашборда — «сколько рабочих дней людей
- * не было». «Прочее» = без сохранения + прочее.
- */
-export function absenceSeries(
-  rows: AbsenceRow[],
-  months: TrendMonth[],
-  week: VacationWeek,
-  holidays: ReadonlySet<string>,
-): { vacation: number[]; sick: number[]; other: number[] } {
-  const out = {
-    vacation: months.map(() => 0),
-    sick: months.map(() => 0),
-    other: months.map(() => 0),
-  };
-  for (const r of rows) {
-    const bucket = r.kind === "vacation" ? out.vacation : r.kind === "sick" ? out.sick : out.other;
-    months.forEach((m, i) => {
-      // Открытый конец у clipDays = конец месяца, у текущего это today.
-      const clipped = clipDays(r.starts_on, r.ends_on, m);
-      if (clipped) bucket[i] += workdaysInclusive(clipped[0], clipped[1], week, holidays);
-    });
-  }
-  return out;
-}
+export type AbsenceDay = {
+  date: string;
+  vacation: number;
+  sick: number;
+  other: number;
+  /** Выходной по неделе компании или праздник земли: провал столбика объясним. */
+  offDay: boolean;
+  holiday?: HolidayKey;
+};
+
+type Bucket = "vacation" | "sick" | "other";
+// Один человек в день — один раз: больничный важнее отпуска, отпуск — прочего.
+const RANK: Record<Bucket, number> = { sick: 3, vacation: 2, other: 1 };
+const bucketOf = (kind: AbsenceKind): Bucket => (kind === "sick" ? "sick" : kind === "vacation" ? "vacation" : "other");
 
 /**
- * Отсутствие человека в архиве — только до дня архива: день архива и всё после
- * не считаются (как у численности: в месяце человек есть, пока archived_on > конца
- * месяца). Иначе открытый больничный уволенного прибавлял бы дни каждый месяц
- * после ухода (QA 05.10). `archivedOn` — дата архива в поясе фирмы по людям в архиве.
+ * Сколько РАЗНЫХ людей отсутствует в каждый из `days` дней с `today`
+ * включительно, стопкой: отпуск / больничный / прочее (без сохранения + прочее).
+ * Человек в архиве не считается с дня архива; карточки, которой нет в
+ * `employees`, нет и на графике. Открытый больничный (ends_on null) тянется до
+ * конца окна. Выходные и праздники остаются столбиками, но с пометкой offDay:
+ * воскресенье всегда, суббота — кроме недели `mon_sat`.
  */
-export function clipAtArchive(rows: AbsenceRow[], archivedOn: ReadonlyMap<string, string>): AbsenceRow[] {
-  const out: AbsenceRow[] = [];
+export function dailyAbsences(
+  rows: AbsenceRow[],
+  employees: { id: string; archived_on: string | null }[],
+  today: string,
+  opts: { days?: number; week: VacationWeek; holidays: ReadonlyMap<string, HolidayKey> },
+): { days: AbsenceDay[]; openSick: boolean } {
+  const n = opts.days ?? 14;
+  const dates = Array.from({ length: n }, (_, i) => addDays(today, i));
+  const last = dates[n - 1];
+  const archivedOn = new Map(employees.map((e) => [e.id, e.archived_on]));
+
+  // Для каждого дня — лучший вид отсутствия каждого человека.
+  const perDay = dates.map(() => new Map<string, Bucket>());
+  let openSick = false;
   for (const r of rows) {
-    const archived = archivedOn.get(r.employee_id);
-    if (!archived) {
-      out.push(r);
-      continue;
-    }
-    const lastDay = addDays(archived, -1);
-    if (r.starts_on > lastDay) continue;
-    out.push(r.ends_on !== null && r.ends_on <= lastDay ? r : { ...r, ends_on: lastDay });
+    if (!archivedOn.has(r.employee_id)) continue;
+    const archived = archivedOn.get(r.employee_id) ?? null;
+    const end = r.ends_on ?? last;
+    if (r.starts_on > last || end < today) continue;
+    const b = bucketOf(r.kind);
+    let counted = false;
+    dates.forEach((d, i) => {
+      if (d < r.starts_on || d > end) return;
+      if (archived !== null && d >= archived) return;
+      counted = true;
+      const prev = perDay[i].get(r.employee_id);
+      if (!prev || RANK[b] > RANK[prev]) perDay[i].set(r.employee_id, b);
+    });
+    if (counted && r.kind === "sick" && r.ends_on === null) openSick = true;
   }
-  return out;
+
+  const days = dates.map((date, i): AbsenceDay => {
+    const count = { vacation: 0, sick: 0, other: 0 };
+    for (const b of perDay[i].values()) count[b] += 1;
+    const dow = weekday(date);
+    const holiday = opts.holidays.get(date);
+    const offDay = dow === 0 || (dow === 6 && opts.week !== "mon_sat") || holiday !== undefined;
+    return { date, ...count, offDay, ...(holiday ? { holiday } : {}) };
+  });
+  return { days, openSick };
 }

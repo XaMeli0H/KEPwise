@@ -1,84 +1,120 @@
 import { describe, it, expect } from "vitest";
-import { absenceSeries, clipAtArchive } from "./absences";
-import { trendMonths } from "./months";
+import { todayIn } from "@/lib/i18n/datetime";
+import type { HolidayKey } from "@/lib/scheduling/holidays";
+import { dailyAbsences, type AbsenceRow } from "./absences";
 
-const months = trendMonths("2026-10-05");
-const noHol = new Set<string>();
+// пн 05.10.2026; окно — пн 05.10 … вс 18.10
+const TODAY = "2026-10-05";
+const noHol = new Map<string, HolidayKey>();
+const staff = (...ids: string[]) => ids.map((id) => ({ id, archived_on: null as string | null }));
+const run = (rows: AbsenceRow[], employees = staff("a", "b", "c"), holidays = noHol, week: "mon_fri" | "mon_sat" = "mon_fri") =>
+  dailyAbsences(rows, employees, TODAY, { week, holidays });
+const at = (r: ReturnType<typeof run>, date: string) => r.days.find((d) => d.date === date)!;
 
-describe("absenceSeries", () => {
-  it("отпуск через границу месяца делится по рабочим дням", () => {
-    const s = absenceSeries(
-      [{ employee_id: "a", kind: "vacation", starts_on: "2026-08-27", ends_on: "2026-09-04" }],
-      months,
-      "mon_fri",
-      noHol,
-    );
-    // чт 27, пт 28, пн 31 (решение контроллера R1: 3, не 2)
-    expect(s.vacation[months.findIndex((m) => m.month === "2026-08")]).toBe(3);
-    expect(s.vacation[months.findIndex((m) => m.month === "2026-09")]).toBe(4); // вт 1 – пт 4
+describe("dailyAbsences — отсутствующие по дням на 14 дней", () => {
+  it("14 дней с сегодня включительно, по возрастанию", () => {
+    const r = run([]);
+    expect(r.days).toHaveLength(14);
+    expect(r.days[0].date).toBe("2026-10-05");
+    expect(r.days[13].date).toBe("2026-10-18");
+    expect(r.days.every((d) => d.vacation + d.sick + d.other === 0)).toBe(true);
+    expect(r.openSick).toBe(false);
   });
 
-  it("больничный тоже в рабочих днях, открытый — по сегодня", () => {
-    const s = absenceSeries(
-      [{ employee_id: "a", kind: "sick", starts_on: "2026-10-01", ends_on: null }],
-      months,
-      "mon_fri",
-      noHol,
-    );
-    expect(s.sick[12]).toBe(3); // чт 1, пт 2, пн 5
-  });
-
-  it("unpaid и other — в «прочее»", () => {
-    const s = absenceSeries(
-      [
-        { employee_id: "a", kind: "unpaid", starts_on: "2026-09-07", ends_on: "2026-09-07" },
-        { employee_id: "b", kind: "other", starts_on: "2026-09-08", ends_on: "2026-09-08" },
-      ],
-      months,
-      "mon_fri",
-      noHol,
-    );
-    expect(s.other[months.findIndex((m) => m.month === "2026-09")]).toBe(2);
-  });
-
-  it("праздник не считается рабочим днём", () => {
-    const s = absenceSeries(
-      [{ employee_id: "a", kind: "vacation", starts_on: "2026-10-01", ends_on: "2026-10-05" }],
-      months,
-      "mon_fri",
-      new Set(["2026-10-02"]),
-    );
-    expect(s.vacation[12]).toBe(2); // чт 1, пн 5
-  });
-});
-
-describe("clipAtArchive — отсутствия ушедших до дня архива", () => {
-  it("открытый больничный человека в архиве 3 месяца: после месяца архива — ноль", () => {
-    // Архив 15.07.2026 (ср): последний день — вт 14.07.
-    const rows = clipAtArchive(
-      [{ employee_id: "gone", kind: "sick", starts_on: "2026-07-01", ends_on: null }],
-      new Map([["gone", "2026-07-15"]]),
-    );
-    const s = absenceSeries(rows, months, "mon_fri", noHol);
-    const jul = months.findIndex((m) => m.month === "2026-07");
-    expect(s.sick[jul]).toBe(10); // ср 1 – вт 14: 1,2,3,6,7,8,9,10,13,14
-    expect(s.sick.slice(jul + 1)).toEqual([0, 0, 0]); // август, сентябрь, октябрь
-  });
-
-  it("день архива не считается; отсутствие после архива выпадает; активные — как есть", () => {
-    const rows = clipAtArchive(
-      [
-        { employee_id: "gone", kind: "vacation", starts_on: "2026-07-13", ends_on: "2026-07-24" },
-        { employee_id: "gone", kind: "vacation", starts_on: "2026-08-03", ends_on: "2026-08-07" },
-        { employee_id: "gone", kind: "vacation", starts_on: "2026-07-01", ends_on: "2026-07-03" },
-        { employee_id: "here", kind: "sick", starts_on: "2026-07-01", ends_on: null },
-      ],
-      new Map([["gone", "2026-07-15"]]),
-    );
-    expect(rows).toEqual([
-      { employee_id: "gone", kind: "vacation", starts_on: "2026-07-13", ends_on: "2026-07-14" },
-      { employee_id: "gone", kind: "vacation", starts_on: "2026-07-01", ends_on: "2026-07-03" },
-      { employee_id: "here", kind: "sick", starts_on: "2026-07-01", ends_on: null },
+  it("считает людей, а не записи; виды стопкой; unpaid и other — в «прочее»", () => {
+    const r = run([
+      { employee_id: "a", kind: "vacation", starts_on: "2026-10-01", ends_on: "2026-10-07" },
+      { employee_id: "b", kind: "unpaid", starts_on: "2026-10-06", ends_on: "2026-10-06" },
+      { employee_id: "c", kind: "other", starts_on: "2026-10-06", ends_on: "2026-10-09" },
     ]);
+    expect(at(r, "2026-10-05")).toMatchObject({ vacation: 1, sick: 0, other: 0 });
+    expect(at(r, "2026-10-06")).toMatchObject({ vacation: 1, sick: 0, other: 2 });
+    expect(at(r, "2026-10-08")).toMatchObject({ vacation: 0, sick: 0, other: 1 });
+    expect(at(r, "2026-10-10")).toMatchObject({ vacation: 0, sick: 0, other: 0 });
+  });
+
+  it("пересекающиеся записи одного человека — один раз, больничный > отпуск > прочее", () => {
+    const r = run([
+      { employee_id: "a", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-09" },
+      { employee_id: "a", kind: "sick", starts_on: "2026-10-07", ends_on: "2026-10-08" },
+      { employee_id: "a", kind: "other", starts_on: "2026-10-05", ends_on: "2026-10-12" },
+      { employee_id: "a", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-05" },
+    ]);
+    expect(at(r, "2026-10-05")).toMatchObject({ vacation: 1, sick: 0, other: 0 });
+    expect(at(r, "2026-10-07")).toMatchObject({ vacation: 0, sick: 1, other: 0 });
+    expect(at(r, "2026-10-12")).toMatchObject({ vacation: 0, sick: 0, other: 1 });
+  });
+
+  it("открытый больничный тянется до конца окна и включает сноску", () => {
+    const r = run([{ employee_id: "a", kind: "sick", starts_on: "2026-09-20", ends_on: null }]);
+    expect(r.days.every((d) => d.sick === 1)).toBe(true);
+    expect(r.openSick).toBe(true);
+  });
+
+  it("открытый больничный, начавшийся после окна или у человека в архиве, сноску не включает", () => {
+    const r = run(
+      [
+        { employee_id: "a", kind: "sick", starts_on: "2026-10-20", ends_on: null },
+        { employee_id: "b", kind: "sick", starts_on: "2026-09-01", ends_on: null },
+      ],
+      [
+        { id: "a", archived_on: null },
+        { id: "b", archived_on: "2026-10-01" },
+      ],
+    );
+    expect(r.days.every((d) => d.sick === 0)).toBe(true);
+    expect(r.openSick).toBe(false);
+  });
+
+  it("человек в архиве не считается с дня архива; неизвестная карточка — не считается вовсе", () => {
+    const r = run(
+      [
+        { employee_id: "gone", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-16" },
+        { employee_id: "ghost", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-16" },
+      ],
+      [{ id: "gone", archived_on: "2026-10-08" }],
+    );
+    expect(at(r, "2026-10-07").vacation).toBe(1);
+    expect(at(r, "2026-10-08").vacation).toBe(0); // день архива
+    expect(at(r, "2026-10-16").vacation).toBe(0);
+  });
+
+  it("выходные и праздники помечены offDay; суббота рабочая у mon_sat; праздник — с ключом", () => {
+    const hol = new Map<string, HolidayKey>([["2026-10-06", "germanUnity"]]);
+    const r = run([], staff("a"), hol);
+    expect(at(r, "2026-10-05").offDay).toBe(false);
+    expect(at(r, "2026-10-06")).toMatchObject({ offDay: true, holiday: "germanUnity" });
+    expect(at(r, "2026-10-10").offDay).toBe(true); // сб
+    expect(at(r, "2026-10-11").offDay).toBe(true); // вс
+    expect(at(r, "2026-10-10").holiday).toBeUndefined();
+    const sat = run([], staff("a"), noHol, "mon_sat");
+    expect(at(sat, "2026-10-10").offDay).toBe(false);
+    expect(at(sat, "2026-10-11").offDay).toBe(true); // воскресенье — всегда
+  });
+
+  it("отсутствие в выходной тоже считается: человек в отпуске и в субботу", () => {
+    const r = run([{ employee_id: "a", kind: "vacation", starts_on: "2026-10-09", ends_on: "2026-10-12" }]);
+    expect(at(r, "2026-10-10")).toMatchObject({ vacation: 1, offDay: true });
+  });
+
+  it("провайдер: строк больничных нет — слой больничных пуст, остальные как есть", () => {
+    const r = run([{ employee_id: "a", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-05" }]);
+    expect(r.days.every((d) => d.sick === 0)).toBe(true);
+    expect(r.days[0].vacation).toBe(1);
+    expect(r.openSick).toBe(false);
+  });
+
+  it("берлинская полночь: окно начинается с «сегодня» в поясе фирмы, а не по UTC", () => {
+    // 22:30 UTC 05.10 = 00:30 06.10 в Берлине
+    const today = todayIn("Europe/Berlin", new Date("2026-10-05T22:30:00Z"));
+    expect(today).toBe("2026-10-06");
+    const r = dailyAbsences(
+      [{ employee_id: "a", kind: "vacation", starts_on: "2026-10-05", ends_on: "2026-10-05" }],
+      staff("a"),
+      today,
+      { week: "mon_fri", holidays: noHol },
+    );
+    expect(r.days[0].date).toBe("2026-10-06");
+    expect(r.days.every((d) => d.vacation === 0)).toBe(true);
   });
 });

@@ -8,25 +8,28 @@ import { employeesListRight } from "@/lib/personnel/roster-view";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
+import { addDays } from "@/lib/tourenplanung/week";
 import type { SessionContext } from "@/types/database";
-import { absenceSeries, clipAtArchive, type AbsenceRow } from "./absences";
-import { trendMonths, type TrendMonth } from "./months";
+import { dailyAbsences, type AbsenceDay, type AbsenceRow } from "./absences";
 import { upcomingForState, type UpcomingEvent } from "./upcoming";
 
-export type AbsenceTrend = {
-  months: TrendMonth[];
-  vacation: number[];
-  /** null — больничных не видим (провайдер): слоя на графике нет. */
-  sick: number[] | null;
-  other: number[];
+/** Окно графика «Отсутствуют по дням»: сегодня и ещё 13 дней. */
+const WINDOW_DAYS = 14;
+
+export type AbsenceDaily = {
+  days: AbsenceDay[];
+  /** true — больничных не видим (провайдер): слоя на графике нет. */
+  sickHidden: boolean;
+  /** В окне есть больничный без даты окончания — сноска под графиком. */
+  openSick: boolean;
 };
 
 type Loaded = {
   today: string;
-  months: TrendMonth[];
   rows: AbsenceRow[];
   sickHidden: boolean;
-  employees: { id: string; full_name: string; birth_date: string | null }[];
+  /** Все карточки, включая архив: archived_on — дата архива в поясе фирмы. */
+  employees: { id: string; full_name: string; birth_date: string | null; archived_on: string | null }[];
 };
 
 // Одна выборка на оба виджета: график и «Ближайшие праздники» (дни рождения
@@ -39,18 +42,19 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
   const supabase = await createClient();
   const orgId = organization.id;
   const today = todayIn(organization.timezone);
-  const months = trendMonths(today);
-  const windowStart = months[0].start;
+  const last = addDays(today, WINDOW_DAYS - 1);
   // Провайдер больничных не видит никогда — выборку даже не начинаем.
   const sickHidden = session.isPlatformAdmin;
 
+  // Только записи, задевающие окно [today, last].
   const [leaves, sick, employees] = await Promise.all([
     readAll((from, to) =>
       supabase
         .from("leaves")
         .select("employee_id, leave_type, starts_on, ends_on")
         .eq("organization_id", orgId)
-        .gte("ends_on", windowStart)
+        .lte("starts_on", last)
+        .gte("ends_on", today)
         .order("id")
         .range(from, to),
     ),
@@ -61,12 +65,13 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
             .from("sick_leaves")
             .select("employee_id, starts_on, ends_on")
             .eq("organization_id", orgId)
-            .or(`ends_on.is.null,ends_on.gte.${windowStart}`)
+            .lte("starts_on", last)
+            .or(`ends_on.is.null,ends_on.gte.${today}`)
             .order("id")
             .range(from, to),
         ),
-    // Все карточки, включая архив: дата архива обрезает отсутствия ушедших
-    // (clipAtArchive); дни рождения в «Ближайших праздниках» — только активных.
+    // Все карточки, включая архив: дата архива снимает ушедших с графика
+    // (dailyAbsences); дни рождения в «Ближайших праздниках» — только активных.
     readAll((from, to) =>
       supabase
         .from("employees")
@@ -77,16 +82,12 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
     ),
   ]);
 
-  // Неполная выборка дала бы заниженные дни без единого признака — лучше упасть.
+  // Неполная выборка дала бы заниженные числа без единого признака — лучше упасть.
   if (leaves.error) throw new Error(`absences_leaves_failed: ${leaves.error.message}`);
   if (sick.error) throw new Error(`absences_sick_failed: ${sick.error.message}`);
   if (employees.error) throw new Error(`absences_employees_failed: ${employees.error.message}`);
 
-  // Дата архива — в поясе фирмы, как у численности (headcount-server).
-  const archivedOn = new Map(
-    employees.data.filter((e) => e.archived_at).map((e) => [e.id, dateIn(e.archived_at as string, organization.timezone)]),
-  );
-  const raw: AbsenceRow[] = [
+  const rows: AbsenceRow[] = [
     ...leaves.data.map((l) => ({
       employee_id: l.employee_id,
       kind: leaveKind(l.leave_type),
@@ -100,20 +101,27 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
       ends_on: s.ends_on,
     })),
   ];
-  const rows = clipAtArchive(raw, archivedOn);
-  const active = employees.data.filter((e) => !e.archived_at);
-  return { today, months, rows, sickHidden, employees: active };
+  // Дата архива — в поясе фирмы, как у численности (headcount-server).
+  const people = employees.data.map((e) => ({
+    id: e.id,
+    full_name: e.full_name,
+    birth_date: e.birth_date,
+    archived_on: e.archived_at ? dateIn(e.archived_at, organization.timezone) : null,
+  }));
+  return { today, rows, sickHidden, employees: people };
 });
 
-export const loadAbsenceTrend = cache(async (session: SessionContext): Promise<AbsenceTrend> => {
-  const { today, months, rows, sickHidden } = await loadAbsenceRows(session);
+/** «Отсутствуют по дням»: разные люди на каждый день окна, стопкой по видам. */
+export const loadAbsenceDaily = cache(async (session: SessionContext): Promise<AbsenceDaily> => {
+  const { today, rows, sickHidden, employees } = await loadAbsenceRows(session);
   // Неделя и праздники — как в карточке сотрудника (одна настройка на компанию).
   const week = session.company?.vacation_week ?? session.organization!.vacation_week;
   const state = resolveFederalState(session.organization, session.company);
   const year = Number(today.slice(0, 4));
-  const holidays = new Set(holidaysBetween(year - 1, year, state).keys());
-  const s = absenceSeries(rows, months, week, holidays);
-  return { months, vacation: s.vacation, sick: sickHidden ? null : s.sick, other: s.other };
+  // Окно может перейти через Новый год.
+  const holidays = holidaysBetween(year, year + 1, state);
+  const { days, openSick } = dailyAbsences(rows, employees, today, { days: WINDOW_DAYS, week, holidays });
+  return { days, sickHidden, openSick };
 });
 
 /**
@@ -127,7 +135,7 @@ export const loadUpcomingEvents = cache(
     const { today, employees } = await loadAbsenceRows(session);
     // Земля — как в карточке сотрудника и в графике отсутствий.
     const state = resolveFederalState(session.organization, session.company);
-    const birthdays = employees.map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date }));
+    const birthdays = employees.filter((e) => e.archived_on === null).map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date }));
     return upcomingForState(state, birthdays, today);
   },
 );

@@ -5,11 +5,12 @@
 import { Suspense } from "react";
 import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
-import { loadAbsenceTrend, loadUpcomingEvents, type AbsenceTrend } from "@/lib/dashboard/absences-server";
+import { loadAbsenceDaily, loadUpcomingEvents, type AbsenceDaily } from "@/lib/dashboard/absences-server";
 import { upcomingLineText, type UpcomingEvent } from "@/lib/dashboard/upcoming";
-import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
+import { dataSinceNote } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
+import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
@@ -18,6 +19,7 @@ import { BlockSkeleton } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
+import { DailyChart } from "./daily-chart";
 import { TrendChart } from "./trend-chart";
 
 export async function EmployeesDashboard({
@@ -31,7 +33,7 @@ export async function EmployeesDashboard({
   // Одна волна: все загрузчики стартуют до первого await (cache() делит их со
   // страницей и колонкой — список уже загружен страницей).
   const headcount = loadHeadcountTrend(session);
-  const absences = loadAbsenceTrend(session);
+  const absences = loadAbsenceDaily(session);
   const upcoming = loadUpcomingEvents(session);
   const roster = await loadEmployeeRoster(session);
   const attention = employeeAttentionGroups(session, roster);
@@ -86,13 +88,13 @@ export async function EmployeesDashboard({
         </div>
       </div>
 
-      <p className="pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t(locale, "dashTrends")}</p>
+      <p className="pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{t(locale, "dashCharts")}</p>
       <div className="grid grid-cols-2 gap-4">
         <Suspense fallback={<BlockSkeleton h="h-60" />}>
           <HeadcountBlock headcount={headcount} locale={locale} />
         </Suspense>
         <Suspense fallback={<BlockSkeleton h="h-60" />}>
-          <AbsenceBlock absences={absences} headcount={headcount} today={today} locale={locale} />
+          <AbsenceBlock absences={absences} locale={locale} />
         </Suspense>
       </div>
     </div>
@@ -182,44 +184,34 @@ async function HeadcountBlock({ headcount, locale }: { headcount: Promise<Headco
   );
 }
 
-async function AbsenceBlock({
-  absences,
-  headcount,
-  today,
-  locale,
-}: {
-  absences: Promise<AbsenceTrend>;
-  headcount: Promise<HeadcountTrend>;
-  today: string;
-  locale: Locale;
-}) {
-  const [a, h] = await Promise.all([settle(absences), settle(headcount)]);
-  if (!a.ok) return <Failed locale={locale} where="absences" title={t(locale, "dashAbsenceTitle")} error={a.error} />;
-  const { months, vacation, sick, other } = a.value;
-  // Начало данных — то же, что у численности: до первой карточки месяц пустой, а не «0».
-  const dataStart = h.ok ? h.value.dataStart : null;
-  const clip = (vs: number[]) => vs.map((v, i) => (dataStart !== null && months[i].month < dataStart ? null : v));
+async function AbsenceBlock({ absences, locale }: { absences: Promise<AbsenceDaily>; locale: Locale }) {
+  const a = await settle(absences);
+  const title = t(locale, "dashAbsDailyTitle");
+  if (!a.ok) return <Failed locale={locale} where="absences" title={title} error={a.error} />;
+  const { days, sickHidden, openSick } = a.value;
+  const pick = (k: "vacation" | "sick" | "other") => days.map((d) => d[k]);
   const series = [
-    { key: "vacation", label: t(locale, "vacation"), values: clip(vacation), className: "fill-warning" },
-    ...(sick ? [{ key: "sick", label: t(locale, "sickLeave"), values: clip(sick), className: "fill-danger" }] : []),
-    { key: "other", label: t(locale, "dashAbsOther"), values: clip(other), className: "fill-muted-foreground" },
+    { key: "vacation", label: t(locale, "vacation"), values: pick("vacation"), className: "fill-warning" },
+    // Провайдер: слоя больничных нет (выборки не было) — говорим об этом под графиком.
+    ...(sickHidden ? [] : [{ key: "sick", label: t(locale, "sickLeave"), values: pick("sick"), className: "fill-danger" }]),
+    { key: "other", label: t(locale, "dashAbsOther"), values: pick("other"), className: "fill-muted-foreground" },
   ];
-  const notes = [t(locale, "dashWorkdays"), t(locale, "dashCurrentStaff")];
-  // Провайдер: слоя больничных нет (загрузчик отдаёт null) — говорим об этом под графиком.
-  if (sick === null) notes.push(t(locale, "dashSickHidden"));
-  // Месяцы до первой карточки пусты (clip выше) — та же сноска, что у численности.
-  const since = dataSinceNote(dataStart, months[0].month, locale);
-  if (since) notes.push(since);
+  // Выходной и праздник подписаны в подсказке: провал столбика объясним.
+  const columns = days.map((d) => ({
+    date: d.date,
+    off: d.holiday ? t(locale, HOLIDAY_LABEL_KEY[d.holiday]) : d.offDay ? t(locale, "dashDayOff") : null,
+  }));
+  const notes = [t(locale, "dashCurrentStaff")];
+  if (sickHidden) notes.push(t(locale, "dashSickHidden"));
+  else if (openSick) notes.push(t(locale, "dashOpenSickNote"));
   return (
-    <TrendChart
-      title={t(locale, "dashAbsenceTitle")}
-      months={months}
+    <DailyChart
+      title={title}
+      days={columns}
       series={series}
-      stacked
       nowLabel={t(locale, "dashNow")}
-      unit={t(locale, "dashUnitWorkdays")}
+      unit={t(locale, "dashUnitPeople")}
       totalLabel={t(locale, "dashSumTotal")}
-      currentLabel={monthUpTo(today, locale)}
       footnote={notes.join(" · ")}
       locale={locale}
     />

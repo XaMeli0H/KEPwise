@@ -11,7 +11,7 @@ describe("monthUpTo", () => {
   });
 });
 
-describe("dataSinceNote — сноска «данные с …» у всех трёх графиков", () => {
+describe("dataSinceNote — сноска «данные с …» у графиков по месяцам", () => {
   it("данные начались позже первого месяца окна — «данные с 03.2026»", () => {
     expect(dataSinceNote("2026-03", "2025-10", "ru")).toBe("данные с 03.2026");
   });
@@ -22,9 +22,10 @@ describe("dataSinceNote — сноска «данные с …» у всех т�
   });
 });
 
-describe("сноска «данные с …» подключена к каждому графику", () => {
+describe("сноска «данные с …» подключена к каждому графику по месяцам", () => {
   // Отсутствия забыли её при выпуске (QA 05.10): численность говорила «данные с …»,
-  // а соседний график с теми же пустыми месяцами молчал.
+  // а соседний график с теми же пустыми месяцами молчал. С 05.10 отсутствия —
+  // по дням на две недели вперёд: пустых месяцев там нет, и сноски тоже.
   const callsIn = (file: string, block: string) => {
     const src = readFileSync(`src/components/dashboard/${file}`, "utf8");
     const start = src.indexOf(`async function ${block}(`);
@@ -33,7 +34,6 @@ describe("сноска «данные с …» подключена к кажд�
   };
   it.each([
     ["employees-dashboard.tsx", "HeadcountBlock"],
-    ["employees-dashboard.tsx", "AbsenceBlock"],
     ["fleet-dashboard.tsx", "MileageBlock"],
   ])("%s · %s", (file, block) => {
     expect(callsIn(file, block)).toBe(true);

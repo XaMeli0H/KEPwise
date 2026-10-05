@@ -19,8 +19,8 @@ function monthNumeric(month: string, locale: Locale): string {
 
 /**
  * «данные с 03.2026» — когда данные начинаются позже первого месяца окна (фирма
- * моложе окна): пустые месяцы надо сказать словами. Одно правило на все три
- * графика (численность, отсутствия, пробег); иначе null.
+ * моложе окна): пустые месяцы надо сказать словами. Одно правило на оба
+ * графика по месяцам (численность, пробег); иначе null.
  */
 export function dataSinceNote(dataStart: string | null, firstMonth: string, locale: Locale): string | null {
   return dataStart && dataStart > firstMonth ? tFormat(locale, "dashDataSince", { month: monthNumeric(dataStart, locale) }) : null;

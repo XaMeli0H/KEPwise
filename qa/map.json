@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T17:24:16.144Z",
+  "generatedAt": "2026-10-05T19:05:58.442Z",
   "routes": [
     {
       "route": "/cards",
@@ -3246,6 +3246,18 @@
       "helper": false
     },
     {
+      "name": "renameStation",
+      "file": "fuel-prices.ts",
+      "tables": [
+        "fuel_stations"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "reopenParticipant",
       "file": "briefings.ts",
       "tables": [
@@ -6315,7 +6327,7 @@
     },
     {
       "file": "src/lib/dashboard/deadlines-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/dashboard/deadlines.ts",
@@ -6343,6 +6355,10 @@
     },
     {
       "file": "src/lib/dashboard/months.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/upcoming.ts",
       "tested": true
     },
     {
@@ -6455,6 +6471,10 @@
     },
     {
       "file": "src/lib/fleet/assignment-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet/current-docs.ts",
       "tested": true
     },
     {
@@ -6756,6 +6776,10 @@
     {
       "file": "src/lib/fuel-audit/source-kind.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/station-name.ts",
+      "tested": true
     },
     {
       "file": "src/lib/fuel-audit/totals.ts",
@@ -8106,7 +8130,6 @@
       "src/lib/complaints/query.ts",
       "src/lib/dashboard/absences-server.ts",
       "src/lib/dashboard/attention-server.ts",
-      "src/lib/dashboard/deadlines-server.ts",
       "src/lib/dashboard/headcount-server.ts",
       "src/lib/dashboard/mileage-server.ts",
       "src/lib/demo/constants.ts",
