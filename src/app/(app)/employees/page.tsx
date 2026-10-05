@@ -14,6 +14,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
+import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
 
 export default async function EmployeesPage({
   searchParams,
@@ -67,9 +68,9 @@ export default async function EmployeesPage({
   }
 
   return (
-    // С колонкой обзор раздела справа — не шире ~820 px и по центру: на широком
-    // мониторе плитки по 450 px и пустота под ними читались как поломка (04.10).
-    <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-3xl" : ""}`}>
+    // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
+    // ширина как у карточки в SplitView (max-w-6xl), по центру.
+    <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-6xl" : ""}`}>
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
       <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
@@ -95,9 +96,13 @@ export default async function EmployeesPage({
         </div>
       )}
 
+      {/* ПК с колонкой: дашборд раздела вместо плиток и «Внимания» ниже (они
+          с xl спрятаны). Пустая фирма — только призыв выше, без дашборда. */}
+      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} />}
+
       {/* Today's availability — tap to filter the roster, tap again to clear.
-          С колонкой на ПК плитки не нужны: те же счётчики-фильтры стоят чипами в
-          колонке, и рядом они читались как дубль (владелец 04.10). */}
+          С колонкой на ПК эти плитки спрятаны: те же счётчики-фильтры стоят
+          плитками дашборда (05.10). */}
       <div className={`grid grid-cols-3 gap-2${column ? " xl:hidden" : ""}`}>
         {/* С колонкой то же пояснение стоит в ней — на ПК не дублируем. */}
         {session.isPlatformAdmin && (
@@ -123,7 +128,7 @@ export default async function EmployeesPage({
 
       {/* Attention */}
       {(docList.length > 0 || obList.length > 0) && (
-        <section className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+        <section className={`space-y-2 rounded-2xl bg-card p-4 shadow-sm${hideAtXl}`}>
           <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">

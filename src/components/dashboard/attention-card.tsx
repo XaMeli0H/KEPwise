@@ -20,9 +20,10 @@ function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
   const head = `${g.label} (${g.count})`;
   return (
     <li data-testid="attn-group" className="text-sm">
-      <p className="flex flex-wrap items-baseline gap-x-1">
-        <span aria-hidden="true" className={`size-2 shrink-0 self-center rounded-full ${g.severity === "red" ? "bg-danger" : "bg-warning"}`} />
-        <span>
+      {/* Без flex-wrap: длинная строка переносится внутри текста, а точка остаётся слева у первой строки. */}
+      <p className="flex gap-x-1.5">
+        <span aria-hidden="true" className={`mt-[0.4em] size-2 shrink-0 rounded-full ${g.severity === "red" ? "bg-danger" : "bg-warning"}`} />
+        <span className="min-w-0">
           {g.href ? (
             <Link prefetch={false} href={g.href} className="font-medium hover:underline">
               {head}
