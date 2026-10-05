@@ -57,4 +57,25 @@ describe("headcountSeries", () => {
     expect(s.values[0]).toBe(0);
     expect(s.dataStart).toBe("2025-01");
   });
+
+  it("договор в будущем, карточка заведена раньше: человек в «сейчас»", () => {
+    const rows = [
+      { employed_since: "2026-11-01", internship_started_on: null, created_on: "2026-08-15", archived_on: null },
+    ];
+    const s = headcountSeries(rows, months);
+    expect(s.values[12]).toBe(1);
+    expect(s.dataStart).toBe("2026-08");
+  });
+
+  it("«сейчас» = число людей не в архиве (плитка «всего»)", () => {
+    const rows = [
+      { employed_since: "2026-12-01", internship_started_on: null, created_on: "2026-09-01", archived_on: null },
+      { employed_since: null, internship_started_on: "2026-09-14", created_on: "2026-09-10", archived_on: null },
+      { employed_since: null, internship_started_on: null, created_on: "2026-10-04", archived_on: null },
+      // архив сегодня: в плитке «всего» его нет, и в точке «сейчас» тоже
+      { employed_since: "2025-01-01", internship_started_on: null, created_on: "2025-01-01", archived_on: "2026-10-05" },
+    ];
+    const s = headcountSeries(rows, months);
+    expect(s.values[12]).toBe(rows.filter((r) => r.archived_on === null).length);
+  });
 });

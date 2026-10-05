@@ -9,8 +9,17 @@ export type StaffRow = {
   archived_on: string | null;
 };
 
-/** Вход в список: договор, иначе практика, иначе день заведения карточки. */
-const entryOf = (r: StaffRow) => r.employed_since ?? r.internship_started_on ?? r.created_on;
+/**
+ * Вход в список — самая ранняя из дат: договор, начало практики, заведение
+ * карточки. Не цепочка `??`: дата договора может быть в будущем, а человек в
+ * списке программы уже с момента заведения карточки — иначе «сейчас» разойдётся
+ * с плиткой «всего».
+ */
+const entryOf = (r: StaffRow) =>
+  [r.employed_since, r.internship_started_on, r.created_on].reduce<string>(
+    (min, d) => (d !== null && d < min ? d : min),
+    r.created_on,
+  );
 
 /**
  * Значение на конец каждого месяца. До первого входа — null (а не 0): новая
