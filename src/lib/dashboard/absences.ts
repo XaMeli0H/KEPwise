@@ -1,7 +1,9 @@
 // Отсутствия для дашборда «Сотрудники»: дни по месяцам и список «Нет на неделе».
 // Чистые функции: «сегодня» приходит снаружи, часов и базы здесь нет.
+import { formatWeekdayDay, intlLocale } from "@/lib/i18n/datetime";
 import type { AbsenceKind } from "@/lib/personnel/absence-history";
 import { workdaysInclusive, type VacationWeek } from "@/lib/scheduling/vacation";
+import { dayShort } from "@/lib/tourenplanung/format";
 import { addDays } from "@/lib/tourenplanung/week";
 import { clipDays, type TrendMonth } from "./months";
 
@@ -85,4 +87,22 @@ export function weekAbsences(
     if (date) lines.push({ employeeId: b.id, name: b.name, kind: "birthday", from: date, to: date });
   }
   return lines.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.name.localeCompare(b.name)));
+}
+
+/** «пн» → «Пн», «Mo.» → «Mo»: начало строки, точка сокращения лишняя. */
+function capDay(s: string, locale: string): string {
+  const v = s.replace(/\.$/, "");
+  return v.charAt(0).toLocaleUpperCase(intlLocale(locale)) + v.slice(1);
+}
+
+/**
+ * Дни строки «Нет на неделе»: «Ср–Пт». Окно — восемь дней (сегодня … +7), и
+ * день недели сегодняшнего дня встречается в нём дважды: такой день пишем с
+ * числом («Пн 12»), иначе отпуск со следующего понедельника читался бы как
+ * «сегодня» (прогон 05.10).
+ */
+export function weekLineDays(from: string, to: string, today: string, locale: string): string {
+  const repeated = new Set([today, addDays(today, WEEK_AHEAD_DAYS)]);
+  const day = (d: string) => capDay(repeated.has(d) ? formatWeekdayDay(d, locale) : dayShort(d, locale), locale);
+  return from === to ? day(from) : `${day(from)}–${day(to)}`;
 }

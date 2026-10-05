@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { absenceSeries, weekAbsences } from "./absences";
+import { absenceSeries, weekAbsences, weekLineDays } from "./absences";
 import { trendMonths } from "./months";
 
 const months = trendMonths("2026-10-05");
@@ -120,5 +120,29 @@ describe("weekAbsences", () => {
       "2026-10-05",
     );
     expect(w).toEqual([]);
+  });
+});
+
+describe("weekLineDays", () => {
+  // Окно «сегодня … +7» — восемь дней: день недели сегодняшнего дня встречается
+  // в нём дважды. «Пн» для отпуска со следующего понедельника читалось как
+  // «сегодня» (прогон 05.10: Petra Lange, отпуск с 12.10, в понедельник 5.10).
+  const today = "2026-10-05"; // понедельник
+
+  it("один день через неделю — с числом", () => {
+    expect(weekLineDays("2026-10-12", "2026-10-12", today, "ru")).toBe("Пн 12");
+  });
+
+  it("сегодня — тоже с числом, его день недели в окне не один", () => {
+    expect(weekLineDays(today, today, today, "ru")).toBe("Пн 5");
+  });
+
+  it("всё окно — числа на обоих концах", () => {
+    expect(weekLineDays(today, "2026-10-12", today, "ru")).toBe("Пн 5–Пн 12");
+  });
+
+  it("остальные дни недели в окне по одному разу — без чисел", () => {
+    expect(weekLineDays("2026-10-07", "2026-10-09", today, "ru")).toBe("Ср–Пт");
+    expect(weekLineDays("2026-10-09", "2026-10-12", today, "de")).toBe("Fr–Mo 12");
   });
 });

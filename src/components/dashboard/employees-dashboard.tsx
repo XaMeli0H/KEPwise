@@ -6,12 +6,11 @@ import { Suspense } from "react";
 import { employeeAttentionGroups } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { loadAbsenceTrend, loadWeekAbsences, type AbsenceTrend } from "@/lib/dashboard/absences-server";
-import type { WeekLine } from "@/lib/dashboard/absences";
+import { weekLineDays, type WeekLine } from "@/lib/dashboard/absences";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
-import { formatWeekdayDay, intlLocale } from "@/lib/i18n/datetime";
+import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import { loadEmployeeRoster } from "@/lib/personnel/roster-view";
-import { dayShort } from "@/lib/tourenplanung/format";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
 import type { SessionContext } from "@/types/database";
 import { BlockSkeleton } from "./block-skeleton";
@@ -89,7 +88,7 @@ export async function EmployeesDashboard({
         </div>
         <div className="col-span-2">
           <Suspense fallback={<BlockSkeleton h="h-40" />}>
-            <WeekBlock lines={week} locale={locale} />
+            <WeekBlock lines={week} today={today} locale={locale} />
           </Suspense>
         </div>
       </div>
@@ -129,34 +128,19 @@ async function AttentionBlock({ groups, locale }: { groups: Promise<AttentionGro
   return <DashAttentionCard title={t(locale, "attention")} groups={r.value} okText={t(locale, "dashAllOk")} />;
 }
 
-/** «пн» → «Пн», «Mo.» → «Mo»: начало строки, точка сокращения лишняя. */
-function cap(s: string, locale: Locale): string {
-  const v = s.replace(/\.$/, "");
-  return v.charAt(0).toLocaleUpperCase(intlLocale(locale)) + v.slice(1);
-}
-
 /** «Пн–Ср · Ciobotaru · Отпуск»; день рождения — «Чт · Plesca · 🎂 День рождения». */
-function weekLineText(l: WeekLine, locale: Locale): string {
-  const a = cap(dayShort(l.from, locale), locale);
-  const b = cap(dayShort(l.to, locale), locale);
-  // Окно — 8 дней: начало и конец могут прийтись на один день недели — тогда с числами («Пн 5–Пн 12»).
-  const days =
-    l.from === l.to
-      ? a
-      : a === b
-        ? `${cap(formatWeekdayDay(l.from, locale), locale)}–${cap(formatWeekdayDay(l.to, locale), locale)}`
-        : `${a}–${b}`;
+function weekLineText(l: WeekLine, today: string, locale: Locale): string {
   const kind = t(locale, KIND_KEY[l.kind]);
-  return `${days} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
+  return `${weekLineDays(l.from, l.to, today, locale)} · ${l.name} · ${l.kind === "birthday" ? `🎂 ${kind}` : kind}`;
 }
 
-async function WeekBlock({ lines, locale }: { lines: Promise<WeekLine[]>; locale: Locale }) {
+async function WeekBlock({ lines, today, locale }: { lines: Promise<WeekLine[]>; today: string; locale: Locale }) {
   const r = await settle(lines);
   if (!r.ok) return <Failed locale={locale} where="week" error={r.error} />;
   return (
     <DashListCard
       title={t(locale, "dashWeekTitle")}
-      lines={r.value.map((l) => ({ text: weekLineText(l, locale), href: `/employees/${l.employeeId}` }))}
+      lines={r.value.map((l) => ({ text: weekLineText(l, today, locale), href: `/employees/${l.employeeId}` }))}
       emptyText={t(locale, "dashWeekEmpty")}
     />
   );
