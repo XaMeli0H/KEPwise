@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PolicyDeadlineInput } from "@/lib/insurance/deadlines";
-import { deadlineItems, deadlineMonths } from "./deadlines";
+import { deadlineItems, deadlineMonths, groupByKind, mergeDots, type DeadlineItem } from "./deadlines";
 
 const plates = new Map([
   ["v1", "KW BL 43"],
@@ -203,5 +203,34 @@ describe("deadlineItems — истёкший активный полис", () =>
       policies: [{ vehicle_id: "v1", expires_on: "2026-08-31", main_due_on: null, notice_months: null, status: "cancelled" }],
     });
     expect(r.items).toEqual([]);
+  });
+});
+
+describe("groupByKind", () => {
+  const it_ = (date: string, kind: DeadlineItem["kind"], plate: string, overdue = false): DeadlineItem => ({ date, kind, vehicleId: plate, plate, overdue });
+  it("одна группа на вид, группы — по самой ранней дате, внутри — по дате; счёт просрочки", () => {
+    const g = groupByKind([
+      it_("2026-11-20", "hu", "C"),
+      it_("2026-11-05", "registration", "Z"),
+      it_("2026-11-02", "hu", "A", true),
+      it_("2026-11-14", "hu", "B"),
+    ]);
+    expect(g.map((x) => x.kind)).toEqual(["hu", "registration"]);
+    expect(g[0].items.map((x) => x.plate)).toEqual(["A", "B", "C"]);
+    expect(g[0].overdue).toBe(1);
+    expect(g[1].overdue).toBe(0);
+  });
+  it("пусто — пусто", () => {
+    expect(groupByKind([])).toEqual([]);
+  });
+});
+
+describe("mergeDots", () => {
+  it("одна позиция — одна точка; налезающие сливаются в первую, красная — если любая красная", () => {
+    expect(mergeDots([{ x: 50, red: false }, { x: 10, red: false }, { x: 10, red: true }, { x: 15, red: false }, { x: 30, red: false }], 12)).toEqual([
+      { x: 10, red: true, n: 3 },
+      { x: 30, red: false, n: 1 },
+      { x: 50, red: false, n: 1 },
+    ]);
   });
 });

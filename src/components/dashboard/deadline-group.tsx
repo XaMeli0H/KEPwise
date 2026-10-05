@@ -1,36 +1,32 @@
 "use client";
 
-// Свёрнутая группа шкалы «Сроки на 90 дней»: один вид срока, одна дата, несколько
-// машин («HU/TÜV · 01.11 — машин: 17 ▸»). HU почти всегда первого числа, и без
-// свёртки ноябрь вырастал в башню из 17 строк (владелец 05.10). Клик раскрывает
-// номера на месте — каждый ссылка на карточку машины, полис без машины — подпись.
-// Строки готовит сервер (DeadlineStrip): функции через границу не передаются.
+// Свёрнутая группа шкалы «Сроки на 90 дней»: один вид срока в месяце, несколько
+// сроков («HU/TÜV — 3 ▸», с просрочкой «— 3 · 2 просрочено»). Владелец 05.10:
+// одна строка на вид, иначе месяц с десятком дат HU вырастал в башню. Клик
+// раскрывает сроки на месте по дате — номер ведёт в карточку машины, полис без
+// машины — подпись. Строки готовит сервер (DeadlineStrip): функции через границу
+// не передаются.
 import Link from "next/link";
 import { useId, useState } from "react";
-
-export type DeadlineGroupEntry = { text: string; href?: string };
+import { DeadlineUnit, NB, entryTitle, type DeadlineEntry } from "./deadline-line";
 
 export function DeadlineGroup({
   kind,
-  tail,
-  mark,
+  overdueNote,
   title,
   red,
   entries,
 }: {
-  /** Вид срока — до него разрешён перенос. */
+  /** Вид срока — переносится только по своим пробелам, «— 3» к нему приклеено. */
   kind: string;
-  /** «· 01.11 — машин: 17» — не рвётся. */
-  tail: string;
-  /** «· просрочено» — отдельный неразрывный кусок. */
-  mark?: string;
+  /** «2 просрочено» — только если просроченные есть. */
+  overdueNote?: string;
   title: string;
   red: boolean;
-  entries: DeadlineGroupEntry[];
+  entries: DeadlineEntry[];
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const cls = red ? "text-danger" : "";
   return (
     <div>
       <button
@@ -39,32 +35,33 @@ export function DeadlineGroup({
         aria-controls={open ? id : undefined}
         title={title}
         onClick={() => setOpen((o) => !o)}
-        className={`block w-full cursor-pointer break-words text-left hover:underline ${cls}`}
+        className={`block w-full cursor-pointer break-words text-left hover:underline ${red ? "text-danger" : ""}`}
       >
-        {kind} <span className="whitespace-nowrap">{tail}</span>
-        {mark && (
+        {`${kind}${NB}—${NB}${entries.length}${overdueNote ? `${NB}·` : NB}`}
+        {overdueNote && (
           <>
             {" "}
-            <span className="whitespace-nowrap">{mark}</span>
+            <span className="whitespace-nowrap">{`${overdueNote}${NB}`}</span>
           </>
-        )}{" "}
+        )}
         <span aria-hidden="true" className={`inline-block text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}>
           ▸
         </span>
       </button>
       {open && (
         <div id={id} className="mt-0.5 space-y-0.5 border-l border-border pl-2">
-          {entries.map((e, i) =>
-            e.href ? (
-              <Link key={i} prefetch={false} href={e.href} className={`block break-words hover:underline ${cls}`}>
-                {e.text}
+          {entries.map((e, i) => {
+            const cls = `block break-words ${e.red ? "text-danger" : ""}`;
+            return e.href ? (
+              <Link key={i} prefetch={false} href={e.href} title={entryTitle(e)} className={`${cls} hover:underline`}>
+                <DeadlineUnit {...e} />
               </Link>
             ) : (
-              <p key={i} className={`break-words ${cls}`}>
-                {e.text}
+              <p key={i} title={entryTitle(e)} className={cls}>
+                <DeadlineUnit {...e} />
               </p>
-            ),
-          )}
+            );
+          })}
         </div>
       )}
     </div>

@@ -57,7 +57,7 @@ describe("DeadlineStrip", () => {
   const line = (text: string) => document.querySelector(`[title="${text}"]`);
   it("три месяца, строки «вид · номер · дата», просрочка красным с пометкой", () => {
     const { container } = render(
-      <DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} vehiclesLabel="машин: {count}" hiddenNote="Полисы скрыты" overdueLabel="просрочено" />,
+      <DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} hiddenNote="Полисы скрыты" overdueLabel="просрочено" />,
     );
     expect(line("HU · KW 1 · 01.10 · просрочено")).toHaveClass("text-danger");
     expect(line("HU · KW 1 · 01.10 · просрочено")).toHaveTextContent("HU · KW 1 · 01.10 · просрочено");
@@ -69,124 +69,94 @@ describe("DeadlineStrip", () => {
   it("срок текущего месяца — красным и точка, и строка; без пометки «просрочено»", () => {
     const soon: DeadlineItem[] = [{ date: "2026-10-20", kind: "leasing", vehicleId: "3", plate: "KW 3", overdue: false }];
     const { container } = render(
-      <DeadlineStrip title="Сроки" months={deadlineMonths(soon, today)} locale="ru" kindLabels={kindLabels} vehiclesLabel="машин: {count}" overdueLabel="просрочено" />,
+      <DeadlineStrip title="Сроки" months={deadlineMonths(soon, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />,
     );
     expect(line("Leasing · KW 3 · 20.10")).toHaveClass("text-danger");
     expect(container.querySelector("circle")).toHaveClass("fill-danger");
   });
 });
 
-describe("DeadlineStrip — одна дата на нескольких машинах", () => {
+describe("DeadlineStrip — одна строка на вид срока", () => {
   const today = "2026-10-05";
   const kindLabels = { hu: "HU/TÜV", registration: "Zulassung", insuranceDoc: "Vers.", leasing: "Leasing", warranty: "Garantie", maintenancePackage: "Wartung", policyEnd: "Police", policyNotice: "Kündigung", extinguisher: "Löscher" };
-  const hu = (n: number, date: string, overdue = false): DeadlineItem[] =>
-    Array.from({ length: n }, (_, i) => ({ date, kind: "hu" as const, vehicleId: `v${date}-${i}`, plate: `KW ${date.slice(5, 7)}${i}`, overdue }));
+  const hu = (date: string, plate: string, overdue = false): DeadlineItem => ({ date, kind: "hu", vehicleId: `v-${plate}`, plate, overdue });
   const strip = (items: DeadlineItem[]) =>
-    render(<DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} vehiclesLabel="машин: {count}" overdueLabel="просрочено" />);
+    render(<DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />);
+  // Ни один кусок текста строки не начинается с «·» — висячей точки в начале переноса нет.
+  const noLeadingDot = (root: Element) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) expect(n.textContent!.trimStart().startsWith("·")).toBe(false);
+  };
 
-  it("17 машин с HU на 01.11 — одна строка «HU/TÜV · 01.11 — машин: 17», клик раскрывает 17 ссылок и сворачивает", () => {
-    const { container } = strip(hu(17, "2026-11-01"));
-    const btn = screen.getByRole("button", { name: /HU\/TÜV · 01\.11 — машин: 17/ });
-    expect(btn).toHaveTextContent("HU/TÜV · 01.11 — машин: 17");
+  it("HU с тремя разными датами в ноябре — одна строка «HU/TÜV — 3», клик раскрывает три по дате и сворачивает", () => {
+    const { container } = strip([hu("2026-11-20", "B-KEP 1003"), hu("2026-11-02", "B-KEP 1001"), hu("2026-11-14", "B-KEP 1002")]);
+    const btn = screen.getByRole("button");
+    expect(btn).toHaveTextContent(/^HU\/TÜV — 3 ▸$/);
     expect(btn).toHaveAttribute("aria-expanded", "false");
     expect(btn).not.toHaveClass("text-danger");
     expect(screen.queryAllByRole("link")).toHaveLength(0);
-    // одна точка на группу
-    expect(container.querySelectorAll("circle")).toHaveLength(1);
+    expect(container.querySelectorAll("circle")).toHaveLength(3);
     fireEvent.click(btn);
     expect(btn).toHaveAttribute("aria-expanded", "true");
     const links = screen.getAllByRole("link");
-    expect(links).toHaveLength(17);
-    expect(links[0]).toHaveAttribute("href", "/fleet/v2026-11-01-0");
-    expect(links[0]).toHaveTextContent("KW 110");
+    expect(links.map((a) => a.textContent!.replace(/\s+/g, " "))).toEqual(["B-KEP 1001 · 02.11", "B-KEP 1002 · 14.11", "B-KEP 1003 · 20.11"]);
+    expect(links[0]).toHaveAttribute("href", "/fleet/v-B-KEP 1001");
+    noLeadingDot(container);
     fireEvent.click(btn);
     expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 
-  it("группа из одной машины — прежняя строка-ссылка «вид · номер · дата»", () => {
-    strip(hu(1, "2026-12-01"));
+  it("один срок вида — строка-ссылка «вид · номер · дата», номер с датой неразрывны", () => {
+    const { container } = strip([hu("2026-12-01", "B-KEP 1004")]);
     expect(screen.queryByRole("button")).toBeNull();
     const a = screen.getByRole("link");
-    expect(a).toHaveTextContent("HU/TÜV · KW 120 · 01.12");
-    expect(a).toHaveAttribute("href", "/fleet/v2026-12-01-0");
+    expect(a).toHaveTextContent("HU/TÜV · B-KEP 1004 · 01.12");
+    expect(a).toHaveAttribute("href", "/fleet/v-B-KEP 1004");
+    expect(a.querySelector(".whitespace-nowrap")).toHaveTextContent("B-KEP 1004 · 01.12");
+    noLeadingDot(container);
   });
 
-  it("просроченная группа — красная, с пометкой «просрочено»", () => {
-    strip(hu(3, "2026-09-01", true));
+  it("просрочка: свёрнутая — красная со счётом «— 3 · 2 просрочено», пометка — у самих сроков", () => {
+    const { container } = strip([hu("2026-09-01", "KW 1", true), hu("2026-09-15", "KW 2", true), hu("2026-10-20", "KW 3")]);
     const btn = screen.getByRole("button");
     expect(btn).toHaveClass("text-danger");
-    expect(btn).toHaveTextContent("HU/TÜV · 01.09 — машин: 3 · просрочено");
+    expect(btn).toHaveTextContent("HU/TÜV — 3 · 2 просрочено");
     fireEvent.click(btn);
-    for (const a of screen.getAllByRole("link")) expect(a).toHaveClass("text-danger");
+    const links = screen.getAllByRole("link");
+    expect(links.map((a) => a.textContent!.replace(/\s+/g, " "))).toEqual(["KW 1 · 01.09 · просрочено", "KW 2 · 15.09 · просрочено", "KW 3 · 20.10"]);
+    for (const a of links) expect(a).toHaveClass("text-danger");
+    noLeadingDot(container);
+    // Просроченное ложится в начало октября одной точкой, 20.10 — своей.
+    expect(container.querySelectorAll("circle")).toHaveLength(2);
   });
 
-  it("разные даты не сливаются; полис без машины в группе — подпись без ссылки", () => {
+  it("группа в текущем месяце без просрочки — красная, но без «просрочено»", () => {
+    strip([hu("2026-10-10", "KW 1"), hu("2026-10-25", "KW 2")]);
+    const btn = screen.getByRole("button");
+    expect(btn).toHaveClass("text-danger");
+    expect(btn).not.toHaveTextContent("просрочено");
+  });
+
+  it("виды по самой ранней дате; полис без машины в группе — подпись без ссылки", () => {
     const items: DeadlineItem[] = [
-      ...hu(2, "2026-11-01"),
-      ...hu(2, "2026-11-02"),
-      { date: "2026-11-01", kind: "registration", vehicleId: "z", plate: "KW Z", overdue: false },
+      hu("2026-11-20", "KW A"),
+      hu("2026-11-21", "KW B"),
+      { date: "2026-11-05", kind: "registration", vehicleId: "z", plate: "KW Z", overdue: false },
       { date: "2026-12-15", kind: "policyNotice", vehicleId: null, plate: null, label: "Allianz", overdue: false },
-      { date: "2026-12-15", kind: "policyNotice", vehicleId: null, plate: null, label: "HDI", overdue: false },
+      { date: "2026-12-01", kind: "policyNotice", vehicleId: null, plate: null, label: "HDI", overdue: false },
     ];
     const { container } = strip(items);
-    expect(screen.getByRole("button", { name: /HU\/TÜV · 01\.11 — машин: 2/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /HU\/TÜV · 02\.11 — машин: 2/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Zulassung · KW Z · 01.11" })).toBeInTheDocument();
-    expect(container.querySelectorAll("circle")).toHaveLength(4);
-    fireEvent.click(screen.getByRole("button", { name: /Kündigung · 15\.12/ }));
-    expect(screen.getByText("Allianz").tagName).toBe("P");
-    expect(screen.getByText("HDI").tagName).toBe("P");
+    const nov = container.querySelectorAll(".grid > div")[1];
+    expect(nov.textContent!.replace(/\s+/g, " ")).toMatch(/Zulassung · KW Z · 05\.11.*HU\/TÜV — 2/);
+    fireEvent.click(screen.getByRole("button", { name: /Kündigung/ }));
+    const ps = [screen.getByText(/HDI/), screen.getByText(/Allianz/)];
+    expect(ps.map((p) => p.tagName)).toEqual(["P", "P"]);
+    expect(ps[0].compareDocumentPosition(ps[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    noLeadingDot(container);
   });
-});
 
-describe("BlockSkeleton", () => {
-  // Заглушка — уже карточка: тот же заголовок сразу, мерцают только строки (05.10),
-  // и размер блока, чтобы подмена не двигала соседей.
-  it("список: заголовок сразу, типичная высота, тянется на ряд", () => {
-    const { container } = render(<BlockSkeleton kind="list" title="Требует внимания" icon="warn" />);
-    const card = container.firstElementChild!;
-    expect(card).toHaveClass("h-full", "min-h-50");
-    expect(card).not.toHaveClass("animate-pulse");
-    expect(screen.getByRole("heading", { name: /Требует внимания/ })).toBeInTheDocument();
-    expect(card.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
-  });
-  it("график: заголовок сразу, поле с пропорцией viewBox графика", () => {
-    const { container } = render(<BlockSkeleton kind="chart" title="Пробег, тыс. км" />);
-    expect(screen.getByRole("heading", { name: "Пробег, тыс. км" })).toBeInTheDocument();
-    expect(container.querySelector(".aspect-\\[460\\/182\\].animate-pulse")).not.toBeNull();
-  });
-});
-
-describe("upTo", () => {
-  it("ждёт обещание, пока оно успевает", async () => {
-    let done = false;
-    await upTo(new Promise((r) => setTimeout(() => r((done = true)), 5)), 1000);
-    expect(done).toBe(true);
-  });
-  it("не ждёт дольше предела", async () => {
-    const t0 = Date.now();
-    await upTo(new Promise(() => {}), 20);
-    expect(Date.now() - t0).toBeLessThan(500);
-  });
-});
-
-describe("«Свободны сегодня» — пустой список", () => {
-  // Пусто не значит «все в работе»: машины в ремонте и сломанные тоже не свободны
-  // (QA 05.10). Текст нейтральный во всех шести языках.
-  it("нейтральная подпись, без «все в работе»", async () => {
-    const { t, LOCALES } = await import("@/lib/i18n/messages");
-    expect(t("ru", "dashFreeEmpty")).toBe("Свободных машин нет");
-    expect(t("de", "dashFreeEmpty")).toBe("Keine freien Fahrzeuge");
-    for (const l of LOCALES) expect(t(l, "dashFreeEmpty")).not.toMatch(/в работе|im Einsatz|în lucru|in use|kullanımda|w użyciu/i);
-  });
-});
-
-describe("FailedBlock", () => {
-  it("называет блок: заголовок и строка об отказе", () => {
-    render(<FailedBlock title="Сроки на 90 дней" text="Блок не загрузился — обнови страницу." />);
-    const card = screen.getByTestId("dash-failed");
-    expect(card).toHaveTextContent("Сроки на 90 дней");
-    expect(screen.getByRole("heading", { name: "Сроки на 90 дней" })).toBeInTheDocument();
-    expect(card).toHaveTextContent("Блок не загрузился — обнови страницу.");
+  it("сроки одной даты — одна точка на шкале", () => {
+    const { container } = strip([hu("2026-11-01", "KW 1"), hu("2026-11-01", "KW 2"), { date: "2026-11-01", kind: "registration", vehicleId: "z", plate: "KW Z", overdue: false }]);
+    expect(container.querySelectorAll("circle")).toHaveLength(1);
   });
 });

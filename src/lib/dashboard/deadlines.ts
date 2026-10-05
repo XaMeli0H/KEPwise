@@ -136,3 +136,44 @@ export function deadlineMonths(items: DeadlineItem[], today: string): { month: s
   for (const m of months) m.items.sort((a, b) => a.date.localeCompare(b.date));
   return months;
 }
+
+export type DeadlineKindGroup = {
+  kind: DeadlineKind;
+  /** По дате, при равной — по номеру. */
+  items: DeadlineItem[];
+  /** Сколько из них просрочено — для свёрнутой строки «— 3 · 2 просрочено». */
+  overdue: number;
+};
+
+/**
+ * Сроки месяца по виду — одна строка на вид (владелец 05.10: слияние «вид + дата»
+ * оставляло башню, когда у HU в месяце десять разных дат). Группы — по самой
+ * ранней дате внутри, сами сроки — по дате.
+ */
+export function groupByKind(items: DeadlineItem[]): DeadlineKindGroup[] {
+  const sorted = [...items].sort((a, b) => a.date.localeCompare(b.date) || (a.plate ?? a.label ?? "").localeCompare(b.plate ?? b.label ?? ""));
+  const map = new Map<DeadlineKind, DeadlineKindGroup>();
+  for (const it of sorted) {
+    let g = map.get(it.kind);
+    if (!g) map.set(it.kind, (g = { kind: it.kind, items: [], overdue: 0 }));
+    g.items.push(it);
+    if (it.overdue) g.overdue++;
+  }
+  return [...map.values()];
+}
+
+/**
+ * Точки шкалы: одна дата — одна точка, и соседние ближе minGap (налезали бы друг
+ * на друга) сливаются в первую из них. Красная, если красна любая из слитых.
+ */
+export function mergeDots(dots: { x: number; red: boolean }[], minGap: number): { x: number; red: boolean; n: number }[] {
+  const out: { x: number; red: boolean; n: number }[] = [];
+  for (const d of [...dots].sort((a, b) => a.x - b.x)) {
+    const last = out[out.length - 1];
+    if (last && d.x - last.x < minGap) {
+      last.red ||= d.red;
+      last.n++;
+    } else out.push({ x: d.x, red: d.red, n: 1 });
+  }
+  return out;
+}
