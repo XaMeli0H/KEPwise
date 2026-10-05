@@ -21,11 +21,6 @@ function dayMonth(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
-/** Неразрывно: пробелы → U+00A0, после дефиса — U+2060 (перенос по дефису браузер иначе делает сам). */
-function glue(s: string): string {
-  return s.replace(/ /g, "\u00a0").replace(/-/g, "-\u2060");
-}
-
 /** Доля месяца для точки; просроченное и всё «до месяца» — в начале сегмента. */
 function fraction(it: DeadlineItem, month: string): number {
   if (it.date.slice(0, 7) !== month) return 0.04;
@@ -41,6 +36,7 @@ export function DeadlineStrip({
   kindLabels,
   emptyText,
   hiddenNote,
+  overdueLabel,
 }: {
   title: string;
   months: ReturnType<typeof deadlineMonths>;
@@ -48,8 +44,13 @@ export function DeadlineStrip({
   kindLabels: Record<DeadlineKind, string>;
   emptyText?: string;
   hiddenNote?: string;
+  /** Пометка после даты у просроченного: «просрочено». */
+  overdueLabel?: string;
 }) {
   const total = months.reduce((s, m) => s + m.items.length, 0);
+  // Красным — просроченное и всё, что истекает в текущем месяце (спек «Сроки на 90 дней»).
+  const current = months[0]?.month;
+  const isRed = (it: DeadlineItem) => it.overdue || it.date.slice(0, 7) === current;
   return (
     <section className="rounded-2xl bg-card p-4 shadow-sm">
       <h3 className="text-sm font-semibold">{title}</h3>
@@ -65,7 +66,7 @@ export function DeadlineStrip({
               cx={PAD + SEG * (mi + fraction(it, m.month))}
               cy={22}
               r={8}
-              className={it.overdue ? "fill-danger" : "fill-accent"}
+              className={isRed(it) ? "fill-danger" : "fill-accent"}
             />
           )),
         )}
@@ -77,18 +78,35 @@ export function DeadlineStrip({
           <div key={m.month} className="min-w-0 space-y-0.5">
             <p className="font-semibold text-muted-foreground">{monthNameOf(m.month, locale)}</p>
             {m.items.map((it, i) => {
-              const text = `${[kindLabels[it.kind], it.plate ?? it.label].filter(Boolean).join(" ")} · ${dayMonth(it.date, locale)}`;
-              const cls = it.overdue ? "text-danger" : "";
-              // Перенос — только после вида срока: номер и дата не рвутся («B-KEP\n1016»).
               const who = it.plate ?? it.label;
-              const shown = `${kindLabels[it.kind]} ${glue(`${who ? `${who} ` : ""}· ${dayMonth(it.date, locale)}`)}`;
+              const day = dayMonth(it.date, locale);
+              const mark = it.overdue && overdueLabel ? ` · ${overdueLabel}` : "";
+              const text = `${[kindLabels[it.kind], who].filter(Boolean).join(" ")} · ${day}${mark}`;
+              const cls = isRed(it) ? "text-danger" : "";
+              // Перенос — после вида срока и перед пометкой: номер с датой не рвутся («B-KEP\n1016»).
+              const body = (
+                <>
+                  {kindLabels[it.kind]}{" "}
+                  <span className="whitespace-nowrap">
+                    {who ? `${who} · ` : "· "}
+                    {day}
+                  </span>
+                  {/* Пометка — отдельным куском: вместе с номером строка не влезала в треть карточки. */}
+                  {mark && (
+                    <>
+                      {" "}
+                      <span className="whitespace-nowrap">· {overdueLabel}</span>
+                    </>
+                  )}
+                </>
+              );
               return it.vehicleId ? (
                 <Link key={i} prefetch={false} href={`/fleet/${it.vehicleId}`} title={text} className={`block break-words hover:underline ${cls}`}>
-                  {shown}
+                  {body}
                 </Link>
               ) : (
                 <p key={i} title={text} className={`break-words ${cls}`}>
-                  {shown}
+                  {body}
                 </p>
               );
             })}

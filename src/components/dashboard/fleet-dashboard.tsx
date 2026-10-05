@@ -9,7 +9,7 @@ import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { deadlineMonths, type DeadlineItem, type DeadlineKind } from "@/lib/dashboard/deadlines";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadMileageTrend, type MileageTrend } from "@/lib/dashboard/mileage-server";
-import { fleetFilterHref, fleetStageCounts, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
 import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -71,32 +71,21 @@ export async function FleetDashboard({
     timeZone: "UTC",
   }).format(new Date(`${today}T12:00:00Z`));
 
-  // Плитки — те же ссылки-фильтры, что на телефоне: один построитель адреса на
-  // две оси (стадия держит ⚡ и наоборот), числа стадий — по электро-срезу при ⚡.
-  const current = { stage: stageFilter, electricOnly };
-  const counts = fleetStageCounts(roster.cards, electricOnly);
-  const tiles: DashTile[] = VEHICLE_STAGE_FILTERS.map((stage) => {
-    const pressed = stageFilter === stage;
-    return {
-      label: t(locale, STAGE_FILTER_LABEL_KEY[stage]),
-      n: counts[stage],
-      href: fleetFilterHref(current, { stage: pressed ? null : stage }),
-      pressed,
-      tone: STAGE_TONE[stage],
-    };
-  });
-  // ⚡ — меньшей плиткой и только при электромашинах в парке; нажатая остаётся,
-  // чтобы фильтр из адреса было чем снять.
-  if (roster.electricCount > 0 || electricOnly) {
-    tiles.push({
-      label: t(locale, "fuelElectric"),
-      n: roster.electricCount,
-      href: fleetFilterHref(current, { fuel: electricOnly ? null : "electric" }),
-      pressed: electricOnly,
-      small: true,
-      icon: <AppIcon name="zap" className="size-3" />,
-    });
-  }
+  // Плитки — те же фильтры, что на телефоне (fleetDashTiles): пять стадий и ⚡
+  // всегда, и при нуле (паритет с телефоном); один построитель адреса на две оси.
+  const tiles: DashTile[] = fleetDashTiles(
+    roster.cards,
+    roster.electricCount,
+    { stage: stageFilter, electricOnly },
+    {
+      stage: Object.fromEntries(VEHICLE_STAGE_FILTERS.map((s) => [s, t(locale, STAGE_FILTER_LABEL_KEY[s])])) as Record<VehicleStageFilter, string>,
+      electric: t(locale, "fuelElectric"),
+    },
+  ).map((tile) =>
+    tile.key === ELECTRIC_TAG
+      ? { ...tile, small: true, icon: <AppIcon name="zap" className="size-3" /> }
+      : { ...tile, tone: STAGE_TONE[tile.key] },
+  );
 
   // Платформенный аккаунт не видит больничных (038): «Свободна» по больничному у
   // него не наступает — говорим об этом у плиток и у «Свободны сегодня».
@@ -231,6 +220,7 @@ async function DeadlinesBlock({
       emptyText={t(locale, "dashDeadlinesEmpty")}
       // Нет права «Страхование» — полисов на шкале нет, и это надо сказать.
       hiddenNote={r.value.policiesHidden ? t(locale, "dashPoliciesHidden") : undefined}
+      overdueLabel={t(locale, "dashOverdue")}
     />
   );
 }

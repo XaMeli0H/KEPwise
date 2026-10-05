@@ -42,6 +42,24 @@ describe("groupReminders", () => {
     expect(g[0]).toMatchObject({ id: "vehicleDocs", count: 2 });
   });
 
+  it("документы машины — номер без марки и короткие «вид дата» через «;»", () => {
+    const doc = (key: string, href: string, detailKey: string, detailDate: string, severity: "red" | "yellow" = "yellow") =>
+      ({ ...rem("document", key, href, severity), title: "KW BL 43 · Mercedes-Benz Sprinter", detailKey, detailDate }) as Reminder;
+    const g = groupReminders(
+      [
+        doc("vdoc-1", "/fleet/v1", "vdocTuvHu", "2026-09-15", "red"),
+        doc("vdoc-2", "/fleet/v1", "vdocWarranty", "2026-10-30"),
+        doc("vdoc-3", "/fleet/v2", "vdocMaintenancePackage", "2026-11-02"),
+      ],
+      mech,
+      "fleet",
+      "ru",
+    );
+    expect(g[0]).toMatchObject({ id: "vehicleDocs", count: 2, severity: "red" });
+    expect(g[0].items[0]).toEqual({ label: "KW BL 43", href: "/fleet/v1", note: "HU/TÜV 15.09; Гарантия 30.10" });
+    expect(g[0].items[1].note).toBe("Пакет ТО 02.11");
+  });
+
   it("сводная «нет Zulassung» — своей группой без имён", () => {
     const g = groupReminders([rem("document", "vdoc-missing-reg", "/fleet")], mech, "fleet", "ru");
     expect(g[0].id).toBe("missingReg");

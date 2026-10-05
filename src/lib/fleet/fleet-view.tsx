@@ -107,6 +107,43 @@ export function fleetFilterHref(
   return `/fleet${s ? `?${s}` : ""}`;
 }
 
+/** Плитка-фильтр дашборда ПК: стадия или ⚡ («electric»). */
+export type FleetDashTile = {
+  key: VehicleStageFilter | typeof ELECTRIC_TAG;
+  label: string;
+  n: number;
+  href: string;
+  pressed: boolean;
+};
+
+/**
+ * Плитки дашборда ПК — те же фильтры, что плитки телефона: пять стадий в
+ * порядке `VEHICLE_STAGE_FILTERS`, затем ⚡ — всегда, и при нуле (паритет с
+ * телефоном). Числа стадий — по электро-срезу при ⚡; адреса — `fleetFilterHref`
+ * по двум осям; нажатая плитка снимает свою ось.
+ */
+export function fleetDashTiles(
+  cards: { tags: string[] }[],
+  electricCount: number,
+  current: { stage: VehicleStageFilter | null; electricOnly: boolean },
+  labels: { stage: Record<VehicleStageFilter, string>; electric: string },
+): FleetDashTile[] {
+  const counts = fleetStageCounts(cards, current.electricOnly);
+  return [
+    ...VEHICLE_STAGE_FILTERS.map((stage) => {
+      const pressed = current.stage === stage;
+      return { key: stage, label: labels.stage[stage], n: counts[stage], href: fleetFilterHref(current, { stage: pressed ? null : stage }), pressed };
+    }),
+    {
+      key: ELECTRIC_TAG,
+      label: labels.electric,
+      n: electricCount,
+      href: fleetFilterHref(current, { fuel: current.electricOnly ? null : "electric" }),
+      pressed: current.electricOnly,
+    },
+  ];
+}
+
 /** Право видеть список парка — то же, что гард страницы `/fleet`. */
 export function fleetListRight(session: SessionContext): boolean {
   return hasModuleAccess(session, "fleet");

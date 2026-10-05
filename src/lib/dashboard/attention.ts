@@ -1,7 +1,7 @@
 // «Требует внимания» на ПК-дашбордах: чистая сборка групп. У каждой группы свой
 // источник и своё право; нет права — группы нет совсем, а не «0» (спек
 // 2026-10-05, «общий механизм»). Ни базы, ни сессии: права приходят готовыми.
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { reminderDetail, reminderTitle } from "@/lib/reminders/detail";
 import type { Reminder } from "@/lib/reminders/query";
@@ -76,6 +76,34 @@ const SPECS: Spec[] = [
   { id: "tasks", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "task", labelKey: "dashAttnTasks", mode: "item" },
 ];
 
+/**
+ * Короткие виды документов машины — те же, что на шкале «Сроки на 90 дней»;
+ * длинные названия ленты («Техосмотр (HU/TÜV)», «Wartungspaket — договор на ТО
+ * у дилера») растягивали карточку на шесть строк (ревью 05.10).
+ */
+const VDOC_SHORT_KEY: Record<string, string> = {
+  vdocTuvHu: "dashDlHu",
+  vdocRegistration: "dashDlRegistration",
+  vdocInsurance: "vdocInsurance",
+  vdocLeasing: "vdocLeasing",
+  vdocWarranty: "warranty",
+  vdocMaintenancePackage: "dashDlPackage",
+  vdocAccounting: "vdocAccounting",
+  otherDoc: "otherDoc",
+};
+
+/** «15.09» — день и месяц по правилам языка зрителя; UTC — дата без пояса. */
+function dayMonth(iso: string, locale: Locale): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Intl.DateTimeFormat(intlLocale(locale), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/** Строка документа машины: «HU/TÜV 15.09». */
+function vehicleDocNote(r: Reminder, locale: Locale): string {
+  const kind = r.detailKey ? t(locale, VDOC_SHORT_KEY[r.detailKey] ?? r.detailKey) : "";
+  return [kind, r.detailDate ? dayMonth(r.detailDate, locale) : ""].filter(Boolean).join(" ");
+}
+
 /** Ссылка без query и якоря: два больничных одного человека — один объект. */
 function baseHref(href: string): string {
   return href.split(/[?#]/)[0];
@@ -119,15 +147,19 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
   }
 
   // По объекту: строки одного человека/машины склеиваем, подписи через «;».
+  // Документы машины — коротко: госномер и «HU/TÜV 15.09; Гарантия 26.10».
+  const docs = spec.id === "vehicleDocs";
   const byObject = new Map<string, { label: string; href: string; notes: string[] }>();
   for (const r of [...list].sort(redFirst)) {
     const key = baseHref(r.href);
-    const note = reminderDetail(r, locale);
+    const note = docs ? vehicleDocNote(r, locale) : reminderDetail(r, locale);
     const cur = byObject.get(key);
     if (cur) {
       if (note && !cur.notes.includes(note)) cur.notes.push(note);
     } else {
-      byObject.set(key, { label: reminderTitle(r, locale), href: r.href, notes: note ? [note] : [] });
+      // Заголовок ленты — «B-KEP 1002 · Ford Transit»; на дашборде хватает номера.
+      const title = reminderTitle(r, locale);
+      byObject.set(key, { label: docs ? title.split(" · ")[0] : title, href: r.href, notes: note ? [note] : [] });
     }
   }
   const items = [...byObject.values()].map((o) => ({

@@ -2,7 +2,7 @@
 // (стадия + «электро»), счётчики чипов и право на колонку — то же, что гард /fleet.
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
-import { fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
+import { fleetDashTiles, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -59,6 +59,28 @@ describe("fleetFilterHref — две оси, как у плиток телефо
     expect(fleetFilterHref({ stage: "free", electricOnly: true }, { stage: null })).toBe("/fleet?fuel=electric");
     expect(fleetFilterHref({ stage: "free", electricOnly: true }, { fuel: null })).toBe("/fleet?stage=free");
     expect(fleetFilterHref({ stage: "free", electricOnly: false }, { stage: null })).toBe("/fleet");
+  });
+});
+
+describe("fleetDashTiles — плитки дашборда ПК", () => {
+  const labels = {
+    stage: { free: "Свободна", working: "В работе", service: "Сервис", in_repair: "Ремонт", broken: "Сломана" },
+    electric: "Электро",
+  };
+  const cards = [{ tags: ["free"] }, { tags: ["working", "electric"] }, { tags: ["service"] }];
+
+  it("порядок — пять стадий, затем ⚡; ⚡ есть и при нуле", () => {
+    const tiles = fleetDashTiles([{ tags: ["free"] }], 0, { stage: null, electricOnly: false }, labels);
+    expect(tiles.map((x) => x.key)).toEqual(["free", "working", "service", "in_repair", "broken", "electric"]);
+    expect(tiles[5]).toEqual({ key: "electric", label: "Электро", n: 0, href: "/fleet?fuel=electric", pressed: false });
+  });
+
+  it("при ⚡: числа по электро-срезу, стадии держат ⚡, нажатая снимает свою ось", () => {
+    const tiles = fleetDashTiles(cards, 1, { stage: "working", electricOnly: true }, labels);
+    expect(tiles.map((x) => x.n)).toEqual([0, 1, 0, 0, 0, 1]);
+    expect(tiles[0].href).toBe("/fleet?stage=free&fuel=electric");
+    expect(tiles[1]).toMatchObject({ pressed: true, href: "/fleet?fuel=electric" });
+    expect(tiles[5]).toMatchObject({ pressed: true, href: "/fleet?stage=working" });
   });
 });
 

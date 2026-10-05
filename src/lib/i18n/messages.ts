@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashOverdue: "überfällig",
     dashDlPolicyNotice: "Kündigung",
     dashDlPackage: "Wartungspaket",
     dashDlRegistration: "Zulassung",
@@ -5098,6 +5099,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashOverdue: "просрочено",
     dashDlPolicyNotice: "Расторжение",
     dashDlPackage: "Пакет ТО",
     dashDlRegistration: "Zulassung",
@@ -10190,6 +10192,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashOverdue: "expirat",
     dashDlPolicyNotice: "Reziliere",
     dashDlPackage: "Pachet service",
     dashDlRegistration: "Zulassung",
@@ -15282,6 +15285,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashOverdue: "overdue",
     dashDlPolicyNotice: "Notice",
     dashDlPackage: "Service package",
     dashDlRegistration: "Zulassung",
@@ -20374,6 +20378,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashOverdue: "süresi geçti",
     dashDlPolicyNotice: "Fesih",
     dashDlPackage: "Bakım paketi",
     dashDlRegistration: "Zulassung",
@@ -25466,6 +25471,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashOverdue: "po terminie",
     dashDlPolicyNotice: "Wypowiedzenie",
     dashDlPackage: "Pakiet serwisowy",
     dashDlRegistration: "Zulassung",

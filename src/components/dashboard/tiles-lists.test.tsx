@@ -52,12 +52,26 @@ describe("DeadlineStrip", () => {
     { date: "2026-11-14", kind: "registration", vehicleId: "2", plate: "KW 2", overdue: false },
   ];
   const kindLabels = { hu: "HU", registration: "Zulassung", insuranceDoc: "Vers.", leasing: "Leasing", warranty: "Garantie", maintenancePackage: "Wartung", policyEnd: "Police", policyNotice: "Kündigung", extinguisher: "Löscher" };
-  it("три месяца, строки «вид номер · дата», просрочка красным", () => {
-    const { container } = render(<DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} hiddenNote="Полисы скрыты" />);
-    expect(screen.getByText("HU KW 1 · 01.10")).toHaveClass("text-danger");
-    expect(screen.getByText("Zulassung KW 2 · 14.11")).toBeInTheDocument();
+  // Строка — несколько текстовых узлов (номер и дата в неразрывном span): ищем по title.
+  const line = (text: string) => document.querySelector(`[title="${text}"]`);
+  it("три месяца, строки «вид номер · дата», просрочка красным с пометкой", () => {
+    const { container } = render(
+      <DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} hiddenNote="Полисы скрыты" overdueLabel="просрочено" />,
+    );
+    expect(line("HU KW 1 · 01.10 · просрочено")).toHaveClass("text-danger");
+    expect(line("HU KW 1 · 01.10 · просрочено")).toHaveTextContent("HU KW 1 · 01.10 · просрочено");
+    expect(line("Zulassung KW 2 · 14.11")).not.toHaveClass("text-danger");
     expect(screen.getByText("Полисы скрыты")).toBeInTheDocument();
     expect(container.querySelectorAll("circle")).toHaveLength(2);
+  });
+
+  it("срок текущего месяца — красным и точка, и строка; без пометки «просрочено»", () => {
+    const soon: DeadlineItem[] = [{ date: "2026-10-20", kind: "leasing", vehicleId: "3", plate: "KW 3", overdue: false }];
+    const { container } = render(
+      <DeadlineStrip title="Сроки" months={deadlineMonths(soon, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />,
+    );
+    expect(line("Leasing KW 3 · 20.10")).toHaveClass("text-danger");
+    expect(container.querySelector("circle")).toHaveClass("fill-danger");
   });
 });
 
