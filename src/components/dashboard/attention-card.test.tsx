@@ -49,6 +49,13 @@ describe("AttentionCard", () => {
     expect(screen.queryByText(/\(3\)/)).toBeNull();
   });
 
+  it("сводная группа без href — заголовок простой подпись, не ссылка", () => {
+    const g: AttentionGroup = { id: "missingReg", severity: "yellow", count: 3, label: "Нет Zulassung", items: [], summary: "У 3 машин нет Zulassung" };
+    render(<AttentionCard {...props} groups={[g]} />);
+    expect(screen.getByText("Нет Zulassung")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   const people = (n: number): AttentionGroup => ({
     id: "empDocs",
     severity: "yellow",

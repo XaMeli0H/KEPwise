@@ -64,6 +64,8 @@ describe("groupReminders", () => {
     const g = groupReminders([rem("document", "vdoc-missing-reg", "/fleet")], mech, "fleet", "ru");
     expect(g[0].id).toBe("missingReg");
     expect(g[0].summary).toBeTruthy();
+    // заголовок — просто подпись: /fleet не отбирает машины без Zulassung
+    expect(g[0].href).toBeUndefined();
   });
 
   it("инструктажи — одна сводная строка: число тем, без имён и тем", () => {

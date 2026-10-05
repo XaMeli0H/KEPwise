@@ -67,7 +67,7 @@ const SPECS: Spec[] = [
     labelKey: "dashAttnVehicleDocs",
     mode: "item",
   },
-  { id: "missingReg", section: "fleet", right: (r) => r.fleet, match: (r) => r.key === "vdoc-missing-reg", labelKey: "dashAttnMissingReg", href: "/fleet", mode: "summary" },
+  { id: "missingReg", section: "fleet", right: (r) => r.fleet, match: (r) => r.key === "vdoc-missing-reg", labelKey: "dashAttnMissingReg", mode: "summary" },
   { id: "inspection", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("inspection-"), labelKey: "dashAttnInspection", href: "/inspection", mode: "item" },
   // Огнетушитель — своя группа: срок с наклейки, а не обход (спек).
   { id: "extinguisher", section: "fleet", right: (r) => r.fleet, match: (r) => r.category === "inspection" && r.key.startsWith("fx-"), labelKey: "dashAttnExtinguisher", href: "/inspection", mode: "item" },
@@ -135,7 +135,10 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
           ? tFormat(locale, "dashAttnMissingRegSummary", { count })
           : label
         : reminderTitle(first, locale) || label;
-    return { id: spec.id, severity, count, label, items: [], href: spec.href ?? first.href, summary };
+    // «Нет Zulassung» — без ссылки в заголовке: /fleet не отбирает эти машины, и
+    // число в карточке не нашлось бы по ссылке (ревью стыков 05.10).
+    const href = spec.id === "missingReg" ? undefined : (spec.href ?? first.href);
+    return { id: spec.id, severity, count, label, items: [], href, summary };
   }
 
   if (spec.mode === "topics") {
