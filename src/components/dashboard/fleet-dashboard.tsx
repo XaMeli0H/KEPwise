@@ -222,6 +222,7 @@ async function DeadlinesBlock({
       months={deadlineMonths(r.value.items, today)}
       locale={locale}
       kindLabels={kindLabels}
+      vehiclesLabel={t(locale, "dashDlVehicles")}
       emptyText={t(locale, "dashDeadlinesEmpty")}
       // Нет права «Страхование» — полисов на шкале нет, и это надо сказать.
       hiddenNote={r.value.policiesHidden ? t(locale, "dashPoliciesHidden") : undefined}

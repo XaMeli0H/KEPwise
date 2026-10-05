@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dashDlVehicles: "{count} Fahrzeuge",
     dashUpcomingNoState: "Bundesland des Standorts fehlt – Feiertage werden nicht angezeigt",
     dashUpcomingEmpty: "In den nächsten 30 Tagen gibt es keine Feiertage und Geburtstage",
     dashUpcomingTitle: "Nächste Feiertage",
@@ -5115,6 +5116,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dashDlVehicles: "машин: {count}",
     dashUpcomingNoState: "Земля депо не указана — праздники не показываются",
     dashUpcomingEmpty: "В ближайшие 30 дней праздников и дней рождения нет",
     dashUpcomingTitle: "Ближайшие праздники",
@@ -10224,6 +10226,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dashDlVehicles: "vehicule: {count}",
     dashUpcomingNoState: "Lipsește landul (Bundesland) locației – sărbătorile nu se afișează",
     dashUpcomingEmpty: "În următoarele 30 de zile nu sunt sărbători sau zile de naștere",
     dashUpcomingTitle: "Sărbători apropiate",
@@ -15333,6 +15336,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dashDlVehicles: "{count} vehicles",
     dashUpcomingNoState: "The location's federal state (Bundesland) is missing – holidays aren't shown",
     dashUpcomingEmpty: "No holidays or birthdays in the next 30 days",
     dashUpcomingTitle: "Upcoming holidays",
@@ -20442,6 +20446,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dashDlVehicles: "{count} araç",
     dashUpcomingNoState: "Lokasyonun eyaleti (Bundesland) eksik – resmi tatiller gösterilmiyor",
     dashUpcomingEmpty: "Önümüzdeki 30 günde tatil ya da doğum günü yok",
     dashUpcomingTitle: "Yaklaşan tatiller",
@@ -25551,6 +25556,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dashDlVehicles: "pojazdy: {count}",
     dashUpcomingNoState: "Brak landu (Bundesland) lokalizacji – święta nie są wyświetlane",
     dashUpcomingEmpty: "W ciągu 30 dni nie ma świąt ani urodzin",
     dashUpcomingTitle: "Najbliższe święta",
