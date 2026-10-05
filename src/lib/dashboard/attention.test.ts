@@ -125,6 +125,28 @@ describe("groupReminders", () => {
     expect(g[0].items).toEqual([{ label: "Jens Wolter", href: "/employees/a?leave=1#l1", note: "с 29.09" }]);
   });
 
+  it("обход, огнетушитель, повреждения, полисы — номер без марки, как у документов", () => {
+    // «KW BL 43 · Mercedes-Benz Sprinter — Полис истекает · 29.09.2026» растягивал
+    // строку полисов на восемь строк карточки (прогон 05.10).
+    const all: AttentionRights = { ...mech, inspection: true, insurance: true };
+    const v = (category: string, key: string) => ({ ...rem(category, key, `/x/${key}`), title: "KW BL 43 · Mercedes-Benz Sprinter" }) as Reminder;
+    const g = groupReminders(
+      [v("inspection", "inspection-v1"), v("inspection", "fx-v1-2026-11"), v("damage", "damage-1"), v("insurance", "policy-end-1")],
+      all,
+      "fleet",
+      "ru",
+    );
+    expect(g.map((x) => [x.id, x.items[0].label]).sort()).toEqual([
+      ["damage", "KW BL 43"],
+      ["extinguisher", "KW BL 43"],
+      ["inspection", "KW BL 43"],
+      ["policies", "KW BL 43"],
+    ]);
+    // Полис фирмы без машины — вид полиса целиком.
+    const company = { ...rem("insurance", "policy-notice-2", "/insurance/2"), title: "Betriebshaftpflicht" } as Reminder;
+    expect(groupReminders([company], all, "fleet", "ru")[0].items[0].label).toBe("Betriebshaftpflicht");
+  });
+
   it("нет права на раздел автопарка — группы автопарка нет совсем", () => {
     const g = groupReminders([rem("task", "task-1", "/fleet/v1")], hr, "fleet", "ru");
     expect(g).toEqual([]);

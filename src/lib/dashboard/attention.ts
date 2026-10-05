@@ -109,6 +109,9 @@ function baseHref(href: string): string {
   return href.split(/[?#]/)[0];
 }
 
+/** Группы, где заголовок строки ленты — машина («госномер · марка модель»). */
+const VEHICLE_TITLE_GROUPS = new Set<AttentionGroupId>(["inspection", "extinguisher", "damage", "policies"]);
+
 const sevOf = (list: Reminder[]): "red" | "yellow" => (list.some((r) => r.severity === "red") ? "red" : "yellow");
 const redFirst = (a: Reminder, b: Reminder) => Number(b.severity === "red") - Number(a.severity === "red");
 
@@ -152,6 +155,10 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
   // Больничный без скана: заголовок ленты «Нет больничного листа — Имя, с 29.09.2026»
   // повторял название группы — на дашборде имя и «с 29.09» (прогон 05.10).
   const sick = spec.id === "sickNote";
+  // Строки о машине — «B-KEP 1002 · Ford Transit»; на дашборде хватает номера (как у
+  // документов): с маркой строка полисов занимала восемь строк карточки (прогон 05.10).
+  // Задачи — нет: без машины их заголовок — свободный текст.
+  const plateOnly = docs || VEHICLE_TITLE_GROUPS.has(spec.id);
   const byObject = new Map<string, { label: string; href: string; notes: string[] }>();
   for (const r of [...list].sort(redFirst)) {
     const key = baseHref(r.href);
@@ -166,10 +173,9 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
     if (cur) {
       if (note && !cur.notes.includes(note)) cur.notes.push(note);
     } else {
-      // Заголовок ленты — «B-KEP 1002 · Ford Transit»; на дашборде хватает номера.
       const title = reminderTitle(r, locale);
       const name = sick ? r.titleParams?.name : undefined;
-      const label = docs ? title.split(" · ")[0] : name ? String(name) : title;
+      const label = plateOnly ? title.split(" · ")[0] : name ? String(name) : title;
       byObject.set(key, { label, href: r.href, notes: note ? [note] : [] });
     }
   }
