@@ -61,6 +61,14 @@
 //       Сравнение здесь без учёта регистра: подписи блоков набраны капителью
 //       через CSS text-transform («KILOMETERSTAND»), плитка — обычным
 //       («Kilometerstand»); регистр — оформление, не информация.
+//   N6. Дашборд раздела (`[data-dash]`, только ПК, `hidden xl:block` на
+//       /employees и /fleet) — сравнение в одну сторону. На ПК снимаем второй
+//       раз с дашбордом скрытым. «Только ПК: строка/элемент» считаются по
+//       снимку БЕЗ дашборда: графики, сроки на 90 дней и прочее ПК-обобщение —
+//       не дефект паритета. «Только телефон: строка/элемент» считаются по
+//       ПОЛНОМУ снимку ПК: всё телефонное обязано быть на ПК, и найтись оно
+//       может в том числе в дашборде (плитки, строки «Внимание»). Пропажа с
+//       телефона так не прячется; исключено только то, что дашборд добавляет.
 //   N4. Имя `<select>` — подпись (aria-label/label/title) или выбранный пункт,
 //       а не innerText всех пунктов; сами пункты сравниваются как строки текста.
 //   N5. Заголовок раздела — навигация. ЭЛЕМЕНТ `h1`/`h2`, текст которого равен
@@ -162,11 +170,12 @@ async function settle(page) {
 /**
  * Снимок видимого: строки текста и элементы управления. Исключаемые узлы на
  * время снимка прячем (display:none) — innerText и клиентские прямоугольники
- * их тогда не видят. `tiles: "hide"` — для отдельной проверки N3.
+ * их тогда не видят. `tiles: "hide"` — для отдельной проверки N3,
+ * `dash: "hide"` — снимок ПК без дашборда раздела (N6).
  */
-async function collect(page, exclude, { tiles = "keep" } = {}) {
+async function collect(page, exclude, { tiles = "keep", dash = "keep" } = {}) {
   return page.evaluate(
-    ({ exclude, tiles, sel }) => {
+    ({ exclude, tiles, dash, sel }) => {
       const norm = (s) => (s ?? "").replace(/\s+/g, " ").trim();
       const hidden = [];
       const hide = (el) => {
@@ -175,6 +184,7 @@ async function collect(page, exclude, { tiles = "keep" } = {}) {
       };
       for (const s of exclude) for (const el of document.querySelectorAll(s)) hide(el);
       if (tiles === "hide") for (const el of document.querySelectorAll("[data-tile]")) hide(el);
+      if (dash === "hide") for (const el of document.querySelectorAll("[data-dash]")) hide(el);
       // Карточки за экраном (content-visibility: auto) — раскрыть на время снимка.
       const reveal = document.createElement("style");
       reveal.textContent = "* { content-visibility: visible !important; contain-intrinsic-size: none !important; }";
@@ -237,7 +247,7 @@ async function collect(page, exclude, { tiles = "keep" } = {}) {
       for (const [el, d] of hidden) el.style.display = d;
       return { lines, controls, tileCount };
     },
-    { exclude, tiles, sel: CONTROL_SELECTOR },
+    { exclude, tiles, dash, sel: CONTROL_SELECTOR },
   );
 }
 
@@ -253,6 +263,8 @@ async function snapshot(page, route, device, isList, outDir) {
   const full = await collect(page, exclude);
   // N3: плитки только на ПК; строки сравниваем без них, их вклад — отдельно.
   const noTiles = device === DESKTOP ? await collect(page, exclude, { tiles: "hide" }) : full;
+  // N6: дашборд только на ПК; «только ПК» считаем без него, «только телефон» — с ним.
+  const noDash = device === DESKTOP ? await collect(page, exclude, { tiles: "hide", dash: "hide" }) : noTiles;
   const file = `${outDir}/${slug(route)}-${device.width}`;
   await page.screenshot({ path: `${file}.png` });
   const result = {
@@ -260,6 +272,9 @@ async function snapshot(page, route, device, isList, outDir) {
     settled,
     lines: noTiles.lines,
     controls: noTiles.controls,
+    ownLines: noDash.lines,
+    ownControls: noDash.controls,
+    dashLines: diff(noTiles.lines, noDash.lines),
     tiles: full.tileCount,
     tileLines: diff(full.lines, noTiles.lines),
   };
@@ -390,9 +405,9 @@ async function runPass(pages, routes, outDir, problems) {
     const push = (kind, items) => items.forEach((text) => rows.push({ kind, text }));
     if (phone.at !== desk.at) rows.push({ kind: "адрес", text: `телефон ${phone.at} ≠ ПК ${desk.at}` });
     push("только телефон: строка", diff(phone.lines, desk.lines));
-    push("только ПК: строка", diff(desk.lines, phone.lines));
+    push("только ПК: строка", diff(desk.ownLines, phone.lines));
     push("только телефон: элемент", diff(phone.controls, desk.controls));
-    push("только ПК: элемент", diff(desk.controls, phone.controls));
+    push("только ПК: элемент", diff(desk.ownControls, phone.controls));
     const phoneFolded = phone.lines.map((l) => l.toLowerCase());
     push(
       "ПК: плитка вводит текст, которого нет на телефоне",
