@@ -1,0 +1,86 @@
+// «Свободные машины по дням» на дашборде «Автопарк» (владелец 05.10 — вместо
+// пробега за 12 месяцев): сколько машин на ходу стоит без водителя в каждый из
+// 14 дней вперёд — пара к «Отсутствуют по дням» у сотрудников.
+// Чистая функция: «сегодня» приходит снаружи (пояс фирмы), часов и базы здесь нет.
+import type { AwayPeriod } from "@/lib/fleet/driver-away";
+import type { VehicleStageFilter } from "@/lib/fleet/stage";
+import type { HolidayKey } from "@/lib/scheduling/holidays";
+import type { VacationWeek } from "@/lib/scheduling/vacation";
+import { addDays } from "@/lib/tourenplanung/week";
+import { offDayOf } from "./absences";
+
+export type FreeVehicleInput = {
+  id: string;
+  /** Ответственный водитель сейчас; null — машина без водителя. */
+  driverId: string | null;
+  /** Стадия сегодня (как у плиток парка). */
+  stage: VehicleStageFilter;
+};
+
+export type FreeVehicleDay = {
+  date: string;
+  /** Водитель в отпуске (оплачиваемом или за свой счёт). */
+  vacation: number;
+  /** Водитель отсутствует — больничный или «другое»; причину не называем (ст. 9 DSGVO). */
+  absent: number;
+  /** Водителя нет. */
+  none: number;
+  offDay: boolean;
+  holiday?: HolidayKey;
+};
+
+/** Не на ходу независимо от водителя — на графике не считаются. */
+const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["in_repair", "broken"]);
+
+/**
+ * Сколько машин на ходу стоит без водителя в каждый из `days` дней с `today`
+ * включительно, стопкой: водитель в отпуске / водитель отсутствует / без водителя.
+ *
+ * - Машины «На ремонте» и «Не на ходу» (по стадии сегодня) не считаются вовсе:
+ *   они стоят, есть водитель или нет. Машина «Сервис» на ходу — считается.
+ * - Закрепление берётся сегодняшнее и тянется на всё окно: будущих передач программа
+ *   не знает.
+ * - Одна машина в день — один раз. Отсутствие сильнее отпуска (как у подписи машины,
+ *   `driversAwayOn`): периоды пересеклись — машина в слое «отсутствует». «Без водителя»
+ *   с ними не пересекается: у такой машины некому отсутствовать.
+ * - Открытое отсутствие (ends_on null — больничный без даты выхода) тянется до конца окна.
+ * - Две машины за одним водителем — две свободные машины.
+ * - Выходные и праздники остаются столбиками с пометкой offDay (как у отсутствий).
+ */
+export function dailyFreeVehicles(
+  vehicles: FreeVehicleInput[],
+  absences: AwayPeriod[],
+  today: string,
+  opts: { days?: number; week: VacationWeek; holidays: ReadonlyMap<string, HolidayKey> },
+): FreeVehicleDay[] {
+  const n = opts.days ?? 14;
+  const dates = Array.from({ length: n }, (_, i) => addDays(today, i));
+  const last = dates[n - 1];
+
+  // Для каждого водителя — вид отсутствия по дням окна (absent сильнее vacation).
+  const byDriver = new Map<string, ("vacation" | "absent" | undefined)[]>();
+  for (const a of absences) {
+    const end = a.ends_on ?? last;
+    if (a.starts_on > last || end < today) continue;
+    let slots = byDriver.get(a.employeeId);
+    if (!slots) byDriver.set(a.employeeId, (slots = new Array(n).fill(undefined)));
+    dates.forEach((d, i) => {
+      if (d < a.starts_on || d > end) return;
+      if (slots[i] !== "absent") slots[i] = a.kind;
+    });
+  }
+
+  const usable = vehicles.filter((v) => !NOT_USABLE.has(v.stage));
+  return dates.map((date, i): FreeVehicleDay => {
+    const count = { vacation: 0, absent: 0, none: 0 };
+    for (const v of usable) {
+      if (!v.driverId) {
+        count.none += 1;
+        continue;
+      }
+      const kind = byDriver.get(v.driverId)?.[i];
+      if (kind) count[kind] += 1;
+    }
+    return { date, ...count, ...offDayOf(date, opts.week, opts.holidays) };
+  });
+}

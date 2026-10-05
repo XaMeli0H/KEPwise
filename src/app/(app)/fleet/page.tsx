@@ -28,7 +28,6 @@ import {
 import { FleetDashboard } from "@/components/dashboard/fleet-dashboard";
 import { warmAttention } from "@/lib/dashboard/attention-server";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
-import { loadMileageTrend } from "@/lib/dashboard/mileage-server";
 
 export default async function FleetPage({
   searchParams,
@@ -57,7 +56,8 @@ export default async function FleetPage({
   if (column) {
     // warmAttention — лента движка для «Внимания»: тяжелее всего остального, и без
     // прогрева стартовала бы только после списка (ревью стыков 05.10).
-    for (const p of [loadMileageTrend(session), loadDeadlines(session), warmAttention(session, "fleet")]) p.catch(() => {});
+    // «Свободные машины по дням» своих запросов не делает — считает из списка парка.
+    for (const p of [loadDeadlines(session), warmAttention(session, "fleet")]) p.catch(() => {});
   }
   const roster = await loadFleetRoster(session);
   const { archived, electricCount } = roster;

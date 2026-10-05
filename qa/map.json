@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-05T19:05:58.442Z",
+  "generatedAt": "2026-10-05T19:35:01.770Z",
   "routes": [
     {
       "route": "/cards",
@@ -6334,19 +6334,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/dashboard/free-vehicles-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/dashboard/free-vehicles.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/dashboard/headcount-server.ts",
       "tested": false
     },
     {
       "file": "src/lib/dashboard/headcount.ts",
-      "tested": true
-    },
-    {
-      "file": "src/lib/dashboard/mileage-server.ts",
-      "tested": false
-    },
-    {
-      "file": "src/lib/dashboard/mileage.ts",
       "tested": true
     },
     {
@@ -8130,8 +8130,8 @@
       "src/lib/complaints/query.ts",
       "src/lib/dashboard/absences-server.ts",
       "src/lib/dashboard/attention-server.ts",
+      "src/lib/dashboard/free-vehicles-server.ts",
       "src/lib/dashboard/headcount-server.ts",
-      "src/lib/dashboard/mileage-server.ts",
       "src/lib/demo/constants.ts",
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",

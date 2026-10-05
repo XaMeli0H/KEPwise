@@ -229,8 +229,7 @@ async function AbsenceBlock({ absences, after, locale }: { absences: Promise<Abs
       days={columns}
       series={series}
       nowLabel={t(locale, "dashNow")}
-      unit={t(locale, "dashUnitPeople")}
-      totalLabel={t(locale, "dashSumTotal")}
+      totalTemplate={`${t(locale, "dashSumTotal")} {count} ${t(locale, "dashUnitPeople")}`}
       footnote={notes.join(" · ")}
       locale={locale}
     />

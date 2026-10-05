@@ -1,15 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { dataSinceNote, monthUpTo } from "./month-label";
-
-describe("monthUpTo", () => {
-  it("текущий месяц по сегодня — «октябрь, по 5-е»", () => {
-    expect(monthUpTo("2026-10-05", "ru")).toBe("октябрь, по 5-е");
-  });
-  it("день без нуля, месяц полностью", () => {
-    expect(monthUpTo("2026-02-28", "ru")).toBe("февраль, по 28-е");
-  });
-});
+import { dataSinceNote } from "./month-label";
 
 describe("dataSinceNote — сноска «данные с …» у графиков по месяцам", () => {
   it("данные начались позже первого месяца окна — «данные с 03.2026»", () => {
@@ -34,7 +25,6 @@ describe("сноска «данные с …» подключена к кажд�
   };
   it.each([
     ["employees-dashboard.tsx", "HeadcountBlock"],
-    ["fleet-dashboard.tsx", "MileageBlock"],
   ])("%s · %s", (file, block) => {
     expect(callsIn(file, block)).toBe(true);
   });

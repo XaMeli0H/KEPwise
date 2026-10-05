@@ -84,6 +84,26 @@ export function driversAwayOn(leaves: AwayLeaveRow[], sick: AwaySickRow[], today
   return out;
 }
 
+/** Период отсутствия без причины: только «в отпуске» или нейтральное «отсутствует». */
+export type AwayPeriod = { employeeId: string; kind: DriverAway["kind"]; starts_on: string; ends_on: string | null };
+
+/**
+ * Отпуска и больничные → периоды «в отпуске» / «отсутствует» по тем же правилам, что
+ * `driversAwayOn`: отпуск и «за свой счёт» — отпуск, больничный и «другое» — отсутствие
+ * без названия причины (ст. 9 DSGVO). Для графика «Свободные машины по дням».
+ */
+export function awayPeriods(leaves: AwayLeaveRow[], sick: AwaySickRow[]): AwayPeriod[] {
+  return [
+    ...leaves.map((l): AwayPeriod => ({
+      employeeId: l.employee_id,
+      kind: VACATION_TYPES.has(l.leave_type) ? "vacation" : "absent",
+      starts_on: l.starts_on,
+      ends_on: l.ends_on,
+    })),
+    ...sick.map((s): AwayPeriod => ({ employeeId: s.employee_id, kind: "absent", starts_on: s.starts_on, ends_on: s.ends_on })),
+  ];
+}
+
 function nextDay(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);

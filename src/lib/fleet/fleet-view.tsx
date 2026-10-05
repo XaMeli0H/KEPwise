@@ -65,6 +65,10 @@ export type FleetRoster = {
   electricCount: number;
   /** Свободные сегодня с причиной (стадия «free»); из уже прочитанных данных. */
   free: FreeRow[];
+  /** Действующие машины: ответственный и стадия сегодня — вход графика «Свободные машины по дням». */
+  stages: { id: string; driverId: string | null; stage: VehicleStageFilter }[];
+  /** «Сегодня» в поясе фирмы, на которое посчитаны стадии и отсутствия. */
+  today: string;
   /** ТО по пробегу — вход группы «Требует внимания»; только машины с внесённой базой ТО. */
   service: { id: string; plate: string; kmLeft: number }[];
   /** Массовый перевод между локациями: только админ с правом записи и двумя+ локациями. */
@@ -323,6 +327,8 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, stage: stageOf(v), awayText: awayTextOf(v) })),
       t(locale, "dashNoDriver"),
     ),
+    stages: allVehicles.map((v) => ({ id: v.id, driverId: v.assigned_employee_id ?? null, stage: stageOf(v) })),
+    today,
     service: serviceRows(
       allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stageOf(v) })),
       new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),

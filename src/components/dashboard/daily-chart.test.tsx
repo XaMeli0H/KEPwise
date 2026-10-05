@@ -16,7 +16,7 @@ const series = [
   { key: "s", label: "Больничный", values: dates.map((_, i) => (i === 0 ? 1 : 0)), className: "fill-danger" },
   { key: "o", label: "Прочее", values: dates.map(() => 0), className: "fill-muted-foreground" },
 ];
-const base = { title: "Отсутствуют по дням", days, series, nowLabel: "сейчас", unit: "чел.", totalLabel: "всего", locale: "ru" as const };
+const base = { title: "Отсутствуют по дням", days, series, nowLabel: "сейчас", totalTemplate: "всего {count} чел.", locale: "ru" as const };
 
 describe("DailyChart", () => {
   it("14 колонок; «сейчас» — итог сегодняшнего дня; нулевые серии без столбиков", () => {

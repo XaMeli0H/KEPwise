@@ -29,10 +29,8 @@ type Props = {
   series: DailySeries[];
   /** Слово перед числом за сегодня: «сейчас». */
   nowLabel: string;
-  /** Единица в подсказке: «чел.». */
-  unit: string;
-  /** Слово перед суммой стопки в подсказке: «всего». */
-  totalLabel: string;
+  /** Сумма стопки в подсказке: «всего {count} чел.» или «всего машин: {count}» — без склонения по числу. */
+  totalTemplate: string;
   footnote?: string;
   locale: Locale;
 };
@@ -48,7 +46,7 @@ const PLOT_H = H - TOP - BOTTOM;
 const fmt = (date: string, locale: Locale, o: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", ...o }).format(new Date(`${date}T12:00:00Z`));
 
-export function DailyChart({ title, days, series, nowLabel, unit, totalLabel, footnote, locale }: Props) {
+export function DailyChart({ title, days, series, nowLabel, totalTemplate, footnote, locale }: Props) {
   const n = days.length;
   const totals = days.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
   const ticks = niceTicks(Math.max(0, ...totals));
@@ -116,10 +114,11 @@ export function DailyChart({ title, days, series, nowLabel, unit, totalLabel, fo
     }
 
     // «пн, 5 окт. (выходной): Отпуск 3 · Больничный 1 · Прочее 0 — всего 4 чел.»
+    // «пн, 12 окт.: водитель в отпуске 2 · водитель отсутствует 1 · без водителя 3 — всего машин: 6»
     const name = fmt(d.date, locale, { weekday: "short", day: "numeric", month: "short" });
     const head = d.off !== null ? `${name} (${d.off})` : name;
     const parts = series.map((s) => `${s.label} ${formatNumber(s.values[i] ?? 0, locale)}`).join(" · ");
-    const total = `${totalLabel} ${formatNumber(totals[i], locale)} ${unit}`;
+    const total = totalTemplate.replace("{count}", formatNumber(totals[i], locale));
     hover.push({ date: d.date, left: (x / W) * 100, width: (slot / W) * 100, text: `${head}: ${series.length > 1 ? `${parts} — ${total}` : total}` });
   });
 

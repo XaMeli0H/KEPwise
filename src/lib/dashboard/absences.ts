@@ -70,10 +70,23 @@ export function dailyAbsences(
   const days = dates.map((date, i): AbsenceDay => {
     const count = { vacation: 0, sick: 0, other: 0 };
     for (const b of perDay[i].values()) count[b] += 1;
-    const dow = weekday(date);
-    const holiday = opts.holidays.get(date);
-    const offDay = dow === 0 || (dow === 6 && opts.week !== "mon_sat") || holiday !== undefined;
-    return { date, ...count, offDay, ...(holiday ? { holiday } : {}) };
+    return { date, ...count, ...offDayOf(date, opts.week, opts.holidays) };
   });
   return { days, openSick };
+}
+
+/**
+ * Нерабочий ли день для графиков по дням: воскресенье всегда, суббота — кроме
+ * недели `mon_sat`, и праздник земли. Одно правило на «Отсутствуют по дням» и
+ * «Свободные машины по дням».
+ */
+export function offDayOf(
+  date: string,
+  week: VacationWeek,
+  holidays: ReadonlyMap<string, HolidayKey>,
+): { offDay: boolean; holiday?: HolidayKey } {
+  const dow = weekday(date);
+  const holiday = holidays.get(date);
+  const offDay = dow === 0 || (dow === 6 && week !== "mon_sat") || holiday !== undefined;
+  return holiday ? { offDay, holiday } : { offDay };
 }

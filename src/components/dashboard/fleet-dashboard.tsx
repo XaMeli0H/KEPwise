@@ -7,11 +7,12 @@ import { fleetAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 import { deadlineMonths, type DeadlineItem, type DeadlineKind } from "@/lib/dashboard/deadlines";
 import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
-import { loadMileageTrend, type MileageTrend } from "@/lib/dashboard/mileage-server";
+import { loadFreeVehiclesDaily } from "@/lib/dashboard/free-vehicles-server";
+import type { FreeVehicleDay } from "@/lib/dashboard/free-vehicles";
 import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
-import { dataSinceNote, monthUpTo } from "@/lib/dashboard/month-label";
-import { intlLocale, todayIn } from "@/lib/i18n/datetime";
+import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
+import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
 import type { SessionContext } from "@/types/database";
 import { DashSlot, riseStyle, upTo } from "./block-skeleton";
@@ -19,7 +20,7 @@ import { FailedBlock } from "./failed-block";
 import { DeadlineStrip } from "./deadline-strip";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles, type DashTile } from "./tiles";
-import { TrendChart } from "./trend-chart";
+import { DailyChart } from "./daily-chart";
 
 /** Цвет числа плитки стадии — как в макете (в работе зелёным, свободны синим, сервис жёлтым). */
 const STAGE_TONE: Record<VehicleStageFilter, string> = {
@@ -60,18 +61,18 @@ export async function FleetDashboard({
   const locale = resolveLocale(session.profile?.locale);
   // Одна волна: загрузчики стартуют до первого await (cache() делит их со
   // страницей — список парка уже загружен страницей).
-  const mileage = loadMileageTrend(session);
+  const freeDaily = loadFreeVehiclesDaily(session);
   const deadlines = loadDeadlines(session);
   const roster = await loadFleetRoster(session);
   const attention = fleetAttentionGroups(session, roster.service);
   // Обещания ждут блоки ниже; отказ, не дождавшийся блока, не должен стать «необработанным».
-  for (const p of [mileage, deadlines, attention]) p.catch(() => {});
+  for (const p of [freeDaily, deadlines, attention]) p.catch(() => {});
   // Графики ждут «Требует внимания» над собой, но не дольше ROW_GRACE_MS (upTo):
   // обычно всё приходит почти вместе, и рост «Внимания» не сдвигает уже
   // показанные графики; долгое «Внимание» (лента движка) их не держит.
   const row1 = upTo(Promise.allSettled([attention]), ROW_GRACE_MS);
 
-  const today = todayIn(organization.timezone);
+  const today = roster.today;
   const dateText = new Intl.DateTimeFormat(intlLocale(locale), {
     weekday: "short",
     day: "numeric",
@@ -136,11 +137,11 @@ export async function FleetDashboard({
       </div>
 
       <p className="dash-rise pt-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase" style={riseStyle(2)}>
-        {t(locale, "dashTrendsAhead")}
+        {t(locale, "dashCharts")}
       </p>
       <div className="dash-rise grid grid-cols-2 gap-4" style={riseStyle(2)}>
-        <DashSlot kind="chart" title={t(locale, "dashMileageTitle")}>
-          <MileageBlock mileage={mileage} after={row1} today={today} locale={locale} />
+        <DashSlot kind="chart" title={t(locale, "dashFreeDailyTitle")}>
+          <FreeDailyBlock days={freeDaily} after={row1} providerNote={providerNote} locale={locale} />
         </DashSlot>
         <DashSlot kind="chart" title={t(locale, "dashDeadlinesTitle")}>
           <DeadlinesBlock deadlines={deadlines} after={row1} today={today} locale={locale} />
@@ -186,45 +187,49 @@ async function AttentionBlock({
   );
 }
 
-async function MileageBlock({
-  mileage,
+/** Пара к «Отсутствуют по дням» у сотрудников: машины на ходу без водителя на линии. */
+async function FreeDailyBlock({
+  days,
   after,
-  today,
+  providerNote,
   locale,
 }: {
-  mileage: Promise<MileageTrend>;
+  days: Promise<FreeVehicleDay[]>;
   /** Ряд «Внимания» над графиком, ограниченный upTo (не отказывает). */
   after: Promise<unknown>;
-  today: string;
+  /** Провайдеру больничные закрыты (038): слой «отсутствует» неполный — говорим под графиком. */
+  providerNote: string | null;
   locale: Locale;
 }) {
   await after;
-  const r = await settle(mileage);
-  if (!r.ok) return <Failed locale={locale} where="mileage" title={t(locale, "dashMileageTitle")} error={r.error} />;
-  const { months, km, dataStart } = r.value;
-  // Километры → тысячи; у малого парка (меньше 10 тыс. км в месяц) — с десятыми, иначе 400 км стали бы «0».
-  const kkm = km.map((v) => (v === null ? null : v / 1000));
-  const digits = Math.max(0, ...kkm.map((v) => v ?? 0)) < 10 ? 1 : 0;
-  const notes = [t(locale, "dashCurrentStaff")];
-  // Парк моложе окна (или показаний раньше не было): месяцы до первых данных пусты — говорим словами.
-  const since = dataSinceNote(dataStart, months[0].month, locale);
-  if (since) notes.push(since);
-  const title = t(locale, "dashMileageTitle");
+  const r = await settle(days);
+  const title = t(locale, "dashFreeDailyTitle");
+  if (!r.ok) return <Failed locale={locale} where="free-daily" title={title} error={r.error} />;
+  const pick = (k: "vacation" | "absent" | "none") => r.value.map((d) => d[k]);
+  // «Отсутствует», не «больничный»: причину не называем (ст. 9 DSGVO, как у подписи машины).
+  const series = [
+    { key: "vacation", label: t(locale, "dashFreeDriverVacation"), values: pick("vacation"), className: "fill-warning" },
+    { key: "absent", label: t(locale, "dashFreeDriverAbsent"), values: pick("absent"), className: "fill-danger" },
+    { key: "none", label: t(locale, "dashNoDriver"), values: pick("none"), className: "fill-muted-foreground" },
+  ];
+  // Выходной и праздник подписаны в подсказке: провал столбика объясним.
+  const columns = r.value.map((d) => ({
+    date: d.date,
+    off: d.holiday ? t(locale, HOLIDAY_LABEL_KEY[d.holiday]) : d.offDay ? t(locale, "dashDayOff") : null,
+  }));
   return (
-    <TrendChart
-      title={title}
-      months={months}
-      series={[{ key: "km", label: title, values: kkm, className: "fill-accent" }]}
-      nowLabel={t(locale, "dashNow")}
-      unit={t(locale, "dashUnitKkm")}
-      currentLabel={monthUpTo(today, locale)}
-      digits={digits}
-      // Ни одного посчитанного месяца (dataStart null: показаний нет или у каждой машины одно —
-      // первый месяц не считается): пустые оси читались бы как «парк стоит».
-      emptyText={t(locale, "dashMileageEmpty")}
-      footnote={notes.join(" · ")}
-      locale={locale}
-    />
+    <div className="space-y-2">
+      <DailyChart
+        title={title}
+        days={columns}
+        series={series}
+        nowLabel={t(locale, "dashNow")}
+        totalTemplate={t(locale, "dashFreeDailyTotal")}
+        footnote={t(locale, "dashFreeDailyNote")}
+        locale={locale}
+      />
+      {providerNote && <p className="px-1 text-xs text-muted-foreground">{providerNote}</p>}
+    </div>
   );
 }
 

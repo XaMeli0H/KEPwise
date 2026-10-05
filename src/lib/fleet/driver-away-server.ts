@@ -14,17 +14,30 @@
 // карта и строка в лог: машина покажется как раньше, список не падает.
 import "server-only";
 
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { driversAwayOn, type AwayLeaveRow, type AwaySickRow, type DriverAway } from "./driver-away";
 
-export async function loadDriversAway(
+export type AwayRows = {
+  leaves: AwayLeaveRow[];
+  sick: AwaySickRow[];
+  /** Текст ошибки чтения или null. Список парка её глотает, график «Свободные по дням» — нет. */
+  error: string | null;
+};
+
+/**
+ * Отпуска и больничные, ещё не кончившиеся к `today`, — одна выборка на запрос
+ * (cache): список парка и график «Свободные машины по дням» (05.10) читают одно и
+ * то же, и «сейчас N» графика сходится со «Свободны сегодня» по построению.
+ */
+export const loadAwayRows = cache(async (
   orgId: string,
   today: string,
   /** true — платформенный аккаунт: читать как он сам, больничные база ему не отдаст. */
   asProvider: boolean,
-): Promise<Map<string, DriverAway>> {
+): Promise<AwayRows> => {
   const supabase = asProvider ? await createClient() : createAdminClient();
   const [leaves, sick] = await Promise.all([
     readAll<AwayLeaveRow>((from, to) =>
@@ -33,7 +46,8 @@ export async function loadDriversAway(
         .select("employee_id, starts_on, ends_on, leave_type")
         .eq("organization_id", orgId)
         // Будущие периоды тоже: продление отдельной строкой (12–20.10 после 01–11.10)
-        // продолжает подпись «по …» (QA 05.10, T2). Прошедшие не нужны.
+        // продолжает подпись «по …» (QA 05.10, T2), а график смотрит на 14 дней вперёд.
+        // Прошедшие не нужны.
         .gte("ends_on", today)
         .order("id")
         .range(from, to),
@@ -48,7 +62,17 @@ export async function loadDriversAway(
         .range(from, to),
     ),
   ]);
-  if (leaves.error) console.error("[fleet] drivers away, leaves:", leaves.error.message);
-  if (sick.error) console.error("[fleet] drivers away, sick leaves:", sick.error.message);
-  return driversAwayOn(leaves.data, sick.data, today);
+  const error = leaves.error ? `leaves: ${leaves.error.message}` : sick.error ? `sick leaves: ${sick.error.message}` : null;
+  return { leaves: leaves.data, sick: sick.data, error };
+});
+
+export async function loadDriversAway(
+  orgId: string,
+  today: string,
+  /** true — платформенный аккаунт: читать как он сам, больничные база ему не отдаст. */
+  asProvider: boolean,
+): Promise<Map<string, DriverAway>> {
+  const { leaves, sick, error } = await loadAwayRows(orgId, today, asProvider);
+  if (error) console.error("[fleet] drivers away,", error);
+  return driversAwayOn(leaves, sick, today);
 }
