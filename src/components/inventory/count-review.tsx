@@ -28,7 +28,7 @@ import {
   withdrawAddedLine,
 } from "@/lib/actions/inventory-counts";
 import { effectiveEntry, lineResult, type EntryLite, type LineLite, type LineState } from "@/lib/inventory/count-logic";
-import { formatQty, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { formatQty, qtyWithUnit, unitWord } from "@/lib/inventory/labels";
 import { Spinner } from "@/components/ui/spinner";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import { CountSheet } from "@/components/inventory/count-sheet";
@@ -359,7 +359,6 @@ function LineRow({
   const [error, setError] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
 
-  const unit = t(INV_UNIT_KEY[line.unit]);
   const piece = line.item_kind === "piece";
   const added = line.source === "added";
   const soll = added ? null : piece ? (line.expected_status === "missing" ? 0 : 1) : (line.expected_qty ?? 0);
@@ -418,7 +417,7 @@ function LineRow({
           <p className="mt-1 text-xs tabular-nums xl:hidden">
             {t("invReviewColSoll")} {fmt(soll)} · {t("invReviewColIst")} {fmt(ist)} · {t("invReviewColDiff")}{" "}
             <span className={diff ? (diff < 0 ? "text-danger" : "text-warning") : ""}>{fmtDiff(diff)}</span>
-            {!piece && ` ${unit}`}
+            {!piece && ` ${unitWord(diff ?? ist ?? 0, line.unit, locale, t)}`}
           </p>
         </div>
         <span className="hidden text-right text-sm tabular-nums xl:block">{fmt(soll)}</span>
@@ -504,7 +503,7 @@ function LineRow({
             {all.map((e) => (
               <li key={e.id} className={e.id === eff?.id ? "" : "text-muted-foreground line-through"}>
                 {formatShortDateTime(e.created_at, tz, locale)} · {e.counter_name} ·{" "}
-                {piece ? t(e.counted_qty > 0 ? "invCountBtnHere" : "invCountBtnNo") : `${formatQty(e.counted_qty, locale)} ${unit}`}
+                {piece ? t(e.counted_qty > 0 ? "invCountBtnHere" : "invCountBtnNo") : qtyWithUnit(e.counted_qty, line.unit, locale, t)}
                 {e.found_place_id && e.found_place_id !== line.place_id
                   ? ` · ${tf("invEntryElsewhere", { place: e.foundPlaceName ?? "—" })}`
                   : ""}

@@ -25,7 +25,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { recordEntry, refreshCountScreen } from "@/lib/actions/inventory-counts";
 import { effectiveEntry, type EntryLite } from "@/lib/inventory/count-logic";
-import { formatQty, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { formatQty, qtyWithUnit } from "@/lib/inventory/labels";
 import { AppIcon } from "@/components/ui/app-icon";
 import type { PlaceOption } from "@/components/inventory/place-picker";
 import { CountAddItem } from "@/components/inventory/count-add-item";
@@ -718,7 +718,6 @@ function StockStepper({
 }) {
   const { locale, t, tf } = useI18n();
   const parsed = parseQty(value);
-  const unit = t(INV_UNIT_KEY[line.unit]);
   const step = (d: number) => {
     const base = parsed ?? 0;
     const next = Math.max(0, Math.round((base + d) * 100) / 100);
@@ -734,7 +733,7 @@ function StockStepper({
             {t("invCountSollHidden")}
           </span>
         ) : (
-          tf("invCountSoll", { qty: `${formatQty(line.expectedQty, locale)} ${unit}` })
+          tf("invCountSoll", { qty: qtyWithUnit(line.expectedQty, line.unit, locale, t) })
         )}
       </p>
       <div className="flex items-center gap-2">
@@ -763,7 +762,7 @@ function StockStepper({
       </div>
       {eff && (
         <p className="text-xs font-medium text-success">
-          {tf("invCountRecorded", { qty: `${formatQty(eff.counted_qty, locale)} ${unit}` })}
+          {tf("invCountRecorded", { qty: qtyWithUnit(eff.counted_qty, line.unit, locale, t) })}
         </p>
       )}
     </div>

@@ -34,7 +34,7 @@ import {
 } from "@/types/inventory";
 import { counterSignaturesFresh, effectiveEntry, lineResult, type LineState } from "./count-logic";
 import type { CountCounter, CountLineView, CountPlace } from "./count-query";
-import { INV_UNIT_KEY, formatQty } from "./labels";
+import { formatQty, qtyWithUnit } from "./labels";
 
 export interface ProtocolData {
   /** Фирма (головная организация). */
@@ -156,7 +156,7 @@ function struck(text: string): ImageCell {
 const isDifferenceReason = (v: string): v is DifferenceReason => (DIFFERENCE_REASONS as readonly string[]).includes(v);
 
 function qtyText(locale: Locale, line: CountLineView, qty: number): string {
-  return line.item_kind === "stock" ? `${formatQty(qty, locale)} ${t(locale, INV_UNIT_KEY[line.unit])}` : formatQty(qty, locale);
+  return line.item_kind === "stock" ? qtyWithUnit(qty, line.unit, locale, (k) => t(locale, k)) : formatQty(qty, locale);
 }
 
 function signed(n: number, locale: Locale): string {

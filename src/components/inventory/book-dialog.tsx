@@ -10,7 +10,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { bookQuantity } from "@/lib/actions/inventory";
-import { formatQty, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { qtyWithUnit } from "@/lib/inventory/labels";
 import { bookingCheck } from "@/lib/inventory/logic";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import type { ItemUnit } from "@/types/inventory";
@@ -44,7 +44,6 @@ export function BookDialog({
   const [day, setDay] = useState(localToday);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const unitLabel = t(INV_UNIT_KEY[unit]);
 
   const n = parseNum(qty);
   // То же правило, что у базы: расход больше остатка кнопка не отправляет.
@@ -82,7 +81,7 @@ export function BookDialog({
   return (
     <form onSubmit={submit} className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        {tf("invBalanceNow", { qty: `${formatQty(quantity, locale)} ${unitLabel}` })}
+        {tf("invBalanceNow", { qty: qtyWithUnit(quantity, unit, locale, t) })}
       </p>
       <div className="flex gap-1 rounded-full bg-muted/60 p-1">
         {(["in", "out", "correct"] as const).map((k) => (
@@ -110,7 +109,7 @@ export function BookDialog({
       </div>
       {after != null && (
         <p className={`text-xs ${after < 0 ? "text-danger" : "text-muted-foreground"}`}>
-          {tf("invBalanceAfter", { qty: `${formatQty(after, locale)} ${unitLabel}` })}
+          {tf("invBalanceAfter", { qty: qtyWithUnit(after, unit, locale, t) })}
           {after < 0 && <> · {t("invErrQuantityNegative")}</>}
         </p>
       )}

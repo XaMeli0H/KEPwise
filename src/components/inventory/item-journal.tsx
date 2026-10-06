@@ -4,7 +4,7 @@
 // не уходит.
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
-import { formatQty, INV_DISPOSAL_KEY, INV_EVENT_KEY, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { formatQty, INV_DISPOSAL_KEY, INV_EVENT_KEY, qtyWithUnit } from "@/lib/inventory/labels";
 import type { ItemEventView } from "@/lib/inventory/query";
 import { DISPOSAL_REASONS, type DisposalReason, type ItemKind, type ItemUnit } from "@/types/inventory";
 
@@ -48,8 +48,7 @@ export function ItemJournal({
   locale: Locale;
   quantityHidden: boolean;
 }) {
-  const unitLabel = t(locale, INV_UNIT_KEY[unit]);
-  const qty = (n: number | null) => (n == null ? "" : `${formatQty(n, locale)} ${unitLabel}`);
+  const qty = (n: number | null) => (n == null ? "" : qtyWithUnit(n, unit, locale, (k) => t(locale, k)));
   const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${formatQty(Math.abs(n), locale)}`;
 
   if (events.length === 0) {

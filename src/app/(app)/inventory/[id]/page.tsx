@@ -21,8 +21,9 @@ import {
   INV_DISPOSAL_KEY,
   INV_KIND_KEY,
   INV_STATUS_KEY,
-  INV_UNIT_KEY,
   INV_VALUE_CLASS_KEY,
+  qtyWithUnit,
+  unitWord,
 } from "@/lib/inventory/labels";
 import { AppIcon } from "@/components/ui/app-icon";
 import { CardSheet } from "@/components/cards/card-sheet";
@@ -86,7 +87,6 @@ export default async function InventoryItemPage({
     sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
   ]);
   const activePlaces = places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name }));
-  const unitLabel = t(locale, INV_UNIT_KEY[item.unit]);
 
   const sheetTitle: Record<string, string> = {
     move: t(locale, "invActMove"),
@@ -179,12 +179,16 @@ export default async function InventoryItemPage({
             <div className="flex items-end justify-between gap-2">
               <p className={`text-3xl font-bold tabular-nums ${view.belowMinimum ? "text-warning" : ""}`}>
                 {formatQty(item.quantity ?? 0, locale)}{" "}
-                <span className="text-base font-normal text-muted-foreground">{unitLabel}</span>
+                <span className="text-base font-normal text-muted-foreground">
+                  {unitWord(item.quantity ?? 0, item.unit, locale, (k) => t(locale, k))}
+                </span>
               </p>
               {item.min_quantity != null && (
-                <p className={`text-sm ${view.belowMinimum ? "font-medium text-warning" : "text-muted-foreground"}`}>
-                  {view.belowMinimum ? t(locale, "invLow") : t(locale, "invMinQuantity")}:{" "}
-                  {formatQty(item.min_quantity, locale)}
+                // «Mindestbestand: 10» всегда; ниже минимума — отдельной пометкой, а не
+                // «Wenig: 10» (читалось как «мало: 10 штук», QA M8).
+                <p className={`text-right text-sm ${view.belowMinimum ? "font-medium text-warning" : "text-muted-foreground"}`}>
+                  {view.belowMinimum && <span className="block text-xs">{t(locale, "invLow")}</span>}
+                  {t(locale, "invMinQuantity")}: {qtyWithUnit(item.min_quantity, item.unit, locale, (k) => t(locale, k))}
                 </p>
               )}
             </div>

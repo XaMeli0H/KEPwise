@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
-import { formatQty, INV_CATEGORY_KEY, INV_DISPOSAL_KEY, INV_KIND_KEY, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { formatQty, INV_CATEGORY_KEY, INV_DISPOSAL_KEY, INV_KIND_KEY, unitWord } from "@/lib/inventory/labels";
 import type { RegisterItem } from "@/lib/inventory/query";
 import { AppIcon } from "@/components/ui/app-icon";
 
@@ -90,7 +90,9 @@ function Quantity({ item, locale }: { item: RegisterItem; locale: Locale }) {
   return (
     <span className={`block text-sm font-semibold tabular-nums ${item.belowMinimum ? "text-warning" : ""}`}>
       {formatQty(item.quantity ?? 0, locale)}{" "}
-      <span className="text-xs font-normal text-muted-foreground">{t(locale, INV_UNIT_KEY[item.unit])}</span>
+      <span className="text-xs font-normal text-muted-foreground">
+        {unitWord(item.quantity ?? 0, item.unit, locale, (k) => t(locale, k))}
+      </span>
       {item.belowMinimum && <span className="block text-[11px] font-medium text-warning">{t(locale, "invLow")}</span>}
     </span>
   );
