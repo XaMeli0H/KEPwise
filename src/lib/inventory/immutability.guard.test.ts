@@ -240,3 +240,248 @@ describe("Инвентарь: файлы", () => {
     expect(sql).toMatch(/'inventur'[\s\S]*?status in \('counting', 'review'\)/i);
   });
 });
+
+// ── 224: функции базы ───────────────────────────────────────────────────────
+// Состояние вещи и весь пересчёт пишут только эти функции. Каждая — security
+// definer с фиксированным search_path, право через хелперы 197 (verified_uid),
+// а не auth.uid(): сессия aal1 при включённом факторе прав не имеет.
+
+/** Функции, которые зовёт клиент (план, Task 2): имя → параметры по порядку. */
+const RPCS: Record<string, string[]> = {
+  inventory_move_item: ["p_item", "p_place", "p_place_detail", "p_note", "p_occurred_on"],
+  inventory_move_item_to_location: ["p_item", "p_target", "p_place", "p_note"],
+  inventory_book_quantity: ["p_item", "p_kind", "p_qty", "p_occurred_on", "p_note"],
+  inventory_set_missing: ["p_item", "p_missing", "p_note", "p_occurred_on"],
+  inventory_dispose_item: ["p_item", "p_reason", "p_on", "p_note", "p_proceeds"],
+  inventory_restore_item: ["p_item", "p_reason", "p_place"],
+  inventory_delete_item: ["p_item"],
+  inventory_resolve_item: ["p_item"],
+  inventory_start_count: ["p_org", "p_title", "p_method", "p_reference_date", "p_place_ids", "p_blind", "p_instruction"],
+  inventory_record_entry: [
+    "p_count", "p_entry_id", "p_line", "p_qty", "p_found_place", "p_condition", "p_note", "p_is_recount", "p_device_at",
+  ],
+  inventory_add_item_during_count: ["p_count", "p_item_id", "p_kind", "p_name", "p_number", "p_qty", "p_unit", "p_place"],
+  inventory_withdraw_added_line: ["p_line", "p_reason"],
+  inventory_link_same_item: ["p_added_line", "p_snapshot_line"],
+  inventory_mark_rest_missing: ["p_count", "p_place", "p_reason"],
+  inventory_set_count_status: ["p_count", "p_status"],
+  inventory_set_line_resolution: ["p_line", "p_reason", "p_note", "p_apply_move"],
+  inventory_add_signature: ["p_count", "p_role", "p_signer_user", "p_signer_name", "p_path"],
+  inventory_mark_signature_unable: ["p_count", "p_signer_user", "p_signer_name", "p_reason"],
+  inventory_void_signature: ["p_sig", "p_reason"],
+  inventory_close_count: ["p_count"],
+  inventory_annul_count: ["p_count", "p_reason"],
+};
+
+/** Внутренние помощники 224: клиенту не выданы. */
+const INTERNAL = [
+  "inventory_require",
+  "inventory_today",
+  "inventory_org_label",
+  "inventory_user_name",
+  "inventory_item_lock_title",
+  "inventory_assert_unlocked",
+  "inventory_item_for_write",
+  "inventory_occurred_on",
+  "inventory_item_deletable",
+  "inventory_drop_added_item",
+  "inventory_places_count_guard",
+  "inventory_count_effective",
+  "inventory_count_results",
+  "inventory_count_summary",
+];
+
+/** Меняют состояние вещи — под флагом kepwise.inventory_rpc и с Inventursperre. */
+const ITEM_STATE_RPCS = [
+  "inventory_move_item",
+  "inventory_move_item_to_location",
+  "inventory_book_quantity",
+  "inventory_set_missing",
+  "inventory_dispose_item",
+  "inventory_restore_item",
+];
+
+/** Пишут отметки и подписи — юридический протокол клиента: не сеанс поддержки. */
+const DIRECT_MEMBER_RPCS = [
+  "inventory_record_entry",
+  "inventory_add_item_during_count",
+  "inventory_mark_rest_missing",
+  "inventory_add_signature",
+  "inventory_mark_signature_unable",
+  "inventory_void_signature",
+];
+
+/** Коды отказа, о которых договорились план (Task 2) и действия (Task 5/8). */
+const CODES = [
+  "not_found", "no_right", "count_open", "item_in_open_count", "snapshot_changed", "lines_open",
+  "reason_missing", "counter_signature_missing", "counter_signature_stale", "leader_signature_missing",
+  "count_not_open", "count_closed_final", "occurred_on_future", "occurred_on_before_count",
+  "quantity_negative", "piece_quantity", "number_taken_here", "number_taken_other_location",
+  "place_other_location", "place_archived", "item_has_history", "item_disposed",
+  "support_session_forbidden", "not_company_member", "target_other_company", "dispose_before_count",
+];
+
+/** Заголовок функции: от `create or replace function` до `as $$`. */
+function functionHeader(name: string): string {
+  const body = functionBody(name);
+  return body.slice(0, body.indexOf("$$"));
+}
+
+describe("Инвентарь 224: функции на месте", () => {
+  it("есть миграция 224", () => {
+    expect(files.some((f) => /_224_inventory_functions\.sql$/.test(f)), "нет *_224_inventory_functions.sql").toBe(true);
+  });
+
+  it.each(Object.entries(RPCS))("%s: параметры как в плане", (name, params) => {
+    const header = functionHeader(name);
+    const args = /\(([\s\S]*?)\)\s*returns/i.exec(header)?.[1] ?? "";
+    const names = args.split(",").map((a) => a.trim().split(/\s+/)[0]).filter(Boolean);
+    expect(names).toEqual(params);
+  });
+});
+
+describe("Инвентарь 224: definer, search_path, права на вызов", () => {
+  it.each([...Object.keys(RPCS), ...INTERNAL])("%s: security definer и search_path = public", (name) => {
+    const header = functionHeader(name);
+    expect(header).toMatch(/security definer/i);
+    expect(header).toMatch(/set search_path = public/i);
+  });
+
+  it.each(Object.keys(RPCS))("%s: отозвано у public и anon, выдано authenticated", (name) => {
+    expect(sql).toMatch(new RegExp(`revoke all on function public\\.${name}\\([^)]*\\) from public, anon;`, "i"));
+    expect(sql).toMatch(new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to authenticated;`, "i"));
+  });
+
+  it.each(INTERNAL)("%s: клиенту не выдана", (name) => {
+    expect(sql).toMatch(new RegExp(`revoke all on function public\\.${name}\\([^)]*\\) from public, anon, authenticated;`, "i"));
+    expect(sql).not.toMatch(new RegExp(`grant execute on function public\\.${name}\\(`, "i"));
+  });
+
+  it.each([...Object.keys(RPCS), ...INTERNAL])("%s: «кто я» не через auth.uid()", (name) => {
+    expect(functionBody(name)).not.toMatch(/auth\.uid\(\)/);
+  });
+
+  it.each(Object.keys(RPCS))("%s: право проверяется хелперами 197", (name) => {
+    expect(functionBody(name)).toMatch(
+      /inventory_require\(|inventory_item_for_write\(|module_org_ids\('inventory'\)|edit_org_ids\('inventory'\)/,
+    );
+  });
+
+  it("inventory_require: видимость, правка, действующий участник (не сеанс поддержки)", () => {
+    const body = functionBody("inventory_require");
+    expect(body).toMatch(/member_org_ids\(\)/);
+    expect(body).toMatch(/module_org_ids\('inventory'\)/);
+    expect(body).toMatch(/edit_org_ids\('inventory'\)/);
+    expect(body).toMatch(/member_org_ids_direct\(\)/);
+    expect(body).toContain("'support_session_forbidden'");
+  });
+
+  it.each(DIRECT_MEMBER_RPCS)("%s: только действующий участник фирмы", (name) => {
+    expect(functionBody(name)).toMatch(/inventory_require\([^)]*'direct'\)/);
+  });
+
+  it("подписант — действующий участник локации пересчёта", () => {
+    const body = functionBody("inventory_add_signature");
+    expect(body).toMatch(/organization_members[\s\S]*?user_id = p_signer_user[\s\S]*?is_active/);
+    expect(body).toContain("'not_company_member'");
+  });
+});
+
+describe("Инвентарь 224: правила функций", () => {
+  it.each(CODES)("код отказа %s поднимается в 223/224", (code) => {
+    expect(sql).toMatch(new RegExp(`raise exception '${code}' using errcode = 'P0001'`));
+  });
+
+  it.each([...ITEM_STATE_RPCS, "inventory_close_count"])(
+    "%s: флаг kepwise.inventory_rpc ставит и возвращает прежний",
+    (name) => {
+      const body = functionBody(name);
+      expect(body).toMatch(/set_config\('kepwise\.inventory_rpc', 'on', true\)/);
+      expect(body).toMatch(/set_config\('kepwise\.inventory_rpc', v_prev, true\)/);
+    },
+  );
+
+  it.each([...ITEM_STATE_RPCS, "inventory_delete_item"])("%s: Inventursperre", (name) => {
+    expect(functionBody(name)).toMatch(/inventory_assert_unlocked\(p_item\)/);
+  });
+
+  it("Inventursperre считает только живые строки открытого пересчёта", () => {
+    const body = functionBody("inventory_item_lock_title");
+    expect(body).toMatch(/status in \('counting', 'review'\)/);
+    expect(body).toMatch(/withdrawn_at is null/);
+  });
+
+  it.each(["inventory_move_item", "inventory_book_quantity", "inventory_set_missing"])(
+    "%s: деловая дата через inventory_occurred_on",
+    (name) => {
+      expect(functionBody(name)).toMatch(/inventory_occurred_on\(/);
+    },
+  );
+
+  it("деловая дата: не в будущем и не раньше закрытого пересчёта вещи, «сегодня» — в поясе фирмы", () => {
+    const body = functionBody("inventory_occurred_on");
+    expect(body).toContain("'occurred_on_future'");
+    expect(body).toContain("'occurred_on_before_count'");
+    expect(body).toMatch(/c\.status = 'closed'/);
+    expect(functionBody("inventory_today")).toMatch(/at time zone coalesce\(o\.timezone/);
+  });
+
+  it("списание — не раньше пересчёта, который вещь нашёл", () => {
+    const body = functionBody("inventory_dispose_item");
+    expect(body).toMatch(/counted_qty > 0/);
+    expect(body).toContain("'dispose_before_count'");
+  });
+
+  it("удаление вещи — то же правило, что страж удаления 223", () => {
+    const body = functionBody("inventory_item_deletable");
+    expect(body).toMatch(/kind not in \('created', 'edited'\)/);
+    expect(body).toMatch(/status <> 'annulled'/);
+    expect(body).toMatch(/withdrawn_at is null/);
+    expect(body).toMatch(/same_as_line_id is null/);
+  });
+
+  it("отметка держит заголовок FOR SHARE, закрытие — FOR UPDATE", () => {
+    expect(functionBody("inventory_record_entry")).toMatch(/from public\.inventory_counts where id = p_count for share/);
+    expect(functionBody("inventory_close_count")).toMatch(/from public\.inventory_counts where id = p_count for update/);
+  });
+
+  it("повтор отметки и добавления не создаёт дубля", () => {
+    expect(functionBody("inventory_record_entry")).toMatch(/on conflict \(id\) do nothing/);
+    expect(functionBody("inventory_add_item_during_count")).toMatch(/'duplicate', true/);
+  });
+
+  it("закрытие: проверки в порядке canClose, итог в строки до статуса closed, события — днём снимка", () => {
+    const body = functionBody("inventory_close_count");
+    const order = [
+      "'snapshot_changed'",
+      "'lines_open'",
+      "'reason_missing'",
+      "'counter_signature_missing'",
+      "'counter_signature_stale'",
+      "'leader_signature_missing'",
+    ].map((c) => body.indexOf(c));
+    expect(order.every((i) => i > 0), "не все коды закрытия на месте").toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const lines = body.indexOf("update public.inventory_count_lines");
+    const closed = body.indexOf("set status = 'closed'");
+    expect(lines).toBeGreaterThan(0);
+    expect(closed).toBeGreaterThan(lines);
+    expect(body).toMatch(/v_count\.snapshot_on/);
+    expect(body).not.toMatch(/inventory_today\(/);
+  });
+
+  it("время отметки и подписи — момент записи (clock_timestamp), не начало транзакции", () => {
+    expect(functionBody("inventory_count_entries_guard")).toMatch(/new\.created_at := clock_timestamp\(\)/);
+    expect(functionBody("inventory_count_signatures_guard")).toMatch(/new\.signed_at := clock_timestamp\(\)/);
+  });
+
+  it("место из рамки открытого пересчёта не удаляется и не уходит в архив", () => {
+    expect(sql).toMatch(
+      /create trigger inventory_places_count_guard\s+before update or delete on public\.inventory_places\s+for each row execute function public\.inventory_places_count_guard\(\)/i,
+    );
+    const body = functionBody("inventory_places_count_guard");
+    expect(body).toMatch(/= any \(c\.place_ids\)/);
+    expect(body).toContain("'count_open'");
+    expect(body).toContain("'place_not_empty'");
+  });
+});
