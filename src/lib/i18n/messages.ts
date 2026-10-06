@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invImpRollbackInCount: "{count} Gegenstände wurden nicht gelöscht: Sie stecken in einer laufenden Inventur. Schließ sie ab oder annulliere sie und lösch die Gegenstände dann in der Karte.",
     invImportSection: "Inventar",
     invImportSheet: "Inventar",
     invImpRollbackKept: "{count} Gegenstände wurden nicht gelöscht: Sie haben schon eine Geschichte (Bewegungen oder Inventur).",
@@ -5217,6 +5218,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invImpRollbackInCount: "{count} вещей не удалено: они в открытой инвентаризации. Закрой или аннулируй её и удали вещи в карточке.",
     invImportSection: "Инвентарь",
     invImportSheet: "Инвентарь",
     invImpRollbackKept: "{count} вещей не удалено: у них уже есть история (движения или инвентаризация).",
@@ -10428,6 +10430,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invImpRollbackInCount: "{count} obiecte nu au fost șterse: sunt într-un inventar deschis. Închide-l sau anulează-l, apoi șterge obiectele din fișă.",
     invImportSection: "Inventar",
     invImportSheet: "Inventar",
     invImpRollbackKept: "{count} obiecte nu au fost șterse: au deja un istoric (mișcări sau inventar).",
@@ -15639,6 +15642,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invImpRollbackInCount: "{count} items were not deleted: they are in an open inventory count. Close or annul it, then delete the items on their card.",
     invImportSection: "Inventory",
     invImportSheet: "Inventory",
     invImpRollbackKept: "{count} items were not deleted: they already have a history (movements or an inventory count).",
@@ -20850,6 +20854,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invImpRollbackInCount: "{count} eşya silinmedi: açık bir sayımda bulunuyorlar. Sayımı kapat veya iptal et, sonra eşyaları kartından sil.",
     invImportSection: "Envanter",
     invImportSheet: "Envanter",
     invImpRollbackKept: "{count} eşya silinmedi: zaten geçmişleri var (hareketler veya sayım).",
@@ -26061,6 +26066,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invImpRollbackInCount: "{count} przedmiotów nie usunięto: są w otwartej inwentaryzacji. Zamknij ją lub unieważnij, a potem usuń przedmioty na karcie.",
     invImportSection: "Inwentarz",
     invImportSheet: "Inwentarz",
     invImpRollbackKept: "{count} przedmiotów nie usunięto: mają już historię (ruchy lub inwentaryzację).",

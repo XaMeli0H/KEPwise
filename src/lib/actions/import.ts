@@ -56,6 +56,7 @@ import {
   type InventoryRowResult,
 } from "@/lib/import/inventory-rows";
 import { cleanPrefix, loadInventoryContext } from "@/lib/import/inventory-server";
+import { RUN_SECTION_MODULE, runMatchesPayload, type RunSection } from "@/lib/import/run-sheet";
 import type {
   ImportPayload,
   ImportSummary,
@@ -1591,6 +1592,8 @@ async function importInventorySection(
   // ── Вещи этой локации: только изменившиеся описательные поля ──
   for (const [i, r] of plan.entries()) {
     if (r.action !== "update" || !r.itemId) continue;
+    // Совпало с базой — писать нечего, и «обновлено» тоже не врём (разбор 06.10, M3).
+    if (!Object.keys(r.values).length) continue;
     const err = await updateRow(supabase, "inventory_items", orgId, r.itemId, r.values, undefined, archive);
     if (err) {
       out.errors.push(`${label(i)}: ${t(locale, explainDbError({ message: err }))}`);
@@ -1640,6 +1643,7 @@ export async function planInventoryImport(
  */
 async function matchingRun(
   supabase: Db,
+  session: SessionContext,
   orgId: string,
   runId: string | null | undefined,
   payload: ImportPayload,
@@ -1652,18 +1656,12 @@ async function matchingRun(
     .eq("organization_id", orgId)
     .maybeSingle();
   if (!run) return null;
-  const sheet = run.sheet as string;
-  const sections = ["employees", "vehicles", "cards", "inventory"] as const;
-  const has = (key: (typeof sections)[number]) => (payload[key] ?? []).length > 0;
-  // Загрузка до 225: книга «с несколькими листами» под кадровым правом. Снимки
-  // инвентаря в неё не кладём — их читал бы кадровик без «Инвентаря».
-  if (sheet === "mixed") return has("inventory") ? null : runId;
-  // С 225 смешанная книга называет свой состав: каждый лист payload обязан в нём быть.
-  const allowed = sheet.startsWith("mixed_") ? new Set(sheet.slice(6).split("_")) : new Set([sheet]);
-  for (const key of sections) {
-    if (has(key) && !allowed.has(key)) return null;
-  }
-  return runId;
+  // Считаем только листы, которые человек вправе писать: остальные importAll
+  // отклонит «нет прав», и их снимков в загрузке не будет (run-sheet.ts).
+  const writable = (Object.keys(RUN_SECTION_MODULE) as RunSection[]).filter(
+    (key) => (payload[key] ?? []).length > 0 && canEditModule(session, RUN_SECTION_MODULE[key]),
+  );
+  return runMatchesPayload(run.sheet as string, writable) ? runId : null;
 }
 
 export async function importAll(
@@ -1689,7 +1687,7 @@ export async function importAll(
   // целые строки employees с IBAN, налоговым номером и адресом — можно было
   // положить в загрузку с листом 'vehicles', а её читает любой, у кого есть
   // автопарк: политика снимков смотрит на лист ЗАГРУЗКИ, а не на таблицу.
-  const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
+  const archive = { runId: await matchingRun(supabase, session, orgId, runId, payload), seq: seqCounter() };
   // Инвентарь без отката не импортируем (спек 6.1 п. 2): архив загрузки не
   // завёлся или не подходит к файлу — останавливаемся ДО первой записи, с
   // причиной, а не идём молча без возможности вернуть.

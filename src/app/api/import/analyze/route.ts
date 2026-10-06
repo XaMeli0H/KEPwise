@@ -25,6 +25,7 @@ import { logAiUsage } from "@/lib/ai/usage-log";
 import type { ImportSheet } from "@/types/database";
 import { planInventoryRows, planNote } from "@/lib/import/inventory-rows";
 import { loadInventoryContext } from "@/lib/import/inventory-server";
+import { runSheetFor, type RunSection } from "@/lib/import/run-sheet";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
 async function loadExisting(
@@ -213,6 +214,12 @@ async function startRun(
   files: File[],
   buffers: Buffer[],
   sheet: ImportSheet,
+  /**
+   * Класть ли исходник. Нет — загрузка заводится без файла: откат есть, а
+   * листы, которые человек не вправе писать, не лягут в папку его листа
+   * (run-sheet.ts).
+   */
+  storeFile = true,
 ): Promise<string | null> {
   try {
     const file = files[0];
@@ -227,9 +234,11 @@ async function startRun(
     // нему политика бакета проверяет право, не заглядывая в таблицу. Форму
     // пути сторожит и check-constraint на самой таблице.
     const path = `${orgId}/${sheet}/${runId}/${safeName}`;
-    const up = await supabase.storage
-      .from("imports")
-      .upload(path, buffers[0], { contentType: file.type || "application/octet-stream" });
+    const up = storeFile
+      ? await supabase.storage
+          .from("imports")
+          .upload(path, buffers[0], { contentType: file.type || "application/octet-stream" })
+      : { error: { message: "not stored" } };
 
     const { error } = await supabase.from("import_runs").insert({
       id: runId,
@@ -334,19 +343,20 @@ export async function POST(req: Request) {
         return Response.json({ error: "preview_failed" }, { status: 502 });
       }
     }
-    const sheets = [
-      result.cards.length ? "cards" : null,
-      result.employees.length ? "employees" : null,
-      result.inventory.length ? "inventory" : null,
-      result.vehicles.length ? "vehicles" : null,
-    ].filter((s): s is string => Boolean(s));
-    // Книга с несколькими листами пишет состав в имя (225): база пускает к
-    // загрузке, снимкам и исходнику только того, у кого право на КАЖДЫЙ лист.
-    const sheet = (sheets.length === 1 ? sheets[0] : `mixed_${sheets.join("_")}`) as ImportSheet;
-    const runId = sheets.length ? await startRun(supabase, orgId, session.userId, files, buffers, sheet) : null;
+    // Лист загрузки — по листам, которые человек вправе ПИСАТЬ (их и запишет
+    // importAll), а не по содержимому файла: иначе кадровик с выгрузкой админа,
+    // где есть Inventar, терял бы откат своих строк (разбор 06.10, I1/I2).
+    const present = (["cards", "employees", "inventory", "vehicles"] as RunSection[]).filter(
+      (s) => result[s].length > 0,
+    );
+    const run = runSheetFor(present, (module) => canEditModule(session, module));
+    const runId = run.sheet
+      ? await startRun(supabase, orgId, session.userId, files, buffers, run.sheet, run.storeFile)
+      : null;
     // Инвентарь без отката не импортируем (спек 6.1): архив не завёлся — говорим
-    // сразу, а не после того, как человек разберёт предпросмотр.
-    if (result.inventory.length && !runId) {
+    // сразу, а не после того, как человек разберёт предпросмотр. Только тому,
+    // кто инвентарь и пишет: у остальных эти строки importAll всё равно отклонит.
+    if (result.inventory.length && canEditModule(session, "inventory") && !runId) {
       return Response.json({ error: "import_archive_failed" }, { status: 409 });
     }
     return Response.json({
@@ -359,7 +369,16 @@ export async function POST(req: Request) {
     });
   }
 
-  // Чужой файл — дальше по прежней дороге, к ИИ: права, ключ, квота.
+  // Чужой файл — дальше по прежней дороге, к ИИ: права, ключ, квота. ИИ
+  // раскладывает только по автопарку, топливу и кадрам: кому открыт лишь
+  // «Инвентарь», для того есть только шаблон (разбор 06.10, M4).
+  if (
+    !canEditModule(session, "fleet") &&
+    !canEditModule(session, "fuel") &&
+    !canEditModule(session, "hr")
+  ) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
