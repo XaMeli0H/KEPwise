@@ -15,6 +15,8 @@ import type { TemplateRows } from "./template-file";
 import type { TemplateSheetKey } from "./template-schema";
 import { splitFullName } from "./values";
 import { joinTourNumbers } from "./tour-list";
+import { quantityHiddenFor } from "@/lib/inventory/register";
+import type { InventoryItem } from "@/types/inventory";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -134,6 +136,109 @@ export function employeeExportRow(
     ...personal,
     notes: e.notes,
   });
+}
+
+/** Вещь «Инвентаря» в форме шаблона: всё, что лист умеет вернуть обратно. */
+export type ExportedInventoryItem = Pick<
+  InventoryItem,
+  | "id" | "inventory_number" | "name" | "kind" | "category" | "place_detail" | "unit" | "min_quantity"
+  | "serial_number" | "manufacturer" | "model" | "purchased_on" | "unit_cost_net" | "supplier"
+  | "invoice_number" | "warranty_until" | "note"
+> & {
+  /** null — остаток скрыт слепым счётом открытого пересчёта. */
+  quantity: number | null;
+  placeName: string;
+};
+
+/**
+ * Строка листа «Inventar». Вид, категория и единица — кодами: генератор пишет
+ * подпись на языке скачавшего, разбор узнаёт и подпись, и код. Пустое не пишем.
+ */
+export function inventoryExportRow(i: ExportedInventoryItem): Record<string, unknown> {
+  const num = (v: unknown) => (v == null || v === "" ? null : Number(v));
+  return asRow({
+    record_id: i.id,
+    inventory_number: i.inventory_number,
+    name: i.name,
+    kind: i.kind,
+    category: i.category,
+    place: i.placeName,
+    place_detail: i.place_detail,
+    quantity: num(i.quantity),
+    unit: i.unit,
+    min_quantity: num(i.min_quantity),
+    serial_number: i.serial_number,
+    manufacturer: i.manufacturer,
+    model: i.model,
+    purchased_on: i.purchased_on,
+    unit_cost_net: num(i.unit_cost_net),
+    supplier: i.supplier,
+    invoice_number: i.invoice_number,
+    warranty_until: i.warranty_until,
+    note: i.note,
+  });
+}
+
+/**
+ * Вещи локации для листа «Inventar»: рабочие (без списанных — их файл вернуть
+ * не может, списанная заморожена). Пока идёт слепой пересчёт, остаток вещей
+ * по количеству из его снимка в файл не уходит — как и на экране (спек 6.3).
+ */
+async function inventoryRows(supabase: Db, orgId: string): Promise<ExportedInventoryItem[]> {
+  const [items, places, open] = await Promise.all([
+    readAll<InventoryItem>((from, to) =>
+      supabase
+        .from("inventory_items")
+        .select(
+          "id, inventory_number, name, kind, category, place_id, place_detail, quantity, unit, min_quantity, " +
+            "serial_number, manufacturer, model, purchased_on, unit_cost_net, supplier, invoice_number, " +
+            "warranty_until, note",
+        )
+        .eq("organization_id", orgId)
+        .in("status", ["active", "missing"])
+        .order("name")
+        .order("id")
+        .range(from, to)
+        .overrideTypes<InventoryItem[], { merge: false }>(),
+    ),
+    readAll<{ id: string; name: string }>((from, to) =>
+      supabase.from("inventory_places").select("id, name").eq("organization_id", orgId).order("id").range(from, to),
+    ),
+    supabase
+      .from("inventory_counts")
+      .select("id, blind_stock")
+      .eq("organization_id", orgId)
+      .in("status", ["counting", "review"])
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  // Неполная выгрузка хуже отказа: возврат файла завёл бы «пропавшие» вещи заново.
+  if (items.error) throw new Error(`inventory export items: ${items.error.message}`);
+  if (places.error) throw new Error(`inventory export places: ${places.error.message}`);
+  if (open.error) throw new Error(`inventory export open count: ${open.error.message}`);
+
+  let locked = new Set<string>();
+  if (open.data?.blind_stock) {
+    const lines = await readAll<{ item_id: string | null }>((from, to) =>
+      supabase
+        .from("inventory_count_lines")
+        .select("item_id")
+        .eq("organization_id", orgId)
+        .eq("count_id", open.data!.id)
+        .is("withdrawn_at", null)
+        .not("item_id", "is", null)
+        .order("id")
+        .range(from, to),
+    );
+    if (lines.error) throw new Error(`inventory export lines: ${lines.error.message}`);
+    locked = new Set(lines.data.map((l) => l.item_id).filter((id): id is string => Boolean(id)));
+  }
+  const placeName = new Map(places.data.map((p) => [p.id, p.name]));
+  return items.data.map((i) => ({
+    ...i,
+    quantity: quantityHiddenFor(i, locked.has(i.id), Boolean(open.data?.blind_stock)) ? null : i.quantity,
+    placeName: placeName.get(i.place_id) ?? "",
+  }));
 }
 
 /** Дата в БД хранится как YYYY-MM-DD; в файл отдаём её же — разбор поймёт. */
@@ -349,6 +454,10 @@ export async function exportRows(
         note: c.note,
       }),
     );
+  }
+
+  if (wants("inventory")) {
+    out.inventory = (await inventoryRows(supabase, orgId)).map(inventoryExportRow);
   }
 
   return out;

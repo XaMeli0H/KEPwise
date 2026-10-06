@@ -47,6 +47,15 @@ import { loadCompanyCards, type CompanyCard } from "@/lib/fuel-audit/query";
 import { cardNumberElsewhere } from "@/lib/fuel-audit/company-check";
 import { explainDbError } from "./explain-error";
 import { seqCounter, snapshotBefore, snapshotCreated } from "@/lib/import/archive-writer";
+import {
+  inventoryErrorKey,
+  insertValues,
+  placeKey,
+  planInventoryRows,
+  planNote,
+  type InventoryRowResult,
+} from "@/lib/import/inventory-rows";
+import { cleanPrefix, loadInventoryContext } from "@/lib/import/inventory-server";
 import type {
   ImportPayload,
   ImportSummary,
@@ -57,6 +66,7 @@ import type {
   LeaveCandidate,
   DamageCandidate,
   FuelCardCandidate,
+  InventoryCandidate,
 } from "@/lib/import/schema";
 
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, "");
@@ -86,7 +96,7 @@ type Db = Awaited<ReturnType<typeof createClient>>;
  */
 async function updateRow(
   supabase: Db,
-  table: "employees" | "vehicles" | "fuel_cards" | "vehicle_documents",
+  table: "employees" | "vehicles" | "fuel_cards" | "vehicle_documents" | "inventory_items",
   orgId: string,
   id: string,
   patch: Record<string, unknown>,
@@ -1451,6 +1461,173 @@ async function importDamagesSection(
   return out;
 }
 
+/** Строк в одной пачке INSERT вещей: однородные строки, ответ укладывается в лимит. */
+const INVENTORY_BATCH = 100;
+
+/**
+ * Лист «Inventar» (спек 6.1 п. 2). План строк — тот же, что видел человек в
+ * предпросмотре (inventory-rows.ts), но пересчитанный здесь по текущей базе:
+ * между разбором и записью вещь могли завести руками.
+ *
+ *   • вещи создаются обычным INSERT под RLS, как из формы: номер (INV-…) и
+ *     событие `created` ставят триггеры 223. Пачками, и у каждой строки один и
+ *     тот же набор колонок (insertValues) — грабли NULL в PostgREST. Пачка
+ *     упала — повторяем её по строке, чтобы назвать виноватую;
+ *   • у вещи этой локации пишутся только изменившиеся описательные поля,
+ *     снимок — до записи; место, количество и вид не трогаем;
+ *   • неизвестное место заводится по имени и отмечается в архиве: откат удалит
+ *     его, если оно опустеет.
+ */
+async function importInventorySection(
+  supabase: Db,
+  session: SessionContext,
+  rows: InventoryCandidate[],
+  archive: { runId: string | null | undefined; seq: () => number },
+  prefix: string | null,
+): Promise<SectionSummary> {
+  const out = section();
+  const orgId = session.organization!.id;
+  const locale = resolveLocale(session.profile?.locale);
+  let plan: InventoryRowResult[];
+  try {
+    plan = planInventoryRows(rows, await loadInventoryContext(supabase, orgId, rows, prefix));
+  } catch (e) {
+    // Без полного списка номеров план завёл бы дубль там, где надо обновить.
+    console.error("[import] inventory context:", e);
+    out.errors.push(t(locale, "importPreviewFailed"));
+    out.skipped += rows.length;
+    return out;
+  }
+  const label = (i: number) => plan[i].number ?? rows[i].name?.trim() ?? `#${rows[i].row ?? i + 1}`;
+  const explain = (code: string, location?: string | null) => {
+    const key = inventoryErrorKey(code, location);
+    const at = key.indexOf(":");
+    return at < 0 ? t(locale, key) : t(locale, key.slice(0, at)).split("{n}").join(key.slice(at + 1));
+  };
+
+  // ── Места, которых ещё нет: по одному разу на имя ──
+  const placeIdByKey = new Map<string, string>();
+  const newPlaces = new Map<string, string>();
+  for (const r of plan) {
+    if (r.action === "create" && !r.placeId && r.placeName) newPlaces.set(placeKey(r.placeName), r.placeName);
+  }
+  for (const [key, name] of newPlaces) {
+    const { data, error } = await supabase
+      .from("inventory_places")
+      .insert({ organization_id: orgId, name })
+      .select("id")
+      .single();
+    if (error || !data) {
+      // Место с этим именем успели завести рядом (гонка) — берём его.
+      const { data: found } = await supabase
+        .from("inventory_places")
+        .select("id, name")
+        .eq("organization_id", orgId)
+        .is("archived_at", null)
+        .ilike("name", name.replace(/[%_*\\]/g, "_"))
+        .limit(20);
+      const same = (found ?? []).find((p) => placeKey(String(p.name)) === key);
+      if (same) placeIdByKey.set(key, same.id as string);
+      else out.errors.push(`${name}: ${why(session, error)}`);
+      continue;
+    }
+    placeIdByKey.set(key, data.id as string);
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "inventory_places", data.id, archive.seq());
+    if (snapErr) out.errors.push(`${name}: ${snapErr}`);
+  }
+
+  // ── Новые вещи ──
+  const creates: { i: number; row: Record<string, unknown> }[] = [];
+  for (const [i, r] of plan.entries()) {
+    if (r.action === "error") {
+      out.errors.push(`${label(i)}: ${explain(r.code ?? "", r.location)}`);
+      out.skipped++;
+      continue;
+    }
+    if (r.action !== "create") continue;
+    const placeId = r.placeId ?? (r.placeName ? placeIdByKey.get(placeKey(r.placeName)) : undefined);
+    if (!placeId) {
+      // Место не завелось — ошибка уже названа выше, у строки.
+      out.skipped++;
+      continue;
+    }
+    creates.push({ i, row: insertValues(orgId, placeId, r.values) });
+  }
+
+  const recordCreated = async (id: string, number: string) => {
+    out.inserted++;
+    out.created?.push({ id, label: number });
+    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "inventory_items", id, archive.seq());
+    if (snapErr) out.errors.push(`${number}: ${snapErr}`);
+  };
+
+  for (let at = 0; at < creates.length; at += INVENTORY_BATCH) {
+    const batch = creates.slice(at, at + INVENTORY_BATCH);
+    const { data, error } = await supabase
+      .from("inventory_items")
+      .insert(batch.map((b) => b.row))
+      .select("id, inventory_number");
+    if (!error && data?.length === batch.length) {
+      for (const row of data) await recordCreated(row.id as string, row.inventory_number as string);
+      continue;
+    }
+    // Пачка отказала целиком (номер успели занять, место ушло в архив…) —
+    // по строке, чтобы остальные легли, а причина назвала свою строку.
+    for (const b of batch) {
+      const { data: one, error: oneErr } = await supabase
+        .from("inventory_items")
+        .insert(b.row)
+        .select("id, inventory_number")
+        .single();
+      if (oneErr || !one) {
+        out.errors.push(`${label(b.i)}: ${why(session, oneErr)}`);
+        out.skipped++;
+        continue;
+      }
+      await recordCreated(one.id as string, one.inventory_number as string);
+    }
+  }
+
+  // ── Вещи этой локации: только изменившиеся описательные поля ──
+  for (const [i, r] of plan.entries()) {
+    if (r.action !== "update" || !r.itemId) continue;
+    const err = await updateRow(supabase, "inventory_items", orgId, r.itemId, r.values, undefined, archive);
+    if (err) {
+      out.errors.push(`${label(i)}: ${t(locale, explainDbError({ message: err }))}`);
+      out.skipped++;
+      continue;
+    }
+    out.updated = (out.updated ?? 0) + 1;
+    out.created?.push({ id: r.itemId, label: label(i) });
+  }
+  return out;
+}
+
+/**
+ * Предпросмотр «Inventar» с префиксом локации (спек 6.1 п. 2): номера, занятые
+ * в другой локации, получают префикс («17» → «S-17»), исходный текст уходит в
+ * legacy_label. Только план — ничего не пишет и загрузку не заводит.
+ */
+export async function planInventoryImport(
+  rows: InventoryCandidate[],
+  prefix: string | null,
+): Promise<InventoryCandidate[]> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!canEditModule(session, "inventory")) throw new ActionError("errNoRightsHere");
+  if (!Array.isArray(rows) || rows.length > 20000) throw new ActionError("errValueUnsupported");
+  const supabase = await createClient();
+  const clean = cleanPrefix(prefix);
+  let planned: InventoryRowResult[];
+  try {
+    planned = planInventoryRows(rows, await loadInventoryContext(supabase, session.organization.id, rows, clean));
+  } catch (e) {
+    console.error("[import] inventory preview:", e);
+    throw new ActionError("preview_failed");
+  }
+  return rows.map((row, i) => ({ ...row, plan: planNote(planned[i]) }));
+}
+
 /** Единый коммит всех подтверждённых разделов в порядке зависимостей. */
 /**
  * Загрузка, к которой можно писать снимки этого payload.
@@ -1476,14 +1653,15 @@ async function matchingRun(
     .maybeSingle();
   if (!run) return null;
   const sheet = run.sheet as string;
-  if (sheet === "mixed") return runId;
-  const sections: [keyof ImportPayload, string][] = [
-    ["employees", "employees"],
-    ["vehicles", "vehicles"],
-    ["cards", "cards"],
-  ];
-  for (const [key, allowed] of sections) {
-    if (payload[key].length && sheet !== allowed) return null;
+  const sections = ["employees", "vehicles", "cards", "inventory"] as const;
+  const has = (key: (typeof sections)[number]) => (payload[key] ?? []).length > 0;
+  // Загрузка до 225: книга «с несколькими листами» под кадровым правом. Снимки
+  // инвентаря в неё не кладём — их читал бы кадровик без «Инвентаря».
+  if (sheet === "mixed") return has("inventory") ? null : runId;
+  // С 225 смешанная книга называет свой состав: каждый лист payload обязан в нём быть.
+  const allowed = sheet.startsWith("mixed_") ? new Set(sheet.slice(6).split("_")) : new Set([sheet]);
+  for (const key of sections) {
+    if (has(key) && !allowed.has(key)) return null;
   }
   return runId;
 }
@@ -1496,17 +1674,28 @@ export async function importAll(
    * раньше: старый клиент, повторный вызов, ручной payload.
    */
   runId?: string | null,
+  /** Префикс локации для номеров «Инвентаря», занятых в другой локации фирмы. */
+  options?: { inventoryPrefix?: string | null },
 ): Promise<ImportSummary> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   const supabase = await createClient();
   const orgId = session.organization.id;
   const summary: ImportSummary = {};
+  // Старый клиент присылает payload без листа «Inventar».
+  const inventoryRows = Array.isArray(payload.inventory) ? payload.inventory : [];
+  payload = { ...payload, inventory: inventoryRows };
   // Лист загрузки сверяем с содержимым payload. Иначе кадровые снимки —
   // целые строки employees с IBAN, налоговым номером и адресом — можно было
   // положить в загрузку с листом 'vehicles', а её читает любой, у кого есть
   // автопарк: политика снимков смотрит на лист ЗАГРУЗКИ, а не на таблицу.
   const archive = { runId: await matchingRun(supabase, orgId, runId, payload), seq: seqCounter() };
+  // Инвентарь без отката не импортируем (спек 6.1 п. 2): архив загрузки не
+  // завёлся или не подходит к файлу — останавливаемся ДО первой записи, с
+  // причиной, а не идём молча без возможности вернуть.
+  if (inventoryRows.length && canEditModule(session, "inventory") && !archive.runId) {
+    throw new ActionError("import_archive_failed");
+  }
   // Привязка заправок производна от закреплений и журнала передач (спек § 5.1).
   // Секции только копят, кого задели; пересчёт — один на файл, в конце.
   const fuelTouch: FuelTouch = {
@@ -1581,6 +1770,12 @@ export async function importAll(
       canEditModule(session, "inspection") || canEditModule(session, "fleet")
         ? await importDamagesSection(supabase, session, payload.damages, vehicles)
         : denied(payload.damages);
+  }
+
+  if (inventoryRows.length) {
+    summary.inventory = canEditModule(session, "inventory")
+      ? await importInventorySection(supabase, session, inventoryRows, archive, cleanPrefix(options?.inventoryPrefix))
+      : denied(inventoryRows);
   }
 
   // Файл поменял, кто за какой машиной, или кому выдана карта — заправки обязаны

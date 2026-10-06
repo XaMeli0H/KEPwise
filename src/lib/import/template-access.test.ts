@@ -27,7 +27,7 @@ describe("templateSheetsFor — гард шаблона импорта (спек
   it("без ?sheet — только свои листы, не все", () => {
     expect(templateSheetsFor(session({ access: { fuel: "edit" } }), null)).toEqual(["cards"]);
     expect(templateSheetsFor(session({ access: { fleet: "edit", hr: "edit" } }), null)).toEqual(["employees", "vehicles"]);
-    expect(templateSheetsFor(session({ owner: true }), null)).toEqual(["employees", "vehicles", "cards"]);
+    expect(templateSheetsFor(session({ owner: true }), null)).toEqual(["employees", "vehicles", "cards", "inventory"]);
   });
 
   it("неизвестный ?sheet — свои листы, как без параметра", () => {
@@ -42,11 +42,25 @@ describe("templateSheetsFor — гард шаблона импорта (спек
     const observer = { membership: null, isPlatformAdmin: true, observerMode: true };
     expect(templateSheetsFor(session(observer), null)).toBeNull();
     expect(templateSheetsFor(session(observer), "employees")).toBeNull();
-    expect(templateSheetsFor(session({ ...observer, supportMode: true }), null)).toEqual(["employees", "vehicles", "cards"]);
+    expect(templateSheetsFor(session({ ...observer, supportMode: true }), null)).toEqual([
+      "employees",
+      "vehicles",
+      "cards",
+      "inventory",
+    ]);
   });
 
   it("без активной организации — отказ", () => {
     expect(templateSheetsFor(session({ owner: true, organization: null }), null)).toBeNull();
+  });
+
+  it("только «Инвентарь: правка» — лист Inventar и ничего больше (225)", () => {
+    const inv = session({ access: { inventory: "edit" } });
+    expect(allowedImportSections(inv)).toEqual(["inventory"]);
+    expect(templateSheetsFor(inv, null)).toEqual(["inventory"]);
+    expect(templateSheetsFor(inv, "employees")).toBeNull();
+    // Просмотр «Инвентаря» листа не даёт: шаблон несёт данные и ведёт к записи.
+    expect(templateSheetsFor(session({ access: { inventory: "view", fleet: "edit" } }), "inventory")).toBeNull();
   });
 
   it("мастер и маршрут — одно правило", () => {

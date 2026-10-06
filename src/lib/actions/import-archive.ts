@@ -34,6 +34,8 @@ import { IMPORT_ROLLBACK_NOTE_KEY, changedCardNumbers, holderChangeHandovers } f
 import { recomputeQuietly } from "@/lib/fuel-audit/recompute-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { companyCardNumberTaken } from "@/lib/fuel-audit/company-check";
+import { EDITABLE_ITEM_FIELDS } from "@/lib/inventory/input";
+import { removeItemFiles } from "@/lib/inventory/files-server";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -45,7 +47,21 @@ const MODULE_BY_TABLE = {
   tours: "hr",
   insurance_policies: "insurance",
   insurance_premiums: "insurance",
+  // «Инвентарь» (225): вещи и места, заведённые листом «Inventar».
+  inventory_items: "inventory",
+  inventory_places: "inventory",
 } as const;
+
+/**
+ * Что из снимка вещи возвращается. У вещи клиенту выдан UPDATE только на
+ * описательные колонки (223): место, количество, статус и списание меняют
+ * функции с журналом. Импорт их и не трогал — а вернуть фото или чек, добавленные
+ * после импорта, значило бы оторвать файл от карточки.
+ */
+const INVENTORY_RESTORE = new Set<string>(EDITABLE_ITEM_FIELDS);
+
+/** Отказ удаления вещи, который не ошибка отката, а её история (спек 6.1 п. 2). */
+const INVENTORY_KEEP = ["item_has_history", "item_in_open_count"];
 
 /**
  * Созданные импортом строки без своего «архива»: документы и ступени взносов
@@ -104,6 +120,8 @@ export interface RollbackResult {
   restored: number;
   archived: number;
   errors: string[];
+  /** Вещи «Инвентаря», которые откат не удалил: у них уже есть история. */
+  kept?: number;
 }
 
 async function loadRun(runId: string) {
@@ -285,6 +303,10 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     if (!Object.hasOwn(MODULE_BY_TABLE, row.table) || !row.before) continue;
     // Снимок до 215 — адрес одной строкой: restorePatch разберёт его в три колонки.
     const patch = restorePatch(row.table, row.before, SKIP_COLUMNS);
+    // У вещи «Инвентаря» — только описательные колонки (столбцовое право 223).
+    if (row.table === "inventory_items") {
+      for (const key of Object.keys(patch)) if (!INVENTORY_RESTORE.has(key)) delete patch[key];
+    }
     // Снимок ДО может вернуть машину прежнему водителю (задача assignVehicles
     // закрепила нового) — читаем текущего ДО апдейта, чтобы после сравнить и
     // отметить смену в истории так же, как любой другой путь (спек § 6.5).
@@ -427,6 +449,10 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // удаление унесло бы их вместе с собой.
   const reason = t(resolveLocale(session.profile?.locale), "importRollbackReason");
   const now = new Date().toISOString();
+  // Вещи «Инвентаря» с историей остаются (правило inventory_delete_item), места —
+  // после вещей: опустевшее удаляем, занятое оставляем молча.
+  let kept = 0;
+  const inventoryPlaces: string[] = [];
   for (const row of plan.archive) {
     let error: { message: string } | null = null;
     // Строк, которые реально ушли в архив; `null` — ветка не считает сама.
@@ -516,6 +542,48 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         errors.push(ROW_MISSING_KEY);
         continue;
       }
+    } else if (row.table === "inventory_places") {
+      inventoryPlaces.push(row.record_id);
+      continue;
+    } else if (row.table === "inventory_items") {
+      // Вещь удаляется по тому же правилу, что кнопка «Удалить»: только без
+      // истории (в журнале одни created/edited, нет живых строк пересчёта) и не
+      // под Inventursperre. Остальные остаются — они уже живут в реестре.
+      const { data: item } = await supabase
+        .from("inventory_items")
+        .select("id, photo_path, receipt_path")
+        .eq("id", row.record_id)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      if (!item) {
+        errors.push(ROW_MISSING_KEY);
+        continue;
+      }
+      const { error: delErr } = await supabase.rpc("inventory_delete_item", { p_item: row.record_id });
+      if (delErr) {
+        const text = (delErr.message ?? "").toLowerCase();
+        if (INVENTORY_KEEP.some((code) => text.startsWith(code))) kept += 1;
+        else errors.push(explainDbError(delErr));
+        continue;
+      }
+      // Вещи уже нет — файлы убираем служебным ключом, как deleteItem; сбой
+      // уборки не делает откат неудачным, но и молча не теряется.
+      if (item.photo_path || item.receipt_path) {
+        try {
+          const folders = [item.photo_path, item.receipt_path]
+            .map((p) => (typeof p === "string" ? p.split("/")[0] : ""))
+            .filter(Boolean);
+          const { error: rmError } = await removeItemFiles(
+            session.organization!,
+            row.record_id,
+            [item.photo_path, item.receipt_path],
+            [orgId, ...folders],
+          );
+          if (rmError) console.error("[import rollback] item files not removed:", row.record_id, rmError);
+        } catch (e) {
+          console.error("[import rollback] item files not removed:", row.record_id, e instanceof Error ? e.message : e);
+        }
+      }
     } else if (DELETE_ON_ROLLBACK.has(row.table)) {
       const { data: removed, error: delErr } = await supabase
         .from(row.table)
@@ -536,6 +604,25 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
     if (error) errors.push(explainDbError(error));
     else archived += 1;
+  }
+
+  // Места, заведённые импортом: удаляем опустевшие. Занятое (вещь с историей
+  // осталась или её туда уже перенесли) остаётся — это не ошибка отката.
+  for (const placeId of inventoryPlaces) {
+    const { data: removed, error: placeErr } = await supabase
+      .from("inventory_places")
+      .delete()
+      .eq("id", placeId)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (placeErr) {
+      const text = (placeErr.message ?? "").toLowerCase();
+      // Занято вещами, в рамке открытого пересчёта или в протоколе (FK) — оставляем.
+      if (text.startsWith("place_not_empty") || text.startsWith("count_open") || placeErr.code === "23503") continue;
+      errors.push(explainDbError(placeErr));
+      continue;
+    }
+    if (removed?.length) archived += 1;
   }
 
   // Журнал передач и закрепления вернулись к прежним — привязка заправок обязана
@@ -576,7 +663,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       entityType: "import_run",
       entityId: runId,
       action: "rollback",
-      payload: { restored, archived, errors: errors.length },
+      payload: { restored, archived, errors: errors.length, kept },
     });
   } catch (e) {
     // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
@@ -585,7 +672,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   }
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors };
+  return { restored, archived, errors, kept };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */

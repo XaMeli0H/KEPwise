@@ -9,6 +9,7 @@ const empty: AnalyzeResult = {
   leaves: [],
   damages: [],
   cards: [],
+  inventory: [],
   notes: "",
   confidence: 1,
 };

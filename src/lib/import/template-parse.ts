@@ -156,6 +156,7 @@ function emptyResult(): AnalyzeResult {
     fuel: [],
     leaves: [],
     damages: [],
+    inventory: [],
   };
 }
 
@@ -218,7 +219,12 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
           continue;
         }
         const { value, error } = coerceCell(col, raw);
-        if (error) issues.push({ sheet: sheet.key, row: r, column: col.key, reason: "value" });
+        if (error && sheet.key === "inventory" && col.type === "enum") {
+          // Вид, категория, единица «Инвентаря»: непонятный текст не теряем —
+          // план строки (inventory-rows.ts) сделает из него ошибку строки, а не
+          // молча «Прочее» (спек 6.1 п. 2: неизвестный вид — ошибка).
+          candidate[col.key] = String(raw).trim();
+        } else if (error) issues.push({ sheet: sheet.key, row: r, column: col.key, reason: "value" });
         else if (value !== undefined) candidate[col.key] = value;
       }
 
@@ -228,6 +234,8 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
       }
 
       for (const [key, value] of Object.entries(candidate)) {
+        // Проверки опечаток знают сотрудников и машины: «модель» вещи — не модель фургона.
+        if (sheet.key === "inventory") break;
         if (key !== "row" && !Array.isArray(value) && looksWrong(key, value)) {
           issues.push({ sheet: sheet.key, row: r, column: key, reason: "suspect" });
         }
@@ -258,6 +266,8 @@ export async function parseTemplateWorkbook(buf: Buffer): Promise<TemplateParse 
         result.employees.push(candidate);
       } else if (sheet.key === "vehicles") {
         result.vehicles.push(candidate);
+      } else if (sheet.key === "inventory") {
+        result.inventory.push(candidate);
       } else {
         result.cards.push(candidate);
       }

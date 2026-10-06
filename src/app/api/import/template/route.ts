@@ -18,9 +18,9 @@ import { exportRows } from "@/lib/import/export-rows";
  * водители. Пустой парк — не беда: марки и годы всё равно предложит базовый
  * список, а имена клиент впишет и они появятся в следующем шаблоне.
  */
-async function suggestionsFor(orgId: string): Promise<TemplateSuggestions> {
+async function suggestionsFor(orgId: string, withPlaces: boolean): Promise<TemplateSuggestions> {
   const supabase = await createClient();
-  const [catalog, vehicles, employees] = await Promise.all([
+  const [catalog, vehicles, employees, places] = await Promise.all([
     listVehicleCatalog(supabase),
     supabase
       .from("vehicles")
@@ -33,6 +33,17 @@ async function suggestionsFor(orgId: string): Promise<TemplateSuggestions> {
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .eq("is_driver", true),
+    // Места «Инвентаря» — подсказкой в колонке «Ort»: новое имя вписать можно,
+    // импорт заведёт место сам. Без права на раздел — пусто (RLS), и не просим.
+    withPlaces
+      ? supabase
+          .from("inventory_places")
+          .select("name")
+          .eq("organization_id", orgId)
+          .is("archived_at", null)
+          .order("name")
+          .limit(500)
+      : Promise.resolve({ data: [] as { name: string }[] }),
   ]);
   const clean = (values: (string | null)[]) =>
     [...new Set(values.map((v) => v?.trim()).filter((v): v is string => Boolean(v)))];
@@ -43,6 +54,7 @@ async function suggestionsFor(orgId: string): Promise<TemplateSuggestions> {
     models: clean([...(vehicles.data ?? []).map((v) => v.model), ...catalog.models]),
     plates: clean((vehicles.data ?? []).map((v) => v.plate_number)),
     drivers: clean((employees.data ?? []).map((e) => e.full_name)),
+    places: clean((places.data ?? []).map((p) => p.name)),
   };
 }
 
@@ -65,7 +77,7 @@ export async function GET(req: Request) {
   const supabase = await createClient();
   const buffer = await buildTemplateWorkbook(
     locale,
-    await suggestionsFor(orgId),
+    await suggestionsFor(orgId, sheets.includes("inventory")),
     sheets,
     // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
     await exportRows(supabase, orgId, sheets, isAdmin(session) || hasModuleAccess(session, "hr")),
@@ -88,4 +100,5 @@ const SHEET_FILE_WORD: Record<TemplateSheetKey, string> = {
   employees: "importSecEmployees",
   vehicles: "importSecVehicles",
   cards: "fcTitle",
+  inventory: "inventory",
 };

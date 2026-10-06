@@ -24,7 +24,8 @@ export default async function ImportRunsPage() {
     isAdmin(session) ||
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel") ||
-    hasModuleAccess(session, "hr");
+    hasModuleAccess(session, "hr") ||
+    hasModuleAccess(session, "inventory");
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);

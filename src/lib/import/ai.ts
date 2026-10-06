@@ -341,6 +341,8 @@ function normalize(raw: Record<string, unknown>): AnalyzeResult {
     fuel,
     leaves,
     damages,
+    // «Инвентарь» — тоже только шаблоном (225): номер и вид вещи угадывать нельзя.
+    inventory: [],
   };
 }
 

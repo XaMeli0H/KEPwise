@@ -110,6 +110,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   // его ловили, человек видел общее «Ошибка» — а причина одна и понятная.
   subscription_read_only: "billingReadOnlyBanner",
   preview_failed: "importPreviewFailed",
+  // Импорт «Инвентаря» без архива загрузки (225): отката не будет — не пишем.
+  import_archive_failed: "invImpArchiveFailed",
   // Файл не ушёл из хранилища: строка документа при этом уже удалена, поэтому
   // человеку важно знать, что повторить нужно именно удаление.
   storage_remove_failed: "errStorageRemoveFailed",

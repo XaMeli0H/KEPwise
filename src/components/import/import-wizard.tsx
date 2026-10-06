@@ -10,7 +10,9 @@ import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
-import { importAll } from "@/lib/actions/import";
+import { importAll, planInventoryImport } from "@/lib/actions/import";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { INVENTORY_WARNING_KEYS, inventoryErrorKey } from "@/lib/import/inventory-rows";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import {
   IMPORT_SECTIONS,
@@ -19,6 +21,7 @@ import {
   type ImportSummary,
   type ImportPayload,
   type TemplateIssue,
+  type InventoryCandidate,
 } from "@/lib/import/schema";
 import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
 import { coerceCell, looksWrong } from "@/lib/import/values";
@@ -55,6 +58,7 @@ const SECTION_TITLE_KEY: Record<ImportSection, string> = {
   fuel: "importSecFuel",
   leaves: "importSecLeaves",
   damages: "importSecDamages",
+  inventory: "invImportSection",
 };
 
 /** Куда вести из отчёта, чтобы поправить запись после импорта. */
@@ -62,6 +66,7 @@ const SECTION_HREF: Partial<Record<ImportSection, (id: string) => string>> = {
   employees: (id) => `/employees/${id}`,
   vehicles: (id) => `/fleet/${id}`,
   cards: (id) => `/cards/registry/${id}`,
+  inventory: (id) => `/inventory/${id}`,
 };
 
 const SECTION_ICON: Record<ImportSection, AppIconName> = {
@@ -71,6 +76,7 @@ const SECTION_ICON: Record<ImportSection, AppIconName> = {
   fuel: "fuel",
   leaves: "calendar",
   damages: "wrench",
+  inventory: "package",
 };
 
 /** Компактная строка предпросмотра — все ключевые поля одной строкой. */
@@ -136,8 +142,23 @@ function rowText(sectionKey: ImportSection, row: Record<string, unknown>): strin
       ]
         .filter(Boolean)
         .join(" · ");
+    case "inventory": {
+      // Номер — тот, с которым вещь будет заведена (с префиксом локации, если задан).
+      const plan = (row as InventoryCandidate).plan;
+      return [
+        p(plan?.number) ?? p(row.inventory_number),
+        p(row.name),
+        p(row.place),
+        p(row.quantity) && [p(row.quantity), p(row.unit)].filter(Boolean).join(" "),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    }
   }
 }
+
+/** Строка «Inventar», которую импорт не возьмёт: план сказал «ошибка». */
+const inventoryBlocked = (row: unknown) => (row as InventoryCandidate).plan?.action === "error";
 
 type Translate = (key: string) => string;
 
@@ -243,7 +264,11 @@ function FillField({
 }
 
 export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] }) {
-  const { t, tf } = useI18n();
+  const { t, tf, tError } = useI18n();
+  // Префикс локации для номеров «Инвентаря», занятых в другой локации фирмы.
+  const [prefix, setPrefix] = useState("");
+  const [appliedPrefix, setAppliedPrefix] = useState<string | null>(null);
+  const [planning, setPlanning] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   // «Что в файле»: пусто — модель решает сама; иначе всё кладётся в один раздел.
   const [hint, setHint] = useState<"" | ImportHint>("");
@@ -266,6 +291,8 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
     setSummary(null);
     setFillLater([]);
     setExcluded(new Set());
+    setPrefix("");
+    setAppliedPrefix(null);
   }
 
   async function onAnalyze() {
@@ -294,6 +321,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
           too_large: "importUnsupported",
           ai_limit_reached: "aiLimitReached",
           preview_failed: "importPreviewFailed",
+          import_archive_failed: "invImpArchiveFailed",
         };
         setError(t(map[data?.error] ?? "importFailed"));
         return;
@@ -303,7 +331,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       const pre = new Set<string>();
       for (const s of IMPORT_SECTIONS) {
         analyzed[s].forEach((row, i) => {
-          if ((row as { duplicate?: boolean }).duplicate) pre.add(`${s}:${i}`);
+          if ((row as { duplicate?: boolean }).duplicate || inventoryBlocked(row)) pre.add(`${s}:${i}`);
         });
       }
       setExcluded(pre);
@@ -380,6 +408,33 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
     return true;
   }
 
+  /**
+   * Префикс локации: сервер заново строит план «Inventar» — «17», занятый в
+   * другой локации, станет «S-17». Ничего не пишет; тот же префикс уйдёт в запись.
+   */
+  async function applyPrefix() {
+    if (!result) return;
+    setPlanning(true);
+    setError(null);
+    try {
+      const value = prefix.trim();
+      const rows = await planInventoryImport(result.inventory, value || null);
+      setResult((prev) => (prev ? { ...prev, inventory: rows } : prev));
+      setExcluded((prev) => {
+        const next = new Set([...prev].filter((k) => !k.startsWith("inventory:")));
+        rows.forEach((row, i) => {
+          if (inventoryBlocked(row)) next.add(`inventory:${i}`);
+        });
+        return next;
+      });
+      setAppliedPrefix(value || null);
+    } catch (e) {
+      setError(tError(errorCode(e)));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
   function toggle(key: string) {
     setExcluded((prev) => {
       const n = new Set(prev);
@@ -441,7 +496,12 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
         }
       }
       setFillLater(todo);
-      setSummary(await importAll(payload, result?.runId ?? null));
+      try {
+        setSummary(await importAll(payload, result?.runId ?? null, { inventoryPrefix: appliedPrefix }));
+      } catch (e) {
+        // Например, «архив загрузки не завёлся» — инвентарь без отката не пишем.
+        setError(tError(errorCode(e)));
+      }
     });
   }
 
@@ -578,6 +638,34 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             )}
           </div>
 
+          {allowed.includes("inventory") &&
+            (appliedPrefix !== null ||
+              result.inventory.some((r) => r.plan?.code === "number_taken_other_location")) && (
+              // Номер занят в другой локации фирмы: по желанию — префикс этой
+              // локации, старый номер остаётся текстом старой наклейки.
+              <div className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
+                <label className="block">
+                  <span className="mb-1 block text-xs text-muted-foreground">{t("invImpPrefixLabel")}</span>
+                  <input
+                    value={prefix}
+                    maxLength={10}
+                    placeholder="S-"
+                    onChange={(e) => setPrefix(e.target.value)}
+                    className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
+                  />
+                </label>
+                <p className="text-xs text-muted-foreground">{t("invImpPrefixHint")}</p>
+                <Button
+                  variant="secondary"
+                  onClick={applyPrefix}
+                  disabled={planning || prefix.trim() === (appliedPrefix ?? "")}
+                  className="w-full"
+                >
+                  {t("invImpPrefixApply")}
+                </Button>
+              </div>
+            )}
+
           {IMPORT_SECTIONS.map((s) => {
             const rows = result[s];
             if (!rows.length) return null;
@@ -607,6 +695,8 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                     const key = `${s}:${i}`;
                     const off = excluded.has(key);
                     const { duplicate: dup, missing, update } = row as Annotated;
+                    const plan = s === "inventory" ? (row as InventoryCandidate).plan : undefined;
+                    const blocked = dup || plan?.action === "error";
                     return (
                       <li
                         key={key}
@@ -615,7 +705,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                         <input
                           type="checkbox"
                           checked={!off}
-                          disabled={dup}
+                          disabled={blocked}
                           onChange={() => toggle(key)}
                           className="mt-0.5"
                         />
@@ -631,7 +721,29 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                               {t("importWillUpdate")}
                             </span>
                           )}
+                          {plan?.action === "create" && (
+                            <span className="mr-1.5 rounded-md bg-success/15 px-1.5 py-0.5 font-medium text-success">
+                              {t("invImpWillCreate")}
+                            </span>
+                          )}
+                          {plan?.action === "update" && (
+                            <span className="mr-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 font-medium text-accent">
+                              {t("importWillUpdate")}
+                            </span>
+                          )}
                           {rowText(s, row as Record<string, unknown>)}
+                          {plan?.action === "error" && plan.code && (
+                            <span className="mt-0.5 block text-danger">
+                              {tError(inventoryErrorKey(plan.code, plan.location))}
+                            </span>
+                          )}
+                          {plan?.warnings.map((w) => (
+                            <span key={w} className="mt-0.5 block text-warning">
+                              {tf(INVENTORY_WARNING_KEYS[w] ?? w, {
+                                place: String((row as InventoryCandidate).place ?? "").trim(),
+                              })}
+                            </span>
+                          ))}
                           {!dup && missing && missing.length > 0 && (
                             // Пустые поля дозаполняем здесь же: возвращаться в
                             // Excel ради телефона или пробега — лишний круг.
