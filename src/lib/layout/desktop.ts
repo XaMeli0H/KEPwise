@@ -27,6 +27,8 @@ export const ROOT_PATHS: ReadonlySet<string> = new Set([
   "/settings",
   "/settings/team",
   "/settings/responsibilities",
+  // Кабинет платформы — свой корень: «назад» с него никуда не ведёт (владелец 06.10).
+  "/platform",
 ]);
 
 // /workshop без права на мастерскую — не корень: человека туда не пускают,

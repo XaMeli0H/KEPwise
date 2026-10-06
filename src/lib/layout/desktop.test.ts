@@ -44,6 +44,10 @@ describe("canGoBackFrom", () => {
     expect(canGoBackFrom("/workshop", false)).toBe(true);
     expect(canGoBackFrom("/workshop", true)).toBe(false);
   });
+  it("кабинет платформы — корень, его подстраницы — с «назад»", () => {
+    expect(canGoBackFrom("/platform", true)).toBe(false);
+    expect(canGoBackFrom("/platform/kepgeo", true)).toBe(true);
+  });
 });
 
 describe("splitSectionOf", () => {
