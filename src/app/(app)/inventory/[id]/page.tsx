@@ -1,0 +1,330 @@
+// Карточка вещи (спек 8, макет «Экран 2 · карточка вещи»): фото, номер, статус,
+// место, покупка, журнал, ряд действий. Действия открываются шторкой по адресу
+// `?a=…`; данные для неё (места, локации переноса) читает сервер.
+//
+// Inventursperre: вещь в снимке открытого пересчёта — кнопки состояния
+// выключены, сказано, какой пересчёт держит; у вещи по количеству при слепом
+// счёте вместо остатка «скрыто на время пересчёта».
+import { notFound, redirect } from "next/navigation";
+import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { formatDate } from "@/lib/i18n/datetime";
+import { loadItem, loadPlaces } from "@/lib/inventory/query";
+import { signedItemFileUrl } from "@/lib/inventory/files-server";
+import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
+import {
+  formatEuro,
+  formatQty,
+  INV_CATEGORY_KEY,
+  INV_CONDITION_KEY,
+  INV_DISPOSAL_KEY,
+  INV_KIND_KEY,
+  INV_STATUS_KEY,
+  INV_UNIT_KEY,
+  INV_VALUE_CLASS_KEY,
+} from "@/lib/inventory/labels";
+import { AppIcon } from "@/components/ui/app-icon";
+import { CardSheet } from "@/components/cards/card-sheet";
+import { ItemActions } from "@/components/inventory/item-actions";
+import { ItemFiles } from "@/components/inventory/item-files";
+import { ItemJournal } from "@/components/inventory/item-journal";
+import { MoveDialog } from "@/components/inventory/move-dialog";
+import { RelocateDialog } from "@/components/inventory/relocate-dialog";
+import { BookDialog } from "@/components/inventory/book-dialog";
+import { DisposeDialog } from "@/components/inventory/dispose-dialog";
+import { MissingDialog } from "@/components/inventory/missing-dialog";
+import { RestoreDialog } from "@/components/inventory/restore-dialog";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const STATUS_TONE = {
+  active: "bg-success/10 text-success",
+  missing: "bg-danger/10 text-danger",
+  disposed: "bg-muted text-muted-foreground",
+} as const;
+
+export default async function InventoryItemPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ a?: string; created?: string; photo?: string }>;
+}) {
+  const session = await getSessionContext();
+  if (!session?.organization) redirect("/login");
+  if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
+  const locale = resolveLocale(session.profile?.locale);
+  const canEdit = canEditModule(session, "inventory");
+  const org = session as OrgSessionContext;
+
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  if (!UUID_RE.test(id)) notFound();
+  const view = await loadItem(org, id);
+  if (!view) notFound();
+  const { item, lock } = view;
+  const disposed = item.status === "disposed";
+  const base = `/inventory/${id}`;
+
+  // Какую шторку открыть: только для правки и только там, где действие возможно.
+  const stateOpen = canEdit && !disposed && !lock;
+  const sheet =
+    stateOpen && sp.a === "move" ? "move"
+    : stateOpen && item.kind === "stock" && (sp.a === "in" || sp.a === "out" || sp.a === "correct") ? sp.a
+    : stateOpen && sp.a === "missing" && item.status === "active" ? "missing"
+    : stateOpen && sp.a === "found" && item.status === "missing" ? "found"
+    : stateOpen && sp.a === "dispose" ? "dispose"
+    : stateOpen && sp.a === "relocate" ? "relocate"
+    : canEdit && disposed && sp.a === "restore" ? "restore"
+    : null;
+
+  const [photoUrl, receiptUrl, targets, relocate, places] = await Promise.all([
+    item.photo_path ? signedItemFileUrl(org, id, item.photo_path) : Promise.resolve(null),
+    item.receipt_path ? signedItemFileUrl(org, id, item.receipt_path) : Promise.resolve(null),
+    canEdit && !disposed ? relocateTargets(org) : Promise.resolve([]),
+    sheet === "relocate" ? relocateTargetsWithPlaces(org, t(locale, "depotHead")) : Promise.resolve([]),
+    sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
+  ]);
+  const activePlaces = places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name }));
+  const unitLabel = t(locale, INV_UNIT_KEY[item.unit]);
+
+  const sheetTitle: Record<string, string> = {
+    move: t(locale, "invActMove"),
+    in: t(locale, "invActBookIn"),
+    out: t(locale, "invActBookOut"),
+    correct: t(locale, "invActCorrect"),
+    missing: t(locale, "invActMarkMissing"),
+    found: t(locale, "invActMarkFound"),
+    dispose: t(locale, "invActDispose"),
+    relocate: t(locale, "invActRelocate"),
+    restore: t(locale, "invActRestore"),
+  };
+
+  const purchase: [string, string][] = [
+    [t(locale, "invPurchasedOn"), formatDate(item.purchased_on, null, locale)],
+    [
+      t(locale, item.kind === "piece" ? "invUnitCostPiece" : "invUnitCostStock"),
+      item.unit_cost_net != null ? formatEuro(item.unit_cost_net, locale) : "",
+    ],
+    [t(locale, "invSupplier"), item.supplier ?? ""],
+    [t(locale, "invInvoiceNumber"), item.invoice_number ?? ""],
+    [t(locale, "invWarrantyUntil"), formatDate(item.warranty_until, null, locale)],
+  ];
+  const details: [string, string][] = [
+    [t(locale, "invCategory"), t(locale, INV_CATEGORY_KEY[item.category])],
+    [t(locale, "invCondition"), t(locale, INV_CONDITION_KEY[item.condition])],
+    [t(locale, "invManufacturer"), [item.manufacturer, item.model].filter(Boolean).join(" ")],
+    [t(locale, "invSerial"), item.serial_number ?? ""],
+    [t(locale, "invLegacyLabel"), item.legacy_label ?? ""],
+    [
+      t(locale, "invLabelApplied"),
+      item.label_applied_at ? formatDate(item.label_applied_at, session.organization.timezone, locale) : t(locale, "invLabelNotYet"),
+    ],
+    [t(locale, "invLastCounted"), formatDate(item.last_counted_at, session.organization.timezone, locale)],
+  ];
+
+  return (
+    <div className="space-y-3">
+      {sp.created && (
+        <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
+          {tFormat(locale, item.number_source === "generated" ? "invCreatedGenerated" : "invCreatedOwn", {
+            n: item.inventory_number,
+          })}
+        </p>
+      )}
+      {sp.photo === "failed" && (
+        <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" role="alert">
+          {t(locale, "invPhotoFailed")}
+        </p>
+      )}
+
+      {/* Шапка: фото, номер, статус, название. */}
+      <div className="flex gap-3">
+        <div className="size-24 shrink-0 overflow-hidden rounded-2xl bg-muted">
+          {photoUrl ? (
+            <a href={photoUrl} target="_blank" rel="noopener noreferrer" aria-label={t(locale, "photoOpen")}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoUrl} alt="" className="size-full object-cover" />
+            </a>
+          ) : (
+            <span className="flex size-full items-center justify-center text-muted-foreground">
+              <AppIcon name="package" className="size-8" />
+            </span>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-sm font-semibold text-accent">{item.inventory_number}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[item.status]}`}>
+              {t(locale, INV_STATUS_KEY[item.status])}
+            </span>
+          </div>
+          <h1 className="mt-0.5 text-lg font-semibold leading-snug break-words">{item.name}</h1>
+          <p className="text-xs text-muted-foreground">
+            {t(locale, INV_KIND_KEY[item.kind])} · {t(locale, INV_CATEGORY_KEY[item.category])}
+          </p>
+        </div>
+      </div>
+
+      {/* Количество — у вещи по количеству. */}
+      {item.kind === "stock" && (
+        <div className="rounded-2xl bg-card p-4 shadow-sm">
+          <p className="text-xs text-muted-foreground">{t(locale, "invBalance")}</p>
+          {view.quantityHidden ? (
+            <p className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+              <AppIcon name="eye" className="size-4" />
+              {t(locale, "invQtyHidden")}
+            </p>
+          ) : (
+            <div className="flex items-end justify-between gap-2">
+              <p className={`text-3xl font-bold tabular-nums ${view.belowMinimum ? "text-warning" : ""}`}>
+                {formatQty(item.quantity ?? 0, locale)}{" "}
+                <span className="text-base font-normal text-muted-foreground">{unitLabel}</span>
+              </p>
+              {item.min_quantity != null && (
+                <p className={`text-sm ${view.belowMinimum ? "font-medium text-warning" : "text-muted-foreground"}`}>
+                  {view.belowMinimum ? t(locale, "invLow") : t(locale, "invMinQuantity")}:{" "}
+                  {formatQty(item.min_quantity, locale)}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Место. */}
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="text-xs text-muted-foreground">{t(locale, "invPlace")}</p>
+        <p className="mt-0.5 flex items-center gap-2 text-sm font-medium">
+          <AppIcon name="map" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            {view.place?.name ?? "—"}
+            {item.place_detail && <span className="font-normal text-muted-foreground"> · {item.place_detail}</span>}
+          </span>
+        </p>
+        {view.place?.archived_at && (
+          <p className="mt-1 text-xs text-warning">{t(locale, "invPlaceIsArchived")}</p>
+        )}
+      </div>
+
+      {/* Списание — итог виден и в карточке. */}
+      {disposed && (
+        <div className="rounded-2xl bg-card p-4 text-sm shadow-sm">
+          <p className="font-medium">
+            {t(locale, "invStatusDisposed")} · {formatDate(item.disposed_on, null, locale)}
+          </p>
+          {item.disposal_reason && (
+            <p className="text-muted-foreground">{t(locale, INV_DISPOSAL_KEY[item.disposal_reason])}</p>
+          )}
+          {item.disposal_proceeds_net != null && (
+            <p className="text-muted-foreground">
+              {t(locale, "invProceeds")}: {formatEuro(item.disposal_proceeds_net, locale)}
+            </p>
+          )}
+          {item.disposal_note && <p className="text-muted-foreground">{item.disposal_note}</p>}
+        </div>
+      )}
+
+      {canEdit && (
+        <ItemActions
+          itemId={item.id}
+          kind={item.kind}
+          status={item.status}
+          lockTitle={lock?.title ?? null}
+          canDelete={view.canDelete}
+          canRelocate={targets.length > 0}
+        />
+      )}
+      {!canEdit && lock && (
+        <p className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-sm text-warning" role="status">
+          <AppIcon name="lock" className="mt-0.5 size-4 shrink-0" />
+          <span>{tFormat(locale, "invLockedBy", { title: lock.title })}</span>
+        </p>
+      )}
+
+      {/* Покупка: цена — нетто за единицу; подсказка GWG только у штучных. */}
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <h2 className="mb-2 text-sm font-medium">{t(locale, "invSectionPurchase")}</h2>
+        <Facts rows={purchase} />
+        {view.valueClass && (
+          <p className="mt-2 rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">
+            {t(locale, INV_VALUE_CLASS_KEY[view.valueClass])} {t(locale, "invGwgOnlyHint")}
+          </p>
+        )}
+        <div className="mt-3">
+          <ItemFiles
+            itemId={item.id}
+            orgId={session.organization.id}
+            hasPhoto={Boolean(item.photo_path)}
+            receiptUrl={receiptUrl}
+            hasReceipt={Boolean(item.receipt_path)}
+            canEdit={canEdit && !disposed}
+          />
+        </div>
+      </section>
+
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <h2 className="mb-2 text-sm font-medium">{t(locale, "invSectionDetails")}</h2>
+        <Facts rows={details} />
+        {item.note && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{item.note}</p>}
+      </section>
+
+      <section className="rounded-2xl bg-card p-4 shadow-sm">
+        <h2 className="mb-1 text-sm font-medium">{t(locale, "invJournal")}</h2>
+        <ItemJournal events={view.events} kind={item.kind} unit={item.unit} locale={locale} quantityHidden={view.quantityHidden} />
+      </section>
+
+      {sheet && (
+        <CardSheet title={sheetTitle[sheet]} basePath={base}>
+          {sheet === "move" && (
+            <MoveDialog
+              itemId={item.id}
+              basePath={base}
+              places={activePlaces}
+              currentPlaceId={item.place_id}
+              currentDetail={item.place_detail}
+            />
+          )}
+          {(sheet === "in" || sheet === "out" || sheet === "correct") && (
+            <BookDialog
+              itemId={item.id}
+              basePath={base}
+              initialKind={sheet}
+              quantity={item.quantity ?? 0}
+              unit={item.unit}
+            />
+          )}
+          {(sheet === "missing" || sheet === "found") && (
+            <MissingDialog itemId={item.id} basePath={base} missing={sheet === "missing"} />
+          )}
+          {sheet === "dispose" && <DisposeDialog itemId={item.id} basePath={base} />}
+          {sheet === "relocate" && <RelocateDialog itemId={item.id} targets={relocate} />}
+          {sheet === "restore" && (
+            <RestoreDialog
+              itemId={item.id}
+              basePath={base}
+              placeArchived={Boolean(view.place?.archived_at)}
+              places={activePlaces}
+            />
+          )}
+        </CardSheet>
+      )}
+    </div>
+  );
+}
+
+/** Подпись — значение; пустые строки не показываем. */
+function Facts({ rows }: { rows: [string, string][] }) {
+  const filled = rows.filter(([, v]) => v);
+  if (!filled.length) return <p className="text-sm text-muted-foreground">—</p>;
+  return (
+    <dl className="divide-y divide-border text-sm">
+      {filled.map(([k, v]) => (
+        <div key={k} className="flex items-baseline justify-between gap-3 py-1.5">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="min-w-0 text-right break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

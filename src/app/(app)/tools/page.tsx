@@ -8,7 +8,6 @@ import { signOut } from "@/lib/actions/auth";
 import { CompanySwitchButton } from "@/components/layout/company-switcher";
 import { AppIcon } from "@/components/ui/app-icon";
 import { HubLink } from "@/components/ui/hub-link";
-import { ComingSoonItem } from "@/components/ui/coming-soon-item";
 import { ToolsInstallItem } from "@/components/tools/install-item";
 import { showReportsHub } from "@/lib/reports/registry";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
@@ -35,7 +34,8 @@ export default async function ToolsPage() {
   const workshopHere = canWorkshop && (await kepgeoEnabledFor(session.company?.id ?? session.organization.id));
   const canInsurance = admin || hasModuleAccess(session, "insurance");
   const canIncidents = admin || hasModuleAccess(session, "incidents");
-  const soon = { badge: t(locale, "comingSoon"), note: t(locale, "comingSoonNote") };
+  // «Инвентарь» — своё право (223): без него входа нет, прямой адрес уводит на homePath.
+  const canInventory = admin || hasModuleAccess(session, "inventory");
 
   return (
     <div className="space-y-3">
@@ -44,12 +44,9 @@ export default async function ToolsPage() {
         <p className="text-sm text-muted-foreground">{t(locale, "toolsSubtitle")}</p>
       </div>
 
-      <ComingSoonItem
-        icon="list"
-        title={t(locale, "toolsInventur")}
-        desc={t(locale, "toolsInventurSub")}
-        {...soon}
-      />
+      {canInventory && (
+        <HubLink href="/inventory" icon="list" title={t(locale, "toolsInventur")} desc={t(locale, "toolsInventurSub")} />
+      )}
       {workshopHere && <HubLink href="/workshop" icon="wrench" title={t(locale, "workshopNav")} desc={t(locale, "workshopSubtitle")} />}
       {canSchedule && <HubLink href="/scheduling" icon="calendar" title={t(locale, "calendarNav")} desc={t(locale, "toolsCalendarDesc")} />}
       <HubLink href="/daily" icon="package" title={t(locale, "toolsDaily")} desc={t(locale, "toolsDailyDesc")} />

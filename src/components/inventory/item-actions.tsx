@@ -1,0 +1,121 @@
+// Ряд действий карточки вещи (спек 6.2, 8). Каждое действие открывает шторку
+// по адресу `?a=…`, «Удалить» — подтверждением.
+//
+// Inventursperre: пока вещь в снимке открытого пересчёта, состояние вещи
+// заморожено (место, количество, статус, списание) — кнопки выключены, а над
+// ними сказано, какой пересчёт держит вещь. Правка описания остаётся.
+// «Удалить» — только у вещи без истории (canDelete), иначе на её месте «Списать».
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { deleteItem } from "@/lib/actions/inventory";
+import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import type { ItemKind, ItemStatus } from "@/types/inventory";
+
+export function ItemActions({
+  itemId,
+  kind,
+  status,
+  lockTitle,
+  canDelete,
+  canRelocate,
+}: {
+  itemId: string;
+  kind: ItemKind;
+  status: ItemStatus;
+  /** Название открытого пересчёта, который держит вещь; null — не держит. */
+  lockTitle: string | null;
+  canDelete: boolean;
+  canRelocate: boolean;
+}) {
+  const { t, tf, tError } = useI18n();
+  const router = useRouter();
+  const { confirm, dialog } = useConfirm();
+  const [pending, start] = useGuardedSubmit();
+  const [error, setError] = useState<string | null>(null);
+  const locked = lockTitle !== null;
+  const base = `/inventory/${itemId}`;
+
+  const remove = async () => {
+    if (!(await confirm(t("invDeleteConfirm"), t("delete")))) return;
+    setError(null);
+    start(async () => {
+      try {
+        await deleteItem(itemId);
+        router.replace("/inventory?deleted=1");
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  };
+
+  const btn =
+    "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2 text-center text-sm font-medium transition-transform duration-100 active:scale-[0.98]";
+  const off = "pointer-events-none opacity-40";
+
+  const action = (a: string, icon: AppIconName, label: string, tone = "", disabled = locked) => (
+    <Link
+      prefetch={false}
+      replace
+      scroll={false}
+      href={`${base}?a=${a}`}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : undefined}
+      className={`${btn} ${tone} ${disabled ? off : ""}`}
+    >
+      <AppIcon name={icon} className="size-4 shrink-0" />
+      <span className="truncate">{label}</span>
+    </Link>
+  );
+
+  if (status === "disposed") {
+    return <div className="grid grid-cols-1 gap-2">{action("restore", "refresh", t("invActRestore"), "", false)}</div>;
+  }
+
+  return (
+    <div className="space-y-2">
+      {locked && (
+        <p className="flex items-start gap-2 rounded-xl bg-warning/10 p-3 text-sm text-warning" role="status">
+          <AppIcon name="lock" className="mt-0.5 size-4 shrink-0" />
+          <span>{tf("invLockedBy", { title: lockTitle })}</span>
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {action("move", "swap", t("invActMove"))}
+        {kind === "stock" && action("in", "arrowIn", t("invActBookIn"))}
+        {kind === "stock" && action("out", "arrowOut", t("invActBookOut"))}
+        {kind === "stock" && action("correct", "pencil", t("invActCorrect"))}
+        {status === "missing"
+          ? action("found", "ok", t("invActMarkFound"))
+          : action("missing", "warn", t("invActMarkMissing"))}
+        {canRelocate && action("relocate", "truck", t("invActRelocate"))}
+        <Link prefetch={false} href={`${base}/edit`} className={btn}>
+          <AppIcon name="pencil" className="size-4 shrink-0" />
+          <span className="truncate">{t("edit")}</span>
+        </Link>
+        {canDelete ? (
+          <button type="button" onClick={remove} disabled={pending || locked} className={`${btn} text-danger disabled:opacity-40`}>
+            <AppIcon name="trash" className="size-4 shrink-0" />
+            <span className="truncate">{t("delete")}</span>
+          </button>
+        ) : (
+          action("dispose", "archive", t("invActDispose"), "text-danger")
+        )}
+      </div>
+      {canDelete && <p className="text-xs text-muted-foreground">{t("invDeleteHint")}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      {dialog}
+    </div>
+  );
+}
