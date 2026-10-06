@@ -254,7 +254,7 @@ export function CountReview({
 
       {live.length > 0 && (
         <div className="overflow-hidden rounded-2xl bg-card shadow-sm">
-          <div className="hidden border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground lg:grid lg:grid-cols-[3rem_8rem_minmax(0,1fr)_5rem_5rem_5rem_16rem] lg:gap-3">
+          <div className="hidden border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground xl:grid xl:grid-cols-[2rem_6rem_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_11rem] xl:gap-3">
             <span>{t("invReviewColNo")}</span>
             <span>{t("invNumber")}</span>
             <span>{t("invReviewColItem")}</span>
@@ -390,11 +390,11 @@ function LineRow({
   };
 
   return (
-    <li className={`p-3 lg:px-3 lg:py-2 ${needsReason ? "bg-danger/5" : ""}`}>
-      <div className="lg:grid lg:grid-cols-[3rem_8rem_minmax(0,1fr)_5rem_5rem_5rem_16rem] lg:items-start lg:gap-3">
-        <span className="hidden text-xs tabular-nums text-muted-foreground lg:block">{line.lineNo}</span>
-        <span className="font-mono text-xs font-semibold text-accent">
-          <span className="lg:hidden">{line.lineNo}. </span>
+    <li className={`p-3 xl:px-3 xl:py-2 ${needsReason ? "bg-danger/5" : ""}`}>
+      <div className="xl:grid xl:grid-cols-[2rem_6rem_minmax(10rem,1fr)_3.5rem_3.5rem_4rem_11rem] xl:items-start xl:gap-3">
+        <span className="hidden text-xs tabular-nums text-muted-foreground xl:block">{line.lineNo}</span>
+        <span className="font-mono text-xs font-semibold break-all text-accent">
+          <span className="xl:hidden">{line.lineNo}. </span>
           {line.number}
         </span>
         <div className="min-w-0">
@@ -415,21 +415,21 @@ function LineRow({
             )}
           </div>
           {/* Телефон: числа строкой. */}
-          <p className="mt-1 text-xs tabular-nums lg:hidden">
+          <p className="mt-1 text-xs tabular-nums xl:hidden">
             {t("invReviewColSoll")} {fmt(soll)} · {t("invReviewColIst")} {fmt(ist)} · {t("invReviewColDiff")}{" "}
             <span className={diff ? (diff < 0 ? "text-danger" : "text-warning") : ""}>{fmtDiff(diff)}</span>
             {!piece && ` ${unit}`}
           </p>
         </div>
-        <span className="hidden text-right text-sm tabular-nums lg:block">{fmt(soll)}</span>
-        <span className="hidden text-right text-sm font-semibold tabular-nums lg:block">{fmt(ist)}</span>
+        <span className="hidden text-right text-sm tabular-nums xl:block">{fmt(soll)}</span>
+        <span className="hidden text-right text-sm font-semibold tabular-nums xl:block">{fmt(ist)}</span>
         <span
-          className={`hidden text-right text-sm tabular-nums lg:block ${diff ? (diff < 0 ? "text-danger" : "text-warning") : ""}`}
+          className={`hidden text-right text-sm tabular-nums xl:block ${diff ? (diff < 0 ? "text-danger" : "text-warning") : ""}`}
         >
           {fmtDiff(diff)}
         </span>
 
-        <div className="mt-2 space-y-1.5 lg:mt-0">
+        <div className="mt-2 space-y-1.5 xl:mt-0">
           {showReason && (
             <select
               value={line.difference_reason ?? ""}
@@ -496,7 +496,7 @@ function LineRow({
       )}
 
       {all.length > 0 && (
-        <details className="mt-1 text-xs lg:ml-[11rem]">
+        <details className="mt-1 text-xs xl:ml-[9.5rem]">
           <summary className="cursor-pointer text-muted-foreground">
             {t("invReviewHistory")} · {all.length}
           </summary>
@@ -592,7 +592,7 @@ function CorrectForm({
   };
 
   return (
-    <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-border p-3 lg:ml-[11rem]">
+    <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-border p-3 xl:ml-[9.5rem]">
       {piece ? (
         <div className="grid grid-cols-2 gap-2">
           {(added ? [true] : [true, false]).map((v) => (
