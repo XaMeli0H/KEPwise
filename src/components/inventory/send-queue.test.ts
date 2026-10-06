@@ -3,7 +3,7 @@
 // переживает перезагрузку вкладки (sessionStorage). Повтор с тем же entryId
 // база не дублирует — очередь тоже не держит две копии одной отметки.
 import { describe, expect, it, vi } from "vitest";
-import { createSendQueue, queueStorageKey, type PendingEntry } from "./send-queue";
+import { createSendQueue, isNetworkFailure, makeSender, queueStorageKey, type PendingEntry } from "./send-queue";
 
 const COUNT = "11111111-1111-4111-8111-111111111111";
 
@@ -155,5 +155,69 @@ describe("createSendQueue", () => {
     off();
     q.enqueue(entry(2));
     expect(seen).toEqual([1, 0]);
+  });
+});
+
+describe("isNetworkFailure", () => {
+  it("TypeError и тексты обрыва связи — сеть", () => {
+    expect(isNetworkFailure(new TypeError("Failed to fetch"), true)).toBe(true);
+    expect(isNetworkFailure(new Error("Load failed"), true)).toBe(true);
+    expect(isNetworkFailure(new Error("NetworkError when attempting to fetch resource."), true)).toBe(true);
+  });
+
+  it("браузер без сети — сеть, что бы ни бросили", () => {
+    expect(isNetworkFailure(new Error("x"), false)).toBe(true);
+  });
+
+  it("код действия или хэш digest прод-сборки — не сеть", () => {
+    expect(isNetworkFailure(new Error("invErrCountNotOpen"), true)).toBe(false);
+    const prod = Object.assign(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds"), {
+      digest: "1234567890",
+    });
+    expect(isNetworkFailure(prod, true)).toBe(false);
+  });
+});
+
+describe("makeSender", () => {
+  it("ошибка не сети не держит очередь: отметка уходит в отказы, следующие отправляются", async () => {
+    const sent: string[] = [];
+    const rejected: string[] = [];
+    const record = vi.fn(async (e: PendingEntry) => {
+      if (e.entryId === entry(2).entryId) {
+        throw Object.assign(new Error("…omitted in production builds…"), { digest: "998877" });
+      }
+    });
+    const q = createSendQueue(
+      makeSender(record, {
+        online: () => true,
+        onSent: (e) => sent.push(e.entryId),
+        onRejected: (e) => rejected.push(e.entryId),
+      }),
+      memoryStorage(),
+      COUNT,
+    );
+    q.enqueue(entry(1));
+    q.enqueue(entry(2));
+    q.enqueue(entry(3));
+    await q.flush();
+    expect(sent).toEqual([entry(1).entryId, entry(3).entryId]);
+    expect(rejected).toEqual([entry(2).entryId]);
+    expect(q.pending()).toEqual([]);
+  });
+
+  it("обрыв связи оставляет отметку и всё после неё в очереди", async () => {
+    const onRejected = vi.fn();
+    const record = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    const q = createSendQueue(
+      makeSender(record, { online: () => true, onSent: vi.fn(), onRejected }),
+      memoryStorage(),
+      COUNT,
+    );
+    q.enqueue(entry(1));
+    q.enqueue(entry(2));
+    await q.flush();
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(q.pending()).toHaveLength(2);
+    expect(record).toHaveBeenCalledTimes(1);
   });
 });

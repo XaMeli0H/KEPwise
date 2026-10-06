@@ -82,6 +82,7 @@ export default async function InventoryCountScreenPage({
       scopePlaceIds={count.place_ids}
       initialPlaceId={initialPlace}
       userId={session.userId}
+      reviewStarted={count.review_started_at !== null}
     />
   );
 }

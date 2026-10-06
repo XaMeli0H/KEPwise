@@ -13,9 +13,9 @@
 // копии одной отметки.
 //
 // Отказ сервера по существу (пересчёт закрыт, нет права) — не «нет связи»:
-// повторять его бессмысленно. Это решает `send` вызывающего — он ловит такой
-// отказ, показывает причину и завершается без ошибки, и запись уходит из
-// очереди. Бросает `send` только то, что стоит повторить.
+// повторять его бессмысленно. Это решает `send` вызывающего (`makeSender`
+// ниже): обрыв связи он бросает, а любой другой исход показывает причиной и
+// завершает без ошибки — запись уходит из очереди и не держит следующие.
 import type { RecordEntryInput } from "@/lib/actions/inventory-counts";
 
 export type PendingEntry = RecordEntryInput;
@@ -150,5 +150,46 @@ export function createSendQueue(
         listeners.delete(listener);
       };
     },
+  };
+}
+
+/**
+ * Обрыв связи — единственное, что стоит повторять. Узнаём его положительно:
+ * TypeError от fetch, тексты браузеров про сеть, браузер без сети. Всё прочее
+ * (код отказа, хэш `digest`, которым прод-сборка заменяет текст неожиданной
+ * ошибки сервера) — окончательный исход: повтор вернёт то же самое, а очередь,
+ * которая останавливается на первом сбое, держала бы из-за одной отметки все
+ * следующие, пока вкладку не закроют.
+ */
+export function isNetworkFailure(err: unknown, online: boolean): boolean {
+  if (!online) return true;
+  if (err instanceof TypeError) return true;
+  const msg = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  return /failed to fetch|fetch failed|networkerror|network request failed|load failed|network connection was lost/i.test(
+    msg,
+  );
+}
+
+/**
+ * Отправитель для очереди: сеть — бросает (отметка ждёт повтора), отказ —
+ * сообщает `onRejected` и завершается (отметка уходит из очереди).
+ */
+export function makeSender(
+  record: (e: PendingEntry) => Promise<unknown>,
+  hooks: {
+    online: () => boolean;
+    onSent: (e: PendingEntry) => void;
+    onRejected: (e: PendingEntry, err: unknown) => void;
+  },
+): (e: PendingEntry) => Promise<void> {
+  return async (e) => {
+    try {
+      await record(e);
+    } catch (err) {
+      if (isNetworkFailure(err, hooks.online())) throw err;
+      hooks.onRejected(e, err);
+      return;
+    }
+    hooks.onSent(e);
   };
 }

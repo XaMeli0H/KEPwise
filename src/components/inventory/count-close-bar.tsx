@@ -47,9 +47,9 @@ export function CountCloseBar({
     setError(null);
     start(async () => {
       try {
-        await closeCount(countId);
-        // Печать не записалась — обзор сам покажет «Поставить печать».
-        router.push(`/inventory/counts/${countId}?closed=1`);
+        const { sealed } = await closeCount(countId);
+        // Печать не записалась — обзор сразу предупредит и предложит «Поставить печать».
+        router.push(`/inventory/counts/${countId}?closed=1${sealed ? "" : "&sealed=0"}`);
       } catch (e) {
         setError(tError(errorCode(e)));
       }

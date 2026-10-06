@@ -35,7 +35,7 @@ export default async function InventoryCountPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ closed?: string }>;
+  searchParams: Promise<{ closed?: string; sealed?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -61,6 +61,7 @@ export default async function InventoryCountPage({
     : t(locale, "invCountScopeAll");
 
   // Прогресс — только у открытого; события «заведено» нужны лишь для «нашлась/заведено».
+  const blindCounting = count.blind_stock && count.status === "counting";
   let rows: ProgressRow[] = [];
   if (open) {
     const created = await itemsCreatedByCount(org, id);
@@ -69,7 +70,9 @@ export default async function InventoryCountPage({
       name: p.placeId ? (placeName.get(p.placeId) ?? "—") : t(locale, "invCountNoPlaceTab"),
       counted: p.counted,
       total: p.total,
-      differences: p.differences,
+      // Слепой счёт, пока идёт счёт: расхождения выведены из «должно быть» —
+      // в данные страницы их не кладём вовсе (не только не рисуем).
+      differences: blindCounting ? 0 : p.differences,
       conflicts: p.conflicts,
     }));
   }
@@ -134,6 +137,12 @@ export default async function InventoryCountPage({
           {t(locale, "invCountClosedDone")}
         </p>
       )}
+      {/* Закрыт, а печать не записалась — сразу и наверху, кнопка ниже. */}
+      {sp.sealed === "0" && count.status === "closed" && !view.sealed && (
+        <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" role="alert">
+          {t(locale, "invCloseSealFailed")}
+        </p>
+      )}
 
       {open && (
         <>
@@ -174,7 +183,7 @@ export default async function InventoryCountPage({
               <p className="mt-2 whitespace-pre-line">{count.instruction}</p>
             </details>
           )}
-          <CountProgress rows={rows} live showDifferences={!count.blind_stock || count.status === "review"} />
+          <CountProgress rows={rows} live showDifferences={!blindCounting} />
         </>
       )}
 
