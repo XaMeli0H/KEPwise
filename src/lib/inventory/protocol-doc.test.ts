@@ -444,6 +444,45 @@ describe("protocolDocument — Prüfsumme", () => {
   });
 });
 
+describe("protocolDocument — Berichtigungen und Erfassung (Nähte 1, 2)", () => {
+  it("druckt eine durch neue Unterschrift ersetzte Unterschrift in Worten, nie den Code 'superseded'", () => {
+    for (const locale of ["de", "ru", "ro", "en", "tr", "pl"] as const) {
+      const data = closedData();
+      data.signatures.push(
+        sig("s5", {
+          status: "voided",
+          voided_at: "2026-10-02T09:20:00Z",
+          void_reason: "superseded",
+          signed_at: "2026-10-02T09:10:00Z",
+        }),
+      );
+      const doc = protocolDocument(data, locale, SEAL_OK);
+      expect(all(doc)).not.toContain("superseded");
+      if (locale === "de") expect(all(doc)).toContain("durch neue Unterschrift ersetzt");
+    }
+  });
+
+  it("Vorläufig: Zeile der Begehung zu einem Gegenstand aus dem Bestand — «gefunden», neu angelegt — «erfasst»", () => {
+    const data = closedData();
+    data.count = count({ status: "counting", closed_at: null, closed_by: null, blind_stock: false });
+    data.lines = data.lines.map((l) => ({ ...l, result: null }));
+    data.signatures = data.signatures.filter((s) => s.status !== "voided");
+    const row = (doc: ReportDocument) =>
+      tables(section(doc, "lines"))
+        .flatMap((t) => t.rows)
+        .find((r) => cellText(r[0]) === "4")!
+        .map((c) => String(cellText(c) ?? ""))
+        .join(" | ");
+    // i4 war schon im Bestand (kein «created» dieser Inventur) → gefunden.
+    const existed = protocolDocument({ ...data, createdItemIds: new Set() }, "de", { stored: null, actual: null });
+    expect(row(existed)).toContain("Wieder gefunden");
+    // i4 hat diese Inventur angelegt → erfasst.
+    const created = protocolDocument({ ...data, createdItemIds: new Set(["i4"]) }, "de", { stored: null, actual: null });
+    expect(row(created)).toContain("Erstmals erfasst");
+    expect(row(created)).not.toContain("Wieder gefunden");
+  });
+});
+
 describe("protocolDocument — offene und annullierte Inventur", () => {
   function openData(blind: boolean): ProtocolData {
     const data = closedData();

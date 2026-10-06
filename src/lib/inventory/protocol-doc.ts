@@ -55,6 +55,13 @@ export interface ProtocolData {
   counters: CountCounter[];
   /** Id подписей, чей файл не скачался: документ говорит об этом вслух. */
   missingSignatureIds?: string[];
+  /**
+   * Вещи, заведённые этим пересчётом (событие `created` с его id). У открытого
+   * пересчёта по ним строка обхода — «Bei Erstaufnahme erfasst», а вещь, бывшая
+   * в реестре до него, — «gefunden» (как в базе и на экране проверки).
+   * Без поля строки обхода считаются заведёнными.
+   */
+  createdItemIds?: ReadonlySet<string>;
 }
 
 export interface ProtocolSeal {
@@ -212,7 +219,11 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   const resultOf = (line: CountLineView): LineState => {
     const entries = foldedEntries(line);
     if (closed && line.result) return line.result;
-    return lineResult({ ...line, expected_qty: line.expected_qty ?? null }, entries);
+    const itemExisted =
+      line.source === "added" && line.item_id !== null && data.createdItemIds
+        ? !data.createdItemIds.has(line.item_id)
+        : undefined;
+    return lineResult({ ...line, expected_qty: line.expected_qty ?? null, item_existed: itemExisted }, entries);
   };
 
   /** Причина: код из справочника — словами, свободный текст — как есть. */
@@ -571,7 +582,12 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
             s.signer_name,
             roleLabel(s.role),
             stamp(s.signed_at ?? s.created_at),
-            tFormat(locale, "invProtoSigVoided", { date: stamp(s.voided_at), reason: s.void_reason ?? "—" }),
+            tFormat(locale, "invProtoSigVoided", {
+              date: stamp(s.voided_at),
+              // 'superseded' — служебный код базы (новая подпись того же человека
+              // погасила прежнюю): в протоколе — словами, не английским кодом.
+              reason: s.void_reason === "superseded" ? t(locale, "invProtoSigSuperseded") : (s.void_reason ?? "—"),
+            }),
           ]),
         },
       ],

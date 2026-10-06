@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invProtoSigSuperseded: "durch neue Unterschrift ersetzt",
     invErrFoundQtyPositive: "Gib an, wie viel davon hier ist — mehr als 0. Ist nichts da, musst du es nicht hinzufügen.",
     invCountAddedUndoHint: "Beim Zählen hinzugefügt. War das ein Irrtum: in der Prüfung „Versehentlich hinzugefügt“.",
     invCountSearchShort: "Nummer oder Name",
@@ -5711,6 +5712,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invProtoSigSuperseded: "заменена новой подписью",
     invErrFoundQtyPositive: "Укажи, сколько этого здесь, — больше 0. Если ничего нет, добавлять не нужно.",
     invCountAddedUndoHint: "Добавлено при обходе. Если по ошибке — на проверке «Добавлено по ошибке».",
     invCountSearchShort: "Номер или название",
@@ -11416,6 +11418,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invProtoSigSuperseded: "înlocuită de o semnătură nouă",
     invErrFoundQtyPositive: "Indică cât există aici — mai mult de 0. Dacă nu e nimic, nu trebuie adăugat.",
     invCountAddedUndoHint: "Adăugat la numărare. Dacă e o greșeală: la verificare, „Adăugat din greșeală”.",
     invCountSearchShort: "Număr sau nume",
@@ -17121,6 +17124,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invProtoSigSuperseded: "replaced by a new signature",
     invErrFoundQtyPositive: "Enter how much of it is here — more than 0. If there is none, there is nothing to add.",
     invCountAddedUndoHint: "Added during the count. If it was a mistake: “Added by mistake” in the review.",
     invCountSearchShort: "Number or name",
@@ -22826,6 +22830,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invProtoSigSuperseded: "yeni imzayla değiştirildi",
     invErrFoundQtyPositive: "Burada ne kadar olduğunu gir — 0'dan fazla. Hiç yoksa eklemen gerekmez.",
     invCountAddedUndoHint: "Sayım sırasında eklendi. Yanlışlıksa: kontrolde „Yanlışlıkla eklendi“.",
     invCountSearchShort: "Numara veya ad",
@@ -28531,6 +28536,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invProtoSigSuperseded: "zastąpiony nowym podpisem",
     invErrFoundQtyPositive: "Podaj, ile tego tu jest — więcej niż 0. Jeśli nic nie ma, nie trzeba dodawać.",
     invCountAddedUndoHint: "Dodane podczas liczenia. Jeśli to pomyłka: w sprawdzeniu „Dodane przez pomyłkę”.",
     invCountSearchShort: "Numer lub nazwa",

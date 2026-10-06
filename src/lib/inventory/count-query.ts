@@ -209,3 +209,25 @@ const loadCountCached = cache(async (orgId: string, id: string, forCounter: bool
     sealed: (must("seal", seal) ?? []).length > 0,
   };
 });
+
+/**
+ * Вещи, заведённые этим пересчётом (обход): «заведено» или «нашлась» у строки
+ * обхода зависит от этого (событие `created` со ссылкой на пересчёт; CountView
+ * его не несёт). Сбой чтения — ошибка, а не «пусто».
+ */
+export async function itemsCreatedByCount(session: OrgSessionContext, countId: string): Promise<Set<string>> {
+  const supabase = await createClient();
+  const res = await readAll<{ item_id: string }>((a, b) =>
+    supabase
+      .from("inventory_events")
+      .select("item_id")
+      .eq("organization_id", session.organization.id)
+      .eq("count_id", countId)
+      .eq("kind", "created")
+      .order("created_at")
+      .order("id")
+      .range(a, b),
+  );
+  if (res.error) throw new Error(`inventory count created events: ${res.error.message}`);
+  return new Set((res.data ?? []).map((r) => r.item_id));
+}

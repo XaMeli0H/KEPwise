@@ -4,29 +4,11 @@
 // этот пересчёт (событие `created` со ссылкой на него) — CountView этого не
 // несёт, поэтому читаем события отдельно (растущая таблица — только readAll).
 import "server-only";
-import { readAll } from "@/lib/supabase/paged";
-import { createClient } from "@/lib/supabase/server";
-import type { OrgSessionContext } from "@/lib/auth/session";
 import type { CountView } from "@/lib/inventory/count-query";
 import type { EntryLite, LineLite, SignatureLite } from "@/lib/inventory/count-logic";
 
-/** Вещи, заведённые этим пересчётом (обход). Сбой чтения — ошибка, а не «пусто». */
-export async function itemsCreatedByCount(session: OrgSessionContext, countId: string): Promise<Set<string>> {
-  const supabase = await createClient();
-  const res = await readAll<{ item_id: string }>((a, b) =>
-    supabase
-      .from("inventory_events")
-      .select("item_id")
-      .eq("organization_id", session.organization.id)
-      .eq("count_id", countId)
-      .eq("kind", "created")
-      .order("created_at")
-      .order("id")
-      .range(a, b),
-  );
-  if (res.error) throw new Error(`inventory count created events: ${res.error.message}`);
-  return new Set((res.data ?? []).map((r) => r.item_id));
-}
+// Читается и маршрутом протокола (Vorläufig PDF) — живёт в count-query.ts.
+export { itemsCreatedByCount } from "@/lib/inventory/count-query";
 
 export function lineLites(view: CountView, created: Set<string>): LineLite[] {
   return view.lines.map((l) => ({

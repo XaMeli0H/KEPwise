@@ -227,7 +227,7 @@ export default async function InventoryCountPage({
         </p>
       )}
 
-      <CountProtocolButton countId={id} draft={count.status !== "closed"} />
+      <CountProtocolButton countId={id} draft={open} />
     </div>
   );
 }

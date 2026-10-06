@@ -6,7 +6,8 @@
 //
 // Порядок неизменен и fail-closed, как у Nachweis инструктажа
 // (`/api/reports/briefing`):
-//   сессия (401) → право раздела (403) → параметры (400) → запись (404)
+//   сессия (401) → право раздела (403) → наблюдатель без сеанса поддержки (403,
+//   R14: то же правило, что у выгрузки реестра и наклеек) → параметры (400) → запись (404)
 //   → журнал выгрузки (503: ни файла, ни ссылки) → картинки подписей
 //   → печать → рендер (500) → хэш выданного PDF (503) → хранилище и ссылка (500).
 // Журнал и хэш — ДО выдачи: незаписанная выгрузка не оставляет ни файла, ни ссылки.
@@ -16,6 +17,7 @@
 // в документ не попадает вообще (`redactBlindLines` + построитель).
 import { NextResponse } from "next/server";
 import { getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
+import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
@@ -25,7 +27,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { LOCALES, resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import type { ImageMap } from "@/lib/reports/document";
-import { loadCount } from "@/lib/inventory/count-query";
+import { itemsCreatedByCount, loadCount } from "@/lib/inventory/count-query";
 import {
   protocolDocument,
   redactBlindLines,
@@ -56,6 +58,9 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const session = await getSessionContext();
   if (!hasOrgContext(session)) return fail(401, "errSessionExpired");
   if (!hasModuleAccess(session, "inventory")) return fail(403, "errNoRightsHere");
+  // Наблюдатель провайдера без сеанса поддержки смотрит экраны, но файлом данные
+  // не выносит — и не пишет выгрузку в хэш-журнал клиента (R14).
+  if (isObserverWithoutSupport(session)) return fail(403, "rptSupportOnly");
 
   if (!/^[0-9a-f-]{36}$/i.test(countId)) return fail(400, "rptErrParams");
   const asked = new URL(request.url).searchParams.get("locale");
@@ -66,8 +71,14 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   // Полные данные (без `forCounter`): что скрыть при слепом счёте, решает документ,
   // а не чтение — у руководителя тот же PDF «Vorläufig» не должен выдавать остаток.
   let view: Awaited<ReturnType<typeof loadCount>>;
+  // Вещи, заведённые этим пересчётом: у открытого строка обхода печатается
+  // «erfasst» только по ним, вещь из реестра — «gefunden» (как экран проверки).
+  let createdItemIds: Set<string>;
   try {
-    view = await loadCount(session, countId, { forCounter: false });
+    [view, createdItemIds] = await Promise.all([
+      loadCount(session, countId, { forCounter: false }),
+      itemsCreatedByCount(session, countId),
+    ]);
   } catch (e) {
     console.error("[inventory/protocol] read:", e instanceof Error ? e.message : e);
     return fail(500, "rptErrBuild");
@@ -148,6 +159,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     places: view.places,
     counters: view.counters,
     missingSignatureIds,
+    createdItemIds,
   };
 
   let file: Buffer;
