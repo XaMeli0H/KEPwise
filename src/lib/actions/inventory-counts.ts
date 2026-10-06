@@ -13,6 +13,7 @@
 // Каждое действие сначала убеждается, что пересчёт (строка, подпись) — этой
 // локации сессии: функции 224 пустили бы и в другую, где у человека есть
 // правка, а экран всегда работает в активной.
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import type { OrgSessionContext } from "@/lib/auth/session";
@@ -26,6 +27,7 @@ import {
   sealedInventoryHash,
 } from "@/lib/inventory/seal-server";
 import { uploadSignature } from "@/lib/signatures/upload-server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   COUNT_METHODS,
@@ -84,6 +86,17 @@ function quantity(v: unknown): number {
   return v;
 }
 
+/**
+ * Протокол пересчёта ведут только люди фирмы (R4/R6): сеанс поддержки
+ * платформы не подписывает, не закрывает, не ставит печать и не переносит
+ * вещи в пересчёт. База держит это сама (`direct` в 224, политика бакета), но
+ * печать пишется служебным ключом и перенос просит лишь `edit` — поэтому
+ * отказ здесь, до записи, и одним понятным текстом.
+ */
+function requireDirectMember(session: OrgSessionContext): void {
+  if (!session.membership) throw new ActionError("invErrSupportSession");
+}
+
 /** Пересчёт активной локации; иначе — «не найдено» (чужой не выдаём даже по id). */
 async function ownCount(
   supabase: Db,
@@ -134,10 +147,23 @@ async function itemFiles(supabase: Db, itemId: string | null, orgId: string): Pr
  * больше нет, и снимаем фото/чек служебным ключом. Сбой чтения — ничего не
  * трогаем: лучше сирота, чем стёртый файл живой вещи.
  */
-async function removeFilesIfItemGone(supabase: Db, session: OrgSessionContext, before: ItemFiles | null) {
+async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFiles | null) {
   if (!before) return;
-  const { data, error } = await supabase.from("inventory_items").select("id").eq("id", before.id).maybeSingle();
-  if (error || data) return;
+  // Служебным ключом и по одному id (в любой локации): ноль строк под RLS —
+  // это «не вижу», а не «удалена»; вещь, живая где угодно, файлы сохраняет.
+  let exists: boolean;
+  try {
+    const { data, error } = await createAdminClient()
+      .from("inventory_items")
+      .select("id")
+      .eq("id", before.id)
+      .maybeSingle();
+    if (error) return;
+    exists = Boolean(data);
+  } catch {
+    return;
+  }
+  if (exists) return;
   const orgId = session.organization.id;
   const prefixes = [before.photo_path, before.receipt_path].map((p) => p?.split("/")[0]).filter(Boolean) as string[];
   try {
@@ -329,11 +355,26 @@ export async function moveItemHereDuringCount(
   input: AddItemDuringCountInput & { existingItemId: string; note?: string | null },
 ): Promise<AddItemDuringCountResult> {
   const session = await requireInventoryEdit();
+  requireDirectMember(session);
   const params = addInput(input);
   const existingItemId = requireId(input.existingItemId);
   const supabase = await createClient();
   const count = await ownCount(supabase, params.p_count, session.organization.id);
   if (!OPEN.includes(count.status)) throw new ActionError("invErrCountNotOpen");
+  // Переносим ровно ту вещь, чей номер искали: иначе можно было бы увезти
+  // постороннюю вещь и следом завести дубль под введённым номером.
+  const { data: existing } = await supabase
+    .from("inventory_items")
+    .select("id, inventory_number, kind")
+    .eq("id", existingItemId)
+    .maybeSingle();
+  if (!existing) throw new ActionError("errRecordGone");
+  const number = String(existing.inventory_number);
+  if (!params.p_number || params.p_number.toLowerCase() !== number.toLowerCase()) {
+    throw new ActionError("errValueUnsupported");
+  }
+  params.p_number = number;
+  params.p_kind = existing.kind as ItemKind;
   const { error } = await supabase.rpc("inventory_move_item_to_location", {
     p_item: existingItemId,
     p_target: session.organization.id,
@@ -355,7 +396,7 @@ export async function withdrawAddedLine(lineId: string, reason: string): Promise
   const before = await itemFiles(supabase, line.item_id, session.organization.id);
   const { error } = await supabase.rpc("inventory_withdraw_added_line", { p_line: id, p_reason: text });
   if (error) throw inventoryDbError(error);
-  await removeFilesIfItemGone(supabase, session, before);
+  await removeFilesIfItemGone(session, before);
   revalidateInventory();
 }
 
@@ -375,7 +416,7 @@ export async function linkSameItem(addedLineId: string, snapshotLineId: string):
     p_snapshot_line: snapId,
   });
   if (error) throw inventoryDbError(error);
-  await removeFilesIfItemGone(supabase, session, before);
+  await removeFilesIfItemGone(session, before);
   revalidateInventory();
 }
 
@@ -461,13 +502,14 @@ export async function signCount(
   if (typeof dataUrl !== "string" || !dataUrl) throw new ActionError("errSignatureInvalid");
   // Сеанс поддержки: политика бакета и функция 224 откажут всё равно — говорим
   // причину сразу, а не «загрузка не удалась».
-  if (!session.membership) throw new ActionError("invErrSupportSession");
+  requireDirectMember(session);
   const orgId = session.organization.id;
   const supabase = await createClient();
   const count = await ownCount(supabase, id, orgId);
   if (!OPEN.includes(count.status)) throw new ActionError("invErrCountNotOpen");
 
-  const path = `${inventurSignatureFolder(orgId, id)}${who}-${signer}-${Date.now()}.png`;
+  // Без uuid подписанта: путь входит в печать, а uuid в неё не входят (спек 5.1).
+  const path = `${inventurSignatureFolder(orgId, id)}${who}-${Date.now()}-${randomUUID().slice(0, 8)}.png`;
   const uploaded = await uploadSignature(supabase, path, dataUrl, "[inventory] signature");
   if ("error" in uploaded) throw new ActionError(uploaded.error === "error" ? "errUploadFailed" : uploaded.error);
 
@@ -569,6 +611,7 @@ async function hasSeal(orgId: string, countId: string): Promise<boolean | null> 
  */
 export async function closeCount(countId: string): Promise<{ sealed: boolean; summary: CloseSummary }> {
   const session = await requireInventoryEdit();
+  requireDirectMember(session);
   const id = requireId(countId);
   const orgId = session.organization.id;
   const supabase = await createClient();
@@ -584,6 +627,7 @@ export async function closeCount(countId: string): Promise<{ sealed: boolean; su
 /** «Поставить печать» — только закрытому и только если печати ещё нет. */
 export async function sealCountAgain(countId: string): Promise<{ sealed: boolean }> {
   const session = await requireInventoryEdit();
+  requireDirectMember(session);
   const id = requireId(countId);
   const orgId = session.organization.id;
   const supabase = await createClient();

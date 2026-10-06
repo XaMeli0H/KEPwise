@@ -397,6 +397,10 @@ comment on table public.inventory_count_report_hashes is
 
 create index if not exists inventory_count_report_hashes_count_idx
   on public.inventory_count_report_hashes (organization_id, count_id, created_at);
+-- Печать у пересчёта одна: две одновременные кнопки «Закрыть» / «Поставить
+-- печать» не запишут вторую (вторая получает 23505 и читается как «уже стоит»).
+create unique index if not exists inventory_count_report_hashes_one_seal_key
+  on public.inventory_count_report_hashes (count_id) where kind = 'sealed';
 
 -- ═══ 9. Номер ════════════════════════════════════════════════════════════════
 -- Первый свободный INV-NNNNN фирмы. Счётчик крутим, пока номер занят (свой номер

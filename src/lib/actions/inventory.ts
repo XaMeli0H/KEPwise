@@ -20,7 +20,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { itemInputErrorKey } from "@/lib/inventory/error-keys";
 import { removeItemFiles } from "@/lib/inventory/files-server";
-import { requireInventoryEdit } from "@/lib/inventory/require-server";
+import { inventoryDbError, requireInventoryEdit } from "@/lib/inventory/require-server";
 import {
   cleanOccurredOn,
   cleanPlaceName,
@@ -34,24 +34,11 @@ import { inventoryItemFolder, replacedFilesToRemove } from "@/lib/inventory/path
 import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { createClient } from "@/lib/supabase/server";
 import { DISPOSAL_REASONS, type DisposalReason, type InventoryItem } from "@/types/inventory";
-import { explainDbError } from "./explain-error";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 type DbErr = { message: string; code?: string; details?: string | null };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * Отказ базы → ActionError с объяснением. Inventursperre несёт название
- * пересчёта в DETAIL — оно встаёт в текст («Идёт пересчёт „Inventur 2026“»).
- */
-function inventoryDbError(error: DbErr): ActionError {
-  console.error("[inventory]", error.code ?? "", error.message);
-  const key = explainDbError(error);
-  const title = (error.details ?? "").trim();
-  if (key === "invErrItemInCountPlain" && title) return new ActionError(`invErrItemInCount:${title}`);
-  return new ActionError(key);
-}
 
 function revalidateInventory() {
   revalidatePath("/inventory", "layout");
