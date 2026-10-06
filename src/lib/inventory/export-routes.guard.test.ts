@@ -36,3 +36,16 @@ describe.each(ROUTES)("$file", ({ file, entity, build }) => {
     expect(src).toContain("isObserverWithoutSupport(session)");
   });
 });
+
+describe("загрузчик выгрузки", () => {
+  const src = readFileSync("src/lib/inventory/export-rows-server.ts", "utf8");
+  it("список локаций компании не из companyOrgIdsOf (тот глотает сбой и сужает выгрузку молча)", () => {
+    expect(src).not.toMatch(/import[^;]*companyOrgIdsOf/);
+    expect(src).not.toMatch(/companyOrgIdsOf\(/);
+    expect(src).toContain("companyLocationIds(");
+  });
+  it("остаток под слепым счётом помечается скрытым", () => {
+    expect(src).toContain("blind_stock");
+    expect(src).toContain("quantityHidden: lockedItemIds.has(r.id)");
+  });
+});

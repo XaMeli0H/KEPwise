@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  defaultFiscalYear, exportSections, latestCountState, membershipHasInventory, type ExportItem, type ExportLocation,
+  companyLocationIds, defaultFiscalYear, exportSections, latestCountState, membershipHasInventory, type ExportItem, type ExportLocation,
 } from "./export-rows";
 
 function item(over: Partial<ExportItem> & { id: string }): ExportItem {
@@ -152,6 +152,35 @@ describe("exportSections", () => {
   });
 });
 
+describe("слепой счёт: остаток вещей по количеству скрыт", () => {
+  const stock = (id: string, over: Partial<ExportItem> = {}) =>
+    item({ id, kind: "stock", unit: "box", quantity: 4, unit_cost_net: 10, ...over });
+
+  it("количество и значение стираются, строка остаётся, в шапке флаг", () => {
+    const s = exportSections([stock("s1", { quantityHidden: true }), stock("s2")], [], 2026, LOCS);
+    const hidden = s.active.find((r) => r.id === "s1")!;
+    const shown = s.active.find((r) => r.id === "s2")!;
+    expect(hidden.quantity).toBeNull();
+    expect(hidden.valueNet).toBeNull();
+    expect(hidden.unit_cost_net).toBe(10); // цена за единицу — не остаток, остаётся
+    expect(shown.quantity).toBe(4);
+    expect(shown.valueNet).toBe(40);
+    expect(s.header.quantityHidden).toBe(true);
+  });
+
+  it("скрытая строка не считается «без цены» и не входит в сумму", () => {
+    const s = exportSections([stock("s1", { quantityHidden: true }), stock("s2")], [], 2026, LOCS);
+    expect(s.totals.active).toEqual({ rows: 2, valueNet: 40, withoutPrice: 0 });
+  });
+
+  it("без скрытых — флаг false; штучная вещь не скрывается никогда", () => {
+    expect(exportSections([stock("s1")], [], 2026, LOCS).header.quantityHidden).toBe(false);
+    const piece = exportSections([item({ id: "p", quantityHidden: true })], [], 2026, LOCS);
+    expect(piece.active[0].quantity).toBe(1);
+    expect(piece.header.quantityHidden).toBe(false);
+  });
+});
+
 describe("membershipHasInventory", () => {
   it("владелец, админ-область, view и edit — да; остальное — нет", () => {
     expect(membershipHasInventory({ is_owner: true, module_access: {} })).toBe(true);
@@ -186,5 +215,19 @@ describe("latestCountState", () => {
         { status: "annulled", reference_date: "2027-06-30" },
       ]),
     ).toEqual({ status: "closed", countedOn: "2026-12-31" });
+  });
+});
+
+describe("companyLocationIds", () => {
+  it("список локаций компании отдаётся без повторов", () => {
+    expect(companyLocationIds(["a", "b", "a"], null, "a")).toEqual(["a", "b"]);
+  });
+  it("ошибка RPC — исключение, а не «только своя локация»", () => {
+    expect(() => companyLocationIds(null, { message: "boom" }, "a")).toThrow(/boom/);
+  });
+  it("пустой ответ или ответ без своей организации — исключение", () => {
+    expect(() => companyLocationIds([], null, "a")).toThrow();
+    expect(() => companyLocationIds(null, null, "a")).toThrow();
+    expect(() => companyLocationIds(["b"], null, "a")).toThrow();
   });
 });

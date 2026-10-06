@@ -99,6 +99,38 @@ describe("buildInventoryDocument", () => {
   });
 });
 
+describe("слепой счёт в документе", () => {
+  const hiddenSections = exportSections(
+    [it_("1"), it_("5", { kind: "stock", unit: "box", quantity: 4, unit_cost_net: 10, quantityHidden: true })],
+    [],
+    2026,
+    [locs[0]],
+  );
+  const NOTE = "Bestand während laufender Blind-Inventur ausgeblendet";
+
+  it("в разделе локаций стоит пометка; в Excel количество и значение пустые", () => {
+    const doc = buildInventoryDocument(hiddenSections, { company: "ACME", today: "2027-02-03", labels, compact: false });
+    const notes = doc.sections[0].blocks.filter((b) => b.kind === "note").map((b) => (b as { text: string }).text);
+    expect(notes.some((n) => n.includes(NOTE))).toBe(true);
+    const row = tables(doc, "active")[0].rows[1];
+    expect(row[8]).toMatchObject({ n: null });
+    expect(row[10]).toBeNull();
+  });
+
+  it("в PDF вместо остатка слово «ausgeblendet»", () => {
+    const doc = buildInventoryDocument(hiddenSections, { company: "ACME", today: "2027-02-03", labels, compact: true });
+    const row = tables(doc, "active")[0].rows[1];
+    expect(cellText(row[6])).toContain("ausgeblendet");
+  });
+
+  it("без слепого счёта пометки нет", () => {
+    const s = exportSections([it_("1")], [], 2026, [locs[0]]);
+    const doc = buildInventoryDocument(s, { company: "ACME", today: "2027-02-03", labels, compact: false });
+    const notes = doc.sections[0].blocks.filter((b) => b.kind === "note").map((b) => (b as { text: string }).text);
+    expect(notes.some((n) => n.includes("Blind-Inventur"))).toBe(false);
+  });
+});
+
 describe("countStatusText", () => {
   it("все состояния", () => {
     expect(countStatusText(null)).toBe("Noch keine Inventur");
