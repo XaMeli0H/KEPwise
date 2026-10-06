@@ -37,7 +37,7 @@ import {
   prepareItemPatch,
 } from "@/lib/inventory/input";
 import type { ItemInput } from "@/lib/inventory/logic";
-import { inventoryItemFolder } from "@/lib/inventory/paths";
+import { inventoryItemFolder, replacedFilesToRemove } from "@/lib/inventory/paths";
 import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { createClient } from "@/lib/supabase/server";
 import { DISPOSAL_REASONS, type DisposalReason, type InventoryItem } from "@/types/inventory";
@@ -399,8 +399,9 @@ export async function deleteItem(id: string): Promise<void> {
 
 /**
  * Фото или чек вещи: путь объекта, который браузер уже положил в папку вещи
- * (`direct-upload.ts`, цель `inventory_file`). `null` — убрать файл. Прежний
- * файл снимается служебным ключом после записи.
+ * (`direct-upload.ts`, цель `inventory_file`). `null` — убрать файл из карточки.
+ * Прежнее фото снимается служебным ключом после записи; прежний чек остаётся в
+ * хранилище — это документ покупки, и событие `edited` журнала ссылается на него.
  */
 export async function setItemFile(id: string, slot: "photo" | "receipt", path: string | null): Promise<void> {
   const session = await requireInventoryEdit();
@@ -428,15 +429,19 @@ export async function setItemFile(id: string, slot: "photo" | "receipt", path: s
     .eq("id", itemId)
     .eq("organization_id", orgId)
     .select("id");
+  const prev = row[column];
   if (error || !data?.length) {
-    if (next) await removeUploadedObject(next);
+    // Убираем только свежую загрузку: тот же путь, присланный повторно, — уже
+    // сохранённый файл строки, его не трогаем.
+    if (next && next !== prev) await removeUploadedObject(next);
     if (error) throw inventoryDbError(error);
     throw new ActionError("errNoRightsHere");
   }
-  const prev = row[column];
-  if (prev && prev !== next) {
-    const { error: rmError } = await removeItemFiles(session.organization, itemId, [prev]);
-    if (rmError) console.error("[inventory] old file not removed:", itemId, rmError);
+  // Чек (Beleg) не удаляется никогда — журнал ссылается на прежний (R8); фото — снимается.
+  const stale = replacedFilesToRemove(slot, prev, next);
+  if (stale.length) {
+    const { error: rmError } = await removeItemFiles(session.organization, itemId, stale);
+    if (rmError) console.error("[inventory] old photo not removed:", itemId, rmError);
   }
   revalidateInventory();
 }

@@ -53,6 +53,12 @@ type TargetRule = {
   companyScoped?: boolean;
   /** Бакет папки; по умолчанию documents. */
   bucket?: string;
+  /**
+   * Журнал сущности, где путь мог остаться после замены: событие правки хранит
+   * `{ <ключ>: { from, to } }` в jsonb. Прежний чек вещи «Инвентаря» уже не в
+   * колонке строки, но журнал на него ссылается — такой файл тоже не трогаем (R8).
+   */
+  journalRef?: { table: string; entityColumn: string; jsonColumn: string; keys: string[] };
 };
 
 const TARGETS: Record<DirectUploadTarget, TargetRule> = {
@@ -107,6 +113,12 @@ const TARGETS: Record<DirectUploadTarget, TargetRule> = {
     folder: (org, id) => `${org}/inventory/${id}/`,
     ref: { table: "inventory_items", column: "photo_path" },
     extraRefs: [{ table: "inventory_items", column: "receipt_path" }],
+    journalRef: {
+      table: "inventory_events",
+      entityColumn: "item_id",
+      jsonColumn: "changes",
+      keys: ["photo_path", "receipt_path"],
+    },
   },
 };
 
@@ -156,6 +168,22 @@ export async function discardDirectUpload(input: {
       .eq(ref.column, input.path)
       .limit(1);
     if (error || used?.length) return { ok: false };
+  }
+  // Путь, который хоть раз стоял в строке (до или после правки), — сохранённый
+  // документ, а не сирота загрузки: его хранит журнал, удалять нельзя.
+  if (rule.journalRef) {
+    const j = rule.journalRef;
+    for (const key of j.keys) {
+      for (const side of ["from", "to"] as const) {
+        const { data: seen, error } = await admin
+          .from(j.table)
+          .select("id")
+          .eq(j.entityColumn, entityId)
+          .contains(j.jsonColumn, { [key]: { [side]: input.path } })
+          .limit(1);
+        if (error || seen?.length) return { ok: false };
+      }
+    }
   }
   const { error: rmError } = await admin.storage
     .from(rule.bucket ?? STORAGE_BUCKETS.documents)

@@ -103,17 +103,28 @@ type ItemRow = Omit<RegisterItem, "quantity" | "quantityHidden" | "placeName" | 
 
 const num = (v: number | string | null | undefined): number | null => (v == null ? null : Number(v));
 
+/**
+ * Сбой чтения — исключение, а не пустота (решение R9). Пустой ответ здесь врёт
+ * опасно: реестр зовёт «заполнить с нуля», карточка теряет Inventursperre и
+ * открывает слепой остаток, «Удалить» появляется у вещи с историей.
+ */
+function must<T extends { error: { message: string } | null }>(what: string, r: T): T {
+  if (r.error) throw new Error(`inventory ${what}: ${r.error.message}`);
+  return r;
+}
+
 async function readOpenCount(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
 ): Promise<OpenCountInfo | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("inventory_counts")
     .select("id, title, status, blind_stock")
     .eq("organization_id", orgId)
     .in("status", ["counting", "review"])
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(`inventory open count: ${error.message}`);
   return data
     ? { id: data.id, title: data.title, status: data.status as CountStatus, blindStock: Boolean(data.blind_stock) }
     : null;
@@ -125,7 +136,7 @@ async function readLockedItemIds(
   orgId: string,
   countId: string,
 ): Promise<Set<string>> {
-  const { data } = await readAll<{ item_id: string | null }>((from, to) =>
+  const res = await readAll<{ item_id: string | null }>((from, to) =>
     supabase
       .from("inventory_count_lines")
       .select("item_id")
@@ -136,6 +147,7 @@ async function readLockedItemIds(
       .order("id")
       .range(from, to),
   );
+  const { data } = must("locked items", res);
   return new Set(data.map((r) => r.item_id).filter((id): id is string => Boolean(id)));
 }
 
@@ -143,7 +155,7 @@ async function readPlaces(
   supabase: Awaited<ReturnType<typeof createClient>>,
   orgId: string,
 ): Promise<Pick<InventoryPlace, "id" | "name" | "note" | "archived_at">[]> {
-  const { data } = await readAll<Pick<InventoryPlace, "id" | "name" | "note" | "archived_at">>((from, to) =>
+  const res = await readAll<Pick<InventoryPlace, "id" | "name" | "note" | "archived_at">>((from, to) =>
     supabase
       .from("inventory_places")
       .select("id, name, note, archived_at")
@@ -152,7 +164,7 @@ async function readPlaces(
       .order("id")
       .range(from, to),
   );
-  return data;
+  return must("places", res).data;
 }
 
 /**
@@ -162,7 +174,7 @@ async function readPlaces(
 export const loadPlaces = cache(async (session: OrgSessionContext, orgId?: string): Promise<PlaceView[]> => {
   const org = orgId ?? session.organization.id;
   const supabase = await createClient();
-  const [places, { data: items }] = await Promise.all([
+  const [places, itemsRes] = await Promise.all([
     readPlaces(supabase, org),
     readAll<{ place_id: string; status: string }>((from, to) =>
       supabase
@@ -173,6 +185,7 @@ export const loadPlaces = cache(async (session: OrgSessionContext, orgId?: strin
         .range(from, to),
     ),
   ]);
+  const items = must("place items", itemsRes).data;
   const active = new Map<string, number>();
   const total = new Map<string, number>();
   for (const i of items) {
@@ -205,6 +218,8 @@ export const loadRegister = cache(
         .select("id", { count: "exact", head: true })
         .eq("organization_id", orgId),
     ]);
+    must("items", itemsRes);
+    must("item count", anyItem);
     const locked = openCount ? await readLockedItemIds(supabase, orgId, openCount.id) : new Set<string>();
     const placeName = new Map(places.map((p) => [p.id, p.name]));
 
@@ -246,12 +261,13 @@ type LineWithCount = {
 export const loadItem = cache(async (session: OrgSessionContext, id: string): Promise<ItemView | null> => {
   const orgId = session.organization.id;
   const supabase = await createClient();
-  const { data: row } = await supabase
+  const { data: row, error } = await supabase
     .from("inventory_items")
     .select("*")
     .eq("id", id)
     .eq("organization_id", orgId)
     .maybeSingle();
+  if (error) throw new Error(`inventory item: ${error.message}`);
   if (!row) return null;
   const item = row as InventoryItem;
 
@@ -286,7 +302,9 @@ export const loadItem = cache(async (session: OrgSessionContext, id: string): Pr
     ),
   ]);
 
-  const lines = linesRes.data;
+  must("item place", placeRes);
+  must("item events", eventsRes);
+  const lines = must("item count lines", linesRes).data;
   const lockLine = lines.find(
     (l) => l.withdrawn_at == null && (l.inventory_counts?.status === "counting" || l.inventory_counts?.status === "review"),
   );

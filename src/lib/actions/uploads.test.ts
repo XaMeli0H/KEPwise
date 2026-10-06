@@ -8,6 +8,8 @@ const VEH = "22222222-2222-2222-2222-222222222222";
 let canEdit = true;
 let ownRow: unknown = { id: VEH };
 let refRows: unknown[] = [];
+let journalRows: unknown[] = [];
+const journalFilters: unknown[] = [];
 const removed: string[][] = [];
 
 vi.mock("@/lib/auth/session", () => ({
@@ -16,11 +18,16 @@ vi.mock("@/lib/auth/session", () => ({
   hasModuleEditRight: () => canEdit,
 }));
 
-function builder(result: () => unknown) {
+function builder(result: () => unknown, table = "") {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "limit"]) b[m] = () => b;
+  b.contains = (_col: string, value: unknown) => {
+    journalFilters.push(value);
+    return b;
+  };
   b.maybeSingle = async () => ({ data: result(), error: null });
-  b.then = (resolve: (r: unknown) => unknown) => resolve({ data: refRows, error: null });
+  b.then = (resolve: (r: unknown) => unknown) =>
+    resolve({ data: table === "inventory_events" ? journalRows : refRows, error: null });
   return b;
 }
 
@@ -29,7 +36,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => builder(() => null),
+    from: (table: string) => builder(() => null, table),
     storage: {
       from: () => ({
         remove: async (paths: string[]) => {
@@ -49,6 +56,8 @@ beforeEach(() => {
   canEdit = true;
   ownRow = { id: VEH };
   refRows = [];
+  journalRows = [];
+  journalFilters.length = 0;
   removed.length = 0;
 });
 
@@ -101,6 +110,14 @@ describe("discardDirectUpload", () => {
     ).toBe(false);
     refRows = [{ id: VEH }];
     expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: own })).ok).toBe(false);
+  });
+
+  it("прежний чек вещи, на который ссылается журнал, не удаляется (R8)", async () => {
+    const old = `${ORG}/inventory/${VEH}/1759-ab-receipt.pdf`;
+    journalRows = [{ id: "ev1" }];
+    expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: old })).ok).toBe(false);
+    expect(removed).toEqual([]);
+    expect(journalFilters[0]).toEqual({ photo_path: { from: old } });
   });
 
   it("неизвестная цель — отказ", async () => {

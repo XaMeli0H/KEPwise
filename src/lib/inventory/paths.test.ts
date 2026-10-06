@@ -3,7 +3,7 @@
 // локацию файлы остаются под прежней — поэтому сверка со списком локаций
 // компании, а не с текущей организацией строки.
 import { describe, expect, it } from "vitest";
-import { inventoryItemFolder, isCompanyInventoryPath } from "./paths";
+import { inventoryItemFolder, isCompanyInventoryPath, replacedFilesToRemove } from "./paths";
 
 const ORGS = ["org1", "org2"];
 
@@ -43,5 +43,22 @@ describe("isCompanyInventoryPath", () => {
 describe("inventoryItemFolder", () => {
   it("папка вещи под локацией, со слэшем на конце", () => {
     expect(inventoryItemFolder("org1", "item9")).toBe("org1/inventory/item9/");
+  });
+});
+
+describe("replacedFilesToRemove — чек хранится, фото меняется", () => {
+  it("замена или удаление чека ничего не снимает: журнал ссылается на прежний Beleg", () => {
+    expect(replacedFilesToRemove("receipt", "o/inventory/i/old.pdf", "o/inventory/i/new.pdf")).toEqual([]);
+    expect(replacedFilesToRemove("receipt", "o/inventory/i/old.pdf", null)).toEqual([]);
+  });
+
+  it("прежнее фото снимается при замене и при удалении", () => {
+    expect(replacedFilesToRemove("photo", "o/inventory/i/a.jpg", "o/inventory/i/b.jpg")).toEqual(["o/inventory/i/a.jpg"]);
+    expect(replacedFilesToRemove("photo", "o/inventory/i/a.jpg", null)).toEqual(["o/inventory/i/a.jpg"]);
+  });
+
+  it("тот же путь повторно или пустое прежнее — ничего", () => {
+    expect(replacedFilesToRemove("photo", "o/inventory/i/a.jpg", "o/inventory/i/a.jpg")).toEqual([]);
+    expect(replacedFilesToRemove("photo", null, "o/inventory/i/a.jpg")).toEqual([]);
   });
 });
