@@ -76,6 +76,38 @@ describe("коды ошибок доезжают до прод-клиента", 
       { digest: "errDatesConflict" },
     );
     expect(errorCode(prod)).toBe("errDatesConflict");
+    // а так — в браузере прод-сборки Next 16.3 (React 19.2): текст другой, digest тот же.
+    // До 06.10 errorCode искал только «omitted in production», и на проде каждый
+    // отказ во всех разделах показывал «Ошибка».
+    const prod163 = Object.assign(
+      new Error("Minified React error #441; visit https://react.dev/errors/441 for the full message or use the non-minified dev environment for full errors and additional helpful warnings."),
+      { digest: "errTourExists:T8" },
+    );
+    expect(errorCode(prod163)).toBe("errTourExists:T8");
     expect(errorCode(new Error("duplicate key"))).toBe("duplicate key");
+  });
+
+  it("errorCode узнаёт стёртый текст той версии React, что стоит в node_modules", () => {
+    // Сборка браузера заменяет message ошибки server action в resolveErrorProd().
+    // Сменится его текст при обновлении Next — сторож скажет об этом здесь, а
+    // не клиент на проде: обычная ошибка с хешем в digest иначе отдала бы
+    // в UI сырой служебный текст вместо «Ошибка».
+    const bundle = readFileSync(
+      "node_modules/next/dist/compiled/react-server-dom-turbopack/cjs/react-server-dom-turbopack-client.browser.production.js",
+      "utf8",
+    );
+    const m = /function resolveErrorProd\(\) \{\s*var error = Error\(([^;]+)\);/.exec(bundle);
+    expect(m, "resolveErrorProd() не найден — сверь errorCode с новой сборкой React").not.toBeNull();
+    const arg = m![1].trim();
+    const code = /^formatProdErrorMessage\((\d+)\)$/.exec(arg);
+    const literal = /^"([^"]+)"$/.exec(arg);
+    expect(code ?? literal, `Неизвестная форма стёртого текста: ${arg}`).not.toBeNull();
+    const message = code
+      ? `Minified React error #${code[1]}; visit https://react.dev/errors/${code[1]} for the full message or use the non-minified dev environment for full errors and additional helpful warnings.`
+      : literal![1];
+    const hashed = Object.assign(new Error(message), { digest: "2894384223" });
+    expect(errorCode(hashed)).toBeNull();
+    const coded = Object.assign(new Error(message), { digest: "errDatesConflict" });
+    expect(errorCode(coded)).toBe("errDatesConflict");
   });
 });
