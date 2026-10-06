@@ -93,6 +93,16 @@ describe("discardDirectUpload", () => {
     expect((await discardDirectUpload({ target: "ma_document", path: `${ORG}/insurance/x/a.pdf` })).ok).toBe(false);
   });
 
+  it("файл вещи «Инвентаря» — только папка inventory/<вещь>/ своей организации", async () => {
+    const own = `${ORG}/inventory/${VEH}/1759-ab-photo.jpg`;
+    expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: own })).ok).toBe(true);
+    expect(
+      (await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: `${ORG}/inventory/x/a.jpg` })).ok,
+    ).toBe(false);
+    refRows = [{ id: VEH }];
+    expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: own })).ok).toBe(false);
+  });
+
   it("неизвестная цель — отказ", async () => {
     // @ts-expect-error — проверяем защиту от подделанного вызова
     expect((await discardDirectUpload({ target: "anything", entityId: VEH, path })).ok).toBe(false);

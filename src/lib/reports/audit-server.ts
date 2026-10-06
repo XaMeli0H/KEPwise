@@ -14,7 +14,15 @@ export type ReportExportInput = {
    * `employee` — досье сотрудника: личное дело человека целиком, и запись о том,
    * кто и когда его выгрузил, обязательна тем более (ст. 15 / ст. 20 DSGVO).
    */
-  entityType: "vehicle" | "employee" | "organization" | "staff_briefing";
+  entityType:
+    | "vehicle"
+    | "employee"
+    | "organization"
+    | "staff_briefing"
+    // «Инвентарь» (спек 9): протокол пересчёта, выгрузка реестра для Steuerberater, лист наклеек.
+    | "inventory_count"
+    | "inventory_register"
+    | "inventory_labels";
   entityId: string | null;
   report: string;
   details: Record<string, unknown>;

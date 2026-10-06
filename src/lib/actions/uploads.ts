@@ -33,7 +33,8 @@ export type DirectUploadTarget =
   | "fine_file"
   | "ma_document"
   | "employee_photo"
-  | "briefing_sheet";
+  | "briefing_sheet"
+  | "inventory_file";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -97,6 +98,15 @@ const TARGETS: Record<DirectUploadTarget, TargetRule> = {
     folder: (org, id) => `${org}/briefing/${id}/sheet/`,
     ref: { table: "staff_briefing_participants", column: "signature_path" },
     bucket: STORAGE_BUCKETS.signatures,
+  },
+  // Фото и чек вещи «Инвентаря» (223, спек 5.3) — одна папка на вещь, ссылки
+  // в двух колонках строки.
+  inventory_file: {
+    canEdit: (s) => hasModuleEditRight(s, "inventory"),
+    owner: "inventory_items",
+    folder: (org, id) => `${org}/inventory/${id}/`,
+    ref: { table: "inventory_items", column: "photo_path" },
+    extraRefs: [{ table: "inventory_items", column: "receipt_path" }],
   },
 };
 

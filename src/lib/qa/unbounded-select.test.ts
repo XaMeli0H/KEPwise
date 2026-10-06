@@ -52,6 +52,9 @@ const GROWING = [
   "employee_vacation_years",
   // Отметки дня машины (217): append-only, строка на каждую правку дня — без потолка.
   "vehicle_day_marks",
+  // «Инвентарь» (223): вещи фирмы копятся годами (списанные хранятся 10 лет),
+  // журнал вещи и строки/отметки пересчётов только дописываются.
+  "inventory_items", "inventory_events", "inventory_count_lines", "inventory_count_entries",
 ];
 
 const BOUNDED = /\.(range|limit|single|maybeSingle)\(|head:\s*true/;

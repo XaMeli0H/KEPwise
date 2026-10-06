@@ -54,6 +54,82 @@ const RAISED: [string, string][] = [
   // бы неправдой) и момент проведения бумажного листа не в будущем.
   ["briefing_mode_immutable", "briefingModeImmutable"],
   ["briefing_held_invalid", "briefingHeldInvalid"],
+  // Общие коды функций с переносом между локациями (132, 198, 224 …) и узких
+  // чтений. До 06.10 их разбирал каждый раздел сам (depots.ts, service-plan.ts),
+  // а остальные показывали «не сохранилось» там, где причина простая.
+  ["not_found", "errRecordGone"],
+  ["no_right", "errNoRightsHere"],
+  ["same_location", "errSameLocation"],
+  ["other_company", "errOtherCompany"],
+  ["target_other_company", "errOtherCompany"],
+  // «Инвентарь» (223/224). Каждый код — своя причина: человек с вещью в руках
+  // должен понять, ошибся ли он (дата, номер, место) или вещь держит пересчёт.
+  ["support_session_forbidden", "invErrSupportSession"],
+  // С названием пересчёта (DETAIL) текст собирает inventoryDbError в действиях.
+  ["item_in_open_count", "invErrItemInCountPlain"],
+  ["number_taken_here", "invErrNumberTakenHere"],
+  ["number_taken_other_location", "invErrNumberTakenOther"],
+  ["number_required", "invErrNumberRequired"],
+  ["occurred_on_future", "errDateInFuture"],
+  ["occurred_on_before_count", "invErrBeforeCount"],
+  ["dispose_before_count", "invErrDisposeBeforeCount"],
+  ["item_has_history", "invErrItemHasHistory"],
+  ["item_disposed", "invErrItemDisposed"],
+  ["place_not_empty", "invErrPlaceNotEmpty"],
+  ["place_archived", "invErrPlaceArchived"],
+  ["place_other_location", "invErrPlaceOtherLocation"],
+  ["piece_quantity", "invErrPieceQuantity"],
+  ["quantity_negative", "invErrQuantityNegative"],
+  ["book_kind_invalid", "errValueUnsupported"],
+  ["reason_missing", "invErrReasonMissing"],
+  ["void_reason_required", "invErrReasonMissing"],
+  ["annul_reason_required", "invErrReasonMissing"],
+  ["item_kind_immutable", "invErrKindImmutable"],
+  // Стражи 223: состояние вещи и журнал меняют только функции. Через действия
+  // сюда не попасть — но если попали, это «делай через кнопку», а не «нет прав».
+  ["item_state_via_function", "invErrImmutable"],
+  ["item_immutable", "invErrImmutable"],
+  ["item_company_immutable", "invErrImmutable"],
+  ["item_number_source_immutable", "invErrImmutable"],
+  ["place_immutable", "invErrImmutable"],
+  ["inventory_event_immutable", "invErrImmutable"],
+  // Пересчёт (Inventur).
+  ["count_open", "invErrCountOpen"],
+  ["count_not_open", "invErrCountNotOpen"],
+  ["count_status_invalid", "invErrCountNotOpen"],
+  ["count_transition_invalid", "invErrCountNotOpen"],
+  ["count_closed_immutable", "invErrCountClosed"],
+  ["count_closed_final", "invErrCountClosed"],
+  ["count_not_deletable", "invErrCountClosed"],
+  ["count_immutable", "invErrProtocolAppendOnly"],
+  ["count_line_immutable", "invErrProtocolAppendOnly"],
+  ["count_entry_immutable", "invErrProtocolAppendOnly"],
+  ["count_signature_immutable", "invErrProtocolAppendOnly"],
+  ["count_org_mismatch", "errNoRightsHere"],
+  ["lines_open", "invErrLinesOpen"],
+  ["counter_signature_missing", "invErrCounterSignatureMissing"],
+  ["counter_signature_stale", "invErrCounterSignatureStale"],
+  ["leader_signature_missing", "invErrLeaderSignatureMissing"],
+  ["snapshot_changed", "invErrSnapshotChanged"],
+  ["not_company_member", "invErrNotCompanyMember"],
+  ["line_not_added", "invErrLineNotAdded"],
+  ["line_kind_mismatch", "invErrLineKindMismatch"],
+  ["signature_path_invalid", "errSignatureInvalid"],
+];
+
+/**
+ * Ограничения, которые база нарушает без своего кода: гонка двух вставок одного
+ * номера (уникальный индекс, 23505) и форма вещи (CHECK, 23514). Узнаём по имени
+ * ограничения в тексте — раньше общих 23505/23514, чей текст говорит про даты.
+ */
+const CONSTRAINTS: [string, string][] = [
+  // Два человека одновременно завели вещь с одним своим номером: проверка
+  // триггера прошла у обоих, второй упёрся в индекс. Где именно занят номер,
+  // уточняет действие (inventoryDbError) — здесь честное «уже занят».
+  ["inventory_items_company_number_key", "invErrNumberTakenHere"],
+  ["inventory_items_piece_shape", "invErrPieceQuantity"],
+  ["inventory_items_stock_shape", "invErrStockSerial"],
+  ["inventory_places_name_key", "invErrPlaceNameTaken"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */
@@ -85,6 +161,9 @@ export function explainDbError(error: DbFailure, fallback = "errSaveFailed"): st
   // политики, поэтому узнаём их по тексту и раньше.
   for (const [raised, key] of RAISED) {
     if (text === raised || text.startsWith(`${raised} `) || text.includes(`"${raised}"`)) return key;
+  }
+  for (const [constraint, key] of CONSTRAINTS) {
+    if ((code === "23505" || code === "23514") && text.includes(constraint)) return key;
   }
 
   // Storage (upload с upsert:false на путь, где файл уже есть) — HTTP 409 /
