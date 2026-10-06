@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T12:13:19.404Z",
+  "generatedAt": "2026-10-06T13:53:07.745Z",
   "routes": [
     {
       "route": "/cards",
@@ -656,7 +656,9 @@
     {
       "route": "/inventory/counts/[id]",
       "file": "src/app/(app)/inventory/counts/[id]/page.tsx",
-      "params": [],
+      "params": [
+        "sealed"
+      ],
       "modules": [
         "inventory"
       ],
@@ -3379,6 +3381,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "refreshCountScreen",
+      "file": "inventory-counts.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireInventoryEdit",
       "helper": false
     },
     {
@@ -7571,6 +7581,14 @@
       "tested": false
     },
     {
+      "file": "src/lib/inventory/count-screen-data.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/inventory/count-screen-types.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/inventory/error-keys.ts",
       "tested": true
     },
@@ -8766,6 +8784,8 @@
       "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
       "src/lib/inventory/count-query.ts",
+      "src/lib/inventory/count-screen-data.ts",
+      "src/lib/inventory/count-screen-types.ts",
       "src/lib/inventory/export-rows-server.ts",
       "src/lib/inventory/files-server.ts",
       "src/lib/inventory/labels.ts",
