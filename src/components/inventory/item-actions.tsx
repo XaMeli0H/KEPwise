@@ -57,7 +57,7 @@ export function ItemActions({
   };
 
   const btn =
-    "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2 text-center text-sm font-medium transition-transform duration-100 active:scale-[0.98]";
+    "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2 py-1.5 text-center text-sm font-medium transition-transform duration-100 active:scale-[0.98]";
   const off = "pointer-events-none opacity-40";
 
   const action = (a: string, icon: AppIconName, label: string, tone = "", disabled = locked) => (
@@ -71,7 +71,7 @@ export function ItemActions({
       className={`${btn} ${tone} ${disabled ? off : ""}`}
     >
       <AppIcon name={icon} className="size-4 shrink-0" />
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 leading-tight hyphens-auto">{label}</span>
     </Link>
   );
 
@@ -98,12 +98,12 @@ export function ItemActions({
         {canRelocate && action("relocate", "truck", t("invActRelocate"))}
         <Link prefetch={false} href={`${base}/edit`} className={btn}>
           <AppIcon name="pencil" className="size-4 shrink-0" />
-          <span className="truncate">{t("edit")}</span>
+          <span className="min-w-0 leading-tight hyphens-auto">{t("edit")}</span>
         </Link>
         {canDelete ? (
           <button type="button" onClick={remove} disabled={pending || locked} className={`${btn} text-danger disabled:opacity-40`}>
             <AppIcon name="trash" className="size-4 shrink-0" />
-            <span className="truncate">{t("delete")}</span>
+            <span className="min-w-0 leading-tight hyphens-auto">{t("delete")}</span>
           </button>
         ) : (
           action("dispose", "archive", t("invActDispose"), "text-danger")

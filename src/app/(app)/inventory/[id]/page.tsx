@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { loadItem, loadPlaces } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
 import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
+import { itemUrl, qrPath } from "@/lib/inventory/qr";
 import {
   formatEuro,
   formatQty,
@@ -100,6 +101,8 @@ export default async function InventoryItemPage({
     restore: t(locale, "invActRestore"),
   };
 
+  const qr = qrPath(itemUrl(item.id));
+
   const purchase: [string, string][] = [
     [t(locale, "invPurchasedOn"), formatDate(item.purchased_on, null, locale)],
     [
@@ -113,7 +116,9 @@ export default async function InventoryItemPage({
   const details: [string, string][] = [
     [t(locale, "invCategory"), t(locale, INV_CATEGORY_KEY[item.category])],
     [t(locale, "invCondition"), t(locale, INV_CONDITION_KEY[item.condition])],
-    [t(locale, "invManufacturer"), [item.manufacturer, item.model].filter(Boolean).join(" ")],
+    // Производитель и модель — отдельными строками (QA M10: «Hersteller: Epson EB-W51»).
+    [t(locale, "invManufacturer"), item.manufacturer ?? ""],
+    [t(locale, "invModel"), item.model ?? ""],
     [t(locale, "invSerial"), item.serial_number ?? ""],
     [t(locale, "invLegacyLabel"), item.legacy_label ?? ""],
     [
@@ -269,8 +274,26 @@ export default async function InventoryItemPage({
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <h2 className="mb-2 text-sm font-medium">{t(locale, "invSectionDetails")}</h2>
-        <Facts rows={details} />
-        {item.note && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{item.note}</p>}
+        <div className="sm:flex sm:items-start sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <Facts rows={details} />
+            {item.note && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{item.note}</p>}
+          </div>
+          {/* QR — тот же, что на наклейке (спек § 8): ведёт на /i/<id>. */}
+          <div className="mt-3 flex items-center gap-3 sm:mt-0 sm:w-36 sm:flex-col sm:items-center sm:text-center">
+            <svg
+              viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}
+              className="size-24 shrink-0 rounded-lg"
+              role="img"
+              aria-label={tFormat(locale, "invCardQrAlt", { n: item.inventory_number })}
+              shapeRendering="crispEdges"
+            >
+              <rect x={-2} y={-2} width={qr.size + 4} height={qr.size + 4} fill="#fff" />
+              <path d={qr.d} fill="#000" />
+            </svg>
+            <p className="text-xs text-muted-foreground">{t(locale, "invCardQrHint")}</p>
+          </div>
+        </div>
       </section>
 
       <section className="rounded-2xl bg-card p-4 shadow-sm">

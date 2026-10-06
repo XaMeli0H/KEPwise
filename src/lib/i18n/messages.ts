@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invCardQrAlt: "QR-Code des Gegenstands {n}",
+    invCardQrHint: "Dieser QR-Code steht auf dem Etikett: Die Handykamera öffnet damit diese Karte.",
     invUnitFormsKg: "kg",
     invUnitFormsLiter: "Liter",
     invUnitFormsRoll: "one:Rolle;other:Rollen",
@@ -5721,6 +5723,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invCardQrAlt: "QR-код вещи {n}",
+    invCardQrHint: "Этот QR-код — на наклейке: камера телефона открывает по нему эту карточку.",
     invUnitFormsKg: "кг",
     invUnitFormsLiter: "л",
     invUnitFormsRoll: "one:рулон;few:рулона;many:рулонов;other:рулона",
@@ -11436,6 +11440,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invCardQrAlt: "Codul QR al obiectului {n}",
+    invCardQrHint: "Acest cod QR este pe etichetă: camera telefonului deschide cu el această fișă.",
     invUnitFormsKg: "kg",
     invUnitFormsLiter: "l",
     invUnitFormsRoll: "one:rolă;few:role;other:de role",
@@ -17151,6 +17157,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invCardQrAlt: "QR code of item {n}",
+    invCardQrHint: "This QR code is on the label: a phone camera opens this card with it.",
     invUnitFormsKg: "kg",
     invUnitFormsLiter: "l",
     invUnitFormsRoll: "one:roll;other:rolls",
@@ -22866,6 +22874,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invCardQrAlt: "{n} eşyasının QR kodu",
+    invCardQrHint: "Bu QR kodu etikette: telefon kamerası bununla bu kartı açar.",
     invUnitFormsKg: "kg",
     invUnitFormsLiter: "lt",
     invUnitFormsRoll: "rulo",
@@ -28581,6 +28591,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invCardQrAlt: "Kod QR przedmiotu {n}",
+    invCardQrHint: "Ten kod QR jest na etykiecie: aparat telefonu otwiera nim tę kartę.",
     invUnitFormsKg: "kg",
     invUnitFormsLiter: "l",
     invUnitFormsRoll: "one:rolka;few:rolki;many:rolek;other:rolki",
