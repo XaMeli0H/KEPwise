@@ -153,10 +153,12 @@ async function main() {
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
     "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",
     "vehicle_day_marks",
+    // «Инвентарь» (223): реестр офиса и депо.
+    "inventory_places", "inventory_items",
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
-  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_transactions", "fuel_invoices", "vehicle_day_marks"]) {
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_transactions", "fuel_invoices", "vehicle_day_marks", "inventory_items"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
   }
   const empty = Object.entries(counts).filter(([, n]) => n === 0).map(([t]) => t);

@@ -1134,6 +1134,53 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
+  // ── Инвентарь (223): реестр офиса и депо, всё на месте и выше минимума ──
+  // Без пересчётов: состояние вещи и пересчёт пишут только функции 224 под живым
+  // пользователем, а ночной сброс ходит служебным ключом. Обычная вставка вещей
+  // разрешена (номер INV-… выдаёт триггер, событие «Добавлена» — тоже), поэтому
+  // посетитель видит реестр и сам может начать пересчёт, переместить, списать.
+  // Ничего красного и жёлтого: остатки выше минимума, пропавших нет. Свой номер с
+  // текстом старой наклейки — у кофемашины; остальные номера выдаёт программа.
+  {
+    const places = async (org: string, names: string[]) => {
+      const rows = await must(
+        admin
+          .from("inventory_places")
+          .insert(names.map((name) => ({ organization_id: org, name, created_by: ownerUserId })))
+          .select("id, name"),
+        "inventory places",
+      );
+      return new Map((rows ?? []).map((r) => [r.name as string, r.id as string]));
+    };
+    const office = await places(companyId, ["Büro", "Besprechungsraum", "Küche", "Abstellraum"]);
+    const depotPlaces = await places(depotId, ["Halle"]);
+    const ITEMS: Array<{ org: string; place: string; row: Row }> = [
+      { org: companyId, place: "Büro", row: { kind: "piece", name: "Laptop Lenovo ThinkPad E14", category: "it", manufacturer: "Lenovo", model: "ThinkPad E14", serial_number: "PF4KX2L9", purchased_on: D(-410), unit_cost_net: 749, supplier: "Cyberport" } },
+      { org: companyId, place: "Büro", row: { kind: "piece", name: "Monitor Dell P2422H", category: "it", manufacturer: "Dell", model: "P2422H", purchased_on: D(-520), unit_cost_net: 189, place_detail: "Tisch am Fenster" } },
+      { org: companyId, place: "Büro", row: { kind: "piece", name: "Drucker Brother MFC-L2750DW", category: "office", manufacturer: "Brother", model: "MFC-L2750DW", purchased_on: D(-300), unit_cost_net: 279 } },
+      { org: companyId, place: "Besprechungsraum", row: { kind: "piece", name: "Beamer Epson EB-W51", category: "it", manufacturer: "Epson", model: "EB-W51", purchased_on: D(-700), unit_cost_net: 519 } },
+      { org: companyId, place: "Küche", row: { kind: "piece", name: "Kaffeemaschine Jura E8", category: "kitchen", inventory_number: "K-01", legacy_label: "Küche 1", purchased_on: D(-330), unit_cost_net: 899 } },
+      { org: companyId, place: "Küche", row: { kind: "piece", name: "Erste-Hilfe-Koffer DIN 13157", category: "safety", purchased_on: D(-200), unit_cost_net: 39.9 } },
+      { org: companyId, place: "Abstellraum", row: { kind: "stock", name: "Kopierpapier A4", category: "consumables", unit: "ream", quantity: 24, min_quantity: 10, unit_cost_net: 4.9 } },
+      { org: companyId, place: "Abstellraum", row: { kind: "stock", name: "Warnwesten", category: "safety", unit: "pcs", quantity: 30, min_quantity: 10, unit_cost_net: 2.4 } },
+      { org: depotId, place: "Halle", row: { kind: "piece", name: "Hubwagen Jungheinrich AM 22", category: "tools", manufacturer: "Jungheinrich", purchased_on: D(-800), unit_cost_net: 389 } },
+      { org: depotId, place: "Halle", row: { kind: "stock", name: "Klebeband braun 50 mm", category: "consumables", unit: "roll", quantity: 40, min_quantity: 12, unit_cost_net: 1.6 } },
+    ];
+    // По одной: номера INV-… идут по порядку строк, а разнородные строки в пакете
+    // получили бы NULL вместо умолчаний (AGENTS.md).
+    for (const it of ITEMS) {
+      const placeId = (it.org === companyId ? office : depotPlaces).get(it.place);
+      await must(
+        admin
+          .from("inventory_items")
+          .insert({ inventory_number: "", ...it.row, organization_id: it.org, place_id: placeId, created_by: ownerUserId })
+          .select("id")
+          .single(),
+        `inventory item ${it.row.name}`,
+      );
+    }
+  }
+
   // ── Топливные карты: у каждого водителя со своей машиной, все действуют долго ──
   {
     const holders = [...companyDrivers.slice(0, 11), ...depotStaff];

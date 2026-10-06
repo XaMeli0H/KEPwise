@@ -20,10 +20,14 @@ export const APP_SECTIONS = [
   "/employees",
   "/fleet",
   "/fuel",
+  // QR-наклейка «Инвентаря» (/i/<id>). Со слэшем: «/i» без него закрыл бы и
+  // /impressum, и иконки /icon-…
+  "/i/",
   "/import",
   "/incidents",
   "/inspection",
   "/insurance",
+  "/inventory",
   "/kepgeo",
   "/maintenance",
   "/marktzugang",
