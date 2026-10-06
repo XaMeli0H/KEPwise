@@ -266,7 +266,9 @@ export async function recordEntry(input: RecordEntryInput): Promise<{ lineId: st
   });
   if (error) throw inventoryDbError(error);
   const r = (data ?? {}) as { line_id?: string; duplicate?: boolean };
-  revalidateInventory();
+  // Без revalidatePath: он отдал бы в ответ на КАЖДОЕ нажатие полный рендер
+  // экрана счёта (сессия + все строки и отметки), а очередь из подвала — N таких
+  // рендеров подряд. Экран обновляется сам: после отправки (с задержкой) и раз в 15 с.
   return { lineId: String(r.line_id ?? lineId), duplicate: Boolean(r.duplicate) };
 }
 
@@ -339,17 +341,17 @@ export async function addItemDuringCount(input: AddItemDuringCountInput): Promis
   const params = addInput(input);
   const supabase = await createClient();
   await ownCount(supabase, params.p_count, session.organization.id);
-  const result = await callAddItem(supabase, params);
-  revalidateInventory();
-  return result;
+  // Без revalidatePath — как у recordEntry: экран счёта обновляется сам.
+  return callAddItem(supabase, params);
 }
 
 /**
  * «Перенести сюда» (сверх брифа, Task 5 concern 6): вещь другой локации фирмы
- * переезжает в локацию пересчёта на выбранное место, затем встаёт строкой
- * обхода (итог «найдено»). Нужна правка в обеих локациях; вещь не должна быть
- * в открытом пересчёте исходной (`invErrItemInCount:…`). Если перенос прошёл, а
- * строка не встала — повтор `addItemDuringCount` с тем же вводом её добавит.
+ * переезжает в локацию пересчёта на выбранное место и встаёт строкой обхода
+ * (итог «найдено») — одной транзакцией базы (`inventory_move_item_here`). Нужна
+ * правка в обеих локациях; вещь не должна быть в открытом пересчёте исходной
+ * (`invErrItemInCount:…`). Повтор после сбоя связи (вещь уже здесь) не отвечает
+ * «это уже текущая локация», а добавляет строку или возвращает `duplicate`.
  */
 export async function moveItemHereDuringCount(
   input: AddItemDuringCountInput & { existingItemId: string; note?: string | null },
@@ -365,7 +367,7 @@ export async function moveItemHereDuringCount(
   // постороннюю вещь и следом завести дубль под введённым номером.
   const { data: existing } = await supabase
     .from("inventory_items")
-    .select("id, inventory_number, kind")
+    .select("id, inventory_number")
     .eq("id", existingItemId)
     .maybeSingle();
   if (!existing) throw new ActionError("errRecordGone");
@@ -373,17 +375,18 @@ export async function moveItemHereDuringCount(
   if (!params.p_number || params.p_number.toLowerCase() !== number.toLowerCase()) {
     throw new ActionError("errValueUnsupported");
   }
-  params.p_number = number;
-  params.p_kind = existing.kind as ItemKind;
-  const { error } = await supabase.rpc("inventory_move_item_to_location", {
+  const { data, error } = await supabase.rpc("inventory_move_item_here", {
+    p_count: params.p_count,
     p_item: existingItemId,
-    p_target: session.organization.id,
     p_place: params.p_place,
+    p_qty: params.p_qty,
     p_note: optionalText(input.note, 1000),
   });
   if (error) throw inventoryDbError(error);
+  const r = (data ?? {}) as { item_id?: string; line_id?: string; duplicate?: boolean };
+  // Вещь сменила локацию — реестры обеих локаций должны это показать.
   revalidateInventory();
-  return callAddItem(supabase, params);
+  return { itemId: String(r.item_id ?? existingItemId), lineId: String(r.line_id), duplicate: Boolean(r.duplicate) };
 }
 
 /** «Добавлено по ошибке»: строка обхода зачёркивается с причиной; вещь, заведённая этим пересчётом, удаляется. */
