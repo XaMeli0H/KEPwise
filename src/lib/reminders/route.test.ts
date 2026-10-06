@@ -297,6 +297,28 @@ describe("visibleReminders — невписанный остаток отпус�
   });
 });
 
+describe("visibleReminders — «Инвентарь» (ответственный с правом на запись)", () => {
+  const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const row = { key: "inventory-open-c1", category: "inventory", title: "", detail: "", href: "/inventory", severity: "yellow", actionRequired: true } as Reminder;
+  const opts = (m: RoutingMember) => ({
+    responsibilities: [{ category: "inventory" as const, member_id: "m-inv" }],
+    ownerMemberId: "owner",
+    members: [owner, m],
+  });
+
+  it("ответственный с «Инвентарём» на запись получает строку", () => {
+    const inv = { id: "m-inv", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "m-inv" })).toHaveLength(1);
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("ответственный только с просмотром не закроет пересчёт — строка у владельца", () => {
+    const inv = { id: "m-inv", is_owner: false, is_active: true, module_access: { inventory: "view" } };
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "m-inv" })).toHaveLength(0);
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "owner" })).toHaveLength(1);
+  });
+});
+
 describe("mayReceiveVacationReminder — считать ли гроссбух отпуска для зрителя", () => {
   // Гроссбух отпуска — самый дорогой блок декабрьской ленты (все отпуска и строки
   // годов). Тому, до кого строка не дойдёт ни при каком маршруте, его не считаем.

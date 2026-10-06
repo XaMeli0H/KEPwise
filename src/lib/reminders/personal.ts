@@ -18,6 +18,8 @@ export type ReminderViewer = {
   membership?: { id: string; is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
   isPlatformAdmin: boolean;
   userId?: string;
+  /** Подписка организации; нет контекста — запись открыта (как `canWrite` сессии). */
+  billing?: { accessLevel?: string } | null;
 };
 
 /**
@@ -33,6 +35,13 @@ export function viewerCanSeeHealth(session: ReminderViewer): boolean {
     const level = m.module_access?.[k];
     return level === "view" || level === "edit";
   });
+}
+
+/** Зеркало `canWrite(session)` из session.ts — без импорта сессии (ReminderViewer структурный). */
+export function viewerCanWrite(session: ReminderViewer): boolean {
+  if (session.isPlatformAdmin) return true;
+  if (!session.billing) return true;
+  return session.billing.accessLevel === "full";
 }
 
 /**
@@ -67,6 +76,8 @@ export async function routedReminders(
         // Водителю строка про перенос отпуска не дойдёт ни при каком маршруте —
         // гроссбух отпуска для него не считаем (декабрь–март).
         mayReceiveVacationReminder(session),
+        // Подписка только для чтения: строки «Инвентаря» объясняют «после оплаты».
+        viewerCanWrite(session),
       ),
       getResponsibilities(orgId),
       supabase
