@@ -156,6 +156,16 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "Весь остаток отпуска (право года + перенос − взятое) — «Urlaubsstand». «Resturlaub» занят за переносом с прошлого года: строка «Resturlaub wird neu gerechnet» читалась бы как «пересчитается перенос» (финальная проверка 01.10).",
   },
   {
+    key: "toolsInventur",
+    de: "Inventar",
+    why: "Раздел с реестром вещей (спек Inventar 06.10): по HGB это Inventar, а процесс пересчёта — Inventur. «Inventarisierung» смешивает реестр и пересчёт; «Lager» — про склад мастерской, не про офисные вещи.",
+  },
+  {
+    key: "toolsInventurSub",
+    de: "Inventur",
+    why: "Подпись раздела обещает пересчёт именно как Inventur — так его называет Steuerberater.",
+  },
+  {
     key: "obPersonnelQuestionnaire",
     de: "Personalfragebogen",
     why: "Анкета при приёме называется Personalfragebogen; так её спрашивает Steuerberater. В других языках немецкое слово остаётся в скобках после перевода.",
@@ -208,6 +218,23 @@ export const GLOSSARY_BANNED: GlossaryBanned[] = [
     word: "Abbuchen",
     instead: "Ausbuchen",
     why: "«Abbuchen» — списание с банковского счёта. На складе ein-/ausbuchen.",
+  },
+  // «Инвентарь» (спек 06.10, раздел 3). «Lager» не запрещаем: у мастерской это
+  // настоящий склад (helpMaintenanceOpens), а офисные места складом не зовём.
+  {
+    word: "Abschreibung",
+    instead: "Ausmusterung",
+    why: "Списание вещи из реестра — Ausmusterung. «Abschreibung» — амортизация (AfA), бухгалтерская операция с другим смыслом; кладовщик и Steuerberater поймут её по-разному.",
+  },
+  {
+    word: "Asset",
+    instead: "Gegenstand / Inventar",
+    why: "«Asset» — IT-жаргон; в немецком офисе вещи называют Gegenstand, а реестр — Inventar.",
+  },
+  {
+    word: "Stocktake",
+    instead: "Inventur",
+    why: "Пересчёт по HGB называется Inventur; английское слово в немецком интерфейсе не узнают.",
   },
   {
     word: "Transportdienst",

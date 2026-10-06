@@ -276,6 +276,8 @@ export type ModuleKey =
   | "fuel"
   | "inspection"
   | "maintenance"
+  // «Инвентарь» (223): реестр вещей фирмы и пересчёт (Inventur) — своё право.
+  | "inventory"
   | "claims"
   | "hr"
   | "scheduling"
@@ -326,7 +328,9 @@ export type ResponsibilityCategory =
   // значит и ответственный отдельный, иначе срок Anhörungsbogen не видит никто.
   | "incidents"
   // Marktzugang (207): своё право — значит и свой ответственный.
-  | "marktzugang";
+  | "marktzugang"
+  // «Инвентарь» (223): своё право — значит и свой ответственный (значение enum в 223).
+  | "inventory";
 
 export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "fleet",
@@ -340,6 +344,7 @@ export const RESPONSIBILITY_CATEGORIES: ResponsibilityCategory[] = [
   "incidents",
   "compliance",
   "marktzugang",
+  "inventory",
 ];
 
 export const MODULE_KEYS: ModuleKey[] = [
@@ -347,6 +352,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "fuel",
   "inspection",
   "maintenance",
+  "inventory",
   "claims",
   "hr",
   "scheduling",

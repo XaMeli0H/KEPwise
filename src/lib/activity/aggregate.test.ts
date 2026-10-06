@@ -16,6 +16,7 @@ describe("pathLabelKey", () => {
     expect(pathLabelKey("/fleet/[id]/history")).toBe("fleet");
     expect(pathLabelKey("/settings/team")).toBe("team");
     expect(pathLabelKey("/settings")).toBe("settings");
+    expect(pathLabelKey("/inventory/counts/[id]")).toBe("inventory");
   });
   it("неизвестный путь — null, показываем как есть", () => {
     expect(pathLabelKey("/something-new")).toBeNull();

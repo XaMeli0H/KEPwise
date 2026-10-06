@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { normalizeViewOnly, summarizeAccess, VIEW_ONLY_MODULES } from "./module-access";
+import { MODULES, MODULE_HELP, normalizeViewOnly, summarizeAccess, VIEW_ONLY_MODULES } from "./module-access";
+import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { ModuleAccess } from "@/types/database";
 
 describe("summarizeAccess", () => {
@@ -70,5 +71,25 @@ describe("normalizeViewOnly", () => {
       const input = { [key]: "edit" } as unknown as ModuleAccess;
       expect(normalizeViewOnly(input)).toEqual({ [key]: "view" });
     }
+  });
+});
+
+describe("право inventory («Инвентарь», 223)", () => {
+  it("есть в пикере прав сразу после мастерской", () => {
+    expect(MODULES).toContain("inventory");
+    expect(MODULES.indexOf("inventory")).toBe(MODULES.indexOf("maintenance") + 1);
+  });
+
+  it("у права есть подсказка «что открывает / чем рискуешь»", () => {
+    expect(MODULE_HELP.inventory).toEqual({ opens: "helpInventoryOpens", risk: "helpInventoryRisk" });
+  });
+
+  it("знают и ModuleKey, и ответственные", () => {
+    expect(MODULE_KEYS).toContain("inventory");
+    expect(RESPONSIBILITY_CATEGORIES).toContain("inventory");
+  });
+
+  it("не только просмотр: правка нужна (списание, закрытие пересчёта)", () => {
+    expect(VIEW_ONLY_MODULES.has("inventory")).toBe(false);
   });
 });

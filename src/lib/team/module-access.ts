@@ -7,7 +7,7 @@ import type { ModuleAccess } from "@/types/database";
 
 // Функциональные модули с реальным UI (порядок как в ответственных).
 export const MODULES = [
-  "fleet", "kepgeo", "inspection", "maintenance", "claims", "hr", "scheduling", "fuel", "compliance", "marktzugang", "insurance", "incidents", "reports",
+  "fleet", "kepgeo", "inspection", "maintenance", "inventory", "claims", "hr", "scheduling", "fuel", "compliance", "marktzugang", "insurance", "incidents", "reports",
   // Разделы настроек (145): до 14.09 все они были закрыты одним «админом».
   "team", "responsibilities", "depots", "telematics", "onboarding", "billing", "org",
 ] as const;
@@ -55,6 +55,7 @@ export const MODULE_HELP: Record<string, { opens: string; risk: string }> = {
   kepgeo: { opens: "helpKepgeoOpens", risk: "helpKepgeoRisk" },
   inspection: { opens: "helpInspectionOpens", risk: "helpInspectionRisk" },
   maintenance: { opens: "helpMaintenanceOpens", risk: "helpMaintenanceRisk" },
+  inventory: { opens: "helpInventoryOpens", risk: "helpInventoryRisk" },
   claims: { opens: "helpClaimsOpens", risk: "helpClaimsRisk" },
   hr: { opens: "helpHrOpens", risk: "helpHrRisk" },
   scheduling: { opens: "helpSchedulingOpens", risk: "helpSchedulingRisk" },
