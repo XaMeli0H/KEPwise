@@ -84,12 +84,17 @@ export async function loadInventoryContext(
   }
   const existingElsewhere = new Map<string, string>();
   if (asked.size) {
-    const { data, error } = await supabase.rpc("inventory_import_numbers", {
-      p_org: orgId,
-      p_numbers: [...asked],
-    });
+    // Функция отдаёт набор строк — и PostgREST режет его на тысяче молча:
+    // номера сверх неё не попали бы в план. Читаем страницами.
+    const numbers = [...asked];
+    const { data, error } = await readAll<{ number_key: string; location_label: string | null }>((from, to) =>
+      supabase
+        .rpc("inventory_import_numbers", { p_org: orgId, p_numbers: numbers })
+        .order("number_key")
+        .range(from, to),
+    );
     if (error) throw new Error(`inventory import numbers: ${error.message}`);
-    for (const r of (data ?? []) as { number_key: string; location_label: string | null }[]) {
+    for (const r of data) {
       existingElsewhere.set(r.number_key, r.location_label ?? "");
     }
   }
