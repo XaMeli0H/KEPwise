@@ -3,6 +3,11 @@
 // Грабля встраивания: у fuel_transactions ДВА внешних ключа на vehicles (vehicle_id и
 // vehicle_override_id), поэтому `vehicles(...)` без подсказки PostgREST отвергает (PGRST201).
 // Встраиваем по имени ключа.
+//
+// Топливо одно на фирму (230): каждая функция принимает id ЛЮБОЙ локации компании и сама
+// приводит его к голове (`fuelHeadOf`) — там лежат выписки, заправки, станции, цены и итоги
+// счетов. Вызывающие (экраны, выгрузки, пересчёт из других модулей) передают свою локацию и
+// не обязаны помнить про голову: забытое приведение здесь дало бы пустой экран в депо.
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
@@ -13,6 +18,7 @@ import type { ResolveContext } from "./resolve";
 import type { ReadinessTx } from "./readiness";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import { withCompanyLabels } from "./company-labels";
+import { fuelHeadOf } from "./fuel-org-server";
 import type { FuelInvoice, FuelPrice, FuelStation, FuelStatement, FuelTransaction } from "@/types/database";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,8 +109,9 @@ export type FuelDb = Awaited<ReturnType<typeof createClient>>;
  */
 export async function getTransactionsWith(db: FuelDb, orgId: string, period: Period): Promise<TransactionListRow[]> {
   const supabase = db;
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<TransactionListRow>((from, to) =>
-    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId)
+    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head)
       // Полуоткрытая граница вместо `<= "…T23:59"`: колонка сейчас с точностью до минуты, но
       // сравнение «меньше начала следующего дня» не зависит от этой точности — если в
       // occurred_local когда-нибудь появятся секунды, последняя минута суток не выпадет из
@@ -114,7 +121,8 @@ export async function getTransactionsWith(db: FuelDb, orgId: string, period: Per
       .overrideTypes<TransactionListRow[], { merge: false }>(),
   );
   failed("transactions", error);
-  // Машина и водитель из депо: встраивание RLS пустое — дочитываем подписи компании (201).
+  // Машина и водитель из депо, где человек не состоит: встраивание RLS пустое — дочитываем
+  // подписи компании (201).
   return (await withCompanyLabels(supabase, orgId, data)).map(normalizeTx);
 }
 
@@ -134,11 +142,12 @@ export async function getTransactions(orgId: string, period: Period): Promise<Tr
  */
 export async function getResolutionRows(orgId: string, period: Period): Promise<ReadinessTx[]> {
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<ReadinessTx>((from, to) =>
     supabase
       .from("fuel_transactions")
       .select("resolution, card_number_raw, card_id, employee_id, employee:employees!fuel_transactions_employee_id_fkey(full_name)")
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .is("voided_at", null)
       .gte("occurred_local", `${period.from}T00:00`)
       .lt("occurred_local", `${addDays(period.to, 1)}T00:00`)
@@ -170,18 +179,19 @@ export async function getTransactionCard(orgId: string, id: string): Promise<Tra
   // Мусорный id из адреса — «не найдено», а не ошибка PostgREST (22P02) и падение страницы.
   if (!UUID_RE.test(id)) return null;
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   // Дженерик не пишем у maybeSingle: сторож unbounded-select узнаёт границу по `maybeSingle(`.
   const { data: raw, error } = await supabase.from("fuel_transactions").select(TX_CARD_COLUMNS)
-    .eq("organization_id", orgId).eq("id", id).maybeSingle();
+    .eq("organization_id", head).eq("id", id).maybeSingle();
   failed("transaction", error);
   if (!raw) return null;
   const [card] = await withCompanyLabels(supabase, orgId, [raw as unknown as TransactionCardRow]);
   const tx = { ...card, ...normalizeTx(card) };
   const [before, after, handover] = await Promise.all([
-    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
+    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
       .lt("occurred_at", tx.occurred_at).order("occurred_at", { ascending: false }).limit(3)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
-    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
+    supabase.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).eq("provider", tx.provider).eq("card_number_raw", tx.card_number_raw)
       .gt("occurred_at", tx.occurred_at).order("occurred_at").limit(3)
       .overrideTypes<TransactionListRow[], { merge: false }>(),
     // Любая запись журнала карты в этот день — выдача ИЛИ возврат (ревью задачи 5). Журнал
@@ -212,34 +222,42 @@ export async function getTransactionCard(orgId: string, id: string): Promise<Tra
  */
 export async function getLastStatement(orgId: string): Promise<StatementRow | null> {
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await supabase.from("fuel_statements").select(STATEMENT_COLUMNS)
-    .eq("organization_id", orgId).order("uploaded_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("organization_id", head).order("uploaded_at", { ascending: false }).limit(1).maybeSingle();
   failed("last statement", error);
   return (data as StatementRow | null) ?? null;
 }
 
 /**
- * Неархивные машины КОМПАНИИ для ручной привязки (201): выписку фирмы разбирают в одной
- * локации, а машина может стоять в депо. Читаем функцией `fuel_company_vehicles` (право
- * записи «Топливо» здесь): таблица машин депо отсюда по RLS не видна. Своя локация — первой,
- * у машин других локаций — имя локации, иначе две «№ 12» разных депо не различить.
+ * Неархивные машины КОМПАНИИ для ручной привязки (201): топливо общее на фирму, а машина
+ * может стоять в любом депо. Читаем функцией `fuel_company_vehicles` (право записи «Топливо»
+ * в компании): таблица машин депо отсюда по RLS не видна. `orgId` — ТЕКУЩАЯ локация, а не
+ * голова: своя локация — первой, у машин других локаций — имя локации, иначе две «№ 12»
+ * разных депо не различить. `on` — день заправки (230): машина, ушедшая в архив в этот день
+ * или позже, тоже в списке — сентябрь сверяют в октябре, машину к тому времени могли вернуть.
  */
-export async function getVehicleOptions(orgId: string): Promise<VehicleOptionRow[]> {
+export async function getVehicleOptions(orgId: string, on?: string | null): Promise<VehicleOptionRow[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fuel_company_vehicles", { p_org: orgId });
+  const { data, error } = await supabase.rpc("fuel_company_vehicles", on ? { p_org: orgId, p_on: on } : { p_org: orgId });
   failed("vehicles", error);
   return vehicleOptionsFrom(orgId, data);
 }
 
-export type VehicleOptionRow = { id: string; fleet_number: string; plate_number: string; location: string | null };
+/**
+ * `is_archived` — машина уже в архиве, но ушла туда в день заправки или позже (230, `p_on`):
+ * выбор её показывает с пометкой, чтобы «вернули в октябре» не читалось как ошибка списка.
+ */
+export type VehicleOptionRow = { id: string; fleet_number: string; plate_number: string; location: string | null; is_archived: boolean };
 
 /**
  * Ответ `fuel_company_vehicles` → список формы. Номер парка в базе — текст, и порядок БД даёт
  * «1, 10, 11, 2»: в выпадающем списке из сорока машин свою не найти, сортируем по-человечески.
+ * Своя локация первой, внутри локации архивные — после действующих.
  */
 export function vehicleOptionsFrom(orgId: string, raw: unknown): VehicleOptionRow[] {
   const rows = Array.isArray(raw)
-    ? (raw as { id: string; fleet_number: string; plate_number: string; organization_id: string; location: string | null }[])
+    ? (raw as { id: string; fleet_number: string; plate_number: string; organization_id: string; location: string | null; is_archived?: boolean | null }[])
     : [];
   return rows
     .map((v) => ({
@@ -247,9 +265,11 @@ export function vehicleOptionsFrom(orgId: string, raw: unknown): VehicleOptionRo
       fleet_number: v.fleet_number,
       plate_number: v.plate_number,
       location: v.organization_id === orgId ? null : (v.location ?? ""),
+      is_archived: v.is_archived === true,
     }))
     .sort((a, b) => Number(a.location !== null) - Number(b.location !== null) ||
       (a.location ?? "").localeCompare(b.location ?? "") ||
+      Number(a.is_archived) - Number(b.is_archived) ||
       compareFleetNumbers(a.fleet_number, b.fleet_number));
 }
 
@@ -264,27 +284,36 @@ export type StatementListRow = StatementRow & Pick<FuelStatement, "uploaded_by">
  */
 export async function getStatements(orgId: string): Promise<{ rows: StatementListRow[]; uploaders: Map<string, string> }> {
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<StatementListRow>((from, to) =>
-    supabase.from("fuel_statements").select(STATEMENT_LIST_COLUMNS).eq("organization_id", orgId)
+    supabase.from("fuel_statements").select(STATEMENT_LIST_COLUMNS).eq("organization_id", head)
       .order("uploaded_at", { ascending: false }).order("id").range(from, to));
   failed("statements", error);
   const uploaders = await authorNames(supabase, data.map((s) => s.uploaded_by));
   return { rows: data, uploaders };
 }
 
+/**
+ * Станции фирмы для списков и выбора. Дубли, слитые в другую станцию (231, `merged_into`),
+ * не показываем: их name_raw — только псевдоним для следующих загрузок, заправок и цен на
+ * них нет, и в выборе цены «вторая Wildau» снова развела бы цены по дублям.
+ */
 export async function getStations(orgId: string): Promise<StationRow[]> {
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<StationRow>((from, to) =>
-    supabase.from("fuel_stations").select(STATION_COLUMNS).eq("organization_id", orgId).order("name_raw").order("id").range(from, to));
+    supabase.from("fuel_stations").select(STATION_COLUMNS).eq("organization_id", head).is("merged_into", null)
+      .order("name_raw").order("id").range(from, to));
   failed("stations", error);
   return data;
 }
 
 export async function getPrices(orgId: string): Promise<PriceWithStation[]> {
   const supabase = await createClient();
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<PriceWithStation>((from, to) =>
     supabase.from("fuel_prices").select(PRICE_COLUMNS)
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .order("valid_from", { ascending: false }).order("station_id", { nullsFirst: true }).order("id").range(from, to)
       .overrideTypes<PriceWithStation[], { merge: false }>());
   failed("prices", error);
@@ -293,7 +322,8 @@ export async function getPrices(orgId: string): Promise<PriceWithStation[]> {
 
 export async function getInvoice(orgId: string, provider: string, from: string, to: string): Promise<InvoiceRow | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS).eq("organization_id", orgId)
+  const head = await fuelHeadOf(orgId);
+  const { data, error } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS).eq("organization_id", head)
     .eq("provider", provider).eq("period_from", from).eq("period_to", to).maybeSingle();
   failed("invoice", error);
   if (!data) return null;
@@ -311,7 +341,12 @@ export async function getInvoice(orgId: string, provider: string, from: string, 
  * тех локаций, где человек состоит, а грузящий выписку фирмы в депо может не состоять. Функция
  * пускает только право записи «Топливо» в `orgId` (или сервисный ключ фонового пересчёта) и
  * отдаёт лишь uuid, номера и даты — всё, что нужно привязке, и ничего для показа. Одним jsonb:
- * набор строк PostgREST обрезал бы на 1000 молча. Цены — свои у локации загрузки.
+ * набор строк PostgREST обрезал бы на 1000 молча. Цены — общие на фирму, из головы (230).
+ *
+ * `home` — локация, из которой зовут (а не голова): при двух ЖИВЫХ картах с одним номером
+ * в разных локациях резолвер берёт карту этой локации (см. `pickCard`). Такое бывает только
+ * при ошибке ввода — с 201 завести или вернуть из архива второй живой номер в компании
+ * нельзя (`cardNumberElsewhere`).
  */
 export async function loadResolveContext(
   orgId: string,
@@ -320,10 +355,11 @@ export async function loadResolveContext(
   client?: Awaited<ReturnType<typeof createClient>>,
 ): Promise<ResolveContext> {
   const supabase = client ?? await createClient();
+  const head = await fuelHeadOf(orgId);
   const [company, prices] = await Promise.all([
     supabase.rpc("fuel_resolve_context", { p_org: orgId }),
     readAll<ResolveContext["prices"][number]>((from, to) =>
-      supabase.from("fuel_prices").select("id, provider, product, valid_from, valid_to, station_id, net_price").eq("organization_id", orgId).order("id").range(from, to)),
+      supabase.from("fuel_prices").select("id, provider, product, valid_from, valid_to, station_id, net_price").eq("organization_id", head).order("id").range(from, to)),
   ]);
   // Неполный контекст дал бы «нет держателя» там, где он есть, и тихо переписал бы привязки.
   failed("context company", company.error);

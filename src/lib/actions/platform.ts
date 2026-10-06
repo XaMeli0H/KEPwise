@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { voidMonthPointsForReset } from "@/lib/fuel/reset-points";
-import { recomputeCompanySiblingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
@@ -457,6 +456,9 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
   const { error } = await admin.rpc("delete_organization_cascade", { p_org: orgId });
   if (error) {
     console.error("[platform/deleteOrganization]", error.message);
+    // 230: заправки фирмы (в голове) ссылаются на карты или машины этого депо — удаление
+    // погасило бы привязки и след для HGB. Человеку — что сделать, а не «Ошибка».
+    if (error.message.includes("depot_has_fuel")) return { ok: false, error: "errDepotHasFuel" };
     return { ok: false, error: "error" };
   }
 
@@ -518,9 +520,12 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
 //     станции унесло бы цену по этой станции следом.
 //   • ОДОМЕТР не наш: показания снимал человек на обходе, удаление у таблицы
 //     отозвано (157), и для аудита это вторая половина входа.
-//   • ДЕПО — отдельные организации (127): чистим ровно ту строку, которую видно
-//     в кабинете. Подтверждение называет число депо, чтобы «обнулил, а половина
-//     осталась» не стало открытием.
+//   • КОМПАНИЯ целиком (230, прогулка п. 5): топливо одно на фирму и лежит в голове,
+//     поэтому обнуление — уровня компании. Данные топлива (находки, заправки, выписки,
+//     счета) уходят из головы; помесячные записи `fuel_entries` живут в локациях и
+//     уходят во ВСЕХ локациях компании, точки пробега обходов и телематики остаются.
+//     Нажатие на строке депо обнуляет его компанию — подтверждение говорит это прямо
+//     и называет число депо. Событие `fuel_reset` пишется в журнал головы.
 //
 // Атомарности здесь нет и быть не может: admin-клиент ходит через PostgREST, это
 // отдельные запросы, а не одна транзакция. Поэтому порядок — от зависимых к
@@ -540,13 +545,38 @@ const ZERO_COUNTS: FuelResetCounts = {
   findings: 0, transactions: 0, statements: 0, invoices: 0, invoiceDocs: 0, entries: 0,
 };
 
-/** Сколько строк у организации сейчас. `head: true` — считаем, не вычитывая. */
-async function countFuelRows(
+/** Голова компании и все её локации (сама голова первой) — граница обнуления (230). */
+async function fuelResetScope(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
+): Promise<{ head: string; locations: { id: string; name: string; timezone: string }[] } | null> {
+  const head = await headOrgId(admin, orgId);
+  const { data, error } = await admin.from("organizations").select("id, name, timezone, parent_id")
+    .or(`id.eq.${head},parent_id.eq.${head}`).limit(100);
+  if (error) {
+    console.error("[platform/fuelReset] company:", error.message);
+    return null;
+  }
+  const rows = (data ?? []) as { id: string; name: string | null; timezone: string | null; parent_id: string | null }[];
+  if (!rows.some((o) => o.id === head)) return null;
+  const locations = rows
+    .sort((a, b) => Number(a.id !== head) - Number(b.id !== head))
+    .map((o) => ({ id: o.id, name: o.name ?? "", timezone: o.timezone || "Europe/Berlin" }));
+  return { head, locations };
+}
+
+/**
+ * Сколько строк у компании сейчас. `head: true` — считаем, не вычитывая. Данные топлива — в
+ * голове (230), помесячные записи — по всем локациям компании.
+ */
+async function countFuelRows(
+  admin: ReturnType<typeof createAdminClient>,
+  head: string,
+  locationIds: readonly string[],
 ): Promise<FuelResetCounts> {
-  const one = async (table: string, extra?: [string, string]) => {
-    let q = admin.from(table).select("id", { count: "exact", head: true }).eq("organization_id", orgId);
+  const one = async (table: string, org: string | readonly string[], extra?: [string, string]) => {
+    let q = admin.from(table).select("id", { count: "exact", head: true });
+    q = typeof org === "string" ? q.eq("organization_id", org) : q.in("organization_id", [...org]);
     if (extra) q = q.eq(extra[0], extra[1]);
     const { count, error } = await q;
     // Счёт для человека, а не для логики: не прочитали — покажем ноль и скажем
@@ -555,12 +585,12 @@ async function countFuelRows(
     return count ?? 0;
   };
   const [findings, transactions, statements, invoices, invoiceDocs, entries] = await Promise.all([
-    one("fuel_audit_findings"),
-    one("fuel_transactions"),
-    one("fuel_statements", ["source_kind", "umsatzliste_xlsx"]),
-    one("fuel_invoices"),
-    one("fuel_statements", ["source_kind", "invoice_pdf"]),
-    one("fuel_entries"),
+    one("fuel_audit_findings", head),
+    one("fuel_transactions", head),
+    one("fuel_statements", head, ["source_kind", "umsatzliste_xlsx"]),
+    one("fuel_invoices", head),
+    one("fuel_statements", head, ["source_kind", "invoice_pdf"]),
+    one("fuel_entries", locationIds),
   ]);
   return { findings, transactions, statements, invoices, invoiceDocs, entries };
 }
@@ -569,10 +599,16 @@ async function countFuelRows(
  * Что исчезнет, ДО нажатия. Числа чужой фирмы человек наизусть не знает — это и
  * есть настоящая защита от «не та строка списка», сильнее, чем ввод названия,
  * которое он спишет глазами из той же строки.
+ *
+ * Считается КОМПАНИЯ (230): `name` — имя головы; `viaDepot` — имя депо, если нажали на
+ * его строке (экран говорит, что обнулится вся фирма, а не только это депо).
  */
 export async function fuelResetPreview(
   orgId: string,
-): Promise<{ ok: true; counts: FuelResetCounts; depots: number; name: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; counts: FuelResetCounts; depots: number; name: string; viaDepot: string | null }
+  | { ok: false; error: string }
+> {
   await requirePlatform();
   let admin;
   try {
@@ -580,17 +616,16 @@ export async function fuelResetPreview(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { data: org } = await admin.from("organizations").select("name").eq("id", orgId).maybeSingle();
-  if (!org) return { ok: false, error: "error" };
-  const { count: depots } = await admin
-    .from("organizations")
-    .select("id", { count: "exact", head: true })
-    .eq("parent_id", orgId);
+  const scope = await fuelResetScope(admin, orgId);
+  if (!scope) return { ok: false, error: "error" };
+  const [headRow] = scope.locations;
+  const clicked = scope.locations.find((o) => o.id === orgId);
   return {
     ok: true,
-    counts: await countFuelRows(admin, orgId),
-    depots: depots ?? 0,
-    name: (org.name as string) ?? "",
+    counts: await countFuelRows(admin, scope.head, scope.locations.map((o) => o.id)),
+    depots: scope.locations.length - 1,
+    name: headRow.name,
+    viaDepot: orgId !== scope.head ? (clicked?.name ?? "") : null,
   };
 }
 
@@ -605,19 +640,30 @@ export async function resetFuelData(
   } catch {
     return { ok: false, error: "serviceKeyMissing" };
   }
-  const { data: org } = await admin.from("organizations").select("id, timezone").eq("id", orgId).maybeSingle();
-  if (!org) return { ok: false, error: "error" };
+  // Компания целиком (230): нажатие на строке депо обнуляет его фирму — об этом сказало
+  // подтверждение (`fuelResetPreview.viaDepot`).
+  const scope = await fuelResetScope(admin, orgId);
+  if (!scope) return { ok: false, error: "error" };
+  const head = scope.head;
 
   const deleted: FuelResetCounts = { ...ZERO_COUNTS };
   let pointsVoided = 0;
   let odometersRestored = 0;
+  const failLog = (reason: string) =>
+    admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: head,
+      action: "reset_fuel_failed",
+      reason: `${reason} | снесено ${JSON.stringify(deleted)}`,
+    });
   // `count: "exact"` вместо `.select("id")`: PostgREST отдаёт не больше тысячи
   // строк, и у фирмы с годом заправок отчёт врал бы «удалено 1000».
   const wipe = async (
     table: string,
+    org: string,
     extra?: [string, string],
   ): Promise<{ ok: boolean; n: number; error?: string }> => {
-    let q = admin.from(table).delete({ count: "exact" }).eq("organization_id", orgId);
+    let q = admin.from(table).delete({ count: "exact" }).eq("organization_id", org);
     if (extra) q = q.eq(extra[0], extra[1]);
     const { count, error } = await q;
     if (error) {
@@ -629,7 +675,7 @@ export async function resetFuelData(
 
   // Находки ссылаются на заправки, заправки — на выписки (`on delete restrict`).
   // Отсюда порядок; встречная загрузка файла в этот момент уронит шаг выписок на
-  // внешнем ключе — отказ честный, повтор доделает.
+  // внешнем ключе — отказ честный, повтор доделает. Всё это — в голове компании (230).
   const steps: Array<[keyof FuelResetCounts, string, [string, string]?]> = [
     ["findings", "fuel_audit_findings"],
     ["transactions", "fuel_transactions"],
@@ -641,68 +687,65 @@ export async function resetFuelData(
   } else {
     steps.push(["statements", "fuel_statements", ["source_kind", "umsatzliste_xlsx"]]);
   }
-  steps.push(["entries", "fuel_entries"]);
 
   for (const [key, table, extra] of steps) {
-    // Точки пробега месячных строк (решение владельца 28.09) — аннулируем ДО удаления строк:
-    // после удаления меток уже не с чем сверять, а точка осталась бы считать километры.
-    // Точки обходов, актов и телематики не трогаем — только метка строки и её конец месяца.
-    if (table === "fuel_entries") {
-      const tz = ((org.timezone as string | null) ?? "") || "Europe/Berlin";
-      const pts = await voidMonthPointsForReset(admin, orgId, tz, session.userId);
-      if (!pts.ok) {
-        console.error("[platform/fuelReset] month points:", pts.error);
-        await admin.from("platform_access_log").insert({
-          admin_user_id: session.userId,
-          organization_id: orgId,
-          action: "reset_fuel_failed",
-          reason: `vehicle_odometer_entries: ${pts.error} | снесено ${JSON.stringify(deleted)}`,
-        });
-        return { ok: false, error: "error", counts: deleted };
-      }
-      pointsVoided = pts.voided;
-      // Пробег машин, опущенный аннулированием, помощник уже вернул (QA 28.09, S5).
-      odometersRestored = pts.odometersRestored;
-    }
-    const r = await wipe(table, extra);
+    const r = await wipe(table, head, extra);
     if (!r.ok) {
       // Полдороги хуже, чем ничего, только если об этом молчать: пишем в оба
       // журнала, что успели снести, и называем шаг, на котором встали.
-      await admin.from("platform_access_log").insert({
-        admin_user_id: session.userId,
-        organization_id: orgId,
-        action: "reset_fuel_failed",
-        reason: `${table}: ${r.error ?? "error"} | снесено ${JSON.stringify(deleted)}`,
-      });
+      await failLog(`${table}: ${r.error ?? "error"}`);
       return { ok: false, error: "error", counts: deleted };
     }
     deleted[key] = r.n;
   }
 
-  // Журнал фирмы: бухгалтер наутро должен видеть причину пустого раздела, а не
-  // решать, что программа потеряла данные. `audit_log` читает любой член фирмы
-  // (116), пишем служебным ключом — платформенный админ фирме не член.
+  // Помесячные записи живут в локациях — уходят во всех локациях компании.
+  for (const loc of scope.locations) {
+    // Точки пробега месячных строк (решение владельца 28.09) — аннулируем ДО удаления строк:
+    // после удаления меток уже не с чем сверять, а точка осталась бы считать километры.
+    // Точки обходов, актов и телематики не трогаем — только метка строки и её конец месяца.
+    const pts = await voidMonthPointsForReset(admin, loc.id, loc.timezone, session.userId);
+    if (!pts.ok) {
+      console.error("[platform/fuelReset] month points:", loc.id, pts.error);
+      await failLog(`vehicle_odometer_entries (${loc.name}): ${pts.error}`);
+      return { ok: false, error: "error", counts: deleted };
+    }
+    pointsVoided += pts.voided;
+    // Пробег машин, опущенный аннулированием, помощник уже вернул (QA 28.09, S5).
+    odometersRestored += pts.odometersRestored;
+    const r = await wipe("fuel_entries", loc.id);
+    if (!r.ok) {
+      await failLog(`fuel_entries (${loc.name}): ${r.error ?? "error"}`);
+      return { ok: false, error: "error", counts: deleted };
+    }
+    deleted.entries += r.n;
+  }
+
+  // Журнал фирмы — в голове, где лежит само топливо: бухгалтер наутро должен видеть причину
+  // пустого раздела, а не решать, что программа потеряла данные (обзор компании читает это
+  // событие из любой её локации). Пишем служебным ключом — платформенный админ фирме не член.
   const { error: auditErr } = await admin.from("audit_log").insert(
     buildAuditEvent({
-      organizationId: orgId,
+      organizationId: head,
       actorId: session.userId,
       entityType: "fuel",
       action: "fuel_reset",
-      payload: { ...deleted, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform" },
+      payload: {
+        ...deleted, pointsVoided, odometersRestored, withInvoices: opts.withInvoices, by: "platform",
+        locations: scope.locations.length,
+      },
     }),
   );
   if (auditErr) console.error("[platform/fuelReset] audit_log:", auditErr.message);
 
   await admin.from("platform_access_log").insert({
     admin_user_id: session.userId,
-    organization_id: orgId,
+    organization_id: head,
     action: "reset_fuel",
-    reason: `заправок ${deleted.transactions}, выписок ${deleted.statements}, находок ${deleted.findings}, записей ${deleted.entries}, точек пробега аннулировано ${pointsVoided}, пробег возвращён машинам ${odometersRestored}, счетов ${opts.withInvoices ? deleted.invoices : 0}`,
+    reason: `заправок ${deleted.transactions}, выписок ${deleted.statements}, находок ${deleted.findings}, записей ${deleted.entries} (локаций ${scope.locations.length}), точек пробега аннулировано ${pointsVoided}, пробег возвращён машинам ${odometersRestored}, счетов ${opts.withInvoices ? deleted.invoices : 0}`,
   });
-  // Находки депо считаются и по заправкам его машин в головной (201): после сноса строк здесь
-  // они устарели. Пересчёт, а не удаление: находки производные, «ушло» — тоже результат.
-  // Провал только в лог — обнуление уже случилось, кнопка «Пересчитать аудит» догонит.
-  await recomputeCompanySiblingsQuietly(orgId, "platform/fuelReset");
+  // Пересчёта находок нет: находки компании сняты целиком вместе с заправками, а «соседних
+  // локаций» с топливом с 230 не бывает (до 230 здесь стоял пересчёт депо).
   revalidatePath("/platform");
   return { ok: true, counts: deleted };
 }

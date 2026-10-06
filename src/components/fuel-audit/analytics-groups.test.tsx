@@ -41,6 +41,8 @@ function vehicle(
     estimated: false,
     odoDoubt: o.odoDoubt ?? false,
     groupKey: groupKeyOf({ id: `v${n}`, make, model, vehicleType, locationId: ORG, routeType }, "diesel"),
+    locationId: ORG,
+    locationName: null,
   };
 }
 

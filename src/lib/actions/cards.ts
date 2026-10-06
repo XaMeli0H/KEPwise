@@ -31,6 +31,7 @@ import { recomputeQuietly, recomputeTransactions } from "@/lib/fuel-audit/recomp
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
 import { loadCompanyCards } from "@/lib/fuel-audit/query";
 import { cardNumberElsewhere, companyCardNumberTaken } from "@/lib/fuel-audit/company-check";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 
 /**
  * Журнал передач изменился — привязка заправок к водителю тоже (спек § 5.1). Передача уже записана:
@@ -39,14 +40,13 @@ import { cardNumberElsewhere, companyCardNumberTaken } from "@/lib/fuel-audit/co
  * Всегда с областью: заправки этих карт (по `card_id` и по номеру) и только половины счёта, в
  * которые они попадают (ночной аудит 27.09, перф: каждая подпись выдачи гнала пересчёт всей
  * истории фирмы и «висела» секундами). Безопасно: передача меняет держателя ТОЛЬКО этой карты,
- * а резолвер привязывает к держателю лишь её строки. Область идёт и в ДРУГИЕ локации компании
- * (`recomputeQuietly` → соседи, 201): выписку Hoyer грузят в головной, а карта живёт в депо.
+ * а резолвер привязывает к держателю лишь её строки. Карта живёт в депо, а её заправки — в
+ * общем топливе фирмы (230, голова): область ищется там, одним проходом на всю компанию.
  *
- * Правка НОМЕРА карты (`fullHere`) сверх области — полный проход своей локации: он подбирает
+ * Правка НОМЕРА карты (`fullHere`) сверх области — полный проход топлива фирмы: он подбирает
  * и `no_card`-строки, у которых карты не было вовсе (резолвер ищет карту по `card_number_raw`,
- * по `card_id` их не найти). Прежний номер — в `extraNumbers`: строки старого номера в
- * соседних локациях тоже должны отвязаться (QA 28.09, S2: до правки полный проход шёл только
- * здесь, и заправки в головной оставались за картой со старым номером).
+ * по `card_id` их не найти). Прежний номер — в `extraNumbers`: строки старого номера тоже
+ * должны отвязаться (QA 28.09, S2).
  * Проход под правом `fuel: edit` и клиентом пользователя, а не сервисным ключом (ср. `RecomputeScope`).
  */
 async function recomputeAfterHandover(
@@ -56,12 +56,14 @@ async function recomputeAfterHandover(
   opts: { fullHere?: boolean; extraNumbers?: string[] } = {},
 ): Promise<void> {
   const orgId = session.organization!.id;
+  // Заправки и находки — общее топливо фирмы (230); карты — в локации (`orgId`).
+  const fuelOrg = fuelOrgId(session);
   const tz = session.organization!.timezone;
   try {
     if (opts.fullHere) {
       const { failed } = await recomputeTransactions(orgId, tz);
       if (failed > 0) console.error(`[cards] fuel recompute after ${why}: failed rows`, failed);
-      await recomputeFindingsQuietly(orgId, tz, `cards: ${why}`);
+      await recomputeFindingsQuietly(fuelOrg, tz, `cards: ${why}`);
     }
     const supabase = await createClient();
     const { data: cards, error } = await supabase.from("fuel_cards").select("card_number")
@@ -75,13 +77,13 @@ async function recomputeAfterHandover(
       scope: { cardIds, cardNumbers: numbers },
       client: supabase,
     });
-    // Полный проход своей локации уже пересчитал её находки целиком.
+    // Полный проход уже пересчитал находки фирмы целиком.
     if (opts.fullHere) return;
     // Половины — от первой до последней заправки этих карт (по id и по номеру: смена
     // статуса на «архив» может перевесить строки номера на другую карту, решение 13).
     const edge = (column: "card_id" | "card_number_raw", values: string[], ascending: boolean) =>
       values.length
-        ? supabase.from("fuel_transactions").select("occurred_local").eq("organization_id", orgId)
+        ? supabase.from("fuel_transactions").select("occurred_local").eq("organization_id", fuelOrg)
             .in(column, values).order("occurred_local", { ascending }).limit(1).maybeSingle()
         : Promise.resolve({ data: null, error: null });
     const edges = await Promise.all([
@@ -96,7 +98,7 @@ async function recomputeAfterHandover(
       .sort();
     if (!days.length) return; // заправок у карт нет — находкам нечего менять
     const halves = halvesBetween(days[0], days[days.length - 1]);
-    await recomputeFindingsQuietly(orgId, tz, `cards: ${why}`, { halves });
+    await recomputeFindingsQuietly(fuelOrg, tz, `cards: ${why}`, { halves });
   } catch (e) {
     console.error(`[cards] fuel recompute after ${why}:`, e);
   }

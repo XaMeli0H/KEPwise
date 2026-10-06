@@ -686,6 +686,8 @@ export interface FuelStation {
   postal_code: string;
   city: string;
   is_partner: boolean;
+  /** Дубль (231): станция, в которую слита эта; name_raw — псевдоним для следующих загрузок. Без цепочек. */
+  merged_into: string | null;
   created_at: string;
   updated_at: string;
 }

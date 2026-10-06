@@ -1,9 +1,9 @@
 // Экран «Настройки аудита» (спек § 7, экран 6): пороги правил с подписями и умолчаниями.
 //
-// Пороги — на ОРГАНИЗАЦИЮ, то есть у каждой локации свои (решение 38): депо в проекте —
-// отдельная организация, и «сбросить к умолчаниям» здесь означает «в этой локации», а не
-// «во всей компании». Это написано на экране, а не подразумевается: иначе человек,
-// настроивший пороги в одном депо, будет искать их во втором и не найдёт.
+// Пороги — одни на ФИРМУ (решение владельца 3, 06.10; до 230 у каждой локации были свои,
+// решение 38): строка настроек лежит в голове компании, как и всё топливо, и правка из любого
+// депо меняет пороги всей фирмы. Это написано на экране, а не подразумевается: человек,
+// поправивший порог в одном депо, должен знать, что второе депо считает по тем же числам.
 //
 // Строки настроек может не быть вовсе (решение 20) — она появляется при первом
 // сохранении. До тех пор действуют умолчания кода, и экран говорит это прямо, а не
@@ -26,6 +26,7 @@ export default async function FuelAuditSettingsPage() {
 
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
+  // Настройки читаются из головы компании (findings-query приводит локацию к голове).
   const { settings, saved } = await getAuditSettings(session.organization.id);
   const n = (value: number, digits = 0) => formatNumber(value, locale, digits);
 
@@ -52,7 +53,7 @@ export default async function FuelAuditSettingsPage() {
       <div className="min-w-0">
         <h1 className="text-xl font-semibold">{t(locale, "auditSettingsTitle")}</h1>
         <p className="mt-1 text-sm leading-snug text-muted-foreground">
-          {tFormat(locale, "auditSettingsScope", { org: session.organization.name })}
+          {tFormat(locale, "auditSettingsScope", { org: session.company?.name ?? session.organization.name })}
         </p>
       </div>
 

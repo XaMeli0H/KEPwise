@@ -10,7 +10,9 @@
 //   4. push-подписки и вторые факторы посетителя стираются (кто-то мог включить 2FA
 //      и запереть всех остальных);
 //   5. старые демо удаляются (площадки первыми — parent_id on delete restrict) вместе
-//      с файлами Storage.
+//      с файлами Storage. С 230 заправки фирмы лежат в голове и ссылаются на машины и
+//      карты площадки, а удалить такую площадку база не даёт (`depot_has_fuel`): перед
+//      удалением снимаем находки и заправки головы — компания уходит целиком всё равно.
 //
 // Без «server-only»: этот модуль запускает и `npm run qa:demo` (tsx), и функция Vercel
 // (через reset-server.ts). Клиент — служебный, приходит параметром.
@@ -104,6 +106,14 @@ async function removeOrgs(
 ): Promise<{ orgs: number; files: number }> {
   let removedOrgs = 0;
   let removedFiles = 0;
+  // Заправки головы держат площадку (230, `depot_has_fuel`): снимаем их до площадок.
+  // Находки ссылаются на заправки — первыми. Служебный ключ: стражи пропускают service_role.
+  for (const head of orgs.filter((o) => !o.parent_id)) {
+    for (const table of ["fuel_audit_findings", "fuel_transactions"]) {
+      const { error } = await admin.from(table).delete().eq("organization_id", head.id);
+      if (error) warnings.push(`demo fuel cleanup ${table} ${head.id}: ${error.message}`);
+    }
+  }
   const ordered = [...orgs.filter((o) => o.parent_id), ...orgs.filter((o) => !o.parent_id)];
   for (const o of ordered) {
     try {

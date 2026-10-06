@@ -1,7 +1,9 @@
 // «Расход по группам» в Excel или CSV: лист групп с медианой и границей, лист машин.
 //
 // Доступ — право fuel или «Отчёты»; читателя и журнал выбирает beginReportExport.
-// Цифры — по ЭТОЙ локации (решение 46): депо у нас отдельная организация.
+// Цифры — по всей фирме (230, решение владельца 2) при праве «Топливо»; при одном праве
+// «Отчёты» — по локациям, где человек состоит (`fuelExportScope`). Группа сравнения —
+// по локации машины (решение 46), как у правила A11 и экрана «Аналитика».
 //
 // Имена водителей по умолчанию ВЫКЛЮЧЕНЫ (решение 47): «расход выше группы» — оценка
 // поведения, и файл, ушедший внешнему бухгалтеру, не отозвать.
@@ -14,6 +16,7 @@ import { resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
 import { loadGroupsExport } from "@/lib/fuel-audit/groups-export-server";
+import { fuelExportScope } from "@/lib/fuel-audit/export-scope-server";
 import { groupSheet, vehicleSheet, type GroupExportVehicle } from "@/lib/fuel-audit/groups-export-rows";
 
 export async function GET(request: Request) {
@@ -35,7 +38,9 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const data = await loadGroupsExport(start.db, start.orgId, tz, period);
+  // Граница данных локаций — по читателю, которого выбрал гард выгрузки (после него).
+  const scope = await fuelExportScope(session, start.reader);
+  const data = await loadGroupsExport(start.db, start.orgId, tz, period, scope);
   const people = createPeople(data.people, {
     showNames,
     driverWord: t(locale, "rptWordDriver"),

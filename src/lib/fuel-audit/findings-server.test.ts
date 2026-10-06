@@ -9,8 +9,8 @@ import { describe, it, expect } from "vitest";
 import {
   a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings, driverDaysForVehicle,
   driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, keysToMarkGone, kHalvesOf,
-  lastYearPeriodForHalf, periodForHalf, planWindowFor, splitHalfTransactions, tourDayIndex,
-  type AssignmentSpan,
+  lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, planWindowFor, splitHalfTransactions,
+  tourDayIndex, vehicleHolidayMaps, type AssignmentSpan, type CompanyLocation,
 } from "./findings-server";
 import type { Finding } from "./rules";
 
@@ -466,5 +466,54 @@ describe("driverDaysForVehicle — дни машины в дни правила 
   it("нормы у тура нет — null, а не выдуманное число", () => {
     const out = driverDaysForVehicle([{ day: "2026-09-21", employeeId: "e1" }], index, new Map(), extra);
     expect(out.map((d) => d.tourKmNorm)).toEqual([null, null]);
+  });
+});
+
+// ── 230: один пересчёт на компанию, данные локации — по локации машины ───────
+describe("данные локации машины в пересчёте компании (230)", () => {
+  const head: CompanyLocation = { id: "head", parent_id: null, federal_state: "BB", vacation_week: "mon_sat" };
+  const berlin: CompanyLocation = { id: "d-berlin", parent_id: "head", federal_state: "BE", vacation_week: null };
+  const plain: CompanyLocation = { id: "d-plain", parent_id: "head", federal_state: null, vacation_week: "mon_fri" };
+
+  it("земля депо своя; не задана — головной; праздники считаются по ней", () => {
+    const maps = locationHolidays([head, berlin, plain], "head", [2026]);
+    // 8 марта — Международный женский день: праздник только в Берлине.
+    expect(maps.get("d-berlin")?.has("2026-03-08")).toBe(true);
+    expect(maps.get("head")?.has("2026-03-08")).toBe(false);
+    // 31 октября (День Реформации) — Бранденбург; депо без земли берёт землю головы.
+    expect(maps.get("head")?.has("2026-10-31")).toBe(true);
+    expect(maps.get("d-plain")?.has("2026-10-31")).toBe(true);
+    expect(maps.get("d-berlin")?.has("2026-10-31")).toBe(false);
+  });
+
+  it("земли нет ни у депо, ни у головы — пустая карта (A5 молчит), а не выдуманные праздники", () => {
+    const bare = locationHolidays(
+      [{ ...head, federal_state: null }, { ...plain }],
+      "head",
+      [2026],
+    );
+    expect(bare.get("head")?.size).toBe(0);
+    expect(bare.get("d-plain")?.size).toBe(0);
+    // Головной нет в списке — карта для заправок без машины всё равно есть (пустая).
+    expect(locationHolidays([], "head", [2026]).get("head")?.size).toBe(0);
+  });
+
+  it("машина получает праздники своей локации; неизвестная локация — головной", () => {
+    const byLocation = locationHolidays([head, berlin], "head", [2026]);
+    const fallback = byLocation.get("head")!;
+    const out = vehicleHolidayMaps(
+      [{ id: "v1", organization_id: "d-berlin" }, { id: "v2", organization_id: "head" }, { id: "v3", organization_id: "elsewhere" }],
+      byLocation,
+      fallback,
+    );
+    expect(out.v1).toBe(byLocation.get("d-berlin"));
+    expect(out.v2).toBe(fallback);
+    expect(out.v3).toBe(fallback);
+  });
+
+  it("неделя доски — компании, а не депо: рабочая суббота головы действует в депо", () => {
+    expect(locationWeek(plain, head)).toBe("mon_sat");
+    expect(locationWeek(berlin, { vacation_week: null })).toBe("mon_fri");
+    expect(locationWeek({ vacation_week: "mon_sat" }, null)).toBe("mon_sat");
   });
 });

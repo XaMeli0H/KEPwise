@@ -2,8 +2,14 @@
 //
 // Отдельно от `analytics-query.ts` по одной причине: тот читает сессией пользователя, а
 // выгрузка — клиентом `beginReportExport` (право «Отчёты» без права модуля даёт сервисный
-// ключ). Поэтому здесь клиент приходит параметром, а `organization_id` стоит в каждом
+// ключ). Поэтому здесь клиенты приходят параметрами, а фильтр организации стоит в каждом
 // запросе: при сервисном ключе это единственная граница.
+//
+// С 230 топливо одно на фирму: заправки, находки и настройки читаются клиентом выгрузки под
+// головой (`fuelHeadOf`), а машины, одометр, закрепления и водители — служебным клиентом
+// `scope` по локациям, которые открыл гард выгрузки (`fuelExportScope`): всей компании при
+// праве «Топливо», своих локаций — при одном праве «Отчёты». Группа сравнения режется
+// локацией машины — тот же ключ, что у правила A11 и экрана.
 //
 // Сами числа считают ТЕ ЖЕ чистые функции, что у экрана и у правила A11 (`consumption.ts`,
 // `groups.ts`): файл и экран не имеют права разойтись в медиане.
@@ -19,7 +25,8 @@ import { buildGroups, effectiveDriverId, groupKeyOf, type GroupMember } from "./
 import { boundWithin, type GroupExportStat, type GroupExportVehicle } from "./groups-export-rows";
 import { localToUtcIso } from "./normalize";
 import { addDays, type Period } from "./period";
-import { mergeRefuels, vehicleRefuelsElsewhere } from "./company-fuel";
+import { fuelHeadOf } from "./fuel-org-server";
+import type { FuelExportScope } from "./export-scope-server";
 import { toNum } from "./recompute-diff";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
 
@@ -41,6 +48,7 @@ const ROUTE_KEY: Record<string, string> = {
 
 type VehicleRow = {
   id: string;
+  organization_id: string;
   fleet_number: string;
   plate_number: string;
   make: string;
@@ -67,7 +75,7 @@ export type GroupsExportData = {
   vehicles: GroupsExportVehicle[];
   stats: Map<string, GroupExportStat>;
   people: PersonRow[];
-  /** Порог «группа набралась» из настроек локации — им подписан пустой результат. */
+  /** Порог «группа набралась» из настроек аудита фирмы — им подписан пустой результат. */
   groupMinSize: number;
 };
 
@@ -91,19 +99,22 @@ export async function loadGroupsExport(
   orgId: string,
   tz: string,
   period: Period,
+  scope: FuelExportScope,
 ): Promise<GroupsExportData> {
+  // Данные топлива — под головой компании, из какой локации ни выгружай (230).
+  const head = await fuelHeadOf(orgId);
   const fromAt = localToUtcIso(`${addDays(period.from, -WINDOW_MARGIN_DAYS)}T00:00`, tz);
   const toAt = localToUtcIso(`${addDays(period.to, 1 + WINDOW_MARGIN_DAYS)}T00:00`, tz);
   const periodFromAt = localToUtcIso(`${period.from}T00:00`, tz);
   const periodToAt = localToUtcIso(`${addDays(period.to, 1)}T00:00`, tz);
 
   // Волной, а не ступенями: запросы друг от друга не зависят.
-  const [vehiclesRes, pointsRes, txRes, assignmentsRes, settingsRow, doubtRes, elsewhere] = await Promise.all([
+  const [vehiclesRes, pointsRes, txRes, assignmentsRes, settingsRow, doubtRes] = await Promise.all([
     readAll<VehicleRow>((from, to) =>
-      db
+      scope.db
         .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
-        .eq("organization_id", orgId)
+        .select("id, organization_id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
+        .in("organization_id", scope.orgIds)
         // Архивная машина — история, а не парк: её расход сдвинул бы медиану группы,
         // в которой её больше нет.
         .eq("is_archived", false)
@@ -112,12 +123,12 @@ export async function loadGroupsExport(
         .range(from, to),
     ),
     readAll<OdoRow>((from, to) =>
-      db
+      scope.db
         .from("vehicle_odometer_entries")
         .select("vehicle_id, odometer, recorded_at, source")
         // Аннулированная точка расход не видит (решение 12): опечатка «999 999 км»
         // иначе осталась бы в медиане всей группы.
-        .eq("organization_id", orgId)
+        .in("organization_id", scope.orgIds)
         .is("voided_at", null)
         .gte("recorded_at", fromAt)
         .lt("recorded_at", toAt)
@@ -130,7 +141,7 @@ export async function loadGroupsExport(
       db
         .from("fuel_transactions")
         .select("vehicle_id, liters, product, occurred_at")
-        .eq("organization_id", orgId)
+        .eq("organization_id", head)
         .is("voided_at", null)
         .gte("occurred_at", fromAt)
         .lt("occurred_at", toAt)
@@ -139,20 +150,20 @@ export async function loadGroupsExport(
         .range(from, to),
     ),
     readAll<AssignmentRow>((from, to) =>
-      db
+      scope.db
         .from("vehicle_assignments")
         .select("employee_id, vehicle_id, assigned_at, released_at, start_known")
-        .eq("organization_id", orgId)
+        .in("organization_id", scope.orgIds)
         .order("id")
         .range(from, to),
     ),
     // Строки настроек может не быть вовсе (решение 20) — тогда пороги умолчания кода.
-    db.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle(),
+    db.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
     readAll<{ vehicle_id: string | null }>((from, to) =>
       db
         .from("fuel_audit_findings")
         .select("vehicle_id")
-        .eq("organization_id", orgId)
+        .eq("organization_id", head)
         .eq("rule", "P")
         .eq("resolved_gone", false)
         .lte("period_from", period.to)
@@ -160,9 +171,6 @@ export async function loadGroupsExport(
         .order("id")
         .range(from, to),
     ),
-    // Заправки машин этой локации из выписок фирмы в других локациях (201) — как у экрана
-    // «Аналитика»: файл и экран не расходятся в медиане. Только чужие локации — без двойного счёта.
-    vehicleRefuelsElsewhere(db, orgId, fromAt, toAt),
   ]);
   failed("vehicles", vehiclesRes.error);
   failed("odometer", pointsRes.error);
@@ -181,7 +189,7 @@ export async function loadGroupsExport(
     pointsByVehicle.set(p.vehicle_id, list);
   }
   const rowsByVehicle = new Map<string, FuelRow[]>();
-  for (const r of mergeRefuels(txRes.data, elsewhere)) {
+  for (const r of txRes.data) {
     if (!r.vehicle_id) continue;
     const list = rowsByVehicle.get(r.vehicle_id) ?? [];
     list.push({ occurredAt: r.occurred_at, liters: toNum(r.liters), product: r.product });
@@ -216,15 +224,17 @@ export async function loadGroupsExport(
   }
 
   const driverIds = [...new Set([...driverByVehicle.values()].filter((id): id is string => Boolean(id)))];
-  const driversRes = driverIds.length
-    ? await db
-        .from("employees")
-        .select("id, full_name, archive_reason, route_type")
-        .eq("organization_id", orgId)
-        .in("id", driverIds)
-    : { data: [] as (PersonRow & { route_type: string | null })[], error: null };
-  failed("drivers", driversRes.error);
-  const drivers = (driversRes.data ?? []) as (PersonRow & { route_type: string | null })[];
+  // Водители — по тем же локациям, что машины: водитель депо стоит в его же списке.
+  const drivers: (PersonRow & { route_type: string | null })[] = [];
+  for (let i = 0; i < driverIds.length; i += 150) {
+    const driversRes = await scope.db
+      .from("employees")
+      .select("id, full_name, archive_reason, route_type")
+      .in("organization_id", scope.orgIds)
+      .in("id", driverIds.slice(i, i + 150));
+    failed("drivers", driversRes.error);
+    drivers.push(...((driversRes.data ?? []) as (PersonRow & { route_type: string | null })[]));
+  }
   const routeByDriver = new Map(drivers.map((e) => [e.id, e.route_type]));
 
   const vehicles: GroupsExportVehicle[] = vehiclesRes.data.map((v) => {
@@ -249,9 +259,9 @@ export async function loadGroupsExport(
       consumption: consumption?.consumption ?? null,
       estimated: consumption?.estimated ?? false,
       odoDoubt: doubt.has(v.id),
-      // Локация — организация машины (решение 46): внутри депо она у всех одна.
+      // Локация — организация МАШИНЫ (решение 46, прогулка п. 8): тот же ключ, что у A11.
       groupKey: groupKeyOf(
-        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: orgId, routeType },
+        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id, routeType },
         product,
       ),
       driverId,

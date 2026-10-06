@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 
 /** `location` — имя другой локации компании (201): машина депо; своя локация — null. */
-export type VehicleOption = { id: string; fleet_number: string; plate_number: string; location?: string | null };
+export type VehicleOption = { id: string; fleet_number: string; plate_number: string; location?: string | null; is_archived?: boolean };
 
 /** «Пересчитать»: догоняет привязку и цену после заведения карты, передачи или новой цены. */
 export function RecomputeButton() {
@@ -195,6 +195,8 @@ function OverrideForm({
             <option key={v.id} value={v.id}>
               {v.plate_number} · № {v.fleet_number}
               {v.location ? ` · ${v.location}` : ""}
+              {/* Ушла в архив после даты заправки (230): выбрать можно, но видно, что она не в парке. */}
+              {v.is_archived ? ` · ${t("archivedLabel")}` : ""}
             </option>
           ))}
         </Select>

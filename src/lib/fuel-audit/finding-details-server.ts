@@ -1,0 +1,501 @@
+// src/lib/fuel-audit/finding-details-server.ts — чтения для «Подробнее», «Указать машину» и
+// кнопок карточки находки (спек 2026-10-06, часть B).
+//
+// ДВА КЛИЕНТА — НАМЕРЕННО.
+//   • Данные топлива (находка, заправки, станции) — сессией человека и под `fuelOrgId`:
+//     их держит RLS топлива, и обходить его незачем.
+//   • Карты, журнал передач, машины, закрепления и имена сотрудников — служебным клиентом,
+//     потому что живут в ДРУГИХ локациях компании (депо): выписку получает фирма, а карта и
+//     машина стоят в депо, где человека может не быть. Готовой функции базы на «кто держал
+//     карту и на чём ездил» нет: `fuel_resolve_context` отдаёт журнал только праву ЗАПИСИ и без
+//     имён, а «Подробнее» — право просмотра.
+//
+// Служебный клиент обходит RLS, поэтому здесь три правила без исключений:
+//   1. сначала гард (`requireFuelRead` — право «Топливо» или админ в текущей локации);
+//   2. КАЖДЫЙ запрос служебным клиентом ограничен `organization_id in (локации компании)` —
+//      компания берётся из сессии, а не от клиента;
+//   3. uuid, пришедшие из строк заправок и находки, сами по себе ничего не открывают:
+//      машина или карта чужой фирмы с тем же uuid под фильтр компании не попадёт.
+import "server-only";
+import { ActionError } from "@/lib/actions/action-error";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
+import { canEditModule, hasModuleAccess, isAdmin, type OrgSessionContext } from "@/lib/auth/session";
+import type { SessionContext } from "@/types/database";
+import { fuelOrgId } from "./fuel-org";
+import { lineNet } from "./line-net";
+import { stationLabel } from "./station-name";
+import { addDays } from "./period";
+import { vehicleOptionsFrom, type VehicleOptionRow } from "./query";
+import { isUuid } from "./validate";
+import {
+  assignableIds,
+  findingWindow,
+  holdersForPeriod,
+  holdingSegments,
+  overlappingAssignments,
+  overrideBatches,
+  rowsOfFinding,
+  segmentWindow,
+  type AssignmentRow,
+  type FindingSubject,
+  type HandoverRow,
+  type HoldingSegment,
+  type OverrideRow,
+} from "./finding-details";
+import type { FuelAuditFindingStatus, FuelProduct } from "@/types/database";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** id в одном `.in(...)`: адрес PostgREST не резиновый. */
+const IDS_PER_QUERY = 150;
+
+function chunks<T>(list: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+function failed(what: string, error: { message: string } | null): void {
+  if (error) throw new Error(`fuel-audit details ${what}: ${error.message}`);
+}
+
+// ── Гард и компания ──────────────────────────────────────────────────────────
+
+/** Смотреть топливо: право «Топливо» (просмотр или изменение) или админ — как у экрана аудита. */
+// Членства не требуем: наблюдатель платформы без сессии поддержки смотрит экран аудита
+// целиком (тот же гейт у страницы), и «Подробнее» — такое же чтение.
+export function canReadFuel(session: SessionContext | null): session is OrgSessionContext {
+  return Boolean(session?.organization) && (isAdmin(session as SessionContext) || hasModuleAccess(session as SessionContext, "fuel"));
+}
+
+/** Гард чтения: без права — отказ кодом, а не пустой ответ, похожий на «ничего нет». */
+export function requireFuelRead(session: SessionContext | null): OrgSessionContext {
+  if (!session?.organization) throw new ActionError("Unauthorized");
+  if (!canReadFuel(session)) throw new ActionError("Forbidden");
+  return session;
+}
+
+/** Локация компании для подписи: у основной без своего имени имени нет — подпишет экран. */
+export type CompanyPlace = { id: string; name: string; isHead: boolean };
+
+export type CompanyScope = {
+  /** Служебный клиент — только для запросов с фильтром `orgIds`. */
+  db: ReturnType<typeof createAdminClient>;
+  orgIds: string[];
+  places: Map<string, CompanyPlace>;
+};
+
+/**
+ * Локации компании ТЕКУЩЕЙ сессии. Гард — первой строкой: служебный клиент не создаётся,
+ * пока не доказано право смотреть топливо.
+ */
+export async function companyScope(session: SessionContext | null): Promise<CompanyScope> {
+  const s = requireFuelRead(session);
+  const companyId = s.company?.id ?? s.organization.id;
+  // Идентификатор уходит в строку фильтра `or` — только настоящий uuid.
+  if (!UUID_RE.test(companyId)) throw new ActionError("Forbidden");
+  const db = createAdminClient();
+  const { data, error } = await db.from("organizations").select("id, name, parent_id, location_name")
+    .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
+  failed("company", error);
+  const places = new Map<string, CompanyPlace>();
+  for (const o of (data ?? []) as { id: string; name: string; parent_id: string | null; location_name: string | null }[]) {
+    // Компания текущей сессии — и только она: строка, оказавшаяся под чужим parent_id, сюда не попадёт.
+    if (o.id !== companyId && o.parent_id !== companyId) continue;
+    places.set(o.id, { id: o.id, name: o.parent_id === null ? (o.location_name ?? "") : o.name, isHead: o.parent_id === null });
+  }
+  if (!places.has(s.organization.id)) throw new ActionError("Forbidden");
+  return { db, orgIds: [...places.keys()], places };
+}
+
+// ── Где живёт объект находки (B2) ────────────────────────────────────────────
+
+export type SubjectPlace = { orgId: string; place: CompanyPlace | null };
+export type SubjectPlaces = { vehicles: Map<string, SubjectPlace>; cards: Map<string, SubjectPlace> };
+
+/**
+ * В какой локации компании числятся машины и карты находок. Ссылка в карточку автопарка и в
+ * карточку карты — только на объект ТЕКУЩЕЙ локации: страница чужого депо ответит отказом
+ * или «не найдено» (её RLS видит только свою локацию). Для остальных экран пишет «в локации …».
+ */
+export async function companySubjectPlaces(
+  session: SessionContext | null,
+  vehicleIds: readonly (string | null | undefined)[],
+  cardIds: readonly (string | null | undefined)[],
+): Promise<SubjectPlaces> {
+  const vehicles = [...new Set(vehicleIds.filter((id): id is string => isUuid(id)))];
+  const cards = [...new Set(cardIds.filter((id): id is string => isUuid(id)))];
+  const out: SubjectPlaces = { vehicles: new Map(), cards: new Map() };
+  if (vehicles.length === 0 && cards.length === 0) return out;
+  const scope = await companyScope(session);
+  for (const part of chunks(vehicles, IDS_PER_QUERY)) {
+    const { data, error } = await scope.db.from("vehicles").select("id, organization_id")
+      .in("id", part).in("organization_id", scope.orgIds);
+    failed("vehicle places", error);
+    for (const v of data ?? []) out.vehicles.set(v.id, { orgId: v.organization_id, place: scope.places.get(v.organization_id) ?? null });
+  }
+  for (const part of chunks(cards, IDS_PER_QUERY)) {
+    const { data, error } = await scope.db.from("fuel_cards").select("id, organization_id")
+      .in("id", part).in("organization_id", scope.orgIds);
+    failed("card places", error);
+    for (const c of data ?? []) out.cards.set(c.id, { orgId: c.organization_id, place: scope.places.get(c.organization_id) ?? null });
+  }
+  return out;
+}
+
+// ── Находка и её заправки ────────────────────────────────────────────────────
+
+export type DetailFinding = FindingSubject & { id: string; status: FuelAuditFindingStatus; resolved_gone: boolean };
+
+const FINDING_COLUMNS =
+  "id, rule, subject_kind, transaction_id, vehicle_id, card_id, period_from, period_to, details, status, resolved_gone";
+
+type TxRow = OverrideRow & {
+  occurred_at: string;
+  liters: number | string;
+  product: FuelProduct;
+  pump_amount_gross: number | string | null;
+  net_amount: number | string | null;
+  doc_statement_id: string | null;
+  doc_net_amount: number | string | null;
+  doc_gross_amount: number | string | null;
+  employee_id: string | null;
+  voided_at: string | null;
+  station: { short_name: string; name_raw: string } | null;
+};
+
+const TX_COLUMNS =
+  "id, occurred_at, occurred_local, liters, product, pump_amount_gross, net_amount, doc_statement_id, doc_net_amount, " +
+  "doc_gross_amount, card_id, card_number_raw, vehicle_id, employee_id, resolution, vehicle_override_id, override_by, " +
+  "override_at, override_note, voided_at, station:fuel_stations!fuel_transactions_station_id_fkey(short_name, name_raw)";
+
+/** Находка по id — только своя (общее топливо фирмы под `fuelOrgId`, RLS сессии). */
+export async function readFinding(session: OrgSessionContext, findingId: string): Promise<DetailFinding | null> {
+  if (!isUuid(findingId)) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("fuel_audit_findings").select(FINDING_COLUMNS)
+    .eq("id", findingId).eq("organization_id", fuelOrgId(session)).maybeSingle();
+  failed("finding", error);
+  return (data as DetailFinding | null) ?? null;
+}
+
+/**
+ * Заправки находки. Окно и карта/машина — в запросе, правило «какие строки её» — в чистой
+ * `rowsOfFinding` (её же зовёт «Указать машину»: список «без машины» и то, к чему привязка
+ * применится, обязаны совпадать строка в строку).
+ */
+export async function readFindingRows(session: OrgSessionContext, f: DetailFinding): Promise<TxRow[]> {
+  const supabase = await createClient();
+  const orgId = fuelOrgId(session);
+  if (f.subject_kind === "transaction") {
+    if (!f.transaction_id) return [];
+    const { data, error } = await supabase.from("fuel_transactions").select(TX_COLUMNS)
+      .eq("organization_id", orgId).eq("id", f.transaction_id).maybeSingle();
+    failed("transaction", error);
+    return data ? [data as unknown as TxRow] : [];
+  }
+  const window = findingWindow(f);
+  if (!window) return [];
+  const card = typeof f.details?.card === "string" || typeof f.details?.card === "number" ? String(f.details.card) : "";
+  if (f.subject_kind === "vehicle_period" ? !f.vehicle_id : !card && !f.card_id) return [];
+  // Номер из выписки, а не card_id: у «карты не в учёте» (A9) card_id пуст по определению.
+  const [column, value] =
+    f.subject_kind === "vehicle_period" ? ["vehicle_id", f.vehicle_id as string]
+      : card ? ["card_number_raw", card]
+      : ["card_id", f.card_id as string];
+  const { data, error } = await readAll<TxRow>((from, to) =>
+    supabase.from("fuel_transactions").select(TX_COLUMNS)
+      .eq("organization_id", orgId).is("voided_at", null).eq(column, value)
+      .gte("occurred_local", `${window.from}T00:00`).lt("occurred_local", `${addDays(window.to, 1)}T00:00`)
+      .order("occurred_at").order("id").range(from, to).overrideTypes<TxRow[], { merge: false }>());
+  failed("rows", error);
+  return rowsOfFinding(f, data);
+}
+
+// ── «Подробнее» ──────────────────────────────────────────────────────────────
+
+/** Машина для показа; `location` — имя ДРУГОЙ локации компании, своя — null. */
+export type VehicleView = { id: string; plate: string; fleet: string; location: string | null; here: boolean };
+
+export type RefuelView = {
+  id: string;
+  occurredAt: string;
+  station: string;
+  liters: number;
+  product: FuelProduct;
+  gross: number | null;
+  net: number | null;
+  vehicle: VehicleView | null;
+  voided: boolean;
+  /** Ручная привязка: заметка как в базе (ключ `audit:assigned` подписывает экран). */
+  overrideNote: string | null;
+};
+
+/** Машина держателя с границами закрепления (моменты): «до 25.09» объясняет «без машины» в заправке. */
+export type HeldVehicleView = VehicleView & { from: string | null; until: string | null };
+export type PersonView = { name: string; from: string | null; until: string | null; vehicles: HeldVehicleView[] };
+export type DriverView = { name: string; from: string | null; until: string | null };
+
+export type FindingDetailsView = {
+  window: { from: string; to: string } | null;
+  refuels: RefuelView[];
+  card: { number: string; known: boolean; location: string | null; here: boolean } | null;
+  holders: { during: PersonView[]; before: PersonView | null; after: PersonView | null } | null;
+  drivers: DriverView[] | null;
+  /** «Указать машину»: только праву записи и только если есть строки без машины. */
+  assign: { ids: string[]; vehicles: VehicleOptionRow[] } | null;
+};
+
+const num = (v: number | string | null): number | null => (v === null || v === undefined ? null : Number(v));
+
+async function vehicleViews(scope: CompanyScope, here: string, ids: readonly string[]): Promise<Map<string, VehicleView>> {
+  const out = new Map<string, VehicleView>();
+  for (const part of chunks([...new Set(ids)], IDS_PER_QUERY)) {
+    const { data, error } = await scope.db.from("vehicles").select("id, fleet_number, plate_number, organization_id")
+      .in("id", part).in("organization_id", scope.orgIds);
+    failed("vehicles", error);
+    for (const v of data ?? []) {
+      const place = scope.places.get(v.organization_id);
+      out.set(v.id, {
+        id: v.id,
+        plate: v.plate_number,
+        fleet: v.fleet_number,
+        here: v.organization_id === here,
+        location: v.organization_id === here ? null : (place?.name ?? ""),
+      });
+    }
+  }
+  return out;
+}
+
+async function employeeNames(scope: CompanyScope, ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const part of chunks([...new Set(ids)], IDS_PER_QUERY)) {
+    const { data, error } = await scope.db.from("employees").select("id, full_name")
+      .in("id", part).in("organization_id", scope.orgIds);
+    failed("employees", error);
+    for (const e of data ?? []) out.set(e.id, e.full_name);
+  }
+  return out;
+}
+
+async function assignmentsWhere(scope: CompanyScope, column: "employee_id" | "vehicle_id", ids: readonly string[]): Promise<AssignmentRow[]> {
+  const out: AssignmentRow[] = [];
+  for (const part of chunks([...new Set(ids)], IDS_PER_QUERY)) {
+    const { data, error } = await readAll<AssignmentRow>((from, to) =>
+      scope.db.from("vehicle_assignments").select("employee_id, vehicle_id, assigned_at, released_at, start_known")
+        .in("organization_id", scope.orgIds).in(column, part)
+        .order("assigned_at").order("id").range(from, to));
+    failed("assignments", error);
+    out.push(...data);
+  }
+  return out;
+}
+
+/**
+ * Парк компании для «Указать машину» на дату самой ранней заправки: плюс машины, ушедшие в
+ * архив ПОСЛЕ неё (решение прогулки 4: сентябрь сверяют в октябре, машину к тому времени могли
+ * вернуть). Право функции — запись «Топливо» в ЛОКАЦИИ человека, поэтому p_org — она.
+ */
+export async function companyFleetOn(session: OrgSessionContext, on: string | null): Promise<VehicleOptionRow[]> {
+  const supabase = await createClient();
+  const here = session.organization.id;
+  // p_on (230): плюс машины, ушедшие в архив в день заправки или позже. Без даты — живой парк.
+  const { data, error } = await supabase.rpc("fuel_company_vehicles", { p_org: here, p_on: on });
+  failed("fleet", error);
+  return vehicleOptionsFrom(here, data);
+}
+
+function personFrom(
+  seg: HoldingSegment,
+  names: Map<string, string>,
+  assignments: readonly AssignmentRow[],
+  vehicles: Map<string, VehicleView>,
+  window: { from: string; to: string },
+  tz: string,
+): PersonView {
+  const w = segmentWindow(seg, tz, window);
+  const held: HeldVehicleView[] = [];
+  for (const a of overlappingAssignments(assignments, { employeeId: seg.employeeId }, w.fromAt, w.toAt)) {
+    const v = vehicles.get(a.vehicle_id);
+    if (v) held.push({ ...v, from: a.start_known ? a.assigned_at : null, until: a.released_at });
+  }
+  return { name: names.get(seg.employeeId) ?? "", from: seg.from, until: seg.until, vehicles: held };
+}
+
+/** Всё для блока «Подробнее» одной находки. Ничего не пишет. */
+export async function loadFindingDetails(session: SessionContext | null, findingId: string): Promise<FindingDetailsView | null> {
+  const s = requireFuelRead(session);
+  const f = await readFinding(s, findingId);
+  if (!f) return null;
+  const tz = s.organization.timezone;
+  const here = s.organization.id;
+  const [rows, scope] = await Promise.all([readFindingRows(s, f), companyScope(s)]);
+
+  const tx = f.subject_kind === "transaction" ? rows[0] : undefined;
+  const window = findingWindow(f, tx ? tx.occurred_local.slice(0, 10) : null);
+  const cardId = f.card_id ?? tx?.card_id ?? null;
+  const cardNumber = typeof f.details?.card === "string" ? f.details.card : (tx?.card_number_raw ?? "");
+  // Блок водителей машины — у находок по машине; у построчной без карты — тоже (больше
+  // спросить не у кого). У находок с картой ответ даёт держатель карты и его машина.
+  const vehicleId = f.subject_kind === "vehicle_period" || (!cardId && !cardNumber) ? (f.vehicle_id ?? tx?.vehicle_id ?? null) : null;
+
+  const [cardRow, handovers, vehicleAsg] = await Promise.all([
+    cardId
+      ? scope.db.from("fuel_cards").select("id, card_number, organization_id")
+          .eq("id", cardId).in("organization_id", scope.orgIds).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    cardId
+      ? readAll<HandoverRow>((from, to) =>
+          scope.db.from("fuel_card_handovers").select("action, employee_id, occurred_on, created_at")
+            .eq("card_id", cardId).is("voided_at", null).in("organization_id", scope.orgIds)
+            .order("occurred_on").order("created_at").order("id").range(from, to))
+      : Promise.resolve({ data: [] as HandoverRow[], error: null }),
+    vehicleId && window ? assignmentsWhere(scope, "vehicle_id", [vehicleId]) : Promise.resolve([] as AssignmentRow[]),
+  ]);
+  failed("card", cardRow.error);
+  failed("handovers", handovers.error);
+  const card = cardRow.data as { id: string; card_number: string; organization_id: string } | null;
+
+  const segments = card ? holdingSegments(handovers.data) : [];
+  const holders = card && window ? holdersForPeriod(segments, window.from, window.to) : null;
+  const shown = holders ? [...holders.during, holders.before, holders.after].filter((x): x is HoldingSegment => Boolean(x)) : [];
+  const holderAsg = shown.length ? await assignmentsWhere(scope, "employee_id", shown.map((x) => x.employeeId)) : [];
+  // Окно периода моментами: полночь начала и полночь после конца — в поясе организации.
+  const periodAt = window ? segmentWindow({ from: null, until: null }, tz, window) : null;
+  const driverAsg = vehicleId && periodAt ? overlappingAssignments(vehicleAsg, { vehicleId }, periodAt.fromAt, periodAt.toAt) : [];
+
+  const [vehicles, names] = await Promise.all([
+    vehicleViews(scope, here, [
+      ...rows.map((r) => r.vehicle_id).filter((id): id is string => Boolean(id)),
+      ...holderAsg.map((a) => a.vehicle_id),
+    ]),
+    employeeNames(scope, [...shown.map((x) => x.employeeId), ...driverAsg.map((a) => a.employee_id)]),
+  ]);
+
+  // «Тот момент» у держателя до периода — его последний день, у держателя после — первый:
+  // машина, на которой он ездил три месяца назад, к этим полумесяцам отношения не имеет.
+  const person = (seg: HoldingSegment, edge: "during" | "before" | "after") => {
+    const at = edge === "before" && seg.until ? addDays(seg.until, -1) : edge === "after" && seg.from ? seg.from : null;
+    return personFrom(seg, names, holderAsg, vehicles, at ? { from: at, to: at } : (window as { from: string; to: string }), tz);
+  };
+
+  const refuels: RefuelView[] = rows.map((r) => ({
+    id: r.id,
+    occurredAt: r.occurred_at,
+    station: stationLabel(r.station),
+    liters: Number(r.liters),
+    product: r.product,
+    // У строки счёта цены на колонке нет (168) — тогда брутто документа.
+    gross: num(r.pump_amount_gross) ?? num(r.doc_gross_amount),
+    net: lineNet({ net_amount: num(r.net_amount), doc_statement_id: r.doc_statement_id, doc_net_amount: num(r.doc_net_amount) }),
+    vehicle: r.vehicle_id ? (vehicles.get(r.vehicle_id) ?? null) : null,
+    voided: Boolean(r.voided_at),
+    overrideNote: r.vehicle_override_id ? r.override_note : null,
+  }));
+
+  const ids = assignableIds(rows.filter((r) => !r.voided_at));
+  let assign: FindingDetailsView["assign"] = null;
+  if (ids.length > 0 && canEditModule(s, "fuel")) {
+    const earliest = rows.filter((r) => ids.includes(r.id)).map((r) => r.occurred_local.slice(0, 10)).sort()[0] ?? null;
+    assign = { ids, vehicles: await companyFleetOn(s, earliest) };
+  }
+
+  return {
+    window,
+    refuels,
+    card: cardId || cardNumber
+      ? {
+          number: card?.card_number ?? cardNumber,
+          known: Boolean(card),
+          here: card?.organization_id === here,
+          location: card && card.organization_id !== here ? (scope.places.get(card.organization_id)?.name ?? "") : null,
+        }
+      : null,
+    holders: holders
+      ? {
+          during: holders.during.map((x) => person(x, "during")),
+          before: holders.before ? person(holders.before, "before") : null,
+          after: holders.after ? person(holders.after, "after") : null,
+        }
+      : null,
+    drivers: vehicleId && window
+      ? driverAsg.map((a) => ({
+          name: names.get(a.employee_id) ?? "",
+          from: a.start_known ? a.assigned_at : null,
+          until: a.released_at,
+        }))
+      : null,
+    assign,
+  };
+}
+
+// ── Пачки «Указать машину» на карточках списка ───────────────────────────────
+
+/** Пачка для строки «Машина указана: … · Отменить»; признаки пачки уходят в отмену как есть. */
+export type BatchView = { by: string; at: string; note: string; vehicleId: string; plate: string; count: number };
+
+/**
+ * Пачки ручной привязки по находкам списка. Одна выборка на страницу, а не по запросу на
+ * карточку: ручных привязок за период — единицы, находок — сотни. Показываются и у находки в
+ * «Больше не актуально» (решение прогулки 4): именно туда A9 уходит после привязки, и отмена
+ * должна быть там, где человек её ищет.
+ */
+export async function loadAuditBatches(
+  session: SessionContext | null,
+  findings: readonly (FindingSubject & { id: string })[],
+): Promise<Map<string, BatchView[]>> {
+  const s = requireFuelRead(session);
+  const out = new Map<string, BatchView[]>();
+  const cardFindings = findings.filter((f) => f.subject_kind === "card_period" && f.period_from && f.period_to);
+  const txIds = [...new Set(findings.filter((f) => f.subject_kind === "transaction" && f.transaction_id).map((f) => f.transaction_id as string))];
+  if (cardFindings.length === 0 && txIds.length === 0) return out;
+
+  const supabase = await createClient();
+  const orgId = fuelOrgId(s);
+  const cols = "id, card_id, card_number_raw, vehicle_id, resolution, occurred_local, vehicle_override_id, override_by, override_at, override_note";
+  const rows: OverrideRow[] = [];
+  if (cardFindings.length) {
+    const from = cardFindings.map((f) => f.period_from as string).sort()[0];
+    const to = cardFindings.map((f) => f.period_to as string).sort().at(-1) as string;
+    const { data, error } = await readAll<OverrideRow>((a, b) =>
+      supabase.from("fuel_transactions").select(cols).eq("organization_id", orgId).is("voided_at", null)
+        .not("vehicle_override_id", "is", null)
+        .gte("occurred_local", `${from}T00:00`).lt("occurred_local", `${addDays(to, 1)}T00:00`)
+        .order("id").range(a, b).overrideTypes<OverrideRow[], { merge: false }>());
+    failed("batches", error);
+    rows.push(...data);
+  }
+  for (const part of chunks(txIds, IDS_PER_QUERY)) {
+    const { data, error } = await readAll<OverrideRow>((a, b) =>
+      supabase.from("fuel_transactions").select(cols).eq("organization_id", orgId).is("voided_at", null)
+        .not("vehicle_override_id", "is", null).in("id", part)
+        .order("id").range(a, b).overrideTypes<OverrideRow[], { merge: false }>());
+    failed("batches tx", error);
+    rows.push(...data);
+  }
+  if (rows.length === 0) return out;
+  // Строка попадает в обе выборки, если у неё есть и находка по карте, и своя находка по
+  // заправке (выходной день, ночь): без этого пачка из двух заправок показывалась как «4».
+  const unique = [...new Map(rows.map((r) => [r.id, r])).values()];
+
+  // Только у находок по карте и по заправке — там «Указать машину» и делается. Находка по
+  // машине (перерасход, перепробег) получила бы чужую строку отмены: привязка добавила ей
+  // заправку, но отменять её оттуда — не тот разговор.
+  const perFinding = findings
+    .filter((f) => f.subject_kind === "card_period" || f.subject_kind === "transaction")
+    .map((f) => [f.id, overrideBatches(rowsOfFinding(f, unique))] as const)
+    .filter(([, b]) => b.length > 0);
+  if (perFinding.length === 0) return out;
+  const scope = await companyScope(s);
+  const plates = await vehicleViews(scope, s.organization.id, perFinding.flatMap(([, b]) => b.map((x) => x.vehicleId)));
+  for (const [id, batches] of perFinding) {
+    out.set(id, batches.map((b) => ({
+      by: b.by, at: b.at, note: b.note, vehicleId: b.vehicleId,
+      plate: plates.get(b.vehicleId)?.plate ?? "",
+      count: b.txIds.length,
+    })));
+  }
+  return out;
+}

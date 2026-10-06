@@ -748,7 +748,10 @@ export function OrgRow({
                   setResetMsg(t("fuelResetEmpty"));
                   return;
                 }
+                // Топливо одно на фирму (230): на строке депо обнуляется вся его компания —
+                // говорим это первой строкой, а не оставляем на догадку.
                 const lines = [
+                  ...(p.viaDepot !== null ? [fill(t("fuelResetViaDepot"), { depot: p.viaDepot, org: p.name })] : []),
                   fill(t("fuelResetConfirm"), {
                     org: p.name, tx: c.transactions, st: c.statements, fi: c.findings, en: c.entries,
                   }),

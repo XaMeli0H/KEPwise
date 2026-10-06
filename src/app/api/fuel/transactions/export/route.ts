@@ -20,6 +20,8 @@ import { getTransactionsWith } from "@/lib/fuel-audit/query";
 import { summarize } from "@/lib/fuel-audit/totals";
 import { productTotalsSheet, transactionSheet, voidedTotalsSheet } from "@/lib/fuel-audit/export-rows";
 import type { PersonRow } from "@/lib/reports/people";
+import { companyLabels } from "@/lib/fuel-audit/company-labels";
+import { fuelExportScope, inScope, scopeSubjects } from "@/lib/fuel-audit/export-scope-server";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -41,7 +43,16 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const rows = await getTransactionsWith(start.db, start.orgId, period);
+  const all = await getTransactionsWith(start.db, start.orgId, period);
+  // Топливо общее на фирму (230), но открывает его право «Топливо». Кто выгружает по
+  // одному праву «Отчёты», получает заправки только машин и карт своих локаций — как
+  // любую выгрузку модуля по этому праву.
+  const rows = start.reader === "service"
+    ? await (async () => {
+        const subjects = await scopeSubjects(await fuelExportScope(session, start.reader));
+        return all.filter((r) => inScope(subjects, r));
+      })()
+    : all;
 
   // Сотрудники нужны только ради обезличивания: удалённый по ст. 17 DSGVO обезличен
   // всегда, остальные — «Водитель N», пока галочка снята.
@@ -80,7 +91,12 @@ export async function GET(request: Request) {
   });
 }
 
-/** Имена и признак удаления по ст. 17 DSGVO — по идентификаторам строк периода. */
+/**
+ * Имена и признак удаления по ст. 17 DSGVO — по идентификаторам строк периода. Заправки
+ * общие на фирму (230): водитель депо в этой локации не читается — его дочитывает функция
+ * компании `fuel_company_labels` (только сотрудники, на которых ссылаются заправки фирмы).
+ * Без этого его строка в файле стояла бы без водителя, как будто его нет.
+ */
 async function loadPeople(db: ReportDb, orgId: string, ids: string[]): Promise<PersonRow[]> {
   const { data, error } = await readAll<PersonRow>((from, to) =>
     db
@@ -92,5 +108,7 @@ async function loadPeople(db: ReportDb, orgId: string, ids: string[]): Promise<P
       .range(from, to),
   );
   if (error) throw new Error(`fuel-transactions export people: ${error.message}`);
-  return data;
+  const known = new Set(data.map((p) => p.id));
+  const rest = await companyLabels(db, orgId, { employees: ids.filter((id) => !known.has(id)) });
+  return [...data, ...[...rest.employees.values()].map((e) => ({ id: e.id, full_name: e.full_name, archive_reason: e.archive_reason }))];
 }

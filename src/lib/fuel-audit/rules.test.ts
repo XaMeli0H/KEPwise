@@ -397,6 +397,37 @@ describe("A5 — праздник федеральной земли", () => {
   });
 });
 
+describe("A5 — земля локации машины (230: один пересчёт на компанию)", () => {
+  // Голова в Бранденбурге без праздника 03.10 в карте, депо машины — с ним: проход один на
+  // фирму, а праздник — свойство земли, где стоит машина (прогулка п. 7).
+  const unity = new Map([["2026-10-03", "germanUnity"]]);
+  const oct = (over: Partial<RuleContext> = {}) =>
+    ctx({
+      period: {
+        from: "2026-10-01", to: "2026-10-15", half: "2026-10-H1",
+        fromAt: "2026-10-01T00:00:00+02:00", toAt: "2026-10-16T00:00:00+02:00",
+      },
+      transactions: [tx({ occurredLocal: "2026-10-03T10:00", occurredAt: "2026-10-03T08:00:00.000Z" })],
+      ...over,
+    });
+
+  it("праздник есть у земли депо машины, у головы нет — находка есть", () => {
+    const out = only(runRules(oct({ holidays: new Map(), vehicleHolidays: { "veh-1": unity } }), S), "A5");
+    expect(out).toHaveLength(1);
+    expect(out[0].details).toMatchObject({ holiday: "germanUnity" });
+  });
+
+  it("земля депо машины не задана — молчит, даже если у головы праздник", () => {
+    expect(only(runRules(oct({ holidays: unity, vehicleHolidays: { "veh-1": new Map() } }), S), "A5")).toEqual([]);
+  });
+
+  it("заправка без машины — по земле головной", () => {
+    const noVehicle = [tx({ vehicleId: null, occurredLocal: "2026-10-03T10:00", occurredAt: "2026-10-03T08:00:00.000Z" })];
+    const out = only(runRules(oct({ transactions: noVehicle, holidays: unity, vehicleHolidays: { "veh-1": new Map() } }), S), "A5");
+    expect(out).toHaveLength(1);
+  });
+});
+
 describe("A6 — время вне рабочего окна", () => {
   it("заправка в 04:12 — soft", () => {
     const out = only(
@@ -992,6 +1023,42 @@ describe("K — километров больше, чем по плану", () =
     const out = only(runRules(winter(new Map([["2026-12-25", "christmas1"]])), S), "K");
     expect(out).toHaveLength(1);
     expect(out[0].details).toMatchObject({ expectedKm: 1430, days: 11, holidays: 1, skipped: 0 });
+  });
+
+  it("праздник вычитается по земле ЛОКАЦИИ машины, а не головы (230)", () => {
+    // Тот же декабрь: у головы праздников нет, у депо машины — Рождество. Ожидание обязано
+    // уменьшиться так же, как если бы праздник был в общей карте.
+    const december = [
+      "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23",
+      "2026-12-24", "2026-12-25", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+    ];
+    const out = only(
+      runRules(
+        ctx({
+          period: {
+            from: "2026-12-16", to: "2026-12-31", half: "2026-12-H2",
+            fromAt: "2026-12-16T00:00:00+01:00", toAt: "2027-01-01T00:00:00+01:00",
+          },
+          transactions: [],
+          holidays: new Map(),
+          vehicleHolidays: { "veh-1": new Map([["2026-12-25", "christmas1"]]) },
+          driverDays: { "veh-1": plan(december) },
+          intervals: {
+            "veh-1": buildIntervals(
+              [
+                { recordedAt: "2026-12-16T00:00:00+01:00", odometer: 100_000, source: "monthly_round" },
+                { recordedAt: "2027-01-01T00:00:00+01:00", odometer: 101_700, source: "monthly_round" },
+              ],
+              [{ occurredAt: "2026-12-20T10:00:00+01:00", liters: 170, product: "diesel" }],
+            ),
+          },
+        }),
+        S,
+      ),
+      "K",
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0].details).toMatchObject({ expectedKm: 1430, holidays: 1 });
   });
 
   it("день без нормы тура в ожидание не идёт и назван в деталях", () => {

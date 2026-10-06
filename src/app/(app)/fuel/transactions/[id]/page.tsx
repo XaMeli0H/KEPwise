@@ -20,6 +20,7 @@ import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
 import { stationLabel } from "@/lib/fuel-audit/station-name";
+import { overrideNoteText } from "@/lib/fuel-audit/finding-details";
 
 function Pair({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -49,7 +50,7 @@ export default async function FuelTransactionCardPage({
   const voided = !!tx.voided_at;
   const canEdit = canEditModule(session, "fuel");
   // Список машин нужен только форме привязки: аннулированную строку привязывать нельзя.
-  const vehicles = canEdit && !voided ? await getVehicleOptions(session.organization.id) : [];
+  const vehicles = canEdit && !voided ? await getVehicleOptions(session.organization.id, tx.occurred_local.slice(0, 10)) : [];
   const resolutionKey = resolutionLabelKey(tx.resolution);
   const unit = t(locale, productUnitKey(tx.product));
   // Заданное или составленное имя (05.10): у станций без имени оно больше не пустое.
@@ -178,7 +179,9 @@ export default async function FuelTransactionCardPage({
 
         {tx.vehicle_override_id && tx.override_note && (
           <p className="mt-2 text-xs leading-snug text-muted-foreground">
-            {tx.override_note}
+            {/* «Указать машину» в аудите без своих слов хранит ключ (`audit:assigned`) — подпись
+                на языке экрана, а не служебная строка. */}
+            {overrideNoteText(tx.override_note, (key) => t(locale, key))}
             {tx.override_at && (
               <span className="tabular-nums">
                 {" · "}

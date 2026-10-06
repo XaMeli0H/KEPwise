@@ -5,12 +5,17 @@
 // Поэтому `organization_id` стоит в каждом запросе этого файла.
 //
 // Ничего не пишет: выгрузка — это чтение, и человеку с правом «просмотр» она открыта.
+//
+// С 230 находки и заправки одни на фирму и лежат под головой компании (`fuelHeadOf` от
+// локации выгрузки). Машины, карты и водители живут в локациях: своё — фильтром локации,
+// остальное — функцией компании `fuel_company_labels` (только uuid из находок фирмы).
 import { readAll } from "@/lib/supabase/paged";
 import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { PersonRow } from "@/lib/reports/people";
 import type { FindingRow } from "./findings-query";
 import type { Period } from "./period";
 import { companyLabels } from "./company-labels";
+import { fuelHeadOf } from "./fuel-org-server";
 
 const FINDING_COLUMNS =
   "id, rule, severity, subject_kind, transaction_id, vehicle_id, card_id, period_from, period_to, " +
@@ -43,13 +48,14 @@ function chunks<T>(list: readonly T[], size = ID_CHUNK): T[][] {
 }
 
 export async function loadAuditExport(db: ReportDb, orgId: string, period: Period): Promise<AuditExportData> {
+  const head = await fuelHeadOf(orgId);
   // Находки, ПЕРЕСЕКАЮЩИЕСЯ с периодом — та же граница, что у экрана «Аудит» (решение 27):
   // правило «за день по карте» привязано к одному дню, периодные — к половине счёта.
   const findingsRes = await readAll<FindingRow>((from, to) =>
     db
       .from("fuel_audit_findings")
       .select(FINDING_COLUMNS)
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .lte("period_from", period.to)
       .gte("period_to", period.from)
       .order("id")
@@ -78,7 +84,7 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
         db
           .from("fuel_transactions")
           .select("id, employee_id")
-          .eq("organization_id", orgId)
+          .eq("organization_id", head)
           .in("id", part)
           .limit(part.length),
       ),
@@ -119,10 +125,10 @@ export async function loadAuditExport(db: ReportDb, orgId: string, period: Perio
   );
   const people = (employeesRes.data ?? []) as PersonRow[];
 
-  // Машина, карта и водитель из ДРУГОЙ локации компании (201): выписка фирмы лежит здесь, а
+  // Машина, карта и водитель из ДРУГОЙ локации компании: находки общие на фирму (230), а
   // привязка ведёт в депо. Фильтр по организации выше их отрезал — дочитываем функцией
   // компании (она пускает и сервисный ключ выгрузки, и сессию с правом «Топливо») только
-  // то, чего не хватило, и только uuid, на которые ссылаются находки и заправки этой локации.
+  // то, чего не хватило, и только uuid, на которые ссылаются находки и заправки фирмы.
   const known = new Set(people.map((p) => p.id));
   const rest = await companyLabels(db, orgId, {
     vehicles: vehicleIds.filter((id) => !vehicles.has(id)),

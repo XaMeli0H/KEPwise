@@ -34,7 +34,8 @@ describe("обнуление топлива: границы", () => {
   it("счета уходят только по отдельному выбору (хранятся бессрочно, HGB)", () => {
     expect(body).toContain("opts.withInvoices");
     // Без галочки в списке шагов нет ни итогов счетов, ни их строк журнала.
-    const elseBranch = body.slice(body.indexOf("} else {"), body.indexOf("steps.push([\"entries\""));
+    const elseBranch = body.slice(body.indexOf("} else {"), body.indexOf("for (const [key, table, extra] of steps)"));
+    expect(elseBranch.length).toBeGreaterThan(0);
     expect(elseBranch).not.toContain("fuel_invoices");
     expect(elseBranch).not.toContain("invoice_pdf");
   });
@@ -54,7 +55,9 @@ describe("обнуление топлива: границы", () => {
     // voidMonthPointsForReset ДО удаления строк: после — не с чем сверять метки.
     expect(body).not.toContain('"vehicle_odometer_entries"');
     expect(body).toContain("voidMonthPointsForReset(");
-    expect(body.indexOf("voidMonthPointsForReset(")).toBeLessThan(body.indexOf("const r = await wipe(table, extra)"));
+    // 230: месячные записи уходят по локациям компании — точки каждой локации аннулируются
+    // до удаления её строк.
+    expect(body.indexOf("voidMonthPointsForReset(")).toBeLessThan(body.indexOf('await wipe("fuel_entries", loc.id)'));
     const helper = readFileSync("src/lib/fuel/reset-points.ts", "utf8");
     expect(helper).not.toMatch(/\.delete\(/);
     expect(helper).toContain('.eq("source", "manual")');
@@ -93,6 +96,21 @@ describe("обнуление топлива: границы", () => {
 
   it("просмотр даёт числа и число депо — фирму узнают по ним, а не по названию", () => {
     expect(preview).toContain("countFuelRows");
-    expect(preview).toContain("parent_id");
+    // Компания (голова и депо) — из `organizations` по parent_id (230).
+    expect(preview).toContain("fuelResetScope(admin, orgId)");
+    expect(src.slice(src.indexOf("async function fuelResetScope"))).toContain("parent_id.eq.${head}");
+    expect(preview).toContain("depots: scope.locations.length - 1");
+  });
+
+  it("230: обнуление уровня компании — данные топлива из головы, месячные записи во всех локациях", () => {
+    // Топливо одно на фирму и лежит в голове; нажатие на строке депо обнуляет его компанию
+    // (просмотр называет это через `viaDepot`), а не ищет топливо в депо, где его нет.
+    expect(body).toContain("const scope = await fuelResetScope(admin, orgId)");
+    expect(body).toContain("const r = await wipe(table, head, extra)");
+    expect(body).toContain("for (const loc of scope.locations)");
+    expect(preview).toContain("viaDepot");
+    // Событие для бухгалтера — в журнале головы; «соседей» пересчитывать больше не нужно.
+    expect(body).toContain("organizationId: head");
+    expect(body).not.toContain("recomputeCompanySiblingsQuietly");
   });
 });

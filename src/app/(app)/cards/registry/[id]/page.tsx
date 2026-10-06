@@ -167,17 +167,13 @@ export default async function FuelCardPage({
                   </span>
                 </>
               );
-              // Заправка из выписки, загруженной в другой локации компании (201): её
-              // карточка открывается там, где лежит выписка, — здесь строка без ссылки.
+              // Топливо общее на фирму (230): карточка любой заправки открывается из любой
+              // локации, а сама страница карты уже требует права «Топливо».
               return (
                 <li key={r.id}>
-                  {r.here ? (
-                    <Link prefetch={false} href={`/fuel/transactions/${r.id}`} className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}>
-                      {row}
-                    </Link>
-                  ) : (
-                    <div className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}>{row}</div>
-                  )}
+                  <Link prefetch={false} href={`/fuel/transactions/${r.id}`} className={`flex items-start justify-between gap-3 py-2 ${r.voided_at ? "opacity-60" : ""}`}>
+                    {row}
+                  </Link>
                 </li>
               );
             })}

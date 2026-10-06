@@ -12,7 +12,11 @@
 //   • серверная — только выборки, `readAll` с `.order()`/`.range()`.
 // Экран НИЧЕГО не пишет (решение 26): здесь нет ни одной записи, пересчёт — по кнопке.
 import { createClient } from "@/lib/supabase/server";
+import { getSessionContext } from "@/lib/auth/session";
+import { ActionError } from "@/lib/actions/action-error";
 import { companyLabels } from "./company-labels";
+import { companyScope } from "./finding-details-server";
+import { fuelHeadOf } from "./fuel-org-server";
 import { readAll } from "@/lib/supabase/paged";
 import { HOLIDAY_LABEL_KEY, type HolidayKey } from "@/lib/scheduling/holidays";
 import { parseAuditSettings, type AuditSettings, type RuleWeights } from "./audit-settings";
@@ -536,6 +540,12 @@ export function auditHref(period: Period, tab: AuditTab = "open", kind: string |
 }
 
 // ── Серверные выборки ────────────────────────────────────────────────────────
+//
+// С 230 находки и настройки аудита ОДНИ НА ФИРМУ и лежат под головной организацией.
+// Каждая выборка принимает id любой локации и сама приводит его к голове (`fuelHeadOf`):
+// экран зовёт их с id текущей локации, и сигнатуры менять незачем. Чтение — сессией
+// человека: RLS топлива (`fuel_read_company_ids`) пускает в голову того, у кого право
+// «Топливо» хотя бы в одной локации компании.
 
 const FINDING_COLUMNS =
   "id, rule, severity, subject_kind, transaction_id, vehicle_id, card_id, period_from, period_to, " +
@@ -551,12 +561,12 @@ function failed(what: string, error: { message: string } | null): void {
  * пресет «месяц» обязан показать и те и другие.
  */
 export async function getFindings(orgId: string, period: Period): Promise<FindingRow[]> {
-  const supabase = await createClient();
+  const [supabase, head] = await Promise.all([createClient(), fuelHeadOf(orgId)]);
   const { data, error } = await readAll<FindingRow>((from, to) =>
     supabase
       .from("fuel_audit_findings")
       .select(FINDING_COLUMNS)
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .lte("period_from", period.to)
       .gte("period_to", period.from)
       .order("id")
@@ -572,12 +582,12 @@ export async function getFindings(orgId: string, period: Period): Promise<Findin
  * три: рейтингу не нужно ничего, кроме факта «уже было».
  */
 export async function getRepeatKeys(orgId: string, previous: Period): Promise<Set<string>> {
-  const supabase = await createClient();
+  const [supabase, head] = await Promise.all([createClient(), fuelHeadOf(orgId)]);
   const { data, error } = await readAll<Pick<FindingRow, "rule" | "vehicle_id" | "card_id">>((from, to) =>
     supabase
       .from("fuel_audit_findings")
       .select("rule, vehicle_id, card_id")
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .eq("resolved_gone", false)
       .lte("period_from", previous.to)
       .gte("period_to", previous.from)
@@ -629,9 +639,10 @@ export async function getSubjectLabels(
     vehicles: new Map((vehicleRows.data ?? []).map((v) => [v.id, { fleet_number: v.fleet_number, plate_number: v.plate_number }])),
     cards: new Map((cardRows.data ?? []).map((c) => [c.id, { card_number: c.card_number }])),
   };
-  // Машина и карта из ДРУГОЙ локации компании (201): выписка фирмы лежит здесь, а резолвер
-  // привязал строку к машине и карте депо — RLS их отсюда не отдаёт, и находка стояла бы
-  // без подписи. Дочитываем функцией компании только то, чего не хватило.
+  // Машина и карта из ДРУГОЙ локации компании: находки с 230 общие на фирму, а машина и
+  // карта стоят в депо — RLS их отсюда не отдаёт, и находка стояла бы без подписи.
+  // Дочитываем функцией компании (`fuel_company_labels`, право «Топливо» на компанию)
+  // только то, чего не хватило.
   const rest = await companyLabels(supabase, orgId, {
     vehicles: vehicles.filter((id) => !out.vehicles.has(id)),
     cards: cards.filter((id) => !out.cards.has(id)),
@@ -647,8 +658,9 @@ export async function getSubjectLabels(
  * а не выдавать умолчания за настроенное.
  */
 export async function getAuditSettings(orgId: string): Promise<{ settings: AuditSettings; saved: boolean }> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle();
+  // Пороги одни на фирму (решение владельца 3): строка головы, из какой локации ни смотри.
+  const [supabase, head] = await Promise.all([createClient(), fuelHeadOf(orgId)]);
+  const { data, error } = await supabase.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle();
   failed("settings", error);
   return { settings: parseAuditSettings(data), saved: Boolean(data) };
 }
@@ -686,24 +698,34 @@ type GapVehicle = {
  * Считаем только по ЖИВЫМ машинам: архивная без нормы — это не работа, а история.
  * AdBlue сюда не входит намеренно: блок отвечает за расход основного топлива, а не за
  * полноту карточки машины.
+ *
+ * ПО ВСЕЙ КОМПАНИИ (230): аудит один на фирму и считает машины всех локаций, поэтому и
+ * «почему молчит» обязано считать их же — иначе готовность периода сверяла бы заправки
+ * фирмы с парком одного депо. Машины и одометр депо RLS человеку другой локации не отдаёт,
+ * поэтому чтение — служебным клиентом `companyScope`: гард «Топливо» первой строкой,
+ * каждый запрос ограничен локациями компании ТЕКУЩЕЙ сессии. Чужой `orgId` — отказ.
  */
 export async function getConsumptionGaps(orgId: string, tz: string, period: Period): Promise<ConsumptionGaps> {
-  const supabase = await createClient();
+  const scope = await companyScope(await getSessionContext());
+  if (!scope.orgIds.includes(orgId)) throw new ActionError("Forbidden");
   const fromAt = localToUtcIso(`${addDays(period.from, -GAP_WINDOW_DAYS)}T00:00`, tz);
   const toAt = localToUtcIso(`${addDays(period.to, 1)}T00:00`, tz);
 
   const [vehicles, points] = await Promise.all([
-    supabase
-      .from("vehicles")
-      .select("id, fuel_type, tank_liters, battery_kwh, avg_fuel_consumption, avg_kwh_consumption")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false)
-      .order("id"),
+    readAll<GapVehicle>((from, to) =>
+      scope.db
+        .from("vehicles")
+        .select("id, fuel_type, tank_liters, battery_kwh, avg_fuel_consumption, avg_kwh_consumption")
+        .in("organization_id", scope.orgIds)
+        .eq("is_archived", false)
+        .order("id")
+        .range(from, to),
+    ),
     readAll<{ vehicle_id: string }>((from, to) =>
-      supabase
+      scope.db
         .from("vehicle_odometer_entries")
         .select("vehicle_id")
-        .eq("organization_id", orgId)
+        .in("organization_id", scope.orgIds)
         .is("voided_at", null)
         .gte("recorded_at", fromAt)
         .lt("recorded_at", toAt)
@@ -719,7 +741,7 @@ export async function getConsumptionGaps(orgId: string, tz: string, period: Peri
   const counts = new Map<string, number>();
   for (const p of points.data) counts.set(p.vehicle_id, (counts.get(p.vehicle_id) ?? 0) + 1);
 
-  const rows = (vehicles.data ?? []) as GapVehicle[];
+  const rows = vehicles.data;
   const gaps: ConsumptionGaps = { vehicles: rows.length, noSecondPoint: 0, noNorm: 0, noTank: 0 };
   for (const v of rows) {
     // Одна точка расхода не даёт: интервал считается между двумя (consumption.ts).

@@ -22,6 +22,17 @@ import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/fi
 import { DEFAULT_AUDIT_SETTINGS } from "@/lib/fuel-audit/audit-settings";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { AUDIT_ASSIGNED_NOTE, assignableIds, inBatch } from "@/lib/fuel-audit/finding-details";
+import {
+  companyFleetOn,
+  loadFindingDetails,
+  readFinding,
+  readFindingRows,
+  requireFuelRead,
+  type FindingDetailsView,
+} from "@/lib/fuel-audit/finding-details-server";
+import { writeVehicleOverride } from "@/lib/fuel-audit/override-server";
 import type { FuelAuditFindingStatus } from "@/types/database";
 
 /** Заметка к находке: объяснение в два-три предложения, а не документ. */
@@ -54,7 +65,8 @@ export async function setFindingStatus(
   note: string,
 ): Promise<Result> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  // Находки — общие на фирму (спек 2026-10-06): лежат под головной организацией.
+  const orgId = fuelOrgId(session);
   if (!isUuid(id)) return { ok: false, error: "notFound" };
   if (!STATUSES.includes(status)) return { ok: false, error: "error" };
   const cleanNote = typeof note === "string" ? note.trim().slice(0, NOTE_MAX) : "";
@@ -89,7 +101,9 @@ export async function setFindingStatus(
 
   try {
     await recordAuditEvent({
-      organizationId: orgId, actorId: session.userId,
+      // Журнал — в локации, где человек действует: вставку в audit_log RLS пускает только
+      // в свою организацию, а человек депо в головной может не состоять.
+      organizationId: session.organization.id, actorId: session.userId,
       entityType: "fuel_audit_finding", entityId: id, action: `status_${status}`,
       payload: { rule: before.rule, dedupe_key: before.dedupe_key, from: before.status, to: status, note: cleanNote },
     });
@@ -254,7 +268,8 @@ function buildAuditSettingsRow(input: AuditSettingsInput): { row: SettingsRow } 
  */
 export async function saveAuditSettings(input: AuditSettingsInput): Promise<Result> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  // Настройки аудита — одна строка на фирму, под головной организацией (спек 2026-10-06).
+  const orgId = fuelOrgId(session);
   const parsed = buildAuditSettingsRow(input);
   if ("error" in parsed) return { ok: false, error: parsed.error };
 
@@ -279,7 +294,8 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
 
   try {
     await recordAuditEvent({
-      organizationId: orgId, actorId: session.userId,
+      // Журнал — в локации человека (RLS audit_log пускает только в свою организацию).
+      organizationId: session.organization.id, actorId: session.userId,
       entityType: "fuel_audit_settings", entityId: data[0].id as string,
       action: before ? "settings_updated" : "settings_created",
       payload: { before, after: parsed.row },
@@ -308,7 +324,8 @@ export type RecomputeAuditResult = Result & { written?: number; gone?: number; f
  */
 export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  // Пересчёт один на фирму: находки лежат под головной организацией.
+  const orgId = fuelOrgId(session);
   try {
     // Без `halves` — вся история организации: кнопку жмут именно тогда, когда неизвестно,
     // что именно отстало.
@@ -321,4 +338,129 @@ export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
     await trackAction(session, "recomputeFuelAudit", errorResult("recompute"));
     return { ok: false, error: "error" };
   }
+}
+
+// ── «Подробнее» и «Указать машину» (спек 2026-10-06, B1 и B3) ──────────────────
+
+/**
+ * «Подробнее» в карточке находки: её заправки и кто был закреплён. Только чтение, поэтому
+ * гард — ПРОСМОТР «Топлива» (как у самого экрана аудита), а не запись. Грузится при раскрытии
+ * одной карточки, а не для всего списка: находок сотни, раскрывают две-три.
+ */
+export async function getFindingDetails(
+  findingId: string,
+): Promise<{ ok: boolean; error?: string; data?: FindingDetailsView }> {
+  const session = await getSessionContext();
+  requireFuelRead(session);
+  if (!isUuid(findingId)) return { ok: false, error: "notFound" };
+  try {
+    const data = await loadFindingDetails(session, findingId);
+    if (!data) return { ok: false, error: "notFound" };
+    return { ok: true, data };
+  } catch (e) {
+    if (e instanceof ActionError) throw e;
+    console.error("[fuel-audit] finding details:", e);
+    return { ok: false, error: "error" };
+  }
+}
+
+/** Столько же, сколько у заметки ручной привязки на карточке заправки. */
+const ASSIGN_NOTE_MAX = 300;
+
+/**
+ * «Указать машину» из аудита: одна заправка находки (`txIds` из одного id) или все её
+ * заправки без машины (`txIds = null`). Под капотом — та же ручная привязка, что на карточке
+ * заправки (`writeVehicleOverride`): то же событие журнала на каждую строку, тот же откат при
+ * провале журнала, тот же пересчёт привязки и находок. Отличие одно — заметка необязательна:
+ * без своих слов пишется служебный ключ `audit:assigned`, экран подписывает его на своём языке.
+ *
+ * id строк от клиента сами по себе ничего не решают: привязываются только те, что сервер
+ * сам нашёл в этой находке без машины.
+ */
+export async function assignFindingVehicle(
+  findingId: string,
+  txIds: string[] | null,
+  vehicleId: string,
+  note: string,
+): Promise<Result & { recomputed?: boolean; changed?: number }> {
+  const session = await requireFuelEdit();
+  if (!isUuid(findingId) || !isUuid(vehicleId)) return { ok: false, error: "notFound" };
+  if (txIds !== null && (!Array.isArray(txIds) || txIds.length === 0 || !txIds.every((id) => isUuid(id)))) {
+    return { ok: false, error: "notFound" };
+  }
+  const cleanNote = typeof note === "string" ? note.trim().slice(0, ASSIGN_NOTE_MAX) : "";
+
+  let finding;
+  let rows;
+  try {
+    finding = await readFinding(session, findingId);
+    if (!finding) return { ok: false, error: "notFound" };
+    rows = await readFindingRows(session, finding);
+  } catch (e) {
+    console.error("[fuel-audit] assign read:", e);
+    return { ok: false, error: "error" };
+  }
+  const free = new Set(assignableIds(rows.filter((r) => !r.voided_at)));
+  const chosen = txIds === null ? [...free] : txIds;
+  if (chosen.length === 0) return { ok: false, error: "auditNothingToAssign" };
+  // Строку уже привязали (коллега, пересчёт) или она не из этой находки — не трогаем её молча.
+  if (!chosen.every((id) => free.has(id))) return { ok: false, error: "auditNothingToAssign" };
+
+  // Машина — из парка компании на дату самой ранней заправки пачки (с машинами, ушедшими в
+  // архив позже неё). Машина чужой фирмы в списке не бывает.
+  const earliest = rows.filter((r) => chosen.includes(r.id)).map((r) => r.occurred_local.slice(0, 10)).sort()[0] ?? null;
+  try {
+    const fleet = await companyFleetOn(session, earliest);
+    if (!fleet.some((v) => v.id === vehicleId)) return { ok: false, error: "notFound" };
+  } catch (e) {
+    console.error("[fuel-audit] assign fleet:", e);
+    return { ok: false, error: "error" };
+  }
+
+  const r = await writeVehicleOverride(session, fuelOrgId(session), chosen, vehicleId, cleanNote || AUDIT_ASSIGNED_NOTE);
+  if (!r.ok) {
+    if (r.error === "error") await trackAction(session, "assignFuelFindingVehicle", errorResult("write"));
+    return { ok: false, error: r.error };
+  }
+  await trackAction(session, "assignFuelFindingVehicle", "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true, recomputed: r.recomputed, changed: r.changed };
+}
+
+/**
+ * «Отменить» у строки «Машина указана: …»: снимает РОВНО эту пачку — строки этой находки с
+ * тем же автором, моментом, заметкой и машиной (решение прогулки 4). Привязку, сделанную до
+ * или после (другим нажатием, другим человеком), отмена не трогает; события журнала — те же,
+ * что у «Снять ручную привязку» на карточке заправки.
+ */
+export async function undoFindingAssignment(
+  findingId: string,
+  batch: { by: string; at: string; note: string; vehicleId: string },
+): Promise<Result & { changed?: number }> {
+  const session = await requireFuelEdit();
+  if (!isUuid(findingId) || !batch || !isUuid(batch.by) || !isUuid(batch.vehicleId)) return { ok: false, error: "notFound" };
+  if (typeof batch.at !== "string" || !Number.isFinite(Date.parse(batch.at))) return { ok: false, error: "notFound" };
+  if (typeof batch.note !== "string" || batch.note.length > ASSIGN_NOTE_MAX) return { ok: false, error: "notFound" };
+  const only = { by: batch.by, at: batch.at, note: batch.note, vehicleId: batch.vehicleId };
+
+  let ids: string[];
+  try {
+    const finding = await readFinding(session, findingId);
+    if (!finding) return { ok: false, error: "notFound" };
+    // Пачку ищем среди строк САМОЙ находки: id строк от клиента не принимаем вовсе.
+    ids = (await readFindingRows(session, finding)).filter((row) => inBatch(row, only)).map((row) => row.id);
+  } catch (e) {
+    console.error("[fuel-audit] undo read:", e);
+    return { ok: false, error: "error" };
+  }
+  if (ids.length === 0) return { ok: false, error: "auditUndoGone" };
+
+  const r = await writeVehicleOverride(session, fuelOrgId(session), ids, null, "", only);
+  if (!r.ok) {
+    if (r.error === "error") await trackAction(session, "undoFuelFindingVehicle", errorResult("write"));
+    return { ok: false, error: r.error };
+  }
+  await trackAction(session, "undoFuelFindingVehicle", "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true, changed: r.changed };
 }

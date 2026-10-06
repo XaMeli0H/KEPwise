@@ -17,7 +17,7 @@
 //   3. если пунктов стало больше или меньше — поправить WHATS_NEW_ITEMS.
 
 /** Версия заметки. Совпала с отметкой в профиле — плашку не показываем. */
-export const WHATS_NEW_VERSION = "0.57.0";
+export const WHATS_NEW_VERSION = "0.58.0";
 
 /**
  * Ключи пунктов по порядку. Только про то, что человек увидит в работе.
@@ -29,7 +29,7 @@ export const WHATS_NEW_VERSION = "0.57.0";
  * Nachweis, правки Marktzugang. Новый пункт получает следующий свободный номер, а место в
  * рассказе — здесь. Восемь — потолок сторожа.
  */
-export const WHATS_NEW_ITEMS = ["whatsNew4", "whatsNew5", "whatsNew6", "whatsNew7", "whatsNew1", "whatsNew8", "whatsNew2", "whatsNew3"] as const;
+export const WHATS_NEW_ITEMS = ["whatsNew1", "whatsNew2", "whatsNew3", "whatsNew4", "whatsNew5", "whatsNew6", "whatsNew7", "whatsNew8"] as const;
 
 /** Показывать ли заметку человеку с такой отметкой. */
 export function shouldShowWhatsNew(seen: string | null | undefined): boolean {

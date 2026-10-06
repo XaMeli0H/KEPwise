@@ -5,7 +5,7 @@ import Link from "next/link";
 import { t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/locales";
-import type { CardHistoryEvent } from "@/lib/cards/history";
+import { handoverNoteKey, type CardHistoryEvent } from "@/lib/cards/history";
 import { AppIcon } from "@/components/ui/app-icon";
 
 export function CardHistoryList({
@@ -114,7 +114,9 @@ export function CardHistoryList({
                     : e.authorIsSupport
                       ? t(locale, "authorKepwiseSupport")
                       : e.authorName,
-                  e.note,
+                  // Служебная пометка миграции 151 лежит в базе по-русски — показываем её
+                  // подписью на языке экрана, а не сырой строкой.
+                  handoverNoteKey(e.note) ? t(locale, handoverNoteKey(e.note) as string) : e.note,
                 ]
                   .filter(Boolean)
                   .join(" · ")}

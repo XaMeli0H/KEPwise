@@ -13,18 +13,18 @@
 //
 // РАЗ КЛЮЧ СЛУЖЕБНЫЙ — ТА ЖЕ УЗОСТЬ, ЧТО У `recomputeQuietly` (recompute-server.ts):
 //   • звать только ПОСЛЕ гарда вызывающего действия и подтверждённой записи;
-//   • каждый запрос адресован ОДНОЙ организации (`organization_id` во всех запросах) —
-//     кроме объектов, которые живут по всей компании (201, ревью RC 0.46 S1): машины,
-//     одометр, закрепления, статусы, акты и сотрудники читаются по локациям КОМПАНИИ
-//     вызова (`in organization_id`), потому что выписку получает фирма, а машина стоит
-//     в депо. Граница — список локаций компании из `organizations`, не ввод человека;
-//     находки пишутся только в свою организацию;
+//   • с 230 проход один на КОМПАНИЮ: данные топлива (заправки, находки, настройки) читаются
+//     и пишутся только под головной организацией (`fuelHeadOf` от любой локации вызова), а
+//     данные локаций — машины, одометр, закрепления, статусы, акты, туры, доска плана и
+//     сотрудники — по локациям этой компании (`in organization_id`). Граница — список
+//     локаций из `organizations` по голове, не ввод человека;
 //   • пишутся только производные колонки находки, произвольного патча нет;
 //   • `status`, `note`, `status_by`, `status_at`, `first_seen_at` не пишутся НИКОГДА —
 //     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
+import { fuelHeadOf } from "./fuel-org-server";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
 import { todayIn } from "@/lib/i18n/datetime";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type Interval, type OdoPoint } from "./consumption";
@@ -418,6 +418,73 @@ export function keysToMarkGone(
   return out;
 }
 
+// ── Данные локации машины (230): чистая часть пересчёта на компанию ──────────
+
+/** Локация компании в той части, что нужна правилам: земля и рабочая неделя. */
+export type CompanyLocation = {
+  id: string;
+  parent_id: string | null;
+  federal_state: string | null;
+  vacation_week: VacationWeek | null;
+};
+
+/**
+ * Рабочая неделя локации для доски плана. Неделя пишется в компанию (`setOrgVacationWeek`) —
+ * оттуда и читается, иначе в депо рабочая суббота выглядела бы неприменённой и Stammfahrer
+ * «не ездил» бы по субботам. Нет у головы — своя локации, иначе пн–пт.
+ */
+export function locationWeek(loc: Pick<CompanyLocation, "vacation_week">, head: Pick<CompanyLocation, "vacation_week"> | null): VacationWeek {
+  return head?.vacation_week ?? loc.vacation_week ?? "mon_fri";
+}
+
+/**
+ * Праздники каждой локации компании: земля своя, иначе головной (`resolveFederalState`).
+ * Земля не задана ни там, ни там — ПУСТАЯ карта, и A5 молчит (решение 37): выдуманные
+ * праздники дали бы находку на каждого, кто заправился в обычный рабочий день.
+ * Головная тоже в ответе — её карта действует для заправок без машины (прогулка п. 7).
+ */
+export function locationHolidays(
+  locations: readonly CompanyLocation[],
+  headId: string,
+  years: readonly number[],
+): Map<string, ReadonlyMap<string, string>> {
+  const head = locations.find((l) => l.id === headId) ?? null;
+  const span = years.filter(Number.isFinite);
+  const out = new Map<string, ReadonlyMap<string, string>>();
+  const byState = new Map<string, ReadonlyMap<string, string>>();
+  for (const loc of locations) {
+    const state = resolveFederalState(loc, loc.id === headId ? null : head);
+    if (!state || span.length === 0) {
+      out.set(loc.id, new Map());
+      continue;
+    }
+    // Одна земля — одна карта: у пяти депо Бранденбурга праздники не считаются пять раз.
+    let map = byState.get(state);
+    if (!map) {
+      map = holidaysBetween(Math.min(...span), Math.max(...span), state);
+      byState.set(state, map);
+    }
+    out.set(loc.id, map);
+  }
+  if (!out.has(headId)) out.set(headId, new Map());
+  return out;
+}
+
+/**
+ * Машина → праздники земли ЕЁ локации. Локации нет в карте (машина вне списка компании —
+ * быть не должно) — праздники головной, а не «праздников нет»: молчание A5 было бы
+ * незаметной дырой, а земля головы — то же правило, что у заправки без машины.
+ */
+export function vehicleHolidayMaps(
+  vehicles: readonly { id: string; organization_id: string }[],
+  byLocation: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  fallback: ReadonlyMap<string, string>,
+): Record<string, ReadonlyMap<string, string>> {
+  const out: Record<string, ReadonlyMap<string, string>> = {};
+  for (const v of vehicles) out[v.id] = byLocation.get(v.organization_id) ?? fallback;
+  return out;
+}
+
 // ── Серверная часть: сборка контекста и запись ───────────────────────────────
 
 const TX_COLUMNS =
@@ -441,7 +508,7 @@ type TxRow = {
 
 type VehicleRow = {
   id: string;
-  /** Локация машины: своя — правила периода, соседняя — только построчные (201). */
+  /** Локация машины: её одометр, туры, земля и группа сравнения A11 (230). */
   organization_id: string;
   status: string;
   make: string | null;
@@ -514,46 +581,31 @@ function intervalsByVehicle(
   return out;
 }
 
+/** Локация компании глазами пересчёта: земля, неделя и пояс (230). */
+type CompanyOrgRow = CompanyLocation & { timezone: string | null };
+
 /**
- * Настройки организации, от которых зависят правила: земля (праздники, A5) и рабочая
- * неделя (какие дни вообще бывают плановыми, K).
- *
- * Земля не задана ни у локации, ни у компании — праздников НЕТ (решение 37): выдуманные
- * дали бы находку на каждого, кто заправился в обычный рабочий день. Неделя пишется в
- * компанию (`setOrgVacationWeek`) — оттуда же и читается, иначе в депо рабочая суббота
- * выглядела бы неприменённой и Stammfahrer «не ездил» бы по субботам.
+ * Головная организация и все её локации — одной выборкой. Список строится из
+ * `organizations` по голове, а не из ввода человека: это и есть граница всех чтений
+ * данных локаций ниже (машины, одометр, туры, план, закрепления).
  */
-async function loadOrgSettings(
-  db: AdminDb,
-  orgId: string,
-): Promise<{ state: ReturnType<typeof resolveFederalState>; week: VacationWeek }> {
-  const { data: org, error } = await db
-    .from("organizations")
-    .select("federal_state, parent_id, vacation_week")
-    .eq("id", orgId)
-    .maybeSingle();
-  failed("organization", error);
-  if (!org) return { state: null, week: "mon_fri" };
-  let company: { federal_state?: string | null; vacation_week?: VacationWeek | null } | null = null;
-  if (org.parent_id) {
-    const { data: parent, error: parentError } = await db
-      .from("organizations")
-      .select("federal_state, vacation_week")
-      .eq("id", org.parent_id)
-      .maybeSingle();
-    failed("company", parentError);
-    company = parent;
-  }
-  return {
-    state: resolveFederalState(org, company),
-    week: company?.vacation_week ?? org.vacation_week ?? "mon_fri",
-  };
+async function loadCompany(db: AdminDb, head: string): Promise<{ head: CompanyOrgRow | null; orgs: CompanyOrgRow[] }> {
+  const { data, error } = await db.from("organizations")
+    .select("id, parent_id, federal_state, vacation_week, timezone")
+    .or(`id.eq.${head},parent_id.eq.${head}`).limit(100);
+  failed("company", error);
+  const orgs = ((data ?? []) as CompanyOrgRow[])
+    // Только сама голова и её депо: строка под чужим parent_id сюда не попадёт.
+    .filter((o) => o.id === head || o.parent_id === head);
+  return { head: orgs.find((o) => o.id === head) ?? null, orgs };
 }
 
 /**
- * Дни плана окна с эффективным водителем каждого тура. Окно режем на куски:
- * `planDays` внутри `loadTourDays` обрывается на четырёхстах днях, и полный проход по
- * трёхлетней истории потерял бы старые дни МОЛЧА — ожидание там просто исчезло бы.
+ * Дни плана окна с эффективным водителем каждого тура — ПО ЛОКАЦИИ: доска и туры у
+ * каждого депо свои, и неделя (рабочая суббота) читается так же, как в самой доске.
+ * Окно режем на куски: `planDays` внутри `loadTourDays` обрывается на четырёхстах днях,
+ * и полный проход по трёхлетней истории потерял бы старые дни МОЛЧА — ожидание там
+ * просто исчезло бы.
  *
  * Провал чтения доски не роняет весь пересчёт: без плана правило K молчит (это его
  * обычное состояние — «плана не знаем» не равно «перепробега не было»), а остальные
@@ -578,25 +630,25 @@ async function loadPlanDays(
       start = addDays(stop, 1);
     }
   } catch (e) {
-    console.error("[fuel-audit] findings plan days", e);
+    console.error("[fuel-audit] findings plan days", orgId, e);
     return [];
   }
   return out;
 }
 
 /**
- * Первая и последняя живая точка одометра организации — границы для половин полного
+ * Первая и последняя живая точка одометра компании — границы для половин полного
  * прохода. Два запроса по одной строке вместо чтения всего журнала: даты между ними
  * восстанавливает `halvesBetween`, а перечислять каждую точку незачем.
  * Ошибку не роняем наружу: без одометра полный проход всё равно посчитает половины
  * заправок — это сужение, а не ложь.
  */
-async function odometerSpan(db: AdminDb, orgId: string): Promise<{ from: string; to: string } | null> {
+async function odometerSpan(db: AdminDb, orgIds: readonly string[]): Promise<{ from: string; to: string } | null> {
   const pick = async (ascending: boolean) => {
     const { data, error } = await db
       .from("vehicle_odometer_entries")
       .select("recorded_at")
-      .eq("organization_id", orgId)
+      .in("organization_id", [...orgIds])
       .is("voided_at", null)
       .order("recorded_at", { ascending })
       .limit(1)
@@ -612,87 +664,31 @@ async function odometerSpan(db: AdminDb, orgId: string): Promise<{ from: string;
   return { from: first.slice(0, 10), to: last.slice(0, 10) };
 }
 
-/**
- * Локации компании организации (она сама первой): головная и её депо. Список строится из
- * `organizations`, а не из ввода — это и есть граница чтений по компании ниже.
- */
-async function companyOrgIds(db: AdminDb, orgId: string): Promise<string[]> {
-  const { data: self, error } = await db.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
-  failed("company", error);
-  if (!self) return [orgId];
-  const company = (self.parent_id as string | null) ?? (self.id as string);
-  const { data: orgs, error: listErr } = await db.from("organizations").select("id")
-    .or(`id.eq.${company},parent_id.eq.${company}`).limit(100);
-  failed("company locations", listErr);
-  const ids = ((orgs ?? []) as { id: string }[]).map((o) => o.id).filter((id) => id !== orgId);
-  return [orgId, ...ids];
-}
-
-/**
- * Машины компании → машины локации и машины других локаций, на которые ссылаются заправки
- * этой (201). Первые идут во все правила, вторые — только в построчные (`transactionVehicles`).
- */
-export function splitCompanyVehicles<T extends { id: string; organization_id: string }>(
-  rows: readonly T[],
-  orgId: string,
-  referenced: ReadonlySet<string>,
-): { own: T[]; foreign: T[] } {
-  const own: T[] = [];
-  const foreign: T[] = [];
-  for (const v of rows) {
-    if (v.organization_id === orgId) own.push(v);
-    else if (referenced.has(v.id)) foreign.push(v);
-  }
-  return { own, foreign };
-}
-
-/**
- * Заправки машин локации, лежащие в ДРУГИХ локациях компании (201): выписку фирмы грузят в
- * головной, а машина стоит в депо — без этих строк интервалы расхода депо были пусты, и N,
- * A11, P молчали. Только живые, только окно, только по uuid машин локации (кусками).
- */
-async function fuelOfVehiclesElsewhere(
-  db: AdminDb,
-  otherOrgIds: readonly string[],
-  vehicleIds: readonly string[],
-  window: { from: string; to: string },
-): Promise<{ data: (FuelTxRow & { organization_id: string })[]; error: { message: string } | null }> {
-  if (otherOrgIds.length === 0 || vehicleIds.length === 0) return { data: [], error: null };
-  const out: (FuelTxRow & { organization_id: string })[] = [];
-  for (const part of chunk([...vehicleIds], KEYS_PER_QUERY)) {
-    const res = await readAll<FuelTxRow & { organization_id: string }>((from, to) =>
-      db.from("fuel_transactions").select("organization_id, vehicle_id, occurred_at, liters, product")
-        .in("organization_id", [...otherOrgIds]).in("vehicle_id", part).is("voided_at", null)
-        .gte("occurred_local", `${window.from}T00:00`).lt("occurred_local", `${addDays(window.to, 1)}T00:00`)
-        .order("occurred_at").order("id").range(from, to),
-    );
-    if (res.error) return { data: [], error: res.error };
-    out.push(...res.data);
-  }
-  return { data: out, error: null };
-}
-
 export type RecomputeFindingsResult = {
   written: number;
   gone: number;
   failed: number;
-  /**
-   * Другие локации компании, связанные с этой по топливу (201): чьи машины стоят в
-   * заправках этой и где лежат заправки машин этой. Их находки после прохода устарели —
-   * `recomputeFindingsQuietly` досчитывает их по тем же половинам (один уровень).
-   */
-  siblings?: string[];
+  /** Половины, которые этот проход пересчитал. */
   halves?: string[];
 };
 
 /**
- * Пересчёт находок организации. `halves` — половины счёта («2026-09-H2»), которых коснулось
- * действие; без них пересчитывается всё, что есть (кнопка «Пересчитать аудит», передача
- * карты — она меняет привязку по всей истории).
+ * Пересчёт находок КОМПАНИИ. `orgId` — любая её локация (голова или депо): данные топлива
+ * с 230 лежат в голове, поэтому вход приводится к голове здесь, а вызовы из всех модулей
+ * (передача карты, закрепление, обход, туры…) не меняются. `halves` — половины счёта
+ * («2026-09-H2»), которых коснулось действие; без них пересчитывается всё, что есть (кнопка
+ * «Пересчитать аудит», передача карты — она меняет привязку по всей истории).
+ *
+ * ОДИН ПРОХОД НА КОМПАНИЮ (230, прогулка п. 1, 7, 8). Правила периода (P, N, A11, K) — по
+ * машинам ВСЕХ локаций; то, что привязано к локации, берётся по локации машины: одометр,
+ * туры и доска плана (у каждого депо свои), земля для праздников (A5 и вычет в K), группа
+ * сравнения A11 (ключ несёт локацию машины — городское депо с загородным не сравниваем).
+ * Заправка без машины судится по земле головной. Настройки аудита — строка головы. Пояс
+ * периодов — головы: половина счёта одна на фирму, из какой локации ни позови.
  *
  * ПУСТОЙ СПИСОК `halves` ЗНАЧИТ «НЕЧЕГО СЧИТАТЬ», а не «посчитать всё»: даты приходят из
  * формы, и `halvesBetween` на испорченной дате отдаёт пустой список. Иначе опечатка в
- * периоде цены запускала бы полный проход по всей истории организации.
+ * периоде цены запускала бы полный проход по всей истории компании.
  */
 export async function recomputeFindings(
   orgId: string,
@@ -703,33 +699,34 @@ export async function recomputeFindings(
   const scoped = opts.halves === undefined ? null : [...new Set(opts.halves)].filter((h) => HALF_RE.test(h)).sort();
   if (scoped !== null && scoped.length === 0) return empty;
   const db = createAdminClient();
-  const scopedWindow = scoped ? contextWindow(scoped, tz) : null;
-  // Локации компании (201): машина, её одометр, закрепления и статусы могут жить в депо,
-  // а заправки — здесь, куда фирма грузит выписку. Читаем по компании, пишем только сюда.
-  const companyIds = await companyOrgIds(db, orgId);
-  const otherIds = companyIds.filter((id) => id !== orgId);
+  // Голова компании — владелец данных топлива (230); локации — граница чтений машин.
+  const head = await fuelHeadOf(orgId);
+  const company = await loadCompany(db, head);
+  const companyIds = company.orgs.length > 0 ? company.orgs.map((o) => o.id) : [head];
+  const zone = company.head?.timezone || tz;
+  const scopedWindow = scoped ? contextWindow(scoped, zone) : null;
 
   // Первая волна: всё, что не зависит от состава половин.
-  const [txs, stored, settingsRow, vehicles, statusEvents, tours, employees, assignments, orgSettings] = await Promise.all([
+  const [txs, stored, settingsRow, vehicles, statusEvents, tours, employees, assignments] = await Promise.all([
     readAll<TxRow>((from, to) =>
       scopedWindow
-        ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).is("voided_at", null)
+        ? db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
             // Аннулированные строки движок не видит: «этой строки не было» (решение 15).
             .gte("occurred_local", `${scopedWindow.from}T00:00`).lt("occurred_local", `${addDays(scopedWindow.to, 1)}T00:00`)
             .order("occurred_at").order("id").range(from, to)
-        : db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", orgId).is("voided_at", null)
+        : db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
             .order("occurred_at").order("id").range(from, to),
     ),
     readAll<StoredFinding>((from, to) =>
       scopedWindow
-        ? db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", orgId)
+        ? db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
             .gte("period_from", scopedWindow.from).lte("period_from", scopedWindow.to).order("id").range(from, to)
-        : db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", orgId)
+        : db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
             .order("id").range(from, to),
     ),
     // Строки настроек может не быть вовсе — она появляется при первом сохранении
     // (решение 20). Тогда действуют умолчания кода, и создавать её здесь нельзя.
-    db.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle(),
+    db.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
     // Марка, модель и тип машины — признаки группы сравнения (A11, § 5.5); закрепление —
     // запасной ответ на «кто вёл её в этот день», когда журнала закреплений нет.
     readAll<VehicleRow>((from, to) =>
@@ -744,8 +741,9 @@ export async function recomputeFindings(
     ),
     // Нормы туров и километры вне тура — числа ожидаемого пробега (§ 5.7). Архивные туры
     // берём тоже: закрытый заказчиком тур не должен стирать историю находок (решение 51).
+    // Туры живут в локациях; id тура уникален, поэтому одна карта норм на компанию.
     readAll<TourRow>((from, to) =>
-      db.from("tours").select("id, km_norm").eq("organization_id", orgId).order("id").range(from, to),
+      db.from("tours").select("id, km_norm").in("organization_id", companyIds).order("id").range(from, to),
     ),
     readAll<EmpRow>((from, to) =>
       db.from("employees").select("id, route_type, extra_km").in("organization_id", companyIds).order("id").range(from, to),
@@ -756,7 +754,6 @@ export async function recomputeFindings(
       db.from("vehicle_assignments").select("vehicle_id, employee_id, assigned_at, released_at, start_known")
         .in("organization_id", companyIds).order("vehicle_id").order("assigned_at").order("id").range(from, to),
     ),
-    loadOrgSettings(db, orgId),
   ]);
   failed("transactions", txs.error);
   failed("stored", stored.error);
@@ -767,12 +764,6 @@ export async function recomputeFindings(
   failed("employees", employees.error);
   failed("assignments", assignments.error);
 
-  // Машины локации — во все правила; машины депо, к которым привязаны заправки этой
-  // локации, — только в построчные (A2 бак, A7 статус и акт, A8 бак за день).
-  const referenced = new Set(txs.data.map((r) => r.vehicle_id).filter((id): id is string => Boolean(id)));
-  const { own: ownVehicles, foreign: foreignVehicles } = splitCompanyVehicles(vehicles.data, orgId, referenced);
-  const ownIds = new Set(ownVehicles.map((v) => v.id));
-
   // Половины: заданные вызывающим либо все, где есть данные. Находки сохранённых половин
   // добавляем к полному проходу: половина, из которой выписку откатили, иначе осталась бы
   // навсегда со своими находками — заправок в ней уже нет, а строки есть.
@@ -781,8 +772,8 @@ export async function recomputeFindings(
   // заправок ещё нет вовсе: правила P и N считаются по одометру и заправок не требуют.
   // Фирма начала с обхода, выписку не грузила — кнопка «Пересчитать аудит» отвечала бы
   // «ноль записано» при живой опечатке в показании. Берём отрезок от первой живой точки
-  // до последней: перечислять каждую дату незачем, половины между ними всё равно нужны.
-  const odoSpan = scoped ? null : await odometerSpan(db, orgId);
+  // до последней по всем локациям компании.
+  const odoSpan = scoped ? null : await odometerSpan(db, companyIds);
   const halves = scoped ?? [...new Set([
     ...halvesForDates([
       ...txs.data.map((r) => r.occurred_local),
@@ -791,14 +782,14 @@ export async function recomputeFindings(
     ...(odoSpan ? halvesBetween(odoSpan.from, odoSpan.to) : []),
   ])].sort();
   if (halves.length === 0) return empty;
-  const window = scopedWindow ?? contextWindow(halves, tz);
+  const window = scopedWindow ?? contextWindow(halves, zone);
   if (!window) return empty;
-  const periods = halves.map((h) => periodForHalf(h, tz)).filter((p): p is RulePeriod => p !== null);
+  const periods = halves.map((h) => periodForHalf(h, zone)).filter((p): p is RulePeriod => p !== null);
   if (periods.length === 0) return empty;
 
-  // «Сегодня» — в поясе организации: в ночь на шестнадцатое по UTC ещё пятнадцатое, и
-  // окно решения 45 съехало бы на половину назад вместе со всем правилом K.
-  const today = todayIn(tz);
+  // «Сегодня» — в поясе фирмы: в ночь на шестнадцатое по UTC ещё пятнадцатое, и окно
+  // решения 45 съехало бы на половину назад вместе со всем правилом K.
+  const today = todayIn(zone);
   const kHalves = new Set(kHalvesOf(halves, today));
 
   // Дни плана берём ровно по половинам ОКНА K, без запаса окна: норма тура — это день,
@@ -809,13 +800,14 @@ export async function recomputeFindings(
   // Прошлый год — своё окно: запасная граница A11 (решение 53) отстоит от основного на
   // год, и точки одометра того периода в основное чтение не попадают никогда.
   const lastYearHalves = [...new Set(
-    halves.map((h) => lastYearPeriodForHalf(h, tz)?.half).filter((h): h is string => Boolean(h)),
+    halves.map((h) => lastYearPeriodForHalf(h, zone)?.half).filter((h): h is string => Boolean(h)),
   )].sort();
-  const lastYearWindow = contextWindow(lastYearHalves, tz);
+  const lastYearWindow = contextWindow(lastYearHalves, zone);
   const noRows = <T,>() => Promise.resolve({ data: [] as T[], error: null });
+  const locations = company.orgs.length > 0 ? company.orgs : [{ id: head, parent_id: null, federal_state: null, vacation_week: null, timezone: null }];
 
   // Вторая волна: то, что читается по окну половин.
-  const [odometer, handovers, lastYearOdo, lastYearTx, planDays, fuelElsewhere, lastYearElsewhere] = await Promise.all([
+  const [odometer, handovers, lastYearOdo, lastYearTx, planDaysByLocation] = await Promise.all([
     readAll<OdoRow>((from, to) =>
       db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
         // Аннулированную точку одометра правила не видят так же, как аннулированную
@@ -842,45 +834,43 @@ export async function recomputeFindings(
     lastYearWindow
       ? readAll<FuelTxRow>((from, to) =>
           db.from("fuel_transactions").select("vehicle_id, occurred_at, liters, product")
-            .eq("organization_id", orgId).is("voided_at", null)
+            .eq("organization_id", head).is("voided_at", null)
             .gte("occurred_local", `${lastYearWindow.from}T00:00`).lt("occurred_local", `${addDays(lastYearWindow.to, 1)}T00:00`)
             .order("occurred_at").order("id").range(from, to),
         )
       : noRows<FuelTxRow>(),
+    // Доска планирования — у каждой локации своя (туры, Stammfahrer, замены): читаем по
+    // каждой с её неделей и складываем. id тура и сотрудника уникальны по базе.
     planWindow
-      ? loadPlanDays(db, orgId, planWindow.from, planWindow.to, today, orgSettings.week)
-      : Promise.resolve([] as TourDay[]),
-    // Заправки машин ЭТОЙ локации из выписок, загруженных в другой (201): без них у депо
-    // интервалы расхода пусты, и N, A11, P по его машинам молчат.
-    fuelOfVehiclesElsewhere(db, otherIds, [...ownIds], window),
-    lastYearWindow ? fuelOfVehiclesElsewhere(db, otherIds, [...ownIds], lastYearWindow) : noRows<FuelTxRow>(),
+      ? Promise.all(locations.map((loc) =>
+          loadPlanDays(db, loc.id, planWindow.from, planWindow.to, today, locationWeek(loc, company.head))))
+      : Promise.resolve([] as TourDay[][]),
   ]);
-  failed("fuel elsewhere", fuelElsewhere.error);
-  failed("last year fuel elsewhere", lastYearElsewhere.error);
   failed("odometer", odometer.error);
   failed("handovers", handovers.error);
   failed("last year odometer", lastYearOdo.error);
   failed("last year transactions", lastYearTx.error);
+  const planDays = planDaysByLocation.flat();
 
-  // Праздники — чистый расчёт по земле организации; пустая карта законна (решение 37).
+  // Праздники — по земле локации машины; заправка без машины — по земле головной
+  // (прогулка п. 7). Пустая карта законна: земля не задана — A5 молчит (решение 37).
   const years = halves.map((h) => Number(h.slice(0, 4))).filter(Number.isFinite);
-  const holidays: ReadonlyMap<string, string> =
-    orgSettings.state && years.length > 0
-      ? holidaysBetween(Math.min(...years), Math.max(...years), orgSettings.state)
-      : new Map<string, string>();
+  const byLocation = locationHolidays(locations, head, years);
+  const holidays: ReadonlyMap<string, string> = byLocation.get(head) ?? new Map<string, string>();
+  const vehicleHolidays = vehicleHolidayMaps(vehicles.data, byLocation, holidays);
 
   const settings = parseAuditSettings(settingsRow.data);
-  const vehicleIds = ownVehicles.map((v) => v.id);
+  const vehicleIds = vehicles.data.map((v) => v.id);
 
   // Заправки окна как топливные строки интервалов: интервал может начинаться до периода,
-  // и заправка внутри него тоже. Точки одометра — только машин локации (прочитаны по
-  // компании), заправки — свои и из выписок фирмы в других локациях (201).
-  const intervals = intervalsByVehicle(vehicleIds, odometer.data, [...txs.data, ...fuelElsewhere.data]);
+  // и заправка внутри него тоже. Все заправки фирмы лежат в голове (230), точки одометра
+  // прочитаны по всем локациям — у каждой машины свои.
+  const intervals = intervalsByVehicle(vehicleIds, odometer.data, txs.data);
   // Тот же расклад за прошлый год — только ради одного числа: «расход того же периода
   // год назад» (запасная граница A11, решение 53).
-  const lastYearIntervals = intervalsByVehicle(vehicleIds, lastYearOdo.data, [...lastYearTx.data, ...lastYearElsewhere.data]);
+  const lastYearIntervals = intervalsByVehicle(vehicleIds, lastYearOdo.data, lastYearTx.data);
 
-  const toRuleVehicle = (v: VehicleRow): RuleVehicle => ({
+  const ruleVehicles: RuleVehicle[] = vehicles.data.map((v) => ({
     id: v.id,
     status: v.status,
     fuelType: v.fuel_type,
@@ -890,15 +880,13 @@ export async function recomputeFindings(
     avgFuelConsumption: toNumOrNull(v.avg_fuel_consumption),
     avgKwhConsumption: toNumOrNull(v.avg_kwh_consumption),
     avgAdblueConsumption: toNumOrNull(v.avg_adblue_consumption),
-    // Признаки группы сравнения (A11, § 5.5). Локация — организация машины: у машин
-    // локации она одна (решение 46), машины депо в группы не входят (только построчные).
+    // Признаки группы сравнения (A11, § 5.5). Локация — организация машины (решение 46,
+    // прогулка п. 8): машины разных депо в одну группу не попадают, ключи A11 прежние.
     make: v.make,
     model: v.model,
     vehicleType: v.vehicle_type,
     locationId: v.organization_id,
-  });
-  const ruleVehicles: RuleVehicle[] = ownVehicles.map(toRuleVehicle);
-  const transactionVehicles: RuleVehicle[] = foreignVehicles.map(toRuleVehicle);
+  }));
 
   // Дни машины: кто вёл её по закреплению и какие туры этот человек вёл в этот день.
   const tourIndex = tourDayIndex(planDays);
@@ -910,11 +898,11 @@ export async function recomputeFindings(
   // разбирает пояс через Intl, и полмесяца × парк — это тысячи разборов на ровном месте.
   const dayBounds = new Map<string, { from: string; to: string }>();
   for (const day of [...new Set(planDays.map((d) => d.day))].sort()) {
-    dayBounds.set(day, { from: localToUtcIso(`${day}T00:00`, tz), to: localToUtcIso(`${addDays(day, 1)}T00:00`, tz) });
+    dayBounds.set(day, { from: localToUtcIso(`${day}T00:00`, zone), to: localToUtcIso(`${addDays(day, 1)}T00:00`, zone) });
   }
   const vehicleDays: Record<string, VehicleDay[]> = {};
   const driverDays: Record<string, DriverDay[]> = {};
-  for (const v of ownVehicles) {
+  for (const v of vehicles.data) {
     const spans: AssignmentSpan[] = (spansByVehicle[v.id] ?? []).map((a) => ({
       employeeId: a.employee_id,
       assignedAt: a.assigned_at,
@@ -931,7 +919,7 @@ export async function recomputeFindings(
 
   /** Расход того же периода прошлого года по продуктам — запасная граница A11. */
   const lastYearFor = (half: string): Record<string, Partial<Record<FuelProduct, number>>> => {
-    const back = lastYearPeriodForHalf(half, tz);
+    const back = lastYearPeriodForHalf(half, zone);
     if (!back) return {};
     const out: Record<string, Partial<Record<FuelProduct, number>>> = {};
     for (const id of vehicleIds) {
@@ -955,7 +943,7 @@ export async function recomputeFindings(
   // меняются период и его заправки.
   const produced: Finding[] = [];
   for (const half of halves) {
-    const period = periodForHalf(half, tz);
+    const period = periodForHalf(half, zone);
     if (!period) continue;
     const toRuleTransaction = (r: TxRow): RuleTransaction => ({
       txKey: r.tx_key,
@@ -994,23 +982,24 @@ export async function recomputeFindings(
         // Видит эти строки ТОЛЬКО A1 (см. `RuleContext.lookbackTransactions`).
         lookbackTransactions,
         vehicles: vehiclesOfHalf,
-        transactionVehicles,
         statusEvents: events,
         handovers: acts,
         holidays,
+        vehicleHolidays,
         intervals,
         // K — только текущая и предыдущая половины (решение 45). Вне окна дни НЕ
         // подаются вовсе, и правило молчит: у нормы тура нет истории, а пересчёт старого
         // периода переписал бы числа под уже закрытым разбором.
         driverDays: kHalves.has(half) ? driverDays : undefined,
         lastYearConsumption: lastYearFor(half),
-        tz,
+        tz: zone,
       },
       settings,
     ));
   }
 
-  const rows = dedupeFindings(produced).map((f) => findingRow(orgId, f, new Date().toISOString()));
+  // Находки пишутся только в голову — туда же, где их читает экран аудита любой локации.
+  const rows = dedupeFindings(produced).map((f) => findingRow(head, f, new Date().toISOString()));
   let written = 0;
   let failedRows = 0;
   for (const part of chunk(rows, WRITE_CHUNK)) {
@@ -1029,13 +1018,15 @@ export async function recomputeFindings(
   }
 
   // Правило больше не срабатывает — находка НЕ удаляется (права delete нет вовсе):
-  // «мы это смотрели и это ушло» тоже результат проверки.
+  // «мы это смотрели и это ушло» тоже результат проверки. Сохранённые находки и новые —
+  // обе стороны в голове и по всем машинам компании, поэтому «ушло» значит именно «ушло»,
+  // а не «эту машину считала другая локация».
   const goneKeys = keysToMarkGone(stored.data, new Set(rows.map((r) => r.dedupe_key)), new Set(halves), kHalves);
   let gone = 0;
   for (const part of chunk(goneKeys, KEYS_PER_QUERY)) {
     try {
       const { data, error } = await db.from("fuel_audit_findings").update({ resolved_gone: true })
-        .eq("organization_id", orgId).in("dedupe_key", part).eq("resolved_gone", false).select("id");
+        .eq("organization_id", head).in("dedupe_key", part).eq("resolved_gone", false).select("id");
       if (error) throw error;
       gone += data?.length ?? 0;
     } catch (e) {
@@ -1044,14 +1035,7 @@ export async function recomputeFindings(
     }
   }
 
-  // Соседи в обе стороны: локации машин, стоящих в заправках этой (их правила периода), и
-  // локации, где лежат заправки машин этой (их построчные правила — A7 по акту, бак, статус:
-  // акт или показание, записанные в депо, меняют находки на строках выписки в головной).
-  const siblings = [...new Set([
-    ...foreignVehicles.map((v) => v.organization_id),
-    ...fuelElsewhere.data.map((r) => r.organization_id),
-  ])].filter((id) => id !== orgId).sort();
-  return { written, gone, failed: failedRows, siblings, halves };
+  return { written, gone, failed: failedRows, halves };
 }
 
 /**
@@ -1059,62 +1043,22 @@ export async function recomputeFindings(
  * производные, их отставание не повод отменять загруженную выписку или сохранённую цену —
  * провал уходит в лог, а кнопка «Пересчитать аудит» догонит. Звать ПОСЛЕ пересчёта
  * привязки (`recomputeTransactions`): правила читают уже пересчитанные колонки строки.
+ *
+ * `orgId` — любая локация компании: проход один на компанию (230), поэтому рассылки
+ * «пересчитать соседей» больше нет — соседи считаются в том же проходе.
  */
 export async function recomputeFindingsQuietly(
   orgId: string,
   tz: string,
   /** Откуда позвали — попадает в лог: «[fuel-prices] fuel findings…». */
   where: string,
-  /** `siblings: false` — не досчитывать другие локации (так зовёт себя сам проход по ним). */
-  opts: { halves?: string[]; siblings?: boolean } = {},
+  opts: { halves?: string[] } = {},
 ): Promise<void> {
-  let result: RecomputeFindingsResult;
   try {
-    result = await recomputeFindings(orgId, tz, { halves: opts.halves });
+    const result = await recomputeFindings(orgId, tz, { halves: opts.halves });
     if (result.failed > 0) console.error(`[${where}] fuel findings: failed rows`, result.failed);
   } catch (e) {
     console.error(`[${where}] fuel findings:`, e);
-    return;
-  }
-  if (opts.siblings === false || !result.siblings?.length || !result.halves?.length) return;
-  // Заправки машин депо лежат здесь (201): их расход и пробег считает депо, и после
-  // загрузки выписки или правки строки здесь правила периода там устарели. Те же половины,
-  // один уровень, без обратного прохода.
-  try {
-    const { data: orgs, error } = await createAdminClient().from("organizations").select("id, timezone")
-      .in("id", result.siblings);
-    if (error) throw new Error(error.message);
-    for (const org of (orgs ?? []) as { id: string; timezone: string | null }[]) {
-      await recomputeFindingsQuietly(org.id, org.timezone || "Europe/Berlin", `${where}: sibling`, {
-        halves: result.halves,
-        siblings: false,
-      });
-    }
-  } catch (e) {
-    console.error(`[${where}] fuel findings in siblings:`, e);
   }
 }
 
-/**
- * Полный пересчёт находок ДРУГИХ локаций компании — после того, как у этой исчезли заправки
- * целиком (обнуление топлива с платформы). С 201 правила периода депо читают заправки его
- * машин из головной (`fuelOfVehiclesElsewhere`); без пересчёта депо держало бы находки,
- * посчитанные по уже снесённым строкам. Соседей по связи из прохода самой локации здесь не
- * узнать — её заправок больше нет, — поэтому идём по всем локациям компании и полным
- * проходом: снесённые строки могли лежать в любой половине. Находки производные: устаревшие
- * пересчёт пометит ушедшими, а не удалит (права delete у находок нет).
- */
-export async function recomputeCompanySiblingsQuietly(orgId: string, where: string): Promise<void> {
-  try {
-    const db = createAdminClient();
-    const others = (await companyOrgIds(db, orgId)).filter((id) => id !== orgId);
-    if (others.length === 0) return;
-    const { data: orgs, error } = await db.from("organizations").select("id, timezone").in("id", others);
-    if (error) throw new Error(error.message);
-    for (const org of (orgs ?? []) as { id: string; timezone: string | null }[]) {
-      await recomputeFindingsQuietly(org.id, org.timezone || "Europe/Berlin", `${where}: sibling`, { siblings: false });
-    }
-  } catch (e) {
-    console.error(`[${where}] fuel findings in company locations:`, e);
-  }
-}

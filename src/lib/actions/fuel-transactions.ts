@@ -16,8 +16,9 @@ import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { halvesForDates, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
+import { writeVehicleOverride } from "@/lib/fuel-audit/override-server";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 const NOTE_MAX = 300;
@@ -35,19 +36,28 @@ export async function overrideVehicle(
   note: string,
 ): Promise<{ ok: boolean; error?: string; recomputed?: boolean }> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  // Данные топлива — общие на фирму (спек 2026-10-06): строка лежит под головной организацией.
+  const orgId = fuelOrgId(session);
   if (!isUuid(txId)) return { ok: false, error: "notFound" };
   if (vehicleId !== null && !isUuid(vehicleId)) return { ok: false, error: "notFound" };
   const cleanNote = typeof note === "string" ? note.trim().slice(0, NOTE_MAX) : "";
+  // Здесь заметка обязательна, как и была: «Указать машину» в аудите пишет служебный ключ
+  // сам (`audit:assigned`), а карточка заправки — место, где человек объясняет своими словами.
   if (vehicleId && !cleanNote) return { ok: false, error: "fuelOverrideNoteRequired" };
-  const supabase = await createClient();
 
   if (vehicleId) {
     // Машина — из парка КОМПАНИИ (201): выписку фирмы разбирают в одной локации, а машина
     // может стоять в депо. Тот же список, что у формы (`fuel_company_vehicles`), — он же
     // отсекает архивные: привязка к архивной спрятала бы заправку из сумм так же, как
-    // отсутствие привязки. Машина чужой фирмы в списке не бывает.
-    const { data: fleet, error } = await supabase.rpc("fuel_company_vehicles", { p_org: orgId });
+    // отсутствие привязки. Машина чужой фирмы в списке не бывает. Право в функции
+    // проверяется по ЛОКАЦИИ, где человек работает, — поэтому p_org — она, а не голова.
+    // Машины, ушедшие в архив ПОСЛЕ даты заправки, тоже годятся (230, решение 4 прогулки):
+    // сентябрь сверяют в октябре, машину к тому времени могли вернуть в лизинг.
+    const supabase = await createClient();
+    const { data: txDay } = await supabase.from("fuel_transactions").select("occurred_local")
+      .eq("id", txId).eq("organization_id", fuelOrgId(session)).maybeSingle();
+    const on = typeof txDay?.occurred_local === "string" ? txDay.occurred_local.slice(0, 10) : null;
+    const { data: fleet, error } = await supabase.rpc("fuel_company_vehicles", { p_org: session.organization.id, p_on: on });
     if (error) {
       console.error("[fuel-transactions] vehicle read:", error.message);
       return { ok: false, error: "error" };
@@ -56,81 +66,23 @@ export async function overrideVehicle(
     if (!known) return { ok: false, error: "notFound" };
   }
 
-  const { data: before, error: readErr } = await supabase.from("fuel_transactions")
-    .select("id, vehicle_id, vehicle_override_id, override_note, override_by, override_at, voided_at, occurred_local")
-    .eq("id", txId).eq("organization_id", orgId).maybeSingle();
-  if (readErr) {
-    console.error("[fuel-transactions] override read:", readErr.message);
-    return { ok: false, error: "error" };
+  // Запись, журнал, откат при провале журнала и пересчёт — общая сердцевина с «Указать
+  // машину» в аудите (override-server.ts): один путь записи одной колонки.
+  const r = await writeVehicleOverride(session, orgId, [txId], vehicleId, cleanNote);
+  if (!r.ok) {
+    // «Строки нет» и «уже аннулирована» — ответ, а не сбой; в статистику идут только сбои.
+    if (r.error === "error") await trackAction(session, "overrideFuelVehicle", errorResult("write"));
+    return { ok: false, error: r.error };
   }
-  if (!before) return { ok: false, error: "notFound" };
-  // Аннулированная строка вне сумм и правил — привязывать её бессмысленно.
-  if (before.voided_at) return { ok: false, error: "fuelAlreadyVoided" };
-
-  const { data, error } = await supabase.from("fuel_transactions").update({
-    vehicle_override_id: vehicleId,
-    override_note: vehicleId ? cleanNote : "",
-    override_by: vehicleId ? session.userId : null,
-    override_at: vehicleId ? new Date().toISOString() : null,
-  }).eq("id", txId).eq("organization_id", orgId).is("voided_at", null).select("id");
-  if (error) {
-    console.error("[fuel-transactions] override:", error.message);
-    await trackAction(session, "overrideFuelVehicle", errorResult(error.code));
-    return { ok: false, error: "error" };
-  }
-  // Строку аннулировали между чтением и записью (или отказ RLS).
-  if (!data?.length) return { ok: false, error: "fuelAlreadyVoided" };
-
-  try {
-    await recordAuditEvent({
-      organizationId: orgId, actorId: session.userId, entityType: "fuel_transaction", entityId: txId,
-      action: vehicleId ? "vehicle_overridden" : "vehicle_override_cleared",
-      payload: {
-        from: before.vehicle_override_id ?? before.vehicle_id,
-        from_override: before.vehicle_override_id, from_note: before.override_note,
-        to: vehicleId, note: vehicleId ? cleanNote : "",
-      },
-    });
-  } catch (e) {
-    console.error("[fuel-transactions] override audit failed, reverting:", txId, e);
-    // Откат — только своей правки: если между записью и журналом кто-то привязал строку заново,
-    // его привязка останется (она со своим событием), а не будет затёрта нашим откатом.
-    const revert = supabase.from("fuel_transactions").update({
-      vehicle_override_id: before.vehicle_override_id, override_note: before.override_note,
-      override_by: before.override_by, override_at: before.override_at,
-    }).eq("id", txId).eq("organization_id", orgId);
-    // Узнаём ровно нашу запись: при установке — наш автор и наша машина, при снятии — пустая
-    // привязка без автора (то, что записали мы). Иначе откат затёр бы чужую свежую привязку.
-    const { data: reverted, error: revErr } = await (vehicleId
-      ? revert.eq("override_by", session.userId).eq("vehicle_override_id", vehicleId)
-      : revert.is("override_by", null).is("vehicle_override_id", null)).select("id");
-    if (revErr || !reverted?.length) {
-      console.error("[fuel-transactions] override revert failed, unaudited override left:", txId, revErr?.message ?? "0 rows");
-    }
-    await trackAction(session, "overrideFuelVehicle", errorResult("audit"));
-    return { ok: false, error: "error" };
-  }
-
-  let recomputed = false;
-  try {
-    const { failed } = await recomputeTransactions(orgId, session.organization.timezone, { ids: [txId] });
-    recomputed = failed === 0;
-  } catch (e) {
-    console.error("[fuel-transactions] recompute after override:", e);
-  }
-  // Машина у строки сменилась: правила по машине (бак, статус, расход) считаются заново —
-  // только в половине счёта этой заправки.
-  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-transactions: override", {
-    halves: withNeighbourHalves(halvesForDates([before.occurred_local as string])),
-  });
   await trackAction(session, "overrideFuelVehicle", "ok");
   revalidatePath("/fuel", "layout");
-  return { ok: true, recomputed };
+  return { ok: true, recomputed: r.recomputed };
 }
 
 export async function voidTransaction(txId: string, reason: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  // Заправки — общие на фирму (спек 2026-10-06): лежат под головной организацией.
+  const orgId = fuelOrgId(session);
   if (!isUuid(txId)) return { ok: false, error: "notFound" };
   const cleanReason = typeof reason === "string" ? reason.trim().slice(0, NOTE_MAX) : "";
   if (!cleanReason) return { ok: false, error: "fuelVoidReasonRequired" };
@@ -153,7 +105,8 @@ export async function voidTransaction(txId: string, reason: string): Promise<{ o
 
   try {
     await recordAuditEvent({
-      organizationId: orgId, actorId: session.userId, entityType: "fuel_transaction", entityId: txId,
+      // Журнал — в локации человека: RLS audit_log пускает вставку только в свою организацию.
+      organizationId: session.organization.id, actorId: session.userId, entityType: "fuel_transaction", entityId: txId,
       action: "voided", payload: { reason: cleanReason },
     });
   } catch (e) {

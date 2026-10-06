@@ -17,6 +17,7 @@ import { parseFuelExportRequest } from "@/lib/fuel-audit/export-request";
 import { loadAuditExport } from "@/lib/fuel-audit/audit-export-server";
 import { findingSheet, ruleTotalsSheet } from "@/lib/fuel-audit/audit-export-rows";
 import { sortFindings } from "@/lib/fuel-audit/findings-query";
+import { fuelExportScope, inScope, scopeSubjects } from "@/lib/fuel-audit/export-scope-server";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -39,7 +40,15 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const data = await loadAuditExport(start.db, start.orgId, period);
+  const loaded = await loadAuditExport(start.db, start.orgId, period);
+  // По одному праву «Отчёты» — только находки машин и карт своих локаций (см. выгрузку
+  // заправок): общее топливо фирмы открывает право «Топливо», не «Отчёты».
+  const data = start.reader === "service"
+    ? await (async () => {
+        const subjects = await scopeSubjects(await fuelExportScope(session, start.reader));
+        return { ...loaded, findings: loaded.findings.filter((f) => inScope(subjects, f)) };
+      })()
+    : loaded;
   const people = createPeople(data.people, {
     showNames,
     driverWord: t(locale, "rptWordDriver"),

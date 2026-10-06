@@ -130,9 +130,10 @@ async function main() {
   check(fuel?.recomputeChanged === 0, `app recompute changes nothing in seeded linkage/prices (changed: ${fuel?.recomputeChanged})`);
   check(fuel?.openFindings === 0, `fuel audit: no open findings (open ${fuel?.openFindings} of ${fuel?.findings}: ${fuel?.findingRules.join(", ")})`);
   {
+    // Топливо одно на фирму (230): счёт, выписки и заправки — только в голове.
     const { data: inv } = await admin.from("fuel_invoices")
       .select("organization_id, statement_id, period_from, period_to, net_total, gross_total")
-      .in("organization_id", [companyId, depotId]).limit(10);
+      .eq("organization_id", companyId).limit(10);
     check((inv ?? []).length > 0, `Hoyer invoice for the last closed half seeded (${(inv ?? []).length})`);
     for (const i of inv ?? []) {
       const { data: rows } = await admin.from("fuel_transactions").select("doc_net_amount, doc_gross_amount")
@@ -156,11 +157,31 @@ async function main() {
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
-  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_transactions", "fuel_invoices", "vehicle_day_marks"]) {
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "fuel_entries", "vehicle_day_marks"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
+  }
+  // Заправки машин Potsdam лежат в голове (230), но ссылаются на машины депо: без них
+  // аналитика и аудит депо были бы пусты.
+  {
+    const { data: depotVehicles } = await admin.from("vehicles").select("id").eq("organization_id", depotId).limit(200);
+    const ids = (depotVehicles ?? []).map((v) => v.id as string);
+    const { count: n } = ids.length
+      ? await admin.from("fuel_transactions").select("id", { count: "exact", head: true })
+          .eq("organization_id", companyId).in("vehicle_id", ids)
+      : { count: 0 };
+    counts["fuel_transactions (Potsdam vehicles, at head)"] = n ?? 0;
   }
   const empty = Object.entries(counts).filter(([, n]) => n === 0).map(([t]) => t);
   check(empty.length === 0, `key tables filled${empty.length ? ` — empty: ${empty.join(", ")}` : ""}`);
+  // Данные топлива в депо — ошибка засева: база их отклоняет (`fuel_data_head_only`), а
+  // экран их бы не показал.
+  {
+    const depotFuel: string[] = [];
+    for (const t of ["fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts", "fuel_audit_findings", "fuel_audit_settings"]) {
+      if ((await count(t, depotId)) > 0) depotFuel.push(t);
+    }
+    check(depotFuel.length === 0, `fuel data only at the head${depotFuel.length ? ` — depot has: ${depotFuel.join(", ")}` : ""}`);
+  }
   console.log("  counts:", Object.entries(counts).map(([t, n]) => `${t}=${n}`).join(", "));
   check((await storageFiles(companyId)) > 0, "signature files uploaded for the new company");
 
