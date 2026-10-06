@@ -60,8 +60,13 @@ const MODULE_BY_TABLE = {
  */
 const INVENTORY_RESTORE = new Set<string>(EDITABLE_ITEM_FIELDS);
 
-/** Отказ удаления вещи, который не ошибка отката, а её история (спек 6.1 п. 2). */
-const INVENTORY_KEEP = ["item_has_history", "item_in_open_count"];
+/**
+ * Отказы удаления вещи, которые не ошибка отката: у вещи история (спек 6.1 п. 2)
+ * или она в открытом пересчёте (Inventursperre). Причины разные — и человеку
+ * они называются по отдельности: вторая пройдёт сама, когда пересчёт закроют.
+ */
+const INVENTORY_HAS_HISTORY = "item_has_history";
+const INVENTORY_IN_COUNT = "item_in_open_count";
 
 /**
  * Созданные импортом строки без своего «архива»: документы и ступени взносов
@@ -122,6 +127,8 @@ export interface RollbackResult {
   errors: string[];
   /** Вещи «Инвентаря», которые откат не удалил: у них уже есть история. */
   kept?: number;
+  /** Вещи «Инвентаря», которые откат не удалил: они в открытом пересчёте. */
+  inCount?: number;
 }
 
 async function loadRun(runId: string) {
@@ -452,6 +459,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Вещи «Инвентаря» с историей остаются (правило inventory_delete_item), места —
   // после вещей: опустевшее удаляем, занятое оставляем молча.
   let kept = 0;
+  let inCount = 0;
   const inventoryPlaces: string[] = [];
   for (const row of plan.archive) {
     let error: { message: string } | null = null;
@@ -562,7 +570,8 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       const { error: delErr } = await supabase.rpc("inventory_delete_item", { p_item: row.record_id });
       if (delErr) {
         const text = (delErr.message ?? "").toLowerCase();
-        if (INVENTORY_KEEP.some((code) => text.startsWith(code))) kept += 1;
+        if (text.startsWith(INVENTORY_HAS_HISTORY)) kept += 1;
+        else if (text.startsWith(INVENTORY_IN_COUNT)) inCount += 1;
         else errors.push(explainDbError(delErr));
         continue;
       }
@@ -663,7 +672,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       entityType: "import_run",
       entityId: runId,
       action: "rollback",
-      payload: { restored, archived, errors: errors.length, kept },
+      payload: { restored, archived, errors: errors.length, kept, inCount },
     });
   } catch (e) {
     // Журнал не должен ронять уже применённый откат: данные вернулись, отметка
@@ -672,7 +681,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   }
 
   revalidatePath("/", "layout");
-  return { restored, archived, errors, kept };
+  return { restored, archived, errors, kept, inCount };
 }
 
 /** Подписанная ссылка на исходник. Живёт час — как остальные документы. */
