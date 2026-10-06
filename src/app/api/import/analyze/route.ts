@@ -22,6 +22,9 @@ import { markMissing } from "@/lib/import/completeness";
 import { nameRefKeys } from "@/lib/import/name-keys";
 import type { AnalyzeResult } from "@/lib/import/schema";
 import { logAiUsage } from "@/lib/ai/usage-log";
+import type { ImportSheet } from "@/types/database";
+import { planInventoryRows, planNote } from "@/lib/import/inventory-rows";
+import { loadInventoryContext } from "@/lib/import/inventory-server";
 
 // Существующие данные организации для разметки дублей в предпросмотре.
 async function loadExisting(
@@ -187,6 +190,7 @@ async function parseTemplates(
       vehicles: [...acc.result.vehicles, ...p.result.vehicles],
       employees: [...acc.result.employees, ...p.result.employees],
       cards: [...acc.result.cards, ...p.result.cards],
+      inventory: [...acc.result.inventory, ...p.result.inventory],
     },
   }));
 }
@@ -208,7 +212,7 @@ async function startRun(
   userId: string,
   files: File[],
   buffers: Buffer[],
-  sheet: "employees" | "vehicles" | "cards" | "mixed",
+  sheet: ImportSheet,
 ): Promise<string | null> {
   try {
     const file = files[0];
@@ -255,11 +259,14 @@ export async function POST(req: Request) {
   // кладёт исходник в наше хранилище, и организация в режиме только-чтения по
   // подписке делать этого не должна (canEditModule включает биллинг-гейт).
   // `hr` здесь наравне с автопарком: кадровый файл грузит кадровик.
+  // «Инвентарь» (225) — свой лист шаблона: кто ведёт только инвентарь, грузит
+  // свой файл без автопарка и кадров.
   if (
     !hasOrgContext(session) ||
     (!canEditModule(session, "fleet") &&
       !canEditModule(session, "fuel") &&
-      !canEditModule(session, "hr"))
+      !canEditModule(session, "hr") &&
+      !canEditModule(session, "inventory"))
   ) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
@@ -313,19 +320,35 @@ export async function POST(req: Request) {
       console.error("[import analyze] clearable load failed:", e);
       return Response.json({ error: "preview_failed" }, { status: 502 });
     }
+    // «Инвентарь»: что будет с каждой строкой — создать, обновить или ошибка
+    // (номер занят в другой локации, повтор в файле, непонятный вид…). Тот же
+    // план повторит запись — здесь он только для глаз. Без права на раздел
+    // строки показываются «нет прав», план не строим.
+    if (result.inventory.length && canEditModule(session, "inventory")) {
+      try {
+        const ctx = await loadInventoryContext(supabase, orgId, result.inventory, null);
+        const plan = planInventoryRows(result.inventory, ctx);
+        result.inventory = result.inventory.map((row, i) => ({ ...row, plan: planNote(plan[i]) }));
+      } catch (e) {
+        console.error("[import analyze] inventory plan failed:", e);
+        return Response.json({ error: "preview_failed" }, { status: 502 });
+      }
+    }
     const sheets = [
-      result.employees.length ? "employees" : null,
-      result.vehicles.length ? "vehicles" : null,
       result.cards.length ? "cards" : null,
-    ].filter(Boolean);
-    const runId = await startRun(
-      supabase,
-      orgId,
-      session.userId,
-      files,
-      buffers,
-      (sheets.length === 1 ? sheets[0] : "mixed") as "employees" | "vehicles" | "cards" | "mixed",
-    );
+      result.employees.length ? "employees" : null,
+      result.inventory.length ? "inventory" : null,
+      result.vehicles.length ? "vehicles" : null,
+    ].filter((s): s is string => Boolean(s));
+    // Книга с несколькими листами пишет состав в имя (225): база пускает к
+    // загрузке, снимкам и исходнику только того, у кого право на КАЖДЫЙ лист.
+    const sheet = (sheets.length === 1 ? sheets[0] : `mixed_${sheets.join("_")}`) as ImportSheet;
+    const runId = sheets.length ? await startRun(supabase, orgId, session.userId, files, buffers, sheet) : null;
+    // Инвентарь без отката не импортируем (спек 6.1): архив не завёлся — говорим
+    // сразу, а не после того, как человек разберёт предпросмотр.
+    if (result.inventory.length && !runId) {
+      return Response.json({ error: "import_archive_failed" }, { status: 409 });
+    }
     return Response.json({
       ...result,
       issues: template.issues,

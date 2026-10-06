@@ -12,8 +12,8 @@ import {
 } from "./template-schema";
 
 describe("template sheets", () => {
-  it("covers the three directions the client fills in", () => {
-    expect(TEMPLATE_SHEETS.map((s) => s.key)).toEqual(["employees", "vehicles", "cards"]);
+  it("covers the four directions the client fills in", () => {
+    expect(TEMPLATE_SHEETS.map((s) => s.key)).toEqual(["employees", "vehicles", "cards", "inventory"]);
   });
 
   it("has a stable version for the marker sheet", () => {
@@ -68,6 +68,8 @@ describe("template sheets", () => {
       employees: ["first_name"],
       vehicles: ["plate_number"],
       cards: ["card_number"],
+      // «Inventar»: номер может быть пустым (выдаст программа), название — нет.
+      inventory: ["name"],
     });
   });
 
@@ -156,6 +158,7 @@ describe("template sheets", () => {
       "vehicles.year:years",
       "vehicles.driver_ref:drivers",
       "cards.holder_ref:drivers",
+      "inventory.place:places",
     ]);
   });
 

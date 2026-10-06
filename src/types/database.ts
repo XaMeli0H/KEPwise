@@ -2082,8 +2082,18 @@ export interface VehicleTelematicsMap {
 
 // --- Архив импорта (миграция 106) ---
 
-/** Направление загрузки; `mixed` — книга сразу с несколькими листами. */
-export type ImportSheet = "employees" | "vehicles" | "cards" | "mixed";
+/**
+ * Направление загрузки. `mixed` — книга с несколькими листами до 225 (право —
+ * кадровое); с 225 смешанная книга пишет состав в имя: `mixed_cards_inventory`
+ * (листы по алфавиту, право — на каждый, см. миграцию 225).
+ */
+export type ImportSheet =
+  | "employees"
+  | "vehicles"
+  | "cards"
+  | "inventory"
+  | "mixed"
+  | `mixed_${string}`;
 
 export interface ImportRun {
   id: string;

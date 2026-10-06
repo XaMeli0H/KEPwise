@@ -16,7 +16,9 @@ export default async function ImportPage() {
   const canAccess =
     isAdmin(session) ||
     hasModuleAccess(session, "fleet") ||
-    hasModuleAccess(session, "fuel");
+    hasModuleAccess(session, "fuel") ||
+    // «Инвентарь» (225): лист «Inventar» грузит и тот, у кого только этот раздел.
+    hasModuleAccess(session, "inventory");
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);

@@ -26,7 +26,12 @@ export type TrackedTable =
   | "vehicle_documents"
   | "tours"
   | "insurance_policies"
-  | "insurance_premiums";
+  | "insurance_premiums"
+  // «Инвентарь» (225): вещи — снимок перед правкой описания, созданные —
+  // отметкой; места, заведённые импортом по имени, — отметкой (откат удалит
+  // опустевшие).
+  | "inventory_items"
+  | "inventory_places";
 
 /**
  * Снимок существующей строки перед обновлением.

@@ -24,6 +24,7 @@ export const IMPORT_SECTIONS = [
   "fuel",
   "leaves",
   "damages",
+  "inventory",
 ] as const;
 export type ImportSection = (typeof IMPORT_SECTIONS)[number];
 
@@ -200,6 +201,47 @@ export type DamageCandidate = Dup & {
   resolved?: boolean;
 };
 
+/**
+ * Строка листа «Inventar». Поля — как их отдал разбор файла: вид, категория и
+ * единица могут прийти и непонятым текстом (тогда план строки — ошибка), числа —
+ * числом. Решение «создать / обновить / ошибка» принимает сервер
+ * (inventory-rows.ts) и кладёт в `plan`.
+ */
+export type InventoryCandidate = Dup & {
+  inventory_number?: string;
+  name?: string;
+  kind?: string;
+  category?: string;
+  place?: string;
+  place_detail?: string;
+  quantity?: number | string;
+  unit?: string;
+  min_quantity?: number | string;
+  serial_number?: string;
+  manufacturer?: string;
+  model?: string;
+  purchased_on?: string;
+  unit_cost_net?: number | string;
+  supplier?: string;
+  invoice_number?: string;
+  warranty_until?: string;
+  note?: string;
+  plan?: InventoryPlanNote;
+};
+
+/** Что будет со строкой «Inventar» — пометка предпросмотра. Ключи кодов — inventory-rows.ts. */
+export type InventoryPlanNote = {
+  action: "create" | "update" | "error";
+  /** Код ошибки строки (`number_taken_other_location`, `stock_quantity_required`, …). */
+  code?: string;
+  /** Коды предупреждений (`place_ignored`, `quantity_ignored`, `place_created`, …). */
+  warnings: string[];
+  /** Номер, с которым вещь будет заведена (с префиксом локации, если он задан). */
+  number?: string | null;
+  /** Локация, где номер уже занят (если человек её видит). */
+  location?: string | null;
+};
+
 export type AnalyzeResult = {
   confidence: number; // 0..1
   notes: string;
@@ -209,6 +251,7 @@ export type AnalyzeResult = {
   fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
+  inventory: InventoryCandidate[];
 };
 
 /**
@@ -216,7 +259,7 @@ export type AnalyzeResult = {
  * его показывает клиентский предпросмотр, а `template-parse.ts` тянет exceljs.
  */
 export type TemplateIssue = {
-  sheet: "employees" | "vehicles" | "cards";
+  sheet: "employees" | "vehicles" | "cards" | "inventory";
   /** Номер строки в файле — тот же, что видит клиент в Excel. */
   row: number;
   column: string;
@@ -254,4 +297,5 @@ export type ImportPayload = {
   fuel: FuelCandidate[];
   leaves: LeaveCandidate[];
   damages: DamageCandidate[];
+  inventory: InventoryCandidate[];
 };

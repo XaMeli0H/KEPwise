@@ -7,7 +7,7 @@
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 
 /** Листы шаблона: по одному на направление, которое клиент заполняет отдельно. */
-export type TemplateSheetKey = "employees" | "vehicles" | "cards";
+export type TemplateSheetKey = "employees" | "vehicles" | "cards" | "inventory";
 
 export type TemplateColumnType = "text" | "number" | "date" | "bool" | "enum";
 
@@ -51,7 +51,7 @@ export type TemplateColumn = {
 };
 
 /** Откуда генератор берёт значения списка-подсказки. */
-export type TemplateSuggest = "makes" | "models" | "years" | "drivers" | "plates";
+export type TemplateSuggest = "makes" | "models" | "years" | "drivers" | "plates" | "places";
 
 export type TemplateSheet = {
   key: TemplateSheetKey;
@@ -361,10 +361,79 @@ const CARD_COLUMNS: TemplateColumn[] = [
   { key: "note", labelKey: "note", type: "text", width: 30 },
 ];
 
+// «Инвентарь» (спек 06.10, 6.1 п. 2). Вид, категория и единица — списком: в базе
+// они кодами, а в файле человек видит подпись на своём языке. Разбор узнаёт и
+// подпись на любом из 6 языков, и сам код; непонятное — ошибка строки в
+// предпросмотре (inventory-rows.ts), а не молча «Sonstiges».
+export const INVENTORY_KIND_OPTIONS: TemplateOption[] = [
+  { value: "piece", labelKey: "invTplKindPiece" },
+  { value: "stock", labelKey: "invTplKindStock" },
+];
+
+export const INVENTORY_CATEGORY_OPTIONS: TemplateOption[] = [
+  { value: "it", labelKey: "invTplCatIt" },
+  { value: "office", labelKey: "invTplCatOffice" },
+  { value: "furniture", labelKey: "invTplCatFurniture" },
+  { value: "kitchen", labelKey: "invTplCatKitchen" },
+  { value: "tools", labelKey: "invTplCatTools" },
+  { value: "safety", labelKey: "invTplCatSafety" },
+  { value: "workwear", labelKey: "invTplCatWorkwear" },
+  { value: "consumables", labelKey: "invTplCatConsumables" },
+  { value: "other", labelKey: "invTplCatOther" },
+];
+
+export const INVENTORY_UNIT_OPTIONS: TemplateOption[] = [
+  { value: "pcs", labelKey: "invTplUnitPcs" },
+  { value: "pack", labelKey: "invTplUnitPack" },
+  { value: "box", labelKey: "invTplUnitBox" },
+  { value: "ream", labelKey: "invTplUnitReam" },
+  { value: "pair", labelKey: "invTplUnitPair" },
+  { value: "set", labelKey: "invTplUnitSet" },
+  { value: "roll", labelKey: "invTplUnitRoll" },
+  { value: "liter", labelKey: "invTplUnitLiter" },
+  { value: "kg", labelKey: "invTplUnitKg" },
+];
+
+/**
+ * Ключ строки — инвентарный номер (он на наклейке): номер этой локации
+ * обновляет вещь, а не задваивает её. Скрытый record_id выручает, только когда
+ * номер в ячейке стёрли. Место и количество в файле есть (выгрузка их пишет),
+ * но у существующей вещи импорт их не меняет — это делают перемещение и
+ * приход/расход с журналом и Inventursperre.
+ */
+const INVENTORY_COLUMNS: TemplateColumn[] = [
+  RECORD_ID,
+  { key: "inventory_number", labelKey: "invTplNumber", type: "text", width: 16 },
+  { key: "name", labelKey: "invTplName", type: "text", required: true, width: 28 },
+  { key: "kind", labelKey: "invTplKind", type: "enum", width: 18, options: INVENTORY_KIND_OPTIONS },
+  {
+    key: "category",
+    labelKey: "invTplCategory",
+    type: "enum",
+    width: 18,
+    options: INVENTORY_CATEGORY_OPTIONS,
+  },
+  { key: "place", labelKey: "invTplPlace", type: "text", width: 18, suggest: "places" },
+  { key: "place_detail", labelKey: "invTplPlaceDetail", type: "text", width: 18 },
+  { key: "quantity", labelKey: "invTplQuantity", type: "number", width: 10 },
+  { key: "unit", labelKey: "invTplUnit", type: "enum", width: 14, options: INVENTORY_UNIT_OPTIONS },
+  { key: "min_quantity", labelKey: "invTplMinQuantity", type: "number", width: 14 },
+  { key: "serial_number", labelKey: "invTplSerial", type: "text", width: 18 },
+  { key: "manufacturer", labelKey: "invTplManufacturer", type: "text", width: 16 },
+  { key: "model", labelKey: "invTplModel", type: "text", width: 16 },
+  { key: "purchased_on", labelKey: "invTplPurchasedOn", type: "date", width: 14 },
+  { key: "unit_cost_net", labelKey: "invTplUnitCost", type: "number", width: 16 },
+  { key: "supplier", labelKey: "invTplSupplier", type: "text", width: 18 },
+  { key: "invoice_number", labelKey: "invTplInvoice", type: "text", width: 16 },
+  { key: "warranty_until", labelKey: "invTplWarranty", type: "date", width: 14 },
+  { key: "note", labelKey: "invTplNote", type: "text", width: 30 },
+];
+
 export const TEMPLATE_SHEETS: TemplateSheet[] = [
   { key: "employees", titleKey: "employees", columns: EMPLOYEE_COLUMNS },
   { key: "vehicles", titleKey: "fleet", columns: VEHICLE_COLUMNS },
   { key: "cards", titleKey: "fcTitle", columns: CARD_COLUMNS },
+  { key: "inventory", titleKey: "inventory", columns: INVENTORY_COLUMNS },
 ];
 
 /**

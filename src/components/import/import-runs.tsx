@@ -39,15 +39,21 @@ export interface RunView {
   block: RollbackBlock;
 }
 
-const SHEET_KEY: Record<ImportSheet, string> = {
+const SHEET_KEY: Record<string, string> = {
   employees: "importSecEmployees",
   vehicles: "importSecVehicles",
   cards: "importSecCards",
+  inventory: "invImportSheet",
   mixed: "importSheetMixed",
 };
 
+/** Подпись листа загрузки. Смешанная книга с 225 — `mixed_<листы>`: «Несколько листов». */
+function sheetKey(sheet: ImportSheet): string {
+  return SHEET_KEY[sheet] ?? (sheet.startsWith("mixed_") ? "importSheetMixed" : sheet);
+}
+
 export function ImportRunsList({ runs }: { runs: RunView[] }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const [asking, setAsking] = useState<{ run: RunView; preview: RollbackPreview } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -94,7 +100,9 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
           result.errors.length
             // В errors лежат ключи объяснений, а не текст базы: переводим.
             ? `${t("importRollbackFailed")}. ${t(result.errors[0])}`
-            : `${t("importRollbackDone")} — ${result.restored + result.archived}`,
+            : `${t("importRollbackDone")} — ${result.restored + result.archived}` +
+              // Вещи с историей откат не удаляет — и говорит, сколько их осталось.
+              (result.kept ? `. ${tf("invImpRollbackKept", { count: result.kept })}` : ""),
         );
       } catch (e) {
         setMessage(tError(errorCode(e)));
@@ -109,7 +117,7 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
       {runs.map((run) => (
         <div key={run.id} className="rounded-2xl bg-card p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <span className="font-medium">{t(SHEET_KEY[run.sheet])}</span>
+            <span className="font-medium">{t(sheetKey(run.sheet))}</span>
             <span className="text-xs text-muted-foreground">
               {formatDateTime(run.createdAt)}
               {run.uploadedBy && ` · ${run.uploadedBy}`}
