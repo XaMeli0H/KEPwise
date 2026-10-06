@@ -87,6 +87,7 @@ const s = StyleSheet.create({
   // Клетка без подписи объясняет себя словами — серым, чтобы её нельзя было
   // принять за подпись: «Отсутствовал» стоит на месте улики, но уликой не является.
   tdStandIn: { ...LH, fontSize: 7.5, color: C.muted, paddingVertical: 3, paddingHorizontal: 3 },
+  tdStruck: { ...LH, fontSize: 7.5, color: C.muted, paddingVertical: 3, paddingHorizontal: 3, textDecoration: "line-through" },
   tdImage: { justifyContent: "center", paddingVertical: 2, paddingHorizontal: 3 },
   signLine: { flexDirection: "row", alignItems: "flex-end", marginTop: 6 },
   signLineLabel: { ...LH, fontSize: 8.5 },
@@ -536,6 +537,8 @@ function SignatureTd({
 }: { ctx: Ctx; cell: ImageCell; width: string; maxWidth: number; height: number }) {
   // Подписи нет — слова серым. Пустая клетка читалась бы как «забыли приложить».
   if (!cell.image) {
+    // Зачёркнутая клетка (заменённая отметка пересчёта): пустая остаётся пустой, а не «—».
+    if (cell.struck) return <Text style={[s.tdStruck, { width }]}>{cell.text}</Text>;
     return <Text style={[s.tdStandIn, { width }]}>{cell.text || "—"}</Text>;
   }
   const img = ctx.images[cell.image.key];

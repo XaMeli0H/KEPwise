@@ -25,7 +25,16 @@ export type NumCell = { n: number | null; text: string; fmt: NumFormat };
  * («Отсутствовал · отпуск»): пустая клетка читается как «забыли приложить», а
  * это ровно та двусмысленность, из-за которой документ теряет силу.
  */
-export type ImageCell = { image: ImageRef | null; text: string };
+export type ImageCell = {
+  image: ImageRef | null;
+  text: string;
+  /**
+   * Только у клетки без картинки: текст зачёркнут — заменённая отметка протокола
+   * пересчёта. Она остаётся читаемой (журнал только дописывается), но не
+   * действует. Пустой `text` у такой клетки печатается пустым, а не «—».
+   */
+  struck?: boolean;
+};
 export type TableCell = string | number | null | NumCell | ImageCell;
 
 /** Клетка с картинкой, а не числовая: у обеих есть `text`, различает `image`. */
