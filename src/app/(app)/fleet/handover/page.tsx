@@ -75,7 +75,7 @@ export default async function HandoverPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">
+      <h1 className="split-lead text-xl font-semibold">
         <AppIcon name="key" className="inline size-5 -translate-y-px" />{" "}
         {t(locale, mode === "issue" ? "handoverIssue" : "handoverReturn")}
       </h1>

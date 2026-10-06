@@ -1384,7 +1384,9 @@ export default async function EmployeeDetailPage({
       className="space-y-4"
       head={
         <>
-          <div className="flex items-center justify-end gap-2">
+          {/* split-lead: «Назад» на ПК встаёт в эту строку; пустая (нет «⋯») с xl
+              убрана, и «Назад» стоит своей строкой над карточкой (split-view.tsx). */}
+          <div className="split-lead flex items-center justify-end gap-2 xl:empty:hidden">
             {canEdit && (
               <EmployeeActionsMenu
                 employeeId={id}

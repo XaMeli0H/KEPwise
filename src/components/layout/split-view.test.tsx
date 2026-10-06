@@ -2,6 +2,8 @@
 // пустой слот схлопывается по :empty, «назад» — только с xl (на lg его ставит оболочка).
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
@@ -104,14 +106,24 @@ describe("SplitView — широкая страница", () => {
   });
 });
 
-describe("SplitView — «назад» в одну линию с первой строкой страницы (M1)", () => {
-  it("с xl обёртка «назад» — поплавок слева без нижнего отступа у строки", () => {
+describe("SplitView — «назад» с xl: в линию с первой строкой страницы или своей строкой (M1, 06.10)", () => {
+  it("обёртка «назад» сама не плавает: поплавок включает только CSS по помеченной строке страницы", () => {
     view(null);
     const back = screen.getByRole("link", { name: ru.back });
     const row = back.parentElement!;
-    expect(row).toHaveClass("desk-back", "xl:mb-0");
-    expect(row.parentElement).toHaveClass("hidden", "xl:block", "xl:float-left", "xl:mr-3", "xl:-mb-1");
-    // До xl ничего не плавает: телефон не меняется.
-    expect(row.parentElement!.className).not.toMatch(/(^|\s)float-left/);
+    expect(row).toHaveClass("desk-back", "mb-3");
+    const wrap = row.parentElement!;
+    expect(wrap).toHaveClass("split-back", "hidden", "xl:block");
+    // Безусловный поплавок сдвигал вправо коробку карточки у зрителя без «⋯» (прод, 06.10).
+    expect(wrap.className).not.toMatch(/float/);
+    expect(wrap.parentElement).toHaveClass("split-pane");
+  });
+
+  it("globals.css: поплавок — только с xl и только при непустой `.split-lead` в панели", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf8");
+    const block = css.match(/@media \(min-width: 1280px\) \{\s*\.split-pane:has\(\.split-lead:not\(:empty\)\) > \.split-back \{[^}]*\}/);
+    expect(block, "правило поплавка «Назад» пропало из globals.css").not.toBeNull();
+    expect(block![0]).toMatch(/float: left/);
+    expect(css).toMatch(/\.split-pane:has\(\.split-lead:not\(:empty\)\) > \.split-back > \.desk-back \{\s*margin-bottom: 0;/);
   });
 });

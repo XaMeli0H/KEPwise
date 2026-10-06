@@ -59,15 +59,21 @@ export function SplitView({ list, children, listWidth = "default" }: { list: Rea
           кнопки чата. */}
       <div className={wide ? undefined : "split-pane lg:@container desk-scroll min-w-0 flex-1 xl:overflow-y-auto xl:px-6 xl:pt-4 xl:pb-28"}>
         {/* «Назад» на ПК (решение № 9): на lg строку ставит оболочка, с xl — панель.
-            С xl строка обтекается слева (float): первая строка страницы — «⋯» у
-            сотрудника, «Schadensaufnahme ⋯» у машины, заголовок у форм — встаёт
-            в одну линию с «Назад», а не под пустой полосой (проверка 04.10, M1).
-            Высота поплавка — 28 px (кнопка 32 минус -mb-1): ровно строка
-            заголовка text-xl, следующий блок float уже не задевает. В DOM
-            кнопка по-прежнему первая — с клавиатуры до неё один Tab. */}
+            По умолчанию с xl это своя строка НАД страницей. В одну линию с
+            первой строкой страницы (проверка 04.10, M1) — только когда эта
+            строка есть: страница помечает её классом `split-lead` («⋯» у
+            сотрудника, «Schadensaufnahme ⋯» у машины, заголовок у форм), и
+            тогда globals.css делает обёртку поплавком слева. Высота поплавка —
+            28 px (кнопка 32 минус -mb-1): ровно строка заголовка text-xl.
+            Поплавок без такой строки сдвигал вправо первую же коробку карточки
+            (она — свой контекст форматирования и обтекает float целиком):
+            провайдер-наблюдатель и роль «только смотреть» видели карточку
+            съехавшей (прод, 06.10). Пустая `split-lead` (у зрителя нет «⋯») —
+            тоже «строки нет». В DOM кнопка по-прежнему первая — с клавиатуры
+            до неё один Tab. */}
         {!wide && (
-          <div className="hidden xl:float-left xl:mr-3 xl:-mb-1 xl:block">
-            <DesktopBackBar show={canGoBackFrom(pathname, true)} href={parentPath(pathname)} className="xl:mb-0" />
+          <div className="split-back hidden xl:block">
+            <DesktopBackBar show={canGoBackFrom(pathname, true)} href={parentPath(pathname)} />
           </div>
         )}
         {!wide && <DesktopRefresh />}

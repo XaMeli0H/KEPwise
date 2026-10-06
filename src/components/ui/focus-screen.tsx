@@ -23,7 +23,8 @@ export function FocusScreen({
 }) {
   return (
     <div className="space-y-3">
-      <div className="min-w-0">
+      {/* split-lead: в разделах с колонкой на ПК «Назад» встаёт в строку заголовка. */}
+      <div className="split-lead min-w-0">
         <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
         {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
       </div>

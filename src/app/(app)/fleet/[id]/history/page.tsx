@@ -31,7 +31,7 @@ export default async function VehicleHistoryPage({
 
   return (
     <div className="space-y-4">
-      <div>
+      <div className="split-lead">
         <h1 className="text-xl font-extrabold tracking-wide">{data.vehicle.plate_number}</h1>
         <p className="text-xs text-muted-foreground">{sub}</p>
       </div>

@@ -15,7 +15,7 @@ export default async function NewEmployeePage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "addEmployee")}</h1>
+      <h1 className="split-lead text-xl font-semibold">{t(locale, "addEmployee")}</h1>
       <AddEmployeeForm redirectOnSuccess />
     </div>
   );

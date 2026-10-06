@@ -416,7 +416,9 @@ export default async function VehicleDetailPage({
   // предупреждение огнетушителя, вкладки «Машина/Ремонты».
   const topBar = (
     <>
-      <div className="mb-3 flex items-center justify-end gap-2">
+      {/* split-lead: «Назад» на ПК встаёт в эту строку; пустая (ни акта, ни «⋯»)
+          с xl убрана, и «Назад» стоит своей строкой над карточкой (split-view.tsx). */}
+      <div className="split-lead mb-3 flex items-center justify-end gap-2 xl:empty:hidden">
         {/* Повреждения вносят только отсюда (из списка автопарка кнопка убрана
             27.09): право — как у самого экрана, не «мастерская». */}
         {canSeeDamage && (

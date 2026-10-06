@@ -61,7 +61,7 @@ export default async function OdometerPage({
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-semibold">{t(locale, "recordOdometer")}</h1>
+      <h1 className="split-lead mb-1 text-xl font-semibold">{t(locale, "recordOdometer")}</h1>
       <p className="mb-4 text-sm text-muted-foreground">
         {v.fleet_number} — {t(locale, "odometerCurrent")} {v.current_odometer.toLocaleString(locale)} km
       </p>
