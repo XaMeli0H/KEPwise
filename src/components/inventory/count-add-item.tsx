@@ -165,14 +165,26 @@ export function CountAddItem({
 
       <label className={sheetLabel}>
         {t("invName")}
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className={sheetField} />
+        <input
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setOther(null);
+          }}
+          maxLength={120}
+          className={sheetField}
+        />
       </label>
 
       <label className={sheetLabel}>
         {t("invNumber")}
         <input
           value={number}
-          onChange={(e) => setNumber(e.target.value)}
+          onChange={(e) => {
+            // Другой номер — новая попытка: ответ «числится в другой локации» к нему не относится.
+            setNumber(e.target.value);
+            setOther(null);
+          }}
           maxLength={40}
           placeholder={t("invNumberPlaceholder")}
           className={`${sheetField} font-mono`}

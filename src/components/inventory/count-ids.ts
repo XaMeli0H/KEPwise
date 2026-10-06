@@ -28,3 +28,23 @@ export function parseQty(raw: string): number | null {
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
+
+/**
+ * Повтор того же ответа — лишняя отметка: двойной тап по «На месте» писал две,
+ * в протоколе оставалась зачёркнутая копия, а подпись считающего устаревала.
+ * Повтор — когда действующая отметка строки (с недошедшими своими) уже моя и
+ * говорит то же самое: то же число и то же место («на своём месте» = null).
+ * В режиме пересчёта заново (проверка или Nachzählung) старая моя отметка без
+ * признака `is_recount` — не повтор: подтвердить ту же цифру и есть смысл
+ * пересчёта (так снимается спор двух считающих).
+ */
+export function isRepeatAnswer(
+  eff: { counted_qty: number; found_place_id: string | null; counted_by: string | null; is_recount: boolean } | null,
+  next: { qty: number; foundPlaceId: string | null },
+  ctx: { linePlaceId: string | null; userId: string; recountMode: boolean },
+): boolean {
+  if (!eff || eff.counted_by !== ctx.userId) return false;
+  const norm = (p: string | null) => (p === null || p === ctx.linePlaceId ? null : p);
+  if (eff.counted_qty !== next.qty || norm(eff.found_place_id) !== norm(next.foundPlaceId)) return false;
+  return eff.is_recount || !ctx.recountMode;
+}

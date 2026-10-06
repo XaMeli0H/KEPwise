@@ -24,8 +24,8 @@ import { AppIcon } from "@/components/ui/app-icon";
 import type { PlaceOption } from "@/components/inventory/place-picker";
 import { CountAddItem } from "@/components/inventory/count-add-item";
 import { CountSheet } from "@/components/inventory/count-sheet";
-import { newClientId, parseQty } from "@/components/inventory/count-ids";
-import { createSendQueue, type PendingEntry } from "@/components/inventory/send-queue";
+import { isRepeatAnswer, newClientId, parseQty } from "@/components/inventory/count-ids";
+import { createSendQueue, makeSender, type PendingEntry } from "@/components/inventory/send-queue";
 import type { ItemKind, ItemUnit, LineSource } from "@/types/inventory";
 
 export interface CountScreenLine {
@@ -48,11 +48,6 @@ export interface CountScreenLine {
 const NONE = "__none__";
 const EMPTY: readonly PendingEntry[] = [];
 const REFRESH_MS = 15_000;
-
-/** Отказ сервера по существу (повтор не поможет), а не обрыв связи. */
-function isRefusal(code: string | null): code is string {
-  return Boolean(code) && code !== "error" && (/^(inv|err)[A-Z]/.test(code!) || code === "subscription_read_only");
-}
 
 function toLite(e: PendingEntry, userId: string): EntryLite {
   return {
@@ -79,6 +74,7 @@ export function CountScreen({
   scopePlaceIds,
   initialPlaceId,
   userId,
+  reviewStarted,
 }: {
   countId: string;
   title: string;
@@ -95,6 +91,8 @@ export function CountScreen({
   scopePlaceIds: string[] | null;
   initialPlaceId: string | null;
   userId: string;
+  /** Пересчёт уже был на проверке (review_started_at): счёт сейчас — Nachzählung. */
+  reviewStarted: boolean;
 }) {
   const { locale, t, tf, tError } = useI18n();
   const router = useRouter();
@@ -108,17 +106,14 @@ export function CountScreen({
   const [ctl] = useState(() => {
     const events = new EventTarget();
     const queue = createSendQueue(
-      async (e) => {
-        try {
-          await recordEntry(e);
-        } catch (err) {
-          const code = errorCode(err);
-          if (!isRefusal(code)) throw err; // нет связи — остаётся в очереди
-          events.dispatchEvent(new CustomEvent("rejected", { detail: { entry: e, code } }));
-          return;
-        }
-        events.dispatchEvent(new CustomEvent("sent", { detail: e }));
-      },
+      makeSender(recordEntry, {
+        online: () => typeof navigator === "undefined" || navigator.onLine !== false,
+        onSent: (e) => events.dispatchEvent(new CustomEvent("sent", { detail: e })),
+        // Не обрыв связи — окончательный исход (код отказа или хэш неожиданной
+        // ошибки прод-сборки): отметка уходит из очереди с причиной на экране.
+        onRejected: (e, err) =>
+          events.dispatchEvent(new CustomEvent("rejected", { detail: { entry: e, code: errorCode(err) ?? "error" } })),
+      }),
       undefined,
       countId,
     );
@@ -276,12 +271,26 @@ export function CountScreen({
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<string | null>(null);
 
+  // Пересчёт заново: проверка или возврат из неё (Nachzählung) — отметки идут
+  // с признаком is_recount (база ставит его и сама, здесь — для своих недошедших).
+  const recountMode = status === "review" || reviewStarted;
+
   const record = (line: CountScreenLine, qty: number, foundPlaceId: string | null) => {
     if (status === "review" && !reason.trim()) {
       setReasonError(true);
       return;
     }
     setReasonError(false);
+    // Тот же ответ ещё раз — не отметка: дубль в протоколе и устаревшая подпись.
+    // Сверяем с тем, что на экране, и с самой очередью: она меняется сразу при
+    // постановке, так что второй тап того же кадра (экран ещё не перерисован)
+    // тоже видит первую отметку.
+    const ctx = { linePlaceId: line.placeId, userId, recountMode };
+    const queued = queue.pending().filter((e) => e.lineId === line.id).pop();
+    const lastQueued = queued
+      ? { counted_qty: queued.qty, found_place_id: queued.foundPlaceId, counted_by: userId, is_recount: queued.isRecount }
+      : null;
+    if (isRepeatAnswer(lastQueued ?? effective(line.id), { qty, foundPlaceId }, ctx)) return;
     setAdded(null);
     queue.enqueue({
       countId,
@@ -291,8 +300,8 @@ export function CountScreen({
       foundPlaceId,
       condition: null,
       note: status === "review" ? reason.trim() : "",
-      // Поправка на проверке — осознанный пересчёт: снимает «спор» двух считающих.
-      isRecount: status === "review",
+      // Поправка на проверке и Nachzählung — осознанный пересчёт: снимает «спор» двух считающих.
+      isRecount: recountMode,
       deviceAt: new Date().toISOString(),
     });
     void queue.flush();
