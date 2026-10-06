@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { allowedImportSections } from "@/lib/import/template-access";
 import type { ImportSection } from "@/lib/import/schema";
 import { resolveLocale, t } from "@/lib/i18n/messages";
@@ -17,8 +17,10 @@ export default async function ImportPage() {
     isAdmin(session) ||
     hasModuleAccess(session, "fleet") ||
     hasModuleAccess(session, "fuel") ||
-    // «Инвентарь» (225): лист «Inventar» грузит и тот, у кого только этот раздел.
-    hasModuleAccess(session, "inventory");
+    // «Инвентарь» (225): лист «Inventar» грузит и тот, у кого только этот раздел, —
+    // но с правом ПРАВКИ (M14): с одним просмотром здесь нечего делать, мастер
+    // был бы пуст, а ссылка в «Инструментах» и так требует правку.
+    canEditModule(session, "inventory");
   if (!canAccess) redirect(homePath(session));
 
   const locale = resolveLocale(session.profile?.locale);
