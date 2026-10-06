@@ -4492,7 +4492,38 @@ async function rpcOrThrow<T>(client: SupabaseClient, fn: string, args: Record<st
   return data as T;
 }
 
+/**
+ * Ines Office — ответственная за «Инвентарь» в головной локации. Без этого
+ * жёлтая строка «меньше минимума», которую обещает сид, уходила владельцу
+ * (маршрут «нет ответственного → владелец»), и человек, который ведёт инвентарь,
+ * её не видел (живой QA 06.10, I2). Повтор сида строку не дублирует.
+ */
+async function seedInventoryResponsible(orgId: string, userIdByEmail: Map<string, string>) {
+  const userId = userIdByEmail.get("inv-office@kepwise.local");
+  if (!userId) return;
+  const { data: member } = await supabase
+    .from("organization_members")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!member) return;
+  const { data: existing, error: readErr } = await supabase
+    .from("org_responsibilities")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("category", "inventory")
+    .limit(1);
+  if (readErr) throw new Error(`inventory seed: responsibilities read failed: ${readErr.message}`);
+  if (existing?.length) return;
+  const { error } = await supabase
+    .from("org_responsibilities")
+    .insert({ organization_id: orgId, category: "inventory", member_id: member.id });
+  if (error) throw new Error(`inventory seed: responsible failed: ${error.message}`);
+}
+
 async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) {
+  await seedInventoryResponsible(orgId, userIdByEmail);
   const { count: existing, error: existingErr } = await supabase
     .from("inventory_items")
     .select("*", { count: "exact", head: true })

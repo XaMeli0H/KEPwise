@@ -255,6 +255,20 @@ export function badgeCount(reminders: readonly { category: ReminderCategory }[])
 }
 
 
+/**
+ * Название локации «Инвентаря» — то же правило, что у базы (inventory_org_label,
+ * 224) и выгрузки: у головной — location_name («Berlin Zentrale»), у депо — его
+ * имя; пусто — имя организации. Иначе лента писала бы «GLS Pilot GmbH» там, где
+ * весь «Инвентарь» говорит «Berlin Zentrale» (шов 7).
+ */
+export function inventoryLocationLabel(
+  org: { name?: string | null; parent_id?: string | null; location_name?: string | null } | null,
+): string {
+  if (!org) return "";
+  const own = (org.parent_id == null ? (org.location_name ?? "") : (org.name ?? "")).trim();
+  return own || (org.name ?? "").trim();
+}
+
 /** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
 export interface RoutingMember {
   id: string;
@@ -700,11 +714,17 @@ export const getReminders = cache(
             (i) => !(heldBy.has(i.id) && quantityHiddenFor({ kind: "stock" }, true, heldBy.get(i.id) ?? false)),
           );
           if (visible.length > 0) {
-            const { data: org } = await supabase.from("organizations").select("name").eq("id", orgId).maybeSingle();
+            const { data: org } = await supabase
+              .from("organizations")
+              .select("name, parent_id, location_name")
+              .eq("id", orgId)
+              .maybeSingle();
             belowMin = [
               {
                 locationId: orgId,
-                locationLabel: ((org as { name?: string | null } | null)?.name ?? "").trim(),
+                locationLabel: inventoryLocationLabel(
+                  org as { name?: string | null; parent_id?: string | null; location_name?: string | null } | null,
+                ),
                 items: visible.map((i) => i.name).sort((a, b) => a.localeCompare(b, "de")),
                 locked: visible.some((i) => heldBy.has(i.id)),
               },
