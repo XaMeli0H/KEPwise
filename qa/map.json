@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T13:53:07.745Z",
+  "generatedAt": "2026-10-06T17:13:31.406Z",
   "routes": [
     {
       "route": "/cards",
@@ -376,7 +376,8 @@
       "modules": [
         "fuel",
         "inspection",
-        "fleet"
+        "fleet",
+        "maintenance"
       ],
       "redirects": true
     },
@@ -386,8 +387,9 @@
       "params": [],
       "modules": [
         "fuel",
-        "hr",
         "fleet",
+        "maintenance",
+        "hr",
         "inspection"
       ],
       "redirects": true
@@ -1614,6 +1616,14 @@
       "helper": true
     },
     {
+      "name": "assignFindingVehicle",
+      "file": "fuel-audit.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "assignTourToEmployee",
       "file": "scheduling.ts",
       "tables": [
@@ -2756,9 +2766,7 @@
     {
       "name": "fuelResetPreview",
       "file": "platform.ts",
-      "tables": [
-        "organizations"
-      ],
+      "tables": [],
       "ops": [],
       "guard": "requirePlatform",
       "helper": false
@@ -2793,6 +2801,14 @@
       "tables": [
         "vehicles"
       ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "getFindingDetails",
+      "file": "fuel-audit.ts",
+      "tables": [],
       "ops": [],
       "guard": "getSessionContext",
       "helper": false
@@ -3266,9 +3282,7 @@
       "tables": [
         "fuel_transactions"
       ],
-      "ops": [
-        "update"
-      ],
+      "ops": [],
       "guard": "requireFuelEdit",
       "helper": false
     },
@@ -3716,9 +3730,9 @@
       "name": "resetFuelData",
       "file": "platform.ts",
       "tables": [
-        "organizations",
         "platform_access_log",
-        "audit_log"
+        "audit_log",
+        "organizations"
       ],
       "ops": [
         "insert"
@@ -5119,6 +5133,14 @@
         "update"
       ],
       "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "undoFindingAssignment",
+      "file": "fuel-audit.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -7097,10 +7119,6 @@
       "tested": false
     },
     {
-      "file": "src/lib/fuel-audit/company-fuel.ts",
-      "tested": false
-    },
-    {
       "file": "src/lib/fuel-audit/company-labels.ts",
       "tested": false
     },
@@ -7133,7 +7151,23 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/export-scope-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/export-scope.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/filters.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/finding-details-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/finding-details.ts",
       "tested": true
     },
     {
@@ -7143,6 +7177,14 @@
     {
       "file": "src/lib/fuel-audit/findings-server.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/fuel-org-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/fuel-org.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/group-by-card.ts",
@@ -7187,6 +7229,10 @@
     {
       "file": "src/lib/fuel-audit/odometer-journal.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/override-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/fuel-audit/period.ts",
@@ -7253,6 +7299,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/fuel-audit/station-merge.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/fuel-audit/station-name.ts",
       "tested": true
     },
@@ -7290,6 +7340,10 @@
     },
     {
       "file": "src/lib/fuel/units.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/vehicle-link.ts",
       "tested": true
     },
     {
@@ -7674,6 +7728,10 @@
     },
     {
       "file": "src/lib/layout/desktop.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/layout/scroll-keep.ts",
       "tested": true
     },
     {
@@ -8749,16 +8807,21 @@
       "src/lib/fuel-audit/archive-path.ts",
       "src/lib/fuel-audit/audit-export-server.ts",
       "src/lib/fuel-audit/company-check.ts",
-      "src/lib/fuel-audit/company-fuel.ts",
       "src/lib/fuel-audit/company-labels.ts",
       "src/lib/fuel-audit/company-overview.ts",
       "src/lib/fuel-audit/export-request.ts",
+      "src/lib/fuel-audit/export-scope-server.ts",
+      "src/lib/fuel-audit/finding-details-server.ts",
+      "src/lib/fuel-audit/fuel-org-server.ts",
+      "src/lib/fuel-audit/fuel-org.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
+      "src/lib/fuel-audit/override-server.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",
       "src/lib/fuel-audit/query.ts",
       "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel-audit/source-kind.ts",
+      "src/lib/fuel-audit/station-merge.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
