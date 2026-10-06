@@ -169,6 +169,20 @@ describe("Инвентарь: вещь", () => {
     expect(body).toMatch(/current_setting\('kepwise\.inventory_rpc', true\)/);
   });
 
+  it("удаление вещи с историей держит база: журнал и строки закрытого протокола не стираются каскадом", () => {
+    const re =
+      /create trigger \w+\s+before delete on public\.inventory_items\s+for each row execute function public\.(\w+)\(\)/i;
+    const m = re.exec(sql);
+    expect(m, "нет before delete стража на inventory_items").toBeTruthy();
+    const body = functionBody(m![1]);
+    expect(body).toMatch(/current_setting\('kepwise\.org_delete', true\)/);
+    expect(body).toMatch(/kind not in \('created', 'edited'\)/);
+    expect(body).toMatch(/status <> 'annulled'/);
+    expect(body).toMatch(/withdrawn_at is null/);
+    expect(body).toMatch(/same_as_line_id is null/);
+    expect(body).toContain("'item_has_history'");
+  });
+
   it("номер уникален на фирму вместе со списанными", () => {
     expect(sql).toMatch(
       /create unique index (?:if not exists )?\w+\s+on public\.inventory_items \(company_id, lower\(inventory_number\)\)\s*;/i,

@@ -698,6 +698,47 @@ create trigger inventory_items_guard
   before update on public.inventory_items
   for each row execute function public.inventory_items_guard();
 
+-- ═══ 12а. Вещь: удаление только без истории ═════════════════════════════════
+-- Удаление вещи каскадом стирает её журнал и обнуляет item_id в строках
+-- протоколов. Поэтому база сама держит правило inventory_delete_item (спек 5.2,
+-- § 7 «неизменность держит база»): удалить можно только вещь, у которой в
+-- журнале одни created/edited и нет строк пересчёта, кроме строк аннулированных
+-- пересчётов и строк, снятых как «добавлено по ошибке» / «та же вещь». Иначе
+-- служебный ключ или забывчивая функция молча стёрли бы журнал на 10 лет.
+-- Удаление фирмы (флаг 164) и каскад от удалённой локации пропускаем.
+create or replace function public.inventory_items_delete_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(current_setting('kepwise.org_delete', true), '') = 'on'
+     or not exists (select 1 from public.organizations o where o.id = old.organization_id) then
+    return old;
+  end if;
+  if exists (select 1 from public.inventory_events e
+              where e.item_id = old.id and e.kind not in ('created', 'edited'))
+     or exists (select 1
+                  from public.inventory_count_lines l
+                  join public.inventory_counts c on c.id = l.count_id
+                 where l.item_id = old.id
+                   and c.status <> 'annulled'
+                   and l.withdrawn_at is null
+                   and l.same_as_line_id is null) then
+    raise exception 'item_has_history' using errcode = 'P0001';
+  end if;
+  return old;
+end;
+$$;
+
+revoke all on function public.inventory_items_delete_guard() from public, anon, authenticated;
+
+drop trigger if exists inventory_items_delete_guard on public.inventory_items;
+create trigger inventory_items_delete_guard
+  before delete on public.inventory_items
+  for each row execute function public.inventory_items_delete_guard();
+
 drop trigger if exists inventory_items_set_updated_at on public.inventory_items;
 create trigger inventory_items_set_updated_at
   before update on public.inventory_items
