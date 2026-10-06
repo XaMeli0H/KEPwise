@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { resolveDecision, type ResolveResult } from "./resolve";
+
+const ITEM = "8d1c9a52-7a5d-4f0e-9a39-2f4a1b0c6e11";
+const HERE = "org-here";
+const OTHER = "org-other";
+
+describe("resolveDecision", () => {
+  it("нет ответа базы — вещи нет или она чужой фирмы: not_found", () => {
+    expect(resolveDecision(null, HERE, ITEM)).toEqual({ kind: "not_found" });
+  });
+
+  it("человек в фирме, но без права — no_right, без данных вещи", () => {
+    expect(resolveDecision({ no_right: true }, HERE, ITEM)).toEqual({ kind: "no_right" });
+  });
+
+  it("вещь той же локации — открыть карточку", () => {
+    const r: ResolveResult = { organization_id: HERE, location_label: "Hamburg", can_open: true };
+    expect(resolveDecision(r, HERE, ITEM)).toEqual({ kind: "open", href: `/inventory/${ITEM}` });
+  });
+
+  it("вещь другой локации с правом — предложить переключиться, с названием локации", () => {
+    const r: ResolveResult = { organization_id: OTHER, location_label: "Bremen", can_open: true };
+    expect(resolveDecision(r, HERE, ITEM)).toEqual({ kind: "switch", orgId: OTHER, label: "Bremen" });
+  });
+
+  it("другая локация, но can_open не true — не открываем и не переключаем", () => {
+    const r = { organization_id: OTHER, location_label: "Bremen", can_open: false } as unknown as ResolveResult;
+    expect(resolveDecision(r, HERE, ITEM)).toEqual({ kind: "no_right" });
+  });
+
+  it("мусор вместо ответа не открывает ничего", () => {
+    expect(resolveDecision({} as unknown as ResolveResult, HERE, ITEM)).toEqual({ kind: "not_found" });
+  });
+});
