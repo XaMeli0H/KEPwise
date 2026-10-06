@@ -40,10 +40,36 @@ export function inventurSignatureFolder(orgId: string, countId: string): string 
 }
 
 /**
+ * Файла подписи правда нет в хранилище (а не сбой чтения): список папки
+ * прочитался, и имени в нём нет. Сбой списка — «не знаем» (false).
+ */
+async function confirmedMissing(
+  bucket: ReturnType<ReturnType<typeof createAdminClient>["storage"]["from"]>,
+  path: string,
+): Promise<boolean> {
+  const cut = path.lastIndexOf("/");
+  const dir = path.slice(0, cut);
+  const name = path.slice(cut + 1);
+  const { data, error } = await bucket.list(dir, { search: name, limit: 100 });
+  if (error || !data) return false;
+  return !data.some((o) => o.name === name);
+}
+
+/**
  * Печать протокола по текущим данным базы: SHA-256 `sealPayload`. `null` —
  * пересчёт не прочитался (нет такого в этой организации, сбой базы).
+ *
+ * `forRecord` — печать ЗАПИСЫВАЕТСЯ: сбой скачивания файла подписи не должен
+ * навсегда вмёрзнуть в печать как `missing` (потом протокол показывал бы
+ * «verändert», а вторую печать не поставить). Тогда — `null`, закрытие вернёт
+ * `sealed: false`, и экран предложит «Поставить печать» ещё раз. `missing`
+ * остаётся только для подтверждённого отсутствия файла и для сверки в PDF.
  */
-export async function computeInventorySeal(orgId: string, countId: string): Promise<string | null> {
+export async function computeInventorySeal(
+  orgId: string,
+  countId: string,
+  opts: { forRecord?: boolean } = {},
+): Promise<string | null> {
   const admin = createAdminClient();
   const { data: count, error } = await admin
     .from("inventory_counts")
@@ -102,6 +128,10 @@ export async function computeInventorySeal(orgId: string, countId: string): Prom
     }
     const file = await bucket.download(path);
     if (file.error || !file.data) {
+      if (opts.forRecord && !(await confirmedMissing(bucket, path))) {
+        console.error("[inventory seal] файл подписи не прочитан, печать отложена", path, file.error?.message);
+        return null;
+      }
       hashes[path] = "missing";
       continue;
     }
@@ -121,7 +151,7 @@ export async function recordInventorySeal(
   actorId: string | null,
 ): Promise<string | null> {
   try {
-    const hash = await computeInventorySeal(orgId, countId);
+    const hash = await computeInventorySeal(orgId, countId, { forRecord: true });
     if (!hash) return null;
     const { error } = await createAdminClient().from("inventory_count_report_hashes").insert({
       organization_id: orgId,
@@ -131,6 +161,9 @@ export async function recordInventorySeal(
       created_by: actorId,
     });
     if (error) {
+      // Печать у пересчёта одна (индекс 223): параллельное закрытие уже её
+      // поставило — это «стоит», а не «не записалось».
+      if (error.code === "23505") return await sealedInventoryHash(orgId, countId);
       console.error("[inventory seal] журнал не записан", error.message);
       return null;
     }
