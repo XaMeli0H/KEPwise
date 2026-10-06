@@ -27,6 +27,7 @@ import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { median } from "@/lib/stats/quantiles";
 import { productLabelKey } from "@/lib/fuel-audit/labels";
 import type { AnalyticsVehicle, GroupTab } from "@/lib/fuel-audit/analytics-query";
+import { fuelVehicleHref } from "@/lib/fuel/vehicle-link";
 import type { VehicleType } from "@/types/database";
 
 const VEHICLE_TYPE_KEY: Record<VehicleType, string> = {
@@ -171,8 +172,16 @@ export function AnalyticsGroups({
   locale,
   groupMinSize,
   empty,
+  here,
+  canOpenFleet,
 }: {
   vehicles: AnalyticsVehicle[];
+  /**
+   * Локация, где человек сейчас, и пустит ли его автопарк: номер машины ведёт в `/fleet`
+   * только для машины этой локации, иначе — в топливную карточку (230, решение 2).
+   */
+  here: string;
+  canOpenFleet: boolean;
   tab: GroupTab;
   locale: Locale;
   /** Порог «группа набралась» из настроек аудита: тот же, по которому молчит правило. */
@@ -223,9 +232,21 @@ export function AnalyticsGroups({
               <ul className="mt-2 divide-y divide-border border-t border-border">
                 {row.vehicles.map(({ vehicle: v, bound, above }) => (
                   <li key={v.id} className="flex items-center justify-between gap-2 py-1.5">
-                    <a href={`/fleet/${v.id}`} className="min-w-0 truncate text-sm font-medium text-accent underline">
-                      {v.plateNumber} · № {v.fleetNumber}
-                    </a>
+                    <span className="min-w-0">
+                      <a
+                        href={fuelVehicleHref({ vehicleId: v.id, vehicleOrgId: v.locationId, hereOrgId: here, canOpenFleet })}
+                        className="block truncate text-sm font-medium text-accent underline"
+                      >
+                        {v.plateNumber} · № {v.fleetNumber}
+                      </a>
+                      {/* Машина другого депо: аналитика общая на фирму, и человек должен
+                          видеть, где она стоит, — расход сравнивается в группе ЕЁ локации. */}
+                      {v.locationName && (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {tFormat(locale, "auditInLocation", { name: v.locationName })}
+                        </span>
+                      )}
+                    </span>
                     <span className="shrink-0 text-right">
                       <span className={`block text-sm tabular-nums ${above ? "font-semibold text-danger" : ""}`}>
                         {typeof v.consumption === "number"

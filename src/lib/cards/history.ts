@@ -8,6 +8,18 @@
 import { dateIn } from "@/lib/i18n/datetime";
 import type { FuelCardHandover, FuelCardMove, FuelCardPinAccess } from "@/types/database";
 
+/**
+ * Заметка, которую миграция 151 поставила передачам «держатель при заведении» — по-русски
+ * и в базе навсегда (журнал append-only, HGB 10 лет). Переписывать строку нельзя, поэтому
+ * перевод — на экране: лента показывает подпись на языке интерфейса (спек 2026-10-06, B5).
+ */
+export const MIGRATION_151_HOLDER_NOTE = "Миграция 151: держатель при заведении, передача не записывалась";
+
+/** Служебная заметка передачи → ключ подписи; заметка человека — `null` (показывается как есть). */
+export function handoverNoteKey(note: string | null | undefined): string | null {
+  return note?.trim() === MIGRATION_151_HOLDER_NOTE ? "fcEvMigratedHolder" : null;
+}
+
 /** Сколько последних событий показывает сама карточка; остальное — «Вся история». */
 export const CARD_HISTORY_PREVIEW = 5;
 

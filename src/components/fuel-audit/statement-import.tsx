@@ -103,19 +103,18 @@ export function StatementImport({
   };
 
   /** Отказ действия: код ошибки в человеческую строку, расхождения — в свой список. */
-  const fail = (r: { error: string; issues?: VerifyIssue[]; expected?: string[]; location?: string }) => {
+  const fail = (r: { error: string; issues?: VerifyIssue[]; expected?: string[] }) => {
     if (r.error === "fuelInvoiceNotVerified") {
       setIssues(r.issues ?? []);
       return;
     }
     // Неверный формат объясняем тем, чего ждали: человек сравнит это с файлом.
-    // Выписка уже в другой локации компании (201) — называем её: грузить надо туда.
+    // «Уже загружено в другой локации» с 230 не бывает: топливо одно на фирму, и повтор
+    // из любого депо ловит отпечаток файла — это обычное «уже загружено».
     setError(
       r.error === "fuelStatementFormat"
         ? interpolate(t("fuelStatementFormat"), { expected: (r.expected ?? []).join(", ") })
-        : r.error === "fuelStatementInOtherLocation"
-          ? interpolate(t("fuelStatementInOtherLocation"), { location: r.location ?? "—" })
-          : tError(r.error),
+        : tError(r.error),
     );
   };
 

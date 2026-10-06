@@ -9,7 +9,7 @@
 // Гард выше: CRON_SECRET у роута.
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
+import { isFuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 
 export interface RetentionResult {
   /** Сколько загрузок обработано. */
@@ -94,13 +94,30 @@ export async function sweepFuelStatementFiles(now = new Date()): Promise<Retenti
     return result;
   }
 
-  // Второй слой к ограничению 151: удаляем только ровно свой путь выписки. Ключ сервиса видит
-  // весь бакет, и чужой путь в archive_path стёр бы чужие файлы.
+  // Локации компаний этих выписок (230): выписка лежит в голове, а её файл, загруженный в депо
+  // до 230, остался в папке депо. Список строится из `organizations`, а не из пути — он и есть
+  // граница «своей компании».
+  const heads = [...new Set((data ?? []).map((s) => s.organization_id as string))];
+  const companyOrgs = new Map<string, string[]>(heads.map((h) => [h, [h]]));
+  if (heads.length) {
+    const { data: orgs, error: orgErr } = await supabase.from("organizations").select("id, parent_id")
+      .in("parent_id", heads).limit(1000);
+    if (orgErr) {
+      result.errors.push(orgErr.message);
+      return result;
+    }
+    for (const o of orgs ?? []) companyOrgs.get(o.parent_id as string)?.push(o.id as string);
+  }
+
+  // Второй слой к проверке пути (168/230): удаляем только ровно путь этой выписки в папке
+  // локации ЕЁ компании. Ключ сервиса видит весь бакет, и чужой путь в archive_path стёр бы
+  // чужие файлы.
   const statements = (data ?? []).filter((s) => {
     // Вид источника передаём ЯВНО: расширение пути зависит от него (168), и умолчание
     // здесь было бы совпадением, а не решением — у счёта путь кончается на .pdf.
-    const ok = s.archive_path === fuelStatementArchivePath(
-      s.organization_id as string, s.id as string, "umsatzliste_xlsx",
+    const ok = isFuelStatementArchivePath(
+      s.archive_path as string, s.id as string, "umsatzliste_xlsx",
+      companyOrgs.get(s.organization_id as string) ?? [s.organization_id as string],
     );
     if (!ok) result.errors.push(`fuel statement ${s.id as string}: unexpected archive_path, skipped`);
     return ok;

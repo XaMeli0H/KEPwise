@@ -101,10 +101,8 @@ export default async function FuelPage() {
           Пустой список без объяснения читается как «программа потеряла данные». */}
       {resetAt && (
         <p className="rounded-xl border border-border bg-muted/50 p-3 text-sm text-muted-foreground">
-          {/* Обнуляли другую локацию компании (там лежат выписки фирмы) — называем её. */}
-          {t(locale, resetAt.location ? "fuelResetBannerCompany" : "fuelResetBanner")
-            .replace("{date}", formatDate(resetAt.at, session.organization.timezone, locale))
-            .replace("{location}", resetAt.location ?? "")}
+          {/* С 230 обнуляется общее топливо фирмы — одна и та же плашка в любой локации. */}
+          {t(locale, "fuelResetBanner").replace("{date}", formatDate(resetAt.at, session.organization.timezone, locale))}
         </p>
       )}
 

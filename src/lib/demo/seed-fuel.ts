@@ -21,6 +21,11 @@
 //   * привязка (карта → держатель → машина → цена) считается ТЕМ ЖЕ резолвером, что у
 //     импорта (`resolveTransaction` + `loadResolveContext`), а не руками; после вставки —
 //     контрольный `recomputeTransactions`: он обязан не найти, что менять.
+//   * топливо одно на фирму (230): станции, цены, выписки, заправки, счёт и находки — под
+//     ГОЛОВОЙ (`companyId`), и машин Potsdam тоже. База отклоняет строку топлива с id депо
+//     (`fuel_data_head_only`), и ночной сброс упал бы. Заправки машин депо по-прежнему
+//     ссылаются на машины и карты депо: машины и карты остаются в локациях. Выписка и счёт
+//     — одни на фирму за период, как их и присылает Hoyer.
 //
 // Все даты — от `now` в поясе фирмы. Однородные строки — пачками, без fs и process.exit:
 // работает внутри функции Vercel, служебный клиент приходит параметром.
@@ -212,7 +217,6 @@ type Vehicle = {
 type OdoPoint = { vehicle_id: string; odometer: number; recorded_at: string };
 type Assignment = { vehicle_id: string; employee_id: string; assigned_at: string; released_at: string | null };
 type Tx = Row & {
-  organization_id: string;
   occurred_local: string;
   liters: number;
   net_amount: number;
@@ -221,6 +225,8 @@ type Tx = Row & {
 
 export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Promise<SeedDemoFuelSummary> {
   const { companyId, depotId, ownerUserId, now, timezone: tz } = opts;
+  // Локации компании — для того, что в них живёт (машины, одометр, закрепления, отсутствия).
+  // Данные топлива пишутся только под `companyId` — голову (230).
   const orgIds = [companyId, depotId];
   const today = todayIn(tz, now);
   const yesterday = addDaysIso(today, -1);
@@ -336,7 +342,8 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   await insert(admin, "vehicle_day_marks", markRows, "day marks");
   const workshopDays = new Set(markPlan.filter((m) => m.code === "W" && m.v).flatMap((m) => m.days.map((d) => `${(m.v as Vehicle).id}|${d}`)));
 
-  // ── Станции ──
+  // ── Станции: справочник фирмы (голова). Машины головы заправляются у берлинских,
+  // машины Potsdam — у бранденбургских: разброс по месту, а не по хранению.
   const stationsBy = new Map<string, Array<DemoStation & { id: string }>>([
     [companyId, COMPANY_STATIONS.map((s) => ({ ...s, id: randomUUID() }))],
     [depotId, DEPOT_STATIONS.map((s) => ({ ...s, id: randomUUID() }))],
@@ -344,10 +351,10 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   await insert(
     admin,
     "fuel_stations",
-    orgIds.flatMap((org) =>
-      (stationsBy.get(org) ?? []).map((s) => ({
+    orgIds.flatMap((loc) =>
+      (stationsBy.get(loc) ?? []).map((s) => ({
         id: s.id,
-        organization_id: org,
+        organization_id: companyId,
         provider: PROVIDER,
         name_raw: s.name_raw,
         short_name: s.short_name,
@@ -364,21 +371,20 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   const firstMonth = entries.data.map((e) => e.period_month).sort()[0] ?? `${today.slice(0, 7)}-01`;
   const halves = halvesCovering(firstMonth, today);
   // Одно исключение по станции: партнёрская станция фирмы дороже базы в одной половине.
+  // Договорная цена одна на фирму (решение владельца 3, 06.10) — одна база на половину.
   const exceptionHalf = halves[Math.max(0, halves.length - 5)];
   const partner = (stationsBy.get(companyId) ?? []).find((s) => s.is_partner);
-  const priceRows: Row[] = orgIds.flatMap((org) =>
-    halves.map((h, k) => ({
-      organization_id: org,
-      provider: PROVIDER,
-      product: "diesel",
-      valid_from: h.from,
-      valid_to: h.to,
-      station_id: null as string | null,
-      net_price: contractNetPrice(k),
-      note: "",
-      created_by: ownerUserId,
-    })),
-  );
+  const priceRows: Row[] = halves.map((h, k) => ({
+    organization_id: companyId,
+    provider: PROVIDER,
+    product: "diesel",
+    valid_from: h.from,
+    valid_to: h.to,
+    station_id: null as string | null,
+    net_price: contractNetPrice(k),
+    note: "",
+    created_by: ownerUserId,
+  }));
   if (partner && exceptionHalf) {
     priceRows.push({
       organization_id: companyId,
@@ -394,17 +400,17 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   }
   await insert(admin, "fuel_prices", priceRows, "fuel prices");
 
-  // ── Контекст привязки — тот же, что у импорта выписки ──
+  // ── Контекст привязки — тот же, что у импорта выписки: карты, передачи и закрепления всей
+  // компании, цены — из головы. Один на фирму, как и сам пересчёт (230).
   const client = admin as unknown as RecomputeClient;
-  const ctxBy = new Map<string, ResolveContext>();
-  for (const org of orgIds) ctxBy.set(org, await loadResolveContext(org, tz, client));
+  const ctx: ResolveContext = await loadResolveContext(companyId, tz, client);
+  const cards = ctx.cards.filter((c) => c.status !== "archived");
 
   // ── Заправки: месячные литры раскладываются по будним дням месяца ──
   const txs: Tx[] = [];
   diesel.forEach((v, vi) => {
+    // Локация машины: праздники её земли (A5 считает по локации машины) и её станции.
     const org = v.organization_id;
-    const ctx = ctxBy.get(org) as ResolveContext;
-    const cards = ctx.cards.filter((c) => c.status !== "archived");
     const stations = stationsBy.get(org) ?? [];
     const norm = Number(v.avg_fuel_consumption);
     const targets: Array<{ from: string; to: string; cents: number; closed: boolean }> = [];
@@ -464,7 +470,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
         // Цена на колонке (брутто) — договорная плюс наценка колонки и НДС 19 %.
         const pump = Math.round((fresh.net_price + 0.055 + 0.03 * hash01(c.local, "p")) * 1.19 * 1_000) / 1_000;
         txs.push({
-          organization_id: org,
+          organization_id: companyId,
           statement_id: "",
           provider: PROVIDER,
           card_number_raw: c.card,
@@ -495,26 +501,27 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
     }
   });
 
-  // ── Выписки: Umsatzliste за каждый месяц, загружена через пару дней после конца месяца ──
+  // ── Выписки: Umsatzliste фирмы за каждый месяц (Hoyer присылает одну на фирму, без
+  // разбивки по депо), загружена через пару дней после конца месяца ──
   const statementRows: Row[] = [];
   const statementOf = new Map<string, { id: string; uploadedAt: string }>();
   const sha = (...parts: string[]) => createHash("sha256").update(`kepwise-demo:${parts.join(":")}`).digest("hex");
-  for (const org of orgIds) {
-    const months = [...new Set(txs.filter((t) => t.organization_id === org).map((t) => t._month))].sort();
+  {
+    const months = [...new Set(txs.map((t) => t._month))].sort();
     for (const month of months) {
-      const rows = txs.filter((t) => t.organization_id === org && t._month === month);
+      const rows = txs.filter((t) => t._month === month);
       const days = rows.map((t) => t.occurred_local.slice(0, 10)).sort();
       const id = randomUUID();
       const planned = local(addDaysIso(lastDayOfMonth(`${month}-01`), 2), "08:30");
       const uploadedAt = planned < ago(3) ? planned : ago(3);
-      statementOf.set(`${org}|${month}`, { id, uploadedAt });
+      statementOf.set(month, { id, uploadedAt });
       rows.forEach((t) => (t.statement_id = id));
       statementRows.push({
         id,
-        organization_id: org,
+        organization_id: companyId,
         provider: PROVIDER,
-        file_name: `Hoyer_Umsatzliste_${month}${org === depotId ? "_Potsdam" : ""}.xlsx`,
-        file_sha256: sha(org, month),
+        file_name: `Hoyer_Umsatzliste_${month}.xlsx`,
+        file_sha256: sha(companyId, month),
         archive_path: null,
         period_from: days[0],
         period_to: days[days.length - 1],
@@ -535,73 +542,75 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   // ── Счёт Hoyer (PDF) за последнюю закрытую половину: подтверждает строки выписки ──
   // Деньги документа = договорная цена строки (НДС 19 %), сбор 0: итог периода сходится
   // с заправками ровно в 0,00 € — так выглядит период, который бухгалтер уже закрыл.
+  // Счёт один на фирму за половину (230): Hoyer выставляет его фирме, без разбивки по депо.
   const half = lastClosedHalf(today);
   const invoiceRows: Row[] = [];
   const partRows: Row[] = [];
-  orgIds.forEach((org, oi) => {
-    const rows = txs.filter((t) => t.organization_id === org && t.occurred_local.slice(0, 10) >= half.from && t.occurred_local.slice(0, 10) <= half.to);
-    if (rows.length === 0) return;
-    const id = randomUUID();
-    const halfNo = (Number(half.from.slice(5, 7)) - 1) * 2 + (half.from.endsWith("-01") ? 1 : 2);
-    const invoiceNo = `D${half.to.slice(0, 4)}-${String(4_400 + halfNo * 2 + oi).padStart(5, "0")}`;
-    const invoiceDate = addDaysIso(half.to, 3) < today ? addDaysIso(half.to, 3) : today;
-    const stmt = statementOf.get(`${org}|${half.from.slice(0, 7)}`);
-    const after = stmt ? new Date(Date.parse(stmt.uploadedAt) + 3_600_000).toISOString() : ago(2);
-    const onDate = local(invoiceDate, "09:15");
-    const wanted = onDate > after ? onDate : after;
-    const uploadedAt = wanted < ago(1) ? wanted : ago(1);
-    let net = 0;
-    let gross = 0;
-    let liters = 0;
-    for (const t of rows) {
-      const g = Math.round(t.net_amount * 119) / 100;
-      t.doc_statement_id = id;
-      t.doc_net_price = t.net_price;
-      t.doc_net_amount = t.net_amount;
-      t.doc_gross_amount = g;
-      t.doc_vat_rate = 19;
-      net += cents(t.net_amount);
-      gross += cents(g);
-      liters += cents(t.liters);
+  {
+    const rows = txs.filter((t) => t.occurred_local.slice(0, 10) >= half.from && t.occurred_local.slice(0, 10) <= half.to);
+    if (rows.length > 0) {
+      const id = randomUUID();
+      const halfNo = (Number(half.from.slice(5, 7)) - 1) * 2 + (half.from.endsWith("-01") ? 1 : 2);
+      const invoiceNo = `D${half.to.slice(0, 4)}-${String(4_400 + halfNo * 2).padStart(5, "0")}`;
+      const invoiceDate = addDaysIso(half.to, 3) < today ? addDaysIso(half.to, 3) : today;
+      const stmt = statementOf.get(half.from.slice(0, 7));
+      const after = stmt ? new Date(Date.parse(stmt.uploadedAt) + 3_600_000).toISOString() : ago(2);
+      const onDate = local(invoiceDate, "09:15");
+      const wanted = onDate > after ? onDate : after;
+      const uploadedAt = wanted < ago(1) ? wanted : ago(1);
+      let net = 0;
+      let gross = 0;
+      let liters = 0;
+      for (const t of rows) {
+        const g = Math.round(t.net_amount * 119) / 100;
+        t.doc_statement_id = id;
+        t.doc_net_price = t.net_price;
+        t.doc_net_amount = t.net_amount;
+        t.doc_gross_amount = g;
+        t.doc_vat_rate = 19;
+        net += cents(t.net_amount);
+        gross += cents(g);
+        liters += cents(t.liters);
+      }
+      statementRows.push({
+        id,
+        organization_id: companyId,
+        provider: PROVIDER,
+        file_name: `Hoyer_Rechnung_${invoiceNo}.pdf`,
+        file_sha256: sha(companyId, "invoice", invoiceNo),
+        archive_path: null,
+        period_from: half.from,
+        period_to: half.to,
+        rows_total: rows.length,
+        rows_new: 0,
+        rows_known: rows.length,
+        uploaded_by: ownerUserId,
+        uploaded_at: uploadedAt,
+        source_kind: "invoice_pdf",
+        invoice_no: invoiceNo,
+        invoice_date: invoiceDate,
+        doc_period_from: half.from,
+        doc_period_to: half.to,
+      });
+      const invoiceId = randomUUID();
+      const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
+      invoiceRows.push({
+        id: invoiceId,
+        organization_id: companyId,
+        provider: PROVIDER,
+        period_from: half.from,
+        period_to: half.to,
+        invoice_no: invoiceNo,
+        note: "",
+        created_by: ownerUserId,
+        statement_id: id,
+        source: "invoice_pdf",
+        ...totals,
+      });
+      // Слагаемое периода (176) — то, что пишет `apply_fuel_invoice_totals`; итог = сумма слагаемых.
+      partRows.push({ organization_id: companyId, invoice_id: invoiceId, statement_id: id, invoice_no: invoiceNo, ...totals });
     }
-    statementRows.push({
-      id,
-      organization_id: org,
-      provider: PROVIDER,
-      file_name: `Hoyer_Rechnung_${invoiceNo}.pdf`,
-      file_sha256: sha(org, "invoice", invoiceNo),
-      archive_path: null,
-      period_from: half.from,
-      period_to: half.to,
-      rows_total: rows.length,
-      rows_new: 0,
-      rows_known: rows.length,
-      uploaded_by: ownerUserId,
-      uploaded_at: uploadedAt,
-      source_kind: "invoice_pdf",
-      invoice_no: invoiceNo,
-      invoice_date: invoiceDate,
-      doc_period_from: half.from,
-      doc_period_to: half.to,
-    });
-    const invoiceId = randomUUID();
-    const totals = { net_total: net / 100, gross_total: gross / 100, fee_total: 0, liters_by_product: { diesel: liters / 100 } };
-    invoiceRows.push({
-      id: invoiceId,
-      organization_id: org,
-      provider: PROVIDER,
-      period_from: half.from,
-      period_to: half.to,
-      invoice_no: invoiceNo,
-      note: "",
-      created_by: ownerUserId,
-      statement_id: id,
-      source: "invoice_pdf",
-      ...totals,
-    });
-    // Слагаемое периода (176) — то, что пишет `apply_fuel_invoice_totals`; итог = сумма слагаемых.
-    partRows.push({ organization_id: org, invoice_id: invoiceId, statement_id: id, invoice_no: invoiceNo, ...totals });
-  });
+  }
 
   await insert(admin, "fuel_statements", statementRows, "fuel statements");
   await insert(
@@ -616,20 +625,16 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
   await insert(admin, "fuel_invoices", invoiceRows, "fuel invoices");
   await insert(admin, "fuel_invoice_parts", partRows, "fuel invoice parts");
 
-  // ── Контроль: пересчёт привязки и цены приложения не должен найти, что менять ──
-  let recomputeChanged = 0;
-  for (const org of orgIds) {
-    const { updated, failed } = await recomputeTransactions(org, tz, { client });
-    if (failed > 0) throw new SeedFuelError(`fuel recompute failed rows: ${failed}`);
-    recomputeChanged += updated;
-  }
-  // ── Находки аудита — тем же пересчётом, что после загрузки выписки, по всей истории ──
-  for (const org of orgIds) {
-    const { failed } = await recomputeFindings(org, tz);
-    if (failed > 0) throw new SeedFuelError(`fuel findings failed rows: ${failed}`);
-  }
+  // ── Контроль: пересчёт привязки и цены приложения не должен найти, что менять. Один
+  // проход по голове — это вся компания (230). ──
+  const { updated: recomputeChanged, failed: recomputeFailed } = await recomputeTransactions(companyId, tz, { client });
+  if (recomputeFailed > 0) throw new SeedFuelError(`fuel recompute failed rows: ${recomputeFailed}`);
+  // ── Находки аудита — тем же пересчётом, что после загрузки выписки, по всей истории;
+  // один на компанию: правила периода считают машины всех локаций (230). ──
+  const { failed: findingsFailed } = await recomputeFindings(companyId, tz);
+  if (findingsFailed > 0) throw new SeedFuelError(`fuel findings failed rows: ${findingsFailed}`);
   const live = await must(
-    admin.from("fuel_audit_findings").select("rule, status").in("organization_id", orgIds).eq("resolved_gone", false).limit(1000),
+    admin.from("fuel_audit_findings").select("rule, status").eq("organization_id", companyId).eq("resolved_gone", false).limit(1000),
     "findings",
   ) as Array<{ rule: string; status: string }>;
 

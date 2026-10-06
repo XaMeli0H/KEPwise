@@ -4,12 +4,18 @@
 // ни привязок отсюда не создаётся — иначе у права «просмотр» и у организации в режиме
 // чтения открытие страницы молча отказывало бы.
 //
-// Цифры — ТОЛЬКО по этой локации (решение 46): депо у нас отдельная организация, и всё,
-// что читается, ограничено `organization_id` активной организации. Одно исключение (201):
-// расход машины локации считается и по её заправкам из выписок фирмы, загруженных в
-// другую локацию компании (`company-fuel.ts`) — выписку получает фирма. Поэтому же локация
-// входит в ключ группы одним и тем же значением — вкладки «площадка» на экране нет,
-// внутри одного депо она дала бы одну строку.
+// Цифры — ПО ВСЕЙ КОМПАНИИ (230, решение владельца 2): топливо одно на фирму, и суммы,
+// литры и расход считаются по машинам всех её локаций, фильтра по локации нет. Группа
+// сравнения при этом по-прежнему режется локацией машины (решение 46, прогулка п. 8):
+// ключ группы несёт `organization_id` машины — тем же ключом, что у правила A11.
+//
+// ДВА КЛИЕНТА — НАМЕРЕННО (тот же порядок, что у «Подробнее» аудита):
+//   • данные топлива (заправки, находки, настройки) — сессией человека под головой
+//     компании: их держит RLS топлива (`fuel_read_company_ids`);
+//   • машины, одометр, закрепления и маршруты водителей — служебным клиентом
+//     `companyScope`: они живут в депо, которые RLS человеку другой локации не отдаёт.
+//     Гард «Топливо» — первой строкой `companyScope`, каждый запрос ограничен локациями
+//     компании ТЕКУЩЕЙ сессии.
 //
 // Ожидание пробега экран НЕ пересчитывает (решение 57): доска планирования читает
 // отпуска и больничные, а они роли «топливо» закрыты (ст. 9 DSGVO), и пересобранное
@@ -22,6 +28,9 @@
 import { lineNet } from "./line-net";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { requireFuelRead, companyScope, type CompanyScope } from "./finding-details-server";
+import { fuelOrgId } from "./fuel-org";
+import type { SessionContext } from "@/types/database";
 import { median } from "@/lib/stats/quantiles";
 import { dateIn } from "@/lib/i18n/datetime";
 import { parseAuditSettings } from "./audit-settings";
@@ -30,7 +39,6 @@ import { effectiveDriverId, groupKeyOf, buildGroups, type GroupMember } from "./
 import { localToUtcIso } from "./normalize";
 import { addDays, invoicePeriodFor, previousPeriod, sameLastYear, type Period } from "./period";
 import { getTransactions } from "./query";
-import { mergeRefuels, vehicleRefuelsElsewhere } from "./company-fuel";
 import { toNum, toNumOrNull } from "./recompute-diff";
 import { summarize, type Totals } from "./totals";
 import type { FuelProduct, VehicleFuelType, VehicleType } from "@/types/database";
@@ -44,7 +52,7 @@ export type RouteType = "via_depot" | "direct_home";
 
 // ── Адрес экрана ─────────────────────────────────────────────────────────────
 
-/** Вкладки групп. Площадки среди них нет: решение 46. */
+/** Вкладки групп. Площадки среди них нет: решение 46 (локация уже входит в ключ группы). */
 export type GroupTab = "model" | "type" | "route";
 export const GROUP_TABS: GroupTab[] = ["model", "type", "route"];
 
@@ -102,6 +110,10 @@ export type AnalyticsVehicle = {
   odoDoubt: boolean;
   /** Ключ группы сравнения A11 или null — признаков не хватает. */
   groupKey: string | null;
+  /** Локация машины (`vehicles.organization_id`): от неё зависит, куда ведёт номер. */
+  locationId: string;
+  /** Название локации машины, если она НЕ текущая; null — машина здесь. */
+  locationName: string | null;
 };
 
 export type PeriodStats = {
@@ -151,6 +163,7 @@ const SERIES_HALVES = 24;
 
 type VehicleRow = {
   id: string;
+  organization_id: string;
   fleet_number: string;
   plate_number: string;
   make: string;
@@ -180,6 +193,8 @@ type SeriesTxRow = {
 };
 
 type Db = Awaited<ReturnType<typeof createClient>>;
+/** Служебный клиент `companyScope` — только с фильтром по локациям компании. */
+type ScopeDb = CompanyScope["db"];
 
 function failed(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`fuel-analytics ${what}: ${error.message}`);
@@ -215,7 +230,8 @@ function halvesEndingAt(day: string): { from: string; to: string }[] {
  */
 async function consumptionByVehicle(
   supabase: Db,
-  orgId: string,
+  scope: CompanyScope,
+  head: string,
   tz: string,
   period: Period,
   vehicles: VehicleRow[],
@@ -225,14 +241,14 @@ async function consumptionByVehicle(
   const periodFromAt = localToUtcIso(`${period.from}T00:00`, tz);
   const periodToAt = localToUtcIso(`${addDays(period.to, 1)}T00:00`, tz);
 
-  const [points, txs, elsewhere] = await Promise.all([
+  const [points, txs] = await Promise.all([
     readAll<OdoRow>((from, to) =>
-      supabase
+      scope.db
         .from("vehicle_odometer_entries")
         .select("vehicle_id, odometer, recorded_at, source")
         // Аннулированную точку расход не видит (решение 12) — иначе опечатка «999 999 км»
-        // осталась бы в медиане всей группы.
-        .eq("organization_id", orgId)
+        // осталась бы в медиане всей группы. Точки — по всем локациям компании.
+        .in("organization_id", scope.orgIds)
         .is("voided_at", null)
         .gte("recorded_at", fromAt)
         .lt("recorded_at", toAt)
@@ -245,7 +261,8 @@ async function consumptionByVehicle(
       supabase
         .from("fuel_transactions")
         .select("vehicle_id, liters, product, occurred_at")
-        .eq("organization_id", orgId)
+        // Все заправки фирмы лежат в голове (230) — других «где-то ещё» нет.
+        .eq("organization_id", head)
         .is("voided_at", null)
         .gte("occurred_at", fromAt)
         .lt("occurred_at", toAt)
@@ -253,9 +270,6 @@ async function consumptionByVehicle(
         .order("id")
         .range(from, to),
     ),
-    // Заправки машин этой локации из выписок фирмы в других локациях (201): иначе у депо
-    // интервалы без литров. Только чужие локации — свои строки прочитаны выше.
-    vehicleRefuelsElsewhere(supabase, orgId, fromAt, toAt),
   ]);
   failed("odometer", points.error);
   failed("window transactions", txs.error);
@@ -267,7 +281,7 @@ async function consumptionByVehicle(
     pointsByVehicle.set(p.vehicle_id, list);
   }
   const rowsByVehicle = new Map<string, FuelRow[]>();
-  for (const r of mergeRefuels(txs.data, elsewhere)) {
+  for (const r of txs.data) {
     if (!r.vehicle_id) continue;
     const list = rowsByVehicle.get(r.vehicle_id) ?? [];
     list.push({ occurredAt: r.occurred_at, liters: toNum(r.liters), product: r.product });
@@ -290,12 +304,12 @@ async function consumptionByVehicle(
 }
 
 /** Машины с находкой «показание не растёт» за период: из медиан и границ они выбывают. */
-async function odoDoubtVehicles(supabase: Db, orgId: string, period: Period): Promise<Set<string>> {
+async function odoDoubtVehicles(supabase: Db, head: string, period: Period): Promise<Set<string>> {
   const { data, error } = await readAll<{ vehicle_id: string | null }>((from, to) =>
     supabase
       .from("fuel_audit_findings")
       .select("vehicle_id")
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .eq("rule", "P")
       .eq("resolved_gone", false)
       .lte("period_from", period.to)
@@ -308,11 +322,11 @@ async function odoDoubtVehicles(supabase: Db, orgId: string, period: Period): Pr
 }
 
 /** Есть ли хоть одна живая заправка за период — от этого зависит, будет ли дельта. */
-async function hasTransactions(supabase: Db, orgId: string, period: Period): Promise<boolean> {
+async function hasTransactions(supabase: Db, head: string, period: Period): Promise<boolean> {
   const { count, error } = await supabase
     .from("fuel_transactions")
     .select("id", { count: "exact", head: true })
-    .eq("organization_id", orgId)
+    .eq("organization_id", head)
     .is("voided_at", null)
     .gte("occurred_local", `${period.from}T00:00`)
     .lt("occurred_local", `${addDays(period.to, 1)}T00:00`);
@@ -320,19 +334,49 @@ async function hasTransactions(supabase: Db, orgId: string, period: Period): Pro
   return (count ?? 0) > 0;
 }
 
+/** Маршруты водителей по локациям компании — кусками: длинный `in(...)` адрес не примет. */
+async function routeTypes(
+  db: ScopeDb,
+  orgIds: string[],
+  driverIds: string[],
+): Promise<{ data: { id: string; route_type: RouteType | null }[]; error: { message: string } | null }> {
+  const out: { id: string; route_type: RouteType | null }[] = [];
+  for (let i = 0; i < driverIds.length; i += 150) {
+    const { data, error } = await db.from("employees").select("id, route_type")
+      .in("organization_id", orgIds).in("id", driverIds.slice(i, i + 150));
+    if (error) return { data: [], error };
+    out.push(...((data ?? []) as { id: string; route_type: RouteType | null }[]));
+  }
+  return { data: out, error: null };
+}
+
 /**
- * Данные «Аналитики» за период и период сравнения.
+ * Подпись локации машины. У головной без своего имени локации (`location_name`) имени нет —
+ * тогда подписываем названием фирмы: «в локации —» человеку ничего не скажет.
+ */
+function placeName(scope: CompanyScope, orgId: string, companyName: string): string {
+  const name = scope.places.get(orgId)?.name ?? "";
+  return name || companyName;
+}
+
+/**
+ * Данные «Аналитики» за период и период сравнения — по всей компании (230). `session` —
+ * сессия страницы: гард «Топливо» и граница компании берутся из неё, а не из параметра.
  *
  * Волнами, а не ступенями: запросы друг от друга не зависят, и ступенями экран ждал бы
  * вчетверо дольше (правило оболочки из AGENTS.md действует и для страниц).
  */
 export async function getAnalytics(
-  orgId: string,
+  session: SessionContext | null,
   tz: string,
   period: Period,
   compare: Period,
 ): Promise<Analytics> {
-  const supabase = await createClient();
+  // Гард — до любого чтения: служебный клиент без права «Топливо» не создаётся.
+  const s = requireFuelRead(session);
+  const [scope, supabase] = await Promise.all([companyScope(s), createClient()]);
+  const here = s.organization.id;
+  const head = fuelOrgId(s);
   const series = halvesEndingAt(period.to);
   const seriesFrom = series[0].from;
   const seriesTo = series[series.length - 1].to;
@@ -340,10 +384,11 @@ export async function getAnalytics(
   const [vehiclesRes, txCurrent, txCompare, settingsRow, doubtCurrent, doubtCompare, assignmentsRes, seriesRes, lastYearHasData] =
     await Promise.all([
       readAll<VehicleRow>((from, to) =>
-        supabase
+        scope.db
           .from("vehicles")
-          .select("id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
-          .eq("organization_id", orgId)
+          .select("id, organization_id, fleet_number, plate_number, make, model, vehicle_type, fuel_type")
+          // Парк всей компании (решение владельца 2): локации — из `companyScope`.
+          .in("organization_id", scope.orgIds)
           // Архивная машина — история, а не парк: её расход сдвинул бы медиану группы,
           // в которой её больше нет.
           .eq("is_archived", false)
@@ -351,17 +396,18 @@ export async function getAnalytics(
           .order("id")
           .range(from, to),
       ),
-      getTransactions(orgId, period),
-      getTransactions(orgId, compare),
+      getTransactions(head, period),
+      getTransactions(head, compare),
       // Строки настроек может не быть вовсе (решение 20) — тогда пороги умолчания кода.
-      supabase.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle(),
-      odoDoubtVehicles(supabase, orgId, period),
-      odoDoubtVehicles(supabase, orgId, compare),
+      // Пороги одни на фирму — строка головы.
+      supabase.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle(),
+      odoDoubtVehicles(supabase, head, period),
+      odoDoubtVehicles(supabase, head, compare),
       readAll<AssignmentRow>((from, to) =>
-        supabase
+        scope.db
           .from("vehicle_assignments")
           .select("employee_id, vehicle_id, assigned_at, released_at, start_known")
-          .eq("organization_id", orgId)
+          .in("organization_id", scope.orgIds)
           .order("id")
           .range(from, to),
       ),
@@ -369,14 +415,14 @@ export async function getAnalytics(
         supabase
           .from("fuel_transactions")
           .select("occurred_local, liters, product, net_amount, doc_statement_id, doc_net_amount, voided_at")
-          .eq("organization_id", orgId)
+          .eq("organization_id", head)
           .gte("occurred_local", `${seriesFrom}T00:00`)
           .lt("occurred_local", `${addDays(seriesTo, 1)}T00:00`)
           .order("occurred_local")
           .order("id")
           .range(from, to),
       ),
-      hasTransactions(supabase, orgId, sameLastYear(period)),
+      hasTransactions(supabase, head, sameLastYear(period)),
     ]);
   failed("vehicles", vehiclesRes.error);
   failed("settings", settingsRow.error);
@@ -415,10 +461,10 @@ export async function getAnalytics(
 
   const driverIds = [...new Set([...driverByVehicle.values()].filter((id): id is string => Boolean(id)))];
   const [consumptionCurrent, consumptionCompare, driversRes] = await Promise.all([
-    consumptionByVehicle(supabase, orgId, tz, period, vehicleRows),
-    consumptionByVehicle(supabase, orgId, tz, compare, vehicleRows),
+    consumptionByVehicle(supabase, scope, head, tz, period, vehicleRows),
+    consumptionByVehicle(supabase, scope, head, tz, compare, vehicleRows),
     driverIds.length
-      ? supabase.from("employees").select("id, route_type").eq("organization_id", orgId).in("id", driverIds)
+      ? routeTypes(scope.db, scope.orgIds, driverIds)
       : Promise.resolve({ data: [] as { id: string; route_type: RouteType | null }[], error: null }),
   ]);
   failed("drivers", driversRes.error);
@@ -443,11 +489,14 @@ export async function getAnalytics(
       consumption: c?.consumption ?? null,
       estimated: c?.estimated ?? false,
       odoDoubt: doubtCurrent.has(v.id),
-      // Локация — организация машины (решение 46): внутри депо она у всех одна.
+      // Локация — организация МАШИНЫ (решение 46, прогулка п. 8): тот же ключ, что у A11,
+      // городское депо с загородным в одну группу не попадает.
       groupKey: groupKeyOf(
-        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: orgId, routeType },
+        { id: v.id, make: v.make, model: v.model, vehicleType: v.vehicle_type, locationId: v.organization_id, routeType },
         product,
       ),
+      locationId: v.organization_id,
+      locationName: v.organization_id === here ? null : placeName(scope, v.organization_id, s.company?.name ?? ""),
     };
   });
 

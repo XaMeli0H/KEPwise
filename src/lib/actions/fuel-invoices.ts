@@ -1,6 +1,9 @@
 // src/lib/actions/fuel-invoices.ts — счёт Hoyer (PDF): предпросмотр, загрузка, откат.
-// Гард: модуль 'fuel', запись (canEditModule — права и биллинг вместе). Второй слой — RLS 151/168.
-// Файл — в бакет imports по пути <org>/fuel-statements/<id>.pdf (политика хранилища 168).
+// Гард: модуль 'fuel', запись (canEditModule — права и биллинг вместе) в ТЕКУЩЕЙ локации.
+// Второй слой — RLS 230: право «Топливо» хотя бы в одной локации компании.
+// Топливо одно на фирму (230): счёт, его строки, итог и станции пишутся под голову компании
+// (`fuelOrgId`), из какой бы локации ни грузили. Файл — в бакет imports по пути
+// <голова>/fuel-statements/<id>.pdf (политики хранилища 230).
 // Клиенту уходят только i18n-коды ошибок; сырой текст БД — в лог сервера.
 //
 // Чем счёт отличается от выписки (fuel-statements.ts), кроме формата:
@@ -41,8 +44,10 @@ import { MAX_STATEMENT_BYTES } from "@/lib/fuel-audit/zip-size";
 import { recomputeTransactions } from "@/lib/fuel-audit/recompute-server";
 import { loadCompanyCards } from "@/lib/fuel-audit/query";
 import { shortNamesFor } from "@/lib/fuel-audit/station-name";
-import { companyDuplicate } from "@/lib/fuel-audit/company-check";
-import { txKey } from "@/lib/fuel-audit/normalize";
+import { mergeAndMapStations } from "@/lib/fuel-audit/station-merge";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { fuelCompanyOrgIds } from "@/lib/fuel-audit/fuel-org-server";
+import { isFuelStatementArchivePath } from "@/lib/fuel-audit/archive-path";
 import { halvesBetween, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 import type { SessionContext } from "@/types/database";
 
@@ -59,8 +64,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Отказ. `issues` — расхождения шлагбаума, `expected`/`got` — колонки шапки. */
 /** `reviewed` — сколько разобранных находок держит счёт от отката (187). */
-/** `location` — локация компании, где этот счёт или его строки уже лежат (201). */
-export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[]; reviewed?: number; location?: string };
+export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; expected?: string[]; got?: string[]; reviewed?: number };
 
 async function requireFuelEdit() {
   const session = await getSessionContext();
@@ -107,11 +111,14 @@ async function parse(buffer: Buffer): Promise<ParsedInvoice | InvoiceFail> {
   }
 }
 
-/** Тот же файл уже загружен (по отпечатку). `null` — прочитать не удалось. */
-async function alreadyLoaded(orgId: string, sha: string): Promise<boolean | null> {
+/**
+ * Тот же файл уже загружен (по отпечатку). `null` — прочитать не удалось. С 230 это и
+ * проверка «загружен в другом депо»: счета всех локаций лежат в одной голове.
+ */
+async function alreadyLoaded(fuelOrg: string, sha: string): Promise<boolean | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.from("fuel_statements").select("id")
-    .eq("organization_id", orgId).eq("file_sha256", sha).limit(1);
+    .eq("organization_id", fuelOrg).eq("file_sha256", sha).limit(1);
   if (error) {
     console.error("[fuel-invoices] duplicate check:", error.message);
     return null;
@@ -124,11 +131,11 @@ async function alreadyLoaded(orgId: string, sha: string): Promise<boolean | null
  * счёт — другой файл с тем же номером: отпечаток его не поймает, а частичный
  * уникальный индекс 168 поймает, но уже отказом на вставке.
  */
-async function invoiceNoLoaded(orgId: string, invoiceNo: string): Promise<boolean | null> {
+async function invoiceNoLoaded(fuelOrg: string, invoiceNo: string): Promise<boolean | null> {
   if (!invoiceNo) return false;
   const supabase = await createClient();
   const { data, error } = await supabase.from("fuel_statements").select("id")
-    .eq("organization_id", orgId).eq("invoice_no", invoiceNo).limit(1);
+    .eq("organization_id", fuelOrg).eq("invoice_no", invoiceNo).limit(1);
   if (error) {
     console.error("[fuel-invoices] invoice_no check:", error.message);
     return null;
@@ -136,22 +143,7 @@ async function invoiceNoLoaded(orgId: string, invoiceNo: string): Promise<boolea
   return (data ?? []).length > 0;
 }
 
-/**
- * Этот счёт (файл, номер) или его заправки уже лежат в ДРУГОЙ локации компании (201). Счёт
- * подтверждает строки выписки там, где она загружена, — загруженный в депо, он завёл бы
- * те же заправки второй раз. Отказ с именем локации: грузить туда же, где выписка фирмы.
- */
-async function companyGuard(orgId: string, sha: string, parsed: ParsedInvoice): Promise<InvoiceFail | null> {
-  const found = await companyDuplicate(orgId, {
-    sha,
-    invoiceNo: parsed.invoiceNo,
-    keys: parsed.rows.map((r) => txKey(parsed.provider, r.cardNumber, r.occurredLocal, r.liters)),
-  });
-  if (found === undefined) return { ok: false, error: "error" };
-  return found ? { ok: false, error: found.error, location: found.location } : null;
-}
-
-async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoicePlan | null> {
+async function buildPlan(fuelOrg: string, parsed: ParsedInvoice): Promise<InvoicePlan | null> {
   const supabase = await createClient();
   const provider = parsed.provider;
   // Половину месяца считаем здесь же, чем и planInvoice: по ней ищется уже
@@ -163,22 +155,23 @@ async function buildPlan(orgId: string, parsed: ParsedInvoice): Promise<InvoiceP
   const [keys, cards, stations, invoice] = await Promise.all([
     days.length
       ? readAll<{ tx_key: string }>((from, to) => supabase.from("fuel_transactions").select("tx_key")
-          .eq("organization_id", orgId).eq("provider", provider)
+          .eq("organization_id", fuelOrg).eq("provider", provider)
           .gte("occurred_local", days[0]).lt("occurred_local", `${addDays(days[days.length - 1], 1)}T00:00`)
           .order("id").range(from, to))
       : Promise.resolve({ data: [] as { tx_key: string }[], error: null }),
     // Карты ВСЕЙ компании (201), как у выписки и резолвера: карта могла переехать в депо, и
     // предпросмотр называл её «неизвестной», а после загрузки те же строки привязывались.
-    loadCompanyCards(orgId).then(
+    loadCompanyCards(fuelOrg).then(
       (data): { data: PlanCard[]; error: null } => ({ data, error: null }),
       (e: unknown) => ({ data: [] as PlanCard[], error: { message: e instanceof Error ? e.message : String(e) } }),
     ),
+    // Знакомые названия — вместе с псевдонимами слитых дублей (231).
     readAll<{ name_raw: string }>((from, to) => supabase.from("fuel_stations").select("name_raw")
-      .eq("organization_id", orgId).eq("provider", provider).order("id").range(from, to)),
+      .eq("organization_id", fuelOrg).eq("provider", provider).order("id").range(from, to)),
     // `source` и номер нужны, чтобы отличить ДОБАВЛЕНИЕ второго счёта за тот же
     // период (176) от перезаписи ручного итога — предупреждения у них разные.
     supabase.from("fuel_invoices").select("net_total, gross_total, source, invoice_no")
-      .eq("organization_id", orgId).eq("provider", provider)
+      .eq("organization_id", fuelOrg).eq("provider", provider)
       .eq("period_from", half.from).eq("period_to", half.to).maybeSingle(),
   ]);
   const failed = keys.error ?? cards.error ?? stations.error ?? invoice.error;
@@ -234,13 +227,13 @@ export type PreviewInvoicePlan = Omit<InvoicePlan, "newRows" | "confirmRows"> & 
 
 export async function previewInvoice(form: FormData): Promise<{ ok: true; plan: PreviewInvoicePlan } | InvoiceFail> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   const file = await readFile(form);
   if (isFail(file)) return file;
   // Не PDF — отказ до всякого разбора: xlsx грузят другой кнопкой.
   if (sourceKindOf(file.name, file.type) !== "invoice_pdf") return { ok: false, error: "fuelStatementFormat", expected: ["pdf"], got: [] };
 
-  const dup = await alreadyLoaded(orgId, file.sha);
+  const dup = await alreadyLoaded(fuelOrg, file.sha);
   if (dup === null) return { ok: false, error: "error" };
   if (dup) return { ok: false, error: "fuelStatementAlreadyLoaded" };
 
@@ -248,13 +241,11 @@ export async function previewInvoice(form: FormData): Promise<{ ok: true; plan: 
   if (isFail(parsed)) return parsed;
   if (parsed.rows.length === 0) return { ok: false, error: "fuelStatementEmpty" };
 
-  const byNo = await invoiceNoLoaded(orgId, parsed.invoiceNo);
+  const byNo = await invoiceNoLoaded(fuelOrg, parsed.invoiceNo);
   if (byNo === null) return { ok: false, error: "error" };
   if (byNo) return { ok: false, error: "fuelStatementAlreadyLoaded" };
-  const elsewhere = await companyGuard(orgId, file.sha, parsed);
-  if (elsewhere) return elsewhere;
 
-  const full = await buildPlan(orgId, parsed);
+  const full = await buildPlan(fuelOrg, parsed);
   if (!full) return { ok: false, error: "error" };
   const { newRows, confirmRows, ...plan } = full;
   const stationNames = shortNamesFor(plan.newStations, session.organization.site_city);
@@ -278,13 +269,13 @@ export async function importInvoice(
   confirmOverlap: boolean,
 ): Promise<InvoiceImportResult> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   const tz = session.organization.timezone;
   const file = await readFile(form);
   if (isFail(file)) return file;
   if (sourceKindOf(file.name, file.type) !== "invoice_pdf") return { ok: false, error: "fuelStatementFormat", expected: ["pdf"], got: [] };
 
-  const dup = await alreadyLoaded(orgId, file.sha);
+  const dup = await alreadyLoaded(fuelOrg, file.sha);
   if (dup === null) return { ok: false, error: "error" };
   if (dup) return { ok: false, error: "fuelStatementAlreadyLoaded" };
 
@@ -292,13 +283,11 @@ export async function importInvoice(
   if (isFail(parsed)) return parsed;
   if (parsed.rows.length === 0) return { ok: false, error: "fuelStatementEmpty" };
 
-  const byNo = await invoiceNoLoaded(orgId, parsed.invoiceNo);
+  const byNo = await invoiceNoLoaded(fuelOrg, parsed.invoiceNo);
   if (byNo === null) return { ok: false, error: "error" };
   if (byNo) return { ok: false, error: "fuelStatementAlreadyLoaded" };
-  const elsewhere = await companyGuard(orgId, file.sha, parsed);
-  if (elsewhere) return elsewhere;
 
-  const plan = await buildPlan(orgId, parsed);
+  const plan = await buildPlan(fuelOrg, parsed);
   if (!plan) return { ok: false, error: "error" };
   // ── Две остановки ДО единой записи. Обе про молчаливую порчу данных, поэтому
   // спрашиваем человека, а не решаем за него.
@@ -317,7 +306,7 @@ export async function importInvoice(
   if (plan.newStations.length) {
     const names = shortNamesFor(plan.newStations, session.organization.site_city);
     const stationRows = plan.newStations.map((raw) => ({
-      organization_id: orgId, provider: parsed.provider, name_raw: raw, short_name: names[raw] ?? "",
+      organization_id: fuelOrg, provider: parsed.provider, name_raw: raw, short_name: names[raw] ?? "",
     }));
     // Однородные строки — пакетная вставка безопасна. Параллельная загрузка могла
     // завести ту же станцию: дубль пропускаем, id читаем ниже.
@@ -329,13 +318,17 @@ export async function importInvoice(
       return { ok: false, error: "error" };
     }
   }
-  const stationsRead = await readAll<{ id: string; name_raw: string }>((from, to) => supabase.from("fuel_stations")
-    .select("id, name_raw").eq("organization_id", orgId).eq("provider", parsed.provider).order("id").range(from, to));
+  // Новые станции счёта («Wildau», «Großbeeren» — только город) — сразу через правило
+  // «одна АЗС — одна станция» (231): они сливаются с известной станцией выписки этого
+  // города, и строки счёта ложатся туда же. Карта названий — после слияния.
+  const stationsRead = await mergeAndMapStations(supabase, fuelOrg, parsed.provider, {
+    merge: plan.newStations.length > 0, where: "fuel-invoices",
+  });
   if (stationsRead.error) {
     console.error("[fuel-invoices] stations read:", stationsRead.error.message);
     return { ok: false, error: "error" };
   }
-  const stationIds = new Map(stationsRead.data.map((s) => [s.name_raw, s.id]));
+  const stationIds = stationsRead.map;
   if (plan.newRows.some((r) => !stationIds.has(r.stationRaw))) {
     console.error("[fuel-invoices] station missing after insert (RLS?)");
     return { ok: false, error: "error" };
@@ -344,7 +337,7 @@ export async function importInvoice(
   // ── Сам счёт. Период строки — КАЛЕНДАРНАЯ половина (на ней стоят находки и
   // итоги), даты документа лежат рядом справочно.
   const { data: st, error: stErr } = await supabase.from("fuel_statements").insert({
-    organization_id: orgId, provider: parsed.provider, file_name: file.name.slice(0, 120), file_sha256: file.sha,
+    organization_id: fuelOrg, provider: parsed.provider, file_name: file.name.slice(0, 120), file_sha256: file.sha,
     period_from: plan.periodFrom, period_to: plan.periodTo,
     rows_total: plan.rowsTotal, rows_new: plan.newRows.length, rows_known: plan.confirmRows.length,
     uploaded_by: session.userId,
@@ -363,7 +356,7 @@ export async function importInvoice(
   // ── Новые строки. Деньги идут строками ровно как их напечатал счёт: Number()
   // по дороге потерял бы четвёртый знак цены и округлил бы центы.
   const rows = plan.newRows.map((r) => ({
-    organization_id: orgId, statement_id: statementId, provider: parsed.provider,
+    organization_id: fuelOrg, statement_id: statementId, provider: parsed.provider,
     card_number_raw: r.cardNumber, card_label_raw: r.cardLabel,
     occurred_local: r.occurredLocal, occurred_at: localToUtcIso(r.occurredLocal, tz),
     liters: r.liters, product: r.product, product_raw: r.productRaw,
@@ -399,7 +392,7 @@ export async function importInvoice(
     const results = await Promise.all(part.map(({ txKey, row }) => supabase.from("fuel_transactions").update({
       doc_statement_id: statementId, doc_net_price: row.docNetPrice, doc_net_amount: row.docNetAmount,
       doc_gross_amount: row.docGrossAmount, doc_vat_rate: row.docVatRate,
-    }).eq("organization_id", orgId).eq("tx_key", txKey).select("id")));
+    }).eq("organization_id", fuelOrg).eq("tx_key", txKey).select("id")));
     for (const { data, error } of results) {
       if (error) confirmError = confirmError ?? { code: error.code, message: error.message };
       else confirmed += (data ?? []).length;
@@ -457,14 +450,14 @@ export async function importInvoice(
 
   // ── Архив исходника. Провал не откатывает загрузку: archive_path остаётся пустым.
   // Счёт — бухгалтерский документ, чистка 90 дней на него не распространяется.
-  const path = fuelStatementArchivePath(orgId, statementId, "invoice_pdf");
+  const path = fuelStatementArchivePath(fuelOrg, statementId, "invoice_pdf");
   let archived = false;
   const { error: upErr } = await supabase.storage.from("imports").upload(path, file.buffer, { contentType: PDF_TYPE, upsert: false });
   if (upErr) {
     console.error("[fuel-invoices] archive upload:", upErr.message);
   } else {
     const { data: marked, error: markErr } = await supabase.from("fuel_statements").update({ archive_path: path })
-      .eq("id", statementId).eq("organization_id", orgId).select("id");
+      .eq("id", statementId).eq("organization_id", fuelOrg).select("id");
     if (!markErr && (marked ?? []).length === 1) {
       archived = true;
     } else {
@@ -479,14 +472,14 @@ export async function importInvoice(
   // отменяет загрузку, его догонит «Пересчитать».
   let recomputed = false;
   try {
-    const { failed } = await recomputeTransactions(orgId, tz, { ids: insertedIds });
+    const { failed } = await recomputeTransactions(session.organization.id, tz, { ids: insertedIds });
     recomputed = failed === 0;
   } catch (e) {
     console.error("[fuel-invoices] recompute after import:", e);
   }
   // Находки — после привязки и по половинам, которых коснулся счёт: документ мог
   // задеть и соседнюю половину, если его период шире календарной.
-  await recomputeFindingsQuietly(orgId, tz, "fuel-invoices: import", {
+  await recomputeFindingsQuietly(fuelOrg, tz, "fuel-invoices: import", {
     // С соседними половинами: интервал одометра через 15-е делит литры на обе (27.09).
     halves: withNeighbourHalves(halvesBetween(
       plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom,
@@ -508,12 +501,12 @@ export async function importInvoice(
  */
 export async function rollbackInvoice(statementId: string): Promise<{ ok: true; deleted: number } | InvoiceFail> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   if (typeof statementId !== "string" || !UUID_RE.test(statementId)) return { ok: false, error: "notFound" };
   const supabase = await createClient();
   const { data: st, error: readErr } = await supabase.from("fuel_statements")
     .select("id, archive_path, source_kind, invoice_no, period_from, period_to, doc_period_from, doc_period_to")
-    .eq("id", statementId).eq("organization_id", orgId).maybeSingle();
+    .eq("id", statementId).eq("organization_id", fuelOrg).maybeSingle();
   if (readErr) {
     console.error("[fuel-invoices] rollback read:", readErr.message);
     return { ok: false, error: "error" };
@@ -537,11 +530,15 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
     return { ok: false, error: "error" };
   }
 
-  // Счёта больше нет — исходник без ссылки политика 151/168 разрешает удалить.
+  // Счёта больше нет — исходник без ссылки политика 230 разрешает удалить.
   // Путь строим из id прочитанной строки, а не из аргумента: uuid в верхнем
   // регистре прошёл бы выборку, но не сравнение строк, и файл остался бы в бакете.
+  // Папка — любая локация своей компании: файл счёта, загруженного в депо до 230, остался там.
   const archivePath = st.archive_path as string | null;
-  if (archivePath && archivePath !== fuelStatementArchivePath(orgId, st.id as string, "invoice_pdf")) {
+  const pathOk = archivePath
+    ? isFuelStatementArchivePath(archivePath, st.id as string, "invoice_pdf", await fuelCompanyOrgIds(fuelOrg).catch(() => [fuelOrg]))
+    : false;
+  if (archivePath && !pathOk) {
     console.error("[fuel-invoices] unexpected archive_path, file not removed:", statementId);
   } else if (archivePath) {
     const { data: removed, error: rmErr } = await supabase.storage.from("imports").remove([archivePath]);
@@ -560,7 +557,7 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
   const to = String(st.period_to ?? "");
   const docFrom = String(st.doc_period_from ?? from);
   const docTo = String(st.doc_period_to ?? to);
-  await recomputeFindingsQuietly(orgId, session.organization.timezone, "fuel-invoices: rollback", {
+  await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-invoices: rollback", {
     halves: withNeighbourHalves(halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to)),
   });
   await trackAction(session, "deleteFuelInvoice", "ok");

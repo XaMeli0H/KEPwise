@@ -15,6 +15,7 @@
 // поведения (решение 47 касается находок аудита и расхода).
 import type { Cell } from "@/lib/export/workbook";
 import type { PdfCell } from "@/lib/export/pdf-table";
+import { handoverNoteKey } from "./history";
 
 export type ReportHandover = {
   id: string;
@@ -206,7 +207,9 @@ export function buildHandoverReport(
     ]
       .filter(Boolean)
       .join(" · ");
-    return [l.day(e.day), ...cardCells(e.cardId), event, l.employee(e.employeeId), signatures, authorText(e.recordedBy, e.system), e.note];
+    // Пометка миграции 151 в базе по-русски — в отчёт идёт подписью на языке отчёта (как в ленте карты).
+    const noteKey = handoverNoteKey(e.note);
+    return [l.day(e.day), ...cardCells(e.cardId), event, l.employee(e.employeeId), signatures, authorText(e.recordedBy, e.system), noteKey ? l.t(noteKey) : e.note];
   });
   const sum = summarizeHandoverEvents(events);
 

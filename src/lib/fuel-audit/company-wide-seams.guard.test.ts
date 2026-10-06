@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { runRules, type RuleContext, type RuleVehicle } from "./rules";
 import { DEFAULT_AUDIT_SETTINGS } from "./audit-settings";
-import { splitCompanyVehicles } from "./findings-server";
 import { applyLabels, missingLabelIds, parseCompanyLabels } from "./company-labels";
-import { cardNumberElsewhere, companyDuplicateFrom } from "./company-check";
-import { companyHasStatements, parseCompanyOverview, statementsElsewhere } from "./company-overview";
+import { existsSync } from "node:fs";
+import * as companyCheck from "./company-check";
+import { cardNumberElsewhere } from "./company-check";
+import * as companyOverview from "./company-overview";
+import { companyHasStatements, parseCompanyOverview } from "./company-overview";
 import { vehicleOptionsFrom } from "./query";
 import { resetNoticeOf } from "@/lib/fuel/reset-notice";
-import { mergeRefuels, parseVehicleRefuels, windowSlices } from "./company-fuel";
 
 /**
  * Топливо по всей компании — стыки после 201 (ревью RC 0.46, блок A1).
@@ -17,6 +18,12 @@ import { mergeRefuels, parseVehicleRefuels, windowSlices } from "./company-fuel"
  * депо — организации с parent_id. Заправки лежат там, куда загружена выписка, а машины,
  * водители и карты — в депо. Всё, что читалось «по своей локации», на таких строках молчало:
  * правила аудита, подписи, проверка «уже загружено», уникальность номера карты.
+ *
+ * С 230 (06.10) топливо одно на фирму и лежит в ГОЛОВЕ: «загружено в другой локации»,
+ * «досчитать соседей» и «дочитать заправки машин из других локаций» больше не нужны — их
+ * сторожа ниже заменены сторожами новой модели (один проход по голове, без веера по депо,
+ * без двойного счёта). Стыки, что остались (подписи из депо, парк компании, номер карты
+ * по компании), сторожатся как прежде.
  */
 
 const read = (p: string) => readFileSync(p, "utf8");
@@ -69,7 +76,9 @@ describe("S1: построчные правила видят машину деп
     expect(f.some((x) => x.rule === "A7" && x.vehicleId === "veh-depot")).toBe(true);
   });
 
-  it("правила периода по машине депо в головной молчат — их считает прогон депо (без двойных N/K)", () => {
+  it("правила периода по машине «только из заправок» молчат — период считается по машинам прохода (без двойных N/K)", () => {
+    // С 230 проход один на компанию, и машины всех локаций идут в `vehicles`; роль
+    // `transactionVehicles` (только построчные правила) движок сохраняет.
     const iv = { from: "2026-09-01T00:00:00Z", to: "2026-09-14T00:00:00Z", km: -5, days: 13, byProduct: [] };
     const f = runRules(
       baseCtx({ transactionVehicles: [veh("veh-depot")], intervals: { "veh-depot": [iv] } as unknown as RuleContext["intervals"] }),
@@ -84,38 +93,37 @@ describe("S1: построчные правила видят машину деп
     expect(own.some((x) => x.rule === "P")).toBe(true);
   });
 
-  it("машины компании делятся на свои и на машины депо, стоящие в заправках", () => {
-    const rows = [
-      { id: "a", organization_id: "main" },
-      { id: "b", organization_id: "sued" },
-      { id: "c", organization_id: "sued" },
-    ];
-    const { own, foreign } = splitCompanyVehicles(rows, "main", new Set(["b"]));
-    expect(own.map((v) => v.id)).toEqual(["a"]);
-    expect(foreign.map((v) => v.id)).toEqual(["b"]);
-  });
-
-  it("движок читает машины, одометр, закрепления, статусы и акты по компании, пишет только в свою", () => {
+  it("движок: машины и их данные — по локациям компании, топливо и находки — в голове (230)", () => {
     const src = read("src/lib/fuel-audit/findings-server.ts");
     const body = between(src, "export async function recomputeFindings(", "export async function recomputeFindingsQuietly(");
-    expect(body).toContain("const companyIds = await companyOrgIds(db, orgId)");
+    // Вход — любая локация; проход один на компанию, под головой.
+    expect(body).toContain("const head = await fuelHeadOf(orgId)");
     for (const table of ["vehicles", "vehicle_status_events", "vehicle_assignments", "vehicle_odometer_entries", "vehicle_handovers", "employees"]) {
       const at = body.indexOf(`db.from("${table}")`);
       expect(at, table).toBeGreaterThanOrEqual(0);
       expect(body.slice(at, at + 400), table).toContain('.in("organization_id", companyIds)');
     }
-    expect(body).toContain("transactionVehicles,");
-    expect(body).toContain("fuelOfVehiclesElsewhere(db, otherIds, [...ownIds], window)");
-    // Запись находок — только своя организация.
+    for (const table of ["fuel_transactions", "fuel_audit_findings", "fuel_audit_settings"]) {
+      const at = body.indexOf(`db.from("${table}")`);
+      expect(at, table).toBeGreaterThanOrEqual(0);
+      expect(body.slice(at, at + 200), table).toContain('.eq("organization_id", head)');
+    }
+    // Запись находок — только голова; «заправок машин в других локациях» больше нет.
     expect(body).toContain('upsert(part, { onConflict: "organization_id,dedupe_key" })');
-    expect(body).toContain("findingRow(orgId, f,");
+    expect(body).toContain("findingRow(head, f,");
+    expect(body).not.toContain("fuelOfVehiclesElsewhere");
   });
 
-  it("после прохода досчитываются локации, чьи машины стоят в заправках, — один уровень", () => {
+  it("веера по соседним локациям нет: один проход по голове и есть вся компания (230)", () => {
+    // До 230 после прохода досчитывались локации, чьи машины стоят в заправках, — один
+    // уровень. Теперь это повтор той же работы: находки всей фирмы в голове.
     const src = read("src/lib/fuel-audit/findings-server.ts");
     const quiet = between(src, "export async function recomputeFindingsQuietly(", "\n}\n");
-    expect(quiet).toContain("result.siblings");
-    expect(quiet).toContain("siblings: false");
+    expect(quiet).not.toContain("siblings");
+    expect(quiet).toContain("recomputeFindings(orgId, tz, { halves: opts.halves })");
+    const recompute = read("src/lib/fuel-audit/recompute-server.ts");
+    expect(recompute).not.toContain("recomputeSiblings");
+    expect(recompute).toContain("fuelHeadOf(orgId)");
   });
 });
 
@@ -124,7 +132,7 @@ describe("S3: предпросмотр счёта Hoyer — карты комп�
   it("buildPlan счёта берёт loadCompanyCards, а не таблицу карт своей локации", () => {
     const src = read("src/lib/actions/fuel-invoices.ts");
     const plan = between(src, "async function buildPlan(", "/** Откат всего счёта");
-    expect(plan).toContain("loadCompanyCards(orgId)");
+    expect(plan).toContain("loadCompanyCards(fuelOrg)");
     expect(plan).not.toContain('from("fuel_cards")');
   });
 });
@@ -180,10 +188,13 @@ describe("S7/T1: подписи машины, водителя и карты и�
       { id: "b", fleet_number: "12", plate_number: "S-12", organization_id: "sued", location: "Depot Süd" },
       { id: "a", fleet_number: "10", plate_number: "B-10", organization_id: "main", location: "GLS" },
       { id: "c", fleet_number: "2", plate_number: "B-2", organization_id: "main", location: "GLS" },
+      // 230: ушла в архив в день заправки или позже — в списке, но после действующих.
+      { id: "d", fleet_number: "1", plate_number: "B-1", organization_id: "main", location: "GLS", is_archived: true },
     ]);
-    expect(opts.map((o) => o.id)).toEqual(["c", "a", "b"]);
-    expect(opts[2].location).toBe("Depot Süd");
+    expect(opts.map((o) => o.id)).toEqual(["c", "a", "d", "b"]);
+    expect(opts[3].location).toBe("Depot Süd");
     expect(opts[0].location).toBeNull();
+    expect(opts.map((o) => o.is_archived)).toEqual([false, false, true, false]);
     const act = read("src/lib/actions/fuel-transactions.ts");
     const override = between(act, "export async function overrideVehicle(", "export async function voidTransaction(");
     expect(override).toContain('rpc("fuel_company_vehicles"');
@@ -191,17 +202,21 @@ describe("S7/T1: подписи машины, водителя и карты и�
   });
 });
 
-// ── E1: повторная загрузка той же выписки в депо ─────────────────────────────
-describe("E1: выписка фирмы, уже загруженная в другой локации, — отказ с её именем", () => {
-  it("файл, номер счёта или строки в соседней локации — отказ; ничего — пропуск", () => {
-    expect(companyDuplicateFrom({ file_location: "GLS Pilot", rows_elsewhere: 0 })).toEqual({ error: "fuelStatementInOtherLocation", location: "GLS Pilot" });
-    expect(companyDuplicateFrom({ invoice_location: "GLS Pilot" })?.location).toBe("GLS Pilot");
-    expect(companyDuplicateFrom({ rows_elsewhere: 3, rows_location: "GLS Pilot" })?.location).toBe("GLS Pilot");
-    expect(companyDuplicateFrom({ rows_elsewhere: 0, rows_location: null })).toBeNull();
-    expect(companyDuplicateFrom(null)).toBeNull();
+// ── E1 → 230: повторная загрузка ловится в голове ──────────────────────────
+// До 230 выписка, уже загруженная в соседней локации, отказывала с её именем
+// (`fuel_company_statement_check`). С 230 выписки всех локаций лежат в голове, и повтор из
+// любого депо ловят отпечаток файла и номер счёта там же; «в локации …» не бывает.
+describe("E1/230: выписка фирмы одна — повтор из любой локации ловится в голове", () => {
+  it("сверки «в другой локации» больше нет: ни функции в коде, ни кода ошибки на экране", () => {
+    expect("companyDuplicate" in companyCheck).toBe(false);
+    expect("companyDuplicateFrom" in companyCheck).toBe(false);
+    for (const file of ["src/lib/actions/fuel-statements.ts", "src/lib/actions/fuel-invoices.ts", "src/lib/fuel-audit/company-check.ts"]) {
+      expect(read(file), file).not.toContain('rpc("fuel_company_statement_check"');
+    }
+    expect(read("src/components/fuel-audit/statement-import.tsx")).not.toContain("fuelStatementInOtherLocation");
   });
 
-  it("выписка и счёт: проверка по компании и в предпросмотре, и в загрузке — до плана", () => {
+  it("выписка и счёт: проверка повтора — под головой, и в предпросмотре, и в загрузке — до плана", () => {
     for (const [file, previewFn, importFn] of [
       ["src/lib/actions/fuel-statements.ts", "export async function previewStatement(", "export async function importStatement("],
       ["src/lib/actions/fuel-invoices.ts", "export async function previewInvoice(", "export async function importInvoice("],
@@ -209,22 +224,25 @@ describe("E1: выписка фирмы, уже загруженная в дру
       const src = read(file);
       for (const fn of [previewFn, importFn]) {
         const body = between(src, fn, "\n}\n");
-        const guard = body.indexOf("companyGuard(orgId, file.sha, parsed)");
-        expect(guard, `${file} ${fn}`).toBeGreaterThan(0);
-        expect(guard, `${file} ${fn}`).toBeLessThan(body.indexOf("buildPlan(orgId, parsed)"));
+        expect(body, `${file} ${fn}`).toContain("const fuelOrg = fuelOrgId(session)");
+        const dup = body.indexOf("alreadyLoaded(fuelOrg, file.sha)");
+        expect(dup, `${file} ${fn}`).toBeGreaterThan(0);
+        expect(dup, `${file} ${fn}`).toBeLessThan(body.indexOf("buildPlan(fuelOrg, parsed)"));
+        expect(body, `${file} ${fn}`).not.toContain("companyGuard");
       }
     }
+    // Номер счёта — тоже в голове: переизданный счёт из депо — тот же счёт фирмы.
+    expect(read("src/lib/actions/fuel-invoices.ts")).toContain("invoiceNoLoaded(fuelOrg, parsed.invoiceNo)");
   });
 
-  it("пустые «Заправки» депо и карточка карты объясняют, где выписки фирмы", () => {
+  it("пустые «Заправки» не отсылают в другую локацию; карточка карты отличает «нет в выписках»", () => {
+    expect("statementsElsewhere" in companyOverview).toBe(false);
     const o = parseCompanyOverview({ statements: [{ location: "GLS Pilot", self: false, last_at: "2026-09-20T10:00:00Z" }], reset: null });
-    expect(statementsElsewhere(o)).toBe("GLS Pilot");
     expect(companyHasStatements(o)).toBe(true);
-    expect(statementsElsewhere(parseCompanyOverview({ statements: [{ location: "Depot", self: true, last_at: null }] }))).toBeNull();
     expect(companyHasStatements(parseCompanyOverview(null))).toBe(false);
     const page = read("src/app/(app)/fuel/transactions/page.tsx");
-    expect(page).toContain("statementsElsewhere(company)");
-    expect(page).toContain('"fuelEmptyTransactionsElsewhere"');
+    expect(page).not.toContain("statementsElsewhere");
+    expect(page).not.toContain('"fuelEmptyTransactionsElsewhere"');
     const cardPage = read("src/app/(app)/cards/registry/[id]/page.tsx");
     expect(cardPage).toContain("<CardRefuelsEmpty");
     expect(read("src/components/fuel-audit/card-refuels-empty.tsx")).toContain('"fcNoRefuelsInStatements"');
@@ -306,33 +324,26 @@ describe("S6: номер становится живым не только за�
   });
 });
 
-// ── S11: обнуление топлива головной — находки депо пересчитаны ───────────────
-describe("S11: после обнуления находки других локаций компании пересчитаны", () => {
-  it("resetFuelData зовёт пересчёт локаций компании после сноса строк", () => {
+// ── S11 → 230: обнуление — уровня компании ──────────────────────────────────
+// До 230 после обнуления головной пересчитывались находки депо (они читали заправки его
+// машин из головы). С 230 находки всей фирмы лежат в голове и снимаются вместе с её
+// заправками — пересчитывать «соседей» нечего.
+describe("S11/230: обнуление топлива — компания целиком, без пересчёта соседей", () => {
+  it("resetFuelData снимает топливо головы и не зовёт пересчёт локаций", () => {
     const reset = between(read("src/lib/actions/platform.ts"), "export async function resetFuelData(", "\n}\n");
-    const call = reset.indexOf("recomputeCompanySiblingsQuietly(orgId");
-    expect(call).toBeGreaterThan(0);
-    expect(call).toBeGreaterThan(reset.indexOf("for (const [key, table, extra] of steps)"));
-    expect(call).toBeLessThan(reset.indexOf("return { ok: true, counts: deleted }"));
-  });
-
-  it("помощник: все другие локации, полный проход, без удаления находок", () => {
-    const helper = between(read("src/lib/fuel-audit/findings-server.ts"), "export async function recomputeCompanySiblingsQuietly(", "\n}\n");
-    expect(helper).toContain("companyOrgIds(db, orgId)");
-    expect(helper).toContain("filter((id) => id !== orgId)");
-    // Без halves — полный проход: снесённые строки могли лежать в любой половине.
-    expect(helper).toContain("{ siblings: false }");
-    expect(helper).not.toContain("halves");
-    expect(helper).not.toContain(".delete(");
+    expect(reset).toContain("fuelResetScope(admin, orgId)");
+    expect(reset).toContain("wipe(table, head, extra)");
+    expect(reset).not.toContain("recomputeCompanySiblingsQuietly");
   });
 });
 
 // ── S10: плашка «обнулено» — событие компании ───────────────────────────────
 describe("S10: обнуление головной объяснено и в депо", () => {
   const now = new Date("2026-09-28T10:00:00Z");
-  it("свежее обнуление другой локации — с её именем, своей — без", () => {
+  it("230: обнуление — всей фирмы, плашка без «в локации …» откуда бы ни смотрели", () => {
+    // До 230 плашка называла локацию, где обнулили; теперь обнуляется общее топливо фирмы.
     expect(resetNoticeOf(parseCompanyOverview({ statements: [], reset: { at: "2026-09-27T10:00:00Z", location: "GLS Pilot", self: false } }), now))
-      .toEqual({ at: "2026-09-27T10:00:00Z", location: "GLS Pilot" });
+      .toEqual({ at: "2026-09-27T10:00:00Z", location: null });
     expect(resetNoticeOf(parseCompanyOverview({ reset: { at: "2026-09-27T10:00:00Z", location: "Depot", self: true } }), now)?.location).toBeNull();
     expect(resetNoticeOf(parseCompanyOverview({ reset: { at: "2026-07-01T10:00:00Z", location: "GLS", self: false } }), now)).toBeNull();
   });
@@ -391,29 +402,23 @@ describe("201: новые чтения по компании — definer, пра
 
 // ── Аналитика и «Расход по группам»: расход машины депо по выписке фирмы ─────
 
-describe("Аналитика/группы: заправки машин локации из других локаций компании", () => {
-  it("экран и выгрузка добавляют строки других локаций к своим — в интервалы расхода", () => {
-    for (const [file, own] of [
-      ["src/lib/fuel-audit/analytics-query.ts", "mergeRefuels(txs.data, elsewhere)"],
-      ["src/lib/fuel-audit/groups-export-server.ts", "mergeRefuels(txRes.data, elsewhere)"],
-    ] as const) {
+describe("Аналитика/группы: заправки машин депо — из головы, без двойного счёта (230)", () => {
+  it("экран и выгрузка читают заправки фирмы в голове и не дочитывают «из других локаций»", () => {
+    // До 230 свои строки складывались со строками функции `fuel_vehicle_refuels_elsewhere`.
+    // С 230 функция отдаёт строки ИЗ ГОЛОВЫ — те же, что уже прочитаны: сложение удвоило бы
+    // расход. Модуль-помощник удалён, и вернуть его вызов сторож не даст.
+    expect(existsSync("src/lib/fuel-audit/company-fuel.ts")).toBe(false);
+    for (const file of ["src/lib/fuel-audit/analytics-query.ts", "src/lib/fuel-audit/groups-export-server.ts"]) {
       const src = read(file);
-      expect(src, file).toContain("vehicleRefuelsElsewhere(");
-      expect(src, file).toContain(own);
+      expect(src, file).not.toContain("vehicleRefuelsElsewhere(");
+      expect(src, file).not.toContain('rpc("fuel_vehicle_refuels_elsewhere"');
+      const at = src.indexOf('.from("fuel_transactions")');
+      expect(at, file).toBeGreaterThan(0);
+      expect(src.slice(at, at + 300), file).toContain('.eq("organization_id", head)');
     }
   });
 
-  it("длинный «свой период» режется на окна, которые функция примет", () => {
-    const w = windowSlices("2025-01-01T00:00:00.000Z", "2026-09-01T00:00:00.000Z");
-    expect(w.length).toBe(2);
-    expect(w[0].from).toBe("2025-01-01T00:00:00.000Z");
-    expect(w[w.length - 1].to).toBe("2026-09-01T00:00:00.000Z");
-    expect(windowSlices("2026-02-01T00:00:00Z", "2026-01-01T00:00:00Z")).toEqual([]);
-    expect(mergeRefuels([{ vehicle_id: "a", liters: 1, product: "diesel", occurred_at: "x" }], []).length).toBe(1);
-    expect(() => parseVehicleRefuels(null)).toThrow();
-  });
-
-  it("функция: только машины локации, только ДРУГИЕ локации компании (без двойного счёта), окно ограничено", () => {
+  it("функция 201: только машины локации, только ДРУГИЕ локации компании, окно ограничено (история)", () => {
     const fn = fnBody("fuel_vehicle_refuels_elsewhere");
     expect(fn).toMatch(/security definer/);
     expect(fn).toContain("v.organization_id = p_org");
@@ -425,8 +430,9 @@ describe("Аналитика/группы: заправки машин лока�
     expect(sql).toMatch(/revoke all on function public\.fuel_vehicle_refuels_elsewhere\([^)]*\) from public, anon;/);
   });
 
-  it("находки: пересчёт в депо досчитывает и локацию, где лежат заправки его машин", () => {
+  it("находки: заправки машин депо — в том же проходе по голове, «где лежат его заправки» не ищем", () => {
     const src = read("src/lib/fuel-audit/findings-server.ts");
-    expect(src).toContain("...fuelElsewhere.data.map((r) => r.organization_id)");
+    expect(src).not.toContain("fuelElsewhere");
+    expect(src).toContain("const head = await fuelHeadOf(orgId)");
   });
 });

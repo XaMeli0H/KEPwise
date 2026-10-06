@@ -7,9 +7,10 @@
 // «Пересчитать аудит» на «Аудите». Здесь только чтение — поэтому экран работает целиком
 // и у права «просмотр», и у организации в режиме чтения.
 //
-// Цифры — ПО ЭТОЙ ЛОКАЦИИ (решение 46): депо у нас отдельная организация, и вкладки
-// «площадка» здесь нет — внутри одного депо она дала бы одну строку. Об этом написано
-// прямо на экране, чтобы число не приняли за общефирменное.
+// Цифры — ПО ВСЕЙ КОМПАНИИ (230, решение владельца 2): топливо одно на фирму, и экран
+// одинаков из любой локации. Фильтра «площадка» нет; группа сравнения при этом режется
+// локацией машины (решение 46) — у машины другого депо подписано, где она стоит. Об охвате
+// написано прямо на экране, чтобы число не приняли за цифру одного депо.
 //
 // Нет периода сравнения — дельты НЕТ вовсе (решение 56): «−100 %» на пустом периоде —
 // это ложь, а не наблюдение. Вместо дельты стоит строка с действием.
@@ -79,7 +80,10 @@ export default async function FuelAnalyticsPage({
   const tab = parseGroupTab(sp.tab);
   const cmp = parseCompare(sp.cmp);
   const compare = comparisonPeriod(period, cmp);
-  const data = await getAnalytics(session.organization.id, tz, period, compare);
+  const data = await getAnalytics(session, tz, period, compare);
+  // Номер машины ведёт в автопарк только там, где он пустит: машина этой локации и право
+  // «Автопарк»/«Мастерская» (гард /fleet/[id]); иначе — в топливную карточку (решение 2).
+  const canOpenFleet = hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance");
 
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, tz, locale);
   const chipClass = (active: boolean) =>
@@ -118,10 +122,10 @@ export default async function FuelAnalyticsPage({
       <div className="min-w-0">
         <h1 className="text-xl font-semibold">{t(locale, "fuelAnalyticsTitle")}</h1>
         <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "fuelAnalyticsHint")}</p>
-        {/* Решение 46: цифры только по этой локации. Без этой строки число приняли бы
-            за общефирменное — у компании с тремя депо это разные числа. */}
+        {/* 230: цифры по всей фирме, из какой локации ни открыть. Без этой строки число
+            приняли бы за цифру одного депо — раньше экран считал только локацию. */}
         <p className="mt-1 text-xs leading-snug text-muted-foreground">
-          {tFormat(locale, "fuelAnalyticsLocation", { name: session.organization.name })}
+          {tFormat(locale, "fuelAnalyticsLocation", { name: session.company?.name ?? session.organization.name })}
         </p>
       </div>
 
@@ -246,6 +250,8 @@ export default async function FuelAnalyticsPage({
           // которому ниже написано «нужно от N машин»: иначе экран красил бы машину
           // красным там, где аудит находки не даёт.
           groupMinSize={data.gaps.groupMinSize}
+          here={session.organization.id}
+          canOpenFleet={canOpenFleet}
           empty={
             <>
               {t(locale, "fuelAnalyticsEmptyGroups")}

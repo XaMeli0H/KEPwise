@@ -48,7 +48,7 @@ describe("201: перенесённая карта по-прежнему узн�
     expect(plan.cardsWithoutHolder).toEqual([]);
   });
 
-  it("две живые карты с одним номером в разных локациях — побеждает карта локации загрузки, порядок строк не важен", () => {
+  it("две живые карты с одним номером в разных локациях — побеждает карта локации пересчёта (`home`), порядок строк не важен", () => {
     const own = { id: "c-main", organization_id: MAIN, provider: "Hoyer", card_number: "700812", status: "active" as const, created_at: "2025-01-01T00:00:00Z" };
     const other = { ...ctx.cards[0], created_at: "2026-06-01T00:00:00Z" };
     for (const cards of [[own, other], [other, own]]) {
@@ -82,17 +82,21 @@ describe("201: импорт и «Пересчитать» берут карты 
 
   it("план импорта знает те же карты, что резолвер", () => {
     const plan = statements.slice(statements.indexOf("async function buildPlan"), statements.indexOf("export type PreviewPlan"));
-    expect(plan).toContain("loadCompanyCards(orgId)");
+    expect(plan).toContain("loadCompanyCards(fuelOrg)");
     expect(plan).not.toContain('from("fuel_cards")');
   });
 
-  it("передача и закрепление в депо перепривязывают заправки соседних локаций", () => {
-    const quiet = recompute.slice(recompute.indexOf("export async function recomputeQuietly"));
-    expect(quiet).toContain("recomputeSiblings(orgId, where, opts.scope)");
-    const sib = recompute.slice(recompute.indexOf("async function recomputeSiblings"), recompute.indexOf("export async function recomputeQuietly"));
-    // Каждая соседняя локация — своим проходом со своим organization_id.
-    expect(sib).toContain("scopedRows(admin, org.id, scope)");
-    expect(sib).toContain("recomputeTransactions(org.id, tz");
+  it("передача и закрепление в депо перепривязывают заправки фирмы — одним проходом по голове (230)", () => {
+    // До 230 заправки лежали в локации загрузки, и область пересчитывалась ещё и в каждой
+    // соседней локации (`recomputeSiblings`). С 230 все заправки фирмы в голове: область
+    // ищется там, второй проход по депо искал бы заправки, которых там нет.
+    expect(recompute).not.toContain("recomputeSiblings");
+    const scoped = recompute.slice(recompute.indexOf("async function scopedRows"), recompute.indexOf("export async function recomputeQuietly"));
+    expect(scoped).toContain("const head = await fuelHeadOf(orgId)");
+    expect(scoped).toContain('.eq("organization_id", head)');
+    const tx = recompute.slice(recompute.indexOf("export async function recomputeTransactions"), recompute.indexOf("export type RecomputeScope"));
+    expect(tx).toContain("const head = await fuelHeadOf(orgId)");
+    expect(tx).not.toMatch(/\.eq\("organization_id", orgId\)/);
   });
 });
 

@@ -132,7 +132,11 @@ export type RuleContext = {
    * целиком, здесь молчит: её разобрал прогон своей половины.
    */
   lookbackTransactions?: RuleTransaction[];
-  /** Машины локации: по ним идут и построчные правила, и правила периода (P, N, A11, K). */
+  /**
+   * Машины, по которым идут и построчные правила, и правила периода (P, N, A11, K). С 230
+   * пересчёт один на компанию, и сюда приходят машины ВСЕХ её локаций; группа сравнения A11
+   * по-прежнему режется локацией машины (`locationId`, прогулка п. 8).
+   */
   vehicles: RuleVehicle[];
   /**
    * Машины ДРУГИХ локаций компании, к которым резолвер привязал заправки этой (201):
@@ -150,6 +154,14 @@ export type RuleContext = {
    * законное состояние: земля организации не задана, и A5 обязано молчать (решение 37).
    */
   holidays: ReadonlyMap<string, string>;
+  /**
+   * Праздники ПО ЛОКАЦИИ МАШИНЫ (230, прогулка п. 7): с 06.10 пересчёт один на компанию, а
+   * земля у депо может быть своя (берлинское депо и бранденбургская голова). Ключ —
+   * `vehicleId`, значение — карта праздников земли её локации (пустая — земля не задана,
+   * A5 и вычет праздников в K молчат). Машины нет в карте или у заправки нет машины —
+   * действует `holidays` (земля головной организации).
+   */
+  vehicleHolidays?: Record<string, ReadonlyMap<string, string>>;
   /** Интервалы расхода по машинам из `buildIntervals`; ключ — `vehicleId`. */
   intervals: Record<string, Interval[]>;
   /**
@@ -183,6 +195,9 @@ const CORRIDOR_PRODUCTS = new Set<FuelProduct>(["diesel", "petrol"]);
 const UNRESOLVED = (r: FuelTransactionResolution) => r !== "resolved" && r !== "override";
 
 const instant = (iso: string) => new Date(iso).getTime();
+/** Праздники земли локации машины; машины нет — земли головной (`ctx.holidays`). */
+const holidaysFor = (ctx: RuleContext, vehicleId: string | null | undefined): ReadonlyMap<string, string> =>
+  (vehicleId ? ctx.vehicleHolidays?.[vehicleId] : undefined) ?? ctx.holidays;
 /**
  * Ход времени для правил «подряд» и «за день». При равном моменте — по ключу,
  * чтобы два прогона на одних данных дали один и тот же список.
@@ -398,8 +413,10 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
       });
     }
 
-    // Пустая карта праздников значит «земля не задана», а не «праздников нет».
-    const holiday = ctx.holidays.size > 0 ? ctx.holidays.get(date) : undefined;
+    // Пустая карта праздников значит «земля не задана», а не «праздников нет». Земля —
+    // локации машины заправки; без машины — головной организации (230, прогулка п. 7).
+    const holidays = holidaysFor(ctx, tx.vehicleId);
+    const holiday = holidays.size > 0 ? holidays.get(date) : undefined;
     if (holiday) {
       out.push({
         rule: "A5",
@@ -782,7 +799,7 @@ export function runRules(ctx: RuleContext, s: AuditSettings): Finding[] {
     if (days.length === 0) continue;
     // Праздники вычитает `expectedKm`: `planDays` их не знает, а развозки в них
     // нет — лишний день в ожидании СПРЯТАЛ бы перепробег (правило K смотрит вверх).
-    const expected = expectedKm(days, ctx.holidays);
+    const expected = expectedKm(days, holidaysFor(ctx, veh.id));
     if (!expected || expected.km <= 0) continue;
 
     const actual = actualKm(veh, ctx.intervals[veh.id] ?? [], ctx.period);

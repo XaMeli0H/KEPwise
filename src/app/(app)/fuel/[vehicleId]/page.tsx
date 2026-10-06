@@ -5,6 +5,10 @@ import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/li
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getManualOdometerPoints, getVehicleFuelHistory } from "@/lib/fuel/query";
+import { companyScope } from "@/lib/fuel-audit/finding-details-server";
+import { isUuid } from "@/lib/fuel-audit/validate";
+import { isVehicleHere } from "@/lib/fuel/vehicle-link";
+import type { ReportDb } from "@/lib/reports/export-db-server";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
 import { fuelUnitKeys } from "@/lib/fuel/units";
 import { FuelEntryForm } from "@/components/fuel/fuel-entry-form";
@@ -34,10 +38,29 @@ export default async function VehicleFuelPage({
   if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const tab = sp.tab === "stats" ? "stats" : "log";
+  if (!isUuid(vehicleId)) notFound();
+
+  // Топливо одно на фирму (230): из заправок и аудита сюда приходят машины ЛЮБОЙ локации
+  // компании, и переход машина депо А → машина депо Б не должен ни переключать локацию, ни
+  // давать отказ (решение владельца 2). Где стоит машина — служебным клиентом `companyScope`:
+  // гард «Топливо» первой строкой, поиск только среди локаций компании этой сессии; машина
+  // чужой фирмы с тем же uuid под фильтр не попадёт — «не найдено».
+  const scope = await companyScope(session);
+  const { data: located, error: locateErr } = await scope.db
+    .from("vehicles").select("organization_id").eq("id", vehicleId).in("organization_id", scope.orgIds).maybeSingle();
+  if (locateErr) throw new Error(`fuel vehicle location: ${locateErr.message}`);
+  if (!located) notFound();
+  const vehicleOrg = located.organization_id as string;
+  // Машина другой локации — только чтение (прогулка п. 6): месяц, пробег и норма живут в её
+  // депо и читаются там служебным клиентом (RLS этих таблиц человеку отсюда их не отдаст).
+  const own = isVehicleHere(vehicleOrg, session.organization.id);
+  const db = own ? undefined : (scope.db as unknown as ReportDb);
+  const placeName = scope.places.get(vehicleOrg)?.name || session.company?.name || "";
+
   // Одной волной: ручные показания пробега не зависят от месячных строк.
   const [data, manualPoints] = await Promise.all([
-    getVehicleFuelHistory(session.organization.id, vehicleId),
-    tab === "log" ? getManualOdometerPoints(session.organization.id, vehicleId) : Promise.resolve([]),
+    getVehicleFuelHistory(vehicleOrg, vehicleId, { db }),
+    tab === "log" ? getManualOdometerPoints(vehicleOrg, vehicleId, db) : Promise.resolve([]),
   ]);
   if (!data) notFound();
 
@@ -46,9 +69,11 @@ export default async function VehicleFuelPage({
   // Машина в архиве: её учёт открывается (история — часть учёта по HGB), но только на
   // чтение — месяц за списанную машину не заводят и не правят.
   const archived = data.vehicle.is_archived === true;
-  const canEdit = canEditModule(session, "fuel") && !archived;
-  // Аннулировать показание пускают те же два права, что и update-политика 157.
-  const canVoidReading = (canEditModule(session, "fuel") || canEditModule(session, "fleet")) && !archived;
+  // «Записать месяц» и правка строк — только в локации машины (прогулка п. 6).
+  const canEdit = canEditModule(session, "fuel") && !archived && own;
+  // Аннулировать показание пускают те же два права, что и update-политика 157, — и тоже
+  // только в локации машины: точка журнала принадлежит её депо.
+  const canVoidReading = (canEditModule(session, "fuel") || canEditModule(session, "fleet")) && !archived && own;
   const period = isPeriod(sp.period) ? sp.period : DEFAULT_PERIOD;
 
   // Статистика за период. «Всё» — браузер по годам (12 столбцов/год + стрелки ◂▸).
@@ -108,6 +133,13 @@ export default async function VehicleFuelPage({
         {archived && (
           <p className="mt-2 rounded-xl border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
             {t(locale, "fuelVehicleArchivedNote")}
+          </p>
+        )}
+        {/* Машина другой локации: вместо «Записать месяц» — где это делается. Без строки
+            пропавшая форма читалась бы как «нет права», а дело в месте, не в праве. */}
+        {!own && (
+          <p className="mt-2 rounded-xl border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
+            {tFormat(locale, "fuelVehicleOtherLocation", { name: placeName })}
           </p>
         )}
       </div>

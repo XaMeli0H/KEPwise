@@ -45,8 +45,12 @@ import {
 import { getResolutionRows } from "@/lib/fuel-audit/query";
 import { auditReadiness, isUnassignedFinding, ODOMETER_WALKAROUND_HREF } from "@/lib/fuel-audit/readiness";
 import { FindingList } from "@/components/fuel-audit/finding-list";
+import { fuelVehicleHref } from "@/lib/fuel/vehicle-link";
 import { AuditReadinessGate } from "@/components/fuel-audit/readiness-gate";
 import { AuditRecomputeButton } from "@/components/fuel-audit/audit-recompute";
+import { ScrollKeeper } from "@/components/layout/scroll-keeper";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { companySubjectPlaces, loadAuditBatches } from "@/lib/fuel-audit/finding-details-server";
 
 const PRESETS: { preset: PeriodPreset; key: string }[] = [
   { preset: "invoice_1_15", key: "fuelPeriodInvoice1" },
@@ -76,6 +80,11 @@ export default async function FuelAuditPage({
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
   const orgId = session.organization.id;
+  // Локация, где человек сейчас: ссылки в автопарк и в карточку карты — только на её объекты
+  // (B2). Не путать с владельцем данных топлива (`fuelOrgId`) — тот общий на фирму.
+  const here = session.organization.id;
+  // Гард карточки автопарка: «Автопарк» или «Мастерская» (vehicle-link.ts).
+  const canOpenFleet = isAdmin(session) || hasModuleAccess(session, "fleet") || hasModuleAccess(session, "maintenance");
   const canEdit = canEditModule(session, "fuel");
   const sp = await searchParams;
   // «Сегодня» — в поясе организации: в UTC до двух ночи по Берлину это вчера, и период
@@ -85,13 +94,16 @@ export default async function FuelAuditPage({
   const kind = parseKind(sp.kind);
 
   // Одна волна: запросы друг от друга не зависят, а ступенями экран ждал бы вчетверо дольше.
+  // Находки, настройки и заправки — общие на фирму (спек 2026-10-06): под головной
+  // организацией, из какой бы локации ни открыли экран.
+  const fuelOrg = fuelOrgId(session);
   const [allFindings, { settings }, gaps, repeats, resolutions] = await Promise.all([
-    getFindings(orgId, period),
-    getAuditSettings(orgId),
+    getFindings(fuelOrg, period),
+    getAuditSettings(fuelOrg),
     getConsumptionGaps(orgId, tz, period),
     // Бонус повторяемости рейтинга: то же правило по тому же объекту в прошлом периоде.
-    getRepeatKeys(orgId, previousPeriod(period)),
-    getResolutionRows(orgId, period),
+    getRepeatKeys(fuelOrg, previousPeriod(period)),
+    getResolutionRows(fuelOrg, period),
   ]);
 
   // Можно ли вообще разбирать этот период (§ «готовность», решение владельца 21.09).
@@ -111,11 +123,15 @@ export default async function FuelAuditPage({
   // работу, которой в списке нет, и экран противоречил бы сам себе.
   const findings = readiness.state === "blocked" ? allFindings.filter((f) => !isUnassignedFinding(f)) : allFindings;
 
-  const labels = await getSubjectLabels(
-    orgId,
-    findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id)),
-    findings.map((f) => f.card_id).filter((id): id is string => Boolean(id)),
-  );
+  const vehicleIds = findings.map((f) => f.vehicle_id).filter((id): id is string => Boolean(id));
+  const cardIds = findings.map((f) => f.card_id).filter((id): id is string => Boolean(id));
+  // Вторая волна — всё, что зависит только от списка находок: подписи, где числятся машины и
+  // карты (B2: ссылка — только в свою локацию) и пачки «Указать машину» (строка отмены).
+  const [labels, places, batches] = await Promise.all([
+    getSubjectLabels(orgId, vehicleIds, cardIds),
+    companySubjectPlaces(session, vehicleIds, cardIds),
+    loadAuditBatches(session, findings),
+  ]);
 
   const kpi = auditKpi(findings);
   const inTab = findings.filter((f) => matchesTab(f, tab));
@@ -248,7 +264,21 @@ export default async function FuelAuditPage({
         </nav>
       )}
 
-      <FindingList rows={visible} locale={locale} tz={tz} canEdit={canEdit} labels={labels} empty={emptyText} />
+      <FindingList
+        rows={visible}
+        locale={locale}
+        tz={tz}
+        canEdit={canEdit}
+        labels={labels}
+        places={places}
+        here={here}
+        canOpenFleet={canOpenFleet}
+        batches={batches}
+        empty={emptyText}
+      />
+      {/* «Назад» с карточки заправки, карты или машины возвращает на то же место списка (B4):
+          экран стримится, и браузер сам прокрутку не восстанавливает. */}
+      <ScrollKeeper />
 
       {showWhy && (
         <section className="rounded-2xl bg-card p-4 shadow-sm">
@@ -300,10 +330,17 @@ export default async function FuelAuditPage({
                 <ul className="mt-1 divide-y divide-border">
                   {rating.vehicles.map((e) => {
                     const v = labels.vehicles.get(e.id);
+                    const name = v ? `${v.plate_number} · № ${v.fleet_number}` : t(locale, "vehicle");
                     return (
                       <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
-                        <Link prefetch={false} href={`/fleet/${e.id}`} className="min-w-0 truncate text-sm font-medium text-accent underline">
-                          {v ? `${v.plate_number} · № ${v.fleet_number}` : t(locale, "vehicle")}
+                        {/* Своя локация и право «Автопарк» — в автопарк, иначе в топливную
+                            карточку машины: она открывает машину любого депо (решение 2). */}
+                        <Link
+                          prefetch={false}
+                          href={fuelVehicleHref({ vehicleId: e.id, vehicleOrgId: places.vehicles.get(e.id)?.orgId ?? null, hereOrgId: here, canOpenFleet })}
+                          className="min-w-0 truncate text-sm font-medium text-accent underline"
+                        >
+                          {name}
                         </Link>
                         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                           {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}

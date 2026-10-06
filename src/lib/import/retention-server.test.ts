@@ -17,9 +17,20 @@ describe("чистка исходников выписок", () => {
   });
 
   it("путь сверяется с учётом вида источника", () => {
-    // Расширение пути зависит от вида (168): у счёта .pdf. Умолчание в
-    // `fuelStatementArchivePath` совпало бы с выпиской по случайности.
-    const call = sweep.slice(sweep.indexOf("fuelStatementArchivePath("));
-    expect(call.slice(0, 200)).toContain('"umsatzliste_xlsx"');
+    // Расширение пути зависит от вида (168): у счёта .pdf. Вид передаётся явно —
+    // умолчание совпало бы с выпиской по случайности. С 230 сверка идёт через
+    // `isFuelStatementArchivePath` (папка любой локации компании выписки).
+    const at = sweep.indexOf("isFuelStatementArchivePath(");
+    expect(at, "сверка пути исчезла из чистки").toBeGreaterThan(-1);
+    expect(sweep.slice(at, at + 200)).toContain('"umsatzliste_xlsx"');
+  });
+
+  it("230: папка — только локации компании выписки, список из organizations, а не из пути", () => {
+    // Выписка лежит в голове, её старый файл — в папке депо. Ключ сервиса видит весь
+    // бакет: граница «своей компании» строится по parent_id головы, иначе путь чужой
+    // фирмы в archive_path стёр бы чужие файлы.
+    expect(sweep).toContain('.from("organizations").select("id, parent_id")');
+    expect(sweep).toContain('.in("parent_id", heads)');
+    expect(sweep).toContain("companyOrgs.get(s.organization_id as string)");
   });
 });

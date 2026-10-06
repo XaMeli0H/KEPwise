@@ -1,5 +1,8 @@
 // src/lib/actions/fuel-prices.ts — договорные цены по периодам счёта и итоги счёта провайдера.
-// Гард: модуль 'fuel', запись (canEditModule — права и биллинг вместе). Второй слой — RLS 151.
+// Гард: модуль 'fuel', запись (canEditModule — права и биллинг вместе) в ТЕКУЩЕЙ локации.
+// Второй слой — RLS 230: право «Топливо» хотя бы в одной локации компании.
+// Цены, станции и итоги счетов — одни на фирму (решение владельца 3, 06.10): пишутся под
+// голову компании (`fuelOrgId`), из какой бы локации их ни правили.
 // После сохранения или удаления цены — пересчёт нетто заправок (recomputeTransactions); его провал
 // не отменяет сохранение, а возвращается флагом recomputed: false («Пересчитать» догонит).
 // Клиенту уходят только i18n-коды ошибок; сырой текст БД — в лог сервера.
@@ -15,6 +18,7 @@ import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findin
 import { isIsoDate, isUuid, parseInvoiceTotal, parseNetPrice } from "@/lib/fuel-audit/validate";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STATION_SHORT_MAX } from "@/lib/fuel-audit/station-name";
+import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import type { FuelProduct, SessionContext } from "@/types/database";
 
 const PRODUCTS: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
@@ -52,6 +56,8 @@ const INVOICE_COLUMNS =
  * Событие в audit_log. Цена и итог счёта влияют на деньги, поэтому «кто и на что поменял» должно
  * остаться (решение 23). Сама строка уже записана: провал журнала её не отменяет — иначе правка
  * цены зависела бы от таблицы журнала. Пишем в лог сервера, чтобы пропуск не был тихим.
+ * Событие — в журнал ТЕКУЩЕЙ локации, а не головы: журнал принимает запись только от члена
+ * организации (политика audit_log), а человек депо членом головы может и не быть.
  */
 async function auditMoney(
   session: SessionContext,
@@ -73,10 +79,11 @@ async function auditMoney(
 /** `halves` — половины счёта, которых коснулась цена: у правки это и новый период, и прежний. */
 async function recompute(session: SessionContext, halves: string[]): Promise<boolean> {
   try {
+    // Цены общие — пересчёт всей компании одним проходом по голове (230).
     const { failed } = await recomputeTransactions(session.organization!.id, session.organization!.timezone);
     // Цена снимает и ставит находку «цена не задана» у строк своего периода — считаем их
     // после привязки, по затронутым половинам счёта.
-    await recomputeFindingsQuietly(session.organization!.id, session.organization!.timezone, "fuel-prices", { halves });
+    await recomputeFindingsQuietly(fuelOrgId(session), session.organization!.timezone, "fuel-prices", { halves });
     return failed === 0;
   } catch (e) {
     console.error("[fuel-prices] recompute:", e);
@@ -96,7 +103,7 @@ export type PriceInput = {
 
 export async function savePrice(id: string | null, input: PriceInput): Promise<Result> {
   const session = await requireFuelEdit();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   if (id !== null && !isUuid(id)) return { ok: false, error: "notFound" };
   if (!PRODUCTS.includes(input.product)) return { ok: false, error: "error" };
   if (!isIsoDate(input.validFrom) || !isIsoDate(input.validTo) || input.validFrom > input.validTo) {
@@ -107,23 +114,25 @@ export async function savePrice(id: string | null, input: PriceInput): Promise<R
   const provider = cleanProvider(input.provider);
   const supabase = await createClient();
 
-  // Станция — своей организации и того же провайдера: исключение для чужой станции цену не найдёт.
+  // Станция — своей фирмы и того же провайдера: исключение для чужой станции цену не найдёт.
+  // Слитый дубль (231) — тоже «не найдено»: его в выборе нет, а цена на нём всё равно уехала
+  // бы триггером на оставшуюся станцию, и человек увидел бы не то, что сохранял.
   if (input.stationId !== null) {
     if (!isUuid(input.stationId)) return { ok: false, error: "notFound" };
-    const { data: station, error } = await supabase.from("fuel_stations").select("id, provider")
-      .eq("id", input.stationId).eq("organization_id", orgId).maybeSingle();
+    const { data: station, error } = await supabase.from("fuel_stations").select("id, provider, merged_into")
+      .eq("id", input.stationId).eq("organization_id", fuelOrg).maybeSingle();
     if (error) {
       console.error("[fuel-prices] station read:", error.message);
       return { ok: false, error: "error" };
     }
-    if (!station || String(station.provider).toLowerCase() !== provider) return { ok: false, error: "notFound" };
+    if (!station || station.merged_into || String(station.provider).toLowerCase() !== provider) return { ok: false, error: "notFound" };
   }
 
   // Прежние значения — до записи: после неё сравнивать уже не с чем.
   let before: Record<string, unknown> | null = null;
   if (id) {
     const { data: old, error: oldErr } = await supabase.from("fuel_prices").select(PRICE_COLUMNS)
-      .eq("id", id).eq("organization_id", orgId).maybeSingle();
+      .eq("id", id).eq("organization_id", fuelOrg).maybeSingle();
     if (oldErr) {
       console.error("[fuel-prices] before read:", oldErr.message);
       return { ok: false, error: "error" };
@@ -137,8 +146,8 @@ export async function savePrice(id: string | null, input: PriceInput): Promise<R
     station_id: input.stationId, net_price: netPrice, note: cleanText(input.note, NOTE_MAX),
   };
   const { data, error } = id
-    ? await supabase.from("fuel_prices").update(row).eq("id", id).eq("organization_id", orgId).select("id")
-    : await supabase.from("fuel_prices").insert({ ...row, organization_id: orgId, created_by: session.userId }).select("id");
+    ? await supabase.from("fuel_prices").update(row).eq("id", id).eq("organization_id", fuelOrg).select("id")
+    : await supabase.from("fuel_prices").insert({ ...row, organization_id: fuelOrg, created_by: session.userId }).select("id");
   if (error) {
     await trackAction(session, "saveFuelPrice", errorResult(error.code));
     if (error.code === "23P01") return { ok: false, error: "fuelPriceOverlap" };
@@ -168,7 +177,7 @@ export async function deletePrice(id: string): Promise<Result> {
   // Удалённую цену в журнал целиком: восстановить её можно только руками, и по одному id
   // непонятно, что именно потеряли.
   const { data, error } = await supabase.from("fuel_prices").delete()
-    .eq("id", id).eq("organization_id", session.organization.id).select(PRICE_COLUMNS);
+    .eq("id", id).eq("organization_id", fuelOrgId(session)).select(PRICE_COLUMNS);
   if (error) {
     console.error("[fuel-prices] delete:", error.message);
     await trackAction(session, "deleteFuelPrice", errorResult(error.code));
@@ -189,6 +198,9 @@ export async function deletePrice(id: string): Promise<Result> {
  * (station-name.ts), и человека больше не спрашивают — значит, поправить его надо уметь
  * потом. Пустое значение законно: на экранах тогда снова составленное имя (stationLabel).
  * Имя не деньги — в журнал денег не пишем, только в активность.
+ *
+ * Слитый дубль (231) не переименовывается — «не найдено»: в списках его нет, а имя дубля
+ * нигде не показывается (заправки и цены живут на оставшейся станции).
  */
 export async function renameStation(id: string, shortName: string): Promise<Result> {
   const session = await requireFuelEdit();
@@ -197,7 +209,7 @@ export async function renameStation(id: string, shortName: string): Promise<Resu
   // `.select("id")`: отказ RLS — ноль строк без ошибки, а не «сохранено».
   const { data, error } = await supabase.from("fuel_stations")
     .update({ short_name: cleanText(shortName, STATION_SHORT_MAX) })
-    .eq("id", id).eq("organization_id", session.organization.id).select("id");
+    .eq("id", id).eq("organization_id", fuelOrgId(session)).is("merged_into", null).select("id");
   if (error) {
     console.error("[fuel-prices] station rename:", error.message);
     await trackAction(session, "renameFuelStation", errorResult(error.code));
@@ -235,14 +247,14 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     if (grossTotal === null) return { ok: false, error: "fuelInvoiceBadValue" };
   }
   const supabase = await createClient();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   const provider = cleanProvider(input.provider);
 
   // Прежний итог — до записи: upsert перезапишет строку, а событие должно показать, с чего на что.
   // У fuel_invoices (151) нет колонки updated_by, поэтому автор первой записи сохраняется как есть:
   // кто поменял — видно по журналу, а не по строке.
   const { data: old, error: oldErr } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS)
-    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("organization_id", fuelOrg).eq("provider", provider)
     .eq("period_from", input.periodFrom).eq("period_to", input.periodTo).maybeSingle();
   if (oldErr) {
     console.error("[fuel-prices] invoice before read:", oldErr.message);
@@ -263,7 +275,7 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
     net_total: netTotal, gross_total: grossTotal, note: cleanText(input.note, NOTE_MAX),
   };
   const { data, error } = await supabase.from("fuel_invoices").upsert({
-    organization_id: orgId, provider, ...after,
+    organization_id: fuelOrg, provider, ...after,
     created_by: (old?.created_by as string | null) ?? session.userId,
   }, { onConflict: "organization_id,provider,period_from,period_to" }).select("id");
   if (error) {
@@ -301,11 +313,11 @@ export async function clearInvoice(input: {
     return { ok: false, error: "fuelPriceBadPeriod" };
   }
   const supabase = await createClient();
-  const orgId = session.organization.id;
+  const fuelOrg = fuelOrgId(session);
   const provider = cleanProvider(input.provider);
 
   const { data: old, error: oldErr } = await supabase.from("fuel_invoices").select(INVOICE_COLUMNS)
-    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("organization_id", fuelOrg).eq("provider", provider)
     .eq("period_from", input.periodFrom).eq("period_to", input.periodTo).maybeSingle();
   if (oldErr) {
     console.error("[fuel-prices] invoice before clear:", oldErr.message);
@@ -326,7 +338,7 @@ export async function clearInvoice(input: {
   // `.select()` обязателен: отказ политики — ноль строк без ошибки, и «убрано» без
   // проверки означало бы, что итог остался, а карточка обещала обратное.
   const { data, error } = await supabase.from("fuel_invoices").delete()
-    .eq("organization_id", orgId).eq("provider", provider)
+    .eq("organization_id", fuelOrg).eq("provider", provider)
     .eq("period_from", input.periodFrom).eq("period_to", input.periodTo)
     .select("id");
   if (error) {

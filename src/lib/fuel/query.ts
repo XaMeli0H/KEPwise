@@ -13,6 +13,7 @@
 // ошибка, из-за которой два экрана расходились.
 import { createClient } from "@/lib/supabase/server";
 import type { ReportDb } from "@/lib/reports/export-db-server";
+import { fuelHeadOf } from "@/lib/fuel-audit/fuel-org-server";
 import { readAll } from "@/lib/supabase/paged";
 import { authorNames } from "@/lib/auth/authors";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
@@ -363,6 +364,22 @@ type LoadOpts = {
   lastMonthsPerVehicle?: number;
 };
 
+/**
+ * Настройки аудита ФИРМЫ (230, решение владельца 3): строка лежит в голове компании, а
+ * месячные строки, машины и журнал — в локации `orgId`. Голову находим по локации (кэш на
+ * процесс — повторный вызов не ходит в базу). Сбой поиска головы — пороги умолчания кода и
+ * строка в лог, как и при отказе чтения самой строки: экран не роняем.
+ */
+async function readFuelSettings(supabase: ReportDb, orgId: string) {
+  let head = orgId;
+  try {
+    head = await fuelHeadOf(orgId);
+  } catch (e) {
+    console.error("[fuel] company head for audit settings:", e instanceof Error ? e.message : e);
+  }
+  return supabase.from("fuel_audit_settings").select("*").eq("organization_id", head).maybeSingle();
+}
+
 async function loadOrg(orgId: string, opts: LoadOpts = {}) {
   const supabase = opts.db ?? (await createClient());
   const [{ data: vehicles }, { data: entries }, settingsRow, orgRow] = await Promise.all([
@@ -393,12 +410,12 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
         .order("id", { ascending: true })
         .range(from, to),
     ),
-    // Порог перерасхода — тот же, которым считает аудит (решение 32). Строки настроек
-    // может не быть вовсе: она появляется при первом сохранении (решение 20), и тогда
-    // действуют умолчания кода. Запрос идёт третьим в ТОЙ ЖЕ волне, а не ступенью
-    // следом: страницу топлива и колокольчик напоминаний ждёт человек, и лишний
-    // последовательный round-trip платит каждый из них.
-    supabase.from("fuel_audit_settings").select("*").eq("organization_id", orgId).maybeSingle(),
+    // Порог перерасхода — тот же, которым считает аудит (решение 32), и один на фирму:
+    // строка головы компании (230). Строки настроек может не быть вовсе: она появляется
+    // при первом сохранении (решение 20), и тогда действуют умолчания кода. Запрос идёт
+    // третьим в ТОЙ ЖЕ волне, а не ступенью следом: страницу топлива и колокольчик
+    // напоминаний ждёт человек, и лишний последовательный round-trip платит каждый из них.
+    readFuelSettings(supabase, orgId),
     // Пояс фирмы — им режутся месяцы журнала. В той же волне по той же причине.
     supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle(),
   ]);
@@ -589,6 +606,9 @@ export async function getFuelReport(orgId: string, db?: ReportDb) {
  *  • месяц берём из `occurred_local` (решение 21) — локальной даты из файла, а не
  *    из `occurred_at`: по UTC заправка 1-го числа в 00:30 по Берлину уехала бы в
  *    предыдущий месяц, то есть к другой ручной строке.
+ *
+ * Заправки фирмы лежат в голове компании (230), машина — в любой её локации: читаем по
+ * голове (`fuelHeadOf`) сессией человека — их держит RLS топлива.
  */
 async function statementLitersByMonth(
   supabase: ReportDb,
@@ -596,11 +616,12 @@ async function statementLitersByMonth(
   vehicleId: string,
   product: FuelProduct,
 ): Promise<Map<string, number>> {
+  const head = await fuelHeadOf(orgId);
   const { data, error } = await readAll<{ occurred_local: string; liters: number }>((from, to) =>
     supabase
       .from("fuel_transactions")
       .select("occurred_local, liters")
-      .eq("organization_id", orgId)
+      .eq("organization_id", head)
       .eq("vehicle_id", vehicleId)
       .eq("product", product)
       .is("voided_at", null)
@@ -647,18 +668,28 @@ async function lastLivePoint(
   return data ? Number(data.odometer) : null;
 }
 
-/** Full monthly history (newest first) for one vehicle — for the detail page. */
-export async function getVehicleFuelHistory(orgId: string, vehicleId: string) {
-  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId, { vehicleId });
+/**
+ * Full monthly history (newest first) for one vehicle — for the detail page.
+ *
+ * `orgId` — локация МАШИНЫ (месячные строки, журнал пробега и норма живут там). С 230
+ * топливная карточка открывает машину любой локации компании (прогулка п. 6): для машины
+ * другого депо страница передаёт `db` — служебный клиент `companyScope`, уже прошедший гард
+ * «Топливо» и ограниченный локациями компании, — потому что RLS этих таблиц человеку
+ * другой локации ничего не отдаст. Заправки по выпискам — общие на фирму — читаются
+ * сессией человека под головой.
+ */
+export async function getVehicleFuelHistory(orgId: string, vehicleId: string, opts: { db?: ReportDb } = {}) {
+  const { vehicles, entries, monthEnd, thresholdPct } = await loadOrg(orgId, { vehicleId, db: opts.db });
   const vehicle = vehicles.find((v) => v.id === vehicleId) ?? null;
   if (!vehicle) return null;
   const rows = computeRows(vehicle, entries, monthEnd.get(vehicleId) ?? NO_POINTS, thresholdPct);
   // Resolve author names (each row maps 1:1 to a single entry, so this is unambiguous).
-  const supabase = await createClient();
+  const session = await createClient();
+  const local = opts.db ?? session;
   const [authors, statementByMonth, previousOdometer] = await Promise.all([
-    authorNames(supabase, rows.map((r) => r.recordedBy)),
-    statementLitersByMonth(supabase, orgId, vehicleId, (vehicle.fuel_type ?? "diesel") as FuelProduct),
-    lastLivePoint(supabase, orgId, vehicleId),
+    authorNames(local, rows.map((r) => r.recordedBy)),
+    statementLitersByMonth(session, orgId, vehicleId, (vehicle.fuel_type ?? "diesel") as FuelProduct),
+    lastLivePoint(local, orgId, vehicleId),
   ]);
   for (const r of rows) r.authorName = authors.get(r.recordedBy ?? "") ?? "";
   return {
@@ -688,8 +719,10 @@ const MANUAL_POINTS_LIMIT = 15;
 export async function getManualOdometerPoints(
   orgId: string,
   vehicleId: string,
+  /** Служебный клиент `companyScope` — для машины другой локации (см. `getVehicleFuelHistory`). */
+  db?: ReportDb,
 ): Promise<OdometerJournalEntry[]> {
-  const supabase = await createClient();
+  const supabase = db ?? (await createClient());
   const { data, error } = await supabase
     .from("vehicle_odometer_entries")
     .select("id, odometer, recorded_at, recorded_by, source, voided_at, void_reason")

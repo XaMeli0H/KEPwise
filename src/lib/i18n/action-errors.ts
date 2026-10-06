@@ -45,6 +45,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errFxDueTooFar",
   "errMemberOtherLocation",
   "errNoRightsHere",
+  // Удаление депо, по картам или машинам которого есть заправки фирмы (230): база
+  // отказывает `depot_has_fuel`, экран называет, что сделать сначала.
+  "errDepotHasFuel",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё
