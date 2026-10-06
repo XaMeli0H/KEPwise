@@ -18,16 +18,9 @@
 // экран всегда работает в активной.
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
-import {
-  assertCanWrite,
-  canEditModule,
-  getSessionContext,
-  hasModuleEditRight,
-  hasOrgContext,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
 import { itemInputErrorKey } from "@/lib/inventory/error-keys";
 import { removeItemFiles } from "@/lib/inventory/files-server";
+import { requireInventoryEdit } from "@/lib/inventory/require-server";
 import {
   cleanOccurredOn,
   cleanPlaceName,
@@ -47,18 +40,6 @@ type Db = Awaited<ReturnType<typeof createClient>>;
 type DbErr = { message: string; code?: string; details?: string | null };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Правка «Инвентаря» в активной организации. Не экспортируется: в "use server" это стало бы конечной точкой. */
-async function requireInventoryEdit(): Promise<OrgSessionContext> {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "inventory")) {
-    // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
-    if (hasModuleEditRight(session, "inventory")) assertCanWrite(session);
-    throw new ActionError("errNoRightsHere");
-  }
-  return session;
-}
 
 /**
  * Отказ базы → ActionError с объяснением. Inventursperre несёт название

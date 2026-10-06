@@ -1,0 +1,43 @@
+// src/lib/inventory/require-server.ts — общий гард действий «Инвентаря».
+//
+// Не "use server" и не экспорт из действий: экспорт из файла "use server"
+// становится конечной точкой, доступной клиенту, и вернул бы ему сессию.
+// Отсюда его берут src/lib/actions/inventory.ts (реестр) и
+// src/lib/actions/inventory-counts.ts (пересчёт).
+import "server-only";
+import { ActionError } from "@/lib/actions/action-error";
+import { explainDbError } from "@/lib/actions/explain-error";
+import {
+  assertCanWrite,
+  canEditModule,
+  getSessionContext,
+  hasModuleEditRight,
+  hasOrgContext,
+  type OrgSessionContext,
+} from "@/lib/auth/session";
+
+/** Правка «Инвентаря» в активной организации (вход + субъект + право + платёжный барьер). */
+export async function requireInventoryEdit(): Promise<OrgSessionContext> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  if (!canEditModule(session, "inventory")) {
+    // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
+    if (hasModuleEditRight(session, "inventory")) assertCanWrite(session);
+    throw new ActionError("errNoRightsHere");
+  }
+  return session;
+}
+
+type DbErr = { message: string; code?: string; details?: string | null };
+
+/**
+ * Отказ базы → ActionError с объяснением. Inventursperre несёт название
+ * пересчёта в DETAIL — оно встаёт в текст («Идёт пересчёт „Inventur 2026“»).
+ */
+export function inventoryDbError(error: DbErr): ActionError {
+  console.error("[inventory]", error.code ?? "", error.message);
+  const key = explainDbError(error);
+  const title = (error.details ?? "").trim();
+  if (key === "invErrItemInCountPlain" && title) return new ActionError(`invErrItemInCount:${title}`);
+  return new ActionError(key);
+}
