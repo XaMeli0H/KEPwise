@@ -296,15 +296,44 @@ export function translateActionError(dict: Record<string, string>, raw: string):
 }
 
 /**
- * Код ошибки, выброшенной server action. В прод-сборке Next стирает `message`
- * (остаётся общий текст «…omitted in production builds…»), а `digest` доносит —
- * `ActionError` кладёт код туда. В dev `message` цел, и он точнее хеша,
- * который Next вешает в `digest` обычным ошибкам.
+ * Похож ли `digest` на код `ActionError`: идентификатор словаря с необязательной
+ * деталью через двоеточие (`errTourExists:6402`, `subscription_read_only`).
+ * Обычным ошибкам Next вешает в `digest` числовой хеш, а своим служебным —
+ * `NEXT_REDIRECT;…`, `NEXT_HTTP_ERROR_FALLBACK;404`, `DYNAMIC_SERVER_USAGE`:
+ * ни то, ни другое не код словаря.
+ */
+const ACTION_CODE_RE = /^[A-Za-z]\w*(?::[\s\S]+)?$/;
+const NEXT_INTERNAL_DIGESTS = new Set(["DYNAMIC_SERVER_USAGE", "BAILOUT_TO_CLIENT_SIDE_RENDERING"]);
+
+function actionCodeDigest(digest: unknown): string | null {
+  if (typeof digest !== "string" || !digest) return null;
+  if (digest.startsWith("NEXT_") || NEXT_INTERNAL_DIGESTS.has(digest)) return null;
+  return ACTION_CODE_RE.test(digest) ? digest : null;
+}
+
+/**
+ * Текст, которым прод-сборка заменяет `message` ошибки из server action. Next
+ * 16.3 (React 19.2) отдаёт в браузер «Minified React error #441…», раньше был
+ * «…specific message is omitted in production builds…» — его оставляем ради
+ * серверного рендера и старых сборок.
+ */
+function isStrippedMessage(message: string): boolean {
+  return message.includes("omitted in production") || /Minified React error #\d+/.test(message);
+}
+
+/**
+ * Код ошибки, выброшенной server action. В прод-сборке Next стирает `message`,
+ * а `digest` доносит как есть — `ActionError` кладёт код туда. Поэтому digest,
+ * похожий на код, читаем ПЕРВЫМ и независимо от текста `message`: до 06.10 код
+ * брался только при «omitted in production», а Next 16.3 стирает текст иначе
+ * («Minified React error #441»), и каждый отказ на проде показывал «Ошибка».
+ * Иначе — `message`, если он не стёрт: в dev он цел, а клиентский
+ * `throw new Error("код")` прод-сборка не трогает.
  */
 export function errorCode(e: unknown): string | null {
   if (!(e instanceof Error)) return null;
-  const digest = (e as { digest?: unknown }).digest;
-  const stripped = e.message.includes("omitted in production");
-  if (stripped) return typeof digest === "string" && digest ? digest : null;
+  const code = actionCodeDigest((e as { digest?: unknown }).digest);
+  if (code) return code;
+  if (isStrippedMessage(e.message)) return null;
   return e.message || null;
 }
