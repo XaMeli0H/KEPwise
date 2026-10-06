@@ -5,8 +5,33 @@
 // iPad без браузерной кнопки всё равно должны возвращаться с вложенных страниц
 // (всё, что не в ROOT_PATHS). До lg строки нет — телефон не меняется.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useCallback } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { upwardPath } from "@/lib/layout/desktop";
+
+/** Есть ли куда вернуться по истории этой вкладки. Navigation API знает точно;
+ *  без него — по длине истории (новая вкладка из письма или push — одна запись). */
+function hasHistoryBehind(): boolean {
+  const nav = (window as unknown as { navigation?: { canGoBack?: unknown } }).navigation;
+  if (typeof nav?.canGoBack === "boolean") return nav.canGoBack;
+  return window.history.length > 1;
+}
+
+/** Одна логика «назад» для шапки телефона, свайпа от края и строки на ПК: по
+ *  истории, а если её нет (страницу открыли ссылкой из письма, push-уведомления,
+ *  QR-кода) — на уровень выше, заменой адреса, чтобы следующий «назад» тоже
+ *  поднимался, а не возвращал вниз. Раньше этот выход давали свои ссылки
+ *  «‹ Раздел» на страницах — вторая кнопка «назад» рядом с этой (06.10). */
+export function useGoBack(): () => void {
+  const router = useRouter();
+  const pathname = usePathname();
+  return useCallback(() => {
+    const up = upwardPath(pathname);
+    if (up && !hasHistoryBehind()) router.replace(up);
+    else router.back();
+  }, [router, pathname]);
+}
 
 /** Стрелка «назад» — одна и та же в шапке телефона и в строке на ПК. */
 export function BackIcon({ className = "size-5" }: { className?: string }) {
@@ -33,7 +58,7 @@ export function DesktopBackBar({
   /** Добавка к классам строки (панель карточки снимает нижний отступ, чтобы строка стала в линию с действиями). */
   className?: string;
 }) {
-  const router = useRouter();
+  const goBack = useGoBack();
   const { t } = useI18n();
   if (!show) return null;
   return (
@@ -50,7 +75,7 @@ export function DesktopBackBar({
       ) : (
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={goBack}
           aria-label={t("back")}
           className="-ml-2 flex h-8 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
         >

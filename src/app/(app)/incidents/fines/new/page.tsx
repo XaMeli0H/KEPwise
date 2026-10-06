@@ -25,9 +25,6 @@ export default async function NewFinePage() {
 
   return (
     <div className="space-y-3">
-      <Link href="/incidents/fines" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incFines")}
-      </Link>
       <h1 className="text-xl font-semibold">{t(locale, "fineNew")}</h1>
       {/* Машин в фирме ещё нет — форма показала бы пустой обязательный список и
           отказала бы на «Сохранить», не объяснив причину (находка обхода

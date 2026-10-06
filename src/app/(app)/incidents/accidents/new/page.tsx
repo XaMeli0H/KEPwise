@@ -27,9 +27,6 @@ export default async function NewAccidentPage() {
 
   return (
     <div className="space-y-3">
-      <Link href="/incidents/accidents" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incAccidents")}
-      </Link>
       <h1 className="text-xl font-semibold">{t(locale, "accNew")}</h1>
       {/* Машин в фирме ещё нет — форма показала бы пустой обязательный список и
           отказала бы на «Сохранить», не объяснив причину. Вместо формы — что

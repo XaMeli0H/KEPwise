@@ -194,7 +194,7 @@ export function DeleteFineButton({ fineId }: { fineId: string }) {
             startTransition(async () => {
               try {
                 await deleteFine(fineId);
-                router.push("/incidents/fines");
+                router.replace("/incidents/fines");
               } catch (e) {
                 setArmed(false);
                 setError(errorCode(e) ?? "error");

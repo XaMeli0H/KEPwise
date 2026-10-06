@@ -115,11 +115,12 @@ export function FineForm({
             } catch {
               // Штраф уже заведён — молчать нельзя, но и терять запись из-за
               // скана тоже: карточка скажет, что снимок не прикрепился.
-              router.push(`/incidents/fines/${id}?scanNotSaved=1`);
+              router.replace(`/incidents/fines/${id}?scanNotSaved=1`);
               return;
             }
           }
-          router.push(`/incidents/fines/${id}`);
+          // replace: «назад» из заведённого штрафа — в список, а не в форму.
+          router.replace(`/incidents/fines/${id}`);
         } catch (e) {
           setError(errorCode(e) ?? "error");
         }

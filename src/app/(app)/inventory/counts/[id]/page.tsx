@@ -88,15 +88,6 @@ export default async function InventoryCountPage({
 
   return (
     <div className="space-y-3">
-      <Link
-        prefetch={false}
-        href="/inventory/counts"
-        className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-      >
-        <AppIcon name="chevron" className="size-3 rotate-90" />
-        {t(locale, "invCounts")}
-      </Link>
-
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">{tFormat(locale, "invCountNo", { n: String(count.count_no) })}</span>

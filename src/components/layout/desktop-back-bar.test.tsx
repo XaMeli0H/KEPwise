@@ -7,10 +7,20 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 
 const back = vi.fn();
+const replace = vi.fn();
+let pathname = "/scheduling";
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/scheduling",
-  useRouter: () => ({ back, refresh: () => {}, push: () => {} }),
+  usePathname: () => pathname,
+  useRouter: () => ({ back, replace, refresh: () => {}, push: () => {} }),
 }));
+
+// Navigation API: есть ли куда вернуться по истории вкладки.
+function setCanGoBack(canGoBack: boolean | undefined) {
+  Object.defineProperty(window, "navigation", {
+    configurable: true,
+    value: canGoBack === undefined ? undefined : { canGoBack },
+  });
+}
 
 const { DesktopBackBar } = await import("./desktop-back-bar");
 const ru = messagesFor("ru");
@@ -26,6 +36,9 @@ function bar(show: boolean, hideAtXl = false, className?: string) {
 afterEach(() => {
   cleanup();
   back.mockClear();
+  replace.mockClear();
+  pathname = "/scheduling";
+  setCanGoBack(undefined);
 });
 
 describe("DesktopBackBar", () => {
@@ -35,6 +48,7 @@ describe("DesktopBackBar", () => {
   });
 
   it("кнопка «Назад» зовёт router.back(), строка скрыта до lg", () => {
+    setCanGoBack(true);
     const { container } = bar(true);
     expect(container.firstElementChild).toHaveClass("hidden", "lg:flex");
     fireEvent.click(screen.getByRole("button", { name: ru.back }));
@@ -64,5 +78,40 @@ describe("DesktopBackBar с href — «назад» на уровень выше
     expect(link).toHaveAttribute("href", "/employees");
     fireEvent.click(link);
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe("«назад» без истории — на уровень выше (страница из письма, push, QR)", () => {
+  it("с карточки ДТП — в список ДТП, заменой адреса", () => {
+    setCanGoBack(false);
+    pathname = "/incidents/accidents/abc";
+    bar(true);
+    fireEvent.click(screen.getByRole("button", { name: ru.back }));
+    expect(replace).toHaveBeenCalledWith("/incidents/accidents");
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it("из раздела хаба — в «Инструменты»", () => {
+    setCanGoBack(false);
+    bar(true);
+    fireEvent.click(screen.getByRole("button", { name: ru.back }));
+    expect(replace).toHaveBeenCalledWith("/tools");
+  });
+
+  it("история есть — по истории, даже если выше есть куда подняться", () => {
+    setCanGoBack(true);
+    pathname = "/inventory/counts/abc";
+    bar(true);
+    fireEvent.click(screen.getByRole("button", { name: ru.back }));
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("без Navigation API — по длине истории (новая вкладка — одна запись)", () => {
+    pathname = "/insurance/abc";
+    bar(true);
+    fireEvent.click(screen.getByRole("button", { name: ru.back }));
+    // jsdom: history.length === 1 — как вкладка, открытая из письма.
+    expect(replace).toHaveBeenCalledWith("/insurance");
   });
 });

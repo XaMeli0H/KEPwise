@@ -49,7 +49,7 @@ export function CountCloseBar({
       try {
         const { sealed } = await closeCount(countId);
         // Печать не записалась — обзор сразу предупредит и предложит «Поставить печать».
-        router.push(`/inventory/counts/${countId}?closed=1${sealed ? "" : "&sealed=0"}`);
+        router.replace(`/inventory/counts/${countId}?closed=1${sealed ? "" : "&sealed=0"}`);
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -110,7 +110,7 @@ function AnnulForm({ countId }: { countId: string }) {
     start(async () => {
       try {
         await annulCount(countId, reason.trim());
-        router.push(`/inventory/counts/${countId}`);
+        router.replace(`/inventory/counts/${countId}`);
       } catch (err) {
         setError(tError(errorCode(err)));
       }

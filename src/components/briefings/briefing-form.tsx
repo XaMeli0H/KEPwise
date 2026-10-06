@@ -419,7 +419,8 @@ export function BriefingForm({
           return;
         }
         // createBriefing возвращает { id, participants } — уводим сразу в карточку.
-        router.push(`/compliance-management/briefings/${created.id}`);
+        // replace: «назад» из карточки не возвращает в заполненную форму.
+        router.replace(`/compliance-management/briefings/${created.id}`);
       } catch (e) {
         setError(tError(errorCode(e)));
       }

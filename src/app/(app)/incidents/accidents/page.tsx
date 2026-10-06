@@ -285,10 +285,6 @@ export default async function AccidentsPage({
 
   return (
     <div className="space-y-4">
-      <Link href="/incidents" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incidents")}
-      </Link>
-
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">{t(locale, "incAccidents")}</h1>
         {canEdit && (

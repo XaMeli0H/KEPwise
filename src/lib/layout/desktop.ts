@@ -76,3 +76,22 @@ export function parentPath(pathname: string): string {
   if (parts.length <= 1) return "/" + parts.join("/");
   return "/" + parts.slice(0, -1).join("/");
 }
+
+// Промежуточные адреса, у которых нет своей страницы: «вверх» перешагивает их.
+const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugang\/(batches|lists)$/];
+
+/** Куда ведёт «назад», когда по истории идти некуда: страницу открыли ссылкой
+ *  из письма, push-уведомления или QR-кода, и `router.back()` ничего бы не
+ *  сделал. Тогда «назад» поднимается на уровень выше: `/incidents/accidents/<id>`
+ *  → `/incidents/accidents`, раздел из хаба (`/inventory`, `/incidents`) →
+ *  `/tools`. Своя ссылка «‹ Раздел» на странице раньше была этим выходом, но
+ *  рядом со стрелкой оболочки читалась как вторая кнопка «назад» (владелец
+ *  06.10) — теперь кнопка одна. `null` — подниматься некуда (корень раздела,
+ *  кабинет платформы): остаётся история браузера. */
+export function upwardPath(pathname: string): string | null {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts.length === 0 || ROOT_PATHS.has(pathname)) return null;
+  if (parts.length === 1) return pathname === "/platform" || pathname === "/tools" ? null : "/tools";
+  const up = parentPath(pathname);
+  return NO_PAGE.some((re) => re.test(up)) ? upwardPath(up) : up;
+}

@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, canGoBackFrom, isMobileDevice, isWidePage, splitSectionOf, parentPath } from "./desktop";
+import { DESKTOP_MIN_WIDTH, DESKTOP_QUERY, ROOT_PATHS, SPLIT_MIN_WIDTH, SPLIT_QUERY, canGoBackFrom, isMobileDevice, isWidePage, splitSectionOf, parentPath, upwardPath } from "./desktop";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -108,5 +110,43 @@ describe("parentPath — «назад» на уровень выше в разд
     expect(parentPath("/fleet/abc/damage")).toBe("/fleet/abc");
     expect(parentPath("/fleet/abc/damage/report")).toBe("/fleet/abc/damage");
     expect(parentPath("/fleet")).toBe("/fleet");
+  });
+});
+
+describe("upwardPath — «назад», когда истории нет (ссылка из письма, push, QR)", () => {
+  it("поднимается на уровень выше, раздел из хаба — в «Инструменты»", () => {
+    expect(upwardPath("/inventory/counts/abc")).toBe("/inventory/counts");
+    expect(upwardPath("/inventory/counts/abc/close")).toBe("/inventory/counts/abc");
+    expect(upwardPath("/inventory/counts")).toBe("/inventory");
+    expect(upwardPath("/incidents/accidents/abc")).toBe("/incidents/accidents");
+    expect(upwardPath("/insurance/abc")).toBe("/insurance");
+    expect(upwardPath("/inventory")).toBe("/tools");
+    expect(upwardPath("/incidents")).toBe("/tools");
+  });
+  it("с корня раздела и из кабинета платформы подниматься некуда", () => {
+    for (const root of ROOT_PATHS) expect(upwardPath(root)).toBeNull();
+    expect(upwardPath("/tools")).toBeNull();
+    expect(upwardPath("/platform")).toBeNull();
+    expect(upwardPath("/")).toBeNull();
+  });
+  it("перешагивает адреса без своей страницы", () => {
+    expect(upwardPath("/kepgeo/abc/history")).toBe("/kepgeo");
+    expect(upwardPath("/marktzugang/lists/GLS")).toBe("/marktzugang");
+    expect(upwardPath("/marktzugang/batches/abc")).toBe("/marktzugang");
+  });
+  // Сторож: «назад» без истории не должен вести на 404. Карта страниц — та же,
+  // что у QA (qa/map.json); новая вложенная страница без страницы-родителя
+  // уронит этот тест — тогда родителя надо добавить в NO_PAGE.
+  it("с любой страницы приложения ведёт на существующую страницу", () => {
+    const map = JSON.parse(readFileSync(join(process.cwd(), "qa/map.json"), "utf8")) as { routes: { route: string }[] };
+    const routes = new Set(map.routes.map((r) => r.route));
+    const toPattern = (path: string) => path.replace(/\[[^\]]+\]/g, "[x]");
+    const known = new Set([...routes].map(toPattern));
+    const bad: string[] = [];
+    for (const { route } of map.routes) {
+      const up = upwardPath(route);
+      if (up !== null && !known.has(toPattern(up))) bad.push(`${route} → ${up}`);
+    }
+    expect(bad).toEqual([]);
   });
 });

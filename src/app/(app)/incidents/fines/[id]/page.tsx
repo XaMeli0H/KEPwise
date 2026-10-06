@@ -1,6 +1,5 @@
 import { AuthorLine } from "@/components/ui/author-line";
 import { authorNames } from "@/lib/auth/authors";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { readEntityEvents } from "@/lib/audit/entity-events";
@@ -160,10 +159,6 @@ export default async function FinePage({
 
   return (
     <div className="space-y-3">
-      <Link href="/incidents/fines" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incFines")}
-      </Link>
-
       {sp.scanNotSaved === "1" && (
         <p className="rounded-xl border border-warning/40 bg-warning/10 p-2 text-xs text-warning">
           {t(locale, "fineScanNotSaved")}

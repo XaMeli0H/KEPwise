@@ -4,7 +4,6 @@
 // Кнопки показываются по состоянию записи, а не всегда: закрытую ведомость не
 // правят (стражи 153 откажут), и интерфейс не должен обещать того, чего не даст.
 import { localizedBriefingTitle, standardBriefingContent } from "@/lib/briefings/title-i18n";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
   getSessionContext,
@@ -433,10 +432,6 @@ export default async function BriefingCardPage({
           </div>
         ))}
       </section>
-
-      <Link href="/compliance-management/briefings" className="block text-sm text-muted-foreground underline">
-        {t(locale, "back")}
-      </Link>
     </div>
   );
 }

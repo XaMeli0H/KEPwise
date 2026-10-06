@@ -1,6 +1,5 @@
 import { AuthorLine } from "@/components/ui/author-line";
 import { authorNames } from "@/lib/auth/authors";
-import Link from "next/link";
 import { AccidentMoment } from "@/components/incidents/accident-moment";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -314,10 +313,6 @@ export default async function AccidentPage({
 
   return (
     <div className="space-y-3">
-      <Link href="/incidents/accidents" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incAccidents")}
-      </Link>
-
       {voided && (
         <p className="rounded-xl border border-danger/40 bg-danger/10 p-2 text-xs text-danger">
           {tFormat(locale, "accVoidedBanner", { reason: acc.void_reason ?? "" })}

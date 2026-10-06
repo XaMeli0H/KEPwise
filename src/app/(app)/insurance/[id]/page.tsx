@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { homePath } from "@/lib/auth/home";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -130,10 +129,6 @@ export default async function PolicyPage({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-3">
-      <Link href="/insurance" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "insTitle")}
-      </Link>
-
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <div className="mb-2 flex items-start justify-between gap-2">
           <div>

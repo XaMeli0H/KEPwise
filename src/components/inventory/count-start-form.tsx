@@ -58,7 +58,9 @@ export function CountStartForm({
           blind,
           instruction: instruction.trim(),
         });
-        router.push(`/inventory/counts/${id}/count`);
+        // replace: форма старта не остаётся в истории — «назад» со счёта ведёт
+        // в список пересчётов, а не в пустую форму (своей ссылки «‹» больше нет).
+        router.replace(`/inventory/counts/${id}/count`);
       } catch (err) {
         setError(tError(errorCode(err)));
       }

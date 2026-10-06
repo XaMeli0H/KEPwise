@@ -181,7 +181,9 @@ export function HiringBriefingForm({
         // уже начатой. Если подписывать нечего (всё подписано другим человеком
         // параллельно) — возвращаем в карточку, а не в пустой обход.
         const first = result.created[0] ?? result.resumed[0] ?? null;
-        router.push(
+        // replace: форма приёма (?add=briefing) не остаётся в истории — «назад»
+        // из обхода ведёт в карточку сотрудника.
+        router.replace(
           first
             ? `/compliance-management/briefings/${first.briefingId}/round`
             : `/employees/${employeeId}`,

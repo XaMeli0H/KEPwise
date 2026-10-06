@@ -184,12 +184,7 @@ export async function BriefingGroupView({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <Link href={BASE} className="text-sm text-muted-foreground underline">
-          ← {t(locale, "briefingsSection")}
-        </Link>
-        <h1 className="text-xl font-semibold">{t(locale, BRIEFING_GROUP_TITLE_KEY[group])}</h1>
-      </div>
+      <h1 className="text-xl font-semibold">{t(locale, BRIEFING_GROUP_TITLE_KEY[group])}</h1>
 
       {/* Сегмент групп — переключатель внутри раздела: replace, без прыжка
           прокрутки (решение 21.09). */}

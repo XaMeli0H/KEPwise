@@ -79,7 +79,8 @@ export function AccidentNewForm({
           // (185): на обочине снимают первым делом, пока машины не разъехались,
           // а вторую сторону можно дописать и позже. Адрес шага лежит в
           // ссылке, и её можно переслать.
-          router.push(`/incidents/accidents/${id}?step=photos`);
+          // replace: «назад» из карточки — в список, а не в пустую форму.
+          router.replace(`/incidents/accidents/${id}?step=photos`);
         } catch (e) {
           setError(errorCode(e) ?? "error");
         }

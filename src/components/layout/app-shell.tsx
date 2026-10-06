@@ -5,7 +5,7 @@ import { placeSwitchOptions } from "@/lib/auth/place-switch";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
 import { shouldRenewSupport } from "@/lib/platform/support-request";
@@ -16,7 +16,7 @@ import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
 import { canGoBackFrom, isWidePage, splitSectionOf, parentPath } from "@/lib/layout/desktop";
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
-import { BackIcon, DesktopBackBar } from "@/components/layout/desktop-back-bar";
+import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
 
 // Минут до конца support-сессии (округление вверх; 0 — сессии нет/истекла).
 function minutesLeft(iso?: string | null): number {
@@ -90,7 +90,7 @@ export function AppShell({
   userId?: string;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
+  const goBack = useGoBack();
   const { t, tError } = useI18n();
   const [exiting, startExit] = useTransition();
   // «Мастерская» без своей вкладки живёт в хабе «Инструменты» — из неё нужен «назад».
@@ -149,7 +149,7 @@ export function AppShell({
     const dx = p.clientX - s.x;
     const dy = p.clientY - s.y;
     if (s.x <= 44 && dx > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && Date.now() - s.t < 600) {
-      router.back();
+      goBack();
     }
   }
 
@@ -310,7 +310,7 @@ export function AppShell({
             {canGoBack && (
               <button
                 type="button"
-                onClick={() => router.back()}
+                onClick={goBack}
                 aria-label={t("back")}
                 className="-ml-1.5 flex size-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
               >

@@ -153,29 +153,17 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
       />
 
       {hireOpen.length > 0 && (
+        // replace: следующая ведомость приёма встаёт на место этой, и «назад»
+        // оболочки ведёт туда, откуда пришли (карточка сотрудника), а не в
+        // уже подписанный обход. Своей ссылки «Назад» на экране больше нет (06.10).
         <Link
+          replace
           href={`/compliance-management/briefings/${hireOpen[0].openBriefingId}/round`}
           className="flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 text-sm font-medium text-accent-foreground"
         >
           {tFormat(locale, "briefingHireNext", { n: hireOpen.length })}
         </Link>
       )}
-
-      {/* Приёмный инструктаж ведут из карточки сотрудника — туда и возвращаем:
-          человек пришёл не из списка ведомостей, и «назад» в карточку ведомости
-          увело бы его из своего дела. Адрес берём из самой записи, а не из
-          параметра адресной строки: путь из пользовательского значения у нас
-          разрешён только через safeNextPath, и заводить его здесь незачем. */}
-      <Link
-        href={
-          briefing.hire_employee_id
-            ? `/employees/${briefing.hire_employee_id}`
-            : `/compliance-management/briefings/${briefing.id}`
-        }
-        className="block text-sm text-muted-foreground underline"
-      >
-        {t(locale, "back")}
-      </Link>
     </div>
   );
 }

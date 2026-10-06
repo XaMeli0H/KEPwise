@@ -11,7 +11,6 @@
 //
 // Режим «Кто» при открытии: пришли за человеком — «Сотрудники» с ним одним;
 // из Einarbeitung — «Сотрудники»; из Jährliche и без группы — «Должности».
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule, hasModuleAccess, hasModuleEditRight } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -151,9 +150,6 @@ export default async function NewBriefingPage({
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {t(locale, hasModuleEditRight(session, "compliance") ? "briefingSubReadOnly" : "briefingViewOnly")}
         </p>
-        <Link href="/compliance-management/briefings" className="block text-sm text-muted-foreground underline">
-          {t(locale, "back")}
-        </Link>
       </div>
     );
   }

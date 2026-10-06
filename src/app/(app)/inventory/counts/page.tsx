@@ -43,10 +43,6 @@ export default async function InventoryCountsPage() {
 
   return (
     <div className="space-y-3">
-      <Link prefetch={false} href="/inventory" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-        <AppIcon name="chevron" className="size-3 rotate-90" />
-        {t(locale, "toolsInventur")}
-      </Link>
       <div>
         <h1 className="text-xl font-semibold">{t(locale, "invCounts")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "invCountsSubtitle")}</p>

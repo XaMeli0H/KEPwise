@@ -215,7 +215,7 @@ export function BriefingCardActions({
                   onClick={async () => {
                     if (!(await confirm(t("briefingDeleteDraftConfirm")))) return;
                     run(() => deleteDraftBriefing({ briefingId }), () =>
-                      router.push("/compliance-management/briefings"),
+                      router.replace("/compliance-management/briefings"),
                     );
                   }}
                 >

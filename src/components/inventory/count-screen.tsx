@@ -19,7 +19,6 @@
 // Слепой счёт: «должно быть» вещей по количеству сюда не приходит вовсе —
 // страница читает строки с forCounter (столбцов количества нет в данных).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -333,14 +332,6 @@ export function CountScreen({
     <div className="space-y-3 pb-24">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <Link
-            prefetch={false}
-            href={`/inventory/counts/${countId}`}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-          >
-            <AppIcon name="chevron" className="size-3 rotate-90" />
-            {t("invCountBack")}
-          </Link>
           <h1 className="text-lg font-semibold leading-snug break-words">{title}</h1>
         </div>
       </div>

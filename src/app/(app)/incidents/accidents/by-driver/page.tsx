@@ -151,9 +151,6 @@ export default async function AccidentsByDriverPage({
 
   return (
     <div className="space-y-4">
-      <Link href="/incidents" className="text-xs text-muted-foreground hover:underline">
-        ‹ {t(locale, "incidents")}
-      </Link>
       {/* Шапка — та же, что у списка, с кнопкой: иначе вкладки прыгали на 40 px
           при переключении (30.09). */}
       <div className="flex items-center justify-between gap-2">

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -57,12 +56,7 @@ export default async function ComplaintsFromPhotosPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link href="/complaints" className="text-muted-foreground">
-          ←
-        </Link>
-        <h1 className="text-lg font-semibold">{t(locale, "cbatchTitle")}</h1>
-      </div>
+      <h1 className="text-lg font-semibold">{t(locale, "cbatchTitle")}</h1>
       <PhotoBatch
         orgId={orgId}
         drivers={drivers}
