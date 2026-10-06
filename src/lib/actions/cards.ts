@@ -7,7 +7,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
-import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
+import { uploadSignature } from "@/lib/signatures/upload-server";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { carrySupportSession } from "@/lib/platform/support-session";
 import { assertOwned } from "./ownership";
@@ -429,26 +429,6 @@ function signaturesMissing(input: {
   return !input.signatureDataUrl || !input.companySignatureDataUrl || !name || name.length > 200;
 }
 
-/** PNG подписи в бакет signatures; null — подписи не было. Код ошибки — словарный. */
-async function uploadSignature(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  path: string,
-  dataUrl: string | null | undefined,
-  what: string,
-): Promise<{ path: string | null } | { error: string }> {
-  if (!dataUrl) return { path: null };
-  const png = parseSignatureDataUrl(dataUrl);
-  if (!png) return { error: "errSignatureInvalid" };
-  const { error: upErr } = await supabase.storage
-    .from("signatures")
-    .upload(path, png, { contentType: "image/png", upsert: false });
-  if (upErr) {
-    console.error(`[cards] ${what} upload:`, upErr.message);
-    return { error: "error" };
-  }
-  return { path };
-}
-
 /**
  * Дата передачи не из будущего: журнал append-only читается по occurred_on, и
  * опечатка «2062» навсегда встала бы первой строкой истории карты.
@@ -567,13 +547,13 @@ async function recordHandover(
   if (dateRefusal) return { ok: false, error: dateRefusal };
 
   const stamp = Date.now();
-  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.cardId}/${stamp}.png`, input.signatureDataUrl, "signature");
+  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.cardId}/${stamp}.png`, input.signatureDataUrl, "[cards] signature");
   if ("error" in driverSig) return { ok: false, error: driverSig.error };
   const companySig = await uploadSignature(
     supabase,
     `${orgId}/cards/${input.cardId}/${stamp}-company.png`,
     input.companySignatureDataUrl,
-    "company signature",
+    "[cards] company signature",
   );
   if ("error" in companySig) return { ok: false, error: companySig.error };
 
@@ -665,13 +645,13 @@ async function replaceFuelCardInner(input: {
   }
 
   const stamp = Date.now();
-  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.newCardId}/${stamp}-replace.png`, input.signatureDataUrl, "replace signature");
+  const driverSig = await uploadSignature(supabase, `${orgId}/cards/${input.newCardId}/${stamp}-replace.png`, input.signatureDataUrl, "[cards] replace signature");
   if ("error" in driverSig) return { ok: false, error: driverSig.error };
   const companySig = await uploadSignature(
     supabase,
     `${orgId}/cards/${input.newCardId}/${stamp}-replace-company.png`,
     input.companySignatureDataUrl,
-    "replace company signature",
+    "[cards] replace company signature",
   );
   if ("error" in companySig) return { ok: false, error: companySig.error };
 

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrCountNotClosed: "Die Prüfsumme wird erst gesetzt, wenn die Inventur abgeschlossen ist.",
     invErrStockQuantityRequired: "Gib an, wie viel davon da ist (0 ist erlaubt).",
     invErrStockSerial: "Verbrauchsmaterial hat keine Seriennummer. Für ein Gerät mit Seriennummer leg ein Einzelstück an.",
     invErrCostNegative: "Ein Preis oder Betrag kann nicht negativ sein.",
@@ -5159,6 +5160,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrCountNotClosed: "Контрольная сумма ставится только после закрытия пересчёта.",
     invErrStockQuantityRequired: "Укажи, сколько этого есть (можно 0).",
     invErrStockSerial: "У вещи по количеству нет серийного номера. Для прибора с серийным номером заведи штучную вещь.",
     invErrCostNegative: "Цена или сумма не может быть отрицательной.",
@@ -10312,6 +10314,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrCountNotClosed: "Suma de control se pune doar după ce inventarierea e închisă.",
     invErrStockQuantityRequired: "Indică cât există (0 e permis).",
     invErrStockSerial: "Un consumabil nu are număr de serie. Pentru un aparat cu număr de serie adaugă un obiect individual.",
     invErrCostNegative: "Un preț sau o sumă nu poate fi negativă.",
@@ -15465,6 +15468,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrCountNotClosed: "The checksum is only set once the count is closed.",
     invErrStockQuantityRequired: "Enter how much of it there is (0 is allowed).",
     invErrStockSerial: "A consumable has no serial number. For a device with a serial number, add a single item.",
     invErrCostNegative: "A price or amount can't be negative.",
@@ -20618,6 +20622,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrCountNotClosed: "Kontrol toplamı yalnızca sayım kapatıldıktan sonra konur.",
     invErrStockQuantityRequired: "Ne kadar olduğunu gir (0 olabilir).",
     invErrStockSerial: "Sarf malzemesinin seri numarası olmaz. Seri numaralı bir cihaz için tekil eşya ekle.",
     invErrCostNegative: "Fiyat ya da tutar negatif olamaz.",
@@ -25771,6 +25776,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrCountNotClosed: "Sumę kontrolną ustawia się dopiero po zamknięciu inwentaryzacji.",
     invErrStockQuantityRequired: "Podaj, ile tego jest (0 jest dozwolone).",
     invErrStockSerial: "Materiał zużywalny nie ma numeru seryjnego. Dla urządzenia z numerem seryjnym dodaj sztukę.",
     invErrCostNegative: "Cena ani kwota nie mogą być ujemne.",
