@@ -446,6 +446,14 @@ describe("getReminders — движок целиком", () => {
       expect(row).toMatchObject({ detailKey: "remInvBelowMinPaid", actionRequired: false });
     });
 
+    it("зритель без права на «Инвентарь»: его чтения не делаются вовсе", async () => {
+      tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
+      const out = await getReminders("org", "Europe/Berlin", "org", true, true, false);
+      expect(opsOf("inventory_counts")).toHaveLength(0);
+      expect(opsOf("inventory_items")).toHaveLength(0);
+      expect(out.some((r) => r.category === "inventory")).toBe(false);
+    });
+
     it("нет вещей и пересчётов — организацию за названием не читает", async () => {
       await getReminders("org", "Europe/Berlin", "org");
       expect(opsOf("organizations")).toHaveLength(0);

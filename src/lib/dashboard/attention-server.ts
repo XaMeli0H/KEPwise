@@ -5,7 +5,7 @@ import { hasModuleAccess } from "@/lib/auth/session";
 import { fleetListRight } from "@/lib/fleet/fleet-view";
 import { resolveLocale } from "@/lib/i18n/messages";
 import { employeesListRight, type EmployeeRoster } from "@/lib/personnel/roster-view";
-import { viewerCanSeeHealth } from "@/lib/reminders/personal";
+import { engineFlagArgs, viewerCanSeeHealth } from "@/lib/reminders/personal";
 import { getReminders, mayReceiveVacationReminder, type Reminder } from "@/lib/reminders/query";
 import type { SessionContext } from "@/types/database";
 import {
@@ -36,7 +36,7 @@ export function hiddenAttention(session: SessionContext, section: "employees" | 
 }
 
 /**
- * Лента движка с теми же четырьмя аргументами, что у `routedReminders` (колокольчик).
+ * Лента движка с теми же аргументами (флаги зрителя — `engineFlagArgs`), что у `routedReminders` (колокольчик).
  * React cache() склеивает вызовы по аргументам ТОЛЬКО внутри одного рендера
  * страницы: колокольчик — отдельный клиентский запрос (/api/reminders/badge), с ним
  * кэш не делится. Здесь он нужен, чтобы прогрев (`warmAttention`) и сама группа
@@ -50,7 +50,7 @@ function engineReminders(session: SessionContext): Promise<Reminder[]> {
     org.id,
     org.timezone ?? null,
     org.parent_id === undefined ? undefined : (org.parent_id ?? org.id),
-    mayReceiveVacationReminder(session),
+    ...engineFlagArgs(session),
   );
 }
 

@@ -317,6 +317,24 @@ export function mayReceiveVacationReminder(viewer: {
   return (EDIT_GATED_REMINDERS.vacation ?? []).some((k) => m.module_access?.[k] === "edit");
 }
 
+/**
+ * Может ли зритель получить строки «Инвентаря» хоть при каком маршруте: они
+ * уходят ответственному с правом на раздел либо владельцу (EDIT_GATED_REMINDERS),
+ * платформа видит всю ленту. Остальным (водитель, диспетчер) два чтения
+ * «Инвентаря» на каждый опрос колокольчика — чистая трата: RLS вернул бы пусто.
+ */
+export function mayReceiveInventoryReminder(viewer: {
+  isPlatformAdmin: boolean;
+  membership?: { is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
+}): boolean {
+  if (viewer.isPlatformAdmin) return true;
+  const m = viewer.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  const level = m.module_access?.inventory;
+  return level === "view" || level === "edit";
+}
+
 function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly string[]): boolean {
   if (!member || !member.is_active) return false;
   if (member.is_owner || member.module_access?.admin === "edit") return true;
@@ -402,6 +420,10 @@ function early<T>(p: PromiseLike<T>): Promise<T> {
 // (mayReceiveVacationReminder). false — гроссбух отпуска не читается вовсе.
 // `canWrite` — не в режиме ли «только чтение» подписка (canWrite сессии): строки
 // «Инвентаря» тогда объясняют «после оплаты», а не зовут к действию.
+// `includeInventory` — получит ли зритель строки «Инвентаря»
+// (mayReceiveInventoryReminder). false — их два чтения не делаются вовсе.
+// Все три флага зрителя собирает `viewerEngineFlags` (personal.ts): оба места
+// вызова (колокольчик и «Внимание») берут их оттуда, иначе cache() не склеит.
 // Примитивы, а не объекты: cache() сравнивает аргументы по ссылке.
 export const getReminders = cache(
   async (
@@ -410,6 +432,7 @@ export const getReminders = cache(
     companyIdIn?: string | null,
     includeVacation: boolean = true,
     canWrite: boolean = true,
+    includeInventory: boolean = true,
   ): Promise<Reminder[]> => {
   const supabase = await createClient();
   // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
@@ -591,30 +614,36 @@ export const getReminders = cache(
   // RLS — у кого нет права на раздел, строк не будет. Выборки идут той же волной,
   // что остальные; остаток считаем в памяти, потому что «количество < минимума»
   // PostgREST между двумя колонками не фильтрует.
+  const none = <T,>() => Promise.resolve({ data: [] as T[], error: null as { message: string } | null });
+  type InvCountRow = { id: string; title: string; started_at: string; blind_stock: boolean };
+  type InvStockRow = { id: string; name: string; quantity: number | string; min_quantity: number | string | null };
   const invCountsP = early(
-    readAll<{ id: string; title: string; started_at: string; blind_stock: boolean }>((from, to) =>
-      supabase
-        .from("inventory_counts")
-        .select("id, title, started_at, blind_stock")
-        .eq("organization_id", orgId)
-        .in("status", ["counting", "review"])
-        .order("id")
-        .range(from, to),
-    ),
+    !includeInventory
+      ? none<InvCountRow>()
+      : readAll<InvCountRow>((from, to) =>
+          supabase
+            .from("inventory_counts")
+            .select("id, title, started_at, blind_stock")
+            .eq("organization_id", orgId)
+            .in("status", ["counting", "review"])
+            .order("id")
+            .range(from, to),
+        ),
   );
   const invStockP = early(
-    readAll<{ id: string; name: string; quantity: number | string; min_quantity: number | string | null }>(
-      (from, to) =>
-        supabase
-          .from("inventory_items")
-          .select("id, name, quantity, min_quantity")
-          .eq("organization_id", orgId)
-          .eq("kind", "stock")
-          .eq("status", "active")
-          .not("min_quantity", "is", null)
-          .order("id")
-          .range(from, to),
-    ),
+    !includeInventory
+      ? none<InvStockRow>()
+      : readAll<InvStockRow>((from, to) =>
+          supabase
+            .from("inventory_items")
+            .select("id, name, quantity, min_quantity")
+            .eq("organization_id", orgId)
+            .eq("kind", "stock")
+            .eq("status", "active")
+            .not("min_quantity", "is", null)
+            .order("id")
+            .range(from, to),
+        ),
   );
   const invP = early(
     (async () => {
