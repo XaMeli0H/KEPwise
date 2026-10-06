@@ -7,7 +7,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { companyIdOf } from "@/lib/auth/active-org";
 import type { OrgSessionContext } from "@/lib/auth/session";
-import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
 import { readAll } from "@/lib/supabase/paged";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -15,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { storageDownloadName } from "@/lib/export/file-name";
 import type { DisposalReason, ItemCategory, ItemKind, ItemStatus, ItemUnit } from "@/types/inventory";
 import {
+  companyLocationIds,
   latestCountState,
   membershipHasInventory,
   type ExportItem,
@@ -64,6 +64,15 @@ const ITEM_COLS =
   "purchased_on, unit_cost_net, supplier, invoice_number, quantity, unit, status, disposed_on, disposal_reason, " +
   "disposal_proceeds_net";
 
+type CountRow = {
+  id: string;
+  organization_id: string;
+  status: string;
+  reference_date: string | null;
+  closed_at: string | null;
+  blind_stock: boolean;
+};
+
 export interface InventoryExportData {
   items: ExportItem[];
   disposals: ExportItem[];
@@ -81,7 +90,10 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
   const supabase = await createClient();
   const org = session.organization;
   const companyId = session.company?.id ?? companyIdOf(org);
-  const orgIds = await companyOrgIdsOf(org);
+  // Список локаций читаем сами и не глотаем сбой (companyOrgIdsOf отдал бы одну свою
+  // локацию, а шапка написала бы «alle Standorte enthalten»): ошибка → маршрут 500.
+  const { data: companyIds, error: companyErr } = await createAdminClient().rpc("company_org_ids", { p_company: companyId });
+  const orgIds = companyLocationIds(companyIds, companyErr, org.id);
 
   const [orgsRes, memberRes] = await Promise.all([
     supabase.from("organizations").select("id, name, parent_id, location_name").in("id", orgIds).limit(500),
@@ -144,10 +156,10 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
               .range(from, to)
               .overrideTypes<ItemRow[], { merge: false }>(),
           ),
-          readAll<{ organization_id: string; status: string; reference_date: string | null; closed_at: string | null }>((from, to) =>
+          readAll<CountRow>((from, to) =>
             supabase
               .from("inventory_counts")
-              .select("organization_id, status, reference_date, closed_at")
+              .select("id, organization_id, status, reference_date, closed_at, blind_stock")
               .in("organization_id", includedIds)
               .order("id")
               .range(from, to),
@@ -164,6 +176,27 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
   must("items", active);
   must("disposals", disposed);
   must("counts", counts);
+
+  // Слепой счёт (спек 6.3, п. 2): вещи в снимке открытого пересчёта с blind_stock —
+  // остаток скрыт, как в реестре (query.ts, quantityHiddenFor).
+  const blindCountIds = counts.data
+    .filter((c) => c.blind_stock && (c.status === "counting" || c.status === "review"))
+    .map((c) => c.id);
+  const lockedItemIds = new Set<string>();
+  if (blindCountIds.length) {
+    const lines = await readAll<{ item_id: string | null }>((from, to) =>
+      supabase
+        .from("inventory_count_lines")
+        .select("item_id")
+        .in("count_id", blindCountIds)
+        .is("withdrawn_at", null)
+        .not("item_id", "is", null)
+        .order("id")
+        .range(from, to),
+    );
+    must("blind count lines", lines);
+    for (const l of lines.data) if (l.item_id) lockedItemIds.add(l.item_id);
+  }
 
   const placeName = new Map(places.data.map((p) => [p.id, p.name]));
   const toItem = (r: ItemRow): ExportItem => ({
@@ -182,6 +215,7 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
     supplier: r.supplier,
     invoice_number: r.invoice_number,
     quantity: num(r.quantity) ?? 0,
+    quantityHidden: lockedItemIds.has(r.id),
     unit: r.unit,
     status: r.status,
     disposed_on: r.disposed_on,

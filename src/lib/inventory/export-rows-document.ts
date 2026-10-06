@@ -35,7 +35,10 @@ const moneyText = (n: number) =>
 const qtyText = (n: number) => new Intl.NumberFormat(DE, { maximumFractionDigits: 2 }).format(n);
 
 const money = (n: number | null): NumCell | null => (n == null ? null : { n, text: moneyText(n), fmt: "money" });
-const qty = (n: number): NumCell => ({ n, text: qtyText(n), fmt: "decimal" });
+const HIDDEN = "ausgeblendet";
+/** Остаток: скрытый слепым счётом — пустая ячейка в Excel и слово в PDF. */
+const qty = (n: number | null): NumCell =>
+  n == null ? { n: null, text: HIDDEN, fmt: "decimal" } : { n, text: qtyText(n), fmt: "decimal" };
 
 const GWG_TEXT: Record<Exclude<GwgHint, null>, string> = {
   le250: "bis 250 €",
@@ -88,7 +91,9 @@ function itemRow(r: ExportRow, o: ExportDocOptions): TableCell[] {
       place,
       purchased,
       money(r.unit_cost_net),
-      { n: r.quantity, text: `${qtyText(r.quantity)} ${o.labels.unit(r.unit)}`, fmt: "decimal" },
+      r.quantity == null
+        ? { n: null, text: HIDDEN, fmt: "decimal" }
+        : { n: r.quantity, text: `${qtyText(r.quantity)} ${o.labels.unit(r.unit)}`, fmt: "decimal" },
       money(r.valueNet),
       gwg,
     ];
@@ -247,6 +252,12 @@ export function buildInventoryDocument(s: ExportSections, o: ExportDocOptions): 
     });
   } else {
     locationBlocks.push({ kind: "note", text: "Alle Standorte der Firma sind enthalten." });
+  }
+  if (h.quantityHidden) {
+    locationBlocks.push({
+      kind: "note",
+      text: "Bestand während laufender Blind-Inventur ausgeblendet: Menge und Wert der betroffenen Verbrauchsmaterialien fehlen und sind in den Summen nicht enthalten.",
+    });
   }
   if (locationRows.length) {
     locationBlocks.push({ kind: "table", columns: ["Standort", "Aufnahme", "Inventurstand"], rows: locationRows });

@@ -13,6 +13,7 @@
 // вошли и что нет, и статус пересчёта в каждой.
 import type { DisposalReason, ItemCategory, ItemKind, ItemStatus, ItemUnit } from "@/types/inventory";
 import { valueClassHint } from "./logic";
+import { quantityHiddenFor } from "./register";
 
 /** Вещь для выгрузки: поля строки реестра плюс подпись места. */
 export interface ExportItem {
@@ -33,6 +34,12 @@ export interface ExportItem {
   supplier: string | null;
   invoice_number: string | null;
   quantity: number;
+  /**
+   * Слепой счёт (спек 6.3, п. 2): остаток вещи по количеству держит открытый
+   * пересчёт с `blind_stock` — реестр его скрывает, и выгрузка не вправе выдать
+   * то, что экран прячет. Решает загрузчик по правилу `quantityHiddenFor`.
+   */
+  quantityHidden?: boolean;
   unit: ItemUnit;
   status: ItemStatus;
   disposed_on: string | null;
@@ -70,10 +77,13 @@ export interface ExportRow {
   unit_cost_net: number | null;
   supplier: string | null;
   invoice_number: string | null;
-  quantity: number;
+  /** null — остаток скрыт слепым счётом. */
+  quantity: number | null;
   unit: ItemUnit;
-  /** Цена × количество; null — цены нет. */
+  /** Цена × количество; null — цены нет или остаток скрыт. */
   valueNet: number | null;
+  /** Остаток скрыт слепым счётом (вещь по количеству). */
+  quantityHidden: boolean;
   /** Подсказка GWG — только у штучных и только подсказка. */
   gwg: GwgHint;
   disposed_on: string | null;
@@ -101,6 +111,8 @@ export interface ExportHeader {
   excluded: ExportLocation[];
   /** Все локации вошли. */
   complete: boolean;
+  /** Остатки части вещей скрыты слепым счётом: суммы по ним неполны. */
+  quantityHidden: boolean;
 }
 
 export interface ExportSections {
@@ -124,7 +136,8 @@ export function defaultFiscalYear(today: string): number {
 const cents = (n: number): number => Math.round(n * 100);
 
 function toRow(i: ExportItem, label: string): ExportRow {
-  const value = i.unit_cost_net == null ? null : cents(i.unit_cost_net) * i.quantity;
+  const hidden = quantityHiddenFor(i, Boolean(i.quantityHidden), true);
+  const value = hidden || i.unit_cost_net == null ? null : cents(i.unit_cost_net) * i.quantity;
   return {
     id: i.id,
     inventory_number: i.inventory_number,
@@ -141,7 +154,8 @@ function toRow(i: ExportItem, label: string): ExportRow {
     unit_cost_net: i.unit_cost_net,
     supplier: i.supplier,
     invoice_number: i.invoice_number,
-    quantity: i.quantity,
+    quantity: hidden ? null : i.quantity,
+    quantityHidden: hidden,
     unit: i.unit,
     valueNet: value == null ? null : Math.round(value) / 100,
     gwg: valueClassHint({ kind: i.kind, unit_cost_net: i.unit_cost_net }),
@@ -155,6 +169,8 @@ function totalsOf(rows: ExportRow[]): SectionTotals {
   let value = 0;
   let without = 0;
   for (const r of rows) {
+    // Скрытый остаток — не «нет цены»: цена есть, нет количества (отдельная пометка в шапке).
+    if (r.quantityHidden) continue;
     if (r.valueNet == null) without++;
     else value += cents(r.valueNet);
   }
@@ -204,6 +220,7 @@ export function exportSections(
       included: locations.filter((l) => l.included),
       excluded: locations.filter((l) => !l.included),
       complete: locations.every((l) => l.included),
+      quantityHidden: [...active, ...missing, ...disposed].some((r) => r.quantityHidden),
     },
     active,
     missing,
@@ -247,4 +264,21 @@ export function latestCountState(
         (b.closed_at ?? "").localeCompare(a.closed_at ?? ""),
     );
   return closed.length ? { status: "closed", countedOn: closed[0].reference_date } : { status: null, countedOn: null };
+}
+
+/**
+ * Локации компании из ответа `company_org_ids`. Сбой или пустой ответ — исключение:
+ * выгрузка, молча сузившаяся до одной локации, при шапке «Alle Standorte der Firma
+ * sind enthalten» — ровно та неполнота, которую спек запрещает. (`companyOrgIdsOf`
+ * для файлов глотает ошибку и отдаёт только свою организацию — здесь так нельзя.)
+ */
+export function companyLocationIds(
+  data: unknown,
+  error: { message: string } | null,
+  ownOrgId: string,
+): string[] {
+  if (error) throw new Error(`inventory export company_org_ids: ${error.message}`);
+  const ids = Array.isArray(data) ? data.filter((x): x is string => typeof x === "string") : [];
+  if (!ids.length || !ids.includes(ownOrgId)) throw new Error("inventory export company_org_ids: empty result");
+  return [...new Set(ids)];
 }
