@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
-import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { signOut } from "@/lib/actions/auth";
 import { CompanySwitchButton } from "@/components/layout/company-switcher";
@@ -79,7 +79,10 @@ export default async function ToolsPage() {
           canResp && <HubRow href="/settings/responsibilities" icon="target" label={t(locale, "responsibilities")} />
         )}
         {showReportsHub(session) && <HubRow href="/reports" icon="chart" label={t(locale, "reportsNav")} />}
-        {(admin || canFuel) && <HubRow href="/import" icon="import" label={t(locale, "importNav")} />}
+        {/* Импорт: лист «Инвентарь» в шаблоне — по праву правки «Инвентаря» (225). */}
+        {(admin || canFuel || canEditModule(session, "inventory")) && (
+          <HubRow href="/import" icon="import" label={t(locale, "importNav")} />
+        )}
         {session.isPlatformAdmin && (
           // На клиентском хосте кабинета нет — ведём на админский.
           <HubRow href={cabinetHref(requestHost(await headers()))} icon="globe" label={t(locale, "platform")} />

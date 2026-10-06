@@ -30,7 +30,9 @@ describe("robots: закрытые разделы", () => {
       .filter((d) => d.isDirectory() && !d.name.startsWith("(") && !d.name.startsWith("["))
       .map((d) => `/${d.name}`);
     expect(sections.length).toBeGreaterThan(10);
-    const missing = sections.filter((s) => !APP_SECTIONS.includes(s));
+    // Короткий раздел (`/i`) записан со слэшем: иначе robots закрыл бы всё, что
+    // начинается так же (`/impressum`).
+    const missing = sections.filter((s) => !APP_SECTIONS.includes(s) && !APP_SECTIONS.includes(`${s}/`));
     expect(missing, `добавь в APP_SECTIONS (src/lib/site.ts): ${missing.join(", ")}`).toEqual([]);
     // Служебное без сессии — тоже.
     for (const s of ["/api/", "/auth/", "/offline", "/not-here"]) expect(APP_SECTIONS).toContain(s);

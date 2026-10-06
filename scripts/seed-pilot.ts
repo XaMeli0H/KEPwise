@@ -4,10 +4,12 @@
  *
  * Requires SUPABASE_SERVICE_ROLE_KEY and NEXT_PUBLIC_SUPABASE_URL in .env.local
  */
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "fs";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { resolve } from "path";
+import { sealFilePaths, sealPayload, type SealCount, type SealEntry, type SealLine, type SealSignature } from "../src/lib/inventory/seal";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -40,7 +42,7 @@ const USERS = [
   // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
   // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
   // страницы на домашнюю и пишет «проверено».
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view" } },
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view", inventory: "edit" } },
   // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
   // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
   // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
@@ -56,6 +58,12 @@ const USERS = [
   // справки) ему закрыт. Без этой пары разделение П1 на стенде не проверить.
   { email: "mara@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Mara Office", modules: { marktzugang: "view" } },
   { email: "bogdan@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Bogdan Foreman", modules: { compliance: "edit" } },
+  // «Инвентарь» (223): офис ведёт реестр и считает, второй только смотрит. Пара
+  // нужна, чтобы проверить экраны без кнопок записи («просмотр» ≠ «правка») и что
+  // счёт и подписи открыты только правке. Оба — только в головной локации: Depot
+  // Süd для них «другая локация фирмы» (номер оттуда, QR оттуда).
+  { email: "inv-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ines Office", modules: { inventory: "edit" } },
+  { email: "inv-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Volker View", modules: { inventory: "view" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -4429,12 +4437,414 @@ async function main() {
     }
   }
 
+  // «Инвентарь» (223/224): реестр обеих локаций, закрытый пересчёт с подписями
+  // и печатью, открытый короткий пересчёт по одному месту. IMP01 не трогает.
+  await seedInventory(orgId, userIdByEmail);
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
   // Материалы инструктажей — не данные фирмы, а общий справочник образцов
   // (миграция 166), поэтому они наливаются отдельной командой. Подсказка
   // здесь, чтобы после db:reset о ней не забывали: без неё библиотека пуста.
   console.log("Материалы инструктажей: npm run seed:briefing-templates");
+}
+
+// ——— «Инвентарь» (223/224, спек 2026-10-06 § 13).
+//
+// Состояние вещи (место, статус, количество, итог пересчёта) меняют ТОЛЬКО функции
+// 224, и каждая требует настоящего пользователя: служебный ключ без JWT получает
+// not_found / no_right (verified_uid() пуст). Поэтому сид входит паролем, как человек
+// в приложении (локально Turnstile — тестовый секрет, токен-пустышка проходит), и
+// ведёт вещи и пересчёты обычными вызовами:
+//   • Ines Office (inv-office) — головная локация: места, вещи, оба пересчёта, подписи;
+//   • Eval Bot — второй считающий в головной и вся работа в Depot Süd (inv-office там
+//     не состоит: для неё это «другая локация фирмы»).
+// Админа не берём: локально у него бывает включён второй фактор, и тогда вход по
+// паролю — это aal1, для базы «никто».
+//
+// Что видно после сида:
+//   • вещи обоих видов в обеих локациях; свой номер с текстом старой наклейки
+//     («S-17» / «17») и номера от программы (INV-…); одна наклейка уже отмечена;
+//   • бумага ниже минимума (жёлтая строка «меньше минимума»), пропавшая гарнитура,
+//     списанный шуруповёрт (Ausmusterung с причиной), вентилятор, заведённый обходом;
+//   • закрытый пересчёт всей локации: два считающих, подпись второго поставлена на
+//     телефоне руководителя, причины расхождений, печать (SHA-256) в журнале;
+//   • открытый короткий пересчёт одного места, не слепой, одна отметка из трёх —
+//     вещи этого места под Inventursperre.
+// Пересчёт, открытый дольше 7 дней, сидом не показать: начало ставит сама функция.
+async function signInSeedUser(email: string): Promise<{ client: SupabaseClient; userId: string }> {
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!anonKey) throw new Error("inventory seed: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
+  const client = createClient(url!, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data, error } = await client.auth.signInWithPassword({
+    email,
+    password: "kepwise-demo",
+    // Локальный Supabase — тестовый секрет Turnstile (всегда проходит).
+    options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
+  });
+  if (error || !data.user) throw new Error(`inventory seed: sign-in ${email} failed: ${error?.message}`);
+  return { client, userId: data.user.id };
+}
+
+async function rpcOrThrow<T>(client: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await client.rpc(fn, args);
+  if (error) throw new Error(`inventory seed: ${fn} failed: ${error.message}${error.details ? ` (${error.details})` : ""}`);
+  return data as T;
+}
+
+async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) {
+  const { count: existing, error: existingErr } = await supabase
+    .from("inventory_items")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+  if (existingErr) throw new Error(`inventory seed: items read failed: ${existingErr.message}`);
+  if (existing) {
+    console.log("Inventory: already seeded, skipped");
+    return;
+  }
+
+  const { data: depot } = await supabase
+    .from("organizations")
+    .select("id")
+    .eq("parent_id", orgId)
+    .eq("name", "Depot Süd")
+    .maybeSingle();
+  const depotId = depot?.id as string | undefined;
+  if (!depotId) throw new Error("inventory seed: Depot Süd missing");
+
+  // Eval Bot в Depot Süd: при создании депо права копируются из головной, но на
+  // базе, засеянной раньше, у него там ещё нет «Инвентаря».
+  const evalId = userIdByEmail.get("eval@kepwise.local");
+  if (evalId) {
+    const { data: m } = await supabase
+      .from("organization_members")
+      .select("module_access")
+      .eq("organization_id", depotId)
+      .eq("user_id", evalId)
+      .maybeSingle();
+    if (m) {
+      const access = { ...((m.module_access as Record<string, string>) ?? {}), inventory: "edit" };
+      const { error } = await supabase
+        .from("organization_members")
+        .update({ module_access: access })
+        .eq("organization_id", depotId)
+        .eq("user_id", evalId);
+      if (error) throw new Error(`inventory seed: eval depot access failed: ${error.message}`);
+    }
+  }
+
+  const office = await signInSeedUser("inv-office@kepwise.local");
+  const evalBot = await signInSeedUser("eval@kepwise.local");
+
+  /** Места локации от имени пользователя; возвращает id по имени. */
+  const makePlaces = async (client: SupabaseClient, org: string, names: string[]) => {
+    const { data, error } = await client
+      .from("inventory_places")
+      .insert(names.map((name) => ({ organization_id: org, name })))
+      .select("id, name");
+    if (error || !data) throw new Error(`inventory seed: places failed: ${error?.message}`);
+    return new Map(data.map((p) => [p.name as string, p.id as string]));
+  };
+
+  type ItemSeed = {
+    kind: "piece" | "stock";
+    name: string;
+    number?: string;
+    legacy?: string;
+    category: string;
+    place: string;
+    detail?: string;
+    manufacturer?: string;
+    model?: string;
+    serial?: string;
+    unit?: string;
+    qty?: number;
+    min?: number;
+    purchased?: string;
+    cost?: number;
+    supplier?: string;
+    invoice?: string;
+    warranty?: string;
+    note?: string;
+  };
+  /**
+   * Вещи по одной: PostgREST в пакете подставил бы NULL вместо умолчаний там, где
+   * ключа нет (AGENTS.md), а номер выдаёт триггер вставки — по порядку строк.
+   */
+  const makeItems = async (client: SupabaseClient, org: string, places: Map<string, string>, items: ItemSeed[]) => {
+    const out = new Map<string, { id: string; number: string }>();
+    for (const it of items) {
+      const placeId = places.get(it.place);
+      if (!placeId) throw new Error(`inventory seed: place ${it.place} missing`);
+      const row: Record<string, unknown> = {
+        organization_id: org,
+        kind: it.kind,
+        // Пусто — номер выдаст программа (INV-…), как в форме.
+        inventory_number: it.number ?? "",
+        name: it.name,
+        category: it.category,
+        place_id: placeId,
+      };
+      if (it.legacy) row.legacy_label = it.legacy;
+      if (it.detail) row.place_detail = it.detail;
+      if (it.manufacturer) row.manufacturer = it.manufacturer;
+      if (it.model) row.model = it.model;
+      if (it.serial) row.serial_number = it.serial;
+      if (it.kind === "stock") {
+        row.unit = it.unit ?? "pcs";
+        row.quantity = it.qty ?? 0;
+        if (it.min != null) row.min_quantity = it.min;
+      }
+      if (it.purchased) row.purchased_on = it.purchased;
+      if (it.cost != null) row.unit_cost_net = it.cost;
+      if (it.supplier) row.supplier = it.supplier;
+      if (it.invoice) row.invoice_number = it.invoice;
+      if (it.warranty) row.warranty_until = it.warranty;
+      if (it.note) row.note = it.note;
+      const { data, error } = await client.from("inventory_items").insert(row).select("id, inventory_number").single();
+      if (error || !data) throw new Error(`inventory seed: item ${it.name} failed: ${error?.message}`);
+      out.set(it.name, { id: data.id as string, number: data.inventory_number as string });
+    }
+    return out;
+  };
+
+  // ── Головная локация ──
+  const headPlaces = await makePlaces(office.client, orgId, ["Büro 1", "Besprechungsraum", "Küche", "Abstellraum", "Alter Empfang"]);
+  // Пустое место в архиве — чтобы список «Места в архиве» не был пустым.
+  {
+    const { error } = await office.client
+      .from("inventory_places")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("id", headPlaces.get("Alter Empfang")!)
+      .select("id")
+      .single();
+    if (error) throw new Error(`inventory seed: place archive failed: ${error.message}`);
+  }
+  const head = await makeItems(office.client, orgId, headPlaces, [
+    {
+      kind: "piece", name: "Monitor Dell P2422H", number: "B-017", legacy: "Büro-17", category: "it",
+      place: "Büro 1", detail: "Tisch am Fenster", manufacturer: "Dell", model: "P2422H", serial: "CN-0F2M7K-74261",
+      purchased: "2024-03-12", cost: 189, supplier: "Cyberport", invoice: "CP-2024-11873",
+    },
+    {
+      kind: "piece", name: "Laptop Lenovo ThinkPad E14", category: "it", place: "Büro 1", manufacturer: "Lenovo",
+      model: "ThinkPad E14 Gen 5", serial: "PF4KX2L9", purchased: "2025-01-20", cost: 749, supplier: "Cyberport",
+      invoice: "CP-2025-00412", warranty: "2027-01-20",
+    },
+    { kind: "piece", name: "Schreibtisch höhenverstellbar", number: "M-004", category: "furniture", place: "Büro 1", purchased: "2023-06-01", cost: 420, supplier: "Büromöbel Krause" },
+    { kind: "piece", name: "Headset Jabra Evolve2 40", category: "it", place: "Büro 1", manufacturer: "Jabra", model: "Evolve2 40", serial: "JB-40-118204", purchased: "2024-09-02", cost: 79 },
+    { kind: "piece", name: "Kaffeemaschine Jura E8", category: "kitchen", place: "Küche", manufacturer: "Jura", model: "E8", serial: "JU-E8-552107", purchased: "2024-11-15", cost: 899, supplier: "MediaMarkt" },
+    { kind: "piece", name: "Erste-Hilfe-Koffer DIN 13157", category: "safety", place: "Küche", detail: "Wand neben der Tür", purchased: "2025-02-03", cost: 39.9 },
+    { kind: "piece", name: "Akkuschrauber Bosch GSR 18V", category: "tools", place: "Abstellraum", manufacturer: "Bosch", model: "GSR 18V-55", serial: "BO-GSR-77310", purchased: "2022-05-18", cost: 159 },
+    { kind: "piece", name: "Beamer Epson EB-W51", category: "it", place: "Besprechungsraum", manufacturer: "Epson", model: "EB-W51", serial: "X5KJ0412337", purchased: "2023-10-09", cost: 519 },
+    { kind: "piece", name: "Konferenztisch", number: "M-011", category: "furniture", place: "Besprechungsraum", purchased: "2021-04-12", cost: 1240 },
+    { kind: "stock", name: "Kopierpapier A4", category: "consumables", place: "Abstellraum", detail: "Regal links", unit: "ream", qty: 12, min: 10, cost: 4.9, supplier: "Viking" },
+    { kind: "stock", name: "Toner HP 305A schwarz", category: "consumables", place: "Abstellraum", unit: "pcs", qty: 4, min: 2, cost: 62.5 },
+    { kind: "stock", name: "Warnwesten", category: "safety", place: "Abstellraum", unit: "pcs", qty: 25, min: 10, cost: 2.4 },
+    { kind: "stock", name: "Whiteboard-Marker", category: "office", place: "Besprechungsraum", unit: "set", qty: 6, min: 2, cost: 7.9 },
+  ]);
+  // Наклейку ноутбука уже наклеили: «Выбрать новые» на странице наклеек её не берёт.
+  {
+    const { error } = await office.client
+      .from("inventory_items")
+      .update({ label_applied_at: new Date().toISOString() })
+      .eq("id", head.get("Laptop Lenovo ThinkPad E14")!.id)
+      .select("id")
+      .single();
+    if (error) throw new Error(`inventory seed: label mark failed: ${error.message}`);
+  }
+
+  // ── Depot Süd (Eval Bot): свой номер с префиксом локации и текстом старой наклейки ──
+  const depotPlaces = await makePlaces(evalBot.client, depotId, ["Halle", "Büro Depot"]);
+  await makeItems(evalBot.client, depotId, depotPlaces, [
+    { kind: "piece", name: "Hubwagen Jungheinrich AM 22", number: "S-17", legacy: "17", category: "tools", place: "Halle", manufacturer: "Jungheinrich", model: "AM 22", purchased: "2022-08-30", cost: 389 },
+    { kind: "piece", name: "Etikettendrucker Brother QL-820", category: "it", place: "Büro Depot", manufacturer: "Brother", model: "QL-820NWB", serial: "BR-QL-0093321", purchased: "2024-06-11", cost: 179 },
+    { kind: "stock", name: "Klebeband braun 50 mm", category: "consumables", place: "Halle", unit: "roll", qty: 36, min: 12, cost: 1.6 },
+    { kind: "stock", name: "Arbeitshandschuhe Gr. 10", category: "workwear", place: "Halle", unit: "pair", qty: 18, min: 10, cost: 3.2 },
+  ]);
+
+  // Тонер: один расход в журнале — у вещи по количеству видна не только «Добавлена».
+  await rpcOrThrow(office.client, "inventory_book_quantity", {
+    p_item: head.get("Toner HP 305A schwarz")!.id,
+    p_kind: "out",
+    p_qty: 1,
+    p_occurred_on: null,
+    p_note: "Drucker Büro 1",
+  });
+
+  // ── Закрытый пересчёт всей головной локации ──
+  const signaturePng = () =>
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><path d="M 22 104 C 62 42, 102 146, 146 86 S 226 46, 262 99 S 342 127, 386 73" stroke="#1e2a4a" stroke-width="5" fill="none" stroke-linecap="round"/></svg>`,
+      ),
+    )
+      .png()
+      .toBuffer();
+
+  const closedId = await rpcOrThrow<string>(office.client, "inventory_start_count", {
+    p_org: orgId,
+    p_title: "Inventur Büro 2026",
+    p_method: "stichtag",
+    p_reference_date: null,
+    p_place_ids: null,
+    p_blind: true,
+    p_instruction: "Jeden Gegenstand dort zählen, wo er steht. Was nicht in der Liste ist, unten hinzufügen.",
+  });
+  const { data: closedLines, error: linesErr } = await office.client
+    .from("inventory_count_lines")
+    .select("id, item_kind, item_name, place_id, place_name, expected_qty")
+    .eq("count_id", closedId)
+    .order("line_no");
+  if (linesErr || !closedLines?.length) throw new Error(`inventory seed: count lines failed: ${linesErr?.message}`);
+
+  // Считают двое: Ines — офис, кухня и переговорная; Eval Bot — кладовая.
+  // Расхождения: гарнитуры нет (пропала), бумаги меньше (расход), жилетов больше.
+  const COUNTED: Record<string, number> = { "Headset Jabra Evolve2 40": 0, "Kopierpapier A4": 3, Warnwesten: 27 };
+  for (const line of closedLines) {
+    const counter = line.place_name === "Abstellraum" ? evalBot : office;
+    const qty = COUNTED[line.item_name as string] ?? Number(line.expected_qty ?? 1);
+    await rpcOrThrow(counter.client, "inventory_record_entry", {
+      p_count: closedId,
+      p_entry_id: randomUUID(),
+      p_line: line.id,
+      p_qty: qty,
+      p_found_place: qty > 0 ? line.place_id : null,
+      p_condition: null,
+      p_note: null,
+      p_is_recount: false,
+      p_device_at: new Date().toISOString(),
+    });
+  }
+  // Обход: вентилятора в реестре не было — заведён прямо при счёте (итог «заведено»).
+  await rpcOrThrow(evalBot.client, "inventory_add_item_during_count", {
+    p_count: closedId,
+    p_item_id: randomUUID(),
+    p_kind: "piece",
+    p_name: "Standventilator",
+    p_number: null,
+    p_qty: 1,
+    p_unit: "pcs",
+    p_place: headPlaces.get("Abstellraum"),
+  });
+  // Штучная без причины не закрывается: гарнитура — «потеряна».
+  const headsetLine = closedLines.find((l) => l.item_name === "Headset Jabra Evolve2 40")!;
+  await rpcOrThrow(office.client, "inventory_set_line_resolution", {
+    p_line: headsetLine.id,
+    p_reason: "lost",
+    p_note: "Seit dem Umzug im Sommer nicht mehr gesehen",
+    p_apply_move: false,
+  });
+
+  // Подписи — после всех отметок (иначе устаревшие). Подпись Eval Bot поставлена
+  // на телефоне руководителя (captured_by = Ines), как обычно бывает в конце обхода.
+  for (const [role, signer] of [
+    ["counter", evalBot],
+    ["leader", office],
+  ] as const) {
+    const path = `${orgId}/inventur/${closedId}/${role}-${Date.now()}-${randomUUID().slice(0, 8)}.png`;
+    const up = await office.client.storage
+      .from("signatures")
+      .upload(path, await signaturePng(), { contentType: "image/png", upsert: false });
+    if (up.error) throw new Error(`inventory seed: signature upload failed: ${up.error.message}`);
+    await rpcOrThrow(office.client, "inventory_add_signature", {
+      p_count: closedId,
+      p_role: role,
+      p_signer_user: signer.userId,
+      p_signer_name: null,
+      p_path: path,
+    });
+  }
+  await rpcOrThrow(office.client, "inventory_close_count", { p_count: closedId });
+  await sealInventoryCount(orgId, closedId, office.userId);
+
+  // Шуруповёрт после пересчёта списан (Ausmusterung): в реестре под «Списанные».
+  await rpcOrThrow(office.client, "inventory_dispose_item", {
+    p_item: head.get("Akkuschrauber Bosch GSR 18V")!.id,
+    p_reason: "defect",
+    p_on: null,
+    p_note: "Akku defekt, Reparatur unwirtschaftlich",
+    p_proceeds: null,
+  });
+
+  // ── Открытый короткий пересчёт одного места (не слепой): одна отметка из трёх ──
+  const openId = await rpcOrThrow<string>(office.client, "inventory_start_count", {
+    p_org: orgId,
+    p_title: "Besprechungsraum",
+    p_method: "permanent",
+    p_reference_date: null,
+    p_place_ids: [headPlaces.get("Besprechungsraum")],
+    p_blind: false,
+    p_instruction: "Nur den Besprechungsraum zählen.",
+  });
+  const { data: beamerLine, error: bErr } = await office.client
+    .from("inventory_count_lines")
+    .select("id, place_id")
+    .eq("count_id", openId)
+    .eq("item_name", "Beamer Epson EB-W51")
+    .single();
+  if (bErr || !beamerLine) throw new Error(`inventory seed: open count line failed: ${bErr?.message}`);
+  await rpcOrThrow(office.client, "inventory_record_entry", {
+    p_count: openId,
+    p_entry_id: randomUUID(),
+    p_line: beamerLine.id,
+    p_qty: 1,
+    p_found_place: beamerLine.place_id,
+    p_condition: "good",
+    p_note: null,
+    p_is_recount: false,
+    p_device_at: new Date().toISOString(),
+  });
+
+  await office.client.auth.signOut();
+  await evalBot.client.auth.signOut();
+  console.log(
+    "Inventory: GLS Pilot 14 Gegenstände (Papier unter Minimum, Headset vermisst, Akkuschrauber ausgemustert), Depot Süd 4; Inventur «Inventur Büro 2026» geschlossen + versiegelt, «Besprechungsraum» offen",
+  );
+}
+
+/**
+ * Печать закрытого пересчёта — то же, что `recordInventorySeal`
+ * (src/lib/inventory/seal-server.ts) после `closeCount`: SHA-256 `sealPayload` по
+ * данным базы и файлам подписей, строка `sealed` в хэш-журнале. Модуль сервера не
+ * импортируется (server-only), поэтому чтение повторено здесь; полезная нагрузка —
+ * та же чистая `sealPayload`, и протокол PDF сверит печать «совпадает».
+ */
+async function sealInventoryCount(orgId: string, countId: string, actorId: string) {
+  const read = async <T>(table: string) => {
+    const { data, error } = await supabase.from(table).select("*").eq("count_id", countId).eq("organization_id", orgId).order("id");
+    if (error) throw new Error(`inventory seed: seal read ${table} failed: ${error.message}`);
+    return (data ?? []) as T[];
+  };
+  const { data: count, error } = await supabase
+    .from("inventory_counts")
+    .select("*")
+    .eq("id", countId)
+    .eq("organization_id", orgId)
+    .single();
+  if (error || !count) throw new Error(`inventory seed: seal count read failed: ${error?.message}`);
+  const [lines, entries, signatures] = await Promise.all([
+    read<SealLine>("inventory_count_lines"),
+    read<SealEntry>("inventory_count_entries"),
+    read<SealSignature>("inventory_count_signatures"),
+  ]);
+  const hashes: Record<string, string> = {};
+  for (const path of sealFilePaths(signatures)) {
+    const file = await supabase.storage.from("signatures").download(path);
+    if (file.error || !file.data) throw new Error(`inventory seed: signature ${path} unreadable: ${file.error?.message}`);
+    hashes[path] = createHash("sha256").update(Buffer.from(await file.data.arrayBuffer())).digest("hex");
+  }
+  const sha256 = createHash("sha256")
+    .update(sealPayload(count as SealCount, lines, entries, signatures, hashes))
+    .digest("hex");
+  const { error: insErr } = await supabase.from("inventory_count_report_hashes").insert({
+    organization_id: orgId,
+    count_id: countId,
+    kind: "sealed",
+    sha256,
+    created_by: actorId,
+  });
+  if (insErr) throw new Error(`inventory seed: seal insert failed: ${insErr.message}`);
 }
 
 main().catch((err) => {

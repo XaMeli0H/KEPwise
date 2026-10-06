@@ -39,7 +39,10 @@ export default async function InventoryLabelsPage() {
         <p className="text-sm text-muted-foreground">{t(locale, "invLblSubtitle")}</p>
       </div>
       <LabelsClient items={rows} canEdit={canEdit} />
-      <ExportPanel years={years} defaultYear={defaultFiscalYear(today)} />
+      {/* Якорь для пункта «Реестр для Steuerberater» в меню реестра. */}
+      <div id="inv-export" className="scroll-mt-4">
+        <ExportPanel years={years} defaultYear={defaultFiscalYear(today)} />
+      </div>
     </div>
   );
 }

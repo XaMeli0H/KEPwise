@@ -50,8 +50,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const activePlaces = view.places.filter((p) => !p.archived_at);
   const lowCount = view.items.filter((i) => i.belowMinimum).length;
 
+  // Пересчёты, наклейки и выгрузка для Steuerberater — бумаги реестра; смотреть их
+  // может и право просмотра (печать наклеек, Verzeichnis, протоколы).
   const menu = [
     { label: t(locale, "invPlaces"), href: "/inventory/places", icon: "map" as AppIconName },
+    { label: t(locale, "invCounts"), href: "/inventory/counts", icon: "list" as AppIconName },
+    { label: t(locale, "invLblTitle"), href: "/inventory/labels", icon: "grid" as AppIconName },
+    { label: t(locale, "invExpTitle"), href: "/inventory/labels#inv-export", icon: "download" as AppIconName },
     ...(canEdit ? [{ label: t(locale, "invImportExcel"), href: "/import", icon: "import" as AppIconName }] : []),
   ];
 
