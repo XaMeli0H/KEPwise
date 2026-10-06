@@ -31,13 +31,15 @@ export async function requireInventoryEdit(): Promise<OrgSessionContext> {
 type DbErr = { message: string; code?: string; details?: string | null };
 
 /**
- * Отказ базы → ActionError с объяснением. Inventursperre несёт название
- * пересчёта в DETAIL — оно встаёт в текст («Идёт пересчёт „Inventur 2026“»).
+ * Отказ базы → ActionError с объяснением. Inventursperre (вещь в пересчёте или
+ * место назначения в его рамке) несёт название пересчёта в DETAIL — оно встаёт
+ * в текст («Идёт пересчёт „Inventur 2026“»).
  */
 export function inventoryDbError(error: DbErr): ActionError {
   console.error("[inventory]", error.code ?? "", error.message);
   const key = explainDbError(error);
   const title = (error.details ?? "").trim();
   if (key === "invErrItemInCountPlain" && title) return new ActionError(`invErrItemInCount:${title}`);
+  if (key === "invErrTargetInCountPlain" && title) return new ActionError(`invErrTargetInCount:${title}`);
   return new ActionError(key);
 }

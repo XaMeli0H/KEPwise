@@ -60,6 +60,7 @@ type BaseResult = Exclude<LineState, "open" | "conflict" | "withdrawn">;
 
 export type CloseCode =
   | "lines_open"
+  | "added_line_zero"
   | "reason_missing"
   | "counter_signature_missing"
   | "counter_signature_stale"
@@ -285,11 +286,14 @@ export interface CloseInput {
 
 /**
  * Можно ли закрыть пересчёт. Те же коды и тот же порядок, что в
- * `inventory_close_count`: lines_open → reason_missing → counter_signature_missing
- * → counter_signature_stale → leader_signature_missing. (`snapshot_changed` и
- * `count_not_open` клиент проверить не может — их скажет база.)
+ * `inventory_close_count`: lines_open → added_line_zero → reason_missing →
+ * counter_signature_missing → counter_signature_stale → leader_signature_missing.
+ * (`snapshot_changed` и `count_not_open` клиент проверить не может — их скажет база.)
  *
  * - Открыта — живая строка без отметки (в том числе строка обхода).
+ * - Строка обхода с действующей отметкой 0 — не «заведено» и не «нашлась»:
+ *   её снимают «Добавлено по ошибке» (база отметку 0 у неё уже не принимает,
+ *   правило держит старые данные).
  * - Причина нужна только у штучной вещи с итогом `missing`; у «по количеству»
  *   минус и плюс имеют умолчания, `still_missing` причины не требует.
  * - Считающие — все, кто оставил хотя бы одну отметку пересчёта (и на снятых
@@ -302,10 +306,13 @@ export function canClose(input: CloseInput): CloseCheck {
 
   const live = lines.filter(isLive).map((line) => {
     const eff = effectiveEntry(foldEntries(line, lines, byLine));
-    return { line, res: baseResult(line, eff) };
+    return { line, eff, res: baseResult(line, eff) };
   });
 
   if (live.some((x) => x.res === null)) return { ok: false, code: "lines_open" };
+  if (live.some((x) => x.line.source === "added" && x.eff?.counted_qty === 0)) {
+    return { ok: false, code: "added_line_zero" };
+  }
   if (
     live.some(
       (x) => x.line.item_kind === "piece" && x.res === "missing" && effectiveReason(x.line, x.res) === null,

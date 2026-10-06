@@ -64,6 +64,7 @@ export const INV_LINE_STATE_TONE: Record<LineState, string> = {
 /** Код `canClose` → тот же текст, что покажет отказ базы (explain-error). */
 export const INV_CLOSE_CODE_KEY: Record<CloseCode, string> = {
   lines_open: "invErrLinesOpen",
+  added_line_zero: "invErrAddedLineZero",
   reason_missing: "invErrReasonMissing",
   counter_signature_missing: "invErrCounterSignatureMissing",
   counter_signature_stale: "invErrCounterSignatureStale",

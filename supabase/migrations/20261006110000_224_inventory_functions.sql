@@ -446,6 +446,13 @@ begin
                     and old.id = any (c.place_ids)) then
     raise exception 'count_open' using errcode = 'P0001';
   end if;
+  -- В архив — только пустое место: вещи на месте из архива пропали бы с экрана
+  -- счёта и из выбора места, оставаясь на нём (экран держит это же, база — от гонки).
+  if old.archived_at is null and new.archived_at is not null
+     and exists (select 1 from public.inventory_items i
+                  where i.place_id = old.id and i.status <> 'disposed') then
+    raise exception 'place_not_empty' using errcode = 'P0001';
+  end if;
   return new;
 end;
 $$;
@@ -456,6 +463,28 @@ drop trigger if exists inventory_places_count_guard on public.inventory_places;
 create trigger inventory_places_count_guard
   before update or delete on public.inventory_places
   for each row execute function public.inventory_places_count_guard();
+
+-- Открытый пересчёт локации, в рамку которого входит место (вся локация или
+-- место в place_ids), — его название, иначе null. Inventursperre с обеих сторон
+-- (решение 11, R13): вещь не въезжает в место, которое сейчас считают, — иначе
+-- её нет в снимке, и на дату отчёта она не попала бы ни в один протокол.
+create or replace function public.inventory_place_count_title(p_place uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select c.title
+    from public.inventory_places p
+    join public.inventory_counts c on c.organization_id = p.organization_id
+   where p.id = p_place
+     and c.status in ('counting', 'review')
+     and (c.place_ids is null or p.id = any (c.place_ids))
+   limit 1;
+$$;
+
+revoke all on function public.inventory_place_count_title(uuid) from public, anon, authenticated;
 
 -- ═══ 3. Вещи ═════════════════════════════════════════════════════════════════
 
@@ -474,6 +503,7 @@ declare
   v_on date;
   v_place public.inventory_places;
   v_detail text := nullif(btrim(coalesce(p_place_detail, '')), '');
+  v_title text;
 begin
   v_item := public.inventory_item_for_write(p_item);
   if v_item.status = 'disposed' then
@@ -490,6 +520,12 @@ begin
   end if;
   if v_place.id = v_item.place_id and v_detail is not distinct from v_item.place_detail then
     return;
+  end if;
+  if v_place.id <> v_item.place_id then
+    v_title := public.inventory_place_count_title(v_place.id);
+    if v_title is not null then
+      raise exception 'target_in_open_count' using errcode = 'P0001', detail = v_title;
+    end if;
   end if;
 
   perform set_config('kepwise.inventory_rpc', 'on', true);
@@ -512,7 +548,9 @@ revoke all on function public.inventory_move_item(uuid, uuid, text, text, date) 
 grant execute on function public.inventory_move_item(uuid, uuid, text, text, date) to authenticated;
 
 -- Перенос в другую локацию фирмы (клон 198): право правки в обеих, вещь не в
--- открытом пересчёте, место — целевой локации. Вещь и её журнал переезжают,
+-- открытом пересчёте, место — целевой локации и не в рамке её открытого
+-- пересчёта (R13; исключение — «Перенести сюда» из самого этого пересчёта,
+-- inventory_move_item_here). Вещь и её журнал переезжают,
 -- событие relocated хранит снимок названий локаций и мест. Номер уникален на
 -- фирму — столкнуться не может. Файлы остаются где лежат (выдаются после гарда).
 create or replace function public.inventory_move_item_to_location(
@@ -528,6 +566,7 @@ declare
   v_item public.inventory_items;
   v_target_company uuid;
   v_place public.inventory_places;
+  v_title text;
 begin
   select * into v_item from public.inventory_items where id = p_item for update;
   if v_item.id is null then
@@ -556,6 +595,15 @@ begin
   end if;
   if v_place.archived_at is not null then
     raise exception 'place_archived' using errcode = 'P0001';
+  end if;
+  -- Пропуск ставит только inventory_move_item_here (id пересчёта, в который
+  -- вещь встаёт строкой обхода): клиенту настройки транзакции не доступны.
+  v_title := public.inventory_place_count_title(v_place.id);
+  if v_title is not null
+     and not exists (select 1 from public.inventory_counts c
+                      where c.organization_id = p_target and c.status in ('counting', 'review')
+                        and c.id::text = coalesce(current_setting('kepwise.inventory_move_into_count', true), '')) then
+    raise exception 'target_in_open_count' using errcode = 'P0001', detail = v_title;
   end if;
 
   perform set_config('kepwise.inventory_rpc', 'on', true);
@@ -604,6 +652,9 @@ begin
   end if;
   if p_kind is null or p_kind not in ('in', 'out', 'correct') then
     raise exception 'book_kind_invalid' using errcode = 'P0001';
+  end if;
+  if p_qty = 'NaN' then
+    raise exception 'quantity_invalid' using errcode = 'P0001';
   end if;
   if p_qty is null or p_qty < 0 then
     raise exception 'quantity_negative' using errcode = 'P0001';
@@ -705,6 +756,9 @@ begin
   end if;
   if p_reason is null or p_reason not in ('sold', 'scrapped', 'defect', 'lost', 'stolen', 'donated', 'other') then
     raise exception 'reason_missing' using errcode = 'P0001';
+  end if;
+  if p_proceeds = 'NaN' then
+    raise exception 'quantity_invalid' using errcode = 'P0001';
   end if;
   if p_proceeds is not null and p_proceeds < 0 then
     raise exception 'quantity_negative' using errcode = 'P0001';
@@ -982,11 +1036,20 @@ begin
   if v_line.id is null or v_line.withdrawn_at is not null then
     raise exception 'not_found' using errcode = 'P0001';
   end if;
+  if p_qty = 'NaN' then
+    raise exception 'quantity_invalid' using errcode = 'P0001';
+  end if;
   if p_qty is null or p_qty < 0 then
     raise exception 'quantity_negative' using errcode = 'P0001';
   end if;
   if v_line.item_kind = 'piece' and p_qty not in (0, 1) then
     raise exception 'piece_quantity' using errcode = 'P0001';
+  end if;
+  -- Строку обхода завели, потому что вещь здесь: «нет» (0) у неё не бывает.
+  -- Ошиблись — «Добавлено по ошибке» (снять строку), а не отметка 0: иначе
+  -- закрытие записало бы «заведено» / «нашлась» вещи, которой нет (I1).
+  if v_line.source = 'added' and v_line.same_as_line_id is null and p_qty = 0 then
+    raise exception 'added_line_zero' using errcode = 'P0001';
   end if;
   if v_count.status = 'review' and v_note is null then
     raise exception 'reason_missing' using errcode = 'P0001';
@@ -1084,8 +1147,15 @@ begin
     v_unit := 'pcs';
   else
     v_qty := coalesce(p_qty, 0);
+    if v_qty = 'NaN' then
+      raise exception 'quantity_invalid' using errcode = 'P0001';
+    end if;
     if v_qty < 0 then
       raise exception 'quantity_negative' using errcode = 'P0001';
+    end if;
+    -- Добавляют найденное: «нашли 0» — не строка обхода (см. record_entry).
+    if v_qty = 0 then
+      raise exception 'added_line_zero' using errcode = 'P0001';
     end if;
     v_unit := coalesce(nullif(p_unit, ''), 'pcs');
   end if;
@@ -1164,6 +1234,49 @@ $$;
 
 revoke all on function public.inventory_add_item_during_count(uuid, uuid, text, text, text, numeric, text, uuid) from public, anon;
 grant execute on function public.inventory_add_item_during_count(uuid, uuid, text, text, text, numeric, text, uuid) to authenticated;
+
+-- «Перенести сюда»: вещь другой локации фирмы переезжает в локацию пересчёта на
+-- место p_place и в той же транзакции встаёт строкой обхода (итог «нашлась»).
+-- Место в рамке этого пересчёта — пропуск R13 только для него (настройка
+-- транзакции, клиенту недоступна). Вещь уже здесь (повтор после сбоя) — перенос
+-- пропускается, строка добавляется; повтор целиком — duplicate = true.
+-- Право: правка в обеих локациях и участие напрямую (протокол — люди фирмы).
+create or replace function public.inventory_move_item_here(
+  p_count uuid, p_item uuid, p_place uuid, p_qty numeric, p_note text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count public.inventory_counts;
+  v_item public.inventory_items;
+begin
+  select * into v_count from public.inventory_counts where id = p_count for share;
+  if v_count.id is null then
+    raise exception 'not_found' using errcode = 'P0001';
+  end if;
+  perform public.inventory_require(v_count.organization_id, 'direct');
+  if v_count.status not in ('counting', 'review') then
+    raise exception 'count_not_open' using errcode = 'P0001';
+  end if;
+  select * into v_item from public.inventory_items where id = p_item;
+  if v_item.id is null then
+    raise exception 'not_found' using errcode = 'P0001';
+  end if;
+  if v_item.organization_id <> v_count.organization_id then
+    perform set_config('kepwise.inventory_move_into_count', p_count::text, true);
+    perform public.inventory_move_item_to_location(p_item, v_count.organization_id, p_place, p_note);
+    perform set_config('kepwise.inventory_move_into_count', '', true);
+  end if;
+  return public.inventory_add_item_during_count(
+    p_count, null, v_item.kind, v_item.name, v_item.inventory_number,
+    case when v_item.kind = 'piece' then null else p_qty end, v_item.unit, p_place);
+end;
+$$;
+
+revoke all on function public.inventory_move_item_here(uuid, uuid, uuid, numeric, text) from public, anon;
+grant execute on function public.inventory_move_item_here(uuid, uuid, uuid, numeric, text) to authenticated;
 
 -- «Добавлено по ошибке»: строка обхода снимается с причиной (видна зачёркнутой),
 -- вещь, заведённая этим обходом без другой истории, удаляется.
@@ -1705,6 +1818,12 @@ begin
   if exists (select 1 from public.inventory_count_results(p_count) x where x.result is null) then
     raise exception 'lines_open' using errcode = 'P0001';
   end if;
+  -- Строка обхода с действующей отметкой 0 (данные до запрета в record_entry):
+  -- ни «заведено», ни «нашлась» — её снимают «Добавлено по ошибке».
+  if exists (select 1 from public.inventory_count_results(p_count) x
+              where x.source = 'added' and x.counted_qty = 0) then
+    raise exception 'added_line_zero' using errcode = 'P0001';
+  end if;
   if exists (select 1 from public.inventory_count_results(p_count) x
               where x.item_kind = 'piece' and x.result = 'missing' and x.difference_reason is null) then
     raise exception 'reason_missing' using errcode = 'P0001';
@@ -1762,7 +1881,8 @@ begin
     select * into v_item from public.inventory_items where id = r.item_id for update;
 
     -- По количеству: остаток = по факту, событие counted с разницей «факт − было».
-    if r.item_kind = 'stock' and r.result in ('missing', 'surplus', 'found')
+    -- И у строк обхода (recorded): отметку после «добавить» правят «Записать».
+    if r.item_kind = 'stock' and r.result in ('missing', 'surplus', 'found', 'recorded')
        and r.counted_qty <> v_item.quantity then
       update public.inventory_items set quantity = r.counted_qty where id = r.item_id;
       insert into public.inventory_events
@@ -1778,7 +1898,7 @@ begin
         (organization_id, item_id, kind, count_id, reason, occurred_on, created_by)
       values
         (v_item.organization_id, r.item_id, 'marked_missing', p_count, r.difference_reason, v_count.snapshot_on, v_uid);
-    elsif r.result = 'found' and v_item.status = 'missing' then
+    elsif r.result = 'found' and r.counted_qty > 0 and v_item.status = 'missing' then
       update public.inventory_items set status = 'active' where id = r.item_id;
       insert into public.inventory_events
         (organization_id, item_id, kind, count_id, reason, occurred_on, created_by)

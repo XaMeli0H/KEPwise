@@ -260,6 +260,32 @@ describe("canClose", () => {
     expect(canClose({ lines, entries: [e], signatures: [counterSig, leaderSig] })).toEqual({ ok: true });
   });
 
+  it("строка обхода с действующей отметкой 0 — added_line_zero (штучная и по количеству), раньше reason_missing", () => {
+    const at = (s: number) => `2026-10-06T11:00:0${s}.000Z`;
+    for (const kind of ["piece", "stock"] as const) {
+      const added = line({ id: "A", source: "added", item_kind: kind, item_existed: true });
+      const missing = line({ id: "L1" });
+      const entries = [
+        entry({ line_id: "A", counted_qty: kind === "piece" ? 1 : 5, counted_by: "u1", created_at: at(1) }),
+        entry({ line_id: "A", counted_qty: 0, counted_by: "u1", created_at: at(2) }),
+        entry({ line_id: "L1", counted_qty: 0, counted_by: "u1", created_at: at(3) }),
+      ];
+      expect(canClose({ lines: [missing, added], entries, signatures: [counterSig, leaderSig] })).toEqual({
+        ok: false,
+        code: "added_line_zero",
+      });
+    }
+  });
+
+  it("строка обхода по количеству, поправленная «Записать», закрывается", () => {
+    const added = line({ id: "A", source: "added", item_kind: "stock" });
+    const entries = [
+      entry({ line_id: "A", counted_qty: 5, counted_by: "u1", created_at: "2026-10-06T11:00:00.000Z" }),
+      entry({ line_id: "A", counted_qty: 7, counted_by: "u1", created_at: "2026-10-06T11:00:01.000Z" }),
+    ];
+    expect(canClose({ lines: [added], entries, signatures: [counterSig, leaderSig] })).toEqual({ ok: true });
+  });
+
   it("штучная отметка 0 без причины — reason_missing", () => {
     const e = entry({ line_id: "L1", counted_qty: 0, counted_by: "u1", created_at: "2026-10-06T11:00:00.000Z" });
     expect(

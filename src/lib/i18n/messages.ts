@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrNumberSeqExhausted: "Die Programm-Nummern (INV-…) sind aufgebraucht. Gib dem Gegenstand eine eigene Nummer.",
+    invErrAddedLineZero: "Diese Zeile wurde beim Zählen hinzugefügt — „fehlt“ gibt es für sie nicht. War sie ein Irrtum, nimm „Versehentlich hinzugefügt“.",
+    invErrTargetInCountPlain: "Dort läuft gerade eine Inventur. Solange sie nicht abgeschlossen oder annulliert ist, kommt dort nichts dazu — sonst fehlt der Gegenstand in beiden Protokollen.",
+    invErrTargetInCount: "Dort läuft gerade die Inventur „{n}“. Solange sie nicht abgeschlossen oder annulliert ist, kommt dort nichts dazu — sonst fehlt der Gegenstand in beiden Protokollen.",
     invProtoPageOf: "Seite {n}/{total}",
     invProtoSealAnnulled: "Annulliert: keine Prüfsumme.",
     invProtoSealNone: "Vorläufiger Ausdruck: keine Prüfsumme. Sie wird beim Abschluss der Inventur gesetzt.",
@@ -5704,6 +5708,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrNumberSeqExhausted: "Номера программы (INV-…) закончились. Дай вещи свой номер.",
+    invErrAddedLineZero: "Эту строку добавили при обходе — «нет» у неё не бывает. Если она лишняя, нажми «Добавлено по ошибке».",
+    invErrTargetInCountPlain: "Там сейчас идёт пересчёт. Пока его не закроют или не аннулируют, туда ничего не переносят — иначе вещь не попадёт ни в один протокол.",
+    invErrTargetInCount: "Там сейчас идёт пересчёт «{n}». Пока его не закроют или не аннулируют, туда ничего не переносят — иначе вещь не попадёт ни в один протокол.",
     invProtoPageOf: "Стр. {n}/{total}",
     invProtoSealAnnulled: "Аннулирован: контрольной суммы нет.",
     invProtoSealNone: "Предварительная распечатка: контрольной суммы нет. Она ставится при закрытии инвентаризации.",
@@ -11402,6 +11410,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrNumberSeqExhausted: "Numerele programului (INV-…) s-au epuizat. Dă obiectului un număr propriu.",
+    invErrAddedLineZero: "Acest rând a fost adăugat la numărare — „lipsește” nu există pentru el. Dacă e o greșeală, alege „Adăugat din greșeală”.",
+    invErrTargetInCountPlain: "Acolo rulează acum o inventariere. Până se închide sau se anulează, nu se mută nimic acolo — altfel obiectul lipsește din ambele procese-verbale.",
+    invErrTargetInCount: "Acolo rulează acum inventarierea „{n}”. Până se închide sau se anulează, nu se mută nimic acolo — altfel obiectul lipsește din ambele procese-verbale.",
     invProtoPageOf: "Pagina {n}/{total}",
     invProtoSealAnnulled: "Anulat: fără sumă de control.",
     invProtoSealNone: "Tipăritură provizorie: fără sumă de control. Aceasta se setează la încheierea inventarierii.",
@@ -17100,6 +17112,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrNumberSeqExhausted: "The program numbers (INV-…) have run out. Give the item its own number.",
+    invErrAddedLineZero: "This line was added during the count — it can't be “missing”. If it was a mistake, use “Added by mistake”.",
+    invErrTargetInCountPlain: "A count is running there. Until it is closed or annulled, nothing is moved in — otherwise the item would be missing from both protocols.",
+    invErrTargetInCount: "The count “{n}” is running there. Until it is closed or annulled, nothing is moved in — otherwise the item would be missing from both protocols.",
     invProtoPageOf: "Page {n}/{total}",
     invProtoSealAnnulled: "Annulled: no checksum.",
     invProtoSealNone: "Provisional printout: no checksum. It is set when the count is closed.",
@@ -22798,6 +22814,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrNumberSeqExhausted: "Programın numaraları (INV-…) tükendi. Eşyaya kendi numarasını ver.",
+    invErrAddedLineZero: "Bu satır sayım sırasında eklendi — onun için „yok“ olmaz. Yanlışlıkla eklendiyse „Yanlışlıkla eklendi“yi seç.",
+    invErrTargetInCountPlain: "Orada şu an bir sayım sürüyor. Kapanana ya da iptal edilene kadar oraya bir şey taşınmaz — yoksa eşya iki tutanakta da yer almaz.",
+    invErrTargetInCount: "Orada şu an „{n}“ sayımı sürüyor. Kapanana ya da iptal edilene kadar oraya bir şey taşınmaz — yoksa eşya iki tutanakta da yer almaz.",
     invProtoPageOf: "Sayfa {n}/{total}",
     invProtoSealAnnulled: "İptal edildi: sağlama toplamı yok.",
     invProtoSealNone: "Geçici çıktı: sağlama toplamı yok. Sayım kapatılırken atanır.",
@@ -28496,6 +28516,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrNumberSeqExhausted: "Numery programu (INV-…) się skończyły. Nadaj przedmiotowi własny numer.",
+    invErrAddedLineZero: "Ten wiersz dodano podczas liczenia — „brak” go nie dotyczy. Jeśli to pomyłka, wybierz „Dodane przez pomyłkę”.",
+    invErrTargetInCountPlain: "Tam trwa teraz inwentaryzacja. Dopóki nie zostanie zamknięta lub anulowana, nic tam nie przenosisz — inaczej przedmiot nie trafi do żadnego protokołu.",
+    invErrTargetInCount: "Tam trwa teraz inwentaryzacja „{n}”. Dopóki nie zostanie zamknięta lub anulowana, nic tam nie przenosisz — inaczej przedmiot nie trafi do żadnego protokołu.",
     invProtoPageOf: "Strona {n}/{total}",
     invProtoSealAnnulled: "Anulowany: bez sumy kontrolnej.",
     invProtoSealNone: "Wydruk wstępny: bez sumy kontrolnej. Ustawia się ją przy zamknięciu inwentaryzacji.",

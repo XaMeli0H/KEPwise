@@ -16,8 +16,8 @@ const MIGRATIONS = [
   "supabase/migrations/20261006110000_224_inventory_functions.sql",
 ];
 
-/** Коды, которых через действия не достичь: счётчик номеров исчерпан за 100 000 попыток. */
-const UNREACHABLE = new Set(["inventory_seq_exhausted"]);
+/** Коды, которых через действия не достичь (сейчас таких нет — переведены все). */
+const UNREACHABLE = new Set<string>();
 
 function raisedCodes(): string[] {
   const codes = new Set<string>();
@@ -45,6 +45,7 @@ describe("отказы базы «Инвентаря» переведены", ()
       ...raisedCodes().map((c) => explainDbError({ code: "P0001", message: c })),
       ...Object.values(ITEM_INPUT_ERROR_KEYS),
       "invErrItemInCount",
+      "invErrTargetInCount",
       "invErrPlaceInUse",
     ]);
     const absent: string[] = [];

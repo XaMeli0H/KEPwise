@@ -166,11 +166,12 @@ create table if not exists public.inventory_items (
   status text not null default 'active' check (status in ('active', 'missing', 'disposed')),
   unit text not null default 'pcs'
     check (unit in ('pcs', 'pack', 'box', 'ream', 'pair', 'set', 'roll', 'liter', 'kg')),
-  quantity numeric(12, 2) not null default 1 check (quantity >= 0),
-  min_quantity numeric(12, 2) check (min_quantity is null or min_quantity >= 0),
+  -- <> 'NaN': в Postgres NaN больше любого числа, и «>= 0» его пропускает.
+  quantity numeric(12, 2) not null default 1 check (quantity >= 0 and quantity <> 'NaN'),
+  min_quantity numeric(12, 2) check (min_quantity is null or (min_quantity >= 0 and min_quantity <> 'NaN')),
   purchased_on date,
   -- Цена нетто ЗА ЕДИНИЦУ: у штучной — цена вещи, у вещи по количеству — последняя известная.
-  unit_cost_net numeric(12, 2) check (unit_cost_net is null or unit_cost_net >= 0),
+  unit_cost_net numeric(12, 2) check (unit_cost_net is null or (unit_cost_net >= 0 and unit_cost_net <> 'NaN')),
   supplier text check (supplier is null or char_length(supplier) <= 120),
   invoice_number text check (invoice_number is null or char_length(invoice_number) <= 80),
   warranty_until date,
@@ -186,7 +187,8 @@ create table if not exists public.inventory_items (
   disposal_reason text
     check (disposal_reason is null or disposal_reason in ('sold', 'scrapped', 'defect', 'lost', 'stolen', 'donated', 'other')),
   disposal_note text check (disposal_note is null or char_length(disposal_note) <= 500),
-  disposal_proceeds_net numeric(12, 2) check (disposal_proceeds_net is null or disposal_proceeds_net >= 0),
+  disposal_proceeds_net numeric(12, 2)
+    check (disposal_proceeds_net is null or (disposal_proceeds_net >= 0 and disposal_proceeds_net <> 'NaN')),
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -277,7 +279,7 @@ create table if not exists public.inventory_count_lines (
   place_id uuid references public.inventory_places (id) on delete restrict,
   place_name text,
   place_detail text,
-  expected_qty numeric(12, 2) check (expected_qty is null or expected_qty >= 0),
+  expected_qty numeric(12, 2) check (expected_qty is null or (expected_qty >= 0 and expected_qty <> 'NaN')),
   expected_status text check (expected_status is null or expected_status in ('active', 'missing')),
   -- Решение руководителя (пока пересчёт открыт).
   difference_reason text check (difference_reason is null or difference_reason in (
@@ -319,7 +321,7 @@ create table if not exists public.inventory_count_entries (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   count_id uuid not null references public.inventory_counts (id) on delete cascade,
   line_id uuid not null references public.inventory_count_lines (id) on delete cascade,
-  counted_qty numeric(12, 2) not null check (counted_qty >= 0),
+  counted_qty numeric(12, 2) not null check (counted_qty >= 0 and counted_qty <> 'NaN'),
   found_place_id uuid references public.inventory_places (id) on delete restrict,
   found_place_name text,
   condition text check (condition is null or condition in ('good', 'worn', 'defect')),
@@ -678,17 +680,25 @@ begin
     new.legacy_label := nullif(btrim(coalesce(new.legacy_label, '')), '');
   end if;
 
-  -- Inventursperre: единица вещи из снимка открытого пересчёта её локации не
-  -- меняется — иначе «должно быть» на закрытии разошлось бы со снимком.
-  if new.unit is distinct from old.unit
+  -- Inventursperre: единица и уточнение места вещи из снимка открытого пересчёта
+  -- её локации не меняются — иначе «должно быть» на закрытии разошлось бы со
+  -- снимком, а перемещение (место + уточнение) заперто и так. Блокировка та же,
+  -- что у inventory_item_lock_title (224): снятая строка обхода вещь не держит.
+  if (new.unit is distinct from old.unit or new.place_detail is distinct from old.place_detail)
      and exists (
        select 1
          from public.inventory_count_lines l
          join public.inventory_counts c on c.id = l.count_id
         where l.item_id = old.id
           and c.organization_id = old.organization_id
-          and c.status in ('counting', 'review')) then
-    raise exception 'item_in_open_count' using errcode = 'P0001';
+          and c.status in ('counting', 'review')
+          and l.withdrawn_at is null) then
+    raise exception 'item_in_open_count' using errcode = 'P0001',
+      detail = (select c.title
+                  from public.inventory_count_lines l
+                  join public.inventory_counts c on c.id = l.count_id
+                 where l.item_id = old.id and c.status in ('counting', 'review') and l.withdrawn_at is null
+                 limit 1);
   end if;
 
   return new;

@@ -67,6 +67,11 @@ const RAISED: [string, string][] = [
   ["support_session_forbidden", "invErrSupportSession"],
   // С названием пересчёта (DETAIL) текст собирает inventoryDbError в действиях.
   ["item_in_open_count", "invErrItemInCountPlain"],
+  // Место назначения в рамке открытого пересчёта (R13); название — тоже из DETAIL.
+  ["target_in_open_count", "invErrTargetInCountPlain"],
+  ["added_line_zero", "invErrAddedLineZero"],
+  ["quantity_invalid", "invErrQuantityInvalid"],
+  ["inventory_seq_exhausted", "invErrNumberSeqExhausted"],
   ["number_taken_here", "invErrNumberTakenHere"],
   ["number_taken_other_location", "invErrNumberTakenOther"],
   ["number_required", "invErrNumberRequired"],

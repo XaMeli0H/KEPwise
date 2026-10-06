@@ -123,6 +123,7 @@ select smoke.put('L',  'a1000000-0000-4000-8000-000000000001'),
        smoke.put('X2', 'e1000000-0000-4000-8000-000000000002'),
        smoke.put('X3', 'e1000000-0000-4000-8000-000000000003'),
        smoke.put('X4', 'e1000000-0000-4000-8000-000000000004'),
+       smoke.put('X5', 'e1000000-0000-4000-8000-000000000005'),
        smoke.put('E1', 'f1000000-0000-4000-8000-000000000001') \g /dev/null
 
 do $$
@@ -200,6 +201,23 @@ begin
   perform smoke.ok('0.3 журнал: booked_in и corrected',
     (select count(*) from public.inventory_events e
       where e.item_id = smoke.id('I4') and e.kind in ('booked_in', 'corrected')) = 2);
+  -- M3: NaN (в Postgres «NaN >= 0» — истина) не проходит ни функции, ни CHECK.
+  perform smoke.expect('0.3a приход NaN', 'quantity_invalid',
+    $q$select public.inventory_book_quantity(smoke.id('I4'), 'in', 'NaN', smoke.today(), null)$q$);
+  perform smoke.expect('0.3b выручка NaN', 'quantity_invalid',
+    $q$select public.inventory_dispose_item(smoke.id('I4'), 'sold', null, null, 'NaN')$q$);
+  begin
+    update public.inventory_items set min_quantity = 'NaN' where id = smoke.id('I4');
+    raise exception 'SMOKE FAIL [0.3c минимум NaN прошёл]';
+  exception when check_violation then
+    raise notice 'ok  0.3c минимум NaN → CHECK';
+  end;
+  begin
+    update public.inventory_items set unit_cost_net = 'NaN' where id = smoke.id('I4');
+    raise exception 'SMOKE FAIL [0.3d цена NaN прошла]';
+  exception when check_violation then
+    raise notice 'ok  0.3d цена NaN → CHECK';
+  end;
   perform smoke.expect('0.4 приход штучной', 'piece_quantity',
     $q$select public.inventory_book_quantity(smoke.id('I1'), 'in', 1, smoke.today(), null)$q$);
   -- 11а. Деловая дата не в будущем.
@@ -277,6 +295,10 @@ begin
     $q$select public.inventory_book_quantity(smoke.id('I4'), 'in', 1, null, null)$q$);
   perform smoke.expect('4d единица', 'item_in_open_count',
     $q$update public.inventory_items set unit = 'box' where id = smoke.id('I4')$q$);
+  perform smoke.expect('4d уточнение места (M2)', 'item_in_open_count',
+    $q$update public.inventory_items set place_detail = 'Regal 3' where id = smoke.id('I1')$q$);
+  update public.inventory_items set note = 'Kratzer' where id = smoke.id('I1');
+  perform smoke.ok('4d описание открыто', (select note = 'Kratzer' from public.inventory_items where id = smoke.id('I1')));
   perform smoke.expect('4e перемещение', 'item_in_open_count',
     $q$select public.inventory_move_item(smoke.id('I1'), smoke.id('PA2'), null, null, null)$q$);
   perform smoke.expect('4f удаление', 'item_in_open_count',
@@ -296,6 +318,8 @@ begin
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I1'), 2, null, null, null, false, null)$q$);
   perform smoke.expect('1e минус', 'quantity_negative',
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I4'), -1, null, null, null, false, null)$q$);
+  perform smoke.expect('1e NaN', 'quantity_invalid',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I4'), 'NaN', null, null, null, false, null)$q$);
   perform smoke.expect('1f место другой локации', 'place_other_location',
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I1'), 1, smoke.id('PS1'), null, null, false, null)$q$);
 end $$;
@@ -324,6 +348,19 @@ begin
     and exists (select 1 from public.inventory_events e where e.item_id = smoke.id('X1') and e.kind = 'created' and e.count_id = v_k)
     and (select count(*) from public.inventory_count_entries e where e.line_id = smoke.line('K1', 'X1') and e.counted_qty = 1) = 1);
 
+  -- I1. Строка обхода: «нет» (0) у неё не бывает — только «Добавлено по ошибке».
+  perform smoke.expect('2d строка обхода: отметка 0', 'added_line_zero',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'X1'), 0, null, null, null, false, null)$q$);
+  perform smoke.expect('2e добавить по количеству 0', 'added_line_zero',
+    $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'stock', 'Leer', '', 0, 'pack', smoke.id('PA2'))$q$);
+  perform smoke.expect('2e добавить NaN', 'quantity_invalid',
+    $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'stock', 'Leer', '', 'NaN', 'pack', smoke.id('PA2'))$q$);
+  perform public.inventory_add_item_during_count(v_k, smoke.id('X5'), 'stock', 'Toner', '', 5, 'pack', smoke.id('PA2'));
+  perform smoke.expect('2f строка обхода по количеству: отметка 0', 'added_line_zero',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'X5'), 0, null, null, null, false, null)$q$);
+  -- Поправка «Записать» после добавления: закрытие выровняет остаток до 7.
+  perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', 'X5'), 7, null, null, null, false, now());
+
   -- 3. Номер другой локации: у Carl нет права в Smoke Süd.
   r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 's-17', 1, 'pcs', smoke.id('PA3'));
   perform smoke.ok('3a other_location без права переноса, чужая локация не названа',
@@ -345,13 +382,21 @@ begin
   r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
   perform smoke.ok('3b other_location с правом переноса и названием локации',
     (r -> 'other_location' ->> 'can_move')::boolean = true and r -> 'other_location' ->> 'location_label' = 'Smoke Süd');
-  perform public.inventory_move_item_to_location(smoke.id('I6'), smoke.id('A'), smoke.id('PA3'), 'bei Inventur gefunden');
-  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
+  -- R13: обычный перенос в место, которое сейчас считают, — нет.
+  perform smoke.expect('3b перенос в рамку открытого пересчёта', 'target_in_open_count',
+    $q$select public.inventory_move_item_to_location(smoke.id('I6'), smoke.id('A'), smoke.id('PA3'), null)$q$);
+  -- «Перенести сюда» — перенос и строка обхода одной транзакцией.
+  r := public.inventory_move_item_here(v_k, smoke.id('I6'), smoke.id('PA3'), null, 'bei Inventur gefunden');
   perform smoke.ok('3c после переноса — строка на эту вещь',
     (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = false
+    and (select organization_id = smoke.id('A') and place_id = smoke.id('PA3') from public.inventory_items where id = smoke.id('I6'))
+    and exists (select 1 from public.inventory_events e where e.item_id = smoke.id('I6') and e.kind = 'relocated' and e.note = 'bei Inventur gefunden')
     and not exists (select 1 from public.inventory_items where id = smoke.id('X2')));
+  -- Повтор «Перенести сюда» (вещь уже здесь) — не «уже текущая локация», а та же строка.
+  r := public.inventory_move_item_here(v_k, smoke.id('I6'), smoke.id('PA3'), null, null);
+  perform smoke.ok('3d повтор «Перенести сюда» → duplicate', (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = true);
   r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
-  perform smoke.ok('3d повтор → duplicate', (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = true);
+  perform smoke.ok('3d повтор добавления → duplicate', (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = true);
   perform smoke.expect('3e номер из снимка этой локации', 'number_taken_here',
     $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'Monitor', 'm-1', 1, 'pcs', smoke.id('PA1'))$q$);
 
@@ -490,7 +535,7 @@ begin
   perform smoke.ok('5.14 итоги в ответе',
     (r -> 'results' ->> 'ok')::int = 3 and (r -> 'results' ->> 'missing')::int = 3
     and (r -> 'results' ->> 'still_missing')::int = 1 and (r -> 'results' ->> 'moved')::int = 1
-    and (r -> 'results' ->> 'recorded')::int = 1 and (r -> 'results' ->> 'found')::int = 1);
+    and (r -> 'results' ->> 'recorded')::int = 2 and (r -> 'results' ->> 'found')::int = 1);
   r := public.inventory_close_count(v_k);
   perform smoke.ok('5.15 повтор закрытия → already_closed', (r ->> 'already_closed')::boolean = true);
 
@@ -504,6 +549,11 @@ begin
     (select result = 'missing' and counted_qty = 8 and difference = -2 and difference_reason = 'consumption'
        from public.inventory_count_lines where id = smoke.line('K1', 'I4')));
   perform smoke.ok('5.16 recorded', (select result = 'recorded' and difference is null from public.inventory_count_lines where id = smoke.line('K1', 'X1')));
+  perform smoke.ok('5.16 I1: строка обхода по количеству выровняла остаток (5 → 7) событием counted',
+    (select result = 'recorded' and counted_qty = 7 from public.inventory_count_lines where id = smoke.line('K1', 'X5'))
+    and (select quantity = 7 from public.inventory_items where id = smoke.id('X5'))
+    and exists (select 1 from public.inventory_events where item_id = smoke.id('X5') and kind = 'counted'
+                 and count_id = v_k and qty_delta = 2 and qty_after = 7));
   perform smoke.ok('5.16 found (перенесена сюда)', (select result = 'found' from public.inventory_count_lines where id = smoke.line('K1', 'I6')));
   perform smoke.ok('5.16 «та же вещь» засчитала строку снимка',
     (select result = 'ok' and counted_qty = 1 from public.inventory_count_lines where id = smoke.line('K1', 'I8')));
@@ -604,6 +654,25 @@ begin
     $q$update public.inventory_places set archived_at = now() where id = smoke.id('PS2')$q$);
   perform smoke.expect('13d удалить место с вещами', 'place_not_empty',
     $q$delete from public.inventory_places where id = smoke.id('PS1')$q$);
+  -- Шов 4: в архив — только пустое место (держит база, не только экран).
+  perform smoke.expect('13d2 в архив место с вещами', 'place_not_empty',
+    $q$update public.inventory_places set archived_at = now() where id = smoke.id('PS1')$q$);
+  -- R13: вещь не въезжает в место, которое сейчас считают, — ни внутри локации, ни переносом.
+  perform smoke.expect('13h перемещение в место открытого пересчёта', 'target_in_open_count',
+    $q$select public.inventory_move_item(smoke.id('I7'), smoke.id('PS2'), null, null, null)$q$);
+  perform smoke.expect('13i перенос в место открытого пересчёта', 'target_in_open_count',
+    $q$select public.inventory_move_item_to_location(smoke.id('I1'), smoke.id('A2'), smoke.id('PS2'), null)$q$);
+  perform public.inventory_move_item(smoke.id('I7'), smoke.id('PS1'), 'Regal', null, null);
+  perform smoke.ok('13j уточнение места вне рамки — можно',
+    (select place_detail = 'Regal' from public.inventory_items where id = smoke.id('I7')));
+  -- M2 + шов 5: вещь в строке обхода заперта (уточнение места), снятая строка — нет.
+  perform public.inventory_add_item_during_count(v_k2, null, 'piece', 'Stuhl', 'M-7', 1, 'pcs', smoke.id('PS1'));
+  perform smoke.expect('13k уточнение места вещи из строки обхода', 'item_in_open_count',
+    $q$update public.inventory_items set place_detail = 'Tür' where id = smoke.id('I7')$q$);
+  perform public.inventory_withdraw_added_line(smoke.line('K2', 'I7'), 'falsch gescannt');
+  update public.inventory_items set place_detail = 'Tür' where id = smoke.id('I7');
+  perform smoke.ok('13l строка снята — вещь осталась и больше не заперта',
+    (select place_detail = 'Tür' from public.inventory_items where id = smoke.id('I7')));
   perform smoke.expect('13e аннулировать без причины', 'reason_missing',
     format('select public.inventory_annul_count(%L, %L)', v_k2, ''));
   perform public.inventory_annul_count(v_k2, 'versehentlich gestartet');
