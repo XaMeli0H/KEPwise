@@ -4,6 +4,7 @@ import {
   DISPOSAL_REASONS,
   UNITS,
   belowMinimum,
+  bookingCheck,
   canDeleteItem,
   defaultOccurredOn,
   normalizeNumber,
@@ -111,6 +112,20 @@ describe("valueClassHint", () => {
   it("нет подсказки у stock и без цены", () => {
     expect(valueClassHint({ kind: "stock", unit_cost_net: 5 })).toBeNull();
     expect(valueClassHint({ kind: "piece", unit_cost_net: null })).toBeNull();
+  });
+});
+
+describe("bookingCheck — как inventory_book_quantity", () => {
+  it("расход больше остатка — invErrQuantityNegative, остаток после показан", () => {
+    expect(bookingCheck("out", 40, 999)).toEqual({ after: -959, error: "invErrQuantityNegative" });
+    expect(bookingCheck("out", 40, 40)).toEqual({ after: 0, error: null });
+  });
+  it("приход и поправка; ноль, минус и NaN — неверное число (поправка до 0 — можно)", () => {
+    expect(bookingCheck("in", 40, 5)).toEqual({ after: 45, error: null });
+    expect(bookingCheck("correct", 40, 0)).toEqual({ after: 0, error: null });
+    expect(bookingCheck("in", 40, 0).error).toBe("invErrQuantityInvalid");
+    expect(bookingCheck("out", 40, -1).error).toBe("invErrQuantityInvalid");
+    expect(bookingCheck("correct", 40, Number.NaN).error).toBe("invErrQuantityInvalid");
   });
 });
 

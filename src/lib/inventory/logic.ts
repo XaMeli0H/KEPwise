@@ -132,6 +132,24 @@ export function belowMinimum(
   );
 }
 
+/**
+ * Приход / расход / поправка остатка — то же правило, что у inventory_book_quantity
+ * (224): приход прибавляет, расход вычитает, поправка задаёт новый остаток; число —
+ * конечное, у прихода и расхода больше нуля; в минус уйти нельзя. Форма проверяет
+ * этим ДО отправки, чтобы кнопка не обещала то, что база откажет.
+ */
+export function bookingCheck(
+  kind: "in" | "out" | "correct",
+  current: number,
+  qty: number,
+): { after: number | null; error: "invErrQuantityInvalid" | "invErrQuantityNegative" | null } {
+  if (!Number.isFinite(qty) || qty < 0 || (kind !== "correct" && qty === 0)) {
+    return { after: null, error: "invErrQuantityInvalid" };
+  }
+  const after = kind === "in" ? current + qty : kind === "out" ? current - qty : qty;
+  return { after, error: after < 0 ? "invErrQuantityNegative" : null };
+}
+
 /** Подсказка для налогового учёта по цене нетто за единицу (только штучные, только подсказка). */
 export function valueClassHint(
   item: Pick<InventoryItem, "kind" | "unit_cost_net">,

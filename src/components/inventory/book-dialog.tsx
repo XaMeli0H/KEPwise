@@ -11,6 +11,7 @@ import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { bookQuantity } from "@/lib/actions/inventory";
 import { formatQty, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { bookingCheck } from "@/lib/inventory/logic";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import type { ItemUnit } from "@/types/inventory";
 
@@ -46,12 +47,14 @@ export function BookDialog({
   const unitLabel = t(INV_UNIT_KEY[unit]);
 
   const n = parseNum(qty);
+  // То же правило, что у базы: расход больше остатка кнопка не отправляет.
+  const check = bookingCheck(kind, quantity, n);
   const after = Number.isFinite(n) ? (kind === "in" ? quantity + n : kind === "out" ? quantity - n : n) : null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!Number.isFinite(n) || (kind !== "correct" && n <= 0)) {
-      setError(t("invErrQuantityInvalid"));
+    if (check.error) {
+      setError(t(check.error));
       return;
     }
     if (kind === "correct" && !note.trim()) {
@@ -108,6 +111,7 @@ export function BookDialog({
       {after != null && (
         <p className={`text-xs ${after < 0 ? "text-danger" : "text-muted-foreground"}`}>
           {tf("invBalanceAfter", { qty: `${formatQty(after, locale)} ${unitLabel}` })}
+          {after < 0 && <> · {t("invErrQuantityNegative")}</>}
         </p>
       )}
       <label className={sheetLabel}>
@@ -126,7 +130,7 @@ export function BookDialog({
           {error}
         </p>
       )}
-      <SheetSubmit pending={pending} label={label} />
+      <SheetSubmit pending={pending} label={label} disabled={check.error === "invErrQuantityNegative"} />
     </form>
   );
 }
