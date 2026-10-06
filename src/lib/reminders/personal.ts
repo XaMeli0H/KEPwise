@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   getReminders,
   isHealthReminder,
+  mayReceiveInventoryReminder,
   mayReceiveVacationReminder,
   visibleReminders,
   type Reminder,
@@ -18,6 +19,8 @@ export type ReminderViewer = {
   membership?: { id: string; is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
   isPlatformAdmin: boolean;
   userId?: string;
+  /** Подписка организации; нет контекста — запись открыта (как `canWrite` сессии). */
+  billing?: { accessLevel?: string } | null;
 };
 
 /**
@@ -33,6 +36,27 @@ export function viewerCanSeeHealth(session: ReminderViewer): boolean {
     const level = m.module_access?.[k];
     return level === "view" || level === "edit";
   });
+}
+
+/** Зеркало `canWrite(session)` из session.ts — без импорта сессии (ReminderViewer структурный). */
+export function viewerCanWrite(session: ReminderViewer): boolean {
+  if (session.isPlatformAdmin) return true;
+  if (!session.billing) return true;
+  return session.billing.accessLevel === "full";
+}
+
+/**
+ * Три флага зрителя для `getReminders` (4-й–6-й аргументы). Одна функция на оба
+ * места вызова — колокольчик (`routedReminders`) и «Внимание» на главной
+ * (`attention-server.ts`): `cache()` склеивает вызовы только при равных
+ * аргументах, а разойдясь, движок считался бы дважды за рендер.
+ *  — перенос отпуска: водителю строка не дойдёт ни при каком маршруте, гроссбух
+ *    отпуска для него не считаем (декабрь–март);
+ *  — подписка только для чтения: строки «Инвентаря» объясняют «после оплаты»;
+ *  — «Инвентарь»: без права на раздел его чтения не делаются вовсе.
+ */
+export function engineFlagArgs(session: ReminderViewer): [boolean, boolean, boolean] {
+  return [mayReceiveVacationReminder(session), viewerCanWrite(session), mayReceiveInventoryReminder(session)];
 }
 
 /**
@@ -64,9 +88,9 @@ export async function routedReminders(
         orgId,
         session.organization.timezone ?? null,
         session.organization.parent_id === undefined ? undefined : (session.organization.parent_id ?? orgId),
-        // Водителю строка про перенос отпуска не дойдёт ни при каком маршруте —
-        // гроссбух отпуска для него не считаем (декабрь–март).
-        mayReceiveVacationReminder(session),
+        // Флаги зрителя — из одного места: те же аргументы нужны «Вниманию» на
+        // главной, иначе React cache() не склеит два прогона движка в один.
+        ...engineFlagArgs(session),
       ),
       getResponsibilities(orgId),
       supabase

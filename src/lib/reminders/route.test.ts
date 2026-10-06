@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { mayReceiveVacationReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { engineFlagArgs } from "./personal";
+import { mayReceiveInventoryReminder, mayReceiveVacationReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -297,6 +298,28 @@ describe("visibleReminders — невписанный остаток отпус�
   });
 });
 
+describe("visibleReminders — «Инвентарь» (ответственный с правом на запись)", () => {
+  const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const row = { key: "inventory-open-c1", category: "inventory", title: "", detail: "", href: "/inventory", severity: "yellow", actionRequired: true } as Reminder;
+  const opts = (m: RoutingMember) => ({
+    responsibilities: [{ category: "inventory" as const, member_id: "m-inv" }],
+    ownerMemberId: "owner",
+    members: [owner, m],
+  });
+
+  it("ответственный с «Инвентарём» на запись получает строку", () => {
+    const inv = { id: "m-inv", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "m-inv" })).toHaveLength(1);
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("ответственный только с просмотром не закроет пересчёт — строка у владельца", () => {
+    const inv = { id: "m-inv", is_owner: false, is_active: true, module_access: { inventory: "view" } };
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "m-inv" })).toHaveLength(0);
+    expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "owner" })).toHaveLength(1);
+  });
+});
+
 describe("mayReceiveVacationReminder — считать ли гроссбух отпуска для зрителя", () => {
   // Гроссбух отпуска — самый дорогой блок декабрьской ленты (все отпуска и строки
   // годов). Тому, до кого строка не дойдёт ни при каком маршруте, его не считаем.
@@ -315,5 +338,40 @@ describe("mayReceiveVacationReminder — считать ли гроссбух о
     expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ hr: "edit" }) })).toBe(true);
     expect(mayReceiveVacationReminder({ isPlatformAdmin: false, membership: m({ fleet: "edit" }) })).toBe(true);
     expect(mayReceiveVacationReminder({ isPlatformAdmin: true, membership: null })).toBe(true);
+  });
+});
+
+describe("mayReceiveInventoryReminder — читать ли «Инвентарь» для зрителя", () => {
+  const m = (module_access: Record<string, string>, is_owner = false) => ({ is_owner, module_access });
+
+  it("водитель, диспетчер, без членства — нет", () => {
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({ fleet: "edit" }) })).toBe(false);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({}) })).toBe(false);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: null })).toBe(false);
+  });
+
+  it("владелец, админ, «Инвентарь» view|edit, платформа — да", () => {
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({}, true) })).toBe(true);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({ admin: "edit" }) })).toBe(true);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({ inventory: "view" }) })).toBe(true);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: false, membership: m({ inventory: "edit" }) })).toBe(true);
+    expect(mayReceiveInventoryReminder({ isPlatformAdmin: true, membership: null })).toBe(true);
+  });
+});
+
+describe("engineFlagArgs — одни аргументы движка для колокольчика и «Внимания»", () => {
+  const viewer = (module_access: Record<string, string>, billing?: { accessLevel: string }) => ({
+    organization: { id: "org" },
+    membership: { id: "m1", is_owner: false, module_access },
+    isPlatformAdmin: false,
+    billing,
+  });
+
+  it("водитель: ни отпуска, ни «Инвентаря»; запись открыта, пока нет billing", () => {
+    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false]);
+  });
+
+  it("кладовщик на подписке «только чтение»", () => {
+    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true]);
   });
 });

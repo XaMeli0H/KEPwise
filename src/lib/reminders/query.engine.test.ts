@@ -398,4 +398,66 @@ describe("getReminders — движок целиком", () => {
     await getReminders("org", "Europe/Berlin", "org");
     expect(opsOf("workshop_movements")).toHaveLength(0);
   });
+
+  describe("«Инвентарь»", () => {
+    const stock = (id: string, name: string, quantity: number, min: number | null, extra: Row = {}) => ({
+      id, name, quantity, min_quantity: min, kind: "stock", status: "active", organization_id: "org", ...extra,
+    });
+
+    it("вещи ниже минимума — одна строка с локацией; на минимуме и без минимума не в счёт", async () => {
+      tables.organizations = [{ id: "org", name: "Depot Süd", timezone: "Europe/Berlin", parent_id: null }];
+      tables.inventory_items = [
+        stock("i1", "Papier A4", 2, 10),
+        stock("i2", "Handschuhe", 10, 10),
+        stock("i3", "Müllsäcke", 0, 5),
+        stock("i4", "Kaffee", 1, null),
+      ];
+      const out = await getReminders("org", "Europe/Berlin", "org");
+      const rows = out.filter((r) => r.category === "inventory");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        key: "inventory-min-org",
+        titleParams: { location: "Depot Süd" },
+        detailKey: "remInvBelowMinDetail",
+        detailParams: { items: "Müllsäcke, Papier A4" },
+      });
+    });
+
+    it("пересчёт открыт 8 дней — строка; вещь в нём слепому счёту скрыта, не слепому — с блокировкой", async () => {
+      tables.inventory_counts = [
+        { id: "c1", title: "Jahresinventur", started_at: "2026-09-19T08:00:00Z", status: "counting", blind_stock: false, organization_id: "org" },
+      ];
+      tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
+      tables.inventory_count_lines = [{ id: "l1", count_id: "c1", item_id: "i1", withdrawn_at: null, organization_id: "org" }];
+      let rows = (await getReminders("org", "Europe/Berlin", "org")).filter((r) => r.category === "inventory");
+      expect(rows.map((r) => r.key).sort()).toEqual(["inventory-min-org", "inventory-open-c1"]);
+      expect(rows.find((r) => r.key === "inventory-min-org")!.detailKey).toBe("remInvBelowMinLocked");
+
+      // Слепой счёт: остаток скрыт в реестре — и в ленте про минимум молчим.
+      tables.inventory_counts = [{ ...tables.inventory_counts[0], blind_stock: true }];
+      rows = (await getReminders("org", "Europe/Berlin", "org")).filter((r) => r.category === "inventory");
+      expect(rows.map((r) => r.key)).toEqual(["inventory-open-c1"]);
+    });
+
+    it("подписка только для чтения доходит до строк", async () => {
+      tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
+      const out = await getReminders("org", "Europe/Berlin", "org", true, false);
+      const row = out.find((r) => r.category === "inventory")!;
+      expect(row).toMatchObject({ detailKey: "remInvBelowMinPaid", actionRequired: false });
+    });
+
+    it("зритель без права на «Инвентарь»: его чтения не делаются вовсе", async () => {
+      tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
+      const out = await getReminders("org", "Europe/Berlin", "org", true, true, false);
+      expect(opsOf("inventory_counts")).toHaveLength(0);
+      expect(opsOf("inventory_items")).toHaveLength(0);
+      expect(out.some((r) => r.category === "inventory")).toBe(false);
+    });
+
+    it("нет вещей и пересчётов — организацию за названием не читает", async () => {
+      await getReminders("org", "Europe/Berlin", "org");
+      expect(opsOf("organizations")).toHaveLength(0);
+      expect(opsOf("inventory_count_lines")).toHaveLength(0);
+    });
+  });
 });

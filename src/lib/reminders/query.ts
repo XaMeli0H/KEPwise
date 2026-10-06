@@ -25,6 +25,9 @@ import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
+import { inventoryReminders } from "@/lib/reminders/inventory-block";
+import { quantityHiddenFor } from "@/lib/inventory/register";
+import { belowMinimum } from "@/lib/inventory/logic";
 import {
   vacationBalanceReminders,
   vacationMissingPeople,
@@ -65,7 +68,8 @@ export type ReminderCategory =
   | "onboarding"
   | "briefing"
   | "sick_note"
-  | "vacation";
+  | "vacation"
+  | "inventory";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими
@@ -209,6 +213,9 @@ const REMINDER_RESPONSIBILITY: Partial<Record<ReminderCategory, ResponsibilityCa
   // Невписанный остаток отпуска (спек 01.10) — кадровое дело. Вписать его может
   // только тот, у кого право на запись (EDIT_GATED_REMINDERS ниже).
   vacation: "hr",
+  // «Инвентарь» (223): своё право и свой ответственный. Обе строки обращены к
+  // тому, кто закроет пересчёт или оприходует вещь, — см. EDIT_GATED_REMINDERS.
+  inventory: "inventory",
 };
 
 /**
@@ -286,6 +293,9 @@ export function responsibleCanRead(
  */
 const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>> = {
   vacation: ["hr", "fleet"],
+  // Закрыть пересчёт и оприходовать вещь может только тот, у кого «Инвентарь» на
+  // запись: ответственный с просмотром строку не закроет — она уходит владельцу.
+  inventory: ["inventory"],
 };
 
 /**
@@ -305,6 +315,24 @@ export function mayReceiveVacationReminder(viewer: {
   if (!m) return false;
   if (m.is_owner || m.module_access?.admin === "edit") return true;
   return (EDIT_GATED_REMINDERS.vacation ?? []).some((k) => m.module_access?.[k] === "edit");
+}
+
+/**
+ * Может ли зритель получить строки «Инвентаря» хоть при каком маршруте: они
+ * уходят ответственному с правом на раздел либо владельцу (EDIT_GATED_REMINDERS),
+ * платформа видит всю ленту. Остальным (водитель, диспетчер) два чтения
+ * «Инвентаря» на каждый опрос колокольчика — чистая трата: RLS вернул бы пусто.
+ */
+export function mayReceiveInventoryReminder(viewer: {
+  isPlatformAdmin: boolean;
+  membership?: { is_owner?: boolean; module_access?: Partial<Record<string, string>> | null } | null;
+}): boolean {
+  if (viewer.isPlatformAdmin) return true;
+  const m = viewer.membership;
+  if (!m) return false;
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  const level = m.module_access?.inventory;
+  return level === "view" || level === "edit";
 }
 
 function responsibleCanEdit(member: RoutingMember | undefined, modules: readonly string[]): boolean {
@@ -390,13 +418,21 @@ function early<T>(p: PromiseLike<T>): Promise<T> {
 //
 // `includeVacation` — получит ли зритель строку про перенос отпуска
 // (mayReceiveVacationReminder). false — гроссбух отпуска не читается вовсе.
-// Примитив, а не объект: cache() сравнивает аргументы по ссылке.
+// `canWrite` — не в режиме ли «только чтение» подписка (canWrite сессии): строки
+// «Инвентаря» тогда объясняют «после оплаты», а не зовут к действию.
+// `includeInventory` — получит ли зритель строки «Инвентаря»
+// (mayReceiveInventoryReminder). false — их два чтения не делаются вовсе.
+// Все три флага зрителя собирает `viewerEngineFlags` (personal.ts): оба места
+// вызова (колокольчик и «Внимание») берут их оттуда, иначе cache() не склеит.
+// Примитивы, а не объекты: cache() сравнивает аргументы по ссылке.
 export const getReminders = cache(
   async (
     orgId: string,
     timezone?: string | null,
     companyIdIn?: string | null,
     includeVacation: boolean = true,
+    canWrite: boolean = true,
+    includeInventory: boolean = true,
   ): Promise<Reminder[]> => {
   const supabase = await createClient();
   // «Сегодня» — в поясе фирмы, не UTC: с полуночи до двух ночи по Берлину
@@ -573,6 +609,115 @@ export const getReminders = cache(
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .gt("min_quantity", 0),
+  );
+  // «Инвентарь» (223): открытые пересчёты и вещи по количеству с минимумом. Всё под
+  // RLS — у кого нет права на раздел, строк не будет. Выборки идут той же волной,
+  // что остальные; остаток считаем в памяти, потому что «количество < минимума»
+  // PostgREST между двумя колонками не фильтрует.
+  const none = <T,>() => Promise.resolve({ data: [] as T[], error: null as { message: string } | null });
+  type InvCountRow = { id: string; title: string; started_at: string; blind_stock: boolean };
+  type InvStockRow = { id: string; name: string; quantity: number | string; min_quantity: number | string | null };
+  const invCountsP = early(
+    !includeInventory
+      ? none<InvCountRow>()
+      : readAll<InvCountRow>((from, to) =>
+          supabase
+            .from("inventory_counts")
+            .select("id, title, started_at, blind_stock")
+            .eq("organization_id", orgId)
+            .in("status", ["counting", "review"])
+            .order("id")
+            .range(from, to),
+        ),
+  );
+  const invStockP = early(
+    !includeInventory
+      ? none<InvStockRow>()
+      : readAll<InvStockRow>((from, to) =>
+          supabase
+            .from("inventory_items")
+            .select("id, name, quantity, min_quantity")
+            .eq("organization_id", orgId)
+            .eq("kind", "stock")
+            .eq("status", "active")
+            .not("min_quantity", "is", null)
+            .order("id")
+            .range(from, to),
+        ),
+  );
+  const invP = early(
+    (async () => {
+      const [counts, stock] = await Promise.all([invCountsP, invStockP]);
+      if (counts.error) console.error("[reminders] пересчёты не прочитаны", counts.error.message);
+      if (stock.error) console.error("[reminders] вещи по количеству не прочитаны", stock.error.message);
+      const openCounts = counts.error ? [] : counts.data;
+      const low = stock.error
+        ? []
+        : stock.data
+            .map((i) => ({
+              id: i.id,
+              name: i.name,
+              quantity: Number(i.quantity),
+              min_quantity: i.min_quantity == null ? null : Number(i.min_quantity),
+            }))
+            .filter((i) =>
+              belowMinimum({ kind: "stock", status: "active", quantity: i.quantity, min_quantity: i.min_quantity }),
+            );
+      // Какие из них держит открытый пересчёт (Inventursperre). Не прочитали строки
+      // пересчёта — молчим про «меньше минимума»: «приход свободен» было бы враньём.
+      const heldBy = new Map<string, boolean>(); // id вещи → слепой ли пересчёт
+      let belowMin: Parameters<typeof inventoryReminders>[0]["belowMin"] = [];
+      if (low.length > 0 && !counts.error) {
+        let linesOk = true;
+        if (openCounts.length > 0) {
+          const blindOf = new Map(openCounts.map((c) => [c.id, Boolean(c.blind_stock)]));
+          const lines = await readAll<{ item_id: string; count_id: string }>((from, to) =>
+            supabase
+              .from("inventory_count_lines")
+              .select("item_id, count_id")
+              .eq("organization_id", orgId)
+              .in(
+                "count_id",
+                openCounts.map((c) => c.id),
+              )
+              .is("withdrawn_at", null)
+              .not("item_id", "is", null)
+              .order("id")
+              .range(from, to),
+          );
+          if (lines.error) {
+            console.error("[reminders] строки пересчёта не прочитаны", lines.error.message);
+            linesOk = false;
+          }
+          for (const l of lines.data) {
+            heldBy.set(l.item_id, (heldBy.get(l.item_id) ?? false) || (blindOf.get(l.count_id) ?? false));
+          }
+        }
+        if (linesOk) {
+          // Как в реестре: пока слепой счёт скрывает остаток вещи, «меньше минимума»
+          // про неё не говорим — иначе строка выдала бы скрытое.
+          const visible = low.filter(
+            (i) => !(heldBy.has(i.id) && quantityHiddenFor({ kind: "stock" }, true, heldBy.get(i.id) ?? false)),
+          );
+          if (visible.length > 0) {
+            const { data: org } = await supabase.from("organizations").select("name").eq("id", orgId).maybeSingle();
+            belowMin = [
+              {
+                locationId: orgId,
+                locationLabel: ((org as { name?: string | null } | null)?.name ?? "").trim(),
+                items: visible.map((i) => i.name).sort((a, b) => a.localeCompare(b, "de")),
+                locked: visible.some((i) => heldBy.has(i.id)),
+              },
+            ];
+          }
+        }
+      }
+      return { openCounts, belowMin };
+    })().catch((err) => {
+      // Лента не падает из-за «Инвентаря»: молчание честнее строки по половине данных.
+      console.error("[reminders] инвентарь не посчитан", err);
+      return { openCounts: [], belowMin: [] as Parameters<typeof inventoryReminders>[0]["belowMin"] };
+    }),
   );
   const warrantyCutoff = addDays(today, 30);
   const warrantyP = early(
@@ -1519,6 +1664,18 @@ export const getReminders = cache(
   // 1 декабря по 31 марта. Считаем активных (без архива, не ушедших до года
   // переноса), у кого перенос за год неизвестен — расчёт в vacation-ledger.ts.
   out.push(...vacationBalanceReminders({ today, missing: await vacationMissingP }));
+
+  // 19. «Инвентарь» (спек § 10): пересчёт открыт дольше недели и вещи ниже минимума.
+  const inv = await invP;
+  out.push(
+    ...inventoryReminders({
+      openCounts: inv.openCounts,
+      belowMin: inv.belowMin,
+      today: todayLocal,
+      canWrite,
+      timezone: orgTimezone,
+    }),
+  );
 
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "red" ? -1 : 1));
   },

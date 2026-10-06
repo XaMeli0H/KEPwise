@@ -56,6 +56,8 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
       return t(l, "remCatSickNote");
     case "vacation":
       return t(l, "vacation");
+    case "inventory":
+      return t(l, "inventory");
   }
 }
 
