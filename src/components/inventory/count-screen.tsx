@@ -7,8 +7,14 @@
 // устаревает на каждом нажатии).
 //
 // Отметка показывается сразу и уходит на сервер через очередь (send-queue):
-// без связи она ждёт, плашка «N не отправлено» даёт повтор, уход со страницы
-// предупреждает. Повтор с тем же id база не дублирует.
+// без связи она ждёт (и переживает перезагрузку вкладки — sessionStorage),
+// плашка «N не отправлено» даёт повтор, уход со страницы предупреждает. Повтор
+// с тем же id база не дублирует.
+//
+// Обновление (прогресс, чужие отметки) — действием refreshCountScreen, а не
+// router.refresh(): тот при обрыве связи откатывается на полную загрузку
+// страницы, и в подвале экран сменялся страницей «Нет соединения» (C2). Без
+// связи и пока в очереди есть неотправленное, обновление не идёт вовсе.
 //
 // Слепой счёт: «должно быть» вещей по количеству сюда не приходит вовсе —
 // страница читает строки с forCounter (столбцов количества нет в данных).
@@ -17,7 +23,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { recordEntry } from "@/lib/actions/inventory-counts";
+import { recordEntry, refreshCountScreen } from "@/lib/actions/inventory-counts";
 import { effectiveEntry, type EntryLite } from "@/lib/inventory/count-logic";
 import { formatQty, INV_UNIT_KEY } from "@/lib/inventory/labels";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -26,24 +32,9 @@ import { CountAddItem } from "@/components/inventory/count-add-item";
 import { CountSheet } from "@/components/inventory/count-sheet";
 import { isRepeatAnswer, newClientId, parseQty } from "@/components/inventory/count-ids";
 import { createSendQueue, makeSender, type PendingEntry } from "@/components/inventory/send-queue";
-import type { ItemKind, ItemUnit, LineSource } from "@/types/inventory";
+import type { CountScreenData, CountScreenLine } from "@/lib/inventory/count-screen-types";
 
-export interface CountScreenLine {
-  id: string;
-  source: LineSource;
-  kind: ItemKind;
-  number: string;
-  name: string;
-  serial: string | null;
-  unit: ItemUnit;
-  placeId: string | null;
-  placeName: string | null;
-  placeDetail: string | null;
-  /** «Должно быть» у вещи по количеству; null — слепой счёт или штучная. */
-  expectedQty: number | null;
-  /** Вещь числилась пропавшей ещё до пересчёта. */
-  wasMissing: boolean;
-}
+export type { CountScreenLine };
 
 const NONE = "__none__";
 const EMPTY: readonly PendingEntry[] = [];
@@ -62,40 +53,32 @@ function toLite(e: PendingEntry, userId: string): EntryLite {
   };
 }
 
+function isOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
 export function CountScreen({
-  countId,
-  title,
-  status,
-  blind,
-  instruction,
-  lines,
-  entries,
-  places: initialPlaces,
-  scopePlaceIds,
+  initial,
   initialPlaceId,
   userId,
-  reviewStarted,
 }: {
-  countId: string;
-  title: string;
-  status: "counting" | "review";
-  blind: boolean;
-  instruction: string;
-  /** Живые строки (без снятых и привязанных «та же вещь»). */
-  lines: CountScreenLine[];
-  /** Отметки сервера; отметки привязанных строк уже переписаны на целевую. */
-  entries: EntryLite[];
-  /** Неархивные места локации. */
-  places: PlaceOption[];
-  /** Область пересчёта; null — вся локация. */
-  scopePlaceIds: string[] | null;
+  /** Данные первого рендера; дальше экран обновляет их сам (refreshCountScreen). */
+  initial: CountScreenData;
   initialPlaceId: string | null;
   userId: string;
-  /** Пересчёт уже был на проверке (review_started_at): счёт сейчас — Nachzählung. */
-  reviewStarted: boolean;
 }) {
   const { locale, t, tf, tError } = useI18n();
   const router = useRouter();
+
+  // Сервер прислал новый первый рендер (переход на ту же страницу) — берём его.
+  const [data, setData] = useState(initial);
+  const [prevInitial, setPrevInitial] = useState(initial);
+  if (initial !== prevInitial) {
+    setPrevInitial(initial);
+    setData(initial);
+  }
+  const { countId, title, blind, instruction, lines, entries, scopePlaceIds, reviewStarted } = data;
+  const status = data.status === "review" ? "review" : "counting";
 
   // ── Очередь отметок ───────────────────────────────────────────────────────
   const [sent, setSent] = useState<PendingEntry[]>([]);
@@ -122,12 +105,38 @@ export function CountScreen({
   const queue = ctl.queue;
   const pending = useSyncExternalStore(queue.subscribe, queue.snapshot, () => EMPTY);
 
+  // Обновление данных экрана. Никогда не навигация: обрыв связи — просто отказ
+  // действия, экран и очередь остаются. Без связи или с неотправленным — не идём
+  // (`force` — сразу после успешного добавления вещи: связь только что была).
+  const pulling = useRef(false);
+  const pull = useCallback(
+    async (force = false) => {
+      if (!isOnline() || pulling.current) return;
+      if (!force && queue.pending().length > 0) return;
+      pulling.current = true;
+      try {
+        const next = await refreshCountScreen(countId);
+        if (!next || (next.status !== "counting" && next.status !== "review")) {
+          // Пересчёт закрыли или аннулировали: счёт окончен — к обзору.
+          if (queue.pending().length === 0) router.replace(`/inventory/counts/${countId}`);
+          return;
+        }
+        setData(next);
+      } catch {
+        // нет связи или временный сбой — попробуем при следующем обновлении
+      } finally {
+        pulling.current = false;
+      }
+    },
+    [countId, queue, router],
+  );
+
   useEffect(() => {
     const onSent = (ev: Event) => {
       const e = (ev as CustomEvent<PendingEntry>).detail;
       setSent((s) => [...s, e]);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
-      refreshTimer.current = setTimeout(() => router.refresh(), 700);
+      refreshTimer.current = setTimeout(() => void pull(), 700);
     };
     const onRejected = (ev: Event) => {
       const { entry, code } = (ev as CustomEvent<{ entry: PendingEntry; code: string }>).detail;
@@ -139,7 +148,7 @@ export function CountScreen({
       ctl.events.removeEventListener("sent", onSent);
       ctl.events.removeEventListener("rejected", onRejected);
     };
-  }, [ctl, router]);
+  }, [ctl, pull]);
 
   // Неотправленное прошлой загрузки — сразу в путь; связь вернулась — тоже.
   useEffect(() => {
@@ -149,20 +158,27 @@ export function CountScreen({
     return () => window.removeEventListener("online", online);
   }, [queue]);
 
-  // Прогресс и чужие отметки — раз в 15 с, пока вкладка видна.
+  // Прогресс и чужие отметки — раз в 15 с, пока вкладка видна и есть связь.
+  // Неотправленное сначала уходит само; обновит экран уже его отправка.
   useEffect(() => {
     const id = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      if (queue.pending().length > 0) void queue.flush();
-      router.refresh();
+      if (document.visibilityState !== "visible" || !isOnline()) return;
+      if (queue.pending().length > 0) {
+        void queue.flush();
+        return;
+      }
+      void pull();
     }, REFRESH_MS);
     return () => {
       clearInterval(id);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
-  }, [queue, router]);
+  }, [queue, pull]);
 
-  // Уход со страницы с неотправленным — браузер переспросит.
+  // Уход со страницы с неотправленным — браузер переспросит. Само обновление
+  // экрана навигацией больше не бывает, так что вопрос встаёт только при
+  // настоящем уходе (на iPhone Safari его нет — там неотправленное переживёт
+  // перезагрузку в sessionStorage и уйдёт при следующем открытии).
   const unsent = pending.length;
   useEffect(() => {
     if (unsent === 0) return;
@@ -200,7 +216,11 @@ export function CountScreen({
   const hasEntry = (lineId: string) => Boolean(byLine.local[lineId]?.length || byLine.server[lineId]?.length);
 
   // ── Места-вкладки ─────────────────────────────────────────────────────────
-  const [places, setPlaces] = useState<PlaceOption[]>(initialPlaces);
+  const [createdPlaces, setCreatedPlaces] = useState<PlaceOption[]>([]);
+  const places = useMemo<PlaceOption[]>(
+    () => [...data.places, ...createdPlaces.filter((p) => !data.places.some((x) => x.id === p.id))],
+    [data.places, createdPlaces],
+  );
   const placeName = useMemo(() => {
     const m = new Map<string, string>();
     for (const l of lines) if (l.placeId && l.placeName) m.set(l.placeId, l.placeName);
@@ -416,7 +436,8 @@ export function CountScreen({
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={t("invCountSearch")}
+          placeholder={t("invCountSearchShort")}
+          title={t("invCountSearch")}
           className="min-h-12 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-base"
         />
       </label>
@@ -504,6 +525,7 @@ export function CountScreen({
                   eff={eff}
                   foreign={foreign}
                   placeName={placeName}
+                  allowMissing={line.source !== "added"}
                   onHere={() => record(line, 1, foreign ? currentPlaceId : null)}
                   onMissing={() => record(line, 0, null)}
                   onElsewhere={() => {
@@ -523,6 +545,10 @@ export function CountScreen({
                     setQtyDraft((d) => ({ ...d, [line.id]: "" }));
                   }}
                 />
+              )}
+
+              {line.source === "added" && (
+                <p className="text-xs text-muted-foreground">{t("invCountAddedUndoHint")}</p>
               )}
 
               {elsewhereFor === line.id && (
@@ -578,7 +604,7 @@ export function CountScreen({
             places={places}
             placeId={currentPlaceId ?? ""}
             onPlaceCreated={(p) => {
-              setPlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+              setCreatedPlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
               setCreatedHere((ids) => (ids.includes(p.id) ? ids : [...ids, p.id]));
             }}
             onDone={(name, placeId) => {
@@ -587,7 +613,7 @@ export function CountScreen({
               if (!allTabs.includes(placeId)) setCreatedHere((ids) => [...ids, placeId]);
               setTab(placeId);
               setQ("");
-              router.refresh();
+              void pull(true);
             }}
             onSearch={(number) => {
               setAdding(false);
@@ -620,6 +646,7 @@ function PieceButtons({
   eff,
   foreign,
   placeName,
+  allowMissing,
   onHere,
   onMissing,
   onElsewhere,
@@ -628,6 +655,8 @@ function PieceButtons({
   eff: EntryLite | null;
   foreign: boolean;
   placeName: Map<string, string>;
+  /** Строке обхода «Нет» не бывает: её снимают «Добавлено по ошибке» (база: added_line_zero). */
+  allowMissing: boolean;
   onHere: () => void;
   onMissing: () => void;
   onElsewhere: () => void;
@@ -647,13 +676,15 @@ function PieceButtons({
     }`;
   return (
     <div className="space-y-1">
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${allowMissing ? "grid-cols-3" : "grid-cols-2"}`}>
         <button type="button" aria-pressed={answer === "here"} onClick={onHere} className={btn(answer === "here", "ok")}>
           {t(foreign ? "invCountFoundHere" : "invCountBtnHere")}
         </button>
-        <button type="button" aria-pressed={answer === "no"} onClick={onMissing} className={btn(answer === "no", "no")}>
-          {t("invCountBtnNo")}
-        </button>
+        {allowMissing && (
+          <button type="button" aria-pressed={answer === "no"} onClick={onMissing} className={btn(answer === "no", "no")}>
+            {t("invCountBtnNo")}
+          </button>
+        )}
         <button
           type="button"
           aria-pressed={answer === "elsewhere"}
@@ -723,8 +754,8 @@ function StockStepper({
         </button>
         <button
           type="button"
-          disabled={parsed === null}
-          onClick={() => parsed !== null && onRecord(parsed)}
+          disabled={parsed === null || (line.source === "added" && parsed <= 0)}
+          onClick={() => parsed !== null && !(line.source === "added" && parsed <= 0) && onRecord(parsed)}
           className="min-h-12 shrink-0 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground disabled:opacity-40"
         >
           {t("invCountRecord")}

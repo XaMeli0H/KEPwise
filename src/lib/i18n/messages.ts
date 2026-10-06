@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrFoundQtyPositive: "Gib an, wie viel davon hier ist — mehr als 0. Ist nichts da, musst du es nicht hinzufügen.",
+    invCountAddedUndoHint: "Beim Zählen hinzugefügt. War das ein Irrtum: in der Prüfung „Versehentlich hinzugefügt“.",
+    invCountSearchShort: "Nummer oder Name",
     invErrNumberSeqExhausted: "Die Programm-Nummern (INV-…) sind aufgebraucht. Gib dem Gegenstand eine eigene Nummer.",
     invErrAddedLineZero: "Diese Zeile wurde beim Zählen hinzugefügt — „fehlt“ gibt es für sie nicht. War sie ein Irrtum, nimm „Versehentlich hinzugefügt“.",
     invErrTargetInCountPlain: "Dort läuft gerade eine Inventur. Solange sie nicht abgeschlossen oder annulliert ist, kommt dort nichts dazu — sonst fehlt der Gegenstand in beiden Protokollen.",
@@ -5708,6 +5711,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrFoundQtyPositive: "Укажи, сколько этого здесь, — больше 0. Если ничего нет, добавлять не нужно.",
+    invCountAddedUndoHint: "Добавлено при обходе. Если по ошибке — на проверке «Добавлено по ошибке».",
+    invCountSearchShort: "Номер или название",
     invErrNumberSeqExhausted: "Номера программы (INV-…) закончились. Дай вещи свой номер.",
     invErrAddedLineZero: "Эту строку добавили при обходе — «нет» у неё не бывает. Если она лишняя, нажми «Добавлено по ошибке».",
     invErrTargetInCountPlain: "Там сейчас идёт пересчёт. Пока его не закроют или не аннулируют, туда ничего не переносят — иначе вещь не попадёт ни в один протокол.",
@@ -11410,6 +11416,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrFoundQtyPositive: "Indică cât există aici — mai mult de 0. Dacă nu e nimic, nu trebuie adăugat.",
+    invCountAddedUndoHint: "Adăugat la numărare. Dacă e o greșeală: la verificare, „Adăugat din greșeală”.",
+    invCountSearchShort: "Număr sau nume",
     invErrNumberSeqExhausted: "Numerele programului (INV-…) s-au epuizat. Dă obiectului un număr propriu.",
     invErrAddedLineZero: "Acest rând a fost adăugat la numărare — „lipsește” nu există pentru el. Dacă e o greșeală, alege „Adăugat din greșeală”.",
     invErrTargetInCountPlain: "Acolo rulează acum o inventariere. Până se închide sau se anulează, nu se mută nimic acolo — altfel obiectul lipsește din ambele procese-verbale.",
@@ -17112,6 +17121,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrFoundQtyPositive: "Enter how much of it is here — more than 0. If there is none, there is nothing to add.",
+    invCountAddedUndoHint: "Added during the count. If it was a mistake: “Added by mistake” in the review.",
+    invCountSearchShort: "Number or name",
     invErrNumberSeqExhausted: "The program numbers (INV-…) have run out. Give the item its own number.",
     invErrAddedLineZero: "This line was added during the count — it can't be “missing”. If it was a mistake, use “Added by mistake”.",
     invErrTargetInCountPlain: "A count is running there. Until it is closed or annulled, nothing is moved in — otherwise the item would be missing from both protocols.",
@@ -22814,6 +22826,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrFoundQtyPositive: "Burada ne kadar olduğunu gir — 0'dan fazla. Hiç yoksa eklemen gerekmez.",
+    invCountAddedUndoHint: "Sayım sırasında eklendi. Yanlışlıksa: kontrolde „Yanlışlıkla eklendi“.",
+    invCountSearchShort: "Numara veya ad",
     invErrNumberSeqExhausted: "Programın numaraları (INV-…) tükendi. Eşyaya kendi numarasını ver.",
     invErrAddedLineZero: "Bu satır sayım sırasında eklendi — onun için „yok“ olmaz. Yanlışlıkla eklendiyse „Yanlışlıkla eklendi“yi seç.",
     invErrTargetInCountPlain: "Orada şu an bir sayım sürüyor. Kapanana ya da iptal edilene kadar oraya bir şey taşınmaz — yoksa eşya iki tutanakta da yer almaz.",
@@ -28516,6 +28531,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrFoundQtyPositive: "Podaj, ile tego tu jest — więcej niż 0. Jeśli nic nie ma, nie trzeba dodawać.",
+    invCountAddedUndoHint: "Dodane podczas liczenia. Jeśli to pomyłka: w sprawdzeniu „Dodane przez pomyłkę”.",
+    invCountSearchShort: "Numer lub nazwa",
     invErrNumberSeqExhausted: "Numery programu (INV-…) się skończyły. Nadaj przedmiotowi własny numer.",
     invErrAddedLineZero: "Ten wiersz dodano podczas liczenia — „brak” go nie dotyczy. Jeśli to pomyłka, wybierz „Dodane przez pomyłkę”.",
     invErrTargetInCountPlain: "Tam trwa teraz inwentaryzacja. Dopóki nie zostanie zamknięta lub anulowana, nic tam nie przenosisz — inaczej przedmiot nie trafi do żadnego protokołu.",

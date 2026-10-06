@@ -550,12 +550,18 @@ function CorrectForm({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const piece = line.item_kind === "piece";
+  // Строке обхода «нет» (0) не бывает — её снимают «Добавлено по ошибке» (added_line_zero).
+  const added = line.source === "added";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const n = piece ? (here === null ? null : here ? 1 : 0) : parseQty(qty);
     if (n === null) {
       if (!piece) setError(t("invErrStockQuantityRequired"));
+      return;
+    }
+    if (added && n <= 0) {
+      setError(t("invErrAddedLineZero"));
       return;
     }
     if (status === "review" && !note.trim()) {
@@ -589,7 +595,7 @@ function CorrectForm({
     <form onSubmit={submit} className="mt-2 space-y-2 rounded-xl border border-border p-3 lg:ml-[11rem]">
       {piece ? (
         <div className="grid grid-cols-2 gap-2">
-          {[true, false].map((v) => (
+          {(added ? [true] : [true, false]).map((v) => (
             <button
               key={String(v)}
               type="button"

@@ -80,6 +80,11 @@ export function CountAddItem({
         setError(t("invErrStockQuantityRequired"));
         return null;
       }
+      // Добавляют найденное: 0 база не примет (added_line_zero) — скажем сразу.
+      if (parsed <= 0) {
+        setError(t("invErrFoundQtyPositive"));
+        return null;
+      }
       n = parsed;
     }
     return {

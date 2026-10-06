@@ -18,6 +18,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { removeItemFiles } from "@/lib/inventory/files-server";
+import { loadCountScreenData, type CountScreenData } from "@/lib/inventory/count-screen-data";
 import { cleanOccurredOn, isStorableNumber } from "@/lib/inventory/input";
 import { inventoryDbError, requireInventoryEdit } from "@/lib/inventory/require-server";
 import {
@@ -270,6 +271,17 @@ export async function recordEntry(input: RecordEntryInput): Promise<{ lineId: st
   // экрана счёта (сессия + все строки и отметки), а очередь из подвала — N таких
   // рендеров подряд. Экран обновляется сам: после отправки (с задержкой) и раз в 15 с.
   return { lineId: String(r.line_id ?? lineId), duplicate: Boolean(r.duplicate) };
+}
+
+/**
+ * Свежие данные экрана счёта (прогресс, чужие отметки, статус). Экран зовёт его
+ * раз в 15 с и после отправки отметки вместо `router.refresh()`: тот при обрыве
+ * связи откатывается на полную загрузку страницы, и счёт в подвале сменяется
+ * страницей «Нет соединения» (C2). Пересчёт закрыт или пропал — `null`.
+ */
+export async function refreshCountScreen(countId: string): Promise<CountScreenData | null> {
+  const session = await requireInventoryEdit();
+  return loadCountScreenData(session, requireId(countId));
 }
 
 export interface AddItemDuringCountInput {
