@@ -27,6 +27,8 @@ import { TEMPLATE_SHEETS } from "@/lib/import/template-schema";
 import { coerceCell, looksWrong } from "@/lib/import/values";
 import { MISSING_FIELD_LABEL_KEYS } from "@/lib/import/completeness";
 import { DownloadLink } from "@/components/download/download-link";
+import { INV_UNIT_KEY } from "@/lib/inventory/labels";
+import type { ItemUnit } from "@/types/inventory";
 
 type Annotated = { duplicate?: boolean; missing?: string[]; update?: boolean };
 
@@ -80,7 +82,11 @@ const SECTION_ICON: Record<ImportSection, AppIconName> = {
 };
 
 /** Компактная строка предпросмотра — все ключевые поля одной строкой. */
-function rowText(sectionKey: ImportSection, row: Record<string, unknown>): string {
+function rowText(
+  sectionKey: ImportSection,
+  row: Record<string, unknown>,
+  t: (key: string) => string = (key) => key,
+): string {
   const p = (v: unknown) => (v == null || v === "" ? null : String(v));
   switch (sectionKey) {
     case "vehicles":
@@ -149,7 +155,14 @@ function rowText(sectionKey: ImportSection, row: Record<string, unknown>): strin
         p(plan?.number) ?? p(row.inventory_number),
         p(row.name),
         p(row.place),
-        p(row.quantity) && [p(row.quantity), p(row.unit)].filter(Boolean).join(" "),
+        // Единица — словом на языке экрана («Stück», «Ries»), а не кодом «pcs».
+        p(row.quantity) &&
+          [
+            p(row.quantity),
+            p(row.unit) && (INV_UNIT_KEY[p(row.unit) as ItemUnit] ? t(INV_UNIT_KEY[p(row.unit) as ItemUnit]) : p(row.unit)),
+          ]
+            .filter(Boolean)
+            .join(" "),
       ]
         .filter(Boolean)
         .join(" · ");
@@ -530,7 +543,11 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t("tplExportHint")}</p>
-        <p className="text-xs text-muted-foreground">{t("tplOrderHint")}</p>
+        {/* Порядок «сотрудники → парк → карты» — только когда в цепочке больше одного
+            листа: человеку с одним «Инвентарём» он ни о чём не говорит. */}
+        {allowed.filter((key) => key === "employees" || key === "vehicles" || key === "cards").length > 1 && (
+          <p className="text-xs text-muted-foreground">{t("tplOrderHint")}</p>
+        )}
       </div>
 
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -731,7 +748,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                               {t("importWillUpdate")}
                             </span>
                           )}
-                          {rowText(s, row as Record<string, unknown>)}
+                          {rowText(s, row as Record<string, unknown>, t)}
                           {plan?.action === "error" && plan.code && (
                             <span className="mt-0.5 block text-danger">
                               {tError(inventoryErrorKey(plan.code, plan.location))}

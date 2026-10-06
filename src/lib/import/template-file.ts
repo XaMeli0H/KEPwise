@@ -277,9 +277,11 @@ export async function buildTemplateWorkbook(
   title.value = t(locale, "tplHelpIntro");
   title.font = { bold: true, size: 14, color: { argb: BRAND_NAVY } };
   // Порядок заполнения — первым пунктом: без него водителей и машин ещё нет в
-  // выпадающих списках следующего файла.
+  // выпадающих списках следующего файла. Файлу одного «Инвентаря» (или одного
+  // листа цепочки) порядок «сотрудники → парк → карты» ни о чём не говорит.
+  const chained = (only ?? TEMPLATE_SHEETS.map((sheet) => sheet.key)).filter((k) => k !== "inventory").length > 1;
   ([
-    "tplHelpRow0",
+    ...(chained ? (["tplHelpRow0"] as const) : []),
     "tplHelpRow1",
     "tplHelpRow2",
     "tplHelpRow3",
