@@ -18,7 +18,8 @@
 --   V  — Vera: «Инвентарь: смотреть» в Zentrale;
 --   N  — Nina: участник Zentrale без права «Инвентаря»;
 --   O  — Otto: владелец чужой фирмы;
---   S  — платформа (platform_admins) с сеансом поддержки в Zentrale, не участник.
+--   S  — платформа (platform_admins) с сеансом поддержки в Zentrale, не участник;
+--   D, F — Dora и Fritz: «Инвентарь: изменять» в Smoke Süd (пересчёт K3).
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -97,6 +98,8 @@ select smoke.put('L',  'a1000000-0000-4000-8000-000000000001'),
        smoke.put('N',  'a1000000-0000-4000-8000-000000000004'),
        smoke.put('O',  'a1000000-0000-4000-8000-000000000005'),
        smoke.put('S',  'a1000000-0000-4000-8000-000000000006'),
+       smoke.put('D',  'a1000000-0000-4000-8000-000000000007'),
+       smoke.put('F',  'a1000000-0000-4000-8000-000000000008'),
        smoke.put('A',  'b1000000-0000-4000-8000-000000000001'),
        smoke.put('A2', 'b1000000-0000-4000-8000-000000000002'),
        smoke.put('B',  'b1000000-0000-4000-8000-000000000003'),
@@ -131,7 +134,9 @@ begin
     (smoke.id('V'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-v@inventory.test', '{"full_name":"Vera Viewer"}', now(), now()),
     (smoke.id('N'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-n@inventory.test', '{"full_name":"Nina Ohnerecht"}', now(), now()),
     (smoke.id('O'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-o@inventory.test', '{"full_name":"Otto Fremd"}', now(), now()),
-    (smoke.id('S'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-s@inventory.test', '{"full_name":"Support"}', now(), now());
+    (smoke.id('S'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-s@inventory.test', '{"full_name":"Support"}', now(), now()),
+    (smoke.id('D'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-d@inventory.test', '{"full_name":"Dora Depot"}', now(), now()),
+    (smoke.id('F'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-f@inventory.test', '{"full_name":"Fritz Fehlt"}', now(), now());
 
   insert into public.organizations (id, name, location_name) values
     (smoke.id('A'), 'Smoke GmbH', 'Zentrale'),
@@ -145,6 +150,8 @@ begin
     (smoke.id('A'),  smoke.id('C'), false, '{"inventory":"edit"}'),
     (smoke.id('A'),  smoke.id('V'), false, '{"inventory":"view"}'),
     (smoke.id('A'),  smoke.id('N'), false, '{"fleet":"edit"}'),
+    (smoke.id('A2'), smoke.id('D'), false, '{"inventory":"edit"}'),
+    (smoke.id('A2'), smoke.id('F'), false, '{"inventory":"edit"}'),
     (smoke.id('B'),  smoke.id('O'), true,  '{}');
 
   insert into public.platform_admins (user_id) values (smoke.id('S'));
@@ -381,6 +388,23 @@ begin
            smoke.id('A') || '/inventur/' || smoke.id('K1') || '/s.png'));
   perform smoke.expect('12d «не может подписать» из сеанса поддержки', 'support_session_forbidden',
     format('select public.inventory_mark_signature_unable(%L, %L, %L, %L)', smoke.id('K1'), smoke.id('C'), 'Carl', 'krank'));
+  -- R4/R6: всё, что формирует протокол, — не из сеанса поддержки.
+  perform smoke.expect('12e старт из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_start_count(smoke.id('A'), 'Support', 'stichtag', null, null, true, '')$q$);
+  perform smoke.expect('12f статус из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_set_count_status(smoke.id('K1'), 'review')$q$);
+  perform smoke.expect('12g причина из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_set_line_resolution(smoke.line('K1', 'I2'), 'lost', null, false)$q$);
+  perform smoke.expect('12h снять строку из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_withdraw_added_line(smoke.line('K1', 'X1'), 'x')$q$);
+  perform smoke.expect('12i «та же вещь» из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_link_same_item(smoke.line('K1', 'X1'), smoke.line('K1', 'I9'))$q$);
+  perform smoke.expect('12j «остальное не найдено» из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_mark_rest_missing(smoke.id('K1'), null, 'lost')$q$);
+  perform smoke.expect('12k закрытие из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_close_count(smoke.id('K1'))$q$);
+  perform smoke.expect('12l аннулирование из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_annul_count(smoke.id('K1'), 'Support')$q$);
 end $$;
 
 -- 5. Проверка и закрытие.
@@ -587,6 +611,60 @@ begin
                                          from public.inventory_counts where id = v_k2));
   delete from public.inventory_places where id = smoke.id('PS2');
   perform smoke.ok('13g после аннулирования место удаляется', not exists (select 1 from public.inventory_places where id = smoke.id('PS2')));
+end $$;
+
+-- ═══ 14. K3 в Smoke Süd: «не может подписать», удалённый аккаунт, закрытие из счёта ═
+do $$
+declare v_k3 uuid; v_path text;
+begin
+  perform smoke.as_user('L');
+  v_k3 := public.inventory_start_count(smoke.id('A2'), 'Süd', 'stichtag', null, null, true, '');
+  perform smoke.put('K3', v_k3);
+  v_path := smoke.id('A2') || '/inventur/' || v_k3 || '/';
+  perform smoke.ok('14a снимок K3: одна строка (Stuhl)',
+    (select count(*) from public.inventory_count_lines where count_id = v_k3) = 1);
+
+  perform smoke.as_user('D');
+  perform public.inventory_record_entry(v_k3, gen_random_uuid(), smoke.line('K3', 'I7'), 1, null, null, null, false, now());
+  perform public.inventory_add_signature(v_k3, 'counter', smoke.id('D'), '', v_path || 'd.png');
+  perform smoke.as_user('F');
+  perform public.inventory_record_entry(v_k3, gen_random_uuid(), smoke.line('K3', 'I7'), 1, null, null, null, false, now());
+
+  perform smoke.as_user('L');
+  perform smoke.expect('14b Fritz не подписал', 'counter_signature_missing',
+    $q$select public.inventory_close_count(smoke.id('K3'))$q$);
+  perform smoke.put('SIG_F', public.inventory_mark_signature_unable(v_k3, smoke.id('F'), null, 'langzeitkrank'));
+  perform smoke.ok('14c «Unterschrift nicht möglich»: имя из отметок, причина, captured_by',
+    (select status = 'unable' and signer_name = 'Fritz Fehlt' and unable_reason = 'langzeitkrank' and captured_by = smoke.id('L')
+       from public.inventory_count_signatures where id = smoke.id('SIG_F')));
+  perform public.inventory_add_signature(v_k3, 'leader', smoke.id('L'), 'Lea Leiter', v_path || 'l.png');
+  perform smoke.ok('14d K3 всё ещё в счёте', (select status = 'counting' from public.inventory_counts where id = v_k3));
+end $$;
+
+-- Аккаунт Доры удалён, пока пересчёт открыт (служебная роль).
+reset role;
+do $$
+begin
+  delete from auth.users where id = smoke.id('D');
+  perform smoke.ok('14e аккаунт Доры удалён: отметка и подпись без uuid, имя на месте',
+    (select counted_by is null and counter_name = 'Dora Depot' from public.inventory_count_entries
+      where count_id = smoke.id('K3') and counter_name = 'Dora Depot')
+    and (select signer_user_id is null and status = 'signed' from public.inventory_count_signatures
+          where count_id = smoke.id('K3') and signer_name = 'Dora Depot'));
+end $$;
+set local role authenticated;
+
+do $$
+declare v_k3 uuid := smoke.id('K3'); r jsonb;
+begin
+  perform smoke.as_user('L');
+  r := public.inventory_close_count(v_k3);
+  perform smoke.ok('14f закрыт прямо из счёта: unable и подпись удалённого аккаунта засчитаны',
+    (r ->> 'already_closed')::boolean = false and (r -> 'results' ->> 'ok')::int = 1
+    and (select status = 'closed' and review_started_at is not null and closed_at is not null
+           from public.inventory_counts where id = v_k3)
+    and (select result = 'ok' from public.inventory_count_lines where count_id = v_k3)
+    and (select last_count_id = v_k3 from public.inventory_items where id = smoke.id('I7')));
 end $$;
 
 reset role;

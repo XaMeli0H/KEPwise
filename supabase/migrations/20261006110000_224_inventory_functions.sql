@@ -15,9 +15,12 @@
 --     сессия aal1 при включённом факторе прав не имеет;
 --   • невидимое (нет членства или права «Инвентаря» на чтение) — 'not_found';
 --     видно, но нет правки — 'no_right';
---   • отметки счёта и подписи — только действующий участник фирмы: сеанс
---     поддержки платформы получает 'support_session_forbidden' (это юридический
---     протокол клиента, спек 5.1);
+--   • всё, что формирует протокол пересчёта (старт, отметки, добавление при
+--     обходе, снятие дублей, причины, статусы, подписи, закрытие, аннулирование), —
+--     только действующий участник фирмы: сеанс поддержки платформы получает
+--     'support_session_forbidden' (юридический протокол клиента, спек 5.1; решения
+--     контролёра R4/R6). Функции реестра вещей (перемещение, приход, списание…)
+--     требуют обычной правки — их сеанс поддержки делать может;
 --   • состояние вещи меняется под флагом транзакции kepwise.inventory_rpc='on'
 --     (страж 223 без него отказывает даже служебной роли). Флаг ставит
 --     set_config(…, true) и возвращает прежнее значение перед выходом: SET в
@@ -877,7 +880,7 @@ declare
   v_today date;
   v_id uuid;
 begin
-  perform public.inventory_require(p_org, 'edit');
+  perform public.inventory_require(p_org, 'direct');
   perform pg_advisory_xact_lock(hashtextextended('inventory_counts:' || p_org::text, 0));
   if exists (select 1 from public.inventory_counts c
               where c.organization_id = p_org and c.status in ('counting', 'review')) then
@@ -1054,6 +1057,10 @@ begin
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   perform public.inventory_require(v_count.organization_id, 'direct');
+  -- Добавления в пересчёт — по одному (номера строк обхода и повтор с тем же id):
+  -- замок раньше проверки «вещь с этим id уже есть», иначе одновременный повтор
+  -- из подвала получил бы 23505 вместо duplicate = true.
+  perform pg_advisory_xact_lock(hashtextextended('inventory_count_lines:' || p_count::text, 0));
 
   -- Повтор из подвала: вещь с этим id уже есть.
   if p_item_id is not null and exists (select 1 from public.inventory_items i where i.id = p_item_id) then
@@ -1091,8 +1098,6 @@ begin
   end if;
 
   select coalesce(o.parent_id, o.id) into v_company from public.organizations o where o.id = v_count.organization_id;
-  -- Номера строк обхода — по одному.
-  perform pg_advisory_xact_lock(hashtextextended('inventory_count_lines:' || p_count::text, 0));
 
   if v_number is not null then
     select * into v_item from public.inventory_items i
@@ -1179,7 +1184,7 @@ begin
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   select * into v_count from public.inventory_counts where id = v_line.count_id for share;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status not in ('counting', 'review') then
     raise exception 'count_not_open' using errcode = 'P0001';
   end if;
@@ -1225,7 +1230,7 @@ begin
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   select * into v_count from public.inventory_counts where id = v_added.count_id for share;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status not in ('counting', 'review') then
     raise exception 'count_not_open' using errcode = 'P0001';
   end if;
@@ -1324,7 +1329,7 @@ begin
   if v_count.id is null then
     raise exception 'not_found' using errcode = 'P0001';
   end if;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status not in ('counting', 'review') or p_status is null or p_status not in ('counting', 'review') then
     raise exception 'count_not_open' using errcode = 'P0001';
   end if;
@@ -1356,7 +1361,7 @@ begin
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   select * into v_count from public.inventory_counts where id = v_line.count_id for share;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status not in ('counting', 'review') then
     raise exception 'count_not_open' using errcode = 'P0001';
   end if;
@@ -1674,7 +1679,7 @@ begin
   if v_count.id is null then
     raise exception 'not_found' using errcode = 'P0001';
   end if;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status = 'closed' then
     return public.inventory_count_summary(p_count, true);
   end if;
@@ -1825,7 +1830,7 @@ begin
   if v_count.id is null then
     raise exception 'not_found' using errcode = 'P0001';
   end if;
-  perform public.inventory_require(v_count.organization_id, 'edit');
+  perform public.inventory_require(v_count.organization_id, 'direct');
   if v_count.status = 'closed' then
     raise exception 'count_closed_final' using errcode = 'P0001';
   end if;

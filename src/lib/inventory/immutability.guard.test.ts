@@ -301,14 +301,21 @@ const ITEM_STATE_RPCS = [
   "inventory_restore_item",
 ];
 
-/** Пишут отметки и подписи — юридический протокол клиента: не сеанс поддержки. */
+/** Формируют протокол пересчёта — юридический протокол клиента: не сеанс поддержки (R4, R6). */
 const DIRECT_MEMBER_RPCS = [
+  "inventory_start_count",
   "inventory_record_entry",
   "inventory_add_item_during_count",
+  "inventory_withdraw_added_line",
+  "inventory_link_same_item",
   "inventory_mark_rest_missing",
+  "inventory_set_count_status",
+  "inventory_set_line_resolution",
   "inventory_add_signature",
   "inventory_mark_signature_unable",
   "inventory_void_signature",
+  "inventory_close_count",
+  "inventory_annul_count",
 ];
 
 /** Коды отказа, о которых договорились план (Task 2) и действия (Task 5/8). */
@@ -443,6 +450,14 @@ describe("Инвентарь 224: правила функций", () => {
   it("отметка держит заголовок FOR SHARE, закрытие — FOR UPDATE", () => {
     expect(functionBody("inventory_record_entry")).toMatch(/from public\.inventory_counts where id = p_count for share/);
     expect(functionBody("inventory_close_count")).toMatch(/from public\.inventory_counts where id = p_count for update/);
+  });
+
+  it("добавление при обходе берёт замок пересчёта раньше проверки повтора", () => {
+    const body = functionBody("inventory_add_item_during_count");
+    const lock = body.indexOf("pg_advisory_xact_lock(");
+    const retry = body.indexOf("where i.id = p_item_id");
+    expect(lock).toBeGreaterThan(0);
+    expect(retry).toBeGreaterThan(lock);
   });
 
   it("повтор отметки и добавления не создаёт дубля", () => {
