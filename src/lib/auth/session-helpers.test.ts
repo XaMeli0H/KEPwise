@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { canAdmin, canEditModule, canWrite, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
+import {
+  assertCanWrite,
+  canAdmin,
+  canEditModule,
+  canWrite,
+  hasModuleAccess,
+  hasModuleEditRight,
+  hasOrgContext,
+  moduleEditRightIgnoringScope,
+} from "@/lib/auth/session";
 import type { AccessLevel, BillingContext, SessionContext } from "@/types/database";
 
 const base: SessionContext = {
@@ -135,5 +144,58 @@ describe("hasOrgContext — есть ли кому действовать в о�
 
   it("нет сессии — нет контекста", () => {
     expect(hasOrgContext(null)).toBe(false);
+  });
+});
+
+describe("«Все локации»: общий режим — только чтение", () => {
+  const all = (s: SessionContext): SessionContext => ({
+    ...s,
+    scope: { all: true, eligible: true, orgIds: ["org1", "org2"], access: {} },
+    billing: {
+      status: "active",
+      accessLevel: "full",
+      inTrial: false,
+      inGrace: false,
+      needsPayment: false,
+      daysLeft: null,
+      trialEndsAt: null,
+      graceEndsAt: null,
+      readOnlySince: null,
+      grandfathered: false,
+    },
+  });
+  const owner = all(member({}, true));
+  const admin = all(member({ admin: "edit" }));
+  const platformOwn = all({ ...member({}, true), isPlatformAdmin: true });
+
+  it("правка модуля закрыта всем — владельцу, админу и платформенному со своим членством", () => {
+    for (const s of [owner, admin, platformOwn]) {
+      expect(hasModuleEditRight(s, "fleet")).toBe(false);
+      expect(canEditModule(s, "fleet")).toBe(false);
+    }
+  });
+
+  it("assertCanWrite кидает allLocPickToEdit (код в digest — доедет до клиента)", () => {
+    let caught: unknown;
+    try {
+      assertCanWrite(owner);
+    } catch (e) {
+      caught = e;
+    }
+    expect((caught as { digest?: string })?.digest).toBe("allLocPickToEdit");
+  });
+
+  it("canWrite про подписку, а не про режим: full-биллинг в общем режиме = true", () => {
+    expect(canWrite(owner)).toBe(true);
+  });
+
+  it("право без учёта режима остаётся — для видимости, не для записи", () => {
+    expect(moduleEditRightIgnoringScope(owner, "fleet")).toBe(true);
+    expect(moduleEditRightIgnoringScope(all(member({ fleet: "view" })), "fleet")).toBe(false);
+  });
+
+  it("обычный режим не тронут: владелец правит", () => {
+    expect(hasModuleEditRight(member({}, true), "fleet")).toBe(true);
+    expect(() => assertCanWrite(member({}, true))).not.toThrow();
   });
 });

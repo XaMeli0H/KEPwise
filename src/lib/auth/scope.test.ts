@@ -215,4 +215,11 @@ describe("scopeOrgIds / scopeGaps / isAllScope", () => {
       isAllScope(sessionWith({ all: true, eligible: true, orgIds: ["H", "S"], access: {} }, "H")),
     ).toBe(true);
   });
+
+  it("сессия без scope (частичная из тестов) = обычный режим, без TypeError", () => {
+    const partial = { ...sessionWith({ all: false, eligible: false }, "H"), scope: undefined } as unknown as SessionContext;
+    expect(isAllScope(partial)).toBe(false);
+    expect(scopeOrgIds(partial, "fleet")).toEqual(["H"]);
+    expect(scopeGaps(partial, "fleet")).toEqual([]);
+  });
 });

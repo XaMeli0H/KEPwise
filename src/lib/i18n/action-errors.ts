@@ -99,6 +99,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "invLblErrModel",
   "invLblErrTape",
   "invLblErrTapeNoQr",
+  // «Все локации» (07.10): общий режим — только чтение; правка — в одной локации.
+  "allLocPickToEdit",
   "error",
 ]);
 

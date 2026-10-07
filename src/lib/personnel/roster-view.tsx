@@ -18,7 +18,7 @@ import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
+import { hasModuleAccess, isAdmin, canWrite, moduleEditRightIgnoringScope } from "@/lib/auth/session";
 import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onboarding-config";
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
@@ -209,8 +209,9 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   // Дату видят все (диспетчеру она нужна, чтобы не ставить человека на туры после
   // ухода), а слово «увольняется» — только тот, кто вправе увольнять: письмо
   // человеку могут вручить вечером, и до этого факт не должен идти по фирме
-  // (решение владельца 20.09).
-  const canSeeDismissal = canEditModule(session, "hr");
+  // (решение владельца 20.09). Это видимость, а не запись: в «Всех локациях»
+  // правка закрыта, но кто вправе увольнять, метку видит и там.
+  const canSeeDismissal = moduleEditRightIgnoringScope(session, "hr");
   const leavingUntil = new Map(
     active.filter((e) => isLeaving(e, today)).map((e) => [e.id, e.employed_until as string]),
   );

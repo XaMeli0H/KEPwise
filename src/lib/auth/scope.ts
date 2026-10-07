@@ -59,19 +59,22 @@ export function resolveScope(i: {
  */
 export function scopeOrgIds(session: SessionContext, module: string): string[] {
   const scope = session.scope;
-  if (!scope.all) return session.organization ? [session.organization.id] : [];
+  // `?.`: тесты собирают частичные сессии без scope — это обычный режим, не TypeError.
+  if (!scope?.all) return session.organization ? [session.organization.id] : [];
   return scope.orgIds.filter((id) => grants(scope.access[id], module));
 }
 
 /** Депо метки, выпавшие из отбора по модулю (нет права) — чтобы экран о них сказал. */
 export function scopeGaps(session: SessionContext, module: string): DepotInfo[] {
   const scope = session.scope;
-  if (!scope.all) return [];
+  // `?.`: сессия без scope (частичная из тестов) — обычный режим.
+  if (!scope?.all) return [];
   const kept = new Set(scopeOrgIds(session, module));
   const inScope = new Set(scope.orgIds);
   return session.depots.filter((d) => inScope.has(d.id) && !kept.has(d.id));
 }
 
 export function isAllScope(session: SessionContext): boolean {
-  return session.scope.all;
+  // `?.`: многие тесты строят частичные сессии без scope — это обычный режим, не TypeError.
+  return session.scope?.all === true;
 }
