@@ -13,7 +13,7 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { loadItem, loadPlaces } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
 import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
-import { itemUrl, qrPath } from "@/lib/inventory/qr";
+import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
   formatEuro,
   formatQty,
@@ -101,7 +101,7 @@ export default async function InventoryItemPage({
     restore: t(locale, "invActRestore"),
   };
 
-  const qr = qrPath(itemUrl(item.id));
+  const qr = qrPath(itemShortUrl(item.qr_code));
 
   const purchase: [string, string][] = [
     [t(locale, "invPurchasedOn"), formatDate(item.purchased_on, null, locale)],
@@ -279,7 +279,7 @@ export default async function InventoryItemPage({
             <Facts rows={details} />
             {item.note && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{item.note}</p>}
           </div>
-          {/* QR — тот же, что на наклейке (спек § 8): ведёт на /i/<id>. */}
+          {/* QR — тот же, что на наклейке (спек § 8): короткая ссылка /I/<код> (235), код мелко под ним. */}
           <div className="mt-3 flex items-center gap-3 sm:mt-0 sm:w-36 sm:flex-col sm:items-center sm:text-center">
             <svg
               viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}
@@ -291,7 +291,10 @@ export default async function InventoryItemPage({
               <rect x={-2} y={-2} width={qr.size + 4} height={qr.size + 4} fill="#fff" />
               <path d={qr.d} fill="#000" />
             </svg>
-            <p className="text-xs text-muted-foreground">{t(locale, "invCardQrHint")}</p>
+            <div>
+              <p className="font-mono text-xs tracking-wider text-muted-foreground">{item.qr_code}</p>
+              <p className="text-xs text-muted-foreground">{t(locale, "invCardQrHint")}</p>
+            </div>
           </div>
         </div>
       </section>

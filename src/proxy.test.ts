@@ -52,4 +52,18 @@ describe("proxy", () => {
     await proxy(req("/api/anything"));
     expect(updateSession).not.toHaveBeenCalled();
   });
+
+  it("короткая ссылка QR /I/<КОД> — 308 на /i/<КОД> без похода в Auth", async () => {
+    const res = await proxy(req("/I/7KM2QX9A"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe("http://localhost/i/7KM2QX9A");
+    expect(updateSession).not.toHaveBeenCalled();
+  });
+
+  it("/i/<код> строчной не уводится по кругу: без сессии — на /login с next", async () => {
+    updateSession.mockResolvedValue({ response: NextResponse.next(), userId: null, authError: false });
+    const res = await proxy(req("/i/7KM2QX9A"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost/login?next=%2Fi%2F7KM2QX9A");
+  });
 });

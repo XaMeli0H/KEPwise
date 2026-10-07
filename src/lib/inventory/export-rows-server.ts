@@ -238,11 +238,7 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
 }
 
 /** Вещь для наклейки: только то, что печатается. */
-export interface LabelItem {
-  id: string;
-  inventory_number: string;
-  name: string;
-}
+export type LabelItem = { id: string; inventory_number: string; name: string; qr_code: string };
 
 /**
  * Вещи наклеек по списку id — только этой локации и не списанные (списанному
@@ -255,7 +251,7 @@ export async function loadLabelItems(session: OrgSessionContext, ids: string[]):
   for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await supabase
       .from("inventory_items")
-      .select("id, inventory_number, name")
+      .select("id, inventory_number, name, qr_code")
       .in("id", ids.slice(i, i + 100))
       .eq("organization_id", session.organization.id)
       .neq("status", "disposed")

@@ -3,8 +3,7 @@ import { encode } from "uqr";
 
 vi.mock("@/lib/site", () => ({ siteUrl: "https://kepwise.de/" }));
 
-import { QR_CODE_RE, itemShortUrl, itemUrl, normalizeQrCode, qrPath } from "./qr";
-import { siteUrl } from "@/lib/site";
+import { QR_CODE_RE, itemShortUrl, normalizeQrCode, qrPath } from "./qr";
 
 describe("qrPath", () => {
   it("делает матрицу не меньше версии 1 (21 модуль) без тихой зоны", () => {
@@ -35,17 +34,6 @@ describe("qrPath", () => {
   it("один текст — один и тот же путь, разный — разный", () => {
     expect(qrPath("a").d).toBe(qrPath("a").d);
     expect(qrPath("a").d).not.toBe(qrPath("b").d);
-  });
-});
-
-describe("itemUrl", () => {
-  it("ссылка на экран вещи через адрес сайта из окружения", () => {
-    const id = "11111111-2222-3333-4444-555555555555";
-    expect(itemUrl(id)).toBe(`${siteUrl.replace(/\/+$/, "")}/i/${id}`);
-  });
-
-  it("слэш на конце адреса сайта не удваивается", () => {
-    expect(itemUrl("x")).not.toContain("//i/");
   });
 });
 

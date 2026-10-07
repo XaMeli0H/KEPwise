@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-06T17:13:31.406Z",
+  "generatedAt": "2026-10-07T09:36:39.687Z",
   "routes": [
     {
       "route": "/cards",
@@ -5895,6 +5895,11 @@
       "rls": true
     },
     {
+      "name": "inventory_label_profiles",
+      "migration": "20261007100000_235_inventory_ptouch_labels.sql",
+      "rls": true
+    },
+    {
       "name": "inventory_places",
       "migration": "20261006100000_223_inventory.sql",
       "rls": true
@@ -7663,11 +7668,19 @@
       "tested": false
     },
     {
+      "file": "src/lib/inventory/font-metrics.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/input.ts",
       "tested": true
     },
     {
       "file": "src/lib/inventory/label-sheet.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/label-text.ts",
       "tested": true
     },
     {
@@ -7684,6 +7697,10 @@
     },
     {
       "file": "src/lib/inventory/protocol-doc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/ptouch-models.ts",
       "tested": true
     },
     {
@@ -7716,6 +7733,10 @@
     },
     {
       "file": "src/lib/inventory/seal.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/tape-layout.ts",
       "tested": true
     },
     {

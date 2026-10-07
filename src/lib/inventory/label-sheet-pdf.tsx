@@ -10,12 +10,14 @@ import { Document, Page, Path, Svg, Text, View, renderToBuffer } from "@react-pd
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { A4, labelFormat, labelLayout, labelsPerPage, type LabelFormat } from "./label-sheet";
 import { numberFontSize, numberLines, shortName } from "./label-text";
-import { itemUrl, qrPath } from "./qr";
+import { itemShortUrl, qrPath } from "./qr";
 
 export interface LabelSheetItem {
   id: string;
   inventory_number: string;
   name: string;
+  /** Код короткой ссылки (235): QR ведёт на /I/<код>, uuid-наклейки работают и дальше. */
+  qr_code: string;
 }
 
 const MM = 72 / 25.4;
@@ -34,7 +36,7 @@ function Label({ item, company, format, x, y, frame }: {
   const pad = (big ? 3.5 : 2.5) * MM;
   const side = f.height - 2 * pad;
   const textW = f.width - side - 3 * pad;
-  const qr = qrPath(itemUrl(item.id));
+  const qr = qrPath(itemShortUrl(item.qr_code));
   const lines = numberLines(item.inventory_number, textW);
   const longest = lines.reduce((a, b) => (Array.from(b).length > Array.from(a).length ? b : a), "");
   const numSize = numberFontSize(longest, textW, big ? 15 : 11);
