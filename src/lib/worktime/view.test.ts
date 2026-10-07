@@ -356,17 +356,51 @@ describe("buildMonthView: деньги и месячные проверки", ()
     });
     expect(row(v, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
   });
-  it("M-AVG6 в идущем месяце: Werktage только по сегодня", () => {
-    // Февраль 2026 BE, сегодня 10.02: Werktage 02.–10.02 = 8 (вс 08.02 не в счёт;
-    // вс 01.02 тоже). 8 × 9 ч = 4320 мин → среднее 9 ч > 8 ч → W.
-    // По всему месяцу (24 Werktage) вышло бы 3 ч — прогноз молча пропал бы.
-    const history = [{ employee_id: MINI, month: "2026-02-01", worked_minutes: 4320, record_count: 8, absence_dates: [] }];
+  describe("M-AVG6 в идущем месяце (октябрь 2026 BE, сегодня 07.10)", () => {
+    const OCT = "2026-10";
+    const octCalendar = monthCalendar(OCT, "mon_fri", "BE");
+    // Будни октября 2026: 22 (03.10 — суббота и праздник).
+    const weekdays = octCalendar.map((c) => c.day).filter((d) => {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      return dow !== 0 && dow !== 6;
+    });
     const emps = [emp({ id: MINI, full_name: "Maria Mini", start: "2025-01-01" })];
-    const now = buildMonthView(payload({ employees: emps, days: [], history }), rates, calendar, "BE", "mon_fri", "2026-02-10");
-    expect(row(now, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
-    // Тот же месяц, когда он прошёл, — знаменатель весь месяц, прогноза нет.
-    const later = buildMonthView(payload({ employees: emps, days: [], history }), rates, calendar, "BE", "mon_fri", PAST);
-    expect(row(later, MINI).findings.find((f) => f.code === "M-AVG6")).toBeUndefined();
+    /** История базы — весь месяц, как её считает worktime_month. */
+    const fullMonth = (days: PayloadDay[]) => [
+      {
+        employee_id: MINI,
+        month: "2026-10-01",
+        worked_minutes: days.reduce((s, d) => s + (d.net_minutes ?? 0), 0),
+        record_count: days.length,
+        absence_dates: [],
+      },
+    ];
+    const avgOf = (days: PayloadDay[], today: string) =>
+      row(
+        buildMonthView(payload({ month: OCT, employees: emps, days, history: fullMonth(days) }), rates, octCalendar, "BE", "mon_fri", today),
+        MINI,
+      ).findings.find((f) => f.code === "M-AVG6");
+
+    it("шаблон 8 ч на все 22 будня (будущие дни заполнены) — M-AVG6 нет", () => {
+      const days = weekdays.map((d) => work(MINI, d));
+      expect(weekdays).toHaveLength(22);
+      // До правки: 22 × 480 мин из истории ÷ 5 Werktage по сегодня = 2112 мин/день — ложный W.
+      expect(avgOf(days, "2026-10-07")).toBeUndefined();
+    });
+
+    it("дни до сегодня по 10 ч — прогноз W по ним, будущий шаблон 8 ч не в счёт", () => {
+      // 01, 02, 05, 06.10 — 600 мин; 07.10 (сегодня) и дальше — 480 мин шаблона.
+      const days = weekdays.map((d) => (d < "2026-10-07" ? work(MINI, d, { ends_at: "18:30:00", net_minutes: 600 }) : work(MINI, d)));
+      expect(avgOf(days, "2026-10-07")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 600 } });
+    });
+
+    it("месяц прошёл — история базы целиком, знаменатель весь месяц", () => {
+      const days = weekdays.map((d) => work(MINI, d));
+      expect(avgOf(days, "2026-11-10")).toBeUndefined();
+      const long = weekdays.map((d) => work(MINI, d, { ends_at: "18:30:00", net_minutes: 600 }));
+      // 22 × 600 ÷ 26 Werktage (31 − 4 воскресенья − 03.10) ≈ 508 > 480.
+      expect(avgOf(long, "2026-11-10")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 508 } });
+    });
   });
   it("M-SUM: Summe с листа", () => {
     const v = view({

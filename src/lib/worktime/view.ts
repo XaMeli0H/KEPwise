@@ -372,24 +372,33 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     today: ctx.today,
   });
 
-  // Werktage идущего месяца — только по сегодня: часы за остаток месяца ещё не внесены,
-  // и весь месяц в знаменателе занижал бы прогноз. Прошлым месяцам граница не мешает.
-  const avgRange = { start: range.start, end: range.end !== null && range.end < ctx.today ? range.end : ctx.today };
-
-  const avg = avgFinding({
+  // M-AVG6. Идущий месяц (его конец не раньше сегодня) — числитель и знаменатель с одной
+  // границей, как у D-EMPTY: только дни раньше сегодня (сегодняшний ещё идёт). Часы берутся
+  // из дней самого ответа, а не из истории базы: в ней весь месяц, и «Заполнить будни» на
+  // будущие дни раздувал бы среднее. Прошлые месяцы окна — история базы целиком.
+  const own = payload.history.filter((h) => h.employee_id === e.id);
+  const incomplete = monthBounds(month).last >= ctx.today;
+  const yesterday = addDays(ctx.today, -1);
+  const soFar = records.filter((d) => d.date < ctx.today);
+  const soFarRange = { start: range.start, end: range.end !== null && range.end < yesterday ? range.end : yesterday };
+  const current = {
     month,
-    history: payload.history
-      .filter((h) => h.employee_id === e.id)
-      .map((h) => {
-        const hm = h.month.slice(0, 7);
-        return {
-          month: hm,
-          workedMinutes: h.worked_minutes,
-          recordCount: h.record_count,
-          werktage: werktage(hm, ctx.state, avgRange, new Set(h.absence_dates)),
-        };
-      }),
-  });
+    workedMinutes: soFar.reduce((s, d) => s + (d.netMinutes ?? 0), 0),
+    recordCount: soFar.length,
+    werktage: werktage(month, ctx.state, soFarRange, new Set(own.find((h) => h.month.slice(0, 7) === month)?.absence_dates ?? [])),
+  };
+  const history = own
+    .filter((h) => !(incomplete && h.month.slice(0, 7) === month))
+    .map((h) => {
+      const hm = h.month.slice(0, 7);
+      return {
+        month: hm,
+        workedMinutes: h.worked_minutes,
+        recordCount: h.record_count,
+        werktage: werktage(hm, ctx.state, range, new Set(h.absence_dates)),
+      };
+    });
+  const avg = avgFinding({ month, history: incomplete ? [...history, current] : history });
   if (avg) findings.push(avg);
 
   // M-MILO — одна форма params для обоих случаев: { basis, shortfallCents (null — без
