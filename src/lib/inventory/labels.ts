@@ -61,6 +61,7 @@ export const INV_DISPOSAL_KEY: Record<DisposalReason, string> = {
   stolen: "invDispStolen",
   donated: "invDispDonated",
   other: "invDispOther",
+  transferred: "invDispTransferred",
 };
 
 export const INV_EVENT_KEY: Record<InventoryEventKind, string> = {
@@ -76,6 +77,8 @@ export const INV_EVENT_KEY: Record<InventoryEventKind, string> = {
   found: "invEvFound",
   disposed: "invEvDisposed",
   restored: "invEvRestored",
+  transferred_out: "invEvTransferredOut",
+  transferred_in: "invEvTransferredIn",
 };
 
 /** Подсказка GWG по цене нетто за единицу — только у штучных (спек 9). */

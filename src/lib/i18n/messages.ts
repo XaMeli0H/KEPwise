@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invEvTransferredIn: "Von verbundener Firma übernommen",
+    invEvTransferredOut: "An verbundene Firma übergeben",
+    invDispTransferred: "An verbundene Firma übergeben",
     errWorktimePayTermsExists: "Für dieses Datum gibt es schon einen Satz — storniere ihn oder wähle ein anderes Datum.",
     errDepotHasWorktime: "Dieser Standort hat Arbeitszeit-Aufzeichnungen (Tage oder Protokoll), die 2 Jahre aufbewahrt werden müssen. Versetze zuerst die Mitarbeiter an einen anderen Standort — die Arbeitszeit zieht mit ihnen um.",
     wtVerdictAbsenceHoursMissing: "Kein Ergebnis: bei einem SU-Tag fehlen die Stunden abwesend",
@@ -6118,6 +6121,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invEvTransferredIn: "Принята из связанной фирмы",
+    invEvTransferredOut: "Передана в связанную фирму",
+    invDispTransferred: "Передана в связанную фирму",
     errWorktimePayTermsExists: "На эту дату уже есть ставка — отмени её или выбери другую дату.",
     errDepotHasWorktime: "У этой локации есть учёт рабочего времени (дни или журнал), его обязаны хранить 2 года. Сначала переведи сотрудников в другую локацию — учёт переедет вместе с ними.",
     wtVerdictAbsenceHoursMissing: "Нет вердикта: у дня SU не указаны часы отсутствия",
@@ -12230,6 +12236,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invEvTransferredIn: "Preluată de la firma asociată",
+    invEvTransferredOut: "Predată către firma asociată",
+    invDispTransferred: "Predată către firma asociată",
     errWorktimePayTermsExists: "Pentru această dată există deja un tarif — anulează-l sau alege altă dată.",
     errDepotHasWorktime: "Această locație are evidența timpului de lucru (zile sau jurnal), care trebuie păstrată 2 ani. Mută mai întâi angajații în altă locație — evidența se mută odată cu ei.",
     wtVerdictAbsenceHoursMissing: "Fără verdict: la o zi SU lipsesc orele de absență",
@@ -18342,6 +18351,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invEvTransferredIn: "Received from linked company",
+    invEvTransferredOut: "Transferred to linked company",
+    invDispTransferred: "Transferred to linked company",
     errWorktimePayTermsExists: "There is already a rate for this date — void it or choose another date.",
     errDepotHasWorktime: "This location has working-time records (days or log) that must be kept for 2 years. Move the employees to another location first — their records move with them.",
     wtVerdictAbsenceHoursMissing: "No verdict: an SU day has no absent hours",
@@ -24454,6 +24466,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invEvTransferredIn: "Bağlı şirketten devralındı",
+    invEvTransferredOut: "Bağlı şirkete devredildi",
+    invDispTransferred: "Bağlı şirkete devredildi",
     errWorktimePayTermsExists: "Bu tarih için zaten bir ücret var — onu iptal et veya başka bir tarih seç.",
     errDepotHasWorktime: "Bu lokasyonun 2 yıl saklanması gereken çalışma süresi kayıtları var (günler veya kayıt defteri). Önce çalışanları başka bir lokasyona taşı — kayıtlar onlarla birlikte taşınır.",
     wtVerdictAbsenceHoursMissing: "Sonuç yok: bir SU gününde yokluk saatleri belirtilmemiş",
@@ -30566,6 +30581,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invEvTransferredIn: "Przejęta z powiązanej firmy",
+    invEvTransferredOut: "Przekazana do powiązanej firmy",
+    invDispTransferred: "Przekazana do powiązanej firmy",
     errWorktimePayTermsExists: "Na tę datę jest już stawka — anuluj ją lub wybierz inną datę.",
     errDepotHasWorktime: "Ta lokalizacja ma ewidencję czasu pracy (dni lub dziennik), którą trzeba przechowywać 2 lata. Najpierw przenieś pracowników do innej lokalizacji — ewidencja przeniesie się razem z nimi.",
     wtVerdictAbsenceHoursMissing: "Brak wyniku: w dniu SU nie podano godzin nieobecności",

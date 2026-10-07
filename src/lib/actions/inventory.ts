@@ -33,7 +33,7 @@ import type { ItemInput } from "@/lib/inventory/logic";
 import { inventoryItemFolder, replacedFilesToRemove } from "@/lib/inventory/paths";
 import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { createClient } from "@/lib/supabase/server";
-import { DISPOSAL_REASONS, type DisposalReason, type InventoryItem } from "@/types/inventory";
+import { MANUAL_DISPOSAL_REASONS, type InventoryItem, type ManualDisposalReason } from "@/types/inventory";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 type DbErr = { message: string; code?: string; details?: string | null };
@@ -291,14 +291,15 @@ export async function setMissing(
 /** Списать (Ausmusterung): причина, дата, заметка, выручка нетто. Номер не освобождается. */
 export async function disposeItem(
   id: string,
-  reason: DisposalReason,
+  reason: ManualDisposalReason,
   on: string | null,
   note: string | null,
   proceeds: number | null,
 ): Promise<void> {
   const session = await requireInventoryEdit();
   const itemId = requireId(id);
-  if (!DISPOSAL_REASONS.includes(reason)) throw new ActionError("invErrReasonMissing");
+  // `transferred` ставит только функция передачи (238): из формы списания причина недоступна.
+  if (!MANUAL_DISPOSAL_REASONS.includes(reason)) throw new ActionError("invErrReasonMissing");
   if (proceeds != null) {
     if (!isStorableNumber(proceeds)) throw new ActionError("invErrQuantityInvalid");
     if (proceeds < 0) throw new ActionError("invErrCostNegative");

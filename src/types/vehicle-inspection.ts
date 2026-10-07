@@ -42,6 +42,11 @@ export interface VehicleInspectionRow {
   status: 'draft' | 'submitted'
   created_at: string
   submitted_at: string | null
+  /**
+   * 'transfer' — снимок открытых повреждений, перенесённый передачей из связанной
+   * фирмы (237): это не акт осмотра, в актах и счётчиках его нет.
+   */
+  origin: 'inspection' | 'transfer'
 }
 
 export interface VehicleInspectionDamageRow {

@@ -1242,6 +1242,11 @@ export interface VehicleInspection {
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string;
+  /**
+   * 'transfer' — срок огнетушителя, перенесённый передачей из связанной фирмы (237):
+   * это не обход, в «обходах» и счётчиках его нет. Пометку ставит только функция передачи.
+   */
+  origin: "inspection" | "transfer";
 }
 
 export interface OrgResponsibility {
@@ -1526,8 +1531,11 @@ export interface VehicleOdometerEntry {
   recorded_at: string;
   recorded_by: string | null;
   comment: string;
-  /** monthly_round — месячный обход одометра (157). */
-  source: "manual" | "telematics" | "handover" | "monthly_round";
+  /**
+   * monthly_round — месячный обход одометра (157); transfer — стартовая точка машины,
+   * пришедшей из связанной фирмы (237), её пишет только функция передачи.
+   */
+  source: "manual" | "telematics" | "handover" | "monthly_round" | "transfer";
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string;
@@ -2493,4 +2501,65 @@ export interface VehicleDayMark {
   code: "E" | "W" | "S" | null;
   created_by: string | null;
   created_at: string;
+}
+
+// ── Связанные фирмы (236–238) ────────────────────────────────────────────────
+
+/** Состояние связки: предложена платформой → оба собственника подтвердили → разорвана. */
+export type CompanyLinkStatus = "proposed" | "active" | "declined" | "dissolved";
+
+/** Что передают между фирмами. */
+export type TransferKind = "vehicle" | "inventory_item";
+
+/**
+ * Связка двух ГОЛОВНЫХ фирм (236). Пара упорядочена: `company_a < company_b`, поэтому
+ * «А–Б» и «Б–А» — одна строка. Пишут только функции базы.
+ */
+export interface CompanyLink {
+  id: string;
+  company_a: string;
+  company_b: string;
+  status: CompanyLinkStatus;
+  proposed_by: string | null;
+  proposed_at: string;
+  a_confirmed_by: string | null;
+  a_confirmed_at: string | null;
+  b_confirmed_by: string | null;
+  b_confirmed_at: string | null;
+  closed_by: string | null;
+  closed_at: string | null;
+}
+
+/** Шаг связки (append-only). `organization_id` — сторона шага; null — шаг платформы. */
+export interface CompanyLinkEvent {
+  id: string;
+  link_id: string;
+  kind: "proposed" | "confirmed" | "declined" | "dissolved";
+  actor_id: string | null;
+  organization_id: string | null;
+  created_at: string;
+}
+
+/**
+ * Журнал передач (237, append-only). `object_key` один на объект через всю цепочку
+ * А→Б→В→А: по нему возврат находит прежнюю карточку. `source_id`/`target_id` — без
+ * внешнего ключа (машина или вещь, смотря на `kind`); имена фирм — снимок на момент
+ * передачи, журнал читается и после удаления фирмы.
+ */
+export interface CompanyTransfer {
+  id: string;
+  link_id: string | null;
+  kind: TransferKind;
+  object_key: string;
+  source_org: string | null;
+  source_id: string;
+  target_org: string | null;
+  target_id: string;
+  source_name: string;
+  target_name: string;
+  transferred_by: string | null;
+  transferred_at: string;
+  /** Состав экрана передачи на момент передачи: что уехало, что осталось, что изменилось. */
+  manifest: Record<string, unknown>;
+  returns_transfer_id: string | null;
 }
