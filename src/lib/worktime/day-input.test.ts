@@ -88,6 +88,11 @@ describe("readDraft", () => {
     expect(readDraft(D, draft({ start: "8", end: "9", pause: "90" })).error).toBe("errWorktimeNegativeTime");
   });
 
+  it("Dauer больше суток — своя ошибка, как у сервера (duration_too_long)", () => {
+    expect(readDraft(D, draft({ dauer: "25" })).error).toBe("errWorktimeDurationTooLong");
+    expect(readDraft(D, draft({ dauer: "24:00" })).error).toBeNull();
+  });
+
   it("скрытый маской код X проходит как есть", () => {
     const r = readDraft(D, draft({ start: "7", end: "10", code: "X" }));
     expect(r.error).toBeNull();

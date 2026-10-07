@@ -45,6 +45,7 @@
 -- Коды отказа (raise exception '<код>' using errcode = 'P0001'):
 --   not_found, no_right, bad_input, code_with_times, negative_time,
 --   target_has_days (DETAIL — даты через запятую), reason_required,
+--   duration_too_long (Dauer дня > 24 ч или Summe месяца > 744 ч),
 --   support_session_forbidden, already_voided, worktime_event_immutable,
 --   pay_terms_immutable, minimum_wage_rate_immutable.
 --
@@ -760,9 +761,57 @@ $$;
 
 revoke all on function public.worktime_month_member_ids(uuid, date) from public, anon, authenticated;
 
--- Изменён ли выгруженный месяц после выгрузки: события после exported_at (кроме
--- самой выгрузки) или запись/отмена ставки минималки, действующей на месяц
+-- Ставка минималки, действующая на месяц, записана или отменена после p_since
 -- (§ 5.4: правка ставки платформой задним числом).
+create or replace function public.worktime_rate_changed(p_month date, p_since timestamptz)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_since is not null and exists (
+    select 1 from public.minimum_wage_rates r
+     where r.valid_from <= p_month
+       and (r.created_at > p_since or r.voided_at > p_since)
+       and not exists (select 1 from public.minimum_wage_rates r2
+                        where r2.id <> r.id and r2.voided_at is null
+                          and r2.valid_from > r.valid_from and r2.valid_from <= p_month));
+$$;
+
+revoke all on function public.worktime_rate_changed(date, timestamptz) from public, anon, authenticated;
+
+-- Сотрудники, чей выгруженный месяц p_month задела ставка или оклад, записанные
+-- или отменённые после p_since. Событие ставки лежит в месяце, когда её
+-- завели (срок хранения считается от него), а месяц задевает, если valid_from
+-- не позже его последнего дня. Только состав месяца.
+create or replace function public.worktime_pay_terms_changed_ids(
+  p_org uuid, p_month date, p_since timestamptz, p_employee uuid)
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select distinct e.employee_id
+    from public.worktime_events e
+   where p_since is not null
+     and e.organization_id = p_org
+     and e.kind in ('pay_terms_added', 'pay_terms_voided')
+     and e.created_at > p_since
+     and e.employee_id is not null
+     and (p_employee is null or e.employee_id = p_employee)
+     and (coalesce(e.after, e.before) ->> 'valid_from')::date
+         < (date_trunc('month', p_month) + interval '1 month')::date
+     and e.employee_id in (select public.worktime_month_member_ids(p_org, p_month));
+$$;
+
+revoke all on function public.worktime_pay_terms_changed_ids(uuid, date, timestamptz, uuid)
+  from public, anon, authenticated;
+
+-- Изменён ли выгруженный месяц после выгрузки: события месяца после exported_at
+-- (кроме самой выгрузки и ставок), ставка/оклад сотрудника месяца, действующие на
+-- месяц, или ставка минималки (worktime_rate_changed).
 create or replace function public.worktime_month_changed(
   p_org uuid, p_month date, p_since timestamptz, p_employee uuid)
 returns boolean
@@ -774,14 +823,11 @@ as $$
   select p_since is not null and (
     exists (select 1 from public.worktime_events e
              where e.organization_id = p_org and e.month = p_month
-               and e.created_at > p_since and e.kind <> 'month_exported'
+               and e.created_at > p_since
+               and e.kind not in ('month_exported', 'pay_terms_added', 'pay_terms_voided')
                and (p_employee is null or e.employee_id = p_employee))
-    or exists (select 1 from public.minimum_wage_rates r
-                where r.valid_from <= p_month
-                  and (r.created_at > p_since or r.voided_at > p_since)
-                  and not exists (select 1 from public.minimum_wage_rates r2
-                                   where r2.id <> r.id and r2.voided_at is null
-                                     and r2.valid_from > r.valid_from and r2.valid_from <= p_month))
+    or exists (select 1 from public.worktime_pay_terms_changed_ids(p_org, p_month, p_since, p_employee))
+    or public.worktime_rate_changed(p_month, p_since)
   );
 $$;
 
@@ -903,9 +949,13 @@ begin
     if v_date is null or v_date = any (v_dates)
        or (v_pause is not null and v_pause not between 0 and 720)
        or (v_absent is not null and v_absent not between 0 and 1440)
-       or (v_written is not null and v_written not between 0 and 1440)
+       or (v_written is not null and v_written < 0)
        or (v_code is not null and v_code not in ('K', 'U', 'UU', 'F', 'SA', 'SU', 'WE', 'FREI', 'X')) then
       raise exception 'bad_input' using errcode = 'P0001';
+    end if;
+    -- Dauer больше суток — отдельный ответ: человек ошибся в записи, а не в формате.
+    if v_written > 1440 then
+      raise exception 'duration_too_long' using errcode = 'P0001';
     end if;
     v_dates := v_dates || v_date;
 
@@ -1285,9 +1335,13 @@ begin
          or numeric_value_out_of_range or invalid_parameter_value then
       raise exception 'bad_input' using errcode = 'P0001';
   end;
-  if (v_new.written_total_minutes is not null and v_new.written_total_minutes not between 0 and 44640)
+  if (v_new.written_total_minutes is not null and v_new.written_total_minutes < 0)
      or (v_new.gross_cents is not null and v_new.gross_cents < 0) then
     raise exception 'bad_input' using errcode = 'P0001';
+  end if;
+  -- Summe больше 744 ч (31 × 24) — отдельный ответ, как Dauer больше суток.
+  if v_new.written_total_minutes > 44640 then
+    raise exception 'duration_too_long' using errcode = 'P0001';
   end if;
 
   v_before := public.worktime_employee_month_snapshot(v_old);
@@ -1443,7 +1497,10 @@ $$;
 revoke all on function public.worktime_set_tracking(uuid, uuid, boolean, text) from public, anon;
 grant execute on function public.worktime_set_tracking(uuid, uuid, boolean, text) to authenticated;
 
--- Ставка (hourly) или оклад (monthly) с даты. Только дописывается.
+-- Ставка (hourly) или оклад (monthly) с даты. Только дописывается. Событие
+-- журнала — в месяце, когда ставку завели (сегодня в поясе фирмы), а не в месяце
+-- valid_from: иначе ставка «с 2024» ушла бы под сброс по сроку хранения сразу.
+-- Какие выгруженные месяцы она задела — worktime_pay_terms_changed_ids.
 create or replace function public.worktime_add_pay_terms(
   p_org uuid, p_employee uuid, p_valid_from date, p_kind text, p_amount_cents integer)
 returns uuid
@@ -1453,6 +1510,7 @@ set search_path = public
 as $$
 declare
   v_id uuid;
+  v_month date;
 begin
   perform public.worktime_require(p_org, 'edit');
   perform public.worktime_assert_employee(p_org, p_employee);
@@ -1468,7 +1526,9 @@ begin
   values (p_org, p_employee, p_valid_from, p_kind, p_amount_cents, public.verified_uid())
   returning id into v_id;
 
-  perform public.worktime_log(p_org, 'pay_terms_added', gen_random_uuid(), p_employee, null, p_valid_from,
+  select date_trunc('month', (now() at time zone coalesce(o.timezone, 'Europe/Berlin')))::date
+    into v_month from public.organizations o where o.id = p_org;
+  perform public.worktime_log(p_org, 'pay_terms_added', gen_random_uuid(), p_employee, null, v_month,
     null,
     jsonb_build_object('id', v_id, 'valid_from', p_valid_from, 'kind', p_kind, 'amount_cents', p_amount_cents),
     null, null);
@@ -1479,7 +1539,8 @@ $$;
 revoke all on function public.worktime_add_pay_terms(uuid, uuid, date, text, integer) from public, anon;
 grant execute on function public.worktime_add_pay_terms(uuid, uuid, date, text, integer) to authenticated;
 
--- Отмена ставки с причиной: запись остаётся в истории зачёркнутой.
+-- Отмена ставки с причиной: запись остаётся в истории зачёркнутой. Событие —
+-- в месяце отмены (как у worktime_add_pay_terms).
 create or replace function public.worktime_void_pay_terms(p_org uuid, p_terms uuid, p_reason text)
 returns void
 language plpgsql
@@ -1489,6 +1550,7 @@ as $$
 declare
   v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
   v_row public.employee_pay_terms;
+  v_month date;
 begin
   perform public.worktime_require(p_org, 'edit');
   if v_reason is null then
@@ -1512,8 +1574,10 @@ begin
      set voided_at = now(), voided_by = public.verified_uid(), void_reason = v_reason
    where id = p_terms;
 
+  select date_trunc('month', (now() at time zone coalesce(o.timezone, 'Europe/Berlin')))::date
+    into v_month from public.organizations o where o.id = p_org;
   perform public.worktime_log(p_org, 'pay_terms_voided', gen_random_uuid(), v_row.employee_id, null,
-    v_row.valid_from,
+    v_month,
     jsonb_build_object('id', v_row.id, 'valid_from', v_row.valid_from, 'kind', v_row.kind,
                        'amount_cents', v_row.amount_cents, 'voided_at', null),
     jsonb_build_object('id', v_row.id, 'valid_from', v_row.valid_from, 'kind', v_row.kind,
@@ -1588,6 +1652,7 @@ declare
   v_m public.worktime_months;
   v_snapshot jsonb;
   v_changed boolean := false;
+  v_changed_by_rate boolean := false;
   v_changed_ids jsonb := '[]'::jsonb;
   v_changed_months jsonb;
   v_employees jsonb;
@@ -1622,12 +1687,19 @@ begin
        where k = p_employee::text;
     end if;
     v_changed := public.worktime_month_changed(p_org, v_month, v_m.exported_at, p_employee);
-    select coalesce(jsonb_agg(distinct e.employee_id), '[]'::jsonb) into v_changed_ids
-      from public.worktime_events e
-     where e.organization_id = p_org and e.month = v_month
-       and e.created_at > v_m.exported_at and e.kind <> 'month_exported'
-       and e.employee_id is not null
-       and (p_employee is null or e.employee_id = p_employee);
+    v_changed_by_rate := public.worktime_rate_changed(v_month, v_m.exported_at);
+    select coalesce(jsonb_agg(distinct x.id), '[]'::jsonb) into v_changed_ids
+      from (
+        select e.employee_id as id
+          from public.worktime_events e
+         where e.organization_id = p_org and e.month = v_month
+           and e.created_at > v_m.exported_at
+           and e.kind not in ('month_exported', 'pay_terms_added', 'pay_terms_voided')
+           and e.employee_id is not null
+           and (p_employee is null or e.employee_id = p_employee)
+        union
+        select t from public.worktime_pay_terms_changed_ids(p_org, v_month, v_m.exported_at, p_employee) t
+      ) x;
   end if;
 
   -- § 7.3: переезд между локациями одной компании. Выгрузка месяца остаётся у
@@ -1675,6 +1747,7 @@ begin
            'end', coalesce(e.employed_until, (e.archived_at at time zone v_tz)::date),
            'tracking', coalesce(s.tracking, true),
            'tracking_reason', s.reason,
+           'archived_at', e.archived_at,
            'added_manually', coalesce(em.added_manually, false))
          order by e.full_name, e.id), '[]'::jsonb)
     into v_employees
@@ -1816,6 +1889,7 @@ begin
     'paid_on', v_m.paid_on,
     'export_snapshot', v_snapshot,
     'changed_after_export', v_changed,
+    'changed_by_rate', v_changed_by_rate,
     'changed_employee_ids', v_changed_ids,
     'changed_months', v_changed_months,
     'prev_days', v_prev,

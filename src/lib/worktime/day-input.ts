@@ -4,7 +4,7 @@
 // Чистый модуль без React: его читают DayRowEditor (страница сотрудника и всплывающий
 // редактор таблицы месяца) и тесты. Неоднозначное («0,5» в паузе — 30 или 50 мин?)
 // никогда не решается молча: строка не сохраняется, пока человек не выберет вариант.
-import { dayError, netMinutes, type DayCode, type DayEntry, type DayRecord } from "./model";
+import { MAX_DAY_MINUTES, dayError, netMinutes, type DayCode, type DayEntry, type DayRecord } from "./model";
 import { formatMinutes, parseClock, parseDuration, parsePause, type Parsed } from "./parse";
 
 /** Коды, которые человек выбирает в строке (§ 3.1). `X` — только показ скрытого маской. */
@@ -89,8 +89,8 @@ export function codeHasAbsent(code: string): boolean {
 
 /**
  * Разбор черновика. `choices` — варианты, выбранные человеком у неоднозначных полей.
- * Порядок ошибок: нечитаемое поле → невыбранный вариант → сочетание кода и времени
- * (те же правила, что у worktime_save_days, через model.dayError).
+ * Порядок ошибок: нечитаемое поле → невыбранный вариант → Dauer больше суток →
+ * сочетание кода и времени (те же правила, что у worktime_save_days, через model.dayError).
  */
 export function readDraft(
   date: string,
@@ -138,6 +138,8 @@ export function readDraft(
     entry.writtenMinutes === null &&
     entry.recordedOn === null;
 
+  // Dauer больше суток — ошибка записи, а не формата: свой текст, как у сервера.
+  if (!error && entry.writtenMinutes !== null && entry.writtenMinutes > MAX_DAY_MINUTES) error = "errWorktimeDurationTooLong";
   if (!error && !empty) {
     const e = dayError(entry);
     if (e === "negative_time") error = "errWorktimeNegativeTime";

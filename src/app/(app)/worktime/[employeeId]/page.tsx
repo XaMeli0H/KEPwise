@@ -74,7 +74,15 @@ export default async function WorktimeEmployeePage({
     <div className="space-y-3">
       <ScrollToHash />
       <div>
-        <h1 className="text-xl font-semibold">{row.name}</h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
+          {row.name}
+          {/* Уволенного за прошлый месяц ещё учитывают — но видно, что он в архиве. */}
+          {row.archived && (
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {t(locale, "wtAddArchived")}
+            </span>
+          )}
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {[
             row.code ? tFormat(locale, "wtPersNr", { code: row.code }) : null,

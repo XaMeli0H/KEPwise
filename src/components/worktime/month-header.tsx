@@ -145,9 +145,12 @@ export function MonthHeader({
 
       {view.changedAfterExport && (
         <Banner tone="warn">
-          {exportedDay
-            ? tFormat(locale, "wtBannerChangedAfterExport", { date: ddmm(exportedDay) })
-            : t(locale, "wtBannerChangedAfterExportNoDate")}
+          {/* Ставку минималки поправила платформа: в строках разницы часов нет, причину называем прямо. */}
+          {view.changedByRate
+            ? t(locale, "wtBannerRateChanged")
+            : exportedDay
+              ? tFormat(locale, "wtBannerChangedAfterExport", { date: ddmm(exportedDay) })
+              : t(locale, "wtBannerChangedAfterExportNoDate")}
         </Banner>
       )}
       {!view.changedAfterExport && exportedDay && (

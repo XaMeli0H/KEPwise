@@ -25,6 +25,7 @@ const emp = (p: Partial<PayloadEmployee> & { id: string }): PayloadEmployee => (
   end: null,
   tracking: true,
   tracking_reason: null,
+  archived_at: null,
   added_manually: false,
   ...p,
 });
@@ -55,6 +56,7 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   paid_on: null,
   export_snapshot: null,
   changed_after_export: false,
+  changed_by_rate: false,
   changed_employee_ids: [],
   changed_months: [],
   prev_days: [],
@@ -155,6 +157,31 @@ describe("buildMonthView: выгрузка", () => {
   it("сотрудник изменён после выгрузки, а в выгрузке его не было → before 0", () => {
     const v = view({ exported_at: "2026-03-02T10:00:00Z", changed_after_export: true, export_snapshot: {}, changed_employee_ids: [MINI] });
     expect(row(v, MINI).exportDelta).toEqual({ before: 0, after: 960 });
+  });
+  it("часы совпадают с выгрузкой → без «в выгрузке X → сейчас X», плашка месяца остаётся", () => {
+    const v = view({
+      exported_at: "2026-03-02T10:00:00Z",
+      changed_after_export: true,
+      export_snapshot: { [MINI]: 960 },
+      changed_employee_ids: [MINI],
+    });
+    expect(row(v, MINI).exportDelta).toBeNull();
+    expect(v.changedAfterExport).toBe(true);
+  });
+  it("ставка минималки после выгрузки → changedByRate", () => {
+    expect(view({ changed_by_rate: true, changed_after_export: true }).changedByRate).toBe(true);
+    expect(view().changedByRate).toBe(false);
+  });
+  it("архивный сотрудник → archived", () => {
+    const v = buildMonthView(
+      payload({ employees: [emp({ id: MINI, archived_at: "2026-03-20T10:00:00Z" }), emp({ id: BARE })] }),
+      rates,
+      calendar,
+      "HE",
+      "mon_fri",
+    );
+    expect(row(v, MINI).archived).toBe(true);
+    expect(row(v, BARE).archived).toBe(false);
   });
 });
 

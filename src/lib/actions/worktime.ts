@@ -22,7 +22,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_SEARCH_RESULTS, likePattern, mergeFound, type FoundEmployee } from "@/lib/worktime/employee-search";
 import { fetchEmployeePayload, worktimeCalendar } from "@/lib/worktime/load-server";
-import { dayError, netMinutes, type DayCode, type DayEntry } from "@/lib/worktime/model";
+import {
+  MAX_DAY_MINUTES,
+  MAX_MONTH_SUM_MINUTES,
+  dayError,
+  netMinutes,
+  type DayCode,
+  type DayEntry,
+} from "@/lib/worktime/model";
 import { requireWorktimeEdit, worktimeDbError } from "@/lib/worktime/require-server";
 import { templateDays, type TemplateAbsence } from "@/lib/worktime/template";
 import { splitGrossRows } from "@/lib/worktime/gross-apply";
@@ -83,6 +90,12 @@ function optionalInt(v: unknown, min: number, max: number): number | null {
   return v == null ? null : intIn(v, min, max);
 }
 
+/** Минуты Dauer / Summe: целое ≥ 0; больше предела — своя причина ('duration_too_long'), а не «нечитаемо». */
+function optionalDuration(v: unknown, max: number): number | null {
+  if (typeof v === "number" && Number.isInteger(v) && v > max) throw new ActionError("errWorktimeDurationTooLong");
+  return optionalInt(v, 0, max);
+}
+
 function optionalClock(v: unknown): string | null {
   if (v == null || v === "") return null;
   if (typeof v !== "string" || !CLOCK_RE.test(v)) bad();
@@ -123,7 +136,7 @@ function dayPayload(raw: unknown, month: string): Record<string, unknown> {
     pauseMinutes: optionalInt(r.pauseMinutes, 0, 720),
     code: r.code == null || r.code === "" ? null : CODES.includes(r.code as DayCode) ? (r.code as DayCode) : bad(),
     absentMinutes: optionalInt(r.absentMinutes, 0, 1440),
-    writtenMinutes: optionalInt(r.writtenMinutes, 0, 1440),
+    writtenMinutes: optionalDuration(r.writtenMinutes, MAX_DAY_MINUTES),
     recordedOn: optionalDate(r.recordedOn),
   };
   const key = dayErrorKey(e);
@@ -385,7 +398,7 @@ export async function saveEmployeeMonth(
   const m = requireMonth(month);
   if (!fields || typeof fields !== "object") bad();
   const p: Record<string, unknown> = {};
-  if (fields.writtenTotalMinutes !== undefined) p.written_total_minutes = optionalInt(fields.writtenTotalMinutes, 0, 44640);
+  if (fields.writtenTotalMinutes !== undefined) p.written_total_minutes = optionalDuration(fields.writtenTotalMinutes, MAX_MONTH_SUM_MINUTES);
   if (fields.grossCents !== undefined) p.gross_cents = optionalInt(fields.grossCents, 0, MAX_CENTS);
   if (fields.paidOn !== undefined) p.paid_on = optionalDate(fields.paidOn);
   if (fields.note !== undefined) p.note = optionalText(fields.note, MAX_NOTE);

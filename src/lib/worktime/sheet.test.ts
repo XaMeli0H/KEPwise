@@ -28,6 +28,7 @@ const emp = (p: Partial<PayloadEmployee> & { id: string }): PayloadEmployee => (
   end: null,
   tracking: true,
   tracking_reason: null,
+  archived_at: null,
   added_manually: false,
   ...p,
 });
@@ -65,6 +66,7 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   paid_on: null,
   export_snapshot: null,
   changed_after_export: false,
+  changed_by_rate: false,
   changed_employee_ids: [],
   changed_months: [],
   prev_days: [],

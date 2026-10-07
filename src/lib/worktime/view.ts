@@ -35,6 +35,8 @@ export interface PayloadEmployee {
   end: string | null;
   tracking: boolean;
   tracking_reason: string | null;
+  /** Когда сотрудник ушёл в архив (timestamptz); null — не в архиве. */
+  archived_at: string | null;
   added_manually: boolean;
 }
 
@@ -116,6 +118,8 @@ export interface MonthPayload {
   /** {employee_id: минуты} последней выгрузки (после переезда — из другой локации). */
   export_snapshot: Record<string, number> | null;
   changed_after_export: boolean;
+  /** Месяц помечен изменённым из-за ставки минималки, записанной или отменённой после выгрузки. */
+  changed_by_rate: boolean;
   changed_employee_ids: string[];
   /** 1-е числа выгруженных месяцев, изменённых после выгрузки. */
   changed_months: string[];
@@ -157,6 +161,8 @@ export interface EmployeeRowView {
   status: "no_records" | "ok" | "findings" | "unconfirmed";
   exportDelta: { before: number; after: number } | null;
   trackingReason: string | null;
+  /** Сотрудник в архиве (уволен и убран из списков) — бейдж «в архиве». */
+  archived: boolean;
   // Для экранов (T9–T12): что внесено за месяц и откуда считать.
   weeklyHours: number | null;
   range: { start: string | null; end: string | null };
@@ -177,6 +183,8 @@ export interface WorktimeMonthView {
   masked: boolean;
   exportedAt: string | null;
   changedAfterExport: boolean;
+  /** Изменён после выгрузки из-за ставки минималки (платформа поправила её задним числом). */
+  changedByRate: boolean;
   /** «YYYY-MM» */
   changedMonths: string[];
   paidOn: string | null;
@@ -412,12 +420,12 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
           : "ok";
 
   // Разница с выгрузкой: цифра «в выгрузке» → сейчас. Снимок — сумма net_minutes по дням.
+  // Только когда часы правда разошлись: «в выгрузке 160:00 → сейчас 160:00» ничего не
+  // говорит (день правили и вернули, поменяли ставку). Плашка месяца — по базе.
   let exportDelta: EmployeeRowView["exportDelta"] = null;
   if (payload.export_snapshot) {
     const before = Number(payload.export_snapshot[e.id] ?? 0);
-    if (payload.changed_employee_ids.includes(e.id) || before !== workedMinutes) {
-      exportDelta = { before, after: workedMinutes };
-    }
+    if (before !== workedMinutes) exportDelta = { before, after: workedMinutes };
   }
 
   return {
@@ -433,6 +441,7 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     status,
     exportDelta,
     trackingReason: e.tracking_reason,
+    archived: e.archived_at != null,
     weeklyHours: e.weekly_hours,
     range,
     writtenTotalMinutes: em?.written_total_minutes ?? null,
@@ -475,6 +484,7 @@ function header(ctx: Ctx) {
     masked: p.masked,
     exportedAt: p.exported_at,
     changedAfterExport: p.changed_after_export,
+    changedByRate: p.changed_by_rate ?? false,
     changedMonths: p.changed_months.map((m) => m.slice(0, 7)),
     paidOn: p.paid_on,
     rate: ctx.rate,

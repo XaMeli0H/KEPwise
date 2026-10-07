@@ -34,6 +34,7 @@ import {
 import { previousEntry } from "@/lib/worktime/day-input";
 import { formatCents, shortDay } from "@/lib/worktime/finding-text";
 import { kindKey, lastUndoable } from "@/lib/worktime/journal-view";
+import { MAX_MONTH_SUM_MINUTES } from "@/lib/worktime/model";
 import { formatMinutes, parseDuration } from "@/lib/worktime/parse";
 import { payTermFor } from "@/lib/worktime/rates";
 import type { WorktimeEmployeeView } from "@/lib/worktime/view";
@@ -487,9 +488,11 @@ function SheetSum({
       : p.reason === "ambiguous" && choice !== null && p.options?.includes(choice)
         ? choice
         : undefined;
+  // Больше 744 ч в месяце не бывает — не отправляем, говорим причину (как сервер).
+  const tooLong = typeof value === "number" && value > MAX_MONTH_SUM_MINUTES;
 
   const commit = async () => {
-    if (disabled || value === undefined || value === saved) return;
+    if (disabled || value === undefined || tooLong || value === saved) return;
     await onSave(value);
   };
 
@@ -515,7 +518,7 @@ function SheetSum({
             }
           }}
           className={`mt-1 block min-h-11 w-40 rounded-lg border bg-card px-2 text-base tabular-nums outline-none ring-blue-500 focus:ring-2 ${
-            value === undefined && !(p.ok === false && p.reason === "ambiguous") ? "border-danger" : "border-border"
+            tooLong || (value === undefined && !(p.ok === false && p.reason === "ambiguous")) ? "border-danger" : "border-border"
           }`}
         />
       </label>
@@ -530,7 +533,7 @@ function SheetSum({
                 tabIndex={-1}
                 onClick={() => {
                   setChoice(v);
-                  if (!disabled && v !== saved) void onSave(v);
+                  if (!disabled && v !== saved && v <= MAX_MONTH_SUM_MINUTES) void onSave(v);
                 }}
                 className={`rounded-md border px-1.5 py-0.5 font-medium ${choice === v ? "border-accent" : "border-warning/60"}`}
               >
@@ -540,6 +543,8 @@ function SheetSum({
           </span>
         ) : value === undefined ? (
           <span className="text-danger">{t("wtHintUnreadable")}</span>
+        ) : tooLong ? (
+          <span className="text-danger">{t("errWorktimeDurationTooLong")}</span>
         ) : (
           <span className="text-muted-foreground">
             {value !== null && value !== saved ? `= ${formatMinutes(value)} · ` : ""}

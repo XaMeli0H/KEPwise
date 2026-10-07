@@ -23,6 +23,11 @@ export const CODE_RULES: Record<
   FREI: { paid: false, fullDay: true, times: "forbidden" },
 };
 
+/** Dauer дня больше суток быть не может — как в worktime_save_days ('duration_too_long'). */
+export const MAX_DAY_MINUTES = 1440;
+/** Summe месяца: 31 × 24 ч — как в worktime_save_employee_month ('duration_too_long'). */
+export const MAX_MONTH_SUM_MINUTES = 744 * 60;
+
 function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
   return h * 60 + m;

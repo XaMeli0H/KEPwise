@@ -47,6 +47,7 @@ const WORKTIME_CODES: Record<string, string> = {
   code_with_times: "errWorktimeCodeWithTimes",
   target_has_days: "errWorktimeTargetHasDays",
   reason_required: "errWorktimeReasonRequired",
+  duration_too_long: "errWorktimeDurationTooLong",
   support_session_forbidden: "errWorktimeSupportSession",
   already_voided: "errWorktimeAlreadyVoided",
   bad_input: "errWorktimeBadInput",
