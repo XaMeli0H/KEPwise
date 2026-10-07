@@ -91,6 +91,12 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "invLblProfileGone",
   "invLblProfileChanged",
   "invLblProfileUnsupported",
+  // Профили принтеров (createLabelProfile и др.): ошибки ввода и занятое название.
+  "invLblErrName",
+  "invLblErrNameTaken",
+  "invLblErrModel",
+  "invLblErrTape",
+  "invLblErrTapeNoQr",
   "error",
 ]);
 

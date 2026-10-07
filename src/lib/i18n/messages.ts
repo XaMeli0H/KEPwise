@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invLblErrTapeNoQr: "Auf so schmalem Schriftband passt kein QR-Code — wähle mindestens 9 mm",
+    invLblErrTape: "Dieses Modell druckt nicht auf Schriftband dieser Breite",
+    invLblErrModel: "Dieses Modell steht nicht in der Liste",
+    invLblErrNameTaken: "Einen Drucker mit diesem Namen gibt es schon",
+    invLblErrName: "Der Druckername muss 1 bis 60 Zeichen lang sein",
     invLblProfileUnsupported: "Dieses Modell oder dieses Schriftband wird nicht mehr unterstützt — korrigiere das Profil",
     invLblProfileChanged: "Das Druckerprofil wurde gerade geändert — prüfe die Vorschau und drucke noch einmal",
     invLblProfileGone: "Druckerprofil gelöscht — wähle ein anderes",
@@ -5755,6 +5760,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblErrTapeNoQr: "На такой узкой ленте QR не поместится — выбери от 9 мм",
+    invLblErrTape: "Эта модель не печатает на ленте такой ширины",
+    invLblErrModel: "Такой модели нет в списке",
+    invLblErrNameTaken: "Принтер с таким названием уже есть",
+    invLblErrName: "Название принтера — от 1 до 60 знаков",
     invLblProfileUnsupported: "Эта модель или лента больше не поддерживается — поправь профиль",
     invLblProfileChanged: "Профиль принтера только что изменили — проверь превью и напечатай снова",
     invLblProfileGone: "Профиль принтера удалён — выбери другой",
@@ -11504,6 +11514,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblErrTapeNoQr: "Pe o bandă atât de îngustă nu încape codul QR — alege de la 9 mm",
+    invLblErrTape: "Acest model nu printează pe o bandă cu această lățime",
+    invLblErrModel: "Acest model nu se află în listă",
+    invLblErrNameTaken: "Există deja o imprimantă cu acest nume",
+    invLblErrName: "Numele imprimantei trebuie să aibă între 1 și 60 de caractere",
     invLblProfileUnsupported: "Acest model sau această bandă nu mai este acceptat — corectează profilul",
     invLblProfileChanged: "Profilul imprimantei tocmai a fost modificat — verifică previzualizarea și printează din nou",
     invLblProfileGone: "Profilul imprimantei a fost șters — alege altul",
@@ -17253,6 +17268,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invLblErrTapeNoQr: "A QR code will not fit on tape this narrow — pick 9 mm or wider",
+    invLblErrTape: "This model does not print on tape of this width",
+    invLblErrModel: "This model is not in the list",
+    invLblErrNameTaken: "A printer with this name already exists",
+    invLblErrName: "Printer name must be 1 to 60 characters",
     invLblProfileUnsupported: "This model or tape is no longer supported — fix the profile",
     invLblProfileChanged: "The printer profile was just changed — check the preview and print again",
     invLblProfileGone: "Printer profile deleted — pick another one",
@@ -23002,6 +23022,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblErrTapeNoQr: "Bu kadar dar şeride QR kod sığmaz — en az 9 mm seç",
+    invLblErrTape: "Bu model bu genişlikteki şeride yazdırmaz",
+    invLblErrModel: "Bu model listede yok",
+    invLblErrNameTaken: "Bu adda bir yazıcı zaten var",
+    invLblErrName: "Yazıcı adı 1 ile 60 karakter arasında olmalı",
     invLblProfileUnsupported: "Bu model veya şerit artık desteklenmiyor — profili düzelt",
     invLblProfileChanged: "Yazıcı profili az önce değiştirildi — önizlemeyi kontrol et ve yeniden yazdır",
     invLblProfileGone: "Yazıcı profili silindi — başka bir tane seç",
@@ -28751,6 +28776,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblErrTapeNoQr: "Na tak wąskiej taśmie kod QR się nie zmieści — wybierz od 9 mm",
+    invLblErrTape: "Ta drukarka nie drukuje na taśmie o takiej szerokości",
+    invLblErrModel: "Tego modelu nie ma na liście",
+    invLblErrNameTaken: "Drukarka o takiej nazwie już istnieje",
+    invLblErrName: "Nazwa drukarki musi mieć od 1 do 60 znaków",
     invLblProfileUnsupported: "Ten model lub taśma nie jest już obsługiwana — popraw profil",
     invLblProfileChanged: "Profil drukarki został właśnie zmieniony — sprawdź podgląd i wydrukuj ponownie",
     invLblProfileGone: "Profil drukarki został usunięty — wybierz inny",
