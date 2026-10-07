@@ -6,7 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    invLblTapeSummary: "{n} Etiketten",
+    invLblTapeCassette: "Datei für Schriftband {mm} mm — im Drucker muss eine Schriftbandkassette {mm} mm stecken.",
+    invLblBillingReadOnly: "Abo nur zum Lesen: Drucken geht, Drucker und Markierungen sind nach der Zahlung wieder offen.",
+    invLblTapeSummary: "Etiketten: {n}",
     invLblMarkSelected: "Ausgewählte als aufgeklebt markieren",
     invLblPrinterDeleted: "Drucker gelöscht.",
     invLblPrinterSaved: "Drucker gespeichert.",
@@ -5794,6 +5796,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblTapeCassette: "Файл для ленты {mm} мм — в принтере должна стоять кассета {mm} мм.",
+    invLblBillingReadOnly: "Подписка только для чтения: печатать можно, принтеры и отметки откроются после оплаты.",
     invLblTapeSummary: "Наклеек: {n}",
     invLblMarkSelected: "Отметить выбранные наклеенными",
     invLblPrinterDeleted: "Принтер удалён.",
@@ -11582,6 +11586,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblTapeCassette: "Fișier pentru bandă de {mm} mm — în imprimantă trebuie să fie o casetă de {mm} mm.",
+    invLblBillingReadOnly: "Abonament doar pentru citire: poți printa, imprimantele și marcajele se deblochează după plată.",
     invLblTapeSummary: "Etichete: {n}",
     invLblMarkSelected: "Marchează selectatele ca lipite",
     invLblPrinterDeleted: "Imprimanta a fost ștearsă.",
@@ -17370,7 +17376,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
-    invLblTapeSummary: "{n} labels",
+    invLblTapeCassette: "File for {mm} mm tape — the printer must have a {mm} mm cassette loaded.",
+    invLblBillingReadOnly: "Read-only subscription: you can print; printers and markings unlock after payment.",
+    invLblTapeSummary: "Labels: {n}",
     invLblMarkSelected: "Mark selected as applied",
     invLblPrinterDeleted: "Printer deleted.",
     invLblPrinterSaved: "Printer saved.",
@@ -23158,6 +23166,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblTapeCassette: "{mm} mm şerit için dosya — yazıcıda {mm} mm kaset takılı olmalı.",
+    invLblBillingReadOnly: "Abonelik salt okunur: yazdırabilirsin, yazıcılar ve işaretler ödemeden sonra açılır.",
     invLblTapeSummary: "{n} etiket",
     invLblMarkSelected: "Seçilenleri yapıştırıldı olarak işaretle",
     invLblPrinterDeleted: "Yazıcı silindi.",
@@ -28946,6 +28956,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblTapeCassette: "Plik na taśmę {mm} mm — w drukarce musi być kaseta {mm} mm.",
+    invLblBillingReadOnly: "Subskrypcja tylko do odczytu: drukować można, drukarki i oznaczenia odblokują się po opłaceniu.",
     invLblTapeSummary: "Etykiet: {n}",
     invLblMarkSelected: "Oznacz wybrane jako naklejone",
     invLblPrinterDeleted: "Drukarka usunięta.",

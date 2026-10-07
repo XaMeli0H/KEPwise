@@ -55,7 +55,7 @@ function ProfileForm({
   onCancel,
 }: {
   initial: InventoryLabelProfile | null;
-  onDone: (id: string) => void;
+  onDone: (id: string, created: boolean) => void;
   onCancel: () => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
@@ -86,10 +86,10 @@ function ProfileForm({
       try {
         if (initial) {
           await updateLabelProfile(initial.id, input);
-          onDone(initial.id);
+          onDone(initial.id, false);
         } else {
           const { id } = await createLabelProfile(input);
-          onDone(id);
+          onDone(id, true);
         }
       } catch (err) {
         setError(tError(errorCode(err)));
@@ -190,6 +190,7 @@ function ProfileForm({
 export function PrinterProfiles({
   profiles,
   canEdit,
+  readOnly = false,
   open,
   onOpenChange,
   form,
@@ -198,12 +199,14 @@ export function PrinterProfiles({
 }: {
   profiles: InventoryLabelProfile[];
   canEdit: boolean;
+  /** Подписка только для чтения: причину (оплату) показывает экран, строку про права не пишем. */
+  readOnly?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   form: PrinterFormState;
   onFormChange: (f: PrinterFormState) => void;
-  /** Профиль сохранён: родитель выбирает его целью печати. */
-  onSaved: (id: string) => void;
+  /** Профиль сохранён; `created` — новый (родитель делает его целью печати). */
+  onSaved: (id: string, created: boolean) => void;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const mm = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -230,11 +233,11 @@ export function PrinterProfiles({
     }
   }
 
-  function done(id: string) {
+  function done(id: string, created: boolean) {
     onFormChange(null);
     setError(null);
     setInfo(t("invLblPrinterSaved"));
-    onSaved(id);
+    onSaved(id, created);
     router.refresh();
   }
 
@@ -306,7 +309,7 @@ export function PrinterProfiles({
                 {t("invLblPrinterAdd")}
               </Button>
             )
-          ) : (
+          ) : readOnly ? null : (
             <p className="text-xs text-muted-foreground">{t("invLblPrintersViewOnly")}</p>
           )}
           {info && (

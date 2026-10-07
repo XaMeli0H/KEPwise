@@ -6,7 +6,7 @@
 // устройство (по компании). PDF ничего не отмечает: отметку ставит только человек, когда
 // наклейки действительно наклеены, и её можно сбросить. С лентой печатают по одной, а
 // клеят потом, поэтому отметить выбранные можно и без PDF.
-import { useCallback, useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
 import { PrintTargetPicker } from "@/components/inventory/print-target-picker";
@@ -59,6 +59,7 @@ const PROFILE_STALE = new Set(["invLblProfileChanged", "invLblProfileGone", "inv
 export function LabelsClient({
   items,
   canEdit,
+  readOnly,
   profiles,
   companyId,
   observer,
@@ -66,12 +67,15 @@ export function LabelsClient({
 }: {
   items: LabelRow[];
   canEdit: boolean;
+  /** Право правки есть, но подписка только для чтения: причина — оплата, строки про права не показываем. */
+  readOnly: boolean;
   profiles: InventoryLabelProfile[];
   companyId: string;
   observer: boolean;
   preselect: string | null;
 }) {
-  const { t, tf, tError } = useI18n();
+  const { t, tf, tError, locale } = useI18n();
+  const tapeMmFmt = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -89,22 +93,24 @@ export function LabelsClient({
     () => null,
   );
   const [chosen, setChosen] = useState<StoredTarget | null>(null);
+  const [start, setStart] = useState("1");
   const stored = useMemo(() => readStoredTarget({ getItem: () => storedRaw }, companyId), [storedRaw, companyId]);
   const target = defaultTarget(chosen ?? stored, profiles);
   const profile = target.kind === "tape" ? (profiles.find((p) => p.id === target.profileId) ?? null) : null;
 
-  const chooseTarget = useCallback(
-    (next: StoredTarget) => {
-      setChosen(next);
-      try {
-        writeStoredTarget(localStorage, companyId, next);
-        window.dispatchEvent(new Event(TARGET_EVENT));
-      } catch {
-        // Хранилище закрыто — выбор живёт до перезагрузки.
-      }
-    },
-    [companyId],
-  );
+  function chooseTarget(next: StoredTarget) {
+    // Другой лист — другая сетка: стартовая позиция снова с первой (как было до ленты).
+    if (next.kind !== target.kind || (next.kind === "sheet" && target.kind === "sheet" && next.format !== target.format)) {
+      setStart("1");
+    }
+    setChosen(next);
+    try {
+      writeStoredTarget(localStorage, companyId, next);
+      window.dispatchEvent(new Event(TARGET_EVENT));
+    } catch {
+      // Хранилище закрыто — выбор живёт до перезагрузки.
+    }
+  }
 
   // Выбор по умолчанию: из карточки вещи — только она; лента — всё без отметки «наклеены»,
   // независимо от того, чей номер; A4 — номера от программы без отметки (спек § 8).
@@ -117,7 +123,6 @@ export function LabelsClient({
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const selected = picked ?? defaults;
 
-  const [start, setStart] = useState("1");
   const [frame, setFrame] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Вещи, попавшие в последний созданный PDF: именно их отмечает «Наклейки наклеены». */
@@ -217,7 +222,13 @@ export function LabelsClient({
           <p className="text-sm text-muted-foreground">{t("invLblObserver")}</p>
         ) : (
           <>
+            {readOnly && (
+              <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" role="status">
+                {t("invLblBillingReadOnly")}
+              </p>
+            )}
             {profiles.length === 0 &&
+              !readOnly &&
               (canEdit ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border p-3">
                   <p className="min-w-0 flex-1 text-sm">{t("invLblNoPrinters")}</p>
@@ -308,6 +319,11 @@ export function LabelsClient({
       )}
 
       <div className="space-y-2">
+        {!observer && target.kind === "tape" && profile && !profileBroken && (
+          <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-semibold" role="note">
+            {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
+          </p>
+        )}
         {!observer && (
           <Button
             className="w-full"
@@ -339,7 +355,7 @@ export function LabelsClient({
             {t("invLblReset")} ({appliedSelected.length})
           </Button>
         )}
-        {!canEdit && <p className="text-xs text-muted-foreground">{t("invLblReadOnly")}</p>}
+        {!canEdit && !observer && !readOnly && <p className="text-xs text-muted-foreground">{t("invLblReadOnly")}</p>}
         {info && (
           <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
             {info}
@@ -356,11 +372,15 @@ export function LabelsClient({
         <PrinterProfiles
           profiles={profiles}
           canEdit={canEdit}
+          readOnly={readOnly}
           open={printersOpen}
           onOpenChange={setPrintersOpen}
           form={printerForm}
           onFormChange={setPrinterForm}
-          onSaved={(id) => chooseTarget({ kind: "tape", profileId: id })}
+          onSaved={(id, created) => {
+            // Новый принтер сразу становится целью; правка существующего выбор не меняет.
+            if (created) chooseTarget({ kind: "tape", profileId: id });
+          }}
         />
       )}
       <p className="text-xs text-muted-foreground">{t("invLblScanHint")}</p>

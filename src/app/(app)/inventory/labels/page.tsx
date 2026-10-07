@@ -3,7 +3,14 @@
 // скачать PDF, потом отметить «Наклейки наклеены». Здесь же — «Принтеры фирмы» и
 // выгрузка Verzeichnis для Steuerberater: обе бумаги из реестра живут в одном месте.
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import {
+  canEditModule,
+  canWrite,
+  getSessionContext,
+  hasModuleAccess,
+  hasModuleEditRight,
+  type OrgSessionContext,
+} from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -24,6 +31,8 @@ export default async function InventoryLabelsPage({ searchParams }: { searchPara
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "inventory");
+  // Право правки есть, но подписка только для чтения: причина — оплата, а не права.
+  const readOnly = !canWrite(session) && hasModuleEditRight(session, "inventory");
   // Наблюдатель провайдера без сессии поддержки печатать не может (маршрут ответит 403):
   // профили ему не читаем вовсе, блок «Куда печатаем» закрыт словами (спек § 5).
   const observer = isObserverWithoutSupport(session);
@@ -60,6 +69,7 @@ export default async function InventoryLabelsPage({ searchParams }: { searchPara
       <LabelsClient
         items={rows}
         canEdit={canEdit}
+        readOnly={readOnly}
         profiles={profiles}
         companyId={labelProfileOrgId(orgSession)}
         observer={observer}
