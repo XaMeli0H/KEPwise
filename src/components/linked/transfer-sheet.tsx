@@ -493,7 +493,10 @@ function vehicleLines(p: VehicleTransferPreview, t: T, tf: Tf, locale: Locale): 
 
   const changes: string[] = [];
   if (p.is_return && c.fleet_number_after) changes.push(tf("lnkChFleetBack", { after: c.fleet_number_after }));
-  else if (c.fleet_number_after && c.fleet_number_before) changes.push(tf("lnkChFleetTo", { before: c.fleet_number_before, after: c.fleet_number_after }));
+  else if (c.fleet_number_after && c.fleet_number_before && c.fleet_number_after === c.fleet_number_before) {
+    // Тот же номер: «1 → 1» выглядит ошибкой, говорим прямо.
+    changes.push(tf("lnkChFleetBack", { after: c.fleet_number_after }));
+  } else if (c.fleet_number_after && c.fleet_number_before) changes.push(tf("lnkChFleetTo", { before: c.fleet_number_before, after: c.fleet_number_after }));
   else if (c.fleet_number_before) changes.push(tf("lnkChFleet", { before: c.fleet_number_before }));
   if (c.tour_cleared) changes.push(t("lnkChTour"));
   if (c.day_marks_removed.length > 0) {
@@ -539,7 +542,8 @@ function inventoryLines(
   if (p.kind === "piece" && c.new_qr === true) changes.push(t("lnkChNewQr"));
   if (p.kind === "piece" && c.new_qr === false) changes.push(t("lnkChSameQr"));
   if (c.place_after) changes.push(tf("lnkChPlace", { place: c.place_after }));
-  if (c.quantity_after_source != null && c.quantity_after_target != null) {
+  // Остаток вещи неизвестен (скрыт слепым счётом) — «у вас останется N» не показываем.
+  if (item?.quantity != null && c.quantity_after_source != null && c.quantity_after_target != null) {
     const u = (item?.unit ?? g.unit) as ItemUnit;
     const fmt = (n: number) => `${formatQty(n, locale)} ${unitWord(n, u, locale, t)}`;
     changes.push(tf("lnkChQty", { src: fmt(c.quantity_after_source), tgt: fmt(c.quantity_after_target) }));

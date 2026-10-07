@@ -349,8 +349,9 @@ export default async function InventoryItemPage({
       </section>
 
       {/* Передача в связанную фирму — адрес ?transfer=1. Открытая панель не гаснет, когда
-          передача списала вещь: на ней ещё кнопка печати наклейки. */}
-      {canEdit && transferOptions.length > 0 && sp.transfer === "1" && (
+          передача списала вещь: на ней ещё кнопка печати наклейки. Вещь в открытой Inventur
+          (`lock`) панель не открывает: остаток там скрыт слепым счётом. */}
+      {canEdit && !lock && transferOptions.length > 0 && sp.transfer === "1" && (
         <TransferSheet
           kind="inventory_item"
           id={item.id}

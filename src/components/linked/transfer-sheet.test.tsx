@@ -95,6 +95,16 @@ describe("TransferSheet — машина", () => {
     expect(screen.getByText(/Трекер остаётся в KEPgeo/)).toBeTruthy();
   });
 
+  it("одинаковый номер парка не рисуется как «1 → 1»", async () => {
+    vehiclePreview.mockResolvedValue({
+      ...basePreview(),
+      changes: { ...basePreview().changes, fleet_number_before: "1", fleet_number_after: "1" },
+    });
+    vehicleSheet();
+    expect(await screen.findByText("Номер в парке остаётся прежним: 1")).toBeTruthy();
+    expect(screen.queryByText(/1 → 1/)).toBeNull();
+  });
+
   it("при отказах — текст «что сделать», кнопка закрыта даже с галочкой", async () => {
     vehiclePreview.mockResolvedValue({ ...basePreview(), blockers: ["handed_out", "plate_taken:KW-BL 21"] });
     vehicleSheet();
@@ -176,6 +186,21 @@ describe("TransferSheet — вещь", () => {
     fireEvent.click(submitBtn());
     await waitFor(() => expect(transferItem).toHaveBeenCalledWith("i1", "org-b", "pl1", 4, null, true));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/inventory"));
+  });
+
+  it("остаток вещи скрыт слепым счётом — строки «у вас останется» нет", async () => {
+    inventoryPreview.mockResolvedValue(stockPreview());
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <TransferSheet
+          kind="inventory_item" id="i1" name="A-7 · Papier A4" fromName="Alpha GmbH" targets={[TARGET]}
+          basePath="/inventory/i1" listPath="/inventory" item={{ kind: "stock", unit: "ream", quantity: null }}
+        />
+      </I18nProvider>,
+    );
+    fireEvent.change(await screen.findByLabelText("Сколько передать"), { target: { value: "4" } });
+    await screen.findByText("Уедет");
+    expect(screen.queryByText(/у вас останется/)).toBeNull();
   });
 
   it("штучная вещь: после успеха предлагает напечатать наклейку у получателя", async () => {

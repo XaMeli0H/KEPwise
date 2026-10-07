@@ -6317,7 +6317,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     lnkTrPrint: "Напечатать наклейку",
     lnkTrDoneItem: "Передано в фирму «{name}». Инвентарный номер там: {n}.",
     lnkTrSubmit: "Передать",
-    lnkTrAck: "Я понимаю, что передаю эти данные в фирму “{name}”",
+    lnkTrAck: "Я понимаю, что передаю эти данные в фирму «{name}»",
     lnkTrBlockers: "Почему нельзя",
     lnkTrChanges: "Что изменится",
     lnkTrStays: "Останется у фирмы «{name}»",

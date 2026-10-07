@@ -304,7 +304,8 @@ grant execute on function public.inventory_restore_item(uuid, text, uuid) to aut
 -- target_item_id, target_place_id, inventory_number_after, new_qr, place_after,
 -- quantity_after_target — null, files_to_copy — [].
 -- quantity_after_source / quantity_after_target — только у количества и только при
--- допустимом p_qty (иначе null, в blockers — qty_invalid).
+-- допустимом p_qty (иначе null, в blockers — qty_invalid); при count_open — тоже null
+-- (слепой счёт: остаток вещи в открытой Inventur не раскрываем).
 -- Исключением отвечает только то, что не про эту вещь и эту фирму: not_found
 -- (вещи нет, она списана или вызывающий её не видит; организации нет),
 -- same_company (это переезд по локациям), invalid_argument.
@@ -526,8 +527,10 @@ begin
       'inventory_number_after', case when v_open then v_number_after end,
       'new_qr', case when v_open then not v_is_return and p_target_item is null end,
       'place_after', case when v_open then v_place_name end,
-      'quantity_after_source', case when v.kind = 'stock' and v_qty_ok then v.quantity - p_qty end,
-      'quantity_after_target', case when v_open and v.kind = 'stock' and v_qty_ok
+      -- Слепой счёт: пока вещь в открытой Inventur (count_open), остатков не показываем —
+      -- иначе «у вас останется N» выдаёт то, что на странице вещи скрыто.
+      'quantity_after_source', case when v.kind = 'stock' and v_qty_ok and not v_count_open then v.quantity - p_qty end,
+      'quantity_after_target', case when v_open and v.kind = 'stock' and v_qty_ok and not v_count_open
                                     then case when v_ti_ok then v_ti.quantity else 0 end + p_qty end),
     'blockers', to_jsonb(v_blockers),
     'is_return', case when v_open then v_is_return end,

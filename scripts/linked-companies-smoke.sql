@@ -1123,6 +1123,12 @@ begin
   perform public.inventory_start_count(smoke.id('A'), 'Büro', 'stichtag', null, array[smoke.id('PA')], true, '');
   v := public.inventory_transfer_preview(smoke.id('IP3'), smoke.id('B'), smoke.id('PB'), null);
   perform smoke.ok('W12c Inventur в месте отправителя — count_open', v -> 'blockers' = '["count_open"]'::jsonb);
+  -- Слепой счёт: у вещи по количеству в открытой Inventur остатков в превью нет.
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 2);
+  perform smoke.ok('W12f количественная в Inventur — count_open, остатков в превью нет',
+    v -> 'blockers' ? 'count_open'
+    and v #> '{changes,quantity_after_source}' = 'null'::jsonb
+    and v #> '{changes,quantity_after_target}' = 'null'::jsonb);
 
   -- Связка разорвана: превью называет причину, данных Beta не отдаёт, передача отказывает.
   perform smoke.as_user('OA');
