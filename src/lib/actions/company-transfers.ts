@@ -44,7 +44,13 @@ import { BULK_TRANSFER_MAX } from "@/lib/linked/bulk";
 import { copyFilesForTransfer, removeCopies, type TransferCopy } from "@/lib/linked/copy-files-server";
 import { parseBlocker, transferErrorCode } from "@/lib/linked/logic";
 import { trackerBlockers } from "@/lib/linked/tracker-check-server";
-import { inventoryTransferFolder, vehicleTransferFolder } from "@/lib/linked/transfer-paths";
+import {
+  assertTransferSources,
+  inventoryTransferFolder,
+  vehicleTransferFolder,
+  type TransferCopySource,
+  type TransferSourceBinding,
+} from "@/lib/linked/transfer-paths";
 import {
   TRANSFER_BLOCKERS,
   type InventoryTransferPreview,
@@ -238,6 +244,48 @@ async function auditBoth(
   }
 }
 
+/**
+ * Организации фирмы-источника (головная и локации) — клиентом сессии. По ним
+ * сверяются пути файлов, которые служебный ключ будет копировать: источник —
+ * всегда активная организация, а её фирма — `session.company`.
+ */
+async function sourceCompanyOrgIds(supabase: Db, session: OrgSessionContext): Promise<string[]> {
+  const companyId = session.company?.id ?? session.organization.id;
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("id")
+    .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
+  if (error) throw new ActionError(explainDbError(error));
+  return [...new Set([session.organization.id, ...((data ?? []) as { id: string }[]).map((o) => o.id)])];
+}
+
+/**
+ * Копии файлов записи под папку получателя. Пути источника — из строк базы, а у
+ * колонок путей нет проверки префикса в базе, поэтому ДО копий и до функции
+ * передачи каждый путь сверяется с передаваемой записью и фирмой-источником
+ * (`assertTransferSources`): чужой путь — `lnkErr_source_path_invalid`, ничего не
+ * скопировано и не передано. Копировщик проверяет то же ещё раз.
+ */
+async function copyRecordFiles(
+  supabase: Db,
+  session: OrgSessionContext,
+  kind: TransferSourceBinding["kind"],
+  recordId: string,
+  sources: TransferCopySource[],
+  targetFolder: string,
+): Promise<TransferCopy[]> {
+  if (sources.length === 0) return [];
+  const binding: TransferSourceBinding = { kind, recordId, companyOrgIds: await sourceCompanyOrgIds(supabase, session) };
+  try {
+    assertTransferSources(sources, binding);
+  } catch (e) {
+    console.error("[company-transfers] source path refused:", kind, recordId, sources.map((s) => s.from));
+    throw e;
+  }
+  const { copied } = await copyFilesForTransfer(sources, targetFolder, crypto.randomUUID(), binding);
+  return copied;
+}
+
 async function transferOneVehicle(
   vehicleId: string,
   targetOrgId: string,
@@ -260,13 +308,14 @@ async function transferOneVehicle(
   if (!destId) throw new ActionError("errSaveFailed");
 
   const docs = preview.documents_to_copy ?? [];
-  const { copied } = docs.length
-    ? await copyFilesForTransfer(
-        docs.map((d) => ({ bucket: STORAGE_BUCKETS.documents, from: d.storage_path })),
-        vehicleTransferFolder(landing, destId),
-        crypto.randomUUID(),
-      )
-    : { copied: [] as TransferCopy[] };
+  const copied = await copyRecordFiles(
+    supabase,
+    session,
+    "vehicle",
+    vehicleId,
+    docs.map((d) => ({ bucket: STORAGE_BUCKETS.documents, from: d.storage_path, label: d.doc_type })),
+    vehicleTransferFolder(landing, destId),
+  );
   const { data, error } = await supabase.rpc("transfer_vehicle_to_company", {
     p_vehicle: vehicleId,
     p_target: targetOrgId,
@@ -381,13 +430,14 @@ export async function transferInventoryItemToCompany(
   const destId = existing ?? crypto.randomUUID();
 
   const files = preview.files_to_copy ?? [];
-  const { copied } = files.length
-    ? await copyFilesForTransfer(
-        files.map((f) => ({ bucket: STORAGE_BUCKETS.documents, from: f.storage_path })),
-        inventoryTransferFolder(landing, destId),
-        crypto.randomUUID(),
-      )
-    : { copied: [] as TransferCopy[] };
+  const copied = await copyRecordFiles(
+    supabase,
+    session,
+    "inventory_item",
+    itemId,
+    files.map((f) => ({ bucket: STORAGE_BUCKETS.documents, from: f.storage_path, label: f.slot })),
+    inventoryTransferFolder(landing, destId),
+  );
   const { data, error } = await supabase.rpc("transfer_inventory_item_to_company", {
     p_item: itemId,
     p_target: targetOrgId,

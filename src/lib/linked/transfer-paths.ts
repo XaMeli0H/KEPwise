@@ -1,4 +1,5 @@
 // Пути копий файлов при передаче в связанную фирму (237/238). Без I/O — проверяется тестом.
+// (ActionError — класс без I/O: проверку источника зовут и действие, и копировщик.)
 //
 // Куда кладём. Функции базы принимают копию только ровно в папке записи у
 // получателя, одним именем без вложенных папок:
@@ -8,7 +9,10 @@
 // `transfer-<ключ попытки>-<имя оригинала>`. Браузер свои загрузки так не называет
 // (`direct-upload.ts`: `<время>-<8 hex>-<имя>`), поэтому по метке ночная уборка
 // (`orphans-sweep-server.ts`) узнаёт только копии передачи и ничьи больше.
-import { inventoryItemFolder } from "@/lib/inventory/paths";
+import { ActionError } from "@/lib/actions/action-error";
+import { inventoryItemFolder, isCompanyInventoryPath } from "@/lib/inventory/paths";
+import { isOwnedObjectPath } from "@/lib/storage/owned-path";
+import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const UUID_RE = new RegExp(`^${UUID}$`, "i");
@@ -64,4 +68,50 @@ export function transferCopyPath(from: string, targetFolder: string, transferKey
 /** Имя файла — копия передачи (её и только её может снять ночная уборка). */
 export function isTransferCopyName(name: string): boolean {
   return COPY_NAME_RE.test(name);
+}
+
+/**
+ * Откуда копируем — привязка к передаваемой записи. Пути приходят из строк базы
+ * (`vehicle_documents.file_path`, `inventory_items.photo_path/receipt_path`), а
+ * проверки префикса на этих колонках в базе нет: строку можно направить на
+ * объект чужой фирмы или скан больничного. Копирует служебный ключ, поэтому
+ * источник обязан быть файлом ЭТОЙ записи под одной из организаций фирмы-источника.
+ */
+export type TransferSourceBinding = {
+  kind: "vehicle" | "inventory_item";
+  /** Передаваемая машина или вещь (у отправителя). */
+  recordId: string;
+  /** Организации фирмы-источника: головная и её локации. */
+  companyOrgIds: readonly string[];
+};
+
+/**
+ * Машина — ровно `<организация фирмы>/<id машины>/<одно имя>` (папка
+ * `vehicleDocFolder`); вещь — правило «Инвентаря» `isCompanyInventoryPath`
+ * (после переезда файлы остаются под прежней локацией той же фирмы).
+ */
+export function isTransferSourcePath(from: string, source: TransferSourceBinding): boolean {
+  if (typeof from !== "string" || !from || !isUuid(source.recordId)) return false;
+  if (source.kind === "inventory_item") return isCompanyInventoryPath(source.companyOrgIds, from, source.recordId);
+  const first = from.split("/")[0];
+  if (!first || !source.companyOrgIds.includes(first)) return false;
+  return isOwnedObjectPath(from, vehicleTransferFolder(first, source.recordId));
+}
+
+/** `label` — что назвать человеку, если исходного файла нет (вид документа, слот вещи). */
+export type TransferCopySource = { bucket: string; from: string; label?: string };
+
+/** Бакет копий передачи: и документы машин, и файлы вещей лежат в `documents`. */
+const COPY_BUCKET = STORAGE_BUCKETS.documents;
+
+/**
+ * Все источники — файлы этой записи под фирмой-источником в бакете документов;
+ * иначе `lnkErr_source_path_invalid`. Зовётся ДО первой копии и до функции базы.
+ */
+export function assertTransferSources(paths: readonly TransferCopySource[], source: TransferSourceBinding): void {
+  for (const p of paths) {
+    if (p.bucket !== COPY_BUCKET || !isTransferSourcePath(p.from, source)) {
+      throw new ActionError("lnkErr_source_path_invalid");
+    }
+  }
 }

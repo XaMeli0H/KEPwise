@@ -7,18 +7,25 @@ let positions: { external_id: string }[] = [];
 let positionsError: { message: string } | null = null;
 let conn: { provider: string; enabled: boolean; config: unknown } | null = null;
 let kepgeoOn = true;
+let scheduleStatus = 200;
 let scheduleBody: unknown = { schedule: null, running: true };
 let scheduleThrows = false;
-let shares: { key: string; url: string; expiresAt: string; by: string }[] = [];
-let sharesThrow = false;
+let sharesStatus = 200;
+let sharesBody: unknown = { shares: [] };
 const calls: string[] = [];
+const positionFilters: Record<string, unknown>[] = [];
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
+      const filters: Record<string, unknown> = {};
+      if (table === "vehicle_positions") positionFilters.push(filters);
       const b = {
         select: () => b,
-        eq: () => b,
+        eq: (col: string, v: unknown) => {
+          filters[col] = v;
+          return b;
+        },
         maybeSingle: async () => ({ data: table === "telematics_connections" ? conn : null, error: null }),
         then: (resolve: (r: unknown) => unknown) =>
           resolve(table === "vehicle_positions" ? { data: positionsError ? null : positions, error: positionsError } : { data: [], error: null }),
@@ -33,18 +40,15 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/telematics/positions-query", () => ({ kepgeoEnabledFor: async () => kepgeoOn }));
 vi.mock("@/lib/telematics/sync-server", () => ({ parseCreds: async () => ({ apiKey: "k" }) }));
 vi.mock("@/lib/telematics/kepgeo", () => ({
+  // Как настоящий вызов: на 409/504 НЕ бросает, отдаёт статус и тело.
   createKepgeoCall: () => async (method: string, path: string) => {
     calls.push(`${method} ${path}`);
-    if (scheduleThrows) throw new Error("Timeout");
-    return { status: 200, body: scheduleBody as Record<string, unknown> };
+    if (path.endsWith("/schedule")) {
+      if (scheduleThrows) throw new Error("Timeout");
+      return { status: scheduleStatus, body: scheduleBody as Record<string, unknown> | null };
+    }
+    return { status: sharesStatus, body: sharesBody as Record<string, unknown> | null };
   },
-  createKepgeoCommands: () => ({
-    listShares: async (ext: string) => {
-      calls.push(`shares ${ext}`);
-      if (sharesThrow) throw new Error("503");
-      return shares;
-    },
-  }),
 }));
 
 const { trackerBlockers } = await import("./tracker-check-server");
@@ -57,16 +61,20 @@ const session = {
 } as unknown as Parameters<typeof trackerBlockers>[0];
 const NOW = new Date("2026-10-07T12:00:00Z");
 
+const SCHEDULE = { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] };
+
 beforeEach(() => {
   positions = [{ external_id: "veh_7" }];
   positionsError = null;
   conn = { provider: "kepgeo", enabled: true, config: { baseUrl: "https://t" } };
   kepgeoOn = true;
+  scheduleStatus = 200;
   scheduleBody = { schedule: null, running: true };
   scheduleThrows = false;
-  shares = [];
-  sharesThrow = false;
+  sharesStatus = 200;
+  sharesBody = { shares: [] };
   calls.length = 0;
+  positionFilters.length = 0;
 });
 
 describe("trackerBlockers", () => {
@@ -78,23 +86,27 @@ describe("trackerBlockers", () => {
 
   it("трекер без графика и без ссылок — отказов нет", async () => {
     expect(await trackerBlockers(session, "v1", NOW)).toEqual([]);
-    expect(calls).toEqual(["GET /v1/vehicles/veh_7/schedule", "shares veh_7"]);
+    expect(calls).toEqual(["GET /v1/vehicles/veh_7/schedule", "GET /v1/vehicles/veh_7/shares"]);
   });
 
   it("стоит график ночной блокировки — tracker_lock_schedule", async () => {
-    scheduleBody = { schedule: { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] }, running: true };
+    scheduleBody = { schedule: SCHEDULE, running: true };
     expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_lock_schedule"]);
+    scheduleBody = { schedule: { ...SCHEDULE, enabled: false }, running: true };
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual([]);
   });
 
   it("живая ссылка — tracker_live_link; истёкшая — нет", async () => {
-    shares = [{ key: "k1", url: "", expiresAt: "2026-10-07T13:00:00Z", by: "" }];
+    sharesBody = { shares: [{ key: "k1", url: "", expiresAt: "2026-10-07T13:00:00Z", by: "" }] };
     expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_live_link"]);
-    shares = [{ key: "k1", url: "", expiresAt: "2026-10-07T11:00:00Z", by: "" }];
+    sharesBody = [{ key: "k1", url: "", expiresAt: "2026-10-07T13:00:00Z", by: "" }];
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_live_link"]);
+    sharesBody = { shares: [{ key: "k1", url: "", expiresAt: "2026-10-07T11:00:00Z", by: "" }] };
     expect(await trackerBlockers(session, "v1", NOW)).toEqual([]);
   });
 
   it("ссылка без понятного срока считается живой (закрыто по умолчанию)", async () => {
-    shares = [{ key: "k1", url: "", expiresAt: "", by: "" }];
+    sharesBody = { shares: [{ key: "k1", url: "", expiresAt: "", by: "" }] };
     expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_live_link"]);
   });
 
@@ -103,9 +115,43 @@ describe("trackerBlockers", () => {
     expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_check_failed"]);
   });
 
-  it("список ссылок не прочитался — tracker_check_failed", async () => {
-    sharesThrow = true;
+  it("график ответил 504 или 409 (вызов не бросает) — tracker_check_failed, не «графика нет»", async () => {
+    scheduleStatus = 504;
+    scheduleBody = null;
     expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_check_failed"]);
+    scheduleStatus = 409;
+    scheduleBody = { reason: "busy" };
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_check_failed"]);
+  });
+
+  it("график, который не разобрать, или ответ без ключа schedule — tracker_check_failed", async () => {
+    for (const body of [
+      { schedule: { workFrom: "25:00", workUntil: "06:00", workDays: [1] }, running: true },
+      { schedule: "on", running: true },
+      { running: true },
+      null,
+    ]) {
+      scheduleBody = body;
+      expect(await trackerBlockers(session, "v1", NOW), JSON.stringify(body)).toEqual(["tracker_check_failed"]);
+    }
+  });
+
+  it("ссылки ответили 504 — tracker_check_failed, не «ссылок нет»", async () => {
+    sharesStatus = 504;
+    sharesBody = null;
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_check_failed"]);
+  });
+
+  it("ссылки не списком — tracker_check_failed, пустоте не верим", async () => {
+    for (const body of [{ shares: "none" }, { items: [] }, null, { raw: "<html>" }]) {
+      sharesBody = body;
+      expect(await trackerBlockers(session, "v1", NOW), JSON.stringify(body)).toEqual(["tracker_check_failed"]);
+    }
+  });
+
+  it("трекер ищется в организации машины (активной), не по всей базе", async () => {
+    await trackerBlockers(session, "v1", NOW);
+    expect(positionFilters[0]).toEqual({ organization_id: "org-a", vehicle_id: "v1" });
   });
 
   it("точки не прочитались — tracker_check_failed", async () => {

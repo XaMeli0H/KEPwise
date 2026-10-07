@@ -60,9 +60,6 @@ export async function GET(req: Request) {
   // Сканы Krankenschein без строки старше суток (182): данные о здоровье без
   // цели хранения; удалить их из приложения больше некому.
   const sickNotes = await guarded("sick notes sweep", () => sweepOrphanSickNotes());
-  // Копии файлов передачи в связанную фирму без строки старше суток: передача
-  // оборвалась между копией и записью базы (orphans-sweep-server.ts).
-  const transferOrphans = await guarded("transfer orphans sweep", () => sweepTransferOrphans());
   const imports = await guarded("import retention", () => sweepImportFiles());
   // Исходники выписок топлива старше 90 дней (151): файл убирается, выписка и заправки остаются.
   const fuelStatements = await guarded("fuel statement retention", () => sweepFuelStatementFiles());
@@ -77,8 +74,13 @@ export async function GET(req: Request) {
   // Учёт рабочего времени старше срока хранения (2 года, § 7.5): дни, месяцы и журнал
   // удаляет функция базы, аудит пишет она же. Сбой — счётчиком `errors`.
   const worktime = await guarded("worktime retention", () => sweepWorktime());
+  // Копии файлов передачи в связанную фирму без строки старше суток: передача
+  // оборвалась между копией и записью базы (orphans-sweep-server.ts). Последним из
+  // прицепов: обход хранилища может быть долгим и не должен отнимать время у
+  // остальных; телематика, как и прежде, идёт после записи прогона.
+  const transferOrphans = await guarded("transfer orphans sweep", () => sweepTransferOrphans());
 
-  const done = { subscriptions, dismissals, sickNotes, transferOrphans, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime };
+  const done = { subscriptions, dismissals, sickNotes, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime, transferOrphans };
   // «Здоровье» на экране «Нагрузка» краснеет и когда упал прицеп — любым из трёх
   // способов (ключ `error`, массив `errors`, счётчик сбоев): иначе учёт стоит
   // месяцами при зелёном прогоне (случай 065 из AGENTS.md).

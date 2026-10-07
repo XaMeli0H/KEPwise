@@ -5,9 +5,14 @@
 // остаются у отправителя. Копирует служебный ключ (решение F контролёра плана):
 // копия из папки одной организации в папку другой под политиками бакета не
 // проходит, а у сервисного ключа границ организаций нет вовсе.
-// Поэтому граница здесь — проверки ниже:
-//   • источник — ровно те пути, что вернуло превью ПОД СЕССИЕЙ человека (RLS
-//     уже решила, что ему их видно), их подбирает действие, не браузер;
+// Поэтому граница здесь — проверки ниже, все ДО первой копии:
+//   • источник привязан к передаваемой записи (`isTransferSourcePath`): машина —
+//     ровно `<организация фирмы-источника>/<эта машина>/<имя>`, вещь — правило
+//     «Инвентаря» для этой вещи под локациями фирмы. Пути берутся из строк базы, а
+//     у колонок `file_path`/`photo_path`/`receipt_path` проверки префикса в базе
+//     нет: без привязки строку можно направить на объект чужой фирмы или на скан
+//     больничного, и служебный ключ скопировал бы его получателю;
+//   • бакет — только `documents` (там и документы машин, и файлы вещей);
 //   • папка получателя — только `<uuid>/<uuid>/` или `<uuid>/inventory/<uuid>/`;
 //   • имя копии помечено `transfer-<ключ попытки>-…` (transfer-paths.ts), и по
 //     этой метке ночная уборка (`orphans-sweep-server.ts`) находит брошенные копии.
@@ -18,31 +23,40 @@ import "server-only";
 import { ActionError } from "@/lib/actions/action-error";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isTransferFolder, isUuid, transferCopyPath } from "./transfer-paths";
+import {
+  assertTransferSources,
+  isTransferFolder,
+  isUuid,
+  transferCopyPath,
+  type TransferCopySource,
+  type TransferSourceBinding,
+} from "./transfer-paths";
 
-export type TransferCopySource = { bucket: string; from: string };
+export type { TransferCopySource };
 export type TransferCopy = { from: string; to: string };
+
+/** Хранилище ответило «объекта нет» (файл потерян), а не сбоем связи или прав. */
+function isMissingObject(error: { message?: string; status?: unknown; statusCode?: unknown }): boolean {
+  return String(error.statusCode ?? error.status ?? "") === "404" || /not.?found/i.test(error.message ?? "");
+}
 
 /**
  * Скопировать файлы под папку записи у получателя. `targetFolder` —
  * `vehicleTransferFolder(...)` или `inventoryTransferFolder(...)`; первый сегмент
- * — организация получателя. Сбой любой копии — уже сделанные снимаются,
- * бросается `lnkErr_copy_failed`.
+ * — организация получателя. `source` — привязка к передаваемой записи: путь вне
+ * неё — `lnkErr_source_path_invalid` до первой копии. Исходного файла нет —
+ * `lnkErr_source_file_missing:<label>`; любой другой сбой — `lnkErr_copy_failed`.
+ * В обоих случаях уже сделанные копии снимаются.
  */
 export async function copyFilesForTransfer(
   paths: TransferCopySource[],
   targetFolder: string,
   transferKey: string,
+  source: TransferSourceBinding,
 ): Promise<{ copied: TransferCopy[] }> {
   if (paths.length === 0) return { copied: [] };
+  assertTransferSources(paths, source);
   if (!isTransferFolder(targetFolder) || !isUuid(transferKey)) throw new ActionError("lnkErr_copy_failed");
-  for (const p of paths) {
-    // Источник — путь из строки базы; отвергаем только сегменты-переходы и пустые
-    // (`a..pdf` в имени — обычный файл, а `../` — нет).
-    if (typeof p.from !== "string" || !p.from || p.from.split("/").some((seg) => !seg || seg === "." || seg === "..")) {
-      throw new ActionError("lnkErr_copy_failed");
-    }
-  }
   const admin = createAdminClient();
   const copied: (TransferCopy & { bucket: string })[] = [];
   for (const p of paths) {
@@ -51,6 +65,10 @@ export async function copyFilesForTransfer(
     if (error) {
       console.error("[company-transfers] copy failed:", p.from, error.message);
       await rollback(admin, copied);
+      if (isMissingObject(error as { message?: string })) {
+        const label = (p.label ?? "").trim();
+        throw new ActionError(label ? `lnkErr_source_file_missing:${label}` : "lnkErr_source_file_missing");
+      }
       throw new ActionError("lnkErr_copy_failed");
     }
     copied.push({ bucket: p.bucket, from: p.from, to });

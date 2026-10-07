@@ -21,13 +21,20 @@ const adminRpcCalls: string[] = [];
 let rpcResults: Record<string, RpcResult | ((args: Record<string, unknown>) => RpcResult)> = {};
 let sourceRows: Record<string, { id: string } | null> = {};
 let orgRows: Record<string, unknown>[] = [];
+const ORG_A2 = "aaaaaaaa-0000-4000-8000-0000000000a2";
+const FREMD = "ffffffff-0000-4000-8000-00000000000f";
+const sourceCompanyOrgs = [
+  { id: ORG_A, parent_id: null },
+  { id: ORG_A2, parent_id: ORG_A },
+  { id: FREMD, parent_id: null },
+];
 let memberRows: Record<string, unknown>[] = [];
 let session: Record<string, unknown> | null = null;
 let editRight = true;
 let canWriteOk = true;
 let trackerResult: string[] = [];
 const trackerCalls: string[] = [];
-const copyCalls: { paths: { bucket: string; from: string }[]; folder: string; key: string }[] = [];
+const copyCalls: { paths: { bucket: string; from: string; label?: string }[]; folder: string; key: string; source: unknown }[] = [];
 const removeCalls: string[][] = [];
 let copyFails = false;
 const audits: Record<string, unknown>[] = [];
@@ -43,8 +50,13 @@ function sessionClient() {
     },
     from(table: string) {
       const filters: Record<string, unknown> = {};
+      let orExpr = "";
       const b = {
         select: () => b,
+        or: (expr: string) => {
+          orExpr = expr;
+          return b;
+        },
         eq: (col: string, v: unknown) => {
           filters[col] = v;
           return b;
@@ -67,6 +79,14 @@ function sessionClient() {
         },
         then: (resolve: (r: unknown) => unknown) => {
           if (table === "organization_members") return resolve({ data: memberRows, error: null });
+          if (table === "organizations" && orExpr) {
+            // id.eq.<company>,parent_id.eq.<company> — организации фирмы-источника.
+            const company = /id\.eq\.([0-9a-f-]{36})/.exec(orExpr)?.[1];
+            return resolve({
+              data: sourceCompanyOrgs.filter((o) => o.id === company || o.parent_id === company),
+              error: null,
+            });
+          }
           if (table === "organizations") {
             const ids = (filters.id as string[]) ?? [];
             return resolve({ data: orgRows.filter((o) => ids.includes(o.id as string)), error: null });
@@ -113,8 +133,8 @@ vi.mock("@/lib/linked/tracker-check-server", () => ({
   },
 }));
 vi.mock("@/lib/linked/copy-files-server", () => ({
-  copyFilesForTransfer: async (paths: { bucket: string; from: string }[], folder: string, key: string) => {
-    copyCalls.push({ paths, folder, key });
+  copyFilesForTransfer: async (paths: { bucket: string; from: string; label?: string }[], folder: string, key: string, source: unknown) => {
+    copyCalls.push({ paths, folder, key, source });
     if (copyFails) {
       const { ActionError } = await import("@/lib/actions/action-error");
       throw new ActionError("lnkErr_copy_failed");
@@ -276,8 +296,8 @@ describe("transferVehicleToCompany", () => {
     expect(copyCalls).toHaveLength(1);
     const { folder, paths, key } = copyCalls[0];
     expect(paths).toEqual([
-      { bucket: "documents", from: `${ORG_A}/${V1}/1-a-hu.pdf` },
-      { bucket: "documents", from: `${ORG_A}/${V1}/2-b-warranty.pdf` },
+      { bucket: "documents", from: `${ORG_A}/${V1}/1-a-hu.pdf`, label: "tuv_hu" },
+      { bucket: "documents", from: `${ORG_A}/${V1}/2-b-warranty.pdf`, label: "warranty" },
     ]);
     expect(folder.startsWith(`${ORG_B}/`)).toBe(true);
     const newId = folder.split("/")[1];
@@ -338,6 +358,40 @@ describe("transferVehicleToCompany", () => {
     copyFails = true;
     expect(await codeOf(transferVehicleToCompany(V1, ORG_B, true))).toBe("lnkErr_copy_failed");
     expect(rpcCalls.map((c) => c.name)).toEqual(["vehicle_transfer_preview"]);
+  });
+
+  it("путь документа под организацией другой фирмы — ни копий, ни передачи", async () => {
+    rpcResults.vehicle_transfer_preview = {
+      data: vehiclePreview({ documents_to_copy: [{ id: "d1", storage_path: `${FREMD}/${V1}/hu.pdf`, doc_type: "tuv_hu" }] }),
+      error: null,
+    };
+    expect(await codeOf(transferVehicleToCompany(V1, ORG_B, true))).toBe("lnkErr_source_path_invalid");
+    expect(copyCalls).toEqual([]);
+    expect(rpcCalls.map((c) => c.name)).toEqual(["vehicle_transfer_preview"]);
+  });
+
+  it("путь документа другой машины (или скана больничного) — ни копий, ни передачи", async () => {
+    for (const path of [`${ORG_A}/${V2}/hu.pdf`, `${ORG_A}/sick-notes/${V1}/scan.pdf`]) {
+      rpcCalls.length = 0;
+      rpcResults.vehicle_transfer_preview = {
+        data: vehiclePreview({ documents_to_copy: [{ id: "d1", storage_path: path, doc_type: "tuv_hu" }] }),
+        error: null,
+      };
+      expect(await codeOf(transferVehicleToCompany(V1, ORG_B, true)), path).toBe("lnkErr_source_path_invalid");
+      expect(rpcCalls.map((c) => c.name)).toEqual(["vehicle_transfer_preview"]);
+    }
+    expect(copyCalls).toEqual([]);
+  });
+
+  it("документ под другой локацией своей фирмы — годится; копировщик получает привязку", async () => {
+    rpcResults.vehicle_transfer_preview = {
+      data: vehiclePreview({ documents_to_copy: [{ id: "d1", storage_path: `${ORG_A2}/${V1}/hu.pdf`, doc_type: "tuv_hu" }] }),
+      error: null,
+    };
+    await transferVehicleToCompany(V1, ORG_B, true);
+    expect(copyCalls).toHaveLength(1);
+    expect(copyCalls[0].source).toEqual({ kind: "vehicle", recordId: V1, companyOrgIds: [ORG_A, ORG_A2] });
+    expect(copyCalls[0].paths).toEqual([{ bucket: "documents", from: `${ORG_A2}/${V1}/hu.pdf`, label: "tuv_hu" }]);
   });
 
   it("функции базы — только клиентом сессии", async () => {
@@ -491,6 +545,21 @@ describe("transferInventoryItemToCompany", () => {
     await transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true);
     expect(copyCalls[0].folder).toBe(`${ORG_B2}/inventory/${OLD_CARD}/`);
     expect(rpcCalls.find((c) => c.name === "transfer_inventory_item_to_company")!.args.p_new_item).toBeNull();
+  });
+
+  it("путь файла вещи вне её папки под фирмой-источником — ни копий, ни передачи", async () => {
+    for (const path of [`${FREMD}/inventory/${ITEM}/p.jpg`, `${ORG_A}/inventory/${OLD_CARD}/p.jpg`]) {
+      rpcCalls.length = 0;
+      rpcResults.inventory_transfer_preview = {
+        data: itemPreview({ files_to_copy: [{ slot: "photo", storage_path: path }] }),
+        error: null,
+      };
+      expect(await codeOf(transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true)), path).toBe(
+        "lnkErr_source_path_invalid",
+      );
+      expect(rpcCalls.map((c) => c.name)).toEqual(["inventory_transfer_preview"]);
+    }
+    expect(copyCalls).toEqual([]);
   });
 
   it("отказ превью — его код, без копий", async () => {

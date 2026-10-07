@@ -90,6 +90,12 @@ describe("ночной крон: порядок и полнота", () => {
     }
   });
 
+  it("уборка копий передачи — последний прицеп до записи прогона", () => {
+    const sweep = code.indexOf("sweepTransferOrphans(");
+    expect(sweep).toBeGreaterThan(code.indexOf("sweepWorktime("));
+    expect(sweep).toBeLessThan(code.indexOf("recordCronRun("));
+  });
+
   it("телематика получает срок, а итог считается через cronTrailersOk", () => {
     expect(code).toMatch(/runTelematicsSweep\(\{\s*deadline:/);
     expect(code).toContain("cronTrailersOk(");
