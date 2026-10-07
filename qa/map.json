@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T11:14:55.687Z",
+  "generatedAt": "2026-10-07T11:55:46.926Z",
   "routes": [
     {
       "route": "/cards",
@@ -1153,6 +1153,15 @@
     {
       "route": "/worktime",
       "file": "src/app/(app)/worktime/page.tsx",
+      "params": [],
+      "modules": [
+        "worktime"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/worktime/[employeeId]",
+      "file": "src/app/(app)/worktime/[employeeId]/page.tsx",
       "params": [],
       "modules": [
         "worktime"
@@ -3069,6 +3078,14 @@
         "insert"
       ],
       "guard": "делегирует:trackerContext",
+      "helper": false
+    },
+    {
+      "name": "listMonthEmployees",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -8871,6 +8888,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/day-input.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/finding-text.ts",
       "tested": true
     },
@@ -8880,6 +8901,10 @@
     },
     {
       "file": "src/lib/worktime/gross-paste.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/journal-view.ts",
       "tested": true
     },
     {

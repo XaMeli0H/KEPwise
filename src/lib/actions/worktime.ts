@@ -289,6 +289,22 @@ export async function moveDays(input: {
 }
 
 /**
+ * Состав месяца — для выбора «кому перенести дни». Читает ту же функцию месяца
+ * (worktime_month): у бухгалтера с одним правом `worktime` политики employees
+ * отдают ноль строк, прямой select показал бы пустой список. Нужен тому, кто
+ * переносит, — поэтому гард правки.
+ */
+export async function listMonthEmployees(month: string): Promise<{ id: string; name: string; code: string | null }[]> {
+  const session = await requireWorktimeEdit();
+  const m = requireMonth(month);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("worktime_month", { p_org: session.organization.id, p_month: `${m}-01` });
+  if (error) throw worktimeDbError(error);
+  const payload = data as Pick<MonthPayload, "employees">;
+  return payload.employees.map((e) => ({ id: e.id, name: e.full_name, code: e.employee_code }));
+}
+
+/**
  * Отменить пакет (шаблон, перенос, правку) новыми событиями; поправленное после пакета
  * (и подтверждённое) не трогается. `undone: false` — откатывать было нечего.
  */

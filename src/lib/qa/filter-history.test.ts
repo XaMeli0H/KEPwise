@@ -58,6 +58,7 @@ const LINKS: [file: string, anchor: string, what: string][] = [
   ["src/components/ui/period-filter.tsx", "href={href}", "чипы периода"],
   ["src/components/worktime/month-header.tsx", "href={monthHref(view.month, f)}", "фильтры месяца «Рабочего времени»"],
   ["src/components/worktime/month-header.tsx", "href={monthHref(prev)}", "переключатель месяца «Рабочего времени»"],
+  ["src/app/(app)/worktime/[employeeId]/page.tsx", "href={employeeHref(employeeId, prev)}", "переключатель месяца сотрудника «Рабочего времени»"],
 ];
 
 /** Экраны, где свой период или поиск отправляется формой. */

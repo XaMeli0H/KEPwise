@@ -6,11 +6,12 @@
 //
 // Клетка — часы (h:mm) или код буквой; `X` — «·» (маска провайдера). Дни шаблона,
 // пока не подтверждены, бледнее; исправленный после первой записи день помечен
-// точкой. Клик по клетке открывает страницу сотрудника на этом дне
-// (`/worktime/<id>?month=…#d-<дата>`), по имени — страницу сотрудника; редактор дня
-// во всплывающем окне заменит переход по клетке (T10).
+// точкой. Клик по клетке у того, кто может править, открывает редактор дня во
+// всплывающем окне (DayEditorPopover); сама клетка остаётся ссылкой на страницу
+// сотрудника на этом дне (`/worktime/<id>?month=…#d-<дата>`) — для просмотра,
+// новой вкладки и без JS. Клик по имени — страница сотрудника.
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
@@ -30,6 +31,7 @@ import {
 import { formatCents, shortDay } from "@/lib/worktime/finding-text";
 import { formatMinutes } from "@/lib/worktime/parse";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
+import { DayEditorPopover } from "./day-editor-popover";
 import { FindingsText } from "./findings-text";
 
 // Итоги строки закреплены справа: на ПК с меню (1440) дни месяца в ширину не
@@ -66,6 +68,9 @@ export function MonthBoard({
   const wd = (d: string) => weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "");
   const columnTitle = (c: BoardColumn) =>
     c.kind === "holiday" && c.holiday ? t(HOLIDAY_LABEL_KEY[c.holiday]) : undefined;
+  const [editing, setEditing] = useState<{ row: EmployeeRowView; column: BoardColumn } | null>(null);
+  // Свежая строка после перечитывания таблицы — редактор видит записанное.
+  const editingRow = editing ? (rows.find((r) => r.employeeId === editing.row.employeeId) ?? editing.row) : null;
 
   if (!rows.length) return null;
 
@@ -129,6 +134,7 @@ export function MonthBoard({
                       day={c.day}
                       month={view.month}
                       canEdit={canEdit}
+                      onOpen={() => setEditing({ row: r, column: c })}
                       ariaBase={tf("wtCellAria", { name: r.name, date: shortDay(c.day) })}
                       editedLabel={t("wtEdited")}
                       templateLabel={t("wtUnconfirmed")}
@@ -158,6 +164,18 @@ export function MonthBoard({
           </tbody>
         </table>
       </div>
+      {editing && editingRow && (
+        <DayEditorPopover
+          row={editingRow}
+          date={editing.column.day}
+          month={view.month}
+          label={`${wd(editing.column.day)} ${shortDay(editing.column.day)}`}
+          off={editing.column.kind !== "work"}
+          holiday={columnTitle(editing.column)}
+          needsReason={view.exportedAt !== null || view.changedAfterExport}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -167,6 +185,7 @@ function DayCell({
   day,
   month,
   canEdit,
+  onOpen,
   ariaBase,
   editedLabel,
   templateLabel,
@@ -176,6 +195,8 @@ function DayCell({
   day: string;
   month: string;
   canEdit: boolean;
+  /** Открыть редактор дня (только у того, кто может править). */
+  onOpen: () => void;
   /** «Имя, 05.10. — открыть день»: 100 × 31 ссылок без подписи для чтеца экрана — шум. */
   ariaBase: string;
   editedLabel: string;
@@ -194,6 +215,13 @@ function DayCell({
     <Link
       href={employeeHref(row.employeeId, month, day)}
       prefetch={false}
+      onClick={(e) => {
+        // Обычный клик — редактор во всплывающем окне; Ctrl/⌘/Shift и средняя кнопка —
+        // ссылка как есть (новая вкладка на странице сотрудника).
+        if (!canEdit || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onOpen();
+      }}
       title={title}
       aria-label={cell?.text ? `${ariaBase}: ${[cell.text, title].filter(Boolean).join(", ")}` : ariaBase}
       className={`relative flex h-7 min-w-8 items-center justify-center rounded text-[11px] tabular-nums hover:bg-muted ${
