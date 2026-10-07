@@ -373,6 +373,73 @@
   - `inv-view` — без кнопок правки.
 - [ ] **Step 7: Commit** — `feat(inventory): печать на ленту на экране наклеек`.
 
+### Task 7b: QR на всю печатную полосу с повышенной коррекцией (решение 07.10 после живой печати)
+
+**Почему:** на 12 мм / 180 dpi QR версии 2 занимает 50 из 70 точек. Модуль крупнее 2 точек там не сделать, а место можно отдать коррекции ошибок: версия 4 и уровень H дают 66 точек (9,3 мм) и восстанавливают до 30 % кода.
+
+**Files:**
+- Modify: `src/lib/inventory/qr.ts` — `qrPath(text, opts?: { version?: number })`. С `version` вызывает `encode(text, { ecc: "M", boostEcc: true, minVersion: v, maxVersion: v, border: 0 })`. Без `opts` — прежнее поведение: карточка вещи и A4 не меняются.
+- Modify: `src/lib/inventory/tape-layout.ts`, `tape-layout.test.ts`, `src/lib/inventory/tape-pdf.tsx`, `tape-pdf.test.ts`, `src/components/inventory/tape-preview.tsx`
+
+**Interfaces:**
+- Produces:
+  - `export interface TapeQrSpec { version: number; modules: number; moduleDots: number }`;
+  - `export function tapeQrSpec(model: PtouchModelKey, tape: TapeMm): TapeQrSpec | null` — в `tape-layout.ts`;
+  - `TapeGeometry.qr` получает `version` и `modules`.
+- Правило подбора:
+  - `moduleDots = qrModuleDots(model, tape)`: размер модуля прежний, от версии 2;
+  - `version` — наибольшая, у которой `(17 + 4·version)·moduleDots ≤ printDots` и `17 + 4·version ≤ потолок 25 мм / dot / moduleDots`;
+  - ссылка `itemShortUrl("2".repeat(8))` должна в неё помещаться: длина у всех кодов одна, алфавит один.
+
+- [ ] **Step 1: Тесты.**
+  - `tapeQrSpec("PT-P750W", 12)` → `{version: 4, modules: 33, moduleDots: 2}`;
+  - `(…,9)` → `{2, 25, 2}`;
+  - `(…,18)` → `{2, 25, 4}`;
+  - `(…,24)` → `{2, 25, 5}`;
+  - для каждой ленты каталога `modules·moduleDots ≤ printDots`;
+  - QR в PDF на 12 мм — 33 модуля, координаты в целых точках;
+  - превью и PDF берут одну и ту же версию.
+- [ ] **Step 2:** RED → реализация → GREEN. В `tape-pdf.tsx` страж «ровно 25 модулей» заменить на «ровно `g.qr.modules`».
+- [ ] **Step 3:** `npm run test:run`, `npm run lint`. Commit — `feat(inventory): QR на ленте занимает всю полосу, коррекция выше`.
+
+### Task 7c: Печать с телефона — картинка для приложения Brother (решение владельца 07.10)
+
+**Почему:** живая проверка. AirPrint с iPhone пересчитывает PDF, модули QR съезжают с точек, код не читается (фото владельца). А картинка, напечатанная из официального приложения Brother, сканируется. PDF остаётся для компьютера с драйвером.
+
+**Files:**
+- Create: `src/lib/inventory/tape-png.ts` + `.test.ts` — PNG одной наклейки по `TapeGeometry`.
+  - Квадратики QR рисуются прямо из матрицы `encode`, прямоугольниками в целых точках. **Растеризовать PDF нельзя:** `pdftoppm` сдвигает модули с сетки, это проверено.
+  - Текст — контурами глифов Noto Sans Bold через `fontkit` (`glyph.path.toSVG()`), из того же TTF, что у PDF. Системные шрифты на Vercel не гарантированы.
+  - SVG → `sharp`, `shape-rendering="crispEdges"`, масштаб 8 пикселей на точку принтера.
+  - **Высота картинки = печатная полоса** (`printDots`), а не полная ширина ленты. Приложение Brother подгоняет картинку под печатную высоту, и масштаб тогда выходит 1:1.
+- Create: `src/app/api/inventory/labels/png/route.ts` — `GET ?item=<uuid>&profile=<uuid>&v=<updated_at>` → `image/png`.
+  - Гарды и проверки профиля как у `POST /api/inventory/labels`: сессия, право, наблюдатель, профиль своей фирмы (`labelProfileOrgId`), 404/409/422.
+  - Журнал: `recordReportExport` с `details: { target: "tape-png", model, tape, count: 1 }`.
+  - Вещь — через `loadLabelItems` (своя локация, не списанная).
+- Create: `src/components/inventory/brother-share.tsx` — кнопка в два шага (iOS требует жест пользователя на `navigator.share`):
+  1. «Подготовить картинки» — `fetch` PNG выбранных вещей (до 20 за раз, иначе подсказка «печатай пачками по 20») → `File[]`;
+  2. «Открыть в приложении Brother» — `navigator.share({ files })` синхронно в обработчике клика.
+
+  Если `navigator.canShare?.({files})` ложно — ссылки «Скачать картинку» по одной.
+- Modify: `labels-client.tsx`:
+  - для цели «лента» — две кнопки: «PDF для компьютера» и блок `brother-share`;
+  - подсказку «iPhone и iPad: открой PDF → Поделиться → Напечатать» **убрать**;
+  - вместо неё: «С телефона: подготовь картинки → «Открыть в приложении Brother» → iPrint&Label → Печать. Если приложения нет в списке — сохрани картинку и вставь её в приложении: «Вставить объект» → «Изображение»».
+- i18n: новые ключи в 6 локалях. Старый ключ подсказки AirPrint удалить из всех локалей (`keys-exist`, сторож мёртвых ключей).
+
+- [ ] **Step 1: Тесты `tape-png`.**
+  - P750W/12: размер PNG = `lengthDots·8 × 70·8`;
+  - декодирование QR из PNG (`jsqr` — dev-зависимость, если её нет, добавить) даёт `itemShortUrl(code)`;
+  - каждый модуль — чистый чёрный или белый квадрат 16×16 пикселей.
+- [ ] **Step 2:** RED → реализация → GREEN.
+- [ ] **Step 3: Тест маршрута** (по образцу `labels/route.test.ts`): 401 / 403 / наблюдатель / профиль чужой фирмы → 404 / `v` устарел → 409 / успех → `image/png`.
+- [ ] **Step 4: Визуальная проверка** на прод-сборке (только порт 3000, останавливать только свой процесс):
+  - кнопка и подсказка на ПК и в ширине телефона;
+  - скачанный PNG открывается и декодируется.
+- [ ] **Step 5:** `npm run test:run`, `npm run lint`, `npm run qa:map`. Commit — `feat(inventory): печать с телефона — картинка для приложения Brother`.
+
+> Задача 8 (лист печати в «⋯» карточки) использует тот же `brother-share` для цели «лента», PDF там — вторая кнопка «для компьютера».
+
 ### Task 8: Карточка вещи — меню «⋯» и лист печати
 
 **Files:**
