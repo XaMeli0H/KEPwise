@@ -470,6 +470,29 @@
   - на ПК «Назад» стоит в линию с «⋯».
 - [ ] **Step 5: Commit** — `feat(inventory): печать наклейки из карточки вещи`.
 
+### Task 7d: Название вещи на ленту не печатаем (решение владельца 07.10)
+
+**Почему:** владелец: «название и не нужно». На ленте всегда только QR и номер. Галочку «Печатать название вещи» и всё, что за ней стоит, убираем. Миграция 235 в облаке ещё не применена, поэтому колонку убираем прямо из неё.
+
+**Files:**
+- Modify: `supabase/migrations/20261007100000_235_inventory_ptouch_labels.sql`:
+  - убрать колонку `show_name`, её упоминание в `grant update (…)` и `grant insert (…)`, в шапке и в комментариях;
+  - запрос-проверку не трогать, если `show_name` в нём нет.
+- Modify: `scripts/inventory-smoke.sql` — проверки без `show_name`.
+- Локально, без сброса базы: `alter table public.inventory_label_profiles drop column if exists show_name;` через psql в общей базе, затем `notify pgrst, 'reload schema'`.
+- Modify: `src/types/inventory.ts`, `src/lib/inventory/label-profiles.ts` (+ тест), `label-profiles-server.ts`, `src/lib/actions/inventory-label-profiles.ts`, `src/app/api/inventory/labels/route.ts` (+ тесты), `png/route.ts` (+ тесты), `src/lib/inventory/tape-layout.ts` (+ тесты), `tape-pdf.tsx`, `tape-png.ts` (+ тесты), `src/components/inventory/tape-preview.tsx`, `printer-profiles.tsx`, `print-label-sheet.tsx`, `labels-client.tsx`.
+- Из `tapeLayout`:
+  - убрать параметр `showName`, `nameFontPt`, `tapeNameText`, `nameWidthPt` и ветку «номер + название» в подборе шрифта;
+  - убрать метрики Regular, если они больше нигде не используются (проверить `font-metrics.ts` и генератор).
+- i18n: ключи галочки названия и подсказки «только на ленте от 18 мм» удалить из всех 6 локалей.
+- Спек: убрать `show_name` из § 2, § 5, § 6, § 12.
+
+- [ ] **Step 1:** Grep `show_name|showName|nameFontPt|tapeNameText` по `src`, `scripts`, `supabase/migrations/…235…` — список мест в отчёт.
+- [ ] **Step 2:** Правки. Раскладка: номер получает всю полосу так же, как при `showName=false` сейчас; длины для `INV-00001` не меняются (24 мм ≈ 53,9; 12 мм ≈ 41,1).
+- [ ] **Step 3:** psql в общей базе; смоук `scripts/inventory-smoke.sql` зелёный.
+- [ ] **Step 4:** `npx tsc --noEmit`, `npm run lint`, `npm run test:run`, `npm run qa:map`.
+- [ ] **Step 5:** Commit — `refactor(inventory): название вещи на ленту не печатаем`.
+
 ### Task 9: Дубль с наклеенной лентой — предупреждение (решение 2а)
 
 **Files:**
