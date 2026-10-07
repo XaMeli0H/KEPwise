@@ -24,6 +24,12 @@ export type TapeMm = 3.5 | 6 | 9 | 12 | 18 | 24 | 36;
 
 export const TAPE_WIDTHS: readonly TapeMm[] = [3.5, 6, 9, 12, 18, 24, 36];
 
+/**
+ * Наклеек на одной картинке-ленте для приложения Brother (tape-png.ts): длиннее ленту
+ * неудобно резать и клеить. Здесь, а не в tape-png.ts, — константу читает и браузер.
+ */
+export const TAPE_STRIP_MAX = 10;
+
 export interface PtouchModel {
   key: PtouchModelKey;
   dpi: 180 | 360;

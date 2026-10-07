@@ -1,11 +1,13 @@
 // PNG наклейки для приложения Brother — единственный путь печати ленты (PDF ленты нет с 07.10).
-// Картинка рисуется по-настоящему (tape-png.ts) — ответ проверяем как PNG.
+// Картинка рисуется по-настоящему (tape-png.ts) — ответ проверяем как PNG. `items=` — лента
+// до 10 наклеек одной картинкой в порядке запроса.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import type { SessionContext } from "@/types/database";
 
 const PID = "3f2b8c1e-5a7d-4e90-8b1c-2d4f6a8c0e12";
 const IID = "7a1b8c1e-5a7d-4e90-8b1c-2d4f6a8c0e99";
+const iid = (n: number) => `7a1b8c1e-5a7d-4e90-8b1c-${String(n).padStart(12, "0")}`;
 
 let session: Partial<SessionContext> | null = null;
 let profile: Record<string, unknown> | null = null;
@@ -71,7 +73,12 @@ const url = (q: Record<string, string> = {}) => {
   const p = new URLSearchParams({ item: IID, profile: PID, v: "2026-10-07T10:00:00Z", ...q });
   return `http://localhost/api/inventory/labels/png?${p}`;
 };
+const stripUrl = (ids: string[], q: Record<string, string> = {}) => {
+  const p = new URLSearchParams({ items: ids.join(","), profile: PID, v: "2026-10-07T10:00:00Z", ...q });
+  return `http://localhost/api/inventory/labels/png?${p}`;
+};
 const call = (u = url(), headers: Record<string, string> = {}) => GET(new Request(u, { headers }));
+const fileName = (r: Response) => decodeURIComponent((r.headers.get("content-disposition") ?? "").split("UTF-8''")[1] ?? "");
 const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error;
 
 describe("GET /api/inventory/labels/png", () => {
@@ -168,10 +175,81 @@ describe("GET /api/inventory/labels/png", () => {
     expect(decodeURIComponent(cd.split("UTF-8''")[1] ?? "")).toBe("INV-00001 · 12 mm.png");
     const meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
     expect(meta.format).toBe("png");
-    expect(meta.height).toBe(70 * 8);
+    expect(meta.height).toBe(70 * 2);
     expect(loadCalls).toEqual([[IID]]);
     expect(logged).toEqual([
       expect.objectContaining({ details: { target: "tape-png", model: "PT-P750W", tape: 12, count: 1 } }),
     ]);
+  });
+
+  describe("лента: items=", () => {
+    const stripItem = (n: number, number = `INV-${String(n).padStart(5, "0")}`) => ({
+      id: iid(n),
+      inventory_number: number,
+      name: "x",
+      qr_code: "ABCDEFG" + "23456789ABCDEFGHJK"[n],
+    });
+
+    it("порядок ленты — как в запросе, а не по номеру; имя — первый … последний; журнал с числом", async () => {
+      // loadLabelItems отдаёт по номеру — маршрут обязан вернуть порядок запроса.
+      items = [stripItem(1), stripItem(2), stripItem(3)];
+      const ids = [iid(3), iid(1), iid(2)];
+      const r = await call(stripUrl(ids));
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("image/png");
+      expect(fileName(r)).toBe("INV-00003 … INV-00002 · 12 mm.png");
+      expect(loadCalls).toEqual([ids]);
+      expect(logged).toEqual([
+        expect.objectContaining({ details: { target: "tape-png", model: "PT-P750W", tape: 12, count: 3 } }),
+      ]);
+      const meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
+      expect(meta.height).toBe(70 * 2);
+    });
+
+    it("пропавшая вещь выпадает из ленты; не осталось ни одной — 404 errRecordGone", async () => {
+      items = [stripItem(1), stripItem(3)];
+      const r = await call(stripUrl([iid(1), iid(2), iid(3)]));
+      expect(r.status).toBe(200);
+      expect(fileName(r)).toBe("INV-00001 … INV-00003 · 12 mm.png");
+      items = [];
+      const gone = await call(stripUrl([iid(1), iid(2)]));
+      expect(gone.status).toBe(404);
+      expect(await errorOf(gone)).toBe("errRecordGone");
+    });
+
+    it("одна вещь в items= — одиночное имя файла", async () => {
+      items = [stripItem(4)];
+      const r = await call(stripUrl([iid(4)]));
+      expect(r.status).toBe(200);
+      expect(fileName(r)).toBe("INV-00004 · 12 mm.png");
+    });
+
+    it("повтор id — одна наклейка; больше 10, пустой, негодный id или item= вместе с items= — 400", async () => {
+      items = [stripItem(1)];
+      expect((await call(stripUrl([iid(1), iid(1)]))).status).toBe(200);
+      expect(loadCalls.at(-1)).toEqual([iid(1)]);
+      const before = logged.length;
+      const eleven = Array.from({ length: 11 }, (_, i) => iid(i + 1));
+      expect((await call(stripUrl(eleven))).status).toBe(400);
+      expect((await call(stripUrl([]))).status).toBe(400);
+      expect((await call(stripUrl([iid(1), "x"]))).status).toBe(400);
+      expect((await call(stripUrl([iid(1)], { item: IID }))).status).toBe(400);
+      expect(logged).toHaveLength(before);
+    });
+
+    it("десять — можно", async () => {
+      items = Array.from({ length: 10 }, (_, i) => stripItem(i + 1));
+      const r = await call(stripUrl(items.map((x) => (x as { id: string }).id)));
+      expect(r.status).toBe(200);
+      expect(fileName(r)).toBe("INV-00001 … INV-00010 · 12 mm.png");
+    }, 20_000);
+
+    it("те же гарды: без права — 403 до профиля и журнала", async () => {
+      session = member({ fleet: "edit" });
+      const r = await call(stripUrl([iid(1)]));
+      expect(r.status).toBe(403);
+      expect(eqs).toHaveLength(0);
+      expect(logged).toHaveLength(0);
+    });
   });
 });

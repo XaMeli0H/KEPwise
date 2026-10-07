@@ -7,7 +7,9 @@
 // телефона», а картинки там можно только скачать.
 //
 // Два шага, потому что iOS пускает `navigator.share` только синхронно в жесте пользователя:
-// 1. «Подготовить картинки» — забираем PNG выбранных вещей (до 20 за раз) в `File[]`;
+// 1. «Подготовить картинки» — забираем PNG выбранных вещей (до 100 за раз) в `File[]`:
+//    одна вещь — одна наклейка, несколько — ленты по `TAPE_STRIP_MAX` наклеек на картинку
+//    в порядке выбора (iPrint&Label вставляет только одну картинку за раз, 07.10);
 // 2. «Сохранить картинки» — `navigator.share({ files })` прямо в обработчике тапа.
 // Не умеет устройство делиться файлами (или отказалось), или это компьютер (pointer: fine) —
 // кнопки «Скачать картинку» по одной.
@@ -17,9 +19,10 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { downloadBlob, fileNameFromDisposition } from "@/lib/download/client";
 import { useI18n } from "@/lib/i18n/context";
+import { TAPE_STRIP_MAX } from "@/lib/inventory/ptouch-models";
 
-/** Больше за раз не готовим: 20 картинок — около мегабайта, меню «Поделиться» их ещё держит. */
-export const BROTHER_SHARE_MAX = 20;
+/** Больше вещей за раз не готовим: 100 — это 10 картинок-лент, меню «Поделиться» их держит. */
+export const BROTHER_SHARE_MAX = 100;
 
 /** Ответы маршрута, после которых профиль на экране устарел. */
 const PROFILE_STALE = new Set(["invLblProfileChanged", "invLblProfileGone", "invLblProfileUnsupported"]);
@@ -35,6 +38,15 @@ interface Prepared {
   key: string;
   ids: string[];
   files: File[];
+  /** Вещи каждой картинки (лента — несколько) — для отметки после скачивания одной. */
+  groups: string[][];
+}
+
+/** Выбор по порядку — лентами по `TAPE_STRIP_MAX`. */
+function chunks(ids: string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += TAPE_STRIP_MAX) out.push(ids.slice(i, i + TAPE_STRIP_MAX));
+  return out;
 }
 
 /**
@@ -78,9 +90,13 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
     setPrepared(null);
     setProgress(0);
     const files: File[] = [];
+    const groups = chunks(ids);
     try {
-      for (const [n, id] of ids.entries()) {
-        const q = new URLSearchParams({ item: id, profile: profile.id, v: profile.updated_at });
+      for (const [n, group] of groups.entries()) {
+        // Одна вещь — одиночная наклейка, как раньше; иначе лента с пунктиром разреза.
+        const q = new URLSearchParams(ids.length === 1 ? { item: group[0] } : { items: group.join(",") });
+        q.set("profile", profile.id);
+        q.set("v", profile.updated_at);
         const res = await fetch(`/api/inventory/labels/png?${q}`, { cache: "no-store" });
         if (!res.ok) {
           const json = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -94,7 +110,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
         files.push(new File([blob], name, { type: "image/png" }));
         setProgress(n + 1);
       }
-      setPrepared({ key, ids, files });
+      setPrepared({ key, ids, files, groups });
     } catch {
       setError(tError("rptErrNetwork"));
     } finally {
@@ -118,7 +134,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
 
   function download(i: number) {
     if (!ready) return;
-    void downloadBlob(ready.files[i], ready.files[i].name).then(() => onDelivered?.([ready.ids[i]]));
+    void downloadBlob(ready.files[i], ready.files[i].name).then(() => onDelivered?.(ready.groups[i]));
   }
 
   return (
@@ -136,7 +152,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
           loading={progress !== null}
         >
           {progress !== null
-            ? tf("invLblPngPreparing", { done: progress, n: ids.length })
+            ? tf("invLblPngPreparing", { done: progress, n: chunks(ids).length })
             : tf("invLblPngPrepare", { n: ids.length })}
         </Button>
       ) : shareable ? (
@@ -153,7 +169,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
           <p className="text-xs text-muted-foreground">{t("invLblPngNoShare")}</p>
           <ul className="space-y-1">
             {ready.files.map((f, i) => (
-              <li key={ready.ids[i]}>
+              <li key={ready.groups[i].join(",")}>
                 <Button className="w-full" variant="secondary" onClick={() => download(i)}>
                   {tf("invLblPngDownload", { name: f.name })}
                 </Button>
