@@ -98,7 +98,7 @@ describe("ночной крон: порядок и полнота", () => {
 
   it("в итог попадают все прицепы, включая сканы больничных", () => {
     const done = code.slice(code.indexOf("const done ="), code.indexOf("};", code.indexOf("const done =")));
-    for (const k of ["subscriptions", "dismissals", "sickNotes", "imports", "fuelStatements", "activity", "vehicleDays", "reportExports"]) {
+    for (const k of ["subscriptions", "dismissals", "sickNotes", "transferOrphans", "imports", "fuelStatements", "activity", "vehicleDays", "reportExports"]) {
       expect(done, k).toContain(k);
     }
   });

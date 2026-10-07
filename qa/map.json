@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T21:39:14.528Z",
+  "generatedAt": "2026-10-07T21:57:55.301Z",
   "routes": [
     {
       "route": "/cards",
@@ -3024,6 +3024,14 @@
       "helper": false
     },
     {
+      "name": "inventoryTransferPreview",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
+      "helper": false
+    },
+    {
       "name": "inviteAccount",
       "file": "team.ts",
       "tables": [],
@@ -5322,6 +5330,41 @@
       "helper": false
     },
     {
+      "name": "transferInventoryItemToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
+      "helper": false
+    },
+    {
+      "name": "transferManyVehiclesToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transferOneVehicle",
+      "helper": false
+    },
+    {
+      "name": "transferTargets",
+      "file": "company-transfers.ts",
+      "tables": [
+        "organization_members",
+        "organizations"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "transferVehicleToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transferOneVehicle",
+      "helper": false
+    },
+    {
       "name": "unarchivePlace",
       "file": "inventory.ts",
       "tables": [
@@ -5762,6 +5805,14 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:historyContext",
+      "helper": false
+    },
+    {
+      "name": "vehicleTransferPreview",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
       "helper": false
     },
     {
@@ -8122,7 +8173,27 @@
       "tested": true
     },
     {
+      "file": "src/lib/linked/bulk.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/copy-files-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/linked/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/orphans-sweep-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/tracker-check-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/transfer-paths.ts",
       "tested": true
     },
     {
@@ -9353,6 +9424,7 @@
       "src/lib/inventory/require-server.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
+      "src/lib/linked/bulk.ts",
       "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",

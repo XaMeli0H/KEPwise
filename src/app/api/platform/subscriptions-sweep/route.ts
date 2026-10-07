@@ -21,6 +21,7 @@ import { NIGHTLY_CRON_JOB, cronTrailersOk } from "@/lib/activity/cron-health";
 import { sweepReportExports } from "@/lib/reports/export-storage-server";
 import { sweepDueDismissals } from "@/lib/personnel/dismissal-sweep-server";
 import { sweepOrphanSickNotes } from "@/lib/personnel/sick-notes-sweep-server";
+import { sweepTransferOrphans } from "@/lib/linked/orphans-sweep-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sweepChat } from "@/lib/chat/retention-server";
 import { sweepWorktime } from "@/lib/worktime/retention-server";
@@ -59,6 +60,9 @@ export async function GET(req: Request) {
   // Сканы Krankenschein без строки старше суток (182): данные о здоровье без
   // цели хранения; удалить их из приложения больше некому.
   const sickNotes = await guarded("sick notes sweep", () => sweepOrphanSickNotes());
+  // Копии файлов передачи в связанную фирму без строки старше суток: передача
+  // оборвалась между копией и записью базы (orphans-sweep-server.ts).
+  const transferOrphans = await guarded("transfer orphans sweep", () => sweepTransferOrphans());
   const imports = await guarded("import retention", () => sweepImportFiles());
   // Исходники выписок топлива старше 90 дней (151): файл убирается, выписка и заправки остаются.
   const fuelStatements = await guarded("fuel statement retention", () => sweepFuelStatementFiles());
@@ -74,7 +78,7 @@ export async function GET(req: Request) {
   // удаляет функция базы, аудит пишет она же. Сбой — счётчиком `errors`.
   const worktime = await guarded("worktime retention", () => sweepWorktime());
 
-  const done = { subscriptions, dismissals, sickNotes, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime };
+  const done = { subscriptions, dismissals, sickNotes, transferOrphans, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime };
   // «Здоровье» на экране «Нагрузка» краснеет и когда упал прицеп — любым из трёх
   // способов (ключ `error`, массив `errors`, счётчик сбоев): иначе учёт стоит
   // месяцами при зелёном прогоне (случай 065 из AGENTS.md).
