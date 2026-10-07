@@ -4,7 +4,7 @@ import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { AppIcon } from "@/components/ui/app-icon";
-import { rowAvailability, showReportsHub, visibleReports, type ReportGroup } from "@/lib/reports/registry";
+import { pickTarget, rowAvailability, showReportsHub, visibleReports, type ReportGroup } from "@/lib/reports/registry";
 import { DownloadLink } from "@/components/download/download-link";
 
 const GROUPS: { id: ReportGroup; titleKey: string }[] = [
@@ -40,7 +40,13 @@ export default async function ReportsPage() {
               {items.map((r) => {
                 const availability = rowAvailability(session, r);
                 const badgeKey =
-                  availability === "soon" ? "rptSoon" : availability === "support_only" ? "rptSupportOnlyBadge" : null;
+                  availability === "soon"
+                    ? "rptSoon"
+                    : availability === "support_only"
+                      ? "rptSupportOnlyBadge"
+                      : availability === "pick_location"
+                        ? "allLocReportPick"
+                        : null;
                 const body = (
                   <>
                     <AppIcon name={r.group === "dossier" ? "file" : r.format === "xlsx" ? "download" : "list"} className="size-5 shrink-0" />
@@ -57,6 +63,15 @@ export default async function ReportsPage() {
                     </span>
                   </>
                 );
+                // «Все локации»: отчёт по одной локации — серая строка, но нажимается и
+                // ведёт на «Выбери локацию» (после выбора — на сам отчёт или хаб).
+                if (availability === "pick_location") {
+                  return (
+                    <Link key={r.id} href={pickTarget(r)} prefetch={false} className="flex items-center gap-3 rounded-xl px-3 py-3 opacity-60 hover:bg-muted">
+                      {body}
+                    </Link>
+                  );
+                }
                 if (availability !== "open") {
                   return <div key={r.id} className="flex items-center gap-3 rounded-xl px-3 py-3 opacity-60">{body}</div>;
                 }

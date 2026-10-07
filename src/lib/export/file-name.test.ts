@@ -159,6 +159,16 @@ describe("fileCompanyLabel", () => {
     );
   });
 
+  it("«Все локации» — только компания: в файле все депо, а не скрытая активная (07.10)", () => {
+    const all = { all: true, eligible: true, orgIds: ["h", "s"], access: {} } as SessionContext["scope"];
+    expect(
+      fileCompanyLabel({ company, organization: org({ name: "Depot Köln", parent_id: "head" }), depots: two, scope: all }),
+    ).toBe("Sigma Spedition GmbH");
+    expect(fileCompanyLabel({ company, organization: org({ location_name: "Berlin" }), depots: two, scope: all })).toBe(
+      "Sigma Spedition GmbH",
+    );
+  });
+
   it("без компании в сессии — имя организации", () => {
     expect(fileCompanyLabel({ company: null, organization: org({ name: "Meier" }) })).toBe("Meier");
   });

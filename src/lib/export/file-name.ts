@@ -60,14 +60,18 @@ export function fileCompanyPart(company: string): string {
  * Фирма для имени файла — одно правило во всех маршрутах (спек § 2, П11):
  * компания; в депо — «Компания · Депо». У основной локации своё имя
  * (location_name) ставится, только когда у человека в компании больше одной
- * локации: фирме без локаций приписка ничего не говорит.
+ * локации: фирме без локаций приписка ничего не говорит. «Все локации» (07.10) —
+ * только компания: в файле все депо человека, а активная локация скрыта.
  */
 export function fileCompanyLabel(
-  session: Pick<SessionContext, "company" | "organization"> & { depots?: SessionContext["depots"] },
+  session: Pick<SessionContext, "company" | "organization"> & {
+    depots?: SessionContext["depots"];
+    scope?: SessionContext["scope"];
+  },
 ): string {
   const org = session.organization;
   const company = session.company?.name ?? org?.name ?? "";
-  if (!org) return company;
+  if (!org || session.scope?.all) return company;
   const location = org.parent_id
     ? org.name
     : (session.depots?.length ?? 0) > 1

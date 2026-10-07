@@ -7,6 +7,10 @@
 //
 // Доступ — право чтения раздела или «Отчёты»; наблюдатель провайдера — только в
 // сессии поддержки. Всё это и журнал выгрузки решает beginReportExport.
+//
+// «Все локации» (07.10): строки всех депо из `start.orgIds` (scopeOrgIds по тому же
+// праву — никогда из запроса), первой колонкой «Локация»; фирма в имени файла —
+// компания. Депо читаются по одному (exportRows — на одну организацию), параллельно.
 import { getSessionContext } from "@/lib/auth/session";
 import { listModuleFor } from "@/lib/export/list-access";
 import { beginReportExport } from "@/lib/reports/export-db-server";
@@ -16,6 +20,7 @@ import { sendSheets } from "@/lib/export/send";
 import { fileCompanyLabel, fileDate } from "@/lib/export/file-name";
 import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
+import { depotLabel } from "@/lib/auth/active-org";
 import type { Cell } from "@/lib/export/workbook";
 
 const LISTS: Record<string, { sheet: TemplateSheetKey; modules: string[]; what: string; columns: string[] }> = {
@@ -70,6 +75,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ kind: string }
     module: right,
     report: `list_${kind}`,
     details: { format: "pdf" },
+    allScope: true,
   });
   if (!start.ok) return start.response;
 
@@ -79,17 +85,31 @@ export async function GET(_req: Request, ctx: { params: Promise<{ kind: string }
     .map((key) => sheet.columns.find((c) => c.key === key))
     .filter((c): c is TemplateColumn => Boolean(c));
   // Без кадровых номеров и реквизитов — при любом праве (см. шапку файла).
-  const data = (await exportRows(start.db, start.orgId, [list.sheet], false))[list.sheet] ?? [];
-
-  const rows = data.map((r) => columns.map((c) => show(c, r[c.key], locale)));
+  const perOrg = await Promise.all(
+    start.orgIds.map(async (orgId) => ({
+      orgId,
+      data: (await exportRows(start.db, orgId, [list.sheet], false))[list.sheet] ?? [],
+    })),
+  );
+  // Колонка локации — только когда в файле больше одной: в обычном режиме лист прежний.
+  const withLoc = start.orgIds.length > 1;
+  const head = t(locale, "depotHead");
+  const locName = new Map(session.depots.map((d) => [d.id, depotLabel(d, head)]));
+  const rows = perOrg.flatMap(({ orgId, data }) =>
+    data.map((r) => {
+      const cells = columns.map((c) => show(c, r[c.key], locale));
+      return withLoc ? [locName.get(orgId) ?? "", ...cells] : cells;
+    }),
+  );
+  const headers = [...(withLoc ? [t(locale, "allLocColumn")] : []), ...columns.map((c) => t(locale, c.labelKey))];
   const today = todayIn(session.organization.timezone);
   return sendSheets({
     sheets: [
       {
         sheetName: t(locale, list.what),
-        headers: columns.map((c) => t(locale, c.labelKey)),
+        headers,
         // Пустой раздел — честная строка, а не пустая таблица.
-        rows: rows.length ? rows : [[t(locale, "listEmpty"), ...columns.slice(1).map(() => "")]],
+        rows: rows.length ? rows : [[t(locale, "listEmpty"), ...headers.slice(1).map(() => "")]],
       },
     ],
     format: "pdf",

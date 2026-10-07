@@ -8,13 +8,14 @@
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { chooseExportReader, isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { chooseExportReader, exportOrgIds, isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { HeadcountExportForm } from "@/components/reports/headcount-export-form";
 import { headcountFirstStart } from "@/lib/reports/headcount/load-server";
 import { HEADCOUNT_MAX_YEARS } from "@/lib/reports/headcount/model";
+import { headcountScope } from "@/lib/reports/headcount/scope";
 
 export default async function HeadcountExportPage() {
   const session = await getSessionContext();
@@ -33,11 +34,14 @@ export default async function HeadcountExportPage() {
       </FocusScreen>
     );
   }
-  if (chooseExportReader(session, "hr") === "forbidden") redirect(homePath(session));
+  const reader = chooseExportReader(session, "hr");
+  if (reader === "forbidden") redirect(homePath(session));
 
   const today = todayIn(session.organization.timezone);
-  const { firstStart, depot } = await headcountFirstStart(session.organization.id);
-  const hint = t(locale, depot ? "rptHeadcountHintDepot" : "rptHeadcountHintCompany");
+  // Та же область, что у выгрузки (beginReportExport с allScope): локация — только она
+  // (решение 6), «Все локации» — депо из сессии по тому же праву.
+  const firstStart = await headcountFirstStart(exportOrgIds(session, "hr", reader));
+  const hint = t(locale, headcountScope(session).hintKey);
 
   if (!firstStart) {
     return (

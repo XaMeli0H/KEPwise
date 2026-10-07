@@ -286,7 +286,7 @@ describe("лист выгрузки", () => {
 });
 
 describe("примечания и пустой лист", () => {
-  const base = { anyPlanE: false, kepgeo: "ok" as const, federalStateMissing: false, anyFromCreated: false, planSinceNote: null, companyScope: true };
+  const base = { anyPlanE: false, kepgeo: "ok" as const, federalStateMissing: false, anyFromCreated: false, planSinceNote: null, multiDepot: false };
 
   it("парк из импорта без «в парке с»: пустой лист называет причину и число машин", async () => {
     const { usageEmptyNote } = await import("./sheet");
@@ -304,5 +304,12 @@ describe("примечания и пустой лист", () => {
     // Часть парка скрыта (заведена позже месяца) — примечание «с даты заведения» и на непустом листе.
     expect(keys({ hiddenFromCreated: 3 })).toEqual(["fuNoteFromCreated"]);
     expect(keys({ hiddenFromCreated: 3, empty: true })).toEqual([]);
+  });
+
+  it("«локация = текущая локация машины» — у любой локации фирмы с депо, «Основная» тоже (решение 6)", async () => {
+    const { usageNotes } = await import("./sheet");
+    const keys = (over: Partial<Parameters<typeof usageNotes>[0]>) => usageNotes({ ...base, ...over }).map((n) => n.key);
+    expect(keys({ multiDepot: true })).toEqual(["fuNoteDepot"]);
+    expect(keys({ multiDepot: false })).toEqual([]);
   });
 });

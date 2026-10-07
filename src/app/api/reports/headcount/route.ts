@@ -1,8 +1,9 @@
 // «Численность по месяцам» (Personalbestand) в Excel или PDF — спек 03.10, раздел A.
 //
 // Доступ — право «Кадры» (хватает просмотра) или «Отчёты»; гард и журнал выгрузки —
-// beginReportExport. Область: из головной компании — вся фирма, из депо — только депо
-// (решение после прогулки, п. 1). Наружу уходят только числа по месяцам.
+// beginReportExport. Область (решение владельца 6, 07.10): любая локация, включая
+// «Основную», — только она; «Все локации» — депо из `start.orgIds` (по праву из
+// сессии, журнал в каждом). Наружу уходят только числа по месяцам.
 //
 // Параметры: from, to — годы (не больше 15 лет за раз, не дальше текущего), format —
 // xlsx | pdf, locale — язык документа (отдельно от языка интерфейса, решение 54).
@@ -16,6 +17,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { buildHeadcount, parseHeadcountYears } from "@/lib/reports/headcount/model";
 import { headcountPdfSheet, headcountSheet } from "@/lib/reports/headcount/sheet";
 import { loadHeadcountEmployees } from "@/lib/reports/headcount/load-server";
+import { headcountScope } from "@/lib/reports/headcount/scope";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -36,10 +38,12 @@ export async function GET(request: Request) {
     module: "hr",
     report: "headcount_export",
     details: { format, from, to, documentLocale: locale },
+    allScope: true,
   });
   if (!start.ok) return start.response;
 
-  const { employees, depot } = await loadHeadcountEmployees(start.orgId, tz);
+  const employees = await loadHeadcountEmployees(start.orgIds, tz);
+  const depot = headcountScope(session).depotNote;
   const report = buildHeadcount(employees, from, to, today);
 
   const labels = {
