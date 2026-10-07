@@ -180,11 +180,13 @@ export function AppShell({
   // Индекс активной вкладки считаем один раз на рендер; направление — по
   // сравнению с предыдущим индексом (ref, чтобы не перерисовывать лишний раз).
   const cabinetTabs = [
-    { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/kepgeo") },
+    { href: "/platform", label: t("platform"), icon: "globe" as AppIconName, active: !pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/kepgeo") && !pathname.startsWith("/platform/minimum-wage") },
     // Хост-управление KEPgeo (этап H, спек 2026-09-26): фирмы, ключи, склад трекеров.
     { href: "/platform/kepgeo", label: t("orgKepgeo"), icon: "map" as AppIconName, active: pathname.startsWith("/platform/kepgeo") },
     { href: "/platform/stats", label: t("statsTitle"), icon: "clock" as AppIconName, active: pathname.startsWith("/platform/stats") && !pathname.startsWith("/platform/stats/load") },
     { href: "/platform/stats/load", label: t("statsLoad"), icon: "gauge" as AppIconName, active: pathname.startsWith("/platform/stats/load") },
+    // Ставки минималки (232, § 5.4): ведёт платформа, фирмы читают.
+    { href: "/platform/minimum-wage", label: t("minWageTitle"), icon: "euro" as AppIconName, active: pathname.startsWith("/platform/minimum-wage") },
   ];
   const tabCount = cabinetOnly ? cabinetTabs.length : modules.length + 1;
   const activeIndex = cabinetOnly

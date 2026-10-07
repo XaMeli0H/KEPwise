@@ -43,6 +43,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.
   set_limit: "accessSetLimit",
   set_carrier: "accessSetCarrier",
+  // Ставки минималки (232): действие без организации — ставка общая для всех фирм.
+  minimum_wage_add: "accessMinimumWageAdd",
+  minimum_wage_void: "accessMinimumWageVoid",
   set_ai_limit: "accessSetAiLimit",
   set_secret: "accessSetSecret",
   delete_secret: "accessDeleteSecret",
