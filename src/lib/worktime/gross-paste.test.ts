@@ -77,4 +77,43 @@ describe("parseGrossPaste", () => {
     expect(r.matched).toEqual([]);
     expect(r.unmatched).toHaveLength(2);
   });
+
+  it("whitespace layout: a multi-token amount needs a decimal comma", () => {
+    const r = parseGrossPaste("6434 160 250\nIMP01 1 234,56", emps);
+    expect(r.matched).toEqual([{ employeeId: "e2", cents: 123456, line: 2 }]);
+    expect(r.unmatched).toEqual([{ line: 1, text: "6434 160 250", reason: "bad_amount" }]);
+  });
+
+  it("case-insensitive code collisions are ambiguous", () => {
+    const dup: PasteEmployee[] = [
+      { id: "a", name: "Aaa Aaa", code: "AB1" },
+      { id: "b", name: "Bbb Bbb", code: "ab1" },
+    ];
+    const r = parseGrossPaste("AB1\t100\nab1;200", dup);
+    expect(r.matched).toEqual([]);
+    expect(r.unmatched.map((u) => u.reason)).toEqual(["no_employee", "no_employee"]);
+  });
+
+  it("three columns: code + name + amount resolve to the same employee", () => {
+    const r = parseGrossPaste("6434\tFrank Ziegel\t2.502,00\nIMP01;Imp Eins;100", emps);
+    expect(r.matched).toEqual([
+      { employeeId: "e1", cents: 250200, line: 1 },
+      { employeeId: "e2", cents: 10000, line: 2 },
+    ]);
+    expect(r.unmatched).toEqual([]);
+  });
+
+  it("three columns resolving to different employees are not guessed", () => {
+    const r = parseGrossPaste("6434\tImp Eins\t100\nFrank Ziegel;IMP01;100", emps);
+    expect(r.matched).toEqual([]);
+    expect(r.unmatched.map((u) => u.reason)).toEqual(["no_employee", "no_employee"]);
+  });
+
+  it("amounts above 10,000,000 EUR are bad_amount", () => {
+    expect(parseAmountCents("10000000")).toBe(1_000_000_000);
+    expect(parseAmountCents("10000000,01")).toBeNull();
+    expect(parseAmountCents("99999999999999999999")).toBeNull();
+    const r = parseGrossPaste("6434\t10.000.001,00", emps);
+    expect(r.unmatched).toEqual([{ line: 1, text: "6434\t10.000.001,00", reason: "bad_amount" }]);
+  });
 });

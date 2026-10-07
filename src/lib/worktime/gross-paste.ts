@@ -27,6 +27,9 @@ export interface PasteResult {
   unmatched: { line: number; text: string; reason: PasteReason }[];
 }
 
+/** Потолок суммы: 10 000 000 € — выше это опечатка или склеенные столбцы. */
+const MAX_CENTS = 1_000_000_000;
+
 const GROUPED = /^\d{1,3}(?:[.   ]\d{3})+$/;
 
 /** «2.502,00» / «1 234,56» / «2502» / «2502.5» → центы; не сумма → null. */
@@ -59,7 +62,8 @@ export function parseAmountCents(raw: string): number | null {
   } else {
     return null;
   }
-  return Number(intPart) * 100 + Number(frac.padEnd(2, "0"));
+  const cents = Number(intPart) * 100 + Number(frac.padEnd(2, "0"));
+  return cents > MAX_CENTS ? null : cents;
 }
 
 const norm = (s: string) => s.normalize("NFC").toLowerCase().trim();
@@ -79,14 +83,23 @@ function fields(line: string): { sep: "strict" | "space"; parts: string[] } {
 }
 
 export function parseGrossPaste(text: string, employees: PasteEmployee[]): PasteResult {
-  const byCode = new Map<string, PasteEmployee>();
-  for (const e of employees) if (e.code && e.code.trim()) byCode.set(norm(e.code), e);
+  // Совпадение кодов без учёта регистра («AB1» и «ab1») — null: не угадываем, чьи деньги.
+  const byCode = new Map<string, PasteEmployee | null>();
+  for (const e of employees) {
+    if (!e.code || !e.code.trim()) continue;
+    const k = norm(e.code);
+    byCode.set(k, byCode.has(k) ? null : e);
+  }
   const byName = new Map<string, PasteEmployee | null>();
   for (const e of employees) {
     const k = nameKey(e.name);
     byName.set(k, byName.has(k) ? null : e); // двое с одним именем — null: не угадываем
   }
-  const find = (who: string): PasteEmployee | null => byCode.get(norm(who)) ?? byName.get(nameKey(who)) ?? null;
+  const find = (who: string): PasteEmployee | null => {
+    const k = norm(who);
+    if (byCode.has(k)) return byCode.get(k) ?? null; // неоднозначный код — не падаем на имя
+    return byName.get(nameKey(who)) ?? null;
+  };
 
   const result: PasteResult = { matched: [], unmatched: [] };
   const seen = new Set<string>();
@@ -106,9 +119,20 @@ export function parseGrossPaste(text: string, employees: PasteEmployee[]): Paste
       return bad(find(parts[0] ?? "") ? "bad_amount" : "no_employee");
     }
     if (sep === "strict") {
-      who = parts.slice(0, -1).join(" ");
+      const lead = parts.slice(0, -1);
+      who = lead.join(" ");
       cents = parseAmountCents(parts[parts.length - 1]);
       emp = find(who);
+      if (!emp && lead.length > 1) {
+        // Лишний столбец («6434 ; Frank Ziegel ; 2.502,00»): каждое ведущее поле само как
+        // код, затем как имя. Все опознанные — один человек → он; разные — не угадываем.
+        const hits = new Map<string, PasteEmployee>();
+        for (const f of lead) {
+          const e = find(f);
+          if (e) hits.set(e.id, e);
+        }
+        if (hits.size === 1) emp = [...hits.values()][0];
+      }
     } else {
       // Пробелы: сумма может состоять из нескольких токенов («1 234,56»). Берём самый
       // длинный хвост-сумму, перед которым стоит известный сотрудник; иначе самый длинный
@@ -117,6 +141,9 @@ export function parseGrossPaste(text: string, employees: PasteEmployee[]): Paste
       for (let k = Math.min(parts.length - 1, 4); k >= 1; k--) {
         const c = parseAmountCents(parts.slice(-k).join(" "));
         if (c === null) continue;
+        // Сумма из нескольких токенов — только с десятичной запятой («1 234,56»):
+        // «6434 160 250» — лишний столбец, а не 160 250 €.
+        if (k > 1 && !parts.slice(-k).join(" ").includes(",")) continue;
         const w = parts.slice(0, parts.length - k).join(" ");
         const e = find(w);
         if (e) {
@@ -130,6 +157,9 @@ export function parseGrossPaste(text: string, employees: PasteEmployee[]): Paste
       if (!emp) {
         who = fallback?.who ?? parts.slice(0, -1).join(" ");
         cents = fallback?.cents ?? null;
+        // Первое поле — код известного сотрудника, а между ним и суммой что-то
+        // непонятное: сумме не верим.
+        if (parts.length > 2 && byCode.get(norm(parts[0]))) cents = null;
       }
     }
 
