@@ -104,10 +104,10 @@ export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; 
   const textTop = (height - textHeight) / 2;
   // Базовая линия: прописные по центру своей строки.
   const baseline = (lineTop: number, font: number, lh: number, cap: number) => lineTop + (font * lh) / 2 + (font * cap) / 2;
-  const boldCap = capHeightEm("bold");
+  const boldCap = capHeightEm();
   const text = lines
     .map((line, i) =>
-      outlinePaths(line, textX, baseline(textTop + i * numberFont * NUMBER_LH, numberFont, NUMBER_LH, boldCap), numberFont, "bold"),
+      outlinePaths(line, textX, baseline(textTop + i * numberFont * NUMBER_LH, numberFont, NUMBER_LH, boldCap), numberFont),
     )
     .join("");
 

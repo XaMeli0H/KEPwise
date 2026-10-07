@@ -146,4 +146,10 @@ describe("PrintLabelSheet", () => {
     view({ profiles: [], canEdit: false, readOnly: true });
     expect(screen.queryByText(ru.invLblNoPrintersView)).toBeNull();
   });
+
+  it("нет принтеров, есть право — «Добавить» ведёт на экран наклеек с открытой формой принтера", () => {
+    view({ profiles: [], canEdit: true });
+    const link = screen.getByRole("link", { name: ru.invLblPrinterAdd });
+    expect(link.getAttribute("href")).toBe(`/inventory/labels?item=${item.id}&add=printer`);
+  });
 });

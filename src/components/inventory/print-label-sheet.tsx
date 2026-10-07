@@ -212,7 +212,7 @@ export function PrintLabelSheet({
               <p className="min-w-0 flex-1 text-sm">{t("invLblNoPrinters")}</p>
               <Link
                 prefetch={false}
-                href={`/inventory/labels?item=${item.id}`}
+                href={`/inventory/labels?item=${item.id}&add=printer`}
                 className="inline-flex min-h-11 items-center rounded-xl bg-muted px-3 text-sm font-medium hover:bg-muted/70"
               >
                 {t("invLblPrinterAdd")}

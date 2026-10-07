@@ -12,7 +12,11 @@ export function labelProfileOrgId(session: OrgSessionContext): string {
   return session.company?.id ?? companyIdOf(session.organization);
 }
 
-/** Профили фирмы по названию. Читает RLS пользователя, не админский клиент. */
+/**
+ * Профили фирмы по названию. Читает RLS пользователя, не админский клиент. Чтение
+ * вспомогательное (карточка вещи, экран наклеек): сбой пишется в лог и даёт пустой список,
+ * а не роняет экран — лист A4 печатается и без принтеров.
+ */
 export async function loadLabelProfiles(session: OrgSessionContext): Promise<InventoryLabelProfile[]> {
   const supabase = await createClient();
   // В список идут только поля, нужные экрану: без created_by и organization_id.
@@ -23,7 +27,10 @@ export async function loadLabelProfiles(session: OrgSessionContext): Promise<Inv
     .eq("organization_id", labelProfileOrgId(session))
     .order("name")
     .limit(200);
-  if (error) throw new Error(`inventory label profiles: ${error.message}`);
+  if (error) {
+    console.error("[inventory] label profiles:", error.message);
+    return [];
+  }
   return (data ?? []).map((r) => ({ ...r, tape_mm: Number(r.tape_mm) }));
 }
 

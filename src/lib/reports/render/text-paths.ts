@@ -6,38 +6,33 @@
 //
 // Растровый путь досье (image-prep svgToPng): HTML-акт осмотра (damage-report-html.ts)
 // рисует тот же renderSketchSvg в браузере, и там <text> остаётся. `outlinePaths` берёт и
-// PNG наклейки на ленту (inventory/tape-png.ts) — ему нужно и обычное начертание.
+// PNG наклейки на ленту (inventory/tape-png.ts): номер там тем же жирным начертанием.
 import fs from "node:fs";
 import path from "node:path";
 import { create, type FontkitFont } from "fontkit";
 
-export type OutlineWeight = "bold" | "regular";
-
-const FONT_FILES: Record<OutlineWeight, string> = { bold: "NotoSans-Bold.ttf", regular: "NotoSans-Regular.ttf" };
-const fonts: Partial<Record<OutlineWeight, FontkitFont>> = {};
+let bold: FontkitFont | null = null;
 
 /** Шрифт — один раз на процесс: тёплый инстанс функции собирает много досье и наклеек. */
-function outlineFont(weight: OutlineWeight): FontkitFont {
-  let font = fonts[weight];
-  if (!font) {
-    const file = path.join(process.cwd(), "src/lib/reports/render/fonts", FONT_FILES[weight]);
-    font = create(fs.readFileSync(file));
-    fonts[weight] = font;
+function outlineFont(): FontkitFont {
+  if (!bold) {
+    const file = path.join(process.cwd(), "src/lib/reports/render/fonts/NotoSans-Bold.ttf");
+    bold = create(fs.readFileSync(file));
   }
-  return font;
+  return bold;
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Высота прописных в долях кегля (Noto Sans — 0,714). */
-export function capHeightEm(weight: OutlineWeight = "bold"): number {
-  const font = outlineFont(weight);
+export function capHeightEm(): number {
+  const font = outlineFont();
   return font.capHeight / font.unitsPerEm;
 }
 
 /** Ширина строки кеглем `size` — по advance глифов после раскладки fontkit. */
-export function outlineWidth(text: string, size: number, weight: OutlineWeight = "bold"): number {
-  const font = outlineFont(weight);
+export function outlineWidth(text: string, size: number): number {
+  const font = outlineFont();
   const run = font.layout(text);
   return (run.positions.reduce((sum, p) => sum + p.xAdvance, 0) * size) / font.unitsPerEm;
 }
@@ -46,8 +41,8 @@ export function outlineWidth(text: string, size: number, weight: OutlineWeight =
  * Строка → контуры глифов (`<path>` без заливки — её задаёт родитель). `x` — начало строки,
  * `baseline` — базовая линия. Контуры в единицах шрифта с осью y вверх — отсюда scale(s, -s).
  */
-export function outlinePaths(text: string, x: number, baseline: number, size: number, weight: OutlineWeight = "bold"): string {
-  const font = outlineFont(weight);
+export function outlinePaths(text: string, x: number, baseline: number, size: number): string {
+  const font = outlineFont();
   const s = size / font.unitsPerEm;
   const run = font.layout(text);
   let pen = 0;

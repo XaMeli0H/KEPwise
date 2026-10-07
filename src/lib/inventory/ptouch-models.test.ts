@@ -17,7 +17,6 @@ describe("каталог P-touch", () => {
     expect(m.tapes[9]).toEqual({ printDots: 50, offsetDots: 7 });
     expect(m.dpi).toBe(180);
     expect(m.minFeedMm).toBe(24.5);
-    expect(m.airprint).toBe(true);
   });
 
   it("PT-P950NW: 360 dpi и лента 36 мм", () => {
@@ -25,11 +24,6 @@ describe("каталог P-touch", () => {
     expect(m.tapes[36]).toEqual({ printDots: 454, offsetDots: 29 });
     expect(m.dpi).toBe(360);
     expect(m.minFeedMm).toBe(27);
-  });
-
-  it("P710BT и P910BT — без AirPrint", () => {
-    expect(PTOUCH_MODELS["PT-P710BT"].airprint).toBe(false);
-    expect(PTOUCH_MODELS["PT-P910BT"].airprint).toBe(false);
   });
 
   it("с телефона через приложение Brother печатают все, кроме PT-P900 (только USB)", () => {

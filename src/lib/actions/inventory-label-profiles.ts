@@ -7,6 +7,7 @@
 // ГОЛОВНОЙ организации фирмы, а не локации: принтер один на склады всей фирмы.
 // Ввод проверяется чистой `labelProfileInputError` и пишется обрезанным; update/delete
 // с `.select("id")`: отказ RLS — ноль строк без ошибки, его нельзя принять за успех.
+// Ноль строк после гарда — профиля больше нет (`invLblProfileGone`): клиент обновляет список.
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { cleanLabelProfileName, labelProfileInputError, type LabelProfileInput } from "@/lib/inventory/label-profiles";
@@ -71,7 +72,8 @@ export async function updateLabelProfile(id: string, input: LabelProfileInput): 
     .eq("organization_id", labelProfileOrgId(session))
     .select("id");
   if (error) throw writeError(error);
-  if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Гард пройден, а строки нет: профиль уже удалил кто-то другой (или он другой фирмы).
+  if (!data?.length) throw new ActionError("invLblProfileGone");
   revalidateLabels();
 }
 
@@ -86,6 +88,7 @@ export async function deleteLabelProfile(id: string): Promise<void> {
     .eq("organization_id", labelProfileOrgId(session))
     .select("id");
   if (error) throw inventoryDbError(error);
-  if (!data?.length) throw new ActionError("errNoRightsHere");
+  // Гард пройден, а строки нет: профиль уже удалил кто-то другой (или он другой фирмы).
+  if (!data?.length) throw new ActionError("invLblProfileGone");
   revalidateLabels();
 }

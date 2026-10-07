@@ -235,7 +235,8 @@ export async function itemsCreatedByCount(session: OrgSessionContext, countId: s
 /**
  * Какие из вещей уже с наклеенной лентой (`label_applied_at`): для предупреждения
  * при удалении дубля (решение 2а). Идёт пачками по id — длина адреса ограничена.
- * Сбой чтения — ошибка, а не «нигде не наклеено».
+ * Чтение вспомогательное: сбой пишется в лог и даёт пустое множество (без
+ * предупреждения про наклейку), а экран закрытия пересчёта всё равно открывается.
  */
 export async function itemsWithLabelApplied(session: OrgSessionContext, itemIds: string[]): Promise<Set<string>> {
   const out = new Set<string>();
@@ -254,7 +255,10 @@ export async function itemsWithLabelApplied(session: OrgSessionContext, itemIds:
         .order("id")
         .range(a, b),
     );
-    if (res.error) throw new Error(`inventory items label mark: ${res.error.message}`);
+    if (res.error) {
+      console.error("[inventory] items label mark:", res.error.message);
+      return new Set();
+    }
     for (const r of res.data ?? []) out.add(r.id);
   }
   return out;

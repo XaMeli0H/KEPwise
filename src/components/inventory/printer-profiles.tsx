@@ -27,6 +27,9 @@ import { qrTapeWidths } from "@/lib/inventory/tape-layout";
 import type { InventoryLabelProfile } from "@/types/inventory";
 import { NarrowTapeNote } from "./tape-preview";
 
+/** Профиля уже нет (удалил кто-то другой): действие ответило этим кодом — список обновить. */
+export const PROFILE_GONE = "invLblProfileGone";
+
 const DEFAULT_MODEL = "PT-P750W";
 const DEFAULT_TAPE: TapeMm = 24;
 
@@ -58,6 +61,7 @@ function ProfileForm({
 }) {
   const { t, tf, tError, locale } = useI18n();
   const mm = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const router = useRouter();
   const [model, setModel] = useState(initial?.model ?? DEFAULT_MODEL);
   const [tape, setTape] = useState<number>(initial?.tape_mm ?? DEFAULT_TAPE);
   const [name, setName] = useState(initial?.name ?? "");
@@ -88,7 +92,10 @@ function ProfileForm({
           onDone(id, true);
         }
       } catch (err) {
-        setError(tError(errorCode(err)));
+        const code = errorCode(err);
+        setError(tError(code));
+        // Профиль удалили, пока форма была открыта: список на экране устарел.
+        if (code === PROFILE_GONE) router.refresh();
       }
     });
   }
@@ -211,7 +218,12 @@ export function PrinterProfiles({
       setInfo(t("invLblPrinterDeleted"));
       router.refresh();
     } catch (e) {
-      setError(tError(errorCode(e)));
+      const code = errorCode(e);
+      setError(tError(code));
+      if (code === PROFILE_GONE) {
+        if (form === p.id) onFormChange(null);
+        router.refresh();
+      }
     } finally {
       setDeleting(null);
     }

@@ -7,7 +7,7 @@
 // устройство (по компании). PDF ничего не отмечает: отметку ставит только человек, когда
 // наклейки действительно наклеены, и её можно сбросить. С лентой печатают по одной, а
 // клеят потом, поэтому отметить выбранные можно и без PDF.
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
 import { BrotherShare } from "@/components/inventory/brother-share";
@@ -50,6 +50,7 @@ export function LabelsClient({
   companyId,
   observer,
   preselect,
+  openPrinterForm = false,
 }: {
   items: LabelRow[];
   canEdit: boolean;
@@ -59,6 +60,8 @@ export function LabelsClient({
   companyId: string;
   observer: boolean;
   preselect: string | null;
+  /** `?add=printer`: блок «Принтеры фирмы» открыт с формой добавления (страница уже сверила право). */
+  openPrinterForm?: boolean;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const tapeMmFmt = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
@@ -99,8 +102,12 @@ export function LabelsClient({
   const [printed, setPrinted] = useState<string[]>([]);
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [printersOpen, setPrintersOpen] = useState(false);
-  const [printerForm, setPrinterForm] = useState<PrinterFormState>(null);
+  const [printersOpen, setPrintersOpen] = useState(openPrinterForm);
+  const [printerForm, setPrinterForm] = useState<PrinterFormState>(openPrinterForm ? "new" : null);
+  // Пришли за принтером — форма ниже списка вещей, прокручиваем к ней один раз.
+  useEffect(() => {
+    if (openPrinterForm) document.getElementById("inv-printers")?.scrollIntoView({ block: "start" });
+  }, [openPrinterForm]);
 
   const perPage = target.kind === "sheet" ? labelsPerPage(target.format) : 1;
   const startNum = Math.min(perPage, Math.max(1, Math.floor(Number(start)) || 1));

@@ -30,3 +30,12 @@ export function parseLabelTarget(body: unknown): LabelTarget | null {
   }
   return null;
 }
+
+/**
+ * `?add=printer` на /inventory/labels — пришли из листа печати по «Добавить» (принтеров
+ * нет): блок «Принтеры фирмы» открыт с формой добавления. Только с правом правки и не для
+ * наблюдателя провайдера; иначе параметр молча игнорируется.
+ */
+export function wantsPrinterForm(add: unknown, opts: { canEdit: boolean; observer: boolean }): boolean {
+  return add === "printer" && opts.canEdit && !opts.observer;
+}
