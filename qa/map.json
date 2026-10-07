@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T22:21:02.207Z",
+  "generatedAt": "2026-10-07T22:32:07.704Z",
   "routes": [
     {
       "route": "/cards",
@@ -1014,6 +1014,13 @@
         "fleet",
         "hr"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/linked",
+      "file": "src/app/(app)/settings/linked/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -8529,6 +8536,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/company-link-block.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/company-link-query.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/reminders/detail.ts",
       "tested": true
     },
@@ -9462,6 +9477,7 @@
       "src/lib/push/send-server.ts",
       "src/lib/push/vapid-server.ts",
       "src/lib/pwa/install-prompt-store.ts",
+      "src/lib/reminders/company-link-query.ts",
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",
       "src/lib/report/damage-report-html.ts",

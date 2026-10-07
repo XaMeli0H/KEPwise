@@ -33,7 +33,17 @@ import type { Theme, UiStyle } from "@/lib/actions/theme";
 // доступ к его данным: вход в организацию, сессия поддержки, запрос доступа.
 // Административные действия провайдера (лимиты, подписка, промокоды, ключи,
 // настройки орг) к данным клиента не относятся и сюда НЕ попадают.
-const DATA_ACCESS_ACTIONS = ["enter_org", "support_start", "support_end", "request_access", "chat_read"];
+const DATA_ACCESS_ACTIONS = [
+  "enter_org",
+  "support_start",
+  "support_end",
+  "request_access",
+  "chat_read",
+  // Связка фирм (236): провайдер предлагает и рвёт её для обеих сторон — это действие
+  // над данными клиента (передачи между его фирмами), и админ фирмы видит его в журнале.
+  "propose_company_link",
+  "dissolve_company_link",
+];
 const ACCESS_ACTION_KEY: Record<string, string> = {
   enter_org: "accessEnterOrg",
   support_start: "accessSupportStart",
@@ -41,6 +51,8 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Чат фирмы (202): каждый заход поддержки KEPwise в чат фирмы.
   chat_read: "accessChatRead",
   request_access: "accessRequestAccess",
+  propose_company_link: "accessProposeCompanyLink",
+  dissolve_company_link: "accessDissolveCompanyLink",
 };
 
 export default async function SettingsPage() {
@@ -286,6 +298,16 @@ export default async function SettingsPage() {
           icon="grid"
           title={t(locale, "depots")}
           desc={t(locale, "depotsDesc")}
+        />
+      )}
+      {/* Связанные фирмы (236): свойство головной фирмы, в локации раздела нет;
+          видит владелец или админ, подтверждает и рвёт только владелец. */}
+      {!inDepot && isAdmin(session) && session.company && (
+        <HubLink
+          href="/settings/linked"
+          icon="swap"
+          title={t(locale, "lnkTitle")}
+          desc={t(locale, "lnkDesc")}
         />
       )}
       {aiUsage && (
