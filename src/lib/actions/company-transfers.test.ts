@@ -50,13 +50,8 @@ function sessionClient() {
     },
     from(table: string) {
       const filters: Record<string, unknown> = {};
-      let orExpr = "";
       const b = {
         select: () => b,
-        or: (expr: string) => {
-          orExpr = expr;
-          return b;
-        },
         eq: (col: string, v: unknown) => {
           filters[col] = v;
           return b;
@@ -79,14 +74,6 @@ function sessionClient() {
         },
         then: (resolve: (r: unknown) => unknown) => {
           if (table === "organization_members") return resolve({ data: memberRows, error: null });
-          if (table === "organizations" && orExpr) {
-            // id.eq.<company>,parent_id.eq.<company> — организации фирмы-источника.
-            const company = /id\.eq\.([0-9a-f-]{36})/.exec(orExpr)?.[1];
-            return resolve({
-              data: sourceCompanyOrgs.filter((o) => o.id === company || o.parent_id === company),
-              error: null,
-            });
-          }
           if (table === "organizations") {
             const ids = (filters.id as string[]) ?? [];
             return resolve({ data: orgRows.filter((o) => ids.includes(o.id as string)), error: null });
@@ -124,6 +111,16 @@ vi.mock("@/lib/auth/session", () => ({
       e.digest = "subscription_read_only";
       throw e;
     }
+  },
+}));
+// Организации фирмы-источника читает сервер по session.company.id (служебным ключом).
+const companyOrgCalls: string[] = [];
+let companyOrgsFail = false;
+vi.mock("@/lib/linked/company-orgs-server", () => ({
+  companyOrgIdsServer: async (companyId: string) => {
+    companyOrgCalls.push(companyId);
+    if (companyOrgsFail) throw new Error("db down");
+    return sourceCompanyOrgs.filter((o) => o.id === companyId || o.parent_id === companyId).map((o) => o.id);
   },
 }));
 vi.mock("@/lib/linked/tracker-check-server", () => ({
@@ -228,6 +225,8 @@ beforeEach(() => {
   copyCalls.length = 0;
   removeCalls.length = 0;
   copyFails = false;
+  companyOrgCalls.length = 0;
+  companyOrgsFail = false;
   audits.length = 0;
   revalidate.mockClear();
 });
@@ -392,6 +391,18 @@ describe("transferVehicleToCompany", () => {
     expect(copyCalls).toHaveLength(1);
     expect(copyCalls[0].source).toEqual({ kind: "vehicle", recordId: V1, companyOrgIds: [ORG_A, ORG_A2] });
     expect(copyCalls[0].paths).toEqual([{ bucket: "documents", from: `${ORG_A2}/${V1}/hu.pdf`, label: "tuv_hu" }]);
+  });
+
+  it("организации фирмы-источника — с сервера по фирме сессии, а не по членствам", async () => {
+    await transferVehicleToCompany(V1, ORG_B, true);
+    expect(companyOrgCalls).toEqual([ORG_A]);
+  });
+
+  it("список организаций фирмы не прочитался — errSaveFailed, ни копий, ни передачи", async () => {
+    companyOrgsFail = true;
+    expect(await codeOf(transferVehicleToCompany(V1, ORG_B, true))).toBe("errSaveFailed");
+    expect(copyCalls).toEqual([]);
+    expect(rpcCalls.map((c) => c.name)).toEqual(["vehicle_transfer_preview"]);
   });
 
   it("функции базы — только клиентом сессии", async () => {

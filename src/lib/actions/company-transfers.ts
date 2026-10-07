@@ -41,6 +41,7 @@ import {
 } from "@/lib/auth/session";
 import { billingAccessLevel } from "@/lib/billing/access";
 import { BULK_TRANSFER_MAX } from "@/lib/linked/bulk";
+import { companyOrgIdsServer } from "@/lib/linked/company-orgs-server";
 import { copyFilesForTransfer, removeCopies, type TransferCopy } from "@/lib/linked/copy-files-server";
 import { parseBlocker, transferErrorCode } from "@/lib/linked/logic";
 import { trackerBlockers } from "@/lib/linked/tracker-check-server";
@@ -245,18 +246,19 @@ async function auditBoth(
 }
 
 /**
- * Организации фирмы-источника (головная и локации) — клиентом сессии. По ним
- * сверяются пути файлов, которые служебный ключ будет копировать: источник —
- * всегда активная организация, а её фирма — `session.company`.
+ * Организации фирмы-источника (головная и все локации) — на сервере по
+ * `session.company.id` (`companyOrgIdsServer`), а не по членствам человека: член
+ * одной локации соседних не видит, а файлы после переезда лежат под прежней
+ * локацией — законный путь выглядел бы чужим. По этому списку сверяются пути
+ * файлов, которые служебный ключ будет копировать.
  */
-async function sourceCompanyOrgIds(supabase: Db, session: OrgSessionContext): Promise<string[]> {
-  const companyId = session.company?.id ?? session.organization.id;
-  const { data, error } = await supabase
-    .from("organizations")
-    .select("id")
-    .or(`id.eq.${companyId},parent_id.eq.${companyId}`);
-  if (error) throw new ActionError(explainDbError(error));
-  return [...new Set([session.organization.id, ...((data ?? []) as { id: string }[]).map((o) => o.id)])];
+async function sourceCompanyOrgIds(session: OrgSessionContext): Promise<string[]> {
+  try {
+    return await companyOrgIdsServer(session.company?.id ?? session.organization.id);
+  } catch (e) {
+    console.error("[company-transfers] company orgs unreadable:", e instanceof Error ? e.message : e);
+    throw new ActionError("errSaveFailed");
+  }
 }
 
 /**
@@ -267,7 +269,6 @@ async function sourceCompanyOrgIds(supabase: Db, session: OrgSessionContext): Pr
  * скопировано и не передано. Копировщик проверяет то же ещё раз.
  */
 async function copyRecordFiles(
-  supabase: Db,
   session: OrgSessionContext,
   kind: TransferSourceBinding["kind"],
   recordId: string,
@@ -275,7 +276,7 @@ async function copyRecordFiles(
   targetFolder: string,
 ): Promise<TransferCopy[]> {
   if (sources.length === 0) return [];
-  const binding: TransferSourceBinding = { kind, recordId, companyOrgIds: await sourceCompanyOrgIds(supabase, session) };
+  const binding: TransferSourceBinding = { kind, recordId, companyOrgIds: await sourceCompanyOrgIds(session) };
   try {
     assertTransferSources(sources, binding);
   } catch (e) {
@@ -309,7 +310,6 @@ async function transferOneVehicle(
 
   const docs = preview.documents_to_copy ?? [];
   const copied = await copyRecordFiles(
-    supabase,
     session,
     "vehicle",
     vehicleId,
@@ -431,7 +431,6 @@ export async function transferInventoryItemToCompany(
 
   const files = preview.files_to_copy ?? [];
   const copied = await copyRecordFiles(
-    supabase,
     session,
     "inventory_item",
     itemId,

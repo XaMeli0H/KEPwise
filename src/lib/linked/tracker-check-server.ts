@@ -16,8 +16,9 @@
 // никаких данных трекера. Вызывающий уже проверил, что машина — из активной
 // организации, и у него право правки автопарка.
 //
-// Трекер машины — строка `vehicle_positions` с её `vehicle_id` в организации машины
-// (сшивка по госномеру, 179): именно её `external_id` (veh_N) знает Telematic. Старая
+// Трекер машины — строка `vehicle_positions` с её `vehicle_id` в любой организации
+// фирмы машины (сшивка по госномеру, 179; после переезда строка до синка лежит под
+// прежней локацией): именно её `external_id` (veh_N) знает Telematic. Старая
 // `vehicle_telematics_map` для KEPgeo не годится — там у части парка ещё IMEI
 // (см. шапку telematics/map.ts).
 //
@@ -27,6 +28,7 @@
 import "server-only";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import type { TransferBlocker } from "@/lib/linked/types";
+import { companyOrgIdsServer } from "@/lib/linked/company-orgs-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createKepgeoCall } from "@/lib/telematics/kepgeo";
 import { validateSchedule } from "@/lib/telematics/kepgeo-events";
@@ -87,17 +89,22 @@ export async function trackerBlockers(
   const failed: TransferBlocker[] = ["tracker_check_failed"];
   try {
     const admin = createAdminClient();
+    // Подключение — у компании (у депо — у головной), как в firmContext.
+    const connOrgId = session.company?.id ?? session.organization.id;
+    // Точку ищем во ВСЕХ организациях фирмы: после переезда по локациям строка
+    // точки остаётся под прежней локацией до следующего синка (positions-sync.ts),
+    // и поиск только в активной организации пропустил бы проверку Telematic.
+    // Не прочитали список организаций — бросаем, catch ниже закроется отказом.
+    const orgIds = await companyOrgIdsServer(connOrgId);
     const { data: rows, error } = await admin
       .from("vehicle_positions")
       .select("external_id")
-      .eq("organization_id", session.organization.id)
+      .in("organization_id", orgIds)
       .eq("vehicle_id", vehicleId);
     if (error) return failed;
     const externalIds = [...new Set(((rows ?? []) as { external_id: string }[]).map((r) => r.external_id).filter(Boolean))];
     if (externalIds.length === 0) return [];
 
-    // Подключение — у компании (у депо — у головной), как в firmContext.
-    const connOrgId = session.company?.id ?? session.organization.id;
     if (!(await kepgeoEnabledFor(connOrgId))) return failed;
     const { data: conn } = await admin
       .from("telematics_connections")

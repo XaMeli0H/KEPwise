@@ -3,7 +3,9 @@
 // (закрыто по умолчанию), трекера нет — отказов трекера нет.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-let positions: { external_id: string }[] = [];
+let positions: { external_id: string; organization_id: string }[] = [];
+let companyOrgs: string[] | null = ["org-a"];
+const companyOrgCalls: string[] = [];
 let positionsError: { message: string } | null = null;
 let conn: { provider: string; enabled: boolean; config: unknown } | null = null;
 let kepgeoOn = true;
@@ -26,9 +28,22 @@ vi.mock("@/lib/supabase/admin", () => ({
           filters[col] = v;
           return b;
         },
+        in: (col: string, v: unknown) => {
+          filters[col] = v;
+          return b;
+        },
         maybeSingle: async () => ({ data: table === "telematics_connections" ? conn : null, error: null }),
         then: (resolve: (r: unknown) => unknown) =>
-          resolve(table === "vehicle_positions" ? { data: positionsError ? null : positions, error: positionsError } : { data: [], error: null }),
+          resolve(
+            table === "vehicle_positions"
+              ? {
+                  data: positionsError
+                    ? null
+                    : positions.filter((p) => ((filters.organization_id as string[]) ?? []).includes(p.organization_id)),
+                  error: positionsError,
+                }
+              : { data: [], error: null },
+          ),
       };
       return b;
     },
@@ -36,6 +51,13 @@ vi.mock("@/lib/supabase/admin", () => ({
       throw new Error("rpc must not be called through the admin client");
     },
   }),
+}));
+vi.mock("@/lib/linked/company-orgs-server", () => ({
+  companyOrgIdsServer: async (companyId: string) => {
+    companyOrgCalls.push(companyId);
+    if (!companyOrgs) throw new Error("db down");
+    return companyOrgs;
+  },
 }));
 vi.mock("@/lib/telematics/positions-query", () => ({ kepgeoEnabledFor: async () => kepgeoOn }));
 vi.mock("@/lib/telematics/sync-server", () => ({ parseCreds: async () => ({ apiKey: "k" }) }));
@@ -64,7 +86,9 @@ const NOW = new Date("2026-10-07T12:00:00Z");
 const SCHEDULE = { enabled: true, tz: "Europe/Berlin", workFrom: "06:00", workUntil: "20:00", workDays: [1, 2, 3, 4, 5] };
 
 beforeEach(() => {
-  positions = [{ external_id: "veh_7" }];
+  positions = [{ external_id: "veh_7", organization_id: "org-a" }];
+  companyOrgs = ["comp-a", "org-a", "org-a2"];
+  companyOrgCalls.length = 0;
   positionsError = null;
   conn = { provider: "kepgeo", enabled: true, config: { baseUrl: "https://t" } };
   kepgeoOn = true;
@@ -149,9 +173,28 @@ describe("trackerBlockers", () => {
     }
   });
 
-  it("трекер ищется в организации машины (активной), не по всей базе", async () => {
+  it("трекер ищется во всех организациях фирмы машины (список — с сервера по фирме сессии)", async () => {
     await trackerBlockers(session, "v1", NOW);
-    expect(positionFilters[0]).toEqual({ organization_id: "org-a", vehicle_id: "v1" });
+    expect(companyOrgCalls).toEqual(["comp-a"]);
+    expect(positionFilters[0]).toEqual({ organization_id: ["comp-a", "org-a", "org-a2"], vehicle_id: "v1" });
+  });
+
+  it("точка трекера ещё под соседней локацией (переезд до синка точек) — Telematic всё равно спрашиваем", async () => {
+    positions = [{ external_id: "veh_7", organization_id: "org-a2" }];
+    scheduleBody = { schedule: SCHEDULE, running: true };
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_lock_schedule"]);
+    expect(calls).toContain("GET /v1/vehicles/veh_7/schedule");
+  });
+
+  it("точка под чужой фирмой не считается трекером этой машины", async () => {
+    positions = [{ external_id: "veh_7", organization_id: "fremd" }];
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("список организаций фирмы не прочитался — tracker_check_failed", async () => {
+    companyOrgs = null;
+    expect(await trackerBlockers(session, "v1", NOW)).toEqual(["tracker_check_failed"]);
   });
 
   it("точки не прочитались — tracker_check_failed", async () => {
