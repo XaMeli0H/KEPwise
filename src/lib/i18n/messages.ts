@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invLblProfileUnsupported: "Dieses Modell oder dieses Band wird nicht mehr unterstützt — korrigiere das Profil",
+    invLblProfileChanged: "Das Druckerprofil wurde gerade geändert — prüfe die Vorschau und drucke noch einmal",
+    invLblProfileGone: "Druckerprofil gelöscht — wähle ein anderes",
     invCardQrAlt: "QR-Code des Gegenstands {n}",
     invCardQrHint: "Dieser QR-Code steht auf dem Etikett: Die Handykamera öffnet damit diese Karte.",
     invUnitFormsKg: "kg",
@@ -5752,6 +5755,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblProfileUnsupported: "Эта модель или лента больше не поддерживается — поправь профиль",
+    invLblProfileChanged: "Профиль принтера только что изменили — проверь превью и напечатай снова",
+    invLblProfileGone: "Профиль принтера удалён — выбери другой",
     invCardQrAlt: "QR-код вещи {n}",
     invCardQrHint: "Этот QR-код — на наклейке: камера телефона открывает по нему эту карточку.",
     invUnitFormsKg: "кг",
@@ -11498,6 +11504,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblProfileUnsupported: "Acest model sau această bandă nu mai este acceptat — corectează profilul",
+    invLblProfileChanged: "Profilul imprimantei tocmai a fost modificat — verifică previzualizarea și printează din nou",
+    invLblProfileGone: "Profilul imprimantei a fost șters — alege altul",
     invCardQrAlt: "Codul QR al obiectului {n}",
     invCardQrHint: "Acest cod QR este pe etichetă: camera telefonului deschide cu el această fișă.",
     invUnitFormsKg: "kg",
@@ -17244,6 +17253,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invLblProfileUnsupported: "This model or tape is no longer supported — fix the profile",
+    invLblProfileChanged: "The printer profile was just changed — check the preview and print again",
+    invLblProfileGone: "Printer profile deleted — pick another one",
     invCardQrAlt: "QR code of item {n}",
     invCardQrHint: "This QR code is on the label: a phone camera opens this card with it.",
     invUnitFormsKg: "kg",
@@ -22990,6 +23002,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblProfileUnsupported: "Bu model veya şerit artık desteklenmiyor — profili düzelt",
+    invLblProfileChanged: "Yazıcı profili az önce değiştirildi — önizlemeyi kontrol et ve yeniden yazdır",
+    invLblProfileGone: "Yazıcı profili silindi — başka bir tane seç",
     invCardQrAlt: "{n} eşyasının QR kodu",
     invCardQrHint: "Bu QR kodu etikette: telefon kamerası bununla bu kartı açar.",
     invUnitFormsKg: "kg",
@@ -28736,6 +28751,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblProfileUnsupported: "Ten model lub taśma nie jest już obsługiwana — popraw profil",
+    invLblProfileChanged: "Profil drukarki został właśnie zmieniony — sprawdź podgląd i wydrukuj ponownie",
+    invLblProfileGone: "Profil drukarki został usunięty — wybierz inny",
     invCardQrAlt: "Kod QR przedmiotu {n}",
     invCardQrHint: "Ten kod QR jest na etykiecie: aparat telefonu otwiera nim tę kartę.",
     invUnitFormsKg: "kg",
