@@ -18,7 +18,8 @@ export interface Finding {
   code: FindingCode;
   severity: "E" | "W" | "I";
   date?: string;
-  params?: Record<string, string | number>;
+  /** null — величины нет (напр. недостача у M-MILO при ставке ниже минималки: без брутто её не посчитать). */
+  params?: Record<string, string | number | null>;
 }
 
 export type KepwiseAbsence = "vacation" | "unpaid" | "other" | "sick";

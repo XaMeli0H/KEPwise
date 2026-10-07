@@ -171,6 +171,8 @@ describe("buildMonthView: маска провайдера", () => {
     expect(v.masked).toBe(true);
     const r = row(v, MINI);
     expect(r.money.verdict).toBe("none");
+    // Не «нет часов по договору»: у провайдера скрыто, и это говорится словами.
+    expect(r.money.reason).toBe("masked");
     expect(r.findings.filter((f) => f.code === "D-ABS" && f.date === "2026-02-03")).toEqual([]);
     expect(r.days["2026-02-03"].code).toBe("X");
     expect(r.absenceMinutes).toBeNull();
@@ -218,6 +220,9 @@ describe("buildMonthView: деньги и месячные проверки", ()
     });
     expect(row(v, MINI).findings.find((f) => f.code === "M-MINIJOB")).toMatchObject({ params: { earningsCents: 64000 } });
   });
+  it("без маски причина денег остаётся своей", () => {
+    expect(row(view(), MINI).money.reason).toBeNull();
+  });
   it("оклад ниже минималки → M-MILO (E) с недостачей", () => {
     const v = view({
       pay_terms: [
@@ -227,7 +232,11 @@ describe("buildMonthView: деньги и месячные проверки", ()
     const r = row(v, MINI);
     expect(r.money.verdict).toBe("fail");
     // 960 мин × 13,90 = 222,40 €; оплачено 100 € → не хватает 122,40 €
-    expect(r.findings.find((f) => f.code === "M-MILO")).toMatchObject({ severity: "E", params: { shortfallCents: 12240 } });
+    expect(r.findings.find((f) => f.code === "M-MILO")).toEqual({
+      code: "M-MILO",
+      severity: "E",
+      params: { basis: "monthly", shortfallCents: 12240, wageCents: 1390 },
+    });
   });
   it("ставка ниже минималки → M-MILO", () => {
     const v = view({
@@ -236,7 +245,12 @@ describe("buildMonthView: деньги и месячные проверки", ()
       ],
     });
     expect(row(v, MINI).money.verdict).toBe("rate_low");
-    expect(codes(v, MINI)).toContain("M-MILO");
+    // Та же форма params, что у fail: недостачи без брутто не посчитать — null.
+    expect(row(v, MINI).findings.find((f) => f.code === "M-MILO")).toEqual({
+      code: "M-MILO",
+      severity: "E",
+      params: { basis: "hourly", shortfallCents: null, rateCents: 1200, wageCents: 1390 },
+    });
   });
   it("нет часов по договору при оплачиваемом отсутствии: reason no_contract_hours", () => {
     const v = view({
@@ -343,9 +357,10 @@ describe("buildEmployeeView", () => {
     expect(v?.nextWithoutHoursId).toBe(BARE);
     expect(v?.tracking).toBe(true);
   });
-  it("маска: ставок нет (null)", () => {
+  it("маска: ставок нет (null), причина денег — masked даже без X", () => {
     const v = buildEmployeeView(ep({ masked: true, pay_terms: null }), MINI, rates, calendar, "BE", "mon_fri");
     expect(v?.payTerms).toBeNull();
+    expect(v?.row.money.reason).toBe("masked");
     expect(v?.masked).toBe(true);
   });
   it("сотрудника нет в ответе → null", () => {

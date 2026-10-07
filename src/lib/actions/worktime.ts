@@ -23,7 +23,8 @@ import { fetchEmployeePayload, worktimeCalendar } from "@/lib/worktime/load-serv
 import { dayError, netMinutes, type DayCode, type DayEntry } from "@/lib/worktime/model";
 import { requireWorktimeEdit, worktimeDbError } from "@/lib/worktime/require-server";
 import { templateDays, type TemplateAbsence } from "@/lib/worktime/template";
-import { absenceMap } from "@/lib/worktime/view";
+import { splitGrossRows } from "@/lib/worktime/gross-apply";
+import { absenceMap, type MonthPayload } from "@/lib/worktime/view";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -177,6 +178,7 @@ export async function applyTemplate(
   employeeId: string,
   month: string,
   t: { startsAt: string; endsAt: string; pauseMinutes: number },
+  reason?: string,
 ): Promise<{ batchId: string | null; notes: string[] }> {
   const session = await requireWorktimeEdit();
   const emp = requireId(employeeId);
@@ -187,6 +189,8 @@ export async function applyTemplate(
   const pauseMinutes = intIn(t.pauseMinutes, 0, 720);
   const net = netMinutes(startsAt, endsAt, pauseMinutes);
   if (net === null || net <= 0) throw new ActionError("errWorktimeNegativeTime");
+  // Выгруженный месяц без причины не правится — шаблон тоже.
+  const why = optionalText(reason, MAX_REASON);
 
   const supabase = await createClient();
   const orgId = session.organization.id;
@@ -220,7 +224,7 @@ export async function applyTemplate(
       code: d.code,
     })),
     p_source: "template",
-    p_reason: null,
+    p_reason: why,
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();
@@ -284,28 +288,42 @@ export async function moveDays(input: {
   return { batchId: (data as string | null) ?? null };
 }
 
-/** Отменить пакет (шаблон, перенос, правку) новыми событиями; поправленное после пакета не трогается. */
-export async function undoBatch(batchId: string, reason?: string): Promise<void> {
+/**
+ * Отменить пакет (шаблон, перенос, правку) новыми событиями; поправленное после пакета
+ * (и подтверждённое) не трогается. `undone: false` — откатывать было нечего.
+ */
+export async function undoBatch(batchId: string, reason?: string): Promise<{ undone: boolean }> {
   const session = await requireWorktimeEdit();
   const batch = requireId(batchId);
   const why = optionalText(reason, MAX_REASON);
   const supabase = await createClient();
-  const { error } = await supabase.rpc("worktime_undo_batch", {
+  const { data, error } = await supabase.rpc("worktime_undo_batch", {
     p_org: session.organization.id,
     p_batch: batch,
     p_reason: why,
   });
   if (error) throw worktimeDbError(error);
-  revalidateWorktime();
+  const undone = data != null;
+  if (undone) revalidateWorktime();
+  return { undone };
 }
 
 // ── Месяц сотрудника и фирмы ────────────────────────────────────────────────
 
-/** Поля месяца сотрудника. Ключ не передан — не меняется; null — очистить. */
+/**
+ * Поля месяца сотрудника. Ключ не передан — не меняется; null — очистить.
+ * `addedManually: false` — убрать из месяца добавленного по ошибке (§ 6.1).
+ */
 export async function saveEmployeeMonth(
   employeeId: string,
   month: string,
-  fields: { writtenTotalMinutes?: number | null; grossCents?: number | null; paidOn?: string | null; note?: string | null },
+  fields: {
+    writtenTotalMinutes?: number | null;
+    grossCents?: number | null;
+    paidOn?: string | null;
+    note?: string | null;
+    addedManually?: false;
+  },
   reason?: string,
 ): Promise<void> {
   const session = await requireWorktimeEdit();
@@ -317,6 +335,11 @@ export async function saveEmployeeMonth(
   if (fields.grossCents !== undefined) p.gross_cents = optionalInt(fields.grossCents, 0, MAX_CENTS);
   if (fields.paidOn !== undefined) p.paid_on = optionalDate(fields.paidOn);
   if (fields.note !== undefined) p.note = optionalText(fields.note, MAX_NOTE);
+  // Добавляют в месяц отдельным действием (addEmployeeToMonth); здесь — только снять.
+  if (fields.addedManually !== undefined) {
+    if (fields.addedManually !== false) bad();
+    p.added_manually = false;
+  }
   if (Object.keys(p).length === 0) return;
   const why = optionalText(reason, MAX_REASON);
 
@@ -423,9 +446,17 @@ export async function voidPayTerms(termsId: string, reason: string): Promise<voi
 /**
  * Брутто столбцом из Excel — после предпросмотра сопоставления (gross-paste.ts).
  * Каждая строка — своя запись функцией месяца сотрудника (с событием в журнале).
- * Возвращает число записанных строк.
+ *
+ * Пакет не обрывается на середине: отказ по одному человеку (переехал, удалён) идёт в
+ * `failed` с кодом, остальные пишутся. Та же сумма, что уже внесена, — `unchanged`.
+ * Гард, форма входа и чтение текущего брутто отказывают ДО первой записи. Выгруженный
+ * месяц требует причину — её получает каждая запись.
  */
-export async function applyGrossPaste(month: string, rows: { employeeId: string; cents: number }[]): Promise<number> {
+export async function applyGrossPaste(
+  month: string,
+  rows: { employeeId: string; cents: number }[],
+  reason?: string,
+): Promise<{ saved: number; unchanged: number; failed: { employeeId: string; code: string }[] }> {
   const session = await requireWorktimeEdit();
   const m = requireMonth(month);
   if (!Array.isArray(rows) || rows.length > 2000) bad();
@@ -435,33 +466,45 @@ export async function applyGrossPaste(month: string, rows: { employeeId: string;
   });
   // Две суммы одному человеку — не угадываем, какая верная.
   if (new Set(items.map((r) => r.employeeId)).size !== items.length) bad();
+  const why = optionalText(reason, MAX_REASON);
 
   const supabase = await createClient();
   const orgId = session.organization.id;
+  // Текущее брутто месяца — чтобы не считать «записанным» то, что не изменилось.
+  const { data: monthData, error: monthError } = await supabase.rpc("worktime_month", {
+    p_org: orgId,
+    p_month: `${m}-01`,
+  });
+  if (monthError) throw worktimeDbError(monthError);
+  const payload = monthData as Pick<MonthPayload, "masked" | "employee_months">;
+  // Провайдеру брутто не видно и писать его нельзя — одна причина на весь пакет.
+  if (payload.masked) throw new ActionError("errWorktimeSupportSession");
+  const current = new Map(payload.employee_months.map((em) => [em.employee_id, em.gross_cents]));
+  const { toWrite, unchanged } = splitGrossRows(items, current);
+
   let saved = 0;
+  const failed: { employeeId: string; code: string }[] = [];
   // Волнами по 8: сто человек — не сто последовательных походов в базу.
-  try {
-    for (let i = 0; i < items.length; i += 8) {
-      const wave = items.slice(i, i + 8);
-      const results = await Promise.all(
-        wave.map((r) =>
-          supabase.rpc("worktime_save_employee_month", {
-            p_org: orgId,
-            p_employee: r.employeeId,
-            p_month: `${m}-01`,
-            p_fields: { gross_cents: r.cents },
-            p_reason: null,
-          }),
-        ),
-      );
-      saved += results.filter((x) => !x.error).length;
-      const failed = results.find((x) => x.error);
-      if (failed?.error) throw worktimeDbError(failed.error);
-    }
-  } finally {
-    if (saved > 0) revalidateWorktime();
+  for (let i = 0; i < toWrite.length; i += 8) {
+    const wave = toWrite.slice(i, i + 8);
+    const results = await Promise.all(
+      wave.map((r) =>
+        supabase.rpc("worktime_save_employee_month", {
+          p_org: orgId,
+          p_employee: r.employeeId,
+          p_month: `${m}-01`,
+          p_fields: { gross_cents: r.cents },
+          p_reason: why,
+        }),
+      ),
+    );
+    results.forEach((res, k) => {
+      if (res.error) failed.push({ employeeId: wave[k].employeeId, code: worktimeDbError(res.error).digest });
+      else saved++;
+    });
   }
-  return saved;
+  if (saved > 0) revalidateWorktime();
+  return { saved, unchanged, failed };
 }
 
 /** Пометка «выгружен»: exported_at и событие с итогами месяца. */

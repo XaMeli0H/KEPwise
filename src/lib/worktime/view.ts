@@ -138,6 +138,12 @@ export interface EmployeePayload extends MonthPayload {
 
 // ── Вид ──────────────────────────────────────────────────────────────────────
 
+/**
+ * Деньги строки. `reason: "masked"` — провайдер (маска): ставки, брутто и больничные
+ * скрыты, и «нет часов по договору» было бы неправдой. Только в виде, не в money.ts.
+ */
+export type RowMoney = Omit<MoneyResult, "reason"> & { reason: MoneyResult["reason"] | "masked" };
+
 export interface EmployeeRowView {
   employeeId: string;
   name: string;
@@ -146,7 +152,7 @@ export interface EmployeeRowView {
   days: Record<string, DayRecord>;
   workedMinutes: number;
   absenceMinutes: number | null;
-  money: MoneyResult;
+  money: RowMoney;
   findings: Finding[];
   status: "no_records" | "ok" | "findings" | "unconfirmed";
   exportDelta: { before: number; after: number } | null;
@@ -364,10 +370,19 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
   });
   if (avg) findings.push(avg);
 
-  if (m.verdict === "fail") {
-    findings.push({ code: "M-MILO", severity: "E", params: { shortfallCents: m.shortfallCents ?? 0, basis: m.basis } });
-  } else if (m.verdict === "rate_low" && term && rate) {
-    findings.push({ code: "M-MILO", severity: "E", params: { basis: "hourly", rateCents: term.amountCents, wageCents: rate.wageCents } });
+  // M-MILO — одна форма params для обоих случаев: { basis, shortfallCents (null — без
+  // брутто не посчитать), rateCents (только у почасовой), wageCents }.
+  if (rate && (m.verdict === "fail" || m.verdict === "rate_low")) {
+    findings.push({
+      code: "M-MILO",
+      severity: "E",
+      params: {
+        basis: m.basis,
+        shortfallCents: m.verdict === "fail" ? m.shortfallCents : null,
+        ...(term?.kind === "hourly" ? { rateCents: term.amountCents } : {}),
+        wageCents: rate.wageCents,
+      },
+    });
   }
 
   // Заработок минджобера: брутто, иначе оклад, иначе часы × своя ставка, иначе (null) — часы × минималка.
@@ -413,7 +428,7 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     days,
     workedMinutes,
     absenceMinutes: absence,
-    money: m,
+    money: payload.masked ? { ...m, reason: "masked" } : m,
     findings,
     status,
     exportDelta,
