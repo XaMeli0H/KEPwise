@@ -4,6 +4,7 @@ import { explainDbError } from "@/lib/actions/explain-error";
 import { dateIn } from "@/lib/i18n/datetime";
 import {
   BLOCKERS_WITH_VALUE,
+  TRANSFER_BLOCKERS,
   type CompanyLinkSides,
   type HistorySegment,
   type TransferBlocker,
@@ -15,21 +16,29 @@ export function blockerKey(b: TransferBlocker): string {
   return `lnkBlock_${b}`;
 }
 
+/**
+ * Элемент `blockers` превью: `код` или `код:значение` (`plate_taken:KW-BL 21`).
+ * Значение — всё после первого двоеточия, без обрезки внутри (в номере бывают пробелы).
+ */
+export function parseBlocker(raw: string): { code: TransferBlocker; value: string | null } {
+  const i = raw.indexOf(":");
+  if (i < 0) return { code: raw as TransferBlocker, value: null };
+  const value = raw.slice(i + 1).trim();
+  return { code: raw.slice(0, i) as TransferBlocker, value: value || null };
+}
+
 // ── Разбор `raise exception '<код>'` ─────────────────────────────────────────
 
 // Блокеры: их отдаёт превью (237/238), а функция передачи кидает первый как исключение.
 // Экран передачи показывает их списком под тем же ключом, что и отказ действия, —
-// поэтому префикс один, `lnkBlock_`.
-const BLOCK_CODES = [
-  "link_inactive", "forbidden",
-  "handed_out", "open_repairs", "unsigned_damage", "open_tasks",
-  "tracker_lock_schedule", "tracker_live_link", "tracker_check_failed",
-  "count_open", "qty_invalid", "place_other_org", "place_required", "place_archived",
-  "target_item_invalid", "item_missing",
-] as const;
+// поэтому префикс один, `lnkBlock_`. Список один (`TRANSFER_BLOCKERS`), здесь — без
+// тех, что идут со значением.
+const BLOCK_CODES: readonly string[] = TRANSFER_BLOCKERS.filter(
+  (c) => !(BLOCKERS_WITH_VALUE as readonly string[]).includes(c),
+);
 
 // Шаги связки (236) и общие отказы функций передачи, которые блокером не бывают.
-const LINK_CODES = [
+export const LINK_CODES = [
   "not_found", "invalid_argument", "accept_required", "same_company", "not_a_company",
   "link_exists", "link_closed", "already_confirmed",
   // Пометку origin = 'transfer' ставит только функция передачи; из приложения это
@@ -41,6 +50,9 @@ const LINK_CODES = [
 // коротких. Границы — не буква/цифра/«_»: иначе `forbidden` нашёлся бы внутри
 // `transfer_origin_forbidden`, а `not_found` — внутри `item_not_found`.
 const ALL_CODES = [...BLOCKERS_WITH_VALUE, ...BLOCK_CODES, ...LINK_CODES].sort((a, b) => b.length - a.length);
+
+/** Все коды, которые карта знает сама, — для сторожа от расхождения с SQL (logic.test.ts). */
+export const KNOWN_TRANSFER_CODES: readonly string[] = ALL_CODES;
 const CODE_RE = new RegExp(`(?<![A-Za-z0-9_])(${ALL_CODES.join("|")})(?![A-Za-z0-9_])(?::([^\\n]*))?`);
 
 const WITH_VALUE = new Set<string>(BLOCKERS_WITH_VALUE);
@@ -52,15 +64,22 @@ const LINK_ONLY = new Set<string>(LINK_CODES);
  * Блокеры → `lnkBlock_<код>`; значение у `plate_taken:KW-BL 21`, `vin_taken:…`,
  * `inventory_number_taken:…` сохраняется после двоеточия — экран подставит его в `{n}`
  * (`translateActionError`). Шаги связки и общие отказы → `lnkErr_<код>`.
- * Неизвестное — общий разбор `explainDbError`, как у `moveErrorCode` в depots.ts.
+ * Неизвестное — общий разбор `explainDbError` (с SQLSTATE, если он есть), как у
+ * `moveErrorCode` в depots.ts.
  *
  * `forbidden` в разных руках значит разное: у передачи это блокер («нет права в одной
  * из фирм»), у шага связки — «подтверждает только собственник». Какой из двух случаев,
  * знает вызывающий: для шагов связки он передаёт `"link"`.
  */
-export function transferErrorCode(message: string, context: "transfer" | "link" = "transfer"): string {
+export function transferErrorCode(
+  message: string,
+  context: "transfer" | "link" = "transfer",
+  sqlstate?: string,
+): string {
   const m = CODE_RE.exec(message);
-  if (!m) return explainDbError({ message });
+  // SQLSTATE в общий разбор уходит вместе с текстом: отказ политики (42501) или
+  // уникальный индекс (23505) без него теряют точное объяснение.
+  if (!m) return explainDbError({ message, code: sqlstate });
   const code = m[1];
   if (WITH_VALUE.has(code)) {
     const value = (m[2] ?? "").trim();
@@ -94,25 +113,29 @@ export function awaitingMyConfirmation(link: CompanyLinkSides, companyId: string
  * Отрезки жизни объекта по фирмам из журнала передач одной цепочки (`object_key`).
  *
  * Каждая передача закрывает отрезок ОТПРАВИТЕЛЯ: он держал объект с прошлой передачи
- * (у первого отрезка начала не знаем — `from: null`) до дня этой. Порядок входа не
- * важен — сортируем по времени. Дни считаем в часовом поясе `tz` (по умолчанию Берлин):
- * в 23:30 UTC по Берлину уже завтра, а сторож `utc-dates` не зря не любит срез UTC.
+ * (у первого отрезка начала не знаем — `from: null`) до дня этой. Порядок: время
+ * передачи, при равенстве — `id` (порядок стабилен между запросами). Время сравниваем
+ * как момент (`Date.parse`), а не строкой: PostgREST отдаёт то `Z`, то `+00:00`, то
+ * микросекунды. Дни считаем в часовом поясе `tz` (по умолчанию Берлин): в 23:30 UTC по
+ * Берлину уже завтра.
  *
- * Отрезок ТЕКУЩЕЙ фирмы последним не выводится — человек и так в ней. Исключение —
- * взгляд со стороны фирмы, которая объект уже отдала: тогда последний получатель
- * (`target_name` последней строки) — не «мы», и его отрезок «с … по сегодня» нужен,
- * чтобы архивная карточка отвечала на вопрос «где он теперь». Сравнение — по названию:
- * текущую запись знает вызывающий, а отдаёт он нам имя фирмы.
+ * Показанная карточка (`currentRecordId`) — живой конец цепочки, если она получатель
+ * последней передачи: тогда отрезок текущей фирмы не выводится, человек и так в ней.
+ * Иначе (архивная карточка прежнего владельца) добавляем хвост «с последней передачи
+ * по сегодня» — ответ на «где он теперь», название из снимка журнала. Решаем по ID
+ * ЗАПИСИ, а не по названию фирмы: фирму переименуют, `target_org` бывает локацией
+ * (снимок хранит название головной), а названия двух фирм могут совпасть.
  */
 export function historySegments(
   rows: TransferJournalRow[],
-  currentOrgCompany: string,
+  currentRecordId: string,
   today: string,
   tz?: string | null,
 ): HistorySegment[] {
   if (rows.length === 0) return [];
-  // Date.parse, а не сравнение строк: PostgREST отдаёт то `Z`, то `+00:00`, то микросекунды.
-  const sorted = [...rows].sort((a, b) => Date.parse(a.transferred_at) - Date.parse(b.transferred_at));
+  const sorted = [...rows].sort(
+    (a, b) => Date.parse(a.transferred_at) - Date.parse(b.transferred_at) || a.id.localeCompare(b.id),
+  );
   const out: HistorySegment[] = [];
   let from: string | null = null;
   for (const r of sorted) {
@@ -121,7 +144,7 @@ export function historySegments(
     from = to;
   }
   const last = sorted[sorted.length - 1];
-  if (last.target_name !== currentOrgCompany) {
+  if (last.target_id !== currentRecordId) {
     out.push({ companyName: last.target_name, from, to: today, orgId: last.target_org });
   }
   return out;

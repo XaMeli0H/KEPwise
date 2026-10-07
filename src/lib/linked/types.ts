@@ -21,26 +21,28 @@ export type CompanyLinkSides = Pick<
  * в строке после двоеточия стоит занятое значение (`plate_taken:KW-BL 21`) —
  * тип описывает КОД, значение несёт строка целиком.
  */
-export type TransferBlocker =
-  | "link_inactive"
-  | "forbidden"
-  | "handed_out"
-  | "open_repairs"
-  | "unsigned_damage"
-  | "open_tasks"
-  | "tracker_lock_schedule"
-  | "tracker_live_link"
-  | "tracker_check_failed"
-  | "plate_taken"
-  | "vin_taken"
-  | "count_open"
-  | "inventory_number_taken"
-  | "qty_invalid"
-  | "place_other_org"
-  | "place_required"
-  | "place_archived"
-  | "target_item_invalid"
-  | "item_missing";
+export const TRANSFER_BLOCKERS = [
+  "link_inactive",
+  "forbidden",
+  "handed_out",
+  "open_repairs",
+  "unsigned_damage",
+  "open_tasks",
+  "tracker_lock_schedule",
+  "tracker_live_link",
+  "tracker_check_failed",
+  "plate_taken",
+  "vin_taken",
+  "count_open",
+  "inventory_number_taken",
+  "qty_invalid",
+  "place_other_org",
+  "place_required",
+  "place_archived",
+  "target_item_invalid",
+  "item_missing",
+] as const;
+export type TransferBlocker = (typeof TRANSFER_BLOCKERS)[number];
 
 /** Блокер, который база отдаёт со значением: `<код>:<значение>`. */
 export const BLOCKERS_WITH_VALUE = ["plate_taken", "vin_taken", "inventory_number_taken"] as const;
@@ -153,10 +155,23 @@ export interface InventoryTransferResult {
 
 // ── Прошлая история ──────────────────────────────────────────────────────────
 
-/** Колонки журнала передач, из которых складываются отрезки «Прошлой истории». */
+/**
+ * Колонки журнала передач, из которых складываются отрезки «Прошлой истории».
+ * `id` — порядок при одинаковом времени; `source_id`/`target_id` — ЗАПИСИ (машина или
+ * вещь), по ним решаем, жива ли показанная карточка: имена и организации для этого не
+ * годятся (фирму переименуют, `target_org` может быть локацией, названия могут совпасть).
+ */
 export type TransferJournalRow = Pick<
   CompanyTransfer,
-  "source_org" | "target_org" | "source_name" | "target_name" | "transferred_at" | "object_key"
+  | "id"
+  | "source_org"
+  | "source_id"
+  | "target_org"
+  | "target_id"
+  | "source_name"
+  | "target_name"
+  | "transferred_at"
+  | "object_key"
 >;
 
 /**

@@ -241,6 +241,13 @@ export const GLOSSARY_BANNED: GlossaryBanned[] = [
     instead: "Inventur",
     why: "Пересчёт по HGB называется Inventur; английское слово в немецком интерфейсе не узнают.",
   },
+  // Связанные фирмы (236–238), решение 07.10. Слово — регулярное выражение (как в
+  // glossary.test.ts), чтобы поймать склонения: verbundene/verbundenen/verbundener.
+  {
+    word: "verbunden(?:e|en|er|es)? (?:Firma|Firmen|Unternehmen)",
+    instead: "verknüpfte Firma / Firmen verknüpfen",
+    why: "«Verbundene Unternehmen» — правовой термин (§ 15 AktG, § 271 HGB, концернные связи): приложение обещало бы то, чего не проверяет. Две фирмы одного владельца здесь просто «verknüpft».",
+  },
   {
     word: "Transportdienst",
     instead: "Auftraggeber",

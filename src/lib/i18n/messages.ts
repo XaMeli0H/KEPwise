@@ -6,9 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    invEvTransferredIn: "Von verbundener Firma übernommen",
-    invEvTransferredOut: "An verbundene Firma übergeben",
-    invDispTransferred: "An verbundene Firma übergeben",
+    invEvTransferredIn: "Von verknüpfter Firma übernommen",
+    invEvTransferredOut: "An verknüpfte Firma übergeben",
+    invDispTransferred: "An verknüpfte Firma übergeben",
     errWorktimePayTermsExists: "Für dieses Datum gibt es schon einen Satz — storniere ihn oder wähle ein anderes Datum.",
     errDepotHasWorktime: "Dieser Standort hat Arbeitszeit-Aufzeichnungen (Tage oder Protokoll), die 2 Jahre aufbewahrt werden müssen. Versetze zuerst die Mitarbeiter an einen anderen Standort — die Arbeitszeit zieht mit ihnen um.",
     wtVerdictAbsenceHoursMissing: "Kein Ergebnis: bei einem SU-Tag fehlen die Stunden abwesend",

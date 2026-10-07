@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   awaitingMyConfirmation,
   blockerKey,
   historySegments,
+  KNOWN_TRANSFER_CODES,
   linkSideFor,
+  parseBlocker,
   transferErrorCode,
 } from "./logic";
 import type { CompanyLinkSides, TransferJournalRow } from "./types";
@@ -60,6 +63,36 @@ describe("transferErrorCode: отказы передачи", () => {
   });
 });
 
+describe("transferErrorCode: SQLSTATE", () => {
+  it("неизвестный текст + 42501 -> отказ прав, а не общее «не сохранилось»", () => {
+    expect(transferErrorCode("odd", undefined, "42501")).toBe("errNoRightsHere");
+    expect(transferErrorCode("odd", "link", "23505")).toBe("errAlreadyExists");
+  });
+
+  it("известный код SQLSTATE не перебивает", () => {
+    expect(transferErrorCode("open_repairs", undefined, "P0001")).toBe("lnkBlock_open_repairs");
+  });
+});
+
+describe("parseBlocker", () => {
+  it("код со значением", () => {
+    expect(parseBlocker("plate_taken:KW-BL 21")).toEqual({ code: "plate_taken", value: "KW-BL 21" });
+    expect(parseBlocker("inventory_number_taken:INV-00042")).toEqual({
+      code: "inventory_number_taken",
+      value: "INV-00042",
+    });
+  });
+
+  it("значение с двоеточием сохраняется целиком", () => {
+    expect(parseBlocker("vin_taken:A:B")).toEqual({ code: "vin_taken", value: "A:B" });
+  });
+
+  it("код без значения", () => {
+    expect(parseBlocker("handed_out")).toEqual({ code: "handed_out", value: null });
+    expect(parseBlocker("plate_taken:")).toEqual({ code: "plate_taken", value: null });
+  });
+});
+
 describe("transferErrorCode: шаги связки", () => {
   it("коды связки — lnkErr_<код>", () => {
     for (const code of [
@@ -102,29 +135,37 @@ describe("linkSideFor / awaitingMyConfirmation", () => {
 });
 
 describe("historySegments", () => {
+  // Пустой `id` по умолчанию различается по номеру, чтобы строки не слипались.
+  let n = 0;
   const row = (over: Partial<TransferJournalRow>): TransferJournalRow => ({
+    id: `t${++n}`,
     source_org: A,
+    source_id: "card-a",
     target_org: B,
+    target_id: "card-b",
     source_name: "Фирма А",
     target_name: "Фирма Б",
     transferred_at: "2026-10-07T09:00:00Z",
     object_key: "k",
     ...over,
   });
+  const back = (over: Partial<TransferJournalRow> = {}) =>
+    row({
+      source_org: B, source_id: "card-b", source_name: "Фирма Б",
+      target_org: A, target_id: "card-a", target_name: "Фирма А",
+      transferred_at: "2026-10-20T08:00:00Z",
+      ...over,
+    });
 
-  it("А→Б→А: «А до 07.10» и «Б 07.10–20.10», текущая фирма не выводится", () => {
-    const rows = [
-      row({ transferred_at: "2026-10-20T08:00:00Z", source_org: B, target_org: A, source_name: "Фирма Б", target_name: "Фирма А" }),
-      row({}),
-    ]; // порядок входа не важен
-    expect(historySegments(rows, "Фирма А", "2026-10-25")).toEqual([
+  it("А→Б→А на оживлённой карточке А: «А до 07.10» и «Б 07.10–20.10», хвоста нет", () => {
+    expect(historySegments([back(), row({})], "card-a", "2026-10-25")).toEqual([
       { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
       { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-20", orgId: B },
     ]);
   });
 
-  it("одна передача: у получателя виден один отрезок прежней фирмы", () => {
-    expect(historySegments([row({})], "Фирма Б", "2026-10-25")).toEqual([
+  it("одна передача, карточка получателя: один отрезок прежней фирмы", () => {
+    expect(historySegments([row({})], "card-b", "2026-10-25")).toEqual([
       { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
     ]);
   });
@@ -132,32 +173,126 @@ describe("historySegments", () => {
   it("цепочка А→Б→В: два отрезка по порядку", () => {
     const rows = [
       row({}),
-      row({ source_org: B, target_org: C, source_name: "Фирма Б", target_name: "Фирма В", transferred_at: "2026-10-12T08:00:00Z" }),
+      row({
+        source_org: B, source_id: "card-b", target_org: C, target_id: "card-c",
+        source_name: "Фирма Б", target_name: "Фирма В", transferred_at: "2026-10-12T08:00:00Z",
+      }),
     ];
-    expect(historySegments(rows, "Фирма В", "2026-10-25").map((s) => [s.companyName, s.from, s.to])).toEqual([
+    expect(historySegments(rows, "card-c", "2026-10-25").map((s) => [s.companyName, s.from, s.to])).toEqual([
       ["Фирма А", null, "2026-10-07"],
       ["Фирма Б", "2026-10-07", "2026-10-12"],
     ]);
   });
 
-  it("со стороны прежней фирмы показывает, куда карточка уехала: хвост до сегодня", () => {
-    expect(historySegments([row({})], "Фирма А", "2026-10-25")).toEqual([
+  it("архивная карточка отправителя: хвост «куда уехала» до сегодня", () => {
+    expect(historySegments([row({})], "card-a", "2026-10-25")).toEqual([
       { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
       { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: B },
     ]);
   });
 
+  it("переименование: сегодняшнее имя фирмы не важно — решает id записи, ложного хвоста нет", () => {
+    // Снимок в журнале — «Фирма Б», сегодня она «Б GmbH»; вызывающему имя не нужно вовсе.
+    const s = historySegments([row({ target_name: "Фирма Б" })], "card-b", "2026-10-25");
+    expect(s).toHaveLength(1);
+  });
+
+  it("локация: target_org — локация фирмы, снимок хранит название головной; хвоста нет", () => {
+    const LOC = "00000000-0000-0000-0000-0000000000d1";
+    const s = historySegments([row({ target_org: LOC, target_name: "Фирма Б" })], "card-b", "2026-10-25");
+    expect(s).toHaveLength(1);
+    // А из архива отправителя хвост ведёт в локацию получателя: orgId — как в журнале.
+    const tail = historySegments([row({ target_org: LOC })], "card-a", "2026-10-25")[1];
+    expect(tail).toEqual({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: LOC });
+  });
+
+  it("две фирмы с одним названием: различает id записи, а не имя", () => {
+    const rows = [row({ source_name: "Альфа", target_name: "Альфа" })];
+    expect(historySegments(rows, "card-b", "2026-10-25")).toHaveLength(1);
+    expect(historySegments(rows, "card-a", "2026-10-25")).toHaveLength(2);
+  });
+
+  it("одно и то же время: порядок задаёт id, а не порядок входа", () => {
+    const x = row({ id: "a-first", transferred_at: "2026-10-07T09:00:00Z" });
+    const y = row({
+      id: "b-second", transferred_at: "2026-10-07T09:00:00Z",
+      source_org: B, source_id: "card-b", source_name: "Фирма Б", target_org: C, target_id: "card-c", target_name: "Фирма В",
+    });
+    const forward = historySegments([x, y], "card-c", "2026-10-25");
+    const reversed = historySegments([y, x], "card-c", "2026-10-25");
+    expect(reversed).toEqual(forward);
+    expect(forward.map((s) => s.companyName)).toEqual(["Фирма А", "Фирма Б"]);
+  });
+
+  it("смесь Z и +00:00 сортируется как моменты, а не как строки", () => {
+    // Строкой «2026-10-07T09:00:00+00:00» < «2026-10-07T09:00:00Z» и порядок бы поплыл.
+    const first = row({ id: "z", transferred_at: "2026-10-07T09:00:00.500000+00:00" });
+    const second = back({ id: "a", transferred_at: "2026-10-07T09:00:01Z" });
+    const s = historySegments([second, first], "card-a", "2026-10-25");
+    expect(s.map((x) => x.companyName)).toEqual(["Фирма А", "Фирма Б"]);
+  });
+
   it("дата — по Берлину, а не по UTC: в 23:30 UTC уже следующий день", () => {
-    const s = historySegments([row({ transferred_at: "2026-10-06T23:30:00Z" })], "Фирма Б", "2026-10-25");
+    const s = historySegments([row({ transferred_at: "2026-10-06T23:30:00Z" })], "card-b", "2026-10-25");
     expect(s[0].to).toBe("2026-10-07");
   });
 
   it("удалённая фирма: orgId пуст, имя остаётся из снимка", () => {
-    const s = historySegments([row({ source_org: null })], "Фирма Б", "2026-10-25");
+    const s = historySegments([row({ source_org: null })], "card-b", "2026-10-25");
     expect(s[0]).toEqual({ companyName: "Фирма А", from: null, to: "2026-10-07", orgId: null });
   });
 
   it("пустой журнал — пустой список", () => {
-    expect(historySegments([], "Фирма А", "2026-10-25")).toEqual([]);
+    expect(historySegments([], "card-a", "2026-10-25")).toEqual([]);
+  });
+});
+
+// Сторож расхождения с SQL. Коды отказов живут в трёх миграциях, а карта — здесь; новый
+// `raise exception '<код>'` или блокер без записи в карте молча уйдёт в общее «не
+// сохранилось». Тест читает сами миграции 236–238 и требует: каждый код либо в карте,
+// либо в явном списке «разбирает explainDbError».
+describe("карта кодов не расходится с миграциями 236–238", () => {
+  // Отдаём общему разбору намеренно: внутренние стражи и коды уже существующих функций
+  // инвентаря (inventory_dispose/restore), у которых есть свои ключи в RAISED.
+  const DELEGATED = [
+    "company_transfers_append_only", "org_change_forbidden",
+    "inspection_immutable", "inspection_void_cannot_be_undone", "inspection_void_fields_need_void",
+    "item_disposed", "reason_missing", "quantity_invalid", "quantity_negative", "occurred_on_future",
+    "dispose_before_count", "place_other_location",
+  ];
+
+  const dir = "supabase/migrations";
+  const sql = readdirSync(dir)
+    .filter((f) => /_23[678]_.*\.sql$/.test(f))
+    .map((f) => readFileSync(`${dir}/${f}`, "utf8").replace(/--[^\n]*/g, ""))
+    .join("\n");
+
+  const raised = new Set<string>();
+  for (const m of sql.matchAll(/raise exception\s+'([a-z_]+)'/g)) raised.add(m[1]);
+  // raise exception '%', 'код:' || значение
+  for (const m of sql.matchAll(/raise exception\s+'%',\s*'([a-z_]+):'/g)) raised.add(m[1]);
+  // v_blockers := v_blockers || 'код'::text   и   || ('код:' || значение)
+  for (const m of sql.matchAll(/v_blockers\s*\|\|\s*\(?'([a-z_]+)(?::)?'/g)) raised.add(m[1]);
+
+  it("сторож что-то нашёл (иначе регулярка сломана и тест вечно зелёный)", () => {
+    expect(raised.size).toBeGreaterThan(25);
+    expect(raised.has("plate_taken") && raised.has("link_exists") && raised.has("item_missing")).toBe(true);
+  });
+
+  it("каждый код SQL либо в карте, либо назван делегированным", () => {
+    const missing = [...raised].filter((c) => !KNOWN_TRANSFER_CODES.includes(c) && !DELEGATED.includes(c));
+    expect(missing, `коды без карты — добавь в logic.ts или в DELEGATED с причиной:\n${missing.join("\n")}`).toEqual([]);
+  });
+
+  it("делегированное не дублирует карту и ещё существует в SQL", () => {
+    expect(DELEGATED.filter((c) => KNOWN_TRANSFER_CODES.includes(c))).toEqual([]);
+    expect(DELEGATED.filter((c) => !raised.has(c))).toEqual([]);
+  });
+
+  it("всё, что в карте, действительно приходит из SQL или добавлено приложением", () => {
+    // tracker_* считает приложение (превью их не отдаёт); остальное обязано быть в SQL.
+    const APP_SIDE = ["tracker_lock_schedule", "tracker_live_link", "tracker_check_failed"];
+    const dead = KNOWN_TRANSFER_CODES.filter((c) => !raised.has(c) && !APP_SIDE.includes(c));
+    expect(dead, `в карте есть код, которого нет ни в одной миграции:\n${dead.join("\n")}`).toEqual([]);
   });
 });
