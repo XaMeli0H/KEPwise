@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T21:31:44.709Z",
+  "generatedAt": "2026-10-07T21:37:10.123Z",
   "routes": [
     {
       "route": "/cards",
@@ -2756,7 +2756,7 @@
       "file": "company-links.ts",
       "tables": [],
       "ops": [],
-      "guard": "getSessionContext",
+      "guard": "requireOrgSession",
       "helper": false
     },
     {
@@ -3453,6 +3453,19 @@
       ],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "platformDissolveCompanyLink",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -9458,6 +9471,7 @@
       "accident_signatures",
       "accidents",
       "ai_feedback",
+      "company_links",
       "coupons",
       "feedback_messages",
       "fuel_statements",

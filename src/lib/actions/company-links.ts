@@ -76,16 +76,21 @@ export async function proposeCompanyLink(companyA: string, companyB: string): Pr
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("propose_company_link", { p_a: companyA, p_b: companyB });
   if (error) failLink(error);
+  // Пустой ответ без ошибки — не успех: вызывающий получил бы { id: null }.
+  if (typeof data !== "string" || !data) throw new ActionError("errSaveFailed");
   // Тот же образец, что `logPlatformAction` в platform.ts (там он не экспортирован:
-  // из файла «use server» это был бы вызываемый из браузера action).
-  const { error: logError } = await supabase.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: companyA,
-    action: "propose_company_link",
-  });
+  // из файла «use server» это был бы вызываемый из браузера action). По записи на
+  // каждую сторону — админы обеих фирм видят действие провайдера.
+  const { error: logError } = await supabase.from("platform_access_log").insert(
+    [companyA, companyB].map((organization_id) => ({
+      admin_user_id: session.userId,
+      organization_id,
+      action: "propose_company_link",
+    })),
+  );
   if (logError) console.error("platform_access_log (propose_company_link):", logError.message);
   revalidatePath("/", "layout");
-  return { id: data as string };
+  return { id: data };
 }
 
 export async function respondCompanyLink(linkId: string, accept: boolean): Promise<void> {
@@ -99,14 +104,39 @@ export async function respondCompanyLink(linkId: string, accept: boolean): Promi
   revalidatePath("/", "layout");
 }
 
+/** Разрыв собственником фирмы (настройки). Платформа рвёт через `platformDissolveCompanyLink`. */
 export async function dissolveCompanyLink(linkId: string): Promise<void> {
-  // Платформа разрывает из кабинета, без организации в сессии.
-  const session = await getSessionContext();
-  if (!session || !(session.isPlatformAdmin || hasOrgContext(session))) throw new ActionError("Forbidden");
+  const session = await requireOrgSession();
   assertCanWrite(session);
   const supabase = await createClient();
   const { error } = await supabase.rpc("dissolve_company_link", { p_link: linkId });
   if (error) failLink(error);
+  revalidatePath("/", "layout");
+}
+
+/** Разрыв платформой из кабинета: гард админ-хоста и запись в журнал доступа. */
+export async function platformDissolveCompanyLink(linkId: string): Promise<void> {
+  const session = await requirePlatform();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("dissolve_company_link", { p_link: linkId });
+  if (error) failLink(error);
+  // Стороны читаем уже после разрыва: строка остаётся (status = dissolved), платформе она видна.
+  const { data: link } = await supabase
+    .from("company_links")
+    .select("company_a, company_b")
+    .eq("id", linkId)
+    .maybeSingle();
+  const sides = link ? [link.company_a as string, link.company_b as string] : [];
+  if (sides.length > 0) {
+    const { error: logError } = await supabase.from("platform_access_log").insert(
+      sides.map((organization_id) => ({
+        admin_user_id: session.userId,
+        organization_id,
+        action: "dissolve_company_link",
+      })),
+    );
+    if (logError) console.error("platform_access_log (dissolve_company_link):", logError.message);
+  }
   revalidatePath("/", "layout");
 }
 

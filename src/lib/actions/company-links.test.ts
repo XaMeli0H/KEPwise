@@ -8,6 +8,7 @@ type RpcResult = { data: unknown; error: { message: string; code?: string } | nu
 const rpcCalls: { name: string; args: unknown }[] = [];
 const inserts: { table: string; row: unknown }[] = [];
 const adminRpcCalls: string[] = [];
+const nameQueries: string[][] = [];
 let rpcResult: RpcResult = { data: null, error: null };
 let linkRows: unknown[] = [];
 let orgRows: { id: string; name: string }[] = [];
@@ -26,9 +27,11 @@ function client() {
       const b = {
         select: () => b,
         or: () => b,
+        eq: () => b,
+        maybeSingle: async () => ({ data: (linkRows[0] as unknown) ?? null, error: null }),
         order: () => b,
         insert: async (row: unknown) => {
-          inserts.push({ table, row });
+          for (const r of Array.isArray(row) ? row : [row]) inserts.push({ table, row: r });
           return { error: null };
         },
         then: (resolve: (r: { data: unknown; error: null }) => unknown) =>
@@ -50,7 +53,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => {
       const b = {
         select: () => b,
-        in: () => b,
+        in: (_col: string, ids: string[]) => {
+          nameQueries.push(ids);
+          return b;
+        },
         then: (resolve: (r: { data: unknown; error: null }) => unknown) => resolve({ data: orgRows, error: null }),
       };
       return b;
@@ -76,7 +82,14 @@ vi.mock("@/lib/auth/session", () => ({
   },
 }));
 
-const { proposeCompanyLink, respondCompanyLink, dissolveCompanyLink, listCompanyLinks, listAllCompanyLinks } =
+const {
+  proposeCompanyLink,
+  respondCompanyLink,
+  dissolveCompanyLink,
+  platformDissolveCompanyLink,
+  listCompanyLinks,
+  listAllCompanyLinks,
+} =
   await import("./company-links");
 
 const owner = {
@@ -100,6 +113,7 @@ beforeEach(() => {
   rpcCalls.length = 0;
   inserts.length = 0;
   adminRpcCalls.length = 0;
+  nameQueries.length = 0;
   rpcResult = { data: null, error: null };
   linkRows = [];
   orgRows = [];
@@ -122,8 +136,10 @@ describe("proposeCompanyLink", () => {
     expect(r).toEqual({ id: "link-1" });
     expect(rpcCalls).toEqual([{ name: "propose_company_link", args: { p_a: "a", p_b: "b" } }]);
     expect(adminRpcCalls).toEqual([]);
+    // По записи на каждую сторону: админы обеих фирм видят действие провайдера.
     expect(inserts).toEqual([
       { table: "platform_access_log", row: { admin_user_id: "admin-1", organization_id: "a", action: "propose_company_link" } },
+      { table: "platform_access_log", row: { admin_user_id: "admin-1", organization_id: "b", action: "propose_company_link" } },
     ]);
     expect(revalidate).toHaveBeenCalledWith("/", "layout");
   });
@@ -131,6 +147,15 @@ describe("proposeCompanyLink", () => {
   it("отказ базы link_exists -> код lnkErr_link_exists, журнала нет", async () => {
     rpcResult = { data: null, error: { message: "link_exists", code: "23505" } };
     expect(await codeOf(proposeCompanyLink("a", "b"))).toBe("lnkErr_link_exists");
+    expect(inserts).toEqual([]);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe("proposeCompanyLink: пустой ответ базы", () => {
+  it("RPC вернул null -> errSaveFailed, а не { id: null }", async () => {
+    rpcResult = { data: null, error: null };
+    expect(await codeOf(proposeCompanyLink("a", "b"))).toBe("errSaveFailed");
     expect(inserts).toEqual([]);
     expect(revalidate).not.toHaveBeenCalled();
   });
@@ -180,13 +205,22 @@ describe("dissolveCompanyLink", () => {
     expect(revalidate).toHaveBeenCalledWith("/", "layout");
   });
 
-  it("read-only фирма не разрывает связку, платформа — может", async () => {
+  it("read-only фирма не разрывает связку", async () => {
     canWriteOk = false;
     expect(await codeOf(dissolveCompanyLink("l1"))).toBe("plain:subscription_read_only");
     expect(rpcCalls).toEqual([]);
+  });
+
+  it("платформа без организации через путь владельца -> Forbidden (нет гейта админ-хоста и журнала)", async () => {
     session = { userId: "p", isPlatformAdmin: true, organization: null, membership: null };
-    await dissolveCompanyLink("l1");
-    expect(rpcCalls).toHaveLength(1);
+    expect(await codeOf(dissolveCompanyLink("l1"))).toBe("Forbidden");
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("нет сессии -> Forbidden", async () => {
+    session = null;
+    expect(await codeOf(dissolveCompanyLink("l1"))).toBe("Forbidden");
+    expect(rpcCalls).toEqual([]);
   });
 
   it("forbidden и link_closed от базы доезжают кодами", async () => {
@@ -194,6 +228,33 @@ describe("dissolveCompanyLink", () => {
     expect(await codeOf(dissolveCompanyLink("l1"))).toBe("lnkErr_forbidden");
     rpcResult = { data: null, error: { message: "link_closed", code: "P0001" } };
     expect(await codeOf(dissolveCompanyLink("l1"))).toBe("lnkErr_link_closed");
+  });
+});
+
+describe("platformDissolveCompanyLink", () => {
+  it("не платформа / не админ-хост -> Forbidden, база не тронута", async () => {
+    platformOk = false;
+    expect(await codeOf(platformDissolveCompanyLink("l1"))).toBe("Forbidden");
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("RPC клиентом сессии, журнал на обе стороны, сброс кэша", async () => {
+    linkRows = [{ company_a: "comp-a", company_b: "comp-b" }];
+    await platformDissolveCompanyLink("l1");
+    expect(rpcCalls).toEqual([{ name: "dissolve_company_link", args: { p_link: "l1" } }]);
+    expect(adminRpcCalls).toEqual([]);
+    expect(inserts).toEqual([
+      { table: "platform_access_log", row: { admin_user_id: "admin-1", organization_id: "comp-a", action: "dissolve_company_link" } },
+      { table: "platform_access_log", row: { admin_user_id: "admin-1", organization_id: "comp-b", action: "dissolve_company_link" } },
+    ]);
+    expect(revalidate).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it("отказ базы -> код, журнала нет", async () => {
+    rpcResult = { data: null, error: { message: "link_closed", code: "P0001" } };
+    expect(await codeOf(platformDissolveCompanyLink("l1"))).toBe("lnkErr_link_closed");
+    expect(inserts).toEqual([]);
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });
 
@@ -219,7 +280,10 @@ describe("listCompanyLinks", () => {
   it("показывает вид со стороны активной фирмы: другая фирма, моя и чужая отметки", async () => {
     orgRows = [{ id: "comp-b", name: "B GmbH" }];
     linkRows = [row({})];
-    expect(await listCompanyLinks()).toEqual([
+    const res = await listCompanyLinks();
+    // Сервисный клиент просит название ТОЛЬКО другой стороны, не нашей и не лишних.
+    expect(nameQueries).toEqual([["comp-b"]]);
+    expect(res).toEqual([
       {
         id: "l1",
         status: "proposed",
@@ -236,6 +300,7 @@ describe("listCompanyLinks", () => {
     session = { ...owner, company: { id: "comp-b", name: "B GmbH" } };
     linkRows = [row({})];
     const [v] = await listCompanyLinks();
+    expect(nameQueries).toEqual([["comp-a"]]);
     expect(v.otherCompany.id).toBe("comp-a");
     expect(v.myConfirmedAt).toBeNull();
     expect(v.otherConfirmedAt).toBe("2026-10-07T11:00:00Z");
@@ -244,12 +309,14 @@ describe("listCompanyLinks", () => {
   it("связка не про нашу фирму отбрасывается; имя неизвестно -> пустая строка", async () => {
     linkRows = [row({ id: "x", company_a: "z1", company_b: "z2" }), row({ id: "ok" })];
     const res = await listCompanyLinks();
+    expect(nameQueries).toEqual([["comp-b"]]);
     expect(res.map((v) => v.id)).toEqual(["ok"]);
     expect(res[0].otherCompany.name).toBe("");
   });
 
   it("нет связок -> пустой список без запроса имён", async () => {
     expect(await listCompanyLinks()).toEqual([]);
+    expect(nameQueries).toEqual([]);
   });
 });
 

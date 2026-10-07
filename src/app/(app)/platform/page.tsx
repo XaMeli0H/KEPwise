@@ -45,6 +45,7 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   set_carrier: "accessSetCarrier",
   // Связка фирм (236): платформа предлагает двум фирмам одного владельца связаться.
   propose_company_link: "accessProposeCompanyLink",
+  dissolve_company_link: "accessDissolveCompanyLink",
   // Ставки минималки (232): действие без организации — ставка общая для всех фирм.
   minimum_wage_add: "accessMinimumWageAdd",
   minimum_wage_void: "accessMinimumWageVoid",
