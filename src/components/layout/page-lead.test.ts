@@ -18,6 +18,18 @@ describe("globals.css — «Назад» в линию с первой стро�
     expect(block![0]).toMatch(/float: left/);
   });
 
+  // `.page-in` после анимации проявления (fill `both`) — свой слой поверх поплавка: кнопку
+  // видно, а клик уходит в обёртку страницы, «Назад» не нажимался (07.10). Так же панель колонки.
+  it("поплавок «Назад» — свой слой над страницей, иначе клик до кнопки не доходит", () => {
+    const pageLead = css.match(/\.desk-back:has\(\+ \.page-in > \* > \.page-lead:first-child:not\(:empty\)\) \{[^}]*\}/);
+    const splitLead = css.match(/\.split-pane:has\(\.split-lead:not\(:empty\)\) > \.split-back \{[^}]*\}/);
+    for (const block of [pageLead, splitLead]) {
+      expect(block).not.toBeNull();
+      expect(block![0]).toMatch(/position: relative/);
+      expect(block![0]).toMatch(/z-index: 1/);
+    }
+  });
+
   it("правила для `.desk-back` по `.split-lead` вне панели колонки нет — FocusScreen не задет", () => {
     expect(css).not.toMatch(/\.desk-back:has\([^)]*\.split-lead/);
     expect(read("src/components/ui/focus-screen.tsx")).not.toMatch(/page-lead/);
