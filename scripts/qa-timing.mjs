@@ -10,7 +10,7 @@
 // Считаем минимум из двух тёплых заходов: первый прогревает кэш роутера.
 import { chromium } from "playwright";
 const BASE = process.env.BASE ?? "http://localhost:3100";
-const ROUTES = ["/tools", "/settings", "/fleet", "/employees", "/reminders", "/cards", "/fuel", "/insurance", "/scheduling", "/workshop/stock"];
+const ROUTES = ["/tools", "/settings", "/fleet", "/employees", "/reminders", "/cards", "/fuel", "/insurance", "/scheduling", "/workshop/stock", "/worktime"];
 const br = await chromium.launch(); const page = await br.newPage({ viewport: { width: 430, height: 900 } });
 await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
 await page.locator('input[type="email"]').fill(process.env.EMAIL ?? "eval@kepwise.local");
