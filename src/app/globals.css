@@ -338,6 +338,9 @@ html[data-inapp-browser] [data-landing-header] {
 @media (min-width: 1280px) {
   .split-pane:has(.split-lead:not(:empty)) > .split-back {
     float: left;
+    /* Над соседями-слоями (анимация каскада): см. ниже про `.page-in`. */
+    position: relative;
+    z-index: 1;
     margin-right: 0.75rem;
     margin-bottom: -0.25rem;
   }
@@ -352,10 +355,15 @@ html[data-inapp-browser] [data-landing-header] {
    плашки («Что нового», дни рождения): `+` требует соседства, иначе «Назад» остаётся
    своей строкой и не сдвигает плашку. Свой маркер, а не `.split-lead`: им помечен
    заголовок FocusScreen (/inventory/new, /cards/handover, …), и там «Назад» на ПК
-   остаётся своей строкой, как было. */
+   остаётся своей строкой, как было.
+   `position: relative` + `z-index`: `.page-in` после анимации проявления (fill
+   `both`) остаётся своим слоем и рисуется поверх поплавка — кнопку видно, а клик
+   уходит в прозрачную обёртку страницы, и «Назад» не нажимается (07.10). */
 @media (min-width: 1024px) {
   .desk-back:has(+ .page-in > * > .page-lead:first-child:not(:empty)) {
     float: left;
+    position: relative;
+    z-index: 1;
     margin-right: 0.75rem;
     margin-bottom: -0.25rem;
   }
