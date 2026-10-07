@@ -76,7 +76,7 @@ RLS + Storage, vitest, SQL-смоук через psql.
 ### Task 1: Миграция 236 — связка фирм
 
 **Files:**
-- Create: `supabase/migrations/20261007120000_236_company_links.sql`
+- Create: `supabase/migrations/20261007120500_236_company_links.sql`
 - Create: `scripts/linked-companies-smoke.sql` (раздел «связка»; задачи 2–3 его дополняют)
 - Test: `src/lib/qa/linked-companies-db.test.ts` (сторож по тексту миграций, образец `fuel-company-wide-db.test.ts`)
 
