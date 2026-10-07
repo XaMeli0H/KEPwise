@@ -142,7 +142,7 @@ describe("dayFindings — Dauer с листа", () => {
 describe("dayFindings — отдых (§ 5 ArbZG)", () => {
   it("prevDayEnd 23:00 → Beginn 08:00: D-REST Е (540)", () => {
     const fs = dayFindings(
-      input({ prevDayEnd: { date: "2026-01-31", endsAt: "23:00" }, days: [work("2026-02-01", "08:00", "12:00", null)] }),
+      input({ prevDayEnd: { date: "2026-01-31", startsAt: "15:00", endsAt: "23:00" }, days: [work("2026-02-01", "08:00", "12:00", null)] }),
     );
     expect(find(fs, "D-REST", "2026-02-01")).toEqual([
       expect.objectContaining({ severity: "E", params: { restMinutes: 540 } }),
@@ -151,7 +151,7 @@ describe("dayFindings — отдых (§ 5 ArbZG)", () => {
 
   it("21:30 → 08:00: D-REST П (630)", () => {
     const fs = dayFindings(
-      input({ prevDayEnd: { date: "2026-01-31", endsAt: "21:30" }, days: [work("2026-02-01", "08:00", "12:00", null)] }),
+      input({ prevDayEnd: { date: "2026-01-31", startsAt: "13:30", endsAt: "21:30" }, days: [work("2026-02-01", "08:00", "12:00", null)] }),
     );
     expect(find(fs, "D-REST")).toEqual([expect.objectContaining({ severity: "W", params: { restMinutes: 630 } })]);
   });
@@ -159,7 +159,7 @@ describe("dayFindings — отдых (§ 5 ArbZG)", () => {
   it("внутри месяца: предыдущая строка, а не prevDayEnd; ровно 11 ч — без замечания, ровно 10 ч — П", () => {
     const fs = dayFindings(
       input({
-        prevDayEnd: { date: "2026-01-31", endsAt: "23:00" },
+        prevDayEnd: { date: "2026-01-31", startsAt: "15:00", endsAt: "23:00" },
         days: [work("2026-02-09", "06:00", "19:00", 60), work("2026-02-10", "06:00", "20:00", 60), work("2026-02-11", "06:00", "14:00", 30)],
       }),
     );
@@ -174,6 +174,20 @@ describe("dayFindings — отдых (§ 5 ArbZG)", () => {
       }),
     );
     expect(find(fs, "D-REST")).toEqual([expect.objectContaining({ severity: "E", params: { restMinutes: 480 } })]);
+  });
+
+  it("проба: ночная смена 31.01 до 06:00 → 01.02 с 14:00 — отдых 480, D-REST Е", () => {
+    const fs = dayFindings(
+      input({ prevDayEnd: { date: "2026-01-31", startsAt: "22:00", endsAt: "06:00" }, days: [work("2026-02-01", "14:00", "18:00", null)] }),
+    );
+    expect(find(fs, "D-REST", "2026-02-01")).toEqual([expect.objectContaining({ severity: "E", params: { restMinutes: 480 } })]);
+  });
+
+  it("prevDayEnd без Beginn (startsAt null) — конец в тот же день", () => {
+    const fs = dayFindings(
+      input({ prevDayEnd: { date: "2026-01-31", startsAt: null, endsAt: "23:00" }, days: [work("2026-02-01", "08:00", "12:00", null)] }),
+    );
+    expect(find(fs, "D-REST")).toEqual([expect.objectContaining({ severity: "E", params: { restMinutes: 540 } })]);
   });
 
   it("ночная смена внутри месяца", () => {
@@ -205,6 +219,13 @@ describe("dayFindings — календарь", () => {
     );
     expect(find(fs, "D-SUNDAY")).toEqual([
       expect.objectContaining({ date: "2026-02-01", severity: "W", params: { kind: "sunday" } }),
+      expect.objectContaining({ date: "2026-02-17", severity: "W", params: { kind: "holiday" } }),
+    ]);
+  });
+
+  it("код F с временем → D-SUNDAY, даже если даты нет в holidays (земля не указана)", () => {
+    const fs = dayFindings(input({ days: [work("2026-02-17", "08:00", "12:00", null, { code: "F" }), rec({ date: "2026-02-18", code: "F" })] }));
+    expect(find(fs, "D-SUNDAY")).toEqual([
       expect.objectContaining({ date: "2026-02-17", severity: "W", params: { kind: "holiday" } }),
     ]);
   });
@@ -325,24 +346,38 @@ describe("avgFinding (M-AVG6, § 3 ArbZG)", () => {
   const six = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
 
   it("6 месяцев по 500 мин/Werktag → Е", () => {
-    expect(avgFinding({ history: six.map((m) => month(m, 500)) })).toEqual(
+    expect(avgFinding({ month: "2026-06", history: six.map((m) => month(m, 500)) })).toEqual(
       expect.objectContaining({ code: "M-AVG6", severity: "E", params: expect.objectContaining({ months: 6, avgMinutes: 500 }) }),
     );
   });
   it("2 месяца по 500 → П, прогноз по 2 месяцам", () => {
-    expect(avgFinding({ history: [month("2026-05", 500), month("2026-06", 500)] })).toEqual(
+    expect(avgFinding({ month: "2026-06", history: [month("2026-05", 500), month("2026-06", 500)] })).toEqual(
       expect.objectContaining({ code: "M-AVG6", severity: "W", params: expect.objectContaining({ months: 2 }) }),
     );
   });
   it("6 месяцев по 470 → null", () => {
-    expect(avgFinding({ history: six.map((m) => month(m, 470)) })).toBeNull();
+    expect(avgFinding({ month: "2026-06", history: six.map((m) => month(m, 470)) })).toBeNull();
   });
   it("месяцы без записей не считаются", () => {
     const history = [...six.slice(0, 3).map((m) => month(m, 0, 24, 0)), ...six.slice(3).map((m) => month(m, 500))];
-    expect(avgFinding({ history })).toEqual(expect.objectContaining({ severity: "W", params: expect.objectContaining({ months: 3 }) }));
+    expect(avgFinding({ month: "2026-06", history })).toEqual(expect.objectContaining({ severity: "W", params: expect.objectContaining({ months: 3 }) }));
+  });
+  it("окно — 6 календарных месяцев до целевого: пустой январь не заменяется ноябрём", () => {
+    const history = [
+      month("2025-11", 500),
+      month("2025-12", 500),
+      month("2026-01", 0, 24, 0),
+      ...["2026-02", "2026-03", "2026-04", "2026-05", "2026-06"].map((m) => month(m, 500)),
+    ];
+    expect(avgFinding({ month: "2026-06", history })).toEqual(
+      expect.objectContaining({ severity: "W", params: expect.objectContaining({ months: 5 }) }),
+    );
+  });
+  it("месяцы после целевого не считаются", () => {
+    expect(avgFinding({ month: "2026-01", history: [month("2026-01", 470), month("2026-02", 900)] })).toBeNull();
   });
   it("нет данных или нет Werktage — null", () => {
-    expect(avgFinding({ history: [] })).toBeNull();
-    expect(avgFinding({ history: [month("2026-06", 500, 0)] })).toBeNull();
+    expect(avgFinding({ month: "2026-06", history: [] })).toBeNull();
+    expect(avgFinding({ month: "2026-06", history: [month("2026-06", 500, 0)] })).toBeNull();
   });
 });

@@ -5,6 +5,7 @@
  *
  * M-MILO, M-MINIJOB, M-PAYDATE, M-TYPE здесь не считаются: они в деньгах и сборке вида.
  */
+import { shiftMonth } from "@/lib/fleet-usage/calendar";
 import { addDays, weekday } from "@/lib/tourenplanung/week";
 import { LAW } from "./law";
 import { dayError, netMinutes, type DayRecord } from "./model";
@@ -28,9 +29,11 @@ export interface CheckInput {
   days: DayRecord[];
   /**
    * Конец последней смены до месяца — для D-REST первого дня. `date` — дата НАЧАЛА той смены;
-   * `startsAt` нужен, чтобы узнать смену через полночь (Ende раньше Beginn = конец на день позже).
+   * `startsAt` обязателен: без него смену через полночь не узнать (Ende раньше Beginn = конец
+   * на день позже), и отдых после ночной смены в конце прошлого месяца молча пропал бы.
+   * null — Beginn у той смены не указан, конец считается в день `date`.
    */
-  prevDayEnd: { date: string; endsAt: string; startsAt?: string | null } | null;
+  prevDayEnd: { date: string; startsAt: string | null; endsAt: string } | null;
   /** Рабочие дни недели организации в месяце (для D-EMPTY, D-WE). */
   workdays: Set<string>;
   /** Праздники земли в месяце. */
@@ -145,8 +148,9 @@ export function dayFindings(input: CheckInput): Finding[] {
 
     // §§ 9–10 ArbZG: работа в воскресенье или праздник земли.
     if (hasWork(d)) {
+      // Код F с временем — работа в праздник по § 3.1, даже если земли нет и даты нет в holidays.
       if (weekday(d.date) === 0) out.push({ code: "D-SUNDAY", severity: "W", date: d.date, params: { kind: "sunday" } });
-      else if (input.holidays.has(d.date)) out.push({ code: "D-SUNDAY", severity: "W", date: d.date, params: { kind: "holiday" } });
+      else if (input.holidays.has(d.date) || d.code === "F") out.push({ code: "D-SUNDAY", severity: "W", date: d.date, params: { kind: "holiday" } });
     }
 
     if (d.code === "WE" && input.workdays.has(d.date) && !input.holidays.has(d.date)) {
@@ -215,19 +219,20 @@ function dauerFindings(days: DayRecord[]): Finding[] {
 }
 
 export interface AvgInput {
+  /** Целевой месяц: окно — он и 5 календарных месяцев до него. */
+  month: string;
   history: { month: string; workedMinutes: number; recordCount: number; werktage: number }[];
 }
 
 /**
- * M-AVG6 (§ 3 ArbZG): среднее за 6 календарных месяцев > 8 ч на Werktag. В расчёт — месяцы
- * с хоть одной записью; Werktage уже без отпуска и болезни (см. `werktage`).
+ * M-AVG6 (§ 3 ArbZG): среднее за 6 календарных месяцев (целевой и 5 до него) > 8 ч на
+ * Werktag. В расчёт — месяцы окна с хоть одной записью (пустой месяц окна не заменяется более
+ * ранним); Werktage уже без отпуска и болезни (см. `werktage`).
  * Меньше 6 месяцев с записями — W «прогноз по N месяцам», полные 6 — E.
  */
 export function avgFinding(input: AvgInput): Finding | null {
-  const months = [...input.history]
-    .filter((h) => h.recordCount > 0)
-    .sort((a, b) => (a.month < b.month ? -1 : 1))
-    .slice(-LAW.avgMonths);
+  const from = shiftMonth(input.month, 1 - LAW.avgMonths);
+  const months = input.history.filter((h) => h.month >= from && h.month <= input.month && h.recordCount > 0);
   const worked = months.reduce((s, h) => s + h.workedMinutes, 0);
   const days = months.reduce((s, h) => s + h.werktage, 0);
   if (months.length === 0 || days === 0) return null;
