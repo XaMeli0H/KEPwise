@@ -104,17 +104,14 @@ export interface InventoryItem {
   updated_at: string;
 }
 
-/** Профиль принтера P-touch фирмы (головная организация, 235). */
+/** Профиль принтера P-touch фирмы (головная организация, 235) для клиента: без organization_id и created_by (uuid аккаунта наружу не уходит). */
 export interface InventoryLabelProfile {
   id: string;
-  organization_id: string;
   name: string;
   /** Ключ каталога ptouch-models; модель, убранная из каталога, остаётся строкой. */
   model: string;
   tape_mm: number;
   show_name: boolean;
-  created_by: string | null;
-  created_at: string;
   updated_at: string;
 }
 

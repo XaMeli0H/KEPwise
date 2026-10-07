@@ -14,10 +14,11 @@ export function labelProfileOrgId(session: OrgSessionContext): string {
 /** Профили фирмы по названию. Читает RLS пользователя, не админский клиент. */
 export async function loadLabelProfiles(session: OrgSessionContext): Promise<InventoryLabelProfile[]> {
   const supabase = await createClient();
+  // В список идут только поля, нужные экрану: без created_by и organization_id.
   // Профилей у фирмы единицы (по принтеру), потолок в 200 — страховка, readAll не нужен.
   const { data, error } = await supabase
     .from("inventory_label_profiles")
-    .select("id, organization_id, name, model, tape_mm, show_name, created_by, created_at, updated_at")
+    .select("id, name, model, tape_mm, show_name, updated_at")
     .eq("organization_id", labelProfileOrgId(session))
     .order("name")
     .limit(200);

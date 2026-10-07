@@ -23,13 +23,13 @@ import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
 import { exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
+import { labelProfileOrgId } from "@/lib/inventory/label-profiles-server";
 import { labelFormat } from "@/lib/inventory/label-sheet";
 import { parseLabelTarget } from "@/lib/inventory/label-target";
 import { isPtouchModel, isTapeMm, tapeProblem, type PtouchModelKey, type TapeMm } from "@/lib/inventory/ptouch-models";
 import { renderTapeLabels } from "@/lib/inventory/tape-pdf";
 import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
-import { companyIdOf } from "@/lib/auth/active-org";
 import { renderLabelSheet } from "@/lib/inventory/label-sheet-pdf";
 import { loadLabelItems, storeInventoryFile } from "@/lib/inventory/export-rows-server";
 import { recordReportExport } from "@/lib/reports/audit-server";
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
       .select("id, model, tape_mm, show_name, updated_at")
       .eq("id", target.profileId)
       // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
-      .eq("organization_id", session.company?.id ?? companyIdOf(session.organization))
+      .eq("organization_id", labelProfileOrgId(session))
       .maybeSingle();
     if (profileError) {
       console.error("[inventory/labels] profile:", profileError.message);
