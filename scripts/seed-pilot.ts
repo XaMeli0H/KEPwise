@@ -10,6 +10,8 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { resolve } from "path";
 import { sealFilePaths, sealPayload, type SealCount, type SealEntry, type SealLine, type SealSignature } from "../src/lib/inventory/seal";
+import { publicHolidays } from "../src/lib/scheduling/holidays";
+import type { FederalState } from "../src/types/database";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -4894,6 +4896,8 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
 // пользователь (verified_uid()), поэтому сид входит как Wanda Office (wt-office —
 // у неё одно право worktime) и ведёт учёт обычными вызовами, как бухгалтер в
 // приложении. Месяц — прошлый по Берлину: сегодняшний ещё не закончился.
+// Рабочие дни — пн–пт без праздников земли фирмы: иначе в месяце с праздником
+// (октябрь, май) ровный D09 получил бы работу в праздник и вердикты «плыли».
 //
 // Что видно после сида (D-/M-коды — спек § 6.3):
 //   • D09 — ровный месяц: пн–пт 05:00–14:00 / пауза 60 (во ВСЕХ строках «Dauer» с листа =
@@ -4903,7 +4907,7 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
 //     почасовая ставка 15 € и брутто месяца;
 //   • D06 — день 06:30–17:30/45 (D-10H), день 06:00–13:00 без паузы (D-BREAK),
 //     «Summe на листе» не сходится (M-SUM), ставка внесена с ошибкой и отменена;
-//   • D03 — минджобер (employment_type уже mini_job из блока выше): 15 × 3 ч = 2700 мин,
+//   • D03 — минджобер (employment_type mini_job ставится здесь явно): 15 × 3 ч = 2700 мин,
 //     выше границы минджоба (M-MINIJOB);
 //   • D07 — дни шаблона «Заполнить будни» без подтверждения (бледные);
 //   • D12 — уволен 15-го: часы до 15-го, дальше его в месяце нет;
@@ -4936,8 +4940,17 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
   const dateOf = (d: number) => `${year}-${pad(mon)}-${pad(d)}`;
   const dow = (d: number) => new Date(Date.UTC(year, mon - 1, d)).getUTCDay(); // 0 = вс
+  const { data: orgRow, error: orgErr } = await supabase
+    .from("organizations")
+    .select("federal_state")
+    .eq("id", orgId)
+    .single();
+  if (orgErr) throw new Error(`worktime seed: organization read failed: ${orgErr.message}`);
+  const state = (orgRow?.federal_state ?? null) as FederalState | null;
+  const holidays = new Set(state ? [...publicHolidays(year, state).keys()] : []);
+  const isHoliday = (d: number) => holidays.has(dateOf(d));
   const weekdays = (upTo = lastDay) =>
-    Array.from({ length: upTo }, (_, i) => i + 1).filter((d) => dow(d) >= 1 && dow(d) <= 5);
+    Array.from({ length: upTo }, (_, i) => i + 1).filter((d) => dow(d) >= 1 && dow(d) <= 5 && !isHoliday(d));
 
   const { data: emps, error: empErr } = await supabase
     .from("employees")
@@ -4950,6 +4963,11 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
     if (!idOf.has(code)) throw new Error(`worktime seed: employee ${code} not found`);
   }
   const emp = (code: string) => idOf.get(code)!;
+
+  // D03 — минджобер явно, а не «четвёртый по имени» из блока категорий выше:
+  // переименование сотрудника молча сломало бы случай M-MINIJOB.
+  const { error: miniErr } = await supabase.from("employees").update({ employment_type: "mini_job" }).eq("id", emp("D03"));
+  if (miniErr) throw new Error(`worktime seed: D03 mini_job failed: ${miniErr.message}`);
 
   // «Dauer» с листа = время + 60 минут (бухгалтерия считает с паузой): во всех строках.
   const day = (d: number, start: string, end: string, pause: number, net: number) => ({
@@ -4981,7 +4999,9 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   await save("D05", weekdays().map(even));
 
   // D04 — работа в воскресенье, следующий понедельник пуст (случай «записали не туда»).
-  const sunday = Array.from({ length: lastDay }, (_, i) => i + 1).find((d) => dow(d) === 0 && d >= 8 && d + 1 <= lastDay);
+  const sunday = Array.from({ length: lastDay }, (_, i) => i + 1).find(
+    (d) => dow(d) === 0 && d >= 8 && d + 1 <= lastDay && !isHoliday(d) && !isHoliday(d + 1),
+  );
   const skipMonday = sunday ? sunday + 1 : -1;
   await save("D04", [
     ...weekdays().filter((d) => d !== skipMonday).map(even),

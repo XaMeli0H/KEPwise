@@ -1595,6 +1595,10 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     const salaried = regulars[0];
     const hourly = regulars[1];
     const corrected = regulars[2];
+    // Почасовому с брутто (витрина вердикта по брутто) — часы по договору: без них
+    // часы отпуска и праздника (F) не посчитать, и в месяце с праздником вердикт
+    // «по брутто» превращался в «нет вердикта».
+    await must(admin.from("employees").update({ weekly_hours: 40 }).eq("id", hourly.id).select("id"), "worktime hourly weekly hours");
     const terms = [
       { id: randomUUID(), p: salaried, kind: "monthly", amount_cents: 290000, voided: null as string | null },
       { id: randomUUID(), p: hourly, kind: "hourly", amount_cents: 1500, voided: null },
@@ -1625,7 +1629,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       batch_id: batch(),
       employee_id: t.p.id,
       work_date: null as string | null,
-      month: yearStart,
+      // Событие ставки — в месяце, когда её завели (как пишет worktime_add_pay_terms):
+      // в месяце valid_from оно ушло бы под сброс по сроку раньше времени.
+      month: monthFirstThis,
       before: null,
       after: { id: t.id, valid_from: yearStart, kind: t.kind, amount_cents: t.amount_cents },
       reason,
