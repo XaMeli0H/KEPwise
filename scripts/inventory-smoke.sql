@@ -794,7 +794,7 @@ begin
   perform smoke.ok('15e пробелы по краям номера отметку не сбрасывают',
     (select label_applied_at is not null and inventory_number = 'Q-1' from public.inventory_items where id = smoke.id('Q1')));
   update public.inventory_items set name = 'Etikettendrucker P750W' where id = smoke.id('Q1');
-  perform smoke.ok('15f смена названия отметку НЕ сбрасывает (название — галочка профиля)',
+  perform smoke.ok('15f смена названия отметку НЕ сбрасывает (на ленте только номер)',
     (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1'))
     and not exists (select 1 from public.inventory_events e
                      where e.item_id = smoke.id('Q1') and e.kind = 'edited'
