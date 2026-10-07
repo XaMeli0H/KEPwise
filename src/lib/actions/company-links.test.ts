@@ -11,6 +11,7 @@ const adminRpcCalls: string[] = [];
 const nameQueries: string[][] = [];
 let rpcResult: RpcResult = { data: null, error: null };
 let linkRows: unknown[] = [];
+let linkReadError: { message: string; code?: string } | null = null;
 let orgRows: { id: string; name: string }[] = [];
 let session: Record<string, unknown> | null = null;
 let platformOk = true;
@@ -28,7 +29,7 @@ function client() {
         select: () => b,
         or: () => b,
         eq: () => b,
-        maybeSingle: async () => ({ data: (linkRows[0] as unknown) ?? null, error: null }),
+        maybeSingle: async () => ({ data: linkReadError ? null : ((linkRows[0] as unknown) ?? null), error: linkReadError }),
         order: () => b,
         insert: async (row: unknown) => {
           for (const r of Array.isArray(row) ? row : [row]) inserts.push({ table, row: r });
@@ -116,6 +117,7 @@ beforeEach(() => {
   nameQueries.length = 0;
   rpcResult = { data: null, error: null };
   linkRows = [];
+  linkReadError = null;
   orgRows = [];
   session = owner;
   platformOk = true;
@@ -250,7 +252,24 @@ describe("platformDissolveCompanyLink", () => {
     expect(revalidate).toHaveBeenCalledWith("/", "layout");
   });
 
+  it("ошибка чтения сторон -> код, разрыва нет (fail closed)", async () => {
+    linkReadError = { message: "boom", code: "XX000" };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await codeOf(platformDissolveCompanyLink("l1"))).toBeTruthy();
+    expect(rpcCalls).toEqual([]);
+    expect(inserts).toEqual([]);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it("связки не видно -> lnkErr_not_found, разрыва нет", async () => {
+    linkRows = [];
+    expect(await codeOf(platformDissolveCompanyLink("l1"))).toBe("lnkErr_not_found");
+    expect(rpcCalls).toEqual([]);
+    expect(inserts).toEqual([]);
+  });
+
   it("отказ базы -> код, журнала нет", async () => {
+    linkRows = [{ company_a: "comp-a", company_b: "comp-b" }];
     rpcResult = { data: null, error: { message: "link_closed", code: "P0001" } };
     expect(await codeOf(platformDissolveCompanyLink("l1"))).toBe("lnkErr_link_closed");
     expect(inserts).toEqual([]);

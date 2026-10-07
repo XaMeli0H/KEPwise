@@ -118,25 +118,28 @@ export async function dissolveCompanyLink(linkId: string): Promise<void> {
 export async function platformDissolveCompanyLink(linkId: string): Promise<void> {
   const session = await requirePlatform();
   const supabase = await createClient();
-  const { error } = await supabase.rpc("dissolve_company_link", { p_link: linkId });
-  if (error) failLink(error);
-  // Стороны читаем уже после разрыва: строка остаётся (status = dissolved), платформе она видна.
-  const { data: link } = await supabase
+  // Стороны читаем ДО разрыва и без них не разрываем: иначе действие провайдера
+  // осталось бы без записи в журнале доступа обеих фирм.
+  const { data: link, error: readError } = await supabase
     .from("company_links")
     .select("company_a, company_b")
     .eq("id", linkId)
     .maybeSingle();
-  const sides = link ? [link.company_a as string, link.company_b as string] : [];
-  if (sides.length > 0) {
-    const { error: logError } = await supabase.from("platform_access_log").insert(
-      sides.map((organization_id) => ({
-        admin_user_id: session.userId,
-        organization_id,
-        action: "dissolve_company_link",
-      })),
-    );
-    if (logError) console.error("platform_access_log (dissolve_company_link):", logError.message);
+  if (readError) {
+    console.error("company_links (platformDissolveCompanyLink):", readError.message);
+    failLink(readError);
   }
+  if (!link) throw new ActionError("lnkErr_not_found");
+  const { error } = await supabase.rpc("dissolve_company_link", { p_link: linkId });
+  if (error) failLink(error);
+  const { error: logError } = await supabase.from("platform_access_log").insert(
+    [link.company_a as string, link.company_b as string].map((organization_id) => ({
+      admin_user_id: session.userId,
+      organization_id,
+      action: "dissolve_company_link",
+    })),
+  );
+  if (logError) console.error("platform_access_log (dissolve_company_link):", logError.message);
   revalidatePath("/", "layout");
 }
 
