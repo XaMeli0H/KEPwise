@@ -7,6 +7,8 @@
 // Без I/O — чтобы правила «когда кнопка есть» и «куда вернуть после смены»
 // проверялись тестом, а не глазами.
 
+import { depotLabel, type DepotInfo } from "./active-org";
+
 export type PlaceSwitchInput = {
   /** Платформенный без открытой компании — кабинет, шапки компании нет. */
   cabinetOnly: boolean;
@@ -19,9 +21,15 @@ export type PlaceSwitchInput = {
   activeOrgId: string | null;
   companies: readonly unknown[];
   depots: readonly unknown[];
+  /**
+   * Метка «Все локации» доступна (`session.scope.eligible`, 07.10). Правило
+   * одно — `resolveScope`: здесь его не повторяем, только кладём пункт туда,
+   * где виден раздел локаций.
+   */
+  allEligible: boolean;
 };
 
-export type PlaceSwitchOptions = { companies: boolean; depots: boolean };
+export type PlaceSwitchOptions = { companies: boolean; depots: boolean; all: boolean };
 
 /**
  * Какие разделы показать в панели шапки. Каждый — только когда выбирать есть
@@ -33,13 +41,36 @@ export type PlaceSwitchOptions = { companies: boolean; depots: boolean };
  * С живой сессией поддержки — меняет, но только локации ЭТОЙ фирмы (сессия
  * переносится на целевую, `switchDepot`). Фирмы — как было до 27.09 (свои
  * членства): другую фирму клиента провайдер открывает только из кабинета.
+ *
+ * `all` (07.10) — пункт «Все локации»: только внутри видимого раздела локаций
+ * и только когда метка человеку доступна (`allEligible`).
  */
 export function placeSwitchOptions(i: PlaceSwitchInput): PlaceSwitchOptions {
-  if (i.cabinetOnly || !i.companyName) return { companies: false, depots: false };
+  if (i.cabinetOnly || !i.companyName) return { companies: false, depots: false, all: false };
+  const depots = (!i.observerMode || Boolean(i.supportMode)) && Boolean(i.activeOrgId) && i.depots.length > 1;
   return {
     companies: i.companies.length > 1,
-    depots: (!i.observerMode || Boolean(i.supportMode)) && Boolean(i.activeOrgId) && i.depots.length > 1,
+    depots,
+    // «Все локации» — первым пунктом раздела локаций. Провайдеру (и в сессии
+    // поддержки) метки нет: общий вид — для своих членств, не для чужой фирмы.
+    all: depots && i.allEligible && !i.observerMode,
   };
+}
+
+/**
+ * Скрытая активная локация в общем виде «Все локации» (07.10) — для подписи
+ * «По локации X» там, где счёт всё ещё по ней (колокольчик, `/reminders`,
+ * ассистент). Не общий вид или локация не найдена — null, подписи нет.
+ */
+export function hiddenDepotLabel(
+  allActive: boolean,
+  depots: readonly Pick<DepotInfo, "id" | "name" | "isHead">[],
+  activeOrgId: string | null | undefined,
+  headLabel: string,
+): string | null {
+  if (!allActive || !activeOrgId) return null;
+  const d = depots.find((x) => x.id === activeOrgId);
+  return d ? depotLabel(d, headLabel) : null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

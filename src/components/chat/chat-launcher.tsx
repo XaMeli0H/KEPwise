@@ -30,6 +30,7 @@ export function ChatLauncher({
   assistantOn,
   canRead = true,
   presence = true,
+  assistantScopeNote = null,
 }: {
   userId: string;
   userKey: string;
@@ -43,6 +44,8 @@ export function ChatLauncher({
    * в сессии поддержки, но в «В сети» не показывается (база её и не пустит).
    */
   presence?: boolean;
+  /** «Отвечаю по локации X» над полем ассистента в общем виде «Все локации» (07.10). */
+  assistantScopeNote?: string | null;
 }) {
   const { t } = useI18n();
   const pathname = usePathname();
@@ -109,7 +112,12 @@ export function ChatLauncher({
   return (
     <>
       {assistantOn && (
-        <AssistantWidget userKey={userKey} open={assistantOpen && !onChat} onClose={() => setAssistantOpen(false)} />
+        <AssistantWidget
+          userKey={userKey}
+          open={assistantOpen && !onChat}
+          onClose={() => setAssistantOpen(false)}
+          scopeNote={assistantScopeNote}
+        />
       )}
       {!onChat && (
         <div className="chat-launcher pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg lg:inset-x-auto lg:right-0 lg:mx-0 lg:w-auto lg:max-w-none">

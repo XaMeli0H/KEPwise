@@ -11,6 +11,7 @@ import { ReminderBadgeSync } from "@/components/layout/reminder-bell";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
+import { hiddenDepotLabel } from "@/lib/auth/place-switch";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
   switch (c) {
@@ -114,6 +115,7 @@ export default async function RemindersPage() {
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const orgTimezone = session.organization.timezone;
+  const hiddenDepot = hiddenDepotLabel(session.scope.all, session.depots, orgId, t(locale, "depotHead"));
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
   const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([
@@ -158,6 +160,11 @@ export default async function RemindersPage() {
           через свою минуту. Считаем по `routed`: строка про 2FA в цифру не идёт. */}
       <ReminderBadgeSync cacheKey={`${session.userId}:${orgId}`} count={badgeCount(routed)} />
       <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
+      {/* «Все локации» (07.10): напоминания считаются по скрытой активной
+          локации — называем её, чтобы список не приняли за общий по всем. */}
+      {hiddenDepot && (
+        <p className="-mt-2 text-sm text-muted-foreground">{tFormat(locale, "allLocByLocation", { name: hiddenDepot })}</p>
+      )}
       {responsiblesCount === 0 && isAdmin(session) && !session.isPlatformAdmin && (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {t(locale, "remNoResponsibleHint")}

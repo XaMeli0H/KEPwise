@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocAssistantNote: "Ich antworte für den Standort {name}",
+    allLocByLocation: "Für Standort {name}",
     allLocHeadcountHintOne: "Nur dieser Standort — für die ganze Firma wähle oben „Alle Standorte“",
     allLocHeadcountHint: "Alle deine Standorte zusammen; Standort = aktueller Standort der Mitarbeitenden",
     allLocReportPick: "Standort wählen",
@@ -6129,6 +6131,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocAssistantNote: "Отвечаю по локации {name}",
+    allLocByLocation: "По локации {name}",
     allLocHeadcountHintOne: "Только эта локация — по всей фирме выбери вверху «Все локации»",
     allLocHeadcountHint: "Все твои локации вместе; локация = текущая локация сотрудника",
     allLocReportPick: "Выбери локацию",
@@ -12252,6 +12256,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocAssistantNote: "Răspund pentru locația {name}",
+    allLocByLocation: "Pentru locația {name}",
     allLocHeadcountHintOne: "Doar această locație — pentru toată firma alege sus „Toate locațiile”",
     allLocHeadcountHint: "Toate locațiile tale împreună; locația = locația actuală a angajatului",
     allLocReportPick: "Alege locația",
@@ -18375,6 +18381,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocAssistantNote: "I answer for location {name}",
+    allLocByLocation: "For location {name}",
     allLocHeadcountHintOne: "This location only — for the whole company choose “All locations” at the top",
     allLocHeadcountHint: "All your locations together; location = the employee's current location",
     allLocReportPick: "Choose a location",
@@ -24498,6 +24506,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocAssistantNote: "{name} lokasyonu için yanıtlıyorum",
+    allLocByLocation: "{name} lokasyonu için",
     allLocHeadcountHintOne: "Yalnızca bu lokasyon — tüm firma için yukarıdan „Tüm lokasyonlar“ı seç",
     allLocHeadcountHint: "Tüm lokasyonların birlikte; lokasyon = çalışanın şu anki lokasyonu",
     allLocReportPick: "Lokasyon seç",
@@ -30621,6 +30631,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocAssistantNote: "Odpowiadam dla lokalizacji {name}",
+    allLocByLocation: "Dla lokalizacji {name}",
     allLocHeadcountHintOne: "Tylko ta lokalizacja — dla całej firmy wybierz u góry „Wszystkie lokalizacje”",
     allLocHeadcountHint: "Wszystkie twoje lokalizacje razem; lokalizacja = obecna lokalizacja pracownika",
     allLocReportPick: "Wybierz lokalizację",

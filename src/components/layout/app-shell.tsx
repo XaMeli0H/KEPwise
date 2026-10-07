@@ -58,6 +58,8 @@ export function AppShell({
   companyId = null,
   companies = [],
   userId = "",
+  allEligible = false,
+  allActive = false,
 }: {
   children: React.ReactNode;
   canEmployees?: boolean;
@@ -89,6 +91,10 @@ export function AppShell({
   companies?: { id: string; name: string }[];
   /** Для точки непрочитанного чата у других фирм в панели фирм (202). */
   userId?: string;
+  /** Метка «Все локации» доступна человеку (`session.scope.eligible`, 07.10). */
+  allEligible?: boolean;
+  /** Открыт общий вид «Все локации» (`session.scope.all`). */
+  allActive?: boolean;
 }) {
   const pathname = usePathname();
   const goBack = useGoBack();
@@ -233,17 +239,25 @@ export function AppShell({
   // Смена фирмы (23.09) и локации (27.09) — по названию в шапке: там человек
   // и так смотрит, где он сейчас. Фирмы и локации — каждые при двух и больше;
   // правила в placeSwitchOptions.
-  const placeShow = placeSwitchOptions({ cabinetOnly, observerMode, supportMode: supportActive, companyName: headerCompany, activeOrgId, companies, depots });
+  const placeShow = placeSwitchOptions({ cabinetOnly, observerMode, supportMode: supportActive, companyName: headerCompany, activeOrgId, companies, depots, allEligible });
   const canSwitchPlace = placeShow.companies || placeShow.depots;
   const [placeOpen, setPlaceOpen] = useState(false);
   const chatUnread = useChatUnread(userId);
-  // Смена прошла — активная организация другая: панель закрывается сама.
-  const [placeFor, setPlaceFor] = useState(activeOrgId);
-  if (placeFor !== activeOrgId) {
-    setPlaceFor(activeOrgId);
+  // Смена прошла — активная организация другая (или вошли в «Все локации» и
+  // вышли из них: организация та же, сменился вид): панель закрывается сама.
+  const placeKey = `${activeOrgId}:${allActive}`;
+  const [placeFor, setPlaceFor] = useState(placeKey);
+  if (placeFor !== placeKey) {
+    setPlaceFor(placeKey);
     setPlaceOpen(false);
   }
-  const headerLocation = depots.length > 1 && activeDepot ? depotLabel(activeDepot, t("depotHead")) : null;
+  // В общем виде «Все локации» (07.10) на месте локации — «Все локации»:
+  // активная локация скрыта, данные экранов — по всем.
+  const headerLocation = allActive
+    ? t("allLocTitle")
+    : depots.length > 1 && activeDepot
+      ? depotLabel(activeDepot, t("depotHead"))
+      : null;
   const placeLabel =
     placeShow.companies && placeShow.depots
       ? t("placeSwitch")
@@ -389,6 +403,7 @@ export function AppShell({
         companyName={companyName}
         pathname={pathname}
         unreadCompanies={chatUnread}
+        allActive={allActive}
       />
 
       {/* Локацию меняют по названию компании в шапке (27.09). Прежний выпадающий
