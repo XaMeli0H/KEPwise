@@ -21,6 +21,7 @@ import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { resolveMonth } from "@/lib/fleet-usage/calendar";
 import { loadWorktimeMonth } from "@/lib/worktime/load-server";
 import { filterRows, monthHref, monthWithoutRecords, resolveFilter, type WorktimeFilter } from "@/lib/worktime/board";
+import { ExportButton } from "@/components/worktime/export-button";
 import { MonthActions } from "@/components/worktime/month-actions";
 import { MonthHeader, MonthNav, headerRights } from "@/components/worktime/month-header";
 import { MonthBoard } from "@/components/worktime/month-board";
@@ -75,7 +76,7 @@ async function WorktimeSection({
   // Право «изменять» есть, а подписка в режиме чтения — причина в оплате, не в правах.
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
   // Кнопки месяца: без права «изменять» их нет вовсе; подписка в чтении — выключены.
-  const actions =
+  const editButtons =
     canEdit || subscriptionReadOnly ? (
       <MonthActions
         month={month}
@@ -87,6 +88,13 @@ async function WorktimeSection({
         subscriptionReadOnly={subscriptionReadOnly}
       />
     ) : null;
+  // Файл видит каждый, у кого есть раздел; пометку «выгружен» ставит только тот, кто может писать.
+  const actions = (
+    <>
+      {editButtons}
+      <ExportButton month={month} mode={canEdit ? "mark" : "download"} />
+    </>
+  );
   const header = (
     <MonthHeader
       view={view}

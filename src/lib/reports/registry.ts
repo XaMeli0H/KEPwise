@@ -33,6 +33,7 @@ export const REPORTS: ReportEntry[] = [
   { id: "headcount_export", group: "exports", titleKey: "rptHeadcountExport", descKey: "rptHeadcountExportDesc", href: "/reports/headcount", module: "hr", format: "xlsx" },
   // «Использование машин» (спек 03.10, B): экран месяца с E/W/S и правкой — выгрузка там же.
   { id: "fleet_usage_export", group: "exports", titleKey: "fuTitle", descKey: "rptFleetUsageDesc", href: "/fleet/usage", module: "fleet", format: "xlsx" },
+  { id: "worktime_export", group: "exports", titleKey: "wtExportTitle", descKey: "wtExportDesc", href: "/worktime", module: "worktime", format: "xlsx" },
   { id: "tourenplanung_export", group: "exports", titleKey: "tpTitle", descKey: "rptTourenplanungDesc", href: "/api/tourenplanung/export", module: "scheduling", format: "xlsx" },
 ];
 

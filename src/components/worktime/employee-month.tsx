@@ -20,6 +20,7 @@ import {
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
+import { DownloadLink } from "@/components/download/download-link";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import {
   TONE_CLASS,
@@ -196,48 +197,56 @@ export function EmployeeMonth({
       {view.federalStateMissing && <Banner tone="info">{t("wtBannerNoState")}</Banner>}
       {readOnlyReason && <Banner tone="info">{readOnlyReason}</Banner>}
 
-      {/* Действия месяца */}
-      {canEdit && (
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={actionButton}
-            disabled={Boolean(templateBlocked)}
-            title={templateBlocked ?? undefined}
-            onClick={() => setDialogOpen("template")}
-          >
-            {t("wtTemplateButton")}
-          </button>
-          {unconfirmed > 0 && (
-            <button type="button" className={actionButton} disabled={busy} onClick={() => void doConfirm()}>
-              {tf("wtConfirmButton", { n: unconfirmed })}
-            </button>
-          )}
-          {last && (
+      {/* Действия месяца; журнал в xlsx — каждому, кто видит страницу. */}
+      <div className="flex flex-wrap gap-2">
+        {canEdit && (
+          <>
             <button
               type="button"
               className={actionButton}
-              disabled={busy}
-              onClick={() => void doUndo()}
-              title={`${t(kindKey(last.kind, last.source))} · ${last.actorName}`}
+              disabled={Boolean(templateBlocked)}
+              title={templateBlocked ?? undefined}
+              onClick={() => setDialogOpen("template")}
             >
-              {t("wtUndoButton")}
-              <span className="block text-[11px] font-normal text-muted-foreground">
-                {t(kindKey(last.kind, last.source))}
-                {last.entries.length > 1 ? ` · ${tf("wtJournalDays", { n: last.entries.length })}` : ""}
-              </span>
+              {t("wtTemplateButton")}
             </button>
-          )}
-          <button type="button" className={actionButton} onClick={() => setDialogOpen("move")}>
-            {t("wtMoveButton")}
-          </button>
-          {onlyManual && (
-            <button type="button" className={actionButton} disabled={busy} onClick={() => void doRemoveFromMonth()}>
-              {t("wtRemoveFromMonth")}
+            {unconfirmed > 0 && (
+              <button type="button" className={actionButton} disabled={busy} onClick={() => void doConfirm()}>
+                {tf("wtConfirmButton", { n: unconfirmed })}
+              </button>
+            )}
+            {last && (
+              <button
+                type="button"
+                className={actionButton}
+                disabled={busy}
+                onClick={() => void doUndo()}
+                title={`${t(kindKey(last.kind, last.source))} · ${last.actorName}`}
+              >
+                {t("wtUndoButton")}
+                <span className="block text-[11px] font-normal text-muted-foreground">
+                  {t(kindKey(last.kind, last.source))}
+                  {last.entries.length > 1 ? ` · ${tf("wtJournalDays", { n: last.entries.length })}` : ""}
+                </span>
+              </button>
+            )}
+            <button type="button" className={actionButton} onClick={() => setDialogOpen("move")}>
+              {t("wtMoveButton")}
             </button>
-          )}
-        </div>
-      )}
+            {onlyManual && (
+              <button type="button" className={actionButton} disabled={busy} onClick={() => void doRemoveFromMonth()}>
+                {t("wtRemoveFromMonth")}
+              </button>
+            )}
+          </>
+        )}
+        <DownloadLink
+          href={`/api/reports/worktime?month=${view.month}&employee=${row.employeeId}`}
+          className={`${actionButton} inline-flex items-center`}
+        >
+          {t("wtExportJournal")}
+        </DownloadLink>
+      </div>
       {canEdit && templateBlocked && <p className="text-xs text-muted-foreground">{templateBlocked}</p>}
 
       {notice && (
