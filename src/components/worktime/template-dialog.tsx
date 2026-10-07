@@ -21,8 +21,8 @@ export function TemplateDialog({
 }: {
   /** «YYYY-MM» — дата, по которой разбирается черновик (любой день месяца). */
   month: string;
-  /** Записать. true — закрыть окно. */
-  onSubmit: (t: TemplateValue) => Promise<boolean>;
+  /** Записать. null — готово (закрыть), строка — ошибка (показать в окне), false — отменили причину. */
+  onSubmit: (t: TemplateValue) => Promise<string | null | false>;
   onClose: () => void;
 }) {
   const { t, tf } = useI18n();
@@ -32,6 +32,7 @@ export function TemplateDialog({
   const [choices, setChoices] = useState<Partial<Record<DraftField, number>>>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const r = readDraft(`${month}-01`, { ...EMPTY_DRAFT, start, pause, end }, choices);
   const missing = r.fields.start.status !== "ok" || r.fields.end.status !== "ok";
@@ -41,9 +42,11 @@ export function TemplateDialog({
     setTried(true);
     if (error || !r.entry?.startsAt || !r.entry.endsAt) return;
     setBusy(true);
-    const close = await onSubmit({ startsAt: r.entry.startsAt, endsAt: r.entry.endsAt, pauseMinutes: r.entry.pauseMinutes ?? 0 });
+    setServerError(null);
+    const res = await onSubmit({ startsAt: r.entry.startsAt, endsAt: r.entry.endsAt, pauseMinutes: r.entry.pauseMinutes ?? 0 });
     setBusy(false);
-    if (close) onClose();
+    if (res === null) onClose();
+    else if (res !== false) setServerError(res);
   };
 
   const field = (key: "start" | "pause" | "end", labelKey: string, value: string, set: (v: string) => void) => {
@@ -109,6 +112,11 @@ export function TemplateDialog({
       {tried && error ? (
         <p role="alert" className="mt-1 text-xs font-medium text-danger">
           {t(error)}
+        </p>
+      ) : null}
+      {serverError ? (
+        <p role="alert" className="mt-1 text-xs font-medium text-danger">
+          {serverError}
         </p>
       ) : null}
       <div className="mt-4 flex justify-end gap-2">

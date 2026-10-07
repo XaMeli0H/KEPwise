@@ -55,10 +55,14 @@ export function groupJournal(entries: readonly JournalEntry[]): JournalGroup[] {
  * Последнее действие по дням — то, что снимает «Отменить последнее действие». Отмена
  * тоже действие: её отмена возвращает отменённое (честно, как в журнале).
  */
-export function lastUndoable(entries: readonly JournalEntry[]): JournalGroup | null {
+export function lastUndoable(
+  entries: readonly JournalEntry[],
+  /** Пакеты, которые отменить уже не вышло (дни изменены после них): цель — предыдущий. */
+  skip: ReadonlySet<string> = new Set(),
+): JournalGroup | null {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
-    if (!UNDOABLE_KINDS.has(e.kind) || !e.workDate) continue;
+    if (!UNDOABLE_KINDS.has(e.kind) || !e.workDate || skip.has(e.batchId)) continue;
     const batch = entries.filter((x) => x.batchId === e.batchId && x.kind === e.kind);
     return { batchId: e.batchId, kind: e.kind, source: e.source, actorName: e.actorName, reason: e.reason, createdAt: e.createdAt, entries: batch };
   }
@@ -132,7 +136,11 @@ export interface JournalLine {
   label: string;
   before: string;
   after: string;
+  /** Содержимое скрыто маской поддержки: показать одно слово вместо «было → стало». */
+  hidden?: boolean;
 }
+
+const hiddenLine = (label: string, tr: Tr): JournalLine => ({ label, before: "", after: tr("wtCodeHidden"), hidden: true });
 
 /** Строки «было → стало» одного события. Ключи, которых нет ни до, ни после (маска), не показываются. */
 export function describeEvent(e: JournalEntry, tr: Tr, locale: string): JournalLine[] {
@@ -162,11 +170,14 @@ export function describeEvent(e: JournalEntry, tr: Tr, locale: string): JournalL
       field("paid_on", "wtJPaidOn", (v) => (str(v) ? formatIsoDate(str(v) as string, locale) : dash));
       field("note", "wtJNote", (v) => str(v) ?? dash);
       field("added_manually", "wtJAddedManually", (v) => tr(v === true ? "yes" : "no"));
-      return lines;
+      // Маска сняла брутто, а больше ничего не менялось — правка была, её суть скрыта.
+      return lines.length ? lines : [hiddenLine("", tr)];
     }
     case "pay_terms_added":
+      if (!a) return [hiddenLine(tr("wtJPayTerm"), tr)];
       return [{ label: tr("wtJPayTerm"), before: tr("wtJEmpty"), after: payLine(a, tr, locale) }];
     case "pay_terms_voided":
+      if (!b) return [hiddenLine(tr("wtJPayTerm"), tr)];
       return [{ label: tr("wtJPayTerm"), before: payLine(b, tr, locale), after: tr("wtPayVoided") }];
     case "settings_set": {
       const t = (s: Snap) => (s ? tr(s.tracking === false ? "wtTrackingOffState" : "wtTrackingOnState") : tr("wtJEmpty"));

@@ -53,8 +53,18 @@ export function PayBlock({
   const [validFrom, setValidFrom] = useState(`${month}-01`);
   const [kind, setKind] = useState<"hourly" | "monthly">("hourly");
   const [amount, setAmount] = useState("");
-  const [gross, setGross] = useState(grossCents === null ? "" : (grossCents / 100).toFixed(2).replace(".", ","));
+  const [gross, setGross] = useState(grossText(grossCents));
   const [paid, setPaid] = useState(paidOn ?? "");
+  /** Брутто и дата с сервера, с которыми сверены поля. */
+  const [base, setBase] = useState({ grossCents, paidOn });
+  // Сервер прислал другие значения: поле, которое человек не трогал, берёт новое;
+  // набранное и не сохранённое — остаётся. Сообщение «Сохранено» при этом не гаснет.
+  if (base.grossCents !== grossCents || base.paidOn !== paidOn) {
+    const g = gross.trim() === "" ? null : parseAmountCents(gross.trim());
+    if (g === base.grossCents || g === grossCents) setGross(grossText(grossCents));
+    if ((paid || null) === base.paidOn || (paid || null) === paidOn) setPaid(paidOn ?? "");
+    setBase({ grossCents, paidOn });
+  }
   const [busy, setBusy] = useState(false);
   // Сообщение — рядом с блоком: плашка вверху страницы отсюда не видна.
   const [msg, setMsg] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | null>(null);
@@ -259,4 +269,9 @@ export function PayBlock({
       </div>
     </section>
   );
+}
+
+/** Центы → «2500,00» для поля ввода (без знака валюты и разрядов: так его читает parseAmountCents). */
+function grossText(cents: number | null): string {
+  return cents === null ? "" : (cents / 100).toFixed(2).replace(".", ",");
 }

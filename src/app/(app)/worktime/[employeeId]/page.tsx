@@ -19,7 +19,7 @@ import {
   type OrgSessionContext,
 } from "@/lib/auth/session";
 import { monthBounds, resolveMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
-import { todayIn } from "@/lib/i18n/datetime";
+import { intlLocale, todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { employeeHref } from "@/lib/worktime/board";
 import { loadWorktimeEmployee } from "@/lib/worktime/load-server";
@@ -80,7 +80,9 @@ export default async function WorktimeEmployeePage({
             row.code ? tFormat(locale, "wtPersNr", { code: row.code }) : null,
             row.weeklyHours === null
               ? t(locale, "wtWeeklyHoursMissing")
-              : tFormat(locale, "wtWeeklyHours", { h: String(row.weeklyHours).replace(".", ",") }),
+              : tFormat(locale, "wtWeeklyHours", {
+                  h: new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 2 }).format(row.weeklyHours),
+                }),
           ]
             .filter(Boolean)
             .join(" · ")}

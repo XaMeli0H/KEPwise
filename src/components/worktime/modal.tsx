@@ -7,6 +7,10 @@
 import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+// Открытые окна по порядку: Esc закрывает только верхнее (окно причины поверх
+// редактора дня не должно закрыть оба).
+const openModals: string[] = [];
+
 export function WtModal({
   title,
   onClose,
@@ -21,12 +25,19 @@ export function WtModal({
 }) {
   const titleId = useId();
   useEffect(() => {
+    openModals.push(titleId);
+    return () => {
+      const at = openModals.lastIndexOf(titleId);
+      if (at >= 0) openModals.splice(at, 1);
+    };
+  }, [titleId]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && openModals[openModals.length - 1] === titleId) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, titleId]);
 
   return createPortal(
     <div

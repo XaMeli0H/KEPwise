@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtRowNeedsReason: "Nicht gespeichert — der Monat ist exportiert, ein Grund fehlt. Verlass die Zeile oder drück Enter, dann wird erneut gefragt.",
     wtPayVoidConfirm: "Eintrag stornieren",
     wtWeeklyHoursMissing: "vertragliche Stunden nicht angegeben — Abwesenheit wird nicht berechnet",
     wtWeeklyHours: "{h} Std. pro Woche laut Vertrag",
@@ -5994,6 +5995,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtRowNeedsReason: "Не сохранено — месяц выгружен, нужна причина. Уйди со строки или нажми Enter — спрошу снова.",
     wtPayVoidConfirm: "Отменить запись",
     wtWeeklyHoursMissing: "часы по договору не указаны — отсутствие не считается",
     wtWeeklyHours: "{h} ч в неделю по договору",
@@ -11982,6 +11984,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtRowNeedsReason: "Nesalvat — luna este exportată, lipsește motivul. Părăsește rândul sau apasă Enter și te întreb din nou.",
     wtPayVoidConfirm: "Anulează înregistrarea",
     wtWeeklyHoursMissing: "orele din contract nu sunt indicate — absența nu se calculează",
     wtWeeklyHours: "{h} ore pe săptămână conform contractului",
@@ -17970,6 +17973,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtRowNeedsReason: "Not saved — the month is exported and needs a reason. Leave the row or press Enter to be asked again.",
     wtPayVoidConfirm: "Cancel the entry",
     wtWeeklyHoursMissing: "contract hours not set — absence is not calculated",
     wtWeeklyHours: "{h} h per week by contract",
@@ -23958,6 +23962,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtRowNeedsReason: "Kaydedilmedi — ay dışa aktarıldı, gerekçe gerekli. Satırdan çık veya Enter'a bas, yeniden sorulur.",
     wtPayVoidConfirm: "Kaydı iptal et",
     wtWeeklyHoursMissing: "sözleşme saatleri girilmemiş — devamsızlık hesaplanmaz",
     wtWeeklyHours: "Sözleşmeye göre haftada {h} sa",
@@ -29946,6 +29951,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtRowNeedsReason: "Nie zapisano — miesiąc jest wyeksportowany, potrzebny powód. Wyjdź z wiersza lub naciśnij Enter, a zapytam ponownie.",
     wtPayVoidConfirm: "Anuluj wpis",
     wtWeeklyHoursMissing: "brak godzin z umowy — nieobecność nie jest liczona",
     wtWeeklyHours: "{h} godz. tygodniowo wg umowy",

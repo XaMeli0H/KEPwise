@@ -44,10 +44,16 @@ export function JournalList({ journal, timezone }: { journal: JournalEntry[]; ti
         {lines.map((l) => (
           <li key={l.key} className="flex flex-wrap gap-x-1.5">
             {l.label ? <span className="font-medium tabular-nums">{l.label}</span> : null}
-            <span className="text-muted-foreground">{l.before}</span>
-            <span aria-hidden="true">→</span>
-            <span className="sr-only">{t("wtJournalBecame")}</span>
-            <span>{l.after}</span>
+            {l.hidden ? (
+              <span className="text-muted-foreground">{l.after}</span>
+            ) : (
+              <>
+                <span className="text-muted-foreground">{l.before}</span>
+                <span aria-hidden="true">→</span>
+                <span className="sr-only">{t("wtJournalBecame")}</span>
+                <span>{l.after}</span>
+              </>
+            )}
           </li>
         ))}
       </ul>

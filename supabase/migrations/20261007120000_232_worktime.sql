@@ -1006,9 +1006,12 @@ $$;
 revoke all on function public.worktime_save_days(uuid, uuid, jsonb, text, text) from public, anon;
 grant execute on function public.worktime_save_days(uuid, uuid, jsonb, text, text) to authenticated;
 
--- «Подтвердить месяц»: дни шаблона становятся подтверждёнными. Часы не меняются,
--- поэтому причина у выгруженного месяца не нужна. Возвращает число дней.
-create or replace function public.worktime_confirm_days(p_org uuid, p_employee uuid, p_month date)
+-- «Подтвердить месяц»: дни шаблона становятся подтверждёнными. Часы не меняются, но
+-- месяц после этого считается изменённым после выгрузки — поэтому у выгруженного
+-- месяца, как у любой правки, нужна причина (решение 22); она пишется в событие.
+-- Подтверждать нечего — причина не спрашивается. Возвращает число дней.
+drop function if exists public.worktime_confirm_days(uuid, uuid, date);
+create or replace function public.worktime_confirm_days(p_org uuid, p_employee uuid, p_month date, p_reason text)
 returns integer
 language plpgsql
 security definer
@@ -1034,12 +1037,15 @@ begin
      order by work_date
      for update
   loop
+    if v_count = 0 then
+      perform public.worktime_assert_reason(p_org, v_month, p_reason);
+    end if;
     v_before := public.worktime_day_snapshot(v_row);
     update public.worktime_days
        set confirmed = true, updated_by = public.verified_uid()
      where id = v_row.id;
     perform public.worktime_log(p_org, 'days_confirmed', v_batch, p_employee, v_row.work_date, null,
-                                v_before, v_before || jsonb_build_object('confirmed', true), 'manual', null);
+                                v_before, v_before || jsonb_build_object('confirmed', true), 'manual', p_reason);
     v_count := v_count + 1;
   end loop;
 
@@ -1047,8 +1053,8 @@ begin
 end;
 $$;
 
-revoke all on function public.worktime_confirm_days(uuid, uuid, date) from public, anon;
-grant execute on function public.worktime_confirm_days(uuid, uuid, date) to authenticated;
+revoke all on function public.worktime_confirm_days(uuid, uuid, date, text) from public, anon;
+grant execute on function public.worktime_confirm_days(uuid, uuid, date, text) to authenticated;
 
 -- Перенос дней [p_from, p_to] к другому сотруднику и/или сдвиг на p_shift_days.
 -- Конфликт на цели без p_replace — 'target_has_days' (DETAIL — даты). Одно
@@ -1311,8 +1317,10 @@ $$;
 revoke all on function public.worktime_save_employee_month(uuid, uuid, date, jsonb, text) from public, anon;
 grant execute on function public.worktime_save_employee_month(uuid, uuid, date, jsonb, text) to authenticated;
 
--- «Добавить сотрудника в месяц» (§ 6.1): поиск по всем, включая архив.
-create or replace function public.worktime_add_to_month(p_org uuid, p_employee uuid, p_month date)
+-- «Добавить сотрудника в месяц» (§ 6.1): поиск по всем, включая архив. У
+-- выгруженного месяца — с причиной (решение 22), она пишется в событие.
+drop function if exists public.worktime_add_to_month(uuid, uuid, date);
+create or replace function public.worktime_add_to_month(p_org uuid, p_employee uuid, p_month date, p_reason text)
 returns void
 language plpgsql
 security definer
@@ -1335,6 +1343,7 @@ begin
   if v_old.added_manually then
     return;
   end if;
+  perform public.worktime_assert_reason(p_org, v_month, p_reason);
   v_before := public.worktime_employee_month_snapshot(v_old);
 
   insert into public.worktime_employee_months (organization_id, employee_id, month, added_manually)
@@ -1346,15 +1355,17 @@ begin
     coalesce(v_before, jsonb_build_object('written_total_minutes', null, 'gross_cents', null,
                                           'paid_on', null, 'note', null))
       || jsonb_build_object('added_manually', true),
-    null, null);
+    null, p_reason);
 end;
 $$;
 
-revoke all on function public.worktime_add_to_month(uuid, uuid, date) from public, anon;
-grant execute on function public.worktime_add_to_month(uuid, uuid, date) to authenticated;
+revoke all on function public.worktime_add_to_month(uuid, uuid, date, text) from public, anon;
+grant execute on function public.worktime_add_to_month(uuid, uuid, date, text) to authenticated;
 
--- Дата выплаты для всей фирмы за месяц.
-create or replace function public.worktime_save_month(p_org uuid, p_month date, p_paid_on date)
+-- Дата выплаты для всей фирмы за месяц. У выгруженного месяца — с причиной
+-- (решение 22), она пишется в событие.
+drop function if exists public.worktime_save_month(uuid, date, date);
+create or replace function public.worktime_save_month(p_org uuid, p_month date, p_paid_on date, p_reason text)
 returns void
 language plpgsql
 security definer
@@ -1375,6 +1386,7 @@ begin
   if v_old.id is not null and v_old.paid_on is not distinct from p_paid_on then
     return;
   end if;
+  perform public.worktime_assert_reason(p_org, v_month, p_reason);
 
   insert into public.worktime_months (organization_id, month, paid_on)
   values (p_org, v_month, p_paid_on)
@@ -1382,12 +1394,12 @@ begin
 
   perform public.worktime_log(p_org, 'month_set', gen_random_uuid(), null, null, v_month,
                               case when v_old.id is not null then jsonb_build_object('paid_on', v_old.paid_on) end,
-                              jsonb_build_object('paid_on', p_paid_on), null, null);
+                              jsonb_build_object('paid_on', p_paid_on), null, p_reason);
 end;
 $$;
 
-revoke all on function public.worktime_save_month(uuid, date, date) from public, anon;
-grant execute on function public.worktime_save_month(uuid, date, date) to authenticated;
+revoke all on function public.worktime_save_month(uuid, date, date, text) from public, anon;
+grant execute on function public.worktime_save_month(uuid, date, date, text) to authenticated;
 
 -- Учёт ведётся / не ведётся. p_reason — причина для фильтра «учёт не ведётся».
 create or replace function public.worktime_set_tracking(

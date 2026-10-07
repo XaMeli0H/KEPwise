@@ -106,7 +106,26 @@ export function DayRowEditor({
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  /** Окно причины закрыли без причины: строка не записана, повтор — при следующем уходе или Enter. */
+  const [needReason, setNeedReason] = useState(false);
+  const [focused, setFocused] = useState(false);
+  /** День с сервера, с которым черновик сверен в последний раз. */
+  const [synced, setSynced] = useState<DayEntry | null>(entry ?? null);
   const busy = useRef(false);
+
+  // Сервер прислал другой день (запись этой строки легла, правка в соседней вкладке,
+  // отмена пакета). Пока человек в строке или в ней несохранённое — не трогаем:
+  // набранное не теряется. Иначе — черновик из пришедшего дня.
+  if (!sameDay(synced, entry ?? null) && !focused && !saving) {
+    const current = readDraft(date, draft, choices).entry;
+    if (sameDay(current, synced) || sameDay(current, entry ?? null)) {
+      setDraft(draftFrom(entry));
+      setChoices({});
+      setTried(false);
+      setNeedReason(false);
+    }
+    setSynced(entry ?? null);
+  }
 
   const parsed = readDraft(date, draft, choices);
   const masked = entry?.code === "X";
@@ -116,6 +135,7 @@ export function DayRowEditor({
     setDraft((d) => ({ ...d, [field]: value }));
     if (field !== "code" && field !== "recorded") setChoices((c) => ({ ...c, [field]: undefined }));
     setServerError(null);
+    setNeedReason(false);
   };
 
   /** Записать черновик. true — записано или записывать нечего. */
@@ -126,6 +146,7 @@ export function DayRowEditor({
     if (r.error) return false;
     if (sameDay(r.entry, entry ?? null)) {
       setTried(false);
+      setNeedReason(false);
       return true;
     }
     busy.current = true;
@@ -136,14 +157,17 @@ export function DayRowEditor({
     setSaving(false);
     if (res.ok) {
       setTried(false);
+      setNeedReason(false);
       return true;
     }
     if ("error" in res) setServerError(res.error);
+    else setNeedReason(true);
     return false;
   };
 
   const localError = tried ? parsed.error : null;
   const bad = Boolean(localError || serverError);
+  const pending = !bad && needReason;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
@@ -152,6 +176,7 @@ export function DayRowEditor({
       setChoices({});
       setTried(false);
       setServerError(null);
+      setNeedReason(false);
       return;
     }
     if (e.key !== "Enter" || el.tagName === "BUTTON") return;
@@ -350,13 +375,21 @@ export function DayRowEditor({
       role="group"
       aria-label={label}
       onKeyDown={onKeyDown}
+      onFocus={() => setFocused(true)}
       onBlur={(e) => {
-        if (single || disabled) return;
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setFocused(false);
+        if (single || disabled) return;
         void commit();
       }}
       className={`group rounded-xl p-2 ${single ? "" : DAY_GRID} lg:px-1.5 lg:py-1 ${
-        bad ? "bg-danger/10 ring-1 ring-danger/50" : off ? "bg-muted/50" : ""
+        bad
+          ? "bg-danger/10 ring-1 ring-danger/50"
+          : pending
+            ? "bg-warning/10 ring-1 ring-warning/60"
+            : off
+              ? "bg-muted/50"
+              : ""
       }`}
     >
       <div className={`flex items-start justify-between gap-2 ${single ? "" : "lg:block"}`}>
@@ -405,11 +438,16 @@ export function DayRowEditor({
         </>
       )}
 
-      {(errorText || findings.length > 0) && (
+      {(errorText || pending || findings.length > 0) && (
         <div className="mt-1 space-y-1 lg:col-span-full lg:mt-0">
           {errorText ? (
             <p role="alert" className="text-xs font-medium text-danger">
               {errorText}
+            </p>
+          ) : null}
+          {pending ? (
+            <p role="status" className="text-xs font-medium text-warning">
+              {t("wtRowNeedsReason")}
             </p>
           ) : null}
           <FindingsText findings={findings} locale={locale} compact />

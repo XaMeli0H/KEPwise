@@ -48,6 +48,12 @@ describe("группы журнала", () => {
     expect(lastUndoable([ev({ kind: "pay_terms_added", workDate: null })])).toBeNull();
   });
 
+  it("отменить не вышло — цель уходит на предыдущий пакет", () => {
+    const list = [ev({ batchId: "a" }), ev({ batchId: "b", workDate: "2026-02-03" })];
+    expect(lastUndoable(list, new Set(["b"]))?.batchId).toBe("a");
+    expect(lastUndoable(list, new Set(["a", "b"]))).toBeNull();
+  });
+
   it("заголовки: шаблон отдельно от ручной записи", () => {
     expect(kindKey("day_set", "template")).toBe("wtJKindTemplate");
     expect(kindKey("day_set", "manual")).toBe("wtJKindDaySet");
@@ -88,6 +94,17 @@ describe("было → стало", () => {
     expect(added[0].after).toMatch(/^wtPayHourlyLine\(14,00\s€\|01\.02\.2026\)$/);
     const voided = describeEvent(ev({ kind: "pay_terms_voided", workDate: null, before: term, after: term }), tr, "ru");
     expect(voided[0].after).toBe("wtPayVoided");
+  });
+
+  it("маска поддержки: ставка и брутто — «скрыто», а не «пусто → пусто»", () => {
+    const pay = describeEvent(ev({ kind: "pay_terms_added", workDate: null, before: null, after: null }), tr, "ru");
+    expect(pay).toEqual([{ label: "wtJPayTerm", before: "", after: "wtCodeHidden", hidden: true }]);
+    const gross = describeEvent(
+      ev({ kind: "employee_month_set", workDate: null, before: { note: null }, after: { note: null } }),
+      tr,
+      "ru",
+    );
+    expect(gross[0]).toMatchObject({ after: "wtCodeHidden", hidden: true });
   });
 
   it("учёт: ведётся → не ведётся", () => {

@@ -231,16 +231,21 @@ export async function applyTemplate(
   return { batchId: (data as string | null) ?? null, notes };
 }
 
-/** «Подтвердить месяц»: дни шаблона становятся подтверждёнными. Возвращает их число. */
-export async function confirmMonth(employeeId: string, month: string): Promise<number> {
+/**
+ * «Подтвердить месяц»: дни шаблона становятся подтверждёнными. Возвращает их число.
+ * Выгруженный месяц — с причиной (решение 22): после подтверждения он изменён.
+ */
+export async function confirmMonth(employeeId: string, month: string, reason?: string): Promise<number> {
   const session = await requireWorktimeEdit();
   const emp = requireId(employeeId);
   const m = requireMonth(month);
+  const why = optionalText(reason, MAX_REASON);
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("worktime_confirm_days", {
     p_org: session.organization.id,
     p_employee: emp,
     p_month: `${m}-01`,
+    p_reason: why,
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();
@@ -371,31 +376,35 @@ export async function saveEmployeeMonth(
   revalidateWorktime();
 }
 
-/** «Добавить сотрудника в месяц» — в т. ч. из архива (§ 6.1). */
-export async function addEmployeeToMonth(employeeId: string, month: string): Promise<void> {
+/** «Добавить сотрудника в месяц» — в т. ч. из архива (§ 6.1). Выгруженный месяц — с причиной. */
+export async function addEmployeeToMonth(employeeId: string, month: string, reason?: string): Promise<void> {
   const session = await requireWorktimeEdit();
   const emp = requireId(employeeId);
   const m = requireMonth(month);
+  const why = optionalText(reason, MAX_REASON);
   const supabase = await createClient();
   const { error } = await supabase.rpc("worktime_add_to_month", {
     p_org: session.organization.id,
     p_employee: emp,
     p_month: `${m}-01`,
+    p_reason: why,
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();
 }
 
-/** Дата выплаты фирмы за месяц; null — снять. */
-export async function saveMonthPaidOn(month: string, paidOn: string | null): Promise<void> {
+/** Дата выплаты фирмы за месяц; null — снять. Выгруженный месяц — с причиной. */
+export async function saveMonthPaidOn(month: string, paidOn: string | null, reason?: string): Promise<void> {
   const session = await requireWorktimeEdit();
   const m = requireMonth(month);
   const date = optionalDate(paidOn);
+  const why = optionalText(reason, MAX_REASON);
   const supabase = await createClient();
   const { error } = await supabase.rpc("worktime_save_month", {
     p_org: session.organization.id,
     p_month: `${m}-01`,
     p_paid_on: date,
+    p_reason: why,
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();

@@ -17,7 +17,6 @@ import {
   saveEmployeeMonth,
   undoBatch,
 } from "@/lib/actions/worktime";
-import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
@@ -78,6 +77,8 @@ export function EmployeeMonth({
   const [notice, setNotice] = useState<{ tone: Tone; text: string; extra?: React.ReactNode } | null>(null);
   const [dialogOpen, setDialogOpen] = useState<"template" | "move" | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Пакеты, отменить которые не вышло: «Отменить последнее действие» переходит к предыдущему. */
+  const [undoSkip, setUndoSkip] = useState<ReadonlySet<string>>(new Set());
 
   const notify = (tone: Tone, text: string, extra?: React.ReactNode) => setNotice({ tone, text, extra });
 
@@ -92,7 +93,7 @@ export function EmployeeMonth({
   const findings = visibleFindings(row);
   const monthFindings = findings.filter((f) => !f.date);
   const unconfirmed = Object.values(row.days).filter((d) => !d.confirmed).length;
-  const last = lastUndoable(view.journal);
+  const last = lastUndoable(view.journal, undoSkip);
   const masked = view.masked;
 
   // ── Запись дня ──
@@ -115,17 +116,15 @@ export function EmployeeMonth({
 
   // ── Действия месяца ──
   const doConfirm = async () => {
-    // Подтверждение часов не меняет — причины у выгруженного месяца не требует (232).
+    // Часы не меняются, но выгруженный месяц после этого изменён — с причиной (решение 22).
     setBusy(true);
-    try {
-      const n = await confirmMonth(row.employeeId, view.month);
+    const res = await run((reason) => confirmMonth(row.employeeId, view.month, reason));
+    setBusy(false);
+    if (res.ok) {
+      const n = res.value;
       notify(n > 0 ? "ok" : "warn", n > 0 ? tf("wtConfirmedDays", { n }) : t("wtNothingChanged"));
       refresh();
-    } catch (e) {
-      notify("bad", tError(errorCode(e) ?? "error"));
-    } finally {
-      setBusy(false);
-    }
+    } else if ("error" in res) notify("bad", tError(res.error));
   };
 
   const doUndo = async () => {
@@ -137,16 +136,17 @@ export function EmployeeMonth({
       if (res.value.undone) {
         notify("ok", t("wtUndoDone"));
         refresh();
-      } else notify("warn", t("wtUndoNothing"));
+      } else {
+        notify("warn", t("wtUndoNothing"));
+        setUndoSkip((s) => new Set([...s, last.batchId]));
+      }
     } else if ("error" in res) notify("bad", tError(res.error));
   };
 
-  const doTemplate = async (tpl: { startsAt: string; endsAt: string; pauseMinutes: number }) => {
+  /** Ошибка — текстом в окне шаблона (окно остаётся открытым); null — готово, закрыть. */
+  const doTemplate = async (tpl: { startsAt: string; endsAt: string; pauseMinutes: number }): Promise<string | null | false> => {
     const res = await run((reason) => applyTemplate(row.employeeId, view.month, tpl, reason));
-    if (!res.ok) {
-      if ("error" in res) notify("bad", tError(res.error));
-      return !("cancelled" in res);
-    }
+    if (!res.ok) return "error" in res ? tError(res.error) : false;
     const notes = res.value.notes.map((n) => t(n === "no_federal_state" ? "wtTemplateNoteNoState" : "wtTemplateNoteOtherLeave"));
     const stateLink =
       res.value.notes.includes("no_federal_state") && canSetState ? (
@@ -157,7 +157,7 @@ export function EmployeeMonth({
     if (res.value.batchId === null) notify("warn", [t("wtTemplateNothing"), ...notes].join(" "), stateLink);
     else notify("ok", [t("wtTemplateDone"), ...notes].join(" "), stateLink);
     refresh();
-    return true;
+    return null;
   };
 
   const doRemoveFromMonth = async () => {
@@ -364,7 +364,7 @@ export function EmployeeMonth({
             const next = columns[i + 1]?.day;
             return (
               <DayRowEditor
-                key={`${c.day}-${entrySignature(entry)}`}
+                key={c.day}
                 date={c.day}
                 entry={entry}
                 label={dayLabel(c.day)}
@@ -383,7 +383,6 @@ export function EmployeeMonth({
       </section>
 
       <PayBlock
-        key={`${row.grossCents}-${row.paidOn}`}
         employeeId={row.employeeId}
         month={view.month}
         masked={masked}
@@ -443,12 +442,6 @@ export function EmployeeMonth({
   );
 }
 
-/** Подпись дня для ключа строки: данные с сервера поменялись — строка пересобирается с ними. */
-function entrySignature(d: WorktimeEmployeeView["row"]["days"][string] | undefined): string {
-  if (!d) return "none";
-  return [d.startsAt, d.pauseMinutes, d.endsAt, d.code, d.absentMinutes, d.writtenMinutes, d.recordedOn, d.confirmed, d.edited].join("|");
-}
-
 function Banner({ tone, children }: { tone: "warn" | "info"; children: React.ReactNode }) {
   return (
     <p
@@ -475,7 +468,8 @@ function SheetSum({
 }) {
   const { t, tf } = useI18n();
   const [text, setText] = useState(saved === null ? "" : formatMinutes(saved));
-  const [choice, setChoice] = useState<number | null>(null);
+  // Сохранённое значение — уже выбранный вариант: своя же сумма не спрашивает заново.
+  const [choice, setChoice] = useState<number | null>(saved);
   const p = parseDuration(text);
   const value: number | null | undefined = p.ok
     ? p.value

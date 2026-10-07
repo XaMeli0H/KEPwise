@@ -25,18 +25,24 @@ export interface AskOptions {
   confirmLabel?: string;
 }
 
-type Pending = AskOptions & { resolve: (v: string | null) => void };
+type Pending = AskOptions & { resolve: (v: string | null) => void; returnFocus: Element | null };
 
 /** Окно «укажи причину». `ask` → текст или null (отменили). */
 export function useReasonPrompt() {
   const [pending, setPending] = useState<Pending | null>(null);
   const ask = useCallback(
-    (opts: AskOptions) => new Promise<string | null>((resolve) => setPending({ ...opts, resolve })),
+    (opts: AskOptions) =>
+      new Promise<string | null>((resolve) =>
+        setPending({ ...opts, resolve, returnFocus: typeof document === "undefined" ? null : document.activeElement }),
+      ),
     [],
   );
   const settle = (v: string | null) =>
     setPending((p) => {
       p?.resolve(v);
+      // Фокус — туда, где он был до окна (строка дня, поле), иначе Tab начинается с начала страницы.
+      const back = p?.returnFocus;
+      if (back instanceof HTMLElement && back.isConnected) setTimeout(() => back.focus({ preventScroll: true }), 0);
       return null;
     });
   const dialog = pending ? <ReasonDialog pending={pending} onDone={settle} /> : null;
