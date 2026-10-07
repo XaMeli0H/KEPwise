@@ -97,8 +97,8 @@ export function EmployeeMonth({
   const masked = view.masked;
 
   // ── Запись дня ──
-  const saveDay = async (day: DaySave) => {
-    const res = await run((reason) => saveDays(row.employeeId, view.month, [day], reason));
+  const saveDay = async (day: DaySave, returnFocus?: HTMLElement | null) => {
+    const res = await run((reason) => saveDays(row.employeeId, view.month, [day], reason), { returnFocus });
     if (res.ok) {
       if (res.value.batchId === null) notify("warn", t("wtNothingChanged"));
       refresh();

@@ -28,6 +28,7 @@ import {
 } from "@/lib/worktime/day-input";
 import type { DayEntry, DayRecord } from "@/lib/worktime/model";
 import { formatMinutes } from "@/lib/worktime/parse";
+import { blurReturnFocus } from "@/lib/worktime/focus-target";
 import type { WriteResult } from "./use-worktime-write";
 
 export type DaySave = DayEntry | { date: string; clear: true };
@@ -63,8 +64,11 @@ const inputClass = (bad: boolean) =>
 export interface DayRowEditorProps {
   date: string;
   entry: DayRecord | undefined;
-  /** Записать день (или стереть). Результат — как у useWorktimeWrite.run. */
-  onSave: (day: DaySave) => Promise<WriteResult<unknown>>;
+  /**
+   * Записать день (или стереть). Результат — как у useWorktimeWrite.run.
+   * `returnFocus` — куда вернуть фокус после окна причины (запись из blur).
+   */
+  onSave: (day: DaySave, returnFocus?: HTMLElement | null) => Promise<WriteResult<unknown>>;
   disabled?: boolean;
   /** «Пн 02.02.» — подпись строки. */
   label: string;
@@ -139,7 +143,7 @@ export function DayRowEditor({
   };
 
   /** Записать черновик. true — записано или записывать нечего. */
-  const commit = async (d: DayDraft = draft, ch = choices): Promise<boolean> => {
+  const commit = async (d: DayDraft = draft, ch = choices, returnFocus?: HTMLElement | null): Promise<boolean> => {
     if (disabled || busy.current) return false;
     const r = readDraft(date, d, ch);
     setTried(true);
@@ -152,7 +156,7 @@ export function DayRowEditor({
     busy.current = true;
     setSaving(true);
     setServerError(null);
-    const res = await onSave(r.entry ?? { date, clear: true });
+    const res = await onSave(r.entry ?? { date, clear: true }, returnFocus);
     busy.current = false;
     setSaving(false);
     if (res.ok) {
@@ -380,7 +384,8 @@ export function DayRowEditor({
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setFocused(false);
         if (single || disabled) return;
-        void commit();
+        // Окно причины откроется уже без активного поля — цель фокуса берём из blur.
+        void commit(draft, choices, blurReturnFocus(e.relatedTarget, e.currentTarget));
       }}
       className={`group rounded-xl p-2 ${single ? "" : DAY_GRID} lg:px-1.5 lg:py-1 ${
         bad

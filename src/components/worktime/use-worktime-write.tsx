@@ -23,9 +23,15 @@ export interface AskOptions {
   /** Пустую причину не принимать. */
   required?: boolean;
   confirmLabel?: string;
+  /**
+   * Куда вернуть фокус после окна. Не задано — элемент, активный при открытии
+   * (кнопка). Строка дня передаёт цель из своего blur: в момент открытия окна
+   * активен уже <body>.
+   */
+  returnFocus?: Element | null;
 }
 
-type Pending = AskOptions & { resolve: (v: string | null) => void; returnFocus: Element | null };
+type Pending = Omit<AskOptions, "returnFocus"> & { resolve: (v: string | null) => void; returnFocus: Element | null };
 
 /** Окно «укажи причину». `ask` → текст или null (отменили). */
 export function useReasonPrompt() {
@@ -33,7 +39,11 @@ export function useReasonPrompt() {
   const ask = useCallback(
     (opts: AskOptions) =>
       new Promise<string | null>((resolve) =>
-        setPending({ ...opts, resolve, returnFocus: typeof document === "undefined" ? null : document.activeElement }),
+        setPending({
+          ...opts,
+          resolve,
+          returnFocus: opts.returnFocus ?? (typeof document === "undefined" ? null : document.activeElement),
+        }),
       ),
     [],
   );
@@ -95,17 +105,26 @@ export function useWorktimeWrite(needsReason: boolean) {
   const { ask, dialog } = useReasonPrompt();
   const last = useRef("");
 
-  const askExportReason = useCallback(async () => {
-    const r = await ask({ title: t("wtReasonTitle"), hint: t("wtReasonHint"), initial: last.current, required: true });
+  const askExportReason = useCallback(async (returnFocus?: Element | null) => {
+    const r = await ask({
+      title: t("wtReasonTitle"),
+      hint: t("wtReasonHint"),
+      initial: last.current,
+      required: true,
+      returnFocus,
+    });
     if (r !== null) last.current = r;
     return r;
   }, [ask, t]);
 
   const run = useCallback(
-    async <T,>(fn: (reason?: string) => Promise<T>): Promise<WriteResult<T>> => {
+    async <T,>(
+      fn: (reason?: string) => Promise<T>,
+      opts: { returnFocus?: Element | null } = {},
+    ): Promise<WriteResult<T>> => {
       let reason: string | undefined;
       if (needsReason) {
-        const r = await askExportReason();
+        const r = await askExportReason(opts.returnFocus);
         if (r === null) return { ok: false, cancelled: true };
         reason = r;
       }
@@ -116,7 +135,7 @@ export function useWorktimeWrite(needsReason: boolean) {
         if (code !== "errWorktimeReasonRequired" || reason !== undefined) return { ok: false, error: code };
       }
       // Сервер потребовал причину, которую мы не спросили заранее.
-      const r = await askExportReason();
+      const r = await askExportReason(opts.returnFocus);
       if (r === null) return { ok: false, cancelled: true };
       try {
         return { ok: true, value: await fn(r) };

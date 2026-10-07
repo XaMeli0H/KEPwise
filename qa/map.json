@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T11:55:46.926Z",
+  "generatedAt": "2026-10-07T12:11:13.778Z",
   "routes": [
     {
       "route": "/cards",
@@ -8893,6 +8893,10 @@
     },
     {
       "file": "src/lib/worktime/finding-text.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/focus-target.ts",
       "tested": true
     },
     {
