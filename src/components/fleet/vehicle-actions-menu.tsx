@@ -15,6 +15,7 @@ export function VehicleActionsMenu({
   canEditFleet,
   canEditDocs,
   canMove = false,
+  canTransfer = false,
   canSeeInspection = true,
   canSeeHistory = true,
 }: {
@@ -27,6 +28,8 @@ export function VehicleActionsMenu({
   canSeeHistory?: boolean;
   /** Перемещение в другую локацию (132): владелец/админ, локаций больше одной. Последним — редкое действие. */
   canMove?: boolean;
+  /** Передача в связанную фирму: есть право правки автопарка и хотя бы одна фирма-получатель. */
+  canTransfer?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -85,6 +88,11 @@ export function VehicleActionsMenu({
             {canMove && (
               <Link prefetch={false} href={`${base}?move=1`} className={`${item} border-t border-border`} onClick={() => setOpen(false)}>
                 <AppIcon name="grid" className="size-4.5 shrink-0" /> {t("locMoveTo")}
+              </Link>
+            )}
+            {canTransfer && (
+              <Link prefetch={false} href={`${base}?transfer=1`} className={`${item} ${canMove ? "" : "border-t border-border"}`} onClick={() => setOpen(false)}>
+                <AppIcon name="swap" className="size-4.5 shrink-0" /> {t("lnkTrMenu")}
               </Link>
             )}
           </div>

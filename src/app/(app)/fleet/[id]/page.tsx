@@ -17,6 +17,8 @@ import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { canViewVehicleDamage } from "@/lib/fleet/damage-rights";
 import { MoveToLocation } from "@/components/locations/move-to-location";
+import { TransferSheet } from "@/components/linked/transfer-sheet";
+import { transferTargets } from "@/lib/actions/company-transfers";
 import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { visibleVehicleTasks } from "@/lib/vehicle-tasks/visible";
@@ -69,7 +71,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string; status?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string; status?: string; transfer?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -135,6 +137,7 @@ export default async function VehicleDetailPage({
     history,
     repairsData,
     fxDue,
+    transferOptions,
   ] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
@@ -191,6 +194,9 @@ export default async function VehicleDetailPage({
     tab === "repairs" && canSeeRepairs ? getVehicleRepairs(orgId, id) : Promise.resolve(null),
     // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
     getVehicleFxDue(orgId, id).catch(() => null),
+    // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
+    // пункта «Передать в фирму…» просто не будет.
+    canEditFleetRight ? transferTargets("vehicle").catch(() => []) : Promise.resolve([]),
   ]);
 
   if (!vehicle) notFound();
@@ -435,6 +441,7 @@ export default async function VehicleDetailPage({
             canEditFleet={canEditFleet}
             canEditDocs={canEditDocs}
             canMove={canMove && !v.is_archived}
+            canTransfer={canEditFleet && transferOptions.length > 0}
             // Обход и история открываются только со своими правами (L3): мастер
             // цеха без «Автопарка» получал пункт, который уводил его на главную.
             canSeeInspection={isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet")}
@@ -445,6 +452,18 @@ export default async function VehicleDetailPage({
       {/* Смена статуса — из меню «⋯», адрес ?status=1; только с правом записи в автопарк. */}
       {canEditFleet && sp.status === "1" && (
         <VehicleStatusSheet vehicleId={id} current={v.status} basePath={`/fleet/${id}`} />
+      )}
+      {/* Передача в связанную фирму — из меню «⋯», адрес ?transfer=1. Архивная машина не передаётся. */}
+      {canEditFleet && transferOptions.length > 0 && sp.transfer === "1" && (
+        <TransferSheet
+          kind="vehicle"
+          id={id}
+          name={vehicle.plate_number}
+          fromName={session.company?.name ?? session.organization!.name}
+          targets={transferOptions}
+          basePath={`/fleet/${id}`}
+          listPath="/fleet"
+        />
       )}
       {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
       {canMove && sp.move === "1" && (

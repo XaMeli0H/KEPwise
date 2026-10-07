@@ -625,10 +625,10 @@ describe("transferTargets", () => {
     ];
     orgRows.push({ id: ORG_A, name: "Alpha GmbH", parent_id: null, location_name: null, subscriptions: [] });
     expect(await transferTargets("vehicle")).toEqual([
-      { orgId: ORG_B, companyName: "Beta GmbH", locationName: "", isHead: true },
+      { orgId: ORG_B, companyId: ORG_B, companyName: "Beta GmbH", locationName: "", isHead: true },
     ]);
     expect(await transferTargets("inventory_item")).toEqual([
-      { orgId: ORG_B2, companyName: "Beta GmbH", locationName: "Beta Nord", isHead: false },
+      { orgId: ORG_B2, companyId: ORG_B, companyName: "Beta GmbH", locationName: "Beta Nord", isHead: false },
     ]);
     expect(adminRpcCalls).toEqual([]);
   });

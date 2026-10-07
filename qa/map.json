@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T22:32:07.704Z",
+  "generatedAt": "2026-10-07T23:09:29.256Z",
   "routes": [
     {
       "route": "/cards",
@@ -269,6 +269,7 @@
         "tab",
         "rtab",
         "status",
+        "transfer",
         "move"
       ],
       "modules": [
@@ -630,7 +631,8 @@
       "file": "src/app/(app)/inventory/[id]/page.tsx",
       "params": [
         "a",
-        "photo"
+        "photo",
+        "transfer"
       ],
       "modules": [
         "inventory"
@@ -3028,6 +3030,17 @@
         "update"
       ],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "inventoryTransferOptions",
+      "file": "company-transfer-options.ts",
+      "tables": [
+        "inventory_places",
+        "inventory_items"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -8204,6 +8217,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/linked/transfer-labels.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/linked/transfer-paths.ts",
       "tested": true
     },
@@ -8528,6 +8545,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/assemble.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/birthday.ts",
       "tested": true
     },
@@ -8541,7 +8562,7 @@
     },
     {
       "file": "src/lib/reminders/company-link-query.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/reminders/detail.ts",
@@ -9477,7 +9498,6 @@
       "src/lib/push/send-server.ts",
       "src/lib/push/vapid-server.ts",
       "src/lib/pwa/install-prompt-store.ts",
-      "src/lib/reminders/company-link-query.ts",
       "src/lib/reminders/personal.ts",
       "src/lib/reminders/query.ts",
       "src/lib/report/damage-report-html.ts",

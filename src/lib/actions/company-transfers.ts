@@ -475,7 +475,7 @@ export async function transferInventoryItemToCompany(
  */
 export async function transferTargets(
   kind: TransferKind,
-): Promise<{ orgId: string; companyName: string; locationName: string; isHead: boolean }[]> {
+): Promise<{ orgId: string; companyId: string; companyName: string; locationName: string; isHead: boolean }[]> {
   const section = MODULE_OF[kind];
   if (!section) throw new ActionError("errValueUnsupported");
   const session = await getSessionContext();
@@ -508,7 +508,7 @@ export async function transferTargets(
   const byId = new Map(((orgs ?? []) as OrgWithSub[]).map((o) => [o.id, o]));
   const now = new Date();
 
-  const out: { orgId: string; companyName: string; locationName: string; isHead: boolean }[] = [];
+  const out: { orgId: string; companyId: string; companyName: string; locationName: string; isHead: boolean }[] = [];
   for (const orgId of new Set(editable)) {
     const org = byId.get(orgId);
     if (!org) continue;
@@ -519,6 +519,8 @@ export async function transferTargets(
     const isHead = !org.parent_id;
     out.push({
       orgId,
+      // Головная организация фирмы: по ней «Напечатать наклейку» входит в фирму-получатель.
+      companyId: headId,
       companyName: head.name,
       // У основной локации своё имя — location_name (133); пусто → экран подпишет «Основная» (depotLabel).
       locationName: isHead ? (org.location_name ?? "") : org.name,
