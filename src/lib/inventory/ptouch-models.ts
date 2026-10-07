@@ -114,3 +114,29 @@ export function tapeProblem(model: string, tape: number): string | null {
   if (qrModuleDots(model, tape) === null) return "invLblErrTapeNoQr";
   return null;
 }
+
+/**
+ * Модуль QR мельче этого печатается, но читается ненадёжно: края расплываются, потёртая
+ * наклейка со временем перестаёт сканироваться (живая печать P750W на 12 мм, 07.10).
+ * Порог — по физическому размеру модуля, а не по ширине ленты: у 360 dpi на 12 мм модуль
+ * 6 точек ≈ 0,42 мм, и подсказка там не нужна.
+ */
+const RELIABLE_MODULE_MM = 0.35;
+
+/**
+ * Мелкий QR на этой ленте: точек и мм на модуль, плюс модуль на 24 мм той же модели — для
+ * сравнения в справке. null — модуль достаточно крупный или QR не помещается вовсе.
+ */
+export function smallQrModule(
+  model: string,
+  tape: number,
+): { dots: number; moduleMm: number; wideMm: number } | null {
+  if (!isPtouchModel(model) || !isTapeMm(tape)) return null;
+  const dots = qrModuleDots(model, tape);
+  if (dots === null) return null;
+  const mmPerDot = 25.4 / PTOUCH_MODELS[model].dpi;
+  const moduleMm = dots * mmPerDot;
+  if (moduleMm >= RELIABLE_MODULE_MM) return null;
+  const wideMm = (qrModuleDots(model, 24) ?? dots) * mmPerDot;
+  return { dots, moduleMm, wideMm };
+}

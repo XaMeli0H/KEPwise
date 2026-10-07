@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T09:36:39.687Z",
+  "generatedAt": "2026-10-07T10:19:31.751Z",
   "routes": [
     {
       "route": "/cards",
@@ -696,7 +696,9 @@
     {
       "route": "/inventory/labels",
       "file": "src/app/(app)/inventory/labels/page.tsx",
-      "params": [],
+      "params": [
+        "item"
+      ],
       "modules": [
         "inventory"
       ],
@@ -2053,6 +2055,18 @@
       "helper": false
     },
     {
+      "name": "createLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
       "name": "createOrganization",
       "file": "platform.ts",
       "tables": [
@@ -2294,6 +2308,18 @@
       "file": "inventory.ts",
       "tables": [],
       "ops": [],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "deleteLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "delete"
+      ],
       "guard": "requireInventoryEdit",
       "helper": false
     },
@@ -5350,6 +5376,18 @@
       "helper": false
     },
     {
+      "name": "updateLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
       "name": "updateMaDocument",
       "file": "marktzugang.ts",
       "tables": [
@@ -7676,7 +7714,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/inventory/label-profiles-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/inventory/label-profiles.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/label-sheet.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/label-target.ts",
       "tested": true
     },
     {
@@ -7693,6 +7743,10 @@
     },
     {
       "file": "src/lib/inventory/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/print-target-store.ts",
       "tested": true
     },
     {
@@ -8872,6 +8926,7 @@
       "src/lib/inventory/count-screen-types.ts",
       "src/lib/inventory/export-rows-server.ts",
       "src/lib/inventory/files-server.ts",
+      "src/lib/inventory/label-profiles-server.ts",
       "src/lib/inventory/labels.ts",
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",

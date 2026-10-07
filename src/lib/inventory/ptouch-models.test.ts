@@ -3,6 +3,7 @@ import {
   PTOUCH_MODELS,
   PTOUCH_MODEL_KEYS,
   TAPE_WIDTHS,
+  smallQrModule,
   isPtouchModel,
   isTapeMm,
   qrModuleDots,
@@ -88,5 +89,30 @@ describe("tapeProblem", () => {
   });
   it("неизвестная модель", () => {
     expect(tapeProblem("PT-X", 24)).toBe("invLblErrModel");
+  });
+});
+
+describe("smallQrModule (подсказка про мелкий QR, отзыв владельца 07.10)", () => {
+  it("P750W 12 мм — модуль 2 точки ≈ 0,28 мм, на 24 мм — 0,71 мм", () => {
+    const s = smallQrModule("PT-P750W", 12);
+    expect(s?.dots).toBe(2);
+    expect(s?.moduleMm).toBeCloseTo(0.282, 3);
+    expect(s?.wideMm).toBeCloseTo(0.706, 3);
+    expect(smallQrModule("PT-P750W", 9)?.dots).toBe(2);
+  });
+  it("P750W 18 и 24 мм — подсказки нет", () => {
+    expect(smallQrModule("PT-P750W", 18)).toBeNull();
+    expect(smallQrModule("PT-P750W", 24)).toBeNull();
+  });
+  it("360 dpi: 12 мм (6 точек ≈ 0,42 мм) — без подсказки, 9 мм (4 точки ≈ 0,28 мм) — с ней", () => {
+    expect(smallQrModule("PT-P950NW", 12)).toBeNull();
+    const s = smallQrModule("PT-P950NW", 9);
+    expect(s?.dots).toBe(4);
+    expect(s?.moduleMm).toBeCloseTo(0.282, 3);
+    expect(s?.wideMm).toBeCloseTo(0.847, 3);
+  });
+  it("лента без QR и неизвестная модель — null", () => {
+    expect(smallQrModule("PT-P750W", 6)).toBeNull();
+    expect(smallQrModule("PT-X", 12)).toBeNull();
   });
 });
