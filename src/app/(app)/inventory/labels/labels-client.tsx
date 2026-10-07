@@ -1,6 +1,7 @@
 "use client";
 
-// «Куда печатаем» → выбор вещей → PDF → «Наклейки наклеены» (спек «Инвентарь» § 9;
+// «Куда печатаем» → выбор вещей → PDF (лента с телефона — картинки для приложения Brother)
+// → «Наклейки наклеены» (спек «Инвентарь» § 9;
 // спек 2026-10-07-ptouch-labels § 8). Лента Brother P-touch — по профилю фирмы, с превью
 // наклейки; лист A4 — как раньше, со стартовой позицией и рамками. Выбор цели помнит
 // устройство (по компании). PDF ничего не отмечает: отметку ставит только человек, когда
@@ -9,6 +10,7 @@
 import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
+import { BrotherShare } from "@/components/inventory/brother-share";
 import { PrintTargetPicker } from "@/components/inventory/print-target-picker";
 import { PrinterProfiles, type PrinterFormState } from "@/components/inventory/printer-profiles";
 import { TapeHints, TapePreview } from "@/components/inventory/tape-preview";
@@ -25,7 +27,7 @@ import {
   writeStoredTarget,
   type StoredTarget,
 } from "@/lib/inventory/print-target-store";
-import { tapeProblem } from "@/lib/inventory/ptouch-models";
+import { PTOUCH_MODELS, isPtouchModel, tapeProblem } from "@/lib/inventory/ptouch-models";
 import type { InventoryLabelProfile } from "@/types/inventory";
 
 export interface LabelRow {
@@ -140,6 +142,10 @@ export function LabelsClient({
   const appliedSelected = selectedRows.filter((i) => i.applied).map((i) => i.id);
   const unappliedSelected = selectedRows.filter((i) => !i.applied).map((i) => i.id);
   const profileBroken = profile ? tapeProblem(profile.model, profile.tape_mm) !== null : false;
+  /** Лента и модель, которую приложение Brother видит с телефона: даём путь картинкой. */
+  const phonePath =
+    target.kind === "tape" && profile !== null && !profileBroken && isPtouchModel(profile.model) && PTOUCH_MODELS[profile.model].phoneApp;
+  const selectedIds = useMemo(() => selectedRows.map((i) => ({ id: i.id })), [selectedRows]);
 
   // Превью — первая выбранная вещь (иначе первая в реестре); длина — по всей пачке, как в PDF.
   const previewRow = selectedRows[0] ?? items[0] ?? null;
@@ -324,14 +330,23 @@ export function LabelsClient({
             {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
           </p>
         )}
+        {!observer && phonePath && profile && (
+          <BrotherShare
+            items={selectedIds}
+            profile={profile}
+            // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
+            onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
+          />
+        )}
         {!observer && (
           <Button
             className="w-full"
+            variant={phonePath ? "secondary" : "primary"}
             onClick={createPdf}
             disabled={!selected.size || (target.kind === "tape" && (!profile || profileBroken))}
             loading={busy}
           >
-            {busy ? t("invLblCreating") : t("invLblCreate")}
+            {busy ? t("invLblCreating") : t(target.kind === "tape" ? "invLblCreateComputer" : "invLblCreate")}
           </Button>
         )}
         {canEdit && printed.length > 0 && (

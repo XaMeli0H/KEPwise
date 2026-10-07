@@ -32,6 +32,10 @@ describe("каталог P-touch", () => {
     expect(PTOUCH_MODELS["PT-P910BT"].airprint).toBe(false);
   });
 
+  it("с телефона через приложение Brother печатают все, кроме PT-P900 (только USB)", () => {
+    for (const key of PTOUCH_MODEL_KEYS) expect(PTOUCH_MODELS[key].phoneApp).toBe(key !== "PT-P900");
+  });
+
   it("у моделей 180 dpi нет ленты 36 мм, у всех 360 dpi она есть", () => {
     for (const key of PTOUCH_MODEL_KEYS) {
       const m = PTOUCH_MODELS[key];

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T10:19:31.751Z",
+  "generatedAt": "2026-10-07T11:07:54.197Z",
   "routes": [
     {
       "route": "/cards",
@@ -7791,6 +7791,10 @@
     },
     {
       "file": "src/lib/inventory/tape-layout.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/tape-png.ts",
       "tested": true
     },
     {

@@ -25,6 +25,12 @@ export interface PtouchModel {
   key: PtouchModelKey;
   dpi: 180 | 360;
   airprint: boolean;
+  /**
+   * Печатает с телефона через приложение Brother iPrint&Label (Wi-Fi или Bluetooth). С iPhone
+   * QR печатаем только так: AirPrint пересчитывает PDF, и модули съезжают с точек (спек § 7).
+   * Нет только у PT-P900 — он подключается лишь по USB.
+   */
+  phoneApp: boolean;
   /** Минимальная длина отрезка, мм: короче наклейка не выйдет, лента всё равно отмотается. */
   minFeedMm: number;
   /** Печатная область поперёк ленты и её отступ от края, в точках принтера. */
@@ -54,11 +60,12 @@ const TAPES_360: TapeTable = {
   36: { printDots: 454, offsetDots: 29 },
 };
 
-function model(key: PtouchModelKey, dpi: 180 | 360, airprint: boolean): PtouchModel {
+function model(key: PtouchModelKey, dpi: 180 | 360, airprint: boolean, phoneApp = true): PtouchModel {
   return {
     key,
     dpi,
     airprint,
+    phoneApp,
     minFeedMm: dpi === 180 ? 24.5 : 27,
     tapes: dpi === 180 ? TAPES_180 : TAPES_360,
   };
@@ -68,7 +75,7 @@ export const PTOUCH_MODELS: Record<PtouchModelKey, PtouchModel> = {
   "PT-E550W": model("PT-E550W", 180, true),
   "PT-P750W": model("PT-P750W", 180, true),
   "PT-P710BT": model("PT-P710BT", 180, false),
-  "PT-P900": model("PT-P900", 360, false),
+  "PT-P900": model("PT-P900", 360, false, false),
   "PT-P900W": model("PT-P900W", 360, true),
   "PT-P950NW": model("PT-P950NW", 360, true),
   "PT-P910BT": model("PT-P910BT", 360, false),

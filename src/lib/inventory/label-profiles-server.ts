@@ -5,6 +5,7 @@ import { companyIdOf } from "@/lib/auth/active-org";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import type { InventoryLabelProfile } from "@/types/inventory";
+import { isPtouchModel, isTapeMm, tapeProblem, type PtouchModelKey, type TapeMm } from "./ptouch-models";
 
 /** Головная организация сессии: профили общие на фирму, а не на локацию. */
 export function labelProfileOrgId(session: OrgSessionContext): string {
@@ -24,4 +25,42 @@ export async function loadLabelProfiles(session: OrgSessionContext): Promise<Inv
     .limit(200);
   if (error) throw new Error(`inventory label profiles: ${error.message}`);
   return (data ?? []).map((r) => ({ ...r, tape_mm: Number(r.tape_mm) }));
+}
+
+export type TapeProfileResult =
+  | { ok: true; model: PtouchModelKey; mm: TapeMm; showName: boolean }
+  | { ok: false; status: 404 | 409 | 422 | 500; code: string };
+
+/**
+ * Профиль ленты для печати (PDF и PNG — одно правило): по RLS пользователя и только своей
+ * фирмы. Нет — 404, изменён после превью — 409, модель или лента вне каталога — 422.
+ * tape_mm из numeric(4,1) приходит числом или строкой — приводим; updated_at сверяем как
+ * момент времени (формат PostgREST «+00:00» и браузерный «Z» — одно и то же).
+ */
+export async function readTapeProfile(
+  session: OrgSessionContext,
+  profileId: string,
+  profileUpdatedAt: string,
+): Promise<TapeProfileResult> {
+  const supabase = await createClient();
+  const { data: profile, error } = await supabase
+    .from("inventory_label_profiles")
+    .select("id, model, tape_mm, show_name, updated_at")
+    .eq("id", profileId)
+    // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
+    .eq("organization_id", labelProfileOrgId(session))
+    .maybeSingle();
+  if (error) {
+    console.error("[inventory/labels] profile:", error.message);
+    return { ok: false, status: 500, code: "rptErrBuild" };
+  }
+  if (!profile) return { ok: false, status: 404, code: "invLblProfileGone" };
+  if (Date.parse(String(profile.updated_at)) !== Date.parse(profileUpdatedAt)) {
+    return { ok: false, status: 409, code: "invLblProfileChanged" };
+  }
+  const mm = Number(profile.tape_mm);
+  if (tapeProblem(String(profile.model), mm) !== null || !isPtouchModel(profile.model) || !isTapeMm(mm)) {
+    return { ok: false, status: 422, code: "invLblProfileUnsupported" };
+  }
+  return { ok: true, model: profile.model, mm, showName: profile.show_name === true };
 }

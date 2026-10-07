@@ -64,15 +64,18 @@ export function NarrowTapeNote({ model, tape }: { model: string; tape: number })
   );
 }
 
-/** Подсказки печати на ленту: масштаб 100 %, автоотрезка, расход; iPhone — AirPrint или USB. */
+/**
+ * Подсказки печати PDF на ленту с компьютера: масштаб 100 %, автоотрезка, расход. С телефона
+ * печатают картинкой через приложение Brother (`BrotherShare`), не AirPrint: тот пересчитывает
+ * PDF, и QR не читается (живая проверка 07.10). Модель без связи с телефоном — только USB.
+ */
 export function TapeHints({ model }: { model: string }) {
   const { t } = useI18n();
-  const airprint = isPtouchModel(model) ? PTOUCH_MODELS[model].airprint : null;
+  const usbOnly = isPtouchModel(model) && !PTOUCH_MODELS[model].phoneApp;
   return (
     <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
       <p className="font-medium">{t("invLblTapePrintHint")}</p>
-      {airprint === true && <p className="text-xs text-muted-foreground">{t("invLblAirPrintHint")}</p>}
-      {airprint === false && <p className="text-xs text-muted-foreground">{t("invLblUsbOnly")}</p>}
+      {usbOnly && <p className="text-xs text-muted-foreground">{t("invLblUsbOnly")}</p>}
     </div>
   );
 }

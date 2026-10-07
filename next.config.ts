@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
     // Nachweis инструктажа: react-pdf и шапки приложений со сканами (pdf-lib
     // читает тот же Noto Sans с диска).
     "/api/reports/briefing": ["./src/lib/reports/render/fonts/*.ttf"],
+    // PNG наклейки на ленту: номер — контурами глифов Noto Sans (inventory/tape-png.ts).
+    "/api/inventory/labels/png": ["./src/lib/reports/render/fonts/*.ttf"],
     // Unfallbericht собирается server action'ом со страницы карточки ДТП —
     // шрифты обязаны попасть в её бандл, иначе на Vercel PDF упадёт на
     // Font.register («ENOENT»), а локально соберётся: cwd там настоящий.

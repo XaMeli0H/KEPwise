@@ -23,12 +23,11 @@ import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
 import { exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
-import { labelProfileOrgId } from "@/lib/inventory/label-profiles-server";
+import { readTapeProfile } from "@/lib/inventory/label-profiles-server";
 import { labelFormat } from "@/lib/inventory/label-sheet";
 import { parseLabelTarget } from "@/lib/inventory/label-target";
-import { isPtouchModel, isTapeMm, tapeProblem, type PtouchModelKey, type TapeMm } from "@/lib/inventory/ptouch-models";
+import type { PtouchModelKey, TapeMm } from "@/lib/inventory/ptouch-models";
 import { renderTapeLabels } from "@/lib/inventory/tape-pdf";
-import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { renderLabelSheet } from "@/lib/inventory/label-sheet-pdf";
 import { loadLabelItems, storeInventoryFile } from "@/lib/inventory/export-rows-server";
@@ -57,31 +56,12 @@ export async function POST(request: Request) {
   const ids = [...new Set(body.ids.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)))];
   if (!ids.length || ids.length > MAX_LABELS) return fail(400, "rptErrParams");
 
-  // Лента: профиль по RLS пользователя, до журнала. tape_mm из numeric(4,1) приходит
-  // числом или строкой — приводим; updated_at сверяем как момент времени (формат
-  // PostgREST «+00:00» и браузерный «Z» — одно и то же).
+  // Лента: профиль по RLS пользователя и своей фирмы, до журнала.
   let tape: { model: PtouchModelKey; mm: TapeMm; showName: boolean } | null = null;
   if (target.kind === "tape") {
-    const supabase = await createClient();
-    const { data: profile, error: profileError } = await supabase
-      .from("inventory_label_profiles")
-      .select("id, model, tape_mm, show_name, updated_at")
-      .eq("id", target.profileId)
-      // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
-      .eq("organization_id", labelProfileOrgId(session))
-      .maybeSingle();
-    if (profileError) {
-      console.error("[inventory/labels] profile:", profileError.message);
-      return fail(500, "rptErrBuild");
-    }
-    if (!profile) return fail(404, "invLblProfileGone");
-    const changed = Date.parse(String(profile.updated_at)) !== Date.parse(target.profileUpdatedAt);
-    if (changed) return fail(409, "invLblProfileChanged");
-    const mm = Number(profile.tape_mm);
-    if (tapeProblem(String(profile.model), mm) !== null || !isPtouchModel(profile.model) || !isTapeMm(mm)) {
-      return fail(422, "invLblProfileUnsupported");
-    }
-    tape = { model: profile.model, mm, showName: profile.show_name === true };
+    const profile = await readTapeProfile(session, target.profileId, target.profileUpdatedAt);
+    if (!profile.ok) return fail(profile.status, profile.code);
+    tape = { model: profile.model, mm: profile.mm, showName: profile.showName };
   }
 
   const sheet = target.kind === "sheet" ? target : null;
