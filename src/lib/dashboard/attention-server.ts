@@ -121,7 +121,7 @@ export async function employeeAttentionGroups(session: SessionContext, roster: E
   if (isAllScope(session)) {
     const reminders = needsEngine ? await scopedEngineReminders(session, "employees") : [];
     const groups = sortGroups([...rosterGroups(roster, locale), ...groupReminders(reminders, rights, "employees", locale)]);
-    // Строки списка (документы, онбординг) попадут в карту, когда у них будет orgId.
+    // Строки списка (документы, онбординг) знают депо сотрудника (orgId) — ведут туда.
     const hrefOrg = addRecordOrgs(hrefOrgMap(reminders), "/employees/", [...roster.docList, ...roster.obList]);
     return scopeAttentionLinks(groups, hrefOrg, depotNamer(session));
   }

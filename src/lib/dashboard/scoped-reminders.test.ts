@@ -256,4 +256,14 @@ describe("employeeAttentionGroups", () => {
     expect(g).toMatchObject({ count: 2, summary: "тем: 2" });
     expect(g.href).toBe("/locations/pick?next=%2Fcompliance-management%2Fbriefings");
   });
+  it("документы и онбординг из списка ведут в депо сотрудника (orgId строк)", async () => {
+    getRemindersMock.mockResolvedValue([]);
+    const withRows = {
+      docList: [{ id: "e2", full_name: "Boris", orgId: "S" }],
+      obList: [{ id: "e1", full_name: "Anna", orgId: "H" }],
+    } as unknown as EmployeeRoster;
+    const groups = await employeeAttentionGroups(ownerAll, withRows);
+    expect(groups.find((x) => x.id === "empDocs")?.items[0].href).toBe("/locations/open?org=S&to=%2Femployees%2Fe2");
+    expect(groups.find((x) => x.id === "onboarding")?.items[0].href).toBe("/locations/open?org=H&to=%2Femployees%2Fe1");
+  });
 });
