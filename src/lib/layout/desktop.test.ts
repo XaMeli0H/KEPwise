@@ -76,6 +76,12 @@ describe("isWidePage", () => {
     expect(isWidePage("/fleet/usage/2026")).toBe(true);
     expect(isWidePage("/fleet/usage/")).toBe(true);
   });
+  it("/worktime — таблица месяца, но не страница сотрудника", () => {
+    expect(isWidePage("/worktime")).toBe(true);
+    expect(isWidePage("/worktime/")).toBe(true);
+    expect(isWidePage("/worktime/abc")).toBe(false);
+    expect(isWidePage("/worktimex")).toBe(false);
+  });
   it("остальное — нет", () => {
     expect(isWidePage("/fleet")).toBe(false);
     expect(isWidePage("/fleet/abc")).toBe(false);

@@ -1,0 +1,208 @@
+"use client";
+
+// Таблица месяца «Рабочего времени» на ПК (спек § 8): сотрудники × все дни месяца,
+// закреплённая колонка имени, справа Часы · Минимум · Вердикт и первое замечание.
+// По образцу листа «Использование машин» (usage-board.tsx).
+//
+// Клетка — часы (h:mm) или код буквой; `X` — «·» (маска провайдера). Дни шаблона,
+// пока не подтверждены, бледнее; исправленный после первой записи день помечен
+// точкой. Клик по клетке открывает страницу сотрудника на этом дне
+// (`/worktime/<id>?month=…#d-<дата>`), по имени — страницу сотрудника; редактор дня
+// во всплывающем окне заменит переход по клетке (T10).
+import Link from "next/link";
+import { useMemo } from "react";
+import { useI18n } from "@/lib/i18n/context";
+import { intlLocale } from "@/lib/i18n/datetime";
+import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
+import {
+  TONE_CLASS,
+  boardColumns,
+  cellView,
+  employeeHref,
+  filterRows,
+  minimumCents,
+  verdictSay,
+  visibleFindings,
+  type BoardColumn,
+  type WorktimeFilter,
+} from "@/lib/worktime/board";
+import { formatCents } from "@/lib/worktime/finding-text";
+import { formatMinutes } from "@/lib/worktime/parse";
+import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
+import { FindingsText } from "./findings-text";
+
+// Итоги строки закреплены справа: на ПК с меню (1440) дни месяца в ширину не
+// помещаются, а часы и вердикт — то, ради чего таблицу открывают.
+const SUMMARY_CELL = "sticky right-0 z-10 border-l border-border bg-[var(--card)] px-2 py-1 text-left";
+const SUMMARY_GRID = "grid w-80 grid-cols-[3.25rem_5.25rem_1fr] items-start gap-2";
+
+const SHADE: Record<BoardColumn["kind"], string> = {
+  work: "",
+  off: "bg-muted/50",
+  holiday: "bg-muted/50",
+};
+
+export function MonthBoard({
+  view,
+  canEdit,
+  subscriptionReadOnly,
+  filter = "all",
+}: {
+  view: WorktimeMonthView;
+  /** Право «изменять» и запись открыта: пустые клетки тоже ведут к вводу. */
+  canEdit: boolean;
+  /** Подписка в режиме «только чтение» — причина не в правах, а в оплате. */
+  subscriptionReadOnly: boolean;
+  filter?: WorktimeFilter;
+}) {
+  const { t, tf, locale } = useI18n();
+  const columns = useMemo(() => boardColumns(view.month, view.calendar), [view.month, view.calendar]);
+  const rows = filterRows(view, filter);
+  const weekdayFmt = useMemo(
+    () => new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short", timeZone: "UTC" }),
+    [locale],
+  );
+  const wd = (d: string) => weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "");
+  const columnTitle = (c: BoardColumn) =>
+    c.kind === "holiday" && c.holiday ? t(HOLIDAY_LABEL_KEY[c.holiday]) : undefined;
+
+  if (!rows.length) return null;
+
+  return (
+    <div className="hidden space-y-2 lg:block">
+      {!canEdit && (
+        <p className="text-xs text-muted-foreground">{t(subscriptionReadOnly ? "billingReadOnlyBanner" : "wtReadOnly")}</p>
+      )}
+      <div className="overflow-x-auto rounded-xl bg-card shadow-sm">
+        <table className="border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-border">
+              <th className="sticky left-0 z-10 bg-[var(--card)] px-2 py-1 text-left font-semibold">{t("wtColEmployee")}</th>
+              {columns.map((c) => (
+                <th
+                  key={c.day}
+                  title={columnTitle(c)}
+                  className={`min-w-8 px-0 py-1 text-center font-medium ${SHADE[c.kind]} ${
+                    c.kind !== "work" ? "text-muted-foreground" : ""
+                  }`}
+                >
+                  <span className="block">{c.kind === "holiday" ? "F" : wd(c.day)}</span>
+                  <span className="block tabular-nums">{c.day.slice(8, 10)}</span>
+                </th>
+              ))}
+              <th className={`${SUMMARY_CELL} font-semibold`}>
+                <div className={SUMMARY_GRID}>
+                  <span className="text-right">{t("wtColHours")}</span>
+                  <span className="text-right">{t("wtColMinimum")}</span>
+                  <span>{t("wtColVerdict")}</span>
+                </div>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.employeeId} className="border-b border-border/60 align-top">
+                <th scope="row" className="sticky left-0 z-10 max-w-40 bg-[var(--card)] px-2 py-1 text-left font-medium">
+                  <Link
+                    href={employeeHref(r.employeeId, view.month)}
+                    prefetch={false}
+                    className="block truncate hover:underline"
+                    title={r.name}
+                  >
+                    {r.name}
+                  </Link>
+                  {r.code ? <span className="block text-[11px] font-normal text-muted-foreground">{r.code}</span> : null}
+                  {r.exportDelta ? (
+                    <span className="block whitespace-nowrap text-[11px] font-normal text-warning">
+                      {tf("wtExportDelta", {
+                        before: formatMinutes(r.exportDelta.before),
+                        after: formatMinutes(r.exportDelta.after),
+                      })}
+                    </span>
+                  ) : null}
+                </th>
+                {columns.map((c) => (
+                  <td key={c.day} className={`px-px py-0.5 text-center ${SHADE[c.kind]}`}>
+                    <DayCell row={r} day={c.day} month={view.month} canEdit={canEdit} editedLabel={t("wtEdited")} templateLabel={t("wtUnconfirmed")} maskedLabel={t("wtVerdictMasked")} />
+                  </td>
+                ))}
+                <td className={SUMMARY_CELL}>
+                  <div className={SUMMARY_GRID}>
+                    <span className="text-right font-semibold tabular-nums">
+                      {r.status === "no_records" ? "—" : formatMinutes(r.workedMinutes)}
+                    </span>
+                    <span className="whitespace-nowrap text-right tabular-nums">
+                      {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
+                    </span>
+                    <RowVerdict row={r} />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function DayCell({
+  row,
+  day,
+  month,
+  canEdit,
+  editedLabel,
+  templateLabel,
+  maskedLabel,
+}: {
+  row: EmployeeRowView;
+  day: string;
+  month: string;
+  canEdit: boolean;
+  editedLabel: string;
+  templateLabel: string;
+  maskedLabel: string;
+}) {
+  const cell = cellView(row.days[day]);
+  // Пустой день без права ввода — смотреть нечего, ссылки нет.
+  if (!cell && !canEdit) return <span className="block h-7" />;
+  const title = cell
+    ? [cell.code, cell.masked ? maskedLabel : null, cell.unconfirmed ? templateLabel : null, cell.edited ? editedLabel : null]
+        .filter(Boolean)
+        .join(" · ") || undefined
+    : undefined;
+  return (
+    <Link
+      href={employeeHref(row.employeeId, month, day)}
+      prefetch={false}
+      title={title}
+      className={`relative flex h-7 min-w-8 items-center justify-center rounded text-[11px] tabular-nums hover:bg-muted ${
+        cell?.unconfirmed ? "border border-dashed border-current opacity-50" : ""
+      } ${cell?.masked ? "text-muted-foreground" : ""}`}
+    >
+      {cell?.text ?? ""}
+      {cell?.code ? <span className="ml-px text-[9px] font-semibold leading-none">{cell.code}</span> : null}
+      {cell?.edited ? (
+        <span className="absolute right-0 top-0 size-1.5 rounded-full bg-accent" aria-label={editedLabel} role="img" />
+      ) : null}
+    </Link>
+  );
+}
+
+function RowVerdict({ row }: { row: EmployeeRowView }) {
+  const { t, tf, locale } = useI18n();
+  if (row.status === "no_records") return <span className="text-muted-foreground">{t("wtStatusNoRecords")}</span>;
+  const verdict = verdictSay(row.money, locale);
+  const text = verdict.params ? tf(verdict.key, verdict.params) : t(verdict.key);
+  // M-MILO повторяет вердикт — в колонке остаётся первое ДРУГОЕ замечание.
+  const findings = visibleFindings(row).filter((f) => f.code !== "M-MILO");
+  return (
+    <div className="min-w-0 space-y-0.5">
+      {row.status === "unconfirmed" && <p className="font-medium text-warning">{t("wtUnconfirmed")}</p>}
+      <p className={`line-clamp-2 leading-snug ${TONE_CLASS[verdict.tone]}`} title={text}>
+        {text}
+      </p>
+      <FindingsText findings={findings} locale={locale} limit={1} compact />
+    </div>
+  );
+}

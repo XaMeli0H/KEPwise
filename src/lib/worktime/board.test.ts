@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import { monthCalendar } from "@/lib/fleet-usage/calendar";
+import type { Finding } from "./checks";
+import type { DayRecord } from "./types";
+import type { EmployeeRowView, RowMoney, WorktimeMonthView } from "./view";
+import {
+  FILTER_LABEL_KEY,
+  boardColumns,
+  cellView,
+  employeeHref,
+  filterCounts,
+  filterRows,
+  minimumCents,
+  monthHref,
+  monthWithoutRecords,
+  resolveFilter,
+  statusSay,
+  verdictSay,
+  visibleFindings,
+} from "./board";
+
+const MONEY: RowMoney = {
+  minimumCents: 100000,
+  absenceMinimumCents: 2000,
+  verdict: "none",
+  shortfallCents: null,
+  basis: "none",
+  reason: null,
+};
+
+function row(id: string, status: EmployeeRowView["status"], findings: Finding[] = []): EmployeeRowView {
+  return {
+    employeeId: id,
+    name: id,
+    code: null,
+    employmentType: "full_time",
+    days: {},
+    workedMinutes: 0,
+    absenceMinutes: 0,
+    money: MONEY,
+    findings,
+    status,
+    exportDelta: null,
+    trackingReason: null,
+    weeklyHours: 40,
+    range: { start: null, end: null },
+    writtenTotalMinutes: null,
+    grossCents: null,
+    paidOn: null,
+    note: null,
+    addedManually: false,
+    kepwiseAbsences: {},
+  };
+}
+
+function view(rows: EmployeeRowView[], trackingOff: EmployeeRowView[] = []): WorktimeMonthView {
+  return {
+    month: "2026-09",
+    calendar: [],
+    federalStateMissing: false,
+    masked: false,
+    exportedAt: null,
+    changedAfterExport: false,
+    changedMonths: [],
+    paidOn: null,
+    rows,
+    trackingOff,
+    unknownTypeCount: 0,
+    rate: null,
+  };
+}
+
+const day = (over: Partial<DayRecord>): DayRecord => ({
+  date: "2026-09-01",
+  startsAt: null,
+  endsAt: null,
+  pauseMinutes: null,
+  code: null,
+  absentMinutes: null,
+  writtenMinutes: null,
+  recordedOn: null,
+  netMinutes: null,
+  source: "manual",
+  confirmed: true,
+  edited: false,
+  ...over,
+});
+
+describe("фильтры", () => {
+  const paydate: Finding = { code: "M-PAYDATE", severity: "W", params: { paidOn: "2026-11-05", deadline: "2026-10-30" } };
+  const v = view(
+    [
+      row("empty", "no_records", [paydate]),
+      row("ok", "ok", [{ code: "D-8H", severity: "I", date: "2026-09-02" }]),
+      row("bad", "findings", [{ code: "D-REST", severity: "E", date: "2026-09-03" }]),
+      row("tpl", "unconfirmed", [{ code: "D-EMPTY", severity: "W", date: "2026-09-04" }]),
+    ],
+    [row("off", "no_records")],
+  );
+
+  it("resolveFilter: мусор — «все»", () => {
+    expect(resolveFilter("findings")).toBe("findings");
+    expect(resolveFilter(["unconfirmed", "x"])).toBe("unconfirmed");
+    expect(resolveFilter("drop table")).toBe("all");
+    expect(resolveFilter(undefined)).toBe("all");
+  });
+
+  it("без часов, с замечаниями (без «нет записей» и без одних сведений), шаблон, учёт не ведётся", () => {
+    expect(filterRows(v, "all").map((r) => r.employeeId)).toEqual(["empty", "ok", "bad", "tpl"]);
+    expect(filterRows(v, "no_hours").map((r) => r.employeeId)).toEqual(["empty"]);
+    expect(filterRows(v, "findings").map((r) => r.employeeId)).toEqual(["bad", "tpl"]);
+    expect(filterRows(v, "unconfirmed").map((r) => r.employeeId)).toEqual(["tpl"]);
+    expect(filterRows(v, "tracking_off").map((r) => r.employeeId)).toEqual(["off"]);
+    expect(filterCounts(v)).toEqual({ all: 4, no_hours: 1, findings: 2, unconfirmed: 1, tracking_off: 1 });
+  });
+
+  it("у «нет записей» замечаний не показываем", () => {
+    expect(visibleFindings(v.rows[0])).toEqual([]);
+  });
+
+  it("месяц без записей — только когда люди есть и у всех пусто", () => {
+    expect(monthWithoutRecords(v)).toBe(false);
+    expect(monthWithoutRecords(view([row("a", "no_records"), row("b", "no_records")]))).toBe(true);
+    expect(monthWithoutRecords(view([]))).toBe(false);
+  });
+});
+
+describe("подписи фильтров", () => {
+  it("каждый ключ есть в словаре", async () => {
+    const { messages } = await import("@/lib/i18n/messages");
+    for (const key of Object.values(FILTER_LABEL_KEY)) expect(messages.de, key).toHaveProperty(key);
+  });
+});
+
+describe("адреса", () => {
+  it("месяц и фильтр; сотрудник с якорем дня", () => {
+    expect(monthHref("2026-09")).toBe("/worktime?month=2026-09");
+    expect(monthHref("2026-09", "findings")).toBe("/worktime?month=2026-09&f=findings");
+    expect(employeeHref("abc", "2026-09")).toBe("/worktime/abc?month=2026-09");
+    expect(employeeHref("abc", "2026-09", "2026-09-14")).toBe("/worktime/abc?month=2026-09#d-2026-09-14");
+  });
+});
+
+describe("boardColumns", () => {
+  it("все дни месяца: выходные — off, праздник — holiday", () => {
+    const cols = boardColumns("2026-10", monthCalendar("2026-10", "mon_fri", "BE"));
+    expect(cols).toHaveLength(31);
+    expect(cols.find((c) => c.day === "2026-10-03")?.kind).toBe("off"); // суббота (и праздник)
+    expect(cols.find((c) => c.day === "2026-10-04")?.kind).toBe("off"); // воскресенье
+    expect(cols.find((c) => c.day === "2026-10-05")?.kind).toBe("work");
+  });
+  it("праздник в будни — holiday; 24.12 — рабочий (решение 6)", () => {
+    const cols = boardColumns("2026-12", monthCalendar("2026-12", "mon_fri", "BE"));
+    expect(cols.find((c) => c.day === "2026-12-25")?.kind).toBe("holiday");
+    expect(cols.find((c) => c.day === "2026-12-24")?.kind).toBe("work");
+  });
+});
+
+describe("cellView", () => {
+  it("часы, код, маска «·», шаблон и правка", () => {
+    expect(cellView(undefined)).toBeNull();
+    expect(cellView(day({ startsAt: "22:00", endsAt: "06:00", pauseMinutes: 30, netMinutes: 450 }))?.text).toBe("7:30");
+    expect(cellView(day({ code: "U" }))).toMatchObject({ text: "U", code: null });
+    expect(cellView(day({ code: "SA", netMinutes: 240 }))).toMatchObject({ text: "4:00", code: "SA" });
+    expect(cellView(day({ code: "X" }))).toMatchObject({ text: "·", masked: true });
+    expect(cellView(day({ netMinutes: 480, confirmed: false, source: "template" }))?.unconfirmed).toBe(true);
+    expect(cellView(day({ netMinutes: 480, edited: true }))?.edited).toBe(true);
+  });
+});
+
+describe("verdictSay", () => {
+  it("маска раньше всего", () => {
+    expect(verdictSay({ ...MONEY, reason: "masked" }, "de").key).toBe("wtVerdictMasked");
+  });
+  it("нет вердикта — словами, почему", () => {
+    expect(verdictSay({ ...MONEY, reason: "no_contract_hours" }, "de").key).toBe("wtVerdictNoContractHours");
+    expect(verdictSay({ ...MONEY, minimumCents: null, reason: "no_rate" }, "de").key).toBe("wtVerdictNoRate");
+    expect(verdictSay(MONEY, "de").key).toBe("wtVerdictNoPay");
+  });
+  it("провал с суммой, честная почасовая формулировка", () => {
+    const fail = verdictSay({ ...MONEY, verdict: "fail", shortfallCents: 4250, basis: "gross", reason: "no_contract_hours" }, "de");
+    expect(fail.key).toBe("wtVerdictFail");
+    expect(fail.tone).toBe("bad");
+    expect(String(fail.params?.amount)).toMatch(/^42,50\s€$/);
+    expect(verdictSay({ ...MONEY, verdict: "rate_ok_hours_unknown", basis: "hourly" }, "de").key).toBe("wtVerdictRateOk");
+    expect(verdictSay({ ...MONEY, verdict: "rate_low", basis: "hourly" }, "de").key).toBe("wtVerdictRateLow");
+    expect(verdictSay({ ...MONEY, verdict: "pass", basis: "monthly" }, "de").tone).toBe("ok");
+  });
+});
+
+describe("minimumCents и statusSay", () => {
+  it("минимум = работа + отсутствие; маска и без ставки — null", () => {
+    expect(minimumCents(MONEY)).toBe(102000);
+    expect(minimumCents({ ...MONEY, absenceMinimumCents: null })).toBe(100000);
+    expect(minimumCents({ ...MONEY, reason: "masked" })).toBeNull();
+    expect(minimumCents({ ...MONEY, minimumCents: null })).toBeNull();
+  });
+  it("статус: нарушения красным, только предупреждения — жёлтым", () => {
+    expect(statusSay(row("a", "no_records")).key).toBe("wtStatusNoRecords");
+    expect(statusSay(row("a", "unconfirmed")).key).toBe("wtUnconfirmed");
+    expect(statusSay(row("a", "ok")).key).toBe("wtStatusOk");
+    const bad = statusSay(row("a", "findings", [{ code: "D-REST", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "D-8H", severity: "I" }]));
+    expect(bad).toMatchObject({ key: "wtStatusFindings", params: { n: 2 }, tone: "bad" });
+    expect(statusSay(row("a", "findings", [{ code: "D-WE", severity: "W" }])).tone).toBe("warn");
+  });
+});

@@ -56,6 +56,8 @@ const LINKS: [file: string, anchor: string, what: string][] = [
   ["src/components/incidents/fines-tabs.tsx", "href={tab.href}", "вкладки штрафов и ДТП"],
   ["src/components/platform/stats-nav.tsx", "href={href}", "вкладки статистики платформы"],
   ["src/components/ui/period-filter.tsx", "href={href}", "чипы периода"],
+  ["src/components/worktime/month-header.tsx", "href={monthHref(view.month, f)}", "фильтры месяца «Рабочего времени»"],
+  ["src/components/worktime/month-header.tsx", "href={monthHref(prev)}", "переключатель месяца «Рабочего времени»"],
 ];
 
 /** Экраны, где свой период или поиск отправляется формой. */
