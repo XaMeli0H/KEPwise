@@ -26,6 +26,13 @@
 --     `inventory_number_taken:<номер>`; номер из счётчика А (`generated`) — артефакт
 --     счётчика А, у Б вещь получает номер из счётчика Б (`INV-…`). Превью считает
 --     его тем же циклом, что inventory_next_number (223), без сдвига счётчика.
+--     Номер у Б другой — `legacy_label` новой вещи = номер А (он напечатан на
+--     вещи, по нему её ищут); тот же — прежний `legacy_label` А (ревью 238).
+--     Свой номер, вставленный у Б параллельно (превью его не видело), — тот же
+--     отказ `inventory_number_taken:<номер>`, а не безымянный 23505.
+--   • ЗАМКИ (ревью 238): права проверяются до замков; источник и позиция Б
+--     запираются одним запросом по порядку id — встречные передачи количества не
+--     ловят друг друга в 40P01.
 --   • ПО КОЛИЧЕСТВУ: у А — расход событием `transferred_out` (qty_delta = −p_qty),
 --     у Б — приход `transferred_in` в выбранную позицию (`p_target_item`: та же
 --     единица, локация p_target, не списана) или в новую позицию (вставка с
@@ -36,9 +43,10 @@
 --     получателя с тем же object_key оживает со своим id, номером и QR-кодом
 --     (старая наклейка снова ведёт куда надо) в прежнем месте; место в архиве —
 --     тогда выбранное `p_place` её локации. Описание (название, производитель,
---     серийный номер, состояние, покупка, гарантия, заметка) обновляется от
+--     модель, серийный номер, состояние, гарантия, заметка) обновляется от
 --     вещи-источника и пишется в `changes` события `transferred_in`; номер,
---     старая наклейка (`legacy_label`) и QR остаются её собственными. Файлы:
+--     старая наклейка (`legacy_label`), QR и учёт покупки (поставщик, номер
+--     счёта, дата покупки, цена, чек) остаются её собственными (ревью 238). Файлы:
 --     копируется только слот, пустой у оживающей карточки (свой файл не
 --     затираем, как документы машины при возврате в 237).
 --   • ОТКАЗЫ превью `blockers` (форма `<code>[:value]`, как в 237): link_inactive,
@@ -86,15 +94,17 @@
 -- Решение контролёра N (07.10), хвосты 237:
 --   • (a) `origin = 'transfer'` в vehicle_inspections и vehicle_damage_inspections
 --     ставят только функции передачи (security definer — current_user там
---     владелец). Клиентские роли (authenticated, anon) и служебная (service_role)
---     получают `transfer_origin_forbidden` при вставке с пометкой и при любой
+--     владелец). Список разрешённых, а не запрещённых: пускается только роль-
+--     владелец функций передачи; любая другая (authenticated, anon, service_role…)
+--     получает `transfer_origin_forbidden` при вставке с пометкой и при любой
 --     смене пометки. Страж — отдельный триггер (не definer: смотрит
 --     current_user); стражи 191/211/237 не пересоздаются. Без него человек с
 --     правом обходов вставил бы «снимок», который не блокирует передачу и не
 --     считается обходом.
---   • (b) витрина ассистента `ai.inspections` (последняя редакция — 216)
---     пересоздана с одним добавленным условием `origin <> 'transfer'`: строка,
---     перенёсшая срок огнетушителя, — не обход. Владелец и права прежние
+--   • (b, редакция ревью 238) витрина ассистента `ai.inspections` (последняя
+--     редакция — 216) получает колонку `origin` последней; строки НЕ
+--     фильтруются: у только что переданной машины перенесённая строка — единственный
+--     источник срока огнетушителя для ассистента. Владелец и права прежние
 --     (create or replace сохраняет; select ai_reader выдан заново, как в 216).
 --
 -- Сознательно оставлено:
@@ -126,9 +136,16 @@
 --    has_function_privilege('anon',
 --      'public.inventory_transfer_preview(uuid,uuid,uuid,numeric,uuid)', 'EXECUTE') as anon_preview, -- false
 --    (select count(*) from pg_trigger where tgname = 'transfer_origin_guard') as origin_guards,      -- 2
---    pg_get_viewdef('ai.inspections'::regclass) like '%transfer%' as ai_filter,                     -- true
+--    exists (select 1 from information_schema.columns where table_schema = 'ai'
+--      and table_name = 'inspections' and column_name = 'origin') as ai_origin_col,                 -- true
 --    (select prosrc like '%company_transfers%' from pg_proc
---      where oid = 'public.inventory_resolve_item(uuid)'::regprocedure) as resolve_follows;         -- true
+--      where oid = 'public.inventory_resolve_item(uuid)'::regprocedure) as resolve_follows,         -- true
+--    (select prosrc like '%p_reason = ''transferred''%' from pg_proc
+--      where oid = 'public.inventory_dispose_item(uuid,text,date,text,numeric)'::regprocedure) as dispose_refuses, -- true
+--    (select prosrc like '%disposal_reason = ''transferred''%' from pg_proc
+--      where oid = 'public.inventory_restore_item(uuid,text,uuid)'::regprocedure) as restore_refuses, -- true
+--    (select prosrc like '%? ''item_id''%' from pg_proc
+--      where oid = 'public.inventory_resolve_code(text)'::regprocedure) as code_keeps_item;        -- true
 
 begin;
 set local lock_timeout = '5s';
@@ -286,7 +303,8 @@ grant execute on function public.inventory_restore_item(uuid, text, uuid) to aut
 -- link_inactive/forbidden) данные получателя не считаются: is_return, target_org,
 -- target_item_id, target_place_id, inventory_number_after, new_qr, place_after,
 -- quantity_after_target — null, files_to_copy — [].
--- quantity_after_source — только у количества (у штучной null).
+-- quantity_after_source / quantity_after_target — только у количества и только при
+-- допустимом p_qty (иначе null, в blockers — qty_invalid).
 -- Исключением отвечает только то, что не про эту вещь и эту фирму: not_found
 -- (вещи нет, она списана или вызывающий её не видит; организации нет),
 -- same_company (это переезд по локациям), invalid_argument.
@@ -312,6 +330,7 @@ declare
   v_allowed boolean;
   v_open boolean;
   v_ti_ok boolean := false;
+  v_qty_ok boolean := false;
   v_count_open boolean := false;
   v_place_id uuid;
   v_place_name text;
@@ -390,6 +409,8 @@ begin
   elsif p_qty is null or p_qty = 'NaN'::numeric or p_qty <= 0 or p_qty > v.quantity
         or p_qty <> round(p_qty, 2) then
     v_blockers := v_blockers || 'qty_invalid'::text;
+  else
+    v_qty_ok := true;
   end if;
 
   if v_open then
@@ -505,8 +526,8 @@ begin
       'inventory_number_after', case when v_open then v_number_after end,
       'new_qr', case when v_open then not v_is_return and p_target_item is null end,
       'place_after', case when v_open then v_place_name end,
-      'quantity_after_source', case when v.kind = 'stock' then v.quantity - p_qty end,
-      'quantity_after_target', case when v_open and v.kind = 'stock'
+      'quantity_after_source', case when v.kind = 'stock' and v_qty_ok then v.quantity - p_qty end,
+      'quantity_after_target', case when v_open and v.kind = 'stock' and v_qty_ok
                                     then case when v_ti_ok then v_ti.quantity else 0 end + p_qty end),
     'blockers', to_jsonb(v_blockers),
     'is_return', case when v_open then v_is_return end,
@@ -567,16 +588,32 @@ declare
   v_qr text;
   v_transfer uuid;
   v_manifest jsonb;
+  v_src_org uuid;
+  v_ti_org uuid;
+  v_constraint text;
 begin
   if v_me is null then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
-  -- Замки: источник и позиция Б. Вторая вкладка ждёт и видит списанную (not_found)
-  -- или новый остаток (qty_invalid).
-  perform 1 from public.inventory_items where id = p_item for update;
-  if p_target_item is not null then
-    perform 1 from public.inventory_items where id = p_target_item for update;
+  -- Права — ДО замков (ревью 238): без права вызывающий не держит чужие строки.
+  -- Замок берётся на источник и на позицию Б — только там, где у вызывающего
+  -- правка, — ОДНИМ запросом по порядку id: встречные передачи количества
+  -- (А→позиция Б и Б→позиция А) иначе ловят друг друга в 40P01. Без права строки
+  -- не запираются, и превью ниже отвечает тем же отказом, что без замка.
+  -- Вторая вкладка ждёт и видит списанную (not_found) или новый остаток (qty_invalid).
+  select i.organization_id into v_src_org from public.inventory_items i where i.id = p_item;
+  if v_src_org is not null
+     and public.current_user_has_module(v_src_org, 'inventory')
+     and public.transfer_can_edit(v_src_org, 'inventory') then
+    select i.organization_id into v_ti_org from public.inventory_items i where i.id = p_target_item;
+    perform 1
+      from public.inventory_items i
+     where i.id = p_item
+        or (i.id = p_target_item and v_ti_org is not null
+            and public.transfer_can_edit(v_ti_org, 'inventory'))
+     order by i.id
+       for update;
   end if;
 
   v_preview := public.inventory_transfer_preview(p_item, p_target, p_place, p_qty, p_target_item);
@@ -647,15 +684,15 @@ begin
   -- ── Запись у получателя ────────────────────────────────────────────────────
   if v_is_return then
     select * into v_before from public.inventory_items where id = v_dest;
-    -- Номер, старая наклейка и QR — свои; описание — от вещи-источника.
+    -- Номер, старая наклейка, QR и учёт покупки (поставщик, счёт, дата, цена, чек)
+    -- — свои: это бухгалтерия фирмы этой карточки. Описание — от вещи-источника.
     update public.inventory_items d
        set status = 'active', disposed_on = null, disposal_reason = null,
            disposal_note = null, disposal_proceeds_net = null,
            place_id = v_place_id,
            place_detail = case when d.place_id = v_place_id then d.place_detail end,
            name = v.name, category = v.category, manufacturer = v.manufacturer, model = v.model,
-           serial_number = v.serial_number, condition = v.condition, purchased_on = v.purchased_on,
-           unit_cost_net = v.unit_cost_net, supplier = v.supplier, invoice_number = v.invoice_number,
+           serial_number = v.serial_number, condition = v.condition,
            warranty_until = v.warranty_until, note = v.note,
            photo_path = coalesce(d.photo_path, v_photo), receipt_path = coalesce(d.receipt_path, v_receipt)
      where d.id = v_dest;
@@ -665,8 +702,7 @@ begin
       join jsonb_each(to_jsonb(v_before)) o using (key)
      where n.key = any (array[
              'name', 'category', 'manufacturer', 'model', 'serial_number', 'place_detail', 'condition',
-             'purchased_on', 'unit_cost_net', 'supplier', 'invoice_number', 'warranty_until', 'note',
-             'photo_path', 'receipt_path'])
+             'warranty_until', 'note', 'photo_path', 'receipt_path'])
        and n.value is distinct from o.value;
   elsif v_into then
     update public.inventory_items set quantity = quantity + v_qty where id = v_dest
@@ -675,15 +711,39 @@ begin
     -- Колонки перечислены явно (см. шапку): новая колонка inventory_items не
     -- уезжает сама. Номер: свой — как есть, из счётчика А — '' (счётчик Б, 223).
     -- QR, company_id, number_source, автора ставят триггеры 223/235.
-    insert into public.inventory_items (
-      id, organization_id, kind, inventory_number, legacy_label, name, category, manufacturer, model,
-      serial_number, place_id, condition, unit, quantity, min_quantity, purchased_on, unit_cost_net,
-      supplier, invoice_number, warranty_until, note, photo_path, receipt_path, created_by)
-    values (
-      v_dest, v_landing, v.kind, case when v.number_source = 'own' then v.inventory_number else '' end,
-      v.legacy_label, v.name, v.category, v.manufacturer, v.model, v.serial_number, v_place_id,
-      v.condition, v.unit, case when v.kind = 'piece' then 1 else 0 end, v.min_quantity, v.purchased_on,
-      v.unit_cost_net, v.supplier, v.invoice_number, v.warranty_until, v.note, v_photo, v_receipt, v_me);
+    -- Старая наклейка: номер у Б другой — legacy_label = номер А (он напечатан на
+    -- вещи, по нему её ищут); номер тот же — прежний legacy_label А.
+    begin
+      insert into public.inventory_items (
+        id, organization_id, kind, inventory_number, legacy_label, name, category, manufacturer, model,
+        serial_number, place_id, condition, unit, quantity, min_quantity, purchased_on, unit_cost_net,
+        supplier, invoice_number, warranty_until, note, photo_path, receipt_path, created_by)
+      values (
+        v_dest, v_landing, v.kind, case when v.number_source = 'own' then v.inventory_number else '' end,
+        case when v.number_source = 'own' then v.legacy_label else v.inventory_number end,
+        v.name, v.category, v.manufacturer, v.model, v.serial_number, v_place_id,
+        v.condition, v.unit, case when v.kind = 'piece' then 1 else 0 end, v.min_quantity, v.purchased_on,
+        v.unit_cost_net, v.supplier, v.invoice_number, v.warranty_until, v.note, v_photo, v_receipt, v_me);
+    exception
+      -- Тот же свой номер вставила у Б параллельная транзакция: превью его не
+      -- видело, индекс 223 (или проверка номера в триггере) — видит.
+      when unique_violation then
+        get stacked diagnostics v_constraint = constraint_name;
+        if v_constraint = 'inventory_items_company_number_key' then
+          raise exception '%', 'inventory_number_taken:' || v.inventory_number using errcode = '23505';
+        end if;
+        raise;
+      when raise_exception then
+        if sqlerrm in ('number_taken_here', 'number_taken_other_location') then
+          raise exception '%', 'inventory_number_taken:' || v.inventory_number using errcode = '23505';
+        end if;
+        raise;
+    end;
+    -- Номер из счётчика Б совпал с номером А — наклейка А верна, прежний legacy_label.
+    if v.number_source <> 'own' then
+      update public.inventory_items set legacy_label = v.legacy_label
+       where id = v_dest and lower(inventory_number) = lower(v.inventory_number);
+    end if;
     -- Количество приходит событием, а не вставкой: `created` с нулём + приход.
     if v.kind = 'stock' then
       update public.inventory_items set quantity = v_qty where id = v_dest
@@ -895,17 +955,23 @@ revoke all on function public.inventory_resolve_code(text) from public, anon;
 grant execute on function public.inventory_resolve_code(text) to authenticated;
 
 -- ═══ Пометка origin = 'transfer' — только функции передачи (решение N, a) ═════
--- Не definer: страж смотрит current_user. Внутри функций передачи (definer)
--- это владелец функции; клиент и сервер — authenticated/anon/service_role.
+-- Не definer: страж смотрит current_user. Список РАЗРЕШЁННЫХ (ревью 238): пометку
+-- ставит только роль, от которой работают функции передачи (security definer —
+-- current_user внутри них = их владелец). Любая другая роль — authenticated,
+-- anon, service_role и всё, что появится, — отказ.
 create or replace function public.transfer_origin_guard()
 returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
-  if current_user in ('authenticated', 'anon', 'service_role')
-     and ((tg_op = 'INSERT' and new.origin = 'transfer')
-          or (tg_op = 'UPDATE' and new.origin is distinct from old.origin)) then
+  if ((tg_op = 'INSERT' and new.origin = 'transfer')
+      or (tg_op = 'UPDATE' and new.origin is distinct from old.origin))
+     and not exists (
+       select 1 from pg_catalog.pg_proc p
+        where p.oid in (to_regprocedure('public.transfer_vehicle_to_company(uuid,uuid,jsonb,uuid)'),
+                        to_regprocedure('public.transfer_inventory_item_to_company(uuid,uuid,uuid,numeric,uuid,jsonb,uuid)'))
+          and pg_catalog.pg_get_userbyid(p.proowner) = current_user) then
     raise exception 'transfer_origin_forbidden' using errcode = '42501';
   end if;
   return new;
@@ -923,8 +989,11 @@ create trigger transfer_origin_guard
   before insert or update of origin on public.vehicle_damage_inspections
   for each row execute function public.transfer_origin_guard();
 
--- ═══ Витрина ассистента: перенесённая строка — не обход (решение N, b) ════════
--- Тело — из 216 (последняя редакция), плюс `origin <> 'transfer'`.
+-- ═══ Витрина ассистента: пометка перенесённой строки (решение N, b, ред. 2) ═══
+-- Тело — из 216 (последняя редакция), плюс колонка `origin` последней (новые
+-- колонки — только в конец, как в 216). Строки не фильтруются: у только что
+-- переданной машины перенесённая строка — единственное, откуда ассистент знает
+-- срок огнетушителя; обходом её делает не витрина, а `origin = 'inspection'`.
 create or replace view ai.inspections as
 select
   v.plate_number,
@@ -932,13 +1001,13 @@ select
   i.odometer,
   i.condition,
   p.full_name as inspected_by,
-  i.fire_extinguisher_due
+  i.fire_extinguisher_due,
+  i.origin
 from public.vehicle_inspections i
 join public.vehicles v on v.id = i.vehicle_id
 left join public.profiles p on p.id = i.inspected_by
 where i.organization_id = ai.require_org('inspection')
-  and i.voided_at is null
-  and i.origin <> 'transfer';
+  and i.voided_at is null;
 
 grant select on ai.inspections to ai_reader;
 

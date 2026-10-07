@@ -317,16 +317,51 @@ describe("передача вещи инвентаря (238)", () => {
         new RegExp(String.raw`create trigger \w+\s+before insert or update[^;]*on public\.${table}\b`, "i"),
       );
     }
-    expect(lastDefinition("transfer_origin_guard") ?? "", "страж не должен быть definer: он смотрит current_user").not.toMatch(
-      /security\s+definer/i,
+    const guard = lastDefinition("transfer_origin_guard") ?? "";
+    expect(guard, "страж не должен быть definer: он смотрит current_user").not.toMatch(/security\s+definer/i);
+    // Список разрешённых: только владелец функций передачи. Список запрещённых
+    // молча пропустил бы любую новую роль.
+    expect(guard, "страж пускает по владельцу функций передачи").toMatch(/proowner/);
+    expect(guard, "страж — список разрешённых, а не перечень запрещённых ролей").not.toMatch(
+      /current_user\s+in\s*\(/i,
     );
   });
 
-  it("витрина ассистента ai.inspections не показывает перенесённые строки", () => {
+  it("передача вещи: права до замков, замки одним запросом по порядку id, гонка номера — свой код", () => {
+    const body = lastDefinition("transfer_inventory_item_to_company") ?? "";
+    const lockAt = body.search(/for\s+update/i);
+    const rightsAt = body.search(/transfer_can_edit\(/);
+    expect(rightsAt, "права проверяются до первого замка").toBeGreaterThan(-1);
+    expect(rightsAt).toBeLessThan(lockAt);
+    expect(body, "источник и позиция Б — одним запросом по порядку id (40P01)").toMatch(
+      /order\s+by\s+i\.id\s+for\s+update/i,
+    );
+    expect(body, "параллельно вставленный свой номер — inventory_number_taken, а не 23505").toMatch(
+      /when\s+unique_violation[\s\S]*?inventory_number_taken/i,
+    );
+  });
+
+  it("возврат не трогает учёт покупки оживающей карточки", () => {
+    const body = lastDefinition("transfer_inventory_item_to_company") ?? "";
+    const upd = /update public\.inventory_items d\s+set status = 'active'[\s\S]*?where d\.id = v_dest;/i.exec(body)?.[0] ?? "";
+    expect(upd, "update оживления не найден").not.toBe("");
+    for (const col of ["supplier", "invoice_number", "purchased_on", "unit_cost_net"]) {
+      expect(upd, col).not.toMatch(new RegExp(String.raw`\b${col}\s*=`, "i"));
+    }
+    expect(upd).toMatch(/receipt_path\s*=\s*coalesce\(d\.receipt_path/i);
+  });
+
+  it("витрина ассистента ai.inspections отдаёт пометку origin последней колонкой и не прячет перенесённые", () => {
     const sql = all();
     const defs = [...sql.matchAll(/create\s+or\s+replace\s+view\s+ai\.inspections\s+as([\s\S]*?);/gi)];
     const last = defs.at(-1)?.[1] ?? "";
-    expect(last, "строка, перенёсшая срок огнетушителя, — не обход").toMatch(/origin\s*<>\s*'transfer'/);
+    // Новые колонки — только в конец (216): create or replace view иначе упадёт.
+    expect(last, "origin — последняя колонка после fire_extinguisher_due").toMatch(
+      /i\.fire_extinguisher_due,\s*i\.origin\s+from\b/i,
+    );
+    // У только что переданной машины перенесённая строка — единственный срок огнетушителя.
+    expect(last, "строки с origin = 'transfer' не фильтруются").not.toMatch(/origin\s*(<>|!=|=)\s*'/);
     expect(last).toMatch(/voided_at\s+is\s+null/);
+    expect(sql).toMatch(/grant select on ai\.inspections to ai_reader/i);
   });
 });
