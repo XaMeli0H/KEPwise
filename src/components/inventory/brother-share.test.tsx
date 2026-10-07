@@ -84,6 +84,20 @@ describe("BrotherShare", () => {
     expect(downloadBlob).toHaveBeenCalledTimes(1);
   });
 
+  it("компьютер (pointer: fine) и браузер умеет делиться — всё равно только «Скачать картинку»", async () => {
+    const share = vi.fn(async () => {});
+    Object.assign(navigator, { canShare: () => true, share });
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: fine)", media: q }));
+    const onDelivered = view(2);
+    fireEvent.click(screen.getByRole("button", { name: /Подготовить картинки \(2\)/ }));
+    const first = await screen.findByRole("button", { name: /Скачать картинку · INV-id-1 · 12 mm\.png/ });
+    expect(screen.getByRole("button", { name: /Скачать картинку · INV-id-2 · 12 mm\.png/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Открыть в приложении Brother" })).toBeNull();
+    fireEvent.click(first);
+    await waitFor(() => expect(onDelivered).toHaveBeenCalledWith(["id-1"]));
+    expect(share).not.toHaveBeenCalled();
+  });
+
   it("двойной тап в одном кадре — один цикл запросов (одна строка журнала на картинку)", async () => {
     Object.assign(navigator, { canShare: () => true, share: vi.fn(async () => {}) });
     view(2);

@@ -9,7 +9,8 @@
 // Два шага, потому что iOS пускает `navigator.share` только синхронно в жесте пользователя:
 // 1. «Подготовить картинки» — забираем PNG выбранных вещей (до 20 за раз) в `File[]`;
 // 2. «Открыть в приложении Brother» — `navigator.share({ files })` прямо в обработчике тапа.
-// Не умеет устройство делиться файлами (или отказалось) — кнопки «Скачать картинку» по одной.
+// Не умеет устройство делиться файлами (или отказалось), или это компьютер (pointer: fine) —
+// кнопки «Скачать картинку» по одной.
 // Компонент общий для экрана наклеек и листа печати в карточке вещи.
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -36,6 +37,16 @@ interface Prepared {
   files: File[];
 }
 
+/**
+ * Компьютер (мышь/тачпад). Там ленту не печатают, а только скачивают картинки — даже если
+ * браузер умеет делиться файлами (Safari/Chrome на macOS и Windows): так обещает строка
+ * «Ленту печатай с телефона… С компьютера можно только скачать картинки».
+ * Вызывается только после «Подготовить картинки» — на сервере не считается.
+ */
+function finePointer(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches === true;
+}
+
 function canShareFiles(files: File[]): boolean {
   return typeof navigator !== "undefined" && typeof navigator.canShare === "function" && navigator.canShare({ files });
 }
@@ -56,7 +67,8 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
 
   const ready = prepared?.key === key ? prepared : null;
   const tooMany = ids.length > BROTHER_SHARE_MAX;
-  const shareable = ready !== null && !shareFailed && canShareFiles(ready.files);
+  // На компьютере — всегда скачивание по одной, без «Открыть в приложении Brother».
+  const shareable = ready !== null && !shareFailed && !finePointer() && canShareFiles(ready.files);
 
   async function prepare() {
     if (busy.current || !ids.length || tooMany) return;
