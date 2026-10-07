@@ -7,7 +7,7 @@
 // устройство (по компании). PDF ничего не отмечает: отметку ставит только человек, когда
 // наклейки действительно наклеены, и её можно сбросить. С лентой печатают по одной, а
 // клеят потом, поэтому отметить выбранные можно и без PDF.
-import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
 import { BrotherShare } from "@/components/inventory/brother-share";
@@ -20,13 +20,9 @@ import { downloadSigned, gestureStart } from "@/lib/download/client";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { labelsPerPage } from "@/lib/inventory/label-sheet";
-import {
-  defaultTarget,
-  readStoredTarget,
-  storageKey,
-  writeStoredTarget,
-  type StoredTarget,
-} from "@/lib/inventory/print-target-store";
+import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
+import { defaultTarget, type StoredTarget } from "@/lib/inventory/print-target-store";
+import { useStoredPrintTarget } from "@/lib/inventory/use-print-target";
 import { PTOUCH_MODELS, isPtouchModel, tapeProblem } from "@/lib/inventory/ptouch-models";
 import type { InventoryLabelProfile } from "@/types/inventory";
 
@@ -41,30 +37,6 @@ export interface LabelRow {
   applied: boolean;
   /** Код короткой ссылки в QR — для превью наклейки на ленте. */
   qrCode: string;
-}
-
-/** Сенсорный экран (телефон, планшет): первым идёт путь картинкой через приложение Brother. */
-const COARSE = "(pointer: coarse)";
-
-function subscribeCoarse(onChange: () => void) {
-  const mq = window.matchMedia?.(COARSE);
-  mq?.addEventListener("change", onChange);
-  return () => mq?.removeEventListener("change", onChange);
-}
-const coarseSnapshot = () => window.matchMedia?.(COARSE).matches ?? false;
-/** На сервере и до гидратации — компьютер: PDF первым, без расхождения разметки. */
-const coarseServerSnapshot = () => false;
-
-/** Событие внутри вкладки: `storage` приходит только из других вкладок. */
-const TARGET_EVENT = "kepwise:inv-print-target";
-
-function subscribeTarget(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(TARGET_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(TARGET_EVENT, onChange);
-  };
 }
 
 /** Ответы маршрута, после которых список профилей на экране устарел. */
@@ -95,20 +67,9 @@ export function LabelsClient({
 
   // Цель печати: выбор в этой вкладке → запомненный устройством → первый профиль → A4 70×37.
   // До гидратации хранилища нет (сервер рендерит выбор по умолчанию).
-  const storedRaw = useSyncExternalStore(
-    subscribeTarget,
-    () => {
-      try {
-        return localStorage.getItem(storageKey(companyId));
-      } catch {
-        return null;
-      }
-    },
-    () => null,
-  );
+  const { stored, save: saveTarget } = useStoredPrintTarget(companyId);
   const [chosen, setChosen] = useState<StoredTarget | null>(null);
   const [start, setStart] = useState("1");
-  const stored = useMemo(() => readStoredTarget({ getItem: () => storedRaw }, companyId), [storedRaw, companyId]);
   const target = defaultTarget(chosen ?? stored, profiles);
   const profile = target.kind === "tape" ? (profiles.find((p) => p.id === target.profileId) ?? null) : null;
 
@@ -118,12 +79,7 @@ export function LabelsClient({
       setStart("1");
     }
     setChosen(next);
-    try {
-      writeStoredTarget(localStorage, companyId, next);
-      window.dispatchEvent(new Event(TARGET_EVENT));
-    } catch {
-      // Хранилище закрыто — выбор живёт до перезагрузки.
-    }
+    saveTarget(next);
   }
 
   // Выбор по умолчанию: из карточки вещи — только она; лента — всё без отметки «наклеены»,
@@ -157,7 +113,7 @@ export function LabelsClient({
   /** Лента и модель, которую приложение Brother видит с телефона: даём путь картинкой. */
   const phonePath =
     target.kind === "tape" && profile !== null && !profileBroken && isPtouchModel(profile.model) && PTOUCH_MODELS[profile.model].phoneApp;
-  const touch = useSyncExternalStore(subscribeCoarse, coarseSnapshot, coarseServerSnapshot);
+  const touch = useCoarsePointer();
   /** На телефоне главное — картинки для приложения Brother, на компьютере — PDF для драйвера. */
   const phoneFirst = phonePath && touch;
   const selectedIds = useMemo(() => selectedRows.map((i) => ({ id: i.id })), [selectedRows]);

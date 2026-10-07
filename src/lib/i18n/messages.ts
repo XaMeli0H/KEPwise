@@ -6,6 +6,11 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invLblPickTarget: "Wähle, wohin gedruckt wird — dieses Gerät merkt sich die Wahl.",
+    invLblAppliedOneHint: "Drück erst, wenn das Etikett wirklich klebt — der Druck allein markiert nichts.",
+    invLblAppliedOne: "Aufgeklebt",
+    invLblPrintAgain: "Etikett erneut drucken",
+    invLblPrintOne: "Etikett drucken",
     invLblCreateComputer: "PDF für den Computer",
     invLblPngLimit: "Höchstens 20 Bilder auf einmal, ausgewählt sind {n}. Drucke in Paketen zu 20.",
     invLblPngNoShare: "Dieses Gerät gibt Bilder nicht direkt an die App weiter — speichere sie einzeln und füge sie in der Brother-App ein.",
@@ -5805,6 +5810,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblPickTarget: "Выбери, куда печатать, — устройство запомнит выбор.",
+    invLblAppliedOneHint: "Нажми, когда наклейка уже на вещи: сама печать ничего не отмечает.",
+    invLblAppliedOne: "Наклеено",
+    invLblPrintAgain: "Печать наклейки ещё раз",
+    invLblPrintOne: "Печать наклейки",
     invLblCreateComputer: "PDF для компьютера",
     invLblPngLimit: "За раз — до 20 картинок, выбрано {n}. Печатай пачками по 20.",
     invLblPngNoShare: "Это устройство не передаёт картинки в приложение напрямую — скачай их по одной и вставь в приложении Brother.",
@@ -11604,6 +11614,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblPickTarget: "Alege unde printezi — dispozitivul ține minte alegerea.",
+    invLblAppliedOneHint: "Apasă abia când eticheta e lipită — tipărirea singură nu marchează nimic.",
+    invLblAppliedOne: "Lipită",
+    invLblPrintAgain: "Tipărește eticheta din nou",
+    invLblPrintOne: "Tipărește eticheta",
     invLblCreateComputer: "PDF pentru calculator",
     invLblPngLimit: "Cel mult 20 de imagini o dată, ai selectat {n}. Printează în loturi de câte 20.",
     invLblPngNoShare: "Acest dispozitiv nu trimite imaginile direct în aplicație — descarcă-le pe rând și inserează-le în aplicația Brother.",
@@ -17403,6 +17418,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invLblPickTarget: "Choose where to print — this device will remember it.",
+    invLblAppliedOneHint: "Press once the label is really on — printing alone marks nothing.",
+    invLblAppliedOne: "Label applied",
+    invLblPrintAgain: "Print label again",
+    invLblPrintOne: "Print label",
     invLblCreateComputer: "PDF for the computer",
     invLblPngLimit: "Up to 20 images at a time, {n} selected. Print in batches of 20.",
     invLblPngNoShare: "This device can't hand the images to the app directly — download them one by one and insert them in the Brother app.",
@@ -23202,6 +23222,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblPickTarget: "Nereye yazdırılacağını seç — bu cihaz seçimi hatırlar.",
+    invLblAppliedOneHint: "Etiket gerçekten yapıştırıldığında bas — yazdırmak tek başına hiçbir şeyi işaretlemez.",
+    invLblAppliedOne: "Yapıştırıldı",
+    invLblPrintAgain: "Etiketi yeniden yazdır",
+    invLblPrintOne: "Etiket yazdır",
     invLblCreateComputer: "Bilgisayar için PDF",
     invLblPngLimit: "Tek seferde en fazla 20 görsel, {n} seçili. 20'şerli gruplar halinde yazdır.",
     invLblPngNoShare: "Bu cihaz görselleri uygulamaya doğrudan aktaramıyor — tek tek indir ve Brother uygulamasında ekle.",
@@ -29001,6 +29026,11 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblPickTarget: "Wybierz, gdzie drukować — to urządzenie zapamięta wybór.",
+    invLblAppliedOneHint: "Naciśnij, gdy etykieta jest już naklejona — samo drukowanie niczego nie oznacza.",
+    invLblAppliedOne: "Naklejona",
+    invLblPrintAgain: "Drukuj etykietę ponownie",
+    invLblPrintOne: "Drukuj etykietę",
     invLblCreateComputer: "PDF na komputer",
     invLblPngLimit: "Najwyżej 20 obrazów naraz, wybrano {n}. Drukuj partiami po 20.",
     invLblPngNoShare: "To urządzenie nie przekazuje obrazów bezpośrednio do aplikacji — pobierz je po kolei i wstaw w aplikacji Brother.",

@@ -6,12 +6,21 @@
 // выключены, сказано, какой пересчёт держит; у вещи по количеству при слепом
 // счёте вместо остатка «скрыто на время пересчёта».
 import { notFound, redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import {
+  canEditModule,
+  canWrite,
+  getSessionContext,
+  hasModuleAccess,
+  hasModuleEditRight,
+  type OrgSessionContext,
+} from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { loadItem, loadPlaces } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
+import { labelProfileOrgId, loadLabelProfiles } from "@/lib/inventory/label-profiles-server";
 import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
 import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
@@ -30,6 +39,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { CardSheet } from "@/components/cards/card-sheet";
 import { ItemActions } from "@/components/inventory/item-actions";
 import { ItemFiles } from "@/components/inventory/item-files";
+import { InventoryItemMenu } from "@/components/inventory/item-menu";
 import { ItemJournal } from "@/components/inventory/item-journal";
 import { MoveDialog } from "@/components/inventory/move-dialog";
 import { RelocateDialog } from "@/components/inventory/relocate-dialog";
@@ -80,12 +90,18 @@ export default async function InventoryItemPage({
     : canEdit && disposed && sp.a === "restore" ? "restore"
     : null;
 
-  const [photoUrl, receiptUrl, targets, relocate, places] = await Promise.all([
+  // «⋯ → Печать наклейки» (спек 2026-10-07-ptouch-labels § 8): печатать может и тот, у кого
+  // «Инвентарь» на просмотр; наблюдатель без поддержки — нет (маршрут печати откажет), у
+  // списанной вещи наклейки нет. Профили принтеров — только когда меню есть.
+  const canPrint = !isObserverWithoutSupport(session) && !disposed;
+
+  const [photoUrl, receiptUrl, targets, relocate, places, profiles] = await Promise.all([
     item.photo_path ? signedItemFileUrl(org, id, item.photo_path) : Promise.resolve(null),
     item.receipt_path ? signedItemFileUrl(org, id, item.receipt_path) : Promise.resolve(null),
     canEdit && !disposed ? relocateTargets(org) : Promise.resolve([]),
     sheet === "relocate" ? relocateTargetsWithPlaces(org, t(locale, "depotHead")) : Promise.resolve([]),
     sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
+    canPrint ? loadLabelProfiles(org) : Promise.resolve([]),
   ]);
   const activePlaces = places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name }));
 
@@ -130,6 +146,26 @@ export default async function InventoryItemPage({
 
   return (
     <div className="space-y-3">
+      {/* split-lead: «Назад» на ПК встаёт в эту строку; пустая (нет «⋯») убрана, и
+          «Назад» стоит своей строкой над карточкой (split-view.tsx). На телефоне пустая
+          строка тоже скрыта — иначе space-y давал лишний отступ над шапкой. */}
+      <div className="split-lead flex items-center justify-end gap-2 empty:hidden">
+        {canPrint && (
+          <InventoryItemMenu
+            item={{
+              id: item.id,
+              number: item.inventory_number,
+              name: item.name,
+              qrCode: item.qr_code,
+              applied: Boolean(item.label_applied_at),
+            }}
+            profiles={profiles}
+            companyId={labelProfileOrgId(org)}
+            canEdit={canEdit}
+            readOnly={!canWrite(session) && hasModuleEditRight(session, "inventory")}
+          />
+        )}
+      </div>
       {sp.created && (
         <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
           {tFormat(locale, item.number_source === "generated" ? "invCreatedGenerated" : "invCreatedOwn", {

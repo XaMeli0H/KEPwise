@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T11:07:54.197Z",
+  "generatedAt": "2026-10-07T11:40:52.106Z",
   "routes": [
     {
       "route": "/cards",
@@ -7394,6 +7394,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/hooks/use-coarse-pointer.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/hooks/use-delayed-close.ts",
       "tested": false
     },
@@ -7796,6 +7800,10 @@
     {
       "file": "src/lib/inventory/tape-png.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/inventory/use-print-target.ts",
+      "tested": false
     },
     {
       "file": "src/lib/landing/copy.ts",
@@ -8901,6 +8909,7 @@
       "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
+      "src/lib/hooks/use-coarse-pointer.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -8935,6 +8944,7 @@
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",
       "src/lib/inventory/require-server.ts",
+      "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
