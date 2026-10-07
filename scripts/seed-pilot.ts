@@ -4484,7 +4484,7 @@ async function main() {
 // Пересчёт, открытый дольше 7 дней, сидом не показать: начало ставит сама функция.
 async function signInSeedUser(email: string): Promise<{ client: SupabaseClient; userId: string }> {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!anonKey) throw new Error("inventory seed: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
+  if (!anonKey) throw new Error("seed: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
   const client = createClient(url!, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await client.auth.signInWithPassword({
     email,
@@ -4492,7 +4492,7 @@ async function signInSeedUser(email: string): Promise<{ client: SupabaseClient; 
     // Локальный Supabase — тестовый секрет Turnstile (всегда проходит).
     options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
   });
-  if (error || !data.user) throw new Error(`inventory seed: sign-in ${email} failed: ${error?.message}`);
+  if (error || !data.user) throw new Error(`seed: sign-in ${email} failed: ${error?.message}`);
   return { client, userId: data.user.id };
 }
 
@@ -4910,8 +4910,10 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
 //   • B08 — «учёт не ведётся» (оклад выше порога MiLoDokV);
 //   • IMP01 — голый: в таблице «нет записей».
 async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
-  const officeId = userIdByEmail.get("wt-office@kepwise.local");
-  if (!officeId) return;
+  if (!userIdByEmail.get("wt-office@kepwise.local")) {
+    console.warn("Worktime: пользователь wt-office@kepwise.local не создан — учёт рабочего времени НЕ засеян");
+    return;
+  }
   const { count: existing, error: existingErr } = await supabase
     .from("worktime_days")
     .select("*", { count: "exact", head: true })
@@ -4960,8 +4962,13 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   const even = (d: number) => day(d, "05:00", "14:00", 60, 480);
 
   const office = await signInSeedUser("wt-office@kepwise.local");
+  const wtRpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+    const { data, error } = await office.client.rpc(fn, args);
+    if (error) throw new Error(`worktime seed: ${fn} failed: ${error.message}${error.details ? ` (${error.details})` : ""}`);
+    return data as T;
+  };
   const save = (code: string, days: unknown[], source: "manual" | "template" = "manual") =>
-    rpcOrThrow(office.client, "worktime_save_days", {
+    wtRpc("worktime_save_days", {
       p_org: orgId,
       p_employee: emp(code),
       p_days: days,
@@ -5013,40 +5020,40 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
 
   // Ставки. Условия действуют с начала года месяца.
   const yearStart = `${year}-01-01`;
-  await rpcOrThrow(office.client, "worktime_add_pay_terms", {
+  await wtRpc("worktime_add_pay_terms", {
     p_org: orgId, p_employee: emp("D05"), p_valid_from: yearStart, p_kind: "monthly", p_amount_cents: 222400,
   });
-  await rpcOrThrow(office.client, "worktime_add_pay_terms", {
+  await wtRpc("worktime_add_pay_terms", {
     p_org: orgId, p_employee: emp("D04"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1500,
   });
   // D06: ставку внесли с опечаткой, отменили с причиной и внесли верную (в истории обе).
-  const wrongTerms = await rpcOrThrow<string>(office.client, "worktime_add_pay_terms", {
+  const wrongTerms = await wtRpc<string>("worktime_add_pay_terms", {
     p_org: orgId, p_employee: emp("D06"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1100,
   });
-  await rpcOrThrow(office.client, "worktime_void_pay_terms", {
+  await wtRpc("worktime_void_pay_terms", {
     p_org: orgId, p_terms: wrongTerms, p_reason: "Tippfehler im Betrag (11,00 statt 14,50 €)",
   });
-  await rpcOrThrow(office.client, "worktime_add_pay_terms", {
+  await wtRpc("worktime_add_pay_terms", {
     p_org: orgId, p_employee: emp("D06"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1450,
   });
 
   // Месяц сотрудника: брутто у D04 (точный вердикт), «Summe на листе» у D06 не сходится
   // с суммой строк (+30 мин).
-  await rpcOrThrow(office.client, "worktime_save_employee_month", {
+  await wtRpc("worktime_save_employee_month", {
     p_org: orgId, p_employee: emp("D04"), p_month: monthStart, p_fields: { gross_cents: 264000 }, p_reason: null,
   });
   const d6net = d6.reduce((sum, d) => sum + (d === longDay ? 615 : d === noPauseDay ? 420 : 480), 0);
-  await rpcOrThrow(office.client, "worktime_save_employee_month", {
+  await wtRpc("worktime_save_employee_month", {
     p_org: orgId, p_employee: emp("D06"), p_month: monthStart, p_fields: { written_total_minutes: d6net + 30 }, p_reason: null,
   });
 
   // Дата выплаты фирмы — 15-е текущего месяца.
-  await rpcOrThrow(office.client, "worktime_save_month", {
+  await wtRpc("worktime_save_month", {
     p_org: orgId, p_month: monthStart, p_paid_on: berlinToday.slice(0, 8) + "15", p_reason: null,
   });
 
   // Офис: оклад выше порога MiLoDokV — учёт не ведётся.
-  await rpcOrThrow(office.client, "worktime_set_tracking", {
+  await wtRpc("worktime_set_tracking", {
     p_org: orgId, p_employee: emp("B08"), p_tracking: false,
     p_reason: "Monatsgehalt über der Schwelle der MiLoDokV",
   });

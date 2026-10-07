@@ -1511,7 +1511,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       return null;
     };
 
-    type WDay = { employee_id: string; work_date: string; starts_at: string | null; ends_at: string | null; pause_minutes: number | null; code: string | null; net_minutes: number; source: "manual" | "template"; confirmed: boolean };
+    type WDay = { employee_id: string; work_date: string; starts_at: string | null; ends_at: string | null; pause_minutes: number | null; code: string | null; net_minutes: number | null; source: "manual" | "template"; confirmed: boolean };
     const dayRows: WDay[] = [];
     const netByEmployee = new Map<string, number>();
     const addDay = (p: Person, date: string, source: "manual" | "template", opts?: { code?: string }) => {
@@ -1524,7 +1524,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         ends_at: worked ? "14:00" : null,
         pause_minutes: worked ? 60 : null,
         code,
-        net_minutes: worked ? 480 : 0,
+        // День с кодом без времени: net_minutes null, как пишет функция worktime_save_days.
+        net_minutes: worked ? 480 : null,
         source,
         confirmed: source !== "template",
       });
