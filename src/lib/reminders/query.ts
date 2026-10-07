@@ -72,7 +72,8 @@ export type ReminderCategory =
   | "sick_note"
   | "vacation"
   | "inventory"
-  | "worktime";
+  | "worktime"
+  | "company_link";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими

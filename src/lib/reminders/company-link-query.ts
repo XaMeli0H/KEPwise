@@ -6,18 +6,14 @@
 // админ); сервисный — только за названиями фирм по id из этих связок: RLS
 // организаций не показывает собственнику соседнюю фирму (как в actions/company-links).
 // Сбой чтения не роняет ленту: строка про связку не стоит потерянного колокольчика.
+import { awaitingMyConfirmation, linkSideFor } from "@/lib/linked/logic";
+import type { CompanyLinkSides } from "@/lib/linked/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { companyLinkReminders } from "./company-link-block";
 import type { Reminder } from "./query";
 
-type Row = {
-  id: string;
-  company_a: string;
-  company_b: string;
-  a_confirmed_at: string | null;
-  b_confirmed_at: string | null;
-};
+type Row = CompanyLinkSides & { id: string };
 
 export async function pendingCompanyLinkReminders(input: {
   companyId: string;
@@ -29,17 +25,19 @@ export async function pendingCompanyLinkReminders(input: {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("company_links")
-      .select("id, company_a, company_b, a_confirmed_at, b_confirmed_at")
+      .select("id, company_a, company_b, status, a_confirmed_at, b_confirmed_at")
       .eq("status", "proposed")
       .or(`company_a.eq.${input.companyId},company_b.eq.${input.companyId}`)
       .order("proposed_at", { ascending: false })
       .limit(50);
     if (error) throw error;
-    const mine = ((data ?? []) as Row[]).map((r) => {
-      const isA = r.company_a === input.companyId;
-      return { id: r.id, otherId: isA ? r.company_b : r.company_a, myConfirmedAt: isA ? r.a_confirmed_at : r.b_confirmed_at };
-    });
-    const waiting = mine.filter((l) => l.myConfirmedAt == null);
+    // Чей ход и какая сторона наша — решает чистая логика (linked/logic.ts).
+    const waiting = ((data ?? []) as Row[])
+      .filter((r) => awaitingMyConfirmation(r, input.companyId))
+      .map((r) => {
+        const isA = linkSideFor(r, input.companyId) === "a";
+        return { id: r.id, otherId: isA ? r.company_b : r.company_a, myConfirmedAt: isA ? r.a_confirmed_at : r.b_confirmed_at };
+      });
     if (waiting.length === 0) return [];
     const { data: orgs } = await createAdminClient()
       .from("organizations")

@@ -12,7 +12,7 @@ import {
   type RoutingMember,
 } from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
-import { applyDismissals } from "./dismiss";
+import { assembleReminders } from "./assemble";
 import { pendingCompanyLinkReminders } from "./company-link-query";
 import { todayIn } from "@/lib/i18n/datetime";
 
@@ -137,11 +137,13 @@ export async function routedReminders(
         viewerUserId: session.userId ?? null,
         viewerCanSeeHealth: viewerCanSeeHealth(session),
       });
-  const reminders = [
-    ...dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
-    ...linkReminders,
-    ...applyDismissals(routed, hidden ?? [], today),
-  ];
+  const reminders = assembleReminders({
+    dismissedAccess: dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
+    links: linkReminders,
+    routed,
+    hidden: hidden ?? [],
+    today,
+  });
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую
   // страницу без объяснения — страница показывает подсказку.

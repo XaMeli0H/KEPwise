@@ -4,7 +4,7 @@
 // Одна жёлтая строка на каждую связку, которая ждёт ответа ИМЕННО нашей стороны.
 // Адресат — собственник фирмы: подтверждать и отклонять может только он (функция
 // базы `respond_company_link`), поэтому остальным строка была бы просьбой о том,
-// чего они сделать не могут. Категория «security» — личная: движок ответственных её
+// чего они сделать не могут. Категория «company_link» личная: движок ответственных её
 // не маршрутизирует, строку добавляет `routedReminders` зрителю-собственнику.
 //
 // Подписка «только чтение» (canWrite = false): подтвердить связку нельзя, строка
@@ -29,7 +29,7 @@ export function companyLinkReminders(input: CompanyLinkReminderInput): Reminder[
     .filter((l) => l.status === "proposed" && l.myConfirmedAt == null)
     .map((l) => ({
       key: `company-link-${l.id}`,
-      category: "security" as const,
+      category: "company_link" as const,
       title: "",
       titleKey: "remLinkProposedTitle",
       titleParams: { name: l.otherCompany.name },
