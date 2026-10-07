@@ -101,3 +101,94 @@ describe("связка фирм (236)", () => {
     expect(lastDefinition("company_links_heads_only") ?? "").toMatch(/parent_id is null/);
   });
 });
+
+// ── 237: журнал передач и передача машины ─────────────────────────────────────
+//
+// Передача между фирмами создаёт НОВЫЕ строки у получателя и архивирует источник —
+// `organization_id` не переписывается нигде (сторож 194 и договорённость с
+// «Локациями», п. 4.2). Журнал передач — append-only: по нему возврат находит
+// прежнюю карточку, а «Прошлая история» — отрезки; правка задним числом
+// переписала бы, где машина была в день штрафа. Исполнением это держит раздел
+// «машина» в scripts/linked-companies-smoke.sql.
+
+const TRANSFER_FUNCTIONS = ["vehicle_transfer_preview", "transfer_vehicle_to_company"];
+const file237 = files.find((f) => /_237_/.test(f));
+
+describe("передача машины (237)", () => {
+  it("миграция 237 на месте", () => {
+    expect(file237, "нет файла миграции 237 (журнал передач и передача машины)").toBeTruthy();
+  });
+
+  it("функции передачи — definer и решают «кто я» через verified_uid()", () => {
+    const bad: string[] = [];
+    for (const fn of TRANSFER_FUNCTIONS) {
+      const body = lastDefinition(fn);
+      if (!body) {
+        bad.push(`${fn}: определение не найдено`);
+        continue;
+      }
+      if (!/security\s+definer/i.test(body)) bad.push(`${fn}: не security definer`);
+      if (!/set\s+search_path\s*=\s*public/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
+      if (!/verified_uid\(\)/.test(body)) bad.push(`${fn}: нет verified_uid()`);
+      if (/auth\.uid\(\)/.test(body)) bad.push(`${fn}: auth.uid() — сессия aal1 при включённом факторе пройдёт`);
+    }
+    expect(bad, `Функция передачи без verified_uid() (197):\n${bad.join("\n")}`).toEqual([]);
+  });
+
+  it("функции передачи закрыты от public и anon (ловушка default ACL, 187)", () => {
+    const sql = all();
+    for (const fn of TRANSFER_FUNCTIONS) {
+      expect(sql, fn).toMatch(
+        new RegExp(String.raw`revoke all on function public\.${fn}\([^)]*\) from public, anon\b`, "i"),
+      );
+    }
+  });
+
+  it("передача не переписывает organization_id: ни одного `update … set organization_id` в 237", () => {
+    const sql = file237 ? sqlOf(file237) : "";
+    const hits = [...sql.matchAll(/update\s+(?:only\s+)?public\.\w+(?:\s+\w+)?\s+set\s+(?:[^;]*?,\s*)?organization_id\s*=/gi)].map(
+      (m) => m[0],
+    );
+    expect(
+      hits,
+      "Передача между фирмами создаёт новые строки; смена organization_id — это переезд\n" +
+        "между локациями (функции «Локаций», сторож 194), а не передача юрлицу.",
+    ).toEqual([]);
+  });
+
+  it("журнал передач — append-only: ни политик, ни прав на запись у authenticated", () => {
+    const sql = all();
+    const writePolicies = [
+      ...sql.matchAll(/create policy "[^"]+"\s+on public\.company_transfers\b[^;]*?for\s+(insert|update|delete|all)\b/gi),
+    ].map((m) => m[0]);
+    expect(writePolicies, "Журнал передач правится задним числом — это аудит (HGB)").toEqual([]);
+    const writeGrants = [
+      ...sql.matchAll(/grant\s+[^;]*\b(insert|update|delete|all)\b[^;]*\bon\s+(?:table\s+)?public\.company_transfers\b[^;]*;/gi),
+    ].map((m) => m[0]);
+    expect(writeGrants, "Писать журнал передач может только функция базы").toEqual([]);
+    expect(sql).toMatch(/revoke all on (?:table )?public\.company_transfers from anon, authenticated/i);
+    expect(sql).toMatch(/grant select on (?:table )?public\.company_transfers to authenticated/i);
+  });
+
+  it("журнал передач сразу знает оба вида — 238 не трогает таблицу", () => {
+    const sql = file237 ? sqlOf(file237) : "";
+    expect(sql).toMatch(/kind\s+text\s+not\s+null\s+check\s*\(\s*kind\s+in\s*\(\s*'vehicle'\s*,\s*'inventory_item'\s*\)\s*\)/i);
+  });
+
+  it("ссылки журнала на фирмы — on delete set null: удаление фирмы не стирает журнал другой стороны", () => {
+    const sql = file237 ? sqlOf(file237) : "";
+    for (const col of ["source_org", "target_org"]) {
+      expect(sql, col).toMatch(
+        new RegExp(String.raw`${col}\s+uuid\s+references\s+public\.organizations\s*\(id\)\s+on\s+delete\s+set\s+null`, "i"),
+      );
+    }
+  });
+
+  it("источник пробега `transfer` добавлен к прежнему перечню 157, ничего не потеряно", () => {
+    const sql = file237 ? sqlOf(file237) : "";
+    const check = /vehicle_odometer_entries_source_check\s+check\s*\(\s*source\s+in\s*\(([^)]*)\)/i.exec(sql);
+    expect(check, "237 не пересоздаёт проверку источника пробега").not.toBeNull();
+    const values = (check?.[1] ?? "").split(",").map((v) => v.trim().replace(/'/g, ""));
+    expect(values.sort()).toEqual(["handover", "manual", "monthly_round", "telematics", "transfer"]);
+  });
+});
