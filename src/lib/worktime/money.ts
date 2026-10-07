@@ -67,7 +67,13 @@ export function money(input: MoneyInput): MoneyResult {
 
   // Оклад или брутто: платёж ÷ часы ≥ ставка ⇔ платёж × 60 ≥ минуты × ставка (точно, в целых).
   const verdictFor = (paidCents: number, basis: "gross" | "monthly"): MoneyResult => {
-    if (paidCents * 60 >= minutes * wage) return { ...result, verdict: "pass", basis };
+    if (paidCents * 60 >= minutes * wage) {
+      // absenceMinutes === null: оплачиваемые дни отсутствия есть, а часов по ним нет. Проверка
+      // только по отработанному завышает почасовую оплату и может ложно «пройти» — вердикта нет.
+      // Провал же остаётся провалом: больше часов оплату только снижают (недостача — нижняя оценка).
+      if (absenceMinutes === null) return { ...result, verdict: "none", basis };
+      return { ...result, verdict: "pass", basis };
+    }
     // ceil: при провале недостача всегда ≥ 1 цента, округление ей не вредит
     const required = Math.ceil((minutes * wage) / 60);
     return { ...result, verdict: "fail", basis, shortfallCents: required - paidCents };

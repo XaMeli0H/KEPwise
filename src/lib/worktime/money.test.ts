@@ -76,9 +76,20 @@ describe("money: оклад", () => {
     // 2 мин: точный 46,33…, округлённый 46; оклад 46 → fail
     expect(money({ ...base, workedMinutes: 2, term: term("monthly", 46) }).verdict).toBe("fail");
   });
-  it("без часов по договору знаменатель — только отработанное", () => {
+  it("без часов по договору «прошли» по одному отработанному нельзя: вердикта нет", () => {
     const m = money({ ...base, absenceMinutes: null, term: term("monthly", 300000) });
-    expect(m.verdict).toBe("pass");
+    expect(m.verdict).toBe("none");
+    expect(m.basis).toBe("monthly");
+    expect(m.shortfallCents).toBeNull();
+    expect(m.reason).toBe("no_contract_hours");
+    const g = money({ ...base, absenceMinutes: null, grossCents: 300000 });
+    expect(g.verdict).toBe("none");
+    expect(g.basis).toBe("gross");
+  });
+  it("без часов по договору провал по отработанному остаётся провалом (нижняя оценка недостачи)", () => {
+    const m = money({ ...base, workedMinutes: 10800, absenceMinutes: null, term: term("monthly", 222400) });
+    expect(m.verdict).toBe("fail");
+    expect(m.shortfallCents).toBe(27800);
     expect(m.reason).toBe("no_contract_hours");
   });
 });
