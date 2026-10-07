@@ -31,6 +31,7 @@ import { parseDaily } from "@/lib/telematics/kepgeo-daily";
 import type { TelematicsConfig } from "@/lib/telematics/types";
 import { monthBounds, monthCalendar, workdayCount, type MonthDay } from "./calendar";
 import { usageScope } from "./scope";
+import { firmHasManyLocations } from "@/lib/reports/firm-locations-server";
 import { vehiclePlanDays, type PlanVehicle } from "./plan";
 import {
   buildUsageGrid,
@@ -167,14 +168,16 @@ export async function loadUsage(session: SessionContext, month: string): Promise
   const calendar = monthCalendar(month, week, state);
   const { first, last } = monthBounds(month);
   const admin = createAdminClient();
-  const { orgIds, multiDepot } = usageScope(session);
+  const { orgIds } = usageScope(session, false);
 
   // Машины области и туры области — одной волной. Парк — десятки, максимум
   // сотни строк; постранично на всякий случай.
   // Туры — от водителя (водитель — якорь, v0.19): `vehicles.tour_id` с тех пор никто не
   // ведёт, в форме машины поля тура нет. Нужны туры с ответственным — и архивные тоже
   // (у них ответственный обычно снят архивом, но строку не теряем).
-  const [vehiclesRes, toursRes] = await Promise.all([
+  // Факт фирмы (для примечания) — в той же волне: отложенный await оставил бы отказ
+  // без обработчика до конца загрузки.
+  const [vehiclesRes, toursRes, manyLocations] = await Promise.all([
     readAll<VehicleRow>((a, b) =>
       admin
         .from("vehicles")
@@ -194,6 +197,7 @@ export async function loadUsage(session: SessionContext, month: string): Promise
         .order("id")
         .range(a, b),
     ),
+    firmHasManyLocations(session),
   ]);
   if (vehiclesRes.error) throw new Error(`fleet_usage_vehicles: ${vehiclesRes.error.message}`);
   if (toursRes.error) throw new Error(`fleet_usage_tours: ${toursRes.error.message}`);
@@ -371,7 +375,7 @@ export async function loadUsage(session: SessionContext, month: string): Promise
     kepgeo: kepgeo.state,
     federalStateMissing: state === null,
     planSinceNote: first < PLAN_SINCE ? PLAN_SINCE : null,
-    multiDepot,
+    multiDepot: usageScope(session, manyLocations).multiDepot,
     hiddenFromCreated,
     // Число машин, а не дней; только те, у кого запасной водитель дал хоть один E.
     planDriverFallback: plan.fallbackVehicles.size,

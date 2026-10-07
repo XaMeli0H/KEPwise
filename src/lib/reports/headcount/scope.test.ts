@@ -12,25 +12,35 @@ const depots = [
 const s = (extra: Partial<SessionContext>) =>
   ({ organization: { id: "H", parent_id: null }, depots, scope: { all: false, eligible: true }, ...extra }) as unknown as SessionContext;
 
+// Второй аргумент — факт ФИРМЫ «локаций больше одной» (firmHasManyLocations), а не
+// число членств человека: session.depots — только его депо (ревью Task 9, раунд 1).
 describe("headcountScope", () => {
   it("«Основная» фирмы с депо — только она: пометка на листе и подсказка про «Все локации»", () => {
-    expect(headcountScope(s({}))).toEqual({ depotNote: true, hintKey: "allLocHeadcountHintOne" });
+    expect(headcountScope(s({}), true)).toEqual({ depotNote: true, hintKey: "allLocHeadcountHintOne" });
+  });
+  it("депо, где человек — единственное членство: пометка «только эта локация», не «вся фирма»", () => {
+    const child = s({ organization: { id: "S", parent_id: "H" } as never, depots: [depots[1]], scope: { all: false, eligible: false } });
+    expect(headcountScope(child, true)).toEqual({ depotNote: true, hintKey: "rptHcNoteDepot" });
+  });
+  it("член только головной в фирме с депо: данные — только головной, пометка есть", () => {
+    const headOnly = s({ depots: [depots[0]], scope: { all: false, eligible: false } });
+    expect(headcountScope(headOnly, true)).toEqual({ depotNote: true, hintKey: "rptHcNoteDepot" });
   });
   it("депо — так же, как «Основная»", () => {
-    expect(headcountScope(s({ organization: { id: "S", parent_id: "H" } as never }))).toEqual({
+    expect(headcountScope(s({ organization: { id: "S", parent_id: "H" } as never }), true)).toEqual({
       depotNote: true,
       hintKey: "allLocHeadcountHintOne",
     });
   });
   it("«Все локации» человеку не доступны — подсказка не зовёт туда", () => {
-    expect(headcountScope(s({ scope: { all: false, eligible: false } }))).toEqual({ depotNote: true, hintKey: "rptHcNoteDepot" });
+    expect(headcountScope(s({ scope: { all: false, eligible: false } }), true)).toEqual({ depotNote: true, hintKey: "rptHcNoteDepot" });
   });
   it("«Все локации» — все депо вместе, без пометки «только эта»", () => {
     const all = s({ scope: { all: true, eligible: true, orgIds: ["H", "S"], access: {} } });
-    expect(headcountScope(all)).toEqual({ depotNote: false, hintKey: "allLocHeadcountHint" });
+    expect(headcountScope(all, true)).toEqual({ depotNote: false, hintKey: "allLocHeadcountHint" });
   });
   it("фирма из одной локации — вся фирма, как раньше", () => {
-    expect(headcountScope(s({ depots: [depots[0]], scope: { all: false, eligible: false } }))).toEqual({
+    expect(headcountScope(s({ depots: [depots[0]], scope: { all: false, eligible: false } }), false)).toEqual({
       depotNote: false,
       hintKey: "rptHeadcountHintCompany",
     });

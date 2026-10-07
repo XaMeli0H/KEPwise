@@ -18,6 +18,7 @@ import { buildHeadcount, parseHeadcountYears } from "@/lib/reports/headcount/mod
 import { headcountPdfSheet, headcountSheet } from "@/lib/reports/headcount/sheet";
 import { loadHeadcountEmployees } from "@/lib/reports/headcount/load-server";
 import { headcountScope } from "@/lib/reports/headcount/scope";
+import { firmHasManyLocations } from "@/lib/reports/firm-locations-server";
 
 export async function GET(request: Request) {
   const session = await getSessionContext();
@@ -42,8 +43,11 @@ export async function GET(request: Request) {
   });
   if (!start.ok) return start.response;
 
-  const employees = await loadHeadcountEmployees(start.orgIds, tz);
-  const depot = headcountScope(session).depotNote;
+  const [employees, manyLocations] = await Promise.all([
+    loadHeadcountEmployees(start.orgIds, tz),
+    firmHasManyLocations(session),
+  ]);
+  const depot = headcountScope(session, manyLocations).depotNote;
   const report = buildHeadcount(employees, from, to, today);
 
   const labels = {
