@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T12:54:39.973Z",
+  "generatedAt": "2026-10-07T14:11:37.187Z",
   "routes": [
     {
       "route": "/cards",
@@ -2809,7 +2809,10 @@
         "employee_hr_health",
         "employee_vacation_years",
         "worktime_days",
-        "employee_pay_terms"
+        "employee_pay_terms",
+        "worktime_employee_months",
+        "worktime_employee_settings",
+        "worktime_events"
       ],
       "ops": [],
       "guard": "getSessionContext",
