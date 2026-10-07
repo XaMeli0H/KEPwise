@@ -806,6 +806,13 @@ grant execute on function public.worktime_net_minutes(time, time, integer) to au
 --  recorded_on, clear}. Пустой день или clear = стереть. source ставит сервер:
 -- 'manual' | 'template'; дни шаблона — confirmed = false и существующих записей
 -- шаблон не трогает. Возвращает batch_id или null, если ничего не изменилось.
+--
+-- Провайдер (маска, § 5.3 / § 7.2): шаблон не запускает ('support_session_forbidden')
+-- — отсутствия ему не видны, и шаблон лёг бы поверх больничных. Код 'X' во входе
+-- значит «оставить код как есть»: провайдер видит больничный 'K' как 'X' и,
+-- правя время такого дня, присылает 'X' обратно. Принимается ТОЛЬКО у
+-- маскированного вызывающего и ТОЛЬКО если в базе у дня код 'K' — тогда 'K'
+-- сохраняется, остальные поля применяются. Любой другой 'X' — 'bad_input'.
 create or replace function public.worktime_save_days(
   p_org uuid, p_employee uuid, p_days jsonb, p_source text, p_reason text)
 returns uuid
@@ -833,11 +840,16 @@ declare
   v_after jsonb;
   v_dates date[] := '{}';
   v_changed integer := 0;
+  v_masked boolean;
 begin
   perform public.worktime_require(p_org, 'edit');
   perform public.worktime_assert_employee(p_org, p_employee);
   if p_source is null or p_source not in ('manual', 'template') then
     raise exception 'bad_input' using errcode = 'P0001';
+  end if;
+  v_masked := public.worktime_is_masked(p_org);
+  if p_source = 'template' and v_masked then
+    raise exception 'support_session_forbidden' using errcode = 'P0001';
   end if;
   if p_days is null or jsonb_typeof(p_days) <> 'array' or jsonb_array_length(p_days) > 400 then
     raise exception 'bad_input' using errcode = 'P0001';
@@ -867,7 +879,7 @@ begin
        or (v_pause is not null and v_pause not between 0 and 720)
        or (v_absent is not null and v_absent not between 0 and 1440)
        or (v_written is not null and v_written not between 0 and 1440)
-       or (v_code is not null and v_code not in ('K', 'U', 'UU', 'F', 'SA', 'SU', 'WE', 'FREI')) then
+       or (v_code is not null and v_code not in ('K', 'U', 'UU', 'F', 'SA', 'SU', 'WE', 'FREI', 'X')) then
       raise exception 'bad_input' using errcode = 'P0001';
     end if;
     v_dates := v_dates || v_date;
@@ -879,6 +891,15 @@ begin
     select * into v_old from public.worktime_days
      where employee_id = p_employee and work_date = v_date
      for update;
+
+    -- 'X' = «оставить скрытый код 'K'» (см. шапку функции).
+    if v_code = 'X' then
+      if v_masked and v_old.code = 'K' then
+        v_code := 'K';
+      else
+        raise exception 'bad_input' using errcode = 'P0001';
+      end if;
+    end if;
 
     -- Шаблон заполняет только пустые дни и ничего не стирает.
     if p_source = 'template' and (v_old.id is not null or v_clear) then
@@ -1539,8 +1560,12 @@ declare
   v_absences jsonb;
   v_history jsonb;
   v_terms jsonb;
+  v_company uuid;
+  v_foreign jsonb;
 begin
-  select coalesce(o.timezone, 'Europe/Berlin') into v_tz from public.organizations o where o.id = p_org;
+  select coalesce(o.timezone, 'Europe/Berlin'), coalesce(o.parent_id, o.id)
+    into v_tz, v_company
+    from public.organizations o where o.id = p_org;
   if p_employee is null then
     v_ids := array(select public.worktime_month_member_ids(p_org, v_month));
   else
@@ -1566,6 +1591,36 @@ begin
        and e.created_at > v_m.exported_at and e.kind <> 'month_exported'
        and e.employee_id is not null
        and (p_employee is null or e.employee_id = p_employee);
+  end if;
+
+  -- § 7.3: переезд между локациями одной компании. Выгрузка месяца остаётся у
+  -- старой локации (month_exported без сотрудника не переезжает). Для каждого
+  -- сотрудника берём последнюю выгрузку этого месяца в ЛЮБОЙ локации компании,
+  -- где он есть в итогах; если она не своей локации — сотрудник «изменён после
+  -- выгрузки», а его цифра «в выгрузке» — из той выгрузки. Только своя
+  -- компания: chain parent_id, никогда чужая.
+  with last_per_emp as (
+    select distinct on (k.key) k.key as emp_key, e.organization_id, k.value as minutes
+      from public.worktime_events e
+     cross join lateral jsonb_each(
+       case when jsonb_typeof(e.after) = 'object' then e.after else '{}'::jsonb end) as k(key, value)
+     where e.organization_id in (select public.company_org_ids(v_company))
+       and e.month = v_month and e.kind = 'month_exported'
+       and k.key = any (array(select x::text from unnest(v_ids) as x))
+     order by k.key, e.created_at desc, e.id desc
+  )
+  select jsonb_object_agg(l.emp_key, l.minutes) into v_foreign
+    from last_per_emp l
+   where l.organization_id <> p_org;
+  if v_foreign is not null then
+    v_snapshot := coalesce(v_snapshot, '{}'::jsonb) || v_foreign;
+    v_changed := true;
+    select coalesce(jsonb_agg(distinct x.id), '[]'::jsonb) into v_changed_ids
+      from (
+        select value as id from jsonb_array_elements(v_changed_ids)
+        union
+        select to_jsonb(k) from jsonb_object_keys(v_foreign) as k
+      ) x;
   end if;
 
   select coalesce(jsonb_agg(m.month order by m.month), '[]'::jsonb) into v_changed_months
@@ -1792,7 +1847,15 @@ begin
            'before', case when v_masked then public.worktime_mask_json(ev.kind, ev.before) else ev.before end,
            'after', case when v_masked then public.worktime_mask_json(ev.kind, ev.after) else ev.after end,
            'source', ev.source,
-           'reason', ev.reason,
+           -- Провайдеру причина правки ставки или брутто не отдаётся: в ней
+           -- бывают суммы («Lohnerhöhung auf 15 €»).
+           'reason', case
+             when v_masked and (ev.kind in ('pay_terms_added', 'pay_terms_voided')
+                                or (ev.kind = 'employee_month_set'
+                                    and coalesce(ev.before -> 'gross_cents', 'null'::jsonb)
+                                        is distinct from coalesce(ev.after -> 'gross_cents', 'null'::jsonb)))
+               then null
+             else ev.reason end,
            'actor_name', ev.actor_name,
            'batch_id', ev.batch_id,
            'created_at', ev.created_at)
@@ -1930,7 +1993,9 @@ on conflict (valid_from) where voided_at is null do nothing;
 -- сотрудника, настройки учёта, ставки и журнал — сразу за employees (как 215:
 -- после переноса сотрудника). Журнал неизменяем, поэтому под флагом
 -- kepwise.move. Выгрузку месяца, сделанную старой локацией, переезд не трогает:
--- событие month_exported (без сотрудника) остаётся у неё.
+-- событие month_exported (без сотрудника) остаётся у неё, а worktime_payload
+-- новой локации находит его по компании и показывает сотрудника «изменён после
+-- выгрузки» с цифрой из той выгрузки.
 CREATE OR REPLACE FUNCTION public.move_employee_to_location(p_employee uuid, p_target uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
