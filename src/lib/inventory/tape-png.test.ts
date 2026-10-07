@@ -1,6 +1,6 @@
 // PNG наклейки для приложения Brother: размер в точках × 8, QR читается, каждый модуль —
 // чистый квадрат в целых точках принтера (иначе приложение снова размажет его по точкам).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import jsQR from "jsqr";
 import sharp from "sharp";
 import { encode } from "uqr";
@@ -125,6 +125,64 @@ describe("renderTapePng", () => {
 
   it("лента без места под QR — ActionError invLblErrTapeNoQr", () => {
     expect(() => tapePngLayout({ item: ITEM, model: "PT-P750W", tape: 6 })).toThrow("invLblErrTapeNoQr");
+  });
+
+  // Перенесено из проверки PDF ленты (pdftotext -bbox), когда PDF ленты убрали (07.10):
+  // контуры настоящего шрифта у широких букв не заходят за поле 2 мм у конца наклейки и
+  // за печатную полосу — по чёрным пикселям самой картинки.
+  it.each([
+    ["LAGER-MÜNCHEN-W", 24],
+    ["LAGER-MÜNCHEN-W", 9],
+    ["MWM-WAWA", 24],
+    ["MWM-WAWA", 9],
+  ] as const)("широкие буквы «%s» на %s мм не заходят за поле у конца наклейки", async (number, tape) => {
+    const opts = { item: { inventory_number: number, qr_code: "ABCDEFGH" }, model: "PT-P750W", tape } as const;
+    const layout = tapePngLayout(opts);
+    const { data, width, height, channels } = await raw(await renderTapePng(opts));
+    expect(width).toBe(layout.widthDots * PX_PER_DOT);
+    const textFrom = (layout.qr.x + layout.qr.modules * layout.qr.moduleDots) * PX_PER_DOT;
+    let right = -1;
+    let top = height;
+    let bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = textFrom; x < width; x++) {
+        if (data[(y * width + x) * channels] !== 0) continue;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    expect(right, "номер напечатан").toBeGreaterThan(textFrom);
+    // Поле у конца — 2 мм; полпикселя запаса на сглаживание контура до порога.
+    const endMarginPx = (2 / 25.4) * PTOUCH_MODELS["PT-P750W"].dpi * PX_PER_DOT;
+    expect(right + 1).toBeLessThanOrEqual(width - endMarginPx + 0.5);
+    // Текст не срезан краем полосы (иначе буквы ушли бы за печатную область).
+    expect(top).toBeGreaterThan(0);
+    expect(bottom).toBeLessThan(height - 1);
+  }, 20_000);
+
+  it("ссылка не помещается в QR годной ленты (длинный NEXT_PUBLIC_SITE_URL) — сбой с причиной, а не «лента не годится»", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/site", () => ({ siteUrl: "https://kepwise-preview-branch-very-long-name.vercel.app" }));
+    try {
+      const { tapePngLayout: layout } = await import("./tape-png");
+      const { ActionError } = await import("@/lib/actions/action-error");
+      let err: unknown = null;
+      try {
+        layout({ item: ITEM, model: "PT-P750W", tape: 24 });
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(ActionError);
+      expect((err as Error).message).toMatch(/NEXT_PUBLIC_SITE_URL/);
+      expect((err as Error).message).toMatch(/PT-P750W 24 mm/);
+      // Лента без места под QR при том же длинном адресе — по-прежнему код «лента не годится».
+      expect(() => layout({ item: ITEM, model: "PT-P750W", tape: 6 })).toThrow("invLblErrTapeNoQr");
+    } finally {
+      vi.doUnmock("@/lib/site");
+      vi.resetModules();
+    }
   });
 });
 

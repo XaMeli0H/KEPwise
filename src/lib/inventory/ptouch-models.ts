@@ -3,16 +3,19 @@
 // Цифры — только из официальных Raster Command Reference от Brother:
 //   PT-E550W / P750W / P710BT:
 //     https://download.brother.com/welcome/docp100064/cv_pte550wp750wp710bt_eng_raster_102.pdf
-//   PT-P900 / P900W / P950NW / P910BT:
+//   PT-P900W / P950NW / P910BT (документ общий с PT-P900):
 //     https://download.brother.com/welcome/docp100407/cv_ptp900_eng_raster_102.pdf
 // Другую модель добавляем одной строкой, но только после сверки с её Raster Reference.
+// Ленту печатают ТОЛЬКО с телефона картинками через приложение Brother (решение владельца
+// 07.10: PDF с компьютера macOS/AirPrint пересчитывал, QR расплывался). Поэтому в каталоге
+// лишь модели, которые видит приложение: PT-P900 (только USB) убран — его профиль из базы
+// экран покажет «не поддерживается».
 // Чистый модуль: работает и на сервере, и в браузере.
 
 export type PtouchModelKey =
   | "PT-E550W"
   | "PT-P750W"
   | "PT-P710BT"
-  | "PT-P900"
   | "PT-P900W"
   | "PT-P950NW"
   | "PT-P910BT";
@@ -24,12 +27,6 @@ export const TAPE_WIDTHS: readonly TapeMm[] = [3.5, 6, 9, 12, 18, 24, 36];
 export interface PtouchModel {
   key: PtouchModelKey;
   dpi: 180 | 360;
-  /**
-   * Печатает с телефона через приложение Brother iPrint&Label (Wi-Fi или Bluetooth). С iPhone
-   * QR печатаем только так: AirPrint пересчитывает PDF, и модули съезжают с точек (спек § 7).
-   * Нет только у PT-P900 — он подключается лишь по USB.
-   */
-  phoneApp: boolean;
   /** Минимальная длина отрезка, мм: короче наклейка не выйдет, лента всё равно отмотается. */
   minFeedMm: number;
   /** Печатная область поперёк ленты и её отступ от края, в точках принтера. */
@@ -59,11 +56,10 @@ const TAPES_360: TapeTable = {
   36: { printDots: 454, offsetDots: 29 },
 };
 
-function model(key: PtouchModelKey, dpi: 180 | 360, phoneApp = true): PtouchModel {
+function model(key: PtouchModelKey, dpi: 180 | 360): PtouchModel {
   return {
     key,
     dpi,
-    phoneApp,
     minFeedMm: dpi === 180 ? 24.5 : 27,
     tapes: dpi === 180 ? TAPES_180 : TAPES_360,
   };
@@ -73,7 +69,6 @@ export const PTOUCH_MODELS: Record<PtouchModelKey, PtouchModel> = {
   "PT-E550W": model("PT-E550W", 180),
   "PT-P750W": model("PT-P750W", 180),
   "PT-P710BT": model("PT-P710BT", 180),
-  "PT-P900": model("PT-P900", 360, false),
   "PT-P900W": model("PT-P900W", 360),
   "PT-P950NW": model("PT-P950NW", 360),
   "PT-P910BT": model("PT-P910BT", 360),

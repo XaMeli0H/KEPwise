@@ -18,12 +18,8 @@ describe("parseLabelTarget", () => {
     });
   });
 
-  it("target-лента", () => {
-    expect(parseLabelTarget({ target: { kind: "tape", profileId: ID, profileUpdatedAt: "2026-10-07T10:00:00Z" } })).toEqual({
-      kind: "tape",
-      profileId: ID,
-      profileUpdatedAt: "2026-10-07T10:00:00Z",
-    });
+  it("лента PDF-файлом не печатается (только картинками) — даже годное тело ленты негодно", () => {
+    expect(parseLabelTarget({ target: { kind: "tape", profileId: ID, profileUpdatedAt: "2026-10-07T10:00:00Z" } })).toBeNull();
   });
 
   it("негодное тело — null", () => {

@@ -1,18 +1,19 @@
 // PNG одной наклейки на ленту Brother P-touch — для печати с телефона через приложение
 // Brother (спек 2026-10-07-ptouch-labels § 7; живая проверка 07.10 на P750W, 12 мм).
 //
-// AirPrint с iPhone пересчитывает PDF под своё разрешение, модули QR съезжают с точек
+// Это ЕДИНСТВЕННЫЙ путь печати ленты (решение владельца 07.10). AirPrint (iPhone и Mac)
+// пересчитывает PDF под своё разрешение, модули QR съезжают с точек
 // принтера, и код не читается. Картинка, напечатанная из iPrint&Label, сканируется — если
 // каждый модуль лежит ровно в точках принтера. Поэтому:
 // - картинка рисуется в точках принтера, 8 пикселей на точку (`PX_PER_DOT`);
 // - высота картинки — печатная полоса (`printDots`), а не вся ширина ленты: приложение
 //   подгоняет картинку под печатную высоту, и масштаб выходит ровно 1 : 8;
-// - QR — прямо из матрицы `uqr` (те же параметры, что у `qrPath(…, { version })`, PDF и
+// - QR — прямо из матрицы `uqr` (те же параметры, что у `qrPath(…, { version })` и
 //   превью), прямоугольниками в целых точках, `crispEdges`. Растеризовать PDF нельзя:
 //   `pdftoppm` сдвигает модули с сетки, это проверено;
-// - текст — контурами глифов Noto Sans из того же TTF, что у PDF: системных шрифтов в
+// - текст — контурами глифов Noto Sans из того же TTF, что у PDF досье: системных шрифтов в
 //   функции Vercel нет, а librsvg без них текст не нарисует.
-// Геометрия — `tapeLayout` (та же, что у PDF), только длина у каждой картинки своя:
+// Геометрия — `tapeLayout` (та же, что у превью), длина у каждой картинки своя:
 // приложение печатает картинку отдельной наклейкой.
 import { encode } from "uqr";
 import sharp from "sharp";
@@ -24,7 +25,7 @@ import { tapeLayout, type TapeGeometry } from "./tape-layout";
 
 /** Пикселей на точку принтера: модуль 2 точки — квадрат 16 × 16, без полутонов на краях. */
 export const PX_PER_DOT = 8;
-/** Межстрочный интервал — как в PDF (tape-pdf.tsx) и превью (tape-preview.tsx). */
+/** Межстрочный интервал — как в превью (tape-preview.tsx). */
 const NUMBER_LH = 1.1;
 
 export interface TapePngItem {
@@ -41,7 +42,7 @@ export interface TapePngLayout {
   svg: string;
 }
 
-/** Та же проверка, что у `renderTapeLabels`: виноват адрес сайта или лента — разные ответы. */
+/** Не легла раскладка: виноват адрес сайта (сбой сборки) или лента (код для человека) — разные ответы. */
 function geometry(model: PtouchModelKey, tape: TapeMm, item: TapePngItem): TapeGeometry {
   const g = tapeLayout(model, tape, [{ number: item.inventory_number }]);
   if (g) return g;
@@ -96,7 +97,7 @@ export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; 
     }
   }
 
-  // Текст — как в PDF: строки номера блоком по центру полосы (название вещи на ленту не печатаем).
+  // Текст — как в превью: строки номера блоком по центру полосы (название вещи на ленту не печатаем).
   const lines = g.text.numberLines[0];
   const numberFont = g.text.numberFontPt[0] / ptPerDot;
   const textX = g.text.xPt / ptPerDot;

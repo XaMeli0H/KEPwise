@@ -2,29 +2,28 @@
 
 // Превью наклейки на ленте Brother P-touch (спек 2026-10-07-ptouch-labels § 8): SVG в реальных
 // пропорциях по той же геометрии `tapeLayout` и тому же QR (`qrPath(itemShortUrl)` версии
-// `g.qr.version`), что и PDF, — превью не разойдётся с печатью. Длина — по всей пачке (`others`): в PDF она одна на
-// все наклейки. Здесь же — короткая справка про мелкий QR на узкой ленте и подсказки печати.
+// `g.qr.version`), что и картинка для приложения Brother (tape-png.ts), — превью не
+// разойдётся с печатью. Длина — по номеру этой наклейки: у каждой картинки своя. Здесь же —
+// короткая справка про мелкий QR на узкой ленте.
 import { useMemo } from "react";
 import { useI18n } from "@/lib/i18n/context";
-import { PTOUCH_MODELS, isPtouchModel, isTapeMm, smallQrModule } from "@/lib/inventory/ptouch-models";
+import { isPtouchModel, isTapeMm, smallQrModule } from "@/lib/inventory/ptouch-models";
 import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
   ECC_RECOVERY_PCT,
   numberWidthPt,
   tapeLayout,
   tapeQrSpec,
-  type TapeLabelText,
 } from "@/lib/inventory/tape-layout";
 import type { InventoryLabelProfile } from "@/types/inventory";
 
 const MM = 72 / 25.4;
 /** Экранных пикселей на пункт: 2 — чуть крупнее реального размера (1 pt ≈ 1,33 px), цифры читаются. */
 const PX_PER_PT = 2;
-/** Межстрочный интервал — как в PDF (tape-pdf.tsx). */
+/** Межстрочный интервал — как в картинке для приложения Brother (tape-png.ts). */
 const NUMBER_LH = 1.1;
 /** Половина высоты прописных Noto Sans (≈ 0,714 em): базовая линия от центра строки. */
 const HALF_CAP_EM = 0.357;
-const NO_OTHERS: TapeLabelText[] = [];
 
 function useNumber(maxFraction: number) {
   const { locale } = useI18n();
@@ -38,7 +37,7 @@ export function NarrowTapeNote({ model, tape }: { model: string; tape: number })
   const tapeFmt = useNumber(1);
   const small = smallQrModule(model, tape);
   if (!small) return null;
-  // Уровень коррекции — тот, с которым PDF действительно напечатает QR на этой ленте.
+  // Уровень коррекции — тот, с которым картинка действительно напечатает QR на этой ленте.
   const spec = isPtouchModel(model) && isTapeMm(tape) ? tapeQrSpec(model, tape) : null;
   return (
     <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
@@ -61,31 +60,12 @@ export function NarrowTapeNote({ model, tape }: { model: string; tape: number })
   );
 }
 
-/**
- * Подсказки печати PDF на ленту с компьютера: масштаб 100 %, автоотрезка, расход. С телефона
- * печатают картинкой через приложение Brother (`BrotherShare`), не AirPrint: тот пересчитывает
- * PDF, и QR не читается (живая проверка 07.10). Модель без связи с телефоном — только USB.
- */
-export function TapeHints({ model }: { model: string }) {
-  const { t } = useI18n();
-  const usbOnly = isPtouchModel(model) && !PTOUCH_MODELS[model].phoneApp;
-  return (
-    <div className="space-y-1 rounded-xl bg-muted p-3 text-sm">
-      <p className="font-medium">{t("invLblTapePrintHint")}</p>
-      {usbOnly && <p className="text-xs text-muted-foreground">{t("invLblUsbOnly")}</p>}
-    </div>
-  );
-}
-
 export function TapePreview({
   profile,
   label,
-  others = NO_OTHERS,
 }: {
   profile: InventoryLabelProfile;
   label: { number: string; qrCode: string };
-  /** Остальные наклейки пачки: длина ленты одна на всю пачку, по самой длинной. */
-  others?: TapeLabelText[];
 }) {
   const { t, tf } = useI18n();
   const tapeFmt = useNumber(1);
@@ -95,8 +75,8 @@ export function TapePreview({
 
   const g = useMemo(() => {
     if (!isPtouchModel(model) || !isTapeMm(tape)) return null;
-    return tapeLayout(model, tape, [{ number: label.number }, ...others]);
-  }, [model, tape, label.number, others]);
+    return tapeLayout(model, tape, [{ number: label.number }]);
+  }, [model, tape, label.number]);
   const version = g?.qr.version;
   const qr = useMemo(
     () => (version === undefined ? null : qrPath(itemShortUrl(label.qrCode), { version })),
@@ -145,7 +125,7 @@ export function TapePreview({
                 y={baseline(textTop + i * numberFont * NUMBER_LH, numberFont, NUMBER_LH)}
                 fontSize={numberFont}
                 fontWeight={700}
-                // Ширина — по метрикам Noto Sans, как в PDF: шрифт браузера шире или уже.
+                // Ширина — по метрикам Noto Sans, как в картинке: шрифт браузера шире или уже.
                 textLength={numberWidthPt(line, numberFont)}
                 lengthAdjust="spacingAndGlyphs"
               >

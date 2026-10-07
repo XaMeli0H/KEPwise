@@ -26,8 +26,10 @@ describe("каталог P-touch", () => {
     expect(m.minFeedMm).toBe(27);
   });
 
-  it("с телефона через приложение Brother печатают все, кроме PT-P900 (только USB)", () => {
-    for (const key of PTOUCH_MODEL_KEYS) expect(PTOUCH_MODELS[key].phoneApp).toBe(key !== "PT-P900");
+  it("PT-P900 (только USB, без приложения Brother) в каталоге нет — ленту печатают только с телефона", () => {
+    expect(PTOUCH_MODEL_KEYS).not.toContain("PT-P900");
+    expect(isPtouchModel("PT-P900")).toBe(false);
+    expect(tapeProblem("PT-P900", 24)).toBe("invLblErrModel");
   });
 
   it("у моделей 180 dpi нет ленты 36 мм, у всех 360 dpi она есть", () => {

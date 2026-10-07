@@ -1,6 +1,6 @@
 // Лист печати одной наклейки из карточки вещи: без запомненного выбора ничего не выбрано
-// (первый профиль молча не берём), PDF — одной вещи, «Наклеено» — только после печати и
-// только с правом правки.
+// (первый профиль молча не берём); лента — только картинкой для приложения Brother (PDF
+// ленты нет с 07.10), A4 — PDF; «Наклеено» — только после печати и только с правом правки.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,9 +10,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 const markLabelsApplied = vi.fn<(...a: unknown[]) => Promise<number>>(async () => 1);
 vi.mock("@/lib/actions/inventory", () => ({ markLabelsApplied: (...a: unknown[]) => markLabelsApplied(...a) }));
 const downloadSigned = vi.fn<(...a: unknown[]) => Promise<boolean>>(async () => true);
+const downloadBlob = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
 vi.mock("@/lib/download/client", async (orig) => ({
   ...(await orig<typeof import("@/lib/download/client")>()),
   downloadSigned: (...a: unknown[]) => downloadSigned(...a),
+  downloadBlob: (...a: unknown[]) => downloadBlob(...a),
 }));
 
 const { PrintLabelSheet } = await import("./print-label-sheet");
@@ -45,6 +47,18 @@ function view(opts: { profiles?: (typeof p24)[]; canEdit?: boolean; readOnly?: b
 
 const pdfButton = () => screen.getByRole("button", { name: /PDF/ }) as HTMLButtonElement;
 const radios = () => screen.getAllByRole("radio") as HTMLInputElement[];
+const prepareButton = () => screen.getByRole("button", { name: /Подготовить картинки \(1\)/ });
+const pngResponse = () =>
+  new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), {
+    headers: { "content-type": "image/png", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent("INV-00001 · 24 mm.png")}` },
+  });
+
+/** Лента: «Подготовить картинки» → (jsdom не делится файлами) «Сохранить картинку» — картинка отдана. */
+async function deliverPng() {
+  fetchMock.mockResolvedValueOnce(pngResponse());
+  fireEvent.click(prepareButton());
+  fireEvent.click(await screen.findByRole("button", { name: /INV-00001 · 24 mm\.png/ }));
+}
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -58,6 +72,7 @@ afterEach(() => {
   refresh.mockReset();
   markLabelsApplied.mockClear();
   downloadSigned.mockClear();
+  downloadBlob.mockClear();
 });
 
 describe("PrintLabelSheet", () => {
@@ -75,16 +90,19 @@ describe("PrintLabelSheet", () => {
     expect(pdfButton().disabled).toBe(true);
   });
 
-  it("лента: PDF одной вещи → «Наклеено» → отметка, обновление, лист закрыт", async () => {
+  it("лента: только картинка для приложения Brother — PDF ленты нет; картинка → «Наклеено» → отметка", async () => {
     localStorage.setItem(storageKey(COMPANY), JSON.stringify({ kind: "tape", profileId: "p24" }));
     const onClose = view();
     expect(screen.getByText(/в принтере должна стоять кассета 24 мм/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /PDF/ })).toBeNull();
+    // На компьютере (pointer: fine) строка «печатай с телефона» видна через CSS; в разметке она есть всегда.
+    expect(screen.getByText(ru.invLblTapeFromPhone)).toBeTruthy();
     expect(screen.queryByRole("button", { name: ru.invLblAppliedOne })).toBeNull();
-    fireEvent.click(pdfButton());
-    const applied = await screen.findByRole("button", { name: ru.invLblAppliedOne });
-    const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body).toEqual({ ids: [item.id], target: { kind: "tape", profileId: "p24", profileUpdatedAt: p24.updated_at } });
-    fireEvent.click(applied);
+    await deliverPng();
+    const url = String((fetchMock.mock.calls[0] as unknown as [string])[0]);
+    expect(url).toMatch(/^\/api\/inventory\/labels\/png\?/);
+    expect(new URL(url, "http://x").searchParams.get("profile")).toBe("p24");
+    fireEvent.click(await screen.findByRole("button", { name: ru.invLblAppliedOne }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(markLabelsApplied).toHaveBeenCalledWith([item.id], true);
     expect(refresh).toHaveBeenCalled();
@@ -94,7 +112,7 @@ describe("PrintLabelSheet", () => {
     markLabelsApplied.mockResolvedValueOnce(0);
     localStorage.setItem(storageKey(COMPANY), JSON.stringify({ kind: "tape", profileId: "p24" }));
     const onClose = view();
-    fireEvent.click(pdfButton());
+    await deliverPng();
     fireEvent.click(await screen.findByRole("button", { name: ru.invLblAppliedOne }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
@@ -103,8 +121,8 @@ describe("PrintLabelSheet", () => {
   it("без права правки печать есть, «Наклеено» — нет", async () => {
     localStorage.setItem(storageKey(COMPANY), JSON.stringify({ kind: "tape", profileId: "p24" }));
     view({ canEdit: false });
-    fireEvent.click(pdfButton());
-    await waitFor(() => expect(downloadSigned).toHaveBeenCalled());
+    await deliverPng();
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: ru.invLblAppliedOne })).toBeNull();
   });
 
@@ -118,7 +136,7 @@ describe("PrintLabelSheet", () => {
     const { rerender } = render(sheet([p24]));
     fireEvent.click(radios()[0]);
     expect(radios()[0].checked).toBe(true);
-    fireEvent.click(pdfButton());
+    fireEvent.click(prepareButton());
     await screen.findByText(ru.invLblProfileGone);
     expect(refresh).toHaveBeenCalled();
     // Сервер после refresh прислал список без удалённого профиля.

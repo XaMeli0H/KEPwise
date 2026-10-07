@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T12:08:08.579Z",
+  "generatedAt": "2026-10-07T12:52:16.645Z",
   "routes": [
     {
       "route": "/cards",
@@ -7398,10 +7398,6 @@
       "tested": true
     },
     {
-      "file": "src/lib/hooks/use-coarse-pointer.ts",
-      "tested": false
-    },
-    {
       "file": "src/lib/hooks/use-delayed-close.ts",
       "tested": false
     },
@@ -7723,7 +7719,7 @@
     },
     {
       "file": "src/lib/inventory/label-profiles-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inventory/label-profiles.ts",
@@ -8913,7 +8909,6 @@
       "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
-      "src/lib/hooks/use-coarse-pointer.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -8943,7 +8938,6 @@
       "src/lib/inventory/count-screen-types.ts",
       "src/lib/inventory/export-rows-server.ts",
       "src/lib/inventory/files-server.ts",
-      "src/lib/inventory/label-profiles-server.ts",
       "src/lib/inventory/labels.ts",
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",

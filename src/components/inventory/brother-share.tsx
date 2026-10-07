@@ -1,8 +1,10 @@
 "use client";
 
-// Печать на ленту с телефона: PNG каждой наклейки → приложение Brother iPrint&Label
-// (спек 2026-10-07-ptouch-labels § 7). AirPrint с iPhone пересчитывает PDF, и QR перестаёт
-// читаться; картинка из приложения Brother сканируется (живая проверка 07.10).
+// Печать на ленту — ТОЛЬКО с телефона: PNG каждой наклейки → приложение Brother iPrint&Label
+// (спек 2026-10-07-ptouch-labels § 7). AirPrint (iPhone и Mac) пересчитывает PDF, и QR
+// перестаёт читаться; картинка из приложения Brother сканируется (живые проверки 07.10).
+// Других путей печати ленты нет: на компьютере (точный указатель) — строка «печатай с
+// телефона», а картинки там можно только скачать.
 //
 // Два шага, потому что iOS пускает `navigator.share` только синхронно в жесте пользователя:
 // 1. «Подготовить картинки» — забираем PNG выбранных вещей (до 20 за раз) в `File[]`;
@@ -26,8 +28,6 @@ export interface BrotherShareProps {
   profile: { id: string; updated_at: string; tape_mm: number; model: string };
   /** Картинки отданы приложению или скачаны — эти вещи можно отмечать «Наклейки наклеены». */
   onDelivered?: (ids: string[]) => void;
-  /** Главное действие экрана (телефон): кнопка «Подготовить картинки» выделена. */
-  primary?: boolean;
 }
 
 interface Prepared {
@@ -40,7 +40,7 @@ function canShareFiles(files: File[]): boolean {
   return typeof navigator !== "undefined" && typeof navigator.canShare === "function" && navigator.canShare({ files });
 }
 
-export function BrotherShare({ items, profile, onDelivered, primary = false }: BrotherShareProps) {
+export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
   const ids = useMemo(() => items.map((i) => i.id), [items]);
@@ -111,10 +111,14 @@ export function BrotherShare({ items, profile, onDelivered, primary = false }: B
 
   return (
     <div className="space-y-2 rounded-xl border border-border p-3">
+      {/* Компьютер (мышь/тачпад): ленту печатают с телефона — здесь картинки только скачать.
+          Через CSS (pointer: fine), а не JS: разметка одна на сервере и в браузере. */}
+      <p className="hidden rounded-xl bg-muted p-3 text-sm font-medium pointer-fine:block" data-testid="tape-from-phone">
+        {t("invLblTapeFromPhone")}
+      </p>
       {!ready ? (
         <Button
           className="w-full"
-          variant={primary ? "primary" : "secondary"}
           onClick={prepare}
           disabled={!ids.length || tooMany}
           loading={progress !== null}

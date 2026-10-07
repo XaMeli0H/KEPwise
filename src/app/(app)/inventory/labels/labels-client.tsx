@@ -1,29 +1,29 @@
 "use client";
 
-// «Куда печатаем» → выбор вещей → PDF (лента с телефона — картинки для приложения Brother)
-// → «Наклейки наклеены» (спек «Инвентарь» § 9;
+// «Куда печатаем» → выбор вещей → файл → «Наклейки наклеены» (спек «Инвентарь» § 9;
 // спек 2026-10-07-ptouch-labels § 8). Лента Brother P-touch — по профилю фирмы, с превью
-// наклейки; лист A4 — как раньше, со стартовой позицией и рамками. Выбор цели помнит
-// устройство (по компании). PDF ничего не отмечает: отметку ставит только человек, когда
-// наклейки действительно наклеены, и её можно сбросить. С лентой печатают по одной, а
-// клеят потом, поэтому отметить выбранные можно и без PDF.
+// наклейки, и ТОЛЬКО картинками для приложения Brother с телефона (решение владельца 07.10:
+// PDF ленты с компьютера macOS/AirPrint пересчитывал, QR расплывался; с компьютера картинки
+// можно лишь скачать). Лист A4 — PDF, как раньше, со стартовой позицией и рамками. Выбор
+// цели помнит устройство (по компании). Файл ничего не отмечает: отметку ставит только
+// человек, когда наклейки действительно наклеены, и её можно сбросить. С лентой печатают
+// по одной, а клеят потом, поэтому отметить выбранные можно и без файла.
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
 import { BrotherShare } from "@/components/inventory/brother-share";
 import { PrintTargetPicker } from "@/components/inventory/print-target-picker";
 import { PrinterProfiles, type PrinterFormState } from "@/components/inventory/printer-profiles";
-import { TapeHints, TapePreview } from "@/components/inventory/tape-preview";
+import { TapePreview } from "@/components/inventory/tape-preview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadSigned, gestureStart } from "@/lib/download/client";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { labelsPerPage } from "@/lib/inventory/label-sheet";
-import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { defaultTarget, type StoredTarget } from "@/lib/inventory/print-target-store";
 import { useStoredPrintTarget } from "@/lib/inventory/use-print-target";
-import { PTOUCH_MODELS, isPtouchModel, tapeProblem } from "@/lib/inventory/ptouch-models";
+import { tapeProblem } from "@/lib/inventory/ptouch-models";
 import type { InventoryLabelProfile } from "@/types/inventory";
 
 export interface LabelRow {
@@ -38,9 +38,6 @@ export interface LabelRow {
   /** Код короткой ссылки в QR — для превью наклейки на ленте. */
   qrCode: string;
 }
-
-/** Ответы маршрута, после которых список профилей на экране устарел. */
-const PROFILE_STALE = new Set(["invLblProfileChanged", "invLblProfileGone", "invLblProfileUnsupported"]);
 
 export function LabelsClient({
   items,
@@ -117,20 +114,13 @@ export function LabelsClient({
   const appliedSelected = selectedRows.filter((i) => i.applied).map((i) => i.id);
   const unappliedSelected = selectedRows.filter((i) => !i.applied).map((i) => i.id);
   const profileBroken = profile ? tapeProblem(profile.model, profile.tape_mm) !== null : false;
-  /** Лента и модель, которую приложение Brother видит с телефона: даём путь картинкой. */
-  const phonePath =
-    target.kind === "tape" && profile !== null && !profileBroken && isPtouchModel(profile.model) && PTOUCH_MODELS[profile.model].phoneApp;
-  const touch = useCoarsePointer();
-  /** На телефоне главное — картинки для приложения Brother, на компьютере — PDF для драйвера. */
-  const phoneFirst = phonePath && touch;
+  /** Лента по годному профилю: печать — только картинками для приложения Brother. */
+  const tapeReady = target.kind === "tape" && profile !== null && !profileBroken;
   const selectedIds = useMemo(() => selectedRows.map((i) => ({ id: i.id })), [selectedRows]);
 
-  // Превью — первая выбранная вещь (иначе первая в реестре); длина — по всей пачке, как в PDF.
+  // Превью — первая выбранная вещь (иначе первая в реестре); длина — по её номеру, как у
+  // картинки для приложения Brother (у каждой наклейки своя).
   const previewRow = selectedRows[0] ?? items[0] ?? null;
-  const previewOthers = useMemo(
-    () => selectedRows.slice(1).map((i) => ({ number: i.number })),
-    [selectedRows],
-  );
 
   function toggle(id: string) {
     setPicked((prev) => {
@@ -142,17 +132,14 @@ export function LabelsClient({
   }
 
   async function createPdf() {
-    if (busy || !selected.size || observer) return;
-    if (target.kind === "tape" && (!profile || profileBroken)) return;
+    // PDF — только лист A4: ленту печатают картинками (BrotherShare).
+    if (busy || !selected.size || observer || target.kind !== "sheet") return;
     setBusy(true);
     setError(null);
     setInfo(null);
     const started = gestureStart();
     const ids = selectedRows.map((i) => i.id);
-    const body =
-      target.kind === "tape"
-        ? { ids, target: { kind: "tape", profileId: profile!.id, profileUpdatedAt: profile!.updated_at } }
-        : { ids, target: { kind: "sheet", format: target.format, start: startNum, frame } };
+    const body = { ids, target: { kind: "sheet", format: target.format, start: startNum, frame } };
     try {
       const res = await fetch("/api/inventory/labels", {
         method: "POST",
@@ -164,10 +151,7 @@ export function LabelsClient({
       if (res.ok && json?.url) {
         if (await downloadSigned(json.url, json.fileName, started)) setPrinted(ids);
       } else {
-        const code = json?.error ?? "rptErrBuild";
-        setError(tError(code));
-        // Профиль изменили или удалили, пока экран открыт: показать новый список и превью.
-        if (PROFILE_STALE.has(code)) router.refresh();
+        setError(tError(json?.error ?? "rptErrBuild"));
       }
     } catch {
       setError(tError("rptErrNetwork"));
@@ -198,16 +182,6 @@ export function LabelsClient({
   }
 
   const field = "block space-y-1";
-  const brother =
-    phonePath && profile ? (
-      <BrotherShare
-        items={selectedIds}
-        profile={profile}
-        primary={phoneFirst}
-        // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
-        onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
-      />
-    ) : null;
   return (
     <div className="space-y-3">
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -239,13 +213,8 @@ export function LabelsClient({
             {target.kind === "tape" && profile ? (
               <div className="space-y-3">
                 {previewRow ? (
-                  <TapePreview
-                    profile={profile}
-                    label={{ number: previewRow.number, qrCode: previewRow.qrCode }}
-                    others={previewOthers}
-                  />
+                  <TapePreview profile={profile} label={{ number: previewRow.number, qrCode: previewRow.qrCode }} />
                 ) : null}
-                <TapeHints model={profile.model} />
               </div>
             ) : (
               <>
@@ -318,19 +287,19 @@ export function LabelsClient({
             {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
           </p>
         )}
-        {!observer && phoneFirst && brother}
-        {!observer && (
-          <Button
-            className="w-full"
-            variant={phoneFirst ? "secondary" : "primary"}
-            onClick={createPdf}
-            disabled={!selected.size || (target.kind === "tape" && (!profile || profileBroken))}
-            loading={busy}
-          >
-            {busy ? t("invLblCreating") : t(target.kind === "tape" ? "invLblCreateComputer" : "invLblCreate")}
+        {!observer && tapeReady && profile && (
+          <BrotherShare
+            items={selectedIds}
+            profile={profile}
+            // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
+            onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
+          />
+        )}
+        {!observer && target.kind === "sheet" && (
+          <Button className="w-full" onClick={createPdf} disabled={!selected.size} loading={busy}>
+            {busy ? t("invLblCreating") : t("invLblCreate")}
           </Button>
         )}
-        {!observer && !phoneFirst && brother}
         {canEdit && printed.length > 0 && (
           <div className="space-y-1">
             <Button className="w-full" variant="secondary" onClick={() => mark(printed, true)} loading={pending}>

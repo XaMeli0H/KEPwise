@@ -1,4 +1,4 @@
-// PNG наклейки для приложения Brother: те же гарды и проверки профиля, что у PDF ленты.
+// PNG наклейки для приложения Brother — единственный путь печати ленты (PDF ленты нет с 07.10).
 // Картинка рисуется по-настоящему (tape-png.ts) — ответ проверяем как PNG.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";

@@ -1,12 +1,10 @@
-// Куда печатать наклейки «Инвентаря»: лист A4 или лента Brother P-touch (спек
-// 2026-10-07-ptouch-labels § 8). Чистый разбор тела запроса — без сессии и базы.
+// Куда печатать наклейки «Инвентаря» PDF-файлом: только лист A4 (спек
+// 2026-10-07-ptouch-labels § 8). Ленту Brother P-touch печатают картинками для приложения
+// Brother (маршрут png), не PDF: тело с target «tape» — негодное. Чистый разбор тела
+// запроса — без сессии и базы.
 import { isLabelFormat, type LabelFormat } from "./label-sheet";
 
-export type LabelTarget =
-  | { kind: "sheet"; format: LabelFormat; start: number; frame: boolean }
-  | { kind: "tape"; profileId: string; profileUpdatedAt: string };
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type LabelTarget = { kind: "sheet"; format: LabelFormat; start: number; frame: boolean };
 
 function sheet(src: { format?: unknown; start?: unknown; frame?: unknown }): LabelTarget | null {
   if (!isLabelFormat(src.format)) return null;
@@ -14,20 +12,15 @@ function sheet(src: { format?: unknown; start?: unknown; frame?: unknown }): Lab
   return { kind: "sheet", format: src.format, start, frame: src.frame === true };
 }
 
-/** Старое тело без target → sheet из format/start/frame. null — негодное тело. */
+/** Старое тело без target → sheet из format/start/frame. null — негодное тело (и лента). */
 export function parseLabelTarget(body: unknown): LabelTarget | null {
   if (!body || typeof body !== "object") return null;
   const b = body as { target?: unknown; format?: unknown; start?: unknown; frame?: unknown };
   if (b.target === undefined) return sheet(b);
   const t = b.target;
   if (!t || typeof t !== "object") return null;
-  const target = t as { kind?: unknown; profileId?: unknown; profileUpdatedAt?: unknown };
+  const target = t as { kind?: unknown };
   if (target.kind === "sheet") return sheet(t as { format?: unknown; start?: unknown; frame?: unknown });
-  if (target.kind === "tape") {
-    if (typeof target.profileId !== "string" || !UUID_RE.test(target.profileId)) return null;
-    if (typeof target.profileUpdatedAt !== "string" || !target.profileUpdatedAt) return null;
-    return { kind: "tape", profileId: target.profileId, profileUpdatedAt: target.profileUpdatedAt };
-  }
   return null;
 }
 

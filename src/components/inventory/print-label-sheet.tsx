@@ -6,10 +6,12 @@
 // 1. «Куда печатаем» — профили фирмы и A4. Выбран последний выбор устройства; если его нет
 //    (или запомненного принтера уже нет) — не выбрано ничего, и печать закрыта, пока человек
 //    не выберет: молча взятый первый профиль ушёл бы на ленту не того размера.
-// 2. Лента — превью этой наклейки, строка про кассету; с телефона главное — картинка для
-//    приложения Brother (`BrotherShare`), с компьютера — PDF для драйвера.
+// 2. Лента — превью этой наклейки, строка про кассету и картинка для приложения Brother
+//    (`BrotherShare`) — единственный путь печати ленты (решение владельца 07.10: PDF ленты
+//    с компьютера macOS/AirPrint пересчитывал, QR расплывался). С компьютера картинку
+//    можно только скачать.
 // 3. A4 — стартовая позиция на начатом листе: одна наклейка не тратит целый лист.
-// 4. После печати (PDF скачан или картинка отдана) с правом правки — «Наклеено»: та же
+// 4. После печати (PDF листа скачан или картинка отдана) с правом правки — «Наклеено»: та же
 //    отметка `label_applied_at`, что на экране наклеек. Без права и при подписке только
 //    для чтения кнопки нет — печать при этом работает.
 import Link from "next/link";
@@ -19,21 +21,17 @@ import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
 import { BrotherShare } from "@/components/inventory/brother-share";
 import { PrintTargetPicker } from "@/components/inventory/print-target-picker";
-import { TapeHints, TapePreview } from "@/components/inventory/tape-preview";
+import { TapePreview } from "@/components/inventory/tape-preview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { downloadSigned, gestureStart } from "@/lib/download/client";
-import { useCoarsePointer } from "@/lib/hooks/use-coarse-pointer";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { labelsPerPage } from "@/lib/inventory/label-sheet";
 import type { StoredTarget } from "@/lib/inventory/print-target-store";
-import { PTOUCH_MODELS, isPtouchModel, tapeProblem } from "@/lib/inventory/ptouch-models";
+import { tapeProblem } from "@/lib/inventory/ptouch-models";
 import { useStoredPrintTarget } from "@/lib/inventory/use-print-target";
 import type { InventoryLabelProfile } from "@/types/inventory";
-
-/** Ответы маршрута, после которых список профилей на экране устарел. */
-const PROFILE_STALE = new Set(["invLblProfileChanged", "invLblProfileGone", "invLblProfileUnsupported"]);
 
 export interface PrintLabelItem {
   id: string;
@@ -85,13 +83,9 @@ export function PrintLabelSheet({
   const [printed, setPrinted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const phonePath =
-    target?.kind === "tape" && profile !== null && !profileBroken && isPtouchModel(profile.model) && PTOUCH_MODELS[profile.model].phoneApp;
-  const touch = useCoarsePointer();
-  /** На телефоне главное — картинка для приложения Brother, на компьютере — PDF для драйвера. */
-  const phoneFirst = phonePath && touch;
+  /** Лента по годному профилю: печать — только картинкой для приложения Brother. */
+  const tapeReady = target?.kind === "tape" && profile !== null && !profileBroken;
   const shareItems = useMemo(() => [{ id: item.id }], [item.id]);
-  const canPrint = target !== null && (target.kind === "sheet" || (profile !== null && !profileBroken));
 
   // Лист поверх карточки: прокрутка страницы под ним стоит, Escape закрывает.
   useEffect(() => {
@@ -118,14 +112,12 @@ export function PrintLabelSheet({
   }
 
   async function createPdf() {
-    if (busy || !canPrint || !target) return;
+    // PDF — только лист A4: ленту печатают картинкой (BrotherShare).
+    if (busy || target?.kind !== "sheet") return;
     setBusy(true);
     setError(null);
     const started = gestureStart();
-    const body =
-      target.kind === "tape"
-        ? { ids: [item.id], target: { kind: "tape", profileId: profile!.id, profileUpdatedAt: profile!.updated_at } }
-        : { ids: [item.id], target: { kind: "sheet", format: target.format, start: startNum, frame: false } };
+    const body = { ids: [item.id], target: { kind: "sheet", format: target.format, start: startNum, frame: false } };
     try {
       const res = await fetch("/api/inventory/labels", {
         method: "POST",
@@ -137,10 +129,7 @@ export function PrintLabelSheet({
       if (res.ok && json?.url) {
         if (await downloadSigned(json.url, json.fileName, started)) setPrinted(true);
       } else {
-        const code = json?.error ?? "rptErrBuild";
-        setError(tError(code));
-        // Профиль изменили или удалили, пока лист открыт: новый список и превью.
-        if (PROFILE_STALE.has(code)) router.refresh();
+        setError(tError(json?.error ?? "rptErrBuild"));
       }
     } catch {
       setError(tError("rptErrNetwork"));
@@ -166,11 +155,6 @@ export function PrintLabelSheet({
       }
     });
   }
-
-  const brother =
-    phonePath && profile ? (
-      <BrotherShare items={shareItems} profile={profile} primary={phoneFirst} onDelivered={() => setPrinted(true)} />
-    ) : null;
 
   // Монтируется только по тапу в меню — уже после гидратации.
   if (typeof document === "undefined") return null;
@@ -230,7 +214,6 @@ export function PrintLabelSheet({
         {target?.kind === "tape" && profile && (
           <div className="space-y-3">
             <TapePreview profile={profile} label={{ number: item.number, qrCode: item.qrCode }} />
-            {!phoneFirst && <TapeHints model={profile.model} />}
           </div>
         )}
         {target?.kind === "sheet" && (
@@ -257,17 +240,14 @@ export function PrintLabelSheet({
               {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
             </p>
           )}
-          {phoneFirst && brother}
-          <Button
-            className="w-full"
-            variant={phoneFirst ? "secondary" : "primary"}
-            onClick={createPdf}
-            disabled={!canPrint}
-            loading={busy}
-          >
-            {busy ? t("invLblCreating") : t(target?.kind === "tape" ? "invLblCreateComputer" : "invLblCreate")}
-          </Button>
-          {!phoneFirst && brother}
+          {tapeReady && profile && (
+            <BrotherShare items={shareItems} profile={profile} onDelivered={() => setPrinted(true)} />
+          )}
+          {target?.kind !== "tape" && (
+            <Button className="w-full" onClick={createPdf} disabled={target === null} loading={busy}>
+              {busy ? t("invLblCreating") : t("invLblCreate")}
+            </Button>
+          )}
           {canEdit && printed && (
             <div className="space-y-1">
               <Button className="w-full" variant="secondary" onClick={markApplied} loading={pending}>
