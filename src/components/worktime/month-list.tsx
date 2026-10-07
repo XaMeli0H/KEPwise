@@ -14,7 +14,7 @@ export function MonthList({ view, filter = "all" }: { view: WorktimeMonthView; f
   const rows = filterRows(view, filter);
   if (!rows.length) return null;
   return (
-    <ul className="divide-y divide-border rounded-xl bg-card shadow-sm lg:hidden">
+    <ul className="wt-month-list divide-y divide-border rounded-xl bg-card shadow-sm lg:hidden">
       {rows.map((r) => {
         const status = statusSay(r);
         return (
