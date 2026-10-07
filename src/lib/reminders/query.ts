@@ -27,6 +27,7 @@ import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
 import { inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
+import { retentionStatus } from "@/lib/worktime/retention";
 import { quantityHiddenFor } from "@/lib/inventory/register";
 import { belowMinimum } from "@/lib/inventory/logic";
 import {
@@ -788,22 +789,39 @@ export const getReminders = cache(
       return { openCounts: [], belowMin: [] as Parameters<typeof inventoryReminders>[0]["belowMin"] };
     }),
   );
-  // «Рабочее время» (спек § 7.5): самый ранний день учёта — одним дешёвым чтением
-  // (индекс organization_id + work_date). Под RLS человека: члены фирмы с правом
-  // `worktime` видят строки своей организации; у платформы политика пуста, поэтому
-  // ей флаг выключен (mayReceiveWorktimeReminder). Админ-клиент не нужен: строку
-  // читает тот, кому она адресована, а чужой фирме её не показать.
+  // «Рабочее время» (спек § 7.5): самый ранний месяц учёта — двумя дешёвыми чтениями
+  // разом: журнал (событие есть у каждой записи, в том числе у месяца без дней —
+  // дата выплаты, брутто) и, на случай записей без журнала, дни. Сброс по сроку
+  // удаляет и то и другое по месяцу, поэтому берём меньший. Под RLS человека: члены
+  // фирмы с правом `worktime` видят строки своей организации; у платформы политика
+  // пуста, поэтому ей флаг выключен (mayReceiveWorktimeReminder). Админ-клиент не
+  // нужен: строку читает тот, кому она адресована, а чужой фирме её не показать.
   const worktimeP = early(
     !includeWorktime
-      ? none<{ work_date: string }>()
-      : Promise.resolve(
+      ? Promise.resolve({ month: null as string | null, error: null as string | null })
+      : Promise.all([
+          supabase
+            .from("worktime_events")
+            .select("month")
+            .eq("organization_id", orgId)
+            .order("month", { ascending: true })
+            .limit(1),
           supabase
             .from("worktime_days")
             .select("work_date")
             .eq("organization_id", orgId)
             .order("work_date", { ascending: true })
             .limit(1),
-        ).then((r) => ({ data: (r.data ?? []) as { work_date: string }[], error: r.error as { message: string } | null })),
+        ]).then(([ev, days]) => {
+          const months = [
+            ((ev.data ?? []) as { month: string }[])[0]?.month?.slice(0, 7),
+            ((days.data ?? []) as { work_date: string }[])[0]?.work_date?.slice(0, 7),
+          ].filter((m): m is string => Boolean(m));
+          return {
+            month: months.length ? months.sort()[0] : null,
+            error: (ev.error ?? days.error)?.message ?? null,
+          };
+        }),
   );
   const warrantyCutoff = addDays(today, 30);
   const warrantyP = early(
@@ -1766,12 +1784,30 @@ export const getReminders = cache(
   // 20. «Рабочее время» (спек § 7.5): за 30 дней до удаления самого раннего месяца.
   // Не прочитали — молчим: строка по неизвестной дате была бы враньём.
   const wt = await worktimeP;
-  if (wt.error) console.error("[reminders] учёт времени не прочитан", wt.error.message);
+  if (wt.error) console.error("[reminders] учёт времени не прочитан", wt.error);
+  const wtOldest = wt.error ? null : wt.month;
+  // Кому ещё: каждому активному участнику с правом `worktime` (просмотр или правка) —
+  // выгрузить месяц перед удалением может любой из них, а не только кадровик.
+  // Читаем только в окне предупреждения (раз в два года на месяц): колокольчик не
+  // платит лишний запрос. Платформа сюда не попадает: у неё флаг выключен, а её
+  // членства в чужой фирме нет.
+  let wtAlso: string[] = [];
+  if (wtOldest && retentionStatus(wtOldest, todayLocal) === "warn") {
+    const { data: wtMembers, error: wtMembersError } = await supabase
+      .from("organization_members")
+      .select("user_id, is_active, module_access")
+      .eq("organization_id", orgId);
+    if (wtMembersError) console.error("[reminders] участники учёта времени не прочитаны", wtMembersError.message);
+    wtAlso = ((wtMembers ?? []) as { user_id: string | null; is_active: boolean; module_access: Record<string, string> | null }[])
+      .filter((m) => m.is_active && m.user_id && (m.module_access?.worktime === "view" || m.module_access?.worktime === "edit"))
+      .map((m) => m.user_id as string);
+  }
   out.push(
     ...worktimeReminders({
-      oldestMonth: wt.error ? null : (wt.data[0]?.work_date?.slice(0, 7) ?? null),
+      oldestMonth: wtOldest,
       today: todayLocal,
       canWrite,
+      alsoUserIds: wtAlso,
     }),
   );
 

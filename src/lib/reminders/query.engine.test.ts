@@ -319,15 +319,44 @@ describe("getReminders — движок целиком", () => {
     expect(hasOp(call, "eq", "organization_id", "org")).toBe(true);
     expect(hasOp(call, "order", "work_date", { ascending: true })).toBe(true);
     expect(hasOp(call, "limit", 1)).toBe(true);
+    const ev = opsOf("worktime_events")[0];
+    expect(opsOf("worktime_events")).toHaveLength(1);
+    expect(hasOp(ev, "order", "month", { ascending: true })).toBe(true);
+    expect(hasOp(ev, "limit", 1)).toBe(true);
+  });
+
+  it("учёт времени: самый ранний месяц — по журналу, если он раньше дней (месяц без дней: дата выплаты)", async () => {
+    vi.setSystemTime(new Date("2028-01-10T10:00:00Z"));
+    tables.worktime_days = [{ work_date: "2026-02-03", organization_id: "org" }];
+    tables.worktime_events = [{ month: "2026-01-01", organization_id: "org" }];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    expect(out.find((r) => r.category === "worktime")?.key).toBe("worktime-retention-2026-01");
+  });
+
+  it("учёт времени: в окне строка адресована и всем активным участникам с правом `worktime`", async () => {
+    vi.setSystemTime(new Date("2028-02-10T10:00:00Z"));
+    tables.worktime_days = [{ work_date: "2026-02-03", organization_id: "org" }];
+    tables.organization_members = [
+      { organization_id: "org", user_id: "u-edit", is_active: true, module_access: { worktime: "edit" } },
+      { organization_id: "org", user_id: "u-view", is_active: true, module_access: { worktime: "view" } },
+      { organization_id: "org", user_id: "u-none", is_active: true, module_access: { worktime: "none" } },
+      { organization_id: "org", user_id: "u-off", is_active: false, module_access: { worktime: "edit" } },
+      { organization_id: "org", user_id: "u-hr", is_active: true, module_access: { hr: "edit" } },
+    ];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    expect(out.find((r) => r.category === "worktime")?.alsoUserIds).toEqual(["u-edit", "u-view"]);
   });
 
   it("учёт времени: свежий учёт — строки нет; зрителю без права (includeWorktime = false) в базу не ходит", async () => {
     tables.worktime_days = [{ work_date: "2026-09-03", organization_id: "org" }];
     const out = await getReminders("org", "Europe/Berlin", "org");
     expect(out.some((r) => r.category === "worktime")).toBe(false);
+    // Вне окна участников не читаем: колокольчик не платит лишний запрос.
+    expect(opsOf("organization_members")).toHaveLength(0);
     calls.length = 0;
     await getReminders("org", "Europe/Berlin", "org", true, true, true, false);
     expect(opsOf("worktime_days")).toHaveLength(0);
+    expect(opsOf("worktime_events")).toHaveLength(0);
   });
 
   it("остаток отпуска вне окна (сентябрь) не считается и в базу не ходит", async () => {

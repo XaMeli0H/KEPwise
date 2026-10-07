@@ -8,7 +8,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   de: {
     errWorktimeDurationTooLong: "Zu viele Stunden: Dauer eines Tages höchstens 24 Std., Summe eines Monats höchstens 744 Std. Prüf den Wert auf dem Zettel.",
     wtBannerRateChanged: "Der Mindestlohn wurde nach dem Export von der Plattform geändert — prüf den Monat und exportiere neu.",
-    remWorktimeRetentionPaid: "Die Aufbewahrungsfrist von 2 Jahren endet. Exportieren geht nach der Zahlung wieder.",
+    remWorktimeRetentionPaid: "Die Aufbewahrungsfrist von 2 Jahren endet. Lade den Monat jetzt herunter („Herunterladen“), falls eine Prüfung oder ein Streit läuft — das geht auch ohne Zahlung.",
     remWorktimeRetentionDetail: "Die Aufbewahrungsfrist von 2 Jahren endet. Exportiere den Monat vorher, falls eine Prüfung oder ein Streit läuft.",
     remWorktimeRetentionTitle: "Arbeitszeitnachweise für {month} werden gelöscht am",
     accessMinimumWageVoid: "Mindestlohn-Satz storniert",
@@ -6062,7 +6062,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   ru: {
     errWorktimeDurationTooLong: "Слишком много часов: Dauer за день — не больше 24 ч, Summe за месяц — не больше 744 ч. Проверь число на листе.",
     wtBannerRateChanged: "Ставка минималки изменена платформой после выгрузки — проверь и выгрузи заново.",
-    remWorktimeRetentionPaid: "Срок хранения — 2 года — заканчивается. Выгрузить месяц можно будет после оплаты.",
+    remWorktimeRetentionPaid: "Срок хранения — 2 года — заканчивается. Скачай месяц сейчас («Скачать»), если идёт проверка или спор, — это можно и без оплаты.",
     remWorktimeRetentionDetail: "Срок хранения — 2 года — заканчивается. Выгрузи месяц заранее, если идёт проверка или спор.",
     remWorktimeRetentionTitle: "Данные учёта рабочего времени за {month} будут удалены",
     accessMinimumWageVoid: "Отменена ставка минималки",
@@ -12116,7 +12116,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   ro: {
     errWorktimeDurationTooLong: "Prea multe ore: Dauer pe zi — cel mult 24 h, Summe pe lună — cel mult 744 h. Verifică valoarea de pe foaie.",
     wtBannerRateChanged: "Salariul minim a fost modificat de platformă după export — verifică și exportă din nou.",
-    remWorktimeRetentionPaid: "Termenul de păstrare de 2 ani se încheie. Exportul va fi posibil după plată.",
+    remWorktimeRetentionPaid: "Termenul de păstrare de 2 ani se încheie. Descarcă luna acum („Descarcă”), dacă este în curs un control sau un litigiu — merge și fără plată.",
     remWorktimeRetentionDetail: "Termenul de păstrare de 2 ani se încheie. Exportă luna înainte, dacă este în curs un control sau un litigiu.",
     remWorktimeRetentionTitle: "Evidența timpului de lucru pentru {month} se șterge la",
     accessMinimumWageVoid: "Rată de salariu minim anulată",
@@ -18170,7 +18170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   en: {
     errWorktimeDurationTooLong: "Too many hours: a day’s Dauer is at most 24 h, a month’s Summe at most 744 h. Check the number on the sheet.",
     wtBannerRateChanged: "The minimum wage was changed by the platform after the export — check and export again.",
-    remWorktimeRetentionPaid: "The 2-year retention period is ending. Exporting works again after payment.",
+    remWorktimeRetentionPaid: "The 2-year retention period is ending. Download the month now (“Download”) if an inspection or a dispute is under way — this works without payment too.",
     remWorktimeRetentionDetail: "The 2-year retention period is ending. Export the month beforehand if an inspection or a dispute is under way.",
     remWorktimeRetentionTitle: "Working-time records for {month} will be deleted on",
     accessMinimumWageVoid: "Minimum wage rate voided",
@@ -24224,7 +24224,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   tr: {
     errWorktimeDurationTooLong: "Saat çok fazla: bir günün Dauer değeri en fazla 24 sa, bir ayın Summe değeri en fazla 744 sa. Kâğıttaki sayıyı kontrol et.",
     wtBannerRateChanged: "Asgari ücret dışa aktarımdan sonra platform tarafından değiştirildi — kontrol et ve yeniden dışa aktar.",
-    remWorktimeRetentionPaid: "2 yıllık saklama süresi doluyor. Dışa aktarma ödemeden sonra yeniden mümkün olacak.",
+    remWorktimeRetentionPaid: "2 yıllık saklama süresi doluyor. Denetim veya anlaşmazlık varsa ayı şimdi indir („İndir“) — bu ödeme olmadan da olur.",
     remWorktimeRetentionDetail: "2 yıllık saklama süresi doluyor. Denetim veya anlaşmazlık varsa ayı önceden dışa aktar.",
     remWorktimeRetentionTitle: "{month} çalışma süresi kayıtları şu tarihte silinecek:",
     accessMinimumWageVoid: "Asgari ücret oranı iptal edildi",
@@ -30278,7 +30278,7 @@ export const messages: Record<Locale, Record<string, string>> = {
   pl: {
     errWorktimeDurationTooLong: "Za dużo godzin: Dauer dnia to najwyżej 24 h, Summe miesiąca najwyżej 744 h. Sprawdź liczbę na karcie.",
     wtBannerRateChanged: "Płaca minimalna została zmieniona przez platformę po eksporcie — sprawdź i wyeksportuj ponownie.",
-    remWorktimeRetentionPaid: "Dwuletni okres przechowywania dobiega końca. Eksport będzie możliwy po opłaceniu.",
+    remWorktimeRetentionPaid: "Dwuletni okres przechowywania dobiega końca. Pobierz miesiąc teraz („Pobierz”), jeśli trwa kontrola lub spór — to działa także bez opłaty.",
     remWorktimeRetentionDetail: "Dwuletni okres przechowywania dobiega końca. Wyeksportuj miesiąc wcześniej, jeśli trwa kontrola lub spór.",
     remWorktimeRetentionTitle: "Ewidencja czasu pracy za {month} zostanie usunięta",
     accessMinimumWageVoid: "Anulowano stawkę płacy minimalnej",

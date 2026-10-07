@@ -3,7 +3,9 @@
 // Одна жёлтая строка: за 30 дней до ночи, когда самый ранний месяц учёта
 // удалится по сроку хранения (2 года), — «выгрузи, если нужны» (идёт проверка
 // или спор). Строка про САМЫЙ РАННИЙ месяц: следующий предупредит в своё окно.
-// Читает/кому видна — решает движок (query.ts): сюда приходит уже найденный месяц.
+// Читает/кому видна — решает движок (query.ts): сюда приходит уже найденный месяц
+// и адресаты сверх кадрового ответственного — все участники с правом `worktime`.
+// Подписка «только чтение» выгрузку не закрывает: скачать месяц — это чтение.
 //
 // Подпись — частями (ключ словаря + подстановки), строку собирает
 // reminderDetail/reminderTitle у зрителя: движок его локали не знает.
@@ -16,8 +18,13 @@ export interface WorktimeReminderInput {
   oldestMonth: string | null;
   /** Календарный день в поясе организации (`todayIn`), а не UTC. */
   today: string;
-  /** `canWrite(session)`: подписка «только чтение» — выгружать нельзя, строка не зовёт к действию. */
+  /**
+   * `canWrite(session)`: подписка «только чтение». Скачать месяц можно и так (это
+   * чтение), но отметить его выгруженным — нет: строка говорит «скачай», а не «выгрузи».
+   */
   canWrite: boolean;
+  /** Учётные записи участников с правом `worktime` (view/edit) — получают строку вдобавок к ответственному. */
+  alsoUserIds?: string[];
 }
 
 export function worktimeReminders(input: WorktimeReminderInput): Reminder[] {
@@ -38,7 +45,8 @@ export function worktimeReminders(input: WorktimeReminderInput): Reminder[] {
       detailKey: input.canWrite ? "remWorktimeRetentionDetail" : "remWorktimeRetentionPaid",
       href: monthHref(month),
       severity: "yellow",
-      actionRequired: input.canWrite,
+      actionRequired: true,
+      ...(input.alsoUserIds?.length ? { alsoUserIds: input.alsoUserIds } : {}),
     },
   ];
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { worktimeReminders } from "./worktime-block";
 import { reminderTitle } from "./detail";
+import { t } from "@/lib/i18n/messages";
 
 const base = { oldestMonth: "2026-02", today: "2028-02-10", canWrite: true };
 
@@ -33,10 +34,17 @@ describe("напоминание «учёт времени удалится че
     expect(worktimeReminders({ ...base, oldestMonth: "2026-10", today: "2026-10-07" })).toEqual([]);
   });
 
-  it("подписка «только чтение» — не зовёт к действию, говорит «после оплаты»", () => {
+  it("подписка «только чтение» — скачать месяц можно (это чтение): строка зовёт «Скачать», не «после оплаты»", () => {
     const [r] = worktimeReminders({ ...base, canWrite: false });
-    expect(r.actionRequired).toBe(false);
+    expect(r.actionRequired).toBe(true);
     expect(r.detailKey).toBe("remWorktimeRetentionPaid");
+    expect(t("ru", "remWorktimeRetentionPaid")).toContain("«Скачать»");
+    expect(t("ru", "remWorktimeRetentionPaid")).not.toContain("после оплаты");
+  });
+
+  it("адресаты с правом `worktime` — alsoUserIds; пусто — ключа нет", () => {
+    expect(worktimeReminders({ ...base, alsoUserIds: ["u1", "u2"] })[0].alsoUserIds).toEqual(["u1", "u2"]);
+    expect(worktimeReminders({ ...base, alsoUserIds: [] })[0]).not.toHaveProperty("alsoUserIds");
   });
 
   it("заголовок называет месяц и день удаления", () => {
