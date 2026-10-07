@@ -31,7 +31,14 @@ describe("реестр отчётов", () => {
     }
   });
   it("право «Отчёты» видит всё", () => {
-    expect(visibleReports(s({ reports: "view" })).map((r) => r.id)).toEqual(REPORTS.map((r) => r.id));
+    expect(visibleReports(s({ reports: "view" })).map((r) => r.id)).toEqual(
+      REPORTS.filter((r) => !r.userReaderOnly).map((r) => r.id),
+    );
+  });
+  it("«Отчёты» без права «Рабочее время» не видит выгрузку времени; с правом — видит", () => {
+    expect(visibleReports(s({ reports: "view" })).map((r) => r.id)).not.toContain("worktime_export");
+    expect(visibleReports(s({ worktime: "view" })).map((r) => r.id)).toContain("worktime_export");
+    expect(visibleReports(s({ reports: "view", worktime: "view" })).map((r) => r.id)).toContain("worktime_export");
   });
   it("владелец видит всё без явного права «Отчёты»", () => {
     const owner = s({});

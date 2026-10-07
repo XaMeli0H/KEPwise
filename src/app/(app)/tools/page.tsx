@@ -36,6 +36,8 @@ export default async function ToolsPage() {
   const canIncidents = admin || hasModuleAccess(session, "incidents");
   // «Инвентарь» — своё право (223): без него входа нет, прямой адрес уводит на homePath.
   const canInventory = admin || hasModuleAccess(session, "inventory");
+  // «Рабочее время» — своё право (232): ставки и брутто не для остальных.
+  const canWorktime = admin || hasModuleAccess(session, "worktime");
 
   return (
     <div className="space-y-3">
@@ -59,12 +61,14 @@ export default async function ToolsPage() {
       {canInsurance && <HubLink href="/insurance" icon="shield" title={t(locale, "insTitle")} desc={t(locale, "toolsInsuranceDesc")} />}
       {canIncidents && <HubLink href="/incidents" icon="siren" title={t(locale, "incidents")} desc={t(locale, "toolsIncidentsDesc")} />}
       {canMarktzugang && <HubLink href="/marktzugang" icon="list" title={t(locale, "marktzugang")} desc={t(locale, "toolsMarktzugangDesc")} />}
-      <HubLink
-        href="/worktime"
-        icon="clock"
-        title={t(locale, "toolsWorktime")}
-        desc={t(locale, "toolsWorktimeDesc")}
-      />
+      {canWorktime && (
+        <HubLink
+          href="/worktime"
+          icon="clock"
+          title={t(locale, "toolsWorktime")}
+          desc={t(locale, "toolsWorktimeDesc")}
+        />
+      )}
 
       <p className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {t(locale, "toolsSectionSystem")}

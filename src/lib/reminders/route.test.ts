@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { engineFlagArgs } from "./personal";
-import { inventoryLocationLabel, mayReceiveInventoryReminder, mayReceiveVacationReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { inventoryLocationLabel, mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -359,6 +359,47 @@ describe("mayReceiveInventoryReminder — читать ли «Инвентарь
   });
 });
 
+describe("visibleReminders — срок хранения учёта рабочего времени (право worktime)", () => {
+  const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const row = { key: "worktime-retention-2026-02", category: "worktime", title: "", detail: "", href: "/worktime", severity: "yellow", actionRequired: true } as Reminder;
+  const opts = (m: RoutingMember) => ({
+    responsibilities: [{ category: "hr" as const, member_id: "m-hr" }],
+    ownerMemberId: "owner",
+    members: [owner, m],
+  });
+
+  it("ответственный за кадры с правом worktime получает строку", () => {
+    const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "edit", worktime: "view" } };
+    expect(visibleReminders([row], { ...opts(hr), viewerMemberId: "m-hr" })).toHaveLength(1);
+    expect(visibleReminders([row], { ...opts(hr), viewerMemberId: "owner" })).toHaveLength(0);
+  });
+
+  it("ответственный за кадры без права worktime строку не прочтёт — она у владельца", () => {
+    const hr = { id: "m-hr", is_owner: false, is_active: true, module_access: { hr: "edit" } };
+    expect(visibleReminders([row], { ...opts(hr), viewerMemberId: "m-hr" })).toHaveLength(0);
+    expect(visibleReminders([row], { ...opts(hr), viewerMemberId: "owner" })).toHaveLength(1);
+  });
+});
+
+describe("mayReceiveWorktimeReminder — читать ли учёт времени для зрителя", () => {
+  const m = (module_access: Record<string, string>, is_owner = false) => ({ is_owner, module_access });
+
+  it("водитель, кадровик без worktime, без членства, платформа — нет", () => {
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({ fleet: "edit" }) })).toBe(false);
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({ hr: "edit" }) })).toBe(false);
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: null })).toBe(false);
+    // Политики учёта без платформенного обхода (232): чтение вернуло бы пусто.
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: true, membership: null })).toBe(false);
+  });
+
+  it("владелец, админ, worktime view|edit — да", () => {
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({}, true) })).toBe(true);
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({ admin: "edit" }) })).toBe(true);
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({ worktime: "view" }) })).toBe(true);
+    expect(mayReceiveWorktimeReminder({ isPlatformAdmin: false, membership: m({ worktime: "edit" }) })).toBe(true);
+  });
+});
+
 describe("engineFlagArgs — одни аргументы движка для колокольчика и «Внимания»", () => {
   const viewer = (module_access: Record<string, string>, billing?: { accessLevel: string }) => ({
     organization: { id: "org" },
@@ -368,11 +409,11 @@ describe("engineFlagArgs — одни аргументы движка для к�
   });
 
   it("водитель: ни отпуска, ни «Инвентаря»; запись открыта, пока нет billing", () => {
-    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false]);
+    expect(engineFlagArgs(viewer({ fleet: "view" }))).toEqual([false, true, false, false]);
   });
 
   it("кладовщик на подписке «только чтение»", () => {
-    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true]);
+    expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false]);
   });
 });
 

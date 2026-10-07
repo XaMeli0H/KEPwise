@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T12:58:48.913Z",
+  "generatedAt": "2026-10-07T14:48:23.002Z",
   "routes": [
     {
       "route": "/cards",
@@ -892,6 +892,13 @@
       "redirects": false
     },
     {
+      "route": "/platform/minimum-wage",
+      "file": "src/app/(app)/platform/minimum-wage/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": false
+    },
+    {
       "route": "/platform/stats",
       "file": "src/app/(app)/platform/stats/page.tsx",
       "params": [
@@ -1080,7 +1087,8 @@
         "maintenance",
         "insurance",
         "incidents",
-        "inventory"
+        "inventory",
+        "worktime"
       ],
       "redirects": true
     },
@@ -1155,7 +1163,18 @@
       "route": "/worktime",
       "file": "src/app/(app)/worktime/page.tsx",
       "params": [],
-      "modules": [],
+      "modules": [
+        "worktime"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/worktime/[employeeId]",
+      "file": "src/app/(app)/worktime/[employeeId]/page.tsx",
+      "params": [],
+      "modules": [
+        "worktime"
+      ],
       "redirects": true
     }
   ],
@@ -1253,6 +1272,14 @@
         "insert"
       ],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "addEmployeeToMonth",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -1402,6 +1429,19 @@
       "helper": false
     },
     {
+      "name": "addMinimumWageRate",
+      "file": "platform-minimum-wage.ts",
+      "tables": [
+        "minimum_wage_rates",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "addMovement",
       "file": "workshop.ts",
       "tables": [
@@ -1423,6 +1463,14 @@
         "insert"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "addPayTerms",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -1536,6 +1584,22 @@
       ],
       "ops": [],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "applyGrossPaste",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
+      "helper": false
+    },
+    {
+      "name": "applyTemplate",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -1891,6 +1955,14 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "confirmMonth",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -2761,7 +2833,12 @@
         "sick_leaves",
         "leaves",
         "employee_hr_health",
-        "employee_vacation_years"
+        "employee_vacation_years",
+        "worktime_days",
+        "employee_pay_terms",
+        "worktime_employee_months",
+        "worktime_employee_settings",
+        "worktime_events"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3057,6 +3134,14 @@
       "helper": false
     },
     {
+      "name": "listMonthEmployees",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
+      "helper": false
+    },
+    {
       "name": "listSchedules",
       "file": "kepgeo-events.ts",
       "tables": [],
@@ -3122,6 +3207,14 @@
         "insert"
       ],
       "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "markMonthExported",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -3209,6 +3302,14 @@
       ],
       "ops": [],
       "guard": "requireFuelAccess",
+      "helper": false
+    },
+    {
+      "name": "moveDays",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -3919,6 +4020,14 @@
       "helper": false
     },
     {
+      "name": "saveDays",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
+      "helper": false
+    },
+    {
       "name": "saveEmployeeCard",
       "file": "employees.ts",
       "tables": [
@@ -3926,6 +4035,14 @@
       ],
       "ops": [],
       "guard": "requireEmployeeAccess",
+      "helper": false
+    },
+    {
+      "name": "saveEmployeeMonth",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -3997,6 +4114,14 @@
         "update"
       ],
       "guard": "requireMaOwner",
+      "helper": false
+    },
+    {
+      "name": "saveMonthPaidOn",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -4100,6 +4225,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "searchEmployeesForMonth",
+      "file": "worktime.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -4852,6 +4987,14 @@
       "helper": false
     },
     {
+      "name": "setTracking",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
+      "helper": false
+    },
+    {
       "name": "setVehicleDayExcluded",
       "file": "platform.ts",
       "tables": [
@@ -5163,6 +5306,14 @@
         "update"
       ],
       "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "undoBatch",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -5605,6 +5756,20 @@
       "helper": false
     },
     {
+      "name": "voidMinimumWageRate",
+      "file": "platform-minimum-wage.ts",
+      "tables": [
+        "minimum_wage_rates",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert",
+        "update"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "voidOdometerEntry",
       "file": "fuel-odometer.ts",
       "tables": [
@@ -5627,6 +5792,14 @@
         "update"
       ],
       "guard": "requireBriefingAccess",
+      "helper": false
+    },
+    {
+      "name": "voidPayTerms",
+      "file": "worktime.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -5764,6 +5937,11 @@
     {
       "name": "employee_hr_health",
       "migration": "20261001140000_215_personalfragebogen_fields.sql",
+      "rls": true
+    },
+    {
+      "name": "employee_pay_terms",
+      "migration": "20261007120000_232_worktime.sql",
       "rls": true
     },
     {
@@ -6029,6 +6207,11 @@
     {
       "name": "ma_upload_batches",
       "migration": "20260928140000_209_ma_registry_v2.sql",
+      "rls": true
+    },
+    {
+      "name": "minimum_wage_rates",
+      "migration": "20261007120000_232_worktime.sql",
       "rls": true
     },
     {
@@ -6389,6 +6572,31 @@
     {
       "name": "workshop_movements",
       "migration": "20260831220000_079_workshop.sql",
+      "rls": true
+    },
+    {
+      "name": "worktime_days",
+      "migration": "20261007120000_232_worktime.sql",
+      "rls": true
+    },
+    {
+      "name": "worktime_employee_months",
+      "migration": "20261007120000_232_worktime.sql",
+      "rls": true
+    },
+    {
+      "name": "worktime_employee_settings",
+      "migration": "20261007120000_232_worktime.sql",
+      "rls": true
+    },
+    {
+      "name": "worktime_events",
+      "migration": "20261007120000_232_worktime.sql",
+      "rls": true
+    },
+    {
+      "name": "worktime_months",
+      "migration": "20261007120000_232_worktime.sql",
       "rls": true
     }
   ],
@@ -8194,6 +8402,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/worktime-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/report/damage-report-html.ts",
       "tested": false
     },
@@ -8820,6 +9032,98 @@
     {
       "file": "src/lib/workshop/service-point-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/worktime/board.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/checks.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/day-input.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/employee-search.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/finding-text.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/focus-target.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/gross-apply.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/gross-paste.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/journal-view.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/law.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/load-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/worktime/model.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/money.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/parse.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/rate-input.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/rates.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/require-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/retention-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/retention.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/sheet.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/template.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/types.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/worktime/view.ts",
+      "tested": true
     }
   ],
   "gaps": {
@@ -9070,7 +9374,9 @@
       "src/lib/workshop/labels.ts",
       "src/lib/workshop/plan-query.ts",
       "src/lib/workshop/query.ts",
-      "src/lib/workshop/service-point-server.ts"
+      "src/lib/workshop/service-point-server.ts",
+      "src/lib/worktime/load-server.ts",
+      "src/lib/worktime/types.ts"
     ],
     "tablesWithoutUndo": [
       "accident_signatures",
@@ -9090,6 +9396,7 @@
       "ma_registration_events",
       "ma_subcontractors",
       "ma_turnover",
+      "minimum_wage_rates",
       "notifications",
       "organization_members",
       "organization_vehicle_day_events",

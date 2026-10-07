@@ -93,3 +93,21 @@ describe("право inventory («Инвентарь», 223)", () => {
     expect(VIEW_ONLY_MODULES.has("inventory")).toBe(false);
   });
 });
+
+describe("право worktime («Рабочее время», 232)", () => {
+  it("есть в пикере прав", () => {
+    expect(MODULES).toContain("worktime");
+  });
+
+  it("у права есть подсказка «что открывает / чем рискуешь»", () => {
+    expect(MODULE_HELP.worktime).toEqual({ opens: "helpWorktimeOpens", risk: "helpWorktimeRisk" });
+  });
+
+  it("знает ModuleKey", () => {
+    expect(MODULE_KEYS).toContain("worktime");
+  });
+
+  it("не только просмотр: правка нужна (часы дня, ставки)", () => {
+    expect(VIEW_ONLY_MODULES.has("worktime")).toBe(false);
+  });
+});

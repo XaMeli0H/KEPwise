@@ -23,6 +23,7 @@ const HOMES: [module: string, path: string][] = [
   ["incidents", "/incidents"],
   ["marktzugang", "/marktzugang"],
   ["inventory", "/inventory"],
+  ["worktime", "/worktime"],
   ["compliance", "/compliance-management"],
 ];
 

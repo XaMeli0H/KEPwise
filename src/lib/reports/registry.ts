@@ -8,6 +8,8 @@ export type ReportGroup = "dossier" | "exports" | "documents";
 export type ReportEntry = {
   id: string; group: ReportGroup; titleKey: string; descKey: string;
   href: string | null; module: string | null; soon?: boolean; format?: "xlsx" | "html";
+  /** Данные читает только клиент самого человека (RPC с verified_uid): право «Отчёты» без права модуля строку не открывает. */
+  userReaderOnly?: boolean;
 };
 
 export const REPORTS: ReportEntry[] = [
@@ -33,13 +35,19 @@ export const REPORTS: ReportEntry[] = [
   { id: "headcount_export", group: "exports", titleKey: "rptHeadcountExport", descKey: "rptHeadcountExportDesc", href: "/reports/headcount", module: "hr", format: "xlsx" },
   // «Использование машин» (спек 03.10, B): экран месяца с E/W/S и правкой — выгрузка там же.
   { id: "fleet_usage_export", group: "exports", titleKey: "fuTitle", descKey: "rptFleetUsageDesc", href: "/fleet/usage", module: "fleet", format: "xlsx" },
+  { id: "worktime_export", group: "exports", titleKey: "wtExportTitle", descKey: "wtExportDesc", href: "/worktime", module: "worktime", format: "xlsx", userReaderOnly: true },
   { id: "tourenplanung_export", group: "exports", titleKey: "tpTitle", descKey: "rptTourenplanungDesc", href: "/api/tourenplanung/export", module: "scheduling", format: "xlsx" },
 ];
 
 export function visibleReports(session: SessionContext): ReportEntry[] {
   // Наблюдатель провайдера: строки видны, выгрузка — только в сессии поддержки.
   if (session.isPlatformAdmin && session.observerMode) return REPORTS;
-  if (canExportReports(session)) return REPORTS;
+  if (canExportReports(session)) {
+    // Выгрузка «только клиентом человека» (учёт времени: данные отдаёт функция базы по праву
+    // модуля) по одному праву «Отчёты» не открывается — строка вела бы на редирект и 403.
+    const ownRight = (r: ReportEntry) => !r.userReaderOnly || (r.module !== null && (isAdmin(session) || hasModuleAccess(session, r.module)));
+    return REPORTS.filter(ownRight);
+  }
   // Досье (module === null) — только по праву «Отчёты» (canExportReports). isAdmin и
   // hasModuleAccess пропускают платформенного админа и в СВОЕЙ организации, где он
   // обычный член (IS3): досье ему без «Отчётов» не показываем, выгрузки модулей — по праву модуля.

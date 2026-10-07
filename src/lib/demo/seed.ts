@@ -38,6 +38,7 @@ import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { anchorForShown } from "@/lib/scheduling/vacation-ledger";
 import { MODULE_KEYS, RESPONSIBILITY_CATEGORIES } from "@/types/database";
 import type { BriefingCategory, JobRole } from "@/types/database";
+import { readAll } from "@/lib/supabase/paged";
 import { uploadSignatures } from "./signatures";
 import { seedDemoAccidentCase } from "./seed-accident-case";
 import { seedDemoFuel, type SeedDemoFuelSummary } from "./seed-fuel";
@@ -1461,6 +1462,271 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         return { organization_id: p.org, employee_id: p.id, year, ...anchor, carryover_override: null };
       });
     await insert(admin, "employee_vacation_years", anchors, "vacation anchors");
+  }
+
+  // ── Рабочее время (232): прошлый месяц водителей ──
+  // Пишется напрямую служебным ключом (RLS и права на функции worktime_* ему не мешают;
+  // журнал — вставки, триггер «только дописывается» их пропускает), поэтому каждый день
+  // сопровождается событием журнала «day_set», а ставки и учёт — своими событиями: вкладка
+  // «Журнал» посетителя не пуста. Правило демо «ничего красного»: нет дня > 10 ч, нет
+  // работы без паузы, нет оклада ниже минималки и минджобера выше границы — эти случаи
+  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — ровный месяц, дни шаблона без
+  // подтверждения, работа в воскресенье с выходным в понедельник (FREI), одобренные
+  // отпуска и больничные кодами U/K, праздники кодом F, оклад и почасовая ставка с
+  // брутто, одна отменённая ставка и один сотрудник, у которого учёт не ведётся.
+  {
+    const monthFirstThis = `${today.slice(0, 8)}01`;
+    const monthStart = addMonthsClamped(monthFirstThis, -1);
+    const monthEnd = addDaysIso(monthFirstThis, -1);
+    const lastDay = Number(monthEnd.slice(8, 10));
+    const dateOf = (d: number) => `${monthStart.slice(0, 8)}${String(d).padStart(2, "0")}`;
+    const dowOf = (d: number) => new Date(`${dateOf(d)}T00:00:00Z`).getUTCDay(); // 0 = вс
+    const allDays = Array.from({ length: lastDay }, (_, i) => i + 1);
+    const holidays = holidaysBetween(Number(monthStart.slice(0, 4)), Number(monthStart.slice(0, 4)), "BE");
+    const workdays = allDays.filter((d) => dowOf(d) >= 1 && dowOf(d) <= 5);
+
+    // Отпуска и больничные — растущие таблицы: страницами (readAll), а не одним запросом.
+    const [leaveRead, sickRead] = await Promise.all([
+      readAll<{ employee_id: string; starts_on: string; ends_on: string }>((from, to) =>
+        admin
+          .from("leaves")
+          .select("employee_id, starts_on, ends_on")
+          .eq("organization_id", companyId)
+          .eq("status", "approved")
+          .eq("leave_type", "vacation")
+          .lt("starts_on", monthFirstThis)
+          .gte("ends_on", monthStart)
+          .order("starts_on")
+          .order("id")
+          .range(from, to),
+      ),
+      readAll<{ employee_id: string; starts_on: string; ends_on: string | null }>((from, to) =>
+        admin
+          .from("sick_leaves")
+          .select("employee_id, starts_on, ends_on")
+          .eq("organization_id", companyId)
+          .lt("starts_on", monthFirstThis)
+          .order("starts_on")
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    if (leaveRead.error) throw new SeedError(`worktime leaves: ${leaveRead.error.message}`);
+    if (sickRead.error) throw new SeedError(`worktime sick leaves: ${sickRead.error.message}`);
+    const leaveRows = leaveRead.data;
+    const sickRows = sickRead.data;
+    const codeOn = (employeeId: string, date: string): "U" | "K" | null => {
+      if ((sickRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && (r.ends_on ?? "9999-12-31") >= date)) return "K";
+      if ((leaveRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && r.ends_on >= date)) return "U";
+      return null;
+    };
+
+    type WDay = { employee_id: string; work_date: string; starts_at: string | null; ends_at: string | null; pause_minutes: number | null; code: string | null; net_minutes: number | null; source: "manual" | "template"; confirmed: boolean };
+    const dayRows: WDay[] = [];
+    const netByEmployee = new Map<string, number>();
+    const addDay = (p: Person, date: string, source: "manual" | "template", opts?: { code?: string }) => {
+      const code = opts?.code ?? (holidays.has(date) ? "F" : codeOn(p.id, date));
+      const worked = !code;
+      dayRows.push({
+        employee_id: p.id,
+        work_date: date,
+        starts_at: worked ? "05:00" : null,
+        ends_at: worked ? "14:00" : null,
+        pause_minutes: worked ? 60 : null,
+        code,
+        // День с кодом без времени: net_minutes null, как пишет функция worktime_save_days.
+        net_minutes: worked ? 480 : null,
+        source,
+        confirmed: source !== "template",
+      });
+      netByEmployee.set(p.id, (netByEmployee.get(p.id) ?? 0) + (worked ? 480 : 0));
+    };
+    const regulars = companyDrivers.filter((p) => p.since && p.since < monthStart).slice(0, 10);
+    const templatePerson = regulars[8];
+    const sundayPerson = regulars[9];
+    for (const p of regulars) {
+      if (p === templatePerson) {
+        // Дни шаблона: ввод «Заполнить будни» ещё не подтверждён.
+        for (const d of workdays) if (!holidays.has(dateOf(d)) && !codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "template");
+        for (const d of workdays) if (holidays.has(dateOf(d)) || codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "manual");
+      } else if (p === sundayPerson) {
+        // Работа в воскресенье, следующий понедельник — выходной (FREI).
+        const sunday = allDays.find((d) => dowOf(d) === 0 && d >= 8 && d < lastDay);
+        for (const d of workdays) addDay(p, dateOf(d), "manual", d === (sunday ?? -1) + 1 ? { code: "FREI" } : undefined);
+        if (sunday) addDay(p, dateOf(sunday), "manual");
+      } else {
+        for (const d of workdays) addDay(p, dateOf(d), "manual");
+      }
+    }
+
+    const actorName = "Demo";
+    const batch = () => randomUUID();
+    const snapshot = (r: WDay) => ({
+      starts_at: r.starts_at ? `${r.starts_at}:00` : null,
+      ends_at: r.ends_at ? `${r.ends_at}:00` : null,
+      pause_minutes: r.pause_minutes,
+      code: r.code,
+      absent_minutes: null,
+      net_minutes: r.net_minutes,
+      written_minutes: null,
+      recorded_on: null,
+      source: r.source,
+      confirmed: r.confirmed,
+      scan_id: null,
+    });
+    await insert(
+      admin,
+      "worktime_days",
+      dayRows.map((r) => ({ ...r, organization_id: companyId, updated_by: ownerUserId })),
+      "worktime days",
+    );
+    await insert(
+      admin,
+      "worktime_events",
+      dayRows.map((r) => ({
+        organization_id: companyId,
+        kind: "day_set",
+        batch_id: batch(),
+        employee_id: r.employee_id,
+        work_date: r.work_date,
+        month: monthStart,
+        before: null,
+        after: snapshot(r),
+        source: r.source,
+        actor: ownerUserId,
+        actor_name: actorName,
+      })),
+      "worktime day events",
+    );
+
+    // Ставки: у первого — оклад, у второго — почасовая с брутто месяца, у третьего
+    // ставку внесли с опечаткой, отменили с причиной и внесли верную. Условия — с начала года.
+    const yearStart = `${monthStart.slice(0, 4)}-01-01`;
+    const salaried = regulars[0];
+    const hourly = regulars[1];
+    const corrected = regulars[2];
+    // Почасовому с брутто (витрина вердикта по брутто) — часы по договору: без них
+    // часы отпуска и праздника (F) не посчитать, и в месяце с праздником вердикт
+    // «по брутто» превращался в «нет вердикта».
+    await must(admin.from("employees").update({ weekly_hours: 40 }).eq("id", hourly.id).select("id"), "worktime hourly weekly hours");
+    const terms = [
+      { id: randomUUID(), p: salaried, kind: "monthly", amount_cents: 290000, voided: null as string | null },
+      { id: randomUUID(), p: hourly, kind: "hourly", amount_cents: 1500, voided: null },
+      { id: randomUUID(), p: corrected, kind: "hourly", amount_cents: 1100, voided: "Tippfehler im Betrag (11,00 statt 15,00 €)" },
+      { id: randomUUID(), p: corrected, kind: "hourly", amount_cents: 1500, voided: null },
+    ];
+    await insert(
+      admin,
+      "employee_pay_terms",
+      terms.map((t) => ({
+        id: t.id,
+        organization_id: companyId,
+        employee_id: t.p.id,
+        valid_from: yearStart,
+        kind: t.kind,
+        amount_cents: t.amount_cents,
+        created_by: ownerUserId,
+        // Одни и те же ключи у всех строк: пакетная вставка PostgREST иначе подставит NULL.
+        voided_at: t.voided ? nowIso : null,
+        voided_by: t.voided ? ownerUserId : null,
+        void_reason: t.voided,
+      })),
+      "worktime pay terms",
+    );
+    const termEvent = (kind: string, t: (typeof terms)[number], reason: string | null) => ({
+      organization_id: companyId,
+      kind,
+      batch_id: batch(),
+      employee_id: t.p.id,
+      work_date: null as string | null,
+      // Событие ставки — в месяце, когда её завели (как пишет worktime_add_pay_terms):
+      // в месяце valid_from оно ушло бы под сброс по сроку раньше времени.
+      month: monthFirstThis,
+      before: null,
+      after: { id: t.id, valid_from: yearStart, kind: t.kind, amount_cents: t.amount_cents },
+      reason,
+      actor: ownerUserId,
+      actor_name: actorName,
+    });
+    await insert(
+      admin,
+      "worktime_events",
+      [
+        ...terms.map((t) => termEvent("pay_terms_added", t, null)),
+        ...terms.filter((t) => t.voided).map((t) => termEvent("pay_terms_voided", t, t.voided)),
+      ],
+      "worktime pay events",
+    );
+
+    // Брутто месяца у почасового (16 €/ч с надбавками) и дата выплаты фирмы — 15-е.
+    const grossCents = Math.round(((netByEmployee.get(hourly.id) ?? 0) / 60) * 1600);
+    const paidOn = `${monthFirstThis.slice(0, 8)}15`;
+    await insert(
+      admin,
+      "worktime_employee_months",
+      [{ organization_id: companyId, employee_id: hourly.id, month: monthStart, gross_cents: grossCents }],
+      "worktime employee month",
+    );
+    await insert(
+      admin,
+      "worktime_months",
+      [{ organization_id: companyId, month: monthStart, paid_on: paidOn }],
+      "worktime month",
+    );
+
+    // Офис: оклад выше порога MiLoDokV — учёт не ведётся.
+    const notTracked = emp("B-03");
+    const trackReason = "Monatsgehalt über der Schwelle der MiLoDokV";
+    await insert(
+      admin,
+      "worktime_employee_settings",
+      [{ organization_id: companyId, employee_id: notTracked.id, tracking: false, reason: trackReason }],
+      "worktime settings",
+    );
+    await insert(
+      admin,
+      "worktime_events",
+      [
+        {
+          organization_id: companyId,
+          kind: "employee_month_set",
+          batch_id: batch(),
+          employee_id: hourly.id,
+          work_date: null,
+          month: monthStart,
+          before: null,
+          after: { written_total_minutes: null, gross_cents: grossCents, paid_on: null, note: null, added_manually: false },
+          actor: ownerUserId,
+          actor_name: actorName,
+        },
+        {
+          organization_id: companyId,
+          kind: "month_set",
+          batch_id: batch(),
+          employee_id: null,
+          work_date: null,
+          month: monthStart,
+          before: null,
+          after: { paid_on: paidOn },
+          actor: ownerUserId,
+          actor_name: actorName,
+        },
+        {
+          organization_id: companyId,
+          kind: "settings_set",
+          batch_id: batch(),
+          employee_id: notTracked.id,
+          work_date: null,
+          month: monthFirstThis,
+          before: { tracking: true, reason: null },
+          after: { tracking: false, reason: trackReason },
+          reason: trackReason,
+          actor: ownerUserId,
+          actor_name: actorName,
+        },
+      ],
+      "worktime misc events",
+    );
   }
 
   // ── Tourenplanung: каждую дыру в турах закрывает FLEX, стажёр едет вторым ──

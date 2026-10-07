@@ -10,6 +10,8 @@ import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { resolve } from "path";
 import { sealFilePaths, sealPayload, type SealCount, type SealEntry, type SealLine, type SealSignature } from "../src/lib/inventory/seal";
+import { publicHolidays } from "../src/lib/scheduling/holidays";
+import type { FederalState } from "../src/types/database";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -42,7 +44,7 @@ const USERS = [
   // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
   // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
   // страницы на домашнюю и пишет «проверено».
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view", inventory: "edit" } },
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view", inventory: "edit", worktime: "edit" } },
   // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
   // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
   // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
@@ -64,6 +66,11 @@ const USERS = [
   // Süd для них «другая локация фирмы» (номер оттуда, QR оттуда).
   { email: "inv-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ines Office", modules: { inventory: "edit" } },
   { email: "inv-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Volker View", modules: { inventory: "view" } },
+  // «Рабочее время» (232): бухгалтер с ОДНИМ правом worktime (у неё нет hr — политики
+  // employees/leaves ей ничего не отдают, экраны читают функциями) и второй,
+  // который только смотрит (кнопок записи и ставок с правкой у него нет).
+  { email: "wt-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Wanda Office", modules: { worktime: "edit" } },
+  { email: "wt-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Walter View", modules: { worktime: "view" } },
 ] as const;
 
 const DRIVER_NAMES = [
@@ -4452,6 +4459,9 @@ async function main() {
   // и печатью, открытый короткий пересчёт по одному месту. IMP01 не трогает.
   await seedInventory(orgId, userIdByEmail);
 
+  // «Рабочее время» (232): прошлый месяц водителей с разными случаями. IMP01 не трогает.
+  await seedWorktime(orgId, userIdByEmail);
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
   // Материалы инструктажей — не данные фирмы, а общий справочник образцов
@@ -4485,7 +4495,7 @@ async function main() {
 // Пересчёт, открытый дольше 7 дней, сидом не показать: начало ставит сама функция.
 async function signInSeedUser(email: string): Promise<{ client: SupabaseClient; userId: string }> {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!anonKey) throw new Error("inventory seed: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
+  if (!anonKey) throw new Error("seed: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY is not set");
   const client = createClient(url!, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data, error } = await client.auth.signInWithPassword({
     email,
@@ -4493,7 +4503,7 @@ async function signInSeedUser(email: string): Promise<{ client: SupabaseClient; 
     // Локальный Supabase — тестовый секрет Turnstile (всегда проходит).
     options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
   });
-  if (error || !data.user) throw new Error(`inventory seed: sign-in ${email} failed: ${error?.message}`);
+  if (error || !data.user) throw new Error(`seed: sign-in ${email} failed: ${error?.message}`);
   return { client, userId: data.user.id };
 }
 
@@ -4898,6 +4908,197 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
     created_by: actorId,
   });
   if (insErr) throw new Error(`inventory seed: seal insert failed: ${insErr.message}`);
+}
+
+// ——— «Рабочее время» (232, спек 2026-10-07 § 10).
+//
+// Дни, ставки и месяц пишут ТОЛЬКО функции worktime_* и им нужен настоящий
+// пользователь (verified_uid()), поэтому сид входит как Wanda Office (wt-office —
+// у неё одно право worktime) и ведёт учёт обычными вызовами, как бухгалтер в
+// приложении. Месяц — прошлый по Берлину: сегодняшний ещё не закончился.
+// Рабочие дни — пн–пт без праздников земли фирмы: иначе в месяце с праздником
+// (октябрь, май) ровный D09 получил бы работу в праздник и вердикты «плыли».
+//
+// Что видно после сида (D-/M-коды — спек § 6.3):
+//   • D09 — ровный месяц: пн–пт 05:00–14:00 / пауза 60 (во ВСЕХ строках «Dauer» с листа =
+//     время + 60 — D-DAUER одним замечанием на месяц);
+//   • D05 — то же, оклад 2 224 € → вердикт «ниже минималки» (M-MILO);
+//   • D04 — работа в воскресенье и пустой следующий понедельник (D-SUNDAY, D-EMPTY),
+//     почасовая ставка 15 € и брутто месяца;
+//   • D06 — день 06:30–17:30/45 (D-10H), день 06:00–13:00 без паузы (D-BREAK),
+//     «Summe на листе» не сходится (M-SUM), ставка внесена с ошибкой и отменена;
+//   • D03 — минджобер (employment_type mini_job ставится здесь явно): 15 × 3 ч = 2700 мин,
+//     выше границы минджоба (M-MINIJOB);
+//   • D07 — дни шаблона «Заполнить будни» без подтверждения (бледные);
+//   • D12 — уволен 15-го: часы до 15-го, дальше его в месяце нет;
+//   • B08 — «учёт не ведётся» (оклад выше порога MiLoDokV);
+//   • IMP01 — голый: в таблице «нет записей».
+async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
+  if (!userIdByEmail.get("wt-office@kepwise.local")) {
+    console.warn("Worktime: пользователь wt-office@kepwise.local не создан — учёт рабочего времени НЕ засеян");
+    return;
+  }
+  const { count: existing, error: existingErr } = await supabase
+    .from("worktime_days")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", orgId);
+  if (existingErr) throw new Error(`worktime seed: counter failed: ${existingErr.message}`);
+  if (existing) {
+    console.log("Worktime already seeded");
+    return;
+  }
+
+  const berlinToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+  let year = Number(berlinToday.slice(0, 4));
+  let mon = Number(berlinToday.slice(5, 7)) - 1; // прошлый месяц
+  if (mon === 0) {
+    mon = 12;
+    year -= 1;
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const monthStart = `${year}-${pad(mon)}-01`;
+  const lastDay = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const dateOf = (d: number) => `${year}-${pad(mon)}-${pad(d)}`;
+  const dow = (d: number) => new Date(Date.UTC(year, mon - 1, d)).getUTCDay(); // 0 = вс
+  const { data: orgRow, error: orgErr } = await supabase
+    .from("organizations")
+    .select("federal_state")
+    .eq("id", orgId)
+    .single();
+  if (orgErr) throw new Error(`worktime seed: organization read failed: ${orgErr.message}`);
+  const state = (orgRow?.federal_state ?? null) as FederalState | null;
+  const holidays = new Set(state ? [...publicHolidays(year, state).keys()] : []);
+  const isHoliday = (d: number) => holidays.has(dateOf(d));
+  const weekdays = (upTo = lastDay) =>
+    Array.from({ length: upTo }, (_, i) => i + 1).filter((d) => dow(d) >= 1 && dow(d) <= 5 && !isHoliday(d));
+
+  const { data: emps, error: empErr } = await supabase
+    .from("employees")
+    .select("id, employee_code")
+    .eq("organization_id", orgId)
+    .in("employee_code", ["D03", "D04", "D05", "D06", "D07", "D09", "D12", "B08"]);
+  if (empErr) throw new Error(`worktime seed: employees read failed: ${empErr.message}`);
+  const idOf = new Map((emps ?? []).map((e) => [e.employee_code as string, e.id as string]));
+  for (const code of ["D03", "D04", "D05", "D06", "D07", "D09", "D12", "B08"]) {
+    if (!idOf.has(code)) throw new Error(`worktime seed: employee ${code} not found`);
+  }
+  const emp = (code: string) => idOf.get(code)!;
+
+  // D03 — минджобер явно, а не «четвёртый по имени» из блока категорий выше:
+  // переименование сотрудника молча сломало бы случай M-MINIJOB.
+  const { error: miniErr } = await supabase.from("employees").update({ employment_type: "mini_job" }).eq("id", emp("D03"));
+  if (miniErr) throw new Error(`worktime seed: D03 mini_job failed: ${miniErr.message}`);
+
+  // «Dauer» с листа = время + 60 минут (бухгалтерия считает с паузой): во всех строках.
+  const day = (d: number, start: string, end: string, pause: number, net: number) => ({
+    date: dateOf(d),
+    starts_at: start,
+    ends_at: end,
+    pause_minutes: pause,
+    written_minutes: net + 60,
+  });
+  const even = (d: number) => day(d, "05:00", "14:00", 60, 480);
+
+  const office = await signInSeedUser("wt-office@kepwise.local");
+  const wtRpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+    const { data, error } = await office.client.rpc(fn, args);
+    if (error) throw new Error(`worktime seed: ${fn} failed: ${error.message}${error.details ? ` (${error.details})` : ""}`);
+    return data as T;
+  };
+  const save = (code: string, days: unknown[], source: "manual" | "template" = "manual") =>
+    wtRpc("worktime_save_days", {
+      p_org: orgId,
+      p_employee: emp(code),
+      p_days: days,
+      p_source: source,
+      p_reason: null,
+    });
+
+  // D09 и D05 — ровный месяц.
+  await save("D09", weekdays().map(even));
+  await save("D05", weekdays().map(even));
+
+  // D04 — работа в воскресенье, следующий понедельник пуст (случай «записали не туда»).
+  const sunday = Array.from({ length: lastDay }, (_, i) => i + 1).find(
+    (d) => dow(d) === 0 && d >= 8 && d + 1 <= lastDay && !isHoliday(d) && !isHoliday(d + 1),
+  );
+  const skipMonday = sunday ? sunday + 1 : -1;
+  await save("D04", [
+    ...weekdays().filter((d) => d !== skipMonday).map(even),
+    ...(sunday ? [even(sunday)] : []),
+  ]);
+
+  // D06 — день > 10 ч и день без паузы, остальное ровно.
+  const d6 = weekdays();
+  const longDay = d6[3];
+  const noPauseDay = d6[5];
+  await save(
+    "D06",
+    d6.map((d) =>
+      d === longDay ? day(d, "06:30", "17:30", 45, 615) : d === noPauseDay ? day(d, "06:00", "13:00", 0, 420) : even(d),
+    ),
+  );
+
+  // D03 — минджобер: 15 рабочих дней по 3 ч = 2700 мин.
+  await save("D03", weekdays().slice(0, 15).map((d) => day(d, "08:00", "11:00", 0, 180)));
+
+  // D07 — дни шаблона: не подтверждены, пока их не подтвердили или не поправили.
+  await save(
+    "D07",
+    weekdays().map((d) => ({ date: dateOf(d), starts_at: "05:00", ends_at: "14:00", pause_minutes: 60 })),
+    "template",
+  );
+
+  // D12 — уволен 15-го: сначала дата (сервисным ключом, как у остальных полей
+  // сотрудника в сиде), потом часы до неё.
+  const { error: leaveErr } = await supabase
+    .from("employees")
+    .update({ termination_type: "employer", employed_until: dateOf(15) })
+    .eq("id", emp("D12"));
+  if (leaveErr) throw new Error(`worktime seed: dismissal failed: ${leaveErr.message}`);
+  await save("D12", weekdays(15).map(even));
+
+  // Ставки. Условия действуют с начала года месяца.
+  const yearStart = `${year}-01-01`;
+  await wtRpc("worktime_add_pay_terms", {
+    p_org: orgId, p_employee: emp("D05"), p_valid_from: yearStart, p_kind: "monthly", p_amount_cents: 222400,
+  });
+  await wtRpc("worktime_add_pay_terms", {
+    p_org: orgId, p_employee: emp("D04"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1500,
+  });
+  // D06: ставку внесли с опечаткой, отменили с причиной и внесли верную (в истории обе).
+  const wrongTerms = await wtRpc<string>("worktime_add_pay_terms", {
+    p_org: orgId, p_employee: emp("D06"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1100,
+  });
+  await wtRpc("worktime_void_pay_terms", {
+    p_org: orgId, p_terms: wrongTerms, p_reason: "Tippfehler im Betrag (11,00 statt 14,50 €)",
+  });
+  await wtRpc("worktime_add_pay_terms", {
+    p_org: orgId, p_employee: emp("D06"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1450,
+  });
+
+  // Месяц сотрудника: брутто у D04 (точный вердикт), «Summe на листе» у D06 не сходится
+  // с суммой строк (+30 мин).
+  await wtRpc("worktime_save_employee_month", {
+    p_org: orgId, p_employee: emp("D04"), p_month: monthStart, p_fields: { gross_cents: 264000 }, p_reason: null,
+  });
+  const d6net = d6.reduce((sum, d) => sum + (d === longDay ? 615 : d === noPauseDay ? 420 : 480), 0);
+  await wtRpc("worktime_save_employee_month", {
+    p_org: orgId, p_employee: emp("D06"), p_month: monthStart, p_fields: { written_total_minutes: d6net + 30 }, p_reason: null,
+  });
+
+  // Дата выплаты фирмы — 15-е текущего месяца.
+  await wtRpc("worktime_save_month", {
+    p_org: orgId, p_month: monthStart, p_paid_on: berlinToday.slice(0, 8) + "15", p_reason: null,
+  });
+
+  // Офис: оклад выше порога MiLoDokV — учёт не ведётся.
+  await wtRpc("worktime_set_tracking", {
+    p_org: orgId, p_employee: emp("B08"), p_tracking: false,
+    p_reason: "Monatsgehalt über der Schwelle der MiLoDokV",
+  });
+
+  console.log(`Worktime: ${monthStart.slice(0, 7)} — D03/D04/D05/D06/D07/D09/D12 days, pay terms (D04/D05/D06), tracking off for B08`);
 }
 
 main().catch((err) => {

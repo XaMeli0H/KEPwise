@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readAll } from "@/lib/supabase/paged";
 import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
@@ -41,7 +42,34 @@ export async function exportEmployeeData(
   // выглядел бы как «не указано». Без права ключа в выгрузке нет вовсе.
   const withHealth = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "hr"));
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, healthRes, vacationYearsRes] =
+  // Рабочее время (232): дни и ставки — только фирме с правом `worktime` и
+  // админу; провайдеру (сессия поддержки) — никогда, как Schwerbehinderung: его
+  // ключ обходит политики, а код дня «K» и ставки он видеть не должен. Читаем
+  // служебным ключом, потому что политики таблиц режут и админа без права
+  // `worktime`; гард выше уже проверил, что сотрудник из этой организации.
+  const withWorktime = !session.isPlatformAdmin && (isAdmin(session) || hasModuleAccess(session, "worktime"));
+  let wtAdmin: ReturnType<typeof createAdminClient> | null = null;
+  if (withWorktime) {
+    try {
+      wtAdmin = createAdminClient();
+    } catch {
+      return { ok: false, error: "serviceKeyMissing" };
+    }
+  }
+
+  const [
+    { data: employee },
+    { data: documents },
+    { data: sickLeaves },
+    { data: leaves },
+    healthRes,
+    vacationYearsRes,
+    wtDaysRes,
+    wtPayRes,
+    wtMonthsRes,
+    wtSettingsRes,
+    wtEventsRes,
+  ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -72,6 +100,63 @@ export async function exportEmployeeData(
         .eq("organization_id", orgId)
         .order("year")
         .limit(500),
+      // Дни учёта растут (до двух лет по дню) — только постранично.
+      wtAdmin
+        ? readAll((from, to) =>
+            wtAdmin
+              .from("worktime_days")
+              // Поля дня, без служебных: updated_by — uuid другого сотрудника, id/scan_id/
+              // organization_id человеку ничего не говорят (M4 финального ревью).
+              .select(
+                "work_date, starts_at, ends_at, pause_minutes, code, absent_minutes, net_minutes, written_minutes, recorded_on, source, confirmed, updated_at",
+              )
+              .eq("employee_id", employeeId)
+              .eq("organization_id", orgId)
+              .order("work_date")
+              .range(from, to),
+          )
+        : Promise.resolve({ data: null, error: null }),
+      wtAdmin
+        ? wtAdmin
+            .from("employee_pay_terms")
+            .select("*")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .order("valid_from")
+            .limit(500)
+        : Promise.resolve({ data: null, error: null }),
+      // Месяц сотрудника: Summe с листа, брутто, дата выплаты, заметка. По строке на
+      // месяц, хранится два года — граница для сторожа, а не настоящий предел.
+      wtAdmin
+        ? wtAdmin
+            .from("worktime_employee_months")
+            .select("month, written_total_minutes, gross_cents, paid_on, note, added_manually, updated_at")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .order("month")
+            .limit(500)
+        : Promise.resolve({ data: null, error: null }),
+      wtAdmin
+        ? wtAdmin
+            .from("worktime_employee_settings")
+            .select("tracking, reason, updated_at")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      // Журнал правок его учёта (кто, когда, было → стало) растёт — только постранично.
+      wtAdmin
+        ? readAll((from, to) =>
+            wtAdmin
+              .from("worktime_events")
+              .select("kind, batch_id, work_date, month, before, after, source, reason, actor_name, created_at")
+              .eq("employee_id", employeeId)
+              .eq("organization_id", orgId)
+              .order("created_at")
+              .order("id")
+              .range(from, to),
+          )
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -87,6 +172,13 @@ export async function exportEmployeeData(
   if (vacationYearsRes.error) {
     console.error("[employee-data] export: vacation years", vacationYearsRes.error.message);
     return { ok: false, error: "errVacationYearsReadFailed" };
+  }
+  // Дни и ставки — тоже данные человека по ст. 15: при сбое чтения отказ, а не
+  // выгрузка, которая выглядит полной.
+  const wtError = wtDaysRes.error ?? wtPayRes.error ?? wtMonthsRes.error ?? wtSettingsRes.error ?? wtEventsRes.error;
+  if (wtError) {
+    console.error("[employee-data] export: worktime", wtError.message);
+    return { ok: false, error: "errWorktimeReadFailed" };
   }
 
   // Пути сканов Krankenschein — только кадрам: редактор автопарка видит строки
@@ -106,6 +198,15 @@ export async function exportEmployeeData(
       sickLeaves: sickRows,
       leaves: leaves ?? [],
       vacationYears: vacationYearsRes.data ?? [],
+      ...(withWorktime
+        ? {
+            worktimeDays: wtDaysRes.data ?? [],
+            payTerms: wtPayRes.data ?? [],
+            worktimeMonths: wtMonthsRes.data ?? [],
+            worktimeSettings: wtSettingsRes.data ?? null,
+            worktimeJournal: wtEventsRes.data ?? [],
+          }
+        : {}),
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),
@@ -356,6 +457,15 @@ export async function deleteEmployeeData(
       .eq("organization_id", orgId)
       .select("id");
     if (healthErr) return { ok: false, error: explainDbError(healthErr) };
+    // Ставки и настройка «учёт ведётся» (232) — условия договора, уходят вместе с
+    // человеком (спек § 5.1). У authenticated на них нет права удаления, а триггер
+    // ставок append-only: единственный путь — функция, доступная одному
+    // service_role. Сотрудник уже проверен гардом выше (из этой организации).
+    const { error: payErr } = await admin.rpc("worktime_erase_employee_pay", { p_employee: employeeId });
+    if (payErr) {
+      console.error("[employee-data] erase: pay terms", payErr.message);
+      return { ok: false, error: "errSaveFailed" };
+    }
     const { data: scrubbed, error: updErr } = await supabase
       .from("employees")
       .update(erasedEmployeePatch(session.userId, new Date().toISOString()))

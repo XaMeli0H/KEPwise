@@ -77,6 +77,8 @@ function expand(route, ids) {
     complaints: ids.complaint,
     fuel: ids.vehicle,
     kepgeo: ids.kepgeoVehicle,
+    // /worktime/[employeeId] — тот же сотрудник организации: страница месяца сотрудника.
+    worktime: ids.employee,
   };
   // Точные правила — ПЕРЕД угадыванием по сегменту: у /fuel/transactions/[id] сегмент
   // «fuel» тоже совпадает, и туда подставлялся id МАШИНЫ. Страница отдавала 404, а обход

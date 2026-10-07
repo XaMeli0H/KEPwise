@@ -43,9 +43,11 @@ function isUnder(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-// Страница, которой нужна вся ширина: ведомость использования машин по дням.
+// Страницы, которым нужна вся ширина: ведомость использования машин по дням и
+// таблица месяца «Рабочего времени» (сотрудники × дни). Страница сотрудника за
+// месяц (/worktime/<id>) — обычной ширины: там список дней, а не сетка.
 export function isWidePage(pathname: string): boolean {
-  return isUnder(pathname, "/fleet/usage");
+  return isUnder(pathname, "/fleet/usage") || pathname === "/worktime" || pathname === "/worktime/";
 }
 
 // Раздел, который на ПК делится на список слева и карточку справа.

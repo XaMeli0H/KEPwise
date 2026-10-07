@@ -23,6 +23,10 @@ export const ERASURE_KEEP_REFS: readonly { table: string; column: string; why: "
   { table: "staff_briefing_participants", column: "employee_id", why: "restrict" },
   { table: "staff_briefings", column: "hire_employee_id", why: "restrict" },
   { table: "fuel_card_handovers", column: "employee_id", why: "journal" },
+  // Учёт рабочего времени (232): § 17 MiLoG, хранение 2 года — каскад его не стирает.
+  { table: "worktime_days", column: "employee_id", why: "restrict" },
+  { table: "worktime_events", column: "employee_id", why: "restrict" },
+  { table: "worktime_employee_months", column: "employee_id", why: "restrict" },
 ] as const;
 
 /** Строку удалить нельзя, если хоть одна из ссылок выше есть. */

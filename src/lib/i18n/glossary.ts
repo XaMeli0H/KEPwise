@@ -166,6 +166,11 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "Подпись раздела обещает пересчёт именно как Inventur — так его называет Steuerberater.",
   },
   {
+    key: "worktime",
+    de: "Arbeitszeit",
+    why: "Раздел и право «Рабочее время» (спек 07.10): по-немецки Arbeitszeit — так называют это Disponent и Steuerberater; «Zeiterfassung» — это способ учёта, а не сами часы.",
+  },
+  {
     key: "obPersonnelQuestionnaire",
     de: "Personalfragebogen",
     why: "Анкета при приёме называется Personalfragebogen; так её спрашивает Steuerberater. В других языках немецкое слово остаётся в скобках после перевода.",

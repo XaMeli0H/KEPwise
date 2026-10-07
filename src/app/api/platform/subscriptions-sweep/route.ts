@@ -23,6 +23,7 @@ import { sweepDueDismissals } from "@/lib/personnel/dismissal-sweep-server";
 import { sweepOrphanSickNotes } from "@/lib/personnel/sick-notes-sweep-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sweepChat } from "@/lib/chat/retention-server";
+import { sweepWorktime } from "@/lib/worktime/retention-server";
 
 export const maxDuration = 300;
 
@@ -69,8 +70,11 @@ export async function GET(req: Request) {
   // Чат фирмы (202): сообщения старше срока компании (12 месяцев) с файлами,
   // объекты бакета без строки старше суток.
   const chat = await guarded("chat retention", () => sweepChat());
+  // Учёт рабочего времени старше срока хранения (2 года, § 7.5): дни, месяцы и журнал
+  // удаляет функция базы, аудит пишет она же. Сбой — счётчиком `errors`.
+  const worktime = await guarded("worktime retention", () => sweepWorktime());
 
-  const done = { subscriptions, dismissals, sickNotes, imports, fuelStatements, activity, vehicleDays, reportExports, chat };
+  const done = { subscriptions, dismissals, sickNotes, imports, fuelStatements, activity, vehicleDays, reportExports, chat, worktime };
   // «Здоровье» на экране «Нагрузка» краснеет и когда упал прицеп — любым из трёх
   // способов (ключ `error`, массив `errors`, счётчик сбоев): иначе учёт стоит
   // месяцами при зелёном прогоне (случай 065 из AGENTS.md).

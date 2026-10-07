@@ -173,6 +173,21 @@ html[data-inapp-browser] [data-landing-header] {
   contain-intrinsic-size: none;
 }
 
+/* Список месяца «Рабочего времени» на телефоне (month-list.tsx) — одна длинная
+   карточка, правило выше её целиком не делит: на 323 сотрудниках прокрутка шла
+   22 мс на кадр (4× замедление ЦП), с пропуском строк вне экрана — 8 мс (замер
+   07.10). Строка — min-h-14, отсюда 56 px заглушки; `auto` запоминает настоящую
+   высоту после первой отрисовки. Только этот список и не в фиксированном слое
+   (iOS там не рисует вовсе — см. выше). */
+.wt-month-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+.fixed .wt-month-list > li {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 /* Chrome (header, bottom nav, sheet) a touch more opaque for legibility as
    content moves underneath. */
 [data-style^="liquid"] .app-header,
@@ -194,6 +209,18 @@ html[data-inapp-browser] [data-landing-header] {
 [data-style^="liquid"] .app-sheet .app-sheet-float .bg-card {
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
+}
+
+/* Поле ввода — не стеклянная панель. Фон `bg-card` у инпута превращал каждое
+   поле в отдельный слой с размытием поверх уже размытой карточки (на глаз то же
+   самое). На странице сотрудника в «Рабочем времени» таких полей 183: прокрутка
+   шла 35–40 мс на кадр вместо 8 (замер 07.10). Заливку оставляем, размытие и
+   «не рисовать вне экрана» — нет: поле не карточка списка. */
+[data-style^="liquid"] :is(input, select, textarea).bg-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
 }
 
 /* Header — floating rounded glass panel, mirroring the bottom pill so the top
@@ -391,6 +418,10 @@ html[data-inapp-browser] [data-landing-header] {
     contain-intrinsic-size: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+  .wt-month-list > li {
+    content-visibility: visible;
+    contain-intrinsic-size: none;
   }
   .app-root main,
   .split-view,
