@@ -196,6 +196,18 @@ html[data-inapp-browser] [data-landing-header] {
   backdrop-filter: blur(16px) saturate(160%);
 }
 
+/* Поле ввода — не стеклянная панель. Фон `bg-card` у инпута превращал каждое
+   поле в отдельный слой с размытием поверх уже размытой карточки (на глаз то же
+   самое). На странице сотрудника в «Рабочем времени» таких полей 183: прокрутка
+   шла 35–40 мс на кадр вместо 8 (замер 07.10). Заливку оставляем, размытие и
+   «не рисовать вне экрана» — нет: поле не карточка списка. */
+[data-style^="liquid"] :is(input, select, textarea).bg-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 /* Header — floating rounded glass panel, mirroring the bottom pill so the top
    reads as modern glass too (not a flat classic bar). Top margin clears the notch. */
 [data-style^="liquid"] .app-header {
