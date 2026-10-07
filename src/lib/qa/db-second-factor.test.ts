@@ -60,6 +60,10 @@ const ROOT_HELPERS = [
   "company_right_or_raise",
   "company_admin_or_raise",
   "company_leave",
+  "fuel_read_company_ids",
+  "fuel_edit_company_ids",
+  "inventory_read_company_ids",
+  "inventory_edit_company_ids",
   "ai.member_of",
   "ai.member_has_module",
 ];
