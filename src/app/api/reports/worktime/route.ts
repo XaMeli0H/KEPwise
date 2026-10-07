@@ -13,8 +13,9 @@
 // и сами проверяют право и маску (платформенный админ получает K → X, без денег).
 // Поэтому данные читают loadWorktimeMonth / loadWorktimeEmployee клиентом самого
 // человека; `start` нужен ради гарда и журнала. Читатель «service» (одно право
-// «Отчёты», без права модуля) файла не получает: функция базы ему всё равно откажет.
+// «Отчёты», без права модуля) файла не получает — отказ раньше журнала.
 import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
+import { chooseExportReader, isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { ActionError } from "@/lib/actions/action-error";
 import { buildWorkbook, xlsxResponse } from "@/lib/export/workbook";
@@ -25,6 +26,8 @@ import { loadWorktimeEmployee, loadWorktimeMonth } from "@/lib/worktime/load-ser
 import { buildJournalSheet, buildWorktimeSheets } from "@/lib/worktime/sheet";
 
 export const maxDuration = 60;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(status: number, code: string): Response {
   return new Response(code, {
@@ -43,13 +46,22 @@ export async function GET(request: Request) {
   const month = resolveMonth(params.get("month"), today);
   const employeeId = params.get("employee");
 
+  // Всё, что отказывает, — ДО beginReportExport: он пишет журнал выгрузки и статистику, а
+  // отказ не должен оставлять там след «выгрузили». Читатель «service» (одно право «Отчёты»)
+  // файла не получает: функция базы ему всё равно откажет. Наблюдатель без сессии поддержки
+  // даёт "forbidden" — его причину (rptSupportOnly) называет сам beginReportExport, поэтому
+  // он идёт дальше, а не режется здесь.
+  if (employeeId !== null && !UUID_RE.test(employeeId)) return fail(400, "errWorktimeBadInput");
+  if (!isObserverWithoutSupport(session) && chooseExportReader(session, "worktime") !== "user") {
+    return new Response("Forbidden", { status: 403 });
+  }
+
   const start = await beginReportExport(session, {
     module: "worktime",
     report: employeeId ? "worktime_journal_export" : "worktime_export",
     details: { month, ...(employeeId ? { employee: employeeId } : {}) },
   });
   if (!start.ok) return start.response;
-  if (start.reader !== "user") return new Response("Forbidden", { status: 403 });
 
   const monthLabel = new Intl.DateTimeFormat(intlLocale("de"), { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${month}-01T00:00:00Z`),
