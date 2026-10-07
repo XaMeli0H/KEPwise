@@ -159,7 +159,7 @@ RLS + Storage, vitest, SQL-смоук через psql.
   - `type VehicleTransferPreview` / `InventoryTransferPreview` — форма ответа превью из Tasks 2–3 (camelCase не вводить: поля как в jsonb).
   - `blockerKey(b: TransferBlocker): string` — i18n-ключ `lnkBlock_<b>`.
   - `transferErrorCode(message: string): string` — разбор `raise exception` в код для `ActionError` (образец `moveErrorCode`); неизвестное → `explainDbError`.
-  - `historySegments(rows: TransferJournalRow[], currentOrgCompany: string, today: string): { companyName: string; from: string | null; to: string; orgId: string | null }[]` — отрезки «до 07.10 — фирма А», цепочка по времени, последний отрезок — текущая фирма не выводится.
+  - `historySegments(rows: TransferJournalRow[], currentRecordId: string, today: string, tz?: string): HistorySegment[]` (хвост решается по `target_id` последней передачи = id показанной записи; Ruling S) — отрезки «до 07.10 — фирма А», цепочка по времени, последний отрезок — текущая фирма не выводится.
   - `linkSideFor(link, companyId): "a" | "b" | null`, `awaitingMyConfirmation(link, companyId): boolean`.
 
 - [ ] **Step 1: Тесты** `logic.test.ts`: `transferErrorCode('… plate_taken:KW-BL 21')` → `"lnkBlock_plate_taken:KW-BL 21"`; `historySegments` для А→Б→А даёт два отрезка «А до 07.10», «Б 07.10–20.10»; `awaitingMyConfirmation` true только для стороны без `*_confirmed_at` при `status='proposed'`.
