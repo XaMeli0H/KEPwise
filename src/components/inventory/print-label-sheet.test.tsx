@@ -108,6 +108,26 @@ describe("PrintLabelSheet", () => {
     expect(screen.queryByRole("button", { name: ru.invLblAppliedOne })).toBeNull();
   });
 
+  it("выбранный здесь принтер удалили (404 → обновление) — снова ничего не выбрано и подсказка", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "invLblProfileGone" }), { status: 404 }));
+    const sheet = (profiles: (typeof p24)[]) => (
+      <I18nProvider locale="ru" messages={ru}>
+        <PrintLabelSheet item={item} title="Печать наклейки" profiles={profiles} companyId={COMPANY} canEdit readOnly={false} onClose={vi.fn()} />
+      </I18nProvider>
+    );
+    const { rerender } = render(sheet([p24]));
+    fireEvent.click(radios()[0]);
+    expect(radios()[0].checked).toBe(true);
+    fireEvent.click(pdfButton());
+    await screen.findByText(ru.invLblProfileGone);
+    expect(refresh).toHaveBeenCalled();
+    // Сервер после refresh прислал список без удалённого профиля.
+    rerender(sheet([]));
+    expect(radios().some((r) => r.checked)).toBe(false);
+    expect(pdfButton().disabled).toBe(true);
+    expect(screen.getByText(ru.invLblPickTarget)).toBeTruthy();
+  });
+
   it("выбор A4 запоминается, PDF — со стартовой позицией", async () => {
     view();
     fireEvent.click(radios().find((r) => r.closest("label")!.textContent!.includes("70 × 37"))!);

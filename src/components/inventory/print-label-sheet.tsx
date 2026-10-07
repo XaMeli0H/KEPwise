@@ -68,10 +68,11 @@ export function PrintLabelSheet({
 
   const { stored, save } = useStoredPrintTarget(companyId);
   const [chosen, setChosen] = useState<StoredTarget | null>(null);
-  // Запомненный принтер удалили — это «не выбрано», а не первый попавшийся профиль.
-  const storedValid =
-    stored?.kind === "sheet" || (stored?.kind === "tape" && profiles.some((p) => p.id === stored.profileId)) ? stored : null;
-  const target = chosen ?? storedValid;
+  // Принтер удалили (запомненный или выбранный здесь, до 404 и обновления) — это «не
+  // выбрано», а не первый попавшийся профиль: ни один вариант не отмечен, печать закрыта.
+  const valid = (t: StoredTarget | null): StoredTarget | null =>
+    t?.kind === "sheet" || (t?.kind === "tape" && profiles.some((p) => p.id === t.profileId)) ? t : null;
+  const target = valid(chosen ?? stored);
   const profile = target?.kind === "tape" ? (profiles.find((p) => p.id === target.profileId) ?? null) : null;
   const profileBroken = profile ? tapeProblem(profile.model, profile.tape_mm) !== null : false;
 

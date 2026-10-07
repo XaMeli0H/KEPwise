@@ -146,10 +146,10 @@ export default async function InventoryItemPage({
 
   return (
     <div className="space-y-3">
-      {/* split-lead: «Назад» на ПК встаёт в эту строку; пустая (нет «⋯») убрана, и
-          «Назад» стоит своей строкой над карточкой (split-view.tsx). На телефоне пустая
-          строка тоже скрыта — иначе space-y давал лишний отступ над шапкой. */}
-      <div className="split-lead flex items-center justify-end gap-2 empty:hidden">
+      {/* page-lead: «Назад» на ПК встаёт в эту строку (globals.css — раздел без колонки);
+          пустая (нет «⋯») убрана, и «Назад» стоит своей строкой над карточкой. На телефоне
+          пустая строка тоже скрыта — иначе space-y давал лишний отступ над шапкой. */}
+      <div className="page-lead flex items-center justify-end gap-2 empty:hidden">
         {canPrint && (
           <InventoryItemMenu
             item={{
