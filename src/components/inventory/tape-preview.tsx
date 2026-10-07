@@ -8,7 +8,15 @@ import { useMemo } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { PTOUCH_MODELS, isPtouchModel, isTapeMm, smallQrModule } from "@/lib/inventory/ptouch-models";
 import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
-import { nameWidthPt, numberWidthPt, tapeLayout, tapeNameText, type TapeLabelText } from "@/lib/inventory/tape-layout";
+import {
+  ECC_RECOVERY_PCT,
+  nameWidthPt,
+  numberWidthPt,
+  tapeLayout,
+  tapeNameText,
+  tapeQrSpec,
+  type TapeLabelText,
+} from "@/lib/inventory/tape-layout";
 import type { InventoryLabelProfile } from "@/types/inventory";
 
 const MM = 72 / 25.4;
@@ -33,6 +41,8 @@ export function NarrowTapeNote({ model, tape }: { model: string; tape: number })
   const tapeFmt = useNumber(1);
   const small = smallQrModule(model, tape);
   if (!small) return null;
+  // Уровень коррекции — тот, с которым PDF действительно напечатает QR на этой ленте.
+  const spec = isPtouchModel(model) && isTapeMm(tape) ? tapeQrSpec(model, tape) : null;
   return (
     <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
       <p>{t("invLblNarrowTapeHint")}</p>
@@ -47,6 +57,7 @@ export function NarrowTapeNote({ model, tape }: { model: string; tape: number })
             mm: mmFmt.format(small.moduleMm),
             wideMm: mmFmt.format(small.wideMm),
           })}
+          {spec ? ` ${tf("invLblNarrowTapeEcc", { pct: ECC_RECOVERY_PCT[spec.ecc] })}` : null}
         </p>
       </details>
     </div>

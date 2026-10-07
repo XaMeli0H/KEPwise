@@ -8,7 +8,7 @@ import React from "react";
 import { Document, Page, Path, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { ActionError } from "@/lib/actions/action-error";
-import type { PtouchModelKey, TapeMm } from "./ptouch-models";
+import { qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
 import { itemShortUrl, qrPath } from "./qr";
 import { tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
 
@@ -78,7 +78,16 @@ export async function renderTapeLabels(opts: {
 }): Promise<Buffer> {
   const { items, model, tape, showName, company } = opts;
   const g = tapeLayout(model, tape, items.map((i) => ({ number: i.inventory_number, name: i.name })), showName);
-  if (!g) throw new ActionError("invLblErrTapeNoQr");
+  if (!g) {
+    // Лента годится под QR, а ссылка в него не влезла: виноват адрес сайта, а не профиль
+    // принтера. Простой Error — маршрут ответит 500 rptErrBuild и запишет причину в лог.
+    if (qrModuleDots(model, tape) !== null) {
+      throw new Error(
+        `Короткая ссылка вещи (${itemShortUrl("2".repeat(8))}) не помещается в QR ленты ${model} ${tape} mm: слишком длинный NEXT_PUBLIC_SITE_URL`,
+      );
+    }
+    throw new ActionError("invLblErrTapeNoQr");
+  }
   const qrs = items.map((item) => tapeQr(item.qr_code, g));
   await prepareReportFonts();
   const tapeText = String(tape).replace(".", ",");

@@ -114,12 +114,22 @@ describe("renderTapeLabels", () => {
     }
   }, 30000);
 
-  it("ссылка не помещается в QR этой ленты (длинный NEXT_PUBLIC_SITE_URL) — отказ, а не дробные точки", async () => {
+  it("ссылка не помещается в QR годной ленты (длинный NEXT_PUBLIC_SITE_URL) — сбой сборки с причиной, а не «лента не годится»", async () => {
     vi.resetModules();
     vi.doMock("@/lib/site", () => ({ siteUrl: "https://kepwise-preview-branch-very-long-name.vercel.app" }));
     try {
       const { renderTapeLabels: render } = await import("./tape-pdf");
-      await expect(render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" })).rejects.toThrow(
+      const { ActionError } = await import("@/lib/actions/action-error");
+      const err = await render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(Error);
+      expect(err).not.toBeInstanceOf(ActionError);
+      expect((err as Error).message).toMatch(/NEXT_PUBLIC_SITE_URL/);
+      expect((err as Error).message).toMatch(/PT-P750W 24 mm/);
+      // Лента без места под QR при том же длинном адресе — по-прежнему код «лента не годится».
+      await expect(render({ items, model: "PT-P750W", tape: 6, showName: false, company: "ACME" })).rejects.toThrow(
         "invLblErrTapeNoQr",
       );
     } finally {

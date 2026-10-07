@@ -20,10 +20,10 @@ import {
   PTOUCH_MODEL_KEYS,
   TAPE_WIDTHS,
   isPtouchModel,
-  qrModuleDots,
   tapeProblem,
   type TapeMm,
 } from "@/lib/inventory/ptouch-models";
+import { qrTapeWidths } from "@/lib/inventory/tape-layout";
 import type { InventoryLabelProfile } from "@/types/inventory";
 import { NarrowTapeNote } from "./tape-preview";
 
@@ -43,7 +43,7 @@ function tapesOf(model: string): TapeMm[] {
 /** Лента, которая годится под QR у модели: прежняя, иначе 24 мм, иначе самая широкая годная. */
 function fitTape(model: string, tape: number): number {
   if (!isPtouchModel(model)) return tape;
-  const ok = tapesOf(model).filter((w) => qrModuleDots(model, w) !== null);
+  const ok = qrTapeWidths(model);
   if (ok.includes(tape as TapeMm)) return tape;
   if (ok.includes(DEFAULT_TAPE)) return DEFAULT_TAPE;
   return ok[ok.length - 1] ?? tape;
@@ -135,7 +135,8 @@ function ProfileForm({
               </option>
             )}
             {tapesOf(model).map((w) => {
-              const noQr = tapeProblem(model, w) === "invLblErrTapeNoQr";
+              // Тот же источник, что у раскладки ленты: без QR — и без печати.
+              const noQr = !qrTapeWidths(model).includes(w);
               return (
                 <option key={w} value={String(w)} disabled={noQr}>
                   {tf("invLblTapeMm", { mm: mm.format(w) })}

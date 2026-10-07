@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/site", () => ({ siteUrl: "https://kepwise.de" }));
 
-const { TapePreview } = await import("./tape-preview");
+const { NarrowTapeNote, TapePreview } = await import("./tape-preview");
+const { I18nProvider } = await import("@/lib/i18n/context");
+const { messagesFor } = await import("@/lib/i18n/messages");
 const { itemShortUrl, qrPath } = await import("@/lib/inventory/qr");
 const { tapeLayout } = await import("@/lib/inventory/tape-layout");
 
@@ -28,4 +30,26 @@ describe("TapePreview", () => {
       expect(scale * g.qr.modules).toBeCloseTo(g.qr.sizePt, 6);
     });
   }
+});
+
+describe("NarrowTapeNote", () => {
+  const ru = messagesFor("ru");
+  const note = (model: string, tape: number) =>
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <NarrowTapeNote model={model} tape={tape} />
+      </I18nProvider>,
+    ).container.textContent ?? "";
+
+  it("«Почему?» называет долю восстановления по уровню коррекции этой ленты", () => {
+    expect(note("PT-P750W", 12)).toContain("до 30 % повреждений");
+    cleanup();
+    expect(note("PT-P750W", 9)).toContain("до 25 % повреждений");
+    cleanup();
+    expect(note("PT-P950NW", 9)).toContain("до 25 % повреждений");
+  });
+
+  it("на широкой ленте подсказки нет", () => {
+    expect(note("PT-P750W", 24)).toBe("");
+  });
 });

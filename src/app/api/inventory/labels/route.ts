@@ -108,8 +108,12 @@ export async function POST(request: Request) {
   } catch (e) {
     // Каталог или раскладка разошлись с профилем (лента больше не годится): это
     // причина профиля, а не сбой сборки.
-    if (e instanceof ActionError && e.digest.startsWith("invLblErr")) return fail(422, "invLblProfileUnsupported");
-    console.error("[inventory/labels] build:", e instanceof Error ? e.message : e);
+    const where = tape ? ` ${tape.model} ${tape.mm} mm` : "";
+    if (e instanceof ActionError && e.digest.startsWith("invLblErr")) {
+      console.error(`[inventory/labels] tape unsupported at build:${where}: ${e.digest}`);
+      return fail(422, "invLblProfileUnsupported");
+    }
+    console.error(`[inventory/labels] build${where}:`, e instanceof Error ? e.message : e);
     return fail(500, "rptErrBuild");
   }
 

@@ -14,7 +14,15 @@
 import { encode } from "uqr";
 import { NOTO_SANS_BOLD_EM, NOTO_SANS_REGULAR_EM } from "./font-metrics";
 import { shortName, splitNumber } from "./label-text";
-import { MAX_QR_MM, PTOUCH_MODELS, qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
+import {
+  MAX_QR_MM,
+  PTOUCH_MODELS,
+  TAPE_WIDTHS,
+  isPtouchModel,
+  qrModuleDots,
+  type PtouchModelKey,
+  type TapeMm,
+} from "./ptouch-models";
 import { itemShortUrl } from "./qr";
 
 export interface TapeLabelText {
@@ -29,7 +37,15 @@ export interface TapeGeometry {
   pageWidthPt: number;
   pageHeightPt: number;
   /** QR: версия и число модулей — из `tapeQrSpec`; PDF и превью рисуют код ровно этой версии. */
-  qr: { xPt: number; yPt: number; sizePt: number; moduleDots: number; version: number; modules: number };
+  qr: {
+    xPt: number;
+    yPt: number;
+    sizePt: number;
+    moduleDots: number;
+    version: number;
+    modules: number;
+    ecc: QrEcc;
+  };
   text: {
     xPt: number;
     widthPt: number;
@@ -123,15 +139,44 @@ function layoutNumber(number: string, wide: boolean, base1: number, base2: numbe
   return two.font > one.font ? two : one;
 }
 
+export type QrEcc = "L" | "M" | "Q" | "H";
+
+/** Какую долю кода восстанавливает уровень коррекции QR, % (ISO/IEC 18004). */
+export const ECC_RECOVERY_PCT: Readonly<Record<QrEcc, number>> = { L: 7, M: 15, Q: 25, H: 30 };
+
 export interface TapeQrSpec {
   version: number;
   /** Модулей по стороне: 17 + 4 · версия. */
   modules: number;
   /** Точек принтера на модуль — как у версии 2 (`qrModuleDots`). */
   moduleDots: number;
+  /** Уровень коррекции, который `qrPath(…, { version })` выберет для короткой ссылки. */
+  ecc: QrEcc;
 }
 
 let shortUrlVersion: number | undefined;
+const eccByVersion = new Map<number, QrEcc>();
+
+/**
+ * Уровень коррекции короткой ссылки в этой версии — как его выбирает `boostEcc` у `qrPath`:
+ * самый высокий из M, Q, H, в который ссылка ещё помещается (`uqr` сам его не сообщает).
+ */
+function shortUrlEcc(version: number): QrEcc {
+  let ecc = eccByVersion.get(version);
+  if (ecc) return ecc;
+  ecc = "M";
+  for (const level of ["H", "Q"] as const) {
+    try {
+      encode(itemShortUrl("2".repeat(8)), { ecc: level, minVersion: version, maxVersion: version, border: 0 });
+      ecc = level;
+      break;
+    } catch {
+      // Не помещается на этом уровне — пробуем уровнем ниже.
+    }
+  }
+  eccByVersion.set(version, ecc);
+  return ecc;
+}
 
 /**
  * Наименьшая версия QR, в которую влезает короткая ссылка вещи (коррекция M). Длина ссылки у
@@ -159,7 +204,13 @@ export function tapeQrSpec(model: PtouchModelKey, tape: TapeMm): TapeQrSpec | nu
   const maxModules = Math.min(Math.floor(t.printDots / moduleDots), Math.floor(MAX_QR_MM / mmPerDot / moduleDots));
   const version = Math.min(40, Math.floor((maxModules - 17) / 4));
   if (version < minShortUrlVersion()) return null;
-  return { version, modules: 17 + 4 * version, moduleDots };
+  return { version, modules: 17 + 4 * version, moduleDots, ecc: shortUrlEcc(version) };
+}
+
+/** Ленты модели, на которые раскладка кладёт QR (тот же источник, что у `tapeLayout`). */
+export function qrTapeWidths(model: string): TapeMm[] {
+  if (!isPtouchModel(model)) return [];
+  return TAPE_WIDTHS.filter((w) => PTOUCH_MODELS[model].tapes[w] && tapeQrSpec(model, w) !== null);
 }
 
 /** Одна геометрия на всю пачку: длина — по самой длинной наклейке. null — лента не годится под QR. */
@@ -226,6 +277,7 @@ export function tapeLayout(
       moduleDots: mod,
       version: spec.version,
       modules: spec.modules,
+      ecc: spec.ecc,
     },
     text: {
       xPt: textX * ptPerDot,

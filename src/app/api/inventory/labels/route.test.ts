@@ -138,14 +138,39 @@ describe("/api/inventory/labels — цель «лента»", () => {
   it("каталог разошёлся с профилем при сборке (ActionError invLblErr*) — 422, не 500", async () => {
     const { ActionError } = await import("@/lib/actions/action-error");
     renderError = new ActionError("invLblErrTapeNoQr");
-    const r = await call(tapeBody());
-    expect(r.status).toBe(422);
-    expect(((await r.json()) as { error: string }).error).toBe("invLblProfileUnsupported");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await call(tapeBody());
+      expect(r.status).toBe(422);
+      expect(((await r.json()) as { error: string }).error).toBe("invLblProfileUnsupported");
+      // Отказ не молчит: в логе модель, лента и причина.
+      const line = spy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(line).toContain("PT-P750W");
+      expect(line).toContain("12 mm");
+      expect(line).toContain("invLblErrTapeNoQr");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("прочий сбой сборки — 500", async () => {
     renderError = new Error("boom");
     expect((await call(tapeBody())).status).toBe(500);
+  });
+
+  it("ссылка не влезла в QR годной ленты (длинный NEXT_PUBLIC_SITE_URL) — 500 rptErrBuild с причиной в логе", async () => {
+    renderError = new Error("Короткая ссылка вещи не помещается в QR ленты PT-P750W 12 mm: слишком длинный NEXT_PUBLIC_SITE_URL");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await call(tapeBody());
+      expect(r.status).toBe(500);
+      expect(((await r.json()) as { error: string }).error).toBe("rptErrBuild");
+      const line = spy.mock.calls.map((c) => c.join(" ")).join("\n");
+      expect(line).toContain("NEXT_PUBLIC_SITE_URL");
+      expect(line).toContain("PT-P750W 12 mm");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("tape_mm строкой из numeric нормализуется в число", async () => {

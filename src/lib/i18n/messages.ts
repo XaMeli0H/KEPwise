@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invLblNarrowTapeEcc: "KEPwise druckt den QR-Code auf schmalem Schriftband mit erhöhter Fehlerkorrektur — er übersteht bis zu {pct} % Beschädigung, die Quadrate selbst werden dadurch aber nicht größer.",
     invLblTapeCassette: "Datei für Schriftband {mm} mm — im Drucker muss eine Schriftbandkassette {mm} mm stecken.",
     invLblBillingReadOnly: "Abo nur zum Lesen: Drucken geht, Drucker und Markierungen sind nach der Zahlung wieder offen.",
     invLblTapeSummary: "Etiketten: {n}",
@@ -5796,6 +5797,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblNarrowTapeEcc: "KEPwise кладёт на узкую ленту QR с повышенной коррекцией ошибок — он переживёт до {pct} % повреждений, но сами квадратики от этого крупнее не станут.",
     invLblTapeCassette: "Файл для ленты {mm} мм — в принтере должна стоять кассета {mm} мм.",
     invLblBillingReadOnly: "Подписка только для чтения: печатать можно, принтеры и отметки откроются после оплаты.",
     invLblTapeSummary: "Наклеек: {n}",
@@ -11586,6 +11588,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblNarrowTapeEcc: "KEPwise pune pe banda îngustă un cod QR cu corecție de erori sporită — rezistă la până la {pct} % deteriorare, dar pătrățelele în sine nu devin mai mari.",
     invLblTapeCassette: "Fișier pentru bandă de {mm} mm — în imprimantă trebuie să fie o casetă de {mm} mm.",
     invLblBillingReadOnly: "Abonament doar pentru citire: poți printa, imprimantele și marcajele se deblochează după plată.",
     invLblTapeSummary: "Etichete: {n}",
@@ -17376,6 +17379,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invLblNarrowTapeEcc: "On narrow tape KEPwise prints the QR code with higher error correction — it survives up to {pct} % damage, but the squares themselves don't get any bigger.",
     invLblTapeCassette: "File for {mm} mm tape — the printer must have a {mm} mm cassette loaded.",
     invLblBillingReadOnly: "Read-only subscription: you can print; printers and markings unlock after payment.",
     invLblTapeSummary: "Labels: {n}",
@@ -23166,6 +23170,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblNarrowTapeEcc: "KEPwise dar şeride QR kodu yüksek hata düzeltmesiyle basar — en fazla %{pct} hasara dayanır, ama karelerin kendisi bundan büyümez.",
     invLblTapeCassette: "{mm} mm şerit için dosya — yazıcıda {mm} mm kaset takılı olmalı.",
     invLblBillingReadOnly: "Abonelik salt okunur: yazdırabilirsin, yazıcılar ve işaretler ödemeden sonra açılır.",
     invLblTapeSummary: "{n} etiket",
@@ -28956,6 +28961,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblNarrowTapeEcc: "KEPwise drukuje na wąskiej taśmie kod QR z podwyższoną korekcją błędów — przetrwa do {pct} % uszkodzeń, ale same kwadraciki nie stają się przez to większe.",
     invLblTapeCassette: "Plik na taśmę {mm} mm — w drukarce musi być kaseta {mm} mm.",
     invLblBillingReadOnly: "Subskrypcja tylko do odczytu: drukować można, drukarki i oznaczenia odblokują się po opłaceniu.",
     invLblTapeSummary: "Etykiet: {n}",

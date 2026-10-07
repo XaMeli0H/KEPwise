@@ -4,7 +4,15 @@ import { encode } from "uqr";
 vi.mock("@/lib/site", () => ({ siteUrl: "https://kepwise.de" }));
 import { PTOUCH_MODELS, PTOUCH_MODEL_KEYS, TAPE_WIDTHS, qrModuleDots } from "./ptouch-models";
 import { itemShortUrl, qrPath } from "./qr";
-import { nameWidthPt, numberWidthPt, tapeLayout, tapeNameText, tapeQrSpec } from "./tape-layout";
+import {
+  ECC_RECOVERY_PCT,
+  nameWidthPt,
+  numberWidthPt,
+  qrTapeWidths,
+  tapeLayout,
+  tapeNameText,
+  tapeQrSpec,
+} from "./tape-layout";
 
 const PT_180 = 72 / 180;
 const MM = 72 / 25.4;
@@ -137,10 +145,34 @@ describe("tapeLayout", () => {
 
 describe("tapeQrSpec", () => {
   it("P750W: на 12 мм — версия 4 (33 модуля по 2 точки), на остальных лентах — версия 2", () => {
-    expect(tapeQrSpec("PT-P750W", 12)).toEqual({ version: 4, modules: 33, moduleDots: 2 });
-    expect(tapeQrSpec("PT-P750W", 9)).toEqual({ version: 2, modules: 25, moduleDots: 2 });
-    expect(tapeQrSpec("PT-P750W", 18)).toEqual({ version: 2, modules: 25, moduleDots: 4 });
-    expect(tapeQrSpec("PT-P750W", 24)).toEqual({ version: 2, modules: 25, moduleDots: 5 });
+    expect(tapeQrSpec("PT-P750W", 12)).toEqual({ version: 4, modules: 33, moduleDots: 2, ecc: "H" });
+    expect(tapeQrSpec("PT-P750W", 9)).toEqual({ version: 2, modules: 25, moduleDots: 2, ecc: "Q" });
+    expect(tapeQrSpec("PT-P750W", 18)).toEqual({ version: 2, modules: 25, moduleDots: 4, ecc: "Q" });
+    expect(tapeQrSpec("PT-P750W", 24)).toEqual({ version: 2, modules: 25, moduleDots: 5, ecc: "Q" });
+  });
+
+  it("уровень коррекции в tapeQrSpec — тот, что выбирает qrPath (boostEcc), и доля восстановления", () => {
+    const url = itemShortUrl("7KM2QX9A");
+    for (const model of PTOUCH_MODEL_KEYS) {
+      for (const tape of TAPE_WIDTHS) {
+        const spec = tapeQrSpec(model, tape);
+        if (!spec) continue;
+        const exact = encode(url, { ecc: spec.ecc, minVersion: spec.version, maxVersion: spec.version, border: 0 });
+        expect(qrPath(url, { version: spec.version }).d, `${model} ${tape} мм`).toBe(pathOf(exact.data));
+      }
+    }
+    expect(ECC_RECOVERY_PCT).toEqual({ L: 7, M: 15, Q: 25, H: 30 });
+  });
+
+  it("qrTapeWidths — ленты модели, на которые раскладка кладёт QR (тот же источник, что tapeLayout)", () => {
+    expect(qrTapeWidths("PT-P750W")).toEqual([9, 12, 18, 24]);
+    expect(qrTapeWidths("PT-P950NW")).toEqual([9, 12, 18, 24, 36]);
+    expect(qrTapeWidths("NO-SUCH")).toEqual([]);
+    for (const model of PTOUCH_MODEL_KEYS) {
+      for (const tape of TAPE_WIDTHS) {
+        expect(qrTapeWidths(model).includes(tape)).toBe(tapeLayout(model, tape, [one("INV-00001")], false) !== null);
+      }
+    }
   });
 
   it("каждая лента каталога: QR в печатной полосе, не крупнее 25 мм, модуль прежний, ссылка помещается", () => {
@@ -166,7 +198,7 @@ describe("tapeQrSpec", () => {
 
   it("12 мм: QR 66 точек из 70, коррекция H, координаты в целых точках", () => {
     const g = tapeLayout("PT-P750W", 12, [one("INV-00001")], false)!;
-    expect(g.qr).toMatchObject({ version: 4, modules: 33, moduleDots: 2 });
+    expect(g.qr).toMatchObject({ version: 4, modules: 33, moduleDots: 2, ecc: "H" });
     expect(g.qr.sizePt).toBeCloseTo(66 * PT_180, 6);
     const whole = (v: number) => Math.abs(v - Math.round(v)) < 1e-9;
     expect(whole(g.qr.xPt / PT_180)).toBe(true);
