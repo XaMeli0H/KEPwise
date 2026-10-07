@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { numberFontSize, numberLines, shortName } from "./label-sheet-pdf";
+import { numberFontSize, numberLines, shortName, splitNumber } from "./label-text";
 
 describe("shortName", () => {
   it("короткое название остаётся как есть, пробелы схлопываются", () => {
@@ -36,5 +36,12 @@ describe("numberLines", () => {
     const lines = numberLines("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 58);
     expect(lines).toHaveLength(2);
     expect(lines.join("")).toBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+  });
+});
+
+describe("splitNumber", () => {
+  it("перенос после знака ближе к середине, склейка даёт номер", () => {
+    expect(splitNumber("BÜRO-ABTEILUNG-2024-0042")).toEqual(["BÜRO-ABTEILUNG-", "2024-0042"]);
+    expect(splitNumber("ABCDEF").join("")).toBe("ABCDEF");
   });
 });

@@ -9,6 +9,7 @@ import React from "react";
 import { Document, Page, Path, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/fonts";
 import { A4, labelFormat, labelLayout, labelsPerPage, type LabelFormat } from "./label-sheet";
+import { numberFontSize, numberLines, shortName } from "./label-text";
 import { itemUrl, qrPath } from "./qr";
 
 export interface LabelSheetItem {
@@ -19,41 +20,6 @@ export interface LabelSheetItem {
 
 const MM = 72 / 25.4;
 const INK = "#000000";
-
-/** Коротко: длинное название режем на границе слова, а не посреди слога. */
-export function shortName(name: string, max: number): string {
-  const clean = name.replace(/\s+/g, " ").trim();
-  const points = Array.from(clean);
-  if (points.length <= max) return clean;
-  const cut = points.slice(0, max - 1).join("");
-  const space = cut.lastIndexOf(" ");
-  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
-
-/** Размер шрифта номера: крупно, но так, чтобы длинный собственный номер не вылез за край. */
-export function numberFontSize(number: string, availableWidth: number, base: number): number {
-  const len = Math.max(1, Array.from(number).length);
-  // Bold Noto Sans: знак ≈ 0,62 em.
-  return Math.max(6, Math.min(base, availableWidth / (len * 0.62)));
-}
-
-/**
- * Номер в одну строку, если он читается не мельче 8 pt; иначе — в две, с переносом
- * после «-», «/», «.» или «_» поближе к середине (жёстко пополам, если знаков нет).
- * Собственный номер вроде «BÜRO-ABTEILUNG-2024-0042» иначе вылез бы за край наклейки
- * или стал бы нечитаемо мелким, а урезать номер на наклейке нельзя.
- */
-export function numberLines(number: string, availableWidth: number): string[] {
-  const chars = Array.from(number);
-  if (numberFontSize(number, availableWidth, 15) >= 8 || chars.length < 4) return [number];
-  const mid = chars.length / 2;
-  let best = -1;
-  chars.forEach((c, i) => {
-    if (i < chars.length - 1 && "-/._".includes(c) && (best < 0 || Math.abs(i + 1 - mid) < Math.abs(best + 1 - mid))) best = i;
-  });
-  const at = best >= 0 ? best + 1 : Math.ceil(mid);
-  return [chars.slice(0, at).join(""), chars.slice(at).join("")];
-}
 
 function Label({ item, company, format, x, y, frame }: {
   item: LabelSheetItem;
