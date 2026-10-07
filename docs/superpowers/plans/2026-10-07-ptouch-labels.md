@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Итог исполнения (07.10):** план выполнен с поправками по ходу — задачи 7b (QR на всю полосу, коррекция выше), 7c (печать с телефона картинкой через приложение Brother; AirPrint с iPhone не годится) и 7d (`show_name` убран целиком). Упоминания `show_name`/`showName`/`nameFontPt` в задачах 1, 3, 6, 7 — история, актуальное состояние в спеке и коде. Журнал решений — `.superpowers/sdd/2026-10-07-ptouch-labels/progress.md` (локально).
+
 **Goal:** печатать QR-наклейки «Инвентаря» на ленту Brother P-touch — одну из карточки вещи (меню «⋯») или пачкой — по профилю принтера фирмы; A4 остаётся вариантом.
 
 **Architecture:**
