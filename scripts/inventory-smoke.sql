@@ -1,4 +1,4 @@
--- Смоук «Инвентаря» (миграции 223/224): функции реестра и пересчёта на живой базе.
+-- Смоук «Инвентаря» (миграции 223/224/235): функции реестра, пересчёта и наклеек на живой базе.
 --
 -- Запуск (локальный стек):
 --   PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -f scripts/inventory-smoke.sql
@@ -755,6 +755,143 @@ begin
     and not exists (select 1 from public.inventory_count_entries where count_id = smoke.id('K1') and counter_name = 'Carl Zähler' and counted_by is not null)
     and (select count(*) from public.inventory_count_signatures where count_id = smoke.id('K1') and signer_name = 'Carl Zähler' and signer_user_id is null) = 2
     and (select status = 'closed' from public.inventory_counts where id = smoke.id('K1')));
+end $$;
+
+-- ═══ 15. Миграция 235: код QR, сброс отметки, разрешение кода, профили ═════
+do $$
+begin
+  perform smoke.ok('15a у всех вещей код: 8 знаков алфавита, без повторов',
+    not exists (select 1 from public.inventory_items
+                 where qr_code is null or qr_code !~ '^[2-9A-HJ-NP-Z]{8}$')
+    and (select count(*) = count(distinct qr_code) from public.inventory_items));
+end $$;
+
+set local role authenticated;
+
+do $$
+declare v_code text; v_code_b text; v_r jsonb; v_n int;
+begin
+  perform smoke.put('Q1', 'd2000000-0000-4000-8000-000000000001');
+  perform smoke.put('QB', 'd2000000-0000-4000-8000-000000000002');
+
+  -- Код ставит база, присланный игнорируется.
+  perform smoke.as_user('L');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, qr_code)
+  values (smoke.id('Q1'), smoke.id('A'), 'piece', 'Q-1', 'Etikettendrucker', smoke.id('PA1'), 'AAAAAAAA');
+  select qr_code into v_code from public.inventory_items where id = smoke.id('Q1');
+  perform smoke.ok('15b вставка с qr_code = AAAAAAAA получает другой код',
+    v_code <> 'AAAAAAAA' and v_code ~ '^[2-9A-HJ-NP-Z]{8}$');
+  perform smoke.expect('15c клиент не правит код (нет права на колонку)',
+    'permission denied for table inventory_items',
+    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
+
+  -- Сброс отметки «наклеены» при смене текста наклейки.
+  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
+  update public.inventory_items set note = 'neu' where id = smoke.id('Q1');
+  perform smoke.ok('15d правка описания отметку не трогает',
+    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
+  update public.inventory_items set inventory_number = ' Q-1 ' where id = smoke.id('Q1');
+  perform smoke.ok('15e пробелы по краям номера отметку не сбрасывают',
+    (select label_applied_at is not null and inventory_number = 'Q-1' from public.inventory_items where id = smoke.id('Q1')));
+  update public.inventory_items set name = 'Etikettendrucker P750W' where id = smoke.id('Q1');
+  perform smoke.ok('15f смена названия обнуляет отметку, журнал пишет сброс в edited',
+    (select label_applied_at is null from public.inventory_items where id = smoke.id('Q1'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('Q1') and e.kind = 'edited'
+                   and e.changes ? 'name' and e.changes -> 'label_applied_at' -> 'to' = 'null'::jsonb));
+  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
+  update public.inventory_items set inventory_number = 'Q-1a' where id = smoke.id('Q1');
+  perform smoke.ok('15g смена номера обнуляет отметку',
+    (select label_applied_at is null from public.inventory_items where id = smoke.id('Q1')));
+  update public.inventory_items set name = 'Etikettendrucker', label_applied_at = clock_timestamp()
+   where id = smoke.id('Q1');
+  perform smoke.ok('15h отметка, поставленная в той же правке, остаётся',
+    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
+
+  -- Разрешение кода.
+  v_r := public.inventory_resolve_code(' ' || lower(v_code) || ' ');
+  perform smoke.ok('15i свой код (строчными, с пробелами): can_open и item_id',
+    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1')
+    and (v_r ->> 'organization_id')::uuid = smoke.id('A'));
+  perform smoke.ok('15j кривой код → null',
+    public.inventory_resolve_code('O0O0O0O0') is null
+    and public.inventory_resolve_code('ABC') is null
+    and public.inventory_resolve_code(null) is null);
+
+  perform smoke.as_user('V');
+  v_r := public.inventory_resolve_code(v_code);
+  perform smoke.ok('15k просмотр: can_open и item_id',
+    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1'));
+
+  perform smoke.as_user('N');
+  perform smoke.ok('15l участник без права: no_right без item_id',
+    public.inventory_resolve_code(v_code) = '{"no_right": true}'::jsonb);
+
+  perform smoke.as_user('O');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('QB'), smoke.id('B'), 'piece', 'F-1', 'Fremdmonitor', smoke.id('PB1'));
+  select qr_code into v_code_b from public.inventory_items where id = smoke.id('QB');
+  perform smoke.ok('15m чужая фирма: мой код → null', public.inventory_resolve_code(v_code) is null);
+
+  perform smoke.as_user('L');
+  perform smoke.ok('15n код вещи чужой фирмы → null',
+    v_code_b is not null and public.inventory_resolve_code(v_code_b) is null);
+
+  -- Профили принтеров фирмы.
+  insert into public.inventory_label_profiles (id, organization_id, name, model, tape_mm)
+  values (smoke.put('PR1', gen_random_uuid()), smoke.id('A'), 'Büro · P750W', 'PT-P750W', 24);
+  perform smoke.ok('15o профиль: автор и «без названия» по умолчанию',
+    (select created_by = smoke.id('L') and show_name = false
+       from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.expect('15p профиль на локацию, а не на фирму',
+    'new row violates row-level security policy for table "inventory_label_profiles"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A2'), 'Halle', 'PT-P750W', 12)$q$);
+  perform smoke.expect('15q то же имя другим регистром',
+    'duplicate key value violates unique constraint "inventory_label_profiles_name_key"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'BÜRO · P750W', 'PT-P750W', 12)$q$);
+  perform smoke.expect('15r лента не из списка',
+    'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_tape_mm_check"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'Lager', 'PT-P750W', 10)$q$);
+  update public.inventory_label_profiles set tape_mm = 12, show_name = true where id = smoke.id('PR1');
+  perform smoke.ok('15s правка профиля',
+    (select tape_mm = 12 and show_name from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.expect('15t автора профиля клиент не правит',
+    'permission denied for table inventory_label_profiles',
+    $q$update public.inventory_label_profiles set created_by = null where id = smoke.id('PR1')$q$);
+
+  perform smoke.as_user('F');
+  perform smoke.ok('15u право только в локации Süd: профиль фирмы виден',
+    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
+
+  perform smoke.as_user('N');
+  perform smoke.ok('15v без права «Инвентаря»: профилей не видно',
+    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.as_user('O');
+  perform smoke.ok('15w чужая фирма: профилей не видно',
+    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
+
+  perform smoke.as_user('V');
+  perform smoke.ok('15x просмотр: профиль виден',
+    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
+  delete from public.inventory_label_profiles where id = smoke.id('PR1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('15y просмотр: DELETE удаляет 0 строк', v_n = 0);
+
+  perform smoke.as_user('L');
+  delete from public.inventory_label_profiles where id = smoke.id('PR1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('15z правка: DELETE удаляет 1 строку', v_n = 1);
+end $$;
+
+reset role;
+
+do $$
+begin
+  perform smoke.expect('15 страж: код не меняет и служебная роль', 'item_qr_code_immutable',
+    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
 end $$;
 
 rollback;
