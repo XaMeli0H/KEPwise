@@ -16,6 +16,8 @@
  *   3–4 — ЧММ/ЧЧММ; одна цифра после разделителя ("5:3") — invalid (для
  *   времени суток десятичного прочтения нет, угадывать не берёмся).
  * Pause: без разделителя 1–9 — часы, 10–180 — минуты, иначе invalid.
+ *   Хвост 25 или 50 после `.`/`,` ("0,50", "1,25") неоднозначен (0,5 ч или 0:50);
+ *   с двоеточием ("0:50") — всегда ч:мм.
  *   Две цифры > 59 ("1,75") — десятичные часы.
  * Duration: целое — часы (до 999). Две цифры <= 59 — минуты, но при часах > 23
  *   (сутки столько не длятся — это сумма за период) прочтение неоднозначно:
@@ -30,16 +32,16 @@ const INVALID = { ok: false, reason: "invalid" } as const;
 const MAX_DURATION_HOURS = 999;
 const MAX_PAUSE_MINUTES = 180;
 
-type Split = { h: number; frac: string | null } | "empty" | "invalid";
+type Split = { h: number; frac: string | null; sep: string | null } | "empty" | "invalid";
 
 /** "5" / "5:30" / "5." -> целая часть и хвост после разделителя (null — без разделителя). */
 function split(raw: string): Split {
   const s = raw.trim();
   if (s === "") return "empty";
-  if (/^\d+$/.test(s)) return { h: Number(s), frac: null };
+  if (/^\d+$/.test(s)) return { h: Number(s), frac: null, sep: null };
   const m = /^(\d+)[:.,](\d*)$/.exec(s);
   if (!m) return "invalid";
-  return { h: Number(m[1]), frac: m[2] };
+  return { h: Number(m[1]), frac: m[2], sep: s[m[1].length] };
 }
 
 /** Хвост после разделителя: "" / "30" / "000" -> число минут/сотых; "x" — одна цифра. */
@@ -55,14 +57,14 @@ function twoOptions(a: number, b: number): Parsed<number> {
   return a === b ? { ok: true, value: a } : { ok: false, reason: "ambiguous", options: [a, b] };
 }
 
-/** Общий разбор «часы + хвост» для Pause и Duration; intHours — цифр в целой части. */
-function parseHoursAndFrac(h: number, frac: string, ambiguousMinutes: boolean): Parsed<number> {
+/** Общий разбор «часы + хвост» для Pause и Duration; ambiguousTail(n) — считать ли двузначный хвост <= 59 неоднозначным. */
+function parseHoursAndFrac(h: number, frac: string, ambiguousTail: (n: number) => boolean): Parsed<number> {
   const f = normalizeFrac(frac);
   if (!f) return INVALID;
   if (f.kind === "none") return { ok: true, value: h * 60 };
   if (f.kind === "one") return twoOptions(h * 60 + f.d * 6, h * 60 + f.d * 10);
   if (f.n > 59) return { ok: true, value: h * 60 + Math.round(f.n * 0.6) };
-  if (ambiguousMinutes) return twoOptions(h * 60 + Math.round(f.n * 0.6), h * 60 + f.n);
+  if (ambiguousTail(f.n)) return twoOptions(h * 60 + Math.round(f.n * 0.6), h * 60 + f.n);
   return { ok: true, value: h * 60 + f.n };
 }
 
@@ -101,7 +103,9 @@ export function parsePause(raw: string): Parsed<number> {
     return s.h <= MAX_PAUSE_MINUTES ? { ok: true, value: s.h } : INVALID;
   }
   if (s.h > 9) return INVALID;
-  return parseHoursAndFrac(s.h, s.frac, false);
+  // «0,50» / «1,25» с точкой или запятой — полчаса или 50 минут, спрашиваем; двоеточие — всегда ч:мм.
+  const sep = s.sep;
+  return parseHoursAndFrac(s.h, s.frac, (n) => sep !== ":" && (n === 25 || n === 50));
 }
 
 export function parseDuration(raw: string): Parsed<number> {
@@ -110,7 +114,8 @@ export function parseDuration(raw: string): Parsed<number> {
   if (s === "invalid") return INVALID;
   if (s.h > MAX_DURATION_HOURS) return INVALID;
   if (s.frac === null) return { ok: true, value: s.h * 60 };
-  return parseHoursAndFrac(s.h, s.frac, s.h > 23);
+  const h = s.h;
+  return parseHoursAndFrac(s.h, s.frac, () => h > 23);
 }
 
 /** Неоднозначное значение выбирается по ожидаемому (напр. по сумме смен); иначе остаётся как есть. */
