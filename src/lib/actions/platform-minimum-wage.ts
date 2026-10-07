@@ -9,9 +9,19 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { requirePlatform } from "@/lib/auth/platform-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidRateInput } from "@/lib/worktime/rate-input";
+import { isFirstOfMonth, isValidRateInput } from "@/lib/worktime/rate-input";
 
 const PATH = "/platform/minimum-wage";
+
+/** Строка журнала доступа платформы. Не легла — правка уже сделана, но пишем в лог: след обязателен. */
+async function logAccess(admin: ReturnType<typeof createAdminClient>, userId: string, action: string): Promise<void> {
+  const { error } = await admin.from("platform_access_log").insert({
+    admin_user_id: userId,
+    organization_id: null,
+    action,
+  });
+  if (error) console.error(`[minimum-wage] platform_access_log ${action}:`, error.message);
+}
 
 export async function addMinimumWageRate(input: {
   validFrom: string;
@@ -20,7 +30,10 @@ export async function addMinimumWageRate(input: {
   source: string;
 }): Promise<void> {
   const session = await requirePlatform();
-  if (!isValidRateInput(input)) throw new ActionError("errWageRateInvalid");
+  if (typeof input?.validFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.validFrom) && !isFirstOfMonth(input.validFrom)) {
+    throw new ActionError("errWageRateFirstOfMonth");
+  }
+  if (typeof input?.source !== "string" || !isValidRateInput(input)) throw new ActionError("errWageRateInvalid");
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("minimum_wage_rates")
@@ -35,14 +48,11 @@ export async function addMinimumWageRate(input: {
   if (error) {
     // 23505: уникальная дата среди неотменённых ставок.
     if (error.code === "23505") throw new ActionError("errWageRateExists");
-    throw new Error(error.message);
+    console.error("[minimum-wage] add:", error.code ?? "", error.message);
+    throw new ActionError("errSaveFailed");
   }
-  if (!data?.length) throw new ActionError("error");
-  await admin.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: null,
-    action: "minimum_wage_add",
-  });
+  if (!data?.length) throw new ActionError("errSaveFailed");
+  await logAccess(admin, session.userId, "minimum_wage_add");
   revalidatePath(PATH);
 }
 
@@ -58,12 +68,12 @@ export async function voidMinimumWageRate(id: string, reason: string): Promise<v
     .eq("id", id)
     .is("voided_at", null)
     .select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new ActionError("error");
-  await admin.from("platform_access_log").insert({
-    admin_user_id: session.userId,
-    organization_id: null,
-    action: "minimum_wage_void",
-  });
+  if (error) {
+    console.error("[minimum-wage] void:", error.code ?? "", error.message);
+    throw new ActionError("errSaveFailed");
+  }
+  // Ноль строк: ставка уже отменена (или её нет) — первую причину не перетираем.
+  if (!data?.length) throw new ActionError("errWorktimeAlreadyVoided");
+  await logAccess(admin, session.userId, "minimum_wage_void");
   revalidatePath(PATH);
 }

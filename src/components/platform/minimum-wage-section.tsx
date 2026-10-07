@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { addMinimumWageRate, voidMinimumWageRate } from "@/lib/actions/platform-minimum-wage";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { parseEuroCents } from "@/lib/worktime/rate-input";
+import { isFirstOfMonth, isIsoDate, parseEuroCents } from "@/lib/worktime/rate-input";
 
 export interface RateRow {
   id: string;
@@ -45,6 +45,11 @@ export function MinimumWageSection({ rows, nextYear }: { rows: RateRow[]; nextYe
     const minijobLimitCents = parseEuroCents(minijob);
     if (!validFrom || wageCents === null || minijobLimitCents === null) {
       setError(tError("errWageRateInvalid"));
+      return;
+    }
+    // Месяц учёта считается по ставке на 1-е число: ставка «с 15-го» пропала бы на месяц.
+    if (isIsoDate(validFrom) && !isFirstOfMonth(validFrom)) {
+      setError(tError("errWageRateFirstOfMonth"));
       return;
     }
     start(async () => {

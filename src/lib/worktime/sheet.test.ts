@@ -123,6 +123,8 @@ describe("buildWorktimeSheets: обзор", () => {
     expect(boris[0]).toBe("");
     expect(boris.slice(2, 30).every((c) => c === "")).toBe(true);
     expect(boris[30]).toBe("0:00");
+    // Без записей вердикт не пишем: «Ergebnis» прямо говорит, что записей нет.
+    expect(boris.at(-1)).toBe("Keine Einträge");
   });
 
   it("минимум — числом в евро, когда посчитан целиком", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeDay, describeEvent, groupJournal, kindKey, lastUndoable, type Tr } from "./journal-view";
+import { describeDay, describeEvent, groupDayCount, groupJournal, kindKey, lastUndoable, type Tr } from "./journal-view";
 import type { JournalEntry } from "./view";
 
 const tr: Tr = (key, params) => (params ? `${key}(${Object.values(params).join("|")})` : key);
@@ -22,6 +22,24 @@ const ev = (p: Partial<JournalEntry>): JournalEntry => ({
 const day = { starts_at: "07:00:00", ends_at: "15:30:00", pause_minutes: 30, code: null, net_minutes: 480, confirmed: true };
 
 describe("группы журнала", () => {
+  it("сдвиг одного дня — «дней: 1», хотя событий два (источник и цель)", () => {
+    const moved = [
+      ev({ kind: "days_moved", batchId: "s", workDate: "2026-09-06", before: day, after: null }),
+      ev({ kind: "days_moved", batchId: "s", workDate: "2026-09-07", before: null, after: day }),
+    ];
+    expect(groupDayCount({ kind: "days_moved", entries: moved })).toBe(1);
+    // Сдвиг пяти дней на +1 внахлёст: шесть событий, пять дней.
+    const overlap = ["03", "04", "05", "06", "07", "08"].map((d, i) =>
+      ev({ kind: "days_moved", batchId: "o", workDate: `2026-09-${d}`, before: i < 5 ? day : null, after: i > 0 ? day : null }),
+    );
+    expect(groupDayCount({ kind: "days_moved", entries: overlap })).toBe(5);
+    // Перенос к другому: в журнале источника только опустевшие дни.
+    const away = [ev({ kind: "days_moved", before: day, after: null }), ev({ kind: "days_moved", before: day, after: null })];
+    expect(groupDayCount({ kind: "days_moved", entries: away })).toBe(2);
+    // Остальные виды — по событию на день.
+    expect(groupDayCount({ kind: "day_set", entries: [ev({}), ev({})] })).toBe(2);
+  });
+
   it("пакет шаблона — одна группа, новые сверху", () => {
     const list = [
       ev({ batchId: "t", source: "template", workDate: "2026-02-02" }),

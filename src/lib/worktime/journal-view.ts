@@ -52,6 +52,18 @@ export function groupJournal(entries: readonly JournalEntry[]): JournalGroup[] {
 }
 
 /**
+ * Сколько дней задело действие — для подписи «дней: N». У переноса на каждый день
+ * два события: день-источник опустел, день-цель записан. Сдвиг одного дня — один
+ * день, а не два: считаем бо́льшую из сторон (у переноса к другому сотруднику в его
+ * журнале — только источники, у сдвига внахлёст — цели).
+ */
+export function groupDayCount(group: Pick<JournalGroup, "kind" | "entries">): number {
+  if (group.kind !== "days_moved") return group.entries.length;
+  const written = group.entries.filter((e) => e.after != null).length;
+  return Math.max(written, group.entries.length - written);
+}
+
+/**
  * Последнее действие по дням — то, что снимает «Отменить последнее действие». Отмена
  * тоже действие: её отмена возвращает отменённое (честно, как в журнале).
  */

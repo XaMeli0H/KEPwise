@@ -1,8 +1,10 @@
 "use client";
 
 // «Выгрузить» / «Скачать» в шапке месяца (T12). С правом «изменять» кнопка сначала
-// ставит пометку «выгружен» (markMonthExported: exported_at + итоги месяца для сравнения
-// «в выгрузке → сейчас»), и только потом забирает файл. Только просмотр — «Скачать»:
+// забирает файл и только после удачного скачивания ставит пометку «выгружен»
+// (markMonthExported: exported_at + итоги месяца для сравнения «в выгрузке → сейчас»):
+// иначе сбой скачивания оставил бы месяц «выгруженным» без файла у бухгалтера. Файл
+// скачан, а пометка не легла — говорим именно это. Только просмотр — «Скачать»:
 // файл тот же, пометки нет. Файл забирает downloadFile (один путь скачивания приложения:
 // на iPhone с экрана «Домой» он не запирает в просмотрщике; ошибку маршрута — например,
 // «не записан журнал выгрузки» — показывает плашка загрузок оболочки).
@@ -25,17 +27,18 @@ export function ExportButton({ month, mode }: { month: string; mode: "mark" | "d
     setBusy(true);
     setError(null);
     try {
-      if (mode === "mark") {
-        try {
-          await markMonthExported(month);
-        } catch (e) {
-          setError(tError(errorCode(e) ?? "error"));
-          return;
-        }
+      // Сбой скачивания показывает плашка загрузок оболочки; пометку тогда не ставим.
+      const downloaded = await downloadFile(`/api/reports/worktime?month=${encodeURIComponent(month)}`);
+      if (!downloaded || mode !== "mark") return;
+      try {
+        await markMonthExported(month);
+      } catch (e) {
+        const code = errorCode(e);
+        setError(`${t("wtExportMarkFailed")}${code ? ` ${tError(code)}` : ""}`);
+        return;
       }
-      await downloadFile(`/api/reports/worktime?month=${encodeURIComponent(month)}`);
       // Пометка легла — плашка «Выгружен …» и «в выгрузке → сейчас» читаются с сервера.
-      if (mode === "mark") refresh();
+      refresh();
     } finally {
       setBusy(false);
     }

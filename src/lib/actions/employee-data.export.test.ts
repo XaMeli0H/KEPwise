@@ -15,6 +15,7 @@ function fakeDb() {
         eq: () => builder,
         order: () => builder,
         limit: () => builder,
+        range: () => builder,
         single: () => builder,
         maybeSingle: () => builder,
         then: (resolve: (r: Result) => unknown) => resolve(results[table] ?? { data: [], error: null }),
@@ -26,9 +27,12 @@ function fakeDb() {
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
+// Служебный ключ — только для учёта рабочего времени (232) и только с правом `worktime`.
+let adminAllowed = false;
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
-    throw new Error("выгрузка идёт под RLS пользователя");
+    if (!adminAllowed) throw new Error("выгрузка идёт под RLS пользователя");
+    return fakeDb();
   },
 }));
 let session: unknown;
@@ -63,6 +67,7 @@ const YEARS = [
 ];
 
 beforeEach(() => {
+  adminAllowed = false;
   queried.length = 0;
   for (const k of Object.keys(results)) delete results[k];
   results.employees = { data: { id: "e1", first_name: "Anna" }, error: null };
@@ -99,5 +104,40 @@ describe("exportEmployeeData — годы отпуска", () => {
     const res = await exportEmployeeData("e1");
     spy.mockRestore();
     expect(res).toEqual({ ok: false, error: "errVacationYearsReadFailed" });
+  });
+});
+
+describe("exportEmployeeData — рабочее время (232)", () => {
+  it("с правом `worktime`: дни, ставки, месяцы, настройка учёта и журнал", async () => {
+    adminAllowed = true;
+    session = { ...(session as object), membership: { module_access: { hr: "edit", worktime: "view" }, is_owner: false } };
+    results.worktime_employee_months = { data: [{ month: "2026-09-01", written_total_minutes: 9600 }], error: null };
+    results.worktime_employee_settings = { data: { tracking: false, reason: "GF" }, error: null };
+    results.worktime_events = { data: [{ kind: "day_set", work_date: "2026-09-01" }], error: null };
+    const res = await exportEmployeeData("e1");
+    expect(res.ok).toBe(true);
+    const data = res.data as Record<string, unknown>;
+    expect(data.worktimeMonths).toEqual([{ month: "2026-09-01", written_total_minutes: 9600 }]);
+    expect(data.worktimeSettings).toEqual({ tracking: false, reason: "GF" });
+    expect(data.worktimeJournal).toEqual([{ kind: "day_set", work_date: "2026-09-01" }]);
+    expect(data).toHaveProperty("worktimeDays");
+    expect(data).toHaveProperty("payTerms");
+  });
+
+  it("без права `worktime` — ни одного ключа учёта и ни одного чтения его таблиц", async () => {
+    const res = await exportEmployeeData("e1");
+    expect(res.ok).toBe(true);
+    expect(res.data).not.toHaveProperty("worktimeJournal");
+    expect(queried.filter((t) => t.startsWith("worktime_"))).toEqual([]);
+  });
+
+  it("сбой чтения журнала — отказ, а не выгрузка без него", async () => {
+    adminAllowed = true;
+    session = { ...(session as object), membership: { module_access: { worktime: "edit", hr: "edit" }, is_owner: false } };
+    results.worktime_events = { data: null, error: { message: "boom" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await exportEmployeeData("e1");
+    spy.mockRestore();
+    expect(res).toEqual({ ok: false, error: "errWorktimeReadFailed" });
   });
 });

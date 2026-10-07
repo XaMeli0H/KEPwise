@@ -54,6 +54,8 @@ function minimumCell(row: EmployeeRowView): SheetCell {
 }
 
 function resultCell(row: EmployeeRowView): string {
+  // Без единой записи за месяц вердикт («нет результата: …») только путает: пишем прямо.
+  if (row.status === "no_records") return "Keine Einträge";
   const say = verdictSay(row.money, DE);
   return say.params ? tFormat(DE, say.key, say.params) : t(DE, say.key);
 }

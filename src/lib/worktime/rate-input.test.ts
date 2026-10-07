@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isIsoDate, isValidRateInput, parseEuroCents } from "./rate-input";
+import { isFirstOfMonth, isIsoDate, isValidRateInput, parseEuroCents } from "./rate-input";
 
 describe("parseEuroCents", () => {
   it("принимает запятую и точку, до двух знаков", () => {
@@ -25,6 +25,13 @@ describe("isValidRateInput", () => {
     expect(isValidRateInput({ ...ok, wageCents: 50 })).toBe(false);
     expect(isValidRateInput({ ...ok, wageCents: 15.5 })).toBe(false);
     expect(isValidRateInput({ ...ok, minijobLimitCents: 650 })).toBe(false);
+  });
+  it("дата — только 1-е число месяца (учёт берёт ставку на 1-е)", () => {
+    expect(isValidRateInput({ ...ok, validFrom: "2028-07-15" })).toBe(false);
+    expect(isValidRateInput({ ...ok, validFrom: "2028-07-01" })).toBe(true);
+    expect(isFirstOfMonth("2028-07-01")).toBe(true);
+    expect(isFirstOfMonth("2028-07-02")).toBe(false);
+    expect(isFirstOfMonth("2028-13-01")).toBe(false);
   });
   it("isIsoDate", () => {
     expect(isIsoDate("2028-01-01")).toBe(true);

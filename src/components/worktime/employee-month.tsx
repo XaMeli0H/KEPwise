@@ -33,7 +33,7 @@ import {
 } from "@/lib/worktime/board";
 import { previousEntry } from "@/lib/worktime/day-input";
 import { formatCents, shortDay } from "@/lib/worktime/finding-text";
-import { kindKey, lastUndoable } from "@/lib/worktime/journal-view";
+import { groupDayCount, kindKey, lastUndoable } from "@/lib/worktime/journal-view";
 import { MAX_MONTH_SUM_MINUTES } from "@/lib/worktime/model";
 import { formatMinutes, parseDuration } from "@/lib/worktime/parse";
 import { payTermFor } from "@/lib/worktime/rates";
@@ -227,7 +227,7 @@ export function EmployeeMonth({
                 {t("wtUndoButton")}
                 <span className="block text-[11px] font-normal text-muted-foreground">
                   {t(kindKey(last.kind, last.source))}
-                  {last.entries.length > 1 ? ` · ${tf("wtJournalDays", { n: last.entries.length })}` : ""}
+                  {groupDayCount(last) > 1 ? ` · ${tf("wtJournalDays", { n: groupDayCount(last) })}` : ""}
                 </span>
               </button>
             )}

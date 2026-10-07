@@ -5,7 +5,7 @@
 // с раскрытием.
 import { useI18n } from "@/lib/i18n/context";
 import { formatShortDateTime } from "@/lib/i18n/datetime";
-import { describeEvent, groupJournal, kindKey, type JournalGroup } from "@/lib/worktime/journal-view";
+import { describeEvent, groupDayCount, groupJournal, kindKey, type JournalGroup } from "@/lib/worktime/journal-view";
 import type { JournalEntry } from "@/lib/worktime/view";
 
 export function JournalList({ journal, timezone }: { journal: JournalEntry[]; timezone: string | null }) {
@@ -30,8 +30,8 @@ export function JournalList({ journal, timezone }: { journal: JournalEntry[]; ti
     const head = (
       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="font-medium">{t(kindKey(g.kind, g.source))}</span>
-        {g.entries.length > 1 ? (
-          <span className="text-xs text-muted-foreground">{tf("wtJournalDays", { n: g.entries.length })}</span>
+        {groupDayCount(g) > 1 ? (
+          <span className="text-xs text-muted-foreground">{tf("wtJournalDays", { n: groupDayCount(g) })}</span>
         ) : null}
         <span className="text-xs text-muted-foreground">
           {formatShortDateTime(g.createdAt, timezone, locale)} · {g.actorName || t("wtJournalSystem")}

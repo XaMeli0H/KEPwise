@@ -57,7 +57,19 @@ export async function exportEmployeeData(
     }
   }
 
-  const [{ data: employee }, { data: documents }, { data: sickLeaves }, { data: leaves }, healthRes, vacationYearsRes, wtDaysRes, wtPayRes] =
+  const [
+    { data: employee },
+    { data: documents },
+    { data: sickLeaves },
+    { data: leaves },
+    healthRes,
+    vacationYearsRes,
+    wtDaysRes,
+    wtPayRes,
+    wtMonthsRes,
+    wtSettingsRes,
+    wtEventsRes,
+  ] =
     await Promise.all([
       supabase.from("employees").select("*").eq("id", employeeId).eq("organization_id", orgId).single(),
       supabase.from("employee_documents").select("*").eq("employee_id", employeeId).eq("organization_id", orgId),
@@ -109,6 +121,38 @@ export async function exportEmployeeData(
             .order("valid_from")
             .limit(500)
         : Promise.resolve({ data: null, error: null }),
+      // Месяц сотрудника: Summe с листа, брутто, дата выплаты, заметка. По строке на
+      // месяц, хранится два года — граница для сторожа, а не настоящий предел.
+      wtAdmin
+        ? wtAdmin
+            .from("worktime_employee_months")
+            .select("month, written_total_minutes, gross_cents, paid_on, note, added_manually, updated_at")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .order("month")
+            .limit(500)
+        : Promise.resolve({ data: null, error: null }),
+      wtAdmin
+        ? wtAdmin
+            .from("worktime_employee_settings")
+            .select("tracking, reason, updated_at")
+            .eq("employee_id", employeeId)
+            .eq("organization_id", orgId)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      // Журнал правок его учёта (кто, когда, было → стало) растёт — только постранично.
+      wtAdmin
+        ? readAll((from, to) =>
+            wtAdmin
+              .from("worktime_events")
+              .select("kind, batch_id, work_date, month, before, after, source, reason, actor_name, created_at")
+              .eq("employee_id", employeeId)
+              .eq("organization_id", orgId)
+              .order("created_at")
+              .order("id")
+              .range(from, to),
+          )
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
   if (!employee) return { ok: false, error: "not_found" };
@@ -127,8 +171,9 @@ export async function exportEmployeeData(
   }
   // Дни и ставки — тоже данные человека по ст. 15: при сбое чтения отказ, а не
   // выгрузка, которая выглядит полной.
-  if (wtDaysRes.error || wtPayRes.error) {
-    console.error("[employee-data] export: worktime", (wtDaysRes.error ?? wtPayRes.error)?.message);
+  const wtError = wtDaysRes.error ?? wtPayRes.error ?? wtMonthsRes.error ?? wtSettingsRes.error ?? wtEventsRes.error;
+  if (wtError) {
+    console.error("[employee-data] export: worktime", wtError.message);
     return { ok: false, error: "errWorktimeReadFailed" };
   }
 
@@ -149,7 +194,15 @@ export async function exportEmployeeData(
       sickLeaves: sickRows,
       leaves: leaves ?? [],
       vacationYears: vacationYearsRes.data ?? [],
-      ...(withWorktime ? { worktimeDays: wtDaysRes.data ?? [], payTerms: wtPayRes.data ?? [] } : {}),
+      ...(withWorktime
+        ? {
+            worktimeDays: wtDaysRes.data ?? [],
+            payTerms: wtPayRes.data ?? [],
+            worktimeMonths: wtMonthsRes.data ?? [],
+            worktimeSettings: wtSettingsRes.data ?? null,
+            worktimeJournal: wtEventsRes.data ?? [],
+          }
+        : {}),
       ...(withHealth
         ? { severe_disability: (health as { severe_disability: boolean | null } | null)?.severe_disability ?? null }
         : {}),

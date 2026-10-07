@@ -34,10 +34,18 @@ export function isIsoDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-/** Ставка в порядке: дата настоящая, суммы — целые центы в рамках. */
+/**
+ * Ставка действует с 1-го числа месяца: месяц учёта считается по одной ставке
+ * (rateFor берёт ставку на 1-е число), и ставка «с 15-го» молча пропала бы на месяц.
+ */
+export function isFirstOfMonth(s: string): boolean {
+  return isIsoDate(s) && s.endsWith("-01");
+}
+
+/** Ставка в порядке: дата — настоящее 1-е число месяца, суммы — целые центы в рамках. */
 export function isValidRateInput(i: RateInput): boolean {
   return (
-    isIsoDate(i.validFrom) &&
+    isFirstOfMonth(i.validFrom) &&
     Number.isInteger(i.wageCents) &&
     i.wageCents >= WAGE_CENTS_RANGE[0] &&
     i.wageCents <= WAGE_CENTS_RANGE[1] &&

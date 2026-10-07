@@ -4,7 +4,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { MinimumWageSection, type RateRow } from "@/components/platform/minimum-wage-section";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { t, tFormat } from "@/lib/i18n/messages";
-import { missingNextYearRate, type WageRate } from "@/lib/worktime/rates";
+import { missingNextYearRate, rateFor, type WageRate } from "@/lib/worktime/rates";
 
 const TZ = "Europe/Berlin";
 
@@ -34,11 +34,8 @@ export default async function MinimumWagePage() {
     minijobLimitCents: r.minijob_limit_cents,
     voidedAt: r.voided_at,
   }));
-  // Действует сейчас: неотменённая с самой поздней датой не позже сегодняшней.
-  const activeId =
-    rates
-      .filter((r) => !r.voidedAt && r.validFrom <= today)
-      .sort((a, b) => (a.validFrom < b.validFrom ? 1 : -1))[0]?.id ?? null;
+  // Действует сейчас — как считает учёт: ставка на 1-е число текущего месяца (rateFor).
+  const activeId = rateFor(today.slice(0, 7), rates)?.id ?? null;
 
   const euro = (cents: number) =>
     new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" }).format(cents / 100);
