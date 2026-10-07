@@ -308,6 +308,28 @@ describe("getReminders — движок целиком", () => {
     expect(opsOf("profiles")).toHaveLength(0);
   });
 
+  it("учёт времени: самый ранний день одним чтением; в окне 30 дней — строка про удаление", async () => {
+    vi.setSystemTime(new Date("2028-02-10T10:00:00Z"));
+    tables.worktime_days = [{ work_date: "2026-02-03", organization_id: "org" }];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    const row = out.find((r) => r.key === "worktime-retention-2026-02");
+    expect(row).toMatchObject({ category: "worktime", severity: "yellow", titleDate: "2028-03-01" });
+    const call = opsOf("worktime_days")[0];
+    expect(opsOf("worktime_days")).toHaveLength(1);
+    expect(hasOp(call, "eq", "organization_id", "org")).toBe(true);
+    expect(hasOp(call, "order", "work_date", { ascending: true })).toBe(true);
+    expect(hasOp(call, "limit", 1)).toBe(true);
+  });
+
+  it("учёт времени: свежий учёт — строки нет; зрителю без права (includeWorktime = false) в базу не ходит", async () => {
+    tables.worktime_days = [{ work_date: "2026-09-03", organization_id: "org" }];
+    const out = await getReminders("org", "Europe/Berlin", "org");
+    expect(out.some((r) => r.category === "worktime")).toBe(false);
+    calls.length = 0;
+    await getReminders("org", "Europe/Berlin", "org", true, true, true, false);
+    expect(opsOf("worktime_days")).toHaveLength(0);
+  });
+
   it("остаток отпуска вне окна (сентябрь) не считается и в базу не ходит", async () => {
     await getReminders("org", "Europe/Berlin", "org");
     expect(opsOf("employee_vacation_years")).toHaveLength(0);

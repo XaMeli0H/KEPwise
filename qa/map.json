@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T12:28:36.492Z",
+  "generatedAt": "2026-10-07T12:44:07.376Z",
   "routes": [
     {
       "route": "/cards",
@@ -8296,6 +8296,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/worktime-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/report/damage-report-html.ts",
       "tested": false
     },
@@ -8989,6 +8993,14 @@
     },
     {
       "file": "src/lib/worktime/require-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/retention-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/retention.ts",
       "tested": true
     },
     {

@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    remWorktimeRetentionPaid: "Die Aufbewahrungsfrist von 2 Jahren endet. Exportieren geht nach der Zahlung wieder.",
+    remWorktimeRetentionDetail: "Die Aufbewahrungsfrist von 2 Jahren endet. Exportiere den Monat vorher, falls eine Prüfung oder ein Streit läuft.",
+    remWorktimeRetentionTitle: "Arbeitszeitnachweise für {month} werden gelöscht am",
     accessMinimumWageVoid: "Mindestlohn-Satz storniert",
     accessMinimumWageAdd: "Mindestlohn-Satz hinzugefügt",
     errReasonRequired: "Bitte einen Grund angeben.",
@@ -6055,6 +6058,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    remWorktimeRetentionPaid: "Срок хранения — 2 года — заканчивается. Выгрузить месяц можно будет после оплаты.",
+    remWorktimeRetentionDetail: "Срок хранения — 2 года — заканчивается. Выгрузи месяц заранее, если идёт проверка или спор.",
+    remWorktimeRetentionTitle: "Данные учёта рабочего времени за {month} будут удалены",
     accessMinimumWageVoid: "Отменена ставка минималки",
     accessMinimumWageAdd: "Добавлена ставка минималки",
     errReasonRequired: "Укажи причину.",
@@ -12104,6 +12110,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    remWorktimeRetentionPaid: "Termenul de păstrare de 2 ani se încheie. Exportul va fi posibil după plată.",
+    remWorktimeRetentionDetail: "Termenul de păstrare de 2 ani se încheie. Exportă luna înainte, dacă este în curs un control sau un litigiu.",
+    remWorktimeRetentionTitle: "Evidența timpului de lucru pentru {month} se șterge la",
     accessMinimumWageVoid: "Rată de salariu minim anulată",
     accessMinimumWageAdd: "Rată de salariu minim adăugată",
     errReasonRequired: "Indică motivul.",
@@ -18153,6 +18162,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    remWorktimeRetentionPaid: "The 2-year retention period is ending. Exporting works again after payment.",
+    remWorktimeRetentionDetail: "The 2-year retention period is ending. Export the month beforehand if an inspection or a dispute is under way.",
+    remWorktimeRetentionTitle: "Working-time records for {month} will be deleted on",
     accessMinimumWageVoid: "Minimum wage rate voided",
     accessMinimumWageAdd: "Minimum wage rate added",
     errReasonRequired: "Please give a reason.",
@@ -24202,6 +24214,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    remWorktimeRetentionPaid: "2 yıllık saklama süresi doluyor. Dışa aktarma ödemeden sonra yeniden mümkün olacak.",
+    remWorktimeRetentionDetail: "2 yıllık saklama süresi doluyor. Denetim veya anlaşmazlık varsa ayı önceden dışa aktar.",
+    remWorktimeRetentionTitle: "{month} çalışma süresi kayıtları şu tarihte silinecek:",
     accessMinimumWageVoid: "Asgari ücret oranı iptal edildi",
     accessMinimumWageAdd: "Asgari ücret oranı eklendi",
     errReasonRequired: "Lütfen bir gerekçe girin.",
@@ -30251,6 +30266,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    remWorktimeRetentionPaid: "Dwuletni okres przechowywania dobiega końca. Eksport będzie możliwy po opłaceniu.",
+    remWorktimeRetentionDetail: "Dwuletni okres przechowywania dobiega końca. Wyeksportuj miesiąc wcześniej, jeśli trwa kontrola lub spór.",
+    remWorktimeRetentionTitle: "Ewidencja czasu pracy za {month} zostanie usunięta",
     accessMinimumWageVoid: "Anulowano stawkę płacy minimalnej",
     accessMinimumWageAdd: "Dodano stawkę płacy minimalnej",
     errReasonRequired: "Podaj powód.",

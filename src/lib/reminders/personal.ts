@@ -6,6 +6,7 @@ import {
   isHealthReminder,
   mayReceiveInventoryReminder,
   mayReceiveVacationReminder,
+  mayReceiveWorktimeReminder,
   visibleReminders,
   type Reminder,
   type RoutingMember,
@@ -46,17 +47,23 @@ export function viewerCanWrite(session: ReminderViewer): boolean {
 }
 
 /**
- * Три флага зрителя для `getReminders` (4-й–6-й аргументы). Одна функция на оба
+ * Четыре флага зрителя для `getReminders` (4-й–7-й аргументы). Одна функция на оба
  * места вызова — колокольчик (`routedReminders`) и «Внимание» на главной
  * (`attention-server.ts`): `cache()` склеивает вызовы только при равных
  * аргументах, а разойдясь, движок считался бы дважды за рендер.
  *  — перенос отпуска: водителю строка не дойдёт ни при каком маршруте, гроссбух
  *    отпуска для него не считаем (декабрь–март);
  *  — подписка только для чтения: строки «Инвентаря» объясняют «после оплаты»;
- *  — «Инвентарь»: без права на раздел его чтения не делаются вовсе.
+ *  — «Инвентарь»: без права на раздел его чтения не делаются вовсе;
+ *  — «Рабочее время»: без права `worktime` (и у платформы) чтение не делается.
  */
-export function engineFlagArgs(session: ReminderViewer): [boolean, boolean, boolean] {
-  return [mayReceiveVacationReminder(session), viewerCanWrite(session), mayReceiveInventoryReminder(session)];
+export function engineFlagArgs(session: ReminderViewer): [boolean, boolean, boolean, boolean] {
+  return [
+    mayReceiveVacationReminder(session),
+    viewerCanWrite(session),
+    mayReceiveInventoryReminder(session),
+    mayReceiveWorktimeReminder(session),
+  ];
 }
 
 /**
