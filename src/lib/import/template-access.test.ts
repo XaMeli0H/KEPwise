@@ -12,6 +12,7 @@ function session(over: Partial<SessionContext> & { access?: Record<string, strin
     billing: null, company: { id: "org-head" } as never,
     depots: [{ id: "org-head", name: "", isHead: true, federal_state: null }],
     companies: [],
+    scope: { all: false, eligible: false },
     ...rest,
   } as SessionContext;
 }

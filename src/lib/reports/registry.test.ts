@@ -8,7 +8,7 @@ function s(access: Record<string, string>, extra: Partial<SessionContext> = {}):
     userId: "u", email: "", profile: null, membership: { is_owner: false, module_access: access } as never,
     organization: { id: "o" } as never, isPlatformAdmin: false, observerMode: false, supportMode: false,
     supportExpiresAt: null, billing: null, company: { id: "o" } as never,
-    depots: [{ id: "o", name: "", isHead: true, federal_state: null }], ...extra,
+    depots: [{ id: "o", name: "", isHead: true, federal_state: null }], scope: { all: false, eligible: false }, ...extra,
   } as SessionContext;
 }
 

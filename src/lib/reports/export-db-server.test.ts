@@ -25,6 +25,7 @@ const session = {
   profile: { locale: "ru" },
   organization: { id: "org-1", name: "Firma" },
   isPlatformAdmin: false,
+  scope: { all: false, eligible: false },
 } as unknown as SessionContext;
 
 const opts = { module: "fuel", report: "fuel_export", details: { format: "xlsx" } };

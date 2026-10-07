@@ -85,6 +85,7 @@ beforeEach(() => {
     observerMode: false,
     supportMode: false,
     billing: null,
+    scope: { all: false, eligible: false },
   };
 });
 

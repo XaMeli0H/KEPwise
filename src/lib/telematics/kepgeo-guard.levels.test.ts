@@ -47,6 +47,7 @@ const editor = (over: Partial<SessionContext> = {}): Partial<SessionContext> => 
   isPlatformAdmin: false,
   observerMode: false,
   supportMode: false,
+  scope: { all: false, eligible: false },
   membership: { is_owner: false, module_access: { kepgeo: "edit" } } as unknown as SessionContext["membership"],
   billing: { accessLevel: "full" } as SessionContext["billing"],
   ...over,

@@ -28,6 +28,7 @@ function sessionWith(modules: Record<string, string>, extra: Partial<SessionCont
     company: null,
     depots: [],
     companies: [],
+    scope: { all: false, eligible: false },
     ...extra,
   };
 }
