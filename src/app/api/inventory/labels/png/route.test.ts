@@ -71,7 +71,7 @@ const url = (q: Record<string, string> = {}) => {
   const p = new URLSearchParams({ item: IID, profile: PID, v: "2026-10-07T10:00:00Z", ...q });
   return `http://localhost/api/inventory/labels/png?${p}`;
 };
-const call = (u = url()) => GET(new Request(u));
+const call = (u = url(), headers: Record<string, string> = {}) => GET(new Request(u, { headers }));
 const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error;
 
 describe("GET /api/inventory/labels/png", () => {
@@ -107,6 +107,19 @@ describe("GET /api/inventory/labels/png", () => {
     expect(await errorOf(r)).toBe("rptSupportOnly");
     expect(eqs).toHaveLength(0);
     expect(logged).toHaveLength(0);
+  });
+
+  it("запрос с чужого сайта (Sec-Fetch-Site) — 403 до журнала; свой сайт и прямой переход — можно", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      const r = await call(url(), { "sec-fetch-site": site });
+      expect(r.status).toBe(403);
+      expect(await errorOf(r)).toBe("errNoRightsHere");
+    }
+    expect(eqs).toHaveLength(0);
+    expect(logged).toHaveLength(0);
+    expect((await call(url(), { "sec-fetch-site": "same-origin" })).status).toBe(200);
+    expect((await call(url(), { "sec-fetch-site": "none" })).status).toBe(200);
+    expect(logged).toHaveLength(2);
   });
 
   it("негодные параметры — 400", async () => {

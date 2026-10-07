@@ -39,10 +39,17 @@ describe("renderTapePng", () => {
     ["PT-P900W", 36],
   ] as const)("%s / %s мм: QR из картинки читается как короткая ссылка вещи", async (model, tape) => {
     const png = await renderTapePng({ item: ITEM, model, tape, showName: true });
-    const { data, width, height } = await raw(png);
+    // Читаем в точках принтера (÷ 8, ближайший пиксель) — так, как её напечатает приложение;
+    // заодно картинка 36 мм не держит jsQR секундами под нагрузкой полного прогона.
+    const meta = await sharp(png).metadata();
+    const dots = await sharp(png)
+      .resize(meta.width! / PX_PER_DOT, meta.height! / PX_PER_DOT, { kernel: "nearest" })
+      .png()
+      .toBuffer();
+    const { data, width, height } = await raw(dots);
     const code = jsQR(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), width, height);
     expect(code?.data).toBe(itemShortUrl(ITEM.qr_code));
-  });
+  }, 20_000);
 
   it("каждый модуль — чистый чёрный или белый квадрат 16 × 16 ровно по матрице", async () => {
     const opts = { item: ITEM, model: "PT-P750W", tape: 12, showName: false } as const;

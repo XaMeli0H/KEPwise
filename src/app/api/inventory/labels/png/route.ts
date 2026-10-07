@@ -5,7 +5,7 @@
 // вложением «INV-00001 · 12 mm.png»; ошибки — { error: код }.
 //
 // Порядок и проверки — как у POST /api/inventory/labels, fail-closed: сессия (401) → право
-// «Инвентарь» (403) → наблюдатель без поддержки (403) → параметры (400) → профиль своей
+// «Инвентарь» (403) → наблюдатель без поддержки (403) → запрос с чужого сайта (403) → параметры (400) → профиль своей
 // фирмы по RLS (404/409/422) → журнал выгрузки (503) → вещь своей локации, не списанная
 // (404) → сборка (422/500). Каждая картинка — строка журнала: печать с телефона — та же
 // выгрузка, что и PDF.
@@ -34,6 +34,11 @@ export async function GET(request: Request) {
   if (!hasOrgContext(session)) return fail(401, "errSessionExpired");
   if (!hasModuleAccess(session, "inventory")) return fail(403, "errNoRightsHere");
   if (isObserverWithoutSupport(session)) return fail(403, "rptSupportOnly");
+
+  // GET с куками: чужой сайт мог бы подставить <img src> и писать журнал выгрузок от имени
+  // человека. Браузер помечает такие запросы Sec-Fetch-Site; «none» — адрес открыт самим человеком.
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none") return fail(403, "errNoRightsHere");
 
   const params = new URL(request.url).searchParams;
   const itemId = params.get("item") ?? "";

@@ -1,6 +1,6 @@
 // Печать с телефона: два шага (подготовить → поделиться синхронно), предел 20, запасной путь
 // «Скачать картинку», если устройство не делится файлами.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const refresh = vi.fn();
@@ -82,6 +82,19 @@ describe("BrotherShare", () => {
     fireEvent.click(second);
     await waitFor(() => expect(onDelivered).toHaveBeenCalledWith(["id-2"]));
     expect(downloadBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("двойной тап в одном кадре — один цикл запросов (одна строка журнала на картинку)", async () => {
+    Object.assign(navigator, { canShare: () => true, share: vi.fn(async () => {}) });
+    view(2);
+    const prepare = screen.getByRole("button", { name: /Подготовить картинки \(2\)/ });
+    // Оба тапа в одном act: React не перерисует между ними, как и в одном кадре браузера.
+    act(() => {
+      prepare.click();
+      prepare.click();
+    });
+    await screen.findByRole("button", { name: "Открыть в приложении Brother" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("профиль изменился — причина на экране и обновление страницы", async () => {

@@ -43,6 +43,18 @@ export interface LabelRow {
   qrCode: string;
 }
 
+/** Сенсорный экран (телефон, планшет): первым идёт путь картинкой через приложение Brother. */
+const COARSE = "(pointer: coarse)";
+
+function subscribeCoarse(onChange: () => void) {
+  const mq = window.matchMedia?.(COARSE);
+  mq?.addEventListener("change", onChange);
+  return () => mq?.removeEventListener("change", onChange);
+}
+const coarseSnapshot = () => window.matchMedia?.(COARSE).matches ?? false;
+/** На сервере и до гидратации — компьютер: PDF первым, без расхождения разметки. */
+const coarseServerSnapshot = () => false;
+
 /** Событие внутри вкладки: `storage` приходит только из других вкладок. */
 const TARGET_EVENT = "kepwise:inv-print-target";
 
@@ -145,6 +157,9 @@ export function LabelsClient({
   /** Лента и модель, которую приложение Brother видит с телефона: даём путь картинкой. */
   const phonePath =
     target.kind === "tape" && profile !== null && !profileBroken && isPtouchModel(profile.model) && PTOUCH_MODELS[profile.model].phoneApp;
+  const touch = useSyncExternalStore(subscribeCoarse, coarseSnapshot, coarseServerSnapshot);
+  /** На телефоне главное — картинки для приложения Brother, на компьютере — PDF для драйвера. */
+  const phoneFirst = phonePath && touch;
   const selectedIds = useMemo(() => selectedRows.map((i) => ({ id: i.id })), [selectedRows]);
 
   // Превью — первая выбранная вещь (иначе первая в реестре); длина — по всей пачке, как в PDF.
@@ -220,6 +235,16 @@ export function LabelsClient({
   }
 
   const field = "block space-y-1";
+  const brother =
+    phonePath && profile ? (
+      <BrotherShare
+        items={selectedIds}
+        profile={profile}
+        primary={phoneFirst}
+        // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
+        onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
+      />
+    ) : null;
   return (
     <div className="space-y-3">
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
@@ -330,18 +355,11 @@ export function LabelsClient({
             {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
           </p>
         )}
-        {!observer && phonePath && profile && (
-          <BrotherShare
-            items={selectedIds}
-            profile={profile}
-            // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
-            onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
-          />
-        )}
+        {!observer && phoneFirst && brother}
         {!observer && (
           <Button
             className="w-full"
-            variant={phonePath ? "secondary" : "primary"}
+            variant={phoneFirst ? "secondary" : "primary"}
             onClick={createPdf}
             disabled={!selected.size || (target.kind === "tape" && (!profile || profileBroken))}
             loading={busy}
@@ -349,6 +367,7 @@ export function LabelsClient({
             {busy ? t("invLblCreating") : t(target.kind === "tape" ? "invLblCreateComputer" : "invLblCreate")}
           </Button>
         )}
+        {!observer && !phoneFirst && brother}
         {canEdit && printed.length > 0 && (
           <div className="space-y-1">
             <Button className="w-full" variant="secondary" onClick={() => mark(printed, true)} loading={pending}>

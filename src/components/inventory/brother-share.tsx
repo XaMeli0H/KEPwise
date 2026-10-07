@@ -9,7 +9,7 @@
 // 2. «Открыть в приложении Brother» — `navigator.share({ files })` прямо в обработчике тапа.
 // Не умеет устройство делиться файлами (или отказалось) — кнопки «Скачать картинку» по одной.
 // Компонент общий для экрана наклеек и листа печати в карточке вещи.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { downloadBlob, fileNameFromDisposition } from "@/lib/download/client";
@@ -26,6 +26,8 @@ export interface BrotherShareProps {
   profile: { id: string; updated_at: string; tape_mm: number; model: string };
   /** Картинки отданы приложению или скачаны — эти вещи можно отмечать «Наклейки наклеены». */
   onDelivered?: (ids: string[]) => void;
+  /** Главное действие экрана (телефон): кнопка «Подготовить картинки» выделена. */
+  primary?: boolean;
 }
 
 interface Prepared {
@@ -38,7 +40,7 @@ function canShareFiles(files: File[]): boolean {
   return typeof navigator !== "undefined" && typeof navigator.canShare === "function" && navigator.canShare({ files });
 }
 
-export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps) {
+export function BrotherShare({ items, profile, onDelivered, primary = false }: BrotherShareProps) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
   const ids = useMemo(() => items.map((i) => i.id), [items]);
@@ -46,6 +48,9 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
   const key = `${profile.id}|${profile.updated_at}|${ids.join(",")}`;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  // Два тапа в одном кадре видят прежний `progress` (null) — без флага ушли бы два цикла
+  // запросов и вдвое больше строк журнала выгрузок.
+  const busy = useRef(false);
   const [shareFailed, setShareFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,7 +59,8 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
   const shareable = ready !== null && !shareFailed && canShareFiles(ready.files);
 
   async function prepare() {
-    if (progress !== null || !ids.length || tooMany) return;
+    if (busy.current || !ids.length || tooMany) return;
+    busy.current = true;
     setError(null);
     setShareFailed(false);
     setPrepared(null);
@@ -80,6 +86,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
     } catch {
       setError(tError("rptErrNetwork"));
     } finally {
+      busy.current = false;
       setProgress(null);
     }
   }
@@ -107,7 +114,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
       {!ready ? (
         <Button
           className="w-full"
-          variant="secondary"
+          variant={primary ? "primary" : "secondary"}
           onClick={prepare}
           disabled={!ids.length || tooMany}
           loading={progress !== null}
