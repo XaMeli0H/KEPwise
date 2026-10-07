@@ -4687,6 +4687,16 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
     if (error) throw new Error(`inventory seed: label mark failed: ${error.message}`);
   }
 
+  // Принтер фирмы для наклеек на ленту (235): один профиль в демо-фирме. У Depot Süd
+  // профилей нет — пустое состояние «Добавь принтер» видно в живом виде. Только колонки,
+  // на которые у клиента есть право вставки; название вещи на ленту не печатается.
+  {
+    const { error } = await office.client
+      .from("inventory_label_profiles")
+      .insert({ organization_id: orgId, name: "Büro · PT-P750W", model: "PT-P750W", tape_mm: 24 });
+    if (error) throw new Error(`inventory seed: label profile failed: ${error.message}`);
+  }
+
   // ── Depot Süd (Eval Bot): свой номер с префиксом локации и текстом старой наклейки ──
   const depotPlaces = await makePlaces(evalBot.client, depotId, ["Halle", "Büro Depot"]);
   await makeItems(evalBot.client, depotId, depotPlaces, [

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T11:40:52.106Z",
+  "generatedAt": "2026-10-07T12:08:08.579Z",
   "routes": [
     {
       "route": "/cards",
@@ -2988,8 +2988,12 @@
     {
       "name": "linkSameItem",
       "file": "inventory-counts.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "inventory_items"
+      ],
+      "ops": [
+        "update"
+      ],
       "guard": "requireInventoryEdit",
       "helper": false
     },
