@@ -129,13 +129,19 @@ async function ownLine(
   return data as { id: string; count_id: string; item_id: string | null };
 }
 
-type ItemFiles = { id: string; photo_path: string | null; receipt_path: string | null };
+type ItemFiles = {
+  id: string;
+  photo_path: string | null;
+  receipt_path: string | null;
+  /** Наклейка на вещь уже наклеена (для сброса отметки у оставшейся вещи, «это та же вещь»). */
+  label_applied_at: string | null;
+};
 
 async function itemFiles(supabase: Db, itemId: string | null, orgId: string): Promise<ItemFiles | null> {
   if (!itemId) return null;
   const { data } = await supabase
     .from("inventory_items")
-    .select("id, photo_path, receipt_path")
+    .select("id, photo_path, receipt_path, label_applied_at")
     .eq("id", itemId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -148,8 +154,8 @@ async function itemFiles(supabase: Db, itemId: string | null, orgId: string): Pr
  * больше нет, и снимаем фото/чек служебным ключом. Сбой чтения — ничего не
  * трогаем: лучше сирота, чем стёртый файл живой вещи.
  */
-async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFiles | null) {
-  if (!before) return;
+async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFiles | null): Promise<boolean> {
+  if (!before) return false;
   // Служебным ключом и по одному id (в любой локации): ноль строк под RLS —
   // это «не вижу», а не «удалена»; вещь, живая где угодно, файлы сохраняет.
   let exists: boolean;
@@ -159,12 +165,12 @@ async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFil
       .select("id")
       .eq("id", before.id)
       .maybeSingle();
-    if (error) return;
+    if (error) return false;
     exists = Boolean(data);
   } catch {
-    return;
+    return false;
   }
-  if (exists) return;
+  if (exists) return false;
   const orgId = session.organization.id;
   const prefixes = [before.photo_path, before.receipt_path].map((p) => p?.split("/")[0]).filter(Boolean) as string[];
   try {
@@ -178,6 +184,7 @@ async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFil
   } catch (e) {
     console.error("[inventory] files of withdrawn item not removed:", before.id, e instanceof Error ? e.message : e);
   }
+  return true;
 }
 
 // ── Старт и ход пересчёта ───────────────────────────────────────────────────
@@ -431,7 +438,21 @@ export async function linkSameItem(addedLineId: string, snapshotLineId: string):
     p_snapshot_line: snapId,
   });
   if (error) throw inventoryDbError(error);
-  await removeFilesIfItemGone(session, before);
+  const gone = await removeFilesIfItemGone(session, before);
+  // Наклейка на удалённом дубле больше не откроется. У оставшейся вещи отметку
+  // «наклеено» сбрасываем: она уходит в «к печати» (решение 2а, спек § 10, § 15 п. 2).
+  // Сбой — только в лог: связывание уже состоялось, ронять действие незачем.
+  if (gone && before?.label_applied_at && snap.item_id) {
+    const { data: reset, error: resetError } = await supabase
+      .from("inventory_items")
+      .update({ label_applied_at: null })
+      .eq("id", snap.item_id)
+      .eq("organization_id", orgId)
+      .select("id");
+    if (resetError || !reset?.length) {
+      console.error("[inventory] label mark not reset:", snap.item_id, resetError?.message ?? "no rows");
+    }
+  }
   revalidateInventory();
 }
 

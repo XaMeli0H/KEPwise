@@ -337,3 +337,17 @@ export function canClose(input: CloseInput): CloseCheck {
   }
   return { ok: true };
 }
+
+/**
+ * Предупреждение «наклейка пропадёт» (решение 2а, спек § 10): у строки обхода
+ * вещь, которую база удалит вместе со строкой (заведена этим пересчётом, не
+ * существовала раньше), уже с отметкой «наклеено». Остальным строкам — false.
+ * `applied` — id вещей с `label_applied_at`.
+ */
+export function stickerWillBreak(
+  line: Pick<LineLite, "source" | "item_id" | "item_existed">,
+  applied: ReadonlySet<string>,
+): boolean {
+  if (line.source !== "added" || !line.item_id || line.item_existed) return false;
+  return applied.has(line.item_id);
+}

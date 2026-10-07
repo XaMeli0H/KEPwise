@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invLblStickerWillBreakSame: "Auf den doppelt erfassten Gegenstand ist bereits ein Etikett geklebt. Nach dem Löschen lässt sich sein QR-Code nicht mehr öffnen — drucke das Etikett für den verbleibenden Gegenstand neu.",
+    invLblStickerWillBreak: "Auf diesen Gegenstand ist bereits ein Etikett geklebt. Nach dem Löschen lässt sich sein QR-Code nicht mehr öffnen — nimm das Etikett ab.",
     invLblPickTarget: "Wähle, wohin gedruckt wird — dieses Gerät merkt sich die Wahl.",
     invLblAppliedOneHint: "Drück erst, wenn das Etikett wirklich klebt — der Druck allein markiert nichts.",
     invLblAppliedOne: "Aufgeklebt",
@@ -5807,6 +5809,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invLblStickerWillBreakSame: "На эту вещь уже наклеена наклейка. После удаления её QR перестанет открываться — перепечатай наклейку для оставшейся вещи.",
+    invLblStickerWillBreak: "На эту вещь уже наклеена наклейка. После удаления её QR перестанет открываться — сними наклейку.",
     invLblPickTarget: "Выбери, куда печатать, — устройство запомнит выбор.",
     invLblAppliedOneHint: "Нажми, когда наклейка уже на вещи: сама печать ничего не отмечает.",
     invLblAppliedOne: "Наклеено",
@@ -11608,6 +11612,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invLblStickerWillBreakSame: "Pe acest obiect este deja lipită o etichetă. După ștergere, codul ei QR nu se va mai deschide — retipărește eticheta pentru obiectul rămas.",
+    invLblStickerWillBreak: "Pe acest obiect este deja lipită o etichetă. După ștergere, codul ei QR nu se va mai deschide — dezlipește eticheta.",
     invLblPickTarget: "Alege unde printezi — dispozitivul ține minte alegerea.",
     invLblAppliedOneHint: "Apasă abia când eticheta e lipită — tipărirea singură nu marchează nimic.",
     invLblAppliedOne: "Lipită",
@@ -17409,6 +17415,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invLblStickerWillBreakSame: "A sticker is already stuck on this item. After deletion its QR code will stop opening — reprint the sticker for the remaining item.",
+    invLblStickerWillBreak: "A sticker is already stuck on this item. After deletion its QR code will stop opening — peel the sticker off.",
     invLblPickTarget: "Choose where to print — this device will remember it.",
     invLblAppliedOneHint: "Press once the label is really on — printing alone marks nothing.",
     invLblAppliedOne: "Label applied",
@@ -23210,6 +23218,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invLblStickerWillBreakSame: "Bu eşyanın üzerine zaten bir etiket yapıştırılmış. Silindikten sonra QR kodu açılmaz — kalan eşya için etiketi yeniden yazdır.",
+    invLblStickerWillBreak: "Bu eşyanın üzerine zaten bir etiket yapıştırılmış. Silindikten sonra QR kodu açılmaz — etiketi çıkar.",
     invLblPickTarget: "Nereye yazdırılacağını seç — bu cihaz seçimi hatırlar.",
     invLblAppliedOneHint: "Etiket gerçekten yapıştırıldığında bas — yazdırmak tek başına hiçbir şeyi işaretlemez.",
     invLblAppliedOne: "Yapıştırıldı",
@@ -29011,6 +29021,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invLblStickerWillBreakSame: "Na tym przedmiocie jest już naklejona naklejka. Po usunięciu jej kod QR przestanie się otwierać — wydrukuj naklejkę ponownie dla pozostałego przedmiotu.",
+    invLblStickerWillBreak: "Na tym przedmiocie jest już naklejona naklejka. Po usunięciu jej kod QR przestanie się otwierać — zdejmij naklejkę.",
     invLblPickTarget: "Wybierz, gdzie drukować — to urządzenie zapamięta wybór.",
     invLblAppliedOneHint: "Naciśnij, gdy etykieta jest już naklejona — samo drukowanie niczego nie oznacza.",
     invLblAppliedOne: "Naklejona",

@@ -278,6 +278,7 @@ export default async function InventoryItemPage({
           lockTitle={lock?.title ?? null}
           canDelete={view.canDelete}
           canRelocate={targets.length > 0}
+          labelApplied={Boolean(item.label_applied_at)}
         />
       )}
       {!canEdit && lock && (

@@ -5,6 +5,7 @@ import {
   effectiveEntry,
   lineResult,
   placeProgress,
+  stickerWillBreak,
   type EntryLite,
   type LineLite,
   type SignatureLite,
@@ -369,5 +370,25 @@ describe("canClose", () => {
   it("пустой пересчёт без отметок: нужна только подпись руководителя", () => {
     expect(canClose({ lines: [], entries: [], signatures: [] })).toEqual({ ok: false, code: "leader_signature_missing" });
     expect(canClose({ lines: [], entries: [], signatures: [leaderSig] })).toEqual({ ok: true });
+  });
+});
+
+describe("stickerWillBreak", () => {
+  const added = { source: "added", item_id: "I1", item_existed: false } as const;
+
+  it("добавленная вещь с наклеенной лентой — true", () => {
+    expect(stickerWillBreak(added, new Set(["I1"]))).toBe(true);
+    expect(stickerWillBreak({ ...added, item_existed: undefined }, new Set(["I1"]))).toBe(true);
+  });
+
+  it("без отметки «наклеено» — false", () => {
+    expect(stickerWillBreak(added, new Set(["I2"]))).toBe(false);
+    expect(stickerWillBreak(added, new Set())).toBe(false);
+  });
+
+  it("вещь была в реестре раньше, строка снимка или вещи нет — false", () => {
+    expect(stickerWillBreak({ ...added, item_existed: true }, new Set(["I1"]))).toBe(false);
+    expect(stickerWillBreak({ ...added, source: "snapshot" }, new Set(["I1"]))).toBe(false);
+    expect(stickerWillBreak({ ...added, item_id: null }, new Set(["I1"]))).toBe(false);
   });
 });

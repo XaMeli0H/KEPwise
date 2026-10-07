@@ -231,3 +231,31 @@ export async function itemsCreatedByCount(session: OrgSessionContext, countId: s
   if (res.error) throw new Error(`inventory count created events: ${res.error.message}`);
   return new Set((res.data ?? []).map((r) => r.item_id));
 }
+
+/**
+ * Какие из вещей уже с наклеенной лентой (`label_applied_at`): для предупреждения
+ * при удалении дубля (решение 2а). Идёт пачками по id — длина адреса ограничена.
+ * Сбой чтения — ошибка, а не «нигде не наклеено».
+ */
+export async function itemsWithLabelApplied(session: OrgSessionContext, itemIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (itemIds.length === 0) return out;
+  const supabase = await createClient();
+  const CHUNK = 100;
+  for (let i = 0; i < itemIds.length; i += CHUNK) {
+    const chunk = itemIds.slice(i, i + CHUNK);
+    const res = await readAll<{ id: string }>((a, b) =>
+      supabase
+        .from("inventory_items")
+        .select("id")
+        .eq("organization_id", session.organization.id)
+        .in("id", chunk)
+        .not("label_applied_at", "is", null)
+        .order("id")
+        .range(a, b),
+    );
+    if (res.error) throw new Error(`inventory items label mark: ${res.error.message}`);
+    for (const r of res.data ?? []) out.add(r.id);
+  }
+  return out;
+}
