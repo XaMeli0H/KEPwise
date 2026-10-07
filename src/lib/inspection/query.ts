@@ -8,7 +8,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { addDays } from "@/lib/fuel-audit/period";
 import type { VehicleInspection } from "@/types/database";
-import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS } from "./calc";
+import { isInspectionDue, nextInspectionDue, INSPECTION_INTERVAL_MONTHS, latestRoundByVehicle } from "./calc";
 import { vehiclesWithReadingThisMonth } from "./odometer";
 import { currentFxDueByVehicle, type FxRound } from "./extinguisher";
 
@@ -70,7 +70,9 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
       readAll((from, to) =>
         supabase
           .from("vehicle_inspections")
-          .select("vehicle_id, inspected_on, condition, odometer, equipment, fire_extinguisher_due")
+          // `origin` — перенос срока огнетушителя из связанной фирмы (237): срок из него
+          // читается, «последним обходом» он не считается (latestRoundByVehicle).
+          .select("vehicle_id, inspected_on, condition, odometer, equipment, fire_extinguisher_due, origin")
           .eq("organization_id", orgId)
           .is("voided_at", null)
           .order("inspected_on", { ascending: false })
@@ -95,17 +97,9 @@ export async function getInspectionOverview(orgId: string, tz?: string | null): 
   // Номера теперь числовые (миграция 063) — сортируем численно, не по алфавиту.
   (vehicles ?? []).sort((a, b) => compareFleetNumbers(a.fleet_number as string, b.fleet_number as string));
 
-  // Последний осмотр на авто (список уже отсортирован по дате убыв.).
-  const latest = new Map<string, { inspected_on: string; condition: number | null; odometer: number | null }>();
-  for (const i of inspections ?? []) {
-    if (!latest.has(i.vehicle_id)) {
-      latest.set(i.vehicle_id, {
-        inspected_on: i.inspected_on,
-        condition: i.condition,
-        odometer: i.odometer,
-      });
-    }
-  }
+  // Последний осмотр на авто (список уже отсортирован по дате убыв.); перенос срока
+  // огнетушителя при передаче из связанной фирмы обходом не считается.
+  const latest = latestRoundByVehicle(inspections ?? []);
   const nameById = new Map((employees ?? []).map((e) => [e.id, e.full_name]));
   const fxDueByVehicle = currentFxDueByVehicle((inspections ?? []) as FxRound[]);
 

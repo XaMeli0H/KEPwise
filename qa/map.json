@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T23:09:29.256Z",
+  "generatedAt": "2026-10-07T23:46:01.119Z",
   "routes": [
     {
       "route": "/cards",
@@ -3459,6 +3459,14 @@
       "tables": [
         "ma_documents"
       ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "openRecordInOtherCompany",
+      "file": "linked-records.ts",
+      "tables": [],
       "ops": [],
       "guard": "getSessionContext",
       "helper": false
@@ -7385,6 +7393,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/damage-origin.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/damage-rights.ts",
       "tested": true
     },
@@ -8203,6 +8215,10 @@
     {
       "file": "src/lib/linked/copy-files-server.ts",
       "tested": true
+    },
+    {
+      "file": "src/lib/linked/history-server.ts",
+      "tested": false
     },
     {
       "file": "src/lib/linked/logic.ts",
@@ -9465,6 +9481,7 @@
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/linked/bulk.ts",
+      "src/lib/linked/history-server.ts",
       "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",

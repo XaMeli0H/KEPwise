@@ -6,8 +6,11 @@ import {
   historySegments,
   KNOWN_TRANSFER_CODES,
   linkSideFor,
+  membershipOpens,
   parseBlocker,
   transferErrorCode,
+  withOpenRights,
+  type OwnMembership,
 } from "./logic";
 import type { CompanyLinkSides, TransferJournalRow } from "./types";
 
@@ -159,14 +162,14 @@ describe("historySegments", () => {
 
   it("А→Б→А на оживлённой карточке А: «А до 07.10» и «Б 07.10–20.10», хвоста нет", () => {
     expect(historySegments([back(), row({})], "card-a", "2026-10-25")).toEqual([
-      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
-      { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-20", orgId: B },
+      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A, recordId: "card-a", ongoing: false },
+      { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-20", orgId: B, recordId: "card-b", ongoing: false },
     ]);
   });
 
   it("одна передача, карточка получателя: один отрезок прежней фирмы", () => {
     expect(historySegments([row({})], "card-b", "2026-10-25")).toEqual([
-      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
+      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A, recordId: "card-a", ongoing: false },
     ]);
   });
 
@@ -186,8 +189,9 @@ describe("historySegments", () => {
 
   it("архивная карточка отправителя: хвост «куда уехала» до сегодня", () => {
     expect(historySegments([row({})], "card-a", "2026-10-25")).toEqual([
-      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A },
-      { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: B },
+      { companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A, recordId: "card-a", ongoing: false },
+      // Хвост ведёт на живую карточку получателя.
+      { companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: B, recordId: "card-b", ongoing: true },
     ]);
   });
 
@@ -203,7 +207,7 @@ describe("historySegments", () => {
     expect(s).toHaveLength(1);
     // А из архива отправителя хвост ведёт в локацию получателя: orgId — как в журнале.
     const tail = historySegments([row({ target_org: LOC })], "card-a", "2026-10-25")[1];
-    expect(tail).toEqual({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: LOC });
+    expect(tail).toEqual({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: LOC, recordId: "card-b", ongoing: true });
   });
 
   it("две фирмы с одним названием: различает id записи, а не имя", () => {
@@ -239,7 +243,7 @@ describe("historySegments", () => {
 
   it("удалённая фирма: orgId пуст, имя остаётся из снимка", () => {
     const s = historySegments([row({ source_org: null })], "card-b", "2026-10-25");
-    expect(s[0]).toEqual({ companyName: "Фирма А", from: null, to: "2026-10-07", orgId: null });
+    expect(s[0]).toEqual({ companyName: "Фирма А", from: null, to: "2026-10-07", orgId: null, recordId: "card-a", ongoing: false });
   });
 
   it("пустой журнал — пустой список", () => {
@@ -294,5 +298,53 @@ describe("карта кодов не расходится с миграциям�
     const APP_SIDE = ["tracker_lock_schedule", "tracker_live_link", "tracker_check_failed"];
     const dead = KNOWN_TRANSFER_CODES.filter((c) => !raised.has(c) && !APP_SIDE.includes(c));
     expect(dead, `в карте есть код, которого нет ни в одной миграции:\n${dead.join("\n")}`).toEqual([]);
+  });
+});
+
+describe("membershipOpens", () => {
+  const m = (module_access: Record<string, string> | null, is_owner = false): OwnMembership => ({
+    organization_id: A, is_owner, module_access,
+  });
+  it("машина: «Автопарк» или «Мастерская» на просмотр открывают, «Топливо» — нет", () => {
+    expect(membershipOpens("vehicle", m({ fleet: "view" }))).toBe(true);
+    expect(membershipOpens("vehicle", m({ maintenance: "edit" }))).toBe(true);
+    expect(membershipOpens("vehicle", m({ fuel: "edit" }))).toBe(false);
+    expect(membershipOpens("vehicle", m({ fleet: "none" }))).toBe(false);
+  });
+  it("вещь: только «Инвентарь»", () => {
+    expect(membershipOpens("inventory_item", m({ inventory: "view" }))).toBe(true);
+    expect(membershipOpens("inventory_item", m({ fleet: "edit" }))).toBe(false);
+  });
+  it("владелец и admin=edit — всегда", () => {
+    expect(membershipOpens("inventory_item", m(null, true))).toBe(true);
+    expect(membershipOpens("vehicle", m({ admin: "edit" }))).toBe(true);
+  });
+});
+
+describe("withOpenRights", () => {
+  const seg = (orgId: string | null, recordId: string, companyName = "Фирма") => ({
+    companyName, from: null, to: "2026-10-07", orgId, recordId, ongoing: false,
+  });
+  const own = (organization_id: string, module_access: Record<string, string> = { fleet: "view" }): OwnMembership => ({
+    organization_id, is_owner: false, module_access,
+  });
+
+  it("кнопка — только при собственном членстве с правом в организации отрезка", () => {
+    const out = withOpenRights([seg(A, "card-a"), seg(C, "card-c")], "card-b", "vehicle", [own(A)]);
+    expect(out.map((s) => s.canOpen)).toEqual([true, false]);
+  });
+
+  it("членство без права на вид — текст без кнопки", () => {
+    const out = withOpenRights([seg(A, "card-a")], "card-b", "vehicle", [own(A, { fuel: "edit" })]);
+    expect(out[0].canOpen).toBe(false);
+  });
+
+  it("отрезок, ведущий на открытую запись (оживлённая карточка А), — без кнопки", () => {
+    const out = withOpenRights([seg(A, "card-a")], "card-a", "vehicle", [own(A)]);
+    expect(out[0].canOpen).toBe(false);
+  });
+
+  it("удалённая фирма (orgId пуст) — без кнопки", () => {
+    expect(withOpenRights([seg(null, "card-a")], "card-b", "vehicle", [own(A)])[0].canOpen).toBe(false);
   });
 });

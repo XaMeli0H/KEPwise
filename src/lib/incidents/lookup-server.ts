@@ -384,6 +384,9 @@ export async function incidentsDamageActs(
       .eq("organization_id", orgId)
       .eq("vehicle_id", vehicleId)
       .eq("status", "submitted")
+      // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт:
+      // ни подписей, ни даты осмотра; к страховому случаю его не привязывают.
+      .eq("origin", "inspection")
       .order("submitted_at", { ascending: false }),
     accidentId
       ? db

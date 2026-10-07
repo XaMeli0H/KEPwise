@@ -177,6 +177,15 @@ export type TransferJournalRow = Pick<
 /**
  * Отрезок жизни объекта в одной фирме. `from` пуст у первого отрезка (когда объект
  * там появился, журнал не знает), `to` — день передачи по часовому поясу, `orgId` пуст,
- * если фирму удалили: имя берётся из снимка журнала.
+ * если фирму удалили: имя берётся из снимка журнала. `recordId` — запись объекта В ТОЙ
+ * фирме (`source_id`, у хвоста — `target_id`): кнопка «Открыть в фирме …» ведёт на неё.
+ * `ongoing` — хвост «где он сейчас» на архивной карточке: отрезок не закрыт, `to` — сегодня.
  */
-export type HistorySegment = { companyName: string; from: string | null; to: string; orgId: string | null };
+export type HistorySegment = {
+  companyName: string;
+  from: string | null;
+  to: string;
+  orgId: string | null;
+  recordId: string;
+  ongoing: boolean;
+};

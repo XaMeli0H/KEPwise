@@ -128,6 +128,7 @@ export async function getVehicleHistory(
         .range(from, to),
     ),
     // Аннулированный по ошибке обход (191) в ленте не показываем — как и точку одометра.
+    // Перенос срока огнетушителя из связанной фирмы (237, origin = 'transfer') — не обход.
     readAll((from, to) =>
       supabase
         .from("vehicle_inspections")
@@ -135,13 +136,14 @@ export async function getVehicleHistory(
         .eq("vehicle_id", vehicleId)
         .eq("organization_id", orgId)
         .is("voided_at", null)
+        .eq("origin", "inspection")
         .order("inspected_on", { ascending: false })
         .order("id")
         .range(from, to),
     ),
     supabase
       .from("vehicle_damage_inspections")
-      .select("created_at, submitted_at, created_by, culprit_employee_id, marks:vehicle_damage_marks(id)")
+      .select("created_at, submitted_at, created_by, culprit_employee_id, origin, marks:vehicle_damage_marks(id)")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .eq("status", "submitted"),
@@ -295,7 +297,9 @@ export async function getVehicleHistory(
       sort: at,
       date: day(at, tz),
       icon: "warn",
-      title: t(locale, "damageInspection"),
+      // Снимок открытых отметок, перенесённый передачей из связанной фирмы (237), — не
+      // осмотр: подписан иначе, чтобы «осмотр без подписей» не читался как незаконченный.
+      title: t(locale, d.origin === "transfer" ? "lnkDmgCarriedUnknown" : "damageInspection"),
       detail: [
         tFormat(locale, "historyDamageCount", { count: (d.marks as { id: string }[] | null)?.length ?? 0 }),
         culprit ?? "",

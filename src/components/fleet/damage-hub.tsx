@@ -58,6 +58,11 @@ export interface HubInspection {
   signatures: HubSignature[]
   /** Осмотр без подписи проверяющего (зафиксирован мастером замены авто) — можно дозаполнить. */
   needsCompletion: boolean
+  /**
+   * Снимок открытых отметок, перенесённый передачей из связанной фирмы (237): не осмотр —
+   * ни вины, ни оценки, ни подписей; `fromName` — фирма-отправитель (null — журнал не виден).
+   */
+  carried?: { fromName: string | null } | null
 }
 
 export interface HubRepairItem {
@@ -332,9 +337,11 @@ function InspectionCard({
   inspectorName: string
   readOnly?: boolean
 }) {
-  const { t } = useI18n()
+  const { t, tf } = useI18n()
   const [open, setOpen] = useState(false)
   const [completing, setCompleting] = useState(false)
+  // Снимок передачи из связанной фирмы (237): не акт — без вины, оценки, подписей и PDF.
+  const carried = inspection.carried ?? null
   const roleLabel: Record<SignatureRole, string> = {
     driver: t('roleDriver'),
     inspector: t('roleInspector'),
@@ -346,10 +353,16 @@ function InspectionCard({
         <div className="flex items-center justify-between gap-2 text-sm">
           <span><AppIcon name="inspection" className="inline size-4 -translate-y-px" /> {t('dmgInspectionSession')} · {inspection.marks.length}</span>
           <span className="flex items-center gap-2 text-muted-foreground">
-            <ReportLink vehicleId={vehicleId} sessionId={inspection.id} />
+            {!carried && <ReportLink vehicleId={vehicleId} sessionId={inspection.id} />}
             {inspection.dateStr}
           </span>
         </div>
+        {carried ? (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            <AppIcon name="swap" className="inline size-3 -translate-y-px" />{' '}
+            {carried.fromName ? tf('lnkDmgCarried', { name: carried.fromName }) : t('lnkDmgCarriedUnknown')}
+          </p>
+        ) : (
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <span>
             {/* Сначала чья вина: от неё зависит, с кого взыскивать. */}
@@ -375,9 +388,12 @@ function InspectionCard({
             </span>
           )}
         </div>
-        <p className="mt-0.5 text-[11px] text-muted-foreground/80">
-          <AppIcon name="user" className="inline size-3 -translate-y-px" /> {t('authorResponsible')}: {inspection.responsibleName || '—'}
-        </p>
+        )}
+        {!carried && (
+          <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+            <AppIcon name="user" className="inline size-3 -translate-y-px" /> {t('authorResponsible')}: {inspection.responsibleName || '—'}
+          </p>
+        )}
       </div>
       {open && (
         <div className="mt-2 border-t border-border pt-2">
@@ -402,7 +418,8 @@ function InspectionCard({
               )}
             </p>
           )}
-          <p className="mt-1.5 text-sm font-medium">{t('dmgStepSignatures')}:</p>
+          {carried && <p className="mt-1.5 text-xs text-muted-foreground">{t('lnkDmgCarriedHint')}</p>}
+          {!carried && <p className="mt-1.5 text-sm font-medium">{t('dmgStepSignatures')}:</p>}
           {inspection.signatures.map((s) => (
             <div key={s.role} className="mt-1 flex items-center gap-2 text-sm">
               <span>

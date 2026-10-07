@@ -652,6 +652,8 @@ export async function completeVehicleDamageInspection(
     .eq("id", inspectionId)
     .eq("organization_id", orgId)
     .eq("status", "submitted")
+    // Снимок передачи из связанной фирмы (237) — не осмотр: дозаполнять в нём нечего.
+    .eq("origin", "inspection")
     .maybeSingle();
   if (!inspection) return { success: false, error: "inspection_not_found" };
   const existingSignatures = (inspection.signatures ?? []) as unknown as { role: string }[];

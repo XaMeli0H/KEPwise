@@ -18,6 +18,9 @@ import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { canViewVehicleDamage } from "@/lib/fleet/damage-rights";
 import { MoveToLocation } from "@/components/locations/move-to-location";
 import { TransferSheet } from "@/components/linked/transfer-sheet";
+import { PastHistory } from "@/components/linked/past-history";
+import { OtherCompanyRecord } from "@/components/linked/other-company-record";
+import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
 import { transferTargets } from "@/lib/actions/company-transfers";
 import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
@@ -138,6 +141,7 @@ export default async function VehicleDetailPage({
     repairsData,
     fxDue,
     transferOptions,
+    pastHistory,
   ] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
@@ -197,9 +201,29 @@ export default async function VehicleDetailPage({
     // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
     // пункта «Передать в фирму…» просто не будет.
     canEditFleetRight ? transferTargets("vehicle").catch(() => []) : Promise.resolve([]),
+    // «Прошлая история» (связанные фирмы): отрезки из журнала передач. Сбой чтения —
+    // пустой блок, а не упавшая карточка (loadPastHistory сам глотает ошибку).
+    loadPastHistory("vehicle", id),
   ]);
 
-  if (!vehicle) notFound();
+  if (!vehicle) {
+    // Ссылка на машину другой своей организации (фирмы или локации): вместо «не
+    // найдено» — вопрос «переключиться?». Лишний запрос — только на этой ветке.
+    const other = await findRecordOrg("vehicle", id);
+    if (other && other.orgId !== orgId) {
+      return (
+        <OtherCompanyRecord
+          kind="vehicle"
+          recordId={id}
+          companyName={other.companyName}
+          placeName={other.placeName}
+          currentName={session.company?.name ?? session.organization.name}
+          homeHref={homePath(session)}
+        />
+      );
+    }
+    notFound();
+  }
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
   // Архивная машина — только для чтения (L2, 27.09): статус, поломка, пробег и
@@ -726,6 +750,10 @@ export default async function VehicleDetailPage({
               ))}
             </dl>
           </section>
+
+          {/* «Прошлая история» — машина бывала в связанной фирме: отрезки по фирмам и
+              кнопка «Открыть в фирме …» там, где у человека есть членство. */}
+          <PastHistory kind="vehicle" segments={pastHistory} className="mb-4" />
 
           {/* Плитки ключевых цифр — только на ПК (hidden до lg), между шапкой и
               оглавлением: сводка к шапке, а оглавление остаётся последним перед

@@ -9,6 +9,7 @@ import {
   type HistorySegment,
   type TransferBlocker,
   type TransferJournalRow,
+  type TransferKind,
 } from "./types";
 
 /** Ключ словаря для причины, по которой передать нельзя: `lnkBlock_<код>`. */
@@ -140,12 +141,71 @@ export function historySegments(
   let from: string | null = null;
   for (const r of sorted) {
     const to = dateIn(r.transferred_at, tz);
-    out.push({ companyName: r.source_name, from, to, orgId: r.source_org });
+    out.push({ companyName: r.source_name, from, to, orgId: r.source_org, recordId: r.source_id, ongoing: false });
     from = to;
   }
   const last = sorted[sorted.length - 1];
   if (last.target_id !== currentRecordId) {
-    out.push({ companyName: last.target_name, from, to: today, orgId: last.target_org });
+    out.push({
+      companyName: last.target_name,
+      from,
+      to: today,
+      orgId: last.target_org,
+      recordId: last.target_id,
+      ongoing: true,
+    });
   }
   return out;
+}
+
+// ── Мост «Открыть в фирме …» ─────────────────────────────────────────────────
+
+/** Собственное членство человека — то, что видно в `organization_members`. */
+export type OwnMembership = {
+  organization_id: string;
+  is_owner: boolean;
+  module_access: Record<string, string> | null;
+};
+
+/**
+ * Какие права открывают карточку вида в организации: машину — «Автопарк» или
+ * «Мастерская» (как гард `/fleet/[id]`), вещь — «Инвентарь» (как гард `/inventory/[id]`).
+ * Совпадает с гардами страниц нарочно: кнопка, после которой карточка уведёт домой,
+ * хуже её отсутствия.
+ */
+const OPEN_MODULES: Record<TransferKind, readonly string[]> = {
+  vehicle: ["fleet", "maintenance"],
+  inventory_item: ["inventory"],
+};
+
+/** Откроется ли карточка вида у человека с этим членством (владелец и admin=edit — всегда). */
+export function membershipOpens(kind: TransferKind, m: OwnMembership): boolean {
+  if (m.is_owner || m.module_access?.admin === "edit") return true;
+  return OPEN_MODULES[kind].some((mod) => {
+    const level = m.module_access?.[mod];
+    return level === "view" || level === "edit";
+  });
+}
+
+/** Отрезок «Прошлой истории» с ответом «есть ли кнопка “Открыть в фирме …”». */
+export type PastSegment = HistorySegment & { canOpen: boolean };
+
+/**
+ * Кнопка у отрезка — только когда открывать есть что и есть кому: фирма не удалена,
+ * запись — не та, что уже открыта (у оживлённой карточки А её собственный отрезок «до
+ * 07.10» ведёт сюда же), и у человека СОБСТВЕННОЕ активное членство с правом на вид
+ * в организации отрезка. Платформенный админ без членства кнопки не получает: доступ
+ * к истории решает только членство (спек § «Прошлая история»).
+ */
+export function withOpenRights(
+  segments: HistorySegment[],
+  currentRecordId: string,
+  kind: TransferKind,
+  memberships: readonly OwnMembership[],
+): PastSegment[] {
+  const byOrg = new Map(memberships.map((m) => [m.organization_id, m]));
+  return segments.map((s) => {
+    const m = s.orgId ? byOrg.get(s.orgId) : undefined;
+    return { ...s, canOpen: Boolean(m) && s.recordId !== currentRecordId && membershipOpens(kind, m!) };
+  });
 }

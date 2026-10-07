@@ -111,7 +111,8 @@ export async function collectVehicleDossier(
     // Полисы машины и полисы парка разрешённых локаций; какие из них относятся к
     // машине по времени и локации — решает построитель раздела.
     page((f, t) => db.from("insurance_policies").select("id, organization_id, scope, vehicle_id, kind, insurer, policy_number, starts_on, expires_on, status, coverage_amount, deductible").in("organization_id", scope.orgIds).or(`vehicle_id.eq.${vid},scope.eq.fleet`).order("starts_on").order("id").range(f, t)),
-    page((f, t) => db.from("vehicle_inspections").select("inspected_on, odometer, condition, notes").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).order("inspected_on").order("id").range(f, t)),
+    // Перенос срока огнетушителя из связанной фирмы (237, origin = 'transfer') — не обход.
+    page((f, t) => db.from("vehicle_inspections").select("inspected_on, odometer, condition, notes").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).eq("origin", "inspection").order("inspected_on").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_status_events").select("previous_status, new_status, event_type, created_at").eq("organization_id", org).eq("vehicle_id", vid).order("created_at").order("id").range(f, t)),
     // Регламент живёт на компании (143): точки машины — по company_id, у переезда не переносятся.
     page((f, t) => db.from("vehicle_service_points").select("*").eq("company_id", scope.companyId).eq("vehicle_id", vid).order("item_id").range(f, t)),

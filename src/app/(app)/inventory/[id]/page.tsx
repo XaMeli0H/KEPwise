@@ -49,6 +49,9 @@ import { MissingDialog } from "@/components/inventory/missing-dialog";
 import { RestoreDialog } from "@/components/inventory/restore-dialog";
 import { TransferSheet } from "@/components/linked/transfer-sheet";
 import { transferTargets } from "@/lib/actions/company-transfers";
+import { PastHistory } from "@/components/linked/past-history";
+import { OtherCompanyRecord } from "@/components/linked/other-company-record";
+import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -74,8 +77,26 @@ export default async function InventoryItemPage({
 
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
-  const view = await loadItem(org, id);
-  if (!view) notFound();
+  // Вещь и её «Прошлая история» (журнал передач) — одной волной: история зависит только от id.
+  const [view, pastHistory] = await Promise.all([loadItem(org, id), loadPastHistory("inventory_item", id)]);
+  if (!view) {
+    // Ссылка на вещь другой своей организации (фирмы или локации): вместо «не найдено» —
+    // вопрос «переключиться?». Лишний запрос — только на этой ветке.
+    const other = await findRecordOrg("inventory_item", id);
+    if (other && other.orgId !== session.organization.id) {
+      return (
+        <OtherCompanyRecord
+          kind="inventory_item"
+          recordId={id}
+          companyName={other.companyName}
+          placeName={other.placeName}
+          currentName={session.company?.name ?? session.organization.name}
+          homeHref={homePath(session)}
+        />
+      );
+    }
+    notFound();
+  }
   const { item, lock } = view;
   const disposed = item.status === "disposed";
   const base = `/inventory/${id}`;
@@ -212,6 +233,9 @@ export default async function InventoryItemPage({
           </p>
         </div>
       </div>
+
+      {/* «Прошлая история» — вещь бывала в связанной фирме. */}
+      <PastHistory kind="inventory_item" segments={pastHistory} />
 
       {/* Количество — у вещи по количеству. */}
       {item.kind === "stock" && (
