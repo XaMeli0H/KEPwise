@@ -1,17 +1,27 @@
+// Загрузчики дашборда «Сотрудники»: «Отсутствуют по дням» и «Ближайшие праздники».
+//
+// «Все локации» (07.10): депо — ТОЛЬКО из scopeOrgIds по тому же праву, что у
+// списка (кадры, без кадров — автопарк: `attentionModule`), так что график считает
+// ровно людей списка, а больничные депо вне отбора не читаются вовсе. Праздники —
+// по земле депо человека (своя у депо, иначе компании); праздник не во всех депо
+// не делает день нерабочим, а называется с их именами. День рождения ведёт в депо
+// человека. Провайдер больничных не читает никогда — ни в одной локации.
 import "server-only";
 
 import { cache } from "react";
 import { ActionError } from "@/lib/actions/action-error";
+import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { leaveKind } from "@/lib/personnel/absence-history";
 import { employeesListRight } from "@/lib/personnel/roster-view";
-import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
+import { holidaysBetween, holidaysByOrg, resolveFederalState } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/tourenplanung/week";
 import type { SessionContext } from "@/types/database";
-import { dailyAbsences, type AbsenceDay, type AbsenceRow } from "./absences";
-import { upcomingForState, type UpcomingEvent } from "./upcoming";
+import { dailyAbsences, staffDepots, type AbsenceDay, type AbsenceRow } from "./absences";
+import { attentionModule } from "./scoped-reminders";
+import { upcomingAcrossDepots, upcomingForState, type UpcomingEvent } from "./upcoming";
 
 /** Окно графика «Отсутствуют по дням»: сегодня и ещё 13 дней. */
 const WINDOW_DAYS = 14;
@@ -26,10 +36,12 @@ export type AbsenceDaily = {
 
 type Loaded = {
   today: string;
+  /** Депо выборки: обычный режим — [активная]; «Все локации» — scopeOrgIds списка. */
+  orgIds: string[];
   rows: AbsenceRow[];
   sickHidden: boolean;
   /** Все карточки, включая архив: archived_on — дата архива в поясе фирмы. */
-  employees: { id: string; full_name: string; birth_date: string | null; archived_on: string | null }[];
+  employees: { id: string; full_name: string; birth_date: string | null; archived_on: string | null; orgId: string }[];
 };
 
 // Одна выборка на оба виджета: график и «Ближайшие праздники» (дни рождения
@@ -40,7 +52,8 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
   // Второй слой: загрузчик не полагается на гард страницы (как loadEmployeeRoster).
   if (!employeesListRight(session)) throw new ActionError("Forbidden");
   const supabase = await createClient();
-  const orgId = organization.id;
+  // Те же депо, что у списка (loadEmployeeRoster): числа графика сходятся со списком.
+  const orgIds = scopeOrgIds(session, attentionModule(session, "employees"));
   const today = todayIn(organization.timezone);
   const last = addDays(today, WINDOW_DAYS - 1);
   // Провайдер больничных не видит никогда — выборку даже не начинаем.
@@ -52,7 +65,7 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
       supabase
         .from("leaves")
         .select("employee_id, leave_type, starts_on, ends_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .lte("starts_on", last)
         .gte("ends_on", today)
         .order("id")
@@ -64,7 +77,7 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
           supabase
             .from("sick_leaves")
             .select("employee_id, starts_on, ends_on")
-            .eq("organization_id", orgId)
+            .in("organization_id", orgIds)
             .lte("starts_on", last)
             .or(`ends_on.is.null,ends_on.gte.${today}`)
             .order("id")
@@ -75,8 +88,8 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
     readAll((from, to) =>
       supabase
         .from("employees")
-        .select("id, full_name, birth_date, archived_at")
-        .eq("organization_id", orgId)
+        .select("id, full_name, birth_date, archived_at, organization_id")
+        .in("organization_id", orgIds)
         .order("id")
         .range(from, to),
     ),
@@ -107,35 +120,65 @@ const loadAbsenceRows = cache(async (session: SessionContext): Promise<Loaded> =
     full_name: e.full_name,
     birth_date: e.birth_date,
     archived_on: e.archived_at ? dateIn(e.archived_at, organization.timezone) : null,
+    orgId: e.organization_id,
   }));
-  return { today, rows, sickHidden, employees: people };
+  return { today, orgIds, rows, sickHidden, employees: people };
 });
 
 /** «Отсутствуют по дням»: разные люди на каждый день окна, стопкой по видам. */
 export const loadAbsenceDaily = cache(async (session: SessionContext): Promise<AbsenceDaily> => {
-  const { today, rows, sickHidden, employees } = await loadAbsenceRows(session);
+  const { today, orgIds, rows, sickHidden, employees } = await loadAbsenceRows(session);
   // Неделя и праздники — как в карточке сотрудника (одна настройка на компанию).
   const week = session.company?.vacation_week ?? session.organization!.vacation_week;
-  const state = resolveFederalState(session.organization, session.company);
   const year = Number(today.slice(0, 4));
   // Окно может перейти через Новый год.
+  if (isAllScope(session)) {
+    const byOrg = holidaysByOrg(orgIds, session.depots, session.company, year, year + 1);
+    const { days, openSick } = dailyAbsences(rows, employees, today, {
+      days: WINDOW_DAYS,
+      week,
+      holidays: new Map(),
+      holidaysByOrg: byOrg,
+    });
+    return { days, sickHidden, openSick };
+  }
+  const state = resolveFederalState(session.organization, session.company);
   const holidays = holidaysBetween(year, year + 1, state);
   const { days, openSick } = dailyAbsences(rows, employees, today, { days: WINDOW_DAYS, week, holidays });
   return { days, sickHidden, openSick };
 });
+
+export type UpcomingResult = {
+  events: UpcomingEvent[];
+  /** Земли нет ни у одного депо — праздников не знаем вовсе. */
+  stateMissing: boolean;
+  /** «Все локации»: депо без земли, когда у других она есть — их праздников нет. */
+  missingOrgs: string[];
+};
 
 /**
  * «Ближайшие праздники»: праздники земли депо и дни рождения активных на 30 дней.
  * Людей берёт из общей выборки отсутствий (cache) — второго похода в базу нет.
  */
 export const loadUpcomingEvents = cache(
-  async (session: SessionContext): Promise<{ events: UpcomingEvent[]; stateMissing: boolean }> => {
+  async (session: SessionContext): Promise<UpcomingResult> => {
     // Свой гард, хотя loadAbsenceRows его повторяет: загрузчик не полагается на соседа.
     if (!employeesListRight(session)) throw new ActionError("Forbidden");
-    const { today, employees } = await loadAbsenceRows(session);
+    const { today, orgIds, employees } = await loadAbsenceRows(session);
+    if (isAllScope(session)) {
+      // Депо — те же, что у графика: где есть люди в штате (staffDepots).
+      const year = Number(today.slice(0, 4));
+      const byOrg = holidaysByOrg(orgIds, session.depots, session.company, year, year + 1);
+      const depotById = new Map(session.depots.map((d) => [d.id, d]));
+      const missing = orgIds.filter((id) => resolveFederalState(depotById.get(id), session.company) === null);
+      const birthdays = employees
+        .filter((e) => e.archived_on === null)
+        .map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date, orgId: e.orgId }));
+      return upcomingAcrossDepots(byOrg, staffDepots(employees, today, byOrg), missing, birthdays, today);
+    }
     // Земля — как в карточке сотрудника и в графике отсутствий.
     const state = resolveFederalState(session.organization, session.company);
     const birthdays = employees.filter((e) => e.archived_on === null).map((e) => ({ id: e.id, name: e.full_name, birth_date: e.birth_date }));
-    return upcomingForState(state, birthdays, today);
+    return { ...upcomingForState(state, birthdays, today), missingOrgs: [] };
   },
 );

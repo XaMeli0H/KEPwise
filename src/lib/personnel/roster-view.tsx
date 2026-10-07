@@ -107,6 +107,41 @@ export function employeesFilterHref(
   return `/employees${s ? `?${s}` : ""}`;
 }
 
+/**
+ * Сводка «сегодня» по срезу локации (`?loc=`, «Все локации»): числа плиток
+ * совпадают со списком под ними. Без локации — сводка загрузчика как есть.
+ */
+export function summaryForLoc(
+  roster: { cards: { tags: string[] }[]; summary: EmployeeRoster["summary"] },
+  loc: string | null,
+): EmployeeRoster["summary"] {
+  if (!loc) return roster.summary;
+  const tag = locTag(loc);
+  const cards = roster.cards.filter((c) => c.tags.includes(tag));
+  return roster.summary.map((s) => ({ ...s, n: cards.filter((c) => c.tags.includes(s.status)).length }));
+}
+
+/**
+ * Плитки дашборда «Сотрудники» на ПК: статусы «сегодня» и «всего». Повторный тап
+ * снимает статус; локация (`?loc=`) держится во всех адресах, и числа — по её
+ * срезу, как у плиток телефона (`employeesFilterHref`, `summaryForLoc`).
+ */
+export function employeesDashTiles(
+  roster: { cards: { tags: string[] }[]; summary: EmployeeRoster["summary"] },
+  current: { status: RosterStatus | null; loc: string | null },
+  labels: { label: (key: string) => string; total: string },
+): { label: string; n: number; href: string; pressed: boolean; tone?: string }[] {
+  const tag = current.loc ? locTag(current.loc) : null;
+  const total = tag ? roster.cards.filter((c) => c.tags.includes(tag)).length : roster.cards.length;
+  return [
+    ...summaryForLoc(roster, current.loc).map((s) => {
+      const pressed = current.status === s.status;
+      return { label: labels.label(s.key), n: s.n, href: employeesFilterHref(current, { status: pressed ? null : s.status }), pressed, tone: s.cls };
+    }),
+    { label: labels.total, n: total, href: employeesFilterHref(current, { status: null }), pressed: false },
+  ];
+}
+
 /** Право видеть список сотрудников — то же, что гард страницы `/employees`. */
 export function employeesListRight(session: SessionContext): boolean {
   return isAdmin(session) || hasModuleAccess(session, "hr") || hasModuleAccess(session, "fleet");

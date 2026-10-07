@@ -34,7 +34,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t:
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (t: string) => fakeQuery(t, true) }) }));
 vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: async () => new Map() }));
 
-import { employeesFilterHref, employeesListRight, loadEmployeeRoster, rosterTags } from "./roster-view";
+import { employeesDashTiles, employeesFilterHref, employeesListRight, loadEmployeeRoster, rosterTags, summaryForLoc } from "./roster-view";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { DOCUMENT_EXPIRY_WARN_DAYS, documentStatus } from "@/lib/personnel/documents";
 import { absentEmployeesInRange } from "@/lib/scheduling/absence";
@@ -135,6 +135,47 @@ describe("employeesFilterHref — статус и локация", () => {
     expect(employeesFilterHref({ status: "sick", loc: null }, { loc: "S" })).toBe("/employees?status=sick&loc=S");
     expect(employeesFilterHref({ status: "sick", loc: "S" }, { status: null })).toBe("/employees?loc=S");
     expect(employeesFilterHref({ status: "sick", loc: null }, { status: null })).toBe("/employees");
+  });
+});
+
+// Плитки дашборда «Сотрудники» на ПК: держат `?loc=` и считают по срезу локации —
+// как плитки телефона и список под ними (они совпадают по построению).
+describe("employeesDashTiles / summaryForLoc", () => {
+  const cards = [
+    { tags: ["available", "loc:H"], orgId: "H" },
+    { tags: ["sick", "loc:H"], orgId: "H" },
+    { tags: ["vacation", "loc:S"], orgId: "S" },
+  ];
+  const summary = [
+    { n: 1, key: "available", cls: "text-success", status: "available" as const },
+    { n: 1, key: "vacation", cls: "text-warning", status: "vacation" as const },
+    { n: 1, key: "onSick", cls: "text-danger", status: "sick" as const },
+  ];
+  const label = (k: string) => k;
+
+  it("без локации — как прежде: числа сводки, адреса без ?loc=", () => {
+    const tiles = employeesDashTiles({ cards, summary }, { status: "sick", loc: null }, { label, total: "all" });
+    expect(tiles.map((x) => [x.label, x.n, x.href, x.pressed])).toEqual([
+      ["available", 1, "/employees?status=available", false],
+      ["vacation", 1, "/employees?status=vacation", false],
+      ["onSick", 1, "/employees", true],
+      ["all", 3, "/employees", false],
+    ]);
+  });
+
+  it("с локацией — числа её среза, ?loc= в каждом адресе (и у «всего»)", () => {
+    const tiles = employeesDashTiles({ cards, summary }, { status: "sick", loc: "H" }, { label, total: "all" });
+    expect(tiles.map((x) => [x.label, x.n, x.href, x.pressed])).toEqual([
+      ["available", 1, "/employees?status=available&loc=H", false],
+      ["vacation", 0, "/employees?status=vacation&loc=H", false],
+      ["onSick", 1, "/employees?loc=H", true],
+      ["all", 2, "/employees?loc=H", false],
+    ]);
+  });
+
+  it("summaryForLoc: без локации — та же сводка, с локацией — пересчёт по тегам", () => {
+    expect(summaryForLoc({ cards, summary }, null)).toBe(summary);
+    expect(summaryForLoc({ cards, summary }, "S").map((x) => x.n)).toEqual([0, 1, 0]);
   });
 });
 

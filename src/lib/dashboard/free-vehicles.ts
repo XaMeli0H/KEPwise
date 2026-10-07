@@ -7,7 +7,7 @@ import type { VehicleStageFilter } from "@/lib/fleet/stage";
 import type { HolidayKey } from "@/lib/scheduling/holidays";
 import type { VacationWeek } from "@/lib/scheduling/vacation";
 import { addDays } from "@/lib/tourenplanung/week";
-import { offDayOf } from "./absences";
+import { offDayAcrossDepots, offDayOf } from "./absences";
 
 export type FreeVehicleInput = {
   id: string;
@@ -36,8 +36,6 @@ export type FreeVehicleDay = {
    */
   holidayOrgs?: string[];
 };
-
-const NO_HOLIDAYS: ReadonlyMap<string, HolidayKey> = new Map();
 
 /** Не на ходу независимо от водителя — на графике не считаются. */
 const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["in_repair", "broken"]);
@@ -93,14 +91,9 @@ export function dailyFreeVehicles(
   const byOrg = opts.holidaysByOrg;
   const vehicleOrgs = byOrg ? [...new Set(vehicles.flatMap((v) => (v.orgId ? [v.orgId] : [])))] : [];
   const orgs = byOrg ? (vehicleOrgs.length ? vehicleOrgs : [...byOrg.keys()]) : [];
-  const dayOff = (date: string): Pick<FreeVehicleDay, "offDay" | "holiday" | "holidayOrgs"> => {
-    if (!byOrg) return offDayOf(date, opts.week, opts.holidays);
-    const hit = orgs.filter((o) => byOrg.get(o)?.has(date));
-    const key = hit.length ? byOrg.get(hit[0])!.get(date)! : undefined;
-    // Во всех депо (или ни в одном) — как в одной локации.
-    if (hit.length === orgs.length || !key) return offDayOf(date, opts.week, key ? new Map([[date, key]]) : NO_HOLIDAYS);
-    return { ...offDayOf(date, opts.week, NO_HOLIDAYS), holiday: key, holidayOrgs: hit };
-  };
+  // Во всех депо (или ни в одном) — как в одной локации (offDayAcrossDepots).
+  const dayOff = (date: string): Pick<FreeVehicleDay, "offDay" | "holiday" | "holidayOrgs"> =>
+    byOrg ? offDayAcrossDepots(date, opts.week, byOrg, orgs) : offDayOf(date, opts.week, opts.holidays);
 
   const usable = vehicles.filter((v) => !NOT_USABLE.has(v.stage));
   return dates.map((date, i): FreeVehicleDay => {

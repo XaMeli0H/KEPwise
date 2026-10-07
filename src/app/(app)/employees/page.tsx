@@ -24,6 +24,7 @@ import {
   employeesListRight,
   listColumnShown,
   loadEmployeeRoster,
+  summaryForLoc,
   type RosterPerson,
 } from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
@@ -79,9 +80,7 @@ export default async function EmployeesPage({
   const inLoc = (e: RosterPerson) => !locFilter || e.orgId === locFilter;
   const docList = roster.docList.filter(inLoc);
   const obList = roster.obList.filter(inLoc);
-  const summary = locFilter
-    ? roster.summary.map((s) => ({ ...s, n: locCards.filter((c) => c.tags.includes(s.status)).length }))
-    : roster.summary;
+  const summary = summaryForLoc(roster, locFilter);
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const shown = statusFilter ? locCards.filter((c) => c.tags.includes(statusFilter)) : locCards;
@@ -146,7 +145,7 @@ export default async function EmployeesPage({
 
       {/* ПК с колонкой: дашборд раздела вместо плиток и «Внимания» ниже (они
           с xl спрятаны). Пустая фирма — только призыв выше, без дашборда. */}
-      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} />}
+      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} locFilter={locFilter} />}
 
       {/* Today's availability — tap to filter the roster, tap again to clear.
           С колонкой на ПК эти плитки спрятаны: те же счётчики-фильтры стоят

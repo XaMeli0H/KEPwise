@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocUpcomingNoState: "Bundesland fehlt bei {list} – deren Feiertage werden nicht angezeigt",
     allLocNoAccess: "Im Standort {name} hast du keinen Zugriff auf diesen Bereich",
     allLocChipAll: "Alle",
     allLocPickHint: "Wähle, wo du ihn öffnen willst:",
@@ -6124,6 +6125,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocUpcomingNoState: "Земля не указана: {list} — праздники этих локаций не показываются",
     allLocNoAccess: "В локации {name} нет доступа к разделу",
     allLocChipAll: "Все",
     allLocPickHint: "Выбери, в какой открыть:",
@@ -12242,6 +12244,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocUpcomingNoState: "Lipsește landul (Bundesland) pentru {list} – sărbătorile acestor locații nu se afișează",
     allLocNoAccess: "În locația {name} nu ai acces la această secțiune",
     allLocChipAll: "Toate",
     allLocPickHint: "Alege unde să o deschizi:",
@@ -18360,6 +18363,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocUpcomingNoState: "Federal state (Bundesland) missing for {list} – their holidays aren't shown",
     allLocNoAccess: "No access to this section in {name}",
     allLocChipAll: "All",
     allLocPickHint: "Choose where to open it:",
@@ -24478,6 +24482,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocUpcomingNoState: "{list} için eyalet (Bundesland) eksik – bu lokasyonların resmi tatilleri gösterilmiyor",
     allLocNoAccess: "{name} lokasyonunda bu bölüme erişimin yok",
     allLocChipAll: "Tümü",
     allLocPickHint: "Nerede açacağını seç:",
@@ -30596,6 +30601,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocUpcomingNoState: "Brak landu (Bundesland) dla: {list} – święta tych lokalizacji nie są wyświetlane",
     allLocNoAccess: "W lokalizacji {name} nie masz dostępu do tej sekcji",
     allLocChipAll: "Wszystkie",
     allLocPickHint: "Wybierz, gdzie ją otworzyć:",
