@@ -6,12 +6,16 @@
 // верхнего края — так драйвер кладёт страницу на ленту 1:1, и модуль QR остаётся целым
 // числом точек.
 //
-// Вдоль ленты: 4 модуля тихой зоны → QR (25 модулей) → 4 модуля тихой зоны → текст → 2 мм поля.
+// Вдоль ленты: 4 модуля тихой зоны → QR → 4 модуля тихой зоны → текст → 2 мм поля.
+// QR — версии из `tapeQrSpec`: модуль того же размера, что у версии 2, а версия — самая
+// крупная, что помещается в полосу; лишние модули уходят в коррекцию ошибок.
 // В одной пачке одна длина — по самой длинной наклейке: AirPrint и драйверы держат один
 // размер носителя на задание.
+import { encode } from "uqr";
 import { NOTO_SANS_BOLD_EM, NOTO_SANS_REGULAR_EM } from "./font-metrics";
 import { shortName, splitNumber } from "./label-text";
-import { PTOUCH_MODELS, qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
+import { MAX_QR_MM, PTOUCH_MODELS, qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
+import { itemShortUrl } from "./qr";
 
 export interface TapeLabelText {
   number: string;
@@ -24,7 +28,8 @@ export interface TapeGeometry {
   /** Страница: длина наклейки × ширина ленты (альбомная). */
   pageWidthPt: number;
   pageHeightPt: number;
-  qr: { xPt: number; yPt: number; sizePt: number; moduleDots: number };
+  /** QR: версия и число модулей — из `tapeQrSpec`; PDF и превью рисуют код ровно этой версии. */
+  qr: { xPt: number; yPt: number; sizePt: number; moduleDots: number; version: number; modules: number };
   text: {
     xPt: number;
     widthPt: number;
@@ -40,8 +45,6 @@ export interface TapeGeometry {
 }
 
 const MM = 72 / 25.4;
-/** Модулей в QR короткой ссылки (версия 2, спек § 4). */
-export const QR_MODULES = 25;
 /** Тихая зона QR — 4 модуля с каждой стороны вдоль ленты (спек § 6): и до края, и до текста. */
 const QUIET_MODULES = 4;
 const GAP_MODULES = 4;
@@ -120,6 +123,45 @@ function layoutNumber(number: string, wide: boolean, base1: number, base2: numbe
   return two.font > one.font ? two : one;
 }
 
+export interface TapeQrSpec {
+  version: number;
+  /** Модулей по стороне: 17 + 4 · версия. */
+  modules: number;
+  /** Точек принтера на модуль — как у версии 2 (`qrModuleDots`). */
+  moduleDots: number;
+}
+
+let shortUrlVersion: number | undefined;
+
+/**
+ * Наименьшая версия QR, в которую влезает короткая ссылка вещи (коррекция M). Длина ссылки у
+ * всех кодов одна и алфавит один, поэтому хватает одного кода-образца.
+ */
+function minShortUrlVersion(): number {
+  shortUrlVersion ??= encode(itemShortUrl("2".repeat(8)), { ecc: "M", border: 0 }).version;
+  return shortUrlVersion;
+}
+
+/**
+ * QR на ленте (решение 07.10 после живой печати на P750W, 12 мм). Модуль крупнее, чем у
+ * версии 2, на узкой ленте не сделать (12 мм / 180 dpi — 2 точки), но полоса выше QR: версия 2
+ * занимает 50 точек из 70. Свободную высоту отдаём коррекции ошибок — берём самую крупную
+ * версию, которая с тем же модулем помещается в полосу и в потолок 25 мм; `qrPath` поднимает
+ * коррекцию до максимума этой версии (12 мм: версия 4, уровень H — 66 точек, до 30 % кода).
+ * null — QR на эту ленту не помещается (или ссылка длиннее, чем влезает).
+ */
+export function tapeQrSpec(model: PtouchModelKey, tape: TapeMm): TapeQrSpec | null {
+  const m = PTOUCH_MODELS[model];
+  const t = m?.tapes[tape];
+  const moduleDots = qrModuleDots(model, tape);
+  if (!m || !t || moduleDots === null) return null;
+  const mmPerDot = 25.4 / m.dpi;
+  const maxModules = Math.min(Math.floor(t.printDots / moduleDots), Math.floor(MAX_QR_MM / mmPerDot / moduleDots));
+  const version = Math.min(40, Math.floor((maxModules - 17) / 4));
+  if (version < minShortUrlVersion()) return null;
+  return { version, modules: 17 + 4 * version, moduleDots };
+}
+
 /** Одна геометрия на всю пачку: длина — по самой длинной наклейке. null — лента не годится под QR. */
 export function tapeLayout(
   model: PtouchModelKey,
@@ -129,8 +171,9 @@ export function tapeLayout(
 ): TapeGeometry | null {
   const m = PTOUCH_MODELS[model];
   const t = m?.tapes[tape];
-  const mod = qrModuleDots(model, tape);
-  if (!m || !t || mod === null) return null;
+  const spec = tapeQrSpec(model, tape);
+  if (!m || !t || spec === null) return null;
+  const mod = spec.moduleDots;
 
   const ptPerDot = 72 / m.dpi;
   const mmPerDot = 25.4 / m.dpi;
@@ -156,7 +199,7 @@ export function tapeLayout(
   }
 
   // Вдоль ленты — целые точки принтера.
-  const qrDots = QR_MODULES * mod;
+  const qrDots = spec.modules * mod;
   const quiet = QUIET_MODULES * mod;
   const gap = GAP_MODULES * mod;
   const textDots = Math.ceil(textPt / ptPerDot - 1e-9);
@@ -176,7 +219,14 @@ export function tapeLayout(
     tapeMm: tape,
     pageWidthPt: lengthDots * ptPerDot,
     pageHeightPt: tape * MM,
-    qr: { xPt: qrX * ptPerDot, yPt: qrY * ptPerDot, sizePt: qrDots * ptPerDot, moduleDots: mod },
+    qr: {
+      xPt: qrX * ptPerDot,
+      yPt: qrY * ptPerDot,
+      sizePt: qrDots * ptPerDot,
+      moduleDots: mod,
+      version: spec.version,
+      modules: spec.modules,
+    },
     text: {
       xPt: textX * ptPerDot,
       widthPt: textDots * ptPerDot,

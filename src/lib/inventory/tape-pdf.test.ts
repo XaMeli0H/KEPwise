@@ -87,12 +87,41 @@ describe("renderTapeLabels", () => {
     );
   });
 
-  it("QR длиннее версии 2 (25 модулей) — отказ, а не наклейка с дробными точками", async () => {
+  it("QR на 12 мм — версия 4 (33 модуля), на 24 мм — версия 2 (25): та же, что в раскладке", async () => {
+    vi.resetModules();
+    const sizes: number[] = [];
+    vi.doMock("./qr", async (orig) => {
+      const real = await orig<typeof import("./qr")>();
+      return {
+        ...real,
+        qrPath: (text: string, opts?: { version?: number }) => {
+          const qr = real.qrPath(text, opts);
+          sizes.push(qr.size);
+          return qr;
+        },
+      };
+    });
+    try {
+      const { renderTapeLabels: render } = await import("./tape-pdf");
+      await render({ items, model: "PT-P750W", tape: 12, showName: false, company: "ACME" });
+      expect(sizes).toEqual([33, 33]);
+      sizes.length = 0;
+      await render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" });
+      expect(sizes).toEqual([25, 25]);
+    } finally {
+      vi.doUnmock("./qr");
+      vi.resetModules();
+    }
+  }, 30000);
+
+  it("ссылка не помещается в QR этой ленты (длинный NEXT_PUBLIC_SITE_URL) — отказ, а не дробные точки", async () => {
     vi.resetModules();
     vi.doMock("@/lib/site", () => ({ siteUrl: "https://kepwise-preview-branch-very-long-name.vercel.app" }));
     try {
       const { renderTapeLabels: render } = await import("./tape-pdf");
-      await expect(render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" })).rejects.toThrow(/25/);
+      await expect(render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" })).rejects.toThrow(
+        "invLblErrTapeNoQr",
+      );
     } finally {
       vi.doUnmock("@/lib/site");
       vi.resetModules();

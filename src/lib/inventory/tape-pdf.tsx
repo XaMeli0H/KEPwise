@@ -10,7 +10,7 @@ import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/font
 import { ActionError } from "@/lib/actions/action-error";
 import type { PtouchModelKey, TapeMm } from "./ptouch-models";
 import { itemShortUrl, qrPath } from "./qr";
-import { QR_MODULES, tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
+import { tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
 
 export interface TapeItem {
   id: string;
@@ -24,15 +24,15 @@ const INK = "#000000";
 type QrPath = ReturnType<typeof qrPath>;
 
 /**
- * QR короткой ссылки вещи. Раскладка рассчитана на версию 2 (25 модулей): у версии 3 (29)
- * модуль перестаёт быть целым числом точек принтера. Ссылка на kepwise.de — версия 2;
- * отказ возможен только при слишком длинном NEXT_PUBLIC_SITE_URL. Проверяем до сборки
- * PDF: исключение изнутри рендера react-pdf теряет текст.
+ * QR короткой ссылки вещи ровно той версии, на которую рассчитана раскладка (`g.qr.version`,
+ * `tapeQrSpec`): иначе модуль перестаёт быть целым числом точек принтера. Ссылку, которая в эту
+ * версию не влезает, отсекает ещё `tapeQrSpec`; страж — на случай расхождения. Проверяем до
+ * сборки PDF: исключение изнутри рендера react-pdf теряет текст.
  */
-function tapeQr(code: string): QrPath {
-  const qr = qrPath(itemShortUrl(code));
-  if (qr.size !== QR_MODULES) {
-    throw new Error(`QR короткой ссылки — ${qr.size} модулей вместо ${QR_MODULES}: модуль не ляжет в целые точки принтера (слишком длинный NEXT_PUBLIC_SITE_URL?)`);
+function tapeQr(code: string, g: TapeGeometry): QrPath {
+  const qr = qrPath(itemShortUrl(code), { version: g.qr.version });
+  if (qr.size !== g.qr.modules) {
+    throw new Error(`QR короткой ссылки — ${qr.size} модулей вместо ${g.qr.modules}: модуль не ляжет в целые точки принтера`);
   }
   return qr;
 }
@@ -79,7 +79,7 @@ export async function renderTapeLabels(opts: {
   const { items, model, tape, showName, company } = opts;
   const g = tapeLayout(model, tape, items.map((i) => ({ number: i.inventory_number, name: i.name })), showName);
   if (!g) throw new ActionError("invLblErrTapeNoQr");
-  const qrs = items.map((item) => tapeQr(item.qr_code));
+  const qrs = items.map((item) => tapeQr(item.qr_code, g));
   await prepareReportFonts();
   const tapeText = String(tape).replace(".", ",");
   const doc = (

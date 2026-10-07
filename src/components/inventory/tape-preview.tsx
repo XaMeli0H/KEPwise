@@ -1,8 +1,8 @@
 "use client";
 
 // Превью наклейки на ленте Brother P-touch (спек 2026-10-07-ptouch-labels § 8): SVG в реальных
-// пропорциях по той же геометрии `tapeLayout` и тому же QR (`qrPath(itemShortUrl)`), что и
-// PDF, — превью не разойдётся с печатью. Длина — по всей пачке (`others`): в PDF она одна на
+// пропорциях по той же геометрии `tapeLayout` и тому же QR (`qrPath(itemShortUrl)` версии
+// `g.qr.version`), что и PDF, — превью не разойдётся с печатью. Длина — по всей пачке (`others`): в PDF она одна на
 // все наклейки. Здесь же — короткая справка про мелкий QR на узкой ленте и подсказки печати.
 import { useMemo } from "react";
 import { useI18n } from "@/lib/i18n/context";
@@ -86,9 +86,13 @@ export function TapePreview({
     if (!isPtouchModel(model) || !isTapeMm(tape)) return null;
     return tapeLayout(model, tape, [{ number: label.number, name: label.name }, ...others], profile.show_name);
   }, [model, tape, label.number, label.name, others, profile.show_name]);
-  const qr = useMemo(() => qrPath(itemShortUrl(label.qrCode)), [label.qrCode]);
+  const version = g?.qr.version;
+  const qr = useMemo(
+    () => (version === undefined ? null : qrPath(itemShortUrl(label.qrCode), { version })),
+    [label.qrCode, version],
+  );
 
-  if (!g) {
+  if (!g || !qr) {
     return (
       <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
         {t("invLblProfileUnsupported")}

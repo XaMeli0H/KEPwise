@@ -88,12 +88,13 @@ export function isTapeMm(v: unknown): v is TapeMm {
 const QR_MODULES = 25;
 /** Модуль QR не меньше 0,25 мм: тоньше камера телефона код не читает. */
 const MIN_MODULE_MM = 0.25;
-/** Крупнее 25 мм QR на наклейке не нужен. */
-const MAX_QR_MM = 25;
+/** Крупнее 25 мм QR на наклейке не нужен (потолок и для версии QR на ленте — tape-layout.ts). */
+export const MAX_QR_MM = 25;
 
 /**
- * Точек на модуль QR из 25 модулей или null, если QR не помещается (модуль < 0,25 мм).
- * Потолок QR — 25 мм.
+ * Точек на модуль QR из 25 модулей (версия 2) или null, если QR не помещается (модуль < 0,25 мм).
+ * Потолок QR — 25 мм. Версию на ленте подбирает `tapeQrSpec` (tape-layout.ts): модуль этот же,
+ * а свободную высоту полосы занимает версия побольше.
  */
 export function qrModuleDots(model: PtouchModelKey, tape: TapeMm): number | null {
   const m = PTOUCH_MODELS[model];

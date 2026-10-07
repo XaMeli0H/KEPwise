@@ -29,9 +29,18 @@ export function itemShortUrl(code: string): string {
  * на каждый ряд — серии подряд идущих тёмных модулей «M x y h<n> v1 h-<n> z».
  * Серии, а не по квадрату на модуль: в PDF наклеек их по 24–44 на лист.
  * Коррекция M (15 %): наклейку трут и царапают, а код остаётся короче версии 4.
+ *
+ * `version` — ровно эта версия, а коррекция — самая высокая, что в неё помещается (не ниже M).
+ * Так лента P-touch отдаёт свободную высоту полосы коррекции: модуль крупнее не сделать, а
+ * версия 4 с уровнем H восстанавливает до 30 % кода (tape-layout.ts, tapeQrSpec). Без
+ * `version` — прежний код: карточка вещи и лист A4.
  */
-export function qrPath(text: string): { size: number; d: string } {
-  const { data, size } = encode(text, { ecc: "M", border: 0 });
+export function qrPath(text: string, opts?: { version?: number }): { size: number; d: string } {
+  const v = opts?.version;
+  const { data, size } =
+    v === undefined
+      ? encode(text, { ecc: "M", border: 0 })
+      : encode(text, { ecc: "M", boostEcc: true, minVersion: v, maxVersion: v, border: 0 });
   let d = "";
   for (let y = 0; y < size; y++) {
     const row = data[y];
