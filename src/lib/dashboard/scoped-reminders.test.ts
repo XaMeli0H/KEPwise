@@ -11,7 +11,8 @@ import type { Reminder } from "@/lib/reminders/query";
 import type { SessionContext } from "@/types/database";
 import type { AttentionGroup } from "./attention";
 import { attentionModule, hrefOrgMap, mergeReminders, scopeAttentionLinks } from "./scoped-reminders";
-import { fleetAttentionGroups, warmAttention } from "./attention-server";
+import type { EmployeeRoster } from "@/lib/personnel/roster-view";
+import { employeeAttentionGroups, fleetAttentionGroups, warmAttention } from "./attention-server";
 
 const rem = (key: string, o: Partial<Reminder> = {}): Reminder => ({
   key,
@@ -25,13 +26,27 @@ const rem = (key: string, o: Partial<Reminder> = {}): Reminder => ({
 });
 
 describe("mergeReminders", () => {
-  it("строка компании из двух депо — одна, побеждает первое депо", () => {
+  it("строка компании (Marktzugang) из двух депо — одна, побеждает первое депо", () => {
     const out = mergeReminders([
-      { orgId: "H", reminders: [rem("ma:company")] },
-      { orgId: "S", reminders: [rem("ma:company")] },
+      { orgId: "H", reminders: [rem("ma-checks")] },
+      { orgId: "S", reminders: [rem("ma-checks")] },
     ]);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ key: "ma:company", orgId: "H" });
+    expect(out[0]).toMatchObject({ key: "ma-checks", orgId: "H" });
+  });
+
+  it("сводные строки депо с одним ключом — НЕ дубли: обе остаются со своим депо", () => {
+    const out = mergeReminders([
+      { orgId: "H", reminders: [rem("vdoc-missing-reg", { detail: "2" }), rem("briefing-annual-overdue")] },
+      { orgId: "S", reminders: [rem("vdoc-missing-reg", { detail: "5" }), rem("briefing-annual-overdue"), rem("vacation-balance-missing")] },
+    ]);
+    expect(out.map((r) => [r.key, r.orgId])).toEqual([
+      ["vdoc-missing-reg", "H"],
+      ["briefing-annual-overdue", "H"],
+      ["vdoc-missing-reg", "S"],
+      ["briefing-annual-overdue", "S"],
+      ["vacation-balance-missing", "S"],
+    ]);
   });
 
   it("разные ключи сохраняются со своим депо", () => {
@@ -173,8 +188,8 @@ describe("fleetAttentionGroups", () => {
   it("общий режим: каждое депо по разу, без дублей, ссылки в своё депо", async () => {
     getRemindersMock.mockImplementation(async (orgId: string) =>
       orgId === "H"
-        ? [inspectionRem("inspection-v1", "v1"), rem("ma:company", { category: "task", href: "/marktzugang" })]
-        : [inspectionRem("inspection-v2", "v2"), rem("ma:company", { category: "task", href: "/marktzugang" })],
+        ? [inspectionRem("inspection-v1", "v1"), rem("ma-checks", { category: "task", href: "/marktzugang" })]
+        : [inspectionRem("inspection-v2", "v2"), rem("ma-checks", { category: "task", href: "/marktzugang" })],
     );
     const groups = await fleetAttentionGroups(allSession, [{ id: "v3", plate: "B-3", kmLeft: 100, orgId: "S" }]);
     expect(getRemindersMock).toHaveBeenCalledTimes(2);
@@ -197,6 +212,16 @@ describe("fleetAttentionGroups", () => {
     expect(service.href).toBe("/locations/pick?next=%2Ffleet%3Fstage%3Dservice");
   });
 
+  it("общий режим: «нет Zulassung» H (2) и S (5) — в группе 7", async () => {
+    getRemindersMock.mockImplementation(async (orgId: string) => [
+      rem("vdoc-missing-reg", { category: "document", title: "Zulassung", detail: orgId === "H" ? "2" : "5", severity: "red" }),
+    ]);
+    const groups = await fleetAttentionGroups(allSession, []);
+    const g = groups.find((x) => x.id === "missingReg")!;
+    expect(g).toMatchObject({ count: 7, summary: "У 7 машин нет Zulassung" });
+    expect(g.href).toBeUndefined();
+  });
+
   it("прогрев в общем режиме зовёт движок с теми же аргументами, что группы", async () => {
     getRemindersMock.mockResolvedValue([]);
     await warmAttention(allSession, "fleet");
@@ -204,5 +229,31 @@ describe("fleetAttentionGroups", () => {
     getRemindersMock.mockClear();
     await fleetAttentionGroups(allSession, []);
     expect(getRemindersMock.mock.calls.map((c) => [...c])).toEqual(warm);
+  });
+});
+
+describe("employeeAttentionGroups", () => {
+  beforeEach(() => getRemindersMock.mockReset());
+
+  const OWNER = { is_owner: true, module_access: {} };
+  const ownerAll = {
+    ...baseSession,
+    membership: { is_owner: true, module_access: {} },
+    scope: { all: true, eligible: true, orgIds: ["H", "S"], access: { H: OWNER, S: OWNER } },
+  } as unknown as SessionContext;
+  const roster = { docList: [], obList: [] } as unknown as EmployeeRoster;
+  const briefing = (key: string) =>
+    rem(key, { category: "briefing", href: "/compliance-management/briefings", severity: "red" });
+
+  it("тема инструктажа только в депо S — не теряется; одна тема из двух депо — одна", async () => {
+    getRemindersMock.mockImplementation(async (orgId: string) =>
+      orgId === "H"
+        ? [briefing("briefing-annual-overdue")]
+        : [briefing("briefing-annual-overdue"), briefing("briefing-gdpr-never")],
+    );
+    const groups = await employeeAttentionGroups(ownerAll, roster);
+    const g = groups.find((x) => x.id === "briefing")!;
+    expect(g).toMatchObject({ count: 2, summary: "тем: 2" });
+    expect(g.href).toBe("/locations/pick?next=%2Fcompliance-management%2Fbriefings");
   });
 });
