@@ -21,6 +21,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BULK_LIST_PATH } from "@/lib/locations/bulk";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
+import { useBulkExtraActions } from "@/components/locations/bulk-extra-actions";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
 /** Статус строки на сегодня — тег для фильтра (страница по `?status=`, колонка ПК по чипам). */
@@ -131,6 +132,7 @@ export function EmployeeSearchList({
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("employee", bulk?.currentId);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const extraActions = useBulkExtraActions("employee");
   const [q, setQ] = useState("");
   const pathname = usePathname();
   // Переход на «Добавить» сбрасывает строку поиска (U-4, 04.10): на ПК колонка
@@ -336,6 +338,7 @@ export function EmployeeSearchList({
           onCancel={sel.exit}
           onDone={sel.exit}
           dialogClassName={dialogClassName}
+          extraActions={extraActions}
         />
       )}
     </>

@@ -18,6 +18,7 @@ import { moveImpactPreview, moveManyToLocation, type MoveImpact } from "@/lib/ac
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+import type { BulkExtraAction } from "@/components/locations/bulk-extra-actions";
 import { BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bulk";
 
 const CHUNK = 5;
@@ -54,7 +55,7 @@ export function BulkMoveBar({
    * Кнопки встают рядом с «Переместить», подпись приходит уже переведённой,
    * `onRun` получает выбранные id. Без выбора кнопки недоступны.
    */
-  extraActions?: { key: string; label: string; onRun: (ids: string[]) => void }[];
+  extraActions?: BulkExtraAction[];
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();

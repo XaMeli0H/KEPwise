@@ -20,6 +20,7 @@ vi.mock("@/lib/actions/depots", () => ({
 const { EmployeeSearchList } = await import("@/components/personnel/employee-search-list");
 const { startBulkSelection } = await import("./bulk-select");
 const { BulkMoveBar } = await import("./bulk-move-bar");
+const { BulkExtraActionsProvider } = await import("./bulk-extra-actions");
 const de = messagesFor("de");
 
 const cards = [{ key: "a", haystack: "anna", node: <span>Anna</span> }];
@@ -116,5 +117,34 @@ describe("BulkMoveBar — слот дополнительных действий
   it("без пропа панель прежняя: только «Отмена» и «Переместить»", () => {
     renderBar(["x"]);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([de.cancel, de.locMove]);
+  });
+});
+
+describe("BulkExtraActionsProvider — слот через контекст", () => {
+  const renderList = (provider: boolean, onRun = vi.fn()) => {
+    const list = <EmployeeSearchList cards={cards} {...texts} bulk={bulk} />;
+    render(
+      <I18nProvider locale="de" messages={de}>
+        {provider ? (
+          <BulkExtraActionsProvider actions={{ employee: [{ key: "t", label: "Übergeben", onRun }] }}>{list}</BulkExtraActionsProvider>
+        ) : (
+          list
+        )}
+      </I18nProvider>,
+    );
+    act(() => startBulkSelection("employee", ["a"], "l1"));
+    return onRun;
+  };
+
+  it("без провайдера список рисует панель как раньше", () => {
+    renderList(false);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).not.toContain("Übergeben");
+    expect(screen.getByRole("button", { name: de.locMove })).toBeInTheDocument();
+  });
+
+  it("с провайдером кнопка слота в панели списка, onRun получает выбранные id", () => {
+    const onRun = renderList(true);
+    fireEvent.click(screen.getByRole("button", { name: "Übergeben" }));
+    expect(onRun).toHaveBeenCalledWith(["a"]);
   });
 });
