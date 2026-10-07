@@ -1,0 +1,116 @@
+// Каталог принтеров Brother P-touch для наклеек «Инвентаря» (спек 2026-10-07-ptouch-labels, § 3).
+//
+// Цифры — только из официальных Raster Command Reference от Brother:
+//   PT-E550W / P750W / P710BT:
+//     https://download.brother.com/welcome/docp100064/cv_pte550wp750wp710bt_eng_raster_102.pdf
+//   PT-P900 / P900W / P950NW / P910BT:
+//     https://download.brother.com/welcome/docp100407/cv_ptp900_eng_raster_102.pdf
+// Другую модель добавляем одной строкой, но только после сверки с её Raster Reference.
+// Чистый модуль: работает и на сервере, и в браузере.
+
+export type PtouchModelKey =
+  | "PT-E550W"
+  | "PT-P750W"
+  | "PT-P710BT"
+  | "PT-P900"
+  | "PT-P900W"
+  | "PT-P950NW"
+  | "PT-P910BT";
+
+export type TapeMm = 3.5 | 6 | 9 | 12 | 18 | 24 | 36;
+
+export const TAPE_WIDTHS: readonly TapeMm[] = [3.5, 6, 9, 12, 18, 24, 36];
+
+export interface PtouchModel {
+  key: PtouchModelKey;
+  dpi: 180 | 360;
+  airprint: boolean;
+  /** Минимальная длина отрезка, мм: короче наклейка не выйдет, лента всё равно отмотается. */
+  minFeedMm: number;
+  /** Печатная область поперёк ленты и её отступ от края, в точках принтера. */
+  tapes: Partial<Record<TapeMm, { printDots: number; offsetDots: number }>>;
+}
+
+type TapeTable = PtouchModel["tapes"];
+
+/** 180 dpi: печатная область (3,5…24 мм) и смещения 0/5/7/7/8/21. */
+const TAPES_180: TapeTable = {
+  3.5: { printDots: 24, offsetDots: 0 },
+  6: { printDots: 32, offsetDots: 5 },
+  9: { printDots: 50, offsetDots: 7 },
+  12: { printDots: 70, offsetDots: 7 },
+  18: { printDots: 112, offsetDots: 8 },
+  24: { printDots: 128, offsetDots: 21 },
+};
+
+/** 360 dpi: печатная область (3,5…36 мм) и смещения 0/10/11/10/11/10/29. */
+const TAPES_360: TapeTable = {
+  3.5: { printDots: 48, offsetDots: 0 },
+  6: { printDots: 64, offsetDots: 10 },
+  9: { printDots: 106, offsetDots: 11 },
+  12: { printDots: 150, offsetDots: 10 },
+  18: { printDots: 234, offsetDots: 11 },
+  24: { printDots: 320, offsetDots: 10 },
+  36: { printDots: 454, offsetDots: 29 },
+};
+
+function model(key: PtouchModelKey, dpi: 180 | 360, airprint: boolean): PtouchModel {
+  return {
+    key,
+    dpi,
+    airprint,
+    minFeedMm: dpi === 180 ? 24.5 : 27,
+    tapes: dpi === 180 ? TAPES_180 : TAPES_360,
+  };
+}
+
+export const PTOUCH_MODELS: Record<PtouchModelKey, PtouchModel> = {
+  "PT-E550W": model("PT-E550W", 180, true),
+  "PT-P750W": model("PT-P750W", 180, true),
+  "PT-P710BT": model("PT-P710BT", 180, false),
+  "PT-P900": model("PT-P900", 360, false),
+  "PT-P900W": model("PT-P900W", 360, true),
+  "PT-P950NW": model("PT-P950NW", 360, true),
+  "PT-P910BT": model("PT-P910BT", 360, false),
+};
+
+export const PTOUCH_MODEL_KEYS = Object.keys(PTOUCH_MODELS) as readonly PtouchModelKey[];
+
+export function isPtouchModel(v: unknown): v is PtouchModelKey {
+  return typeof v === "string" && Object.hasOwn(PTOUCH_MODELS, v);
+}
+
+export function isTapeMm(v: unknown): v is TapeMm {
+  return typeof v === "number" && (TAPE_WIDTHS as readonly number[]).includes(v);
+}
+
+/** Модулей в QR короткой ссылки (версия 2, спек § 4). */
+const QR_MODULES = 25;
+/** Модуль QR не меньше 0,25 мм: тоньше камера телефона код не читает. */
+const MIN_MODULE_MM = 0.25;
+/** Крупнее 25 мм QR на наклейке не нужен. */
+const MAX_QR_MM = 25;
+
+/**
+ * Точек на модуль QR из 25 модулей или null, если QR не помещается (модуль < 0,25 мм).
+ * Потолок QR — 25 мм.
+ */
+export function qrModuleDots(model: PtouchModelKey, tape: TapeMm): number | null {
+  const m = PTOUCH_MODELS[model];
+  const t = m?.tapes[tape];
+  if (!t) return null;
+  const mmPerDot = 25.4 / m.dpi;
+  const minDots = Math.ceil(MIN_MODULE_MM / mmPerDot);
+  const fit = Math.floor(t.printDots / QR_MODULES);
+  const cap = Math.floor(MAX_QR_MM / mmPerDot / QR_MODULES);
+  const dots = Math.min(fit, cap);
+  return dots >= minDots ? dots : null;
+}
+
+/** null — годится; иначе ключ i18n: invLblErrModel | invLblErrTape | invLblErrTapeNoQr. */
+export function tapeProblem(model: string, tape: number): string | null {
+  if (!isPtouchModel(model)) return "invLblErrModel";
+  if (!isTapeMm(tape) || !PTOUCH_MODELS[model].tapes[tape]) return "invLblErrTape";
+  if (qrModuleDots(model, tape) === null) return "invLblErrTapeNoQr";
+  return null;
+}

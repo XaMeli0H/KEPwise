@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { itemUrl, qrPath } from "./qr";
+import { describe, expect, it, vi } from "vitest";
+import { encode } from "uqr";
+
+vi.mock("@/lib/site", () => ({ siteUrl: "https://kepwise.de/" }));
+
+import { QR_CODE_RE, itemShortUrl, itemUrl, normalizeQrCode, qrPath } from "./qr";
 import { siteUrl } from "@/lib/site";
 
 describe("qrPath", () => {
@@ -42,5 +46,32 @@ describe("itemUrl", () => {
 
   it("слэш на конце адреса сайта не удваивается", () => {
     expect(itemUrl("x")).not.toContain("//i/");
+  });
+});
+
+describe("короткая ссылка", () => {
+  it("normalizeQrCode приводит к заглавным и режет пробелы", () => {
+    expect(normalizeQrCode(" 7km2qx9a ")).toBe("7KM2QX9A");
+  });
+
+  it("normalizeQrCode отвергает знаки вне алфавита и неверную длину", () => {
+    expect(normalizeQrCode("7KM2QX9O")).toBeNull();
+    expect(normalizeQrCode("7KM2QX9")).toBeNull();
+    expect(normalizeQrCode("7KM2QX9AB")).toBeNull();
+    expect(normalizeQrCode("7KM2QX91")).toBeNull();
+  });
+
+  it("QR_CODE_RE совпадает с проверкой в SQL", () => {
+    expect(QR_CODE_RE.source).toBe("^[2-9A-HJ-NP-Z]{8}$");
+    expect(QR_CODE_RE.test("23456789")).toBe(true);
+    expect(QR_CODE_RE.test("7km2qx9a")).toBe(false);
+  });
+
+  it("itemShortUrl — всё заглавными, слэш адреса не удваивается", () => {
+    expect(itemShortUrl("7KM2QX9A")).toBe("HTTPS://KEPWISE.DE/I/7KM2QX9A");
+  });
+
+  it("короткая ссылка даёт QR версии 2 (25 модулей)", () => {
+    expect(encode(itemShortUrl("7KM2QX9A"), { ecc: "M", border: 0 }).version).toBe(2);
   });
 });

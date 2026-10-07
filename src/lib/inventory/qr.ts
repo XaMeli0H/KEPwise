@@ -11,6 +11,23 @@ export function itemUrl(id: string): string {
   return `${siteUrl.replace(/\/+$/, "")}/i/${id}`;
 }
 
+/** Код вещи — 8 знаков алфавита без 0/O/1/I; то же правило в SQL (миграция 235). */
+export const QR_CODE_RE = /^[2-9A-HJ-NP-Z]{8}$/;
+
+/** Код из ввода или пути: пробелы по краям срезаем, регистр не важен. null — не код. */
+export function normalizeQrCode(v: string): string | null {
+  const code = v.trim().toUpperCase();
+  return QR_CODE_RE.test(code) ? code : null;
+}
+
+/**
+ * Короткая ссылка для наклейки: `HTTPS://KEPWISE.DE/I/<код>` — вся заглавными, тогда `uqr`
+ * кодирует её алфавитно-цифровым режимом и выходит версия 2 (25 модулей), а не 3 (29).
+ */
+export function itemShortUrl(code: string): string {
+  return `${siteUrl.replace(/\/+$/, "")}/I/${code}`.toUpperCase();
+}
+
 /**
  * Матрица QR-кода в один путь SVG в координатах модулей (1 модуль = 1 единица):
  * на каждый ряд — серии подряд идущих тёмных модулей «M x y h<n> v1 h-<n> z».
