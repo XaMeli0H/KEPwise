@@ -30,3 +30,9 @@ describe("homePath: только «Инвентарь»", () => {
     expect(homePathFor((m) => ["fleet", "inventory"].includes(m))).toBe("/fleet");
   });
 });
+
+describe("homePathFor: только «Рабочее время»", () => {
+  it("человек с одним worktime попадает в /worktime, а не в /tools", () => {
+    expect(homePathFor((m) => m === "worktime")).toBe("/worktime");
+  });
+});

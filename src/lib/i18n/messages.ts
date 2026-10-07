@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errWorktimeReadFailed: "Die Arbeitszeitdaten konnten nicht geladen werden. Lade die Seite neu; bleibt es dabei, melde es.",
+    helpWorktimeRisk: "Öffnet Stundensätze, Gehälter und Brutto der Mitarbeiter und kann Arbeitszeiten ändern — jede Änderung steht im Protokoll, ein exportierter Monat nur noch mit Begründung.",
+    helpWorktimeOpens: "Arbeitszeit der Fahrer und Mitarbeiter: Beginn, Pause und Ende je Tag, Abwesenheitscodes, Monatsübersicht, Prüfung gegen den Mindestlohn und Export für die Lohnabrechnung.",
+    worktime: "Arbeitszeit",
     invCardQrAlt: "QR-Code des Gegenstands {n}",
     invCardQrHint: "Dieser QR-Code steht auf dem Etikett: Die Handykamera öffnet damit diese Karte.",
     invUnitFormsKg: "kg",
@@ -5752,6 +5756,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errWorktimeReadFailed: "Не удалось загрузить данные о рабочем времени. Обнови страницу; если повторится — сообщи.",
+    helpWorktimeRisk: "Открывает ставки, оклады и брутто сотрудников и может менять часы — каждая правка остаётся в журнале, а выгруженный месяц правится только с причиной.",
+    helpWorktimeOpens: "Рабочее время водителей и сотрудников: начало, перерыв и конец по дням, коды отсутствия, сводка за месяц, проверка по Mindestlohn и выгрузка для расчёта зарплаты.",
+    worktime: "Рабочее время",
     invCardQrAlt: "QR-код вещи {n}",
     invCardQrHint: "Этот QR-код — на наклейке: камера телефона открывает по нему эту карточку.",
     invUnitFormsKg: "кг",
@@ -11498,6 +11506,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errWorktimeReadFailed: "Datele despre timpul de lucru nu au putut fi încărcate. Reîncarcă pagina; dacă se repetă, anunță-ne.",
+    helpWorktimeRisk: "Deschide tarifele orare, salariile și brutul angajaților și poate modifica orele — orice modificare rămâne în jurnal, iar o lună exportată se corectează doar cu motiv.",
+    helpWorktimeOpens: "Timpul de lucru al șoferilor și angajaților: început, pauză și sfârșit pe zi, coduri de absență, sinteză lunară, verificare față de Mindestlohn și export pentru calculul salariilor.",
+    worktime: "Timp de lucru",
     invCardQrAlt: "Codul QR al obiectului {n}",
     invCardQrHint: "Acest cod QR este pe etichetă: camera telefonului deschide cu el această fișă.",
     invUnitFormsKg: "kg",
@@ -17244,6 +17256,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errWorktimeReadFailed: "The working time data could not be loaded. Reload the page; if it keeps happening, report it.",
+    helpWorktimeRisk: "Opens wages, salaries and gross pay of employees and can change hours — every change stays in the log, and an exported month can only be changed with a reason.",
+    helpWorktimeOpens: "Working time of drivers and employees: start, break and end per day, absence codes, monthly overview, check against the minimum wage and export for payroll.",
+    worktime: "Working time",
     invCardQrAlt: "QR code of item {n}",
     invCardQrHint: "This QR code is on the label: a phone camera opens this card with it.",
     invUnitFormsKg: "kg",
@@ -22990,6 +23006,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errWorktimeReadFailed: "Çalışma süresi verileri yüklenemedi. Sayfayı yenile; sorun sürerse bildir.",
+    helpWorktimeRisk: "Çalışanların saat ücretlerini, maaşlarını ve brüt tutarlarını açar ve saatleri değiştirebilir — her değişiklik günlükte kalır, dışa aktarılmış ay yalnızca gerekçeyle değiştirilir.",
+    helpWorktimeOpens: "Sürücülerin ve çalışanların çalışma süresi: günlük başlangıç, mola ve bitiş, devamsızlık kodları, aylık özet, asgari ücret kontrolü ve bordro için dışa aktarım.",
+    worktime: "Çalışma süresi",
     invCardQrAlt: "{n} eşyasının QR kodu",
     invCardQrHint: "Bu QR kodu etikette: telefon kamerası bununla bu kartı açar.",
     invUnitFormsKg: "kg",
@@ -28736,6 +28756,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errWorktimeReadFailed: "Nie udało się wczytać danych o czasie pracy. Odśwież stronę; jeśli problem się powtórzy, zgłoś to.",
+    helpWorktimeRisk: "Otwiera stawki, pensje i wynagrodzenia brutto pracowników i może zmieniać godziny — każda zmiana zostaje w dzienniku, a wyeksportowany miesiąc zmienia się tylko z podaniem powodu.",
+    helpWorktimeOpens: "Czas pracy kierowców i pracowników: początek, przerwa i koniec każdego dnia, kody nieobecności, zestawienie miesięczne, kontrola płacy minimalnej i eksport do rozliczenia wynagrodzeń.",
+    worktime: "Czas pracy",
     invCardQrAlt: "Kod QR przedmiotu {n}",
     invCardQrHint: "Ten kod QR jest na etykiecie: aparat telefonu otwiera nim tę kartę.",
     invUnitFormsKg: "kg",

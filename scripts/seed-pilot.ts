@@ -42,7 +42,7 @@ const USERS = [
   // (scripts/qa-routes.mjs): все прикладные модули, без 2FA. Забыть здесь модуль
   // значит не проверить ни одного его экрана: обходчик молча уводит с закрытой
   // страницы на домашнюю и пишет «проверено».
-  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view", inventory: "edit" } },
+  { email: "eval@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Eval Bot", modules: { fleet: "edit", inspection: "edit", scheduling: "edit", fuel: "edit", claims: "edit", hr: "edit", maintenance: "edit", compliance: "edit", marktzugang: "edit", insurance: "edit", incidents: "edit", kepgeo: "view", inventory: "edit", worktime: "edit" } },
   // Оформляет ДТП на дороге и БОЛЬШЕ НИЧЕГО не умеет. Ради него он здесь и
   // появился: шаг «Повреждения» в ДТП обязателен, а права на автопарк у такого
   // человека нет — и без такого аккаунта не проверить, что схему кузова он всё
@@ -64,6 +64,11 @@ const USERS = [
   // Süd для них «другая локация фирмы» (номер оттуда, QR оттуда).
   { email: "inv-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ines Office", modules: { inventory: "edit" } },
   { email: "inv-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Volker View", modules: { inventory: "view" } },
+  // «Рабочее время» (232): бухгалтер с ОДНИМ правом worktime (у неё нет hr — политики
+  // employees/leaves ей ничего не отдают, экраны читают функциями) и второй,
+  // который только смотрит (кнопок записи и ставок с правкой у него нет).
+  { email: "wt-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Wanda Office", modules: { worktime: "edit" } },
+  { email: "wt-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Walter View", modules: { worktime: "view" } },
 ] as const;
 
 const DRIVER_NAMES = [

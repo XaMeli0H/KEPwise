@@ -237,6 +237,128 @@ export interface Tour {
   updated_at: string;
 }
 
+// ── Рабочее время и минималка (232) ─────────────────────────────────────────
+// Строки таблиц. Клиент читает их не напрямую, а функциями worktime_month /
+// worktime_employee_month (политики отрезают платформенного админа), но форма
+// строки нужна и им, и выгрузке по ст. 15 DSGVO. Время — «HH:MM:SS» (Postgres time).
+
+export type WorktimeDayCode = "K" | "U" | "UU" | "F" | "SA" | "SU" | "WE" | "FREI";
+export type WorktimeSource = "manual" | "template" | "scan";
+
+export interface WorktimeDayRow {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  work_date: string;
+  starts_at: string | null;
+  ends_at: string | null;
+  pause_minutes: number | null;
+  code: WorktimeDayCode | null;
+  absent_minutes: number | null;
+  net_minutes: number | null;
+  written_minutes: number | null;
+  recorded_on: string | null;
+  source: WorktimeSource;
+  confirmed: boolean;
+  scan_id: string | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export type WorktimeEventKind =
+  | "day_set"
+  | "day_cleared"
+  | "days_moved"
+  | "days_confirmed"
+  | "employee_month_set"
+  | "month_set"
+  | "pay_terms_added"
+  | "pay_terms_voided"
+  | "settings_set"
+  | "month_exported"
+  | "batch_undone";
+
+export interface WorktimeEventRow {
+  id: string;
+  organization_id: string;
+  kind: WorktimeEventKind;
+  batch_id: string;
+  employee_id: string | null;
+  work_date: string | null;
+  month: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  source: WorktimeSource | null;
+  reason: string | null;
+  scan_id: string | null;
+  actor: string | null;
+  /** Снимок имени на момент правки: удалённый аккаунт не стирает «кто исправил». */
+  actor_name: string;
+  created_at: string;
+}
+
+export interface WorktimeEmployeeMonthRow {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  month: string;
+  written_total_minutes: number | null;
+  gross_cents: number | null;
+  paid_on: string | null;
+  note: string | null;
+  added_manually: boolean;
+  updated_at: string;
+}
+
+export interface WorktimeMonthRow {
+  id: string;
+  organization_id: string;
+  month: string;
+  paid_on: string | null;
+  exported_at: string | null;
+  exported_by: string | null;
+  updated_at: string;
+}
+
+export type PayTermsKind = "hourly" | "monthly";
+
+export interface EmployeePayTermsRow {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  valid_from: string;
+  kind: PayTermsKind;
+  amount_cents: number;
+  created_by: string | null;
+  created_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+}
+
+export interface WorktimeEmployeeSettingsRow {
+  id: string;
+  organization_id: string;
+  employee_id: string;
+  tracking: boolean;
+  reason: string | null;
+  updated_at: string;
+}
+
+/** Ставка минималки и граница минджоба — таблица платформы, без organization_id. */
+export interface MinimumWageRateRow {
+  id: string;
+  valid_from: string;
+  wage_cents: number;
+  minijob_limit_cents: number;
+  source: string;
+  created_by: string | null;
+  created_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+}
+
 export type TourPlanKind = "replacement" | "flex" | "intern";
 
 /** Запись Tourenplanung (135): кого поставили на тур в день, или с кем едет стажёр. */
@@ -278,6 +400,8 @@ export type ModuleKey =
   | "maintenance"
   // «Инвентарь» (223): реестр вещей фирмы и пересчёт (Inventur) — своё право.
   | "inventory"
+  // «Рабочее время» (232): часы дней, ставки и брутто — своё право, отдельно от hr.
+  | "worktime"
   | "claims"
   | "hr"
   | "scheduling"
@@ -353,6 +477,7 @@ export const MODULE_KEYS: ModuleKey[] = [
   "inspection",
   "maintenance",
   "inventory",
+  "worktime",
   "claims",
   "hr",
   "scheduling",
