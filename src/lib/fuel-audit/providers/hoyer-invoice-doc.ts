@@ -52,7 +52,13 @@ export type InvoiceFee = {
 };
 export type InvoiceSubtotal = { productRaw: string; liters: bigint; net: bigint; gross: bigint };
 export type InvoiceBlock = {
-  page: number; card: string; rows: InvoiceRow[]; fees: InvoiceFee[];
+  page: number; card: string;
+  /**
+   * Второе значение строки «Karte: …» — «KURIER 2» у одной фирмы, «2642290» у другой
+   * (07.10). Привязка ищет по нему карту, когда номер не нашёл ни одной (`cardByDocLabel`).
+   */
+  label: string;
+  rows: InvoiceRow[]; fees: InvoiceFee[];
   subtotals: InvoiceSubtotal[]; cardTotal: { net: bigint; gross: bigint } | null;
 };
 export type InvoiceCarry = { page: number; net: bigint; gross: bigint };
@@ -244,16 +250,19 @@ export function buildInvoiceDoc(pages: TextPage[]): InvoiceDoc {
         inGroups = false; // раздел закрыт, строка разбирается обычными правилами
       }
 
-      const cardStart = /^Karte:\s*(\S+)/.exec(lead);
+      const cardStart = /^Karte:\s*(\S+)\s*(.*)$/.exec(lead);
       if (cardStart) {
         const card = cardStart[1];
+        // Второе значение — отдельной ячейкой правее номера; на случай выгрузки, где
+        // ячейки склеились, берём и хвост первой. Внутренние пробелы — к одному.
+        const label = [cardStart[2], ...row.cells.slice(1).map((c) => c.s)].join(" ").replace(/\s+/g, " ").trim();
         const last = blocks[blocks.length - 1];
         // Hoyer ПЕРЕПЕЧАТЫВАЕТ «Karte: …» после разрыва страницы. Это тот же
         // блок: подытоги и «Summe Karte» напечатаны один раз, в конце. Новый
         // блок начинаем, только если предыдущий уже закрыт своей «Summe» —
         // иначе половина строк осталась бы без подытога (уровни 2 и 3).
         if (last && last.card === card && last.cardTotal === null) { block = last; continue; }
-        block = { page: page.page, card, rows: [], fees: [], subtotals: [], cardTotal: null };
+        block = { page: page.page, card, label, rows: [], fees: [], subtotals: [], cardTotal: null };
         blocks.push(block);
         continue;
       }

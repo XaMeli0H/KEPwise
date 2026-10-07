@@ -37,7 +37,7 @@ export function chunk<T>(items: T[], size: number): T[][] {
 }
 
 /** Колонка `fuel_transactions`, по которой ищется область пересчёта. */
-export type ScopeColumn = "employee_id" | "vehicle_id" | "card_id" | "card_number_raw";
+export type ScopeColumn = "employee_id" | "vehicle_id" | "card_id" | "card_number_raw" | "card_label_raw";
 
 /**
  * Что изменилось у вызывающего — вход области пересчёта (`RecomputeScope` в
@@ -52,7 +52,10 @@ export type ScopeInput = {
    * Номера карт — заведённых и переименованных. Отдельное измерение, потому что по
    * `card_id` такие строки не находятся: заправка, загруженная когда карты в реестре ещё
    * не было, лежит с `card_id = null` («карта неизвестна»), и заведение карты не
-   * перепривязывало её никогда. Резолвер ищет карту по `card_number_raw` — ищем так же.
+   * перепривязывало её никогда. Резолвер ищет карту по `card_number_raw`, а не нашёл — по
+   * второму значению карты из документа (`card_label_raw`, `cardByDocLabel`). Ищем так же,
+   * в обеих колонках: карту завели под 2642290 — строки, где 2642290 стоит вторым
+   * значением, тоже обязаны перепривязаться.
    */
   cardNumbers?: (string | null | undefined)[];
 };
@@ -85,6 +88,7 @@ export function scopeQueries(scope: ScopeInput): { column: ScopeColumn; values: 
     ["vehicle_id", scope.vehicleIds],
     ["card_id", scope.cardIds],
     ["card_number_raw", scope.cardNumbers],
+    ["card_label_raw", scope.cardNumbers],
   ];
   return dimensions
     .map(([column, values]) => ({ column, values: cleanValues(values) }))

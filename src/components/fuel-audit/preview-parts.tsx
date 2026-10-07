@@ -9,14 +9,24 @@
 // и человек решит, что перед ним разные вещи. Расходятся у счёта и выписки только
 // шапка, итоги и предупреждения: они и живут каждая у себя.
 
-/** Карта в предпросмотре: номер и сколько её строк. Форма одна у обоих планов. */
-export type PreviewCard = { cardNumber: string; count: number };
+import { actionChipClasses } from "@/components/ui/action-chip";
 
-/** Номер карты и сколько её строк. Метка из файла не показывается (21.09). */
+/** Карта в предпросмотре: номер, второе значение из документа и сколько её строк. Форма одна у обоих планов. */
+export type PreviewCard = { cardNumber: string; label?: string; count: number };
+
+/**
+ * Номер карты, второе значение из документа и сколько её строк. Второе значение показываем
+ * с 07.10 (решение владельца, пересмотр 21.09): фирма, заведшая карты под ним, иначе не
+ * узнаёт свою карту в «482856» и не найдёт опечатку в реестре. Вне предпросмотра — нет.
+ */
 export function CardLabel({ card }: { card: PreviewCard }) {
+  const label = card.label?.trim();
   return (
     <span className="min-w-0">
       <span className="font-medium tabular-nums">{card.cardNumber}</span>
+      {label && label !== card.cardNumber.trim() ? (
+        <span className="tabular-nums text-muted-foreground"> ({label})</span>
+      ) : null}
       <span className="text-muted-foreground"> · </span>
       <span className="tabular-nums text-muted-foreground">{card.count}</span>
     </span>
@@ -80,7 +90,7 @@ export function UnknownCards({
               href={hrefOf(c)}
               target="_blank"
               rel="noreferrer"
-              className="shrink-0 text-xs font-medium text-accent underline"
+              className={actionChipClasses("shrink-0")}
             >
               {createLabel}
             </a>

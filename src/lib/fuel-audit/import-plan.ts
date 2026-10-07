@@ -2,7 +2,7 @@
 // Чистая функция: сервер собирает ключи, карты и станции, план считается здесь.
 import { txKey } from "./normalize";
 import type { ParsedRow, ParsedStatement } from "./providers";
-import { holderAt, type ResolveHandover } from "./resolve";
+import { cardByDocLabel, holderAt, type ResolveHandover } from "./resolve";
 import type { FuelCardStatus, FuelProduct } from "@/types/database";
 
 export type ImportPlan = {
@@ -29,6 +29,31 @@ export function hasHolderOn(card: PlanCard, day: string): boolean {
   return Boolean(card.current_holder_id);
 }
 
+/**
+ * Карты провайдера для предпросмотра: живые по номеру (как раньше) и все номера реестра —
+ * второе правило (`cardByDocLabel`) включается, только если номер не нашёл НИ ОДНОЙ карты,
+ * даже архивной, ровно как в резолвере.
+ */
+export function planCards(cards: PlanCard[], provider: string) {
+  const p = provider.trim().toLowerCase();
+  const own = cards.filter((c) => c.provider.trim().toLowerCase() === p);
+  const active = new Map<string, PlanCard>();
+  for (const c of own) {
+    if (c.status === "archived") continue;
+    const number = c.card_number.trim();
+    if (!active.has(number)) active.set(number, c);
+  }
+  const anyNumber = new Set(own.map((c) => c.card_number.trim()));
+  /** Карта строки так, как её найдёт привязка; null — «карта неизвестна». */
+  return (cardNumber: string, cardLabel: string, day: string): PlanCard | null => {
+    const number = cardNumber.trim();
+    const byNumber = active.get(number);
+    if (byNumber) return byNumber;
+    if (anyNumber.has(number)) return null;
+    return cardByDocLabel(own, provider, cardLabel, (c) => hasHolderOn(c, day));
+  };
+}
+
 /** Порядок продуктов в разбивке — один на все экраны (решение 1: продукты не смешиваем). */
 export const PRODUCT_ORDER: readonly FuelProduct[] = ["diesel", "petrol", "electric", "adblue", "other"];
 
@@ -38,14 +63,8 @@ export function planImport(
   parsed: ParsedStatement, existingKeys: Set<string>, cards: PlanCard[], stationNames: Set<string>,
 ): ImportPlan {
   // Карта ищется по провайдеру без учёта регистра («Hoyer» в реестре, «hoyer» в выписке) и номеру,
-  // только среди неархивных — как в резолвере (resolve.ts, pickCard).
-  const provider = parsed.provider.toLowerCase();
-  const active = new Map<string, PlanCard>();
-  for (const c of cards) {
-    if (c.status === "archived" || c.provider.trim().toLowerCase() !== provider) continue;
-    const number = c.card_number.trim();
-    if (!active.has(number)) active.set(number, c);
-  }
+  // только среди неархивных, а не нашлась — по второму значению документа (`planCards`).
+  const cardOf = planCards(cards, parsed.provider);
 
   const newRows: ParsedRow[] = [];
   const knownKeys: string[] = [];
@@ -83,7 +102,7 @@ export function planImport(
     if (!to || day > to) to = day;
     products.set(r.product, (products.get(r.product) ?? 0) + 1);
     if (!stationNames.has(r.stationRaw)) stations.add(r.stationRaw);
-    const card = active.get(r.cardNumber.trim());
+    const card = cardOf(r.cardNumber, r.cardLabel, day);
     if (!card) bump(unknown, r);
     else if (!hasHolderOn(card, day)) bump(noHolder, r);
   }

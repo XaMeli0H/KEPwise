@@ -15,6 +15,7 @@
 //
 // Общие с выпиской блоки (незнакомые карты, короткие имена станций) берём из
 // `preview-parts.tsx`, а не копируем: см. комментарий там.
+import { buttonClasses } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
@@ -318,7 +319,7 @@ export function InvoiceIssues({
         <p className="mt-1 text-sm leading-snug">{t("fuelInvoiceWayOutXlsx")}</p>
         <a
           href={`mailto:${contactEmail}`}
-          className="mt-1 inline-block text-sm font-medium text-accent underline"
+          className={buttonClasses("secondary", "mt-2")}
         >
           {t("fuelInvoiceWayOutSend")}
         </a>

@@ -49,25 +49,28 @@ describe("findingSheet", () => {
     // Название правила — ключ словаря, а не «A1».
     expect(s.rows[0][2]).toBe("auditRuleTwoInRow");
     expect(s.rows[0]).not.toContain("A1");
+    // Госномер и номер в парке — разными колонками (07.10).
+    expect(s.rows[0][5]).toBe("B-DT 2002");
+    expect(s.rows[0][6]).toBe("2002");
   });
 
   it("имя водителя берётся как есть: обезличивание сделано до листа (решение 47)", () => {
-    expect(findingSheet([row({}, "Mihai Ionescu")], l).rows[0][7]).toBe("Mihai Ionescu");
-    expect(findingSheet([row({}, "rptWordDriver 1")], l).rows[0][7]).toBe("rptWordDriver 1");
+    expect(findingSheet([row({}, "Mihai Ionescu")], l).rows[0][8]).toBe("Mihai Ionescu");
+    expect(findingSheet([row({}, "rptWordDriver 1")], l).rows[0][8]).toBe("rptWordDriver 1");
   });
 
   it("у неразобранной находки колонка «когда разобрали» пустая, а не дата появления", () => {
     const s = findingSheet([row()], l);
-    expect(s.rows[0][10]).toBe("T(2026-09-16T08:00:00Z)");
-    expect(s.rows[0][11]).toBe("");
+    expect(s.rows[0][11]).toBe("T(2026-09-16T08:00:00Z)");
+    expect(s.rows[0][12]).toBe("");
   });
 
   it("разобранная и ушедшая находки подписаны своими словами", () => {
     const checked = findingSheet([row({ status: "checked", status_at: "2026-09-18T10:00:00Z" })], l).rows[0];
-    expect(checked[8]).toBe("auditStatusChecked");
-    expect(checked[11]).toBe("T(2026-09-18T10:00:00Z)");
+    expect(checked[9]).toBe("auditStatusChecked");
+    expect(checked[12]).toBe("T(2026-09-18T10:00:00Z)");
     // «Больше не срабатывает» сильнее статуса разбора — как и на экране.
-    expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][8]).toBe("auditGoneBadge");
+    expect(findingSheet([row({ status: "checked", resolved_gone: true })], l).rows[0][9]).toBe("auditGoneBadge");
   });
 
   it("находка одного дня показывает дату, а не «01.09 – 01.09»", () => {

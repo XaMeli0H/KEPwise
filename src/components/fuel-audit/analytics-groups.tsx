@@ -28,6 +28,7 @@ import { median } from "@/lib/stats/quantiles";
 import { productLabelKey } from "@/lib/fuel-audit/labels";
 import type { AnalyticsVehicle, GroupTab } from "@/lib/fuel-audit/analytics-query";
 import { fuelVehicleHref } from "@/lib/fuel/vehicle-link";
+import { VehicleRow } from "./vehicle-row";
 import type { VehicleType } from "@/types/database";
 
 const VEHICLE_TYPE_KEY: Record<VehicleType, string> = {
@@ -203,7 +204,8 @@ export function AnalyticsGroups({
         const unit = t(locale, per100Key(row.vehicles[0].vehicle));
         return (
           <li key={row.key} className="rounded-2xl bg-card p-3 shadow-sm">
-            <details>
+            {/* data-keep — раскрытая группа остаётся раскрытой после «Назад» (DetailsKeeper). */}
+            <details data-keep={row.key}>
               <summary className="cursor-pointer list-none">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="min-w-0 truncate text-sm font-medium">{row.label}</span>
@@ -231,42 +233,38 @@ export function AnalyticsGroups({
 
               <ul className="mt-2 divide-y divide-border border-t border-border">
                 {row.vehicles.map(({ vehicle: v, bound, above }) => (
-                  <li key={v.id} className="flex items-center justify-between gap-2 py-1.5">
-                    <span className="min-w-0">
-                      <a
-                        href={fuelVehicleHref({ vehicleId: v.id, vehicleOrgId: v.locationId, hereOrgId: here, canOpenFleet })}
-                        className="block truncate text-sm font-medium text-accent underline"
-                      >
-                        {v.plateNumber} · № {v.fleetNumber}
-                      </a>
-                      {/* Машина другого депо: аналитика общая на фирму, и человек должен
-                          видеть, где она стоит, — расход сравнивается в группе ЕЁ локации. */}
-                      {v.locationName && (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {tFormat(locale, "auditInLocation", { name: v.locationName })}
+                  <li key={v.id}>
+                    <VehicleRow
+                      external
+                      href={fuelVehicleHref({ vehicleId: v.id, vehicleOrgId: v.locationId, hereOrgId: here, canOpenFleet })}
+                      plate={v.plateNumber}
+                      driver={v.driverName}
+                      // Машина другого депо: аналитика общая на фирму, и человек должен
+                      // видеть, где она стоит, — расход сравнивается в группе ЕЁ локации.
+                      note={v.locationName ? tFormat(locale, "auditInLocation", { name: v.locationName }) : null}
+                      right={
+                        <span>
+                          <span className={`block text-sm tabular-nums ${above ? "font-semibold text-danger" : ""}`}>
+                            {typeof v.consumption === "number"
+                              ? // «≈» — расход посчитан по пропорции дней или по части периода:
+                                // без знака число выглядит точнее, чем оно есть.
+                                `${v.estimated ? "≈ " : ""}${formatNumber(v.consumption, locale, 1)} ${t(locale, per100Key(v))}`
+                              : "—"}
+                          </span>
+                          {above && bound != null && (
+                            // Граница — своей группы машины, а не полосы: человек должен видеть,
+                            // ВЫШЕ ЧЕГО именно, и это то же число, что в находке аудита.
+                            <span className="block text-xs text-danger">
+                              {t(locale, "fuelAnalyticsAboveBound")} ({formatNumber(bound, locale, 1)}{" "}
+                              {t(locale, per100Key(v))})
+                            </span>
+                          )}
+                          {v.odoDoubt && (
+                            <span className="block text-xs text-warning">{t(locale, "fuelAnalyticsOdoDoubt")}</span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className={`block text-sm tabular-nums ${above ? "font-semibold text-danger" : ""}`}>
-                        {typeof v.consumption === "number"
-                          ? // «≈» — расход посчитан по пропорции дней или по части периода:
-                            // без знака число выглядит точнее, чем оно есть.
-                            `${v.estimated ? "≈ " : ""}${formatNumber(v.consumption, locale, 1)} ${t(locale, per100Key(v))}`
-                          : "—"}
-                      </span>
-                      {above && bound != null && (
-                        // Граница — своей группы машины, а не полосы: человек должен видеть,
-                        // ВЫШЕ ЧЕГО именно, и это то же число, что в находке аудита.
-                        <span className="block text-xs text-danger">
-                          {t(locale, "fuelAnalyticsAboveBound")} ({formatNumber(bound, locale, 1)}{" "}
-                          {t(locale, per100Key(v))})
-                        </span>
-                      )}
-                      {v.odoDoubt && (
-                        <span className="block text-xs text-warning">{t(locale, "fuelAnalyticsOdoDoubt")}</span>
-                      )}
-                    </span>
+                      }
+                    />
                   </li>
                 ))}
               </ul>

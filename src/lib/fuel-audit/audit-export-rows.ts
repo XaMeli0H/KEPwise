@@ -52,7 +52,7 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
   return {
     headers: [
       l.t("rptPeriod"), l.t("fuelExportColSeverity"), l.t("fuelExportColRule"), l.t("fuelExportColFinding"),
-      l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fcNumber"), l.t("driver"),
+      l.t("fuelExportColDetail"), l.t("vehicle"), l.t("fleetNumber"), l.t("fcNumber"), l.t("driver"),
       l.t("fuelExportColStatus"), l.t("note"), l.t("fuelExportColFirstSeen"), l.t("fuelExportColReviewedAt"),
     ],
     rows: rows.map(({ finding: f, vehicle, card, driver }) => {
@@ -65,7 +65,9 @@ export function findingSheet(rows: readonly FindingExportRow[], l: FindingExport
         l.t(ruleNameKey(f)),
         l.tf(text.key, text.values),
         text.extra ? l.tf(text.extra.key, text.extra.values) : "",
-        vehicle ? `${vehicle.fleet_number} · ${vehicle.plate_number}` : "",
+        // Госномер и номер в парке — разными колонками (07.10), как в выгрузке заправок.
+        vehicle?.plate_number ?? "",
+        vehicle?.fleet_number ?? "",
         card?.card_number ?? "",
         driver,
         l.t(statusKey(f)),

@@ -43,8 +43,19 @@ describe("planInvoice", () => {
       invoice([row(), row({ row: 2, cardNumber: "999111" })]),
       new Set(), [{ ...card, current_holder_id: null }], new Set(["Großbeeren"]), noOverlap, null,
     );
-    expect(plan.unknownCards).toEqual([{ cardNumber: "999111", count: 1 }]);
-    expect(plan.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
+    expect(plan.unknownCards).toEqual([{ cardNumber: "999111", label: "", count: 1 }]);
+    expect(plan.cardsWithoutHolder).toEqual([{ cardNumber: "482682", label: "", count: 1 }]);
+  });
+
+  // Счёт второй фирмы: «Karte: 482856  2642290», карта заведена под 2642290 (07.10).
+  it("карта по второму значению: предпросмотр видит её, как привязка", () => {
+    const plan = planInvoice(
+      invoice([row({ cardNumber: "482856", cardLabel: "2642290" }), row({ row: 2, cardNumber: "482858", cardLabel: "2650078" })]),
+      new Set(), [{ ...card, card_number: "2642290" }, { ...card, card_number: "2650078", current_holder_id: null }],
+      new Set(["Großbeeren"]), noOverlap, null,
+    );
+    expect(plan.unknownCards).toEqual([]);
+    expect(plan.cardsWithoutHolder).toEqual([{ cardNumber: "482858", label: "2650078", count: 1 }]);
   });
 
   it("держатель — на ДЕНЬ заправки, а не сейчас: карта вернулась на базу после периода счёта", () => {
@@ -63,12 +74,12 @@ describe("planInvoice", () => {
 
     // До выдачи держателя и правда не было — тут предупреждение честное.
     const before = planInvoice(invoice([row({ occurredLocal: "2026-09-11T09:43" })]), new Set(), [returned], new Set(["Großbeeren"]), noOverlap, null);
-    expect(before.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
+    expect(before.cardsWithoutHolder).toEqual([{ cardNumber: "482682", label: "", count: 1 }]);
 
     // И наоборот: держатель есть сейчас, а в день заправки карты у него ещё не было.
     const issuedLater = { ...card, id: "c1", current_holder_id: "illia", handovers: [handovers[0]] };
     const early = planInvoice(invoice([row({ occurredLocal: "2026-09-03T09:55" })]), new Set(), [issuedLater], new Set(["Großbeeren"]), noOverlap, null);
-    expect(early.cardsWithoutHolder).toEqual([{ cardNumber: "482682", count: 1 }]);
+    expect(early.cardsWithoutHolder).toEqual([{ cardNumber: "482682", label: "", count: 1 }]);
   });
 
   it("новые станции — как напечатано, без разбора адреса", () => {

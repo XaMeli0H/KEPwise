@@ -13,6 +13,7 @@
 // настоящее. Там же — блок «Почему расхода ещё нет» (решение 37): первый месяц без этих
 // чисел читается как «отклонений нет», хотя считать ещё нечем.
 import Link from "next/link";
+import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -44,6 +45,8 @@ import {
 } from "@/lib/fuel-audit/findings-query";
 import { getResolutionRows } from "@/lib/fuel-audit/query";
 import { auditReadiness, isUnassignedFinding, ODOMETER_WALKAROUND_HREF } from "@/lib/fuel-audit/readiness";
+import { vehicleDriverNames } from "@/lib/fuel-audit/vehicle-drivers-server";
+import { VehicleRow } from "@/components/fuel-audit/vehicle-row";
 import { FindingList } from "@/components/fuel-audit/finding-list";
 import { fuelVehicleHref } from "@/lib/fuel/vehicle-link";
 import { AuditReadinessGate } from "@/components/fuel-audit/readiness-gate";
@@ -127,10 +130,12 @@ export default async function FuelAuditPage({
   const cardIds = findings.map((f) => f.card_id).filter((id): id is string => Boolean(id));
   // Вторая волна — всё, что зависит только от списка находок: подписи, где числятся машины и
   // карты (B2: ссылка — только в свою локацию) и пачки «Указать машину» (строка отмены).
-  const [labels, places, batches] = await Promise.all([
+  // Подпись машины — госномер и водитель периода, без номера по программе (07.10).
+  const [labels, places, batches, drivers] = await Promise.all([
     getSubjectLabels(orgId, vehicleIds, cardIds),
     companySubjectPlaces(session, vehicleIds, cardIds),
     loadAuditBatches(session, findings),
+    vehicleDriverNames(session, vehicleIds, period, tz),
   ]);
 
   const kpi = auditKpi(findings);
@@ -270,6 +275,7 @@ export default async function FuelAuditPage({
         tz={tz}
         canEdit={canEdit}
         labels={labels}
+        drivers={drivers}
         places={places}
         here={here}
         canOpenFleet={canOpenFleet}
@@ -296,10 +302,12 @@ export default async function FuelAuditPage({
               правило молчит — об этом честнее сказать со ссылкой, чем оставить молчание. */}
           {!federalState && (
             <p className="mt-2 text-xs leading-snug text-warning">
-              {t(locale, "auditWhyHolidays")}{" "}
-              <Link href="/settings/depots" className="font-medium text-accent underline">
-                {t(locale, "auditWhyOpenDepots")}
-              </Link>
+              {t(locale, "auditWhyHolidays")}
+              <span className={ACTION_ROW}>
+                <Link href="/settings/depots" className={actionChipClasses()}>
+                  {t(locale, "auditWhyOpenDepots")} ›
+                </Link>
+              </span>
             </p>
           )}
           <p className="mt-2 text-xs leading-snug text-muted-foreground">
@@ -308,12 +316,11 @@ export default async function FuelAuditPage({
                 «Обходы» или «Автопарк», и человеку с одним «Топливом» ссылка отдала бы
                 редирект на его домашний раздел вместо экрана. */}
             {(canEditModule(session, "inspection") || canEditModule(session, "fleet")) && (
-              <>
-                {" "}
-                <Link href={ODOMETER_WALKAROUND_HREF} className="font-medium text-accent underline">
-                  {t(locale, "auditWhyOpenOdometer")}
+              <span className={ACTION_ROW}>
+                <Link href={ODOMETER_WALKAROUND_HREF} className={actionChipClasses()}>
+                  {t(locale, "auditWhyOpenOdometer")} ›
                 </Link>
-              </>
+              </span>
             )}
           </p>
         </section>
@@ -330,21 +337,20 @@ export default async function FuelAuditPage({
                 <ul className="mt-1 divide-y divide-border">
                   {rating.vehicles.map((e) => {
                     const v = labels.vehicles.get(e.id);
-                    const name = v ? `${v.plate_number} · № ${v.fleet_number}` : t(locale, "vehicle");
                     return (
-                      <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
+                      <li key={e.id}>
                         {/* Своя локация и право «Автопарк» — в автопарк, иначе в топливную
                             карточку машины: она открывает машину любого депо (решение 2). */}
-                        <Link
-                          prefetch={false}
+                        <VehicleRow
                           href={fuelVehicleHref({ vehicleId: e.id, vehicleOrgId: places.vehicles.get(e.id)?.orgId ?? null, hereOrgId: here, canOpenFleet })}
-                          className="min-w-0 truncate text-sm font-medium text-accent underline"
-                        >
-                          {name}
-                        </Link>
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                          {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}
-                        </span>
+                          plate={v ? v.plate_number : t(locale, "vehicle")}
+                          driver={drivers.get(e.id)}
+                          right={
+                            <span className="text-xs tabular-nums text-muted-foreground">
+                              {tFormat(locale, "auditRatingScore", { score: String(e.score), hard: String(e.hard) })}
+                            </span>
+                          }
+                        />
                       </li>
                     );
                   })}
@@ -358,8 +364,9 @@ export default async function FuelAuditPage({
                   {rating.cards.map((e) => {
                     const c = labels.cards.get(e.id);
                     return (
-                      <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
-                        <span className="min-w-0 truncate text-sm font-medium">
+                      <li key={e.id} className="flex items-center justify-between gap-2 py-2">
+                        {/* Шрифт и шаг строки — как у машин слева (VehicleRow), колонки в линию. */}
+                        <span className="min-w-0 truncate text-sm font-semibold tracking-wide">
                           {/* Только номер: метка карты убрана из продукта 21.09. */}
                           {c ? c.card_number : t(locale, "remCatCard")}
                         </span>

@@ -18,6 +18,7 @@
 // Блок «почему сравнивать не с чем» (решение 53) обязателен: без него молчание правил
 // читается как «отклонений нет», хотя сравнивать ещё не с кем.
 import Link from "next/link";
+import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -36,6 +37,8 @@ import {
   type GroupTab,
 } from "@/lib/fuel-audit/analytics-query";
 import { ODOMETER_WALKAROUND_HREF } from "@/lib/fuel-audit/readiness";
+import { DetailsKeeper } from "@/components/layout/details-keeper";
+import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { AnalyticsGroups } from "@/components/fuel-audit/analytics-groups";
 import { AnalyticsTrend } from "@/components/fuel-audit/analytics-trend";
 
@@ -218,11 +221,13 @@ export default async function FuelAnalyticsPage({
       {/* Решение 56: пустой период сравнения не рисует дельту, а называет действие. */}
       {!data.comparison.hasData && (
         <p className="rounded-2xl bg-card p-3 text-xs leading-snug text-muted-foreground shadow-sm">
-          {t(locale, "fuelAnalyticsNoCompare")}{" "}
+          {t(locale, "fuelAnalyticsNoCompare")}
           {canEdit && (
-            <Link href="/fuel/transactions/import" className="font-medium text-accent underline">
-              {t(locale, "fuelStatementUpload")}
-            </Link>
+            <span className={ACTION_ROW}>
+              <Link href="/fuel/transactions/import" className={actionChipClasses()}>
+                {t(locale, "fuelStatementUpload")} ›
+              </Link>
+            </span>
           )}
         </p>
       )}
@@ -259,12 +264,11 @@ export default async function FuelAnalyticsPage({
                   одометра» нет), и ссылка идёт туда — но только тому, у кого право на
                   обходы есть: иначе /inspection отдало бы редирект вместо экрана. */}
               {canFixWalkaround && (
-                <>
-                  {" "}
-                  <Link href={ODOMETER_WALKAROUND_HREF} className="font-medium text-accent underline">
-                    {t(locale, "auditWhyOpenOdometer")}
+                <span className={ACTION_ROW}>
+                  <Link href={ODOMETER_WALKAROUND_HREF} className={actionChipClasses()}>
+                    {t(locale, "auditWhyOpenOdometer")} ›
                   </Link>
-                </>
+                </span>
               )}
             </>
           }
@@ -283,11 +287,13 @@ export default async function FuelAnalyticsPage({
           locale={locale}
           empty={
             <>
-              {t(locale, "fuelAnalyticsEmptyTrend")}{" "}
+              {t(locale, "fuelAnalyticsEmptyTrend")}
               {canEdit && (
-                <Link href="/fuel/transactions/import" className="font-medium text-accent underline">
-                  {t(locale, "fuelStatementUpload")}
-                </Link>
+                <span className={ACTION_ROW}>
+                  <Link href="/fuel/transactions/import" className={actionChipClasses()}>
+                    {t(locale, "fuelStatementUpload")} ›
+                  </Link>
+                </span>
               )}
             </>
           }
@@ -322,12 +328,18 @@ export default async function FuelAnalyticsPage({
           </ul>
         )}
         <p className="mt-2 text-xs leading-snug text-muted-foreground">
-          {t(locale, "fuelAnalyticsWhyFixHint")}{" "}
-          <Link href="/employees" className="font-medium text-accent underline">
-            {t(locale, "employees")}
-          </Link>
+          {t(locale, "fuelAnalyticsWhyFixHint")}
+          <span className={ACTION_ROW}>
+            <Link href="/employees" className={actionChipClasses()}>
+              {t(locale, "employees")} ›
+            </Link>
+          </span>
         </p>
       </section>
+      {/* «Назад» с карточки машины возвращает к той же раскрытой группе и тому же месту
+          (07.10): сначала раскрыть группы, потом вернуть прокрутку. */}
+      <DetailsKeeper />
+      <ScrollKeeper />
     </div>
   );
 }

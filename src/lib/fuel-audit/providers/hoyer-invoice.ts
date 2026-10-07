@@ -71,9 +71,10 @@ export async function parseHoyerInvoicePdf(buffer: Buffer): Promise<ParsedInvoic
       rows.push({
         row: ++n,
         cardNumber: r.card,
-        // Метка карты из документа в базу пишется, на экранах не показывается
-        // (решение владельца 21.09) — строка заправки это копия документа.
-        cardLabel: "",
+        // Второе значение карты из документа в базу пишется, на экранах не показывается
+        // (решение владельца 21.09) — строка заправки это копия документа. С 07.10 по нему
+        // находится карта, заведённая не по номеру (`cardByDocLabel`).
+        cardLabel: b.label,
         occurredLocal: `${r.date}T${r.time}`,
         liters: Number(microToDbNumber(r.liters, 2)),
         product,

@@ -5,6 +5,7 @@
 // Состояние «готово» и пустой период рисуют НИЧЕГО: зелёная плашка «всё хорошо» на
 // каждом заходе — шум, за которым перестают читать жёлтую.
 import Link from "next/link";
+import { actionChipClasses } from "@/components/ui/action-chip";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import type { AuditReadiness, ReadinessGap } from "@/lib/fuel-audit/readiness";
@@ -73,8 +74,8 @@ export function AuditReadinessGate({
               <p className="mt-0.5 text-xs leading-snug">
                 {gap.href ? (
                   // Пробел чинят в одном месте на весь парк — ссылкой становится само действие.
-                  <Link href={gap.href} className="font-medium text-accent underline">
-                    {t(locale, gap.fixLabelKey)}
+                  <Link href={gap.href} className={actionChipClasses()}>
+                    {t(locale, gap.fixLabelKey)} ›
                   </Link>
                 ) : (
                   <>
@@ -83,7 +84,7 @@ export function AuditReadinessGate({
                     {gap.targets.map((target, i) => (
                       <span key={target.id}>
                         {i > 0 && ", "}
-                        <Link href={target.href} className="font-medium text-accent underline">
+                        <Link href={target.href} className={actionChipClasses()}>
                           {target.label}
                         </Link>
                       </span>

@@ -24,7 +24,7 @@ type Row = ResolveInput & {
 };
 
 const ROW_COLUMNS =
-  "id, provider, card_number_raw, occurred_at, occurred_local, product, station_id, liters, vehicle_override_id, " +
+  "id, provider, card_number_raw, card_label_raw, occurred_at, occurred_local, product, station_id, liters, vehicle_override_id, " +
   "card_id, employee_id, vehicle_id, resolution, price_id, net_price, net_amount";
 
 /** Сколько id в одном `in(...)`: 200 uuid ≈ 7,5 КБ адреса — с запасом под лимит URL. */

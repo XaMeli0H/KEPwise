@@ -108,8 +108,8 @@ function VehicleText({ v }: { v: VehicleView }) {
   const { t, tf } = useI18n();
   return (
     <span>
+      {/* Номер по программе не показываем (07.10): кто ездил — видно в строках водителей рядом. */}
       <span className="font-medium">{v.plate}</span>
-      <span className="text-muted-foreground"> · № {v.fleet}</span>
       {v.location !== null && <span className="text-muted-foreground"> · {tf("auditInLocation", { name: placeName(v.location, t) })}</span>}
     </span>
   );
@@ -404,7 +404,7 @@ function AssignForm({
           <option value="">{t("pickVehicleTitle")}</option>
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
-              {v.plate_number} · № {v.fleet_number}
+              {v.plate_number}
               {v.location ? ` · ${v.location}` : ""}
               {/* Ушла в архив после даты заправки (230): выбрать можно, но видно, что она не в парке. */}
               {v.is_archived ? ` · ${t("archivedLabel")}` : ""}

@@ -17,7 +17,8 @@ import { describe, expect, it } from "vitest";
 import { INVOICE_FIXTURE } from "./__fixtures__/path";
 import { buildInvoiceDoc, type InvoiceDoc } from "./hoyer-invoice-doc";
 import { readInvoiceTextPages } from "./hoyer-invoice-text";
-import { verifyInvoiceDoc } from "./hoyer-invoice-verify";
+import { ROW_CENT_TOLERANCE, verifyInvoiceDoc } from "./hoyer-invoice-verify";
+import { mulMicro, toCents } from "../money";
 
 const DIR = join(process.cwd(), "Счета Hoyer");
 const real = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.toLowerCase().endsWith(".pdf")) : [];
@@ -33,6 +34,13 @@ const CENT = 10_000n;
 const EURO = 1_000_000n;
 
 /** Все строки документа с адресом: блок и номер строки в нём. */
+/**
+ * Порча «для каждой строки» гоняет шлагбаум сотни раз: счёт на 262 строки (07.10) идёт до 4,4 с,
+ * и под нагрузкой полного прогона упирался в лимит vitest 5 с — падал без единой ошибки
+ * в логике. Лимит как у теста настоящих счетов.
+ */
+const PER_ROW_TIMEOUT = 30_000;
+
 const rowsOf = (d: InvoiceDoc) => d.blocks.flatMap((b, bi) => b.rows.map((_, ri) => ({ bi, ri })));
 
 describe.each(sources)("счёт на излом: $name", ({ path }) => {
@@ -89,7 +97,7 @@ describe.each(sources)("счёт на излом: $name", ({ path }) => {
       d.blocks[bi].rows.splice(ri, 1);
       expect(blocking(d).length, `блок ${bi}, строка ${ri}`).toBeGreaterThan(0);
     }
-  });
+  }, PER_ROW_TIMEOUT);
 
   it("литры любой строки прочитаны с ошибкой — отказ", async () => {
     const base = await load(path);
@@ -100,7 +108,7 @@ describe.each(sources)("счёт на излом: $name", ({ path }) => {
         expect(blocking(d).length, `блок ${bi}, строка ${ri}, Δ ${delta}`).toBeGreaterThan(0);
       }
     }
-  });
+  }, PER_ROW_TIMEOUT);
 
   it("цена, нетто или брутто любой строки прочитаны с ошибкой — отказ", async () => {
     const base = await load(path);
@@ -113,9 +121,15 @@ describe.each(sources)("счёт на излом: $name", ({ path }) => {
       ];
       for (const [what, mutate] of mutations) {
         const d = clone(base);
-        // Цена ±0,001 €/л на малом объёме не двигает строку и на цент — это не ошибка
-        // чтения, которую можно заметить. Такую порчу пропускаем, остальные обязаны.
-        if (what === "цена" && d.blocks[bi].rows[ri].liters < 10n * EURO) continue;
+        // Цена +0,001 €/л, которая не сдвигает нетто строки больше чем на допуск, — не
+        // ошибка чтения, которую можно заметить. Такую порчу пропускаем, остальные обязаны.
+        // Считаем сам сдвиг, а не порог по литрам: у AdBlue по 0,78 €/л в счёте 07.10
+        // 12,51 л дают тот же цент, что и без порчи (9,7454 → 9,7578, оба ≈ 9,75 ± 0,01).
+        if (what === "цена") {
+          const r = d.blocks[bi].rows[ri];
+          const shifted = toCents(mulMicro(r.liters, r.netPrice + 1_000n));
+          if ((shifted > r.net ? shifted - r.net : r.net - shifted) <= ROW_CENT_TOLERANCE) continue;
+        }
         // То же со ставкой на копеечной строке: в D944824 есть 0,04 л за 0,08 € —
         // брутто 0,09 € и при 19 %, и при 7 %, подмену не видно ни в одном числе.
         if (what === "ставка НДС" && d.blocks[bi].rows[ri].net < 20n * CENT) continue;
@@ -123,7 +137,7 @@ describe.each(sources)("счёт на излом: $name", ({ path }) => {
         expect(blocking(d).length, `блок ${bi}, строка ${ri}: ${what}`).toBeGreaterThan(0);
       }
     }
-  });
+  }, PER_ROW_TIMEOUT);
 
   it("строка уехала к соседней карте — отказ (иначе заправка у чужой машины)", async () => {
     const base = await load(path);
@@ -135,7 +149,7 @@ describe.each(sources)("счёт на излом: $name", ({ path }) => {
       d.blocks[to].rows.push({ ...moved, card: d.blocks[to].card });
       expect(blocking(d).length, `блок ${bi}, строка ${ri} → блок ${to}`).toBeGreaterThan(0);
     }
-  });
+  }, PER_ROW_TIMEOUT);
 
   it("пропала карта целиком (со своим итогом) — отказ", async () => {
     const base = await load(path);
