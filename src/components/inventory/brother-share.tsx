@@ -8,7 +8,7 @@
 //
 // Два шага, потому что iOS пускает `navigator.share` только синхронно в жесте пользователя:
 // 1. «Подготовить картинки» — забираем PNG выбранных вещей (до 20 за раз) в `File[]`;
-// 2. «Открыть в приложении Brother» — `navigator.share({ files })` прямо в обработчике тапа.
+// 2. «Сохранить картинки» — `navigator.share({ files })` прямо в обработчике тапа.
 // Не умеет устройство делиться файлами (или отказалось), или это компьютер (pointer: fine) —
 // кнопки «Скачать картинку» по одной.
 // Компонент общий для экрана наклеек и листа печати в карточке вещи.
@@ -67,7 +67,7 @@ export function BrotherShare({ items, profile, onDelivered }: BrotherShareProps)
 
   const ready = prepared?.key === key ? prepared : null;
   const tooMany = ids.length > BROTHER_SHARE_MAX;
-  // На компьютере — всегда скачивание по одной, без «Открыть в приложении Brother».
+  // На компьютере — всегда скачивание по одной, без «Сохранить картинки».
   const shareable = ready !== null && !shareFailed && !finePointer() && canShareFiles(ready.files);
 
   async function prepare() {

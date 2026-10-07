@@ -58,12 +58,12 @@ describe("BrotherShare", () => {
     expect(screen.getByText(/печатай пачками по 20/i)).toBeTruthy();
   });
 
-  it("подготовка → «Открыть в приложении Brother» делится файлами в самом обработчике тапа", async () => {
+  it("подготовка → «Сохранить картинки» делится файлами в самом обработчике тапа", async () => {
     const share = vi.fn(async () => {});
     Object.assign(navigator, { canShare: () => true, share });
     const onDelivered = view(2);
     fireEvent.click(screen.getByRole("button", { name: /Подготовить картинки \(2\)/ }));
-    const open = await screen.findByRole("button", { name: "Открыть в приложении Brother" });
+    const open = await screen.findByRole("button", { name: "Сохранить картинки" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0][0])).toContain("/api/inventory/labels/png?item=id-1&profile=p1&v=");
     fireEvent.click(open);
@@ -92,7 +92,7 @@ describe("BrotherShare", () => {
     fireEvent.click(screen.getByRole("button", { name: /Подготовить картинки \(2\)/ }));
     const first = await screen.findByRole("button", { name: /Скачать картинку · INV-id-1 · 12 mm\.png/ });
     expect(screen.getByRole("button", { name: /Скачать картинку · INV-id-2 · 12 mm\.png/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Открыть в приложении Brother" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Сохранить картинки" })).toBeNull();
     fireEvent.click(first);
     await waitFor(() => expect(onDelivered).toHaveBeenCalledWith(["id-1"]));
     expect(share).not.toHaveBeenCalled();
@@ -107,7 +107,7 @@ describe("BrotherShare", () => {
       prepare.click();
       prepare.click();
     });
-    await screen.findByRole("button", { name: "Открыть в приложении Brother" });
+    await screen.findByRole("button", { name: "Сохранить картинки" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
