@@ -241,6 +241,21 @@ describe("loadEmployeeRoster — общий режим", () => {
     expect(r.docList.map((e) => [e.id, e.orgId])).toEqual([["e2", "S"]]);
   });
 
+  it("«Внимание» в общем режиме — с подписью депо у человека, в обычном — без", async () => {
+    const r = await loadEmployeeRoster(allSession());
+    expect(r.docList).toEqual([{ id: "e2", full_name: "Boris", orgId: "S", location: "Süd" }]);
+    expect(r.obList).toEqual([{ id: "e1", full_name: "Anna", orgId: "H", location: t(resolveLocale(null), "depotHead") }]);
+    db.employee_documents = [{ employee_id: "e1", organization_id: "H", expires_on: "2020-01-01" }];
+    const normal = await loadEmployeeRoster(
+      sessionWith({ hr: "edit", admin: "edit" }, {
+        organization: { id: "H", timezone: "Europe/Berlin" } as unknown as SessionContext["organization"],
+        depots,
+      }),
+    );
+    expect(normal.docList).toEqual([{ id: "e1", full_name: "Anna", orgId: "H" }]);
+    expect(normal.obList).toEqual([{ id: "e1", full_name: "Anna", orgId: "H" }]);
+  });
+
   it("госномера сервисным ключом — только депо с правом на автопарк", async () => {
     const r = await loadEmployeeRoster(allSession());
     expect(adminOrgFilters).toEqual([["in", ["H", "S"]]]);

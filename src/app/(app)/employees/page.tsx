@@ -14,9 +14,9 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { isAllScope, locationsOpenHref } from "@/lib/auth/scope";
+import { isAllScope } from "@/lib/auth/scope";
 import { locTag } from "@/lib/locations/scope-chips";
-import { DashLink } from "@/components/dashboard/dash-link";
+import { AttentionNames } from "@/components/personnel/attention-names";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
 import {
@@ -85,27 +85,6 @@ export default async function EmployeesPage({
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
   const shown = statusFilter ? locCards.filter((c) => c.tags.includes(statusFilter)) : locCards;
-
-  function names(list: RosterPerson[], max = 4) {
-    const shown = list.slice(0, max);
-    return (
-      <>
-        {shown.map((e, i) => (
-          <span key={e.id}>
-            {/* Общий режим: вход в депо человека обычной <a> (DashLink). */}
-            <DashLink
-              href={all ? locationsOpenHref(e.orgId, `/employees/${e.id}`) : `/employees/${e.id}`}
-              className="underline-offset-2 hover:underline"
-            >
-              {e.full_name}
-            </DashLink>
-            {i < shown.length - 1 ? ", " : ""}
-          </span>
-        ))}
-        {list.length > max ? ` +${list.length - max}` : ""}
-      </>
-    );
-  }
 
   return (
     // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
@@ -201,12 +180,12 @@ export default async function EmployeesPage({
           <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {t(locale, "docExpiring")} ({docList.length}): {names(docList)}
+              {t(locale, "docExpiring")} ({docList.length}): <AttentionNames list={docList} all={all} />
             </p>
           )}
           {obList.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {t(locale, "onboardingIncomplete")} ({obList.length}): {names(obList)}
+              {t(locale, "onboardingIncomplete")} ({obList.length}): <AttentionNames list={obList} all={all} />
             </p>
           )}
         </section>

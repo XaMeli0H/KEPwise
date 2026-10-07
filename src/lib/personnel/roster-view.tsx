@@ -56,8 +56,12 @@ export type RosterStatus = EmployeeStatus;
  */
 export type RosterCard = EmployeeCard & { tags: string[]; orgId: string };
 
-/** Человек в блоке «Внимание»: `orgId` — его депо (в общем режиме ссылка ведёт туда). */
-export type RosterPerson = { id: string; full_name: string; orgId: string };
+/**
+ * Человек в блоке «Внимание»: `orgId` — его депо (в общем режиме ссылка ведёт
+ * туда); `location` — подпись депо, только в общем режиме (однофамильцы бывают в
+ * каждом депо).
+ */
+export type RosterPerson = { id: string; full_name: string; orgId: string; location?: string };
 
 export type EmployeeRoster = {
   /** Действующие сотрудники в порядке списка (именинники, годовщины, онбординг, остальные). */
@@ -484,7 +488,10 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   const perDepot = new Map<string, number>();
   for (const e of active) perDepot.set(e.organization_id, (perDepot.get(e.organization_id) ?? 0) + 1);
 
-  const pick = (e: Employee): RosterPerson => ({ id: e.id, full_name: e.full_name, orgId: e.organization_id });
+  const pick = (e: Employee): RosterPerson =>
+    all
+      ? { id: e.id, full_name: e.full_name, orgId: e.organization_id, location: locationOf(e.organization_id) }
+      : { id: e.id, full_name: e.full_name, orgId: e.organization_id };
   return {
     cards: shown.map(toCard),
     archivedCards: archived.map(toCard),
