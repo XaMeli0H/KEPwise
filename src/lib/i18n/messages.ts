@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errWorktimePayTermsExists: "Für dieses Datum gibt es schon einen Satz — storniere ihn oder wähle ein anderes Datum.",
+    errDepotHasWorktime: "Dieser Standort hat Arbeitszeit-Aufzeichnungen (Tage oder Protokoll), die 2 Jahre aufbewahrt werden müssen. Versetze zuerst die Mitarbeiter an einen anderen Standort — die Arbeitszeit zieht mit ihnen um.",
     wtVerdictAbsenceHoursMissing: "Kein Ergebnis: bei einem SU-Tag fehlen die Stunden abwesend",
     wtRecordedOnly: "Ein Aufzeichnungsdatum ohne Zeiten wird nicht gespeichert — trag Beginn/Ende oder einen Code ein.",
     errWageRateFirstOfMonth: "Ein Mindestlohn gilt ab dem 1. eines Monats — wähl den 1. als Datum.",
@@ -6116,6 +6118,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errWorktimePayTermsExists: "На эту дату уже есть ставка — отмени её или выбери другую дату.",
+    errDepotHasWorktime: "У этой локации есть учёт рабочего времени (дни или журнал), его обязаны хранить 2 года. Сначала переведи сотрудников в другую локацию — учёт переедет вместе с ними.",
     wtVerdictAbsenceHoursMissing: "Нет вердикта: у дня SU не указаны часы отсутствия",
     wtRecordedOnly: "Дата записи без времени не сохраняется — укажи Beginn/Ende или код.",
     errWageRateFirstOfMonth: "Ставка минималки действует с 1-го числа месяца — выбери 1-е число.",
@@ -12226,6 +12230,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errWorktimePayTermsExists: "Pentru această dată există deja un tarif — anulează-l sau alege altă dată.",
+    errDepotHasWorktime: "Această locație are evidența timpului de lucru (zile sau jurnal), care trebuie păstrată 2 ani. Mută mai întâi angajații în altă locație — evidența se mută odată cu ei.",
     wtVerdictAbsenceHoursMissing: "Fără verdict: la o zi SU lipsesc orele de absență",
     wtRecordedOnly: "Data înregistrării fără ore nu se salvează — completează Beginn/Ende sau un cod.",
     errWageRateFirstOfMonth: "Salariul minim se aplică de la data de 1 a lunii — alege ziua 1.",
@@ -18336,6 +18342,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errWorktimePayTermsExists: "There is already a rate for this date — void it or choose another date.",
+    errDepotHasWorktime: "This location has working-time records (days or log) that must be kept for 2 years. Move the employees to another location first — their records move with them.",
     wtVerdictAbsenceHoursMissing: "No verdict: an SU day has no absent hours",
     wtRecordedOnly: "A recording date without times isn't saved — enter Beginn/Ende or a code.",
     errWageRateFirstOfMonth: "A minimum wage applies from the 1st of a month — pick the 1st as the date.",
@@ -24446,6 +24454,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errWorktimePayTermsExists: "Bu tarih için zaten bir ücret var — onu iptal et veya başka bir tarih seç.",
+    errDepotHasWorktime: "Bu lokasyonun 2 yıl saklanması gereken çalışma süresi kayıtları var (günler veya kayıt defteri). Önce çalışanları başka bir lokasyona taşı — kayıtlar onlarla birlikte taşınır.",
     wtVerdictAbsenceHoursMissing: "Sonuç yok: bir SU gününde yokluk saatleri belirtilmemiş",
     wtRecordedOnly: "Saatler olmadan kayıt tarihi kaydedilmez — Beginn/Ende ya da bir kod gir.",
     errWageRateFirstOfMonth: "Asgari ücret ayın 1'inden itibaren geçerlidir — tarih olarak 1'ini seç.",
@@ -30556,6 +30566,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errWorktimePayTermsExists: "Na tę datę jest już stawka — anuluj ją lub wybierz inną datę.",
+    errDepotHasWorktime: "Ta lokalizacja ma ewidencję czasu pracy (dni lub dziennik), którą trzeba przechowywać 2 lata. Najpierw przenieś pracowników do innej lokalizacji — ewidencja przeniesie się razem z nimi.",
     wtVerdictAbsenceHoursMissing: "Brak wyniku: w dniu SU nie podano godzin nieobecności",
     wtRecordedOnly: "Data zapisu bez godzin nie zostanie zapisana — wpisz Beginn/Ende albo kod.",
     errWageRateFirstOfMonth: "Płaca minimalna obowiązuje od 1. dnia miesiąca — wybierz 1. dzień.",

@@ -32,7 +32,9 @@
 --     читают функциями worktime_month / worktime_employee_month: у бухгалтера с
 --     одним правом `worktime` политики employees/leaves/sick_leaves отдают ноль
 --     строк (прогулка 07.10). Провайдер (платформенный админ, не член фирмы)
---     видит часы, но код `K` приходит как `X` («отсутствие, скрыто»), больничных
+--     видит часы ТОЛЬКО с активной сессией поддержки в этой локации
+--     (worktime_require → current_user_has_module, правило 197 / S8; без сессии —
+--     'not_found'), и код `K` приходит как `X` («отсутствие, скрыто»), больничных
 --     в отсутствиях нет, ставки и брутто — null (решение 038, ст. 9 DSGVO).
 --     Писать ставки и брутто вслепую ему тоже нельзя ('support_session_forbidden');
 --   • ставки минималки ведёт платформа (§ 5.4): `minimum_wage_rates` без
@@ -40,14 +42,30 @@
 --     requirePlatform(). Только дописывается: ошибку отменяют с причиной;
 --   • право `worktime` при выпуске получают все, у кого есть `hr`, тем же
 --     уровнем, со строкой в audit_log (образец 207, но без условия головной
---     организации: право живёт в каждой локации).
+--     организации: право живёт в каждой локации);
+--   • срок хранения — 2 года (§ 17 MiLoG). worktime_purge_expired отказывает
+--     ('bad_input'), если граница моложе 2 лет (1-е число месяца «сейчас по
+--     Берлину − 2 года»): ошибка в вызове не сотрёт живой учёт;
+--   • удаление ДЕПО с учётом времени (дни или журнал) — отказ 'depot_has_worktime'
+--     (delete_organization_cascade, как 'depot_has_fuel' 230): сначала людей
+--     переводят, учёт едет с ними. Удаление компании целиком не задето;
+--   • одна действующая ставка на дату (unique (employee_id, valid_from) where
+--     voided_at is null) — 23505 в приложении = errWorktimePayTermsExists;
+--   • S2, решение владельца 07.10: при обезличивании (ст. 17 DSGVO) ставки и
+--     настройки учёта удаляются (worktime_erase_employee_pay), а суммы ставок и
+--     брутто в событиях журнала (pay_terms_added / pay_terms_voided /
+--     employee_month_set) ОСТАЮТСЯ: журнал неизменяем (аудит § 17 MiLoG), а
+--     человека в нём уже не опознать — имя и данные сотрудника обезличены,
+--     остаётся лишь employee_id без карточки. Сумма без человека — не
+--     персональные данные; уходят вместе с журналом по сроку хранения.
 --
 -- Коды отказа (raise exception '<код>' using errcode = 'P0001'):
 --   not_found, no_right, bad_input, code_with_times, negative_time,
 --   target_has_days (DETAIL — даты через запятую), reason_required,
 --   duration_too_long (Dauer дня > 24 ч или Summe месяца > 744 ч),
 --   support_session_forbidden, already_voided, worktime_event_immutable,
---   pay_terms_immutable, minimum_wage_rate_immutable.
+--   pay_terms_immutable, minimum_wage_rate_immutable; delete_organization_cascade —
+--   depot_has_worktime (errcode 2BP01, как depot_has_fuel).
 --
 -- Проверка после применения (облако):
 --   select
@@ -65,7 +83,24 @@
 --    has_function_privilege('authenticated', 'public.worktime_purge_expired(date)', 'EXECUTE') as purge, -- false
 --    (select count(*) from public.minimum_wage_rates where voided_at is null) as rates,            -- 4
 --    (select prosrc like '%worktime_days%' from pg_proc
---      where oid = 'public.move_employee_to_location(uuid,uuid)'::regprocedure) as move_ext;        -- true
+--      where oid = 'public.move_employee_to_location(uuid,uuid)'::regprocedure) as move_ext,        -- true
+--    (select count(*) from pg_class where relname in ('worktime_days','worktime_employee_months',
+--       'worktime_months','worktime_employee_settings','employee_pay_terms','worktime_events',
+--       'minimum_wage_rates') and relkind = 'r' and relrowsecurity) as rls_on,                      -- 7
+--    (select count(*) from pg_policies where schemaname = 'public' and tablename in ('worktime_days',
+--       'worktime_employee_months','worktime_months','worktime_employee_settings',
+--       'employee_pay_terms','worktime_events','minimum_wage_rates')) as policies,                   -- 7
+--    has_function_privilege('authenticated', 'public.worktime_erase_employee_pay(uuid)', 'EXECUTE') as erase, -- false
+--    has_function_privilege('anon', 'public.worktime_month(uuid,date)', 'EXECUTE') as anon_month,  -- false
+--    (select prosrc like '%current_user_has_module%' from pg_proc
+--      where oid = 'public.worktime_require(uuid,text)'::regprocedure) as require_s8,              -- true
+--    (select prosrc like '%2 years%' from pg_proc
+--      where oid = 'public.worktime_purge_expired(date)'::regprocedure) as purge_floor,            -- true
+--    (select prosrc like '%depot_has_worktime%' from pg_proc
+--      where oid = 'public.delete_organization_cascade(uuid)'::regprocedure) as depot_guard,       -- true
+--    (select count(*) from pg_indexes where indexname = 'employee_pay_terms_active_from_key') as pay_uniq, -- 1
+--    (select count(*) from public.organization_members where module_access ? 'worktime') as wt_members,  -- справочно
+--    (select count(*) from public.audit_log where action = 'worktime_access_migrated') as wt_migrated;   -- справочно
 
 begin;
 set local lock_timeout = '5s';
@@ -175,6 +210,11 @@ create index if not exists employee_pay_terms_org_employee_idx
   on public.employee_pay_terms (organization_id, employee_id, valid_from);
 create index if not exists employee_pay_terms_employee_idx
   on public.employee_pay_terms (employee_id);
+-- Одна действующая ставка на дату: две неотменённые с одним valid_from дали бы
+-- вердикту минималки случайный выбор. Ошибку исправляют отменой и новой записью
+-- (addPayTerms переводит 23505 в errWorktimePayTermsExists).
+create unique index if not exists employee_pay_terms_active_from_key
+  on public.employee_pay_terms (employee_id, valid_from) where voided_at is null;
 
 -- Журнал: только дописывается. Событие month_exported хранит в after итоги по
 -- каждому сотруднику на момент выгрузки ({employee_id: minutes}).
@@ -507,7 +547,12 @@ grant select on public.minimum_wage_rates to authenticated;
 
 -- ═══ 5. Внутренние помощники (клиенту не выданы) ═══════════════════════════
 
--- Право на локацию: 'view' — видно (член ∩ право `worktime`), 'edit' — правка.
+-- Право на локацию: 'view' — видно, 'edit' — правка. 'view' — через
+-- current_user_has_module (197, S8): член фирмы с правом `worktime` (или владелец,
+-- админ), провайдер — ТОЛЬКО с активной сессией поддержки в этой локации. Пара
+-- member_org_ids ∩ module_org_ids пускала платформенного админа во все фирмы без
+-- сессии: часы и коды всех водителей всех клиентов читались одним вызовом.
+-- 'edit' — edit_org_ids (провайдер там тоже только с сессией).
 create or replace function public.worktime_require(p_org uuid, p_level text)
 returns void
 language plpgsql
@@ -517,8 +562,7 @@ set search_path = public
 as $$
 begin
   if p_org is null
-     or not (p_org in (select public.member_org_ids())
-             and p_org in (select public.module_org_ids('worktime'))) then
+     or not coalesce(public.current_user_has_module(p_org, 'worktime'), false) then
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   if p_level = 'edit'
@@ -2035,6 +2079,15 @@ begin
   if v_before is null then
     raise exception 'bad_input' using errcode = 'P0001';
   end if;
+  -- Пол сброса: § 17 MiLoG требует хранить 2 года. Ошибка в вызове (сегодняшняя
+  -- дата вместо «минус 25 месяцев») не должна стереть живой учёт — моложе 2 лет
+  -- функция не удаляет ничего. Пол — по берлинскому календарю, как и вызывающий
+  -- (retention-server.ts: purgeBefore(todayIn('Europe/Berlin')) = 1-е число месяца
+  -- сегодня − 24 месяца, то есть ровно пол, не выше): по UTC в первые часы 1-го
+  -- числа пол был бы на месяц ниже, и законный вызов получил бы отказ.
+  if v_before > date_trunc('month', (now() at time zone 'Europe/Berlin') - interval '2 years')::date then
+    raise exception 'bad_input' using errcode = 'P0001';
+  end if;
 
   perform set_config('kepwise.worktime_purge', 'on', true);
   with dd as (
@@ -2243,6 +2296,59 @@ begin
   );
 end;
 $function$;
+
+-- ═══ 12a. Удаление депо с учётом рабочего времени — отказ ═══════════════════
+-- Тело 230 целиком плюс одна проверка (помечена «232»). Права create or replace
+-- сохраняет; revoke/grant повторены как в 230 (только service_role).
+create or replace function public.delete_organization_cascade(p_org uuid)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $fn$
+declare
+  v_parent uuid;
+begin
+  -- Второй рубеж к отозванным правам: служебный ключ (роль service_role, JWT
+  -- без субъекта) или вошедший платформенный админ.
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role')
+       <> 'service_role'
+     and not public.is_platform_admin() then
+    raise exception 'not_platform_admin' using errcode = '42501';
+  end if;
+
+  -- 230: заправки фирмы лежат в голове и ссылаются на карты и машины депо. Удалить депо —
+  -- погасить эти привязки (on delete set null) и потерять след для HGB. Сначала переносят
+  -- машины и карты в другую локацию; удаление компании целиком этой проверки не касается.
+  select parent_id into v_parent from public.organizations where id = p_org;
+  if v_parent is not null and exists (
+       select 1 from public.fuel_transactions t
+        where t.organization_id in (select o.id from public.organizations o where o.id = v_parent or o.parent_id = v_parent)
+          and (t.card_id in (select c.id from public.fuel_cards c where c.organization_id = p_org)
+            or t.vehicle_id in (select v.id from public.vehicles v where v.organization_id = p_org)
+            or t.vehicle_override_id in (select v.id from public.vehicles v where v.organization_id = p_org)
+            -- Сотрудники депо уходят вместе с ним, а «кто заправлял» — тот же след HGB.
+            or t.employee_id in (select e.id from public.employees e where e.organization_id = p_org))) then
+    raise exception 'depot_has_fuel' using errcode = '2BP01';
+  end if;
+
+  -- 232: учёт рабочего времени депо (дни, журнал) — § 17 MiLoG, хранить 2 года. Каскад
+  -- от организации стёр бы его молча, вместе с журналом «кто исправил». Сначала
+  -- переводят людей в другую локацию (учёт едет за сотрудником, move_employee_to_location);
+  -- удаление компании целиком этой проверки не касается, как и `depot_has_fuel`.
+  if v_parent is not null and (
+       exists (select 1 from public.worktime_days d where d.organization_id = p_org)
+       or exists (select 1 from public.worktime_events e where e.organization_id = p_org)) then
+    raise exception 'depot_has_worktime' using errcode = '2BP01';
+  end if;
+
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.organizations where id = p_org;
+  perform set_config('kepwise.org_delete', 'off', true);
+end;
+$fn$;
+revoke all on function public.delete_organization_cascade(uuid) from public, anon, authenticated;
+grant execute on function public.delete_organization_cascade(uuid) to service_role;
 
 -- ═══ 13. Право `worktime` при выпуске (решение 8, образец 207) ═════════════
 -- У кого `hr` — тот же уровень `worktime`, со строкой в аудите. Во всех

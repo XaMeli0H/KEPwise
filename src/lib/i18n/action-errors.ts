@@ -48,6 +48,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   // Удаление депо, по картам или машинам которого есть заправки фирмы (230): база
   // отказывает `depot_has_fuel`, экран называет, что сделать сначала.
   "errDepotHasFuel",
+  // То же для учёта рабочего времени депо (232, `depot_has_worktime`).
+  "errDepotHasWorktime",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё

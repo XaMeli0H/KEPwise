@@ -459,6 +459,8 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     // 230: заправки фирмы (в голове) ссылаются на карты или машины этого депо — удаление
     // погасило бы привязки и след для HGB. Человеку — что сделать, а не «Ошибка».
     if (error.message.includes("depot_has_fuel")) return { ok: false, error: "errDepotHasFuel" };
+    // 232: учёт рабочего времени депо (§ 17 MiLoG, 2 года) — сначала перевести людей.
+    if (error.message.includes("depot_has_worktime")) return { ok: false, error: "errDepotHasWorktime" };
     return { ok: false, error: "error" };
   }
 

@@ -47,4 +47,14 @@ describe("срок хранения учёта рабочего времени",
       expect(retentionStatus(prev, today)).toBe("delete");
     }
   });
+
+  it("purgeBefore не выше пола базы (232): 1-е число месяца «сегодня − 2 года», иначе bad_input", () => {
+    // worktime_purge_expired отказывает, если граница моложе date_trunc('month', сейчас по Берлину − 2 года).
+    for (const today of ["2028-03-01", "2028-02-29", "2028-01-01", "2027-07-15", "2029-12-31", "2026-10-07"]) {
+      const y = Number(today.slice(0, 4));
+      const m = Number(today.slice(5, 7));
+      const floor = `${y - 2}-${String(m).padStart(2, "0")}-01`;
+      expect(purgeBefore(today) <= floor).toBe(true);
+    }
+  });
 });

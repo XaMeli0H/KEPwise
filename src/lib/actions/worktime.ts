@@ -507,6 +507,13 @@ export async function addPayTerms(
     p_kind: input.kind,
     p_amount_cents: amount,
   });
+  // Действующая ставка на эту дату уже есть (уникальный индекс 232 по
+  // (employee_id, valid_from) среди неотменённых): «Такая запись уже есть» не
+  // сказал бы, что делать — называем выход.
+  if (error?.code === "23505") {
+    console.error("[worktime] addPayTerms", error.message);
+    throw new ActionError("errWorktimePayTermsExists");
+  }
   if (error) throw worktimeDbError(error);
   revalidateWorktime();
 }
