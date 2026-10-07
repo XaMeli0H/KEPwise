@@ -83,7 +83,7 @@ const tapeBody = (updatedAt = "2026-10-07T10:00:00Z") => ({
 });
 const call = (body: unknown) =>
   POST(new Request("http://localhost/api/inventory/labels", { method: "POST", body: JSON.stringify(body) }));
-const goodProfile = () => ({ id: PID, model: "PT-P750W", tape_mm: 12, show_name: true, updated_at: UPDATED });
+const goodProfile = () => ({ id: PID, model: "PT-P750W", tape_mm: 12, updated_at: UPDATED });
 
 describe("/api/inventory/labels — цель «лента»", () => {
   beforeEach(() => {
@@ -101,7 +101,7 @@ describe("/api/inventory/labels — цель «лента»", () => {
   it("годный профиль: PDF по профилю, журнал с моделью и лентой", async () => {
     const r = await call(tapeBody());
     expect(r.status).toBe(200);
-    expect(tapeCalls[0]).toMatchObject({ model: "PT-P750W", tape: 12, showName: true });
+    expect(tapeCalls[0]).toMatchObject({ model: "PT-P750W", tape: 12 });
     expect(logged[0]).toMatchObject({ details: { target: "tape", model: "PT-P750W", tape: 12, count: 1 } });
     expect(((await r.json()) as { fileName: string }).fileName).toContain("PT-P750W 12 mm");
   });

@@ -6,7 +6,6 @@ export interface LabelProfileInput {
   name: string;
   model: string;
   tapeMm: number;
-  showName: boolean;
 }
 
 /** Название принтера: от 1 до 60 знаков после обрезки пробелов (как CHECK в 235). */

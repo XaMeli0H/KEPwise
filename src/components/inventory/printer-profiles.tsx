@@ -3,7 +3,7 @@
 // «Принтеры фирмы» (спек 2026-10-07-ptouch-labels § 5, § 8): раскрывающийся блок на экране
 // наклеек. Список виден всем с правом просмотра «Инвентаря», кнопки — только с правкой
 // (`canEdit` = право + подписка). Форма: модель по группам dpi → лента из каталога модели
-// (3,5 и 6 мм неактивны: QR не помещается) → название → «Печатать название вещи» (от 18 мм).
+// (3,5 и 6 мм неактивны: QR не помещается) → название.
 // Удаление — окном приложения, не window.confirm. Открытие блока и форма — у родителя:
 // карточка «Добавь принтер» в «Куда печатаем» открывает ту же форму.
 import { useState, useTransition } from "react";
@@ -27,8 +27,6 @@ import { qrTapeWidths } from "@/lib/inventory/tape-layout";
 import type { InventoryLabelProfile } from "@/types/inventory";
 import { NarrowTapeNote } from "./tape-preview";
 
-/** Название вещи печатается только на ленте от 18 мм (tape-layout.ts). */
-const NAME_MIN_TAPE = 18;
 const DEFAULT_MODEL = "PT-P750W";
 const DEFAULT_TAPE: TapeMm = 24;
 
@@ -63,10 +61,8 @@ function ProfileForm({
   const [model, setModel] = useState(initial?.model ?? DEFAULT_MODEL);
   const [tape, setTape] = useState<number>(initial?.tape_mm ?? DEFAULT_TAPE);
   const [name, setName] = useState(initial?.name ?? "");
-  const [showName, setShowName] = useState(initial?.show_name ?? false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const nameAllowed = tape >= NAME_MIN_TAPE;
   const legacyModel = !isPtouchModel(model);
   const groups: { label: string; dpi: 180 | 360 }[] = [
     { label: t("invLblModelGroup180"), dpi: 180 },
@@ -75,7 +71,7 @@ function ProfileForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const input = { name, model, tapeMm: tape, showName: nameAllowed && showName };
+    const input = { name, model, tapeMm: tape };
     const problem = labelProfileInputError(input);
     if (problem) {
       setError(tError(problem));
@@ -157,19 +153,6 @@ function ProfileForm({
           onChange={(e) => setName(e.target.value)}
           required
         />
-      </label>
-      <label className={`flex min-h-11 items-center gap-3 text-sm ${nameAllowed ? "" : "text-muted-foreground"}`}>
-        <input
-          type="checkbox"
-          className="size-5"
-          checked={nameAllowed && showName}
-          disabled={!nameAllowed}
-          onChange={(e) => setShowName(e.target.checked)}
-        />
-        <span>
-          {t("invLblShowName")}
-          {!nameAllowed && <span className="block text-xs">{t("invLblShowNameNarrow")}</span>}
-        </span>
       </label>
       {error && (
         <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300" role="alert">
@@ -271,9 +254,7 @@ export function PrinterProfiles({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{p.name}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {[p.model, tf("invLblTapeMm", { mm: mm.format(p.tape_mm) }), p.show_name ? t("invLblWithName") : ""]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        {[p.model, tf("invLblTapeMm", { mm: mm.format(p.tape_mm) })].join(" · ")}
                       </span>
                       {tapeProblem(p.model, p.tape_mm) && (
                         <span className="block text-xs text-red-700 dark:text-red-300">{t("invLblUnsupportedShort")}</span>

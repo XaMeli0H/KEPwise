@@ -10,12 +10,11 @@ import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/font
 import { ActionError } from "@/lib/actions/action-error";
 import { qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
 import { itemShortUrl, qrPath } from "./qr";
-import { tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
+import { tapeLayout, type TapeGeometry } from "./tape-layout";
 
 export interface TapeItem {
   id: string;
   inventory_number: string;
-  name: string;
   qr_code: string;
 }
 
@@ -37,11 +36,9 @@ function tapeQr(code: string, g: TapeGeometry): QrPath {
   return qr;
 }
 
-function TapeLabel({ item, qr, index, g }: { item: TapeItem; qr: QrPath; index: number; g: TapeGeometry }) {
+function TapeLabel({ qr, index, g }: { qr: QrPath; index: number; g: TapeGeometry }) {
   const lines = g.text.numberLines[index];
   const numberFont = g.text.numberFontPt[index];
-  const nameFont = g.text.nameFontPt;
-  const name = nameFont === null ? "" : tapeNameText(item.name, g);
   return (
     <Page size={[g.pageWidthPt, g.pageHeightPt]} style={{ padding: 0, position: "relative" }}>
       <View style={{ position: "absolute", left: g.qr.xPt, top: g.qr.yPt, width: g.qr.sizePt, height: g.qr.sizePt }}>
@@ -58,11 +55,6 @@ function TapeLabel({ item, qr, index, g }: { item: TapeItem; qr: QrPath; index: 
         <Text style={{ fontFamily: REPORT_FONT_STACK, fontWeight: 700, fontSize: numberFont, color: INK, lineHeight: 1.1 }}>
           {lines.join("\n")}
         </Text>
-        {name ? (
-          <Text style={{ fontFamily: REPORT_FONT_STACK, fontSize: nameFont!, color: INK, lineHeight: 1.2, maxLines: 1 }}>
-            {name}
-          </Text>
-        ) : null}
       </View>
     </Page>
   );
@@ -73,11 +65,10 @@ export async function renderTapeLabels(opts: {
   items: TapeItem[];
   model: PtouchModelKey;
   tape: TapeMm;
-  showName: boolean;
   company: string;
 }): Promise<Buffer> {
-  const { items, model, tape, showName, company } = opts;
-  const g = tapeLayout(model, tape, items.map((i) => ({ number: i.inventory_number, name: i.name })), showName);
+  const { items, model, tape, company } = opts;
+  const g = tapeLayout(model, tape, items.map((i) => ({ number: i.inventory_number })));
   if (!g) {
     // Лента годится под QR, а ссылка в него не влезла: виноват адрес сайта, а не профиль
     // принтера. Простой Error — маршрут ответит 500 rptErrBuild и запишет причину в лог.
@@ -101,7 +92,7 @@ export async function renderTapeLabels(opts: {
       language="de"
     >
       {items.length ? (
-        items.map((item, i) => <TapeLabel key={item.id} item={item} qr={qrs[i]} index={i} g={g} />)
+        items.map((item, i) => <TapeLabel key={item.id} qr={qrs[i]} index={i} g={g} />)
       ) : (
         <Page size={[g.pageWidthPt, g.pageHeightPt]} />
       )}

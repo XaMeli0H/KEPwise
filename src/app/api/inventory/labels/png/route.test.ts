@@ -66,7 +66,7 @@ const member = (access: Record<string, string> = { inventory: "view" }): Partial
 });
 
 const UPDATED = "2026-10-07T10:00:00+00:00";
-const goodProfile = () => ({ id: PID, model: "PT-P750W", tape_mm: 12, show_name: false, updated_at: UPDATED });
+const goodProfile = () => ({ id: PID, model: "PT-P750W", tape_mm: 12, updated_at: UPDATED });
 const url = (q: Record<string, string> = {}) => {
   const p = new URLSearchParams({ item: IID, profile: PID, v: "2026-10-07T10:00:00Z", ...q });
   return `http://localhost/api/inventory/labels/png?${p}`;

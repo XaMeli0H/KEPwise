@@ -66,7 +66,7 @@ export async function GET(request: Request) {
     const [item] = await loadLabelItems(session, [itemId]);
     if (!item) return fail(404, "errRecordGone");
     number = item.inventory_number;
-    png = await renderTapePng({ item, model: profile.model, tape: profile.mm, showName: profile.showName });
+    png = await renderTapePng({ item, model: profile.model, tape: profile.mm });
   } catch (e) {
     // Каталог разошёлся с профилем (лента больше не годится): причина профиля, а не сбой.
     if (e instanceof ActionError && e.digest.startsWith("invLblErr")) {

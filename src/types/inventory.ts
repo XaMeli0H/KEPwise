@@ -111,7 +111,6 @@ export interface InventoryLabelProfile {
   /** Ключ каталога ptouch-models; модель, убранная из каталога, остаётся строкой. */
   model: string;
   tape_mm: number;
-  show_name: boolean;
   updated_at: string;
 }
 

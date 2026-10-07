@@ -845,8 +845,8 @@ begin
   values (smoke.id('A'), 'Büro · P750W', 'PT-P750W', 24)
   returning id into v_id;
   perform smoke.put('PR1', v_id);
-  perform smoke.ok('15o профиль: автор и «без названия» по умолчанию',
-    (select created_by = smoke.id('L') and show_name = false
+  perform smoke.ok('15o профиль: автор подставлен по умолчанию',
+    (select created_by = smoke.id('L')
        from public.inventory_label_profiles where id = smoke.id('PR1')));
   perform smoke.expect('15p профиль на локацию, а не на фирму',
     'new row violates row-level security policy for table "inventory_label_profiles"',
@@ -874,9 +874,9 @@ begin
     'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_tape_mm_check"',
     $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
        values (smoke.id('A'), 'Lager', 'PT-P750W', 10)$q$);
-  update public.inventory_label_profiles set tape_mm = 12, show_name = true where id = smoke.id('PR1');
+  update public.inventory_label_profiles set tape_mm = 12 where id = smoke.id('PR1');
   perform smoke.ok('15s правка профиля',
-    (select tape_mm = 12 and show_name from public.inventory_label_profiles where id = smoke.id('PR1')));
+    (select tape_mm = 12 from public.inventory_label_profiles where id = smoke.id('PR1')));
   perform smoke.expect('15t автора профиля клиент не правит',
     'permission denied for table inventory_label_profiles',
     $q$update public.inventory_label_profiles set created_by = null where id = smoke.id('PR1')$q$);

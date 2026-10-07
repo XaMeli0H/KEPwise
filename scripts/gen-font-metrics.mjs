@@ -31,7 +31,5 @@ process.stdout.write(
   `// СГЕНЕРИРОВАНО: node scripts/gen-font-metrics.mjs > src/lib/inventory/font-metrics.ts — руками не править.\n` +
     `// Ширина знака Noto Sans (src/lib/reports/render/fonts) в долях кегля (advanceWidth / unitsPerEm).\n\n` +
     `/** Noto Sans Bold — номер на наклейке. */\n` +
-    literal("NOTO_SANS_BOLD_EM", table("NotoSans-Bold.ttf")) +
-    `\n/** Noto Sans Regular — название на наклейке. */\n` +
-    literal("NOTO_SANS_REGULAR_EM", table("NotoSans-Regular.ttf")),
+    literal("NOTO_SANS_BOLD_EM", table("NotoSans-Bold.ttf")),
 );

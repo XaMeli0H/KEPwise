@@ -229,7 +229,7 @@ export function PrintLabelSheet({
 
         {target?.kind === "tape" && profile && (
           <div className="space-y-3">
-            <TapePreview profile={profile} label={{ number: item.number, name: item.name, qrCode: item.qrCode }} />
+            <TapePreview profile={profile} label={{ number: item.number, qrCode: item.qrCode }} />
             {!phoneFirst && <TapeHints model={profile.model} />}
           </div>
         )}

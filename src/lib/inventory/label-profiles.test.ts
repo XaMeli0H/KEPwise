@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { labelProfileInputError, type LabelProfileInput } from "./label-profiles";
 
-const ok: LabelProfileInput = { name: "Lager P750W", model: "PT-P750W", tapeMm: 24, showName: true };
+const ok: LabelProfileInput = { name: "Lager P750W", model: "PT-P750W", tapeMm: 24 };
 
 describe("labelProfileInputError", () => {
-  it("годный профиль — null, галочка имени на узкой ленте просто не действует", () => {
+  it("годный профиль — null", () => {
     expect(labelProfileInputError(ok)).toBeNull();
-    expect(labelProfileInputError({ ...ok, tapeMm: 12, showName: true })).toBeNull();
+    expect(labelProfileInputError({ ...ok, tapeMm: 12 })).toBeNull();
   });
 
   it("пустое, пробельное и слишком длинное имя", () => {

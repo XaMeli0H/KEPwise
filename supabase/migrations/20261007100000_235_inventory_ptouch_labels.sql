@@ -251,14 +251,13 @@ create table if not exists public.inventory_label_profiles (
   model text not null check (char_length(btrim(model)) between 1 and 40),
   -- Годность ленты для модели проверяет код (36 мм — только 360 dpi).
   tape_mm numeric(4, 1) not null check (tape_mm in (3.5, 6, 9, 12, 18, 24, 36)),
-  show_name boolean not null default false,
   created_by uuid references auth.users (id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 comment on table public.inventory_label_profiles is
-  '235: профиль принтера P-touch фирмы (головная организация): модель, лента, печатать ли название. Удаляется без истории — что напечатано, пишет журнал выгрузки снимком.';
+  '235: профиль принтера P-touch фирмы (головная организация): модель, лента. Удаляется без истории — что напечатано, пишет журнал выгрузки снимком.';
 
 -- Два «Büro» в списке неразличимы — и «Büro» с «Büro » тоже. Индекс с
 -- organization_id первым служит и выборке фирмы.
@@ -310,9 +309,9 @@ create policy "inventory can delete label profiles"
 revoke all on public.inventory_label_profiles from anon, authenticated;
 -- Вставка — только смысловых колонок: автор (default auth.uid()) и даты не подделать.
 grant select, delete on public.inventory_label_profiles to authenticated;
-grant insert (organization_id, name, model, tape_mm, show_name)
+grant insert (organization_id, name, model, tape_mm)
   on public.inventory_label_profiles to authenticated;
-grant update (name, model, tape_mm, show_name) on public.inventory_label_profiles to authenticated;
+grant update (name, model, tape_mm) on public.inventory_label_profiles to authenticated;
 
 -- ═══ 5. Разрешение кода с наклейки (/i/<код>) ════════════════════════════════
 -- Ответ — как у inventory_resolve_item (224); item_id — только тому, кто вещь

@@ -70,9 +70,7 @@ export function PrintTargetPicker({
                 checked={value?.kind === "tape" && value.profileId === p.id}
                 onSelect={() => onChange({ kind: "tape", profileId: p.id })}
                 title={p.name}
-                sub={[p.model, tf("invLblTapeMm", { mm: mm.format(p.tape_mm) }), p.show_name ? t("invLblWithName") : ""]
-                  .filter(Boolean)
-                  .join(" · ")}
+                sub={[p.model, tf("invLblTapeMm", { mm: mm.format(p.tape_mm) })].join(" · ")}
                 warn={tapeProblem(p.model, p.tape_mm) ? t("invLblUnsupportedShort") : null}
               />
             ))}

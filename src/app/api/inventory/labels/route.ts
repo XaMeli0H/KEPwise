@@ -57,11 +57,11 @@ export async function POST(request: Request) {
   if (!ids.length || ids.length > MAX_LABELS) return fail(400, "rptErrParams");
 
   // Лента: профиль по RLS пользователя и своей фирмы, до журнала.
-  let tape: { model: PtouchModelKey; mm: TapeMm; showName: boolean } | null = null;
+  let tape: { model: PtouchModelKey; mm: TapeMm } | null = null;
   if (target.kind === "tape") {
     const profile = await readTapeProfile(session, target.profileId, target.profileUpdatedAt);
     if (!profile.ok) return fail(profile.status, profile.code);
-    tape = { model: profile.model, mm: profile.mm, showName: profile.showName };
+    tape = { model: profile.model, mm: profile.mm };
   }
 
   const sheet = target.kind === "sheet" ? target : null;
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     const items = await loadLabelItems(session, ids);
     if (!items.length) return fail(404, "errRecordGone");
     file = tape
-      ? await renderTapeLabels({ items, model: tape.model, tape: tape.mm, showName: tape.showName, company })
+      ? await renderTapeLabels({ items, model: tape.model, tape: tape.mm, company })
       : await renderLabelSheet({ items, company, format: sheet!.format, start: sheet!.start, frame: sheet!.frame });
   } catch (e) {
     // Каталог или раскладка разошлись с профилем (лента больше не годится): это

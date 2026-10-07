@@ -9,21 +9,21 @@ import { itemShortUrl } from "./qr";
 import { tapeLayout } from "./tape-layout";
 import { PX_PER_DOT, renderTapePng, tapePngFileName, tapePngLayout } from "./tape-png";
 
-const ITEM = { inventory_number: "INV-00001", name: "Bohrmaschine Makita", qr_code: "7KM2QX9A" };
+const ITEM = { inventory_number: "INV-00001", qr_code: "7KM2QX9A" };
 
 async function raw(png: Buffer) {
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height, channels: info.channels };
 }
 
-function lengthDots(model: PtouchModelKey, tape: TapeMm, showName = false): number {
-  const g = tapeLayout(model, tape, [{ number: ITEM.inventory_number, name: ITEM.name }], showName)!;
+function lengthDots(model: PtouchModelKey, tape: TapeMm): number {
+  const g = tapeLayout(model, tape, [{ number: ITEM.inventory_number }])!;
   return Math.round(g.pageWidthPt / (72 / PTOUCH_MODELS[model].dpi));
 }
 
 describe("renderTapePng", () => {
   it("P750W / 12 мм: длина наклейки × 70 точек полосы, по 8 пикселей на точку", async () => {
-    const png = await renderTapePng({ item: ITEM, model: "PT-P750W", tape: 12, showName: false });
+    const png = await renderTapePng({ item: ITEM, model: "PT-P750W", tape: 12 });
     const meta = await sharp(png).metadata();
     expect(meta.format).toBe("png");
     expect(meta.width).toBe(lengthDots("PT-P750W", 12) * 8);
@@ -38,7 +38,7 @@ describe("renderTapePng", () => {
     ["PT-P900W", 12],
     ["PT-P900W", 36],
   ] as const)("%s / %s мм: QR из картинки читается как короткая ссылка вещи", async (model, tape) => {
-    const png = await renderTapePng({ item: ITEM, model, tape, showName: true });
+    const png = await renderTapePng({ item: ITEM, model, tape });
     // Читаем в точках принтера (÷ 8, ближайший пиксель) — так, как её напечатает приложение;
     // заодно картинка 36 мм не держит jsQR секундами под нагрузкой полного прогона.
     const meta = await sharp(png).metadata();
@@ -52,12 +52,12 @@ describe("renderTapePng", () => {
   }, 20_000);
 
   it("каждый модуль — чистый чёрный или белый квадрат 16 × 16 ровно по матрице", async () => {
-    const opts = { item: ITEM, model: "PT-P750W", tape: 12, showName: false } as const;
+    const opts = { item: ITEM, model: "PT-P750W", tape: 12 } as const;
     const layout = tapePngLayout(opts);
     expect(layout.qr.moduleDots).toBe(2);
     const px = layout.qr.moduleDots * PX_PER_DOT;
     expect(px).toBe(16);
-    const g = tapeLayout("PT-P750W", 12, [{ number: ITEM.inventory_number, name: ITEM.name }], false)!;
+    const g = tapeLayout("PT-P750W", 12, [{ number: ITEM.inventory_number }])!;
     const matrix = encode(itemShortUrl(ITEM.qr_code), {
       ecc: "M",
       boostEcc: true,
@@ -84,7 +84,7 @@ describe("renderTapePng", () => {
   });
 
   it("квадрат QR — в пределах полосы и в целых точках; тихая зона 4 модуля белая", async () => {
-    const opts = { item: ITEM, model: "PT-P750W", tape: 12, showName: false } as const;
+    const opts = { item: ITEM, model: "PT-P750W", tape: 12 } as const;
     const layout = tapePngLayout(opts);
     const side = layout.qr.modules * layout.qr.moduleDots;
     expect(Number.isInteger(layout.qr.x) && Number.isInteger(layout.qr.y)).toBe(true);
@@ -99,7 +99,7 @@ describe("renderTapePng", () => {
   });
 
   it("номер напечатан: справа от QR есть чёрные пиксели, и только чистые 0/255", async () => {
-    const opts = { item: ITEM, model: "PT-P750W", tape: 24, showName: true } as const;
+    const opts = { item: ITEM, model: "PT-P750W", tape: 24 } as const;
     const layout = tapePngLayout(opts);
     const { data, width, height, channels } = await raw(await renderTapePng(opts));
     const textFrom = (layout.qr.x + layout.qr.modules * layout.qr.moduleDots) * PX_PER_DOT;
@@ -117,14 +117,14 @@ describe("renderTapePng", () => {
   });
 
   it("SVG — только контуры: ни <text>, ни имени шрифта (на Vercel системных шрифтов нет)", () => {
-    const { svg } = tapePngLayout({ item: ITEM, model: "PT-P750W", tape: 24, showName: true });
+    const { svg } = tapePngLayout({ item: ITEM, model: "PT-P750W", tape: 24 });
     expect(svg).not.toContain("<text");
     expect(svg).not.toContain("font-family");
     expect(svg).toContain('shape-rendering="crispEdges"');
   });
 
   it("лента без места под QR — ActionError invLblErrTapeNoQr", () => {
-    expect(() => tapePngLayout({ item: ITEM, model: "PT-P750W", tape: 6, showName: false })).toThrow("invLblErrTapeNoQr");
+    expect(() => tapePngLayout({ item: ITEM, model: "PT-P750W", tape: 6 })).toThrow("invLblErrTapeNoQr");
   });
 });
 

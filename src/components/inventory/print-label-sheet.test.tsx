@@ -23,7 +23,7 @@ const { storageKey } = await import("@/lib/inventory/print-target-store");
 const ru = messagesFor("ru");
 const COMPANY = "c1";
 const item = { id: "11111111-1111-4111-8111-111111111111", number: "INV-00001", name: "Bohrmaschine", qrCode: "7KM2QX9A" };
-const p24 = { id: "p24", name: "Büro · P750W", model: "PT-P750W", tape_mm: 24, show_name: false, updated_at: "2026-10-07T10:00:00Z" };
+const p24 = { id: "p24", name: "Büro · P750W", model: "PT-P750W", tape_mm: 24, updated_at: "2026-10-07T10:00:00Z" };
 
 function view(opts: { profiles?: (typeof p24)[]; canEdit?: boolean; readOnly?: boolean } = {}) {
   const onClose = vi.fn();

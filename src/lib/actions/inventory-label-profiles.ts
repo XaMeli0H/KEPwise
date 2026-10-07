@@ -34,7 +34,6 @@ function checked(input: LabelProfileInput) {
     name: cleanLabelProfileName(input.name),
     model: input.model,
     tape_mm: Number(input.tapeMm),
-    show_name: input.showName === true,
   };
 }
 

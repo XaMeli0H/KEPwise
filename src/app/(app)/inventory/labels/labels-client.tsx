@@ -121,7 +121,7 @@ export function LabelsClient({
   // Превью — первая выбранная вещь (иначе первая в реестре); длина — по всей пачке, как в PDF.
   const previewRow = selectedRows[0] ?? items[0] ?? null;
   const previewOthers = useMemo(
-    () => selectedRows.slice(1).map((i) => ({ number: i.number, name: i.name })),
+    () => selectedRows.slice(1).map((i) => ({ number: i.number })),
     [selectedRows],
   );
 
@@ -234,7 +234,7 @@ export function LabelsClient({
                 {previewRow ? (
                   <TapePreview
                     profile={profile}
-                    label={{ number: previewRow.number, name: previewRow.name, qrCode: previewRow.qrCode }}
+                    label={{ number: previewRow.number, qrCode: previewRow.qrCode }}
                     others={previewOthers}
                   />
                 ) : null}

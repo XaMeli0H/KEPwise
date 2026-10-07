@@ -12,8 +12,8 @@
 // В одной пачке одна длина — по самой длинной наклейке: AirPrint и драйверы держат один
 // размер носителя на задание.
 import { encode } from "uqr";
-import { NOTO_SANS_BOLD_EM, NOTO_SANS_REGULAR_EM } from "./font-metrics";
-import { shortName, splitNumber } from "./label-text";
+import { NOTO_SANS_BOLD_EM } from "./font-metrics";
+import { splitNumber } from "./label-text";
 import {
   MAX_QR_MM,
   PTOUCH_MODELS,
@@ -27,7 +27,6 @@ import { itemShortUrl } from "./qr";
 
 export interface TapeLabelText {
   number: string;
-  name: string | null;
 }
 
 export interface TapeGeometry {
@@ -55,8 +54,6 @@ export interface TapeGeometry {
     numberLines: string[][];
     /** По наклейке: кегль номера. */
     numberFontPt: number[];
-    /** Кегль названия; null — название не печатается (выключено или лента уже 18 мм). */
-    nameFontPt: number | null;
   };
 }
 
@@ -70,13 +67,11 @@ const END_MARGIN_MM = 2;
  * наклейка оставалась офисного размера: QR + поля + 40 мм ≈ 65 мм на ленте 24 мм.
  */
 const MAX_TEXT_MM = 40;
-/** Перенос номера в две строки и название — только на ленте от 18 мм. */
+/** Перенос номера в две строки — только на ленте от 18 мм. */
 const WIDE_TAPE_MM = 18;
-/** Высота шрифта номера — 55 % печатной полосы, названия — 25 % (спек § 6)… */
+/** Высота шрифта номера — 55 % печатной полосы (спек § 6); две строки — до 80 % полосы. Название вещи на ленту не печатаем (решение 07.10). */
 const NUMBER_SHARE = 0.55;
-const NAME_SHARE = 0.25;
-/** …две строки номера без названия занимают до 80 % полосы. */
-const TWO_LINES_NO_NAME_SHARE = 0.8;
+const TWO_LINES_SHARE = 0.8;
 /**
  * …но номер не крупнее 16 pt: прописные ≈ 4 мм читаются с вытянутой руки, а крупнее —
  * только длиннее наклейка (55 % полосы на 24 мм — это 28 pt и наклейка ≈ 85 мм).
@@ -87,11 +82,9 @@ const NUMBER_MAX_PT = 16;
 const LEGIBLE_PT = 14;
 /** На узкой ленте (9–12 мм) номер уменьшается до 6 pt, но не урезается. */
 const MIN_PT = 6;
-const NAME_MAX_CHARS = 40;
 
 /** Самая широкая буква таблицы — для незнакомых знаков: оценка остаётся с запасом. */
 const BOLD_FALLBACK = Math.max(...Object.values(NOTO_SANS_BOLD_EM));
-const REGULAR_FALLBACK = Math.max(...Object.values(NOTO_SANS_REGULAR_EM));
 
 function emWidth(text: string, table: Readonly<Record<string, number>>, fallback: number): number {
   let w = 0;
@@ -102,11 +95,6 @@ function emWidth(text: string, table: Readonly<Record<string, number>>, fallback
 /** Ширина строки номера (Noto Sans Bold) в пунктах — по настоящим ширинам знаков шрифта. */
 export function numberWidthPt(text: string, fontPt: number): number {
   return emWidth(text, NOTO_SANS_BOLD_EM, BOLD_FALLBACK) * fontPt;
-}
-
-/** Ширина строки названия (Noto Sans Regular) в пунктах. */
-export function nameWidthPt(text: string, fontPt: number): number {
-  return emWidth(text, NOTO_SANS_REGULAR_EM, REGULAR_FALLBACK) * fontPt;
 }
 
 interface NumberCandidate {
@@ -218,7 +206,6 @@ export function tapeLayout(
   model: PtouchModelKey,
   tape: TapeMm,
   labels: TapeLabelText[],
-  showName: boolean,
 ): TapeGeometry | null {
   const m = PTOUCH_MODELS[model];
   const t = m?.tapes[tape];
@@ -231,9 +218,8 @@ export function tapeLayout(
   const bandPt = t.printDots * ptPerDot;
   const capPt = MAX_TEXT_MM * MM;
   const wide = tape >= WIDE_TAPE_MM;
-  const nameFontPt = showName && wide ? bandPt * NAME_SHARE : null;
   const base1 = Math.min(NUMBER_MAX_PT, bandPt * NUMBER_SHARE);
-  const base2 = Math.min(NUMBER_MAX_PT, (bandPt * (nameFontPt === null ? TWO_LINES_NO_NAME_SHARE : NUMBER_SHARE)) / 2);
+  const base2 = Math.min(NUMBER_MAX_PT, (bandPt * TWO_LINES_SHARE) / 2);
 
   const numberLinesOut: string[][] = [];
   const numberFontOut: number[] = [];
@@ -243,10 +229,6 @@ export function tapeLayout(
     numberLinesOut.push(n.lines);
     numberFontOut.push(n.font);
     textPt = Math.max(textPt, n.width);
-    if (nameFontPt !== null && label.name) {
-      const name = shortName(label.name, NAME_MAX_CHARS);
-      textPt = Math.max(textPt, Math.min(capPt, nameWidthPt(name, nameFontPt)));
-    }
   }
 
   // Вдоль ленты — целые точки принтера.
@@ -286,18 +268,6 @@ export function tapeLayout(
       bandHeightPt: bandPt,
       numberLines: numberLinesOut,
       numberFontPt: numberFontOut,
-      nameFontPt,
     },
   };
-}
-
-/** Название под ширину текста наклейки, по слову; пусто, если название не печатается. */
-export function tapeNameText(name: string, g: TapeGeometry): string {
-  const font = g.text.nameFontPt;
-  if (font === null) return "";
-  for (let max = NAME_MAX_CHARS; max >= 2; max--) {
-    const s = shortName(name, max);
-    if (nameWidthPt(s, font) <= g.text.widthPt + 1e-9) return s;
-  }
-  return "";
 }

@@ -19,7 +19,7 @@ export async function loadLabelProfiles(session: OrgSessionContext): Promise<Inv
   // Профилей у фирмы единицы (по принтеру), потолок в 200 — страховка, readAll не нужен.
   const { data, error } = await supabase
     .from("inventory_label_profiles")
-    .select("id, name, model, tape_mm, show_name, updated_at")
+    .select("id, name, model, tape_mm, updated_at")
     .eq("organization_id", labelProfileOrgId(session))
     .order("name")
     .limit(200);
@@ -28,7 +28,7 @@ export async function loadLabelProfiles(session: OrgSessionContext): Promise<Inv
 }
 
 export type TapeProfileResult =
-  | { ok: true; model: PtouchModelKey; mm: TapeMm; showName: boolean }
+  | { ok: true; model: PtouchModelKey; mm: TapeMm }
   | { ok: false; status: 404 | 409 | 422 | 500; code: string };
 
 /**
@@ -45,7 +45,7 @@ export async function readTapeProfile(
   const supabase = await createClient();
   const { data: profile, error } = await supabase
     .from("inventory_label_profiles")
-    .select("id, model, tape_mm, show_name, updated_at")
+    .select("id, model, tape_mm, updated_at")
     .eq("id", profileId)
     // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
     .eq("organization_id", labelProfileOrgId(session))
@@ -62,5 +62,5 @@ export async function readTapeProfile(
   if (tapeProblem(String(profile.model), mm) !== null || !isPtouchModel(profile.model) || !isTapeMm(mm)) {
     return { ok: false, status: 422, code: "invLblProfileUnsupported" };
   }
-  return { ok: true, model: profile.model, mm, showName: profile.show_name === true };
+  return { ok: true, model: profile.model, mm };
 }

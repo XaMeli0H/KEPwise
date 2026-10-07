@@ -20,17 +20,15 @@ import { ActionError } from "@/lib/actions/action-error";
 import { capHeightEm, outlinePaths } from "@/lib/reports/render/text-paths";
 import { PTOUCH_MODELS, qrModuleDots, type PtouchModelKey, type TapeMm } from "./ptouch-models";
 import { itemShortUrl } from "./qr";
-import { tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
+import { tapeLayout, type TapeGeometry } from "./tape-layout";
 
 /** Пикселей на точку принтера: модуль 2 точки — квадрат 16 × 16, без полутонов на краях. */
 export const PX_PER_DOT = 8;
 /** Межстрочный интервал — как в PDF (tape-pdf.tsx) и превью (tape-preview.tsx). */
 const NUMBER_LH = 1.1;
-const NAME_LH = 1.2;
 
 export interface TapePngItem {
   inventory_number: string;
-  name: string;
   qr_code: string;
 }
 
@@ -44,8 +42,8 @@ export interface TapePngLayout {
 }
 
 /** Та же проверка, что у `renderTapeLabels`: виноват адрес сайта или лента — разные ответы. */
-function geometry(model: PtouchModelKey, tape: TapeMm, item: TapePngItem, showName: boolean): TapeGeometry {
-  const g = tapeLayout(model, tape, [{ number: item.inventory_number, name: item.name }], showName);
+function geometry(model: PtouchModelKey, tape: TapeMm, item: TapePngItem): TapeGeometry {
+  const g = tapeLayout(model, tape, [{ number: item.inventory_number }]);
   if (g) return g;
   if (qrModuleDots(model, tape) !== null) {
     throw new Error(
@@ -56,11 +54,11 @@ function geometry(model: PtouchModelKey, tape: TapeMm, item: TapePngItem, showNa
 }
 
 /** SVG наклейки в точках принтера (viewBox) и `PX_PER_DOT` пикселей на точку (размер). */
-export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; tape: TapeMm; showName: boolean }): TapePngLayout {
-  const { item, model, tape, showName } = opts;
+export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; tape: TapeMm }): TapePngLayout {
+  const { item, model, tape } = opts;
   const m = PTOUCH_MODELS[model];
   const t = m.tapes[tape]!;
-  const g = geometry(model, tape, item, showName);
+  const g = geometry(model, tape, item);
   const ptPerDot = 72 / m.dpi;
   const dots = (pt: number) => Math.round(pt / ptPerDot);
 
@@ -98,26 +96,20 @@ export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; 
     }
   }
 
-  // Текст — как в PDF: блок по центру полосы, строки номера, под ними название.
+  // Текст — как в PDF: строки номера блоком по центру полосы (название вещи на ленту не печатаем).
   const lines = g.text.numberLines[0];
   const numberFont = g.text.numberFontPt[0] / ptPerDot;
-  const nameFont = g.text.nameFontPt === null ? null : g.text.nameFontPt / ptPerDot;
-  const name = g.text.nameFontPt === null ? "" : tapeNameText(item.name, g);
   const textX = g.text.xPt / ptPerDot;
-  const textHeight = lines.length * numberFont * NUMBER_LH + (name && nameFont ? nameFont * NAME_LH : 0);
+  const textHeight = lines.length * numberFont * NUMBER_LH;
   const textTop = (height - textHeight) / 2;
   // Базовая линия: прописные по центру своей строки.
   const baseline = (lineTop: number, font: number, lh: number, cap: number) => lineTop + (font * lh) / 2 + (font * cap) / 2;
   const boldCap = capHeightEm("bold");
-  let text = lines
+  const text = lines
     .map((line, i) =>
       outlinePaths(line, textX, baseline(textTop + i * numberFont * NUMBER_LH, numberFont, NUMBER_LH, boldCap), numberFont, "bold"),
     )
     .join("");
-  if (name && nameFont) {
-    const top = textTop + lines.length * numberFont * NUMBER_LH;
-    text += outlinePaths(name, textX, baseline(top, nameFont, NAME_LH, capHeightEm("regular")), nameFont, "regular");
-  }
 
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width * PX_PER_DOT}" height="${height * PX_PER_DOT}" viewBox="0 0 ${width} ${height}">` +
@@ -133,7 +125,7 @@ export function tapePngLayout(opts: { item: TapePngItem; model: PtouchModelKey; 
  * плотностью «точки × 8» — у картинки реальный размер наклейки для приложений, которые
  * его читают.
  */
-export async function renderTapePng(opts: { item: TapePngItem; model: PtouchModelKey; tape: TapeMm; showName: boolean }): Promise<Buffer> {
+export async function renderTapePng(opts: { item: TapePngItem; model: PtouchModelKey; tape: TapeMm }): Promise<Buffer> {
   const layout = tapePngLayout(opts);
   const dpi = PTOUCH_MODELS[opts.model].dpi * PX_PER_DOT;
   return sharp(Buffer.from(layout.svg), { density: 72 })

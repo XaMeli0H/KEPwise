@@ -10,10 +10,8 @@ import { PTOUCH_MODELS, isPtouchModel, isTapeMm, smallQrModule } from "@/lib/inv
 import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
   ECC_RECOVERY_PCT,
-  nameWidthPt,
   numberWidthPt,
   tapeLayout,
-  tapeNameText,
   tapeQrSpec,
   type TapeLabelText,
 } from "@/lib/inventory/tape-layout";
@@ -24,7 +22,6 @@ const MM = 72 / 25.4;
 const PX_PER_PT = 2;
 /** Межстрочный интервал — как в PDF (tape-pdf.tsx). */
 const NUMBER_LH = 1.1;
-const NAME_LH = 1.2;
 /** Половина высоты прописных Noto Sans (≈ 0,714 em): базовая линия от центра строки. */
 const HALF_CAP_EM = 0.357;
 const NO_OTHERS: TapeLabelText[] = [];
@@ -86,7 +83,7 @@ export function TapePreview({
   others = NO_OTHERS,
 }: {
   profile: InventoryLabelProfile;
-  label: { number: string; name: string; qrCode: string };
+  label: { number: string; qrCode: string };
   /** Остальные наклейки пачки: длина ленты одна на всю пачку, по самой длинной. */
   others?: TapeLabelText[];
 }) {
@@ -98,8 +95,8 @@ export function TapePreview({
 
   const g = useMemo(() => {
     if (!isPtouchModel(model) || !isTapeMm(tape)) return null;
-    return tapeLayout(model, tape, [{ number: label.number, name: label.name }, ...others], profile.show_name);
-  }, [model, tape, label.number, label.name, others, profile.show_name]);
+    return tapeLayout(model, tape, [{ number: label.number }, ...others]);
+  }, [model, tape, label.number, others]);
   const version = g?.qr.version;
   const qr = useMemo(
     () => (version === undefined ? null : qrPath(itemShortUrl(label.qrCode), { version })),
@@ -116,9 +113,7 @@ export function TapePreview({
 
   const lines = g.text.numberLines[0];
   const numberFont = g.text.numberFontPt[0];
-  const nameFont = g.text.nameFontPt;
-  const name = nameFont === null ? "" : tapeNameText(label.name, g);
-  const textHeight = lines.length * numberFont * NUMBER_LH + (name ? nameFont! * NAME_LH : 0);
+  const textHeight = lines.length * numberFont * NUMBER_LH;
   const textTop = g.text.bandTopPt + (g.text.bandHeightPt - textHeight) / 2;
   const baseline = (lineTop: number, font: number, lh: number) => lineTop + (font * lh) / 2 + font * HALF_CAP_EM;
   const caption = tf("invLblTapeCaption", {
@@ -157,17 +152,6 @@ export function TapePreview({
                 {line}
               </text>
             ))}
-            {name ? (
-              <text
-                x={g.text.xPt}
-                y={baseline(textTop + lines.length * numberFont * NUMBER_LH, nameFont!, NAME_LH)}
-                fontSize={nameFont!}
-                textLength={nameWidthPt(name, nameFont!)}
-                lengthAdjust="spacingAndGlyphs"
-              >
-                {name}
-              </text>
-            ) : null}
           </g>
         </svg>
       </div>
