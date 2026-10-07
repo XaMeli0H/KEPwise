@@ -156,6 +156,8 @@ async function main() {
     "vehicle_day_marks",
     // «Инвентарь» (223): реестр офиса и депо.
     "inventory_places", "inventory_items",
+    // «Рабочее время» (232): прошлый месяц водителей, ставки, журнал.
+    "worktime_days", "worktime_events", "employee_pay_terms",
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
