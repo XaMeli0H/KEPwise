@@ -13,7 +13,9 @@
 // (`markLabelsApplied`) после того, как лист действительно напечатан и наклеен.
 //
 // Порядок как у Nachweis, fail-closed: сессия (401) → право «Инвентарь» (403) →
-// параметры (400) → журнал выгрузки (503) → чтение → сборка (500) → хранилище (500).
+// наблюдатель без поддержки (403) → параметры (400) → [лента: профиль своей фирмы
+// 404/409/422] → журнал выгрузки (503) → чтение → сборка (500; сбой каталога ленты — 422)
+// → хранилище (500).
 // В наклейку идёт только то, что человек видит по RLS в активной локации: чужой
 // или списанный id молча отпадает.
 import { NextResponse } from "next/server";
@@ -26,6 +28,8 @@ import { parseLabelTarget } from "@/lib/inventory/label-target";
 import { isPtouchModel, isTapeMm, tapeProblem, type PtouchModelKey, type TapeMm } from "@/lib/inventory/ptouch-models";
 import { renderTapeLabels } from "@/lib/inventory/tape-pdf";
 import { createClient } from "@/lib/supabase/server";
+import { ActionError } from "@/lib/actions/action-error";
+import { companyIdOf } from "@/lib/auth/active-org";
 import { renderLabelSheet } from "@/lib/inventory/label-sheet-pdf";
 import { loadLabelItems, storeInventoryFile } from "@/lib/inventory/export-rows-server";
 import { recordReportExport } from "@/lib/reports/audit-server";
@@ -63,6 +67,8 @@ export async function POST(request: Request) {
       .from("inventory_label_profiles")
       .select("id, model, tape_mm, show_name, updated_at")
       .eq("id", target.profileId)
+      // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
+      .eq("organization_id", session.company?.id ?? companyIdOf(session.organization))
       .maybeSingle();
     if (profileError) {
       console.error("[inventory/labels] profile:", profileError.message);
@@ -100,6 +106,9 @@ export async function POST(request: Request) {
       ? await renderTapeLabels({ items, model: tape.model, tape: tape.mm, showName: tape.showName, company })
       : await renderLabelSheet({ items, company, format: sheet!.format, start: sheet!.start, frame: sheet!.frame });
   } catch (e) {
+    // Каталог или раскладка разошлись с профилем (лента больше не годится): это
+    // причина профиля, а не сбой сборки.
+    if (e instanceof ActionError && e.digest.startsWith("invLblErr")) return fail(422, "invLblProfileUnsupported");
     console.error("[inventory/labels] build:", e instanceof Error ? e.message : e);
     return fail(500, "rptErrBuild");
   }

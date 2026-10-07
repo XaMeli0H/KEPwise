@@ -6,7 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
-    invLblProfileUnsupported: "Dieses Modell oder dieses Band wird nicht mehr unterstützt — korrigiere das Profil",
+    invLblProfileUnsupported: "Dieses Modell oder dieses Schriftband wird nicht mehr unterstützt — korrigiere das Profil",
     invLblProfileChanged: "Das Druckerprofil wurde gerade geändert — prüfe die Vorschau und drucke noch einmal",
     invLblProfileGone: "Druckerprofil gelöscht — wähle ein anderes",
     invCardQrAlt: "QR-Code des Gegenstands {n}",

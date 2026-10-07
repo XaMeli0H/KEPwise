@@ -9,6 +9,9 @@ const IID = "7a1b8c1e-5a7d-4e90-8b1c-2d4f6a8c0e99";
 
 let session: Partial<SessionContext> | null = null;
 let profile: Record<string, unknown> | null = null;
+let observer = false;
+let renderError: Error | null = null;
+const eqs: Array<[string, unknown]> = [];
 let profileError: { message: string } | null = null;
 const logged: unknown[] = [];
 const tapeCalls: unknown[] = [];
@@ -18,12 +21,24 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/auth/session")>();
   return { ...real, getSessionContext: async () => session };
 });
-vi.mock("@/lib/auth/report-access", () => ({ isObserverWithoutSupport: () => false }));
+vi.mock("@/lib/auth/report-access", () => ({ isObserverWithoutSupport: () => observer }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       expect(table).toBe("inventory_label_profiles");
-      const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: profile, error: profileError }) };
+      const q = {
+        select: () => q,
+        eq: (col: string, val: unknown) => {
+          eqs.push([col, val]);
+          return q;
+        },
+        // Имитация RLS-выборки: профиль чужой фирмы фильтр organization_id не пропускает.
+        maybeSingle: async () => {
+          const orgFilter = eqs.find(([c]) => c === "organization_id")?.[1];
+          const visible = profile && (profile.organization_id === undefined || profile.organization_id === orgFilter);
+          return { data: visible ? profile : null, error: profileError };
+        },
+      };
       return q;
     },
   }),
@@ -44,6 +59,7 @@ vi.mock("@/lib/inventory/export-rows-server", () => ({
 vi.mock("@/lib/inventory/tape-pdf", () => ({
   renderTapeLabels: async (o: unknown) => {
     tapeCalls.push(o);
+    if (renderError) throw renderError;
     return Buffer.from("pdf");
   },
 }));
@@ -53,7 +69,7 @@ const { POST } = await import("./route");
 
 const member = (): Partial<SessionContext> => ({
   userId: "u1",
-  organization: { id: "org-1", name: "Depot", timezone: "Europe/Berlin" } as SessionContext["organization"],
+  organization: { id: "org-1", parent_id: null, name: "Depot", timezone: "Europe/Berlin" } as SessionContext["organization"],
   company: null,
   isPlatformAdmin: false,
   membership: { is_owner: false, module_access: { inventory: "view" } } as unknown as SessionContext["membership"],
@@ -77,6 +93,9 @@ describe("/api/inventory/labels — цель «лента»", () => {
     logged.length = 0;
     tapeCalls.length = 0;
     stored.length = 0;
+    eqs.length = 0;
+    observer = false;
+    renderError = null;
   });
 
   it("годный профиль: PDF по профилю, журнал с моделью и лентой", async () => {
@@ -85,6 +104,48 @@ describe("/api/inventory/labels — цель «лента»", () => {
     expect(tapeCalls[0]).toMatchObject({ model: "PT-P750W", tape: 12, showName: true });
     expect(logged[0]).toMatchObject({ details: { target: "tape", model: "PT-P750W", tape: 12, count: 1 } });
     expect(((await r.json()) as { fileName: string }).fileName).toContain("PT-P750W 12 mm");
+  });
+
+  it("профиль ищется по id И по фирме текущей локации", async () => {
+    await call(tapeBody());
+    expect(eqs).toContainEqual(["id", PID]);
+    expect(eqs).toContainEqual(["organization_id", "org-1"]);
+  });
+
+  it("локация: фирма — головная организация (parent_id), а не сама локация", async () => {
+    session = { ...member(), organization: { id: "loc-2", parent_id: "org-1", name: "Depot 2", timezone: "Europe/Berlin" } as SessionContext["organization"] };
+    expect((await call(tapeBody())).status).toBe(200);
+    expect(eqs).toContainEqual(["organization_id", "org-1"]);
+  });
+
+  it("профиль другой фирмы — 404, журнал пуст", async () => {
+    profile = { ...goodProfile(), organization_id: "org-OTHER" };
+    const r = await call(tapeBody());
+    expect(r.status).toBe(404);
+    expect(((await r.json()) as { error: string }).error).toBe("invLblProfileGone");
+    expect(logged).toHaveLength(0);
+  });
+
+  it("наблюдатель без поддержки — 403, профиль не читается, журнал пуст", async () => {
+    observer = true;
+    const r = await call(tapeBody());
+    expect(r.status).toBe(403);
+    expect(((await r.json()) as { error: string }).error).toBe("rptSupportOnly");
+    expect(eqs).toHaveLength(0);
+    expect(logged).toHaveLength(0);
+  });
+
+  it("каталог разошёлся с профилем при сборке (ActionError invLblErr*) — 422, не 500", async () => {
+    const { ActionError } = await import("@/lib/actions/action-error");
+    renderError = new ActionError("invLblErrTapeNoQr");
+    const r = await call(tapeBody());
+    expect(r.status).toBe(422);
+    expect(((await r.json()) as { error: string }).error).toBe("invLblProfileUnsupported");
+  });
+
+  it("прочий сбой сборки — 500", async () => {
+    renderError = new Error("boom");
+    expect((await call(tapeBody())).status).toBe(500);
   });
 
   it("tape_mm строкой из numeric нормализуется в число", async () => {
