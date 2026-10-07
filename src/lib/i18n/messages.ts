@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocNoAccess: "Im Standort {name} hast du keinen Zugriff auf diesen Bereich",
+    allLocChipAll: "Alle",
     allLocPickHint: "Wähle, wo du ihn öffnen willst:",
     allLocPickTitle: "Dieser Bereich arbeitet pro Standort",
     allLocTitle: "Alle Standorte",
@@ -6122,6 +6124,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocNoAccess: "В локации {name} нет доступа к разделу",
+    allLocChipAll: "Все",
     allLocPickHint: "Выбери, в какой открыть:",
     allLocPickTitle: "Этот раздел работает по одной локации",
     allLocTitle: "Все локации",
@@ -12238,6 +12242,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocNoAccess: "În locația {name} nu ai acces la această secțiune",
+    allLocChipAll: "Toate",
     allLocPickHint: "Alege unde să o deschizi:",
     allLocPickTitle: "Această secțiune funcționează pe o singură locație",
     allLocTitle: "Toate locațiile",
@@ -18354,6 +18360,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocNoAccess: "No access to this section in {name}",
+    allLocChipAll: "All",
     allLocPickHint: "Choose where to open it:",
     allLocPickTitle: "This section works per location",
     allLocTitle: "All locations",
@@ -24470,6 +24478,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocNoAccess: "{name} lokasyonunda bu bölüme erişimin yok",
+    allLocChipAll: "Tümü",
     allLocPickHint: "Nerede açacağını seç:",
     allLocPickTitle: "Bu bölüm tek bir lokasyona göre çalışır",
     allLocTitle: "Tüm lokasyonlar",
@@ -30586,6 +30596,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocNoAccess: "W lokalizacji {name} nie masz dostępu do tej sekcji",
+    allLocChipAll: "Wszystkie",
     allLocPickHint: "Wybierz, gdzie ją otworzyć:",
     allLocPickTitle: "Ta sekcja działa dla jednej lokalizacji",
     allLocTitle: "Wszystkie lokalizacje",

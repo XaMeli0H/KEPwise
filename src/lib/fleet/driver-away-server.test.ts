@@ -6,11 +6,20 @@ import type { SessionContext } from "@/types/database";
 vi.mock("server-only", () => ({}));
 
 const used: string[] = [];
+/** Фильтр организации каждого запроса: `eq:<id>` или `in:<id,id>`. */
+const orgFilters: string[] = [];
 function fakeClient(tag: string) {
   const b: Record<string, unknown> = {};
   const pass = () => b;
   b.select = pass;
-  b.eq = pass;
+  b.eq = (c: string, v: string) => {
+    if (c === "organization_id") orgFilters.push(`eq:${v}`);
+    return b;
+  };
+  b.in = (c: string, v: string[]) => {
+    if (c === "organization_id") orgFilters.push(`in:${v.join(",")}`);
+    return b;
+  };
   b.gte = pass;
   b.or = pass;
   b.order = pass;
@@ -37,6 +46,7 @@ function session(over: { platform?: boolean; modules?: Record<string, string> })
 describe("loadAwayRows", () => {
   beforeEach(() => {
     used.length = 0;
+    orgFilters.length = 0;
   });
 
   it("фирма с «Автопарком» читает сервисным ключом", async () => {
@@ -61,5 +71,29 @@ describe("loadAwayRows", () => {
   it("без организации — отказ", async () => {
     const s = { ...session({ modules: { fleet: "edit" } }), organization: null } as unknown as SessionContext;
     await expect(loadAwayRows(s, "2026-10-05")).rejects.toThrow("Forbidden");
+  });
+
+  it("«Все локации»: отпуска и больничные по всем депо с правом на автопарк", async () => {
+    const s = {
+      ...session({ modules: { fleet: "view" } }),
+      depots: [{ id: "H" }, { id: "S" }, { id: "N" }],
+      scope: {
+        all: true,
+        eligible: true,
+        orgIds: ["H", "S", "N"],
+        access: {
+          H: { is_owner: false, module_access: { fleet: "view" } },
+          S: { is_owner: false, module_access: { fleet: "edit" } },
+          N: { is_owner: false, module_access: { hr: "edit" } },
+        },
+      },
+    } as unknown as SessionContext;
+    await loadAwayRows(s, "2026-10-07");
+    expect(orgFilters).toEqual(["in:H,S", "in:H,S"]);
+  });
+
+  it("обычный режим — только активная локация", async () => {
+    await loadAwayRows(session({ modules: { fleet: "view" } }), "2026-10-07");
+    expect(orgFilters).toEqual(["in:org", "in:org"]);
   });
 });

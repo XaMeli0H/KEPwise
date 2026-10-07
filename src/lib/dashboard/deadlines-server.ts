@@ -56,7 +56,7 @@ export const loadDeadlines = cache(async (session: SessionContext): Promise<Retu
         .range(from, to),
     ),
     // Огнетушители — как в списке парка: не прочитали, шкала живёт без них.
-    getFxDuesByVehicle(orgId).catch(() => new Map<string, string>()),
+    getFxDuesByVehicle([orgId]).catch(() => new Map<string, string>()),
   ]);
   // Неполная выборка дала бы шкалу без части сроков и без признака — лучше упасть (блок покажет границу ошибки).
   if (docs.error) throw new Error(`deadlines_docs_failed: ${docs.error.message}`);

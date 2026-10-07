@@ -11,6 +11,11 @@
 // одна волна запросов, порядок по цифрам госномера, те же метки у карточки.
 // Фильтры (`?stage=`, `?fuel=`, чипы колонки) накладываются уже по тегам
 // строк: порядок устойчивый, результат тот же, что фильтровать до сортировки.
+//
+// «Все локации» (07.10): в общем режиме те же запросы идут по депо, где у
+// человека есть право на автопарк (`scopeOrgIds`), у строки — плашка локации и
+// тег `loc:<депо>` (чипы `?loc=`), ссылка — вход в депо через `/locations/open`
+// обычной `<a>`. Писать отсюда нечего: массового перевода нет.
 import "server-only";
 
 import { cache } from "react";
@@ -19,6 +24,9 @@ import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { canWrite, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { isAllScope, locationsOpenHref, scopeGaps, scopeOrgIds } from "@/lib/auth/scope";
+import { depotLabel } from "@/lib/auth/active-org";
+import { locTag, scopeChips, type ScopeChip } from "@/lib/locations/scope-chips";
 import { VehicleCard } from "@/components/fleet/vehicle-card";
 import type { FleetCard } from "@/components/fleet/fleet-search-list";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
@@ -43,8 +51,12 @@ import type { Employee, SessionContext, Vehicle, VehicleFuelType, VehicleHealth 
 /** Тег «электро» строки — ортогонален стадии, сочетается с любой из пяти. */
 export const ELECTRIC_TAG = "electric";
 
-/** Строка списка: карточка с тегами стадии и топлива — по ним фильтруют и страница, и колонка. */
-export type FleetRosterCard = FleetCard & { tags: string[] };
+/**
+ * Строка списка: карточка с тегами стадии и топлива — по ним фильтруют и
+ * страница, и колонка. `orgId` — депо машины; в общем режиме у тегов ещё
+ * `loc:<депо>` (чипы локаций).
+ */
+export type FleetRosterCard = FleetCard & { tags: string[]; orgId: string };
 
 /** Списанная машина — строка архива (ссылка в колонке; на странице ещё и действия). */
 export type ArchivedVehicleRow = {
@@ -55,6 +67,11 @@ export type ArchivedVehicleRow = {
   model: string;
   archived_at: string | null;
   assigned_employee_id: string | null;
+  organization_id: string;
+  /** Общий режим: вход в депо машины (`/locations/open`); иначе — карточка `/fleet/<id>`. */
+  href?: string;
+  /** Общий режим: плашка локации. */
+  locationLabel?: string;
 };
 
 export type FleetRoster = {
@@ -63,14 +80,18 @@ export type FleetRoster = {
   archived: ArchivedVehicleRow[];
   /** Электро во всём парке — счётчик тумблера не зависит от стадии. */
   electricCount: number;
-  /** Свободные сегодня с причиной (стадия «free»); из уже прочитанных данных. */
-  free: FreeRow[];
+  /** Свободные сегодня с причиной (стадия «free»); из уже прочитанных данных. `orgId` — депо машины. */
+  free: (FreeRow & { orgId: string })[];
   /** Действующие машины: ответственный и стадия сегодня — вход графика «Свободные машины по дням». */
-  stages: { id: string; driverId: string | null; stage: VehicleStageFilter }[];
+  stages: { id: string; driverId: string | null; stage: VehicleStageFilter; orgId: string }[];
   /** «Сегодня» в поясе фирмы, на которое посчитаны стадии и отсутствия. */
   today: string;
   /** ТО по пробегу — вход группы «Требует внимания»; только машины с внесённой базой ТО. */
-  service: { id: string; plate: string; kmLeft: number }[];
+  service: { id: string; plate: string; kmLeft: number; orgId: string }[];
+  /** Общий режим: чипы локаций (депо с правом, и с нулём); в обычном — пусто. */
+  locChips: ScopeChip[];
+  /** Общий режим: подписи депо без права на автопарк — строка «нет доступа к разделу». */
+  gaps: string[];
   /** Массовый перевод между локациями: только админ с правом записи и двумя+ локациями. */
   bulk?: { labels: Record<string, string>; locations: SessionContext["depots"]; currentId: string };
 };
@@ -97,16 +118,20 @@ export function fleetStageCounts(cards: { tags: string[] }[], electricOnly: bool
  * Адрес `/fleet` с фильтрами по двум осям (стадия и ⚡): меняется только
  * названная ось, другая сохраняется; `null` снимает свою. Один построитель у
  * плиток телефона и дашборда ПК — клик по стадии держит ⚡ и наоборот.
+ * Третья ось — локация (`?loc=<депо>`, только «Все локации», 07.10): по тому же
+ * правилу; без неё адреса прежние.
  */
 export function fleetFilterHref(
-  current: { stage: VehicleStageFilter | null; electricOnly: boolean },
-  next: { stage?: string | null; fuel?: string | null },
+  current: { stage: VehicleStageFilter | null; electricOnly: boolean; loc?: string | null },
+  next: { stage?: string | null; fuel?: string | null; loc?: string | null },
 ): string {
   const stage = next.stage !== undefined ? next.stage : current.stage;
   const fuel = next.fuel !== undefined ? next.fuel : current.electricOnly ? "electric" : null;
+  const loc = next.loc !== undefined ? next.loc : current.loc ?? null;
   const qs = new URLSearchParams();
   if (stage) qs.set("stage", stage);
   if (fuel) qs.set("fuel", fuel);
+  if (loc) qs.set("loc", loc);
   const s = qs.toString();
   return `/fleet${s ? `?${s}` : ""}`;
 }
@@ -165,15 +190,32 @@ export function listColumnShown(session: SessionContext, h: { get(name: string):
   );
 }
 
-/** Ссылка на списанную машину — одна и та же строка в архиве страницы и колонки. */
+/**
+ * Ссылка на списанную машину — одна и та же строка в архиве страницы и колонки.
+ * В общем режиме — вход в депо машины обычной `<a>` (GET с побочным эффектом не
+ * должен попасть под предзагрузку) и плашка локации.
+ */
 export function ArchivedVehicleLink({ row, tz, locale }: { row: ArchivedVehicleRow; tz: string; locale: Locale }) {
-  return (
-    <Link prefetch={false} href={`/fleet/${row.id}`} className="min-w-0">
+  const body = (
+    <>
       <p className="truncate text-sm font-extrabold tracking-wide">{row.plate_number}</p>
       <p className="truncate text-xs text-muted-foreground">
         {[row.make, row.model].filter(Boolean).join(" ")} · № {row.fleet_number}
         {row.archived_at ? ` · ${formatDate(row.archived_at, tz, locale)}` : ""}
+        {row.locationLabel ? ` · ${row.locationLabel}` : ""}
       </p>
+    </>
+  );
+  if (row.href?.startsWith("/locations/open")) {
+    return (
+      <a href={row.href} className="min-w-0">
+        {body}
+      </a>
+    );
+  }
+  return (
+    <Link prefetch={false} href={`/fleet/${row.id}`} className="min-w-0">
+      {body}
     </Link>
   );
 }
@@ -186,11 +228,18 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
   const orgId = organization.id;
+  // Обычный режим — [активная]; общий — депо с правом на автопарк (только отсюда).
+  const all = isAllScope(session);
+  const orgIds = scopeOrgIds(session, "fleet");
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  const locationOf = (id: string) => (all ? depotNames.get(id) ?? "" : "");
+  const hrefOf = (org: string, id: string) => (all ? locationsOpenHref(org, `/fleet/${id}`) : `/fleet/${id}`);
 
   const vehiclesQuery = supabase
     .from("vehicles")
     .select("*")
-    .eq("organization_id", orgId)
+    .in("organization_id", orgIds)
     .eq("is_archived", false)
     .order("fleet_number");
 
@@ -199,21 +248,21 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
   const [{ data: vehicles }, { data: healthRows }, { data: employees }, { data: archivedRows }, { data: tourRows }, fxDues, away] =
     await Promise.all([
       vehiclesQuery,
-      supabase.from("vehicle_health").select("*").eq("organization_id", orgId),
-      supabase.from("employees").select("id, full_name, photo_path").eq("organization_id", orgId).eq("is_active", true),
+      supabase.from("vehicle_health").select("*").in("organization_id", orgIds),
+      supabase.from("employees").select("id, full_name, photo_path").in("organization_id", orgIds).eq("is_active", true),
       supabase
         .from("vehicles")
-        .select("id, fleet_number, plate_number, make, model, archived_at, assigned_employee_id")
-        .eq("organization_id", orgId)
+        .select("id, fleet_number, plate_number, make, model, archived_at, assigned_employee_id, organization_id")
+        .in("organization_id", orgIds)
         .eq("is_archived", true)
         .order("archived_at", { ascending: false }),
       supabase
         .from("tours")
         .select("tour_number, zone, assigned_employee_id")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .eq("is_active", true),
       // Огнетушители (211) — метка на строке; не прочитали — без метки, список не падает.
-      getFxDuesByVehicle(orgId).catch(() => new Map<string, string>()),
+      getFxDuesByVehicle(orgIds).catch(() => new Map<string, string>()),
       // Ответственный в отпуске или на больничном (05.10): машина «Свободна», но за ним.
       loadDriversAway(session, today),
     ]);
@@ -231,7 +280,9 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
           : tFormat(locale, "fxBannerSoon", { month: formatDueMonth(due), days: String(left) }),
     };
   };
-  const archived = (archivedRows as ArchivedVehicleRow[] | null) ?? [];
+  const archived = ((archivedRows as ArchivedVehicleRow[] | null) ?? []).map((a) =>
+    all ? { ...a, href: hrefOf(a.organization_id, a.id), locationLabel: locationOf(a.organization_id) } : a,
+  );
 
   const healthMap = new Map(
     (healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h]) ?? [],
@@ -244,7 +295,8 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     ((vehicles as Vehicle[] | null) ?? []).map((v) => v.assigned_employee_id).filter(Boolean),
   );
   // Служебным ключом после гарда, по папке водителя под локациями компании: после
-  // переезда фото лежит под старой локацией (employeePhotoSignedUrls).
+  // переезда фото лежит под старой локацией (employeePhotoSignedUrls). В общем
+  // режиме строки — только сотрудники депо из scopeOrgIds, той же компании.
   const photoUrls = await employeePhotoSignedUrls(
     organization,
     employeeRows.filter((e) => assignedIds.has(e.id)),
@@ -302,6 +354,7 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
       tourOf(v),
       v.status,
       v.fuel_type ?? "",
+      locationOf(v.organization_id),
     ]
       .join(" ")
       .toLowerCase(),
@@ -314,10 +367,19 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
         locale={locale}
         fxWarn={fxWarnOf(v.id)}
         driverAwayText={awayTextOf(v)}
+        href={hrefOf(v.organization_id, v.id)}
+        locationLabel={locationOf(v.organization_id) || undefined}
       />
     ),
-    tags: fleetTags(stageOf(v), v.fuel_type),
+    tags: all ? [...fleetTags(stageOf(v), v.fuel_type), locTag(v.organization_id)] : fleetTags(stageOf(v), v.fuel_type),
+    orgId: v.organization_id,
   }));
+
+  // Общий режим: чипы — депо с правом (и с нулём), остальные депо метки — строкой.
+  const inScope = new Set(orgIds);
+  const perDepot = new Map<string, number>();
+  for (const v of allVehicles) perDepot.set(v.organization_id, (perDepot.get(v.organization_id) ?? 0) + 1);
+  const orgOf = new Map(allVehicles.map((v) => [v.id, v.organization_id]));
 
   return {
     cards,
@@ -326,17 +388,25 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     free: freeToday(
       allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, stage: stageOf(v), awayText: awayTextOf(v) })),
       t(locale, "dashNoDriver"),
-    ),
-    stages: allVehicles.map((v) => ({ id: v.id, driverId: v.assigned_employee_id ?? null, stage: stageOf(v) })),
+    ).map((f) => ({ ...f, orgId: orgOf.get(f.id) ?? orgId })),
+    stages: allVehicles.map((v) => ({
+      id: v.id,
+      driverId: v.assigned_employee_id ?? null,
+      stage: stageOf(v),
+      orgId: v.organization_id,
+    })),
     today,
     service: serviceRows(
       allVehicles.map((v) => ({ id: v.id, plate: v.plate_number, last_service_odometer: v.last_service_odometer, stage: stageOf(v) })),
       new Map((healthRows as VehicleHealth[] | null)?.map((h) => [h.id, h.km_until_service]) ?? []),
-    ),
+    ).map((s) => ({ ...s, orgId: orgOf.get(s.id) ?? orgId })),
+    locChips: all ? scopeChips(session.depots.filter((d) => inScope.has(d.id)), perDepot, headLabel) : [],
+    gaps: scopeGaps(session, "fleet").map((d) => depotLabel(d, headLabel)),
     // Массовый перевод: то же правило, что у одиночного в карточке —
-    // админ компании с правом записи и хотя бы двумя локациями.
+    // админ компании с правом записи и хотя бы двумя локациями. В общем режиме
+    // его нет: canWrite — про подписку и режим не учитывает, поэтому явно.
     bulk:
-      isAdmin(session) && canWrite(session) && session.depots.length > 1
+      !all && isAdmin(session) && canWrite(session) && session.depots.length > 1
         ? {
             labels: Object.fromEntries(allVehicles.map((v) => [v.id, v.plate_number])),
             locations: session.depots,

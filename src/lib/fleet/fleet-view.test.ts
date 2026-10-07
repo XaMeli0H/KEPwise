@@ -1,7 +1,32 @@
 // Чистые части общего загрузчика списка парка (ПК 03.10, задача 5): теги строки
 // (стадия + «электро»), счётчики чипов и право на колонку — то же, что гард /fleet.
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionContext } from "@/types/database";
+
+// ── Поддельная база для загрузчика: фильтры eq/in применяются к строкам в памяти,
+// поэтому чтение «только активной» локации теряет машины второго депо, как в жизни.
+type Row = Record<string, unknown>;
+const db: Record<string, Row[]> = {};
+function fakeQuery(table: string) {
+  const preds: ((r: Row) => boolean)[] = [];
+  const q: Record<string, unknown> = {};
+  q.select = () => q;
+  q.order = () => q;
+  q.eq = (c: string, v: unknown) => (preds.push((r) => r[c] === v), q);
+  q.in = (c: string, vs: unknown[]) => (preds.push((r) => vs.includes(r[c])), q);
+  q.then = (resolve: (v: unknown) => unknown) =>
+    Promise.resolve({ data: (db[table] ?? []).filter((r) => preds.every((p) => p(r))), error: null }).then(resolve);
+  return q;
+}
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => fakeQuery(t) }) }));
+const fxCalls: unknown[] = [];
+vi.mock("@/lib/inspection/extinguisher-query", () => ({
+  getFxDuesByVehicle: async (ids: unknown) => (fxCalls.push(ids), new Map()),
+}));
+vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: async () => new Map() }));
+vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => new Map() }));
+
+import { resolveLocale, t } from "@/lib/i18n/messages";
 import { fleetDashTiles, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
@@ -63,6 +88,14 @@ describe("fleetFilterHref — две оси, как у плиток телефо
   });
 });
 
+describe("fleetFilterHref — ось локации («Все локации»)", () => {
+  it("стадия и ⚡ держат локацию; локация держит их; null снимает только её", () => {
+    expect(fleetFilterHref({ stage: null, electricOnly: false, loc: "S" }, { stage: "free" })).toBe("/fleet?stage=free&loc=S");
+    expect(fleetFilterHref({ stage: "free", electricOnly: true }, { loc: "S" })).toBe("/fleet?stage=free&fuel=electric&loc=S");
+    expect(fleetFilterHref({ stage: "free", electricOnly: false, loc: "S" }, { loc: null })).toBe("/fleet?stage=free");
+  });
+});
+
 describe("fleetDashTiles — плитки дашборда ПК", () => {
   const labels = {
     stage: { free: "Свободна", working: "В работе", service: "Сервис", in_repair: "Ремонт", broken: "Сломана" },
@@ -104,5 +137,121 @@ describe("fleetListRight", () => {
 describe("loadFleetRoster — без права на список", () => {
   it("сессия без права → Forbidden", async () => {
     await expect(loadFleetRoster(sessionWith({ hr: "edit" }))).rejects.toMatchObject({ name: "ActionError", digest: "Forbidden" });
+  });
+});
+
+// «Все локации» (07.10): общий список по депо, где есть право на автопарк.
+describe("loadFleetRoster — общий режим", () => {
+  const vehicle = (id: string, org: string, plate: string, extra: Row = {}): Row => ({
+    id,
+    organization_id: org,
+    fleet_number: "4",
+    plate_number: plate,
+    make: "VW",
+    model: "Crafter",
+    year: null,
+    status: "active",
+    fuel_type: "diesel",
+    assigned_employee_id: null,
+    last_service_odometer: 1000,
+    current_odometer: 5000,
+    is_archived: false,
+    archived_at: null,
+    ...extra,
+  });
+  const depots = [
+    { id: "H", name: "", isHead: true, federal_state: null },
+    { id: "S", name: "Süd", isHead: false, federal_state: null },
+    { id: "N", name: "Nord", isHead: false, federal_state: null },
+  ];
+  const access = (m: Record<string, string>) => ({ is_owner: false, module_access: m });
+  const allSession = (extra: Partial<SessionContext> = {}) =>
+    sessionWith(
+      { fleet: "edit", admin: "edit" },
+      {
+        organization: { id: "H", timezone: "Europe/Berlin" } as unknown as SessionContext["organization"],
+        depots,
+        scope: {
+          all: true,
+          eligible: true,
+          orgIds: ["H", "S", "N"],
+          // В «Nord» права на автопарк нет — депо выпадает и называется строкой.
+          access: { H: access({ fleet: "edit", admin: "edit" }), S: access({ fleet: "view" }), N: access({ hr: "edit" }) },
+        },
+        ...extra,
+      },
+    );
+
+  beforeEach(() => {
+    fxCalls.length = 0;
+    db.vehicles = [
+      vehicle("v1", "H", "B-HH 2"),
+      vehicle("v2", "S", "B-SS 1"),
+      vehicle("v3", "N", "B-NN 3"),
+      vehicle("a1", "S", "B-AR 9", { is_archived: true, archived_at: "2026-09-01" }),
+    ];
+    db.vehicle_health = [
+      { id: "v1", organization_id: "H", health_status: "yellow", km_until_service: 500 },
+      { id: "v2", organization_id: "S", health_status: "red", km_until_service: -400 },
+    ];
+    db.employees = [];
+    db.tours = [];
+  });
+
+  it("машины обоих депо с правом, каждая со своим orgId и тегом loc:", async () => {
+    const r = await loadFleetRoster(allSession());
+    // Порядок — по цифрам госномера, сквозной по депо.
+    expect(r.cards.map((c) => [c.key, c.orgId])).toEqual([
+      ["v2", "S"],
+      ["v1", "H"],
+    ]);
+    expect(r.cards.find((c) => c.key === "v2")?.tags).toContain("loc:S");
+    expect(r.cards.find((c) => c.key === "v1")?.tags).toContain("loc:H");
+    // Подпись локации — и в поиске: «№ 4» бывает в каждом депо.
+    expect(r.cards.find((c) => c.key === "v2")?.haystack).toContain("süd");
+    expect(r.archived.map((a) => [a.id, a.organization_id])).toEqual([["a1", "S"]]);
+    expect(fxCalls).toEqual([["H", "S"]]);
+  });
+
+  it("чипы — все депо с правом, и с нулём; депо без права — строкой", async () => {
+    db.vehicles = db.vehicles.filter((v) => v.organization_id !== "S");
+    const r = await loadFleetRoster(allSession());
+    expect(r.locChips).toEqual([
+      { id: "H", label: t(resolveLocale(null), "depotHead"), n: 1 },
+      { id: "S", label: "Süd", n: 0 },
+    ]);
+    expect(r.gaps).toEqual(["Nord"]);
+  });
+
+  it("строки для «Требует внимания» и графика знают своё депо", async () => {
+    const r = await loadFleetRoster(allSession());
+    expect(r.service.map((x) => [x.id, x.orgId])).toEqual([
+      ["v2", "S"],
+      ["v1", "H"],
+    ]);
+    expect(r.stages.map((x) => [x.id, x.orgId])).toEqual([
+      ["v2", "S"],
+      ["v1", "H"],
+    ]);
+  });
+
+  it("массового перевода нет — даже у платформенного админа", async () => {
+    const r = await loadFleetRoster(allSession({ isPlatformAdmin: true }));
+    expect(r.bulk).toBeUndefined();
+  });
+
+  it("обычный режим — только активная локация, без тега loc: и без чипов", async () => {
+    const r = await loadFleetRoster(
+      sessionWith({ fleet: "edit", admin: "edit" }, {
+        organization: { id: "H", timezone: "Europe/Berlin" } as unknown as SessionContext["organization"],
+        depots,
+      }),
+    );
+    expect(r.cards.map((c) => [c.key, c.orgId])).toEqual([["v1", "H"]]);
+    expect(r.cards[0].tags.some((t) => t.startsWith("loc:"))).toBe(false);
+    expect(r.locChips).toEqual([]);
+    expect(r.gaps).toEqual([]);
+    expect(r.bulk?.currentId).toBe("H");
+    expect(fxCalls).toEqual([["H"]]);
   });
 });
