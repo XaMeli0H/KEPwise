@@ -48,9 +48,31 @@
 --     или её локации) и платформе: чужой по id фирмы не узнаёт, с кем она
 --     связана. Её зовут функции передачи (237/238) от имени того же человека.
 --
--- Коды отказов (raise exception '<code>'): forbidden, not_a_company,
--- same_company, link_exists, not_found, link_closed, already_confirmed,
--- accept_required.
+-- Сознательные отступления от шаблона миграции:
+--   • НЕТ `organization_id not null`. Связка принадлежит ДВУМ арендаторам сразу —
+--     `company_a` и `company_b`; одна колонка организации соврала бы про вторую
+--     сторону. RLS связки смотрит на обе. В журнале `organization_id` — сторона,
+--     от имени которой сделан шаг, и она NULL для шагов платформы (предложение,
+--     разрыв из кабинета): платформа не действует от имени фирмы. RLS журнала
+--     идёт через `link_id` — строку видит тот, кто видит саму связку;
+--   • удаление фирмы КАСКАДОМ стирает её связки (`company_a/company_b → on
+--     delete cascade`) и вместе с ними журнал согласий (`link_id → on delete
+--     cascade`) — для ОБЕИХ сторон. Норма проекта — архив вместо удаления, а
+--     `deleteOrganization` в кабинете платформы — полное стирание фирмы; согласие
+--     на связку с несуществующей фирмой ничего не стоит. След для второй стороны
+--     хранит журнал передач (237): там свой снимок названий и
+--     `on delete set null`, сделанные передачи не теряются;
+--   • авторы шагов (`proposed_by`, `a_/b_confirmed_by`, `closed_by`,
+--     `company_link_events.actor_id`) — `on delete set null`, а не `restrict`, как
+--     `vehicle_status_events.actor_id` (003). Там автор — часть учёта машины
+--     фирмы (HGB 10 лет), и аккаунт с историей удалять нельзя. Здесь шаг связки —
+--     решение собственника, не бухгалтерская запись: удаление аккаунта по DSGVO
+--     (ст. 17) не должно упираться в связку; факт шага, время и сторона
+--     остаются, пропадает только ссылка на стёртого человека.
+--
+-- Коды отказов (raise exception '<code>'): forbidden, invalid_argument,
+-- not_a_company, same_company, link_exists, not_found, link_closed,
+-- already_confirmed, accept_required.
 --
 -- Номера 236–238 — за «Связанными фирмами» (договорённость
 -- docs/superpowers/coordination/2026-10-07-linked-companies-vs-locations.md).
@@ -181,7 +203,10 @@ begin
   if v_me is null or not public.is_platform_admin() then
     raise exception 'forbidden' using errcode = '42501';
   end if;
-  if p_a is null or p_b is null or p_a = p_b then
+  if p_a is null or p_b is null then
+    raise exception 'invalid_argument' using errcode = '22004';
+  end if;
+  if p_a = p_b then
     raise exception 'same_company' using errcode = '22023';
   end if;
   if not exists (select 1 from public.organizations where id = p_a and parent_id is null)

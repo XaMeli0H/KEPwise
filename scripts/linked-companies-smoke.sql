@@ -147,6 +147,10 @@ begin
     $q$select public.propose_company_link(smoke.id('A2'), smoke.id('B'))$q$);
   perform smoke.expect('L2a фирму с собой не связывают', 'same_company',
     $q$select public.propose_company_link(smoke.id('A'), smoke.id('A'))$q$);
+  perform smoke.expect('L2b пустая фирма — отдельный код', 'invalid_argument',
+    $q$select public.propose_company_link(smoke.id('A'), null)$q$);
+  perform smoke.expect('L2c пустая первая фирма', 'invalid_argument',
+    $q$select public.propose_company_link(null, smoke.id('B'))$q$);
 
   -- Порядок аргументов не важен: пара нормализуется (company_a < company_b).
   v_link := public.propose_company_link(smoke.id('B'), smoke.id('A'));
