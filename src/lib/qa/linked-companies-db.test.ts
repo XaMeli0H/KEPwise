@@ -192,3 +192,141 @@ describe("передача машины (237)", () => {
     expect(values.sort()).toEqual(["handover", "manual", "monthly_round", "telematics", "transfer"]);
   });
 });
+
+// ── 238: передача вещи инвентаря ──────────────────────────────────────────────
+//
+// Вещь передаётся так же, как машина: новая запись у получателя (или оживление
+// прежней по `object_key`), у отправителя — списание с причиной `transferred`,
+// журнал вещи пишет `transferred_out` / `transferred_in`. Ошибки здесь тихие:
+// проверка причин, пересозданная «по старому списку», сотрёт чужое значение;
+// функция без флага `kepwise.inventory_rpc` упрётся в страж 223 только на живой
+// базе; «списать как переданную» руками даст вещь, которой нет ни в одной фирме.
+// Исполнением это держит раздел «вещь» в scripts/linked-companies-smoke.sql.
+
+const INVENTORY_TRANSFER_FUNCTIONS = ["inventory_transfer_preview", "transfer_inventory_item_to_company"];
+const file238 = files.find((f) => /_238_/.test(f));
+const sql223 = () => sqlOf(files.find((f) => /_223_/.test(f)) ?? "");
+
+/** Значения проверки `<col> in (…)` из текста: последняя редакция в переданном SQL. */
+function checkValues(sql: string, constraint: string, col: string): string[] {
+  const re = new RegExp(String.raw`${constraint}\s+check\s*\(([^;]*?)\)\s*;`, "gi");
+  let last: string | null = null;
+  for (const m of sql.matchAll(re)) last = m[1];
+  const inner = last ?? "";
+  const list = new RegExp(String.raw`${col}\s+in\s*\(([^)]*)\)`, "i").exec(inner);
+  return (list?.[1] ?? "").split(",").map((v) => v.trim().replace(/'/g, "")).filter(Boolean).sort();
+}
+
+/** Значения проверки колонки в create table 223: `<col> text … check (… <col> in (…))`. */
+function values223(col: string): string[] {
+  const m = new RegExp(String.raw`\b${col}\s+in\s*\(([^)]*)\)`, "i").exec(sql223());
+  return (m?.[1] ?? "").split(",").map((v) => v.trim().replace(/'/g, "")).filter(Boolean);
+}
+
+describe("передача вещи инвентаря (238)", () => {
+  it("миграция 238 на месте", () => {
+    expect(file238, "нет файла миграции 238 (передача вещи инвентаря)").toBeTruthy();
+  });
+
+  it("функции передачи вещи — definer, search_path и verified_uid()", () => {
+    const bad: string[] = [];
+    for (const fn of INVENTORY_TRANSFER_FUNCTIONS) {
+      const body = lastDefinition(fn);
+      if (!body) {
+        bad.push(`${fn}: определение не найдено`);
+        continue;
+      }
+      if (!/security\s+definer/i.test(body)) bad.push(`${fn}: не security definer`);
+      if (!/set\s+search_path\s*=\s*public/i.test(body)) bad.push(`${fn}: нет set search_path = public`);
+      if (!/verified_uid\(\)/.test(body)) bad.push(`${fn}: нет verified_uid()`);
+      if (/auth\.uid\(\)/.test(body)) bad.push(`${fn}: auth.uid() — сессия aal1 при включённом факторе пройдёт`);
+    }
+    expect(bad, `Функция передачи вещи без verified_uid() (197):\n${bad.join("\n")}`).toEqual([]);
+  });
+
+  it("функции передачи вещи закрыты от public и anon (ловушка default ACL, 187)", () => {
+    const sql = all();
+    for (const fn of INVENTORY_TRANSFER_FUNCTIONS) {
+      expect(sql, fn).toMatch(
+        new RegExp(String.raw`revoke all on function public\.${fn}\([^)]*\) from public, anon\b`, "i"),
+      );
+      expect(sql, fn).toMatch(new RegExp(String.raw`grant execute on function public\.${fn}\([^)]*\) to authenticated`, "i"));
+    }
+  });
+
+  it("передача вещи не переписывает organization_id и не трогает журнал передач", () => {
+    const sql = file238 ? sqlOf(file238) : "";
+    const hits = [...sql.matchAll(/update\s+(?:only\s+)?public\.\w+(?:\s+\w+)?\s+set\s+(?:[^;]*?,\s*)?organization_id\s*=/gi)].map(
+      (m) => m[0],
+    );
+    expect(hits, "Передача создаёт новые строки; смена organization_id — переезд по локациям (194)").toEqual([]);
+    expect(sql, "238 не переопределяет переезд по локациям (договорённость, п. 2)").not.toMatch(
+      /function\s+public\.inventory_move_item_to_location\b/i,
+    );
+    expect(sql, "238 не меняет таблицу журнала передач").not.toMatch(/alter\s+table\s+(?:if\s+exists\s+)?public\.company_transfers\b/i);
+  });
+
+  it("причина списания `transferred` добавлена к перечню 223, ничего не потеряно", () => {
+    const sql = file238 ? sqlOf(file238) : "";
+    const before = values223("disposal_reason is null or disposal_reason");
+    expect(before.length, "перечень причин 223 не найден").toBeGreaterThan(0);
+    expect(checkValues(sql, "inventory_items_disposal_reason_check", "disposal_reason")).toEqual(
+      [...before, "transferred"].sort(),
+    );
+  });
+
+  it("события `transferred_out` / `transferred_in` добавлены к перечню 223, ничего не потеряно", () => {
+    const sql = file238 ? sqlOf(file238) : "";
+    const m = /create table if not exists public\.inventory_events[\s\S]*?kind\s+text\s+not\s+null\s+check\s*\(\s*kind\s+in\s*\(([^)]*)\)/i.exec(
+      sql223(),
+    );
+    const before = (m?.[1] ?? "").split(",").map((v) => v.trim().replace(/'/g, "")).filter(Boolean);
+    expect(before.length, "перечень событий 223 не найден").toBeGreaterThan(0);
+    expect(checkValues(sql, "inventory_events_kind_check", "kind")).toEqual(
+      [...before, "transferred_in", "transferred_out"].sort(),
+    );
+  });
+
+  it("человек не списывает и не восстанавливает «переданную»: только функция передачи", () => {
+    const dispose = lastDefinition("inventory_dispose_item") ?? "";
+    expect(dispose, "inventory_dispose_item пропускает причину transferred").toMatch(
+      /p_reason\s*=\s*'transferred'[\s\S]*?raise exception 'forbidden'/i,
+    );
+    const restore = lastDefinition("inventory_restore_item") ?? "";
+    expect(restore, "inventory_restore_item оживляет переданную — вещь окажется в двух фирмах").toMatch(
+      /disposal_reason\s*=\s*'transferred'[\s\S]*?raise exception 'forbidden'/i,
+    );
+  });
+
+  it("передача пишет состояние вещи под флагом kepwise.inventory_rpc и возвращает его", () => {
+    const body = lastDefinition("transfer_inventory_item_to_company") ?? "";
+    expect(body).toMatch(/set_config\('kepwise\.inventory_rpc',\s*'on',\s*true\)/);
+    expect(body).toMatch(/set_config\('kepwise\.inventory_rpc',\s*v_prev,\s*true\)/);
+  });
+
+  it("старая наклейка переданной вещи идёт по журналу передач", () => {
+    expect(lastDefinition("inventory_resolve_item") ?? "").toMatch(/company_transfers/);
+    // Код наклейки не подменяет id живой записи id старой вещи.
+    expect(lastDefinition("inventory_resolve_code") ?? "").toMatch(/\?\s*'item_id'/);
+  });
+
+  it("пометку origin = 'transfer' ставят только функции передачи (страж на обеих таблицах)", () => {
+    const sql = file238 ? sqlOf(file238) : "";
+    for (const table of ["vehicle_inspections", "vehicle_damage_inspections"]) {
+      expect(sql, table).toMatch(
+        new RegExp(String.raw`create trigger \w+\s+before insert or update[^;]*on public\.${table}\b`, "i"),
+      );
+    }
+    expect(lastDefinition("transfer_origin_guard") ?? "", "страж не должен быть definer: он смотрит current_user").not.toMatch(
+      /security\s+definer/i,
+    );
+  });
+
+  it("витрина ассистента ai.inspections не показывает перенесённые строки", () => {
+    const sql = all();
+    const defs = [...sql.matchAll(/create\s+or\s+replace\s+view\s+ai\.inspections\s+as([\s\S]*?);/gi)];
+    const last = defs.at(-1)?.[1] ?? "";
+    expect(last, "строка, перенёсшая срок огнетушителя, — не обход").toMatch(/origin\s*<>\s*'transfer'/);
+    expect(last).toMatch(/voided_at\s+is\s+null/);
+  });
+});

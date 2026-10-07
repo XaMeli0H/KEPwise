@@ -732,6 +732,383 @@ begin
     $q$delete from public.company_transfers where source_id = smoke.id('V1')$q$);
 end $$;
 
+-- ═══ Вещь (238): сцена ══════════════════════════════════════════════════════
+--   IA — inventory: edit в Alpha и Beta (передаёт, состоит в обеих);
+--   IC — inventory: edit только в Alpha.
+--   Связка Alpha–Beta — новая активная (LV разорвана в разделе «машина»).
+--   Alpha: IP1 — штучная со своим номером AL-100, фото и чеком; IP2 — штучная с
+--   номером из счётчика Alpha; IP3 — штучная для Inventur; IPX — номер DUP-1,
+--   занятый в Beta; IS1 — бумага по количеству, 10 пачек.
+--   Beta: IBX — DUP-1; IBS — позиция в другой единице (pack); стул с номером
+--   INV-00001 из счётчика Beta; места PB и PB2.
+select smoke.put('IA', 'a2000000-0000-4000-8000-00000000000a'),
+       smoke.put('IC', 'a2000000-0000-4000-8000-00000000000b'),
+       smoke.put('PA', 'c3000000-0000-4000-8000-000000000001'),
+       smoke.put('PB', 'c3000000-0000-4000-8000-000000000002'),
+       smoke.put('PB2', 'c3000000-0000-4000-8000-000000000003'),
+       smoke.put('IP1', 'd3000000-0000-4000-8000-000000000001'),
+       smoke.put('IP2', 'd3000000-0000-4000-8000-000000000002'),
+       smoke.put('IP3', 'd3000000-0000-4000-8000-000000000003'),
+       smoke.put('IPX', 'd3000000-0000-4000-8000-000000000004'),
+       smoke.put('IS1', 'd3000000-0000-4000-8000-000000000005'),
+       smoke.put('IBX', 'd3000000-0000-4000-8000-000000000011'),
+       smoke.put('IBS', 'd3000000-0000-4000-8000-000000000012'),
+       smoke.put('NI1', 'd3000000-0000-4000-8000-0000000000a1'),
+       smoke.put('NS1', 'd3000000-0000-4000-8000-0000000000a2') \g /dev/null
+
+create function smoke.put_text(p_key text, p_val text) returns text language plpgsql as $$
+begin
+  perform set_config('smoke.' || p_key, p_val, true);
+  return p_val;
+end $$;
+create function smoke.text(p_key text) returns text language plpgsql stable as $$
+declare v text := nullif(current_setting('smoke.' || p_key, true), '');
+begin
+  if v is null then raise exception 'SMOKE FAIL: нет значения %', p_key; end if;
+  return v;
+end $$;
+-- Путь копии файла вещи под папкой получателя.
+create function smoke.inv_path(p_org text, p_item text, p_name text) returns text language sql stable as $$
+  select smoke.id(p_org) || '/inventory/' || smoke.id(p_item) || '/' || p_name
+$$;
+grant execute on all functions in schema smoke to authenticated;
+
+do $$
+declare v_link uuid;
+begin
+  insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values
+    (smoke.id('IA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ia@linked.test', '{"full_name":"Ines Inventar"}', now(), now()),
+    (smoke.id('IC'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ic@linked.test', '{"full_name":"Ida Alpha"}', now(), now());
+  insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
+    (smoke.id('A'), smoke.id('IA'), false, '{"inventory":"edit"}'),
+    (smoke.id('B'), smoke.id('IA'), false, '{"inventory":"edit"}'),
+    (smoke.id('A'), smoke.id('IC'), false, '{"inventory":"edit"}');
+
+  perform smoke.as_user('P');
+  v_link := public.propose_company_link(smoke.id('A'), smoke.id('B'));
+  perform smoke.put('LI', v_link);
+  perform smoke.as_user('OA'); perform public.respond_company_link(v_link, true);
+  perform smoke.as_user('OB'); perform public.respond_company_link(v_link, true);
+
+  insert into public.inventory_places (id, organization_id, name) values
+    (smoke.id('PA'), smoke.id('A'), 'Büro'),
+    (smoke.id('PB'), smoke.id('B'), 'Lager'),
+    (smoke.id('PB2'), smoke.id('B'), 'Keller');
+
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, unit, quantity,
+                                      manufacturer, serial_number, photo_path, receipt_path) values
+    (smoke.id('IP1'), smoke.id('A'), 'piece', 'AL-100', 'Monitor', smoke.id('PA'), 'pcs', 1, 'Dell', 'SN-1',
+     smoke.inv_path('A', 'IP1', 'foto.jpg'), smoke.inv_path('A', 'IP1', 'beleg.pdf'));
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, unit, quantity) values
+    (smoke.id('IP2'), smoke.id('A'), 'piece', '', 'Laptop', smoke.id('PA'), 'pcs', 1),
+    (smoke.id('IP3'), smoke.id('A'), 'piece', 'AL-103', 'Drucker', smoke.id('PA'), 'pcs', 1),
+    (smoke.id('IPX'), smoke.id('A'), 'piece', 'DUP-1', 'Beamer', smoke.id('PA'), 'pcs', 1),
+    (smoke.id('IS1'), smoke.id('A'), 'stock', 'PAP-1', 'Papier A4', smoke.id('PA'), 'ream', 10),
+    (smoke.id('IBX'), smoke.id('B'), 'piece', 'DUP-1', 'Fremder Beamer', smoke.id('PB'), 'pcs', 1),
+    (smoke.id('IBS'), smoke.id('B'), 'stock', 'PAP-B', 'Papier Beta', smoke.id('PB'), 'pack', 2),
+    ('d3000000-0000-4000-8000-000000000013', smoke.id('B'), 'piece', '', 'Stuhl Beta', smoke.id('PB'), 'pcs', 1);
+
+  perform smoke.put_text('QR1', (select qr_code from public.inventory_items where id = smoke.id('IP1')));
+end $$;
+
+set local role authenticated;
+
+-- ═══ Вещь: превью и отказы ══════════════════════════════════════════════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IA');
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W1 превью штучной: отказов нет, не возврат',
+    v -> 'blockers' = '[]'::jsonb and (v ->> 'is_return')::boolean = false
+    and (v ->> 'target_org')::uuid = smoke.id('B') and v -> 'target_item_id' = 'null'::jsonb
+    and v ->> 'kind' = 'piece');
+  perform smoke.ok('W1a превью: что уедет, что останется, что изменится',
+    v #>> '{goes,name}' = 'Monitor' and v #>> '{goes,serial_number}' = 'SN-1'
+    and (v #>> '{goes,has_photo}')::boolean and (v #>> '{goes,has_receipt}')::boolean
+    and (v #>> '{stays,events}')::int = 1
+    and v #>> '{changes,inventory_number_before}' = 'AL-100'
+    and v #>> '{changes,inventory_number_after}' = 'AL-100'
+    and (v #>> '{changes,new_qr}')::boolean and v #>> '{changes,place_after}' = 'Lager');
+  perform smoke.ok('W1b превью: копировать фото и чек',
+    (select array_agg(f ->> 'slot' order by f ->> 'slot') from jsonb_array_elements(v -> 'files_to_copy') f)
+      = array['photo', 'receipt']
+    and (select f ->> 'storage_path' from jsonb_array_elements(v -> 'files_to_copy') f where f ->> 'slot' = 'photo')
+      = smoke.inv_path('A', 'IP1', 'foto.jpg'));
+
+  v := public.inventory_transfer_preview(smoke.id('IP2'), smoke.id('B'), smoke.id('PB'), null);
+  -- INV-00001 есть и в Alpha (у IP2), и в Beta (Stuhl Beta): номер из счётчика А не
+  -- едет — у Beta вещь получает следующий номер своего счётчика, а не отказ.
+  perform smoke.ok('W1c номер из счётчика Alpha — по правилам Beta (счётчик Beta)',
+    v -> 'blockers' = '[]'::jsonb and v #>> '{changes,inventory_number_before}' = 'INV-00001'
+    and v #>> '{changes,inventory_number_after}' = 'INV-00002');
+
+  v := public.inventory_transfer_preview(smoke.id('IPX'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W2 свой номер занят в Beta — с номером в коде',
+    v -> 'blockers' = '["inventory_number_taken:DUP-1"]'::jsonb);
+  perform smoke.expect('W2a передача с занятым номером', 'inventory_number_taken:DUP-1',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IPX'), smoke.id('B'), smoke.id('PB'), null)$q$);
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PA'), null);
+  perform smoke.ok('W2b место не той фирмы', v -> 'blockers' = '["place_other_org"]'::jsonb);
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), null, null);
+  perform smoke.ok('W2c место не выбрано', v -> 'blockers' = '["place_required"]'::jsonb);
+
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 11);
+  perform smoke.ok('W3 больше остатка — qty_invalid', v -> 'blockers' = '["qty_invalid"]'::jsonb);
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 0);
+  perform smoke.ok('W3a ноль — qty_invalid', v -> 'blockers' = '["qty_invalid"]'::jsonb);
+  perform smoke.expect('W3b передать 11 из 10', 'qty_invalid',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 11)$q$);
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B'), null, 2, smoke.id('IBS'));
+  perform smoke.ok('W3c позиция Beta в другой единице', v -> 'blockers' = '["target_item_invalid"]'::jsonb);
+
+  perform smoke.expect('W5 фото и чек не скопированы — отказ', 'invalid_argument',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null,
+         null, '[]', smoke.id('NI1'))$q$);
+  perform smoke.expect('W5a копия под префиксом отправителя', 'invalid_argument',
+    format($q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null,
+         null, %L, smoke.id('NI1'))$q$,
+      jsonb_build_array(
+        jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('A', 'NI1', 'foto.jpg')),
+        jsonb_build_object('slot', 'receipt', 'storage_path', smoke.inv_path('B', 'NI1', 'beleg.pdf')))));
+  perform smoke.expect('W5b копия во вложенной папке', 'invalid_argument',
+    format($q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null,
+         null, %L, smoke.id('NI1'))$q$,
+      jsonb_build_array(
+        jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('B', 'NI1', 'x/foto.jpg')),
+        jsonb_build_object('slot', 'receipt', 'storage_path', smoke.inv_path('B', 'NI1', 'beleg.pdf')))));
+  perform smoke.expect('W5c фото и чек в один путь', 'invalid_argument',
+    format($q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null,
+         null, %L, smoke.id('NI1'))$q$,
+      jsonb_build_array(
+        jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('B', 'NI1', 'f')),
+        jsonb_build_object('slot', 'receipt', 'storage_path', smoke.inv_path('B', 'NI1', 'f')))));
+
+  -- IC: право только в Alpha — отказ, ничего не создано и не списано.
+  perform smoke.as_user('IC');
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W4 превью для IC — forbidden, без данных Beta',
+    v -> 'blockers' = '["forbidden"]'::jsonb and v -> 'is_return' = 'null'::jsonb
+    and v -> 'target_org' = 'null'::jsonb and v #> '{changes,inventory_number_after}' = 'null'::jsonb
+    and v #> '{changes,place_after}' = 'null'::jsonb and v -> 'files_to_copy' = '[]'::jsonb);
+  perform smoke.expect('W4a IC не передаёт', 'forbidden',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
+  perform smoke.ok('W4b вещь в Alpha на месте',
+    (select status = 'active' from public.inventory_items where id = smoke.id('IP1')));
+
+  perform smoke.as_user('OF');
+  perform smoke.expect('W4c чужой не видит превью', 'not_found',
+    $q$select public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
+end $$;
+
+-- ═══ Вещь: штучная Alpha → Beta ═════════════════════════════════════════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IA');
+  v := public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null, null,
+    jsonb_build_array(
+      jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('B', 'NI1', 'foto.jpg')),
+      jsonb_build_object('slot', 'receipt', 'storage_path', smoke.inv_path('B', 'NI1', 'beleg.pdf'))),
+    smoke.id('NI1'));
+  perform smoke.put('TRI1', (v ->> 'transfer_id')::uuid);
+  perform smoke.ok('W6 ответ передачи',
+    (v ->> 'target_id')::uuid = smoke.id('NI1') and (v ->> 'is_return')::boolean = false
+    and (v ->> 'target_org')::uuid = smoke.id('B') and v ->> 'inventory_number' = 'AL-100'
+    and v ->> 'qr_code' <> smoke.text('QR1') and v -> 'manifest' ? 'stays'
+    and not (v -> 'manifest') ? 'files_to_copy');
+  perform smoke.ok('W6a у Beta новая вещь: свой номер, новый QR, копии файлов',
+    (select organization_id = smoke.id('B') and inventory_number = 'AL-100' and number_source = 'own'
+            and qr_code <> smoke.text('QR1') and status = 'active' and place_id = smoke.id('PB')
+            and name = 'Monitor' and serial_number = 'SN-1' and manufacturer = 'Dell'
+            and photo_path = smoke.inv_path('B', 'NI1', 'foto.jpg')
+            and receipt_path = smoke.inv_path('B', 'NI1', 'beleg.pdf') and label_applied_at is null
+       from public.inventory_items where id = smoke.id('NI1')));
+  perform smoke.ok('W6b у Beta события created и transferred_in',
+    (select array_agg(kind order by created_at, kind) from public.inventory_events where item_id = smoke.id('NI1'))
+      = array['created', 'transferred_in']);
+  perform smoke.as_user('IC');
+  perform smoke.ok('W6c у Alpha вещь списана как переданная, код прежний',
+    (select status = 'disposed' and disposal_reason = 'transferred' and disposed_on is not null
+            and qr_code = smoke.text('QR1') and photo_path = smoke.inv_path('A', 'IP1', 'foto.jpg')
+       from public.inventory_items where id = smoke.id('IP1')));
+  perform smoke.ok('W6d событие transferred_out без ссылок на Beta',
+    (select count(*) from public.inventory_events
+      where item_id = smoke.id('IP1') and kind = 'transferred_out'
+        and to_org_id is null and to_place_id is null and to_org_name = 'Beta GmbH'
+        and from_place_id = smoke.id('PA')) = 1);
+  perform smoke.ok('W6e строка журнала',
+    (select t.kind = 'inventory_item' and t.link_id = smoke.id('LI') and t.source_org = smoke.id('A')
+            and t.target_org = smoke.id('B') and t.source_name = 'Alpha GmbH' and t.target_name = 'Beta GmbH'
+            and t.transferred_by = smoke.id('IA') and t.returns_transfer_id is null
+            and (t.manifest #>> '{files_copied}')::int = 2
+       from public.company_transfers t where t.source_id = smoke.id('IP1') and t.target_id = smoke.id('NI1')));
+
+  -- Человек «переданной» не списывает и не оживляет.
+  perform smoke.as_user('IA');
+  perform smoke.expect('W7 списать с причиной transferred', 'forbidden',
+    $q$select public.inventory_dispose_item(smoke.id('IP3'), 'transferred', null, null, null)$q$);
+  perform smoke.expect('W7a восстановить переданную', 'forbidden',
+    $q$select public.inventory_restore_item(smoke.id('IP1'), 'zurück', null)$q$);
+  perform smoke.expect('W7b второй раз ту же вещь не передать', 'not_found',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
+
+  -- Старая наклейка: по журналу к живой записи.
+  v := public.inventory_resolve_code(smoke.text('QR1'));
+  perform smoke.ok('W8 старый код ведёт к вещи Beta (член обеих)',
+    (v ->> 'switch')::boolean and (v ->> 'item_id')::uuid = smoke.id('NI1')
+    and (v ->> 'organization_id')::uuid = smoke.id('B') and (v ->> 'can_open')::boolean
+    and v ->> 'company_name' = 'Beta GmbH');
+  v := public.inventory_resolve_item(smoke.id('IP1'));
+  perform smoke.ok('W8a старая uuid-наклейка — туда же',
+    (v ->> 'switch')::boolean and (v ->> 'item_id')::uuid = smoke.id('NI1'));
+  perform smoke.as_user('IC');
+  v := public.inventory_resolve_code(smoke.text('QR1'));
+  perform smoke.ok('W8b без доступа к Beta — «передана в фирму»',
+    v = jsonb_build_object('transferred', true, 'company_name', 'Beta GmbH'));
+  perform smoke.as_user('OF');
+  perform smoke.ok('W8c чужому — ничего', public.inventory_resolve_code(smoke.text('QR1')) is null);
+end $$;
+
+-- ═══ Вещь: возврат Beta → Alpha («как мяч») ═════════════════════════════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IA');
+  v := public.inventory_transfer_preview(smoke.id('NI1'), smoke.id('A'), null, null);
+  perform smoke.ok('W10 превью возврата: прежняя карточка, место прежнее, файлы уже есть',
+    v -> 'blockers' = '[]'::jsonb and (v ->> 'is_return')::boolean
+    and (v ->> 'target_item_id')::uuid = smoke.id('IP1') and (v ->> 'target_org')::uuid = smoke.id('A')
+    and v #>> '{changes,inventory_number_after}' = 'AL-100' and not (v #>> '{changes,new_qr}')::boolean
+    and v #>> '{changes,place_after}' = 'Büro' and v -> 'files_to_copy' = '[]'::jsonb);
+  v := public.transfer_inventory_item_to_company(smoke.id('NI1'), smoke.id('A'), null, null);
+  perform smoke.ok('W10a ответ: возврат в прежнюю вещь',
+    (v ->> 'is_return')::boolean and (v ->> 'target_id')::uuid = smoke.id('IP1')
+    and v ->> 'qr_code' = smoke.text('QR1'));
+  perform smoke.ok('W10b вещь Alpha ожила со старым номером и кодом',
+    (select status = 'active' and disposed_on is null and disposal_reason is null
+            and inventory_number = 'AL-100' and qr_code = smoke.text('QR1') and place_id = smoke.id('PA')
+            and photo_path = smoke.inv_path('A', 'IP1', 'foto.jpg')
+       from public.inventory_items where id = smoke.id('IP1'))
+    and (select count(*) from public.inventory_items
+          where company_id = smoke.id('A') and lower(inventory_number) = 'al-100') = 1);
+  perform smoke.ok('W10c вещь Beta списана как переданная',
+    (select status = 'disposed' and disposal_reason = 'transferred'
+       from public.inventory_items where id = smoke.id('NI1')));
+  perform smoke.ok('W10d журнал: возврат ссылается на передачу из Alpha, ключ один',
+    (select t.returns_transfer_id = smoke.id('TRI1') from public.company_transfers t
+      where t.source_id = smoke.id('NI1') and t.target_id = smoke.id('IP1'))
+    and (select count(distinct object_key) = 1 and count(*) = 2 from public.company_transfers
+          where kind = 'inventory_item' and smoke.id('IP1') in (source_id, target_id)));
+  perform smoke.ok('W10e у Alpha событие transferred_in',
+    exists (select 1 from public.inventory_events where item_id = smoke.id('IP1') and kind = 'transferred_in'));
+  v := public.inventory_resolve_code(smoke.text('QR1'));
+  perform smoke.ok('W10f старая наклейка снова открывает вещь Alpha',
+    (v ->> 'can_open')::boolean and (v ->> 'item_id')::uuid = smoke.id('IP1')
+    and (v ->> 'organization_id')::uuid = smoke.id('A') and not v ? 'switch');
+end $$;
+
+-- ═══ Вещь: по количеству ════════════════════════════════════════════════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IA');
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 4);
+  perform smoke.ok('W11 превью: 4 из 10, новая позиция',
+    v -> 'blockers' = '[]'::jsonb and v ->> 'kind' = 'stock' and (v ->> 'is_return')::boolean = false
+    and (v #>> '{goes,quantity}')::numeric = 4 and (v #>> '{changes,quantity_after_source}')::numeric = 6
+    and (v #>> '{changes,quantity_after_target}')::numeric = 4 and (v #>> '{changes,new_qr}')::boolean);
+  v := public.transfer_inventory_item_to_company(smoke.id('IS1'), smoke.id('B'), smoke.id('PB'), 4, null, '[]',
+    smoke.id('NS1'));
+  perform smoke.ok('W11a у Alpha 6, у Beta новая позиция с 4',
+    (select quantity = 6 and status = 'active' from public.inventory_items where id = smoke.id('IS1'))
+    and (select quantity = 4 and kind = 'stock' and unit = 'ream' and organization_id = smoke.id('B')
+                and inventory_number = 'PAP-1'
+           from public.inventory_items where id = smoke.id('NS1')));
+  perform smoke.ok('W11b события расхода и прихода',
+    (select count(*) from public.inventory_events
+      where item_id = smoke.id('IS1') and kind = 'transferred_out' and qty_delta = -4 and qty_after = 6) = 1
+    and (select count(*) from public.inventory_events
+      where item_id = smoke.id('NS1') and kind = 'transferred_in' and qty_delta = 4 and qty_after = 4) = 1);
+
+  v := public.transfer_inventory_item_to_company(smoke.id('IS1'), smoke.id('B'), null, 2, smoke.id('NS1'));
+  perform smoke.ok('W11c приход в позицию Beta: у Alpha 4, у Beta 6, новой позиции нет',
+    (v ->> 'target_id')::uuid = smoke.id('NS1')
+    and (select quantity from public.inventory_items where id = smoke.id('IS1')) = 4
+    and (select quantity from public.inventory_items where id = smoke.id('NS1')) = 6
+    and (select count(*) from public.inventory_items
+          where company_id = smoke.id('B') and kind = 'stock' and unit = 'ream') = 1);
+end $$;
+
+-- ═══ Вещь: открытая Inventur ════════════════════════════════════════════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IA');
+  perform public.inventory_start_count(smoke.id('B'), 'Keller', 'stichtag', null, array[smoke.id('PB2')], true, '');
+  v := public.inventory_transfer_preview(smoke.id('IP3'), smoke.id('B'), smoke.id('PB2'), null);
+  perform smoke.ok('W12 Inventur в месте получателя — count_open', v -> 'blockers' = '["count_open"]'::jsonb);
+  perform smoke.expect('W12a передача в считаемое место', 'count_open',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP3'), smoke.id('B'), smoke.id('PB2'), null)$q$);
+  v := public.inventory_transfer_preview(smoke.id('IP3'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W12b место вне рамки пересчёта — можно', v -> 'blockers' = '[]'::jsonb);
+
+  perform public.inventory_start_count(smoke.id('A'), 'Büro', 'stichtag', null, array[smoke.id('PA')], true, '');
+  v := public.inventory_transfer_preview(smoke.id('IP3'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W12c Inventur в месте отправителя — count_open', v -> 'blockers' = '["count_open"]'::jsonb);
+end $$;
+
+-- ═══ Пометка origin = 'transfer' — только функции передачи (238) ════════════
+do $$
+declare v_insp uuid; v_draft uuid;
+begin
+  perform smoke.as_user('FA');
+  perform smoke.expect('W13 обход с пометкой transfer руками', 'transfer_origin_forbidden',
+    $q$insert into public.vehicle_inspections (organization_id, vehicle_id, inspected_on, equipment, inspected_by, origin)
+       values (smoke.id('A'), smoke.id('V4'), current_date, '{}', smoke.id('FA'), 'transfer')$q$);
+  insert into public.vehicle_inspections (organization_id, vehicle_id, inspected_on, equipment, inspected_by)
+  values (smoke.id('A'), smoke.id('V4'), current_date, '{}', smoke.id('FA'))
+  returning id into v_insp;
+  perform smoke.put('INSP', v_insp);
+  perform smoke.expect('W13a обход: пометку transfer не поставить правкой', 'transfer_origin_forbidden',
+    $q$update public.vehicle_inspections set origin = 'transfer' where id = smoke.id('INSP')$q$);
+  perform smoke.expect('W13b осмотр повреждений с пометкой transfer руками', 'transfer_origin_forbidden',
+    $q$insert into public.vehicle_damage_inspections (organization_id, vehicle_id, created_by, status, origin)
+       values (smoke.id('A'), smoke.id('V4'), smoke.id('FA'), 'draft', 'transfer')$q$);
+  select id into v_draft from public.vehicle_damage_inspections
+   where vehicle_id = smoke.id('V6') and status = 'draft' limit 1;
+  perform smoke.put('DRAFT', v_draft);
+  perform smoke.expect('W13c черновик осмотра: пометку transfer не поставить правкой', 'transfer_origin_forbidden',
+    $q$update public.vehicle_damage_inspections set origin = 'transfer' where id = smoke.id('DRAFT')$q$);
+end $$;
+
+reset role;
+
+-- Служебная роль (сервер) тоже не ставит пометку: только definer-функции передачи.
+grant usage on schema smoke to service_role;
+grant execute on all functions in schema smoke to service_role;
+set local role service_role;
+do $$
+begin
+  perform smoke.expect('W13d служебная роль: обход с пометкой transfer', 'transfer_origin_forbidden',
+    $q$insert into public.vehicle_inspections (organization_id, vehicle_id, inspected_on, equipment, origin)
+       values (smoke.id('A'), smoke.id('V4'), current_date, '{}', 'transfer')$q$);
+end $$;
+reset role;
+
+-- Витрина ассистента: строка, перенёсшая срок огнетушителя в Beta, — не обход.
+do $$
+begin
+  perform smoke.as_user('OB');
+  perform set_config('kepwise.ai_org', smoke.id('B')::text, true);
+  perform smoke.ok('W14 в Beta есть перенесённая строка обхода',
+    (select count(*) from public.vehicle_inspections
+      where vehicle_id = smoke.id('NB') and origin = 'transfer') >= 1);
+  perform smoke.ok('W14a ai.inspections её не показывает',
+    (select count(*) from ai.inspections where plate_number = 'B-AL 101') = 0);
+end $$;
+
 rollback;
 
 \pset tuples_only on
