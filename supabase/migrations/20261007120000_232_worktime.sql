@@ -295,7 +295,9 @@ create trigger worktime_events_append_only
 
 -- Ставки сотрудника: только дописываются; правка — лишь отмена (один раз),
 -- обнуление ссылок на аккаунт каскадом и переезд под флагом. Удаление — только
--- каскадом с сотрудником или фирмой.
+-- каскадом с сотрудником или фирмой, либо при обезличивании сотрудника
+-- (ст. 17 DSGVO, решение владельца 07.10) — флаг kepwise.pay_erase ставит только
+-- worktime_erase_employee_pay, доступная одному service_role.
 create or replace function public.employee_pay_terms_append_only()
 returns trigger
 language plpgsql
@@ -304,6 +306,7 @@ as $$
 begin
   if tg_op = 'DELETE' then
     if coalesce(current_setting('kepwise.org_delete', true), '') = 'on'
+       or coalesce(current_setting('kepwise.pay_erase', true), '') = 'on'
        or not exists (select 1 from public.employees e where e.id = old.employee_id)
        or not exists (select 1 from public.organizations o where o.id = old.organization_id) then
       return old;
@@ -339,6 +342,28 @@ drop trigger if exists employee_pay_terms_append_only on public.employee_pay_ter
 create trigger employee_pay_terms_append_only
   before update or delete on public.employee_pay_terms
   for each row execute function public.employee_pay_terms_append_only();
+
+-- Обезличивание сотрудника (ст. 17 DSGVO): ставки и настройки учёта уходят вместе
+-- с человеком (спек § 5.1). Единственный путь удалить ставки помимо каскада;
+-- вызывает только сервер (employee-data.ts) сервисным ключом.
+create or replace function public.worktime_erase_employee_pay(p_employee uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prev text := coalesce(current_setting('kepwise.pay_erase', true), '');
+begin
+  perform set_config('kepwise.pay_erase', 'on', true);
+  delete from public.employee_pay_terms where employee_id = p_employee;
+  delete from public.worktime_employee_settings where employee_id = p_employee;
+  perform set_config('kepwise.pay_erase', v_prev, true);
+end;
+$$;
+
+revoke all on function public.worktime_erase_employee_pay(uuid) from public, anon, authenticated;
+grant execute on function public.worktime_erase_employee_pay(uuid) to service_role;
 
 -- Ставки минималки: то же для служебного ключа платформы (RLS он обходит —
 -- держит только триггер). Удаления нет вовсе.

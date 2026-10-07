@@ -400,19 +400,15 @@ export async function deleteEmployeeData(
       .eq("organization_id", orgId)
       .select("id");
     if (healthErr) return { ok: false, error: explainDbError(healthErr) };
-    // Настройка «учёт ведётся» (232) — условие договора, не учёт времени: у
-    // authenticated на таблице нет права удаления, поэтому служебным ключом.
-    // Ноль строк законен. Ставки (`employee_pay_terms`) здесь НЕ удаляются: триггер
-    // append-only разрешает удаление лишь каскадом с сотрудником или фирмой, а при
-    // обезличивании строка сотрудника остаётся — решение за владельцем (отчёт
-    // задачи 2); пока ставки остаются при «Gelöschte Person».
-    const { error: wtSettingsErr } = await admin
-      .from("worktime_employee_settings")
-      .delete()
-      .eq("employee_id", employeeId)
-      .eq("organization_id", orgId)
-      .select("id");
-    if (wtSettingsErr) return { ok: false, error: explainDbError(wtSettingsErr) };
+    // Ставки и настройка «учёт ведётся» (232) — условия договора, уходят вместе с
+    // человеком (спек § 5.1). У authenticated на них нет права удаления, а триггер
+    // ставок append-only: единственный путь — функция, доступная одному
+    // service_role. Сотрудник уже проверен гардом выше (из этой организации).
+    const { error: payErr } = await admin.rpc("worktime_erase_employee_pay", { p_employee: employeeId });
+    if (payErr) {
+      console.error("[employee-data] erase: pay terms", payErr.message);
+      return { ok: false, error: "errSaveFailed" };
+    }
     const { data: scrubbed, error: updErr } = await supabase
       .from("employees")
       .update(erasedEmployeePatch(session.userId, new Date().toISOString()))
