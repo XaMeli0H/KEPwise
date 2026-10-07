@@ -91,7 +91,7 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
 });
 
 const build = (p: Partial<MonthPayload> = {}) =>
-  buildWorktimeSheets(buildMonthView(payload(p), rates, calendar, "BE", "mon_fri"));
+  buildWorktimeSheets(buildMonthView(payload(p), rates, calendar, "BE", "mon_fri", "2026-03-15"));
 
 describe("buildWorktimeSheets: обзор", () => {
   const { overview } = build();

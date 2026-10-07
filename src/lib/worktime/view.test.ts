@@ -73,7 +73,10 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   ...p,
 });
 
-const view = (p: Partial<MonthPayload> = {}) => buildMonthView(payload(p), rates, calendar, "BE", "mon_fri");
+/** «Сегодня» после февраля 2026: месяц целиком прошёл. */
+const PAST = "2026-03-15";
+
+const view = (p: Partial<MonthPayload> = {}) => buildMonthView(payload(p), rates, calendar, "BE", "mon_fri", PAST);
 const row = (v: ReturnType<typeof view>, id: string) => {
   const r = [...v.rows, ...v.trackingOff].find((x) => x.employeeId === id);
   if (!r) throw new Error(`no row ${id}`);
@@ -131,7 +134,7 @@ describe("buildMonthView: состав и статус", () => {
     expect(v.federalStateMissing).toBe(false);
     expect(v.paidOn).toBe("2026-03-10");
     expect(v.changedMonths).toEqual(["2026-01"]);
-    expect(buildMonthView(payload(), rates, calendar, null, "mon_fri").federalStateMissing).toBe(true);
+    expect(buildMonthView(payload(), rates, calendar, null, "mon_fri", PAST).federalStateMissing).toBe(true);
   });
 });
 
@@ -179,6 +182,7 @@ describe("buildMonthView: выгрузка", () => {
       calendar,
       "HE",
       "mon_fri",
+      PAST,
     );
     expect(row(v, MINI).archived).toBe(true);
     expect(row(v, BARE).archived).toBe(false);
@@ -293,6 +297,24 @@ describe("buildMonthView: деньги и месячные проверки", ()
     expect(r.money.verdict).toBe("none");
     expect(r.money.reason).toBe("no_contract_hours");
   });
+  it("SU без часов отсутствия при часах по договору: reason absence_hours_missing, не no_contract_hours", () => {
+    const v = view({
+      employees: [emp({ id: MINI, full_name: "Maria Mini", weekly_hours: 40 })],
+      days: [work(MINI, "2026-02-02"), day({ employee_id: MINI, work_date: "2026-02-03", code: "SU", starts_at: "07:00:00", ends_at: "11:00:00", pause_minutes: 0, net_minutes: 240 })],
+      employee_months: [
+        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: 500000, paid_on: null, note: null, added_manually: false },
+      ],
+    });
+    const r = row(v, MINI);
+    expect(r.absenceMinutes).toBeNull();
+    expect(r.money.reason).toBe("absence_hours_missing");
+    // Без часов по договору у полного дня отсутствия — по-прежнему договор.
+    const v2 = view({
+      employees: [emp({ id: MINI, full_name: "Maria Mini", weekly_hours: null })],
+      days: [day({ employee_id: MINI, work_date: "2026-02-02", code: "U" }), day({ employee_id: MINI, work_date: "2026-02-03", code: "SU" })],
+    });
+    expect(row(v2, MINI).money.reason).toBe("no_contract_hours");
+  });
   it("часы отсутствия по договору: U = недельные ÷ 5", () => {
     const v = view({
       employees: [emp({ id: MINI, full_name: "Maria Mini", weekly_hours: 40 })],
@@ -334,6 +356,18 @@ describe("buildMonthView: деньги и месячные проверки", ()
     });
     expect(row(v, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
   });
+  it("M-AVG6 в идущем месяце: Werktage только по сегодня", () => {
+    // Февраль 2026 BE, сегодня 10.02: Werktage 02.–10.02 = 8 (вс 08.02 не в счёт;
+    // вс 01.02 тоже). 8 × 9 ч = 4320 мин → среднее 9 ч > 8 ч → W.
+    // По всему месяцу (24 Werktage) вышло бы 3 ч — прогноз молча пропал бы.
+    const history = [{ employee_id: MINI, month: "2026-02-01", worked_minutes: 4320, record_count: 8, absence_dates: [] }];
+    const emps = [emp({ id: MINI, full_name: "Maria Mini", start: "2025-01-01" })];
+    const now = buildMonthView(payload({ employees: emps, days: [], history }), rates, calendar, "BE", "mon_fri", "2026-02-10");
+    expect(row(now, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
+    // Тот же месяц, когда он прошёл, — знаменатель весь месяц, прогноза нет.
+    const later = buildMonthView(payload({ employees: emps, days: [], history }), rates, calendar, "BE", "mon_fri", PAST);
+    expect(row(later, MINI).findings.find((f) => f.code === "M-AVG6")).toBeUndefined();
+  });
   it("M-SUM: Summe с листа", () => {
     const v = view({
       employee_months: [
@@ -373,7 +407,7 @@ describe("buildEmployeeView", () => {
           { id: "t1", employee_id: MINI, valid_from: "2026-01-01", kind: "hourly", amount_cents: 1500, created_at: "2025-12-02T00:00:00Z", voided_at: null, void_reason: null },
         ],
       }),
-      MINI, rates, calendar, "BE", "mon_fri",
+      MINI, rates, calendar, "BE", "mon_fri", PAST,
     );
     expect(v?.row.employeeId).toBe(MINI);
     expect(v?.row.money.verdict).toBe("rate_ok_hours_unknown");
@@ -385,12 +419,12 @@ describe("buildEmployeeView", () => {
     expect(v?.tracking).toBe(true);
   });
   it("маска: ставок нет (null), причина денег — masked даже без X", () => {
-    const v = buildEmployeeView(ep({ masked: true, pay_terms: null }), MINI, rates, calendar, "BE", "mon_fri");
+    const v = buildEmployeeView(ep({ masked: true, pay_terms: null }), MINI, rates, calendar, "BE", "mon_fri", PAST);
     expect(v?.payTerms).toBeNull();
     expect(v?.row.money.reason).toBe("masked");
     expect(v?.masked).toBe(true);
   });
   it("сотрудника нет в ответе → null", () => {
-    expect(buildEmployeeView(ep(), "00000000-0000-4000-8000-000000000099", rates, calendar, "BE", "mon_fri")).toBeNull();
+    expect(buildEmployeeView(ep(), "00000000-0000-4000-8000-000000000099", rates, calendar, "BE", "mon_fri", PAST)).toBeNull();
   });
 });

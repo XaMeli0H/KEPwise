@@ -14,6 +14,7 @@ import "server-only";
 import { isMonth, monthCalendar, type MonthDay } from "@/lib/fleet-usage/calendar";
 import { ActionError } from "@/lib/actions/action-error";
 import type { OrgSessionContext } from "@/lib/auth/session";
+import { todayIn } from "@/lib/i18n/datetime";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { createClient } from "@/lib/supabase/server";
 import type { FederalState, VacationWeek } from "@/types/database";
@@ -89,7 +90,7 @@ export async function loadWorktimeMonth(session: OrgSessionContext, month: strin
   if (payloadRes.error) throw worktimeDbError(payloadRes.error);
   const payload: MonthPayload = { ...(payloadRes.data as Omit<MonthPayload, "month">), month };
   const { week, state, calendar } = worktimeCalendar(session, month);
-  return buildMonthView(payload, rates, calendar, state, week);
+  return buildMonthView(payload, rates, calendar, state, week, todayIn(session.organization.timezone));
 }
 
 /** Сотрудник за месяц: строка, журнал, история ставок, «следующий» и «следующий без часов». */
@@ -106,7 +107,7 @@ export async function loadWorktimeEmployee(
     loadRates(supabase),
   ]);
   const { week, state, calendar } = worktimeCalendar(session, month);
-  const view = buildEmployeeView(payload, employeeId, rates, calendar, state, week);
+  const view = buildEmployeeView(payload, employeeId, rates, calendar, state, week, todayIn(session.organization.timezone));
   if (!view) throw new ActionError("errRecordGone");
   return view;
 }

@@ -843,6 +843,8 @@ as $$
   select case
     when p_j is null or jsonb_typeof(p_j) <> 'object' then p_j
     when p_kind in ('pay_terms_added', 'pay_terms_voided') then null
+    -- Причина «учёт не ведётся» — свободный текст (бывает «оклад выше порога MiLoDokV»).
+    when p_kind = 'settings_set' then p_j - 'reason'
     when p_j ->> 'code' = 'K' then jsonb_set(p_j, '{code}', '"X"') - 'gross_cents'
     else p_j - 'gross_cents'
   end;
@@ -1958,10 +1960,11 @@ begin
            'before', case when v_masked then public.worktime_mask_json(ev.kind, ev.before) else ev.before end,
            'after', case when v_masked then public.worktime_mask_json(ev.kind, ev.after) else ev.after end,
            'source', ev.source,
-           -- Провайдеру причина правки ставки или брутто не отдаётся: в ней
-           -- бывают суммы («Lohnerhöhung auf 15 €»).
+           -- Провайдеру причина правки ставки, брутто или настройки учёта не
+           -- отдаётся: в ней бывают суммы («Lohnerhöhung auf 15 €», «Gehalt über
+           -- der Schwelle der MiLoDokV»).
            'reason', case
-             when v_masked and (ev.kind in ('pay_terms_added', 'pay_terms_voided')
+             when v_masked and (ev.kind in ('pay_terms_added', 'pay_terms_voided', 'settings_set')
                                 or (ev.kind = 'employee_month_set'
                                     and coalesce(ev.before -> 'gross_cents', 'null'::jsonb)
                                         is distinct from coalesce(ev.after -> 'gross_cents', 'null'::jsonb)))

@@ -138,6 +138,20 @@ export function readDraft(
     entry.writtenMinutes === null &&
     entry.recordedOn === null;
 
+  // Одна дата записи — не день (решение 28): база такой день читает как «стереть», и
+  // существующая строка пропала бы, а новая — не записалась бы молча. Строку не отправляем,
+  // пока не указано время или код; стереть день — кнопкой «очистить».
+  const recordedOnly =
+    !empty &&
+    entry.recordedOn !== null &&
+    entry.startsAt === null &&
+    entry.endsAt === null &&
+    entry.pauseMinutes === null &&
+    entry.code === null &&
+    entry.absentMinutes === null &&
+    entry.writtenMinutes === null;
+  if (!error && recordedOnly) error = "wtRecordedOnly";
+
   // Dauer больше суток — ошибка записи, а не формата: свой текст, как у сервера.
   if (!error && entry.writtenMinutes !== null && entry.writtenMinutes > MAX_DAY_MINUTES) error = "errWorktimeDurationTooLong";
   if (!error && !empty) {

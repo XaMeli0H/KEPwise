@@ -105,7 +105,11 @@ export async function exportEmployeeData(
         ? readAll((from, to) =>
             wtAdmin
               .from("worktime_days")
-              .select("*")
+              // Поля дня, без служебных: updated_by — uuid другого сотрудника, id/scan_id/
+              // organization_id человеку ничего не говорят (M4 финального ревью).
+              .select(
+                "work_date, starts_at, ends_at, pause_minutes, code, absent_minutes, net_minutes, written_minutes, recorded_on, source, confirmed, updated_at",
+              )
               .eq("employee_id", employeeId)
               .eq("organization_id", orgId)
               .order("work_date")

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtVerdictAbsenceHoursMissing: "Kein Ergebnis: bei einem SU-Tag fehlen die Stunden abwesend",
+    wtRecordedOnly: "Ein Aufzeichnungsdatum ohne Zeiten wird nicht gespeichert — trag Beginn/Ende oder einen Code ein.",
     errWageRateFirstOfMonth: "Ein Mindestlohn gilt ab dem 1. eines Monats — wähl den 1. als Datum.",
     wtExportMarkFailed: "Die Datei ist heruntergeladen, aber der Monat ist nicht als exportiert markiert.",
     errWorktimeDurationTooLong: "Zu viele Stunden: Dauer eines Tages höchstens 24 Std., Summe eines Monats höchstens 744 Std. Prüf den Wert auf dem Zettel.",
@@ -6062,6 +6064,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtVerdictAbsenceHoursMissing: "Нет вердикта: у дня SU не указаны часы отсутствия",
+    wtRecordedOnly: "Дата записи без времени не сохраняется — укажи Beginn/Ende или код.",
     errWageRateFirstOfMonth: "Ставка минималки действует с 1-го числа месяца — выбери 1-е число.",
     wtExportMarkFailed: "Файл скачан, но месяц не отмечен выгруженным.",
     errWorktimeDurationTooLong: "Слишком много часов: Dauer за день — не больше 24 ч, Summe за месяц — не больше 744 ч. Проверь число на листе.",
@@ -12118,6 +12122,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtVerdictAbsenceHoursMissing: "Fără verdict: la o zi SU lipsesc orele de absență",
+    wtRecordedOnly: "Data înregistrării fără ore nu se salvează — completează Beginn/Ende sau un cod.",
     errWageRateFirstOfMonth: "Salariul minim se aplică de la data de 1 a lunii — alege ziua 1.",
     wtExportMarkFailed: "Fișierul a fost descărcat, dar luna nu este marcată ca exportată.",
     errWorktimeDurationTooLong: "Prea multe ore: Dauer pe zi — cel mult 24 h, Summe pe lună — cel mult 744 h. Verifică valoarea de pe foaie.",
@@ -18174,6 +18180,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtVerdictAbsenceHoursMissing: "No verdict: an SU day has no absent hours",
+    wtRecordedOnly: "A recording date without times isn't saved — enter Beginn/Ende or a code.",
     errWageRateFirstOfMonth: "A minimum wage applies from the 1st of a month — pick the 1st as the date.",
     wtExportMarkFailed: "The file is downloaded, but the month is not marked as exported.",
     errWorktimeDurationTooLong: "Too many hours: a day’s Dauer is at most 24 h, a month’s Summe at most 744 h. Check the number on the sheet.",
@@ -24230,6 +24238,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtVerdictAbsenceHoursMissing: "Sonuç yok: bir SU gününde yokluk saatleri belirtilmemiş",
+    wtRecordedOnly: "Saatler olmadan kayıt tarihi kaydedilmez — Beginn/Ende ya da bir kod gir.",
     errWageRateFirstOfMonth: "Asgari ücret ayın 1'inden itibaren geçerlidir — tarih olarak 1'ini seç.",
     wtExportMarkFailed: "Dosya indirildi, ama ay dışa aktarıldı olarak işaretlenmedi.",
     errWorktimeDurationTooLong: "Saat çok fazla: bir günün Dauer değeri en fazla 24 sa, bir ayın Summe değeri en fazla 744 sa. Kâğıttaki sayıyı kontrol et.",
@@ -30286,6 +30296,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtVerdictAbsenceHoursMissing: "Brak wyniku: w dniu SU nie podano godzin nieobecności",
+    wtRecordedOnly: "Data zapisu bez godzin nie zostanie zapisana — wpisz Beginn/Ende albo kod.",
     errWageRateFirstOfMonth: "Płaca minimalna obowiązuje od 1. dnia miesiąca — wybierz 1. dzień.",
     wtExportMarkFailed: "Plik jest pobrany, ale miesiąc nie jest oznaczony jako wyeksportowany.",
     errWorktimeDurationTooLong: "Za dużo godzin: Dauer dnia to najwyżej 24 h, Summe miesiąca najwyżej 744 h. Sprawdź liczbę na karcie.",

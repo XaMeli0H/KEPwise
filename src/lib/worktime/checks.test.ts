@@ -34,6 +34,7 @@ const input = (p: Partial<CheckInput> = {}): CheckInput => ({
   range: { start: null, end: null },
   kepwiseAbsences: new Map(),
   writtenTotal: null,
+  today: "2026-03-15",
   ...p,
 });
 
@@ -235,6 +236,32 @@ describe("dayFindings — календарь", () => {
     const fs = dayFindings(input({ workdays, days: [work("2026-02-03", "06:00", "14:00", 30)] }));
     expect(find(fs, "D-EMPTY")).toEqual([expect.objectContaining({ date: "2026-02-02", severity: "W" })]);
     expect(find(dayFindings(input({ workdays, days: [] })), "D-EMPTY")).toEqual([]);
+  });
+
+  it("D-EMPTY в идущем месяце: только дни раньше сегодня — сегодняшний и будущие не пустые", () => {
+    // Февраль 2026, сегодня 10.02 (вт): внесены 02.02 и 03.02. Пустые прошедшие будни —
+    // 04.–06.02 и 09.02; 10.02 ещё идёт, 11.–27.02 не наступили.
+    const workdays = new Set<string>();
+    for (let d = 2; d <= 27; d++) {
+      const date = `2026-02-${String(d).padStart(2, "0")}`;
+      const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
+      if (dow !== 0 && dow !== 6) workdays.add(date);
+    }
+    const fs = dayFindings(
+      input({
+        today: "2026-02-10",
+        workdays,
+        days: [work("2026-02-02", "06:00", "14:00", 30), work("2026-02-03", "06:00", "14:00", 30)],
+      }),
+    );
+    expect(find(fs, "D-EMPTY").map((f) => f.date)).toEqual(["2026-02-04", "2026-02-05", "2026-02-06", "2026-02-09"]);
+    expect(find(fs, "D-EMPTY").filter((f) => (f.date ?? "") >= "2026-02-10")).toEqual([]);
+  });
+
+  it("D-EMPTY в будущем месяце (сегодня раньше его начала) — ни одного", () => {
+    const workdays = new Set(["2026-02-02", "2026-02-03", "2026-02-04"]);
+    const fs = dayFindings(input({ today: "2026-01-20", workdays, days: [work("2026-02-03", "06:00", "14:00", 30)] }));
+    expect(find(fs, "D-EMPTY")).toEqual([]);
   });
 
   it("D-EMPTY: не за пределами занятости, не в праздник, не в день с X", () => {

@@ -45,6 +45,11 @@ export interface CheckInput {
   kepwiseAbsences: Map<string, KepwiseAbsence>;
   /** «Summe» с листа, минуты. */
   writtenTotal: number | null;
+  /**
+   * Сегодня в поясе фирмы (YYYY-MM-DD). D-EMPTY только для дней раньше сегодняшнего:
+   * сегодняшний день ещё идёт, будущие ещё не наступили — пустыми они не бывают.
+   */
+  today: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -176,10 +181,12 @@ export function dayFindings(input: CheckInput): Finding[] {
     }
   }
 
-  // D-EMPTY: только если у сотрудника в месяце есть хоть одна запись.
+  // D-EMPTY: только если у сотрудника в месяце есть хоть одна запись, и только за прошедшие
+  // дни — в идущем месяце будущее «без часов» ещё не наступило.
   const anyRecord = days.some((d) => hasWork(d) || d.code !== null);
   if (anyRecord) {
     for (const date of [...input.workdays].sort()) {
+      if (date >= input.today) continue;
       if (!date.startsWith(input.month) || !inRange(date, input.range) || input.holidays.has(date)) continue;
       const d = byDate.get(date);
       if (d && (hasWork(d) || d.code !== null)) continue;

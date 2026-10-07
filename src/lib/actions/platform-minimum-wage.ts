@@ -52,9 +52,14 @@ export async function addMinimumWageRate(input: {
   revalidatePath(PATH);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function voidMinimumWageRate(id: string, reason: string): Promise<void> {
   const session = await requirePlatform();
-  const why = reason.trim();
+  // Входы server action приходят от клиента как есть: не-строка уронила бы trim() TypeError'ом,
+  // а не-uuid — запросом с 22P02 («Ошибка сохранения» вместо понятной причины).
+  if (typeof id !== "string" || !UUID_RE.test(id)) throw new ActionError("errRecordGone");
+  const why = typeof reason === "string" ? reason.trim() : "";
   if (!why) throw new ActionError("errReasonRequired");
   const admin = createAdminClient();
   // Только ещё не отменённая: повторная отмена не перетирает первую причину.

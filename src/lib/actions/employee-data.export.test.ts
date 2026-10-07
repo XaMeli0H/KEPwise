@@ -5,13 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Result = { data: unknown; error: { message: string } | null };
 const results: Record<string, Result> = {};
 const queried: string[] = [];
+const selected: Record<string, string> = {};
 
 function fakeDb() {
   return {
     from(table: string) {
       queried.push(table);
       const builder = {
-        select: () => builder,
+        select: (cols?: string) => {
+          selected[table] = cols ?? "*";
+          return builder;
+        },
         eq: () => builder,
         order: () => builder,
         limit: () => builder,
@@ -122,6 +126,10 @@ describe("exportEmployeeData — рабочее время (232)", () => {
     expect(data.worktimeJournal).toEqual([{ kind: "day_set", work_date: "2026-09-01" }]);
     expect(data).toHaveProperty("worktimeDays");
     expect(data).toHaveProperty("payTerms");
+    // Дни — явными полями: ни служебных uuid (updated_by другого сотрудника), ни «*».
+    expect(selected.worktime_days).not.toBe("*");
+    for (const col of ["updated_by", "scan_id", "organization_id", "id,"]) expect(selected.worktime_days).not.toContain(col);
+    expect(selected.worktime_days).toContain("work_date");
   });
 
   it("без права `worktime` — ни одного ключа учёта и ни одного чтения его таблиц", async () => {

@@ -19,6 +19,11 @@ export interface MoneyInput {
   term: PayTerm | null;
   /** Брутто месяца; 0 — это данные, null — «не внесено». */
   grossCents: number | null;
+  /**
+   * Почему absenceMinutes null: нет часов по договору (по умолчанию) или у дня SU не указаны
+   * часы отсутствия — тогда «не указаны часы по договору» было бы неправдой.
+   */
+  absenceUnknown?: "no_contract_hours" | "absence_hours_missing";
 }
 
 export interface MoneyResult {
@@ -30,7 +35,7 @@ export interface MoneyResult {
   /** Сколько не хватает до минимума, только при `fail`. */
   shortfallCents: number | null;
   basis: "gross" | "monthly" | "hourly" | "none";
-  reason: "no_rate" | "no_contract_hours" | null;
+  reason: "no_rate" | "no_contract_hours" | "absence_hours_missing" | null;
 }
 
 /** Показываемые центы за минуты по ставке. */
@@ -53,7 +58,7 @@ export function money(input: MoneyInput): MoneyResult {
   }
 
   const wage = rate.wageCents;
-  const reason = absenceMinutes === null ? "no_contract_hours" : null;
+  const reason = absenceMinutes === null ? (input.absenceUnknown ?? "no_contract_hours") : null;
   const result: MoneyResult = {
     minimumCents: cents(workedMinutes, wage),
     absenceMinimumCents: absenceMinutes === null ? null : cents(absenceMinutes, wage),

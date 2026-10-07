@@ -103,6 +103,35 @@ describe("readDraft", () => {
     expect(readDraft(D, draft({ start: "7", end: "15", recorded: "03.02." })).error).toBe("wtErrUnreadable");
   });
 
+  it("одна дата записи — не день: ошибка wtRecordedOnly, строка не уходит (решение 28)", () => {
+    const r = readDraft(D, draft({ recorded: "2026-02-04" }));
+    expect(r.error).toBe("wtRecordedOnly");
+    // Не «стереть»: entry не null, иначе редактор отправил бы { clear: true }.
+    expect(r.entry).not.toBeNull();
+    expect(r.entry?.recordedOn).toBe("2026-02-04");
+  });
+
+  it("у существующего дня стёрли время, дата записи осталась — тоже wtRecordedOnly, а не стирание", () => {
+    const saved = draftFrom(rec(D, { recordedOn: "2026-02-04" }));
+    const r = readDraft(D, { ...saved, start: "", pause: "", end: "" });
+    expect(r.error).toBe("wtRecordedOnly");
+    expect(r.entry).not.toBeNull();
+    // Стереть день — только всё целиком.
+    const cleared = readDraft(D, EMPTY_DRAFT);
+    expect(cleared.error).toBeNull();
+    expect(cleared.entry).toBeNull();
+  });
+
+  it("дата записи вместе с временем, кодом или Dauer — обычный день", () => {
+    expect(readDraft(D, draft({ start: "7", end: "15", recorded: "2026-02-04" })).error).toBeNull();
+    expect(readDraft(D, draft({ code: "U", recorded: "2026-02-04" })).error).toBeNull();
+    expect(readDraft(D, draft({ dauer: "8", recorded: "2026-02-04" })).error).toBeNull();
+  });
+
+  it("нечитаемая дата записи без времени — «нечитаемо», а не wtRecordedOnly", () => {
+    expect(readDraft(D, draft({ recorded: "03.02." })).error).toBe("wtErrUnreadable");
+  });
+
   it("Dauer «161,30» спрашивает", () => {
     const r = readDraft(D, draft({ dauer: "161,30" }));
     expect(r.fields.dauer.status).toBe("ambiguous");

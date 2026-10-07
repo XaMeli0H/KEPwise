@@ -4,7 +4,8 @@
 // Заголовки по-немецки при любой локали (файл уходит бухгалтерии и проверяющим).
 //
 // Доступ — право «Рабочее время» (beginReportExport: module "worktime"); журнал
-// выгрузки пишет он же, нет журнала — нет файла. «Выгружен» (exported_at) ставит НЕ
+// выгрузки пишет он же, нет журнала — нет файла. Данные читаются ДО журнала: отказ
+// чтения (чужой сотрудник → 404) не оставляет в журнале выгрузку без файла. «Выгружен» (exported_at) ставит НЕ
 // маршрут, а кнопка «Выгрузить» через markMonthExported — «Скачать» (только просмотр)
 // файл отдаёт без пометки.
 //
@@ -56,6 +57,21 @@ export async function GET(request: Request) {
     return new Response("Forbidden", { status: 403 });
   }
 
+  // Сначала данные, потом журнал (M3 финального ревью): чужой или несуществующий
+  // сотрудник отвечает 404 из loadWorktimeEmployee, и след «выгрузил журнал сотрудника X»
+  // без файла в журнале выгрузок не остаётся. Читает функция базы клиентом человека —
+  // без права модуля она откажет сама; файл не собирается и не уходит до журнала.
+  let loaded:
+    | { kind: "employee"; view: Awaited<ReturnType<typeof loadWorktimeEmployee>> }
+    | { kind: "month"; view: Awaited<ReturnType<typeof loadWorktimeMonth>> };
+  try {
+    loaded = employeeId
+      ? { kind: "employee", view: await loadWorktimeEmployee(session as OrgSessionContext, employeeId, month) }
+      : { kind: "month", view: await loadWorktimeMonth(session as OrgSessionContext, month) };
+  } catch (e) {
+    return loadFailure(e);
+  }
+
   const start = await beginReportExport(session, {
     module: "worktime",
     report: employeeId ? "worktime_journal_export" : "worktime_export",
@@ -69,8 +85,8 @@ export async function GET(request: Request) {
   const company = fileCompanyLabel(session);
 
   try {
-    if (employeeId) {
-      const view = await loadWorktimeEmployee(session as OrgSessionContext, employeeId, month);
+    if (loaded.kind === "employee") {
+      const { view } = loaded;
       const sheet = buildJournalSheet(view.journal, { timezone: session.organization.timezone });
       const buffer = await buildWorkbook({ sheetName: "Journal", headers: sheet.headers, rows: sheet.rows });
       const name = exportFileName({
@@ -83,8 +99,7 @@ export async function GET(request: Request) {
       return xlsxResponse(buffer, name);
     }
 
-    const view = await loadWorktimeMonth(session as OrgSessionContext, month);
-    const { overview, days } = buildWorktimeSheets(view);
+    const { overview, days } = buildWorktimeSheets(loaded.view);
     const buffer = await buildWorkbook({
       sheets: [
         { sheetName: "Übersicht", ...overview },
@@ -93,12 +108,18 @@ export async function GET(request: Request) {
     });
     return xlsxResponse(buffer, exportFileName({ what: "Arbeitszeit", company, label: monthLabel, ext: "xlsx" }));
   } catch (e) {
-    if (e instanceof ActionError) {
-      if (e.digest === "errRecordGone") return fail(404, e.digest);
-      if (e.digest === "errNoRightsHere") return fail(403, e.digest);
-      if (e.digest === "errWorktimeBadInput") return fail(400, e.digest);
-    }
     console.error("[worktime-export]", e);
     return fail(500, "dlErrBuild");
   }
+}
+
+/** Отказ чтения — до журнала выгрузки: известные коды словами, прочее — 500. */
+function loadFailure(e: unknown): Response {
+  if (e instanceof ActionError) {
+    if (e.digest === "errRecordGone") return fail(404, e.digest);
+    if (e.digest === "errNoRightsHere") return fail(403, e.digest);
+    if (e.digest === "errWorktimeBadInput") return fail(400, e.digest);
+  }
+  console.error("[worktime-export]", e);
+  return fail(500, "dlErrBuild");
 }

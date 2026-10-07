@@ -155,6 +155,7 @@ export function verdictSay(money: RowMoney, locale: string): Say {
     case "none":
       if (money.reason === "no_rate") return { key: "wtVerdictNoRate", tone: "muted" };
       if (money.reason === "no_contract_hours") return { key: "wtVerdictNoContractHours", tone: "muted" };
+      if (money.reason === "absence_hours_missing") return { key: "wtVerdictAbsenceHoursMissing", tone: "muted" };
       return { key: "wtVerdictNoPay", tone: "muted" };
   }
 }

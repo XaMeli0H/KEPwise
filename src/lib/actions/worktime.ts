@@ -141,6 +141,19 @@ function dayPayload(raw: unknown, month: string): Record<string, unknown> {
   };
   const key = dayErrorKey(e);
   if (key) throw new ActionError(key);
+  // Одна дата записи без времени, кода и Dauer база читает как «стереть день» (решение 28):
+  // существующий день пропал бы. Стирание — только явным { clear: true }.
+  if (
+    e.recordedOn !== null &&
+    e.startsAt === null &&
+    e.endsAt === null &&
+    e.pauseMinutes === null &&
+    e.code === null &&
+    e.absentMinutes === null &&
+    e.writtenMinutes === null
+  ) {
+    throw new ActionError("wtRecordedOnly");
+  }
   return {
     date: e.date,
     starts_at: e.startsAt,

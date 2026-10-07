@@ -321,6 +321,8 @@ interface Ctx {
   workdays: Set<string>;
   holidays: Set<string>;
   deadline: string;
+  /** Сегодня в поясе фирмы — D-EMPTY и Werktage идущего месяца только до него. */
+  today: string;
 }
 
 function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
@@ -349,7 +351,14 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
 
   const term = payTermFor(month, (payload.pay_terms ?? []).filter((t) => t.employee_id === e.id).map(toPayTerm));
   const grossCents = em?.gross_cents ?? null;
-  const m = money({ workedMinutes, absenceMinutes: absence, rate, term, grossCents });
+  // Часов отсутствия нет: виноват договор (нет weekly_hours у полного дня) или пустое поле
+  // «отсутствовал» у SU — экран должен назвать то, что правда надо заполнить.
+  const contractMissing = daily === null && records.some((d) => absenceMinutes(d, null) === null && d.code !== "SU" && d.code !== "X");
+  const absenceUnknown =
+    absence === null && !contractMissing && records.some((d) => d.code === "SU" && d.absentMinutes === null)
+      ? ("absence_hours_missing" as const)
+      : ("no_contract_hours" as const);
+  const m = money({ workedMinutes, absenceMinutes: absence, rate, term, grossCents, absenceUnknown });
 
   const findings: Finding[] = dayFindings({
     month,
@@ -360,7 +369,12 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     range,
     kepwiseAbsences: absences,
     writtenTotal: em?.written_total_minutes ?? null,
+    today: ctx.today,
   });
+
+  // Werktage идущего месяца — только по сегодня: часы за остаток месяца ещё не внесены,
+  // и весь месяц в знаменателе занижал бы прогноз. Прошлым месяцам граница не мешает.
+  const avgRange = { start: range.start, end: range.end !== null && range.end < ctx.today ? range.end : ctx.today };
 
   const avg = avgFinding({
     month,
@@ -372,7 +386,7 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
           month: hm,
           workedMinutes: h.worked_minutes,
           recordCount: h.record_count,
-          werktage: werktage(hm, ctx.state, range, new Set(h.absence_dates)),
+          werktage: werktage(hm, ctx.state, avgRange, new Set(h.absence_dates)),
         };
       }),
   });
@@ -459,6 +473,7 @@ function context(
   calendar: MonthDay[],
   state: FederalState | null,
   week: VacationWeek,
+  today: string,
 ): Ctx {
   const month = payload.month;
   return {
@@ -467,6 +482,7 @@ function context(
     calendar,
     state,
     week,
+    today,
     rate: rateFor(month, rates),
     // Рабочие дни недели фирмы: колонки календаря (24.12 и 31.12 — тоже, решение 6).
     workdays: new Set(calendar.map((c) => c.day)),
@@ -497,8 +513,9 @@ export function buildMonthView(
   calendar: MonthDay[],
   state: FederalState | null,
   week: VacationWeek,
+  today: string,
 ): WorktimeMonthView {
-  const ctx = context(payload, rates, calendar, state, week);
+  const ctx = context(payload, rates, calendar, state, week, today);
   const rows: EmployeeRowView[] = [];
   const trackingOff: EmployeeRowView[] = [];
   let unknownTypeCount = 0;
@@ -521,10 +538,11 @@ export function buildEmployeeView(
   calendar: MonthDay[],
   state: FederalState | null,
   week: VacationWeek,
+  today: string,
 ): WorktimeEmployeeView | null {
   const e = payload.employees.find((x) => x.id === employeeId);
   if (!e) return null;
-  const ctx = context(payload, rates, calendar, state, week);
+  const ctx = context(payload, rates, calendar, state, week, today);
   return {
     ...header(ctx),
     row: buildRow(ctx, e),

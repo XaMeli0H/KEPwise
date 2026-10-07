@@ -170,6 +170,8 @@ export function DayRowEditor({
   };
 
   const localError = tried ? parsed.error : null;
+  /** Одна дата записи: подсказка видна сразу, до попытки сохранить (строка всё равно не уйдёт). */
+  const recordedOnlyHint = !tried && parsed.error === "wtRecordedOnly";
   const bad = Boolean(localError || serverError);
   const pending = !bad && needReason;
 
@@ -443,7 +445,7 @@ export function DayRowEditor({
         </>
       )}
 
-      {(errorText || pending || findings.length > 0) && (
+      {(errorText || pending || recordedOnlyHint || findings.length > 0) && (
         <div className="mt-1 space-y-1 lg:col-span-full lg:mt-0">
           {errorText ? (
             <p role="alert" className="text-xs font-medium text-danger">
@@ -453,6 +455,11 @@ export function DayRowEditor({
           {pending ? (
             <p role="status" className="text-xs font-medium text-warning">
               {t("wtRowNeedsReason")}
+            </p>
+          ) : null}
+          {recordedOnlyHint && !errorText ? (
+            <p role="status" className="text-xs font-medium text-warning">
+              {t("wtRecordedOnly")}
             </p>
           ) : null}
           <FindingsText findings={findings} locale={locale} compact />

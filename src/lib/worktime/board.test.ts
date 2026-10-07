@@ -177,6 +177,7 @@ describe("verdictSay", () => {
   });
   it("нет вердикта — словами, почему", () => {
     expect(verdictSay({ ...MONEY, reason: "no_contract_hours" }, "de").key).toBe("wtVerdictNoContractHours");
+    expect(verdictSay({ ...MONEY, reason: "absence_hours_missing" }, "de").key).toBe("wtVerdictAbsenceHoursMissing");
     expect(verdictSay({ ...MONEY, minimumCents: null, reason: "no_rate" }, "de").key).toBe("wtVerdictNoRate");
     expect(verdictSay(MONEY, "de").key).toBe("wtVerdictNoPay");
   });
