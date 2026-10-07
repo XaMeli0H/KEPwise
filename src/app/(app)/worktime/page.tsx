@@ -21,6 +21,7 @@ import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { resolveMonth } from "@/lib/fleet-usage/calendar";
 import { loadWorktimeMonth } from "@/lib/worktime/load-server";
 import { filterRows, monthHref, monthWithoutRecords, resolveFilter, type WorktimeFilter } from "@/lib/worktime/board";
+import { MonthActions } from "@/components/worktime/month-actions";
 import { MonthHeader, MonthNav, headerRights } from "@/components/worktime/month-header";
 import { MonthBoard } from "@/components/worktime/month-board";
 import { MonthList, TrackingOffList } from "@/components/worktime/month-list";
@@ -73,8 +74,28 @@ async function WorktimeSection({
   const canEdit = canEditModule(session, "worktime");
   // Право «изменять» есть, а подписка в режиме чтения — причина в оплате, не в правах.
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
+  // Кнопки месяца: без права «изменять» их нет вовсе; подписка в чтении — выключены.
+  const actions =
+    canEdit || subscriptionReadOnly ? (
+      <MonthActions
+        month={month}
+        members={view.rows.map((r) => ({ id: r.employeeId, name: r.name, code: r.code, grossCents: r.grossCents }))}
+        inMonthIds={[...view.rows, ...view.trackingOff].map((r) => r.employeeId)}
+        paidOn={view.paidOn}
+        masked={view.masked}
+        needsReason={view.exportedAt !== null || view.changedAfterExport}
+        subscriptionReadOnly={subscriptionReadOnly}
+      />
+    ) : null;
   const header = (
-    <MonthHeader view={view} filter={filter} locale={locale} timezone={session.organization.timezone} rights={rights} />
+    <MonthHeader
+      view={view}
+      filter={filter}
+      locale={locale}
+      timezone={session.organization.timezone}
+      rights={rights}
+      actions={actions}
+    />
   );
 
   // Пусто: в месяце нет ни одного сотрудника — сказать словами, куда идти.

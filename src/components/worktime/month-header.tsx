@@ -90,8 +90,8 @@ export function MonthHeader({
   timezone: string | null;
   rights: { canSeeEmployees: boolean; canSetState: boolean };
   /**
-   * Слот кнопок месяца: «Брутто из Excel», «Дата выплаты», «Добавить в месяц» (T11),
-   * «Выгрузить» / «Скачать» (T12). До них — пусто.
+   * Слот кнопок месяца: «Брутто из Excel», «Дата выплаты», «Добавить в месяц» (MonthActions, T11),
+   * «Выгрузить» / «Скачать» (T12). Нет права — слот пуст.
    */
   actions?: ReactNode;
 }) {

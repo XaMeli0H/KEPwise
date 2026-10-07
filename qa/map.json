@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T12:11:13.778Z",
+  "generatedAt": "2026-10-07T12:15:57.326Z",
   "routes": [
     {
       "route": "/cards",
@@ -4172,6 +4172,16 @@
       "tables": [],
       "ops": [],
       "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "searchEmployeesForMonth",
+      "file": "worktime.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [],
+      "guard": "requireWorktimeEdit",
       "helper": false
     },
     {
@@ -8889,6 +8899,10 @@
     },
     {
       "file": "src/lib/worktime/day-input.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/employee-search.ts",
       "tested": true
     },
     {

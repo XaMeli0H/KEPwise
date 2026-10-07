@@ -18,7 +18,9 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { isMonth } from "@/lib/fleet-usage/calendar";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { MAX_SEARCH_RESULTS, likePattern, mergeFound, type FoundEmployee } from "@/lib/worktime/employee-search";
 import { fetchEmployeePayload, worktimeCalendar } from "@/lib/worktime/load-server";
 import { dayError, netMinutes, type DayCode, type DayEntry } from "@/lib/worktime/model";
 import { requireWorktimeEdit, worktimeDbError } from "@/lib/worktime/require-server";
@@ -307,6 +309,37 @@ export async function listMonthEmployees(month: string): Promise<{ id: string; n
   if (error) throw worktimeDbError(error);
   const payload = data as Pick<MonthPayload, "employees">;
   return payload.employees.map((e) => ({ id: e.id, name: e.full_name, code: e.employee_code }));
+}
+
+/**
+ * Поиск сотрудника для «Добавить в месяц»: вся организация, включая архив (§ 6.1) —
+ * уволенному за прошлый месяц ещё выплачивают. Бухгалтер с одним правом `worktime`
+ * не читает `employees` через RLS, поэтому читаем сервисным ключом — строго после
+ * гарда, по организации сессии и минимумом колонок (имя, Pers.-Nr., признак архива).
+ * Запись всё равно идёт функцией базы с её проверками. Не больше 20 совпадений.
+ */
+export async function searchEmployeesForMonth(month: string, query: string): Promise<FoundEmployee[]> {
+  const session = await requireWorktimeEdit();
+  requireMonth(month);
+  if (typeof query !== "string") bad();
+  const pattern = likePattern(query);
+  if (!pattern) return [];
+
+  const admin = createAdminClient();
+  const orgId = session.organization.id;
+  const base = () =>
+    admin.from("employees").select("id, full_name, employee_code, archived_at").eq("organization_id", orgId);
+  const [byName, byCode] = await Promise.all([
+    base().ilike("full_name", pattern).order("full_name").limit(MAX_SEARCH_RESULTS),
+    base().ilike("employee_code", pattern).order("full_name").limit(MAX_SEARCH_RESULTS),
+  ]);
+  if (byName.error || byCode.error) {
+    console.error("[worktime] search", (byName.error ?? byCode.error)?.message);
+    throw new ActionError("error");
+  }
+  const toFound = (rows: { id: string; full_name: string; employee_code: string | null; archived_at: string | null }[]) =>
+    rows.map((r) => ({ id: r.id, name: r.full_name, code: r.employee_code, archived: r.archived_at !== null }));
+  return mergeFound(toFound(byName.data ?? []), toFound(byCode.data ?? []));
 }
 
 /**
