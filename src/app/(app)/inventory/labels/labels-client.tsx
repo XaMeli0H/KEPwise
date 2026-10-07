@@ -1,17 +1,30 @@
 "use client";
 
-// Выбор вещей, формата и стартовой позиции → PDF → «Наклейки наклеены».
-// PDF ничего не отмечает (спек § 9): отметку ставит только человек, когда наклейки
-// действительно наклеены, и её можно сбросить.
-import { useMemo, useState, useTransition } from "react";
+// «Куда печатаем» → выбор вещей → файл → «Наклейки наклеены» (спек «Инвентарь» § 9;
+// спек 2026-10-07-ptouch-labels § 8). Лента Brother P-touch — по профилю фирмы, с превью
+// наклейки, и ТОЛЬКО картинками для приложения Brother с телефона (решение владельца 07.10:
+// PDF ленты с компьютера macOS/AirPrint пересчитывал, QR расплывался; с компьютера картинки
+// можно лишь скачать). Лист A4 — PDF, как раньше, со стартовой позицией и рамками. Выбор
+// цели помнит устройство (по компании). Файл ничего не отмечает: отметку ставит только
+// человек, когда наклейки действительно наклеены, и её можно сбросить. С лентой печатают
+// по одной, а клеят потом, поэтому отметить выбранные можно и без файла.
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markLabelsApplied } from "@/lib/actions/inventory";
+import { BrotherShare } from "@/components/inventory/brother-share";
+import { PrintTargetPicker } from "@/components/inventory/print-target-picker";
+import { PrinterProfiles, type PrinterFormState } from "@/components/inventory/printer-profiles";
+import { TapePreview } from "@/components/inventory/tape-preview";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { downloadSigned, gestureStart } from "@/lib/download/client";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { LABEL_FORMAT_KEYS, labelsPerPage, type LabelFormat } from "@/lib/inventory/label-sheet";
+import { labelsPerPage } from "@/lib/inventory/label-sheet";
+import { defaultTarget, type StoredTarget } from "@/lib/inventory/print-target-store";
+import { useStoredPrintTarget } from "@/lib/inventory/use-print-target";
+import { tapeProblem } from "@/lib/inventory/ptouch-models";
+import type { InventoryLabelProfile } from "@/types/inventory";
 
 export interface LabelRow {
   id: string;
@@ -22,34 +35,96 @@ export interface LabelRow {
   own: boolean;
   /** Отметка «Наклейки наклеены» стоит. */
   applied: boolean;
+  /** Код короткой ссылки в QR — для превью наклейки на ленте. */
+  qrCode: string;
 }
 
-const FORMAT_KEY: Record<LabelFormat, string> = { "70x37": "invLblFormat7037", "48x25": "invLblFormat4825" };
-
-export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: boolean }) {
-  const { t, tf, tError } = useI18n();
+export function LabelsClient({
+  items,
+  canEdit,
+  readOnly,
+  profiles,
+  companyId,
+  observer,
+  preselect,
+  openPrinterForm = false,
+}: {
+  items: LabelRow[];
+  canEdit: boolean;
+  /** Право правки есть, но подписка только для чтения: причина — оплата, строки про права не показываем. */
+  readOnly: boolean;
+  profiles: InventoryLabelProfile[];
+  companyId: string;
+  observer: boolean;
+  preselect: string | null;
+  /** `?add=printer`: блок «Принтеры фирмы» открыт с формой добавления (страница уже сверила право). */
+  openPrinterForm?: boolean;
+}) {
+  const { t, tf, tError, locale } = useI18n();
+  const tapeMmFmt = useMemo(() => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }), [locale]);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  // По умолчанию — номера от программы и без отметки о наклейке (спек § 9).
-  const defaults = useMemo(() => items.filter((i) => !i.own && !i.applied).map((i) => i.id), [items]);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(defaults));
-  const [format, setFormat] = useState<LabelFormat>("70x37");
+
+  // Цель печати: выбор в этой вкладке → запомненный устройством → первый профиль → A4 70×37.
+  // До гидратации хранилища нет (сервер рендерит выбор по умолчанию).
+  const { stored, save: saveTarget } = useStoredPrintTarget(companyId);
+  const [chosen, setChosen] = useState<StoredTarget | null>(null);
   const [start, setStart] = useState("1");
+  const target = defaultTarget(chosen ?? stored, profiles);
+  const profile = target.kind === "tape" ? (profiles.find((p) => p.id === target.profileId) ?? null) : null;
+
+  function chooseTarget(next: StoredTarget) {
+    // Другой лист — другая сетка: стартовая позиция снова с первой (как было до ленты).
+    if (next.kind !== target.kind || (next.kind === "sheet" && target.kind === "sheet" && next.format !== target.format)) {
+      setStart("1");
+    }
+    setChosen(next);
+    saveTarget(next);
+  }
+
+  // Выбор по умолчанию: из карточки вещи — только она; лента — всё без отметки «наклеены»,
+  // независимо от того, чей номер; A4 — номера от программы без отметки (спек § 8).
+  const defaults = useMemo(() => {
+    if (preselect) return new Set([preselect]);
+    const pick = target.kind === "tape" ? (i: LabelRow) => !i.applied : (i: LabelRow) => !i.own && !i.applied;
+    return new Set(items.filter(pick).map((i) => i.id));
+  }, [items, preselect, target.kind]);
+  /** Ручной выбор; null — выбор по умолчанию для текущей цели. */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const selected = picked ?? defaults;
+
   const [frame, setFrame] = useState(false);
   const [busy, setBusy] = useState(false);
   /** Вещи, попавшие в последний созданный PDF: именно их отмечает «Наклейки наклеены». */
   const [printed, setPrinted] = useState<string[]>([]);
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [printersOpen, setPrintersOpen] = useState(openPrinterForm);
+  const [printerForm, setPrinterForm] = useState<PrinterFormState>(openPrinterForm ? "new" : null);
+  // Пришли за принтером — форма ниже списка вещей, прокручиваем к ней один раз.
+  useEffect(() => {
+    if (openPrinterForm) document.getElementById("inv-printers")?.scrollIntoView({ block: "start" });
+  }, [openPrinterForm]);
 
-  const perPage = labelsPerPage(format);
+  const perPage = target.kind === "sheet" ? labelsPerPage(target.format) : 1;
   const startNum = Math.min(perPage, Math.max(1, Math.floor(Number(start)) || 1));
   const sheets = selected.size ? Math.ceil((startNum - 1 + selected.size) / perPage) : 0;
-  const appliedSelected = items.filter((i) => selected.has(i.id) && i.applied).map((i) => i.id);
+  // В порядке реестра, а не порядке кликов.
+  const selectedRows = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
+  const appliedSelected = selectedRows.filter((i) => i.applied).map((i) => i.id);
+  const unappliedSelected = selectedRows.filter((i) => !i.applied).map((i) => i.id);
+  const profileBroken = profile ? tapeProblem(profile.model, profile.tape_mm) !== null : false;
+  /** Лента по годному профилю: печать — только картинками для приложения Brother. */
+  const tapeReady = target.kind === "tape" && profile !== null && !profileBroken;
+  const selectedIds = useMemo(() => selectedRows.map((i) => ({ id: i.id })), [selectedRows]);
+
+  // Превью — первая выбранная вещь (иначе первая в реестре); длина — по её номеру, как у
+  // картинки для приложения Brother (у каждой наклейки своя).
+  const previewRow = selectedRows[0] ?? items[0] ?? null;
 
   function toggle(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
+    setPicked((prev) => {
+      const next = new Set(prev ?? defaults);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -57,18 +132,19 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
   }
 
   async function createPdf() {
-    if (busy || !selected.size) return;
+    // PDF — только лист A4: ленту печатают картинками (BrotherShare).
+    if (busy || !selected.size || observer || target.kind !== "sheet") return;
     setBusy(true);
     setError(null);
     setInfo(null);
     const started = gestureStart();
-    // В порядке реестра, а не порядке кликов.
-    const ids = items.filter((i) => selected.has(i.id)).map((i) => i.id);
+    const ids = selectedRows.map((i) => i.id);
+    const body = { ids, target: { kind: "sheet", format: target.format, start: startNum, frame } };
     try {
       const res = await fetch("/api/inventory/labels", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids, format, start: startNum, frame }),
+        body: JSON.stringify(body),
         cache: "no-store",
       });
       const json = (await res.json().catch(() => null)) as { url?: string; fileName?: string; error?: string } | null;
@@ -99,45 +175,70 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
     });
   }
 
+  function addPrinter() {
+    setPrintersOpen(true);
+    setPrinterForm("new");
+    requestAnimationFrame(() => document.getElementById("inv-printers")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
   const field = "block space-y-1";
   return (
     <div className="space-y-3">
       <section className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={field}>
-            <span className="text-sm font-medium">{t("invLblFormat")}</span>
-            <Select
-              value={format}
-              onChange={(e) => {
-                setFormat(e.target.value as LabelFormat);
-                setStart("1");
-              }}
-            >
-              {LABEL_FORMAT_KEYS.map((k) => (
-                <option key={k} value={k}>
-                  {t(FORMAT_KEY[k])}
-                </option>
+        <h2 className="text-base font-semibold">{t("invLblTarget")}</h2>
+        {observer ? (
+          <p className="text-sm text-muted-foreground">{t("invLblObserver")}</p>
+        ) : (
+          <>
+            {readOnly && (
+              <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" role="status">
+                {t("invLblBillingReadOnly")}
+              </p>
+            )}
+            {profiles.length === 0 &&
+              !readOnly &&
+              (canEdit ? (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border p-3">
+                  <p className="min-w-0 flex-1 text-sm">{t("invLblNoPrinters")}</p>
+                  <Button variant="secondary" onClick={addPrinter}>
+                    {t("invLblPrinterAdd")}
+                  </Button>
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-border p-3 text-sm text-muted-foreground">
+                  {t("invLblNoPrintersView")}
+                </p>
               ))}
-            </Select>
-          </label>
-          <label className={field}>
-            <span className="text-sm font-medium">{t("invLblStart")}</span>
-            <Input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={perPage}
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">{t("invLblStartHint")}</p>
-        <label className="flex min-h-11 items-center gap-3 text-sm">
-          <input type="checkbox" className="size-5" checked={frame} onChange={(e) => setFrame(e.target.checked)} />
-          <span>{t("invLblFrame")}</span>
-        </label>
-        <p className="rounded-xl bg-muted p-3 text-sm font-medium">{t("invLblPrint100")}</p>
+            <PrintTargetPicker profiles={profiles} value={target} onChange={chooseTarget} />
+            {target.kind === "tape" && profile ? (
+              <div className="space-y-3">
+                {previewRow ? (
+                  <TapePreview profile={profile} label={{ number: previewRow.number, qrCode: previewRow.qrCode }} />
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <label className={field}>
+                  <span className="text-sm font-medium">{t("invLblStart")}</span>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={perPage}
+                    value={start}
+                    onChange={(e) => setStart(e.target.value)}
+                  />
+                </label>
+                <p className="text-xs text-muted-foreground">{t("invLblStartHint")}</p>
+                <label className="flex min-h-11 items-center gap-3 text-sm">
+                  <input type="checkbox" className="size-5" checked={frame} onChange={(e) => setFrame(e.target.checked)} />
+                  <span>{t("invLblFrame")}</span>
+                </label>
+                <p className="rounded-xl bg-muted p-3 text-sm font-medium">{t("invLblPrint100")}</p>
+              </>
+            )}
+          </>
+        )}
       </section>
 
       {items.length === 0 ? (
@@ -145,17 +246,19 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
       ) : (
         <section className="rounded-2xl bg-card shadow-sm">
           <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setSelected(new Set(defaults))}>
+            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setPicked(null)}>
               {t("invLblSelectNew")}
             </button>
-            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setSelected(new Set(items.map((i) => i.id)))}>
+            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setPicked(new Set(items.map((i) => i.id)))}>
               {t("invLblSelectAll")}
             </button>
-            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setSelected(new Set())}>
+            <button type="button" className="min-h-11 rounded-xl bg-muted px-3 text-sm" onClick={() => setPicked(new Set())}>
               {t("invLblSelectNone")}
             </button>
             <span className="ml-auto text-sm text-muted-foreground" aria-live="polite">
-              {tf("invLblSummary", { n: selected.size, sheets })}
+              {target.kind === "tape"
+                ? tf("invLblTapeSummary", { n: selected.size })
+                : tf("invLblSummary", { n: selected.size, sheets })}
             </span>
           </div>
           <ul className="divide-y divide-border">
@@ -179,13 +282,36 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
       )}
 
       <div className="space-y-2">
-        <Button className="w-full" onClick={createPdf} disabled={!selected.size} loading={busy}>
-          {busy ? t("invLblCreating") : t("invLblCreate")}
-        </Button>
-        {printed.length > 0 && canEdit && (
+        {!observer && target.kind === "tape" && profile && !profileBroken && (
+          <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-semibold" role="note">
+            {tf("invLblTapeCassette", { mm: tapeMmFmt.format(profile.tape_mm) })}
+          </p>
+        )}
+        {!observer && tapeReady && profile && (
+          <BrotherShare
+            items={selectedIds}
+            profile={profile}
+            // Картинки ушли в приложение — эти вещи можно отмечать «Наклейки наклеены».
+            onDelivered={(ids) => setPrinted((prev) => [...new Set([...prev, ...ids])])}
+          />
+        )}
+        {!observer && target.kind === "sheet" && (
+          <Button className="w-full" onClick={createPdf} disabled={!selected.size} loading={busy}>
+            {busy ? t("invLblCreating") : t("invLblCreate")}
+          </Button>
+        )}
+        {canEdit && printed.length > 0 && (
           <div className="space-y-1">
             <Button className="w-full" variant="secondary" onClick={() => mark(printed, true)} loading={pending}>
               {t("invLblApplied")} ({printed.length})
+            </Button>
+            <p className="text-xs text-muted-foreground">{t("invLblAppliedHint")}</p>
+          </div>
+        )}
+        {canEdit && printed.length === 0 && unappliedSelected.length > 0 && (
+          <div className="space-y-1">
+            <Button className="w-full" variant="secondary" onClick={() => mark(unappliedSelected, true)} loading={pending}>
+              {t("invLblMarkSelected")} ({unappliedSelected.length})
             </Button>
             <p className="text-xs text-muted-foreground">{t("invLblAppliedHint")}</p>
           </div>
@@ -195,7 +321,7 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
             {t("invLblReset")} ({appliedSelected.length})
           </Button>
         )}
-        {!canEdit && <p className="text-xs text-muted-foreground">{t("invLblReadOnly")}</p>}
+        {!canEdit && !observer && !readOnly && <p className="text-xs text-muted-foreground">{t("invLblReadOnly")}</p>}
         {info && (
           <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
             {info}
@@ -207,6 +333,22 @@ export function LabelsClient({ items, canEdit }: { items: LabelRow[]; canEdit: b
           </p>
         )}
       </div>
+
+      {!observer && (
+        <PrinterProfiles
+          profiles={profiles}
+          canEdit={canEdit}
+          readOnly={readOnly}
+          open={printersOpen}
+          onOpenChange={setPrintersOpen}
+          form={printerForm}
+          onFormChange={setPrinterForm}
+          onSaved={(id, created) => {
+            // Новый принтер сразу становится целью; правка существующего выбор не меняет.
+            if (created) chooseTarget({ kind: "tape", profileId: id });
+          }}
+        />
+      )}
       <p className="text-xs text-muted-foreground">{t("invLblScanHint")}</p>
     </div>
   );

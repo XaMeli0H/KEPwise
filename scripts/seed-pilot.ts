@@ -292,6 +292,15 @@ async function main() {
       { organization_id: nordId, user_id: emptyId, is_owner: true, module_access: {}, is_active: true },
       { onConflict: "organization_id,user_id" },
     );
+    // Пустое состояние QR-наклеек (235) у человека БЕЗ права правки: в Demo Nord нет
+    // ни одного принтера фирмы, а «Инвентарь» только на просмотр — на /inventory/labels
+    // видно «Принтеров пока нет» без кнопки «Добавить». Под владельцем это не увидеть.
+    const invNordId = await ensureUser("inv-nord@kepwise.local", "kepwise-demo", "Nora Nord");
+    await supabase.from("profiles").upsert({ id: invNordId, full_name: "Nora Nord", locale: "de" });
+    await supabase.from("organization_members").upsert(
+      { organization_id: nordId, user_id: invNordId, is_owner: false, module_access: { inventory: "view" }, is_active: true },
+      { onConflict: "organization_id,user_id" },
+    );
   }
 
   const userIdByEmail = new Map<string, string>();
@@ -4695,6 +4704,17 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
       .select("id")
       .single();
     if (error) throw new Error(`inventory seed: label mark failed: ${error.message}`);
+  }
+
+  // Принтер фирмы для наклеек на ленту (235): один профиль головной фирмы GLS Pilot.
+  // Профили общие для всей фирмы, поэтому Depot Süd видит этот же принтер. Пустое
+  // состояние «принтеров нет» — в Demo Nord (inv-nord@kepwise.local, только просмотр).
+  // Только колонки, на которые у клиента есть право вставки.
+  {
+    const { error } = await office.client
+      .from("inventory_label_profiles")
+      .insert({ organization_id: orgId, name: "Büro · PT-P750W", model: "PT-P750W", tape_mm: 24 });
+    if (error) throw new Error(`inventory seed: label profile failed: ${error.message}`);
   }
 
   // ── Depot Süd (Eval Bot): свой номер с префиксом локации и текстом старой наклейки ──

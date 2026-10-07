@@ -46,6 +46,8 @@ export interface ReviewLine extends LineLite {
   resolutionNote: string | null;
   applyMove: boolean;
   withdrawnReason: string | null;
+  /** Вещь обхода с уже наклеенной лентой и удаляется вместе со строкой — предупредить (2а). */
+  labelApplied: boolean;
 }
 
 export interface ReviewEntry extends EntryLite {
@@ -674,6 +676,11 @@ function WithdrawForm({ line, onDone }: { line: ReviewLine; onDone: () => void }
         <span className="font-mono text-accent">{line.number}</span> · {line.name}
       </p>
       <p className="text-sm text-muted-foreground">{t("invReviewWithdrawHint")}</p>
+      {line.labelApplied && (
+        <p role="status" className="rounded-lg bg-warning/10 p-2 text-sm text-warning">
+          {t("invLblStickerWillBreak")}
+        </p>
+      )}
       <label className={sheetLabel}>
         {t("invReviewColReason")}
         <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} className={sheetField} />
@@ -727,6 +734,11 @@ function SameItemForm({
         <span className="font-mono text-accent">{line.number}</span> · {line.name}
       </p>
       <p className="text-sm text-muted-foreground">{t("invReviewSameItemHint")}</p>
+      {line.labelApplied && (
+        <p role="status" className="rounded-lg bg-warning/10 p-2 text-sm text-warning">
+          {t("invLblStickerWillBreakSame")}
+        </p>
+      )}
       <label className={sheetLabel}>
         {t("invReviewSameItemPick")}
         <select value={target} onChange={(e) => setTarget(e.target.value)} className={sheetField}>

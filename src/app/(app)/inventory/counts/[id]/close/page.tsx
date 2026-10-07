@@ -13,12 +13,13 @@ import {
 } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { loadCount } from "@/lib/inventory/count-query";
+import { itemsWithLabelApplied, loadCount } from "@/lib/inventory/count-query";
 import { AppIcon } from "@/components/ui/app-icon";
 import { CountReview, type ReviewEntry, type ReviewLine } from "@/components/inventory/count-review";
 import { CountSignatures, type SignatureView } from "@/components/inventory/count-signatures";
 import { CountCloseBar } from "@/components/inventory/count-close-bar";
 import { INV_COUNT_STATUS_KEY, INV_COUNT_STATUS_TONE } from "@/components/inventory/count-labels";
+import { stickerWillBreak } from "@/lib/inventory/count-logic";
 import { entryLites, itemsCreatedByCount, lineLites, signatureLites } from "../../count-data";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,6 +44,9 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
   if (count.status !== "counting" && count.status !== "review") redirect(`/inventory/counts/${id}`);
 
   const lites = lineLites(view, created);
+  // Наклеенная лента у вещей обхода — для предупреждения при удалении дубля (2а).
+  const addedItemIds = lites.filter((l) => l.source === "added" && l.item_id).map((l) => l.item_id as string);
+  const labeled = await itemsWithLabelApplied(org, addedItemIds);
   const lineById = new Map(view.lines.map((l) => [l.id, l]));
   const lines: ReviewLine[] = lites.map((lite) => {
     const l = lineById.get(lite.id)!;
@@ -57,6 +61,7 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
       resolutionNote: l.resolution_note,
       applyMove: l.apply_move,
       withdrawnReason: l.withdrawn_reason,
+      labelApplied: stickerWillBreak(lite, labeled),
     };
   });
   const entries = entryLites(view);

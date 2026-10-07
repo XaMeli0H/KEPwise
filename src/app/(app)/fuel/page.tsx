@@ -162,8 +162,7 @@ export default async function FuelPage() {
                 <FuelBadge fuel={v.fuelType} locale={locale} />
               </div>
               <p className="truncate text-xs text-muted-foreground">
-                {[v.make, v.model].filter(Boolean).join(" ")}
-                {(v.make || v.model) ? " · " : ""}№ {v.fleetNumber}
+                {[[v.make, v.model].filter(Boolean).join(" "), v.driverName].filter(Boolean).join(" · ")}
               </p>
             </div>
             <Metric row={v.latest} fuelType={v.fuelType} locale={locale} />

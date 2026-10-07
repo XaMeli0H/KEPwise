@@ -86,6 +86,17 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errDemoResetFailed",
   // Отметка дня на листе «Использование машин» (217): дальше месяца вперёд — опечатка.
   "errUsageDayTooFar",
+  // Наклейки на ленту P-touch (/api/inventory/labels): профиль принтера удалён,
+  // изменён после превью либо больше не годится — ответ { error: код } несёт причину.
+  "invLblProfileGone",
+  "invLblProfileChanged",
+  "invLblProfileUnsupported",
+  // Профили принтеров (createLabelProfile и др.): ошибки ввода и занятое название.
+  "invLblErrName",
+  "invLblErrNameTaken",
+  "invLblErrModel",
+  "invLblErrTape",
+  "invLblErrTapeNoQr",
   "error",
 ]);
 

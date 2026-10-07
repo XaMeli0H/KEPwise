@@ -81,7 +81,8 @@ async function recomputeAfterHandover(
     if (opts.fullHere) return;
     // Половины — от первой до последней заправки этих карт (по id и по номеру: смена
     // статуса на «архив» может перевесить строки номера на другую карту, решение 13).
-    const edge = (column: "card_id" | "card_number_raw", values: string[], ascending: boolean) =>
+    // Номер ищется и вторым значением документа — так же, как в области пересчёта.
+    const edge = (column: "card_id" | "card_number_raw" | "card_label_raw", values: string[], ascending: boolean) =>
       values.length
         ? supabase.from("fuel_transactions").select("occurred_local").eq("organization_id", fuelOrg)
             .in(column, values).order("occurred_local", { ascending }).limit(1).maybeSingle()
@@ -89,6 +90,7 @@ async function recomputeAfterHandover(
     const edges = await Promise.all([
       edge("card_id", cardIds, true), edge("card_id", cardIds, false),
       edge("card_number_raw", numbers, true), edge("card_number_raw", numbers, false),
+      edge("card_label_raw", numbers, true), edge("card_label_raw", numbers, false),
     ]);
     const failedEdge = edges.find((e) => e.error);
     if (failedEdge?.error) throw new Error(failedEdge.error.message);

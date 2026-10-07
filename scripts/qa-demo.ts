@@ -154,8 +154,8 @@ async function main() {
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
     "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",
     "vehicle_day_marks",
-    // «Инвентарь» (223): реестр офиса и депо.
-    "inventory_places", "inventory_items",
+    // «Инвентарь» (223): реестр офиса и депо; принтер фирмы для ленты (235) — у головной.
+    "inventory_places", "inventory_items", "inventory_label_profiles",
     // «Рабочее время» (232): прошлый месяц водителей, ставки, журнал.
     "worktime_days", "worktime_events", "employee_pay_terms",
   ];

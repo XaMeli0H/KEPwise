@@ -193,7 +193,7 @@ function OverrideForm({
           <option value="">{t("pickVehicleTitle")}</option>
           {vehicles.map((v) => (
             <option key={v.id} value={v.id}>
-              {v.plate_number} · № {v.fleet_number}
+              {v.plate_number}
               {v.location ? ` · ${v.location}` : ""}
               {/* Ушла в архив после даты заправки (230): выбрать можно, но видно, что она не в парке. */}
               {v.is_archived ? ` · ${t("archivedLabel")}` : ""}

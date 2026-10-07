@@ -386,6 +386,7 @@ export async function importInvoice(
   // ── Подтверждение знакомых строк. `statement_id` НЕ трогаем: строка остаётся
   // за своей выпиской, счёт только дописывает ей деньги документа (write-once, 168).
   let confirmed = 0;
+  const confirmedIds: string[] = [];
   let confirmError: { code?: string; message: string } | null = null;
   for (let i = 0; i < plan.confirmRows.length && !confirmError; i += CONFIRM_CHUNK) {
     const part = plan.confirmRows.slice(i, i + CONFIRM_CHUNK);
@@ -395,7 +396,10 @@ export async function importInvoice(
     }).eq("organization_id", fuelOrg).eq("tx_key", txKey).select("id")));
     for (const { data, error } of results) {
       if (error) confirmError = confirmError ?? { code: error.code, message: error.message };
-      else confirmed += (data ?? []).length;
+      else {
+        confirmed += (data ?? []).length;
+        confirmedIds.push(...(data ?? []).map((d) => d.id as string));
+      }
     }
   }
   // Сверяем число изменённых строк с планом: молчаливый ноль здесь значит, что
@@ -468,11 +472,13 @@ export async function importInvoice(
     }
   }
 
-  // ── Привязка новых строк к машинам. Строки уже в базе: провал пересчёта не
-  // отменяет загрузку, его догонит «Пересчитать».
+  // ── Привязка строк счёта к машинам. Строки уже в базе: провал пересчёта не
+  // отменяет загрузку, его догонит «Пересчитать». Подтверждённые строки выписки —
+  // тоже: правило поиска карты могло поменяться после их загрузки (второе значение
+  // документа, 07.10), а счёт — естественный момент взглянуть на период ещё раз.
   let recomputed = false;
   try {
-    const { failed } = await recomputeTransactions(session.organization.id, tz, { ids: insertedIds });
+    const { failed } = await recomputeTransactions(session.organization.id, tz, { ids: [...insertedIds, ...confirmedIds] });
     recomputed = failed === 0;
   } catch (e) {
     console.error("[fuel-invoices] recompute after import:", e);

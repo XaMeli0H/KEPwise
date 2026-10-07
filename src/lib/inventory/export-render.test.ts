@@ -65,6 +65,7 @@ describe("PDF", () => {
       id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
       inventory_number: `INV-${String(i + 1).padStart(5, "0")}`,
       name: "Laptop",
+      qr_code: `KEPWABC${"23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[i]}`,
     }));
     const three = await PDFDocument.load(await renderLabelSheet({ items, company: "ACME", format: "70x37", start: 22 }));
     expect(three.getPageCount()).toBe(3);

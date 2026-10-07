@@ -9,6 +9,7 @@
 // Период и фильтр живут в адресе: ссылкой можно поделиться, «назад» возвращает туда же,
 // и чип фильтра не сбрасывает период (src/lib/fuel-audit/filters.ts).
 import Link from "next/link";
+import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -231,11 +232,13 @@ export default async function FuelTransactionsPage({
 
           {totals.unpriced > 0 && (
             <p className="mt-2 text-xs leading-snug text-muted-foreground">
-              {t(locale, "fuelNoPriceForPeriod")}{" "}
+              {t(locale, "fuelNoPriceForPeriod")}
               {canEdit && (
-                <Link href="/fuel/prices" className="font-medium text-accent underline">
-                  {t(locale, "fuelPricesOpen")}
-                </Link>
+                <span className={ACTION_ROW}>
+                  <Link href="/fuel/prices" className={actionChipClasses()}>
+                    {t(locale, "fuelPricesOpen")} ›
+                  </Link>
+                </span>
               )}
             </p>
           )}
@@ -375,9 +378,9 @@ export default async function FuelTransactionsPage({
                   m: String(inFilter.length),
                 })}
               </span>
-              {" · "}
-              <Link replace href={transactionsHref(period, filter)} className="font-medium text-accent underline">
-                {t(locale, "fuelSearchClear")}
+              {" "}
+              <Link replace href={transactionsHref(period, filter)} className={actionChipClasses("ml-1 align-middle")}>
+                ✕ {t(locale, "fuelSearchClear")}
               </Link>
             </p>
           )}

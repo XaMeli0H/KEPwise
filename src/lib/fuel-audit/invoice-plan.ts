@@ -5,7 +5,7 @@
 // счёт дописывает ей свои денежные колонки, не меняя владельца строки.
 import { invoicePeriodFor } from "./period";
 import { txKey } from "./normalize";
-import { PRODUCT_ORDER, hasHolderOn, type PlanCard } from "./import-plan";
+import { PRODUCT_ORDER, hasHolderOn, planCards, type PlanCard } from "./import-plan";
 import type { ParsedInvoice, ParsedInvoiceRow } from "./providers";
 import type { FuelProduct } from "@/types/database";
 
@@ -19,8 +19,9 @@ export type InvoicePlan = {
   rowsTotal: number;
   newRows: ParsedInvoiceRow[];
   confirmRows: { txKey: string; row: ParsedInvoiceRow }[];
-  unknownCards: { cardNumber: string; count: number }[];
-  cardsWithoutHolder: { cardNumber: string; count: number }[];
+  /** `label` — второе значение карты в документе («KURIER 2», «2642290»). */
+  unknownCards: { cardNumber: string; label: string; count: number }[];
+  cardsWithoutHolder: { cardNumber: string; label: string; count: number }[];
   newStations: string[];
   byProduct: { product: FuelProduct; count: number }[];
   totals: ParsedInvoice["totals"];
@@ -48,18 +49,19 @@ export function planInvoice(
     | { net_total: number; gross_total: number | null; source?: string | null; invoice_no?: string | null }
     | null,
 ): InvoicePlan {
-  const provider = parsed.provider.toLowerCase();
-  const active = new Map<string, PlanCard>();
-  for (const c of cards) {
-    if (c.status === "archived" || c.provider.trim().toLowerCase() !== provider) continue;
-    const number = c.card_number.trim();
-    if (!active.has(number)) active.set(number, c);
-  }
+  // Тот же поиск карты, что у выписки и резолвера: номер, затем второе значение документа.
+  const cardOf = planCards(cards, parsed.provider);
 
   const newRows: ParsedInvoiceRow[] = [];
   const confirmRows: { txKey: string; row: ParsedInvoiceRow }[] = [];
-  const unknown = new Map<string, number>();
-  const noHolder = new Map<string, number>();
+  type CardCount = { cardNumber: string; label: string; count: number };
+  const unknown = new Map<string, CardCount>();
+  const noHolder = new Map<string, CardCount>();
+  const bump = (m: Map<string, CardCount>, r: ParsedInvoiceRow) => {
+    const e = m.get(r.cardNumber) ?? { cardNumber: r.cardNumber, label: r.cardLabel, count: 0 };
+    e.count += 1;
+    m.set(r.cardNumber, e);
+  };
   const stations = new Set<string>();
   const products = new Map<FuelProduct, number>();
 
@@ -68,9 +70,10 @@ export function planInvoice(
     if (existingKeys.has(key)) confirmRows.push({ txKey: key, row: r });
     else newRows.push(r);
 
-    const card = active.get(r.cardNumber);
-    if (!card) unknown.set(r.cardNumber, (unknown.get(r.cardNumber) ?? 0) + 1);
-    else if (!hasHolderOn(card, r.occurredLocal.slice(0, 10))) noHolder.set(r.cardNumber, (noHolder.get(r.cardNumber) ?? 0) + 1);
+    const day = r.occurredLocal.slice(0, 10);
+    const card = cardOf(r.cardNumber, r.cardLabel, day);
+    if (!card) bump(unknown, r);
+    else if (!hasHolderOn(card, day)) bump(noHolder, r);
 
     // Имя станции — как напечатано; разбор адреса к счёту не применяется.
     if (!stationNames.has(r.stationRaw)) stations.add(r.stationRaw);
@@ -111,8 +114,8 @@ export function planInvoice(
     rowsTotal: parsed.rows.length,
     newRows,
     confirmRows,
-    unknownCards: [...unknown.entries()].map(([cardNumber, count]) => ({ cardNumber, count })),
-    cardsWithoutHolder: [...noHolder.entries()].map(([cardNumber, count]) => ({ cardNumber, count })),
+    unknownCards: [...unknown.values()],
+    cardsWithoutHolder: [...noHolder.values()],
     newStations: [...stations],
     byProduct: PRODUCT_ORDER.filter((p) => products.has(p)).map((product) => ({ product, count: products.get(product)! })),
     totals: parsed.totals,

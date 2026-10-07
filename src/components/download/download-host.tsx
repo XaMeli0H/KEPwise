@@ -3,6 +3,8 @@
 // Плашка скачивания в оболочке: «Готовлю файл…», «Файл готов [Сохранить]» и
 // причина отказа. Состояние — в src/lib/download/client.ts; хост только рисует.
 // В оболочке он ничего не ждёт: клиентский, без запросов (правило layout).
+// Слой z-[75] — выше нижних листов (z-[70], лист печати наклейки в карточке вещи): иначе
+// «Файл готов [Сохранить]» на iPhone и причина отказа прятались бы под подложкой листа.
 import { useSyncExternalStore } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { deliverFile, dismissDownload, getDownloadState, subscribeDownload } from "@/lib/download/client";
@@ -15,7 +17,7 @@ export function DownloadHost() {
   return (
     <div
       role={state.kind === "error" ? "alert" : "status"}
-      className="fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-lg"
+      className="fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-[75] mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm shadow-lg"
     >
       {state.kind === "busy" && <span className="flex-1 text-muted-foreground">{t("dlBusy")}</span>}
       {state.kind === "ready" && (

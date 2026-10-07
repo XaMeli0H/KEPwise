@@ -51,7 +51,7 @@ export type RegisterItem = Pick<
   | "id" | "kind" | "inventory_number" | "number_source" | "legacy_label" | "name" | "category"
   | "manufacturer" | "model" | "serial_number" | "place_id" | "place_detail" | "condition"
   | "status" | "unit" | "min_quantity" | "unit_cost_net" | "photo_path" | "label_applied_at"
-  | "last_counted_at" | "disposed_on" | "disposal_reason"
+  | "last_counted_at" | "disposed_on" | "disposal_reason" | "qr_code"
 > & {
   quantity: number | null;
   quantityHidden: boolean;
@@ -95,7 +95,7 @@ export interface ItemView {
 const ITEM_COLUMNS =
   "id, kind, inventory_number, number_source, legacy_label, name, category, manufacturer, model, " +
   "serial_number, place_id, place_detail, condition, status, unit, quantity, min_quantity, " +
-  "unit_cost_net, photo_path, label_applied_at, last_counted_at, disposed_on, disposal_reason";
+  "unit_cost_net, photo_path, label_applied_at, last_counted_at, disposed_on, disposal_reason, qr_code";
 
 type ItemRow = Omit<RegisterItem, "quantity" | "quantityHidden" | "placeName" | "inOpenCount" | "belowMinimum"> & {
   quantity: number | string;

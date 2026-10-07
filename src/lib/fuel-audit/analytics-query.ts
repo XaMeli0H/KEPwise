@@ -32,10 +32,10 @@ import { requireFuelRead, companyScope, type CompanyScope } from "./finding-deta
 import { fuelOrgId } from "./fuel-org";
 import type { SessionContext } from "@/types/database";
 import { median } from "@/lib/stats/quantiles";
-import { dateIn } from "@/lib/i18n/datetime";
 import { parseAuditSettings } from "./audit-settings";
 import { buildIntervals, consumptionForPeriod, type FuelRow, type OdoPoint } from "./consumption";
-import { effectiveDriverId, groupKeyOf, buildGroups, type GroupMember } from "./groups";
+import { groupKeyOf, buildGroups, type GroupMember } from "./groups";
+import { periodDrivers } from "./vehicle-drivers";
 import { localToUtcIso } from "./normalize";
 import { addDays, invoicePeriodFor, previousPeriod, sameLastYear, type Period } from "./period";
 import { getTransactions } from "./query";
@@ -95,6 +95,8 @@ export type AnalyticsVehicle = {
   id: string;
   fleetNumber: string;
   plateNumber: string;
+  /** Водитель периода (`periodDrivers`) — подпись машины вместо номера по программе (07.10). */
+  driverName: string | null;
   make: string;
   model: string;
   vehicleType: VehicleType;
@@ -203,13 +205,6 @@ function failed(what: string, error: { message: string } | null): void {
 /** Продукт машины по её типу топлива: у каждого продукта свой расход и своя медиана. */
 function vehicleProduct(fuelType: VehicleFuelType): FuelProduct {
   return fuelType === "electric" ? "electric" : fuelType === "petrol" ? "petrol" : "diesel";
-}
-
-/** Дни периода включительно — по ним считается эффективный водитель. */
-function daysOf(period: Period): string[] {
-  const days: string[] = [];
-  for (let day = period.from; day <= period.to; day = addDays(day, 1)) days.push(day);
-  return days;
 }
 
 /** Двадцать четыре половины счёта, заканчивающиеся той, в которую попал день. */
@@ -335,17 +330,19 @@ async function hasTransactions(supabase: Db, head: string, period: Period): Prom
 }
 
 /** Маршруты водителей по локациям компании — кусками: длинный `in(...)` адрес не примет. */
+type DriverRow = { id: string; full_name: string; route_type: RouteType | null };
+
 async function routeTypes(
   db: ScopeDb,
   orgIds: string[],
   driverIds: string[],
-): Promise<{ data: { id: string; route_type: RouteType | null }[]; error: { message: string } | null }> {
-  const out: { id: string; route_type: RouteType | null }[] = [];
+): Promise<{ data: DriverRow[]; error: { message: string } | null }> {
+  const out: DriverRow[] = [];
   for (let i = 0; i < driverIds.length; i += 150) {
-    const { data, error } = await db.from("employees").select("id, route_type")
+    const { data, error } = await db.from("employees").select("id, full_name, route_type")
       .in("organization_id", orgIds).in("id", driverIds.slice(i, i + 150));
     if (error) return { data: [], error };
-    out.push(...((data ?? []) as { id: string; route_type: RouteType | null }[]));
+    out.push(...((data ?? []) as DriverRow[]));
   }
   return { data: out, error: null };
 }
@@ -434,30 +431,8 @@ export async function getAnalytics(
 
   // Эффективный водитель за период — по закреплениям машины (решение 57: доску с
   // отпусками роль «топливо» не прочитает, и пересобранное ожидание было бы ложью).
-  const assignmentsByVehicle = new Map<string, { employeeId: string; from: string | null; to: string | null }[]>();
-  for (const a of assignmentsRes.data) {
-    const list = assignmentsByVehicle.get(a.vehicle_id) ?? [];
-    list.push({
-      employeeId: a.employee_id,
-      // `start_known = false` — закрепление «с начала времён» (чистка 150): даты у строки
-      // нет, и считать её начавшейся сегодня нельзя.
-      from: a.start_known ? dateIn(a.assigned_at, tz) : null,
-      to: a.released_at ? dateIn(a.released_at, tz) : null,
-    });
-    assignmentsByVehicle.set(a.vehicle_id, list);
-  }
-  for (const list of assignmentsByVehicle.values()) {
-    list.sort((x, y) => (y.from ?? "").localeCompare(x.from ?? ""));
-  }
-  const days = daysOf(period);
-  const driverByVehicle = new Map<string, string | null>();
-  for (const v of vehicleRows) {
-    const mine = assignmentsByVehicle.get(v.id) ?? [];
-    const vehicleDays = days.map((day) => ({
-      employeeId: mine.find((a) => (!a.from || a.from <= day) && (!a.to || a.to >= day))?.employeeId ?? null,
-    }));
-    driverByVehicle.set(v.id, effectiveDriverId(vehicleDays));
-  }
+  // Правило общее с подписью машины на других экранах топлива (`periodDrivers`).
+  const driverByVehicle = periodDrivers(assignmentsRes.data, vehicleRows.map((v) => v.id), period, tz);
 
   const driverIds = [...new Set([...driverByVehicle.values()].filter((id): id is string => Boolean(id)))];
   const [consumptionCurrent, consumptionCompare, driversRes] = await Promise.all([
@@ -465,12 +440,13 @@ export async function getAnalytics(
     consumptionByVehicle(supabase, scope, head, tz, compare, vehicleRows),
     driverIds.length
       ? routeTypes(scope.db, scope.orgIds, driverIds)
-      : Promise.resolve({ data: [] as { id: string; route_type: RouteType | null }[], error: null }),
+      : Promise.resolve({ data: [] as DriverRow[], error: null }),
   ]);
   failed("drivers", driversRes.error);
   const routeByDriver = new Map(
-    ((driversRes.data ?? []) as { id: string; route_type: RouteType | null }[]).map((e) => [e.id, e.route_type]),
+    ((driversRes.data ?? []) as DriverRow[]).map((e) => [e.id, e.route_type]),
   );
+  const nameByDriver = new Map(((driversRes.data ?? []) as DriverRow[]).map((e) => [e.id, e.full_name]));
 
   const vehicles: AnalyticsVehicle[] = vehicleRows.map((v) => {
     const product = vehicleProduct(v.fuel_type);
@@ -481,6 +457,7 @@ export async function getAnalytics(
       id: v.id,
       fleetNumber: v.fleet_number,
       plateNumber: v.plate_number,
+      driverName: driverId ? (nameByDriver.get(driverId) ?? null) : null,
       make: v.make,
       model: v.model,
       vehicleType: v.vehicle_type,

@@ -162,7 +162,7 @@ const blockOf = (
   const byProduct = new Map<string, InvoiceRow[]>();
   for (const r of rows) byProduct.set(r.productRaw, [...(byProduct.get(r.productRaw) ?? []), r]);
   return {
-    page: opts.page ?? 1, card, rows, fees,
+    page: opts.page ?? 1, card, label: "", rows, fees,
     subtotals: [...byProduct.entries()].map(([product, rs]) => ({
       productRaw: opts.subName ? opts.subName(product) : product,
       liters: sumB(rs.map((r) => r.liters)),

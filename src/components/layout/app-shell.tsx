@@ -4,7 +4,7 @@ import { PlaceSheet } from "@/components/layout/place-switcher";
 import { placeSwitchOptions } from "@/lib/auth/place-switch";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import Link, { useLinkStatus } from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { Suspense, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { clearActiveOrg, startSupportSession, endSupportSession } from "@/lib/actions/platform";
@@ -14,7 +14,8 @@ import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 import { FitText } from "@/components/layout/fit-text";
 import { useChatUnread } from "@/components/chat/use-chat-unread";
-import { canGoBackFrom, isWidePage, splitSectionOf, parentPath } from "@/lib/layout/desktop";
+import { canGoBackFrom, isWidePage, splitSectionOf } from "@/lib/layout/desktop";
+import { SplitOriginTracker, useSplitBackHref } from "@/components/layout/split-origin";
 import { DesktopSidebar } from "@/components/layout/desktop-sidebar";
 import { BackIcon, DesktopBackBar, useGoBack } from "@/components/layout/desktop-back-bar";
 
@@ -104,6 +105,9 @@ export function AppShell({
   // Ведомость по дням (/fleet/usage) — без колонки и во всю ширину.
   const splitSection = splitSectionOf(pathname) !== null;
   const widePage = isWidePage(pathname);
+  // «Назад» в разделе с колонкой: на уровень выше, а с карточки, куда вошли из другого
+  // раздела (аудит топлива → машина), — обратно туда (07.10).
+  const splitBackHref = useSplitBackHref(pathname);
 
   // Баннер платформенного админа: живой отсчёт минут support-сессии. Тик раз
   // в 30 с форсит ререндер, минуты считаются при рендере. По нулю баннер сам
@@ -498,6 +502,11 @@ export function AppShell({
         // Без шапки верх карты сам отступает от «чёлки» и часов телефона.
         style={fullBleed ? { paddingTop: "env(safe-area-inset-top)" } : undefined}
       >
+        {/* Вне блока с ключом вкладки: при смене вкладки он перемонтируется, и сторож забыл
+            бы, откуда пришли, — а нужен ему именно переход между вкладками (аудит → машина). */}
+        <Suspense fallback={null}>
+          <SplitOriginTracker />
+        </Suspense>
         {switching && (
           <div className="tab-switch-overlay absolute inset-0 z-20 flex items-center justify-center bg-background" aria-hidden="true">
             <KepwiseLogo size={28} animate="once" className="kw-fast" />
@@ -521,7 +530,7 @@ export function AppShell({
         >
           {/* «Назад» на ПК — строкой над содержимым; в разделах с колонкой с xl
               её ставит сама панель карточки, здесь — только на lg. На карте — нет. */}
-          <DesktopBackBar show={canGoBack && !fullBleed} hideAtXl={splitSection} href={splitSection ? parentPath(pathname) : undefined} />
+          <DesktopBackBar show={canGoBack && !fullBleed} hideAtXl={splitSection} href={splitSection ? splitBackHref : undefined} />
           {children}
         </div>
       </main>

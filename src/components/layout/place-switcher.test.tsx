@@ -18,6 +18,7 @@ vi.mock("@/lib/actions/platform", () => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/fleet",
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ back: () => {}, refresh: () => {}, push: () => {} }),
 }));
 

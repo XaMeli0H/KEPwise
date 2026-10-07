@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T14:11:37.187Z",
+  "generatedAt": "2026-10-07T14:48:23.002Z",
   "routes": [
     {
       "route": "/cards",
@@ -696,7 +696,9 @@
     {
       "route": "/inventory/labels",
       "file": "src/app/(app)/inventory/labels/page.tsx",
-      "params": [],
+      "params": [
+        "item"
+      ],
       "modules": [
         "inventory"
       ],
@@ -2125,6 +2127,18 @@
       "helper": false
     },
     {
+      "name": "createLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
       "name": "createOrganization",
       "file": "platform.ts",
       "tables": [
@@ -2366,6 +2380,18 @@
       "file": "inventory.ts",
       "tables": [],
       "ops": [],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "deleteLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "delete"
+      ],
       "guard": "requireInventoryEdit",
       "helper": false
     },
@@ -3039,8 +3065,12 @@
     {
       "name": "linkSameItem",
       "file": "inventory-counts.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "inventory_items"
+      ],
+      "ops": [
+        "update"
+      ],
       "guard": "requireInventoryEdit",
       "helper": false
     },
@@ -5501,6 +5531,18 @@
       "helper": false
     },
     {
+      "name": "updateLabelProfile",
+      "file": "inventory-label-profiles.ts",
+      "tables": [
+        "inventory_label_profiles"
+      ],
+      "ops": [
+        "update"
+      ],
+      "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
       "name": "updateMaDocument",
       "file": "marktzugang.ts",
       "tables": [
@@ -6070,6 +6112,11 @@
     {
       "name": "inventory_items",
       "migration": "20261006100000_223_inventory.sql",
+      "rls": true
+    },
+    {
+      "name": "inventory_label_profiles",
+      "migration": "20261007100000_235_inventory_ptouch_labels.sql",
       "rls": true
     },
     {
@@ -7523,6 +7570,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/vehicle-drivers-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/vehicle-drivers.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/zip-size.ts",
       "tested": true
     },
@@ -7548,6 +7603,10 @@
     },
     {
       "file": "src/lib/fuel/units.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel/vehicle-caption.ts",
       "tested": true
     },
     {
@@ -7871,11 +7930,31 @@
       "tested": false
     },
     {
+      "file": "src/lib/inventory/font-metrics.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/input.ts",
       "tested": true
     },
     {
+      "file": "src/lib/inventory/label-profiles-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/label-profiles.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/label-sheet.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/label-target.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/label-text.ts",
       "tested": true
     },
     {
@@ -7891,7 +7970,15 @@
       "tested": true
     },
     {
+      "file": "src/lib/inventory/print-target-store.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/protocol-doc.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/ptouch-models.ts",
       "tested": true
     },
     {
@@ -7927,6 +8014,18 @@
       "tested": true
     },
     {
+      "file": "src/lib/inventory/tape-layout.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/tape-png.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/use-print-target.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/landing/copy.ts",
       "tested": true
     },
@@ -7940,6 +8039,10 @@
     },
     {
       "file": "src/lib/layout/scroll-keep.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/layout/split-origin.ts",
       "tested": true
     },
     {
@@ -9126,6 +9229,7 @@
       "src/lib/fuel-audit/recompute-server.ts",
       "src/lib/fuel-audit/source-kind.ts",
       "src/lib/fuel-audit/station-merge.ts",
+      "src/lib/fuel-audit/vehicle-drivers-server.ts",
       "src/lib/hooks/use-delayed-close.ts",
       "src/lib/hooks/use-guarded-submit.ts",
       "src/lib/hooks/use-keyboard-inset.ts",
@@ -9159,6 +9263,7 @@
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",
       "src/lib/inventory/require-server.ts",
+      "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",

@@ -1180,6 +1180,16 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         `inventory item ${it.row.name}`,
       );
     }
+    // Принтер фирмы для наклеек на ленту (235): профиль головной компании, его видит и
+    // депо. Посетитель сразу видит превью ленты и печать картинками, а не «добавь принтер».
+    await must(
+      admin
+        .from("inventory_label_profiles")
+        .insert({ organization_id: companyId, name: "Büro · PT-P750W", model: "PT-P750W", tape_mm: 24 })
+        .select("id")
+        .single(),
+      "inventory label profile",
+    );
   }
 
   // ── Топливные карты: у каждого водителя со своей машиной, все действуют долго ──

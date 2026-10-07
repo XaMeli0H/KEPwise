@@ -25,6 +25,7 @@ export function ItemActions({
   lockTitle,
   canDelete,
   canRelocate,
+  labelApplied,
 }: {
   itemId: string;
   kind: ItemKind;
@@ -33,6 +34,8 @@ export function ItemActions({
   lockTitle: string | null;
   canDelete: boolean;
   canRelocate: boolean;
+  /** Наклейка уже наклеена: удаление её обессмысливает, скажем об этом в подтверждении. */
+  labelApplied: boolean;
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
@@ -43,7 +46,8 @@ export function ItemActions({
   const base = `/inventory/${itemId}`;
 
   const remove = async () => {
-    if (!(await confirm(t("invDeleteConfirm"), t("delete")))) return;
+    const message = labelApplied ? `${t("invDeleteConfirm")} ${t("invLblStickerWillBreak")}` : t("invDeleteConfirm");
+    if (!(await confirm(message, t("delete")))) return;
     setError(null);
     start(async () => {
       try {

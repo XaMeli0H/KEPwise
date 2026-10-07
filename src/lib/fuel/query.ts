@@ -78,6 +78,8 @@ export type VehicleFuel = {
   make: string;
   model: string;
   fuelType: VehicleFuelType;
+  /** Закреплённый сейчас водитель — подпись вместо номера по программе (07.10). */
+  driverName: string | null;
   consumption: number | null;
   latest: FuelMonthRow | null;
 };
@@ -129,6 +131,8 @@ type VehicleRow = {
   avg_fuel_consumption: number | null;
   avg_kwh_consumption: number | null;
   is_archived: boolean;
+  /** Закреплённый сейчас водитель; RLS без права на сотрудников отдаёт null — тогда один госномер. */
+  driver: { full_name: string } | null;
 };
 
 type EntryRow = {
@@ -386,7 +390,8 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
     supabase
       .from("vehicles")
       .select(
-        "id, fleet_number, plate_number, make, model, fuel_type, current_odometer, avg_fuel_consumption, avg_kwh_consumption, is_archived",
+        // driver — закреплённый водитель: подпись машины вместо номера по программе (07.10).
+        "id, fleet_number, plate_number, make, model, fuel_type, current_odometer, avg_fuel_consumption, avg_kwh_consumption, is_archived, driver:employees!vehicles_assigned_employee_id_fkey(full_name)",
       )
       .eq("organization_id", orgId)
       // Одна машина — одна строка при любом архиве; парк — только живые, если не просили архив.
@@ -425,7 +430,8 @@ async function loadOrg(orgId: string, opts: LoadOpts = {}) {
   if (orgRow.error) console.error("[fuel] organization timezone read:", orgRow.error.message);
 
   const tz = orgRow.data?.timezone || DEFAULT_TIMEZONE;
-  const vehicleRows = (vehicles ?? []) as VehicleRow[];
+  // Встраивание по внешнему ключу без схемы типов выводится массивом — на деле объект или null.
+  const vehicleRows = (vehicles ?? []) as unknown as VehicleRow[];
   // Строки машин, которых нет в выборке (архивные в списке парка), не считаем вовсе:
   // их месяцы расширяли окно журнала для всех остальных.
   const known = new Set(vehicleRows.map((v) => v.id));
@@ -513,6 +519,7 @@ export async function getFuelOverview(orgId: string, opts?: { sinceIso?: string 
       make: v.make,
       model: v.model,
       fuelType: v.fuel_type ?? "diesel",
+      driverName: v.driver?.full_name ?? null,
       consumption: monthNorm(v),
       latest: rows.length ? rows[rows.length - 1] : null,
     };

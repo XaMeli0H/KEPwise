@@ -32,4 +32,16 @@ describe("resolveDecision", () => {
   it("мусор вместо ответа не открывает ничего", () => {
     expect(resolveDecision({} as unknown as ResolveResult, HERE, ITEM)).toEqual({ kind: "not_found" });
   });
+
+  // Короткий код наклейки (235): `inventory_resolve_code` отдаёт тот же ответ плюс
+  // `item_id`, и страница передаёт третьим аргументом этот uuid, а не код из пути.
+  it("ответ по коду с item_id — карточка открывается по uuid из ответа", () => {
+    const r: ResolveResult = { organization_id: HERE, location_label: "Hamburg", can_open: true, item_id: ITEM };
+    expect(resolveDecision(r, HERE, r.item_id!)).toEqual({ kind: "open", href: `/inventory/${ITEM}` });
+  });
+
+  it("ответ по коду другой локации — переключение в локацию вещи", () => {
+    const r: ResolveResult = { organization_id: OTHER, location_label: "Bremen", can_open: true, item_id: ITEM };
+    expect(resolveDecision(r, HERE, r.item_id!)).toEqual({ kind: "switch", orgId: OTHER, label: "Bremen" });
+  });
 });

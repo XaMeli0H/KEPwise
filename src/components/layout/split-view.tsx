@@ -12,7 +12,8 @@
 // null. Поэтому колонка схлопывается по `:empty`, а не по пропсу: без права
 // карточка занимает всю ширину (решение прогулки 03.10 № 1).
 import { usePathname } from "next/navigation";
-import { canGoBackFrom, parentPath, splitSectionOf } from "@/lib/layout/desktop";
+import { canGoBackFrom, splitSectionOf } from "@/lib/layout/desktop";
+import { useSplitBackHref } from "@/components/layout/split-origin";
 import { DesktopBackBar } from "@/components/layout/desktop-back-bar";
 import { DesktopRefresh } from "@/components/layout/desktop-refresh";
 
@@ -35,6 +36,8 @@ export function SplitView({ list, children, listWidth = "default" }: { list: Rea
   // живёт в layout раздела, и если бы колонка размонтировалась, текст поиска
   // и фильтр пропадали бы при «⋯ → Ведомость → Назад» (ревью стыков 04.10, S2).
   const wide = splitSectionOf(pathname) === null;
+  // На уровень выше, а на карточке, куда вошли из другого раздела, — обратно туда (07.10).
+  const backHref = useSplitBackHref(pathname);
   return (
     <div className={wide ? "split-view" : "split-view xl:flex xl:min-h-0 xl:flex-1 xl:-mx-6"}>
       {list && (
@@ -73,7 +76,7 @@ export function SplitView({ list, children, listWidth = "default" }: { list: Rea
             до неё один Tab. */}
         {!wide && (
           <div className="split-back hidden xl:block">
-            <DesktopBackBar show={canGoBackFrom(pathname, true)} href={parentPath(pathname)} />
+            <DesktopBackBar show={canGoBackFrom(pathname, true)} href={backHref} />
           </div>
         )}
         {!wide && <DesktopRefresh />}

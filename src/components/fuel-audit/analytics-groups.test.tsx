@@ -22,6 +22,7 @@ function vehicle(
     vehicleType?: VehicleType;
     routeType?: "via_depot" | "direct_home" | null;
     odoDoubt?: boolean;
+    driverName?: string | null;
   } = {},
 ): AnalyticsVehicle {
   const make = o.make ?? "Mercedes-Benz";
@@ -32,6 +33,7 @@ function vehicle(
     id: `v${n}`,
     fleetNumber: `200${n}`,
     plateNumber: `B-DT 200${n}`,
+    driverName: o.driverName ?? null,
     make,
     model,
     vehicleType,

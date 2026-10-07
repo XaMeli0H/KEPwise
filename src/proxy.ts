@@ -51,6 +51,18 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
+  // Короткая ссылка QR-наклейки (235): камера читает `HTTPS://KEPWISE.DE/I/<КОД>`
+  // заглавными, браузер приводит к нижнему регистру схему и хост, но не путь.
+  // Уводим на `/i/<КОД>` до похода в Auth: без входа дальше сработает обычный
+  // уход на /login?next=/i/<КОД>. Не в `redirects` next.config: там source
+  // сравнивается без учёта регистра (experimental.caseSensitiveRoutes выключен),
+  // и `/I/:code` совпал бы с самим `/i/<код>` — бесконечный редирект.
+  if (pathname.startsWith("/I/")) {
+    const target = request.nextUrl.clone();
+    target.pathname = `/i/${pathname.slice(3)}`;
+    return NextResponse.redirect(target, 308);
+  }
+
   const { response, userId, authError } = await updateSession(request);
 
   // Строгое совпадение по границе сегмента: `/login` и `/login/2fa` — публичны,

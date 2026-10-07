@@ -32,7 +32,10 @@ export type ResolveContext = {
 export type ResolveInput = Pick<
   FuelTransaction,
   "provider" | "card_number_raw" | "occurred_at" | "occurred_local" | "product" | "station_id" | "liters" | "vehicle_override_id"
->;
+> & {
+  /** Второе значение карты в документе (см. `cardByDocLabel`). Нет — второго правила нет. */
+  card_label_raw?: string | null;
+};
 export type Resolved = {
   card_id: string | null; employee_id: string | null; vehicle_id: string | null; resolution: FuelTransactionResolution;
   price_id: string | null; net_price: number | null; net_amount: number | null;
@@ -82,6 +85,37 @@ function pickCard(cards: ResolveCard[], provider: string, number: string, home?:
   const live = same.filter((c) => c.status !== "archived").sort(order)[0];
   if (live) return live;
   return [...same].sort(order)[0] ?? null;
+}
+
+/**
+ * Второе правило поиска карты (07.10): номер не нашёл НИ ОДНОЙ карты — ищем карту, у которой
+ * номер в реестре равен второму значению карты из документа. Hoyer печатает его рядом с
+ * номером: «Karte: 482682  KURIER 2» у одной фирмы, «Karte: 482856  2642290» у другой — и
+ * вторая завела карты как раз под 2642290. В выписке это колонка `Kennzeichen`.
+ *
+ * Сравниваем ТОЛЬКО с номером карты в реестре, не с полем `label`: метка «KURIER 1» переходит
+ * на новую карту при замене, и совпадение по ней молча отдало бы заправки новой, ещё не
+ * заведённой карты старой. Номер, найденный первым правилом, всегда главнее — у фирм, где
+ * карта находится по номеру, сюда не доходит ничего.
+ *
+ * Под одним вторым значением бывает несколько карт: карту заменили, значение перешло на новую,
+ * старая ушла в архив. Тогда решает журнал передач — чья карта была на руках в день заправки
+ * (`heldOn`). Не однозначно — карты нет: угадывать заправке водителя хуже, чем показать
+ * «карта неизвестна».
+ *
+ * Общая для резолвера и предпросмотров загрузки (import-plan, invoice-plan): предпросмотр
+ * обязан предсказывать ровно то, что сделает привязка.
+ */
+export function cardByDocLabel<C extends { provider: string; card_number: string }>(
+  cards: C[], provider: string, label: string | null | undefined, heldOn: (card: C) => boolean,
+): C | null {
+  const l = (label ?? "").trim();
+  if (!l) return null;
+  const p = provider.trim().toLowerCase();
+  const same = cards.filter((c) => c.card_number.trim() === l && c.provider.trim().toLowerCase() === p);
+  if (same.length <= 1) return same[0] ?? null;
+  const held = same.filter(heldOn);
+  return held.length === 1 ? held[0] : null;
 }
 
 /**
@@ -136,7 +170,9 @@ export function resolveTransaction(tx: ResolveInput, ctx: ResolveContext): Resol
     ? { price_id: price.id, net_price: price.net_price, net_amount: multiplyLitersByPrice(tx.liters, price.net_price) }
     : { price_id: null, net_price: null, net_amount: null };
 
-  const card = pickCard(ctx.cards, tx.provider, tx.card_number_raw, ctx.home);
+  const card =
+    pickCard(ctx.cards, tx.provider, tx.card_number_raw, ctx.home) ??
+    cardByDocLabel(ctx.cards, tx.provider, tx.card_label_raw, (c) => holderAt(ctx.handovers, c.id, localDate) !== null);
   if (!card) {
     // Ручная привязка (решение 10) фиксирует машину и для незнакомой карты — не теряем её.
     if (tx.vehicle_override_id) return { card_id: null, employee_id: null, vehicle_id: tx.vehicle_override_id, resolution: "override", ...priced };

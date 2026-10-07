@@ -6,14 +6,23 @@
 // выключены, сказано, какой пересчёт держит; у вещи по количеству при слепом
 // счёте вместо остатка «скрыто на время пересчёта».
 import { notFound, redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import {
+  canEditModule,
+  canWrite,
+  getSessionContext,
+  hasModuleAccess,
+  hasModuleEditRight,
+  type OrgSessionContext,
+} from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
+import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
 import { loadItem, loadPlaces } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
+import { labelProfileOrgId, loadLabelProfiles } from "@/lib/inventory/label-profiles-server";
 import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
-import { itemUrl, qrPath } from "@/lib/inventory/qr";
+import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
   formatEuro,
   formatQty,
@@ -30,6 +39,7 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { CardSheet } from "@/components/cards/card-sheet";
 import { ItemActions } from "@/components/inventory/item-actions";
 import { ItemFiles } from "@/components/inventory/item-files";
+import { InventoryItemMenu } from "@/components/inventory/item-menu";
 import { ItemJournal } from "@/components/inventory/item-journal";
 import { MoveDialog } from "@/components/inventory/move-dialog";
 import { RelocateDialog } from "@/components/inventory/relocate-dialog";
@@ -80,12 +90,18 @@ export default async function InventoryItemPage({
     : canEdit && disposed && sp.a === "restore" ? "restore"
     : null;
 
-  const [photoUrl, receiptUrl, targets, relocate, places] = await Promise.all([
+  // «⋯ → Печать наклейки» (спек 2026-10-07-ptouch-labels § 8): печатать может и тот, у кого
+  // «Инвентарь» на просмотр; наблюдатель без поддержки — нет (маршрут печати откажет), у
+  // списанной вещи наклейки нет. Профили принтеров — только когда меню есть.
+  const canPrint = !isObserverWithoutSupport(session) && !disposed;
+
+  const [photoUrl, receiptUrl, targets, relocate, places, profiles] = await Promise.all([
     item.photo_path ? signedItemFileUrl(org, id, item.photo_path) : Promise.resolve(null),
     item.receipt_path ? signedItemFileUrl(org, id, item.receipt_path) : Promise.resolve(null),
     canEdit && !disposed ? relocateTargets(org) : Promise.resolve([]),
     sheet === "relocate" ? relocateTargetsWithPlaces(org, t(locale, "depotHead")) : Promise.resolve([]),
     sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
+    canPrint ? loadLabelProfiles(org) : Promise.resolve([]),
   ]);
   const activePlaces = places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name }));
 
@@ -101,7 +117,7 @@ export default async function InventoryItemPage({
     restore: t(locale, "invActRestore"),
   };
 
-  const qr = qrPath(itemUrl(item.id));
+  const qr = qrPath(itemShortUrl(item.qr_code));
 
   const purchase: [string, string][] = [
     [t(locale, "invPurchasedOn"), formatDate(item.purchased_on, null, locale)],
@@ -130,6 +146,26 @@ export default async function InventoryItemPage({
 
   return (
     <div className="space-y-3">
+      {/* page-lead: «Назад» на ПК встаёт в эту строку (globals.css — раздел без колонки);
+          пустая (нет «⋯») убрана, и «Назад» стоит своей строкой над карточкой. На телефоне
+          пустая строка тоже скрыта — иначе space-y давал лишний отступ над шапкой. */}
+      <div className="page-lead flex items-center justify-end gap-2 empty:hidden">
+        {canPrint && (
+          <InventoryItemMenu
+            item={{
+              id: item.id,
+              number: item.inventory_number,
+              name: item.name,
+              qrCode: item.qr_code,
+              applied: Boolean(item.label_applied_at),
+            }}
+            profiles={profiles}
+            companyId={labelProfileOrgId(org)}
+            canEdit={canEdit}
+            readOnly={!canWrite(session) && hasModuleEditRight(session, "inventory")}
+          />
+        )}
+      </div>
       {sp.created && (
         <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
           {tFormat(locale, item.number_source === "generated" ? "invCreatedGenerated" : "invCreatedOwn", {
@@ -242,6 +278,7 @@ export default async function InventoryItemPage({
           lockTitle={lock?.title ?? null}
           canDelete={view.canDelete}
           canRelocate={targets.length > 0}
+          labelApplied={Boolean(item.label_applied_at)}
         />
       )}
       {!canEdit && lock && (
@@ -279,7 +316,7 @@ export default async function InventoryItemPage({
             <Facts rows={details} />
             {item.note && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{item.note}</p>}
           </div>
-          {/* QR — тот же, что на наклейке (спек § 8): ведёт на /i/<id>. */}
+          {/* QR — тот же, что на наклейке (спек § 8): короткая ссылка /I/<код> (235), код мелко под ним. */}
           <div className="mt-3 flex items-center gap-3 sm:mt-0 sm:w-36 sm:flex-col sm:items-center sm:text-center">
             <svg
               viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}
@@ -291,7 +328,10 @@ export default async function InventoryItemPage({
               <rect x={-2} y={-2} width={qr.size + 4} height={qr.size + 4} fill="#fff" />
               <path d={qr.d} fill="#000" />
             </svg>
-            <p className="text-xs text-muted-foreground">{t(locale, "invCardQrHint")}</p>
+            <div>
+              <p className="font-mono text-xs tracking-wider text-muted-foreground">{item.qr_code}</p>
+              <p className="text-xs text-muted-foreground">{t(locale, "invCardQrHint")}</p>
+            </div>
           </div>
         </div>
       </section>

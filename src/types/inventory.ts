@@ -93,12 +93,24 @@ export interface InventoryItem {
   last_counted_at: string | null;
   last_count_id: string | null;
   label_applied_at: string | null;
+  /** Код короткой ссылки QR (235): 8 знаков, ставит база, не меняется. */
+  qr_code: string;
   disposed_on: string | null;
   disposal_reason: DisposalReason | null;
   disposal_note: string | null;
   disposal_proceeds_net: number | null;
   created_by: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+/** Профиль принтера P-touch фирмы (головная организация, 235) для клиента: без organization_id и created_by (uuid аккаунта наружу не уходит). */
+export interface InventoryLabelProfile {
+  id: string;
+  name: string;
+  /** Ключ каталога ptouch-models; модель, убранная из каталога, остаётся строкой. */
+  model: string;
+  tape_mm: number;
   updated_at: string;
 }
 

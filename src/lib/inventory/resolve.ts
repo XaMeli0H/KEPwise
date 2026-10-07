@@ -7,9 +7,13 @@
 // (человек в фирме вещи, но права на «Инвентарь» нет) и `{organization_id,
 // location_label, can_open}`. Названия вещи в ответе нет нарочно: без права
 // страница не показывает ничего про вещь.
+//
+// Скан короткого кода (`/i/<код>`, 235) спрашивает `inventory_resolve_code`: тот же
+// ответ плюс `item_id` — только когда `can_open`. Дальше страница работает с этим
+// uuid, а не с кодом из пути: его и передаёт третьим аргументом.
 
 export type ResolveResult =
-  | { organization_id: string; location_label: string; can_open: true }
+  | { organization_id: string; location_label: string; can_open: true; item_id?: string }
   | { no_right: true };
 
 export type ResolveDecision =
