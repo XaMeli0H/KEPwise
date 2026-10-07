@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    accessProposeCompanyLink: "Firmen verknüpft (vorgeschlagen)",
     invEvTransferredIn: "Von verknüpfter Firma übernommen",
     invEvTransferredOut: "An verknüpfte Firma übergeben",
     invDispTransferred: "An verknüpfte Firma übergeben",
@@ -6121,6 +6122,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    accessProposeCompanyLink: "Предложена связка фирм",
     invEvTransferredIn: "Принята из связанной фирмы",
     invEvTransferredOut: "Передана в связанную фирму",
     invDispTransferred: "Передана в связанную фирму",
@@ -12236,6 +12238,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    accessProposeCompanyLink: "Legătură între firme propusă",
     invEvTransferredIn: "Preluată de la firma asociată",
     invEvTransferredOut: "Predată către firma asociată",
     invDispTransferred: "Predată către firma asociată",
@@ -18351,6 +18354,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    accessProposeCompanyLink: "Company link proposed",
     invEvTransferredIn: "Received from linked company",
     invEvTransferredOut: "Transferred to linked company",
     invDispTransferred: "Transferred to linked company",
@@ -24466,6 +24470,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    accessProposeCompanyLink: "Firma bağlantısı önerildi",
     invEvTransferredIn: "Bağlı şirketten devralındı",
     invEvTransferredOut: "Bağlı şirkete devredildi",
     invDispTransferred: "Bağlı şirkete devredildi",
@@ -30581,6 +30586,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    accessProposeCompanyLink: "Zaproponowano powiązanie firm",
     invEvTransferredIn: "Przejęta z powiązanej firmy",
     invEvTransferredOut: "Przekazana do powiązanej firmy",
     invDispTransferred: "Przekazana do powiązanej firmy",

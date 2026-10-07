@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T14:48:23.002Z",
+  "generatedAt": "2026-10-07T21:31:44.709Z",
   "routes": [
     {
       "route": "/cards",
@@ -2752,6 +2752,14 @@
       "helper": false
     },
     {
+      "name": "dissolveCompanyLink",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "editChatMessage",
       "file": "chat.ts",
       "tables": [],
@@ -3083,6 +3091,16 @@
       "helper": false
     },
     {
+      "name": "listAllCompanyLinks",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "listBriefings",
       "file": "briefings.ts",
       "tables": [],
@@ -3105,6 +3123,16 @@
       "file": "kepgeo-journal.ts",
       "tables": [
         "kepgeo_command_log"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "listCompanyLinks",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3472,6 +3500,18 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "proposeCompanyLink",
+      "file": "company-links.ts",
+      "tables": [
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3877,6 +3917,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireAdminOnly",
+      "helper": false
+    },
+    {
+      "name": "respondCompanyLink",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireOrgSession",
       "helper": false
     },
     {
@@ -5907,6 +5955,21 @@
     {
       "name": "company_chat_reads",
       "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_link_events",
+      "migration": "20261007120500_236_company_links.sql",
+      "rls": true
+    },
+    {
+      "name": "company_links",
+      "migration": "20261007120500_236_company_links.sql",
+      "rls": true
+    },
+    {
+      "name": "company_transfers",
+      "migration": "20261007121000_237_company_transfers_vehicle.sql",
       "rls": true
     },
     {
@@ -8046,6 +8109,14 @@
       "tested": true
     },
     {
+      "file": "src/lib/linked/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/types.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/locations/bulk.ts",
       "tested": false
     },
@@ -9042,6 +9113,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/chunks.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/day-input.ts",
       "tested": true
     },
@@ -9265,6 +9340,7 @@
       "src/lib/inventory/require-server.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
+      "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
       "src/lib/maintenance/labels.ts",

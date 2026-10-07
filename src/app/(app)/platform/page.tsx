@@ -43,6 +43,8 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.
   set_limit: "accessSetLimit",
   set_carrier: "accessSetCarrier",
+  // Связка фирм (236): платформа предлагает двум фирмам одного владельца связаться.
+  propose_company_link: "accessProposeCompanyLink",
   // Ставки минималки (232): действие без организации — ставка общая для всех фирм.
   minimum_wage_add: "accessMinimumWageAdd",
   minimum_wage_void: "accessMinimumWageVoid",
