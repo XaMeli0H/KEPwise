@@ -45,14 +45,14 @@ export function dayError(
 ): "negative_time" | "code_with_times" | "absent_without_code" | null {
   // Скрытое маской отсутствие: что внутри, не знаем, проверять нечего.
   if (e.code === "X") return null;
-  const net = netMinutes(e.startsAt, e.endsAt, e.pauseMinutes);
-  if (net !== null && net < 0) return "negative_time";
-  if (e.code && CODE_RULES[e.code].times === "forbidden" && (e.startsAt || e.endsAt)) {
+  // Порядок и условия — как в worktime_save_days (миграция 232): сначала сочетания
+  // кода и времени, потом отрицательное время; UI не должен пропускать то, что откажет сервер.
+  if (e.code && CODE_RULES[e.code].times === "forbidden" && (e.startsAt || e.endsAt || e.pauseMinutes != null)) {
     return "code_with_times";
   }
-  if (e.absentMinutes != null && e.absentMinutes > 0 && e.code !== "SA" && e.code !== "SU") {
-    return "absent_without_code";
-  }
+  if (e.absentMinutes != null && e.code !== "SA" && e.code !== "SU") return "absent_without_code";
+  const net = netMinutes(e.startsAt, e.endsAt, e.pauseMinutes);
+  if (net !== null && net < 0) return "negative_time";
   return null;
 }
 

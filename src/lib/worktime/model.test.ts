@@ -67,6 +67,13 @@ describe("dayError", () => {
   it("U со временем — code_with_times", () => {
     expect(dayError(entry({ code: "U", startsAt: "05:00", endsAt: "14:00" }))).toBe("code_with_times");
   });
+  it("U только с паузой — code_with_times (как на сервере)", () => {
+    expect(dayError(entry({ code: "U", pauseMinutes: 30 }))).toBe("code_with_times");
+  });
+  it("absentMinutes = 0 без SA/SU — absent_without_code", () => {
+    expect(dayError(entry({ code: "K", absentMinutes: 0 }))).toBe("absent_without_code");
+    expect(dayError(entry({ code: null, absentMinutes: 0 }))).toBe("absent_without_code");
+  });
   it("K со временем — можно", () => {
     expect(dayError(entry({ code: "K", startsAt: "05:00", endsAt: "09:00" }))).toBeNull();
   });
