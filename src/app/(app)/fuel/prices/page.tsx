@@ -22,6 +22,8 @@
 // возврат браузером ведёт туда же, а форма получает строку с сервера и не хранит копию
 // таблицы на клиенте.
 import Link from "next/link";
+import { actionChipClasses } from "@/components/ui/action-chip";
+import { buttonClasses } from "@/components/ui/button";
 import { redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -115,7 +117,7 @@ export default async function FuelPricesPage({
         <div className="mt-1 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           {periodHalfKey && <span>{t(locale, periodHalfKey)}</span>}
           {!(period.from <= today && today <= period.to) && (
-            <Link replace href={BASE_PATH} scroll={false} className="font-medium text-accent underline">
+            <Link replace href={BASE_PATH} scroll={false} className={actionChipClasses()}>
               {t(locale, "today")}
             </Link>
           )}
@@ -190,7 +192,7 @@ export default async function FuelPricesPage({
                         <Link prefetch={false} replace
                           href={`${BASE_PATH}?edit=${p.id}`}
                           scroll={false}
-                          className="inline-flex min-h-11 items-center px-2 text-xs font-medium text-accent underline"
+                          className={buttonClasses("ghost", "px-3 text-xs")}
                         >
                           {t(locale, "edit")}
                         </Link>

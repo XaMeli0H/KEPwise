@@ -302,6 +302,98 @@ describe("resolveTransaction", () => {
   });
 });
 
+// Второе правило поиска карты (07.10, `cardByDocLabel`). Счёт Hoyer печатает
+// «Karte: 482856  2642290», и фирма завела карты как раз под вторым значением.
+describe("карта по второму значению документа", () => {
+  const issued = (card_id: string, employee_id: string, occurred_on: string) =>
+    ({ card_id, action: "issued" as const, employee_id, occurred_on, created_at: `${occurred_on}T09:00:00Z` });
+  const returned = (card_id: string, employee_id: string, occurred_on: string) =>
+    ({ card_id, action: "returned" as const, employee_id, occurred_on, created_at: `${occurred_on}T09:00:00Z` });
+  const byLabel = { ...tx, card_number_raw: "482856", card_label_raw: "2642290" };
+  const firm2 = (cards: ResolveContext["cards"], handovers: ResolveContext["handovers"]): ResolveContext =>
+    ({ ...ctx, cards, handovers });
+
+  it("номер не нашёл карту — находит второе значение, дальше та же цепочка", () => {
+    const c = firm2(
+      [{ id: "k1", provider: "Hoyer", card_number: "2642290", status: "active", created_at: "2026-01-01T00:00:00Z" }],
+      [issued("k1", "ionescu", "2026-01-01")],
+    );
+    expect(resolveTransaction(byLabel, c)).toMatchObject({ card_id: "k1", employee_id: "ionescu", vehicle_id: "v2002", resolution: "resolved" });
+  });
+
+  it("номер всегда главнее второго значения", () => {
+    const c = firm2(
+      [
+        { id: "byNumber", provider: "Hoyer", card_number: "482856", status: "active", created_at: "2026-01-01T00:00:00Z" },
+        { id: "byLabel", provider: "Hoyer", card_number: "2642290", status: "active", created_at: "2026-02-01T00:00:00Z" },
+      ],
+      [issued("byNumber", "ionescu", "2026-01-01"), issued("byLabel", "popa", "2026-01-01")],
+    );
+    expect(resolveTransaction(byLabel, c).card_id).toBe("byNumber");
+  });
+
+  it("архивная карта по номеру главнее живой по второму значению — как и раньше, номер решает", () => {
+    const c = firm2(
+      [
+        { id: "old", provider: "Hoyer", card_number: "482856", status: "archived", created_at: "2025-01-01T00:00:00Z" },
+        { id: "byLabel", provider: "Hoyer", card_number: "2642290", status: "active", created_at: "2026-02-01T00:00:00Z" },
+      ],
+      [],
+    );
+    expect(resolveTransaction(byLabel, c).card_id).toBe("old");
+  });
+
+  it("фирма, у которой карта находится по номеру, второго правила не замечает", () => {
+    // Первая фирма: «Karte: 482682  KURIER 2», карта заведена под 482682.
+    const r = resolveTransaction({ ...tx, card_label_raw: "KURIER 2" }, ctx);
+    expect(r).toEqual(resolveTransaction(tx, ctx));
+  });
+
+  it("с полем «метка» карты второе значение НЕ сравнивается — только с номером", () => {
+    // У карты нет поля label в контексте резолвера намеренно; проверяем, что «KURIER 2»
+    // не находит карту, у которой такой номер не заведён.
+    const r = resolveTransaction({ ...tx, card_number_raw: "999999", card_label_raw: "KURIER 2" }, ctx);
+    expect(r.resolution).toBe("no_card");
+  });
+
+  it("пустое второе значение второго правила не запускает", () => {
+    const c = firm2([{ id: "blank", provider: "Hoyer", card_number: "", status: "active", created_at: "2026-01-01T00:00:00Z" }], []);
+    expect(resolveTransaction({ ...byLabel, card_label_raw: "  " }, c).resolution).toBe("no_card");
+    expect(resolveTransaction({ ...byLabel, card_label_raw: null }, c).resolution).toBe("no_card");
+  });
+
+  it("второе значение — только карты провайдера заправки", () => {
+    const c = firm2([{ id: "aral", provider: "Aral", card_number: "2642290", status: "active", created_at: "2026-01-01T00:00:00Z" }], []);
+    expect(resolveTransaction(byLabel, c).resolution).toBe("no_card");
+  });
+
+  // Карту заменили, второе значение перешло на новую, старая — в архиве. Заправки старой
+  // не должны уехать к новой (и наоборот): решает журнал — чья карта была на руках.
+  it("две карты под одним вторым значением — решает журнал передач на день заправки", () => {
+    const c = firm2(
+      [
+        { id: "lost", provider: "Hoyer", card_number: "2642290", status: "archived", created_at: "2026-01-01T00:00:00Z" },
+        { id: "new", provider: "Hoyer", card_number: "2642290", status: "active", created_at: "2026-08-15T00:00:00Z" },
+      ],
+      [issued("lost", "ionescu", "2026-01-01"), returned("lost", "ionescu", "2026-08-14"), issued("new", "ionescu", "2026-08-15")],
+    );
+    const before = { ...byLabel, occurred_at: "2026-08-10T10:00:00Z", occurred_local: "2026-08-10T12:00" };
+    expect(resolveTransaction(before, c).card_id).toBe("lost");
+    expect(resolveTransaction(byLabel, c).card_id).toBe("new");
+  });
+
+  it("две карты под одним вторым значением, журнал не решает — карты нет, а не угадывание", () => {
+    const c = firm2(
+      [
+        { id: "a", provider: "Hoyer", card_number: "2642290", status: "archived", created_at: "2026-01-01T00:00:00Z" },
+        { id: "b", provider: "Hoyer", card_number: "2642290", status: "active", created_at: "2026-08-15T00:00:00Z" },
+      ],
+      [],
+    );
+    expect(resolveTransaction(byLabel, c)).toMatchObject({ card_id: null, resolution: "no_card" });
+  });
+});
+
 describe("multiplyLitersByPrice", () => {
   it("63.1 × 1.7719 = 111.80689 → 111.81", () => expect(multiplyLitersByPrice(63.1, 1.7719)).toBe(111.81));
   it("46.34 × 1.7719 = 82.109846 → 82.11", () => expect(multiplyLitersByPrice(46.34, 1.7719)).toBe(82.11));

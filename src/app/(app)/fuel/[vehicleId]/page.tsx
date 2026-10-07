@@ -128,7 +128,8 @@ export default async function VehicleFuelPage({
       <div>
         <h1 className="text-xl font-extrabold tracking-wide">{data.vehicle.plate_number}</h1>
         <p className="text-xs text-muted-foreground">
-          {[data.vehicle.make, data.vehicle.model].filter(Boolean).join(" ")} · № {data.vehicle.fleet_number}
+          {/* Закреплённый водитель вместо номера по программе (07.10). */}
+          {[[data.vehicle.make, data.vehicle.model].filter(Boolean).join(" "), data.vehicle.driver?.full_name].filter(Boolean).join(" · ")}
         </p>
         {archived && (
           <p className="mt-2 rounded-xl border border-border bg-muted/50 p-2 text-xs text-muted-foreground">

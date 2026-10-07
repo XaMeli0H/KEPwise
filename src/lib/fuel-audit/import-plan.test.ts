@@ -34,6 +34,18 @@ describe("planImport", () => {
       { product: "diesel", count: 2 }, { product: "petrol", count: 1 }, { product: "adblue", count: 1 }, { product: "other", count: 1 },
     ]);
   });
+  // Выписка несёт второе значение карты в колонке Kennzeichen (07.10, `cardByDocLabel`).
+  it("карта, заведённая под вторым значением, — не «незнакомая»", () => {
+    const p = planImport(parsed([row({ cardNumber: "482856", cardLabel: "2642290" })]), new Set(),
+      [card({ card_number: "2642290" })], new Set());
+    expect(p.unknownCards).toEqual([]);
+    expect(p.cardsWithoutHolder).toEqual([]);
+  });
+  it("номер нашёл архивную карту — второе значение не проверяется, как в резолвере", () => {
+    const p = planImport(parsed([row({ cardNumber: "482856", cardLabel: "2642290" })]), new Set(),
+      [card({ card_number: "482856", status: "archived", current_holder_id: null }), card({ card_number: "2642290" })], new Set());
+    expect(p.unknownCards).toHaveLength(1);
+  });
   it("archived card counts as unknown", () => {
     expect(planImport(parsed([row()]), new Set(), [card({ status: "archived", current_holder_id: null })], new Set()).unknownCards).toHaveLength(1);
   });

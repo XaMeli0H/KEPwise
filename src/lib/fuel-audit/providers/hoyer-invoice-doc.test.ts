@@ -164,6 +164,34 @@ describe("buildInvoiceDoc: вёрстка, которой в опоре нет",
     expect(d.unreadable).toEqual([]);
   });
 
+  // Второе значение строки карты (07.10): «KURIER 2» у одной фирмы, «2642290» у другой —
+  // по нему находится карта, заведённая не по номеру. В настоящих счетах обеих фирм оно
+  // стоит отдельной ячейкой на x≈140.
+  it("второе значение строки «Karte:» — метка блока, перепечатка после разрыва её не теряет", () => {
+    const pages: TextPage[] = [
+      { page: 1, rows: [...TITLE, HEADER, { y: 517, cells: [{ x: 45, s: "Karte: 482856" }, { x: 140, s: "2642290" }] },
+        tx(504, { date: "03.09.26", time: "16:27", station: "Großbeeren", product: "Diesel", menge: "10,00", unit: "Liter", epnet: "2,0000", epgross: "2,3800", vat: "19,00", net: "20,00", gross: "23,80" }),
+      ] },
+      { page: 2, rows: [
+        HEADER,
+        { y: 731, cells: [{ x: 45, s: "Karte: 482856" }, { x: 140, s: "2642290" }] },
+        tx(718, { date: "04.09.26", time: "08:00", station: "Wildau (AP)", product: "Diesel", menge: "5,00", unit: "l", epnet: "2,0000", epgross: "2,3800", vat: "19,00", net: "10,00", gross: "11,90" }),
+        sub(705, "Diesel", "15,00", "30,00", "35,70"),
+        cardSum(692, "482856", "30,00", "35,70"),
+        { y: 670, cells: [{ x: 45, s: "Karte: 482682" }, { x: 140, s: "KURIER" }, { x: 160, s: "2" }] },
+        { y: 650, cells: [{ x: 45, s: "Karte: 482922   KURIER 1" }] },
+        { y: 630, cells: [{ x: 45, s: "Karte: 482924" }] },
+      ] },
+    ];
+    const d = buildInvoiceDoc(pages);
+    expect(d.blocks.map((b) => [b.card, b.label])).toEqual([
+      ["482856", "2642290"],
+      ["482682", "KURIER 2"], // разбито на две ячейки — склеено одним пробелом
+      ["482922", "KURIER 1"], // склеено в одну ячейку с номером
+      ["482924", ""], // второго значения нет — пусто, а не номер
+    ]);
+  });
+
   it("та же карта после своей «Summe» — это уже другой блок", () => {
     const pages: TextPage[] = [{ page: 1, rows: [...TITLE, HEADER,
       { y: 517, cells: [{ x: 45, s: "Karte: 482682" }] },

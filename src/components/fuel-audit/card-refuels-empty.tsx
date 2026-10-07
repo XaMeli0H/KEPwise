@@ -7,6 +7,7 @@
 //
 // Серверный компонент: обзор компании читается только тогда, когда блок пуст.
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/button";
 import { t, type Locale } from "@/lib/i18n/messages";
 import { companyHasStatements, getCompanyFuelOverview } from "@/lib/fuel-audit/company-overview";
 
@@ -19,7 +20,7 @@ export async function CardRefuelsEmpty({ orgId, canEdit, locale }: { orgId: stri
     <>
       <p className="text-sm text-muted-foreground">{t(locale, "fcNoRefuels")}</p>
       {canEdit && (
-        <Link href="/fuel/transactions/import" className="mt-2 inline-block text-sm font-medium text-accent underline">
+        <Link href="/fuel/transactions/import" className={buttonClasses("secondary", "mt-2")}>
           {t(locale, "fuelStatementUpload")}
         </Link>
       )}

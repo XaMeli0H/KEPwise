@@ -55,9 +55,13 @@ describe("scopeQueries", () => {
   // Дыра, которую закрывает это измерение: заправка, загруженная когда карты в реестре
   // ещё не было, лежит с card_id = null, и по card_id её не найти — значит, заведение
   // карты файлом не перепривязывало её никогда. Ищем по номеру, как сам резолвер.
-  it("номера карт ищутся по card_number_raw: обрезано по краям, без повторов", () => {
+  // С 07.10 резолвер находит карту и по второму значению документа (`cardByDocLabel`):
+  // фирма завела карту под 2642290, а счёт печатает «Karte: 482856  2642290». Заведение
+  // такой карты обязано перепривязать и строки, где номер стоит вторым значением.
+  it("номера карт ищутся по card_number_raw и card_label_raw: обрезано по краям, без повторов", () => {
     expect(scopeQueries({ cardNumbers: [" 482682 ", "482682", null, "", "7008 4412 0001"] })).toEqual([
       { column: "card_number_raw", values: ["482682", "7008 4412 0001"] },
+      { column: "card_label_raw", values: ["482682", "7008 4412 0001"] },
     ]);
   });
 
@@ -68,7 +72,7 @@ describe("scopeQueries", () => {
       cardIds: ["c1"],
       cardNumbers: ["482682"],
     });
-    expect(columns.map((q) => q.column)).toEqual(["employee_id", "vehicle_id", "card_id", "card_number_raw"]);
+    expect(columns.map((q) => q.column)).toEqual(["employee_id", "vehicle_id", "card_id", "card_number_raw", "card_label_raw"]);
     expect(columns[0].values).toEqual(["e1"]);
   });
 });

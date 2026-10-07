@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { vehicleCaption } from "@/lib/fuel/vehicle-caption";
 import { cardHandoverHref, findingText, ruleNameKey, type FindingRow, type SubjectLabels } from "@/lib/fuel-audit/findings-query";
 import { depotLabel } from "@/lib/auth/active-org";
 import type { BatchView, SubjectPlace, SubjectPlaces } from "@/lib/fuel-audit/finding-details-server";
@@ -43,6 +44,7 @@ export function FindingList({
   tz,
   canEdit,
   labels,
+  drivers,
   places,
   here,
   canOpenFleet,
@@ -55,6 +57,8 @@ export function FindingList({
   tz: string;
   canEdit: boolean;
   labels: SubjectLabels;
+  /** Машина → водитель периода (`vehicleDriverNames`): подпись «госномер · водитель». */
+  drivers: Map<string, string>;
   /** В какой локации компании машина и карта находки (B2): ссылка — только в свою. */
   places: SubjectPlaces;
   /** Текущая локация человека (`session.organization.id`). */
@@ -156,7 +160,7 @@ export function FindingList({
                   className={LINK_BUTTON}
                 >
                   <AppIcon name="truck" className="size-4" />
-                  {vehicle.plate_number} · № {vehicle.fleet_number}
+                  {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
                   {elsewhere(vehiclePlace) && <span className="font-normal text-muted-foreground"> · {elsewhere(vehiclePlace)}</span>}
                 </Link>
               )}

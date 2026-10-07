@@ -10,6 +10,7 @@
 // держателю — без этой пометки спорную строку не отличить от обычной.
 import { isDocPriced, lineNet } from "@/lib/fuel-audit/line-net";
 import Link from "next/link";
+import { actionChipClasses } from "@/components/ui/action-chip";
 import { notFound, redirect } from "next/navigation";
 import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -111,9 +112,9 @@ export default async function FuelTransactionCardPage({
                 {t(locale, "fuelNoPrice")}
                 {canEdit && (
                   <>
-                    {" · "}
-                    <Link href="/fuel/prices" className="font-medium text-accent underline">
-                      {t(locale, "fuelPricesOpen")}
+                    {" "}
+                    <Link href="/fuel/prices" className={actionChipClasses("ml-1 align-middle")}>
+                      {t(locale, "fuelPricesOpen")} ›
                     </Link>
                   </>
                 )}
@@ -148,10 +149,8 @@ export default async function FuelTransactionCardPage({
           <Pair label={t(locale, "driver")}>{tx.employee?.full_name ?? "—"}</Pair>
           <Pair label={t(locale, "vehicle")}>
             {tx.vehicle ? (
-              <span>
-                <span className="font-semibold tracking-wide">{tx.vehicle.plate_number}</span>
-                <span className="text-muted-foreground"> · № {tx.vehicle.fleet_number}</span>
-              </span>
+              // Номер по программе не показываем (07.10): водитель — строкой выше.
+              <span className="font-semibold tracking-wide">{tx.vehicle.plate_number}</span>
             ) : (
               "—"
             )}
