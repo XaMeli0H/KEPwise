@@ -181,7 +181,7 @@ export default async function FleetPage({
           Пустой парк — только призыв выше, без дашборда. */}
       {column && !emptyCall && (
         <div className="xl:mb-4">
-          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} />
+          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} locFilter={locFilter} />
         </div>
       )}
 

@@ -150,13 +150,21 @@ export type FleetDashTile = {
  * порядке `VEHICLE_STAGE_FILTERS`, затем ⚡ — всегда, и при нуле (паритет с
  * телефоном). Числа стадий — по электро-срезу при ⚡; адреса — `fleetFilterHref`
  * по двум осям; нажатая плитка снимает свою ось.
+ *
+ * «Все локации»: выбранное депо (`current.loc`) — срез для чисел (как плитки
+ * телефона и чипы колонки), и адреса плиток его держат; без депо — весь общий список.
  */
 export function fleetDashTiles(
   cards: { tags: string[] }[],
   electricCount: number,
-  current: { stage: VehicleStageFilter | null; electricOnly: boolean },
+  current: { stage: VehicleStageFilter | null; electricOnly: boolean; loc?: string | null },
   labels: { stage: Record<VehicleStageFilter, string>; electric: string },
 ): FleetDashTile[] {
+  if (current.loc) {
+    const tag = locTag(current.loc);
+    cards = cards.filter((c) => c.tags.includes(tag));
+    electricCount = cards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length;
+  }
   const counts = fleetStageCounts(cards, current.electricOnly);
   return [
     ...VEHICLE_STAGE_FILTERS.map((stage) => {

@@ -116,6 +116,22 @@ describe("fleetDashTiles — плитки дашборда ПК", () => {
     expect(tiles[1]).toMatchObject({ pressed: true, href: "/fleet?fuel=electric" });
     expect(tiles[5]).toMatchObject({ pressed: true, href: "/fleet?stage=working" });
   });
+
+  it("«Все локации» с выбранным депо: числа по его срезу, ссылки плиток держат ?loc=", () => {
+    const locCards = [
+      { tags: ["free", "loc:H"] },
+      { tags: ["working", "electric", "loc:S"] },
+      { tags: ["free", "electric", "loc:S"] },
+    ];
+    const tiles = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: "S" }, labels);
+    expect(tiles.map((x) => x.n)).toEqual([1, 1, 0, 0, 0, 2]);
+    expect(tiles[0].href).toBe("/fleet?stage=free&loc=S");
+    expect(tiles[5].href).toBe("/fleet?fuel=electric&loc=S");
+    // Без депо — весь общий список, ссылки без loc.
+    const all = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: null }, labels);
+    expect(all.map((x) => x.n)).toEqual([2, 1, 0, 0, 0, 2]);
+    expect(all[0].href).toBe("/fleet?stage=free");
+  });
 });
 
 describe("fleetListRight", () => {
@@ -233,6 +249,18 @@ describe("loadFleetRoster — общий режим", () => {
       ["v2", "S"],
       ["v1", "H"],
     ]);
+  });
+
+  it("плитки дашборда ПК считают машины всех депо с правом", async () => {
+    const r = await loadFleetRoster(allSession());
+    const tiles = fleetDashTiles(r.cards, r.electricCount, { stage: null, electricOnly: false }, {
+      stage: { free: "", working: "", service: "", in_repair: "", broken: "" },
+      electric: "",
+    });
+    const stageSum = tiles.filter((x) => x.key !== "electric").reduce((n, x) => n + x.n, 0);
+    // v1 (H) и v2 (S); v3 из «Nord» без права на автопарк не входит.
+    expect(stageSum).toBe(2);
+    expect(r.cards).toHaveLength(2);
   });
 
   it("массового перевода нет — даже у платформенного админа", async () => {

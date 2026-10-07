@@ -4,7 +4,10 @@
 // В месяце одна строка на вид срока (groupByKind, владелец 05.10): один срок —
 // «HU/TÜV · B-KEP 1004 · 06.11», несколько — «HU/TÜV — 3 ▸», раскрывается кликом
 // (DeadlineGroup, клиентский кусок).
-import Link from "next/link";
+// «Все локации» (07.10, `allScope`): срок ведёт в депо машины через `/locations/open`
+// (DashLink рисует такой адрес обычной `<a>`); в одной локации — карточка, как прежде.
+import { locationsOpenHref } from "@/lib/auth/scope";
+import { DashLink } from "./dash-link";
 import { DeadlineGroup } from "./deadline-group";
 import { DeadlineUnit, NB, entryTitle, type DeadlineEntry } from "./deadline-line";
 import { groupByKind, mergeDots, type DeadlineItem, type DeadlineKind, type deadlineMonths } from "@/lib/dashboard/deadlines";
@@ -43,6 +46,7 @@ export function DeadlineStrip({
   emptyText,
   hiddenNote,
   overdueLabel,
+  allScope = false,
 }: {
   title: string;
   months: ReturnType<typeof deadlineMonths>;
@@ -52,6 +56,8 @@ export function DeadlineStrip({
   hiddenNote?: string;
   /** Пометка после даты у просроченного: «просрочено». */
   overdueLabel?: string;
+  /** «Все локации»: ссылки — вход в депо срока, а не карточка активной локации. */
+  allScope?: boolean;
 }) {
   const total = months.reduce((s, m) => s + m.items.length, 0);
   // Красным — просроченное и всё, что истекает в текущем месяце (спек «Сроки на 90 дней»).
@@ -69,7 +75,7 @@ export function DeadlineStrip({
     plate: it.plate != null,
     day: dayMonth(it.date, locale),
     ...(it.overdue && overdueLabel ? { mark: overdueLabel } : {}),
-    ...(it.vehicleId ? { href: `/fleet/${it.vehicleId}` } : {}),
+    ...(it.vehicleId ? { href: allScope ? locationsOpenHref(it.orgId, `/fleet/${it.vehicleId}`) : `/fleet/${it.vehicleId}` } : {}),
     red: isRed(it),
   });
   return (
@@ -116,9 +122,9 @@ export function DeadlineStrip({
               );
               const cls = `block break-words ${red ? "text-danger" : ""}`;
               return e.href ? (
-                <Link key={g.kind} prefetch={false} href={e.href} title={text} className={`${cls} hover:underline`}>
+                <DashLink key={g.kind} href={e.href} title={text} className={`${cls} hover:underline`}>
                   {body}
-                </Link>
+                </DashLink>
               ) : (
                 <p key={g.kind} title={text} className={cls}>
                   {body}

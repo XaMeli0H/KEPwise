@@ -3,7 +3,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { awayPeriods, driversAwayOn, driverOnDuty, type AwayPeriod } from "@/lib/fleet/driver-away";
 import { freeToday } from "@/lib/fleet/roster-rows";
 import { resolveVehicleStage, stageToFilter, type VehicleStageFilter } from "@/lib/fleet/stage";
-import type { HolidayKey } from "@/lib/scheduling/holidays";
+import { holidaysByOrg, type HolidayKey } from "@/lib/scheduling/holidays";
 import { dailyFreeVehicles, type FreeVehicleInput } from "./free-vehicles";
 
 // пн 05.10.2026; окно — пн 05.10 … вс 18.10
@@ -166,5 +166,69 @@ describe("awayPeriods — отпуск или нейтральное «отсу�
     ]);
     expect(p[3].ends_on).toBeNull();
     expect(Object.keys(p[3]).sort()).toEqual(["employeeId", "ends_on", "kind", "starts_on"]);
+  });
+});
+
+describe("«Все локации»: праздники — по земле депо машины", () => {
+  // Депо H — без своей земли (земля компании NI), S — Бавария.
+  const depots = [
+    { id: "H", federal_state: null },
+    { id: "S", federal_state: "BY" },
+  ];
+  const company = { federal_state: "NI" };
+
+  it("holidaysByOrg: своя земля депо, иначе земля компании; день всех святых — только в BY, Реформации — только в NI", () => {
+    const m = holidaysByOrg(["H", "S"], depots, company, 2026, 2026);
+    expect(m.get("S")!.get("2026-11-01")).toBe("allSaints");
+    expect(m.get("H")!.has("2026-11-01")).toBe(false);
+    expect(m.get("H")!.get("2026-10-31")).toBe("reformation");
+    expect(m.get("S")!.has("2026-10-31")).toBe(false);
+  });
+
+  it("holidaysByOrg: только депо из списка; у депо и компании без земли — пусто", () => {
+    const m = holidaysByOrg(["S"], depots, company, 2026, 2026);
+    expect([...m.keys()]).toEqual(["S"]);
+    expect(holidaysByOrg(["H"], depots, null, 2026, 2026).get("H")!.size).toBe(0);
+  });
+
+  const byOrg = (h: [string, HolidayKey][], s: [string, HolidayKey][]) =>
+    new Map<string, ReadonlyMap<string, HolidayKey>>([
+      ["H", new Map(h)],
+      ["S", new Map(s)],
+    ]);
+  const carAt = (id: string, orgId: string, driverId: string | null = null): FreeVehicleInput => ({ id, orgId, driverId, stage: driverId ? "working" : "free" });
+  const runAll = (vehicles: FreeVehicleInput[], holidays: Map<string, ReadonlyMap<string, HolidayKey>>) =>
+    dailyFreeVehicles(vehicles, [], TODAY, { week: "mon_fri", holidays: noHol, holidaysByOrg: holidays });
+
+  it("праздник только в BY — праздник для машины S и не для H: день помечен праздником с депо S, но не выходным", () => {
+    const days = runAll([carAt("h1", "H"), carAt("s1", "S")], byOrg([], [["2026-10-07", "reformation"]]));
+    expect(at(days, "2026-10-07")).toMatchObject({ offDay: false, holiday: "reformation", holidayOrgs: ["S"] });
+    // Числа те же: праздник лишь подписывает столбик, как в одной локации.
+    expect(at(days, "2026-10-07").none).toBe(2);
+    expect(at(days, "2026-10-06").holiday).toBeUndefined();
+  });
+
+  it("праздник во всех депо машин — обычный нерабочий день, без перечня депо", () => {
+    const days = runAll([carAt("h1", "H"), carAt("s1", "S")], byOrg([["2026-10-07", "reformation"]], [["2026-10-07", "reformation"]]));
+    const d = at(days, "2026-10-07");
+    expect(d).toMatchObject({ offDay: true, holiday: "reformation" });
+    expect(d.holidayOrgs).toBeUndefined();
+  });
+
+  it("машины только в S — праздник S касается всех машин графика", () => {
+    const days = runAll([carAt("s1", "S")], byOrg([], [["2026-10-07", "reformation"]]));
+    expect(at(days, "2026-10-07")).toMatchObject({ offDay: true, holiday: "reformation" });
+    expect(at(days, "2026-10-07").holidayOrgs).toBeUndefined();
+  });
+
+  it("выходной остаётся выходным при празднике в одном депо", () => {
+    const days = runAll([carAt("h1", "H"), carAt("s1", "S")], byOrg([], [["2026-10-10", "reformation"]]));
+    expect(at(days, "2026-10-10")).toMatchObject({ offDay: true, holiday: "reformation", holidayOrgs: ["S"] });
+  });
+
+  it("обычный режим (без holidaysByOrg) не меняется: праздник из общей карты, локация машины не важна", () => {
+    const hol = new Map<string, HolidayKey>([["2026-10-07", "reformation"]]);
+    const days = dailyFreeVehicles([carAt("h1", "H")], [], TODAY, { week: "mon_fri", holidays: hol });
+    expect(at(days, "2026-10-07")).toEqual({ date: "2026-10-07", vacation: 0, absent: 0, none: 1, offDay: true, holiday: "reformation" });
   });
 });

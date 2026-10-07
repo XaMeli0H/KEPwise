@@ -15,6 +15,8 @@ export type FreeVehicleInput = {
   driverId: string | null;
   /** Стадия сегодня (как у плиток парка). */
   stage: VehicleStageFilter;
+  /** Депо машины — нужно только «Все локации» (`holidaysByOrg`): праздник по земле депо. */
+  orgId?: string;
 };
 
 export type FreeVehicleDay = {
@@ -27,7 +29,15 @@ export type FreeVehicleDay = {
   none: number;
   offDay: boolean;
   holiday?: HolidayKey;
+  /**
+   * «Все локации»: праздник не во всех депо машин графика — в каких он. Тогда день
+   * не выходной (в остальных депо работают), а подпись называет депо. Нет поля —
+   * праздник общий (или его нет).
+   */
+  holidayOrgs?: string[];
 };
+
+const NO_HOLIDAYS: ReadonlyMap<string, HolidayKey> = new Map();
 
 /** Не на ходу независимо от водителя — на графике не считаются. */
 const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["in_repair", "broken"]);
@@ -46,12 +56,22 @@ const NOT_USABLE: ReadonlySet<VehicleStageFilter> = new Set(["in_repair", "broke
  * - Открытое отсутствие (ends_on null — больничный без даты выхода) тянется до конца окна.
  * - Две машины за одним водителем — две свободные машины.
  * - Выходные и праздники остаются столбиками с пометкой offDay (как у отсутствий).
+ * - «Все локации» (`holidaysByOrg`): праздник — по земле депо машины. Депо — те, где
+ *   есть машины графика (нет машин — все депо карты). Праздник во всех них — обычный
+ *   нерабочий день; в части — день рабочий, но с праздником и перечнем депо
+ *   (`holidayOrgs`). Числа праздник не меняет — как и в одной локации.
  */
 export function dailyFreeVehicles(
   vehicles: FreeVehicleInput[],
   absences: AwayPeriod[],
   today: string,
-  opts: { days?: number; week: VacationWeek; holidays: ReadonlyMap<string, HolidayKey> },
+  opts: {
+    days?: number;
+    week: VacationWeek;
+    holidays: ReadonlyMap<string, HolidayKey>;
+    /** «Все локации»: праздники каждого депо; задано — `holidays` не читается. */
+    holidaysByOrg?: ReadonlyMap<string, ReadonlyMap<string, HolidayKey>>;
+  },
 ): FreeVehicleDay[] {
   const n = opts.days ?? 14;
   const dates = Array.from({ length: n }, (_, i) => addDays(today, i));
@@ -70,6 +90,18 @@ export function dailyFreeVehicles(
     });
   }
 
+  const byOrg = opts.holidaysByOrg;
+  const vehicleOrgs = byOrg ? [...new Set(vehicles.flatMap((v) => (v.orgId ? [v.orgId] : [])))] : [];
+  const orgs = byOrg ? (vehicleOrgs.length ? vehicleOrgs : [...byOrg.keys()]) : [];
+  const dayOff = (date: string): Pick<FreeVehicleDay, "offDay" | "holiday" | "holidayOrgs"> => {
+    if (!byOrg) return offDayOf(date, opts.week, opts.holidays);
+    const hit = orgs.filter((o) => byOrg.get(o)?.has(date));
+    const key = hit.length ? byOrg.get(hit[0])!.get(date)! : undefined;
+    // Во всех депо (или ни в одном) — как в одной локации.
+    if (hit.length === orgs.length || !key) return offDayOf(date, opts.week, key ? new Map([[date, key]]) : NO_HOLIDAYS);
+    return { ...offDayOf(date, opts.week, NO_HOLIDAYS), holiday: key, holidayOrgs: hit };
+  };
+
   const usable = vehicles.filter((v) => !NOT_USABLE.has(v.stage));
   return dates.map((date, i): FreeVehicleDay => {
     const count = { vacation: 0, absent: 0, none: 0 };
@@ -81,6 +113,6 @@ export function dailyFreeVehicles(
       const kind = byDriver.get(v.driverId)?.[i];
       if (kind) count[kind] += 1;
     }
-    return { date, ...count, ...offDayOf(date, opts.week, opts.holidays) };
+    return { date, ...count, ...dayOff(date) };
   });
 }
