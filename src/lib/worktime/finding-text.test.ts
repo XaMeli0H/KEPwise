@@ -9,6 +9,7 @@ import { FINDING_KEYS, findingMessage, formatCents, formatIsoDate, shortDay, sor
 const SAMPLES: Finding[] = [
   { code: "D-DAUER", severity: "W", date: "2026-09-02", params: { writtenMinutes: 510, netMinutes: 480 } },
   { code: "D-DAUER-MONTH", severity: "W", params: { deltaMinutes: 30 } },
+  { code: "D-DAUER-MONTH", severity: "W", params: { deltaMinutes: -15 } },
   { code: "D-PART", severity: "E", date: "2026-09-03" },
   { code: "D-CODE", severity: "E", date: "2026-09-04", params: { code: "U" } },
   { code: "D-10H", severity: "E", date: "2026-09-05", params: { netMinutes: 630 } },
@@ -70,21 +71,29 @@ describe("findingMessage", () => {
   });
 
   it("минуты — h:mm, деньги — евро, даты — дд.мм.гггг", () => {
-    expect(findingMessage(SAMPLES[6], "de").params).toEqual({ pause: 15, net: "7:00", required: 30 });
-    expect(findingMessage(SAMPLES[7], "de").params).toEqual({ rest: "9:00" });
-    const gross = findingMessage(SAMPLES[20], "de");
+    expect(findingMessage(SAMPLES[7], "de").params).toEqual({ pause: 15, net: "7:00", required: 30 });
+    expect(findingMessage(SAMPLES[8], "de").params).toEqual({ rest: "9:00" });
+    const gross = findingMessage(SAMPLES[21], "de");
     expect(gross.key).toBe("wtFindingMMiloGross");
     expect(gross.params.amount).toMatch(/^123,45\s€$/);
     expect(gross.params.wage).toMatch(/^12,82\s€$/);
-    const rate = findingMessage(SAMPLES[22], "de");
+    const rate = findingMessage(SAMPLES[23], "de");
     expect(rate.key).toBe("wtFindingMMiloRate");
     expect(rate.params.rate).toMatch(/^12,00\s€$/);
-    expect(findingMessage(SAMPLES[26], "de").params).toEqual({ paidOn: "05.11.2026", deadline: "30.10.2026" });
-    expect(findingMessage(SAMPLES[24], "de")).toEqual({ key: "wtFindingMAvg6Forecast", params: { avg: "8:20", n: 3 } });
+    expect(findingMessage(SAMPLES[27], "de").params).toEqual({ paidOn: "05.11.2026", deadline: "30.10.2026" });
+    expect(findingMessage(SAMPLES[25], "de")).toEqual({ key: "wtFindingMAvg6Forecast", params: { avg: "8:20", n: 3 } });
+  });
+
+  it("D-DAUER-MONTH: меньше — не «с паузой», а отдельной фразой с модулем разницы", () => {
+    expect(findingMessage({ code: "D-DAUER-MONTH", severity: "W", params: { deltaMinutes: -15 } }, "de")).toEqual({
+      key: "wtFindingDDauerMonthLess",
+      params: { delta: "0:15" },
+    });
+    expect(findingMessage({ code: "D-DAUER-MONTH", severity: "W", params: { deltaMinutes: 30 } }, "de").key).toBe("wtFindingDDauerMonth");
   });
 
   it("D-ABS с кодом без записи в KEPwise называет код", () => {
-    expect(findingMessage(SAMPLES[16], "ru")).toEqual({ key: "wtFindingDAbsCode", params: { code: "K" } });
+    expect(findingMessage(SAMPLES[17], "ru")).toEqual({ key: "wtFindingDAbsCode", params: { code: "K" } });
   });
 });
 

@@ -61,9 +61,10 @@ export function lastBankDayOfNextMonth(month: string): string {
   const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
   const { first, last } = monthBounds(next);
   const holidays = publicHolidays(Number(next.slice(0, 4)), "HE");
-  // Шаг назад — через счётчик, а не `d = addDays(d, -1)` в заголовке цикла: Turbopack
-  // (Next 16, сборка app-rsc) терял у такой записи привязку импорта, и страница месяца
-  // падала «addDays is not defined», хотя vitest был зелёным (07.10).
+  // Шаг назад — счётчиком. 07.10 в dev-сборке страница месяца один раз упала здесь с
+  // «addDays is not defined» на форме `d = addDays(d, -1)` в заголовке цикла. Причина
+  // не подтверждена: та же форма в werktage() собирается верно, скорее всего это был
+  // устаревший кэш .next/dev. Счётчик оставлен — он ничем не хуже.
   for (let back = 0; ; back++) {
     const d = addDays(last, -back);
     if (d < first) break;

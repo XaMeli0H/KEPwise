@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtMinimumPartial: "Ohne Abwesenheitsstunden: vertragliche Stunden nicht angegeben",
+    wtCellAria: "{name}, {date} — Tag öffnen",
+    wtFindingDDauerMonthLess: "Dauer auf dem Zettel ist in allen Zeilen um {delta} kürzer als die Zeit nach Beginn/Ende",
     wtFindingMType: "Beschäftigungsart nicht angegeben — Minijob wird nicht geprüft",
     wtFindingMPaydate: "Auszahlung am {paidOn} — später als {deadline}, der letzte Bankarbeitstag des Folgemonats (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: Verdienst {earnings} über der Grenze {limit}",
@@ -5831,6 +5834,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtMinimumPartial: "Без часов отсутствия: не указаны часы по договору",
+    wtCellAria: "{name}, {date} — открыть день",
+    wtFindingDDauerMonthLess: "Dauer на листе во всех строках меньше времени по Beginn/Ende на {delta}",
     wtFindingMType: "Не указан вид занятости — Minijob не проверяется",
     wtFindingMPaydate: "Выплата {paidOn} — позже {deadline}, последнего банковского дня следующего месяца (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: заработок {earnings} выше границы {limit}",
@@ -11656,6 +11662,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtMinimumPartial: "Fără orele de absență: orele din contract nu sunt indicate",
+    wtCellAria: "{name}, {date} — deschide ziua",
+    wtFindingDDauerMonthLess: "Dauer pe foaie e în toate rândurile cu {delta} mai mic decât timpul după Beginn/Ende",
     wtFindingMType: "Tipul de angajare nu este indicat — Minijob nu se verifică",
     wtFindingMPaydate: "Plata la {paidOn} — după {deadline}, ultima zi bancară a lunii următoare (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: câștig {earnings} peste limita de {limit}",
@@ -17481,6 +17490,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtMinimumPartial: "Without absence hours: contract hours not set",
+    wtCellAria: "{name}, {date} — open day",
+    wtFindingDDauerMonthLess: "Dauer on the sheet is {delta} shorter than the Beginn/Ende time in every row",
     wtFindingMType: "Employment type not set — Minijob check skipped",
     wtFindingMPaydate: "Paid on {paidOn} — after {deadline}, the last bank day of the following month (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: earnings {earnings} above the limit {limit}",
@@ -23306,6 +23318,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtMinimumPartial: "Devamsızlık saatleri hariç: sözleşme saatleri belirtilmemiş",
+    wtCellAria: "{name}, {date} — günü aç",
+    wtFindingDDauerMonthLess: "Formdaki Dauer tüm satırlarda Beginn/Ende saatine göre {delta} daha kısa",
     wtFindingMType: "İstihdam türü belirtilmemiş — Minijob kontrol edilmiyor",
     wtFindingMPaydate: "Ödeme {paidOn} — sonraki ayın son banka günü olan {deadline} tarihinden sonra (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: kazanç {earnings}, {limit} sınırının üzerinde",
@@ -29131,6 +29146,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtMinimumPartial: "Bez godzin nieobecności: nie podano godzin z umowy",
+    wtCellAria: "{name}, {date} — otwórz dzień",
+    wtFindingDDauerMonthLess: "Dauer na karcie jest we wszystkich wierszach o {delta} krótszy niż czas wg Beginn/Ende",
     wtFindingMType: "Nie podano rodzaju zatrudnienia — Minijob nie jest sprawdzany",
     wtFindingMPaydate: "Wypłata {paidOn} — później niż {deadline}, ostatni dzień roboczy banków następnego miesiąca (§ 2 MiLoG)",
     wtFindingMMinijob: "Minijob: zarobek {earnings} powyżej limitu {limit}",

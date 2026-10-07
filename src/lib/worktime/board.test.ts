@@ -11,6 +11,7 @@ import {
   filterCounts,
   filterRows,
   minimumCents,
+  minimumPartial,
   monthHref,
   monthWithoutRecords,
   resolveFilter,
@@ -194,6 +195,11 @@ describe("minimumCents и statusSay", () => {
     expect(minimumCents({ ...MONEY, absenceMinimumCents: null })).toBe(100000);
     expect(minimumCents({ ...MONEY, reason: "masked" })).toBeNull();
     expect(minimumCents({ ...MONEY, minimumCents: null })).toBeNull();
+  });
+  it("минимум неполный, когда часов отсутствия не посчитать (но не у маски)", () => {
+    expect(minimumPartial(row("a", "ok"))).toBe(false);
+    expect(minimumPartial({ ...row("a", "ok"), absenceMinutes: null, money: { ...MONEY, absenceMinimumCents: null, reason: "no_contract_hours" } })).toBe(true);
+    expect(minimumPartial({ ...row("a", "ok"), absenceMinutes: null, money: { ...MONEY, reason: "masked" } })).toBe(false);
   });
   it("статус: нарушения красным, только предупреждения — жёлтым", () => {
     expect(statusSay(row("a", "no_records")).key).toBe("wtStatusNoRecords");

@@ -17,7 +17,7 @@ export interface FindingMessage {
 /** Все ключи, которыми говорит каждый код (сторож в тесте сверяет их со словарём). */
 export const FINDING_KEYS: Record<FindingCode, readonly string[]> = {
   "D-DAUER": ["wtFindingDDauer"],
-  "D-DAUER-MONTH": ["wtFindingDDauerMonth"],
+  "D-DAUER-MONTH": ["wtFindingDDauerMonth", "wtFindingDDauerMonthLess"],
   "D-PART": ["wtFindingDPart"],
   "D-CODE": ["wtFindingDCode"],
   "D-10H": ["wtFindingD10h"],
@@ -82,8 +82,14 @@ export function findingMessage(f: Finding, locale: string): FindingMessage {
   switch (f.code) {
     case "D-DAUER":
       return { key: "wtFindingDDauer", params: { written: hm(p.writtenMinutes), net: hm(p.netMinutes) } };
-    case "D-DAUER-MONTH":
-      return { key: "wtFindingDDauerMonth", params: { delta: hm(p.deltaMinutes) } };
+    case "D-DAUER-MONTH": {
+      // delta = Dauer − время по Beginn/Ende. Больше — похоже, Dauer считает с паузой;
+      // меньше — паузой это не объяснить, говорим как есть.
+      const delta = num(p.deltaMinutes);
+      return delta !== null && delta < 0
+        ? { key: "wtFindingDDauerMonthLess", params: { delta: formatMinutes(-delta) } }
+        : { key: "wtFindingDDauerMonth", params: { delta: hm(p.deltaMinutes) } };
+    }
     case "D-PART":
       return { key: "wtFindingDPart", params: {} };
     case "D-CODE":

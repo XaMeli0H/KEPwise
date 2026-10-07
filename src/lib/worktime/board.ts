@@ -165,6 +165,14 @@ export function minimumCents(money: RowMoney): number | null {
   return money.minimumCents + (money.absenceMinimumCents ?? 0);
 }
 
+/**
+ * Минимум посчитан не целиком: оплачиваемые дни отсутствия есть, а часов по договору нет
+ * (absenceMinutes null) — в сумме только работа, показываем «≥».
+ */
+export function minimumPartial(row: EmployeeRowView): boolean {
+  return row.absenceMinutes === null && minimumCents(row.money) !== null;
+}
+
 /** Статус строки одной фразой (список на телефоне). */
 export function statusSay(row: EmployeeRowView): Say {
   switch (row.status) {

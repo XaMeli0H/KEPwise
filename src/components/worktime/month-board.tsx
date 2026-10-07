@@ -21,12 +21,13 @@ import {
   employeeHref,
   filterRows,
   minimumCents,
+  minimumPartial,
   verdictSay,
   visibleFindings,
   type BoardColumn,
   type WorktimeFilter,
 } from "@/lib/worktime/board";
-import { formatCents } from "@/lib/worktime/finding-text";
+import { formatCents, shortDay } from "@/lib/worktime/finding-text";
 import { formatMinutes } from "@/lib/worktime/parse";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
 import { FindingsText } from "./findings-text";
@@ -123,7 +124,16 @@ export function MonthBoard({
                 </th>
                 {columns.map((c) => (
                   <td key={c.day} className={`px-px py-0.5 text-center ${SHADE[c.kind]}`}>
-                    <DayCell row={r} day={c.day} month={view.month} canEdit={canEdit} editedLabel={t("wtEdited")} templateLabel={t("wtUnconfirmed")} maskedLabel={t("wtVerdictMasked")} />
+                    <DayCell
+                      row={r}
+                      day={c.day}
+                      month={view.month}
+                      canEdit={canEdit}
+                      ariaBase={tf("wtCellAria", { name: r.name, date: shortDay(c.day) })}
+                      editedLabel={t("wtEdited")}
+                      templateLabel={t("wtUnconfirmed")}
+                      maskedLabel={t("wtVerdictMasked")}
+                    />
                   </td>
                 ))}
                 <td className={SUMMARY_CELL}>
@@ -131,9 +141,15 @@ export function MonthBoard({
                     <span className="text-right font-semibold tabular-nums">
                       {r.status === "no_records" ? "—" : formatMinutes(r.workedMinutes)}
                     </span>
-                    <span className="whitespace-nowrap text-right tabular-nums">
-                      {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
-                    </span>
+                    {r.status !== "no_records" && minimumPartial(r) ? (
+                      <span className="whitespace-nowrap text-right tabular-nums" title={t("wtMinimumPartial")}>
+                        ≥ {formatCents(minimumCents(r.money), locale)}
+                      </span>
+                    ) : (
+                      <span className="whitespace-nowrap text-right tabular-nums">
+                        {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
+                      </span>
+                    )}
                     <RowVerdict row={r} />
                   </div>
                 </td>
@@ -151,6 +167,7 @@ function DayCell({
   day,
   month,
   canEdit,
+  ariaBase,
   editedLabel,
   templateLabel,
   maskedLabel,
@@ -159,6 +176,8 @@ function DayCell({
   day: string;
   month: string;
   canEdit: boolean;
+  /** «Имя, 05.10. — открыть день»: 100 × 31 ссылок без подписи для чтеца экрана — шум. */
+  ariaBase: string;
   editedLabel: string;
   templateLabel: string;
   maskedLabel: string;
@@ -176,6 +195,7 @@ function DayCell({
       href={employeeHref(row.employeeId, month, day)}
       prefetch={false}
       title={title}
+      aria-label={cell?.text ? `${ariaBase}: ${[cell.text, title].filter(Boolean).join(", ")}` : ariaBase}
       className={`relative flex h-7 min-w-8 items-center justify-center rounded text-[11px] tabular-nums hover:bg-muted ${
         cell?.unconfirmed ? "border border-dashed border-current opacity-50" : ""
       } ${cell?.masked ? "text-muted-foreground" : ""}`}
