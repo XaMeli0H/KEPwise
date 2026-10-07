@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { isAllScope, resolveScope, SCOPE_COOKIE, scopeGaps, scopeOrgIds } from "@/lib/auth/scope";
+import {
+  allScopeLanding,
+  allScopePathAllowed,
+  isAllScope,
+  locationsOpenHref,
+  pickHref,
+  resolveLocationsOpen,
+  resolveScope,
+  scopeTarget,
+  SCOPE_COOKIE,
+  scopeGaps,
+  scopeOrgIds,
+} from "@/lib/auth/scope";
 import type { DepotInfo } from "@/lib/auth/active-org";
 import type { SessionContext, SessionScope } from "@/types/database";
 
@@ -221,5 +233,119 @@ describe("scopeOrgIds / scopeGaps / isAllScope", () => {
     expect(isAllScope(partial)).toBe(false);
     expect(scopeOrgIds(partial, "fleet")).toEqual(["H"]);
     expect(scopeGaps(partial, "fleet")).toEqual([]);
+  });
+});
+
+const UUID = "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+
+describe("allScopePathAllowed — что открыто в «Все локации»", () => {
+  it("списки, отчёты, хаб, личное, служебные и кабинет — да", () => {
+    for (const ok of [
+      "/fleet",
+      "/employees",
+      "/reports",
+      "/reports/headcount",
+      "/reports/fuel",
+      "/reports/vehicle",
+      "/reports/employee",
+      "/tools",
+      "/settings",
+      "/chat",
+      "/reminders",
+      "/locations/pick",
+      "/locations/open",
+      "/platform",
+      "/platform/x",
+    ]) {
+      expect(allScopePathAllowed(ok), ok).toBe(true);
+    }
+  });
+  it("карточки, разделы по депо и подстраницы хабов — нет", () => {
+    for (const bad of [
+      `/fleet/${UUID}`,
+      "/fleet/usage",
+      `/employees/${UUID}`,
+      "/worktime",
+      "/tools/x",
+      "/settings/team",
+      "/settings/depots",
+      "/scheduling",
+      "/inventory",
+      "/cards",
+      "/workshop",
+      "/kepgeo",
+      "/daily/tours",
+    ]) {
+      expect(allScopePathAllowed(bad), bad).toBe(false);
+    }
+  });
+  it("префикс только по границе сегмента", () => {
+    expect(allScopePathAllowed("/fleetx")).toBe(false);
+    expect(allScopePathAllowed("/reportsx")).toBe(false);
+    expect(allScopePathAllowed("/platformx")).toBe(false);
+  });
+});
+
+describe("ссылки «Выбери локацию» и входа в депо", () => {
+  it("locationsOpenHref кодирует путь с query", () => {
+    expect(locationsOpenHref("S", "/fleet/1?tab=a&b=c")).toBe(
+      "/locations/open?org=S&to=%2Ffleet%2F1%3Ftab%3Da%26b%3Dc",
+    );
+  });
+  it("pickHref кодирует next", () => {
+    expect(pickHref("/worktime?week=2026-W41")).toBe("/locations/pick?next=%2Fworktime%3Fweek%3D2026-W41");
+  });
+});
+
+describe("scopeTarget — куда вести после служебной страницы", () => {
+  it("свой путь — с query", () => {
+    expect(scopeTarget("/fleet/1?tab=docs", "/tools")).toBe("/fleet/1?tab=docs");
+  });
+  it("чужой адрес и мусор — запасной", () => {
+    for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "", null, undefined, 42]) {
+      expect(scopeTarget(bad, "/tools")).toBe("/tools");
+    }
+  });
+  it("служебные /locations/* — запасной (иначе цепочка переходов)", () => {
+    expect(scopeTarget("/locations/pick?next=/x", "/tools")).toBe("/tools");
+    expect(scopeTarget("/locations/open?org=S&to=/x", "/fleet")).toBe("/fleet");
+    expect(scopeTarget("/locations", "/fleet")).toBe("/fleet");
+  });
+});
+
+describe("resolveLocationsOpen — вход в депо из общего режима", () => {
+  const base = { depotIds: ["H", "S"], observer: false, home: "/fleet" };
+  it("своё депо и свой путь — туда, с query", () => {
+    expect(resolveLocationsOpen({ ...base, org: "S", to: "/fleet/1?tab=docs" })).toEqual({
+      ok: true,
+      orgId: "S",
+      to: "/fleet/1?tab=docs",
+    });
+  });
+  it("без to или с чужим to — домой", () => {
+    expect(resolveLocationsOpen({ ...base, org: "S", to: null })).toEqual({ ok: true, orgId: "S", to: "/fleet" });
+    expect(resolveLocationsOpen({ ...base, org: "S", to: "//evil.com" })).toEqual({ ok: true, orgId: "S", to: "/fleet" });
+  });
+  it("депо не из своих — отказ", () => {
+    expect(resolveLocationsOpen({ ...base, org: "X", to: "/fleet" })).toEqual({ ok: false });
+    expect(resolveLocationsOpen({ ...base, org: null, to: "/fleet" })).toEqual({ ok: false });
+    expect(resolveLocationsOpen({ ...base, org: "", to: "/fleet" })).toEqual({ ok: false });
+  });
+  it("наблюдатель — отказ, даже своё депо", () => {
+    expect(resolveLocationsOpen({ ...base, observer: true, org: "S", to: "/fleet" })).toEqual({ ok: false });
+  });
+});
+
+describe("allScopeLanding — куда после включения «Все локации»", () => {
+  it("страница открыта в общем режиме — остаёмся, без query", () => {
+    expect(allScopeLanding("/employees?q=x", true)).toBe("/employees");
+    expect(allScopeLanding("/reports/headcount", false)).toBe("/reports/headcount");
+  });
+  it("страница по депо или мусор — список по правам", () => {
+    expect(allScopeLanding("/worktime", true)).toBe("/fleet");
+    expect(allScopeLanding(`/fleet/${UUID}`, false)).toBe("/employees");
+    expect(allScopeLanding("//evil.com", true)).toBe("/fleet");
+    expect(allScopeLanding(undefined, false)).toBe("/employees");
+    expect(allScopeLanding("/locations/pick", true)).toBe("/fleet");
   });
 });

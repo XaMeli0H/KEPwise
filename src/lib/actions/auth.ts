@@ -17,6 +17,7 @@ import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { adminHost, cabinetHref, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, isDemoSession } from "@/lib/auth/session";
 import { isDemoEmail } from "@/lib/demo/constants";
+import { SCOPE_COOKIE } from "@/lib/auth/scope";
 
 /**
  * Публичное демо (212): свой пароль, почту входа и пароль «из письма» там не
@@ -66,6 +67,10 @@ export async function signIn(formData: FormData) {
     const suffix = next !== "/fleet" ? `&next=${encodeURIComponent(next)}` : "";
     redirect(`/login?error=${code}${suffix}`);
   }
+
+  // Вход начинается с одной локации: «Все локации» прошлой сессии (возможно,
+  // другого человека на общем браузере) не переживает вход.
+  (await cookies()).delete(SCOPE_COOKIE);
 
   // 2FA: у пользователя включён аутентификатор — пароль даёт только aal1,
   // дальше обязательный код (гейт в (app)-layout не даст пропустить шаг).
@@ -190,8 +195,10 @@ export async function signOut() {
   } = await supabase.auth.getUser();
   await supabase.auth.signOut(isDemoEmail(leaving?.email) ? { scope: "local" } : undefined);
   // Cookie активного депо/компании не переживает выход: на общем браузере
-  // следующий вошедший начинал бы с чужой организации.
-  (await cookies()).delete("kepwise-active-org");
+  // следующий вошедший начинал бы с чужой организации. Метка «Все локации» —
+  // туда же.
+  store.delete("kepwise-active-org");
+  store.delete(SCOPE_COOKIE);
   redirect("/login");
 }
 
@@ -300,7 +307,9 @@ export async function establishInviteSession(input: {
   if (prevUserId && prevUserId !== userId) {
     // Куки уже заменены сессией из ссылки; прежнюю сессию гасим на сервере,
     // чтобы её refresh-токен не жил дальше в этом браузере.
-    (await cookies()).delete("kepwise-active-org");
+    const store = await cookies();
+    store.delete("kepwise-active-org");
+    store.delete(SCOPE_COOKIE);
     if (prevToken) {
       try {
         const { error } = await createAdminClient().auth.admin.signOut(prevToken, "local");

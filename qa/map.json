@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T14:48:23.002Z",
+  "generatedAt": "2026-10-07T21:22:38.572Z",
   "routes": [
     {
       "route": "/cards",
@@ -767,6 +767,13 @@
     {
       "route": "/kepgeo/zones",
       "file": "src/app/(app)/kepgeo/zones/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/locations/pick",
+      "file": "src/app/(app)/locations/pick/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -5223,6 +5230,14 @@
       "helper": false
     },
     {
+      "name": "switchToAllLocations",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "syncOrgRoomName",
       "file": "platform-kepgeo.ts",
       "tables": [],
@@ -6750,6 +6765,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/active-org-cookie.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/active-org.ts",
       "tested": true
     },
@@ -6803,6 +6822,10 @@
     },
     {
       "file": "src/lib/auth/safe-next.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/scope.ts",
       "tested": true
     },
     {
@@ -9039,6 +9062,10 @@
     },
     {
       "file": "src/lib/worktime/checks.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/chunks.ts",
       "tested": true
     },
     {

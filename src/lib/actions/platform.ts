@@ -13,6 +13,7 @@ import { probeEmailRegistered } from "@/lib/auth/admin-users";
 import { siteUrl } from "@/lib/site";
 import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 import { requirePlatform, requirePlatformRole } from "@/lib/auth/platform-guard";
+import { SCOPE_COOKIE } from "@/lib/auth/scope";
 import { ensureSupportSession } from "@/lib/platform/support-session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
@@ -49,6 +50,8 @@ async function setActiveOrgCookie(orgId: string): Promise<void> {
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });
+  // Вход в организацию — всегда одна локация: «Все локации» прежней не переносим.
+  store.delete(SCOPE_COOKIE);
 }
 
 /** Доступ провайдера включён? У депо решает головная (128). */
@@ -278,6 +281,7 @@ export async function clearActiveOrg() {
   await requirePlatformRole();
   const store = await cookies();
   store.delete("kepwise-active-org");
+  store.delete(SCOPE_COOKIE);
   revalidatePath("/", "layout");
   // Выход из компании → кабинет провайдера (один переход). С клиентского хоста —
   // абсолютный адрес админского: кабинета там нет.

@@ -55,4 +55,9 @@ describe("stayPathAfterSwitch — та же страница, если она е
       expect(stayPathAfterSwitch(bad)).toBeNull();
     }
   });
+  it("служебные страницы «Все локации» — нет, иначе человек застрянет на них", () => {
+    expect(stayPathAfterSwitch("/locations/pick")).toBeNull();
+    expect(stayPathAfterSwitch("/locations/pick?next=%2Fworktime")).toBeNull();
+    expect(stayPathAfterSwitch("/locations/open")).toBeNull();
+  });
 });

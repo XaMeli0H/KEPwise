@@ -63,7 +63,9 @@ export function stayPathAfterSwitch(raw: unknown): string | null {
     // id, дата, номер — значит, страница про конкретную запись.
     if (UUID.test(s) || !/^[a-z-]+$/.test(s)) return null;
   }
-  // Кабинет платформы и вход — не рабочие страницы фирмы.
-  if (["platform", "login", "auth"].includes(segments[0])) return null;
+  // Кабинет платформы и вход — не рабочие страницы фирмы. `/locations/*` —
+  // служебные страницы «Все локации» (выбор и вход в депо): после смены места
+  // человек застрял бы на них, а не вернулся к работе.
+  if (["platform", "login", "auth", "locations"].includes(segments[0])) return null;
   return `/${segments.join("/")}`;
 }

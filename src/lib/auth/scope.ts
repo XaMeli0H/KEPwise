@@ -14,6 +14,7 @@
 
 import type { ScopeAccess, SessionContext, SessionScope } from "@/types/database";
 import type { DepotInfo } from "./active-org";
+import { safeNextPath } from "./safe-next";
 
 export const SCOPE_COOKIE = "kepwise-scope";
 
@@ -77,4 +78,80 @@ export function scopeGaps(session: SessionContext, module: string): DepotInfo[] 
 export function isAllScope(session: SessionContext): boolean {
   // `?.`: многие тесты строят частичные сессии без scope — это обычный режим, не TypeError.
   return session.scope?.all === true;
+}
+
+// ── Проход в общем режиме (первый слой защиты, src/proxy.ts) ─────────────────
+//
+// Открыто только то, что в общем режиме умеет читать по всем депо или от депо
+// не зависит. Всё остальное proxy уводит на «Выбери локацию». Списки — ровно
+// списки: карточка записи (`/fleet/<id>`) и страницы по депо (`/fleet/usage`)
+// принадлежат одной локации и открываются только из неё (`/locations/open`).
+
+/** Точные пути: списки, хаб «Инструменты» без подстраниц, личные настройки. */
+const ALL_SCOPE_EXACT = new Set([
+  "/fleet",
+  "/employees",
+  "/reports",
+  "/tools",
+  "/settings",
+  "/chat",
+  "/reminders",
+  "/platform",
+]);
+
+/** Ветки целиком: отчёты общего режима, служебные страницы, кабинет, чат. */
+const ALL_SCOPE_PREFIXES = ["/reports/", "/locations/", "/platform/", "/chat/"];
+
+export function allScopePathAllowed(pathname: string): boolean {
+  return ALL_SCOPE_EXACT.has(pathname) || ALL_SCOPE_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+/** Вход в депо из общего режима. Только обычной ссылкой `<a href>`, не `<Link>`: GET с побочным эффектом. */
+export function locationsOpenHref(orgId: string, to: string): string {
+  return `/locations/open?org=${encodeURIComponent(orgId)}&to=${encodeURIComponent(to)}`;
+}
+
+/** «Выбери локацию» для страницы, которая работает по одному депо. */
+export function pickHref(next: string): string {
+  return `/locations/pick?next=${encodeURIComponent(next)}`;
+}
+
+/**
+ * Куда вести после служебной страницы: свой путь с query (через safeNextPath) —
+ * но не служебные `/locations/*` сами: иначе `next`, указывающий на них же,
+ * строил бы цепочку переходов (pick → open → pick…).
+ */
+export function scopeTarget(raw: unknown, fallback: string): string {
+  const target = safeNextPath(raw, fallback);
+  const path = target.split(/[?#]/)[0];
+  if (path === "/locations" || path.startsWith("/locations/")) return fallback;
+  return target;
+}
+
+/**
+ * Решение `/locations/open`: депо — только из своих (`session.depots`),
+ * наблюдатель платформы — никогда (в чужую фирму он входит из кабинета, с
+ * причиной и журналом). `ok: false` — 404, ничего не меняем.
+ */
+export function resolveLocationsOpen(i: {
+  depotIds: readonly string[];
+  observer: boolean;
+  org: string | null | undefined;
+  to: string | null | undefined;
+  home: string;
+}): { ok: false } | { ok: true; orgId: string; to: string } {
+  if (i.observer || !i.org || !i.depotIds.includes(i.org)) return { ok: false };
+  return { ok: true, orgId: i.org, to: scopeTarget(i.to, i.home) };
+}
+
+/**
+ * Куда после включения «Все локации»: на ту же страницу, если она открыта в
+ * общем режиме (без query — в нём бывают id записей), иначе в список по правам.
+ */
+export function allScopeLanding(stayOn: unknown, canFleet: boolean): string {
+  const fallback = canFleet ? "/fleet" : "/employees";
+  // Пустой запасной: чужой адрес и служебные `/locations/*` дают "" — и список по правам.
+  const path = scopeTarget(stayOn, "").split(/[?#]/)[0];
+  if (!path || !allScopePathAllowed(path)) return fallback;
+  return path;
 }
