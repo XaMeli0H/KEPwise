@@ -19,6 +19,7 @@ vi.mock("@/lib/actions/depots", () => ({
 
 const { EmployeeSearchList } = await import("@/components/personnel/employee-search-list");
 const { startBulkSelection } = await import("./bulk-select");
+const { BulkMoveBar } = await import("./bulk-move-bar");
 const de = messagesFor("de");
 
 const cards = [{ key: "a", haystack: "anna", node: <span>Anna</span> }];
@@ -71,5 +72,49 @@ describe("BulkMoveBar — два списка на ПК", () => {
     expect(screen.getByRole("dialog").className).toBe(
       "fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60 p-0",
     );
+  });
+});
+
+describe("BulkMoveBar — слот дополнительных действий", () => {
+  const barProps = {
+    kind: "vehicle" as const,
+    labels: {},
+    locations: bulk.locations,
+    currentId: "l1",
+    onCancel: () => {},
+    onDone: () => {},
+  };
+  const renderBar = (ids: string[], extraActions?: React.ComponentProps<typeof BulkMoveBar>["extraActions"]) =>
+    render(
+      <I18nProvider locale="de" messages={de}>
+        <BulkMoveBar {...barProps} ids={ids} extraActions={extraActions} />
+      </I18nProvider>,
+    );
+
+  it("две кнопки слота зовут onRun с выбранными id", () => {
+    const a = vi.fn();
+    const b = vi.fn();
+    renderBar(["x", "y"], [
+      { key: "a", label: "Aktion A", onRun: a },
+      { key: "b", label: "Aktion B", onRun: b },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Aktion A" }));
+    fireEvent.click(screen.getByRole("button", { name: "Aktion B" }));
+    expect(a).toHaveBeenCalledWith(["x", "y"]);
+    expect(b).toHaveBeenCalledWith(["x", "y"]);
+  });
+
+  it("при пустом выборе кнопки слота недоступны", () => {
+    const a = vi.fn();
+    renderBar([], [{ key: "a", label: "Aktion A", onRun: a }]);
+    const btn = screen.getByRole("button", { name: "Aktion A" });
+    expect(btn).toBeDisabled();
+    fireEvent.click(btn);
+    expect(a).not.toHaveBeenCalled();
+  });
+
+  it("без пропа панель прежняя: только «Отмена» и «Переместить»", () => {
+    renderBar(["x"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([de.cancel, de.locMove]);
   });
 });

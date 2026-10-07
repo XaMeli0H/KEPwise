@@ -33,6 +33,7 @@ export function BulkMoveBar({
   onCancel,
   onDone,
   dialogClassName,
+  extraActions,
 }: {
   kind: BulkKind;
   ids: string[];
@@ -48,6 +49,12 @@ export function BulkMoveBar({
    * без своего класса оба диалога встали бы в body друг на друге.
    */
   dialogClassName?: string;
+  /**
+   * Слот дополнительных действий (для «Связанных фирм»: «Передать пачкой»).
+   * Кнопки встают рядом с «Переместить», подпись приходит уже переведённой,
+   * `onRun` получает выбранные id. Без выбора кнопки недоступны.
+   */
+  extraActions?: { key: string; label: string; onRun: (ids: string[]) => void }[];
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -130,6 +137,17 @@ export function BulkMoveBar({
           >
             {t("cancel")}
           </button>
+          {extraActions?.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              disabled={!ids.length}
+              onClick={() => a.onRun(ids)}
+              className="min-h-10 rounded-full border border-border px-3 text-sm text-muted-foreground disabled:opacity-50"
+            >
+              {a.label}
+            </button>
+          ))}
           <button
             type="button"
             disabled={!ids.length}
