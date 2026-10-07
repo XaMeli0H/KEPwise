@@ -10,7 +10,7 @@ import { REPORT_FONT_STACK, prepareReportFonts } from "@/lib/reports/render/font
 import { ActionError } from "@/lib/actions/action-error";
 import type { PtouchModelKey, TapeMm } from "./ptouch-models";
 import { itemShortUrl, qrPath } from "./qr";
-import { tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
+import { QR_MODULES, tapeLayout, tapeNameText, type TapeGeometry } from "./tape-layout";
 
 export interface TapeItem {
   id: string;
@@ -21,8 +21,23 @@ export interface TapeItem {
 
 const INK = "#000000";
 
-function TapeLabel({ item, index, g }: { item: TapeItem; index: number; g: TapeGeometry }) {
-  const qr = qrPath(itemShortUrl(item.qr_code));
+type QrPath = ReturnType<typeof qrPath>;
+
+/**
+ * QR короткой ссылки вещи. Раскладка рассчитана на версию 2 (25 модулей): у версии 3 (29)
+ * модуль перестаёт быть целым числом точек принтера. Ссылка на kepwise.de — версия 2;
+ * отказ возможен только при слишком длинном NEXT_PUBLIC_SITE_URL. Проверяем до сборки
+ * PDF: исключение изнутри рендера react-pdf теряет текст.
+ */
+function tapeQr(code: string): QrPath {
+  const qr = qrPath(itemShortUrl(code));
+  if (qr.size !== QR_MODULES) {
+    throw new Error(`QR короткой ссылки — ${qr.size} модулей вместо ${QR_MODULES}: модуль не ляжет в целые точки принтера (слишком длинный NEXT_PUBLIC_SITE_URL?)`);
+  }
+  return qr;
+}
+
+function TapeLabel({ item, qr, index, g }: { item: TapeItem; qr: QrPath; index: number; g: TapeGeometry }) {
   const lines = g.text.numberLines[index];
   const numberFont = g.text.numberFontPt[index];
   const nameFont = g.text.nameFontPt;
@@ -64,6 +79,7 @@ export async function renderTapeLabels(opts: {
   const { items, model, tape, showName, company } = opts;
   const g = tapeLayout(model, tape, items.map((i) => ({ number: i.inventory_number, name: i.name })), showName);
   if (!g) throw new ActionError("invLblErrTapeNoQr");
+  const qrs = items.map((item) => tapeQr(item.qr_code));
   await prepareReportFonts();
   const tapeText = String(tape).replace(".", ",");
   const doc = (
@@ -76,7 +92,7 @@ export async function renderTapeLabels(opts: {
       language="de"
     >
       {items.length ? (
-        items.map((item, i) => <TapeLabel key={item.id} item={item} index={i} g={g} />)
+        items.map((item, i) => <TapeLabel key={item.id} item={item} qr={qrs[i]} index={i} g={g} />)
       ) : (
         <Page size={[g.pageWidthPt, g.pageHeightPt]} />
       )}

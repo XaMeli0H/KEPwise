@@ -1,14 +1,50 @@
 // @vitest-environment node
-// Сквозная сборка PDF ленты: страница на вещь, все страницы одного размера — по раскладке.
-import { describe, expect, it } from "vitest";
+// Сквозная сборка PDF ленты: страница на вещь, все страницы одного размера — по раскладке;
+// текст настоящим шрифтом не заходит за поле у конца наклейки (проверка через pdftotext -bbox,
+// если poppler установлен; без него эта проверка пропускается).
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
+import type { TapeMm } from "./ptouch-models";
 import { tapeLayout } from "./tape-layout";
 import { renderTapeLabels, type TapeItem } from "./tape-pdf";
 
+const MM = 72 / 25.4;
 const items: TapeItem[] = [
   { id: "1", inventory_number: "INV-00001", name: "Bohrmaschine Makita mit Koffer", qr_code: "ABCDEFGH" },
   { id: "2", inventory_number: "BÜRO-ABTEILUNG-2024-0042-ÄÖÜ-LANGE-NUMM", name: "Bürostuhl ergonomisch", qr_code: "23456789" },
 ];
+
+function hasPdftotext(): boolean {
+  try {
+    execFileSync("pdftotext", ["-v"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Слова PDF с рамками по страницам: pdftotext -bbox, координаты в пунктах. */
+function wordBoxes(pdf: Buffer): { width: number; height: number; words: { text: string; xMax: number; yMax: number }[] }[] {
+  const dir = mkdtempSync(path.join(tmpdir(), "tape-pdf-"));
+  try {
+    const file = path.join(dir, "t.pdf");
+    writeFileSync(file, pdf);
+    const html = execFileSync("pdftotext", ["-bbox", file, "-"], { encoding: "utf8" });
+    return Array.from(html.matchAll(/<page width="([\d.]+)" height="([\d.]+)">([\s\S]*?)<\/page>/g)).map((p) => ({
+      width: Number(p[1]),
+      height: Number(p[2]),
+      words: Array.from(p[3].matchAll(/<word xMin="[\d.]+" yMin="[\d.]+" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)).map(
+        (w) => ({ xMax: Number(w[1]), yMax: Number(w[2]), text: w[3] }),
+      ),
+    }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("renderTapeLabels", () => {
   it("P750W, 24 мм: страница на вещь, размер — длина пачки × ширина ленты", async () => {
@@ -20,9 +56,29 @@ describe("renderTapeLabels", () => {
     for (const page of pdf.getPages()) {
       const { width, height } = page.getSize();
       expect(width).toBeCloseTo(g.pageWidthPt, 1);
-      expect(height).toBeCloseTo(24 * (72 / 25.4), 1);
+      expect(height).toBeCloseTo(24 * MM, 1);
     }
     expect(pdf.getSubject()).toBe("Brother PT-P750W, 24 mm — Drucken in 100 %, ohne Drehung");
+  }, 30000);
+
+  it.skipIf(!hasPdftotext())("широкие буквы не заходят за поле у конца наклейки (pdftotext -bbox)", async () => {
+    const wide: TapeItem[] = [
+      { id: "a", inventory_number: "LAGER-MÜNCHEN-W", name: "Werkzeugwagen", qr_code: "ABCDEFGH" },
+      { id: "b", inventory_number: "MWM-WAWA", name: "Mähmaschine", qr_code: "23456789" },
+    ];
+    for (const tape of [24, 9] as TapeMm[]) {
+      for (const showName of [false, true]) {
+        const pages = wordBoxes(await renderTapeLabels({ items: wide, model: "PT-P750W", tape, showName, company: "ACME" }));
+        expect(pages).toHaveLength(2);
+        for (const [i, page] of pages.entries()) {
+          expect(page.words.map((w) => w.text).join("")).toContain(wide[i].inventory_number.replace(/-/g, "").slice(0, 3));
+          for (const w of page.words) {
+            expect(w.xMax, `${tape} мм «${w.text}»`).toBeLessThanOrEqual(page.width - 2 * MM + 0.5);
+            expect(w.yMax, `${tape} мм «${w.text}»`).toBeLessThanOrEqual(page.height + 0.5);
+          }
+        }
+      }
+    }
   }, 30000);
 
   it("лента без места под QR — отказ с кодом", async () => {
@@ -30,4 +86,16 @@ describe("renderTapeLabels", () => {
       "invLblErrTapeNoQr",
     );
   });
+
+  it("QR длиннее версии 2 (25 модулей) — отказ, а не наклейка с дробными точками", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/site", () => ({ siteUrl: "https://kepwise-preview-branch-very-long-name.vercel.app" }));
+    try {
+      const { renderTapeLabels: render } = await import("./tape-pdf");
+      await expect(render({ items, model: "PT-P750W", tape: 24, showName: false, company: "ACME" })).rejects.toThrow(/25/);
+    } finally {
+      vi.doUnmock("@/lib/site");
+      vi.resetModules();
+    }
+  }, 30000);
 });

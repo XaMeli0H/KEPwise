@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tapeLayout, tapeNameText } from "./tape-layout";
+import { nameWidthPt, numberWidthPt, tapeLayout, tapeNameText } from "./tape-layout";
 
 const PT_180 = 72 / 180;
 const MM = 72 / 25.4;
@@ -28,6 +28,49 @@ describe("tapeLayout", () => {
     const g = tapeLayout("PT-P750W", 24, [one(LONG)], false)!;
     expect(g.text.numberLines[0]).toHaveLength(2);
     expect(g.text.numberLines[0].join("")).toBe(LONG);
+  });
+
+  it("INV-00001 на 24 мм — офисная наклейка: не длиннее 55 мм, номер одной строкой от 14 pt", () => {
+    const g = tapeLayout("PT-P750W", 24, [one("INV-00001")], false)!;
+    expect(g.lengthMm).toBeLessThanOrEqual(55);
+    expect(g.text.numberFontPt[0]).toBeGreaterThanOrEqual(14);
+    expect(g.text.numberLines[0]).toEqual(["INV-00001"]);
+  });
+
+  it("LAGER-MÜNCHEN-W на 24 мм: не урезан и не длиннее «поля + QR + тихая зона + 40 мм + 2 мм»", () => {
+    const g = tapeLayout("PT-P750W", 24, [one("LAGER-MÜNCHEN-W")], false)!;
+    expect(g.text.numberLines[0].join("")).toBe("LAGER-MÜNCHEN-W");
+    const mmPerDot = 25.4 / 180;
+    const bound = (4 * 5 + 125 + 4 * 5) * mmPerDot + 40 + 2 + 2 * mmPerDot;
+    expect(g.lengthMm).toBeLessThanOrEqual(bound);
+    expect(g.text.numberFontPt[0]).toBeGreaterThanOrEqual(14);
+  });
+
+  it("между QR и текстом — 4 модуля тихой зоны", () => {
+    for (const tape of [9, 12, 18, 24] as const) {
+      const g = tapeLayout("PT-P750W", tape, [one("INV-00001")], false)!;
+      expect(g.text.xPt - (g.qr.xPt + g.qr.sizePt)).toBeCloseTo(4 * g.qr.moduleDots * PT_180, 6);
+    }
+  });
+
+  it("каждая строка номера по настоящей ширине шрифта помещается в ширину текста", () => {
+    const numbers = ["INV-00001", "MÖBEL-WM-0001", "LAGER-MÜNCHEN-W", "MWM-WAWA", LONG, "A1", "WWWWWWWWWWWW"];
+    for (const tape of [9, 12, 18, 24] as const) {
+      for (const showName of [false, true]) {
+        const g = tapeLayout("PT-P750W", tape, numbers.map((n) => ({ number: n, name: "Bürostuhl" })), showName)!;
+        g.text.numberLines.forEach((lines, i) => {
+          expect(lines.join("")).toBe(numbers[i]);
+          for (const line of lines) {
+            expect(numberWidthPt(line, g.text.numberFontPt[i])).toBeLessThanOrEqual(g.text.widthPt + 1e-9);
+          }
+        });
+        expect(g.text.xPt + g.text.widthPt).toBeLessThanOrEqual(g.pageWidthPt - 2 * MM + 1e-9);
+      }
+    }
+  });
+
+  it("незнакомый знак считается по самой широкой букве — с запасом", () => {
+    expect(numberWidthPt("字", 10)).toBeGreaterThanOrEqual(numberWidthPt("W", 10));
   });
 
   it("пачка — одна геометрия, длина по самой длинной наклейке", () => {
@@ -93,6 +136,6 @@ describe("tapeNameText", () => {
     const s = tapeNameText("Bohrmaschine Makita mit Koffer und Zubehör aus Lager Süd", g);
     expect(s.length).toBeGreaterThan(0);
     expect(Array.from(s).length).toBeLessThanOrEqual(40);
-    expect(Array.from(s).length * 0.6 * g.text.nameFontPt!).toBeLessThanOrEqual(g.text.widthPt + 1e-9);
+    expect(nameWidthPt(s, g.text.nameFontPt!)).toBeLessThanOrEqual(g.text.widthPt + 1e-9);
   });
 });
