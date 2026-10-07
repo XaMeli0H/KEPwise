@@ -93,7 +93,29 @@
 --     следующую передачу; экран повреждений (задача 9) по ней же подпишет
 --     «перенесено при передаче»;
 --   • фото отметок в снимок не копируются (`photo_url = null`): оригиналы — в
---     архиве А, видны через «Прошлую историю».
+--     архиве А, видны через «Прошлую историю»;
+--   • `vehicle_inspections.origin` ('inspection' | 'transfer'): срок огнетушителя
+--     переносится строкой обхода с origin = 'transfer'. КОНТРАКТ для приложения
+--     (задача 9): такие строки НЕ обход — график обходов («последний обход»,
+--     inspection/query.ts), отчёты и счётчики обходов их пропускают, а срок
+--     огнетушителя (`fire_extinguisher_due`, currentFxDue) читается и из них.
+--     До задачи 9 строка видна как обход от даты последнего обхода А. Страж
+--     обходов 211 пересоздан с `origin` в обоих сравнениях — пометку не
+--     переписать прямым UPDATE (перечень полей — из 211, последней редакции).
+--
+-- Сознательно оставлено (ревью 07.10):
+--   • `manifest` хранит счётчики «Останется у А» и виден обеим сторонам — так
+--     задумано спеком (§ «Журнал передач»: «счётчики того, что осталось»): Б
+--     узнаёт только числа, не строки;
+--   • подписка (read-only/blocked) проверяется в приложении (`canEditModule` в
+--     задаче 6): хелпера подписки в базе нет — норма проекта;
+--   • `transfer_can_edit` — зеркало `current_user_can_edit_module` БЕЗ ветки
+--     сеанса поддержки (спек: сеанс поддержки передавать не может). Меняется
+--     корневой хелпер (владелец, admin, имена прав) — править и этот;
+--   • данные фирмы-получателя превью считает и отдаёт ТОЛЬКО при активной связке
+--     и праве в обеих организациях: возврат, прогноз номера, регламент Б,
+--     госномер/VIN, дубли документов и отметок, `target_org`/`target_vehicle_id`.
+--     Иначе — отказы и сведения об источнике, которые вызывающий и так видит.
 --
 -- `update … set organization_id` в этой миграции нет нигде (сторож 194 не
 -- затронут, договорённость с «Локациями» п. 4.2); `move_*` не переопределяются.
@@ -149,6 +171,13 @@ create table public.company_transfers (
 create index company_transfers_target_idx on public.company_transfers (target_org, target_id);
 create index company_transfers_source_idx on public.company_transfers (source_org, source_id);
 create index company_transfers_object_idx on public.company_transfers (object_key, transferred_at);
+-- transfer_object_key ищет `source_id = X or target_id = X` без организации;
+-- link_id и returns_transfer_id — под каскад `on delete set null`.
+create index company_transfers_source_id_idx on public.company_transfers (source_id);
+create index company_transfers_target_id_idx on public.company_transfers (target_id);
+create index company_transfers_link_idx on public.company_transfers (link_id) where link_id is not null;
+create index company_transfers_returns_idx on public.company_transfers (returns_transfer_id)
+  where returns_transfer_id is not null;
 
 alter table public.company_transfers enable row level security;
 
@@ -212,6 +241,66 @@ alter table public.vehicle_damage_inspections
     check (origin in ('inspection', 'transfer'));
 comment on column public.vehicle_damage_inspections.origin is
   '237: inspection — осмотр с подписями; transfer — снимок открытых отметок, перенесённых при передаче машины из связанной фирмы (подписей нет и не будет).';
+
+-- Перенесённый срок огнетушителя — не обход (контракт для приложения — в шапке).
+alter table public.vehicle_inspections
+  add column if not exists origin text not null default 'inspection'
+    check (origin in ('inspection', 'transfer'));
+comment on column public.vehicle_inspections.origin is
+  '237: inspection — обход; transfer — строка, перенёсшая срок огнетушителя при передаче машины из связанной фирмы. Не обход: график обходов и отчёты её пропускают, fire_extinguisher_due читается.';
+
+-- Страж обходов (191/211): тело — из 211, последней редакции, плюс `origin` в обоих
+-- сравнениях — иначе пометку «перенесено» переписали бы прямым UPDATE.
+create or replace function public.vehicle_inspections_guard_update()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', 'service_role') = 'service_role' then
+    return new;
+  end if;
+  -- Смена организации — только переезд машины (move_vehicle_to_location,
+  -- security definer: current_user там postgres, а claims — 'authenticated').
+  -- Под ролью клиента — отказ, и переезд тоже только «чистый»: всё прочее прежнее.
+  if new.organization_id is distinct from old.organization_id then
+    if current_user in ('authenticated', 'anon') then
+      raise exception 'org_change_forbidden' using errcode = '42501';
+    end if;
+    if row(new.id, new.vehicle_id, new.inspected_on, new.odometer, new.condition, new.equipment,
+           new.notes, new.inspected_by, new.created_at, new.voided_at, new.voided_by, new.void_reason,
+           new.fire_extinguisher_due, new.origin)
+       is distinct from
+       row(old.id, old.vehicle_id, old.inspected_on, old.odometer, old.condition, old.equipment,
+           old.notes, old.inspected_by, old.created_at, old.voided_at, old.voided_by, old.void_reason,
+           old.fire_extinguisher_due, old.origin) then
+      raise exception 'inspection_immutable' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+  -- Сам обход не правится: он — запись того, что увидели в тот день.
+  if row(new.id, new.vehicle_id, new.inspected_on, new.odometer, new.condition, new.equipment,
+         new.notes, new.inspected_by, new.created_at, new.fire_extinguisher_due, new.origin)
+     is distinct from
+     row(old.id, old.vehicle_id, old.inspected_on, old.odometer, old.condition, old.equipment,
+         old.notes, old.inspected_by, old.created_at, old.fire_extinguisher_due, old.origin) then
+    raise exception 'inspection_immutable' using errcode = '42501';
+  end if;
+  -- Снять аннулирование нельзя: срок «нужен обход» воскрес бы задним числом.
+  if old.voided_at is not null and (new.voided_at is distinct from old.voided_at
+     or new.voided_by is distinct from old.voided_by or new.void_reason is distinct from old.void_reason) then
+    raise exception 'inspection_void_cannot_be_undone' using errcode = '42501';
+  end if;
+  -- Причина без самого аннулирования — свободно правимый текст в журнале.
+  if new.voided_at is null and (new.voided_by is distinct from old.voided_by
+     or new.void_reason is distinct from old.void_reason) then
+    raise exception 'inspection_void_fields_need_void' using errcode = '42501';
+  end if;
+  -- Аннулирует тот, кто вошёл, и с причиной.
+  if new.voided_at is not null and old.voided_at is null
+     and (new.voided_by is distinct from auth.uid() or btrim(new.void_reason) = '') then
+    raise exception 'inspection_void_fields_need_void' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function public.vehicle_inspections_guard_update() from public, anon, authenticated;
 
 -- ═══ Помощники (только для функций передачи) ═════════════════════════════════
 
@@ -326,6 +415,10 @@ revoke all on function public.transfer_plate_key(text) from public, anon, authen
 --              tracker_stays, marks_left_open },
 --   blockers: ["<code>[:value]", …], is_return, target_org, target_vehicle_id,
 --   documents_to_copy: [{id, storage_path, doc_type}] }
+-- Без активной связки или без права в обеих организациях (в blockers есть
+-- link_inactive/forbidden) данные получателя не считаются: is_return, target_org,
+-- target_vehicle_id, goes.service_points, changes.fleet_number_after,
+-- service_points_unmatched, marks_left_open — null, documents_to_copy — [].
 -- Отказом-исключением отвечает только то, что не про эту машину и эту фирму:
 -- not_found (машины нет, она в архиве или вызывающий её не видит; организации
 -- нет), same_company (это переезд по локациям), invalid_argument.
@@ -349,6 +442,8 @@ declare
   v_blockers text[] := '{}';
   v_linked boolean;
   v_allowed boolean;
+  v_open boolean;
+  v_ret_open boolean;
   v_fleet_after text;
   v_seq integer;
   v_guard integer := 0;
@@ -390,9 +485,10 @@ begin
     v_blockers := v_blockers || 'link_inactive'::text;
   end if;
 
-  -- Возврат: архивная машина фирмы-получателя с тем же ключом объекта.
+  -- Возврат: архивная машина фирмы-получателя с тем же ключом объекта. Ищем
+  -- только в связанной фирме: без активной связки её автопарк не наше дело.
   v_key := public.transfer_object_key('vehicle', p_vehicle);
-  if v_key is not null then
+  if v_linked and v_key is not null then
     select r.* into v_ret
       from public.vehicles r
      where r.organization_id in (select public.company_org_ids(v_tgt_company))
@@ -413,6 +509,10 @@ begin
   if not v_allowed then
     v_blockers := v_blockers || 'forbidden'::text;
   end if;
+  -- Данные фирмы-получателя считаем и отдаём только при активной связке и праве
+  -- в обеих организациях: иначе превью стало бы окном в автопарк чужой фирмы.
+  v_open := v_linked and v_allowed;
+  v_ret_open := v_open and v_is_return;
 
   -- Незакрытые дела у А.
   if v.assigned_employee_id is not null then
@@ -423,19 +523,18 @@ begin
     v_blockers := v_blockers || 'open_repairs'::text;
   end if;
   if exists (select 1 from public.vehicle_damage_inspections i
-              where i.vehicle_id = p_vehicle and i.origin = 'inspection'
+              where i.vehicle_id = p_vehicle
                 and (i.status = 'draft'
-                     or not exists (select 1 from public.vehicle_damage_signatures s
-                                     where s.inspection_id = i.id and s.role = 'inspector'))) then
+                     or (i.origin = 'inspection'
+                         and not exists (select 1 from public.vehicle_damage_signatures s
+                                          where s.inspection_id = i.id and s.role = 'inspector')))) then
     v_blockers := v_blockers || 'unsigned_damage'::text;
   end if;
   if exists (select 1 from public.vehicle_tasks k where k.vehicle_id = p_vehicle and k.status = 'open') then
     v_blockers := v_blockers || 'open_tasks'::text;
   end if;
 
-  -- Данные получателя смотрим только тому, кто вправе передавать в активную
-  -- связку: иначе превью стало бы окном в автопарк чужой фирмы.
-  if v_linked and v_allowed then
+  if v_open then
     if exists (select 1 from public.vehicles t
                 where t.organization_id in (select public.company_org_ids(v_tgt_company))
                   and not t.is_archived
@@ -487,13 +586,13 @@ begin
   -- Повреждения: при возврате — без отметок, которые там уже открыты.
   select count(*) into v_marks_go
     from public.transfer_open_damage_marks(p_vehicle) m
-   where not v_is_return or not exists (
+   where not v_ret_open or not exists (
      select 1 from public.transfer_open_damage_marks(v_ret.id) o
       where o.view = m.view and o.zone_id = m.zone_id and o.label = m.label
         and o.damage_type is not distinct from m.damage_type
         and o.mark_kind is not distinct from m.mark_kind
         and o.points is not distinct from m.points);
-  if v_is_return then
+  if v_ret_open then
     select count(*) into v_marks_left
       from public.transfer_open_damage_marks(v_ret.id) o
      where not exists (
@@ -512,8 +611,8 @@ begin
                     filter (where d.file_path is not null), '[]'::jsonb)
     into v_docs_to_copy
     from public.vehicle_documents d
-   where d.vehicle_id = p_vehicle and d.doc_type in ('tuv_hu', 'warranty')
-     and (not v_is_return or not exists (
+   where v_open and d.vehicle_id = p_vehicle and d.doc_type in ('tuv_hu', 'warranty')
+     and (not v_ret_open or not exists (
        select 1 from public.vehicle_documents e
         where e.vehicle_id = v_ret.id and e.doc_type = d.doc_type
           and e.expires_on is not distinct from d.expires_on));
@@ -531,11 +630,11 @@ begin
                                 order by d.doc_type, d.id), '[]'::jsonb)
         from public.vehicle_documents d
        where d.vehicle_id = p_vehicle and d.doc_type in ('tuv_hu', 'warranty')
-         and (not v_is_return or not exists (
+         and (not v_ret_open or not exists (
            select 1 from public.vehicle_documents e
             where e.vehicle_id = v_ret.id and e.doc_type = d.doc_type
               and e.expires_on is not distinct from d.expires_on))),
-    'service_points', v_points_matched,
+    'service_points', case when v_open then v_points_matched end,
     'fire_extinguisher_due', v_fx.due,
     'damage_marks', v_marks_go
   );
@@ -543,7 +642,9 @@ begin
   v_stays := jsonb_build_object(
     'fuel_entries', (select count(*) from public.fuel_entries where vehicle_id = p_vehicle),
     'repairs', (select count(*) from public.repairs where vehicle_id = p_vehicle),
-    'inspections', (select count(*) from public.vehicle_inspections where vehicle_id = p_vehicle and voided_at is null),
+    -- Строки «перенесённый срок огнетушителя» (origin = 'transfer') — не обходы.
+    'inspections', (select count(*) from public.vehicle_inspections
+                     where vehicle_id = p_vehicle and voided_at is null and origin = 'inspection'),
     -- Снимок, перенесённый при прошлой передаче, — не акт; считаем только акты.
     'damage_reports', (select count(*) from public.vehicle_damage_inspections
                         where vehicle_id = p_vehicle and status = 'submitted' and origin = 'inspection'),
@@ -567,9 +668,9 @@ begin
                where m.vehicle_id = p_vehicle and m.day > v_today
                order by m.day, m.created_at desc, m.id desc) d
        where d.code is not null),
-    'service_points_unmatched', v_points_unmatched,
+    'service_points_unmatched', case when v_open then v_points_unmatched end,
     'tracker_stays', exists (select 1 from public.vehicle_telematics_map t where t.vehicle_id = p_vehicle),
-    'marks_left_open', v_marks_left
+    'marks_left_open', case when v_ret_open then v_marks_left when v_open then 0 end
   );
 
   return jsonb_build_object(
@@ -577,9 +678,9 @@ begin
     'stays', v_stays,
     'changes', v_changes,
     'blockers', to_jsonb(v_blockers),
-    'is_return', v_is_return,
-    'target_org', v_landing,
-    'target_vehicle_id', case when v_is_return then v_ret.id end,
+    'is_return', case when v_open then v_is_return end,
+    'target_org', case when v_open then v_landing end,
+    'target_vehicle_id', case when v_ret_open then v_ret.id end,
     'documents_to_copy', v_docs_to_copy
   );
 end;
@@ -676,7 +777,8 @@ begin
         where jsonb_typeof(x) <> 'object'
            or coalesce(x ->> 'storage_path', '') not like v_prefix || '_%'
            or position('..' in x ->> 'storage_path') > 0
-           or position('//' in x ->> 'storage_path') > 0) then
+           or position('//' in x ->> 'storage_path') > 0)
+     or (select count(distinct x ->> 'storage_path') <> count(*) from jsonb_array_elements(v_docs) x) then
     raise exception 'invalid_argument' using errcode = '22023';
   end if;
 
@@ -795,9 +897,9 @@ begin
     -- Дата — последнего живого обхода у А, а не сегодняшняя: строка переносит
     -- срок наклейки и не выдаёт себя за свежий обход у Б.
     insert into public.vehicle_inspections (organization_id, vehicle_id, inspected_on, equipment,
-                                            fire_extinguisher_due, notes, inspected_by)
+                                            fire_extinguisher_due, notes, inspected_by, origin)
     values (v_landing, v_dest, v_fx.last_inspected_on, coalesce(v_fx.last_equipment, '{}'::jsonb),
-            v_fx.due, '', null);
+            v_fx.due, '', null, 'transfer');
   end if;
 
   -- ── Повреждения: снимок открытых отметок (при возврате — без уже открытых) ─

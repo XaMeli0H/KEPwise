@@ -309,16 +309,20 @@ begin
 end $$;
 
 -- ═══ Машина (237): сцена ════════════════════════════════════════════════════
---   FA — fleet: edit в Alpha, Beta и Fremd (передаёт); C — fleet: edit только в Alpha.
+--   FA — fleet: edit в Alpha, Beta и Fremd (передаёт); C — fleet: edit только в Alpha;
+--   VW — fleet: view только в Alpha (видит машину, данных получателя не видит).
 --   Связки Alpha–Beta, Beta–Fremd, Fremd–Alpha — активные (цепочка А→Б→В→А).
 --   V1 — полная машина Alpha: пробег, документы (HU с файлом, гарантия без файла,
 --        Zulassung с файлом), заправки, регламент (Öl совпадает с Beta, Zahnriemen —
 --        нет), огнетушитель, открытая и закрытая отметки повреждений, тур, отметка
 --        дня в будущем.
 --   V2 — выдана водителю; V3 — госномер занят живой машиной Beta; V5 — VIN занят;
---   V6 — открытый ремонт, открытая задача, неподписанный осмотр; V4 — чистая.
+--   V6 — открытый ремонт, открытая задача, неподписанный осмотр; V4 — чистая,
+--        с двумя документами с файлами (проверка дублей пути копии).
 select smoke.put('FA', 'a2000000-0000-4000-8000-000000000007'),
        smoke.put('C',  'a2000000-0000-4000-8000-000000000008'),
+       smoke.put('VW', 'a2000000-0000-4000-8000-000000000009'),
+       smoke.put('NV4', 'c2000000-0000-4000-8000-0000000000a4'),
        smoke.put('V1', 'c2000000-0000-4000-8000-000000000001'),
        smoke.put('V2', 'c2000000-0000-4000-8000-000000000002'),
        smoke.put('V3', 'c2000000-0000-4000-8000-000000000003'),
@@ -344,13 +348,15 @@ begin
   insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
   values
     (smoke.id('FA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-fa@linked.test', '{"full_name":"Fritz Fuhrpark"}', now(), now()),
-    (smoke.id('C'),  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-c@linked.test',  '{"full_name":"Carla Alpha"}', now(), now());
+    (smoke.id('C'),  '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-c@linked.test',  '{"full_name":"Carla Alpha"}', now(), now()),
+    (smoke.id('VW'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-vw@linked.test', '{"full_name":"Vera Viewer"}', now(), now());
 
   insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
     (smoke.id('A'), smoke.id('FA'), false, '{"fleet":"edit"}'),
     (smoke.id('B'), smoke.id('FA'), false, '{"fleet":"edit"}'),
     (smoke.id('F'), smoke.id('FA'), false, '{"fleet":"edit"}'),
-    (smoke.id('A'), smoke.id('C'),  false, '{"fleet":"edit"}');
+    (smoke.id('A'), smoke.id('C'),  false, '{"fleet":"edit"}'),
+    (smoke.id('A'), smoke.id('VW'), false, '{"fleet":"view"}');
 
   -- Связки: Alpha–Beta (новая после разрыва L), Beta–Fremd, Fremd–Alpha.
   perform smoke.as_user('P');
@@ -392,7 +398,9 @@ begin
   insert into public.vehicle_documents (id, organization_id, vehicle_id, doc_type, expires_on, file_path) values
     (smoke.id('DHU'), smoke.id('A'), smoke.id('V1'), 'tuv_hu', '2027-03-31', smoke.id('A') || '/' || smoke.id('V1') || '/hu.pdf'),
     (smoke.id('DWA'), smoke.id('A'), smoke.id('V1'), 'warranty', '2028-01-01', null),
-    (smoke.id('DREG'), smoke.id('A'), smoke.id('V1'), 'registration', null, smoke.id('A') || '/' || smoke.id('V1') || '/zb1.pdf');
+    (smoke.id('DREG'), smoke.id('A'), smoke.id('V1'), 'registration', null, smoke.id('A') || '/' || smoke.id('V1') || '/zb1.pdf'),
+    ('f2000000-0000-4000-8000-000000000004', smoke.id('A'), smoke.id('V4'), 'tuv_hu', '2027-01-31', smoke.id('A') || '/' || smoke.id('V4') || '/hu.pdf'),
+    ('f2000000-0000-4000-8000-000000000005', smoke.id('A'), smoke.id('V4'), 'warranty', '2027-06-30', smoke.id('A') || '/' || smoke.id('V4') || '/garantie.pdf');
 
   insert into public.fuel_entries (organization_id, vehicle_id, period_month, liters, recorded_by) values
     (smoke.id('A'), smoke.id('V1'), '2026-08-01', 410, smoke.id('OA')),
@@ -500,6 +508,16 @@ begin
     format($q$select public.transfer_vehicle_to_company(smoke.id('V1'), smoke.id('B'), %L, smoke.id('NB'))$q$,
       jsonb_build_array(jsonb_build_object('id', smoke.id('DHU'),
         'storage_path', smoke.id('A') || '/' || smoke.id('NB') || '/hu.pdf'))));
+  perform smoke.expect('V3h два документа в один путь копии — отказ', 'invalid_argument',
+    format($q$select public.transfer_vehicle_to_company(smoke.id('V4'), smoke.id('B'), %L, smoke.id('NV4'))$q$,
+      jsonb_build_array(
+        jsonb_build_object('id', 'f2000000-0000-4000-8000-000000000004',
+          'storage_path', smoke.id('B') || '/' || smoke.id('NV4') || '/doc.pdf'),
+        jsonb_build_object('id', 'f2000000-0000-4000-8000-000000000005',
+          'storage_path', smoke.id('B') || '/' || smoke.id('NV4') || '/doc.pdf'))));
+  perform smoke.ok('V3i после отказа V4 на месте, в Beta ничего не создано',
+    (select not is_archived from public.vehicles where id = smoke.id('V4'))
+    and not exists (select 1 from public.vehicles where id = smoke.id('NV4')));
 
   -- C: право только в Alpha — отказ, ничего не создано и не архивировано.
   perform smoke.as_user('C');
@@ -555,7 +573,9 @@ begin
           where vehicle_id = smoke.id('NB') and item_id = 'f2000000-0000-4000-8000-000000000033') = 100000);
   perform smoke.ok('V5g огнетушитель — стартовая отметка в Beta',
     (select count(*) from public.vehicle_inspections
-      where vehicle_id = smoke.id('NB') and fire_extinguisher_due = '2027-05-31' and inspected_on = '2026-10-01') = 1);
+      where vehicle_id = smoke.id('NB') and fire_extinguisher_due = '2027-05-31' and inspected_on = '2026-10-01'
+        and origin = 'transfer') = 1
+    and (select count(*) from public.vehicle_inspections where vehicle_id = smoke.id('NB')) = 1);
   perform smoke.ok('V5h повреждения — снимок одной открытой отметки, без фото Alpha',
     (select count(*) from public.vehicle_damage_marks m join public.vehicle_damage_inspections i on i.id = m.inspection_id
       where i.vehicle_id = smoke.id('NB') and i.status = 'submitted' and i.origin = 'transfer'
@@ -654,6 +674,26 @@ begin
              or smoke.id('NF') in (source_id, target_id)));
   perform smoke.ok('V9g событие возврата',
     exists (select 1 from public.vehicle_status_events where vehicle_id = smoke.id('V1') and event_type = 'returned_in'));
+
+  -- Право только на просмотр в Alpha: отказ, и ни одного сведения о Beta —
+  -- ни возврата, ни архивной карточки, ни номера, ни регламента, ни файлов.
+  perform smoke.as_user('VW');
+  v := public.vehicle_transfer_preview(smoke.id('V1'), smoke.id('B'));
+  perform smoke.ok('V9h просмотр без права — только отказ и сведения об источнике',
+    v -> 'blockers' = '["forbidden"]'::jsonb
+    and v -> 'is_return' = 'null'::jsonb and v -> 'target_org' = 'null'::jsonb
+    and v -> 'target_vehicle_id' = 'null'::jsonb
+    and v #> '{changes,fleet_number_after}' = 'null'::jsonb
+    and v #> '{changes,marks_left_open}' = 'null'::jsonb
+    and v #> '{changes,service_points_unmatched}' = 'null'::jsonb
+    and v #> '{goes,service_points}' = 'null'::jsonb
+    and v -> 'documents_to_copy' = '[]'::jsonb
+    and v #>> '{changes,fleet_number_before}' = '1' and (v #>> '{stays,fuel_entries}')::int = 2);
+  perform smoke.as_user('FA');
+  v := public.vehicle_transfer_preview(smoke.id('V1'), smoke.id('B'));
+  perform smoke.ok('V9i тот же вопрос с правом — возврат в архивную карточку Beta',
+    (v ->> 'is_return')::boolean and (v ->> 'target_vehicle_id')::uuid = smoke.id('NB')
+    and (v #>> '{changes,marks_left_open}')::int = 0);
 
   -- И снова в Beta: оживает архивная машина Beta (NB) со своим номером.
   v := public.transfer_vehicle_to_company(smoke.id('V1'), smoke.id('B'), '[]');
