@@ -42,10 +42,10 @@ export async function requireWorktimeEdit(): Promise<OrgSessionContext> {
   return session;
 }
 
-/** Коды отказа функций 232 (raise exception … P0001) → ключ словаря. */
+/** Коды отказа функций 232/233 (raise exception … P0001) → ключ словаря. */
 const WORKTIME_CODES: Record<string, string> = {
-  negative_time: "errWorktimeNegativeTime",
-  code_with_times: "errWorktimeCodeWithTimes",
+  // 233: у K, U, UU, WE, FREI часов работы нет (code_with_times и negative_time ушли с временем).
+  code_with_hours: "errWorktimeCodeWithHours",
   target_has_days: "errWorktimeTargetHasDays",
   reason_required: "errWorktimeReasonRequired",
   duration_too_long: "errWorktimeDurationTooLong",

@@ -1,5 +1,5 @@
 // src/lib/worktime/view.ts — сборка вида месяца из ответа worktime_month /
-// worktime_employee_month (миграция 232), ставок минималки и календаря.
+// worktime_employee_month (миграция 233), ставок минималки и календаря.
 // Чистый модуль, без I/O: загрузку делает load-server.ts, здесь только расчёт.
 //
 // Что добавляется к проверкам checks.ts (§ 6.3 спека):
@@ -10,18 +10,19 @@
 //     дня следующего месяца;
 //   • M-TYPE — не находка в строке, а один счётчик над таблицей (`unknownTypeCount`).
 //
-// Время из Postgres приходит «HH:MM:SS» — приводится к «HH:MM», как в DayEntry.
-import { monthBounds, type MonthDay } from "@/lib/fleet-usage/calendar";
+// К сохранённым дням добавляются виртуальные K / U / UU / F из KEPwise (virtual.ts, § 3.2).
+import { monthBounds, shiftMonth, type MonthDay } from "@/lib/fleet-usage/calendar";
 import { publicHolidays } from "@/lib/scheduling/holidays";
 import { addDays } from "@/lib/tourenplanung/week";
 import type { FederalState, VacationWeek } from "@/types/database";
 import { avgFinding, dayFindings, type Finding, type KepwiseAbsence } from "./checks";
 import { lastBankDayOfNextMonth, werktage } from "./law";
-import { absenceMinutes, dailyContractMinutes, netMinutes, type DayCode, type DayRecord } from "./model";
+import { absenceMinutes, dailyContractMinutes, type DayCode, type DayRecord } from "./model";
 import { minijobFinding, money, type MoneyResult } from "./money";
 import { payTermFor, rateFor, type PayTerm, type WageRate } from "./rates";
+import { virtualDays } from "./virtual";
 
-// ── Ответ базы (ключи — как в worktime_payload, миграция 232) ─────────────────
+// ── Ответ базы (ключи — как в worktime_payload, миграция 233) ─────────────────
 
 export interface PayloadEmployee {
   id: string;
@@ -43,16 +44,12 @@ export interface PayloadEmployee {
 export interface PayloadDay {
   employee_id: string;
   work_date: string;
-  starts_at: string | null;
-  ends_at: string | null;
-  pause_minutes: number | null;
+  /** Отработанные минуты дня; null — только код. */
+  minutes: number | null;
   /** У провайдера `K` приходит как `X`. */
   code: DayCode | null;
   absent_minutes: number | null;
-  net_minutes: number | null;
-  written_minutes: number | null;
-  recorded_on: string | null;
-  source: DayRecord["source"];
+  source: "manual" | "template";
   confirmed: boolean;
   edited: boolean;
 }
@@ -60,7 +57,6 @@ export interface PayloadDay {
 export interface PayloadEmployeeMonth {
   employee_id: string;
   month: string;
-  written_total_minutes: number | null;
   /** null у провайдера (маска) или не внесено. */
   gross_cents: number | null;
   paid_on: string | null;
@@ -71,8 +67,9 @@ export interface PayloadEmployeeMonth {
 export interface PayloadAbsence {
   employee_id: string;
   starts_on: string;
-  /** null — больничный без конца. */
+  /** null — больничный без конца (виртуальная K — только в день начала). */
   ends_on: string | null;
+  /** У провайдера больничный приходит как "hidden". */
   kind: KepwiseAbsence;
 }
 
@@ -115,15 +112,17 @@ export interface MonthPayload {
   masked: boolean;
   exported_at: string | null;
   paid_on: string | null;
-  /** {employee_id: минуты} последней выгрузки (после переезда — из другой локации). */
-  export_snapshot: Record<string, number> | null;
+  /**
+   * Отпечаток последней выгрузки по сотрудникам (после переезда — из другой локации).
+   * У провайдера (маска) в значении только `worked`.
+   */
+  export_snapshot: Record<string, SnapshotFingerprint> | null;
   changed_after_export: boolean;
   /** Месяц помечен изменённым из-за ставки минималки, записанной или отменённой после выгрузки. */
   changed_by_rate: boolean;
   changed_employee_ids: string[];
   /** 1-е числа выгруженных месяцев, изменённых после выгрузки. */
   changed_months: string[];
-  prev_days: { employee_id: string; work_date: string; starts_at: string | null; ends_at: string }[];
   employees: PayloadEmployee[];
   days: PayloadDay[];
   employee_months: PayloadEmployeeMonth[];
@@ -143,6 +142,19 @@ export interface EmployeePayload extends MonthPayload {
 // ── Вид ──────────────────────────────────────────────────────────────────────
 
 /**
+ * Отпечаток месяца сотрудника для «изменён после выгрузки» (§ 3.8): минуты отработанного,
+ * отсутствия и к оплате. absence и paid null — «не посчитать».
+ */
+export interface ExportFingerprint {
+  worked: number;
+  absence: number | null;
+  paid: number | null;
+}
+
+/** Отпечаток в ответе базы: у провайдера только `worked`. */
+export type SnapshotFingerprint = Pick<ExportFingerprint, "worked"> & Partial<Omit<ExportFingerprint, "worked">>;
+
+/**
  * Деньги строки. `reason: "masked"` — провайдер (маска): ставки, брутто и больничные
  * скрыты, и «нет часов по договору» было бы неправдой. Только в виде, не в money.ts.
  */
@@ -156,17 +168,21 @@ export interface EmployeeRowView {
   days: Record<string, DayRecord>;
   workedMinutes: number;
   absenceMinutes: number | null;
+  /** Минуты полного дня по договору (для отсутствия по дням); null — часов по договору нет. */
+  dailyContractMinutes: number | null;
   money: RowMoney;
   findings: Finding[];
+  /** Дни, которых нет в базе: K / U / UU / F из KEPwise (source "kepwise"), по возрастанию. */
+  virtualDates: string[];
   status: "no_records" | "ok" | "findings" | "unconfirmed";
-  exportDelta: { before: number; after: number } | null;
+  /** Отпечаток в выгрузке → сейчас; null — не выгружался или не разошёлся. */
+  exportDelta: { before: ExportFingerprint; after: ExportFingerprint } | null;
   trackingReason: string | null;
   /** Сотрудник в архиве (уволен и убран из списков) — бейдж «в архиве». */
   archived: boolean;
   // Для экранов (T9–T12): что внесено за месяц и откуда считать.
   weeklyHours: number | null;
   range: { start: string | null; end: string | null };
-  writtenTotalMinutes: number | null;
   grossCents: number | null;
   /** Дата выплаты сотрудника, если отличается от фирмы. */
   paidOn: string | null;
@@ -174,6 +190,19 @@ export interface EmployeeRowView {
   addedManually: boolean;
   /** Одобренные отсутствия из KEPwise по датам месяца. */
   kepwiseAbsences: Record<string, KepwiseAbsence>;
+  /**
+   * Сохранённые неподтверждённые дни шаблона — все, и скрытые виртуальным днём тоже: их
+   * «Подтвердить месяц» подтвердит или сотрёт. Тот же источник, что у статуса «unconfirmed».
+   */
+  unconfirmedCount: number;
+  /** Из них скрыты отсутствием (виртуальный день или «прочее»): подтверждение их сотрёт. */
+  unconfirmedHidden: number;
+  /**
+   * Открытый больничный (без даты конца), начатый не позже конца месяца: виртуальная K —
+   * только в его первый день, остальные появятся, когда кадры поставят дату конца. Дата
+   * начала; null — нет. У провайдера (маска) всегда null: что это больничный, не говорим.
+   */
+  openSickSince: string | null;
 }
 
 export interface WorktimeMonthView {
@@ -229,24 +258,12 @@ export interface WorktimeEmployeeView extends Omit<WorktimeMonthView, "rows" | "
 
 // ── Помощники ────────────────────────────────────────────────────────────────
 
-/** «08:00:00» → «08:00». */
-function hhmm(t: string | null): string | null {
-  return t ? t.slice(0, 5) : null;
-}
-
 function toRecord(d: PayloadDay): DayRecord {
-  const startsAt = hhmm(d.starts_at);
-  const endsAt = hhmm(d.ends_at);
   return {
     date: d.work_date,
-    startsAt,
-    endsAt,
-    pauseMinutes: d.pause_minutes,
+    minutes: d.minutes,
     code: d.code,
     absentMinutes: d.absent_minutes,
-    writtenMinutes: d.written_minutes,
-    recordedOn: d.recorded_on,
-    netMinutes: d.net_minutes ?? netMinutes(startsAt, endsAt, d.pause_minutes),
     source: d.source,
     confirmed: d.confirmed,
     edited: d.edited,
@@ -264,17 +281,23 @@ function toPayTerm(t: PayloadPayTerm): PayTerm {
   };
 }
 
-/** Сильнее то, что меняет смысл дня больше: болезнь > отпуск > неоплачиваемый > прочее. */
-const ABSENCE_RANK: Record<KepwiseAbsence, number> = { sick: 4, vacation: 3, unpaid: 2, other: 1 };
+/**
+ * Сильнее то, что меняет смысл дня больше: болезнь > отпуск > неоплачиваемый > прочее.
+ * "hidden" — больничный у провайдера, ранг тот же.
+ */
+const ABSENCE_RANK: Record<KepwiseAbsence, number> = { sick: 4, hidden: 4, vacation: 3, unpaid: 2, other: 1 };
 
-/** Отсутствия сотрудника по датам месяца (больничный без конца — до конца месяца). */
+/**
+ * Отсутствия сотрудника по датам месяца. Без даты окончания (больничный без конца) —
+ * только день начала (§ 3.2): дальше неизвестно, болеет ли человек.
+ */
 export function absenceMap(absences: PayloadAbsence[], employeeId: string, month: string): Map<string, KepwiseAbsence> {
   const { first, last } = monthBounds(month);
   const out = new Map<string, KepwiseAbsence>();
   for (const a of absences) {
     if (a.employee_id !== employeeId) continue;
     const from = a.starts_on > first ? a.starts_on : first;
-    const end = a.ends_on ?? last;
+    const end = a.ends_on ?? a.starts_on;
     const to = end < last ? end : last;
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const had = out.get(d);
@@ -282,6 +305,11 @@ export function absenceMap(absences: PayloadAbsence[], employeeId: string, month
     }
   }
   return out;
+}
+
+/** Рабочие дни недели фирмы: колонки календаря (24.12 и 31.12 — тоже, решение 6). */
+function workdaysOf(calendar: MonthDay[]): Set<string> {
+  return new Set(calendar.map((c) => c.day));
 }
 
 /** Праздники земли в месяце (включая выходные — для D-SUNDAY). */
@@ -292,6 +320,44 @@ function monthHolidays(month: string, state: FederalState | null): Set<string> {
     if (d.startsWith(month)) out.add(d);
   }
   return out;
+}
+
+/** Отпечаток строки для сравнения с выгрузкой (§ 3.8). */
+export function rowFingerprint(row: EmployeeRowView): ExportFingerprint {
+  const worked = row.workedMinutes;
+  const absence = row.absenceMinutes;
+  return { worked, absence, paid: absence === null ? null : worked + absence };
+}
+
+/**
+ * Отпечаток месяца для worktime_mark_exported (§ 3.8): по строкам таблицы (учёт ведётся),
+ * ключ — сотрудник. Считается у вызывающего без маски — действие проверяет это до записи.
+ */
+export function exportSnapshot(view: Pick<WorktimeMonthView, "rows">): Record<string, ExportFingerprint> {
+  const out: Record<string, ExportFingerprint> = {};
+  for (const row of view.rows) out[row.employeeId] = rowFingerprint(row);
+  return out;
+}
+
+/**
+ * Разошлась ли строка с выгрузкой. По «к оплате»; если его нет ни там, ни тут — по
+ * отработанному. У провайдера в отпечатке только отработанное — по нему.
+ */
+function exportDeltaFor(
+  snapshot: MonthPayload["export_snapshot"],
+  employeeId: string,
+  after: ExportFingerprint,
+  masked: boolean,
+): EmployeeRowView["exportDelta"] {
+  if (!snapshot) return null;
+  if (masked) after = { worked: after.worked, absence: null, paid: null };
+  const s = snapshot[employeeId];
+  const before: ExportFingerprint = s
+    ? { worked: Number(s.worked ?? 0), absence: s.absence ?? null, paid: s.paid ?? null }
+    : { worked: 0, absence: masked ? null : 0, paid: masked ? null : 0 };
+  const changed =
+    masked || (before.paid === null && after.paid === null) ? before.worked !== after.worked : before.paid !== after.paid;
+  return changed ? { before, after } : null;
 }
 
 /** Следующий сотрудник состава и следующий без часов — по кругу, без себя. */
@@ -325,23 +391,88 @@ interface Ctx {
   today: string;
 }
 
-function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
-  const { payload, month, rate } = ctx;
+/** Сохранённые дни, отсутствия и виртуальные дни сотрудника — одни правила для строки и шаблона. */
+function employeeDays(
+  payload: MonthPayload,
+  e: PayloadEmployee,
+  month: string,
+  workdays: Set<string>,
+  holidays: Set<string>,
+) {
   const records = payload.days.filter((d) => d.employee_id === e.id).map(toRecord);
-  const days: Record<string, DayRecord> = {};
-  for (const r of records) days[r.date] = r;
-
-  const em = payload.employee_months.find((m) => m.employee_id === e.id) ?? null;
+  const saved: Record<string, DayRecord> = {};
+  for (const r of records) saved[r.date] = r;
   const range = { start: e.start, end: e.end };
   const absences = absenceMap(payload.absences, e.id, month);
-  const prev = payload.prev_days.find((p) => p.employee_id === e.id && p.ends_at);
+  // Виртуальные дни поверх сохранённых: заменяют только неподтверждённые дни шаблона.
+  const virtual = virtualDays({ month, workdays, holidays, range, absences, saved, masked: payload.masked });
+  return { records, saved, range, absences, virtual };
+}
 
-  // Ночная смена — на дату начала: она уже в строке своей даты.
-  const workedMinutes = records.reduce((s, d) => s + (d.netMinutes ?? 0), 0);
+/**
+ * Даты, которые «Заполнить будни» не трогает (§ 3.4): виртуальный день из KEPwise
+ * (K / U / UU / F) и рабочий день, закрытый «прочим» отсутствием. Календарь и земля —
+ * те же, что у вида месяца (worktimeCalendar).
+ */
+export function templateBlockedDates(
+  payload: MonthPayload,
+  employeeId: string,
+  calendar: MonthDay[],
+  state: FederalState | null,
+): Set<string> {
+  const e = payload.employees.find((x) => x.id === employeeId);
+  if (!e) return new Set();
+  const month = payload.month;
+  const { virtual } = employeeDays(payload, e, month, workdaysOf(calendar), monthHolidays(month, state));
+  const out = new Set([...Object.keys(virtual.days), ...virtual.closedDates]);
+  // Открытый больничный: человек, скорее всего, ещё болеет — шаблон не пишет 8 ч с его начала.
+  const since = openSickSince(payload, employeeId, month);
+  if (since) {
+    const { first, last } = monthBounds(month);
+    for (let d = since > first ? since : first; d <= last; d = addDays(d, 1)) out.add(d);
+  }
+  return out;
+}
+
+/**
+ * Самый ранний открытый больничный (ends_on null), начатый не позже конца месяца. Вид
+ * "hidden" (маска провайдера) не считается: что это больничный, ему не говорим.
+ */
+export function openSickSince(payload: MonthPayload, employeeId: string, month: string): string | null {
+  const { last } = monthBounds(month);
+  let since: string | null = null;
+  for (const a of payload.absences) {
+    if (a.employee_id !== employeeId || a.kind !== "sick" || a.ends_on !== null || a.starts_on > last) continue;
+    if (since === null || a.starts_on < since) since = a.starts_on;
+  }
+  return since;
+}
+
+function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
+  const { payload, month, rate } = ctx;
+  const em = payload.employee_months.find((m) => m.employee_id === e.id) ?? null;
+  const { records, saved, range, absences, virtual } = employeeDays(payload, e, month, ctx.workdays, ctx.holidays);
+  const days: Record<string, DayRecord> = { ...saved, ...virtual.days };
+  // Неподтверждённый день шаблона на дате «прочего» отсутствия confirm сотрёт — строка его не показывает.
+  for (const date of virtual.hiddenSaved) delete days[date];
+  const virtualDates = Object.keys(virtual.days).sort();
+  const allDays = Object.values(days);
+  // Сохранённые дни, которые остались в строке (не перекрыты виртуальными).
+  const kept = records.filter((d) => days[d.date] === d);
+
+  const workedMinutes = allDays.reduce((s, d) => s + (d.minutes ?? 0), 0);
   const daily = dailyContractMinutes(e.weekly_hours, ctx.week);
+  // «Нет часов по договору» — только у того, кто правда в работе (§ 3.3): есть сохранённый
+  // день или виртуальные K/U. Один праздник (виртуальная F) импортную строку не красит.
+  const contractMissing =
+    daily === null &&
+    (records.length > 0 || Object.values(virtual.days).some((d) => d.code === "K" || d.code === "U")) &&
+    allDays.some((d) => absenceMinutes(d, null) === null && d.code !== "SU" && d.code !== "X");
   let absence: number | null = 0;
-  for (const d of records) {
-    const a = absenceMinutes(d, daily);
+  for (const d of allDays) {
+    let a = absenceMinutes(d, daily);
+    // Виртуальная F без часов по договору у «тихого» сотрудника — 0, а не «не посчитать».
+    if (a === null && d.source === "kepwise" && d.code === "F" && !contractMissing) a = 0;
     if (a === null) {
       absence = null;
       break;
@@ -353,22 +484,23 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
   const grossCents = em?.gross_cents ?? null;
   // Часов отсутствия нет: виноват договор (нет weekly_hours у полного дня) или пустое поле
   // «отсутствовал» у SU — экран должен назвать то, что правда надо заполнить.
-  const contractMissing = daily === null && records.some((d) => absenceMinutes(d, null) === null && d.code !== "SU" && d.code !== "X");
   const absenceUnknown =
-    absence === null && !contractMissing && records.some((d) => d.code === "SU" && d.absentMinutes === null)
+    absence === null && !contractMissing && allDays.some((d) => d.code === "SU" && d.absentMinutes === null)
       ? ("absence_hours_missing" as const)
       : ("no_contract_hours" as const);
   const m = money({ workedMinutes, absenceMinutes: absence, rate, term, grossCents, absenceUnknown });
 
+  // В проверки идут все дни строки (сохранённые и виртуальные); D-EMPTY включается только
+  // при сохранённых записях (§ 3.5).
   const findings: Finding[] = dayFindings({
     month,
-    days: records,
-    prevDayEnd: prev ? { date: prev.work_date, startsAt: hhmm(prev.starts_at), endsAt: hhmm(prev.ends_at) as string } : null,
+    days: allDays,
+    closedDates: virtual.closedDates,
+    savedCount: records.length,
     workdays: ctx.workdays,
     holidays: ctx.holidays,
     range,
     kepwiseAbsences: absences,
-    writtenTotal: em?.written_total_minutes ?? null,
     today: ctx.today,
   });
 
@@ -376,14 +508,15 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
   // границей, как у D-EMPTY: только дни раньше сегодня (сегодняшний ещё идёт). Часы берутся
   // из дней самого ответа, а не из истории базы: в ней весь месяц, и «Заполнить будни» на
   // будущие дни раздувал бы среднее. Прошлые месяцы окна — история базы целиком.
+  // Виртуальные дни в среднее не входят (§ 3.3): часов у них нет, Werktage уже без отсутствий.
   const own = payload.history.filter((h) => h.employee_id === e.id);
   const incomplete = monthBounds(month).last >= ctx.today;
   const yesterday = addDays(ctx.today, -1);
-  const soFar = records.filter((d) => d.date < ctx.today);
+  const soFar = kept.filter((d) => d.date < ctx.today);
   const soFarRange = { start: range.start, end: range.end !== null && range.end < yesterday ? range.end : yesterday };
   const current = {
     month,
-    workedMinutes: soFar.reduce((s, d) => s + (d.netMinutes ?? 0), 0),
+    workedMinutes: soFar.reduce((s, d) => s + (d.minutes ?? 0), 0),
     recordCount: soFar.length,
     werktage: werktage(month, ctx.state, soFarRange, new Set(own.find((h) => h.month.slice(0, 7) === month)?.absence_dates ?? [])),
   };
@@ -398,7 +531,13 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
         werktage: werktage(hm, ctx.state, range, new Set(h.absence_dates)),
       };
     });
-  const avg = avgFinding({ month, history: incomplete ? [...history, current] : history });
+  // Начало месяца: в идущем ещё нет ни одной записи раньше сегодня — окно из 6 последних
+  // ЗАВЕРШЁННЫХ месяцев (история базы отдаёт 6 прошлых), а не 5 прошлых плюс пустой текущий:
+  // иначе нарушение «E» на полных 6 месяцах первого числа превращалось бы в прогноз.
+  const avg =
+    incomplete && current.recordCount === 0
+      ? avgFinding({ month: shiftMonth(month, -1), history })
+      : avgFinding({ month, history: incomplete ? [...history, current] : history });
   if (avg) findings.push(avg);
 
   // M-MILO — одна форма params для обоих случаев: { basis, shortfallCents (null — без
@@ -433,6 +572,10 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     findings.push({ code: "M-PAYDATE", severity: "W", params: { paidOn, deadline: ctx.deadline } });
   }
 
+  // «С записями» — только по сохранённым дням (§ 3.3): виртуальные день закрывают, но
+  // сотрудника из импорта без единой записи «тихим» оставляют. Неподтверждённый день шаблона,
+  // скрытый виртуальным, всё равно считается: сервер при подтверждении месяца его сотрёт, и
+  // кнопка «Подтвердить месяц» должна остаться доступной.
   const status: EmployeeRowView["status"] =
     records.length === 0
       ? "no_records"
@@ -442,16 +585,7 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
           ? "findings"
           : "ok";
 
-  // Разница с выгрузкой: цифра «в выгрузке» → сейчас. Снимок — сумма net_minutes по дням.
-  // Только когда часы правда разошлись: «в выгрузке 160:00 → сейчас 160:00» ничего не
-  // говорит (день правили и вернули, поменяли ставку). Плашка месяца — по базе.
-  let exportDelta: EmployeeRowView["exportDelta"] = null;
-  if (payload.export_snapshot) {
-    const before = Number(payload.export_snapshot[e.id] ?? 0);
-    if (before !== workedMinutes) exportDelta = { before, after: workedMinutes };
-  }
-
-  return {
+  const row: EmployeeRowView = {
     employeeId: e.id,
     name: e.full_name,
     code: e.employee_code,
@@ -459,21 +593,29 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     days,
     workedMinutes,
     absenceMinutes: absence,
+    dailyContractMinutes: daily,
     money: payload.masked ? { ...m, reason: "masked" } : m,
     findings,
+    virtualDates,
     status,
-    exportDelta,
+    exportDelta: null,
     trackingReason: e.tracking_reason,
     archived: e.archived_at != null,
     weeklyHours: e.weekly_hours,
     range,
-    writtenTotalMinutes: em?.written_total_minutes ?? null,
     grossCents,
     paidOn: em?.paid_on ?? null,
     note: em?.note ?? null,
     addedManually: e.added_manually || Boolean(em?.added_manually),
     kepwiseAbsences: Object.fromEntries(absences),
+    unconfirmedCount: records.filter((d) => !d.confirmed).length,
+    unconfirmedHidden: records.filter((d) => !d.confirmed && days[d.date] !== d).length,
+    openSickSince: payload.masked ? null : openSickSince(payload, e.id, month),
   };
+  // Разница с выгрузкой (§ 3.8): отпуск, больничный, договор или неделя фирмы меняют месяц
+  // без события в журнале — поэтому сравнивается отпечаток, а не только флаг базы.
+  row.exportDelta = exportDeltaFor(payload.export_snapshot, e.id, rowFingerprint(row), payload.masked);
+  return row;
 }
 
 function context(
@@ -493,14 +635,14 @@ function context(
     week,
     today,
     rate: rateFor(month, rates),
-    // Рабочие дни недели фирмы: колонки календаря (24.12 и 31.12 — тоже, решение 6).
-    workdays: new Set(calendar.map((c) => c.day)),
+    workdays: workdaysOf(calendar),
     holidays: monthHolidays(month, state),
     deadline: lastBankDayOfNextMonth(month),
   };
 }
 
-function header(ctx: Ctx) {
+/** Шапка месяца. `rows` — строки таблицы: их расхождение с выгрузкой поднимает плашку. */
+function header(ctx: Ctx, rows: EmployeeRowView[]) {
   const p = ctx.payload;
   return {
     month: ctx.month,
@@ -508,7 +650,7 @@ function header(ctx: Ctx) {
     federalStateMissing: ctx.state === null,
     masked: p.masked,
     exportedAt: p.exported_at,
-    changedAfterExport: p.changed_after_export,
+    changedAfterExport: p.changed_after_export || rows.some((r) => r.exportDelta !== null),
     changedByRate: p.changed_by_rate ?? false,
     changedMonths: p.changed_months.map((m) => m.slice(0, 7)),
     paidOn: p.paid_on,
@@ -537,7 +679,7 @@ export function buildMonthView(
       trackingOff.push(row);
     }
   }
-  return { ...header(ctx), rows, trackingOff, unknownTypeCount };
+  return { ...header(ctx, rows), rows, trackingOff, unknownTypeCount };
 }
 
 export function buildEmployeeView(
@@ -552,9 +694,10 @@ export function buildEmployeeView(
   const e = payload.employees.find((x) => x.id === employeeId);
   if (!e) return null;
   const ctx = context(payload, rates, calendar, state, week, today);
+  const row = buildRow(ctx, e);
   return {
-    ...header(ctx),
-    row: buildRow(ctx, e),
+    ...header(ctx, [row]),
+    row,
     tracking: e.tracking,
     journal: payload.journal.map((j) => ({
       id: j.id,

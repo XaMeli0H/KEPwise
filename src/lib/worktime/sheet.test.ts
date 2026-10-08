@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { monthCalendar } from "@/lib/fleet-usage/calendar";
+import type { SheetCell } from "./sheet";
 import type { WageRate } from "./rates";
 import { buildJournalSheet, buildWorktimeSheets } from "./sheet";
 import {
@@ -34,14 +35,9 @@ const emp = (p: Partial<PayloadEmployee> & { id: string }): PayloadEmployee => (
 });
 
 const day = (p: Partial<PayloadDay> & { employee_id: string; work_date: string }): PayloadDay => ({
-  starts_at: null,
-  ends_at: null,
-  pause_minutes: null,
+  minutes: null,
   code: null,
   absent_minutes: null,
-  net_minutes: null,
-  written_minutes: null,
-  recorded_on: null,
   source: "manual",
   confirmed: true,
   edited: false,
@@ -53,7 +49,7 @@ function annaDays(): PayloadDay[] {
   const out: PayloadDay[] = [];
   for (const w of calendar.filter((c) => c.kind === "work").slice(0, 20)) {
     out.push(
-      day({ employee_id: ANNA, work_date: w.day, starts_at: "08:00:00", ends_at: "16:30:00", pause_minutes: 30, net_minutes: 480, recorded_on: w.day }),
+      day({ employee_id: ANNA, work_date: w.day, minutes: 480 }),
     );
   }
   return out;
@@ -69,7 +65,6 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   changed_by_rate: false,
   changed_employee_ids: [],
   changed_months: [],
-  prev_days: [],
   employees: [
     emp({ id: ANNA, full_name: "Anna Arbeit", employee_code: "A1" }),
     emp({ id: BORIS, full_name: "Boris Bare" }),
@@ -77,11 +72,11 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   ],
   days: [
     ...annaDays(),
-    // Ночная смена: 22:00–06:00 в субботу 07.02 — строка этой даты, часы 7:30.
-    day({ employee_id: ANNA, work_date: "2026-02-07", starts_at: "22:00:00", ends_at: "06:00:00", pause_minutes: 30, net_minutes: 450 }),
+    // Суббота 07.02 — 7:30.
+    day({ employee_id: ANNA, work_date: "2026-02-07", minutes: 450 }),
     // Полтора часа в воскресенье 01.02.
-    day({ employee_id: ANNA, work_date: "2026-02-01", starts_at: "10:00:00", ends_at: "11:30:00", pause_minutes: 0, net_minutes: 90 }),
-    day({ employee_id: OFF, work_date: "2026-02-02", starts_at: "08:00:00", ends_at: "12:00:00", pause_minutes: 0, net_minutes: 240 }),
+    day({ employee_id: ANNA, work_date: "2026-02-01", minutes: 90 }),
+    day({ employee_id: OFF, work_date: "2026-02-02", minutes: 240 }),
   ],
   employee_months: [],
   absences: [],
@@ -98,8 +93,8 @@ describe("buildWorktimeSheets: обзор", () => {
 
   it("заголовки по-немецки: шапка, все дни месяца, итоги", () => {
     expect(overview.headers.slice(0, 3)).toEqual(["Pers.-Nr.", "Name", "01.02"]);
-    expect(overview.headers).toHaveLength(2 + 28 + 4);
-    expect(overview.headers.slice(-4)).toEqual(["Stunden", "Abwesenheit", "Mindestlohn-Minimum €", "Ergebnis"]);
+    expect(overview.headers).toHaveLength(2 + 28 + 5);
+    expect(overview.headers.slice(-5)).toEqual(["Stunden", "Abwesenheit", "Bezahlte Stunden", "Mindestlohn-Minimum €", "Ergebnis"]);
     expect(overview.headers[2 + 27]).toBe("28.02");
   });
 
@@ -129,7 +124,7 @@ describe("buildWorktimeSheets: обзор", () => {
 
   it("минимум — числом в евро, когда посчитан целиком", () => {
     const anna = overview.rows[0];
-    expect(typeof anna[32]).toBe("number");
+    expect(typeof anna[33]).toBe("number");
   });
 });
 
@@ -138,25 +133,48 @@ describe("buildWorktimeSheets: неполный минимум", () => {
     const { overview } = build({
       employees: [emp({ id: ANNA, full_name: "Anna Arbeit", weekly_hours: null })],
       days: [
-        day({ employee_id: ANNA, work_date: "2026-02-02", starts_at: "08:00:00", ends_at: "16:30:00", pause_minutes: 30, net_minutes: 480 }),
+        day({ employee_id: ANNA, work_date: "2026-02-02", minutes: 480 }),
         day({ employee_id: ANNA, work_date: "2026-02-03", code: "K" }),
       ],
     });
-    expect(overview.rows[0][32]).toBe("≥ 111,20");
+    expect(overview.rows[0][33]).toBe("≥ 111,20");
   });
 });
 
 describe("buildWorktimeSheets: дни", () => {
   const { days } = build();
 
-  it("заголовки по-немецки", () => {
-    expect(days.headers).toEqual(["Pers.-Nr.", "Name", "Datum", "Beginn", "Pause", "Ende", "Stunden", "Kürzel", "aufgezeichnet am"]);
+  it("заголовки по-немецки, без Beginn/Ende", () => {
+    expect(days.headers).toEqual(["Pers.-Nr.", "Name", "Datum", "Stunden", "Code", "Abwesenheit", "Quelle"]);
+    expect(days.headers).not.toContain("Beginn");
+    expect(days.headers).not.toContain("Ende");
   });
 
-  it("ночная смена записана датой начала: Beginn 22:00, Ende 06:00 в строке 07.02.2026", () => {
+  it("рабочий день — часы без источника", () => {
     const night = days.rows.find((r) => r[2] === "07.02.2026");
-    expect(night).toEqual(["A1", "Anna Arbeit", "07.02.2026", "22:00", 30, "06:00", "7:30", "", ""]);
-    expect(days.rows.some((r) => r[2] === "08.02.2026")).toBe(false);
+    expect(night).toEqual(["A1", "Anna Arbeit", "07.02.2026", "7:30", "", "", ""]);
+  });
+
+  it("виртуальная U из отпуска — отдельная строка с «aus KEPwise»", () => {
+    const withLeave = buildWorktimeSheets(
+      buildMonthView(
+        payload({
+          employees: [emp({ id: ANNA, full_name: "Anna Arbeit", employee_code: "A1" })],
+          days: [day({ employee_id: ANNA, work_date: "2026-02-02", minutes: 510 })],
+          absences: [{ employee_id: ANNA, starts_on: "2026-02-03", ends_on: "2026-02-03", kind: "vacation" }],
+        }),
+        rates,
+        calendar,
+        "BE",
+        "mon_fri",
+        "2026-03-15",
+      ),
+    ).days;
+    expect(withLeave.rows).toHaveLength(2);
+    expect(withLeave.rows[0]).toEqual(["A1", "Anna Arbeit", "02.02.2026", "8:30", "", "", ""]);
+    expect(withLeave.rows[1][2]).toBe("03.02.2026");
+    expect(withLeave.rows[1][4]).toBe("U");
+    expect(withLeave.rows[1][6]).toBe("aus KEPwise");
   });
 
   it("строки по датам, у человека без дней строк нет", () => {
@@ -165,10 +183,38 @@ describe("buildWorktimeSheets: дни", () => {
     expect(days.rows.some((r) => r[1] === "Boris Bare")).toBe(false);
     expect(days.rows.some((r) => r[1] === "Tom Off")).toBe(false);
   });
+});
 
-  it("recorded_on выгружается датой", () => {
-    const first = days.rows.find((r) => r[2] === "02.02.2026");
-    expect(first?.[8]).toBe("02.02.2026");
+describe("buildWorktimeSheets: отсутствие по дням", () => {
+  const sheets = build({
+    employees: [emp({ id: ANNA, full_name: "Anna Arbeit", employee_code: "A1" })],
+    days: [
+      day({ employee_id: ANNA, work_date: "2026-02-02", minutes: 480 }),
+      day({ employee_id: ANNA, work_date: "2026-02-04", code: "SU", absent_minutes: 120 }),
+      day({ employee_id: ANNA, work_date: "2026-02-05", code: "U" }),
+    ],
+    absences: [{ employee_id: ANNA, starts_on: "2026-02-03", ends_on: "2026-02-03", kind: "vacation" }],
+  });
+  const toMin = (s: SheetCell) => (s === "" ? 0 : String(s).split(":").map(Number).reduce((h, m) => h * 60 + m, 0));
+
+  it("колонка Abwesenheit в Tage складывается в итог обзора (виртуальная U и сохранённые SU, U)", () => {
+    const col = sheets.days.rows.map((r) => toMin(r[5]));
+    expect(col.filter((m) => m > 0)).toHaveLength(3);
+    expect(col.reduce((a, b) => a + b, 0)).toBe(toMin(sheets.overview.rows[0][2 + 28 + 1]));
+  });
+
+  it("«Bezahlte Stunden» = отработано + отсутствие", () => {
+    const row = sheets.overview.rows[0];
+    expect(toMin(row[2 + 28 + 2])).toBe(toMin(row[2 + 28]) + toMin(row[2 + 28 + 1]));
+    expect(row[2 + 28 + 2]).not.toBe("");
+  });
+
+  it("отсутствие не посчитать → «Bezahlte Stunden» пусто", () => {
+    const r = build({
+      employees: [emp({ id: ANNA, full_name: "Anna Arbeit", weekly_hours: null })],
+      days: [day({ employee_id: ANNA, work_date: "2026-02-03", code: "U" })],
+    });
+    expect(r.overview.rows[0][2 + 28 + 2]).toBe("");
   });
 });
 
@@ -182,12 +228,12 @@ describe("buildWorktimeSheets: маска провайдера", () => {
   it("X — пустая клетка и в обзоре, и в днях", () => {
     expect(masked.overview.rows[0][2 + 2]).toBe("");
     expect(masked.days.rows).toHaveLength(1);
-    expect(masked.days.rows[0][7]).toBe("");
+    expect(masked.days.rows[0][4]).toBe("");
     expect(JSON.stringify(masked)).not.toContain('"X"');
   });
 
   it("деньги скрыты: минимум пуст", () => {
-    expect(masked.overview.rows[0][32]).toBe("");
+    expect(masked.overview.rows[0][33]).toBe("");
   });
 });
 
@@ -197,7 +243,7 @@ describe("buildJournalSheet", () => {
     kind: "day_set",
     workDate: "2026-02-03",
     before: null,
-    after: { starts_at: "08:00:00", ends_at: "16:30:00", pause_minutes: 30, net_minutes: 480 },
+    after: { date: "2026-02-03", minutes: 510, code: null, absent_minutes: null, source: "manual", confirmed: true },
     source: "manual",
     reason: null,
     actorName: "Frau Buchhalter",
@@ -210,6 +256,23 @@ describe("buildJournalSheet", () => {
     expect(buildJournalSheet([]).headers).toEqual(["Zeitpunkt", "Datum", "Änderung", "vorher", "nachher", "durch", "Grund"]);
   });
 
+  it("день шаблона, убранный из-за отсутствия: «Änderung» говорит это словами, в «Grund» — причина человека", () => {
+    const { rows } = buildJournalSheet(
+      [
+        ev({
+          kind: "day_cleared",
+          source: "absence",
+          reason: "Nachtrag Urlaub",
+          before: { date: "2026-02-03", minutes: 480, code: null, absent_minutes: null, source: "template", confirmed: false },
+          after: null,
+        }),
+      ],
+      { timezone: "Europe/Berlin" },
+    );
+    expect(rows[0][2]).toBe("Vorlagetag wegen Abwesenheit entfernt");
+    expect(rows[0][6]).toBe("Nachtrag Urlaub");
+  });
+
   it("строка дня: время в поясе фирмы, было → стало, кто и причина", () => {
     const { rows } = buildJournalSheet([ev({ reason: "Korrektur" })], { timezone: "Europe/Berlin" });
     expect(rows).toHaveLength(1);
@@ -219,7 +282,7 @@ describe("buildJournalSheet", () => {
     expect(date).toBe("03.02.2026");
     expect(change).toBe("Tag eingetragen");
     expect(before).toBe("leer");
-    expect(String(after)).toContain("08:00–16:30");
+    expect(String(after)).toContain("8:30");
     expect(by).toBe("Frau Buchhalter");
     expect(reason).toBe("Korrektur");
   });

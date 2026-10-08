@@ -75,24 +75,27 @@ async function WorktimeSection({
   const canEdit = canEditModule(session, "worktime");
   // Право «изменять» есть, а подписка в режиме чтения — причина в оплате, не в правах.
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
+  // Дни «aus KEPwise» правятся в Urlaub/Krank. Подсказка «правится там» — тому, кто правда
+  // может их править (запись `hr` или `scheduling`); платформа без членства (наблюдатель) их не правит.
+  const canEditAbsences =
+    !(session.isPlatformAdmin && session.observerMode) && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   // Кнопки месяца: без права «изменять» их нет вовсе; подписка в чтении — выключены.
   const editButtons =
     canEdit || subscriptionReadOnly ? (
       <MonthActions
         month={month}
-        members={view.rows.map((r) => ({ id: r.employeeId, name: r.name, code: r.code, grossCents: r.grossCents }))}
         inMonthIds={[...view.rows, ...view.trackingOff].map((r) => r.employeeId)}
         paidOn={view.paidOn}
-        masked={view.masked}
         needsReason={view.exportedAt !== null || view.changedAfterExport}
         subscriptionReadOnly={subscriptionReadOnly}
       />
     ) : null;
-  // Файл видит каждый, у кого есть раздел; пометку «выгружен» ставит только тот, кто может писать.
+  // Файл видит каждый, у кого есть раздел; пометку «выгружен» ставит только тот, кто может писать,
+  // и не поддержка KEPwise (маска): worktime_mark_exported ей откажет.
   const actions = (
     <>
       {editButtons}
-      <ExportButton month={month} mode={canEdit ? "mark" : "download"} />
+      <ExportButton month={month} mode={canEdit && !view.masked ? "mark" : "download"} />
     </>
   );
   const header = (
@@ -157,7 +160,13 @@ async function WorktimeSection({
         <TrackingOffList view={view} />
       ) : (
         <>
-          <MonthBoard view={view} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} filter={filter} />
+          <MonthBoard
+            view={view}
+            canEdit={canEdit}
+            canEditAbsences={canEditAbsences}
+            subscriptionReadOnly={subscriptionReadOnly}
+            filter={filter}
+          />
           <MonthList view={view} filter={filter} />
         </>
       )}

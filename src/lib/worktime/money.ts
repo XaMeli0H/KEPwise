@@ -114,3 +114,42 @@ export function minijobFinding(input: {
   const earnings = earningsCents ?? cents(workedMinutes, input.rate.wageCents);
   return { code: "M-MINIJOB", severity: "W", params: { earningsCents: earnings, limitCents: limit } };
 }
+
+/** Потолок суммы: 10 000 000 € — выше это опечатка или склеенные столбцы. */
+const MAX_CENTS = 1_000_000_000;
+
+const GROUPED = /^\d{1,3}(?:[.   ]\d{3})+$/;
+
+/** «2.502,00» / «1 234,56» / «2502» / «2502.5» → центы; не сумма → null. */
+export function parseAmountCents(raw: string): number | null {
+  let s = raw.replace(/€|EUR/gi, "").trim();
+  if (!s) return null;
+  let intPart: string;
+  let frac = "";
+  const comma = s.split(",");
+  if (comma.length > 2) return null;
+  if (comma.length === 2) {
+    intPart = comma[0];
+    frac = comma[1];
+    if (!/^\d{1,2}$/.test(frac)) return null;
+  } else {
+    s = comma[0];
+    const dot = /^(.*)\.(\d{1,2})$/.exec(s);
+    // Одна точка и 1–2 цифры в конце — десятичная; иначе точки — тысячи.
+    if (dot && !dot[1].includes(".") && /^\d+$/.test(dot[1])) {
+      intPart = dot[1];
+      frac = dot[2];
+    } else {
+      intPart = s;
+    }
+  }
+  if (/^\d+$/.test(intPart)) {
+    // простое число
+  } else if (GROUPED.test(intPart)) {
+    intPart = intPart.replace(/[.   ]/g, "");
+  } else {
+    return null;
+  }
+  const cents = Number(intPart) * 100 + Number(frac.padEnd(2, "0"));
+  return cents > MAX_CENTS ? null : cents;
+}

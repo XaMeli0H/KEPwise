@@ -1,11 +1,15 @@
 "use client";
 
-// Одна строка ввода дня (§ 6.2 спека): Beginn · Pause · Ende · Код · Dauer ·
-// aufgezeichnet am. Рядом с полем — распознанное значение («= 05:00», «= 60 мин»);
-// неоднозначное («0,5» в паузе) — выбор из вариантов, пока не выбран, строка не
-// сохраняется. Сохранение — при уходе со строки (layout "row") или кнопкой
-// (layout "single", всплывающий редактор таблицы месяца). Ошибка — строка красная,
-// набранное не теряется.
+// Одна строка ввода дня (спек 2026-10-08 § 3.1): Datum · Stunden · Code, у SA/SU —
+// ещё часы отсутствия. Рядом с полем — распознанное значение («= 8:30»); неоднозначное
+// («8,3» — 8:18 или 8:30) — выбор из вариантов, пока не выбран, строка не сохраняется.
+// Сохранение — при уходе со строки (layout "row") или кнопкой (layout "single",
+// всплывающий редактор таблицы месяца). Ошибка — строка красная, набранное не теряется.
+//
+// Виртуальный день (§ 3.2, source "kepwise": K/U/UU/F/X из отпусков, больничных,
+// праздников) выглядит так же, с бейджем «aus KEPwise». Он не хранится: часы, набранные
+// поверх него, сохраняются обычным днём (в K/F — с тем же кодом), а убрать его здесь
+// нельзя — правда об отпуске в «Отпусках».
 //
 // Клавиатура: Tab по полям, Enter — следующая строка (onNext), Esc — вернуть как было.
 // Первое поле строки имеет id `d-<дата>`: на него ведёт ссылка из клетки таблицы
@@ -20,8 +24,10 @@ import {
   codeHasAbsent,
   copyDraft,
   draftFrom,
+  draftWithHours,
   readDraft,
   sameDay,
+  shouldResync,
   type DayDraft,
   type DraftField,
   type FieldState,
@@ -33,9 +39,9 @@ import type { WriteResult } from "./use-worktime-write";
 
 export type DaySave = DayEntry | { date: string; clear: true };
 
-/** Сетка строки на ПК; шапка списка дней берёт ту же. */
+/** Сетка строки на ПК: день · часы · код · часы отсутствия (у SA/SU) · действия. Шапка списка дней берёт ту же. */
 export const DAY_GRID =
-  "lg:grid lg:grid-cols-[4.75rem_repeat(6,minmax(0,1fr))_3.25rem_5.5rem] lg:items-start lg:gap-1.5";
+  "lg:grid lg:grid-cols-[6rem_minmax(0,8rem)_minmax(0,11rem)_minmax(0,8rem)_minmax(0,1fr)] lg:items-start lg:gap-1.5";
 
 const CODE_MEANING: Record<string, string> = {
   K: "wtCodeK",
@@ -54,6 +60,8 @@ const KW_ABSENCE_KEY: Record<KepwiseAbsence, string> = {
   sick: "wtKwSick",
   unpaid: "wtKwUnpaid",
   other: "wtKwOther",
+  // Больничный под маской провайдера: что именно — не говорим.
+  hidden: "wtKwOther",
 };
 
 const inputClass = (bad: boolean) =>
@@ -63,6 +71,7 @@ const inputClass = (bad: boolean) =>
 
 export interface DayRowEditorProps {
   date: string;
+  /** Сохранённый или виртуальный (source "kepwise") день; undefined — пусто. */
   entry: DayRecord | undefined;
   /**
    * Записать день (или стереть). Результат — как у useWorktimeWrite.run.
@@ -78,6 +87,11 @@ export interface DayRowEditorProps {
   holiday?: string;
   /** Одобренное отсутствие в KEPwise на эту дату. */
   kepwiseAbsence?: KepwiseAbsence;
+  /**
+   * Может править отпуска и больничные (`hr` или `scheduling` на запись, не поддержка): подсказка
+   * у дня «aus KEPwise» — «правится в Urlaub/Krank», а не «вносит отдел кадров».
+   */
+  canEditAbsences?: boolean;
   findings?: readonly Finding[];
   /** Источник «Как вчера»; null — копировать нечего. */
   prev?: DayRecord | null;
@@ -97,13 +111,17 @@ export function DayRowEditor({
   off = false,
   holiday,
   kepwiseAbsence,
+  canEditAbsences = false,
   findings = [],
   prev = null,
   layout = "row",
   onNext,
   onDone,
 }: DayRowEditorProps) {
-  const { t, tf, tError, locale } = useI18n();
+  const { t, tError, tf, locale } = useI18n();
+  const virtual = entry?.source === "kepwise" ? entry : null;
+  /** Что лежит в базе: у виртуального дня строки нет. */
+  const stored = virtual ? null : (entry ?? null);
   const saved = draftFrom(entry);
   const [draft, setDraft] = useState<DayDraft>(saved);
   const [choices, setChoices] = useState<Partial<Record<DraftField, number>>>({});
@@ -114,15 +132,15 @@ export function DayRowEditor({
   const [needReason, setNeedReason] = useState(false);
   const [focused, setFocused] = useState(false);
   /** День с сервера, с которым черновик сверен в последний раз. */
-  const [synced, setSynced] = useState<DayEntry | null>(entry ?? null);
+  const [synced, setSynced] = useState<DayRecord | null>(entry ?? null);
   const busy = useRef(false);
 
   // Сервер прислал другой день (запись этой строки легла, правка в соседней вкладке,
-  // отмена пакета). Пока человек в строке или в ней несохранённое — не трогаем:
-  // набранное не теряется. Иначе — черновик из пришедшего дня.
+  // отмена пакета, поправили отпуск). Пока человек в строке или в ней несохранённое —
+  // не трогаем: набранное не теряется. Иначе — черновик из пришедшего дня (правило —
+  // shouldResync: часы поверх отпуска, стёртый день поверх отпуска).
   if (!sameDay(synced, entry ?? null) && !focused && !saving) {
-    const current = readDraft(date, draft, choices).entry;
-    if (sameDay(current, synced) || sameDay(current, entry ?? null)) {
+    if (shouldResync(date, draft, choices, synced, entry ?? null)) {
       setDraft(draftFrom(entry));
       setChoices({});
       setTried(false);
@@ -131,13 +149,24 @@ export function DayRowEditor({
     setSynced(entry ?? null);
   }
 
-  const parsed = readDraft(date, draft, choices);
+  const parsed = readDraft(date, draft, virtual, choices);
   const masked = entry?.code === "X";
+  const hoursLocked = masked || draft.code === "X";
   const single = layout === "single";
 
-  const set = (field: keyof DayDraft, value: string) => {
-    setDraft((d) => ({ ...d, [field]: value }));
-    if (field !== "code" && field !== "recorded") setChoices((c) => ({ ...c, [field]: undefined }));
+  const set = (field: DraftField, value: string) => {
+    // Часы поверх виртуальной K/U/UU снимают код — селект показывает то, что сохранится.
+    setDraft((d) => (field === "hours" ? draftWithHours(d, value, virtual) : { ...d, [field]: value }));
+    setChoices((c) => ({ ...c, [field]: undefined }));
+    setServerError(null);
+    setNeedReason(false);
+  };
+
+  /** Сбросить черновик к дню с сервера. */
+  const reset = () => {
+    setDraft(saved);
+    setChoices({});
+    setTried(false);
     setServerError(null);
     setNeedReason(false);
   };
@@ -145,10 +174,13 @@ export function DayRowEditor({
   /** Записать черновик. true — записано или записывать нечего. */
   const commit = async (d: DayDraft = draft, ch = choices, returnFocus?: HTMLElement | null): Promise<boolean> => {
     if (disabled || busy.current) return false;
-    const r = readDraft(date, d, ch);
+    const r = readDraft(date, d, virtual, ch);
     setTried(true);
     if (r.error) return false;
-    if (sameDay(r.entry, entry ?? null)) {
+    // Ничего не поменялось — или пусто поверх виртуального дня: стирать нечего,
+    // виртуальный день живёт в «Отпусках»/календаре, черновик возвращается к нему.
+    if (sameDay(r.entry, entry ?? null) || (r.entry === null && stored === null)) {
+      if (r.entry === null && virtual) setDraft(saved);
       setTried(false);
       setNeedReason(false);
       return true;
@@ -170,19 +202,13 @@ export function DayRowEditor({
   };
 
   const localError = tried ? parsed.error : null;
-  /** Одна дата записи: подсказка видна сразу, до попытки сохранить (строка всё равно не уйдёт). */
-  const recordedOnlyHint = !tried && parsed.error === "wtRecordedOnly";
   const bad = Boolean(localError || serverError);
   const pending = !bad && needReason;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
     if (e.key === "Escape" && !single) {
-      setDraft(saved);
-      setChoices({});
-      setTried(false);
-      setServerError(null);
-      setNeedReason(false);
+      reset();
       return;
     }
     if (e.key !== "Enter" || el.tagName === "BUTTON") return;
@@ -197,11 +223,8 @@ export function DayRowEditor({
   };
 
   const fieldHint = (field: DraftField, s: FieldState, raw: string, rawSaved: string): ReactNode => {
-    if (s.status === "invalid") {
-      return <span className="text-danger">{s.hint === "24" ? t("wtHint2400") : t("wtHintUnreadable")}</span>;
-    }
+    if (s.status === "invalid") return <span className="text-danger">{t("wtHintUnreadable")}</span>;
     if (s.status === "ambiguous") {
-      const fmt = (v: number) => (field === "pause" ? tf("wtPauseMin", { n: v }) : formatMinutes(v));
       return (
         <span className="flex flex-wrap items-center gap-1">
           <span className="text-warning">{t("wtPickOne")}</span>
@@ -217,67 +240,51 @@ export function DayRowEditor({
               onClick={() => setChoices((c) => ({ ...c, [field]: v }))}
               className="rounded-md border border-warning/60 px-1.5 py-0.5 font-medium text-foreground hover:bg-warning/10"
             >
-              {fmt(v)}
+              {formatMinutes(v)}
             </button>
           ))}
         </span>
       );
     }
-    if (s.status === "ok" && raw.trim() !== rawSaved.trim()) {
-      const v = s.value;
-      const text = typeof v === "string" ? v : field === "pause" ? tf("wtPauseMin", { n: v }) : formatMinutes(v);
-      return <span className="text-muted-foreground">= {text}</span>;
+    if (s.status === "ok" && raw.trim() !== rawSaved.trim() && typeof s.value === "number") {
+      return <span className="text-muted-foreground">= {formatMinutes(s.value)}</span>;
     }
     return null;
   };
 
-  const timeField = (field: "start" | "pause" | "end", labelKey: string) => {
+  /** `captionAlways` — подпись видна и на ПК (у поля нет своей подписи в шапке). */
+  const hoursField = (field: DraftField, labelKey: string, captionAlways = false) => {
     const s = parsed.fields[field];
-    const id = field === "start" ? `d-${date}` : undefined;
+    const first = field === "hours";
     return (
       <div className="min-w-0">
-        <span className={`block text-[11px] text-muted-foreground ${single ? "" : "lg:sr-only"}`} aria-hidden="true">
+        <span
+          className={`block text-[11px] text-muted-foreground ${captionAlways || single ? "" : "lg:sr-only"}`}
+          aria-hidden="true"
+        >
           {t(labelKey)}
         </span>
         <input
-          id={id}
-          autoFocus={single && field === "start"}
+          id={first ? `d-${date}` : undefined}
+          autoFocus={single && first}
           value={draft[field]}
           onChange={(e) => set(field, e.target.value)}
-          disabled={disabled}
+          // Скрытый больничный (X) у провайдера часов не несёт, как K: сервер ответит code_with_hours.
+          disabled={disabled || (first && hoursLocked)}
           inputMode="decimal"
           autoComplete="off"
           enterKeyHint="next"
           aria-label={`${label} — ${t(labelKey)}`}
           aria-invalid={s.status === "invalid" || undefined}
-          className={inputClass(s.status === "invalid" || (tried && s.status === "ambiguous"))}
+          className={inputClass(
+            s.status === "invalid" ||
+              (tried && s.status === "ambiguous") ||
+              (first && localError === "errWorktimeDurationTooLong"),
+          )}
         />
         <div className="min-h-4 text-[11px] leading-tight lg:min-h-0">
           {fieldHint(field, s, draft[field], saved[field])}
         </div>
-      </div>
-    );
-  };
-
-  /** `captionAlways` — подпись видна и на ПК (у поля нет своей колонки в шапке). */
-  const durationField = (field: "dauer" | "absent", labelKey: string, captionAlways = false) => {
-    const s = parsed.fields[field];
-    return (
-      <div className="min-w-0">
-        <span className={`block text-[11px] text-muted-foreground ${captionAlways || single ? "" : "lg:sr-only"}`} aria-hidden="true">
-          {t(labelKey)}
-        </span>
-        <input
-          value={draft[field]}
-          onChange={(e) => set(field, e.target.value)}
-          disabled={disabled}
-          inputMode="decimal"
-          autoComplete="off"
-          aria-label={`${label} — ${t(labelKey)}`}
-          aria-invalid={s.status === "invalid" || undefined}
-          className={inputClass(s.status === "invalid" || (tried && s.status === "ambiguous"))}
-        />
-        <div className="min-h-4 text-[11px] leading-tight lg:min-h-0">{fieldHint(field, s, draft[field], saved[field])}</div>
       </div>
     );
   };
@@ -288,46 +295,36 @@ export function DayRowEditor({
         {t("wtFieldCode")}
       </span>
       <select
-          value={draft.code}
-          disabled={disabled}
-          onChange={(e) => {
-            const code = e.target.value;
-            setDraft((d) => ({ ...d, code, absent: codeHasAbsent(code) ? d.absent : "" }));
-            setServerError(null);
-          }}
-          aria-label={`${label} — ${t("wtFieldCode")}`}
-          className={inputClass(false)}
-        >
-          <option value="">—</option>
-          {masked && <option value="X">{t("wtCodeHiddenOption")}</option>}
-          {DAY_CODES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+        value={draft.code}
+        disabled={disabled}
+        onChange={(e) => {
+          const code = e.target.value;
+          setDraft((d) => ({ ...d, code, absent: codeHasAbsent(code) ? d.absent : "" }));
+          setChoices((c) => ({ ...c, absent: undefined }));
+          setServerError(null);
+        }}
+        aria-label={`${label} — ${t("wtFieldCode")}`}
+        className={inputClass(localError === "errWorktimeCodeWithHours")}
+      >
+        <option value="">—</option>
+        {masked && <option value="X">{t("wtCodeHiddenOption")}</option>}
+        {DAY_CODES.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
       <div className="min-h-4 truncate text-[11px] leading-tight text-muted-foreground lg:min-h-0">
         {draft.code ? t(CODE_MEANING[draft.code] ?? "wtCodeHidden") : null}
       </div>
-      {codeHasAbsent(draft.code) && durationField("absent", "wtFieldAbsent", true)}
     </div>
   );
 
-  const hours =
-    parsed.netMinutes !== null && parsed.netMinutes >= 0
-      ? formatMinutes(parsed.netMinutes)
-      : draft.code
-        ? draft.code === "X"
-          ? "·"
-          : draft.code
-        : "—";
-
-  // Dauer и дата записи на телефоне — по фокусу строки (или если заполнены):
-  // 31 строка по шесть полей не помещается в палец.
-  const extraShown = draft.dauer !== "" || draft.recorded !== "" || single;
+  // Пустая ячейка тоже нужна: на ПК поля строки — колонки общей сетки.
+  const absentField = codeHasAbsent(draft.code) ? hoursField("absent", "wtFieldAbsent", true) : <div aria-hidden="true" />;
 
   const actions = (
-    <div className={`flex items-center gap-1 ${single ? "" : "lg:flex-col lg:items-start lg:gap-0"}`}>
+    <div className={`flex items-center gap-1 ${single ? "" : "lg:pt-0.5"}`}>
       {prev && (
         <button
           type="button"
@@ -339,38 +336,56 @@ export function DayRowEditor({
             if (!single) void commit(d, {});
           }}
           title={tf("wtLikeYesterdayFrom", { date: `${prev.date.slice(8, 10)}.${prev.date.slice(5, 7)}.` })}
-          className="min-h-9 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-accent hover:bg-muted disabled:opacity-40 lg:min-h-0 lg:py-0.5"
+          className="min-h-9 whitespace-nowrap rounded-md px-1.5 text-[11px] font-medium text-accent hover:bg-muted disabled:opacity-40"
         >
           {t("wtLikeYesterday")}
         </button>
       )}
-      {(entry || Object.values(draft).some((v) => v !== "")) && (
+      {/* Стереть можно сохранённое; у виртуального дня — только набранное поверх него. */}
+      {(stored || (virtual ? !sameDay(parsed.entry, virtual) : Object.values(draft).some((v) => v !== ""))) && (
         <button
           type="button"
           disabled={disabled || saving}
           onClick={() => {
+            if (!stored) {
+              reset();
+              return;
+            }
             setDraft(EMPTY_DRAFT);
             setChoices({});
             if (!single) void commit(EMPTY_DRAFT, {});
           }}
           title={t("wtClearDay")}
           aria-label={`${label} — ${t("wtClearDay")}`}
-          className="min-h-9 whitespace-nowrap rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-danger disabled:opacity-40 lg:min-h-0 lg:py-0.5"
+          className="min-h-9 whitespace-nowrap rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-danger disabled:opacity-40"
         >
           {t("wtClearDayShort")}
         </button>
       )}
+      {saving && <span className="px-1 text-xs text-muted-foreground">…</span>}
     </div>
+  );
+
+  // Праздник земли — не отпуск и не больничный: править его негде, работу в этот день вносят часами.
+  const fromKepwiseHint = t(
+    virtual?.code === "F" ? "wtFromKepwiseHolidayHint" : canEditAbsences ? "wtFromKepwiseHintHr" : "wtFromKepwiseHintNoHr",
   );
 
   const badges = (
     <span className="flex flex-wrap items-center gap-1 text-[10px] leading-tight">
       {holiday ? <span className="rounded bg-muted px-1 text-muted-foreground">{holiday}</span> : null}
+      {virtual ? (
+        <span title={fromKepwiseHint} className="cursor-help rounded bg-accent/10 px-1 text-accent">
+          {t("wtFromKepwise")}
+          <span className="sr-only"> — {fromKepwiseHint}</span>
+        </span>
+      ) : null}
       {entry && !entry.confirmed ? (
         <span className="rounded border border-dashed border-warning px-1 text-warning">{t("wtTemplateBadge")}</span>
       ) : null}
       {entry?.edited ? <span className="text-accent">{t("wtEdited")}</span> : null}
-      {kepwiseAbsence ? <span className="rounded bg-muted px-1">{t(KW_ABSENCE_KEY[kepwiseAbsence])}</span> : null}
+      {/* У виртуального дня отсутствие уже названо кодом и бейджем «aus KEPwise». */}
+      {kepwiseAbsence && !virtual ? <span className="rounded bg-muted px-1">{t(KW_ABSENCE_KEY[kepwiseAbsence])}</span> : null}
     </span>
   );
 
@@ -404,48 +419,18 @@ export function DayRowEditor({
           <p className={`text-sm font-medium tabular-nums ${off ? "text-muted-foreground" : ""}`}>{label}</p>
           {badges}
         </div>
-        <div className={`flex items-center gap-1 ${single ? "" : "lg:hidden"}`}>
-          <span className="text-sm font-semibold tabular-nums">{saving ? "…" : hours}</span>
-          {!single && actions}
-        </div>
+        {!single && <div className="lg:hidden">{actions}</div>}
       </div>
 
-      <div className={`mt-1 grid grid-cols-4 gap-1.5 ${single ? "" : "lg:contents"}`}>
-        {timeField("start", "wtFieldStart")}
-        {timeField("pause", "wtFieldPause")}
-        {timeField("end", "wtFieldEnd")}
+      <div className={`mt-1 grid grid-cols-3 gap-1.5 ${single ? "" : "lg:contents"}`}>
+        {hoursField("hours", "wtColHoursDay")}
         {codeField}
+        {absentField}
       </div>
 
-      <div
-        className={`mt-1 grid-cols-2 gap-1.5 ${single ? "grid" : "lg:contents"} ${
-          extraShown ? "grid" : "hidden max-lg:group-focus-within:grid"
-        }`}
-      >
-        {durationField("dauer", "wtFieldDauer")}
-        <div className="min-w-0">
-          <span className={`block text-[11px] text-muted-foreground ${single ? "" : "lg:sr-only"}`} aria-hidden="true">
-            {t("wtFieldRecorded")}
-          </span>
-          <input
-            type="date"
-            value={draft.recorded}
-            onChange={(e) => set("recorded", e.target.value)}
-            disabled={disabled}
-            aria-label={`${label} — ${t("wtFieldRecorded")}`}
-            className={inputClass(false)}
-          />
-        </div>
-      </div>
+      {!single && <div className="hidden lg:block">{actions}</div>}
 
-      {!single && (
-        <>
-          <p className="hidden pt-2 text-right text-sm font-semibold tabular-nums lg:block">{saving ? "…" : hours}</p>
-          <div className="hidden pt-0.5 lg:block">{actions}</div>
-        </>
-      )}
-
-      {(errorText || pending || recordedOnlyHint || findings.length > 0) && (
+      {(errorText || pending || findings.length > 0 || (single && virtual)) && (
         <div className="mt-1 space-y-1 lg:col-span-full lg:mt-0">
           {errorText ? (
             <p role="alert" className="text-xs font-medium text-danger">
@@ -457,11 +442,8 @@ export function DayRowEditor({
               {t("wtRowNeedsReason")}
             </p>
           ) : null}
-          {recordedOnlyHint && !errorText ? (
-            <p role="status" className="text-xs font-medium text-warning">
-              {t("wtRecordedOnly")}
-            </p>
-          ) : null}
+          {/* Во всплывающем окне подсказку не прячем в title: на телефоне его не увидеть. */}
+          {single && virtual ? <p className="text-xs text-muted-foreground">{fromKepwiseHint}</p> : null}
           <FindingsText findings={findings} locale={locale} compact />
         </div>
       )}

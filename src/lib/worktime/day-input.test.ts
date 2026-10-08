@@ -3,27 +3,23 @@ import {
   EMPTY_DRAFT,
   copyDraft,
   draftFrom,
-  formatPause,
+  draftWithHours,
   previousEntry,
   readDraft,
   sameDay,
+  shouldResync,
   type DayDraft,
 } from "./day-input";
 import type { DayRecord } from "./model";
 
-const D = "2026-02-03";
+const D = "2026-10-05";
 const draft = (p: Partial<DayDraft>): DayDraft => ({ ...EMPTY_DRAFT, ...p });
 
 const rec = (date: string, p: Partial<DayRecord> = {}): DayRecord => ({
   date,
-  startsAt: "07:00",
-  endsAt: "15:30",
-  pauseMinutes: 30,
+  minutes: 480,
   code: null,
   absentMinutes: null,
-  writtenMinutes: null,
-  recordedOn: null,
-  netMinutes: 480,
   source: "manual",
   confirmed: true,
   edited: false,
@@ -31,127 +27,97 @@ const rec = (date: string, p: Partial<DayRecord> = {}): DayRecord => ({
 });
 
 describe("readDraft", () => {
-  it("5 / 1 / 14 → 05:00, 60 мин, 14:00 и 8:00 работы", () => {
-    const r = readDraft(D, draft({ start: "5", pause: "1", end: "14" }));
+  it("«8,3» спрашивает (8:18 или 8:30); выбранные 510 минут сохраняются", () => {
+    const ask = readDraft(D, draft({ hours: "8,3" }), null);
+    expect(ask.fields.hours).toEqual({ status: "ambiguous", options: [498, 510] });
+    expect(ask.error).toBe("wtErrPickOption");
+    const r = readDraft(D, draft({ hours: "8,3" }), null, { hours: 510 });
     expect(r.error).toBeNull();
-    expect(r.fields.start).toEqual({ status: "ok", value: "05:00" });
-    expect(r.fields.pause).toEqual({ status: "ok", value: 60 });
-    expect(r.fields.end).toEqual({ status: "ok", value: "14:00" });
-    expect(r.netMinutes).toBe(480);
-    expect(r.entry).toMatchObject({ date: D, startsAt: "05:00", endsAt: "14:00", pauseMinutes: 60, code: null });
+    expect(r.entry).toEqual({ date: D, minutes: 510, code: null, absentMinutes: null });
   });
 
-  it("«0,5» в паузе спрашивает и не сохраняется, пока не выбран вариант", () => {
-    const r = readDraft(D, draft({ start: "6", pause: "0,5", end: "14" }));
-    expect(r.fields.pause).toEqual({ status: "ambiguous", options: [30, 50] });
-    expect(r.error).toBe("wtErrPickOption");
-    // Часов не знаем, пока пауза не выбрана: не «8:00 без паузы».
-    expect(r.netMinutes).toBeNull();
-    const picked = readDraft(D, draft({ start: "6", pause: "0,5", end: "14" }), { pause: 50 });
-    expect(picked.error).toBeNull();
-    expect(picked.entry?.pauseMinutes).toBe(50);
-  });
-
-  it("выбор, которого нет среди вариантов, не принимается", () => {
-    const r = readDraft(D, draft({ pause: "0,5" }), { pause: 45 });
+  it("«161,30» спрашивает и не сохраняется, пока не выбран вариант", () => {
+    const r = readDraft(D, draft({ hours: "161,30" }), null);
+    expect(r.fields.hours.status).toBe("ambiguous");
     expect(r.error).toBe("wtErrPickOption");
   });
 
-  it("24:00 — нечитаемо, с подсказкой «0:00»", () => {
-    const r = readDraft(D, draft({ start: "16", end: "24:00" }));
-    expect(r.fields.end).toEqual({ status: "invalid", hint: "24" });
-    expect(r.error).toBe("wtErrUnreadable");
-    expect(readDraft(D, draft({ end: "24" })).fields.end).toEqual({ status: "invalid", hint: "24" });
-    expect(readDraft(D, draft({ end: "25" })).fields.end).toEqual({ status: "invalid" });
+  it("мусор — нечитаемо", () => {
+    expect(readDraft(D, draft({ hours: "abc" }), null).error).toBe("wtErrUnreadable");
+  });
+
+  it("часы больше суток — duration_too_long на поле hours", () => {
+    expect(readDraft(D, draft({ hours: "25" }), null).error).toBe("errWorktimeDurationTooLong");
+    expect(readDraft(D, draft({ hours: "24:00" }), null).error).toBeNull();
+  });
+
+  it("«0» без кода — день с нулём часов", () => {
+    expect(readDraft(D, draft({ hours: "0" }), null).entry?.minutes).toBe(0);
   });
 
   it("все поля пусты — стереть день", () => {
-    const r = readDraft(D, EMPTY_DRAFT);
+    const r = readDraft(D, EMPTY_DRAFT, null);
     expect(r.entry).toBeNull();
     expect(r.error).toBeNull();
   });
 
-  it("U со временем — ошибка сочетания, как у сервера", () => {
-    const r = readDraft(D, draft({ start: "7", end: "15", code: "U" }));
-    expect(r.error).toBe("errWorktimeCodeWithTimes");
+  it("часы в виртуальную K — код снимается, как у U (больничный без часов)", () => {
+    const v = rec(D, { minutes: null, code: "K", source: "kepwise" });
+    for (const d of [draft({ hours: "3", code: "K" }), draft({ hours: "3" })]) {
+      const r = readDraft(D, d, v);
+      expect(r.error).toBeNull();
+      expect(r.entry).toMatchObject({ code: null, minutes: 180 });
+    }
+  });
+
+  it("часы в виртуальный F — код сохраняется", () => {
+    const v = rec(D, { minutes: null, code: "F", source: "kepwise" });
+    expect(readDraft(D, draft({ hours: "4", code: "F" }), v).entry?.code).toBe("F");
+  });
+
+  it("часы в виртуальный X — код остаётся, строка не сохраняется", () => {
+    const v = rec(D, { minutes: null, code: "X", source: "kepwise" });
+    const r = readDraft(D, draft({ hours: "4", code: "X" }), v);
+    expect(r.entry?.code).toBe("X");
+    expect(r.error).toBe("errWorktimeCodeWithHours");
+  });
+
+  it("K с часами вручную — ошибка сочетания", () => {
+    expect(readDraft(D, draft({ hours: "3", code: "K" }), null).error).toBe("errWorktimeCodeWithHours");
+  });
+
+  it("часы в виртуальную U/UU — код снимается", () => {
+    for (const code of ["U", "UU"] as const) {
+      const v = rec(D, { minutes: null, code, source: "kepwise" });
+      const r = readDraft(D, draft({ hours: "8", code }), v);
+      expect(r.error).toBeNull();
+      expect(r.entry).toMatchObject({ code: null, minutes: 480 });
+    }
+  });
+
+  it("U с часами вручную — ошибка сочетания", () => {
+    expect(readDraft(D, draft({ hours: "8", code: "U" }), null).error).toBe("errWorktimeCodeWithHours");
   });
 
   it("часы отсутствия берутся только у SA/SU", () => {
-    const sa = readDraft(D, draft({ start: "7", end: "11", code: "SA", absent: "4" }));
-    expect(sa.entry?.absentMinutes).toBe(240);
-    const k = readDraft(D, draft({ code: "K", absent: "4" }));
+    expect(readDraft(D, draft({ hours: "4", code: "SA", absent: "4" }), null).entry?.absentMinutes).toBe(240);
+    const k = readDraft(D, draft({ code: "K", absent: "4" }), null);
     expect(k.entry?.absentMinutes).toBeNull();
     expect(k.error).toBeNull();
   });
 
-  it("пауза больше смены — отрицательное время", () => {
-    expect(readDraft(D, draft({ start: "8", end: "9", pause: "90" })).error).toBe("errWorktimeNegativeTime");
-  });
-
-  it("Dauer больше суток — своя ошибка, как у сервера (duration_too_long)", () => {
-    expect(readDraft(D, draft({ dauer: "25" })).error).toBe("errWorktimeDurationTooLong");
-    expect(readDraft(D, draft({ dauer: "24:00" })).error).toBeNull();
-  });
-
-  it("скрытый маской код X проходит как есть", () => {
-    const r = readDraft(D, draft({ start: "7", end: "10", code: "X" }));
+  it("скрытый маской код X без часов проходит как есть, с часами — ошибка", () => {
+    const r = readDraft(D, draft({ code: "X" }), null);
     expect(r.error).toBeNull();
     expect(r.entry?.code).toBe("X");
-  });
-
-  it("неверная дата записи — нечитаемо", () => {
-    expect(readDraft(D, draft({ start: "7", end: "15", recorded: "03.02." })).error).toBe("wtErrUnreadable");
-  });
-
-  it("одна дата записи — не день: ошибка wtRecordedOnly, строка не уходит (решение 28)", () => {
-    const r = readDraft(D, draft({ recorded: "2026-02-04" }));
-    expect(r.error).toBe("wtRecordedOnly");
-    // Не «стереть»: entry не null, иначе редактор отправил бы { clear: true }.
-    expect(r.entry).not.toBeNull();
-    expect(r.entry?.recordedOn).toBe("2026-02-04");
-  });
-
-  it("у существующего дня стёрли время, дата записи осталась — тоже wtRecordedOnly, а не стирание", () => {
-    const saved = draftFrom(rec(D, { recordedOn: "2026-02-04" }));
-    const r = readDraft(D, { ...saved, start: "", pause: "", end: "" });
-    expect(r.error).toBe("wtRecordedOnly");
-    expect(r.entry).not.toBeNull();
-    // Стереть день — только всё целиком.
-    const cleared = readDraft(D, EMPTY_DRAFT);
-    expect(cleared.error).toBeNull();
-    expect(cleared.entry).toBeNull();
-  });
-
-  it("дата записи вместе с временем, кодом или Dauer — обычный день", () => {
-    expect(readDraft(D, draft({ start: "7", end: "15", recorded: "2026-02-04" })).error).toBeNull();
-    expect(readDraft(D, draft({ code: "U", recorded: "2026-02-04" })).error).toBeNull();
-    expect(readDraft(D, draft({ dauer: "8", recorded: "2026-02-04" })).error).toBeNull();
-  });
-
-  it("нечитаемая дата записи без времени — «нечитаемо», а не wtRecordedOnly", () => {
-    expect(readDraft(D, draft({ recorded: "03.02." })).error).toBe("wtErrUnreadable");
-  });
-
-  it("Dauer «161,30» спрашивает", () => {
-    const r = readDraft(D, draft({ dauer: "161,30" }));
-    expect(r.fields.dauer.status).toBe("ambiguous");
+    expect(readDraft(D, draft({ hours: "3", code: "X" }), null).error).toBe("errWorktimeCodeWithHours");
   });
 });
 
 describe("черновик и сравнение", () => {
-  it("пауза сохраняется так, чтобы снова читаться тем же числом", () => {
-    expect(formatPause(60)).toBe("60");
-    expect(formatPause(5)).toBe("0:05");
-    expect(formatPause(240)).toBe("4:00");
-    for (const p of [5, 30, 45, 60, 180, 240]) {
-      const r = readDraft(D, draftFrom(rec(D, { pauseMinutes: p })));
-      expect(r.entry?.pauseMinutes).toBe(p);
-    }
-  });
-
   it("черновик из дня читается в тот же день", () => {
-    const d = rec(D, { writtenMinutes: 480, recordedOn: "2026-02-04" });
-    const r = readDraft(D, draftFrom(d));
+    const d = rec(D, { minutes: 510, code: "SA", absentMinutes: 120 });
+    const r = readDraft(D, draftFrom(d), null);
     expect(r.error).toBeNull();
     expect(sameDay(r.entry, d)).toBe(true);
   });
@@ -159,23 +125,88 @@ describe("черновик и сравнение", () => {
   it("sameDay: пусто и пусто — одно и то же", () => {
     expect(sameDay(null, undefined)).toBe(true);
     expect(sameDay(null, rec(D))).toBe(false);
+    expect(sameDay({ date: D, minutes: 60, code: null, absentMinutes: null }, rec(D, { minutes: 90 }))).toBe(false);
   });
 });
 
 describe("«Как вчера»", () => {
-  it("берёт ближайший заполненный день раньше", () => {
-    const days = { "2026-02-02": rec("2026-02-02"), "2026-02-06": rec("2026-02-06"), "2026-02-09": rec("2026-02-09") };
-    expect(previousEntry(days, "2026-02-09")?.date).toBe("2026-02-06");
-    expect(previousEntry(days, "2026-02-02")).toBeNull();
+  it("берёт ближайший день с часами раньше", () => {
+    const days = { "2026-10-01": rec("2026-10-01"), "2026-10-02": rec("2026-10-02"), "2026-10-05": rec("2026-10-05") };
+    expect(previousEntry(days, "2026-10-05")?.date).toBe("2026-10-02");
+    expect(previousEntry(days, "2026-10-01")).toBeNull();
   });
 
-  it("копирует время, код и Dauer, но не дату записи и не скрытый X (владелец 08.10)", () => {
-    const c = copyDraft(rec("2026-02-02", { writtenMinutes: 480, recordedOn: "2026-02-02" }));
-    expect(c).toEqual({ ...EMPTY_DRAFT, start: "07:00", pause: "30", end: "15:30", dauer: "8:00" });
-    expect(copyDraft(rec("2026-02-02", { code: "X" })).code).toBe("");
+  it("пропускает виртуальную U и день только с кодом", () => {
+    const days = {
+      "2026-10-01": rec("2026-10-01"),
+      "2026-10-02": rec("2026-10-02", { minutes: null, code: "U", source: "kepwise" }),
+      "2026-10-03": rec("2026-10-03", { minutes: null, code: "F" }),
+    };
+    expect(previousEntry(days, "2026-10-05")?.date).toBe("2026-10-01");
   });
 
-  it("пустой Dauer вчера — пустой и сегодня", () => {
-    expect(copyDraft(rec("2026-02-02", { writtenMinutes: null })).dauer).toBe("");
+  it("копирует часы и код, но не скрытый X", () => {
+    expect(copyDraft(rec("2026-10-02", { minutes: 510 }))).toEqual({ hours: "8:30", code: "", absent: "" });
+    expect(copyDraft(rec("2026-10-02", { code: "X" })).code).toBe("");
+    expect(copyDraft(rec("2026-10-02", { code: "SA", absentMinutes: 120 }))).toEqual({ hours: "8:00", code: "SA", absent: "2:00" });
+  });
+});
+
+describe("виртуальный день в строке", () => {
+  const virt = (code: DayRecord["code"]) => rec(D, { minutes: null, code, source: "kepwise" });
+
+  it("часы поверх виртуальной U/UU снимают код в черновике, пустые — возвращают его", () => {
+    const base = draftFrom(virt("U"));
+    expect(draftWithHours(base, "8", virt("U"))).toEqual(draft({ hours: "8" }));
+    expect(draftWithHours(draftFrom(virt("UU")), "8,3", virt("UU"))).toEqual(draft({ hours: "8,3" }));
+    expect(draftWithHours(draft({ hours: "8" }), "", virt("U"))).toEqual(draft({ code: "U" }));
+    // «0» — не работа: код остаётся.
+    expect(draftWithHours(base, "0", virt("U"))).toEqual(draft({ hours: "0", code: "U" }));
+  });
+
+  it("часы поверх виртуальной K снимают код, пустые — возвращают его", () => {
+    expect(draftWithHours(draftFrom(virt("K")), "3", virt("K"))).toEqual(draft({ hours: "3" }));
+    expect(draftWithHours(draft({ hours: "3" }), "", virt("K"))).toEqual(draft({ code: "K" }));
+  });
+
+  it("часы поверх F и обычного дня код не трогают", () => {
+    expect(draftWithHours(draftFrom(virt("F")), "3", virt("F"))).toEqual(draft({ hours: "3", code: "F" }));
+    expect(draftWithHours(draft({ code: "SA" }), "4", null)).toEqual(draft({ hours: "4", code: "SA" }));
+  });
+
+  it("сохранили часы поверх виртуальной U — строка принимает пришедший день", () => {
+    const saved = rec(D, { minutes: 480, code: null });
+    // Старый черновик: код U не сняли (например, вставили значение).
+    expect(shouldResync(D, draft({ hours: "8", code: "U" }), {}, virt("U"), saved)).toBe(true);
+    expect(shouldResync(D, draft({ hours: "8" }), {}, virt("U"), saved)).toBe(true);
+  });
+
+  it("стёрли сохранённый день поверх отпуска — виртуальный день возвращается", () => {
+    const stored = rec(D, { minutes: 180, code: "K" });
+    expect(shouldResync(D, EMPTY_DRAFT, {}, stored, virt("K"))).toBe(true);
+  });
+
+  it("часы поверх виртуальной U с явно выбранным SU — код и часы отсутствия сохраняются", () => {
+    const r = readDraft(D, draft({ hours: "4", code: "SU", absent: "4" }), virt("U"));
+    expect(r.error).toBeNull();
+    expect(r.entry).toEqual({ date: D, minutes: 240, code: "SU", absentMinutes: 240 });
+  });
+
+  it("часы поверх виртуальной K с явно выбранным SA — SA остаётся", () => {
+    const r = readDraft(D, draft({ hours: "4", code: "SA", absent: "4" }), virt("K"));
+    expect(r.entry).toEqual({ date: D, minutes: 240, code: "SA", absentMinutes: 240 });
+  });
+
+  it("часы поверх виртуальной U без кода или с тем же U — код снимается; поверх F пустой код даёт F", () => {
+    expect(readDraft(D, draft({ hours: "8" }), virt("U")).entry?.code).toBeNull();
+    expect(readDraft(D, draft({ hours: "8", code: "U" }), virt("U")).entry?.code).toBeNull();
+    expect(readDraft(D, draft({ hours: "3" }), virt("F")).entry?.code).toBe("F");
+    expect(readDraft(D, draft({ hours: "3", code: "F" }), virt("F")).entry?.code).toBe("F");
+  });
+
+  it("несохранённое набранное не затирается", () => {
+    const stored = rec(D, { minutes: 480 });
+    const other = rec(D, { minutes: 300 });
+    expect(shouldResync(D, draft({ hours: "6" }), {}, stored, other)).toBe(false);
   });
 });
