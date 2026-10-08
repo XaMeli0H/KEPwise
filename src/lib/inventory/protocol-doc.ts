@@ -41,7 +41,7 @@ export interface ProtocolData {
   company: string;
   /**
    * Локация старого пересчёта (до 240 — на своей локации). У пересчёта фирмы
-   * (`company_wide`) факт «Standort» строится из снимков мест строк, а это поле не печатается.
+   * (`company_wide`) факт «Orte» строится из снимков мест строк, а это поле не печатается.
    */
   location: string;
   /** Часовой пояс организации: в нём печатаются все отметки времени. */
@@ -638,8 +638,8 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   const scope = count.place_ids
     ? (count.company_wide ? [...new Set(scopeNames)].sort((a, b) => a.localeCompare(b, "de")) : scopeNames).join(", ")
     : t(locale, "invProtoScopeAll");
-  // «Standort»: у пересчёта фирмы — места строк из снимков, по порядку строк; у старого —
-  // его локация.
+  // «Orte» у пересчёта фирмы — места строк из снимков, по порядку строк; «Standort» у
+  // старого — его локация.
   const location = count.company_wide
     ? [...new Set([...data.lines].sort((a, b) => a.line_no - b.line_no).map((l) => l.place_name).filter((n): n is string => Boolean(n)))].join(", ")
     : data.location;
@@ -699,7 +699,8 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
       tiles,
       facts: [
         { label: t(locale, "briefingNachweisCompany"), value: data.company || "—" },
-        { label: t(locale, "invProtoFactLocation"), value: location || "—" },
+        // У пересчёта фирмы это места строк, а не локация: подпись «Orte», не «Standort».
+        { label: t(locale, count.company_wide ? "invProtoFactPlaces" : "invProtoFactLocation"), value: location || "—" },
         { label: t(locale, "invProtoFactCount"), value: `${number} · ${count.title}` },
         { label: t(locale, "invProtoFactMethod"), value: t(locale, METHOD_KEY[count.method]) },
         { label: t(locale, "invProtoFactRefDate"), value: plainDate(count.reference_date) },

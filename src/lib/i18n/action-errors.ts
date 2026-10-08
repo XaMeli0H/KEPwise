@@ -213,6 +213,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   already_rolled_back: "errRollbackAlready",
   rollback_expired: "errRollbackExpired",
   nothing_to_rollback: "errRollbackNothing",
+  // Часть загрузки — в местах «Инвентаря», которых человек не видит (243, R16).
+  rollback_hidden_rows: "errRollbackHiddenRows",
   file_gone: "errFileGone",
 
   // Незаполненное обязательное — говорим, чего именно не хватает по смыслу,

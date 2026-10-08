@@ -824,7 +824,9 @@ end $$;
 --   IC — inventory: edit только в Alpha;
 --   ID — inventory: edit в Alpha и в Beta Nord (в головной Beta не состоит, 243);
 --   IE — inventory: edit в Alpha Süd и в Beta Nord (243: возврат в место без правки);
---   IBN — inventory: edit только в Beta Nord (243: история передач по видимости вещи).
+--   IBN — inventory: edit только в Beta Nord (243: история передач по видимости вещи);
+--   IV — inventory: VIEW в Alpha и edit в Beta: вещь источника видит, но не правит
+--   (243: передача по праву правки места, а не по видимости).
 --   Связка Alpha–Beta — новая активная (LV разорвана в разделе «машина»).
 --   Alpha: комната PA «Büro» (место-локация Alpha), PAS «Süd-Lager» (Alpha Süd);
 --   IP1 — штучная со своим номером AL-100, фото и чеком; IP2 — штучная с
@@ -855,6 +857,7 @@ select smoke.put('IA', 'a2000000-0000-4000-8000-00000000000a'),
        smoke.put('ID',  'a2000000-0000-4000-8000-00000000000c'),
        smoke.put('IE',  'a2000000-0000-4000-8000-00000000000d'),
        smoke.put('IBN', 'a2000000-0000-4000-8000-00000000000e'),
+       smoke.put('IV',  'a2000000-0000-4000-8000-00000000000f'),
        smoke.put('B2',  'b2000000-0000-4000-8000-000000000007'),
        smoke.put('PBN', 'c3000000-0000-4000-8000-000000000004'),
        smoke.put('PAS', 'c3000000-0000-4000-8000-000000000005'),
@@ -906,7 +909,8 @@ begin
     (smoke.id('IC'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ic@linked.test', '{"full_name":"Ida Alpha"}', now(), now()),
     (smoke.id('ID'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-id@linked.test', '{"full_name":"Dana Nord"}', now(), now()),
     (smoke.id('IE'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ie@linked.test', '{"full_name":"Emil Süd"}', now(), now()),
-    (smoke.id('IBN'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ibn@linked.test', '{"full_name":"Nora Nord"}', now(), now());
+    (smoke.id('IBN'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ibn@linked.test', '{"full_name":"Nora Nord"}', now(), now()),
+    (smoke.id('IV'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-iv@linked.test', '{"full_name":"Vera View"}', now(), now());
   insert into public.organizations (id, name, parent_id) values
     (smoke.id('B2'), 'Beta Nord', smoke.id('B'));
   insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
@@ -917,7 +921,9 @@ begin
     (smoke.id('B2'), smoke.id('ID'), false, '{"inventory":"edit"}'),
     (smoke.id('A2'), smoke.id('IE'), false, '{"inventory":"edit"}'),
     (smoke.id('B2'), smoke.id('IE'), false, '{"inventory":"edit"}'),
-    (smoke.id('B2'), smoke.id('IBN'), false, '{"inventory":"edit"}');
+    (smoke.id('B2'), smoke.id('IBN'), false, '{"inventory":"edit"}'),
+    (smoke.id('A'), smoke.id('IV'), false, '{"inventory":"view"}'),
+    (smoke.id('B'), smoke.id('IV'), false, '{"inventory":"edit"}');
 
   perform smoke.as_user('P');
   v_link := public.propose_company_link(smoke.id('A'), smoke.id('B'));
@@ -1056,6 +1062,19 @@ begin
     $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
   perform smoke.ok('W4b вещь в Alpha на месте',
     (select status = 'active' from public.inventory_items where id = smoke.id('IP1')));
+
+  -- Вещь источника видна, но не правится (просмотр в Alpha), у получателя правка есть:
+  -- передача — по праву правки места, видимости мало.
+  perform smoke.as_user('IV');
+  perform smoke.ok('W4d IV видит вещь Alpha',
+    exists (select 1 from public.inventory_items where id = smoke.id('IP1')));
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W4e превью для IV (только просмотр у источника) — forbidden',
+    v -> 'blockers' = '["forbidden"]'::jsonb and v -> 'target_org' = 'null'::jsonb);
+  perform smoke.expect('W4f IV не передаёт', 'forbidden',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
+  perform smoke.ok('W4g вещь в Alpha на месте после отказа IV',
+    (select status = 'active' and place_id = smoke.id('PA') from public.inventory_items where id = smoke.id('IP1')));
 
   perform smoke.as_user('OF');
   perform smoke.expect('W4c чужой не видит превью', 'not_found',

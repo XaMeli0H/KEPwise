@@ -344,8 +344,9 @@ export function exportGroups(
 }
 
 /**
- * Локации компании из ответа `company_org_ids`. Сбой или пустой ответ — исключение:
- * выгрузка, молча сузившаяся до одной локации, при шапке «Alle Standorte der Firma
+ * Локации компании из ответа `company_org_ids` (выгрузка, подписи мест — locations-server).
+ * Сбой или пустой ответ — исключение, текст без «export»: зовут не только из выгрузки.
+ * Выгрузка, молча сузившаяся до одной локации, при шапке «Alle Standorte der Firma
  * sind enthalten» — ровно та неполнота, которую спек запрещает. (`companyOrgIdsOf`
  * для файлов глотает ошибку и отдаёт только свою организацию — здесь так нельзя.)
  */
@@ -354,8 +355,8 @@ export function companyLocationIds(
   error: { message: string } | null,
   ownOrgId: string,
 ): string[] {
-  if (error) throw new Error(`inventory export company_org_ids: ${error.message}`);
+  if (error) throw new Error(`inventory company_org_ids: ${error.message}`);
   const ids = Array.isArray(data) ? data.filter((x): x is string => typeof x === "string") : [];
-  if (!ids.length || !ids.includes(ownOrgId)) throw new Error("inventory export company_org_ids: empty result");
+  if (!ids.length || !ids.includes(ownOrgId)) throw new Error("inventory company_org_ids: empty result");
   return [...new Set(ids)];
 }

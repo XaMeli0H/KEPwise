@@ -123,7 +123,7 @@ export async function createItem(
   const checked = prepareItemInput(input);
   if (!checked.ok) throw new ActionError(itemInputErrorKey(checked.code));
   const placeId = typeof input?.place_id === "string" && UUID_RE.test(input.place_id) ? input.place_id : null;
-  if (!placeId) throw new ActionError("invErrPlaceOtherLocation");
+  if (!placeId) throw new ActionError("invPickPlaceFirst");
   const v = checked.value;
 
   const supabase = await createClient();

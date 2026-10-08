@@ -75,7 +75,8 @@ const RAISED: [string, string][] = [
   ["quantity_invalid", "invErrQuantityInvalid"],
   ["inventory_seq_exhausted", "invErrNumberSeqExhausted"],
   ["number_taken_here", "invErrNumberTakenHere"],
-  ["number_taken_other_location", "invErrNumberTakenOther"],
+  // 240: все вещи на голове, «номер в другой локации» — тот же «номер занят в фирме».
+  ["number_taken_other_location", "invErrNumberTakenCompany"],
   ["number_required", "invErrNumberRequired"],
   ["occurred_on_future", "errDateInFuture"],
   ["occurred_on_before_count", "invErrBeforeCount"],
@@ -84,7 +85,9 @@ const RAISED: [string, string][] = [
   ["item_disposed", "invErrItemDisposed"],
   ["place_not_empty", "invErrPlaceNotEmpty"],
   ["place_archived", "invErrPlaceArchived"],
-  ["place_other_location", "invErrPlaceOtherLocation"],
+  // 240: место не на голове вещи — его удалили или оно другой фирмы (места других
+  // локаций теперь той же фирмы и сюда не попадают).
+  ["place_other_location", "errRecordGone"],
   ["piece_quantity", "invErrPieceQuantity"],
   ["quantity_negative", "invErrQuantityNegative"],
   ["book_kind_invalid", "errValueUnsupported"],

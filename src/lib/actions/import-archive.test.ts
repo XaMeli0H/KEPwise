@@ -197,6 +197,22 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
     expect(rpcs.some((r) => r.fn === "inventory_delete_item")).toBe(false);
   });
 
+  it("вещь для возврата лежит в месте, которого человек не видит, — «нет прав», а не «удалена»", async () => {
+    hiddenIds = new Set([ITEM_OLD]);
+    const res = await rollbackImport(RUN);
+    expect(res.errors).toContain("errNoRightsHere");
+    expect(res.restored).toBe(0);
+    expect(tables.inventory_items.find((r) => r.id === ITEM_OLD)).toMatchObject({ name: "Monitor 27" });
+  });
+
+  it("вещь для возврата удалили после импорта — «строки нет», а не «нет прав»", async () => {
+    tables.inventory_items = tables.inventory_items.filter((r) => r.id !== ITEM_OLD);
+    const res = await rollbackImport(RUN);
+    expect(res.errors).not.toContain("errNoRightsHere");
+    expect(res.errors).toHaveLength(1);
+    expect(res.restored).toBe(0);
+  });
+
   it("удаление комнаты молча отказано политикой — откат говорит об этом", async () => {
     deleteRefused = new Set([ROOM]);
     const res = await rollbackImport(RUN);
@@ -206,16 +222,16 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
 
   // R16 (243): снимки вещей и мест, которых человек не видит, ему не отдаются вовсе —
   // откат без них молча оставил бы эти строки, а заявка на откат одноразовая.
-  it("есть снимки живых записей, скрытые от человека, — предпросмотр «нет прав»", async () => {
+  it("есть снимки живых записей, скрытые от человека, — предпросмотр со своей причиной", async () => {
     hiddenSnapshots = 2;
     const preview = await previewRollback(RUN);
-    expect(preview.block).toBe("no_permission");
+    expect(preview.block).toBe("hidden_rows");
     expect(rpcs.find((r) => r.fn === "import_run_hidden_snapshots")?.args).toEqual({ p_run: RUN });
   });
 
   it("есть скрытые снимки — откат отказывает ДО заявки, ничего не тронуто", async () => {
     hiddenSnapshots = 1;
-    await expect(rollbackImport(RUN)).rejects.toThrow("forbidden");
+    await expect(rollbackImport(RUN)).rejects.toThrow("rollback_hidden_rows");
     expect(rpcs.some((r) => r.fn === "claim_import_rollback")).toBe(false);
     expect(writes).toEqual([]);
   });

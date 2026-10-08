@@ -272,7 +272,7 @@ describe("protocolDocument — шапка", () => {
   });
 
   it("places fact from line snapshots", () => {
-    // Пересчёт фирмы: «Standort» — подписи мест из снимков строк, а не живые подписи
+    // Пересчёт фирмы: «Orte» (не «Standort») — подписи мест из снимков строк, а не живые подписи
     // (локацию переименовали после закрытия — повторная выдача выглядит так же).
     const data = closedData();
     data.count = count({ company_wide: true, place_ids: [P1, P2] });
@@ -285,7 +285,8 @@ describe("protocolDocument — шапка", () => {
       { id: P2, name: "Zentrale · Lager", archived_at: null },
     ];
     const doc = protocolDocument(data, "de", SEAL_OK);
-    const fact = doc.summary.facts.find((f) => f.label === "Standort")?.value;
+    expect(doc.summary.facts.find((f) => f.label === "Standort")).toBeUndefined();
+    const fact = doc.summary.facts.find((f) => f.label === "Orte")?.value;
     expect(fact).toBe("Depot Süd · Büro 1, Zentrale · Lager");
     expect(all(doc)).not.toContain("Depot Köln");
     expect(all(doc)).not.toContain("Depot Nord");

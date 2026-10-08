@@ -146,7 +146,11 @@ export interface RollbackPreview {
   /** Сколько из затронутых правили руками после импорта. */
   editedAfter: number;
   /** Почему откат недоступен; `null` — доступен. */
-  block: RollbackBlock | "no_permission" | "nothing";
+  /**
+   * `hidden_rows` — у человека право есть, но часть строк загрузки лежит в местах
+   * «Инвентаря», которых он не видит (243, R16): откатить может тот, кто видит все.
+   */
+  block: RollbackBlock | "no_permission" | "hidden_rows" | "nothing";
   /** Правки после импорта посчитать не удалось — число `editedAfter` неполно. */
   editedUnknown: boolean;
 }
@@ -261,9 +265,10 @@ function missingModule(
 /**
  * Снимки вещей и мест «Инвентаря», которых человек не видит (243, R16): база их ему не
  * отдаёт, и план отката без них молча пропустил бы живые записи — а заявка на откат
- * одноразовая, второй раз их никто не откатит. Есть такие — откат закрыт «нет прав», его
- * сделает тот, кто видит все места загрузки. Не смогли спросить — считаем, что есть:
- * «нет прав» честнее молча неполного отката. Загрузки без листа «Инвентаря» не спрашиваем.
+ * одноразовая, второй раз их никто не откатит. Есть такие — откат закрыт своей причиной
+ * (`rollback_hidden_rows`, а не голое «нет прав»): его сделает тот, кто видит все места
+ * загрузки. Не смогли спросить — считаем, что есть: отказ честнее молча неполного
+ * отката. Загрузки без листа «Инвентаря» не спрашиваем.
  */
 async function hidesInventorySnapshots(supabase: Db, run: ImportRun): Promise<boolean> {
   if (!run.sheet.includes("inventory")) return false;
@@ -287,8 +292,10 @@ export async function previewRollback(runId: string): Promise<RollbackPreview> {
   // срок, потом права, и только потом «нечего откатывать».
   const block =
     rollbackBlock(run, new Date()) ??
-    (missingModule(session, byTable) || hidden
+    (missingModule(session, byTable)
       ? "no_permission"
+      : hidden
+        ? "hidden_rows"
       // Ни одного снимка по известным таблицам — откатывать нечего, и метку
       // «откачено» за это ставить не за что.
       : byTable.size === 0
@@ -312,7 +319,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
   if (missingModule(session, byTable)) throw refuseEdit(session, "forbidden");
-  if (await hidesInventorySnapshots(supabase, run)) throw refuseEdit(session, "forbidden");
+  if (await hidesInventorySnapshots(supabase, run)) throw new ActionError("rollback_hidden_rows");
   if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.
@@ -439,7 +446,15 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
     if (outcome === "failed") {
       errors.push(explainDbError(error!));
     } else if (outcome === "missing") {
-      errors.push(ROW_MISSING_KEY);
+      // Вещь или место «Инвентаря» в месте, которого человек не видит или не правит, —
+      // ноль строк без ошибки, как и у удалённой. Это отказ прав, а не «удалили после
+      // импорта» (так же, как в ветке удаления ниже).
+      const inventoryTable = row.table === "inventory_items" || row.table === "inventory_places" ? row.table : null;
+      errors.push(
+        inventoryTable && (await inventoryRowExists(inventoryTable, row.record_id, headId))
+          ? "errNoRightsHere"
+          : ROW_MISSING_KEY,
+      );
     } else {
       restored += 1;
       // День в должности (200) ставит триггер при смене `job_role` — «сегодня».
