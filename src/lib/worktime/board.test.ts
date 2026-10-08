@@ -252,8 +252,8 @@ describe("minimumCents и statusSay", () => {
     expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, verdict: "rate_ok_hours_unknown", basis: "hourly" } }).key).toBe(
       "wtStatusNeedsGross",
     );
-    // Маска провайдера: без замечаний — серое «в порядке», как пустая клетка на ПК.
-    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "masked" } })).toEqual({ key: "wtStatusOk", tone: "muted" });
+    // Маска провайдера: без точки — нейтральное «скрыто для поддержки», а не «в порядке».
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "masked" } })).toEqual({ key: "wtVerdictMasked", tone: "muted" });
   });
 
   it("цвет статуса на телефоне всегда совпадает с точкой на ПК", () => {

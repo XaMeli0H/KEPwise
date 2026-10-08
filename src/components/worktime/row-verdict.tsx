@@ -72,7 +72,7 @@ export function RowVerdict({
   // «Замечаний: N» — без сведений «И» (прогноз M-AVG6 — справка, не замечание).
   const issues = issueCount(row);
   const unconfirmed = row.status === "unconfirmed";
-  const openSick = row.openSickSince ? tf("wtOpenSickHint", { date: shortDay(row.openSickSince) }) : null;
+  const openSick = row.openSickSince ? tf("wtOpenSickHint", { date: `${shortDay(row.openSickSince)}${row.openSickSince.slice(0, 4)}` }) : null;
   const short = t(
     dot === "red" ? "wtDotBad" : dot === "yellow" ? "wtDotWarn" : "wtStatusOk",
   );

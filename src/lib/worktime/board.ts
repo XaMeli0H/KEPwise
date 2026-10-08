@@ -261,6 +261,7 @@ export function exportDeltaMinutes(
 export type StatusReason =
   | "no_records"
   | "ok"
+  | "masked"
   | "fail"
   | "rate_low"
   | "violation"
@@ -300,12 +301,13 @@ export function rowStatus(row: EmployeeRowView): { dot: RowDot | null; reason: S
     if (reason === "absence_hours_missing") return { dot, reason: "absence_hours_missing" };
     return { dot, reason: "no_pay" };
   }
-  return { dot, reason: "ok" };
+  return { dot, reason: row.money.reason === "masked" ? "masked" : "ok" };
 }
 
 const STATUS_KEY: Record<StatusReason, string> = {
   no_records: "wtStatusNoRecords",
   ok: "wtStatusOk",
+  masked: "wtVerdictMasked",
   fail: "wtVerdictFail",
   rate_low: "wtVerdictRateLow",
   violation: "wtDotBad",
