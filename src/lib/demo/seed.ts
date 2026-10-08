@@ -1470,7 +1470,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   // сопровождается событием журнала «day_set», а ставки и учёт — своими событиями: вкладка
   // «Журнал» посетителя не пуста. Правило демо «ничего красного»: нет дня > 10 ч, нет
   // работы без паузы, нет оклада ниже минималки и минджобера выше границы — эти случаи
-  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — месяц часов 8:00–9:30, дни шаблона без
+  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — месяц часов 7:30–8:00, дни шаблона без
   // подтверждения, работа в воскресенье с выходным в понедельник (FREI), одобренные
   // отпуска, больничные и праздники — виртуальные дни (в таблицу не пишутся), оклад и почасовая ставка с
   // брутто, одна отменённая ставка и один сотрудник, у которого учёт не ведётся.
@@ -1525,8 +1525,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     type WDay = { employee_id: string; work_date: string; minutes: number | null; code: string | null; source: "manual" | "template"; confirmed: boolean };
     const dayRows: WDay[] = [];
     const netByEmployee = new Map<string, number>();
-    // Часы с разбросом 8:00–9:30 (по дню месяца и номеру сотрудника), чтобы месяц не был ровной линейкой.
-    const hoursFor = (idx: number, d: number) => 480 + ((d * 7 + idx * 13) % 4) * 30;
+    // Часы: в основном 8:00, изредка 7:30 / 7:45 — месяц не ровная линейка, но среднее ≤ 8 ч (иначе D-AVG).
+    const hoursFor = (idx: number, d: number) => [450, 465][(d * 7 + idx * 13) % 5] ?? 480;
     const addDay = (p: Person, idx: number, d: number, source: "manual" | "template", code?: string) => {
       const date = dateOf(d);
       const worked = !code;
