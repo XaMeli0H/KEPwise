@@ -62,11 +62,11 @@ describe("requireInventoryEdit", () => {
     expect(await refusal()).toBeNull();
   });
 
-  it("нет права — errNoRightsHere; в общем режиме без права отказ прежний через refuseEdit (U3)", async () => {
+  it("нет права — errNoRightsHere, в общем режиме тоже (не allLocPickToEdit: правка не закрыта режимом)", async () => {
     session = member({ level: "view" });
     expect((await refusal() as { digest?: string }).digest).toBe("errNoRightsHere");
     session = member({ all: true, level: "view" });
-    expect((await refusal() as { digest?: string }).digest).toBe("allLocPickToEdit");
+    expect((await refusal() as { digest?: string }).digest).toBe("errNoRightsHere");
   });
 
   it("подписка только для чтения — SubscriptionReadOnlyError, в общем режиме тоже", async () => {

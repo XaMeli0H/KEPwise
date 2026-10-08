@@ -21,7 +21,7 @@ export type PlaceNode = PlaceRow & { label: string; fullLabel: string; children:
 const SEP = " · ";
 
 function byLabel(a: { label: string }, b: { label: string }): number {
-  return a.label.localeCompare(b.label);
+  return a.label.localeCompare(b.label, "de");
 }
 
 function locationLabel(orgId: string | null, locations: LocationInfo[]): string {
@@ -51,6 +51,9 @@ export function placeFullLabel(
 
 /**
  * Дерево мест.
+ *
+ * Архивные места фильтрует вызывающий: дерево берёт переданные строки как есть
+ * (для выбора места передают неархивные, для экрана управления — все).
  *
  * `locations` — ВСЕ локации фирмы (по ним решается `multiLocation = locations.length > 1`),
  * `places` — только видимые человеку строки. Место-локация, чьей локации нет в

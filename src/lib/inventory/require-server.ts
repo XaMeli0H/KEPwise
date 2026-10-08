@@ -14,7 +14,6 @@ import {
   hasOrgContext,
   moduleEditRightIgnoringScope,
   type OrgSessionContext,
-  refuseEdit,
   SubscriptionReadOnlyError,
 } from "@/lib/auth/session";
 import { canEditInventory } from "./org";
@@ -22,7 +21,7 @@ import { canEditInventory } from "./org";
 /**
  * Правка «Инвентаря» (вход + субъект + право + платёжный барьер). Инвентарь общий на
  * фирму (240), поэтому «Все локации» правку не закрывает — право проверяется без учёта
- * режима, а ветки `allLocPickToEdit` здесь нет. Право на конкретное место проверяет база.
+ * режима, а ветки `allLocPickToEdit` здесь нет (отказ без права — всегда errNoRightsHere). Право на конкретное место проверяет база.
  */
 export async function requireInventoryEdit(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
@@ -30,7 +29,7 @@ export async function requireInventoryEdit(): Promise<OrgSessionContext> {
   if (!canEditInventory(session)) {
     // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
     if (moduleEditRightIgnoringScope(session, "inventory") && !canWrite(session)) throw new SubscriptionReadOnlyError();
-    throw refuseEdit(session, "errNoRightsHere");
+    throw new ActionError("errNoRightsHere");
   }
   return session;
 }
