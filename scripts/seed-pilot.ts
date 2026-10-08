@@ -4462,6 +4462,10 @@ async function main() {
   // «Рабочее время» (232): прошлый месяц водителей с разными случаями. IMP01 не трогает.
   await seedWorktime(orgId, userIdByEmail);
 
+  // «Связанные фирмы» (236–238): вторая фирма с активной связкой, пара «предложено»,
+  // человек в обеих, переданные машина и вещь. Demo Nord и Depot Süd не трогает.
+  await seedLinkedCompanies(orgId);
+
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");
   // Материалы инструктажей — не данные фирмы, а общий справочник образцов
@@ -5099,6 +5103,216 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   });
 
   console.log(`Worktime: ${monthStart.slice(0, 7)} — D03/D04/D05/D06/D07/D09/D12 days, pay terms (D04/D05/D06), tracking off for B08`);
+}
+
+// ——— «Связанные фирмы» (236–238, спек 2026-10-07 § «Сид»).
+//
+// Что видно после сида:
+//   • «GLS Pilot Ost» — вторая головная фирма того же владельца (свой аккаунт
+//     собственника ost@: две фирмы на одну почту createOrganization не заводит),
+//     связка с GLS Pilot АКТИВНА: оба собственника подтвердили;
+//   • «Kurier West» — пара с GLS Pilot в статусе «предложено»: West подтвердила,
+//     GLS Pilot ещё нет — у admin@ жёлтая строка в напоминаниях и кнопки
+//     «Подтвердить / Отклонить» в «Связанных фирмах»;
+//   • Lena Linked (lena@) — ОБЫЧНЫЙ сотрудник (не админ, не платформа) с правом
+//     «Автопарк» и «Инвентарь» на правку в обеих фирмах: под ней основной прогон;
+//   • B-KW 2101 уже передана из GLS Pilot в Ost (у Ost — карточка с «Прошлой
+//     историей», у GLS Pilot — архивная карточка с хвостом «с … — фирма Ost»);
+//   • ноутбук «Laptop HP ProBook 450 G9» передан туда же (новый номер и QR у Ost,
+//     у GLS Pilot — списан с причиной «передана»);
+//   • B-KW 2102 — чистая машина GLS Pilot для «ошибочной передачи и возврата»;
+//     отказ «машина выдана водителю» — любая машина с водителем (B-KEP 1001…).
+// Demo Nord остаётся без связок: на ней пустое состояние «Связанных фирм».
+//
+// Связки пишем служебным ключом прямо в таблицы вместе со строками журнала
+// шагов: «предложить» требует платформенного админа, а у admin@ локально бывает
+// включён второй фактор (вход паролем — aal1, для базы «никто»). Передачи —
+// ТОЛЬКО функциями базы от имени Lena: страж 238 не даёт ни одной роли, кроме
+// самих функций, писать origin='transfer', а функции спрашивают verified_uid().
+// Документы у машины — без файлов, копировать нечего.
+async function seedLinkedCompanies(orgId: string) {
+  const { data: existingOst } = await supabase
+    .from("organizations")
+    .select("id")
+    .eq("name", "GLS Pilot Ost")
+    .is("parent_id", null)
+    .maybeSingle();
+  if (existingOst) {
+    console.log("Linked companies: already seeded, skipped");
+    return;
+  }
+
+  const adminId = await ensureUser("admin@kepwise.local", "kepwise-demo", "Admin User");
+  const headCompany = async (name: string, ownerEmail: string, ownerName: string, status: "active" | "trialing") => {
+    const { data: org, error } = await supabase
+      .from("organizations")
+      .insert({ name, vehicle_limit: 30, carrier: "GLS", federal_state: "BE" })
+      .select("id")
+      .single();
+    if (error || !org) throw new Error(`linked seed: ${name} failed: ${error?.message}`);
+    const ownerId = await ensureUser(ownerEmail, "kepwise-demo", ownerName);
+    await supabase.from("profiles").upsert({ id: ownerId, full_name: ownerName, locale: "de" });
+    const { error: mErr } = await supabase
+      .from("organization_members")
+      .upsert({ organization_id: org.id, user_id: ownerId, is_owner: true, module_access: {}, is_active: true }, { onConflict: "organization_id,user_id" });
+    if (mErr) throw new Error(`linked seed: ${name} owner failed: ${mErr.message}`);
+    const now = Date.now();
+    const plus = (days: number) => new Date(now + days * 86_400_000).toISOString();
+    const sub: Record<string, unknown> =
+      status === "active"
+        ? { organization_id: org.id, status, billing_cycle: "monthly", current_period_start: new Date(now).toISOString(), current_period_end: plus(30) }
+        : { organization_id: org.id, status, trial_ends_at: plus(30) };
+    const { error: sErr } = await supabase.from("subscriptions").upsert(sub, { onConflict: "organization_id" });
+    if (sErr) throw new Error(`linked seed: ${name} subscription failed: ${sErr.message}`);
+    return { id: org.id as string, ownerId };
+  };
+  const ost = await headCompany("GLS Pilot Ost", "ost@kepwise.local", "Oskar Ost", "active");
+  const west = await headCompany("Kurier West", "west@kepwise.local", "Wiebke West", "trialing");
+
+  const { data: glsOwner } = await supabase
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("is_owner", true)
+    .limit(1)
+    .single();
+  const glsOwnerId = (glsOwner?.user_id as string | undefined) ?? adminId;
+
+  /** Связка пары с журналом шагов; `confirmedBy` — стороны, которые уже подтвердили. */
+  const link = async (x: string, y: string, confirmedBy: Map<string, string>, minutesAgo: number) => {
+    const [a, b] = x < y ? [x, y] : [y, x];
+    const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const aBy = confirmedBy.get(a) ?? null;
+    const bBy = confirmedBy.get(b) ?? null;
+    const { data: row, error } = await supabase
+      .from("company_links")
+      .insert({
+        company_a: a,
+        company_b: b,
+        status: aBy && bBy ? "active" : "proposed",
+        proposed_by: adminId,
+        proposed_at: at(minutesAgo),
+        a_confirmed_by: aBy,
+        a_confirmed_at: aBy ? at(minutesAgo - 10) : null,
+        b_confirmed_by: bBy,
+        b_confirmed_at: bBy ? at(minutesAgo - 20) : null,
+      })
+      .select("id")
+      .single();
+    if (error || !row) throw new Error(`linked seed: link failed: ${error?.message}`);
+    const events: { link_id: string; kind: string; actor_id: string; organization_id: string | null; created_at: string }[] = [
+      { link_id: row.id, kind: "proposed", actor_id: adminId, organization_id: null, created_at: at(minutesAgo) },
+    ];
+    if (aBy) events.push({ link_id: row.id, kind: "confirmed", actor_id: aBy, organization_id: a, created_at: at(minutesAgo - 10) });
+    if (bBy) events.push({ link_id: row.id, kind: "confirmed", actor_id: bBy, organization_id: b, created_at: at(minutesAgo - 20) });
+    const { error: evErr } = await supabase.from("company_link_events").insert(events);
+    if (evErr) throw new Error(`linked seed: link events failed: ${evErr.message}`);
+  };
+  await link(orgId, ost.id, new Map([[orgId, glsOwnerId], [ost.id, ost.ownerId]]), 3 * 24 * 60);
+  await link(orgId, west.id, new Map([[west.id, west.ownerId]]), 6 * 60);
+
+  // Lena — обычный сотрудник в обеих фирмах (только головные, Depot Süd не трогаем).
+  const lenaId = await ensureUser("lena@kepwise.local", "kepwise-demo", "Lena Linked");
+  await supabase.from("profiles").upsert({ id: lenaId, full_name: "Lena Linked", locale: "de" });
+  for (const org of [orgId, ost.id]) {
+    const { error } = await supabase
+      .from("organization_members")
+      .upsert(
+        { organization_id: org, user_id: lenaId, is_owner: false, module_access: { fleet: "edit", inventory: "edit" }, is_active: true },
+        { onConflict: "organization_id,user_id" },
+      );
+    if (error) throw new Error(`linked seed: lena membership failed: ${error.message}`);
+  }
+
+  // Машины GLS Pilot: одна с историей (её передадим), вторая чистая — для прогона.
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const { data: vans, error: vErr } = await supabase
+    .from("vehicles")
+    .insert([
+      {
+        organization_id: orgId, plate_number: "B-KW 2101", vin: "WDB9076351P210101", make: "Mercedes-Benz", model: "Sprinter",
+        year: 2022, vehicle_type: "van", fuel_type: "diesel", tank_liters: 71, current_odometer: 64_210, last_service_odometer: 60_000,
+        service_interval_km: 15000, status: "at_base", in_fleet_since: day(-400), has_scanner: true, has_fire_extinguisher: true,
+        has_warning_triangle: true, has_first_aid_kit: true, has_safety_vest: true,
+      },
+      {
+        organization_id: orgId, plate_number: "B-KW 2102", vin: "WF0XXXTTGXKW21020", make: "Ford", model: "Transit",
+        year: 2021, vehicle_type: "van", fuel_type: "diesel", tank_liters: 80, current_odometer: 88_540, last_service_odometer: 80_000,
+        service_interval_km: 15000, status: "at_base", in_fleet_since: day(-700), has_scanner: true, has_fire_extinguisher: true,
+        has_warning_triangle: true, has_first_aid_kit: true, has_safety_vest: true,
+      },
+    ])
+    .select("id, plate_number");
+  if (vErr || !vans) throw new Error(`linked seed: vehicles failed: ${vErr?.message}`);
+  const vanId = (plate: string) => vans.find((v) => v.plate_number === plate)!.id as string;
+  for (const plate of ["B-KW 2101", "B-KW 2102"]) {
+    const id = vanId(plate);
+    const odo = plate === "B-KW 2101" ? 64_210 : 88_540;
+    const { error: oErr } = await supabase.from("vehicle_odometer_entries").insert([
+      { organization_id: orgId, vehicle_id: id, odometer: odo - 2900, recorded_at: new Date(Date.now() - 60 * 86_400_000).toISOString(), recorded_by: glsOwnerId, comment: "", source: "monthly_round" },
+      { organization_id: orgId, vehicle_id: id, odometer: odo, recorded_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), recorded_by: glsOwnerId, comment: "", source: "monthly_round" },
+    ]);
+    if (oErr) throw new Error(`linked seed: odometer failed: ${oErr.message}`);
+    // HU уезжает с машиной (закрытый список), Zulassung остаётся у GLS Pilot.
+    for (const doc of [
+      { doc_type: "tuv_hu", expires_on: day(plate === "B-KW 2101" ? 220 : 95) },
+      { doc_type: "registration", expires_on: null as string | null },
+    ]) {
+      const { error: dErr } = await supabase.from("vehicle_documents").insert({ organization_id: orgId, vehicle_id: id, ...doc });
+      if (dErr) throw new Error(`linked seed: document failed: ${dErr.message}`);
+    }
+  }
+
+  const lena = await signInSeedUser("lena@kepwise.local");
+
+  // Места Ost (от имени Lena — у неё «Инвентарь» на правку и там).
+  const { data: ostPlaces, error: pErr } = await lena.client
+    .from("inventory_places")
+    .insert([{ organization_id: ost.id, name: "Büro Ost" }, { organization_id: ost.id, name: "Lager Ost" }])
+    .select("id, name");
+  if (pErr || !ostPlaces) throw new Error(`linked seed: Ost places failed: ${pErr?.message}`);
+  const buroOst = ostPlaces.find((p) => p.name === "Büro Ost")!.id as string;
+
+  // Ноутбук в «Büro 1» GLS Pilot (не «Besprechungsraum»: там открыт пересчёт).
+  const { data: buro1 } = await supabase
+    .from("inventory_places")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("name", "Büro 1")
+    .maybeSingle();
+  if (!buro1) throw new Error("linked seed: GLS Pilot place «Büro 1» missing (inventory seed?)");
+  const { data: laptop, error: iErr } = await lena.client
+    .from("inventory_items")
+    .insert({
+      organization_id: orgId, kind: "piece", inventory_number: "", name: "Laptop HP ProBook 450 G9", category: "it",
+      place_id: buro1.id, manufacturer: "HP", model: "ProBook 450 G9", serial_number: "5CD2481XQZ", purchased_on: "2024-02-14",
+      unit_cost_net: 699,
+    })
+    .select("id")
+    .single();
+  if (iErr || !laptop) throw new Error(`linked seed: laptop failed: ${iErr?.message}`);
+
+  const car = await rpcOrThrow<{ fleet_number?: string }>(lena.client, "transfer_vehicle_to_company", {
+    p_vehicle: vanId("B-KW 2101"),
+    p_target: ost.id,
+    p_copied_docs: [],
+    p_new_vehicle: randomUUID(),
+  });
+  const item = await rpcOrThrow<{ inventory_number?: string }>(lena.client, "transfer_inventory_item_to_company", {
+    p_item: laptop.id,
+    p_target: ost.id,
+    p_place: buroOst,
+    p_qty: null,
+    p_target_item: null,
+    p_copied: [],
+    p_new_item: randomUUID(),
+  });
+
+  console.log(
+    `Linked companies: GLS Pilot ↔ GLS Pilot Ost (active), GLS Pilot ↔ Kurier West (proposed); ` +
+      `B-KW 2101 → Ost #${car.fleet_number ?? "?"}, laptop → Ost ${item.inventory_number ?? "?"}; ` +
+      `login lena@kepwise.local (fleet+inventory edit in both), owners ost@/west@ — kepwise-demo`,
+  );
 }
 
 main().catch((err) => {
