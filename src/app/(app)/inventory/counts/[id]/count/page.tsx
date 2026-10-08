@@ -31,6 +31,10 @@ export default async function InventoryCountScreenPage({
   const data = await loadCountScreenData(session as OrgSessionContext, id);
   if (!data) notFound();
   if (data.status !== "counting" && data.status !== "review") redirect(`/inventory/counts/${id}`);
+  // Ни одного своего места в пересчёте — считать нечего (обзор скажет, чьи места идут).
+  if (data.role !== "leader" && data.scopePlaceIds !== null && data.scopePlaceIds.length === 0) {
+    redirect(`/inventory/counts/${id}`);
+  }
 
   const initialPlace = sp.place && UUID_RE.test(sp.place) ? sp.place : null;
 

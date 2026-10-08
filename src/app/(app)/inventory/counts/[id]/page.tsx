@@ -51,7 +51,7 @@ export default async function InventoryCountPage({
   if (!view) notFound();
   const { count } = view;
   const open = count.status === "counting" || count.status === "review";
-  const rv = countRoleView(view, view.lines, new Set(view.places.map((p) => p.id)));
+  const rv = countRoleView(view, view.lines, new Set(view.places.map((p) => p.id)), count.place_ids);
 
   const placeName = new Map<string, string>();
   for (const p of view.places) placeName.set(p.id, p.name);
@@ -68,7 +68,9 @@ export default async function InventoryCountPage({
   );
 
   // Прогресс — только у открытого; события «заведено» нужны лишь для «нашлась/заведено».
-  const blindCounting = count.blind_stock && count.status === "counting";
+  // Слепой счёт: пока идёт счёт — всем; у не-руководителя «должно быть» не прочитано и на
+  // проверке (расхождения из него не выводим).
+  const blindCounting = (count.blind_stock && count.status === "counting") || view.expectedHidden;
   let rows: ProgressRow[] = [];
   if (open) {
     const created = await itemsCreatedByCount(org, id);
@@ -160,7 +162,8 @@ export default async function InventoryCountPage({
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium"
               >
                 <AppIcon name="ok" className="size-4" />
-                {t(locale, "invCountGoReview")}
+                {/* Считающему проверка недоступна: там его строки и исправления своих отметок. */}
+                {t(locale, rv.canLead ? "invCountGoReview" : "invCountGoMyLines")}
               </Link>
             </div>
           ) : (

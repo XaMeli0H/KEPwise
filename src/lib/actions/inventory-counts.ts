@@ -670,13 +670,21 @@ export async function closeCount(countId: string): Promise<{ sealed: boolean; su
   return { sealed, summary: closeSummary(data) };
 }
 
-/** «Поставить печать» — только закрытому и только если печати ещё нет. */
+/**
+ * «Поставить печать» — только закрытому, только если печати ещё нет и только
+ * руководителю пересчёта. Печать пишется служебным ключом, функции базы за ней нет —
+ * поэтому роль проверяем здесь (`inventory_count_leader`, 242): считающий или любой
+ * другой с правкой печать не ставит.
+ */
 export async function sealCountAgain(countId: string): Promise<{ sealed: boolean }> {
   const session = await requireInventoryEdit();
   requireDirectMember(session);
   const id = requireId(countId);
   const supabase = await createClient();
   const count = await ownCount(supabase, id, session);
+  const { data: lead, error: leadError } = await supabase.rpc("inventory_count_leader", { p_count: id });
+  if (leadError) throw inventoryDbError(leadError);
+  if (lead !== true) throw new ActionError("errNoRightsHere");
   if (count.status !== "closed") throw new ActionError("invErrCountNotClosed");
   // Печать — по организации пересчёта: старый (до 240) печатается на своей локации.
   const orgId = count.organization_id;

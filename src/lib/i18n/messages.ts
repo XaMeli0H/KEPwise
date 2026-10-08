@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invCountGoMyLines: "Meine Positionen und Korrekturen",
     invCountOtherPlaceMove: "Hierher übernehmen",
     invCountOtherPlaceCanMove: "Diese Nummer steht am Ort „{label}“, der nicht zu dieser Inventur gehört. Übernimm den Gegenstand hierher — Nummer und Verlauf ziehen mit um.",
     invCountOtherPlaceNote: "Diese Nummer steht am Ort „{label}“, der nicht zu dieser Inventur gehört. Hierher übernehmen geht nicht: Dir fehlt dort das Bearbeitungsrecht oder der Gegenstand ist ausgebucht oder gesperrt. Sag dem Aufnahmeleiter Bescheid.",
@@ -6341,6 +6342,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invCountGoMyLines: "Мои строки и исправления",
     invCountOtherPlaceMove: "Перенести сюда",
     invCountOtherPlaceCanMove: "Этот номер числится в месте «{label}», оно не входит в пересчёт. Перенеси вещь сюда — номер и журнал переедут вместе с ней.",
     invCountOtherPlaceNote: "Этот номер числится в месте «{label}», оно не входит в пересчёт. Перенести сюда нельзя: там у тебя нет права правки или вещь списана либо заблокирована. Сообщи руководителю пересчёта.",
@@ -12676,6 +12678,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invCountGoMyLines: "Rândurile mele și corecturi",
     invCountOtherPlaceMove: "Mută aici",
     invCountOtherPlaceCanMove: "Acest număr figurează la locul „{label}”, care nu face parte din inventariere. Mută obiectul aici — numărul și istoricul vin cu el.",
     invCountOtherPlaceNote: "Acest număr figurează la locul „{label}”, care nu face parte din inventariere. Nu-l poți muta aici: acolo nu ai drept de editare sau obiectul e scos din evidență ori blocat. Anunță responsabilul inventarierii.",
@@ -19011,6 +19014,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invCountGoMyLines: "My lines and corrections",
     invCountOtherPlaceMove: "Move here",
     invCountOtherPlaceCanMove: "This number is at “{label}”, which isn't part of this count. Move the item here — number and history come along.",
     invCountOtherPlaceNote: "This number is at “{label}”, which isn't part of this count. You can't move it here: you lack edit rights there or the item is disposed or locked. Let the count lead know.",
@@ -25346,6 +25350,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invCountGoMyLines: "Satırlarım ve düzeltmeler",
     invCountOtherPlaceMove: "Buraya taşı",
     invCountOtherPlaceCanMove: "Bu numara bu sayıma dahil olmayan “{label}” yerinde kayıtlı. Eşyayı buraya taşı — numara ve geçmiş de taşınır.",
     invCountOtherPlaceNote: "Bu numara bu sayıma dahil olmayan “{label}” yerinde kayıtlı. Buraya taşıyamazsın: orada düzenleme yetkin yok ya da eşya kayıttan düşülmüş veya kilitli. Sayım sorumlusuna haber ver.",
@@ -31681,6 +31686,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invCountGoMyLines: "Moje pozycje i poprawki",
     invCountOtherPlaceMove: "Przenieś tutaj",
     invCountOtherPlaceCanMove: "Ten numer jest w miejscu „{label}”, które nie należy do tej inwentaryzacji. Przenieś przedmiot tutaj — numer i historia przejdą razem z nim.",
     invCountOtherPlaceNote: "Ten numer jest w miejscu „{label}”, które nie należy do tej inwentaryzacji. Nie możesz go tu przenieść: nie masz tam prawa edycji albo przedmiot jest wycofany lub zablokowany. Daj znać kierownikowi inwentaryzacji.",

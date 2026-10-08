@@ -17,7 +17,7 @@ import { cache } from "react";
 import { hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
-import type { CountRole } from "./count-roles";
+import { expectedHiddenFor, type CountRole } from "./count-roles";
 import { locationLabelsForCompany } from "./locations-server";
 import { canEditInventory, inventoryOrgId } from "./org";
 import type { PlaceRow } from "./place-tree";
@@ -82,7 +82,10 @@ export interface CountView {
   fullView: boolean;
   /** Кто отмечал — для подписей считающих; по первой отметке. */
   counters: CountCounter[];
-  /** «Должно быть» у вещей по количеству скрыто слепым счётом. */
+  /**
+   * «Должно быть» у вещей по количеству скрыто слепым счётом: экран счёта, а у открытого
+   * пересчёта — каждый, кто не руководитель.
+   */
   expectedHidden: boolean;
   /**
    * В хэш-журнале есть печать (`sealed`). У закрытого без неё — «Поставить печать».
@@ -182,7 +185,11 @@ const loadCountCached = cache(async (session: OrgSessionContext, id: string, for
   if (fullRes.error) throw new Error(`inventory count view: ${fullRes.error.message}`);
   const role: CountRole = !canEditInventory(session) ? "viewer" : leaderRes.data === true ? "leader" : "counter";
   const fullView = fullRes.data === true;
-  const expectedHidden = forCounter && count.blind_stock;
+  // Слепой счёт: «должно быть» вещей по количеству видит только руководитель на проверке.
+  // Экран счёта (`forCounter`) и все, кто не руководитель, пока пересчёт открыт, столбцов
+  // количества у строк `stock` не получают вовсе (спек 2026-10-06: слепой счёт касается
+  // и самих считающих; ревью Task 7).
+  const expectedHidden = expectedHiddenFor(count, role, forCounter);
   // Столбцы — строкой по условию, поэтому тип ответа задаём сами.
   type LinePage = PromiseLike<{ data: CountLineView[] | null; error: { message: string } | null }>;
   const lineQuery = (columns: string, kinds: ("piece" | "stock")[]) => (a: number, b: number) =>

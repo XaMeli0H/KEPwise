@@ -28,6 +28,7 @@ import {
   withdrawAddedLine,
 } from "@/lib/actions/inventory-counts";
 import { effectiveEntry, lineResult, type EntryLite, type LineLite, type LineState } from "@/lib/inventory/count-logic";
+import { reviewStateFor } from "@/lib/inventory/count-roles";
 import { formatQty, qtyWithUnit, unitWord } from "@/lib/inventory/labels";
 import { Spinner } from "@/components/ui/spinner";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
@@ -62,6 +63,7 @@ const DIFF_STATES: ReadonlySet<LineState> = new Set(["missing", "surplus", "move
 export function CountReview({
   countId,
   status,
+  blind,
   canLead,
   canCount,
   lines,
@@ -71,6 +73,12 @@ export function CountReview({
 }: {
   countId: string;
   status: "counting" | "review";
+  /**
+   * «Должно быть» у вещей по количеству скрыто (слепой счёт, человек не руководитель):
+   * столбцов количества в данных нет — «Должно» и разница не печатаются, итог от них не
+   * выводится.
+   */
+  blind: boolean;
   /** Руководитель: статус, «остальное не найдено», причины, перенос в реестре. */
   canLead: boolean;
   /** Считающий (и руководитель): исправить отметку, «добавлено по ошибке», «та же вещь». */
@@ -104,21 +112,21 @@ export function CountReview({
       const all = [...(own[line.id] ?? []), ...linked.flatMap((l) => own[l.id] ?? [])].sort(
         (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : 1),
       );
-      const state = lineResult(line, all);
+      const state = reviewStateFor(line, lineResult(line, all), blind);
       const eff = effectiveEntry(all) as ReviewEntry | null;
       return { line, all, state, eff };
     });
-  }, [lines, entries]);
+  }, [lines, entries, blind]);
 
   const live = rows.filter((r) => r.line.withdrawn_at === null && r.line.same_as_line_id === null);
   const gone = rows.filter((r) => !(r.line.withdrawn_at === null && r.line.same_as_line_id === null));
   const openCount = live.filter((r) => r.all.length === 0 && r.line.source === "snapshot").length;
-  const diffCount = live.filter((r) => DIFF_STATES.has(r.state)).length;
+  const diffCount = live.filter((r) => r.state !== null && DIFF_STATES.has(r.state)).length;
   const snapshotLines = live.filter((r) => r.line.source === "snapshot");
 
   const query = q.trim().toLowerCase();
   const shown = live.filter((r) => {
-    if (onlyDiff && !DIFF_STATES.has(r.state) && r.state !== "open") return false;
+    if (onlyDiff && !(r.state !== null && DIFF_STATES.has(r.state)) && r.state !== "open") return false;
     if (!query) return true;
     return r.line.number.toLowerCase().includes(query) || r.line.name.toLowerCase().includes(query);
   });
@@ -280,6 +288,7 @@ export function CountReview({
                 line={r.line}
                 all={r.all}
                 state={r.state}
+                blind={blind}
                 eff={r.eff}
                 placeName={placeName}
                 locale={locale}
@@ -341,6 +350,7 @@ function LineRow({
   line,
   all,
   state,
+  blind,
   eff,
   placeName,
   locale,
@@ -354,7 +364,8 @@ function LineRow({
   canCount: boolean;
   line: ReviewLine;
   all: ReviewEntry[];
-  state: LineState;
+  state: LineState | null;
+  blind: boolean;
   eff: ReviewEntry | null;
   placeName: Map<string, string>;
   locale: string;
@@ -370,7 +381,17 @@ function LineRow({
 
   const piece = line.item_kind === "piece";
   const added = line.source === "added";
-  const soll = added ? null : piece ? (line.expected_status === "missing" ? 0 : 1) : (line.expected_qty ?? 0);
+  // Слепой счёт для не-руководителя: «должно быть» у вещи по количеству не пришло вовсе —
+  // «—», а не ложный 0 (и разницы нет).
+  const soll = added
+    ? null
+    : piece
+      ? line.expected_status === "missing"
+        ? 0
+        : 1
+      : blind
+        ? null
+        : (line.expected_qty ?? 0);
   const ist = eff ? eff.counted_qty : null;
   const diff = soll !== null && ist !== null ? Math.round((ist - soll) * 100) / 100 : null;
   const fmt = (n: number | null) => (n === null ? "—" : formatQty(n, locale));
@@ -411,9 +432,11 @@ function LineRow({
             {[line.placeName, line.placeDetail].filter(Boolean).join(" · ")}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${INV_LINE_STATE_TONE[state]}`}>
-              {t(INV_LINE_STATE_KEY[state])}
-            </span>
+            {state && (
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${INV_LINE_STATE_TONE[state]}`}>
+                {t(INV_LINE_STATE_KEY[state])}
+              </span>
+            )}
             {eff?.found_place_id && eff.found_place_id !== line.place_id && (
               <span className="text-[11px] text-warning">
                 {tf("invEntryElsewhere", {

@@ -38,7 +38,7 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
   if (!view) notFound();
   const { count } = view;
   if (count.status !== "counting" && count.status !== "review") redirect(`/inventory/counts/${id}`);
-  const rv = countRoleView(view, view.lines, new Set(view.places.map((p) => p.id)));
+  const rv = countRoleView(view, view.lines, new Set(view.places.map((p) => p.id)), count.place_ids);
   const shownIds = new Set(rv.lines.map((l) => l.id));
 
   const lites = lineLites({ ...view, lines: rv.lines }, created);
@@ -94,7 +94,9 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
             </span>
           </div>
           <h1 className="text-xl font-semibold leading-snug break-words">{count.title}</h1>
-          <p className="text-sm text-muted-foreground">{t(locale, "invCountGoReview")}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(locale, view.role === "counter" ? "invCountGoMyLines" : "invCountGoReview")}
+          </p>
         </div>
         {rv.canCount && (
           <Link
@@ -121,6 +123,7 @@ export default async function InventoryCountClosePage({ params }: { params: Prom
       <CountReview
         countId={id}
         status={count.status}
+        blind={view.expectedHidden}
         canLead={rv.canLead}
         canCount={rv.canCount}
         lines={lines}

@@ -50,7 +50,7 @@ export async function loadCountScreenData(session: OrgSessionContext, id: string
 
   // Считающий — только строки своих мест (RLS уже так отдаёт; здесь — чтобы экран не
   // зависел от этого молча).
-  const ownLines = countRoleView(view, view.lines, visible).lines;
+  const ownLines = countRoleView(view, view.lines, visible, count.place_ids).lines;
 
   // «Та же вещь»: отметки привязанной строки считаются в целевой.
   const sameAs = new Map<string, string>();
