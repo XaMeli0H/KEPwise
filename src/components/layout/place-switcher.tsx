@@ -149,7 +149,9 @@ export function PlaceSheet({
                   busy={pending && target === ALL}
                   disabled={pending}
                   currentLabel={t("companyCurrent")}
-                  onPick={() => go(ALL, (_id, stayOn) => switchToAllLocations(stayOn))}
+                  // С query страницы (/qa 08.10, U4): сервер оставит из него только
+                  // фильтры списков (allScopeLanding), и чипы локации и стадии не пропадут.
+                  onPick={() => go(ALL, (_id, stayOn) => switchToAllLocations(stayOn + window.location.search))}
                 />
               )}
               {depots.map((d) => (

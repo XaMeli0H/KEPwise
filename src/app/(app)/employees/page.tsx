@@ -14,7 +14,8 @@ import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { isAllScope } from "@/lib/auth/scope";
+import { backToAllShown, isAllScope, listStayOn } from "@/lib/auth/scope";
+import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import { AttentionNames } from "@/components/personnel/attention-names";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
@@ -90,6 +91,11 @@ export default async function EmployeesPage({
     // ширина как у карточки в SplitView (max-w-6xl), по центру.
     <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-6xl" : ""}`}>
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
+      {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
+          в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
+      {backToAllShown(session, sp.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
+      )}
       <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
         <div className="flex items-center gap-1">

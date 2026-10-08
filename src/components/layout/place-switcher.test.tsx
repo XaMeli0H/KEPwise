@@ -171,6 +171,19 @@ describe("«Все локации» в панели (07.10)", () => {
     expect(switchDepot).not.toHaveBeenCalled();
   });
 
+  it("…и с её фильтрами: сервер оставит фильтры списка (/qa 08.10, U4)", async () => {
+    switchToAllLocations.mockClear();
+    window.history.replaceState(null, "", "/fleet?loc=org-nord&stage=active");
+    try {
+      shell({ companies: [two[0]], depots: [head, nord], allEligible: true });
+      fireEvent.click(switchButton(ru.depotSwitch));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.allLocTitle) }));
+      await vi.waitFor(() => expect(switchToAllLocations).toHaveBeenCalledWith("/fleet?loc=org-nord&stage=active"));
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("в общем режиме отмечены «Все локации», а не активная локация; выход — нажать на локацию", async () => {
     shell({ companies: [two[0]], depots: [head, nord], allEligible: true, allActive: true });
     fireEvent.click(switchButton(ru.depotSwitch));

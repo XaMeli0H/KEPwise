@@ -163,8 +163,32 @@ export function resolveLocationsOpen(i: {
 }
 
 /**
+ * Фильтры списков, которые переживают включение «Все локации» (/qa 08.10, U4):
+ * человек вернулся «Назад» из карточки на `/fleet?loc=…&stage=…` в одной
+ * локации и снова включил общий вид — чипы должны остаться. Только эти ключи:
+ * прочий query (id записей, `edit`, `add`) общему виду не принадлежит.
+ */
+const LIST_FILTERS: Record<string, readonly string[]> = {
+  "/fleet": ["stage", "fuel", "loc"],
+  "/employees": ["status", "loc"],
+};
+
+function keepListFilters(path: string, query: string): string {
+  const keys = LIST_FILTERS[path];
+  if (!keys || !query) return path;
+  const kept = new URLSearchParams();
+  for (const [k, v] of new URLSearchParams(query)) {
+    // Значения фильтров короткие (стадия, «electric», id депо); длинное — мусор.
+    if (keys.includes(k) && v && v.length <= 64 && !kept.has(k)) kept.append(k, v);
+  }
+  const q = kept.toString();
+  return q ? `${path}?${q}` : path;
+}
+
+/**
  * Куда после включения «Все локации»: на ту же страницу, если она открыта в
- * общем режиме (без query — в нём бывают id записей), иначе в раздел по правам:
+ * общем режиме (без query — в нём бывают id записей; у списков `/fleet` и
+ * `/employees` остаются их фильтры, `LIST_FILTERS`), иначе в раздел по правам:
  * автопарк → кадры → «Отчёты» (у кого нет ни автопарка, ни кадров — бухгалтер с
  * одним правом «Отчёты», 08.10). `has` — право в активной локации: по нему же
  * пускают гарды этих страниц, значит, страница точно откроется.
@@ -172,7 +196,32 @@ export function resolveLocationsOpen(i: {
 export function allScopeLanding(stayOn: unknown, has: (module: string) => boolean): string {
   const fallback = has("fleet") ? "/fleet" : !has("hr") && has("reports") ? "/reports" : "/employees";
   // Пустой запасной: чужой адрес и служебные `/locations/*` дают "" — и список по правам.
-  const path = scopeTarget(stayOn, "").split(/[?#]/)[0];
+  const target = scopeTarget(stayOn, "");
+  const path = target.split(/[?#]/)[0];
   if (!path || !allScopePathAllowed(path)) return fallback;
-  return path;
+  return keepListFilters(path, target.slice(path.length).split("#")[0].replace(/^\?/, ""));
+}
+
+/**
+ * Строка «← Все локации» на списке `/fleet` или `/employees` в ОДНОЙ локации
+ * (/qa 08.10, U4). `?loc=` в адресе списка ставят только чипы общего вида:
+ * значит, человек пришёл «Назад» из карточки, открытой из «Все локации», и
+ * хочет туда вернуться — с теми же фильтрами. Только своё депо и только если
+ * общий вид ему доступен.
+ */
+export function backToAllShown(session: Pick<SessionContext, "scope" | "depots">, loc: unknown): boolean {
+  return (
+    session.scope?.all === false &&
+    session.scope.eligible &&
+    typeof loc === "string" &&
+    session.depots.some((d) => d.id === loc)
+  );
+}
+
+/** Адрес списка с его query — для возврата в общий вид (сервер оставит только фильтры). */
+export function listStayOn(path: "/fleet" | "/employees", params: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (typeof v === "string") q.append(k, v);
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
 }

@@ -15,7 +15,8 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { backToAllShown, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
+import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
 import {
   VEHICLE_STAGE_FILTERS,
@@ -111,6 +112,11 @@ export default async function FleetPage({
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
+      {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
+          в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
+      {backToAllShown(session, params.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", params)} className="mb-1" />
+      )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
       <div className={`mb-2 flex justify-end${hideAtXl}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
