@@ -38,9 +38,25 @@ describe("ai.run_query держит фикс 239", () => {
     expect(body).toMatch(/_to_xml/);
     expect(body).toMatch(/ts_stat/);
   });
-  it("сверяет настройки до и после запроса", () => {
+  it("не даёт читать настройки и прятать имена за комментарием", () => {
+    expect(body).toMatch(/current_setting\|/);
+    expect(body).toMatch(/\/\\\*/);
+  });
+  it("сверяет ЯВНЫЙ список настроек до и после запроса", () => {
+    // pg_settings пользовательских переменных не показывает — сверка по нему пуста.
+    expect(body).not.toMatch(/from\s+pg_settings/i);
     expect(body).toMatch(/query_changed_settings/);
-    expect(body).toMatch(/kepwise\.%/);
-    expect(body).toMatch(/request\.%/);
+    for (const name of ["request.jwt.claims", "request.jwt.claim.sub", "kepwise.company_transfer", "kepwise.org_delete", "kepwise.inventory_rpc"]) {
+      expect(body).toContain(`'${name}'`);
+    }
+  });
+  it("в списке — каждый флаг kepwise.*, который ставит база", () => {
+    const flags = new Set<string>();
+    for (const f of files) {
+      const sql = readFileSync(join(DIR, f), "utf8");
+      for (const m of sql.matchAll(/set_config\('(kepwise\.[a-z_]+)'/g)) flags.add(m[1]);
+    }
+    const missing = [...flags].filter((name) => !body.includes(`'${name}'`));
+    expect(missing).toEqual([]);
   });
 });
