@@ -50,7 +50,7 @@ import {
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { buildUnfallberichtFile } from "@/lib/reports/unfallbericht/build-server";
-import type { DriverSuggestion } from "@/lib/incidents/suggest";
+import type { DriverSuggestionResult } from "@/lib/incidents/suggest";
 import type {
   AccidentFault,
   AccidentPhotoKind,
@@ -444,7 +444,7 @@ export async function setAccidentFault(id: string, fault: AccidentFault) {
 export async function suggestAccidentDriver(
   vehicleId: string,
   occurredAt: string,
-): Promise<DriverSuggestion> {
+): Promise<DriverSuggestionResult> {
   const session = await requireIncidentsRead();
   const at = momentToUtcIso(occurredAt, session.organization.timezone);
   return suggestDriverAt(session, vehicleId, at);

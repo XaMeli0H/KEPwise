@@ -7,6 +7,7 @@ import {
   KNOWN_TRANSFER_CODES,
   linkSideFor,
   membershipOpens,
+  otherCompanyAt,
   parseBlocker,
   transferErrorCode,
   withOpenRights,
@@ -366,5 +367,86 @@ describe("withOpenRights", () => {
 
   it("удалённая фирма (orgId пуст) — без кнопки", () => {
     expect(withOpenRights([seg(null, "card-a")], "card-b", "vehicle", [own(A)])[0].canOpen).toBe(false);
+  });
+});
+
+describe("otherCompanyAt: где была машина в момент нарушения", () => {
+  // А→Б 07.10 в 12:00 по Берлину (10:00 UTC); Б→А (возврат) 20.10.
+  const AR = "aaaaaaaa-0000-4000-8000-0000000000a1"; // карточка в А
+  const BR = "bbbbbbbb-0000-4000-8000-0000000000b1"; // карточка в Б
+  const CR = "cccccccc-0000-4000-8000-0000000000c1";
+  const row = (id: string, s: string | null, t: string | null, sn: string, tn: string, at: string) =>
+    ({ id, source_id: s, target_id: t, source_name: sn, target_name: tn, transferred_at: at });
+  const ab = row("1", AR, BR, "Firma A", "Firma B", "2026-10-07T10:00:00Z");
+  const TZ = "Europe/Berlin";
+
+  it("нет журнала — null (обычная подсказка)", () => {
+    expect(otherCompanyAt([], AR, "2026-10-01T10:00:00Z", TZ)).toBeNull();
+  });
+
+  it("у получателя Б: до передачи — машина была в А, дата передачи", () => {
+    expect(otherCompanyAt([ab], BR, "2026-10-01T08:00:00Z", TZ)).toEqual({
+      kind: "other_company",
+      companyName: "Firma A",
+      since: "2026-10-07",
+      phase: "before",
+    });
+  });
+
+  it("у получателя Б: после передачи — прежняя логика", () => {
+    expect(otherCompanyAt([ab], BR, "2026-10-08T08:00:00Z", TZ)).toBeNull();
+  });
+
+  it("у отправителя А: до передачи — прежняя логика", () => {
+    expect(otherCompanyAt([ab], AR, "2026-10-06T08:00:00Z", TZ)).toBeNull();
+  });
+
+  it("у отправителя А: после передачи — машина в Б с даты", () => {
+    expect(otherCompanyAt([ab], AR, "2026-10-09T08:00:00Z", TZ)).toEqual({
+      kind: "other_company",
+      companyName: "Firma B",
+      since: "2026-10-07",
+      phase: "after",
+    });
+  });
+
+  it("граница — момент, а не дата: в день передачи утром ещё у отправителя, вечером уже у получателя", () => {
+    expect(otherCompanyAt([ab], AR, "2026-10-07T09:59:00Z", TZ)).toBeNull();
+    expect(otherCompanyAt([ab], AR, "2026-10-07T10:01:00Z", TZ)?.phase).toBe("after");
+    expect(otherCompanyAt([ab], BR, "2026-10-07T09:59:00Z", TZ)?.phase).toBe("before");
+    expect(otherCompanyAt([ab], BR, "2026-10-07T10:01:00Z", TZ)).toBeNull();
+  });
+
+  it("ровно в момент передачи — уже у получателя", () => {
+    expect(otherCompanyAt([ab], AR, "2026-10-07T10:00:00Z", TZ)?.phase).toBe("after");
+    expect(otherCompanyAt([ab], BR, "2026-10-07T10:00:00Z", TZ)).toBeNull();
+  });
+
+  it("«since» — день передачи по поясу фирмы, не по UTC", () => {
+    const late = row("1", AR, BR, "Firma A", "Firma B", "2026-10-07T22:30:00Z"); // 08.10 00:30 Берлин
+    expect(otherCompanyAt([late], AR, "2026-10-09T08:00:00Z", TZ)?.since).toBe("2026-10-08");
+  });
+
+  it("возврат А→Б→А: пока машина в Б — у А «в Б», после возврата — null", () => {
+    const ba = row("2", BR, AR, "Firma B", "Firma A", "2026-10-20T10:00:00Z");
+    expect(otherCompanyAt([ab, ba], AR, "2026-10-10T08:00:00Z", TZ)?.companyName).toBe("Firma B");
+    expect(otherCompanyAt([ab, ba], AR, "2026-10-21T08:00:00Z", TZ)).toBeNull();
+    // у Б после возврата: машина в А с даты возврата
+    expect(otherCompanyAt([ab, ba], BR, "2026-10-21T08:00:00Z", TZ)).toEqual({
+      kind: "other_company",
+      companyName: "Firma A",
+      since: "2026-10-20",
+      phase: "after",
+    });
+  });
+
+  it("цепочка А→Б→В: у А машина «в В», а не «в Б»; строки приходят в любом порядке", () => {
+    const bc = row("2", BR, CR, "Firma B", "Firma C", "2026-10-15T10:00:00Z");
+    expect(otherCompanyAt([bc, ab], AR, "2026-10-16T08:00:00Z", TZ)).toMatchObject({ companyName: "Firma C", since: "2026-10-15" });
+    expect(otherCompanyAt([bc, ab], AR, "2026-10-10T08:00:00Z", TZ)).toMatchObject({ companyName: "Firma B" });
+  });
+
+  it("битый момент — null, а не исключение", () => {
+    expect(otherCompanyAt([ab], AR, "не дата", TZ)).toBeNull();
   });
 });

@@ -44,6 +44,30 @@ export interface DriverSuggestion {
   warningKey: string | null;
 }
 
+/**
+ * Исход «в этот момент машина была в другой (связанной) фирме» (Task 10). Водителя
+ * здесь не называем: закрепления и план той поры лежат у другой фирмы, а свои записи
+ * по этой машине в тот период — чужие. Поле не заполняется, человек выбирает руками.
+ *
+ * `since` — ДЕНЬ передачи в поясе фирмы (YYYY-MM-DD), `phase` говорит, с какой стороны
+ * передачи стоит нарушение: `before` — у получателя «до передачи» (машина была в фирме
+ * `companyName` ДО `since`), `after` — у отправителя «после» (машина в фирме
+ * `companyName` С `since`). Названия — снимок журнала, никаких id чужих записей.
+ */
+export interface OtherCompanySuggestion {
+  kind: "other_company";
+  companyName: string;
+  since: string;
+  phase: "before" | "after";
+}
+
+/** Ответ подсказки: прежняя форма (без `kind`) либо исход «в другой фирме». */
+export type DriverSuggestionResult = DriverSuggestion | OtherCompanySuggestion;
+
+export function isOtherCompany(s: DriverSuggestionResult): s is OtherCompanySuggestion {
+  return "kind" in s && s.kind === "other_company";
+}
+
 export interface SuggestInput {
   /** Люди, ехавшие в этот день на турах, чью клетку доска отдала НАШЕЙ машине. */
   planCandidates: { employeeId: string; tourNumber: string }[];

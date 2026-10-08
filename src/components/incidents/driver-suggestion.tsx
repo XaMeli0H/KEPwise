@@ -31,7 +31,7 @@ import { FINE_SOURCE_KEY } from "@/lib/incidents/fine-labels";
 import { formatDate } from "@/lib/i18n/datetime";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import type { DriverSuggestion as Suggestion } from "@/lib/incidents/suggest";
+import { isOtherCompany, type DriverSuggestionResult as Suggestion } from "@/lib/incidents/suggest";
 import type { FineDriverSource } from "@/types/database";
 
 export interface PersonOption {
@@ -144,7 +144,13 @@ export function DriverSuggestion({
         if (!alive) return;
         setSugg({ key, value: s });
         // Подставляем сами только в форме и только достоверные исходы.
-        if (!entityId && applied.current !== key && (s.source === "plan" || s.source === "assignment")) {
+        // «Машина тогда была в другой фирме» ничего не подставляет — и снимает то, что
+        // подставила прежняя подсказка (момент поправили): чужой водитель на письме хуже пустого.
+        if (isOtherCompany(s) && !entityId && applied.current !== null) {
+          applied.current = null;
+          setChoice((c) => (c.source === "plan" || c.source === "assignment" ? EMPTY : c));
+        }
+        if (!isOtherCompany(s) && !entityId && applied.current !== key && (s.source === "plan" || s.source === "assignment")) {
           applied.current = key;
           setChoice({ driverId: s.employeeId, source: s.source, unresolved: false });
         }
@@ -190,9 +196,12 @@ export function DriverSuggestion({
   };
 
   const busy = disabled || saving;
-  const live = sugg && sugg.key === key ? sugg.value : null;
+  const answer = sugg && sugg.key === key ? sugg.value : null;
+  // Исход «в другой фирме» — отдельная строка; остальная разметка работает с прежней формой.
+  const elsewhere = answer && isOtherCompany(answer) ? answer : null;
+  const live = answer && !isOtherCompany(answer) ? answer : null;
   const failed = suggestFail && suggestFail.key === key ? suggestFail.code : null;
-  const loading = Boolean(key && wants && !live && !failed);
+  const loading = Boolean(key && wants && !answer && !failed);
   // Объяснение показываем, только пока показанное имя ЕСТЬ вывод подсказки:
   // после ручной правки оно объясняло бы чужой выбор.
   const explains = live && live.explainKey && choice.driverId === live.employeeId && choice.source === live.source;
@@ -230,6 +239,16 @@ export function DriverSuggestion({
       )}
       {live && live.warningKey && choice.driverId === live.employeeId && (
         <p className="text-[11px] leading-snug text-warning">{t(live.warningKey)}</p>
+      )}
+
+      {elsewhere && !loading && (
+        <p className="rounded-xl border border-border p-2 text-[11px] leading-snug text-muted-foreground">
+          {fill(
+            t(elsewhere.phase === "before" ? "lnkSuggBefore" : "lnkSuggAfter"),
+            { company: elsewhere.companyName, date: elsewhere.since },
+            locale,
+          )}
+        </p>
       )}
 
       {!key && <p className="text-[11px] text-muted-foreground">{t("fineNeedVehicleAndMoment")}</p>}

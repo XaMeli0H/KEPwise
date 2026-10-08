@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { AppIcon } from "@/components/ui/app-icon";
-import { inviteAccount } from "@/lib/actions/team";
+import { addLinkedTeamMember, inviteAccount } from "@/lib/actions/team";
 import { type ModuleAccess, type ModuleLevel } from "@/types/database";
 import { useI18n } from "@/lib/i18n/context";
 import { reportActionError } from "@/lib/i18n/action-errors";
@@ -17,6 +17,7 @@ export function AddAccountForm({
   currentDepotId,
   hiddenModules = [],
   grantCeiling = null,
+  linkedCandidates = [],
 }: {
   viewerIsOwner: boolean;
   /** Модули, которых у фирмы нет (180) — пикер их не предлагает. */
@@ -26,6 +27,8 @@ export function AddAccountForm({
   currentDepotId?: string;
   /** Потолок «Выдать все права» — права выдающего; null — админ или владелец. */
   grantCeiling?: ModuleAccess | null;
+  /** Люди активно связанных фирм (Task 10): выбор вместо ввода почты; пусто — блока нет. */
+  linkedCandidates?: { userId: string; name: string; companyName: string }[];
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -41,6 +44,11 @@ export function AddAccountForm({
   // Существующий аккаунт добавлен членством, письма не было (23.09): сказать
   // «приглашение отправлено» тут значило бы отправить человека ждать письма.
   const [linkedTo, setLinkedTo] = useState("");
+  // «Добавить из фирмы “Б”»: выбранный человек вместо имени и почты; письма нет.
+  const [pickedId, setPickedId] = useState("");
+  const [addedName, setAddedName] = useState("");
+  const picked = linkedCandidates.find((c) => c.userId === pickedId) ?? null;
+  const companies = [...new Set(linkedCandidates.map((c) => c.companyName))];
 
   function setLevel(key: string, value: "" | ModuleLevel) {
     const next: ModuleAccess = { ...access };
@@ -51,11 +59,25 @@ export function AddAccountForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
+    if (picked ? false : !name.trim() || !email.trim()) return;
     setError("");
     // Как в правке члена: хотя бы одно депо. Иначе action молча брал текущее.
     if (depots.length > 1 && depotIds.length === 0 && access.admin !== "edit") {
       setError(t("depotAtLeastOne"));
+      return;
+    }
+    if (picked) {
+      start(async () => {
+        const res = await addLinkedTeamMember({ userId: picked.userId, moduleAccess: access, depotIds });
+        if (!res.ok) {
+          setError(t(reportActionError(res.error)));
+          return;
+        }
+        setAddedName(picked.name);
+        setOpen(false);
+        setPickedId("");
+        setAccess(inviteInitialAccess(grantCeiling));
+      });
       return;
     }
     start(async () => {
@@ -84,6 +106,7 @@ export function AddAccountForm({
           onClick={() => {
             setOpen(true);
             setSentTo("");
+            setAddedName("");
           }}
           className="w-full rounded-full bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground"
         >
@@ -99,6 +122,11 @@ export function AddAccountForm({
             {t("accountLinkedExisting").replace("{email}", linkedTo)}
           </p>
         )}
+        {addedName && (
+          <p className="rounded-xl bg-accent/10 px-3 py-2 text-xs text-foreground">
+            {t("lnkTeamAdded").replace("{name}", addedName)}
+          </p>
+        )}
       </div>
     );
   }
@@ -107,9 +135,38 @@ export function AddAccountForm({
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-2xl border border-border bg-card p-4">
-      <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
-      <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
+      {linkedCandidates.length > 0 && (
+        <select
+          aria-label={companies.length === 1 ? t("lnkTeamFromCompany").replace("{company}", companies[0]) : t("lnkTeamFromLinked")}
+          className={field}
+          value={pickedId}
+          onChange={(e) => setPickedId(e.target.value)}
+        >
+          <option value="">
+            {companies.length === 1 ? t("lnkTeamFromCompany").replace("{company}", companies[0]) : t("lnkTeamFromLinked")}
+          </option>
+          {companies.map((company) => (
+            <optgroup key={company} label={company}>
+              {linkedCandidates
+                .filter((c) => c.companyName === company)
+                .map((c) => (
+                  <option key={c.userId} value={c.userId}>
+                    {c.name}
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+        </select>
+      )}
+      {picked ? (
+        <p className="text-xs text-muted-foreground">{t("lnkTeamNoMail")}</p>
+      ) : (
+        <>
+          <input className={field} placeholder={t("accountName")} value={name} onChange={(e) => setName(e.target.value)} required />
+          <input className={field} type="email" placeholder={t("accountEmail")} value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <p className="text-xs text-muted-foreground">{t("inviteHintEmail")}</p>
+        </>
+      )}
 
       {depots.length > 1 && (
         <div className="border-t border-border pt-3">

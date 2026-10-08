@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T23:46:01.119Z",
+  "generatedAt": "2026-10-08T00:24:10.083Z",
   "routes": [
     {
       "route": "/cards",
@@ -1396,6 +1396,14 @@
         "insert"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "addLinkedTeamMember",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -3070,6 +3078,14 @@
         "insert"
       ],
       "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "linkedTeamCandidates",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTeamHolder",
       "helper": false
     },
     {
@@ -8229,6 +8245,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/linked/team-candidates-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/linked/tracker-check-server.ts",
       "tested": true
     },
@@ -8243,6 +8263,10 @@
     {
       "file": "src/lib/linked/types.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/linked/vehicle-location-server.ts",
+      "tested": true
     },
     {
       "file": "src/lib/locations/bulk.ts",

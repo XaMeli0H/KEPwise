@@ -13,8 +13,17 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { requirePlatform } from "@/lib/auth/platform-guard";
-import { assertCanWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import {
+  assertCanWrite,
+  assertNotDemo,
+  canEditModule,
+  getSessionContext,
+  hasOrgContext,
+  isAdmin,
+  type OrgSessionContext,
+} from "@/lib/auth/session";
 import { linkSideFor, transferErrorCode } from "@/lib/linked/logic";
+import { loadLinkedTeamCandidates, type LinkedTeamCandidate } from "@/lib/linked/team-candidates-server";
 import type { CompanyLinkStatus } from "@/lib/linked/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -68,6 +77,22 @@ async function companyNames(ids: string[]): Promise<Map<string, string>> {
 async function requireOrgSession(): Promise<SessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Forbidden");
+  return session;
+}
+
+/**
+ * Тот же вход, что у действий «Команды» (`requireAdmin` в team.ts): админ-область
+ * или право «Команда» на изменение, не демо, организация не в «только чтение».
+ * Зеркало, а не вызов: team.ts — "use server", и его гард приватный. Меняется там —
+ * править и здесь (второй фактор не требуется — решение владельца 20.09).
+ */
+async function requireTeamHolder(): Promise<OrgSessionContext> {
+  const session = await getSessionContext();
+  if (!hasOrgContext(session) || (!isAdmin(session) && !canEditModule(session, "team"))) {
+    throw new ActionError("Forbidden");
+  }
+  assertNotDemo(session);
+  assertCanWrite(session);
   return session;
 }
 
@@ -190,4 +215,15 @@ export async function listAllCompanyLinks(): Promise<CompanyLinkAdminView[]> {
     companyA: { id: r.company_a, name: names.get(r.company_a) ?? "", confirmedAt: r.a_confirmed_at },
     companyB: { id: r.company_b, name: names.get(r.company_b) ?? "", confirmedAt: r.b_confirmed_at },
   }));
+}
+
+/**
+ * Люди связанных фирм для «Добавить из фирмы “Б”» в «Команде»: члены АКТИВНО связанных
+ * фирм (и их локаций), которых ещё нет в нашей команде. Только id аккаунта, имя и
+ * название фирмы — почт, телефонов и прав чужой фирмы тут нет. Добавление — отдельным
+ * действием `addLinkedTeamMember` (team.ts), которое проверяет кандидата заново.
+ */
+export async function linkedTeamCandidates(): Promise<LinkedTeamCandidate[]> {
+  const session = await requireTeamHolder();
+  return loadLinkedTeamCandidates(session, await createClient());
 }

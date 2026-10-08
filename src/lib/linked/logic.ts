@@ -2,6 +2,7 @@
 // отрезки «Прошлой истории». Без I/O — действия (Task 5+) и экраны только вызывают.
 import { explainDbError } from "@/lib/actions/explain-error";
 import { dateIn } from "@/lib/i18n/datetime";
+import type { OtherCompanySuggestion } from "@/lib/incidents/suggest";
 import {
   BLOCKERS_WITH_VALUE,
   TRANSFER_BLOCKERS,
@@ -156,6 +157,51 @@ export function historySegments(
     });
   }
   return out;
+}
+
+// ── Где была машина в момент (штрафы, ДТП) ───────────────────────────────────
+
+/** Что нужно от строки цепочки, чтобы определить место объекта в момент. */
+export type LocationRow = Pick<
+  TransferJournalRow,
+  "id" | "source_id" | "target_id" | "source_name" | "target_name" | "transferred_at"
+>;
+
+/**
+ * Была ли запись `recordId` в момент `atIso` в ДРУГОЙ фирме. null — была здесь (или
+ * журнал молчит): обычная подсказка водителя.
+ *
+ * Правило: строки цепочки по времени; «где объект в момент t» — получатель последней
+ * передачи с `transferred_at <= t` (передача в тот же миг уже состоялась: нарушение «в
+ * момент передачи» принадлежит получателю), а если такой нет — отправитель первой
+ * (объект ещё не уезжал). Это МОМЕНТЫ, не даты: нарушение в 08:00 в день передачи в 14:00
+ * ещё у отправителя. Совпал ли отрезок с нашей записью, решают id записей (имена и
+ * организации не годятся: фирму переименуют, у возврата А→Б→А запись та же). Цепочка А→Б→В
+ * честно отвечает «в В», а не «в Б». `since` — день передачи по поясу `tz`.
+ */
+export function otherCompanyAt(
+  rows: LocationRow[],
+  recordId: string,
+  atIso: string,
+  tz?: string | null,
+): OtherCompanySuggestion | null {
+  const at = Date.parse(atIso);
+  if (rows.length === 0 || Number.isNaN(at)) return null;
+  const sorted = [...rows].sort(
+    (a, b) => Date.parse(a.transferred_at) - Date.parse(b.transferred_at) || a.id.localeCompare(b.id),
+  );
+  let last: LocationRow | null = null;
+  for (const r of sorted) {
+    if (Date.parse(r.transferred_at) <= at) last = r;
+    else break;
+  }
+  if (last) {
+    if (last.target_id === recordId) return null;
+    return { kind: "other_company", companyName: last.target_name, since: dateIn(last.transferred_at, tz), phase: "after" };
+  }
+  const first = sorted[0];
+  if (first.source_id === recordId) return null;
+  return { kind: "other_company", companyName: first.source_name, since: dateIn(first.transferred_at, tz), phase: "before" };
 }
 
 // ── Мост «Открыть в фирме …» ─────────────────────────────────────────────────

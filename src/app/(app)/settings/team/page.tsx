@@ -8,6 +8,7 @@ import { TeamPeopleList, type TeamPersonRow } from "@/components/team/team-peopl
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
 import { loadTeam } from "@/lib/team/load-team";
+import { linkedTeamCandidates } from "@/lib/actions/company-links";
 
 // «Команда» → вкладка «Люди» (редизайн 29.09, вариант 1): список с цветными
 // аватарами, ролью и направлениями. Права человека — во вкладке «Права»
@@ -20,7 +21,12 @@ export default async function TeamSettingsPage() {
   const canResp = isAdmin(session) || hasModuleAccess(session, "responsibilities");
 
   // ВТОРОГО ФАКТОРА ЗДЕСЬ БОЛЬШЕ НЕТ (решение владельца 20.09): доступ решают только права.
-  const team = await loadTeam(session);
+  // Люди связанных фирм — той же волной: «Добавить из фирмы “Б”». Нет права или связки,
+  // не прочиталось — блока просто нет, страница от этого не падает.
+  const [team, linkedCandidates] = await Promise.all([
+    loadTeam(session),
+    linkedTeamCandidates().catch(() => []),
+  ]);
   if ("error" in team) {
     return (
       <div>
@@ -88,6 +94,7 @@ export default async function TeamSettingsPage() {
             currentDepotId={session.organization.id}
             hiddenModules={team.hiddenModules}
             grantCeiling={team.grantCeiling}
+            linkedCandidates={linkedCandidates}
           />
         )}
         <TeamPeopleList rows={rows} hint={t(locale, "teamOpenHint")} />

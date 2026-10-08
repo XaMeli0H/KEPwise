@@ -33,7 +33,7 @@ import {
   requireIncidentsRead,
   suggestDriverAt,
 } from "@/lib/incidents/lookup-server";
-import type { DriverSuggestion } from "@/lib/incidents/suggest";
+import type { DriverSuggestionResult } from "@/lib/incidents/suggest";
 import type { FineDriverSource, FineKind, FineStatusDateField } from "@/types/database";
 
 const MAX_NOTE = 2000;
@@ -189,7 +189,7 @@ export async function updateFine(id: string, form: FormData) {
 export async function suggestFineDriver(
   vehicleId: string,
   occurredAt: string,
-): Promise<DriverSuggestion> {
+): Promise<DriverSuggestionResult> {
   const session = await requireIncidentsRead();
   // Тот же перевод локальной минуты в UTC, что и при сохранении. Иначе подсказка
   // и запись расходились бы на сутки в разные стороны у одного и того же ввода:
