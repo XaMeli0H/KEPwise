@@ -294,7 +294,6 @@ const BoardChunk = memo(function BoardChunk({
               >
                 {r.name}
               </Link>
-              {r.code ? <span className="block text-[11px] font-normal text-muted-foreground">{r.code}</span> : null}
               {delta ? (
                 <span className="block whitespace-nowrap text-[11px] font-normal text-warning">
                   {tf("wtExportDelta", {

@@ -263,9 +263,9 @@ describe("avgFinding (M-AVG6, § 3 ArbZG)", () => {
       expect.objectContaining({ code: "M-AVG6", severity: "E", params: expect.objectContaining({ months: 6, avgMinutes: 500 }) }),
     );
   });
-  it("2 месяца по 500 → П, прогноз по 2 месяцам", () => {
+  it("2 месяца по 500 → I (серый прогноз, не нарушение)", () => {
     expect(avgFinding({ month: "2026-06", history: [month("2026-05", 500), month("2026-06", 500)] })).toEqual(
-      expect.objectContaining({ code: "M-AVG6", severity: "W", params: expect.objectContaining({ months: 2 }) }),
+      expect.objectContaining({ code: "M-AVG6", severity: "I", params: expect.objectContaining({ months: 2 }) }),
     );
   });
   it("6 месяцев по 470 → null", () => {
@@ -273,7 +273,7 @@ describe("avgFinding (M-AVG6, § 3 ArbZG)", () => {
   });
   it("месяцы без записей не считаются", () => {
     const history = [...six.slice(0, 3).map((m) => month(m, 0, 24, 0)), ...six.slice(3).map((m) => month(m, 500))];
-    expect(avgFinding({ month: "2026-06", history })).toEqual(expect.objectContaining({ severity: "W", params: expect.objectContaining({ months: 3 }) }));
+    expect(avgFinding({ month: "2026-06", history })).toEqual(expect.objectContaining({ severity: "I", params: expect.objectContaining({ months: 3 }) }));
   });
   it("окно — 6 календарных месяцев до целевого: пустой январь не заменяется ноябрём", () => {
     const history = [
@@ -283,7 +283,7 @@ describe("avgFinding (M-AVG6, § 3 ArbZG)", () => {
       ...["2026-02", "2026-03", "2026-04", "2026-05", "2026-06"].map((m) => month(m, 500)),
     ];
     expect(avgFinding({ month: "2026-06", history })).toEqual(
-      expect.objectContaining({ severity: "W", params: expect.objectContaining({ months: 5 }) }),
+      expect.objectContaining({ severity: "I", params: expect.objectContaining({ months: 5 }) }),
     );
   });
   it("месяцы после целевого не считаются", () => {

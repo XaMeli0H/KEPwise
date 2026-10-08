@@ -23,7 +23,7 @@ const SAMPLES: Finding[] = [
   { code: "M-MILO", severity: "E", params: { basis: "monthly", shortfallCents: 500, wageCents: 1282 } },
   { code: "M-MILO", severity: "E", params: { basis: "hourly", shortfallCents: null, rateCents: 1200, wageCents: 1282 } },
   { code: "M-AVG6", severity: "E", params: { months: 6, avgMinutes: 512, limitMinutes: 480 } },
-  { code: "M-AVG6", severity: "W", params: { months: 3, avgMinutes: 500, limitMinutes: 480 } },
+  { code: "M-AVG6", severity: "I", params: { months: 3, avgMinutes: 500, limitMinutes: 480 } },
   { code: "M-MINIJOB", severity: "W", params: { earningsCents: 61000, limitCents: 55600 } },
   { code: "M-PAYDATE", severity: "W", params: { paidOn: "2026-11-05", deadline: "2026-10-30" } },
   { code: "M-TYPE", severity: "I" },

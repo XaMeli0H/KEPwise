@@ -382,7 +382,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
       days: [],
       history: [{ employee_id: MINI, month: "2026-01-01", worked_minutes: 8640, record_count: 16, absence_dates }],
     });
-    expect(row(v, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
+    expect(row(v, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 540 } });
   });
   describe("M-AVG6 в идущем месяце (октябрь 2026 BE, сегодня 07.10)", () => {
     const OCT = "2026-10";
@@ -419,7 +419,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
     it("дни до сегодня по 10 ч — прогноз W по ним, будущий шаблон 8 ч не в счёт", () => {
       // 01, 02, 05, 06.10 — 600 мин; 07.10 (сегодня) и дальше — 480 мин шаблона.
       const days = weekdays.map((d) => (d < "2026-10-07" ? work(MINI, d, { minutes: 600 }) : work(MINI, d)));
-      expect(avgOf(days, "2026-10-07")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 600 } });
+      expect(avgOf(days, "2026-10-07")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 600 } });
     });
 
     it("месяц прошёл — история базы целиком, знаменатель весь месяц", () => {
@@ -427,7 +427,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
       expect(avgOf(days, "2026-11-10")).toBeUndefined();
       const long = weekdays.map((d) => work(MINI, d, { minutes: 600 }));
       // 22 × 600 ÷ 26 Werktage (31 − 4 воскресенья − 03.10) ≈ 508 > 480.
-      expect(avgOf(long, "2026-11-10")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 508 } });
+      expect(avgOf(long, "2026-11-10")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 508 } });
     });
   });
 });
@@ -583,7 +583,7 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
     );
     const r = row(v, MINI);
     expect(r.virtualDates).toEqual(["2026-10-01", "2026-10-02"]);
-    expect(r.findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
+    expect(r.findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 540 } });
   });
 });
 

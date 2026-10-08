@@ -155,7 +155,8 @@ export function avgFinding(input: AvgInput): Finding | null {
   if (avg <= LAW.regularDaily) return null;
   return {
     code: "M-AVG6",
-    severity: months.length >= LAW.avgMonths ? "E" : "W",
+    // Меньше полных 6 месяцев — только прогноз (серая справка, статус не красит); нарушение — на полных 6.
+    severity: months.length >= LAW.avgMonths ? "E" : "I",
     params: { months: months.length, avgMinutes: Math.round(avg), limitMinutes: LAW.regularDaily },
   };
 }
