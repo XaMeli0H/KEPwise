@@ -105,7 +105,7 @@ export function readDraft(
     absentMinutes: code !== null && codeHasAbsent(code) ? valueOf(fields.absent) : null,
   };
   const empty = entry.minutes === null && entry.code === null && entry.absentMinutes === null;
-  if (!error && !empty && dayError(entry)) error = "errWorktimeCodeWithTimes";
+  if (!error && !empty && dayError(entry)) error = "errWorktimeCodeWithHours";
   return { fields, entry: empty ? null : entry, error };
 }
 

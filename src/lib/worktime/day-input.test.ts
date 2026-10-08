@@ -74,7 +74,7 @@ describe("readDraft", () => {
   });
 
   it("U с часами вручную — ошибка сочетания", () => {
-    expect(readDraft(D, draft({ hours: "8", code: "U" }), null).error).toBe("errWorktimeCodeWithTimes");
+    expect(readDraft(D, draft({ hours: "8", code: "U" }), null).error).toBe("errWorktimeCodeWithHours");
   });
 
   it("часы отсутствия берутся только у SA/SU", () => {
