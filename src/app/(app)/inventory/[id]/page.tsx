@@ -7,18 +7,12 @@
 // выключены, сказано, какой пересчёт держит; у вещи по количеству при слепом
 // счёте вместо остатка «скрыто на время пересчёта».
 import { notFound, redirect } from "next/navigation";
-import {
-  canWrite,
-  getSessionContext,
-  hasModuleAccess,
-  hasModuleEditRight,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
-import { canEditInventory, inventoryOrgId } from "@/lib/inventory/org";
+import { inventoryEditView, inventoryOrgId } from "@/lib/inventory/org";
 import { loadItem, loadPlaces } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
 import { labelProfileOrgId, loadLabelProfiles } from "@/lib/inventory/label-profiles-server";
@@ -72,7 +66,7 @@ export default async function InventoryItemPage({
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditInventory(session);
+  const { canEdit, readOnly } = inventoryEditView(session);
   const org = session as OrgSessionContext;
 
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -189,7 +183,7 @@ export default async function InventoryItemPage({
             profiles={profiles}
             companyId={labelProfileOrgId(org)}
             canEdit={canEdit}
-            readOnly={!canWrite(session) && hasModuleEditRight(session, "inventory")}
+            readOnly={readOnly}
           />
         )}
       </div>

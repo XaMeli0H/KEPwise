@@ -1767,6 +1767,9 @@ export async function importAll(
   }
 
   if (inventoryRows.length) {
+    // canEditModule, а не canEditInventory — нарочно: импорт привязан к активной
+    // локации и в «Все локации» отказывает целиком; реестр там ведёт к выбору
+    // локации (inventoryImportEntry).
     summary.inventory = canEditModule(session, "inventory")
       ? await importInventorySection(supabase, session, inventoryRows, archive)
       : denied(inventoryRows);

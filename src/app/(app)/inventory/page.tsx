@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { canEditInventory } from "@/lib/inventory/org";
+import { canEditInventory, inventoryImportEntry } from "@/lib/inventory/org";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { countScopeSummary } from "@/lib/inventory/count-roles";
 import { loadPlaceLabels, loadRegister, type RegisterFilter } from "@/lib/inventory/query";
@@ -36,6 +36,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditInventory(session);
+  // Импорт работает в одной локации: в «Все локации» — подсказка и выбор локации.
+  const importEntry = inventoryImportEntry(session);
 
   const sp = await searchParams;
   const filter: RegisterFilter = {
@@ -61,7 +63,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     { label: t(locale, "invCounts"), href: "/inventory/counts", icon: "list" as AppIconName },
     { label: t(locale, "invLblTitle"), href: "/inventory/labels", icon: "grid" as AppIconName },
     { label: t(locale, "invExpTitle"), href: "/inventory/labels#inv-export", icon: "download" as AppIconName },
-    ...(canEdit ? [{ label: t(locale, "invImportExcel"), href: "/import", icon: "import" as AppIconName }] : []),
+    ...(canEdit
+      ? [
+          {
+            label: t(locale, importEntry.hintKey ?? "invImportExcel"),
+            href: importEntry.href,
+            icon: "import" as AppIconName,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -119,7 +129,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       )}
 
       {view.isEmpty ? (
-        <EmptyRegister canEdit={canEdit} locale={locale} />
+        <EmptyRegister canEdit={canEdit} locale={locale} importEntry={importEntry} />
       ) : (
         <>
           {canEdit && filter.status !== "disposed" && (
@@ -161,7 +171,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 }
 
 /** Пустая фирма: три способа заполнить реестр (спек 6.1, 12 «пусто»). */
-function EmptyRegister({ canEdit, locale }: { canEdit: boolean; locale: ReturnType<typeof resolveLocale> }) {
+function EmptyRegister({
+  canEdit,
+  locale,
+  importEntry,
+}: {
+  canEdit: boolean;
+  locale: ReturnType<typeof resolveLocale>;
+  importEntry: ReturnType<typeof inventoryImportEntry>;
+}) {
   if (!canEdit) {
     return (
       <div className="rounded-2xl bg-card p-6 text-center shadow-sm">
@@ -172,7 +190,12 @@ function EmptyRegister({ canEdit, locale }: { canEdit: boolean; locale: ReturnTy
   }
   const ways: { href: string; icon: AppIconName; title: string; desc: string }[] = [
     { href: "/inventory/new", icon: "plus", title: t(locale, "invAddItem"), desc: t(locale, "invEmptyWayManual") },
-    { href: "/import", icon: "import", title: t(locale, "invImportExcel"), desc: t(locale, "invEmptyWayExcel") },
+    {
+      href: importEntry.href,
+      icon: "import",
+      title: t(locale, "invImportExcel"),
+      desc: t(locale, importEntry.hintKey ?? "invEmptyWayExcel"),
+    },
     { href: "/inventory/counts/new", icon: "list", title: t(locale, "invStartFirstCount"), desc: t(locale, "invEmptyWayCount") },
   ];
   return (

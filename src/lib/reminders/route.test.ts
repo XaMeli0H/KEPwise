@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { engineFlagArgs } from "./personal";
 import { mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { inventoryReminders } from "./inventory-block";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -300,7 +301,7 @@ describe("visibleReminders — невписанный остаток отпус�
 
 describe("visibleReminders — «Инвентарь» (ответственный с правом на запись)", () => {
   const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
-  const row = { key: "inventory-open-c1", category: "inventory", title: "", detail: "", href: "/inventory", severity: "yellow", actionRequired: true } as Reminder;
+  const row = { key: "inventory-min", category: "inventory", title: "", detail: "", href: "/inventory?low=1", severity: "yellow", actionRequired: true } as Reminder;
   const opts = (m: RoutingMember) => ({
     responsibilities: [{ category: "inventory" as const, member_id: "m-inv" }],
     ownerMemberId: "owner",
@@ -317,6 +318,37 @@ describe("visibleReminders — «Инвентарь» (ответственны�
     const inv = { id: "m-inv", is_owner: false, is_active: true, module_access: { inventory: "view" } };
     expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "m-inv" })).toHaveLength(0);
     expect(visibleReminders([row], { ...opts(inv), viewerMemberId: "owner" })).toHaveLength(1);
+  });
+});
+
+describe("visibleReminders — «пересчёт открыт дольше 7 дней» (уже отобран по руководителю)", () => {
+  // Движок оставляет строку только руководителю пересчёта (inventory_count_leader).
+  // Маршрут по ответственному поверх этого отдавал её лишь ответственному-руководителю:
+  // руководитель не ответственный — не видит, ответственный не руководитель — строки
+  // у него нет вовсе. Итог — строку не получал никто.
+  const owner = { id: "owner", is_owner: true, is_active: true, module_access: {} };
+  const resp = { id: "m-resp", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
+  const leader = { id: "m-lead", is_owner: false, is_active: true, module_access: { inventory: "edit" } };
+  const opts = {
+    responsibilities: [{ category: "inventory" as const, member_id: "m-resp" }],
+    ownerMemberId: "owner",
+    members: [owner, resp, leader],
+  };
+  const stale = (forLeader: boolean): Reminder[] =>
+    inventoryReminders({
+      openCounts: [{ id: "c1", title: "Inventur", started_at: "2026-09-01T08:00:00Z", leader: forLeader }],
+      belowMin: null,
+      today: "2026-10-08",
+      canWrite: true,
+      timezone: "Europe/Berlin",
+    });
+
+  it("руководитель, не ответственный, получает строку", () => {
+    expect(visibleReminders(stale(true), { ...opts, viewerMemberId: "m-lead" })).toHaveLength(1);
+  });
+
+  it("ответственный, не руководитель, строки не получает (движок её не родил)", () => {
+    expect(visibleReminders(stale(false), { ...opts, viewerMemberId: "m-resp" })).toHaveLength(0);
   });
 });
 

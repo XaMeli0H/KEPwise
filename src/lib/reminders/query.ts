@@ -142,6 +142,14 @@ export type Reminder = {
    * скрытие у одного (reminder_dismissals — по участнику) не прячет у другого.
    */
   alsoUserIds?: string[];
+  /**
+   * Движок уже решил, что строка — зрителю: он спросил базу именно о нём
+   * («пересчёт открыт дольше 7 дней» рождается только у руководителя пересчёта,
+   * `inventory_count_leader`). Маршрут по ответственному такую строку не трогает:
+   * поверх отбора по руководителю он оставлял её лишь руководителю-ответственному,
+   * и чаще всего она не доходила ни до кого.
+   */
+  viewerAddressed?: boolean;
 };
 
 const SERVICE_SOON = 2000; // km
@@ -303,8 +311,9 @@ export function responsibleCanRead(
  */
 const EDIT_GATED_REMINDERS: Partial<Record<ReminderCategory, readonly string[]>> = {
   vacation: ["hr", "fleet"],
-  // Закрыть пересчёт и оприходовать вещь может только тот, у кого «Инвентарь» на
-  // запись: ответственный с просмотром строку не закроет — она уходит владельцу.
+  // Оприходовать вещь может только тот, у кого «Инвентарь» на запись: ответственный
+  // с просмотром строку не закроет — она уходит владельцу. «Пересчёт открыт дольше
+  // 7 дней» сюда не попадает: её движок уже отдал руководителю (`viewerAddressed`).
   inventory: ["inventory"],
 };
 
@@ -419,6 +428,7 @@ export function visibleReminders(
   return reminders.filter((r) => {
     if (isHealthReminder(r.category) && !opts.viewerCanSeeHealth) return false;
     if (opts.viewerUserId && r.alsoUserIds?.includes(opts.viewerUserId)) return true;
+    if (r.viewerAddressed) return true;
     // Поимённый адресат сильнее категории: если напоминание завели на кладовщика,
     // кадровику оно не нужно, даже если категория его.
     if (r.memberId != null) return r.memberId === opts.viewerMemberId;
