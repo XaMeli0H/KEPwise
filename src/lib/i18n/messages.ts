@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errRollbackCheckFailed: "Wir konnten nicht prüfen, ob du alle Zeilen dieser Ladung siehst – deshalb ist das Zurücknehmen gerade gesperrt. Lade die Seite neu und versuch es noch einmal.",
     errRollbackHiddenRows: "Ein Teil der Zeilen dieser Ladung liegt an Orten, die du nicht siehst. Zurücknehmen kann sie, wer alle diese Orte sieht.",
     invProtoFactPlaces: "Orte",
     lnkTrPickCompany: "Firma wählen",
@@ -925,7 +926,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     invPlaceIsArchived: "Dieser Ort ist archiviert.",
     invPlaceDisposedItems: "{n} ausgemustert",
     invPlaceDetailPlaceholder: "z. B. Regal 2, Schreibtisch links",
-    invPlaceDetail: "Genauer Platz",
+    invPlaceDetail: "Genaue Stelle",
     invPlaceDeleteConfirm: "Ort „{name}“ löschen? Das ist für einen versehentlich angelegten Ort ohne Gegenstände.",
     invPlace: "Ort",
     invPickReason: "Grund wählen",
@@ -6328,6 +6329,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errRollbackCheckFailed: "Не удалось проверить, все ли строки этой загрузки ты видишь, — поэтому откат пока закрыт. Обнови страницу и попробуй ещё раз.",
     errRollbackHiddenRows: "Часть строк этой загрузки — в местах, которых ты не видишь. Откатить её может тот, кто видит все эти места.",
     invProtoFactPlaces: "Места",
     lnkTrPickCompany: "Выбери фирму",
@@ -12650,6 +12652,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errRollbackCheckFailed: "Nu am putut verifica dacă vezi toate rândurile acestei încărcări – de aceea anularea e blocată deocamdată. Reîncarcă pagina și încearcă din nou.",
     errRollbackHiddenRows: "O parte din rândurile acestei încărcări se află în locuri pe care nu le vezi. O poate anula cine vede toate aceste locuri.",
     invProtoFactPlaces: "Locuri",
     lnkTrPickCompany: "Alege firma",
@@ -18972,6 +18975,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errRollbackCheckFailed: "We couldn't check whether you can see all rows of this upload, so rollback is blocked for now. Reload the page and try again.",
     errRollbackHiddenRows: "Some rows of this upload are in places you can't see. Someone who sees all of these places can roll it back.",
     invProtoFactPlaces: "Places",
     lnkTrPickCompany: "Choose a company",
@@ -25294,6 +25298,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errRollbackCheckFailed: "Bu yüklemenin tüm satırlarını görüp görmediğin kontrol edilemedi – bu yüzden geri alma şimdilik kapalı. Sayfayı yenile ve tekrar dene.",
     errRollbackHiddenRows: "Bu yüklemenin bazı satırları göremediğin yerlerde. Onu, bu yerlerin hepsini gören biri geri alabilir.",
     invProtoFactPlaces: "Yerler",
     lnkTrPickCompany: "Firma seç",
@@ -31616,6 +31621,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errRollbackCheckFailed: "Nie udało się sprawdzić, czy widzisz wszystkie wiersze tego wgrania – dlatego cofnięcie jest na razie zablokowane. Odśwież stronę i spróbuj ponownie.",
     errRollbackHiddenRows: "Część wierszy tego wgrania jest w miejscach, których nie widzisz. Cofnąć je może ten, kto widzi wszystkie te miejsca.",
     invProtoFactPlaces: "Miejsca",
     lnkTrPickCompany: "Wybierz firmę",

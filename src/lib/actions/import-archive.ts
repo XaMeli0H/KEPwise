@@ -149,8 +149,10 @@ export interface RollbackPreview {
   /**
    * `hidden_rows` — у человека право есть, но часть строк загрузки лежит в местах
    * «Инвентаря», которых он не видит (243, R16): откатить может тот, кто видит все.
+   * `check_failed` — это не удалось проверить (сбой запроса): откат закрыт, но причина
+   * честная — «не проверили», а не «не видишь».
    */
-  block: RollbackBlock | "no_permission" | "hidden_rows" | "nothing";
+  block: RollbackBlock | "no_permission" | "hidden_rows" | "check_failed" | "nothing";
   /** Правки после импорта посчитать не удалось — число `editedAfter` неполно. */
   editedUnknown: boolean;
 }
@@ -267,24 +269,25 @@ function missingModule(
  * отдаёт, и план отката без них молча пропустил бы живые записи — а заявка на откат
  * одноразовая, второй раз их никто не откатит. Есть такие — откат закрыт своей причиной
  * (`rollback_hidden_rows`, а не голое «нет прав»): его сделает тот, кто видит все места
- * загрузки. Не смогли спросить — считаем, что есть: отказ честнее молча неполного
- * отката. Загрузки без листа «Инвентаря» не спрашиваем.
+ * загрузки. Не смогли спросить — откат тоже закрыт (отказ честнее молча неполного
+ * отката), но своей причиной `failed`: человеку не говорим «не видишь», если не знаем.
+ * Загрузки без листа «Инвентаря» не спрашиваем.
  */
-async function hidesInventorySnapshots(supabase: Db, run: ImportRun): Promise<boolean> {
-  if (!run.sheet.includes("inventory")) return false;
+async function hiddenSnapshotsCheck(supabase: Db, run: ImportRun): Promise<"none" | "hidden" | "failed"> {
+  if (!run.sheet.includes("inventory")) return "none";
   const { data, error } = await supabase.rpc("import_run_hidden_snapshots", { p_run: run.id });
   if (error) {
     console.error("[import rollback] hidden snapshots:", error.message);
-    return true;
+    return "failed";
   }
-  return typeof data === "number" && data > 0;
+  return typeof data === "number" && data > 0 ? "hidden" : "none";
 }
 
 export async function previewRollback(runId: string): Promise<RollbackPreview> {
   const { session, supabase, orgs, run } = await loadRun(runId);
   const [{ snapshots, byTable, updatedAt, editedUnknown }, hidden] = await Promise.all([
     loadSnapshots(supabase, orgs, runId),
-    hidesInventorySnapshots(supabase, run),
+    hiddenSnapshotsCheck(supabase, run),
   ]);
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
 
@@ -294,8 +297,10 @@ export async function previewRollback(runId: string): Promise<RollbackPreview> {
     rollbackBlock(run, new Date()) ??
     (missingModule(session, byTable)
       ? "no_permission"
-      : hidden
+      : hidden === "hidden"
         ? "hidden_rows"
+        : hidden === "failed"
+          ? "check_failed"
       // Ни одного снимка по известным таблицам — откатывать нечего, и метку
       // «откачено» за это ставить не за что.
       : byTable.size === 0
@@ -319,7 +324,9 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
   if (missingModule(session, byTable)) throw refuseEdit(session, "forbidden");
-  if (await hidesInventorySnapshots(supabase, run)) throw new ActionError("rollback_hidden_rows");
+  const hidden = await hiddenSnapshotsCheck(supabase, run);
+  if (hidden === "hidden") throw new ActionError("rollback_hidden_rows");
+  if (hidden === "failed") throw new ActionError("rollback_check_failed");
   if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.

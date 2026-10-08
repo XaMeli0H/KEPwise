@@ -20,6 +20,8 @@ let deleteRefused = new Set<string>();
 const rpcs: { fn: string; args: Row }[] = [];
 /** Ответ import_run_hidden_snapshots: снимки живых вещей и мест, скрытые от человека (243, R16). */
 let hiddenSnapshots: number | null = 0;
+/** import_run_hidden_snapshots отвечает ошибкой (сбой запроса). */
+let rpcError = false;
 const writes: { table: string; op: string; filters: [string, unknown][] }[] = [];
 
 function builder(table: string, opts: { admin: boolean }) {
@@ -83,7 +85,9 @@ function fakeDb(admin = false) {
     rpc: async (fn: string, args: Row) => {
       rpcs.push({ fn, args });
       if (fn === "claim_import_rollback") return { data: true, error: null };
-      if (fn === "import_run_hidden_snapshots") return { data: hiddenSnapshots, error: null };
+      if (fn === "import_run_hidden_snapshots") {
+        return rpcError ? { data: null, error: { message: "boom" } } : { data: hiddenSnapshots, error: null };
+      }
       if (fn === "inventory_delete_item") {
         tables.inventory_items = tables.inventory_items.filter((r) => r.id !== args.p_item);
         return { data: null, error: null };
@@ -133,6 +137,7 @@ const { rollbackImport, previewRollback } = await import("./import-archive");
 
 beforeEach(() => {
   hiddenSnapshots = 0;
+  rpcError = false;
   hiddenIds = new Set();
   deleteRefused = new Set();
   rpcs.length = 0;
@@ -232,6 +237,16 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
   it("есть скрытые снимки — откат отказывает ДО заявки, ничего не тронуто", async () => {
     hiddenSnapshots = 1;
     await expect(rollbackImport(RUN)).rejects.toThrow("rollback_hidden_rows");
+    expect(rpcs.some((r) => r.fn === "claim_import_rollback")).toBe(false);
+    expect(writes).toEqual([]);
+  });
+
+  it("проверку скрытых снимков не удалось сделать — откат закрыт своей причиной, не «не видишь»", async () => {
+    hiddenSnapshots = null;
+    rpcError = true;
+    const preview = await previewRollback(RUN);
+    expect(preview.block).toBe("check_failed");
+    await expect(rollbackImport(RUN)).rejects.toThrow("rollback_check_failed");
     expect(rpcs.some((r) => r.fn === "claim_import_rollback")).toBe(false);
     expect(writes).toEqual([]);
   });

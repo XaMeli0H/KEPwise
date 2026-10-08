@@ -81,6 +81,7 @@ export function countScopeText(
   t: (key: string) => string,
   tf: (key: string, vars: Record<string, string | number>) => string,
 ): string {
+  // «Вся локация» — только у старых пересчётов (до 240) с place_ids = null: у пересчёта фирмы список мест есть всегда.
   if (s.labels.length === 0) return s.hidden > 0 ? tf("invCountPlacesHidden", { n: s.hidden }) : t("invCountScopeAll");
   const list = s.labels.join(", ");
   return s.hidden > 0 ? `${list} ${tf("invCountMorePlaces", { n: s.hidden })}` : list;

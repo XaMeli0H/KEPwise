@@ -223,6 +223,8 @@ function RollbackDialog({
       ? t("importRollbackNoRights")
       : preview.block === "hidden_rows"
         ? t("errRollbackHiddenRows")
+        : preview.block === "check_failed"
+          ? t("errRollbackCheckFailed")
         : preview.block === "nothing"
         ? t("importRollbackNothing")
         : preview.block === "already"

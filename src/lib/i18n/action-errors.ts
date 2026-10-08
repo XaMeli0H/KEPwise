@@ -215,6 +215,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   nothing_to_rollback: "errRollbackNothing",
   // Часть загрузки — в местах «Инвентаря», которых человек не видит (243, R16).
   rollback_hidden_rows: "errRollbackHiddenRows",
+  // Проверку видимости строк загрузки не удалось сделать — откат закрыт, но без «не видишь».
+  rollback_check_failed: "errRollbackCheckFailed",
   file_gone: "errFileGone",
 
   // Незаполненное обязательное — говорим, чего именно не хватает по смыслу,
