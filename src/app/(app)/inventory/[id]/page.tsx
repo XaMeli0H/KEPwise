@@ -51,6 +51,7 @@ import { TransferSheet } from "@/components/linked/transfer-sheet";
 import { transferTargets } from "@/lib/actions/company-transfers";
 import { PastHistory } from "@/components/linked/past-history";
 import { OtherCompanyRecord } from "@/components/linked/other-company-record";
+import { RecordElsewhere } from "@/components/locations/record-elsewhere";
 import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
 import { transferredAway } from "@/lib/linked/logic";
 
@@ -81,10 +82,22 @@ export default async function InventoryItemPage({
   // Вещь и её «Прошлая история» (журнал передач) — одной волной: история зависит только от id.
   const [view, pastHistory] = await Promise.all([loadItem(org, id), loadPastHistory("inventory_item", id)]);
   if (!view) {
-    // Ссылка на вещь другой своей организации (фирмы или локации): вместо «не найдено» —
-    // вопрос «переключиться?». Лишний запрос — только на этой ветке.
+    // Ссылка на вещь другой своей организации: вместо «не найдено» — переход туда.
+    // Лишний запрос — только на этой ветке. Локация СВОЕЙ фирмы — экран «Все локации»
+    // («это в локации X», как у машины); ДРУГАЯ фирма — вопрос «переключиться?».
     const other = await findRecordOrg("inventory_item", id);
-    if (other && other.orgId !== session.organization.id) {
+    const ownDepot = other ? session.depots.find((d) => d.id === other.orgId) : undefined;
+    if (other && ownDepot && other.orgId !== session.organization.id) {
+      return (
+        <RecordElsewhere
+          locale={locale}
+          depot={ownDepot}
+          path={`/inventory/${id}`}
+          back={{ href: "/inventory", label: t(locale, "inventory") }}
+        />
+      );
+    }
+    if (other && !ownDepot && other.orgId !== session.organization.id) {
       return (
         <OtherCompanyRecord
           kind="inventory_item"
