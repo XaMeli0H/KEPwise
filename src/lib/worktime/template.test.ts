@@ -8,35 +8,31 @@ const base = (p: Partial<TemplateInput> = {}): TemplateInput => ({
   calendar: feb,
   range: { start: null, end: null },
   existing: new Set(),
-  absences: new Map(),
-  startsAt: "06:00",
-  endsAt: "15:00",
-  pauseMinutes: 60,
-  federalStateMissing: false,
+  blocked: new Set(),
+  minutes: 510,
   ...p,
 });
 
 describe("templateDays", () => {
-  it("fills every workday of February 2026 with the given times", () => {
-    const { days, notes } = templateDays(base());
+  it("fills every workday of February 2026 with the given minutes", () => {
+    const { days } = templateDays(base());
     expect(days).toHaveLength(20);
-    expect(days[0]).toEqual({
-      date: "2026-02-02",
-      startsAt: "06:00",
-      endsAt: "15:00",
-      pauseMinutes: 60,
-      code: null,
-      absentMinutes: null,
-      writtenMinutes: null,
-      recordedOn: null,
-    });
-    expect(notes).toEqual([]);
+    expect(days[0]).toEqual({ date: "2026-02-02", minutes: 510, code: null, absentMinutes: null });
   });
 
-  it("skips days that already have an entry", () => {
-    const { days } = templateDays(base({ existing: new Set(["2026-02-03"]) }));
-    expect(days).toHaveLength(19);
+  it("skips days that already have an entry and virtual (blocked) days", () => {
+    const { days } = templateDays(base({ existing: new Set(["2026-02-03"]), blocked: new Set(["2026-02-04"]) }));
+    expect(days).toHaveLength(18);
     expect(days.find((d) => d.date === "2026-02-03")).toBeUndefined();
+    expect(days.find((d) => d.date === "2026-02-04")).toBeUndefined();
+  });
+
+  it("works for October: blocked 05.10 and existing 06.10 are skipped", () => {
+    const oct = monthCalendar("2026-10", "mon_fri", "BE");
+    const { days } = templateDays(base({ calendar: oct, blocked: new Set(["2026-10-05"]), existing: new Set(["2026-10-06"]) }));
+    expect(days.find((d) => d.date === "2026-10-05")).toBeUndefined();
+    expect(days.find((d) => d.date === "2026-10-06")).toBeUndefined();
+    expect(days.find((d) => d.date === "2026-10-07")?.minutes).toBe(510);
   });
 
   it("respects the employment range (inclusive, null = open)", () => {
@@ -47,59 +43,18 @@ describe("templateDays", () => {
     expect(both.map((d) => d.date)).toEqual(["2026-02-10", "2026-02-11", "2026-02-12"]);
   });
 
-  it("maps vacation / unpaid / sick to codes without times", () => {
-    const absences = new Map<string, "vacation" | "unpaid" | "other" | "sick">([
-      ["2026-02-10", "vacation"],
-      ["2026-02-11", "unpaid"],
-      ["2026-02-12", "sick"],
-    ]);
-    const { days } = templateDays(base({ absences }));
-    const by = (d: string) => days.find((x) => x.date === d)!;
-    for (const [d, code] of [["2026-02-10", "U"], ["2026-02-11", "UU"], ["2026-02-12", "K"]] as const) {
-      expect(by(d).code).toBe(code);
-      expect(by(d).startsAt).toBeNull();
-      expect(by(d).endsAt).toBeNull();
-      expect(by(d).pauseMinutes).toBeNull();
-    }
-    expect(days).toHaveLength(20);
-  });
-
-  it("'other' leave produces no day and a de-duplicated note", () => {
-    const absences = new Map<string, "vacation" | "unpaid" | "other" | "sick">([
-      ["2026-02-10", "other"],
-      ["2026-02-11", "other"],
-    ]);
-    const { days, notes } = templateDays(base({ absences }));
-    expect(days).toHaveLength(18);
-    expect(days.find((d) => d.date === "2026-02-10")).toBeUndefined();
-    expect(notes).toEqual(["other_leave"]);
-  });
-
-  it("marks holidays F without times; Dec 24 is an ordinary workday", () => {
+  it("marks holidays F without minutes; Dec 24 is an ordinary workday", () => {
     const dec = monthCalendar("2026-12", "mon_fri", "BE");
     const { days } = templateDays(base({ calendar: dec }));
     const f = days.find((d) => d.date === "2026-12-25")!;
-    expect(f.code).toBe("F");
-    expect(f.startsAt).toBeNull();
+    expect(f).toEqual({ date: "2026-12-25", minutes: null, code: "F", absentMinutes: null });
     const eve = days.find((d) => d.date === "2026-12-24")!;
     expect(eve.code).toBeNull();
-    expect(eve.startsAt).toBe("06:00");
-  });
-
-  it("holiday wins over an absence on the same day", () => {
-    const dec = monthCalendar("2026-12", "mon_fri", "BE");
-    const { days } = templateDays(base({ calendar: dec, absences: new Map([["2026-12-25", "vacation"]]) }));
-    expect(days.find((d) => d.date === "2026-12-25")!.code).toBe("F");
-  });
-
-  it("federalStateMissing adds the no_federal_state note", () => {
-    const { notes } = templateDays(base({ federalStateMissing: true }));
-    expect(notes).toEqual(["no_federal_state"]);
+    expect(eve.minutes).toBe(510);
   });
 
   it("returns days sorted by date", () => {
-    const shuffled = [...feb].reverse();
-    const { days } = templateDays(base({ calendar: shuffled }));
+    const { days } = templateDays(base({ calendar: [...feb].reverse() }));
     const dates = days.map((d) => d.date);
     expect(dates).toEqual([...dates].sort());
   });

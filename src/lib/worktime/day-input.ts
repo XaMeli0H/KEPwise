@@ -1,38 +1,32 @@
-// src/lib/worktime/day-input.ts — строка ввода дня (§ 6.2 спека): черновик полей как
-// их набрали, разбор тем же parse.ts, что и у распознавания, и сборка DayEntry.
+// src/lib/worktime/day-input.ts — строка ввода дня: черновик полей как их набрали,
+// разбор тем же parse.ts, что и у распознавания, и сборка DayEntry. День — это часы
+// (минуты) и необязательный код; времени начала и конца в учёте нет.
 //
-// Чистый модуль без React: его читают DayRowEditor (страница сотрудника и всплывающий
-// редактор таблицы месяца) и тесты. Неоднозначное («0,5» в паузе — 30 или 50 мин?)
+// Чистый модуль без React: его читают редакторы дня и тесты. Неоднозначное («161,30»)
 // никогда не решается молча: строка не сохраняется, пока человек не выберет вариант.
-import { MAX_DAY_MINUTES, dayError, netMinutes, type DayCode, type DayEntry, type DayRecord } from "./model";
-import { formatMinutes, parseClock, parseDuration, parsePause, type Parsed } from "./parse";
+import { MAX_DAY_MINUTES, dayError, type DayCode, type DayEntry, type DayRecord } from "./model";
+import { formatMinutes, parseDuration, type Parsed } from "./parse";
 
-/** Коды, которые человек выбирает в строке (§ 3.1). `X` — только показ скрытого маской. */
+/** Коды, которые человек выбирает в строке. `X` — только показ скрытого маской. */
 export const DAY_CODES = ["K", "U", "UU", "F", "SA", "SU", "WE", "FREI"] as const satisfies readonly DayCode[];
 
 export interface DayDraft {
-  start: string;
-  pause: string;
-  end: string;
+  /** Отработанные часы как набраны: «8,5», «8:30». */
+  hours: string;
   /** "" — без кода; "X" — скрытый маской код (оставить как есть). */
   code: string;
   /** Часы отсутствия у SA/SU. */
   absent: string;
-  /** Dauer с листа. */
-  dauer: string;
-  /** aufgezeichnet am, ISO-дата. */
-  recorded: string;
 }
 
-export type DraftField = "start" | "pause" | "end" | "absent" | "dauer";
+export type DraftField = "hours" | "absent";
 
-export const EMPTY_DRAFT: DayDraft = { start: "", pause: "", end: "", code: "", absent: "", dauer: "", recorded: "" };
+export const EMPTY_DRAFT: DayDraft = { hours: "", code: "", absent: "" };
 
 export type FieldState =
   | { status: "empty" }
   | { status: "ok"; value: string | number }
-  /** `hint: "24"` — набрано 24:00, такого времени суток нет: подсказать «0:00». */
-  | { status: "invalid"; hint?: "24" }
+  | { status: "invalid" }
   | { status: "ambiguous"; options: number[] };
 
 export interface DraftResult {
@@ -41,37 +35,23 @@ export interface DraftResult {
   entry: DayEntry | null;
   /** Ключ словаря, почему строку нельзя сохранить; null — можно. */
   error: string | null;
-  /** Чистое время по распознанному (для «Часы» рядом со строкой). */
-  netMinutes: number | null;
-}
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const HOUR_24 = /^\s*24(?:[:.,]?0{0,2})?\s*$/;
-
-/** Пауза так, как её пишут на листе: минутами (10–180), иначе h:mm — «5» читалось бы как 5 ч. */
-export function formatPause(minutes: number): string {
-  return minutes >= 10 && minutes <= 180 ? String(minutes) : formatMinutes(minutes);
 }
 
 /** Черновик из сохранённого дня. */
 export function draftFrom(e: DayEntry | null | undefined): DayDraft {
   if (!e) return EMPTY_DRAFT;
   return {
-    start: e.startsAt ?? "",
-    pause: e.pauseMinutes == null ? "" : formatPause(e.pauseMinutes),
-    end: e.endsAt ?? "",
+    hours: e.minutes == null ? "" : formatMinutes(e.minutes),
     code: e.code ?? "",
     absent: e.absentMinutes == null ? "" : formatMinutes(e.absentMinutes),
-    dauer: e.writtenMinutes == null ? "" : formatMinutes(e.writtenMinutes),
-    recorded: e.recordedOn ?? "",
   };
 }
 
-function fieldState<T extends string | number>(p: Parsed<T>, raw: string, clock = false): FieldState {
+function fieldState<T extends string | number>(p: Parsed<T>): FieldState {
   if (p.ok) return { status: "ok", value: p.value };
   if (p.reason === "empty") return { status: "empty" };
   if (p.reason === "ambiguous" && p.options) return { status: "ambiguous", options: p.options as number[] };
-  return clock && HOUR_24.test(raw) ? { status: "invalid", hint: "24" } : { status: "invalid" };
+  return { status: "invalid" };
 }
 
 /** Неоднозначное с выбранным вариантом — уже значение. */
@@ -80,7 +60,7 @@ function withChoice(s: FieldState, choice: number | undefined): FieldState {
   return s;
 }
 
-const valueOf = (s: FieldState): string | number | null => (s.status === "ok" ? s.value : null);
+const valueOf = (s: FieldState): number | null => (s.status === "ok" ? (s.value as number) : null);
 
 /** Нужны ли часы отсутствия: только у SA и SU. */
 export function codeHasAbsent(code: string): boolean {
@@ -89,117 +69,75 @@ export function codeHasAbsent(code: string): boolean {
 
 /**
  * Разбор черновика. `choices` — варианты, выбранные человеком у неоднозначных полей.
- * Порядок ошибок: нечитаемое поле → невыбранный вариант → Dauer больше суток →
- * сочетание кода и времени (те же правила, что у worktime_save_days, через model.dayError).
+ * `virtual` — виртуальный день, поверх которого вводят часы: часы в K/F/X оставляют
+ * код (X сервер сам превратит в K), в U/UU код снимается — человек работал.
+ * Порядок ошибок: нечитаемое поле → невыбранный вариант → больше суток →
+ * сочетание кода и часов (те же правила, что у worktime_save_days, через model.dayError).
  */
 export function readDraft(
   date: string,
   d: DayDraft,
+  virtual: DayRecord | null = null,
   choices: Partial<Record<DraftField, number>> = {},
 ): DraftResult {
   const absentOn = codeHasAbsent(d.code);
   const fields: Record<DraftField, FieldState> = {
-    start: fieldState(parseClock(d.start), d.start, true),
-    pause: withChoice(fieldState(parsePause(d.pause), d.pause), choices.pause),
-    end: fieldState(parseClock(d.end), d.end, true),
-    absent: absentOn ? withChoice(fieldState(parseDuration(d.absent), d.absent), choices.absent) : { status: "empty" },
-    dauer: withChoice(fieldState(parseDuration(d.dauer), d.dauer), choices.dauer),
+    hours: withChoice(fieldState(parseDuration(d.hours)), choices.hours),
+    absent: absentOn ? withChoice(fieldState(parseDuration(d.absent)), choices.absent) : { status: "empty" },
   };
-  const recorded = d.recorded.trim();
-  const startsAt = valueOf(fields.start) as string | null;
-  const endsAt = valueOf(fields.end) as string | null;
-  const pauseMinutes = valueOf(fields.pause) as number | null;
-  // Пауза не распознана или не выбрана — часов не знаем (а не «без паузы»).
-  const pauseKnown = fields.pause.status === "ok" || fields.pause.status === "empty";
-  const net = pauseKnown ? netMinutes(startsAt, endsAt, pauseMinutes) : null;
+  const minutes = valueOf(fields.hours);
 
-  const states = Object.values(fields);
   let error: string | null = null;
-  if (states.some((s) => s.status === "invalid") || (recorded !== "" && !DATE_RE.test(recorded))) error = "wtErrUnreadable";
+  const states = Object.values(fields);
+  if (states.some((s) => s.status === "invalid")) error = "wtErrUnreadable";
   else if (states.some((s) => s.status === "ambiguous")) error = "wtErrPickOption";
+  else if (minutes !== null && minutes > MAX_DAY_MINUTES) error = "errWorktimeDurationTooLong";
 
-  const code = d.code.trim() === "" ? null : (d.code.trim() as DayCode);
+  let code: DayCode | null = d.code.trim() === "" ? null : (d.code.trim() as DayCode);
+  if (virtual && minutes !== null && minutes > 0) {
+    const keeps = virtual.code === "K" || virtual.code === "F" || virtual.code === "X";
+    code = keeps ? virtual.code : null;
+  }
   const entry: DayEntry = {
     date,
-    startsAt,
-    endsAt,
-    pauseMinutes,
+    minutes,
     code,
-    absentMinutes: absentOn ? (valueOf(fields.absent) as number | null) : null,
-    writtenMinutes: valueOf(fields.dauer) as number | null,
-    recordedOn: recorded === "" ? null : recorded,
+    absentMinutes: code !== null && codeHasAbsent(code) ? valueOf(fields.absent) : null,
   };
-  const empty =
-    entry.startsAt === null &&
-    entry.endsAt === null &&
-    entry.pauseMinutes === null &&
-    entry.code === null &&
-    entry.absentMinutes === null &&
-    entry.writtenMinutes === null &&
-    entry.recordedOn === null;
-
-  // Одна дата записи — не день (решение 28): база такой день читает как «стереть», и
-  // существующая строка пропала бы, а новая — не записалась бы молча. Строку не отправляем,
-  // пока не указано время или код; стереть день — кнопкой «очистить».
-  const recordedOnly =
-    !empty &&
-    entry.recordedOn !== null &&
-    entry.startsAt === null &&
-    entry.endsAt === null &&
-    entry.pauseMinutes === null &&
-    entry.code === null &&
-    entry.absentMinutes === null &&
-    entry.writtenMinutes === null;
-  if (!error && recordedOnly) error = "wtRecordedOnly";
-
-  // Dauer больше суток — ошибка записи, а не формата: свой текст, как у сервера.
-  if (!error && entry.writtenMinutes !== null && entry.writtenMinutes > MAX_DAY_MINUTES) error = "errWorktimeDurationTooLong";
-  if (!error && !empty) {
-    const e = dayError(entry);
-    if (e === "negative_time") error = "errWorktimeNegativeTime";
-    else if (e) error = "errWorktimeCodeWithTimes";
-  }
-  return { fields, entry: empty ? null : entry, error, netMinutes: net };
+  const empty = entry.minutes === null && entry.code === null && entry.absentMinutes === null;
+  if (!error && !empty && dayError(entry)) error = "errWorktimeCodeWithTimes";
+  return { fields, entry: empty ? null : entry, error };
 }
 
 /** Тот же ли день: сохранять нечего. */
 export function sameDay(a: DayEntry | null, b: DayEntry | null | undefined): boolean {
   if (!a || !b) return !a && !b;
-  return (
-    a.startsAt === b.startsAt &&
-    a.endsAt === b.endsAt &&
-    a.pauseMinutes === b.pauseMinutes &&
-    a.code === b.code &&
-    a.absentMinutes === b.absentMinutes &&
-    a.writtenMinutes === b.writtenMinutes &&
-    a.recordedOn === b.recordedOn
-  );
+  return a.minutes === b.minutes && a.code === b.code && a.absentMinutes === b.absentMinutes;
 }
 
-/** Ближайший заполненный день раньше `date` — источник «Как вчера» (воскресенье пустое — берём субботу/пятницу). */
+/**
+ * Ближайший день с часами раньше `date` — источник «Как вчера» (воскресенье пустое —
+ * берём субботу/пятницу). Виртуальные дни (отпуск, больничный из KEPwise) и дни только
+ * с кодом не копируются.
+ */
 export function previousEntry(days: Record<string, DayRecord>, date: string): DayRecord | null {
   let best: DayRecord | null = null;
   for (const d of Object.values(days)) {
+    if (d.source === "kepwise" || (d.minutes ?? 0) <= 0) continue;
     if (d.date < date && (!best || d.date > best.date)) best = d;
   }
   return best;
 }
 
 /**
- * Черновик «как вчера»: время, пауза, код и Dauer (владелец 08.10: на листе Dauer
- * у одинаковых дней тот же, и перепечатывать его было лишним). Дата записи
- * (aufgezeichnet am) — своя у каждого дня: когда день записали, а не каким он был.
- * Скрытый маской код (`X`) не копируется: сервер принимает `X` только у дня, где в базе K.
+ * Черновик «как вчера»: часы и код. Скрытый маской код (`X`) не копируется: сервер
+ * принимает `X` только у дня, где в базе K.
  */
 export function copyDraft(prev: DayRecord): DayDraft {
   const code = prev.code === "X" || prev.code === null ? "" : prev.code;
   return {
-    ...EMPTY_DRAFT,
-    start: prev.startsAt ?? "",
-    pause: prev.pauseMinutes == null ? "" : formatPause(prev.pauseMinutes),
-    end: prev.endsAt ?? "",
+    hours: prev.minutes == null ? "" : formatMinutes(prev.minutes),
     code,
     absent: codeHasAbsent(code) && prev.absentMinutes != null ? formatMinutes(prev.absentMinutes) : "",
-    dauer: prev.writtenMinutes == null ? "" : formatMinutes(prev.writtenMinutes),
   };
 }
