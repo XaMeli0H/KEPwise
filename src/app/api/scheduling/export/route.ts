@@ -7,20 +7,30 @@ import { fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
 import { beginReportExport } from "@/lib/reports/export-db-server";
 import { schedulingExportRows, type LeaveRow, type SickRow } from "@/lib/scheduling/export-rows";
+import { depotLabel } from "@/lib/auth/active-org";
 
 // Доступ — право scheduling или «Отчёты»: читатель и журнал выгрузки выбирает
 // beginReportExport (спек досье § 4, § 9). Больничные по праву «Отчёты» входят
 // (решение 12), провайдеру — никогда (038): правило в schedulingExportRows.
+//
+// «Все локации» (07.10): отпуска и больничные всех депо из `start.orgIds` (по праву
+// «Планирование» или «Отчёты» — из сессии, не из запроса), первой колонкой — ТЕКУЩАЯ
+// локация сотрудника: у переехавшего строки отсутствий переписаны на новое депо.
 export async function GET(req: Request) {
   const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
   if (!session.organization) return new Response("Forbidden", { status: 403 });
-  const start = await beginReportExport(session, { module: "scheduling", report: "scheduling_export", details: { format } });
+  const start = await beginReportExport(session, {
+    module: "scheduling",
+    report: "scheduling_export",
+    details: { format },
+    allScope: true,
+  });
   if (!start.ok) return start.response;
 
   const locale = resolveLocale(session.profile?.locale);
-  const { db, orgId } = start;
+  const { db, orgIds } = start;
 
   // Отпуска и больничные — растущие таблицы: читаем страницами, иначе PostgREST
   // молча отдаст первую тысячу, и файл для расчёта зарплаты уйдёт неполным,
@@ -31,8 +41,8 @@ export async function GET(req: Request) {
     readAll((from, to) =>
       db
         .from("employees")
-        .select("id, full_name")
-        .eq("organization_id", orgId)
+        .select("id, full_name, organization_id")
+        .in("organization_id", orgIds)
         .order("id")
         .range(from, to),
     ),
@@ -40,7 +50,7 @@ export async function GET(req: Request) {
       db
         .from("leaves")
         .select("employee_id, leave_type, starts_on, ends_on, status")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .order("starts_on")
         .order("id")
         .range(from, to),
@@ -49,22 +59,30 @@ export async function GET(req: Request) {
       db
         .from("sick_leaves")
         .select("employee_id, starts_on, ends_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .order("starts_on")
         .order("id")
         .range(from, to),
     ),
   ]);
 
+  // Колонка локации — только когда в файле больше одной: в обычном режиме лист прежний.
+  const withLoc = orgIds.length > 1;
+  const head = t(locale, "depotHead");
+  const locName = new Map(session.depots.map((d) => [d.id, depotLabel(d, head)]));
   const rows = schedulingExportRows({
     leaves: (leaves ?? []) as LeaveRow[],
     sick: (sick ?? []) as SickRow[],
     names: new Map((employees ?? []).map((e) => [e.id as string, e.full_name as string])),
     isProvider: session.isPlatformAdmin,
     tr: (k) => t(locale, k),
+    location: withLoc
+      ? new Map((employees ?? []).map((e) => [e.id as string, locName.get(e.organization_id as string) ?? ""]))
+      : undefined,
   });
 
   const headers = [
+    ...(withLoc ? [t(locale, "allLocAbsenceColumn")] : []),
     t(locale, "name"),
     t(locale, "leaveType"),
     t(locale, "leaveFrom"),
@@ -78,13 +96,14 @@ export async function GET(req: Request) {
   // остаётся. Excel и CSV — за всё время.
   const today = todayIn(session.organization.timezone);
   const since = format === "pdf" ? pdfYearStart(today) : null;
-  const sheetRows = since ? rows.filter((r) => overlapsPdfYear(r[2] as string, r[3] as string, today)) : rows;
+  const from = withLoc ? 3 : 2;
+  const sheetRows = since ? rows.filter((r) => overlapsPdfYear(r[from] as string, r[from + 1] as string, today)) : rows;
   return sendSheets({
     sheets: [withEmptyNote({ sheetName: t(locale, "scheduling"), headers, rows: sheetRows }, t(locale, "exportEmpty"))],
     format,
     file: {
       what: t(locale, "rptAbsencesExport"),
-      company: fileCompanyLabel(session),
+      company: fileCompanyLabel(session, orgIds),
       // День выгрузки — в поясе фирмы: ночью по Берлину UTC-дата была бы вчерашней.
       ...(since ? { period: { from: since, to: pdfYearEnd(today) } } : { date: today }),
     },

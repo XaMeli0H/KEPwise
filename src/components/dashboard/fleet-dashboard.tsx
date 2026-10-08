@@ -2,6 +2,10 @@
 // списка, пока машина не выбрана. Только при колонке и только с xl — телефон не
 // меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь (и раньше — на странице), а блоки только ждут свои обещания.
+//
+// «Все локации» (07.10): всё — по депо метки (список парка, сроки, отпуска уже
+// читают scopeOrgIds). Машина и срок ведут в своё депо через `/locations/open`
+// (обычной `<a>`, DashLink), праздник графика — по земле депо машины и с её именем.
 import { AppIcon } from "@/components/ui/app-icon";
 import { fleetAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
@@ -10,6 +14,8 @@ import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 import { loadFreeVehiclesDaily } from "@/lib/dashboard/free-vehicles-server";
 import type { FreeVehicleDay } from "@/lib/dashboard/free-vehicles";
 import { ELECTRIC_TAG, fleetDashTiles, loadFleetRoster } from "@/lib/fleet/fleet-view";
+import { depotLabel } from "@/lib/auth/active-org";
+import { isAllScope, locationsOpenHref } from "@/lib/auth/scope";
 import { STAGE_FILTER_LABEL_KEY, VEHICLE_STAGE_FILTERS, type VehicleStageFilter } from "@/lib/fleet/stage";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { intlLocale } from "@/lib/i18n/datetime";
@@ -20,7 +26,8 @@ import { FailedBlock } from "./failed-block";
 import { DeadlineStrip } from "./deadline-strip";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles, type DashTile } from "./tiles";
-import { DailyChart } from "./daily-chart";
+import { chartDayColumn, DailyChart } from "./daily-chart";
+import { LocChipHint } from "./loc-chip-hint";
 
 /** Цвет числа плитки стадии — как в макете (в работе зелёным, свободны синим, сервис жёлтым). */
 const STAGE_TONE: Record<VehicleStageFilter, string> = {
@@ -51,14 +58,21 @@ export async function FleetDashboard({
   session,
   stageFilter,
   electricOnly,
+  locFilter = null,
 }: {
   session: SessionContext;
   stageFilter: VehicleStageFilter | null;
   electricOnly: boolean;
+  /** «Все локации»: выбранное депо (`?loc=`) — срез плиток и третья ось их адресов. */
+  locFilter?: string | null;
 }) {
   const organization = session.organization;
   if (!organization) return null;
   const locale = resolveLocale(session.profile?.locale);
+  const all = isAllScope(session);
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  const depotName = (orgId: string) => depotNames.get(orgId) ?? "";
   // Одна волна: загрузчики стартуют до первого await (cache() делит их со
   // страницей — список парка уже загружен страницей).
   const freeDaily = loadFreeVehiclesDaily(session);
@@ -85,7 +99,7 @@ export async function FleetDashboard({
   const tiles: DashTile[] = fleetDashTiles(
     roster.cards,
     roster.electricCount,
-    { stage: stageFilter, electricOnly },
+    { stage: stageFilter, electricOnly, loc: locFilter },
     {
       stage: Object.fromEntries(VEHICLE_STAGE_FILTERS.map((s) => [s, t(locale, STAGE_FILTER_LABEL_KEY[s])])) as Record<VehicleStageFilter, string>,
       electric: t(locale, "fuelElectric"),
@@ -107,7 +121,7 @@ export async function FleetDashboard({
       <div className="dash-rise flex items-baseline justify-between gap-3" style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashFleetTitle")}</h2>
         <p className="text-sm text-muted-foreground">
-          {dateText} · {organization.name}
+          {dateText} · {all ? t(locale, "allLocTitle") : organization.name}
         </p>
       </div>
 
@@ -119,6 +133,7 @@ export async function FleetDashboard({
       <div className="dash-rise" style={riseStyle(0)}>
         <DashTiles tiles={tiles} />
       </div>
+      <LocChipHint all={all} loc={locFilter} section="fleet" locale={locale} style={riseStyle(0)} />
 
       <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
         <div className="col-span-3">
@@ -129,7 +144,11 @@ export async function FleetDashboard({
         <div className="col-span-2 space-y-2">
           <DashListCard
             title={t(locale, "dashFreeTitle")}
-            lines={roster.free.map((f) => ({ text: `${f.plate} · ${f.reason}`, href: `/fleet/${f.id}` }))}
+            lines={roster.free.map((f) =>
+              all
+                ? { text: [f.plate, f.reason, depotName(f.orgId)].filter(Boolean).join(" · "), href: locationsOpenHref(f.orgId, `/fleet/${f.id}`) }
+                : { text: `${f.plate} · ${f.reason}`, href: `/fleet/${f.id}` },
+            )}
             emptyText={t(locale, "dashFreeEmpty")}
           />
           {providerNote && <p className="px-1 text-xs text-muted-foreground">{providerNote}</p>}
@@ -141,10 +160,10 @@ export async function FleetDashboard({
       </p>
       <div className="dash-rise grid grid-cols-2 gap-4" style={riseStyle(2)}>
         <DashSlot kind="chart" title={t(locale, "dashFreeDailyTitle")}>
-          <FreeDailyBlock days={freeDaily} after={row1} providerNote={providerNote} locale={locale} />
+          <FreeDailyBlock days={freeDaily} after={row1} providerNote={providerNote} depotName={depotName} locale={locale} />
         </DashSlot>
         <DashSlot kind="chart" title={t(locale, "dashDeadlinesTitle")}>
-          <DeadlinesBlock deadlines={deadlines} after={row1} today={today} locale={locale} />
+          <DeadlinesBlock deadlines={deadlines} after={row1} today={today} allScope={all} locale={locale} />
         </DashSlot>
       </div>
     </div>
@@ -192,6 +211,7 @@ async function FreeDailyBlock({
   days,
   after,
   providerNote,
+  depotName,
   locale,
 }: {
   days: Promise<FreeVehicleDay[]>;
@@ -199,6 +219,8 @@ async function FreeDailyBlock({
   after: Promise<unknown>;
   /** Провайдеру больничные закрыты (038): слой «отсутствует» неполный — говорим под графиком. */
   providerNote: string | null;
+  /** Имя депо для праздника не во всех депо («Все локации», holidayOrgs). */
+  depotName: (orgId: string) => string;
   locale: Locale;
 }) {
   await after;
@@ -212,11 +234,12 @@ async function FreeDailyBlock({
     { key: "absent", label: t(locale, "dashFreeDriverAbsent"), values: pick("absent"), className: "fill-danger" },
     { key: "none", label: t(locale, "dashNoDriver"), values: pick("none"), className: "fill-muted-foreground" },
   ];
-  // Выходной и праздник подписаны в подсказке: провал столбика объясним.
-  const columns = r.value.map((d) => ({
-    date: d.date,
-    off: d.holiday ? t(locale, HOLIDAY_LABEL_KEY[d.holiday]) : d.offDay ? t(locale, "dashDayOff") : null,
-  }));
+  // Выходной и праздник подписаны в подсказке: провал столбика объясним. Праздник
+  // не во всех депо («Все локации») — с их именами: «Allerheiligen · Süd».
+  const holidayText = (d: FreeVehicleDay) =>
+    [t(locale, HOLIDAY_LABEL_KEY[d.holiday!]), ...(d.holidayOrgs ?? []).map(depotName)].filter(Boolean).join(" · ");
+  // Полоса — только у дня, нерабочего везде; праздник части локаций — в подсказке (08.10).
+  const columns = r.value.map((d) => chartDayColumn(d, d.holiday ? holidayText(d) : null, t(locale, "dashDayOff")));
   // Пометка провайдера — в сноске самого графика, а не отдельной обёрткой: плавное
   // появление (.dash-in > section > :not(:first-child)) берёт только прямых детей секции.
   const footnote = [t(locale, "dashFreeDailyNote"), providerNote].filter(Boolean).join(" · ");
@@ -237,11 +260,14 @@ async function DeadlinesBlock({
   deadlines,
   after,
   today,
+  allScope,
   locale,
 }: {
   deadlines: Promise<{ items: DeadlineItem[]; policiesHidden: boolean }>;
   after: Promise<unknown>;
   today: string;
+  /** «Все локации»: сроки ведут в депо машины. */
+  allScope: boolean;
   locale: Locale;
 }) {
   await after;
@@ -260,6 +286,7 @@ async function DeadlinesBlock({
       // Нет права «Страхование» — полисов на шкале нет, и это надо сказать.
       hiddenNote={r.value.policiesHidden ? t(locale, "dashPoliciesHidden") : undefined}
       overdueLabel={t(locale, "dashOverdue")}
+      allScope={allScope}
     />
   );
 }

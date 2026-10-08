@@ -48,6 +48,11 @@ export default async function SettingsPage() {
   if (!session?.organization) redirect("/login");
   const locale = resolveLocale(session.profile?.locale);
   const inDepot = Boolean(session.organization.parent_id);
+  // «Все локации» (07.10): страница открыта, но только личные блоки (аккаунт,
+  // 2FA, уведомления, язык, тема, стиль). Блоки фирмы и локации — про скрытую
+  // активную локацию, и правка в общем виде всё равно закрыта; их подстраницы
+  // ведут на «Выбери локацию». Чтения под них в общем виде тоже не делаем.
+  const personalOnly = session.scope.all;
   // С 14.09 (145) у каждого раздела настроек своё выдаваемое право. Админ
   // по-прежнему видит всё — новый ключ его не отменяет, а дополняет.
   const can = (m: string) => isAdmin(session) || hasModuleAccess(session, m);
@@ -68,7 +73,7 @@ export default async function SettingsPage() {
   // Использование ИИ за текущий месяц: видят владелец/админ и обладатели
   // права «Счётчик ИИ» (module_access.ai_usage = 'view'); при ошибке чтения
   // секция просто скрывается (fail-soft, гейт роута всё равно fail-closed).
-  const showAiUsage = canSeeAiUsage(session);
+  const showAiUsage = !personalOnly && canSeeAiUsage(session);
   let aiUsage: OrgAiUsage | null = null;
   if (showAiUsage) {
     try {
@@ -163,7 +168,7 @@ export default async function SettingsPage() {
       .map((r) => r.organization_id),
   );
   const verifiedTotp = (factors?.totp ?? []).find((f) => f.status === "verified");
-  const { data: accessLog } = isAdmin(session)
+  const { data: accessLog } = !personalOnly && isAdmin(session)
     ? await supabase
         .from("platform_access_log")
         .select("action, reason, created_at")
@@ -221,6 +226,8 @@ export default async function SettingsPage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
         <StyleSwitcher current={uiStyle} />
       </section>
+      {!personalOnly && (
+      <>
       {canOrg && !canEditOrg && (
         <p className="px-1 text-xs text-muted-foreground">{t(locale, "errNoRightsHere")}</p>
       )}
@@ -422,6 +429,8 @@ export default async function SettingsPage() {
             <p className="text-xs text-muted-foreground">{t(locale, "providerAccessNone")}</p>
           )}
         </section>
+      )}
+      </>
       )}
     </div>
   );

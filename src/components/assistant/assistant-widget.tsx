@@ -53,10 +53,16 @@ export function AssistantWidget({
   userKey = "",
   open,
   onClose,
+  scopeNote = null,
 }: {
   userKey?: string;
   open: boolean;
   onClose: () => void;
+  /**
+   * «Отвечаю по локации X» (07.10): в общем виде «Все локации» ассистент всё
+   * ещё отвечает по скрытой активной локации — строка над полем ввода.
+   */
+  scopeNote?: string | null;
 }) {
   const { t, locale } = useI18n();
   const pathname = usePathname();
@@ -423,7 +429,12 @@ export function AssistantWidget({
                 </div>
               </div>
             )}
-            <div className="flex items-center gap-2 border-t border-border p-2">
+            {scopeNote && (
+              <p className="truncate border-t border-border px-3 pt-1.5 text-xs text-muted-foreground">
+                <AppIcon name="grid" className="inline size-3.5 -translate-y-px" /> {scopeNote}
+              </p>
+            )}
+            <div className={`flex items-center gap-2 p-2 ${scopeNote ? "" : "border-t border-border"}`}>
               <input
                 ref={fileRef}
                 type="file"

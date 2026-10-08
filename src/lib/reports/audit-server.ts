@@ -39,11 +39,23 @@ export function buildReportAuditEvent(actorId: string, input: ReportExportInput)
   });
 }
 
-export async function recordReportExport(session: SessionContext, input: ReportExportInput): Promise<boolean> {
+/**
+ * Пишет событие выгрузки. Массив — «Все локации» (07.10): по строке в журнал каждого
+ * депо, чьи данные ушли в файл, ОДНОЙ вставкой — записалось всё или ничего (строки
+ * одной формы, так что пакетная вставка не подставит NULL вместо умолчаний).
+ */
+export async function recordReportExport(
+  session: SessionContext,
+  input: ReportExportInput | ReportExportInput[],
+): Promise<boolean> {
+  const many = Array.isArray(input);
+  const count = many ? input.length : 1;
+  if (count === 0) return false;
   try {
     const admin = createAdminClient();
-    const { data, error } = await admin.from("audit_log").insert(buildReportAuditEvent(session.userId, input)).select("id");
-    if (error || !data?.length) {
+    const rows = many ? input.map((i) => buildReportAuditEvent(session.userId, i)) : buildReportAuditEvent(session.userId, input);
+    const { data, error } = await admin.from("audit_log").insert(rows).select("id");
+    if (error || (data?.length ?? 0) < count) {
       console.error("[reports/audit]", error?.message ?? "no row");
       return false;
     }

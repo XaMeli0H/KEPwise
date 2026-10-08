@@ -6,8 +6,8 @@
 // раскрывает сроки на месте по дате — номер ведёт в карточку машины, полис без
 // машины — подпись. Строки готовит сервер (DeadlineStrip): функции через границу
 // не передаются.
-import Link from "next/link";
 import { useId, useState } from "react";
+import { DashLink } from "./dash-link";
 import { DeadlineUnit, NB, entryTitle, type DeadlineEntry } from "./deadline-line";
 
 export function DeadlineGroup({
@@ -53,9 +53,9 @@ export function DeadlineGroup({
           {entries.map((e, i) => {
             const cls = `block break-words ${e.red ? "text-danger" : ""}`;
             return e.href ? (
-              <Link key={i} prefetch={false} href={e.href} title={entryTitle(e)} className={`${cls} hover:underline`}>
+              <DashLink key={i} href={e.href} title={entryTitle(e)} className={`${cls} hover:underline`}>
                 <DeadlineUnit {...e} />
-              </Link>
+              </DashLink>
             ) : (
               <p key={i} title={entryTitle(e)} className={cls}>
                 <DeadlineUnit {...e} />

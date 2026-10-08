@@ -25,6 +25,8 @@ describe("переезд между локациями", () => {
     // кадровика выбрасывало в чужое подразделение.
     expect(move).not.toContain("store.set(ACTIVE_ORG_COOKIE");
     expect(move).not.toContain("ACTIVE_ORG_COOKIE, targetId");
+    // С 07.10 куку ставит общий помощник — и он здесь тоже не нужен.
+    expect(move).not.toContain("setActiveOrgCookie(");
   });
 
   it("след остаётся в журнале ОБЕИХ локаций", () => {

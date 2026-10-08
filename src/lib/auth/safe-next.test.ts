@@ -50,4 +50,19 @@ describe("safeNextPath", () => {
       expect(new URL(out, BASE).origin).toBe(BASE);
     }
   });
+
+  it("проверяет путь ПОСЛЕ нормализации: `/./`, `/a/../`, `%2e` не дают `//чужой-хост` (08.10)", () => {
+    // До фикса: safeNextPath("/.//evil.com//attacker.example/x") === "//evil.com//attacker.example/x",
+    // и браузер уходил на evil.com.
+    for (const raw of ["/.//evil.com//attacker.example/x", "/a/..//evil.com", "/%2e//evil.com", "/%2e%2e//evil.com", "/./\\evil.com"]) {
+      expect(safeNextPath(raw), raw).toBe("/fleet");
+    }
+    // Закодированный слэш браузер не раскодирует: это обычный путь своего сайта.
+    const encoded = safeNextPath("/.%2F/evil.com");
+    expect(encoded.startsWith("//")).toBe(false);
+    expect(new URL(encoded, "https://kepwise.internal").origin).toBe("https://kepwise.internal");
+    // Обычные пути с точками по-прежнему нормализуются и проходят.
+    expect(safeNextPath("/fleet/./123")).toBe("/fleet/123");
+    expect(safeNextPath("/a/../fleet?x=1")).toBe("/fleet?x=1");
+  });
 });

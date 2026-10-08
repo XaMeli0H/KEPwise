@@ -20,6 +20,8 @@ export function VehicleCard({
   locale,
   fxWarn = null,
   driverAwayText = null,
+  href,
+  locationLabel,
 }: {
   vehicle: Vehicle;
   health?: VehicleHealth | null;
@@ -30,6 +32,14 @@ export function VehicleCard({
   fxWarn?: { tone: "yellow" | "red"; text: string } | null;
   /** Ответственный сегодня в отпуске/отсутствует (05.10): машина свободна, но за ним. Готовая подпись. */
   driverAwayText?: string | null;
+  /**
+   * «Все локации» (07.10): вход в депо машины (`/locations/open?…`). Такой адрес —
+   * обычной `<a>`: GET с побочным эффектом не должен попасть под предзагрузку
+   * `<Link>`. Без него — карточка `/fleet/<id>`, как всегда.
+   */
+  href?: string;
+  /** «Все локации»: плашка локации у номера — «№ 4» бывает в каждом депо. */
+  locationLabel?: string;
 }) {
   const brand = vehicle.make?.toUpperCase() || vehicle.fleet_number;
   // Пока первое ТО не внесено, счётчика нет вовсе (решение владельца 22.09): иначе
@@ -37,12 +47,12 @@ export function VehicleCard({
   const showService =
     health && Number.isFinite(health.km_until_service) && hasServiceBase(vehicle.last_service_odometer);
   const serviceLow = health ? health.km_until_service <= 2000 : false;
+  const target = href ?? `/fleet/${vehicle.id}`;
+  const cardClass =
+    "block rounded-2xl border border-border bg-card p-4 shadow-sm transition duration-100 hover:border-accent/40 active:scale-[0.99]";
 
-  return (
-    <Link prefetch={false}
-      href={`/fleet/${vehicle.id}`}
-      className="block rounded-2xl border border-border bg-card p-4 shadow-sm transition duration-100 hover:border-accent/40 active:scale-[0.99]"
-    >
+  const body = (
+    <>
       {/* Шапка: марка / модель / год  +  бейдж топлива и здоровья.
           Справа — слот под фото (пока пуст: VehicleImage без ключа = null). */}
       <div className="flex items-start justify-between gap-3">
@@ -128,6 +138,11 @@ export function VehicleCard({
           </p>
           <p className="truncate text-[11px] text-muted-foreground">
             № {vehicle.fleet_number}
+            {locationLabel && (
+              <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 font-medium text-foreground/80">
+                {locationLabel}
+              </span>
+            )}
           </p>
         </div>
         <div className="flex shrink-0 items-end gap-4 text-right">
@@ -155,6 +170,19 @@ export function VehicleCard({
           )}
         </div>
       </div>
+    </>
+  );
+
+  if (target.startsWith("/locations/open")) {
+    return (
+      <a href={target} className={cardClass}>
+        {body}
+      </a>
+    );
+  }
+  return (
+    <Link prefetch={false} href={target} className={cardClass}>
+      {body}
     </Link>
   );
 }

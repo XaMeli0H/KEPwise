@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-07T14:48:23.002Z",
+  "generatedAt": "2026-10-08T01:17:35.778Z",
   "routes": [
     {
       "route": "/cards",
@@ -767,6 +767,13 @@
     {
       "route": "/kepgeo/zones",
       "file": "src/app/(app)/kepgeo/zones/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
+      "route": "/locations/pick",
+      "file": "src/app/(app)/locations/pick/page.tsx",
       "params": [],
       "modules": [],
       "redirects": true
@@ -5223,6 +5230,14 @@
       "helper": false
     },
     {
+      "name": "switchToAllLocations",
+      "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "syncOrgRoomName",
       "file": "platform-kepgeo.ts",
       "tables": [],
@@ -6750,6 +6765,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/auth/active-org-cookie.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/auth/active-org.ts",
       "tested": true
     },
@@ -6803,6 +6822,14 @@
     },
     {
       "file": "src/lib/auth/safe-next.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/scope.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/auth/see-other.ts",
       "tested": true
     },
     {
@@ -7063,7 +7090,7 @@
     },
     {
       "file": "src/lib/dashboard/absences-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/dashboard/absences.ts",
@@ -7087,7 +7114,7 @@
     },
     {
       "file": "src/lib/dashboard/free-vehicles-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/dashboard/free-vehicles.ts",
@@ -7095,7 +7122,7 @@
     },
     {
       "file": "src/lib/dashboard/headcount-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/dashboard/headcount.ts",
@@ -7107,6 +7134,10 @@
     },
     {
       "file": "src/lib/dashboard/months.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/dashboard/scoped-reminders.ts",
       "tested": true
     },
     {
@@ -7207,6 +7238,10 @@
     },
     {
       "file": "src/lib/fleet-usage/plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fleet-usage/scope.ts",
       "tested": true
     },
     {
@@ -7859,7 +7894,7 @@
     },
     {
       "file": "src/lib/inspection/extinguisher-query.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inspection/extinguisher.ts",
@@ -8052,6 +8087,10 @@
     {
       "file": "src/lib/locations/move-history.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/locations/scope-chips.ts",
+      "tested": true
     },
     {
       "file": "src/lib/maintenance/calc.ts",
@@ -8398,6 +8437,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/reminders/scope-href.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/vacation-block.ts",
       "tested": true
     },
@@ -8526,11 +8569,19 @@
       "tested": true
     },
     {
+      "file": "src/lib/reports/firm-locations-server.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reports/headcount/load-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/reports/headcount/model.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reports/headcount/scope.ts",
       "tested": true
     },
     {
@@ -9042,6 +9093,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/chunks.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/day-input.ts",
       "tested": true
     },
@@ -9180,10 +9235,7 @@
       "src/lib/complaints/labels.ts",
       "src/lib/complaints/photo.ts",
       "src/lib/complaints/query.ts",
-      "src/lib/dashboard/absences-server.ts",
       "src/lib/dashboard/attention-server.ts",
-      "src/lib/dashboard/free-vehicles-server.ts",
-      "src/lib/dashboard/headcount-server.ts",
       "src/lib/demo/constants.ts",
       "src/lib/demo/login-server.ts",
       "src/lib/demo/reset-server.ts",
@@ -9250,7 +9302,6 @@
       "src/lib/incidents/lookup-server.ts",
       "src/lib/incidents/tracker-access-server.ts",
       "src/lib/inspection/date-rules.ts",
-      "src/lib/inspection/extinguisher-query.ts",
       "src/lib/inspection/fx-reminders-server.ts",
       "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
@@ -9321,7 +9372,6 @@
       "src/lib/reports/employee/fixtures.ts",
       "src/lib/reports/employee/labels.ts",
       "src/lib/reports/employee/vehicle-label.ts",
-      "src/lib/reports/headcount/load-server.ts",
       "src/lib/reports/personalfragebogen/fields.ts",
       "src/lib/reports/render/fonts.ts",
       "src/lib/reports/render/text-paths.ts",

@@ -29,6 +29,8 @@ export const APP_SECTIONS = [
   "/insurance",
   "/inventory",
   "/kepgeo",
+  // «Все локации» (07.10): выбор локации и вход в депо — служебные страницы.
+  "/locations",
   "/maintenance",
   "/marktzugang",
   "/not-here",

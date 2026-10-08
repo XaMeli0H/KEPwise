@@ -163,7 +163,7 @@ export async function exportVehicleDossier(
   // имя клиент берёт из `fileName` ответа.
   const fileName = dossierFileName(document, params.format, today, {
     what: t(params.locale, "rptVehicleDossier"),
-    company: fileCompanyLabel(session),
+    company: fileCompanyLabel(session, "company"),
   });
   const prefix = `${org}/dossier`;
   const path = `${prefix}/${deps.uuid()}.${params.format}`;

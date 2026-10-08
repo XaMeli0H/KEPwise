@@ -12,29 +12,37 @@
 // работали как на телефоне. Без этих пропсов разметка — прежняя, телефонная.
 // `chips="active"` (дашборды ПК, задача 9): чипов нет — фильтр ставит плитка
 // дашборда, а под поиском остаётся метка активного фильтра «Отпуск ✕».
+// «Все локации» (07.10): вторая ось — локация (`locs`, тег строки `loc:<депо>`,
+// параметр `locParam` на корне); её чипы «Все · <депо> …» стоят всегда, и депо
+// с нулём не пропадает. Без `locs` разметка прежняя.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BULK_LIST_PATH } from "@/lib/locations/bulk";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
+import { useBulkExtraActions } from "@/components/locations/bulk-extra-actions";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
 /** Статус строки на сегодня — тег для фильтра (страница по `?status=`, колонка ПК по чипам). */
 export type EmployeeStatus = "available" | "vacation" | "sick";
 
-export type EmployeeCard = { key: string; haystack: string; node: ReactNode; tags?: EmployeeStatus[] };
+/** `tags` — статус строки (`EmployeeStatus`), в «Все локации» ещё `loc:<депо>`. */
+export type EmployeeCard = { key: string; haystack: string; node: ReactNode; tags?: string[] };
 
 // Фильтр колонки — её клиентское состояние (решение прогулки 03.10 № 6):
 // переживает клики по строкам и перезагрузку, а не живёт в адресе карточки.
 // Подписка через useSyncExternalStore — как выбор в bulk-select: на сервере
 // фильтра нет, в браузере он читается из sessionStorage без каскада эффектов.
 const FILTER_KEY = "kepwise-roster-filter-employee";
+// Локация («Все локации») — своя ось со своим ключом: статус в прежнем ключе не меняется.
+const LOC_KEY = "kepwise-roster-filter-employee-loc";
 const FILTER_CHANGED = "kepwise-roster-filter-changed";
 
 // Ключ хранилища — на фирму/локацию (`filterScope`): смена места пересоздаёт
 // колонку (решение № 14), и чип прежней фирмы не должен остаться нажатым.
 const filterKey = (scope?: string) => (scope ? `${FILTER_KEY}:${scope}` : FILTER_KEY);
+const locKey = (scope?: string) => (scope ? `${LOC_KEY}:${scope}` : LOC_KEY);
 
 function readFilter(key: string): string {
   try {
@@ -75,6 +83,8 @@ export function EmployeeSearchList({
   bulk,
   activeBase,
   filters,
+  locs,
+  locParam,
   chips = "all",
   clearFilterLabel,
   syncParam,
@@ -99,8 +109,12 @@ export function EmployeeSearchList({
   activeBase?: string;
   /** Колонка ПК: чипы статуса, фильтруют по `tags` строк. */
   filters?: { status: string; label: string; n: number }[];
+  /** «Все локации»: чип «Все» и депо (ключ — id депо, тег строки `loc:<id>`). */
+  locs?: { all: string; items: { key: string; label: string }[] };
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этого параметра адреса. */
   syncParam?: string;
+  /** «Все локации»: параметр адреса оси локации на корне раздела (`?loc=`). */
+  locParam?: string;
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
   filterScope?: string;
   /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
@@ -118,6 +132,7 @@ export function EmployeeSearchList({
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("employee", bulk?.currentId);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const extraActions = useBulkExtraActions("employee");
   const [q, setQ] = useState("");
   const pathname = usePathname();
   // Переход на «Добавить» сбрасывает строку поиска (U-4, 04.10): на ПК колонка
@@ -134,6 +149,9 @@ export function EmployeeSearchList({
   const key = filterKey(filterScope);
   const readStored = useCallback(() => readFilter(key), [key]);
   const storedRaw = useSyncExternalStore(subscribeFilter, readStored, () => "");
+  const lKey = locKey(filterScope);
+  const readStoredLoc = useCallback(() => readFilter(lKey), [lKey]);
+  const storedLocRaw = useSyncExternalStore(subscribeFilter, readStoredLoc, () => "");
 
   // Только статус из `filters` — и из адреса, и из хранилища: `?status=foo`
   // или закладка `?status=sick` у провайдера (чипа «Больничный» у него нет)
@@ -153,13 +171,40 @@ export function EmployeeSearchList({
     if (urlFilter !== null && urlFilter !== readFilter(key)) writeFilter(key, urlFilter);
   }, [urlFilter, key]);
 
+  // Локация — по тем же правилам: только депо из `locs`, с корня — из адреса.
+  const validLoc = useMemo(() => new Set((locs?.items ?? []).map((f) => f.key)), [locs]);
+  const acceptLoc = (v: string | null | undefined) => (v && validLoc.has(v) ? v : "");
+  const urlLoc = onRoot && locParam ? acceptLoc(searchParams?.get(locParam)) : null;
+  const loc = locs ? (urlLoc ?? acceptLoc(storedLocRaw)) : "";
+  useEffect(() => {
+    if (urlLoc !== null && urlLoc !== readFilter(lKey)) writeFilter(lKey, urlLoc);
+  }, [urlLoc, lKey]);
+
   const activeLabel = filter ? filters?.find((f) => f.status === filter)?.label : undefined;
+
+  // На корне адрес несёт обе оси: смена одной держит другую.
+  function replaceRoot(status: string, place: string) {
+    if (!root || !syncParam) return;
+    const qs = new URLSearchParams();
+    if (status) qs.set(syncParam, status);
+    if (place && locParam) qs.set(locParam, place);
+    const q = qs.toString();
+    router.replace(q ? `${root}?${q}` : root, { scroll: false });
+  }
 
   function setFilter(next: string) {
     if (onRoot && root && syncParam) {
-      router.replace(next ? `${root}?${syncParam}=${next}` : root, { scroll: false });
+      replaceRoot(next, loc);
     } else {
       writeFilter(key, next);
+    }
+  }
+
+  function setLoc(next: string) {
+    if (onRoot && root && syncParam && locParam) {
+      replaceRoot(filter, next);
+    } else {
+      writeFilter(lKey, next);
     }
   }
 
@@ -191,9 +236,17 @@ export function EmployeeSearchList({
   // Открытая карточка видна в колонке и при чужом фильтре: человек открыл
   // ссылку на больного, а чип «Отпуск» остался с прошлого раза, — строка с
   // подсветкой остаётся, иначе выбранного нет в списке.
-  const byStatus = filter
-    ? cards.filter((c) => c.tags?.includes(filter as EmployeeStatus) || c.key === activeKey)
-    : cards;
+  const has = (c: EmployeeCard, tag: string) => Boolean(c.tags?.includes(tag));
+  // Выбранная локация сужает всё остальное: числа статусов — по её людям.
+  const inLoc = (c: EmployeeCard) => !loc || has(c, `loc:${loc}`);
+  const byStatus =
+    filter || loc
+      ? cards.filter((c) => c.key === activeKey || ((!filter || has(c, filter)) && inLoc(c)))
+      : cards;
+  // Число на чипе статуса: в «Все локации» — по тегам строк выбранной локации,
+  // иначе — готовое с сервера, как прежде.
+  const statusCount = (f: { status: string; n: number }) =>
+    locs ? cards.filter((c) => inLoc(c) && has(c, f.status)).length : f.n;
   const shown = query ? byStatus.filter((c) => c.haystack.includes(query)) : byStatus;
 
   // Поиск, чипы и панель выбора — один блок: на телефоне он просто в потоке,
@@ -215,6 +268,29 @@ export function EmployeeSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
+      {locs && (
+        // «Все локации»: чипы депо стоят всегда (и при `chips="active"`): плиток
+        // дашборда по локации нет, а депо с нулём должно быть видно.
+        <div className="no-scrollbar mb-2 flex flex-nowrap gap-2 overflow-x-auto text-sm">
+          {[{ key: "", label: locs.all }, ...locs.items].map((f) => {
+            const pressed = loc === f.key;
+            return (
+              <button
+                key={f.key || "all"}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setLoc(f.key)}
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium transition-colors ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                <span className="tabular-nums">{f.key ? cards.filter((c) => has(c, `loc:${f.key}`)).length : cards.length}</span>
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {filters && chips === "active" && activeLabel && (
         // Без aria-pressed: это не переключатель, а снятие фильтра (сторож qa:desktop
         // считает aria-pressed признаком чипа-фильтра).
@@ -243,7 +319,7 @@ export function EmployeeSearchList({
                   pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
                 }`}
               >
-                <span className="tabular-nums">{f.n}</span>
+                <span className="tabular-nums">{statusCount(f)}</span>
                 {f.label}
               </button>
             );
@@ -262,6 +338,7 @@ export function EmployeeSearchList({
           onCancel={sel.exit}
           onDone={sel.exit}
           dialogClassName={dialogClassName}
+          extraActions={extraActions}
         />
       )}
     </>
@@ -294,7 +371,7 @@ export function EmployeeSearchList({
         <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
           {/* Фирма без сотрудников при нажатом чипе — всё равно «пока нет»,
               а не «по этому фильтру никого» (E-2, 04.10). */}
-          {query ? noResults : filter && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
+          {query ? noResults : (filter || loc) && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
         </p>
       )}
     </div>

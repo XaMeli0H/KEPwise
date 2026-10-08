@@ -49,8 +49,8 @@ describe("ListCard", () => {
 describe("DeadlineStrip", () => {
   const today = "2026-10-05";
   const items: DeadlineItem[] = [
-    { date: "2026-10-01", kind: "hu", vehicleId: "1", plate: "KW 1", overdue: true },
-    { date: "2026-11-14", kind: "registration", vehicleId: "2", plate: "KW 2", overdue: false },
+    { date: "2026-10-01", kind: "hu", vehicleId: "1", plate: "KW 1", orgId: "H", overdue: true },
+    { date: "2026-11-14", kind: "registration", vehicleId: "2", plate: "KW 2", orgId: "H", overdue: false },
   ];
   const kindLabels = { hu: "HU", registration: "Zulassung", insuranceDoc: "Vers.", leasing: "Leasing", warranty: "Garantie", maintenancePackage: "Wartung", policyEnd: "Police", policyNotice: "Kündigung", extinguisher: "Löscher" };
   // Строка — несколько текстовых узлов (номер и дата в неразрывном span): ищем по title.
@@ -67,7 +67,7 @@ describe("DeadlineStrip", () => {
   });
 
   it("срок текущего месяца — красным и точка, и строка; без пометки «просрочено»", () => {
-    const soon: DeadlineItem[] = [{ date: "2026-10-20", kind: "leasing", vehicleId: "3", plate: "KW 3", overdue: false }];
+    const soon: DeadlineItem[] = [{ date: "2026-10-20", kind: "leasing", vehicleId: "3", plate: "KW 3", orgId: "H", overdue: false }];
     const { container } = render(
       <DeadlineStrip title="Сроки" months={deadlineMonths(soon, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />,
     );
@@ -79,7 +79,7 @@ describe("DeadlineStrip", () => {
 describe("DeadlineStrip — одна строка на вид срока", () => {
   const today = "2026-10-05";
   const kindLabels = { hu: "HU/TÜV", registration: "Zulassung", insuranceDoc: "Vers.", leasing: "Leasing", warranty: "Garantie", maintenancePackage: "Wartung", policyEnd: "Police", policyNotice: "Kündigung", extinguisher: "Löscher" };
-  const hu = (date: string, plate: string, overdue = false): DeadlineItem => ({ date, kind: "hu", vehicleId: `v-${plate}`, plate, overdue });
+  const hu = (date: string, plate: string, overdue = false): DeadlineItem => ({ date, kind: "hu", vehicleId: `v-${plate}`, plate, orgId: "H", overdue });
   const strip = (items: DeadlineItem[]) =>
     render(<DeadlineStrip title="Сроки" months={deadlineMonths(items, today)} locale="ru" kindLabels={kindLabels} overdueLabel="просрочено" />);
   // Ни один кусок текста строки не начинается с «·» — висячей точки в начале переноса нет.
@@ -141,9 +141,9 @@ describe("DeadlineStrip — одна строка на вид срока", () =>
     const items: DeadlineItem[] = [
       hu("2026-11-20", "KW A"),
       hu("2026-11-21", "KW B"),
-      { date: "2026-11-05", kind: "registration", vehicleId: "z", plate: "KW Z", overdue: false },
-      { date: "2026-12-15", kind: "policyNotice", vehicleId: null, plate: null, label: "Allianz", overdue: false },
-      { date: "2026-12-01", kind: "policyNotice", vehicleId: null, plate: null, label: "HDI", overdue: false },
+      { date: "2026-11-05", kind: "registration", vehicleId: "z", plate: "KW Z", orgId: "H", overdue: false },
+      { date: "2026-12-15", kind: "policyNotice", vehicleId: null, plate: null, label: "Allianz", orgId: "H", overdue: false },
+      { date: "2026-12-01", kind: "policyNotice", vehicleId: null, plate: null, label: "HDI", orgId: "H", overdue: false },
     ];
     const { container } = strip(items);
     const nov = container.querySelectorAll(".grid > div")[1];
@@ -156,7 +156,7 @@ describe("DeadlineStrip — одна строка на вид срока", () =>
   });
 
   it("сроки одной даты — одна точка на шкале", () => {
-    const { container } = strip([hu("2026-11-01", "KW 1"), hu("2026-11-01", "KW 2"), { date: "2026-11-01", kind: "registration", vehicleId: "z", plate: "KW Z", overdue: false }]);
+    const { container } = strip([hu("2026-11-01", "KW 1"), hu("2026-11-01", "KW 2"), { date: "2026-11-01", kind: "registration", vehicleId: "z", plate: "KW Z", orgId: "H", overdue: false }]);
     expect(container.querySelectorAll("circle")).toHaveLength(1);
   });
 });

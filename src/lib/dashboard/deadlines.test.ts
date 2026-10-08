@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { PolicyDeadlineInput } from "@/lib/insurance/deadlines";
-import { deadlineItems, deadlineMonths, groupByKind, mergeDots, type DeadlineItem } from "./deadlines";
+import { deadlineItems, deadlineMonths, groupByKind, mergeDots, type DeadlineItem, type DeadlinePolicyInput } from "./deadlines";
 
-const plates = new Map([
-  ["v1", "KW BL 43"],
-  ["v2", "KW BL 75"],
+// Машины в шкале — номер и депо: в «Все локации» срок ведёт в локацию машины.
+const vehicles = new Map([
+  ["v1", { plate: "KW BL 43", orgId: "H" }],
+  ["v2", { plate: "KW BL 75", orgId: "S" }],
 ]);
 const today = "2026-10-05";
-const base = { policies: [] as PolicyDeadlineInput[], fx: new Map<string, string>(), plates, today };
+const base = { policies: [] as DeadlinePolicyInput[], fx: new Map<string, string>(), vehicles, today };
 
 describe("deadlineItems", () => {
   it("истёкшая гарантия не идёт, будущая в окне — идёт", () => {
@@ -74,7 +74,8 @@ describe("deadlineItems", () => {
   });
 
   it("полис: окончание и последний день расторжения — свои даты, активный только", () => {
-    const active: PolicyDeadlineInput & { vehicle_id: string } = {
+    const active: DeadlinePolicyInput = {
+      organization_id: "H",
       vehicle_id: "v1",
       expires_on: "2026-12-24",
       main_due_on: "2027-01-15", // −3 мес = 15.10
@@ -108,7 +109,8 @@ describe("deadlineItems", () => {
   });
 
   it("третий месяц окна не пуст для полиса через 80 дней", () => {
-    const policy: PolicyDeadlineInput & { vehicle_id: string } = {
+    const policy: DeadlinePolicyInput = {
+      organization_id: "H",
       vehicle_id: "v1",
       expires_on: "2026-12-24",
       main_due_on: null,
@@ -118,6 +120,30 @@ describe("deadlineItems", () => {
     const r = deadlineItems({ ...base, docs: [], policies: [policy] });
     const dec = deadlineMonths(r.items, today).find((m) => m.month === "2026-12")!;
     expect(dec.items).toEqual([expect.objectContaining({ kind: "policyEnd", date: "2026-12-24" })]);
+  });
+});
+
+describe("deadlineItems — локация срока («Все локации»)", () => {
+  it("срок машины несёт депо машины, полис без машины — своё депо", () => {
+    const r = deadlineItems({
+      ...base,
+      docs: [
+        { vehicle_id: "v1", doc_type: "tuv_hu", expires_on: "2026-10-20" },
+        { vehicle_id: "v2", doc_type: "tuv_hu", expires_on: "2026-10-21" },
+      ],
+      fx: new Map([["v2", "2026-10-31"]]),
+      policies: [
+        { organization_id: "S", vehicle_id: null, insurer: "HUK", expires_on: "2026-11-30", main_due_on: null, notice_months: null, status: "active" },
+        { organization_id: "S", vehicle_id: "v2", expires_on: "2026-11-15", main_due_on: null, notice_months: null, status: "active" },
+      ],
+    });
+    expect(r.items.map((i) => [i.kind, i.vehicleId, i.orgId])).toEqual([
+      ["hu", "v1", "H"],
+      ["hu", "v2", "S"],
+      ["extinguisher", "v2", "S"],
+      ["policyEnd", "v2", "S"],
+      ["policyEnd", null, "S"],
+    ]);
   });
 });
 
@@ -183,7 +209,8 @@ describe("deadlineItems — продление документа", () => {
 
 describe("deadlineItems — истёкший активный полис", () => {
   it("окончание в прошлом — overdue в начале первого месяца; прошедшее расторжение — нет", () => {
-    const expired: PolicyDeadlineInput & { vehicle_id: string } = {
+    const expired: DeadlinePolicyInput = {
+      organization_id: "H",
       vehicle_id: "v1",
       expires_on: "2026-08-31",
       main_due_on: "2026-08-31", // −3 мес = 31.05 — давно прошло
@@ -200,14 +227,14 @@ describe("deadlineItems — истёкший активный полис", () =>
     const r = deadlineItems({
       ...base,
       docs: [],
-      policies: [{ vehicle_id: "v1", expires_on: "2026-08-31", main_due_on: null, notice_months: null, status: "cancelled" }],
+      policies: [{ organization_id: "H", vehicle_id: "v1", expires_on: "2026-08-31", main_due_on: null, notice_months: null, status: "cancelled" }],
     });
     expect(r.items).toEqual([]);
   });
 });
 
 describe("groupByKind", () => {
-  const it_ = (date: string, kind: DeadlineItem["kind"], plate: string, overdue = false): DeadlineItem => ({ date, kind, vehicleId: plate, plate, overdue });
+  const it_ = (date: string, kind: DeadlineItem["kind"], plate: string, overdue = false): DeadlineItem => ({ date, kind, vehicleId: plate, plate, orgId: "H", overdue });
   it("одна группа на вид, группы — по самой ранней дате, внутри — по дате; счёт просрочки", () => {
     const g = groupByKind([
       it_("2026-11-20", "hu", "C"),

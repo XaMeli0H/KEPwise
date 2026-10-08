@@ -12,12 +12,16 @@
 // читается из адреса и ведёт его. Без этих пропсов разметка — прежняя, телефонная.
 // `chips="active"` (дашборды ПК, задача 9): чипов нет — фильтр ставит плитка
 // дашборда, а под поиском остаётся по метке «Свободна ✕» на каждую активную ось.
+// «Все локации» (07.10): третья ось — локация (`filters.locs`, тег строки
+// `loc:<депо>`, параметр `?loc=`); её чипы «Все · <депо> …» стоят всегда, и
+// депо с нулём не пропадает. Без `filters.locs` разметка прежняя.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BULK_LIST_PATH } from "@/lib/locations/bulk";
 import { BulkMoveBar } from "@/components/locations/bulk-move-bar";
+import { useBulkExtraActions } from "@/components/locations/bulk-extra-actions";
 import type { DepotInfo } from "@/lib/auth/active-org";
 
 export type FleetCard = { key: string; haystack: string; node: ReactNode; tags?: string[] };
@@ -25,9 +29,9 @@ export type FleetCard = { key: string; haystack: string; node: ReactNode; tags?:
 /** Чип фильтра: ключ — тег строки, подпись готовая с сервера. */
 export type FleetFilterChip = { key: string; label: string };
 
-/** Две оси фильтра: стадия и топливо; пустая строка — без фильтра по оси. */
-type Filter = { stage: string; fuel: string };
-const NONE: Filter = { stage: "", fuel: "" };
+/** Оси фильтра: стадия, топливо и локация («Все локации»); пустая строка — без фильтра по оси. */
+type Filter = { stage: string; fuel: string; loc: string };
+const NONE: Filter = { stage: "", fuel: "", loc: "" };
 
 // Фильтр колонки — её клиентское состояние (решение прогулки 03.10 № 6):
 // переживает клики по строкам и перезагрузку, а не живёт в адресе карточки.
@@ -45,6 +49,7 @@ function serialize(f: Filter): string {
   const o: Partial<Filter> = {};
   if (f.stage) o.stage = f.stage;
   if (f.fuel) o.fuel = f.fuel;
+  if (f.loc) o.loc = f.loc;
   return Object.keys(o).length ? JSON.stringify(o) : "";
 }
 function readFilter(key: string): string {
@@ -117,10 +122,13 @@ export function FleetSearchList({
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
   /** Колонка ПК: строка, чей `key` стоит в адресе после этого префикса, подсвечена. */
   activeBase?: string;
-  /** Колонка ПК: чипы стадий и тумблер топлива; счётчики — по тегам строк. */
-  filters?: { stages: FleetFilterChip[]; fuel: FleetFilterChip[] };
+  /**
+   * Колонка ПК: чипы стадий и тумблер топлива; счётчики — по тегам строк.
+   * `locs` — «Все локации»: чип «Все» и депо (ключ — id депо, тег строки `loc:<id>`).
+   */
+  filters?: { stages: FleetFilterChip[]; fuel: FleetFilterChip[]; locs?: { all: string; items: FleetFilterChip[] } };
   /** Колонка ПК: на корне раздела (`activeBase` без слэша) фильтр берётся из этих параметров адреса. */
-  syncParam?: { stage: string; fuel: string };
+  syncParam?: { stage: string; fuel: string; loc?: string };
   /** Колонка ПК: id фирмы/локации — сохранённый фильтр не переезжает в другую фирму. */
   filterScope?: string;
   /** Класс корня — страница прячет свой список на ПК, когда есть колонка. */
@@ -138,6 +146,7 @@ export function FleetSearchList({
   // другой локации в этом списке невидимы и в панель не попадают (U-1, 04.10).
   const sel = useBulkSelection("vehicle", bulk?.currentId);
   const rowsRef = useRef<HTMLDivElement>(null);
+  const extraActions = useBulkExtraActions("vehicle");
   const [q, setQ] = useState("");
   const pathname = usePathname();
   // Переход на «Добавить» сбрасывает строку поиска (U-4, 04.10): на ПК колонка
@@ -160,9 +169,11 @@ export function FleetSearchList({
   // пишется. Оси независимы: мусор в одной не гасит другую.
   const validStage = useMemo(() => new Set((filters?.stages ?? []).map((f) => f.key)), [filters]);
   const validFuel = useMemo(() => new Set((filters?.fuel ?? []).map((f) => f.key)), [filters]);
+  const validLoc = useMemo(() => new Set((filters?.locs?.items ?? []).map((f) => f.key)), [filters]);
   const accept = (f: Partial<Filter> | null | undefined): Filter => ({
     stage: f?.stage && validStage.has(f.stage) ? f.stage : "",
     fuel: f?.fuel && validFuel.has(f.fuel) ? f.fuel : "",
+    loc: f?.loc && validLoc.has(f.loc) ? f.loc : "",
   });
   const stored = accept(parseStored(storedRaw));
 
@@ -172,7 +183,11 @@ export function FleetSearchList({
   const onRoot = root !== null && pathname === root && Boolean(syncParam);
   const urlFilter =
     onRoot && syncParam
-      ? accept({ stage: searchParams?.get(syncParam.stage) ?? "", fuel: searchParams?.get(syncParam.fuel) ?? "" })
+      ? accept({
+          stage: searchParams?.get(syncParam.stage) ?? "",
+          fuel: searchParams?.get(syncParam.fuel) ?? "",
+          loc: syncParam.loc ? searchParams?.get(syncParam.loc) ?? "" : "",
+        })
       : null;
   const filter: Filter = filters ? (urlFilter ?? stored) : NONE;
   // С корня фильтр уходит в состояние — клик по строке его не теряет.
@@ -187,6 +202,7 @@ export function FleetSearchList({
       const qs = new URLSearchParams();
       if (next.stage) qs.set(syncParam.stage, next.stage);
       if (next.fuel) qs.set(syncParam.fuel, next.fuel);
+      if (next.loc && syncParam.loc) qs.set(syncParam.loc, next.loc);
       const s = qs.toString();
       router.replace(s ? `${root}?${s}` : root, { scroll: false });
     } else {
@@ -222,20 +238,27 @@ export function FleetSearchList({
   }, []);
 
   const has = (c: FleetCard, tag: string) => Boolean(c.tags?.includes(tag));
+  const locTagOf = (id: string) => `loc:${id}`;
+  // Выбранная локация сужает всё остальное: числа стадий и ⚡ — по её машинам.
+  const inLoc = (c: FleetCard) => !filter.loc || has(c, locTagOf(filter.loc));
   // Счётчики стадий — по «электро-срезу», когда тумблер включён (как плитки
   // страницы); «Электро» — по всему парку, он от стадии не зависит.
   const stageCount = (stage: string) =>
-    cards.filter((c) => has(c, stage) && (!filter.fuel || has(c, filter.fuel))).length;
-  const fuelCount = (fuel: string) => cards.filter((c) => has(c, fuel)).length;
+    cards.filter((c) => inLoc(c) && has(c, stage) && (!filter.fuel || has(c, filter.fuel))).length;
+  const fuelCount = (fuel: string) => cards.filter((c) => inLoc(c) && has(c, fuel)).length;
+  // Чип локации — все машины депо, как «с числом машин» в спеке; депо с нулём остаётся.
+  const locCount = (id: string) => cards.filter((c) => has(c, locTagOf(id))).length;
 
   const query = q.trim().toLowerCase();
-  const filtered = filter.stage || filter.fuel;
+  const filtered = filter.stage || filter.fuel || filter.loc;
   // Открытая карточка видна в колонке и при чужом фильтре: человек открыл
   // ссылку на дизель, а тумблер «Электро» остался с прошлого раза, — строка
   // с подсветкой остаётся, иначе выбранного нет в списке.
   const byFilter = filtered
     ? cards.filter(
-        (c) => c.key === activeKey || ((!filter.stage || has(c, filter.stage)) && (!filter.fuel || has(c, filter.fuel))),
+        (c) =>
+          c.key === activeKey ||
+          ((!filter.stage || has(c, filter.stage)) && (!filter.fuel || has(c, filter.fuel)) && inLoc(c)),
       )
     : cards;
   const shown = query ? byFilter.filter((c) => c.haystack.includes(query)) : byFilter;
@@ -261,6 +284,29 @@ export function FleetSearchList({
           className="min-h-11 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none ring-blue-500 focus:ring-2"
         />
       </div>
+      {filters?.locs && (
+        // «Все локации»: чипы депо стоят всегда (и при `chips="active"`): плиток
+        // дашборда по локации нет, а депо с нулём должно быть видно.
+        <div className="no-scrollbar mb-2 flex flex-nowrap gap-2 overflow-x-auto text-sm">
+          {[{ key: "", label: filters.locs.all }, ...filters.locs.items].map((f) => {
+            const pressed = filter.loc === f.key;
+            return (
+              <button
+                key={f.key || "all"}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setFilter({ ...filter, loc: f.key })}
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium transition-colors ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                <span className="tabular-nums">{f.key ? locCount(f.key) : cards.length}</span>
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {filters && chips === "active" && (stageLabel || fuelLabel) && (
         // Без aria-pressed: это не переключатель, а снятие фильтра (сторож qa:desktop
         // считает aria-pressed признаком чипа-фильтра). Каждая метка снимает свою
@@ -345,6 +391,7 @@ export function FleetSearchList({
           onCancel={sel.exit}
           onDone={sel.exit}
           dialogClassName={dialogClassName}
+          extraActions={extraActions}
         />
       )}
     </>

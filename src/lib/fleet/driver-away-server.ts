@@ -17,6 +17,7 @@ import "server-only";
 import { cache } from "react";
 import { ActionError } from "@/lib/actions/action-error";
 import { hasModuleAccess } from "@/lib/auth/session";
+import { scopeOrgIds } from "@/lib/auth/scope";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
@@ -31,15 +32,17 @@ export type AwayRows = {
 };
 
 // Кэш запроса — по примитивам: cache() сравнивает аргументы по значению только у них,
-// поэтому дедуп работает, даже если сессия пришла отдельным объектом.
-const readAwayRows = cache(async (orgId: string, today: string, asProvider: boolean): Promise<AwayRows> => {
+// поэтому дедуп работает, даже если сессия пришла отдельным объектом. Депо —
+// строкой через запятую по той же причине (массив сравнивался бы по ссылке).
+const readAwayRows = cache(async (orgKey: string, today: string, asProvider: boolean): Promise<AwayRows> => {
+  const orgIds = orgKey ? orgKey.split(",") : [];
   const supabase = asProvider ? await createClient() : createAdminClient();
   const [leaves, sick] = await Promise.all([
     readAll<AwayLeaveRow>((from, to) =>
       supabase
         .from("leaves")
         .select("employee_id, starts_on, ends_on, leave_type")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         // Будущие периоды тоже: продление отдельной строкой (12–20.10 после 01–11.10)
         // продолжает подпись «по …» (QA 05.10, T2), а график смотрит на 14 дней вперёд.
         // Прошедшие не нужны.
@@ -51,7 +54,7 @@ const readAwayRows = cache(async (orgId: string, today: string, asProvider: bool
       supabase
         .from("sick_leaves")
         .select("employee_id, starts_on, ends_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .or(`ends_on.is.null,ends_on.gte.${today}`)
         .order("id")
         .range(from, to),
@@ -70,6 +73,10 @@ const readAwayRows = cache(async (orgId: string, today: string, asProvider: bool
  * аккаунт читает собой (RLS, больничные ему закрыты), остальные — сервисным ключом
  * после гарда. Гард — «Автопарк» или «Мастерская»: карточку машины открывает и
  * механик без «Автопарка», а RLS отпусков его не пускает.
+ *
+ * «Все локации» (07.10): депо — ТОЛЬКО из scopeOrgIds (сервисный ключ не должен
+ * читать депо, где права нет), по тем же двум модулям, что гард; в обычном
+ * режиме это ровно активная локация.
  */
 export async function loadAwayRows(session: SessionContext, today: string): Promise<AwayRows> {
   const orgId = session.organization?.id;
@@ -78,7 +85,10 @@ export async function loadAwayRows(session: SessionContext, today: string): Prom
   if (!asProvider && !hasModuleAccess(session, "fleet") && !hasModuleAccess(session, "maintenance")) {
     throw new ActionError("Forbidden");
   }
-  return readAwayRows(orgId, today, asProvider);
+  const fleetIds = new Set([...scopeOrgIds(session, "fleet"), ...scopeOrgIds(session, "maintenance")]);
+  // Порядок депо — как в метке (головная первой): ключ кэша не зависит от порядка модулей.
+  const order = session.scope?.all ? session.scope.orgIds : [orgId];
+  return readAwayRows(order.filter((id) => fleetIds.has(id)).join(","), today, asProvider);
 }
 
 export async function loadDriversAway(session: SessionContext, today: string): Promise<Map<string, DriverAway>> {

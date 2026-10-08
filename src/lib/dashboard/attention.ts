@@ -145,17 +145,25 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
 
   if (spec.mode === "summary") {
     // Сводная строка движка уже говорит число: «у N машин», «сотрудников: N».
-    const raw = spec.id === "missingReg" ? Number.parseInt(first.detail, 10) : Number(first.titleParams?.count);
-    const count = Number.isFinite(raw) && raw > 0 ? raw : 1;
+    // Строк бывает несколько — «Все локации» (07.10): у каждого депо своя сводная
+    // строка с тем же ключом, и число группы — их СУММА, а не число первой.
+    // В одной локации строка одна, и сумма равна ей самой.
+    const rawOf = (r: Reminder) => (spec.id === "missingReg" ? Number.parseInt(r.detail, 10) : Number(r.titleParams?.count));
+    const raws = list.map(rawOf).filter((n) => Number.isFinite(n) && n > 0);
+    const raw = raws.reduce((a, b) => a + b, 0);
+    const count = raw > 0 ? raw : 1;
     const summary =
       spec.id === "missingReg"
-        ? Number.isFinite(raw) && raw > 0
+        ? raw > 0
           ? tFormat(locale, "dashAttnMissingRegSummary", { count })
           : label
-        : reminderTitle(first, locale) || label;
+        : reminderTitle(raws.length > 1 ? { ...first, titleParams: { ...first.titleParams, count } } : first, locale) || label;
+    // Несколько строк с разными ссылками (у одного депо — карточка единственного
+    // человека, у другого — список) — ведём в раздел, а не в чью-то карточку.
+    const sameHref = list.every((r) => r.href === first.href);
     // «Нет Zulassung» — без ссылки в заголовке: /fleet не отбирает эти машины, и
     // число в карточке не нашлось бы по ссылке (ревью стыков 05.10).
-    const href = spec.id === "missingReg" ? undefined : (spec.href ?? first.href);
+    const href = spec.id === "missingReg" ? undefined : (spec.href ?? (sameHref ? first.href : `/${spec.section}`));
     return { id: spec.id, severity, count, label, items: [], href, summary };
   }
 

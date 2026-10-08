@@ -13,6 +13,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowLoginAttempt, clientKey } from "@/lib/auth/login-rate-limit";
 import { DEMO_VISITOR_EMAIL, isDemoEmail } from "@/lib/demo/constants";
+import { SCOPE_COOKIE } from "@/lib/auth/scope";
+import { setActiveOrgCookie } from "@/lib/auth/active-org-cookie";
 import { demoPasswordFor, findDemoVisitorId, readDemoOrgId } from "@/lib/demo/login-server";
 
 /** Минута, для которой аккаунт посетителя уже приведён в порядок в этом экземпляре. */
@@ -78,12 +80,11 @@ export async function demoSignIn(formData: FormData) {
   // Активная организация — живая демо-компания. Кука от вчерашней (удалённой)
   // сессия и так заменила бы первым членством; ставим явно, чтобы не зависеть
   // от порядка членств.
-  (await cookies()).set("kepwise-active-org", orgId, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 30,
-  });
+  const store = await cookies();
+  // «Все локации» прошлого посетителя не переживает вход.
+  store.delete(SCOPE_COOKIE);
+  // 30 дней, как раньше; Secure в прод-сборке — общий помощник (08.10).
+  setActiveOrgCookie(store, orgId, true);
   redirect("/fleet");
 }
 
@@ -100,7 +101,9 @@ export async function demoRestart() {
   } = await supabase.auth.getUser();
   if (user && isDemoEmail(user.email)) {
     await supabase.auth.signOut({ scope: "local" });
-    (await cookies()).delete("kepwise-active-org");
+    const store = await cookies();
+    store.delete("kepwise-active-org");
+    store.delete(SCOPE_COOKIE);
   }
   redirect("/login?demo");
 }

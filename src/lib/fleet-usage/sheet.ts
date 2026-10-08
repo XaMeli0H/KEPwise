@@ -63,7 +63,8 @@ export type UsageNote = { key: string; params?: Record<string, string> };
  * Примечания под таблицей — одни на экране и в файле, только когда к месту:
  * E по плану туров (водитель по закреплению на тот день; у машин без журнала —
  * сегодняшний), сегодня «vorläufig», KEPgeo не ответил, нет земли (праздники не
- * учтены), машины «с даты заведения», месяц раньше плана туров, область — депо.
+ * учтены), машины «с даты заведения», месяц раньше плана туров, у фирмы несколько
+ * локаций (лист — по одной, решение 6).
  */
 export function usageNotes(input: {
   anyPlanE: boolean;
@@ -71,7 +72,8 @@ export function usageNotes(input: {
   federalStateMissing: boolean;
   anyFromCreated: boolean;
   planSinceNote: string | null;
-  companyScope: boolean;
+  /** У фирмы больше одной локации: лист — только эта, по текущей локации машины. */
+  multiDepot: boolean;
   /** Машин, у которых E по плану взят от сегодняшнего водителя (журнала закреплений нет). */
   planDriverFallback?: number;
   /** Машин «с даты заведения», которых на листе нет — заведены позже месяца. */
@@ -94,7 +96,7 @@ export function usageNotes(input: {
     const d = input.planSinceNote;
     out.push({ key: "fuNotePlanSince", params: { date: `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` } });
   }
-  if (!input.companyScope) out.push({ key: "fuNoteDepot" });
+  if (input.multiDepot) out.push({ key: "fuNoteDepot" });
   return out;
 }
 

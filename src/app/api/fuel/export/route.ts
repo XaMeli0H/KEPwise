@@ -69,6 +69,7 @@ export async function GET(req: Request) {
     format,
     file: {
       what: t(locale, "fileNameFuelReport"),
+      // «Топливо» по месяцам читает машины и fuel_entries ОДНОЙ (активной) локации — не общие таблицы 230: подпись по ней.
       company: fileCompanyLabel(session),
       // День выгрузки — в поясе фирмы: ночью по Берлину UTC-дата была бы вчерашней.
       ...(since ? { period: { from: since, to: today } } : { date: today }),

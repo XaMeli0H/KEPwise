@@ -2,23 +2,32 @@
 // списка, пока никто не выбран. Только при колонке и только с xl — телефон не
 // меняется. Каждый блок стримится в своём Suspense; загрузчики стартуют одной
 // волной здесь, а блоки только ждут свои обещания.
+//
+// «Все локации» (07.10): всё — по депо списка (загрузчики читают scopeOrgIds):
+// плитки держат `?loc=` и считают по срезу локации, график отсутствий — праздник
+// по земле депо человека (не во всех депо — с их именами), численность — сумма
+// депо, день рождения ведёт в депо человека через `/locations/open` (DashLink).
 import { employeeAttentionGroups, hiddenAttention } from "@/lib/dashboard/attention-server";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
-import { loadAbsenceDaily, loadUpcomingEvents, type AbsenceDaily } from "@/lib/dashboard/absences-server";
-import { upcomingLineText, type UpcomingEvent } from "@/lib/dashboard/upcoming";
+import { loadAbsenceDaily, loadUpcomingEvents, type AbsenceDaily, type UpcomingResult } from "@/lib/dashboard/absences-server";
+import { upcomingLineHref, upcomingLineText } from "@/lib/dashboard/upcoming";
+import type { AbsenceDay } from "@/lib/dashboard/absences";
+import { depotLabel } from "@/lib/auth/active-org";
+import { isAllScope } from "@/lib/auth/scope";
 import { dataSinceNote } from "@/lib/dashboard/month-label";
 import { loadHeadcountTrend, type HeadcountTrend } from "@/lib/dashboard/headcount-server";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import { t, tFormat, resolveLocale, type Locale } from "@/lib/i18n/messages";
-import { loadEmployeeRoster } from "@/lib/personnel/roster-view";
+import { employeesDashTiles, loadEmployeeRoster } from "@/lib/personnel/roster-view";
 import type { EmployeeStatus } from "@/components/personnel/employee-search-list";
 import type { SessionContext } from "@/types/database";
 import { DashSlot, riseStyle, upTo } from "./block-skeleton";
 import { FailedBlock } from "./failed-block";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles } from "./tiles";
-import { DailyChart } from "./daily-chart";
+import { chartDayColumn, DailyChart } from "./daily-chart";
+import { LocChipHint } from "./loc-chip-hint";
 import { TrendChart } from "./trend-chart";
 
 /** Сколько графики ждут ряд «Внимания» над собой (см. upTo). */
@@ -27,11 +36,19 @@ const ROW_GRACE_MS = 250;
 export async function EmployeesDashboard({
   session,
   statusFilter,
+  locFilter = null,
 }: {
   session: SessionContext;
   statusFilter: EmployeeStatus | null;
+  /** «Все локации»: выбранное депо (`?loc=`) — срез плиток и вторая ось их адресов. */
+  locFilter?: string | null;
 }) {
   const locale = resolveLocale(session.profile?.locale);
+  const all = isAllScope(session);
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  // Имя депо — только в общем режиме: в одной локации строки прежние.
+  const depotName = all ? (orgId: string) => depotNames.get(orgId) ?? "" : undefined;
   // Одна волна: все загрузчики стартуют до первого await (cache() делит их со
   // страницей и колонкой — список уже загружен страницей).
   const headcount = loadHeadcountTrend(session);
@@ -54,19 +71,11 @@ export async function EmployeesDashboard({
     timeZone: "UTC",
   }).format(new Date(`${today}T12:00:00Z`));
 
-  const tiles = [
-    ...roster.summary.map((s) => {
-      const pressed = statusFilter === s.status;
-      return {
-        label: t(locale, s.key),
-        n: s.n,
-        href: pressed ? "/employees" : `/employees?status=${s.status}`,
-        pressed,
-        tone: s.cls,
-      };
-    }),
-    { label: t(locale, "dashTotal"), n: roster.cards.length, href: "/employees", pressed: false },
-  ];
+  const tiles = employeesDashTiles(
+    roster,
+    { status: statusFilter, loc: locFilter },
+    { label: (key) => t(locale, key), total: t(locale, "dashTotal") },
+  );
 
   return (
     <div data-dash className="hidden space-y-4 xl:block">
@@ -75,7 +84,7 @@ export async function EmployeesDashboard({
       <div className="dash-rise flex items-baseline justify-between gap-3" style={riseStyle(0)}>
         <h2 className="text-xl font-semibold">{t(locale, "dashEmpTitle")}</h2>
         <p className="text-sm text-muted-foreground">
-          {dateText} · {session.organization?.name}
+          {dateText} · {all ? t(locale, "allLocTitle") : session.organization?.name}
         </p>
       </div>
 
@@ -88,6 +97,7 @@ export async function EmployeesDashboard({
       <div className="dash-rise" style={riseStyle(0)}>
         <DashTiles tiles={tiles} />
       </div>
+      <LocChipHint all={all} loc={locFilter} section="employees" locale={locale} style={riseStyle(0)} />
 
       <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
         <div className="col-span-3">
@@ -97,7 +107,7 @@ export async function EmployeesDashboard({
         </div>
         <div className="col-span-2">
           <DashSlot kind="list" title={t(locale, "dashUpcomingTitle")}>
-            <UpcomingBlock upcoming={upcoming} locale={locale} />
+            <UpcomingBlock upcoming={upcoming} all={all} depotName={depotName} locale={locale} />
           </DashSlot>
         </div>
       </div>
@@ -110,7 +120,7 @@ export async function EmployeesDashboard({
           <HeadcountBlock headcount={headcount} after={row1} locale={locale} />
         </DashSlot>
         <DashSlot kind="chart" title={t(locale, "dashAbsDailyTitle")}>
-          <AbsenceBlock absences={absences} after={row1} locale={locale} />
+          <AbsenceBlock absences={absences} after={row1} depotName={depotName} locale={locale} />
         </DashSlot>
       </div>
     </div>
@@ -153,27 +163,38 @@ async function AttentionBlock({
   );
 }
 
-/** Праздник — без ссылки; день рождения ведёт в карточку человека. */
+/**
+ * Праздник — без ссылки; день рождения ведёт в карточку человека, а в «Все
+ * локации» — в его депо (`/locations/open`, обычной `<a>` в ListCard/DashLink).
+ */
 async function UpcomingBlock({
   upcoming,
+  all,
+  depotName,
   locale,
 }: {
-  upcoming: Promise<{ events: UpcomingEvent[]; stateMissing: boolean }>;
+  upcoming: Promise<UpcomingResult>;
+  all: boolean;
+  /** «Все локации»: имя депо у дня рождения и у праздника не во всех депо. */
+  depotName?: (orgId: string) => string;
   locale: Locale;
 }) {
   const r = await settle(upcoming);
   const title = t(locale, "dashUpcomingTitle");
   if (!r.ok) return <Failed locale={locale} where="upcoming" title={title} error={r.error} />;
+  const { events, stateMissing, missingOrgs } = r.value;
+  // Без земли праздников не знаем — говорим, почему их нет; у части депо — каких.
+  const note = stateMissing
+    ? t(locale, "dashUpcomingNoState")
+    : missingOrgs.length && depotName
+      ? tFormat(locale, "allLocUpcomingNoState", { list: missingOrgs.map(depotName).join(", ") })
+      : undefined;
   return (
     <DashListCard
       title={title}
-      lines={r.value.events.map((e) => ({
-        text: upcomingLineText(e, locale),
-        href: e.kind === "birthday" ? `/employees/${e.employeeId}` : undefined,
-      }))}
+      lines={events.map((e) => ({ text: upcomingLineText(e, locale, depotName), href: upcomingLineHref(e, all) }))}
       emptyText={t(locale, "dashUpcomingEmpty")}
-      // Без земли праздников не знаем — говорим, почему их нет.
-      note={r.value.stateMissing ? t(locale, "dashUpcomingNoState") : undefined}
+      note={note}
     />
   );
 }
@@ -202,7 +223,18 @@ async function HeadcountBlock({ headcount, after, locale }: { headcount: Promise
   );
 }
 
-async function AbsenceBlock({ absences, after, locale }: { absences: Promise<AbsenceDaily>; after: Promise<unknown>; locale: Locale }) {
+async function AbsenceBlock({
+  absences,
+  after,
+  depotName,
+  locale,
+}: {
+  absences: Promise<AbsenceDaily>;
+  after: Promise<unknown>;
+  /** «Все локации»: имя депо для праздника не во всех депо (holidayOrgs). */
+  depotName?: (orgId: string) => string;
+  locale: Locale;
+}) {
   await after;
   const a = await settle(absences);
   const title = t(locale, "dashAbsDailyTitle");
@@ -215,11 +247,12 @@ async function AbsenceBlock({ absences, after, locale }: { absences: Promise<Abs
     ...(sickHidden ? [] : [{ key: "sick", label: t(locale, "sickLeave"), values: pick("sick"), className: "fill-danger" }]),
     { key: "other", label: t(locale, "dashAbsOther"), values: pick("other"), className: "fill-muted-foreground" },
   ];
-  // Выходной и праздник подписаны в подсказке: провал столбика объясним.
-  const columns = days.map((d) => ({
-    date: d.date,
-    off: d.holiday ? t(locale, HOLIDAY_LABEL_KEY[d.holiday]) : d.offDay ? t(locale, "dashDayOff") : null,
-  }));
+  // Выходной и праздник подписаны в подсказке: провал столбика объясним. Праздник
+  // не во всех депо («Все локации») — с их именами: «Fronleichnam · Süd».
+  const holidayText = (d: AbsenceDay) =>
+    [t(locale, HOLIDAY_LABEL_KEY[d.holiday!]), ...(d.holidayOrgs ?? []).map((o) => depotName?.(o) ?? "")].filter(Boolean).join(" · ");
+  // Полоса — только у дня, нерабочего везде; праздник части локаций — в подсказке (08.10).
+  const columns = days.map((d) => chartDayColumn(d, d.holiday ? holidayText(d) : null, t(locale, "dashDayOff")));
   const notes = [t(locale, "dashCurrentStaff")];
   if (sickHidden) notes.push(t(locale, "dashSickHidden"));
   else if (openSick) notes.push(t(locale, "dashOpenSickNote"));

@@ -14,6 +14,7 @@
 // в собственной компании, где он ничем не наблюдатель.
 import type { SessionContext } from "@/types/database";
 import { hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { isAllScope, scopeOrgIds } from "@/lib/auth/scope";
 
 /** Членство даёт право «Отчёты»: владелец, админ или reports view/edit. Одно правило на активную локацию и на досье. */
 export function membershipGrantsReports(m: { is_owner: boolean; module_access: unknown }): boolean {
@@ -69,4 +70,17 @@ export function chooseExportReader(session: SessionContext, module: string): Exp
   if (isAdmin(session) || hasModuleAccess(session, module)) return "user";
   if (!canExportReports(session)) return "forbidden";
   return allowedReportOrgIds(session).includes(session.organization.id) ? "service" : "forbidden";
+}
+
+/**
+ * Организации, из которых выгрузка модуля читает данные («Все локации», 07.10). Обычный
+ * режим — активная (её уже проверил chooseExportReader). Общий — депо метки, где у
+ * человека есть то же право, по которому выбран читатель: модуль — для клиента
+ * человека (RLS), «Отчёты» — для сервисного ключа (он RLS обходит, поэтому граница
+ * здесь — единственная). Только из сессии, никогда из запроса.
+ */
+export function exportOrgIds(session: SessionContext, module: string, reader: "user" | "service"): string[] {
+  if (!isAllScope(session)) return session.organization ? [session.organization.id] : [];
+  const allowed = new Set(allowedReportOrgIds(session));
+  return scopeOrgIds(session, reader === "user" ? module : "reports").filter((id) => allowed.has(id));
 }

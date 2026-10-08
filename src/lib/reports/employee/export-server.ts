@@ -184,7 +184,7 @@ export async function exportEmployeeDossier(
   // имя клиент берёт из `fileName` ответа.
   const fileName = employeeDossierFileName(document, scoped.format, today, {
     what: t(params.locale, "rptEmployeeDossier"),
-    company: fileCompanyLabel(session),
+    company: fileCompanyLabel(session, "company"),
   });
   const prefix = `${org}/dossier`;
   const path = `${prefix}/${deps.uuid()}.${params.format}`;

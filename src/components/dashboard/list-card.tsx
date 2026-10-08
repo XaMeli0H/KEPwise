@@ -2,8 +2,8 @@
 
 // Короткий список-карточка («свободны сегодня», «отсутствуют»): строки готовы
 // снаружи, здесь только лимит и «Ещё N» на месте.
-import Link from "next/link";
 import { useState } from "react";
+import { DashLink } from "./dash-link";
 
 export function ListCard({
   title,
@@ -38,9 +38,9 @@ export function ListCard({
             {shown.map((l, i) => (
               <li key={i}>
                 {l.href ? (
-                  <Link prefetch={false} href={l.href} className="hover:underline">
+                  <DashLink href={l.href} className="hover:underline">
                     {l.text}
-                  </Link>
+                  </DashLink>
                 ) : (
                   l.text
                 )}

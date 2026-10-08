@@ -2,8 +2,8 @@
 //
 // Зовётся ТОЛЬКО после гарда (`canViewUsage` на экране, `beginReportExport` в
 // выгрузке): читает сервисным ключом, потому что
-//   • область — вся фирма из головной компании (`company_org_ids`, решение 1), а
-//     человек может не состоять в депо;
+//   • область — одна локация (`usageScope`, решение владельца 6 от 07.10: «Основная»
+//     тоже только она), а право «Отчёты» без права модуля RLS не откроет;
 //   • отметки читаются по машине, а не по организации строки: переехавшая машина
 //     приносит свои дни (миграция 217);
 //   • KEPgeo — от имени ФИРМЫ, не от права «KEPgeo» смотрящего: цифры одинаковы
@@ -30,6 +30,8 @@ import { parseCreds } from "@/lib/telematics/sync-server";
 import { parseDaily } from "@/lib/telematics/kepgeo-daily";
 import type { TelematicsConfig } from "@/lib/telematics/types";
 import { monthBounds, monthCalendar, workdayCount, type MonthDay } from "./calendar";
+import { usageScope } from "./scope";
+import { firmHasManyLocations } from "@/lib/reports/firm-locations-server";
 import { vehiclePlanDays, type PlanVehicle } from "./plan";
 import {
   buildUsageGrid,
@@ -69,8 +71,8 @@ export interface UsageData {
   federalStateMissing: boolean;
   /** Месяц начинается раньше плана туров: «automatisch ab …». */
   planSinceNote: string | null;
-  /** Область — вся фирма (головная компания). */
-  companyScope: boolean;
+  /** У фирмы больше одной локации — лист подписан «локация = текущая локация машины». */
+  multiDepot: boolean;
   /**
    * Машины без «в парке с», заведённые в системе ПОСЛЕ месяца: на листе их нет,
    * хотя ездили они, скорее всего, и тогда (импортированный парк). Экран и файл
@@ -81,15 +83,6 @@ export interface UsageData {
   planDriverFallback: number;
   /** «Stand <дата>» — последний посчитанный день (вчера) текущего месяца; null — месяц прошёл или ещё ничего не посчитано. */
   standDay: string | null;
-}
-
-/** Организации области: из головной компании — все её локации, из депо — только депо. */
-async function scopeOrgIds(admin: Admin, session: SessionContext): Promise<{ orgIds: string[]; companyScope: boolean }> {
-  const org = session.organization!;
-  const companyId = session.company?.id ?? org.parent_id ?? org.id;
-  if (org.id !== companyId) return { orgIds: [org.id], companyScope: false };
-  const { data } = await admin.rpc("company_org_ids", { p_company: companyId });
-  return { orgIds: [...new Set([companyId, ...((data ?? []) as string[])])], companyScope: true };
 }
 
 const chunks = <T,>(xs: T[], n: number): T[][] => {
@@ -175,14 +168,16 @@ export async function loadUsage(session: SessionContext, month: string): Promise
   const calendar = monthCalendar(month, week, state);
   const { first, last } = monthBounds(month);
   const admin = createAdminClient();
-  const { orgIds, companyScope } = await scopeOrgIds(admin, session);
+  const { orgIds } = usageScope(session, false);
 
   // Машины области и туры области — одной волной. Парк — десятки, максимум
   // сотни строк; постранично на всякий случай.
   // Туры — от водителя (водитель — якорь, v0.19): `vehicles.tour_id` с тех пор никто не
   // ведёт, в форме машины поля тура нет. Нужны туры с ответственным — и архивные тоже
   // (у них ответственный обычно снят архивом, но строку не теряем).
-  const [vehiclesRes, toursRes] = await Promise.all([
+  // Факт фирмы (для примечания) — в той же волне: отложенный await оставил бы отказ
+  // без обработчика до конца загрузки.
+  const [vehiclesRes, toursRes, manyLocations] = await Promise.all([
     readAll<VehicleRow>((a, b) =>
       admin
         .from("vehicles")
@@ -202,6 +197,7 @@ export async function loadUsage(session: SessionContext, month: string): Promise
         .order("id")
         .range(a, b),
     ),
+    firmHasManyLocations(session),
   ]);
   if (vehiclesRes.error) throw new Error(`fleet_usage_vehicles: ${vehiclesRes.error.message}`);
   if (toursRes.error) throw new Error(`fleet_usage_tours: ${toursRes.error.message}`);
@@ -379,7 +375,7 @@ export async function loadUsage(session: SessionContext, month: string): Promise
     kepgeo: kepgeo.state,
     federalStateMissing: state === null,
     planSinceNote: first < PLAN_SINCE ? PLAN_SINCE : null,
-    companyScope,
+    multiDepot: usageScope(session, manyLocations).multiDepot,
     hiddenFromCreated,
     // Число машин, а не дней; только те, у кого запасной водитель дал хоть один E.
     planDriverFallback: plan.fallbackVehicles.size,

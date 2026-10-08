@@ -1,0 +1,169 @@
+// src/lib/auth/scope.ts — метка «Все локации» (07.10).
+//
+// Обычный режим — одна активная локация. Общий режим — только чтение сразу по
+// всем депо человека в компании; включается кукой `kepwise-scope=all`. Кука —
+// лишь просьба: её принимают, только если человек вправе так смотреть прямо
+// сейчас (не наблюдатель, есть активная организация, депо больше одного и хотя
+// бы в одном право на автопарк, кадры или отчёты). Иначе — обычный режим.
+//
+// Модуль в общем режиме открывается не всем депо разом, а тем, где у человека
+// есть на него право (то же правило, что hasModuleAccess). Депо, выпавшие из
+// отбора, называет scopeGaps — экран говорит о них, а не молчит.
+//
+// Без I/O: те же правила нужны сессии, прокси и тестам.
+
+import type { ScopeAccess, SessionContext, SessionScope } from "@/types/database";
+import type { DepotInfo } from "./active-org";
+import { safeNextPath } from "./safe-next";
+
+export const SCOPE_COOKIE = "kepwise-scope";
+
+/**
+ * Модули, ради которых общий режим вообще имеет смысл. «Отчёты» (08.10, I1):
+ * численность по всей фирме теперь только здесь, и бухгалтер с одним правом
+ * «Отчёты» без метки терял к ней путь.
+ */
+const ENTRY_MODULES = ["fleet", "hr", "reports"] as const;
+
+/** Право на модуль в одном депо — как hasModuleAccess: владелец, admin=edit, view|edit. */
+function grants(a: ScopeAccess | undefined, module: string): boolean {
+  if (!a) return false;
+  if (a.is_owner || a.module_access?.admin === "edit") return true;
+  const level = a.module_access?.[module];
+  return level === "view" || level === "edit";
+}
+
+export function resolveScope(i: {
+  cookie: string | null | undefined;
+  depots: DepotInfo[];
+  observerMode: boolean;
+  activeOrgId: string | null;
+  memberships: { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> | null }[];
+}): SessionScope {
+  const orgIds = i.depots.map((d) => d.id);
+  const ids = new Set(orgIds);
+  const access: Record<string, ScopeAccess> = {};
+  for (const m of i.memberships) {
+    if (ids.has(m.organization_id)) {
+      access[m.organization_id] = { is_owner: m.is_owner, module_access: m.module_access ?? null };
+    }
+  }
+  const eligible =
+    !i.observerMode &&
+    Boolean(i.activeOrgId) &&
+    orgIds.length > 1 &&
+    orgIds.some((id) => ENTRY_MODULES.some((mod) => grants(access[id], mod)));
+  if (!eligible || i.cookie !== "all") return { all: false, eligible };
+  return { all: true, eligible: true, orgIds, access };
+}
+
+/**
+ * Организации, из которых экран модуля читает данные. Обычный режим — активная
+ * организация; общий — депо метки, где у человека есть право на модуль. Чтения
+ * сервисным ключом в общем режиме берут id ТОЛЬКО отсюда, не из запроса.
+ */
+export function scopeOrgIds(session: SessionContext, module: string): string[] {
+  const scope = session.scope;
+  // `?.`: тесты собирают частичные сессии без scope — это обычный режим, не TypeError.
+  if (!scope?.all) return session.organization ? [session.organization.id] : [];
+  return scope.orgIds.filter((id) => grants(scope.access[id], module));
+}
+
+/** Депо метки, выпавшие из отбора по модулю (нет права) — чтобы экран о них сказал. */
+export function scopeGaps(session: SessionContext, module: string): DepotInfo[] {
+  const scope = session.scope;
+  // `?.`: сессия без scope (частичная из тестов) — обычный режим.
+  if (!scope?.all) return [];
+  const kept = new Set(scopeOrgIds(session, module));
+  const inScope = new Set(scope.orgIds);
+  return session.depots.filter((d) => inScope.has(d.id) && !kept.has(d.id));
+}
+
+export function isAllScope(session: SessionContext): boolean {
+  // `?.`: многие тесты строят частичные сессии без scope — это обычный режим, не TypeError.
+  return session.scope?.all === true;
+}
+
+// ── Проход в общем режиме (первый слой защиты, src/proxy.ts) ─────────────────
+//
+// Открыто только то, что в общем режиме умеет читать по всем депо или от депо
+// не зависит. Всё остальное proxy уводит на «Выбери локацию». Списки — ровно
+// списки: карточка записи (`/fleet/<id>`) и страницы по депо (`/fleet/usage`)
+// принадлежат одной локации и открываются только из неё (`/locations/open`).
+
+/** Точные пути: списки, хаб «Инструменты» без подстраниц, личные настройки. */
+const ALL_SCOPE_EXACT = new Set([
+  "/fleet",
+  "/employees",
+  "/reports",
+  "/tools",
+  "/settings",
+  "/chat",
+  "/reminders",
+  "/platform",
+]);
+
+/**
+ * Ветки целиком: отчёты общего режима, служебные страницы, кабинет, чат и
+ * QR-наклейка «Инвентаря» (`/i/<код>`, 08.10): скан сам решает, в какой локации
+ * вещь, и ведёт туда через `/locations/open` — иначе proxy увёл бы скан на
+ * «Выбери локацию» без вещи.
+ */
+const ALL_SCOPE_PREFIXES = ["/reports/", "/locations/", "/platform/", "/chat/", "/i/"];
+
+export function allScopePathAllowed(pathname: string): boolean {
+  return ALL_SCOPE_EXACT.has(pathname) || ALL_SCOPE_PREFIXES.some((p) => pathname.startsWith(p));
+}
+
+/** Вход в депо из общего режима. Только обычной ссылкой `<a href>`, не `<Link>`: GET с побочным эффектом. */
+export function locationsOpenHref(orgId: string, to: string): string {
+  return `/locations/open?org=${encodeURIComponent(orgId)}&to=${encodeURIComponent(to)}`;
+}
+
+/** «Выбери локацию» для страницы, которая работает по одному депо. */
+export function pickHref(next: string): string {
+  return `/locations/pick?next=${encodeURIComponent(next)}`;
+}
+
+/**
+ * Куда вести после служебной страницы: свой путь с query (через safeNextPath) —
+ * но не служебные `/locations/*` сами: иначе `next`, указывающий на них же,
+ * строил бы цепочку переходов (pick → open → pick…).
+ */
+export function scopeTarget(raw: unknown, fallback: string): string {
+  const target = safeNextPath(raw, fallback);
+  const path = target.split(/[?#]/)[0];
+  if (path === "/locations" || path.startsWith("/locations/")) return fallback;
+  return target;
+}
+
+/**
+ * Решение `/locations/open`: депо — только из своих (`session.depots`),
+ * наблюдатель платформы — никогда (в чужую фирму он входит из кабинета, с
+ * причиной и журналом). `ok: false` — 404, ничего не меняем.
+ */
+export function resolveLocationsOpen(i: {
+  depotIds: readonly string[];
+  observer: boolean;
+  org: string | null | undefined;
+  to: string | null | undefined;
+  home: string;
+}): { ok: false } | { ok: true; orgId: string; to: string } {
+  if (i.observer || !i.org || !i.depotIds.includes(i.org)) return { ok: false };
+  return { ok: true, orgId: i.org, to: scopeTarget(i.to, i.home) };
+}
+
+/**
+ * Куда после включения «Все локации»: на ту же страницу, если она открыта в
+ * общем режиме (без query — в нём бывают id записей), иначе в раздел по правам:
+ * автопарк → кадры → «Отчёты» (у кого нет ни автопарка, ни кадров — бухгалтер с
+ * одним правом «Отчёты», 08.10). `has` — право в активной локации: по нему же
+ * пускают гарды этих страниц, значит, страница точно откроется.
+ */
+export function allScopeLanding(stayOn: unknown, has: (module: string) => boolean): string {
+  const fallback = has("fleet") ? "/fleet" : !has("hr") && has("reports") ? "/reports" : "/employees";
+  // Пустой запасной: чужой адрес и служебные `/locations/*` дают "" — и список по правам.
+  const path = scopeTarget(stayOn, "").split(/[?#]/)[0];
+  if (!path || !allScopePathAllowed(path)) return fallback;
+  return path;
+}

@@ -12,7 +12,8 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import Link from "next/link";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { isAllScope } from "@/lib/auth/scope";
 import { Button } from "@/components/ui/button";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { EmployeeSearchList } from "@/components/personnel/employee-search-list";
@@ -25,11 +26,13 @@ export default async function EmployeesListSlot() {
   if (!listColumnShown(session, await headers())) return null;
 
   // Смена фирмы или локации пересоздаёт колонку: поиск и фильтр сбрасываются
-  // (решение прогулки № 14). Корень с xl — flex-колонка на всю высоту aside:
+  // (решение прогулки № 14). «Все локации» — своё место: переход «все ↔ депо»
+  // тоже пересоздаёт колонку (активная локация при этом может не меняться).
+  // Корень с xl — flex-колонка на всю высоту aside:
   // aside сам не прокручивается (SplitView), высоту по цепочке получает список,
   // а прокручиваются в нём только строки — шапка стоит над ними (04.10).
   return (
-    <div key={session.organization.id} className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+    <div key={columnScope(session)} className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
       {/* Строки едут отдельно от оболочки и страницы: каждый await в layout
           платит каждая страница, а здесь он один на раздел. */}
       <Suspense fallback={<ColumnSkeleton />}>
@@ -37,6 +40,11 @@ export default async function EmployeesListSlot() {
       </Suspense>
     </div>
   );
+}
+
+/** Ключ места колонки: «all» в общем режиме, иначе id локации. */
+function columnScope(session: SessionContext): string {
+  return isAllScope(session) ? "all" : session.organization?.id ?? "";
 }
 
 function ColumnSkeleton() {
@@ -55,6 +63,9 @@ async function RosterColumn({ session }: { session: SessionContext }) {
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fleet") || canEditModule(session, "hr");
   const roster = await loadEmployeeRoster(session);
+  // Общий режим: только смотрим; чипы локаций второй осью фильтра (`?loc=`).
+  // «Добавить» скрыт и так: canEditModule в общем режиме false.
+  const all = isAllScope(session);
 
   return (
     <>
@@ -76,6 +87,12 @@ async function RosterColumn({ session }: { session: SessionContext }) {
               </h2>
               <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
             </div>
+            {/* «Все локации»: депо без права на список — названы, а не тихо пропущены. */}
+            {roster.gaps.map((name) => (
+              <p key={name} className="mb-2 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                {tFormat(locale, "allLocNoAccess", { name })}
+              </p>
+            ))}
           </>
         }
         actions={
@@ -109,13 +126,19 @@ async function RosterColumn({ session }: { session: SessionContext }) {
         cards={roster.cards}
         activeBase="/employees/"
         filters={roster.summary.map((s) => ({ status: s.status, label: t(locale, s.key), n: s.n }))}
+        locs={
+          all
+            ? { all: t(locale, "allLocChipAll"), items: roster.locChips.map((c) => ({ key: c.id, label: c.label })) }
+            : undefined
+        }
+        locParam={all ? "loc" : undefined}
         // Пустая фирма — без дашборда (спек: «как сейчас», призыв), значит и без
         // его плиток: нулевые фильтры телефона остаются чипами колонки, как до
         // дашбордов (сторож qa:desktop, проход пустой фирмы).
         chips={roster.cards.length > 0 ? "active" : "all"}
         clearFilterLabel={t(locale, "dashClearFilter")}
         syncParam="status"
-        filterScope={session.organization?.id}
+        filterScope={columnScope(session)}
         placeholder={t(locale, "search")}
         empty={t(locale, "noEmployees")}
         emptyForFilter={t(locale, "noEmployeesForFilter")}

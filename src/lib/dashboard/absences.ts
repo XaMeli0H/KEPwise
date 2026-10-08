@@ -21,6 +21,11 @@ export type AbsenceDay = {
   /** Выходной по неделе компании или праздник земли: провал столбика объясним. */
   offDay: boolean;
   holiday?: HolidayKey;
+  /**
+   * «Все локации»: праздник не во всех депо графика — в каких он (как у
+   * «Свободных машин по дням»). Нет поля — праздник общий (или его нет).
+   */
+  holidayOrgs?: string[];
 };
 
 type Bucket = "vacation" | "sick" | "other";
@@ -35,12 +40,23 @@ const bucketOf = (kind: AbsenceKind): Bucket => (kind === "sick" ? "sick" : kind
  * `employees`, нет и на графике. Открытый больничный (ends_on null) тянется до
  * конца окна. Выходные и праздники остаются столбиками, но с пометкой offDay:
  * воскресенье всегда, суббота — кроме недели `mon_sat`.
+ *
+ * «Все локации» (`holidaysByOrg`): праздник — по земле депо человека. Депо
+ * графика — депо людей в штате на сегодня (`staffDepots`); праздник во всех них —
+ * обычный нерабочий день, в части — день рабочий, но с праздником и перечнем депо.
+ * Числа праздник не меняет — как и в одной локации.
  */
 export function dailyAbsences(
   rows: AbsenceRow[],
-  employees: { id: string; archived_on: string | null }[],
+  employees: { id: string; archived_on: string | null; orgId?: string }[],
   today: string,
-  opts: { days?: number; week: VacationWeek; holidays: ReadonlyMap<string, HolidayKey> },
+  opts: {
+    days?: number;
+    week: VacationWeek;
+    holidays: ReadonlyMap<string, HolidayKey>;
+    /** «Все локации»: праздники каждого депо; задано — `holidays` не читается. */
+    holidaysByOrg?: ReadonlyMap<string, ReadonlyMap<string, HolidayKey>>;
+  },
 ): { days: AbsenceDay[]; openSick: boolean } {
   const n = opts.days ?? 14;
   const dates = Array.from({ length: n }, (_, i) => addDays(today, i));
@@ -67,10 +83,13 @@ export function dailyAbsences(
     if (counted && r.kind === "sick" && r.ends_on === null) openSick = true;
   }
 
+  const byOrg = opts.holidaysByOrg;
+  const orgs = byOrg ? staffDepots(employees, today, byOrg) : [];
   const days = dates.map((date, i): AbsenceDay => {
     const count = { vacation: 0, sick: 0, other: 0 };
     for (const b of perDay[i].values()) count[b] += 1;
-    return { date, ...count, ...offDayOf(date, opts.week, opts.holidays) };
+    const off = byOrg ? offDayAcrossDepots(date, opts.week, byOrg, orgs) : offDayOf(date, opts.week, opts.holidays);
+    return { date, ...count, ...off };
   });
   return { days, openSick };
 }
@@ -89,4 +108,42 @@ export function offDayOf(
   const holiday = holidays.get(date);
   const offDay = dow === 0 || (dow === 6 && week !== "mon_sat") || holiday !== undefined;
   return holiday ? { offDay, holiday } : { offDay };
+}
+
+const NO_HOLIDAYS: ReadonlyMap<string, HolidayKey> = new Map();
+
+/**
+ * «Все локации»: нерабочий ли день по праздникам нескольких депо (`orgs`). Праздник
+ * во всех них (или ни в одном) — как в одной локации; в части — день остаётся
+ * рабочим по неделе, а праздник назван с перечнем депо (`holidayOrgs`, в порядке
+ * `orgs`). Ключ подписи — первого депо с праздником. Одно правило на «Отсутствуют
+ * по дням» и «Свободные машины по дням».
+ */
+export function offDayAcrossDepots(
+  date: string,
+  week: VacationWeek,
+  byOrg: ReadonlyMap<string, ReadonlyMap<string, HolidayKey>>,
+  orgs: readonly string[],
+): { offDay: boolean; holiday?: HolidayKey; holidayOrgs?: string[] } {
+  const hit = orgs.filter((o) => byOrg.get(o)?.has(date));
+  const key = hit.length ? byOrg.get(hit[0])!.get(date)! : undefined;
+  if (!key || hit.length === orgs.length) return offDayOf(date, week, key ? new Map([[date, key]]) : NO_HOLIDAYS);
+  return { ...offDayOf(date, week, NO_HOLIDAYS), holiday: key, holidayOrgs: hit };
+}
+
+/**
+ * Депо, чьи праздники касаются графика людей: депо тех, кто в штате на `today`
+ * (без архива или с архивом позже), в порядке карты. Людей нет — все депо карты.
+ */
+export function staffDepots(
+  employees: readonly { archived_on: string | null; orgId?: string }[],
+  today: string,
+  byOrg: ReadonlyMap<string, unknown>,
+): string[] {
+  const inStaff = new Set(
+    employees.flatMap((e) => (e.orgId && (e.archived_on === null || e.archived_on > today) ? [e.orgId] : [])),
+  );
+  const all = [...byOrg.keys()];
+  const kept = all.filter((o) => inStaff.has(o));
+  return kept.length ? kept : all;
 }

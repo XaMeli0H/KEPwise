@@ -16,6 +16,7 @@ const base: SessionContext = {
   company: null,
   depots: [],
   companies: [],
+  scope: { all: false, eligible: false },
 };
 
 const member = (module_access: Record<string, string>) =>

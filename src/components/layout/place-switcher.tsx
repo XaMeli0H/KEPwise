@@ -9,9 +9,13 @@
 // (`switchCompany`, `switchDepot`): те же проверки членства на сервере, тот же
 // cookie. Отличие одно — передаём текущую страницу, и сервер оставляет на ней,
 // если она есть в новом месте.
+//
+// «Все локации» (07.10) — первым пунктом раздела локаций: общий вид только для
+// чтения по всем депо (`switchToAllLocations`). В общем виде отмечен он, а не
+// активная локация: нажать на неё — значит выйти из общего вида в неё.
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { switchCompany, switchDepot } from "@/lib/actions/depots";
+import { switchCompany, switchDepot, switchToAllLocations } from "@/lib/actions/depots";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -19,6 +23,9 @@ import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
 import type { PlaceSwitchOptions } from "@/lib/auth/place-switch";
 
 export type CompanyLite = { id: string; name: string };
+
+/** Ключ пункта «Все локации» для отметки «идёт смена» — не id организации. */
+const ALL = "all";
 
 export function PlaceSheet({
   open,
@@ -31,6 +38,7 @@ export function PlaceSheet({
   companyName,
   pathname,
   unreadCompanies = {},
+  allActive = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,6 +53,8 @@ export function PlaceSheet({
   pathname: string;
   /** Непрочитанное в чате по фирмам (202, Р6): у другой фирмы — своя красная точка. */
   unreadCompanies?: Record<string, number>;
+  /** Открыт общий вид «Все локации» — отмечен он, а не активная локация. */
+  allActive?: boolean;
 }) {
   const { t, tError } = useI18n();
   const [pending, start] = useTransition();
@@ -131,12 +141,23 @@ export function PlaceSheet({
               {companyName ? ` · ${companyName}` : ""}
             </h2>
             <div className="space-y-2">
+              {show.all && (
+                <PlaceRow
+                  label={t("allLocTitle")}
+                  icon="grid"
+                  current={allActive}
+                  busy={pending && target === ALL}
+                  disabled={pending}
+                  currentLabel={t("companyCurrent")}
+                  onPick={() => go(ALL, (_id, stayOn) => switchToAllLocations(stayOn))}
+                />
+              )}
               {depots.map((d) => (
                 <PlaceRow
                   key={d.id}
                   label={depotLabel(d, t("depotHead"))}
                   icon="grid"
-                  current={d.id === activeId}
+                  current={!allActive && d.id === activeId}
                   busy={pending && target === d.id}
                   disabled={pending}
                   currentLabel={t("companyCurrent")}

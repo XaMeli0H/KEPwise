@@ -26,11 +26,15 @@ export type DeadlineItem = {
   plate: string | null;
   /** Подпись полиса без машины (страховщик или вид); у остальных нет. */
   label?: string;
+  /** Локация срока — депо машины или полиса: в «Все локации» строка ведёт туда (`/locations/open`). */
+  orgId: string;
   overdue: boolean;
 };
 
 /** Полис в объёме ленты плюс то, что нужно шкале: чей он и как подписать. */
 export type DeadlinePolicyInput = PolicyDeadlineInput & {
+  /** Депо полиса: у полиса без машины локацию больше взять негде. */
+  organization_id: string;
   vehicle_id?: string | null;
   kind?: string;
   insurer?: string | null;
@@ -63,10 +67,11 @@ export function deadlineItems(input: {
   docs: { vehicle_id: string; doc_type: string; expires_on: string | null }[];
   policies: DeadlinePolicyInput[] | null;
   fx: Map<string, string>;
-  plates: Map<string, string>;
+  /** Машины парка (не в архиве): номер и депо. */
+  vehicles: ReadonlyMap<string, { plate: string; orgId: string }>;
   today: string;
 }): { items: DeadlineItem[]; policiesHidden: boolean } {
-  const { today, plates } = input;
+  const { today, vehicles } = input;
   const end = windowEnd(today);
   const items: DeadlineItem[] = [];
   const inWindow = (d: string) => d >= today && d <= end;
@@ -75,26 +80,27 @@ export function deadlineItems(input: {
   // старая строка продлённого HU горела бы «просрочено», а новая вне окна её не перекрыла.
   for (const d of currentVehicleDocs(input.docs)) {
     const kind = DOC_KIND[d.doc_type];
-    const plate = plates.get(d.vehicle_id);
-    // Нет в plates — машина в архиве (или чужая): шкала архива не знает.
-    if (!kind || plate === undefined) continue;
+    const v = vehicles.get(d.vehicle_id);
+    // Нет в vehicles — машина в архиве (или чужая): шкала архива не знает.
+    if (!kind || !v) continue;
     if (d.expires_on > end) continue;
+    const base = { date: d.expires_on, kind, vehicleId: d.vehicle_id, plate: v.plate, orgId: v.orgId };
     if (d.expires_on < today) {
       // Истёкшая гарантия/пакет — не долг: сотня машин из импорта горела бы красным (04.10).
       if (SERVICE_DOC_TYPES.has(d.doc_type)) continue;
-      items.push({ date: d.expires_on, kind, vehicleId: d.vehicle_id, plate, overdue: true });
+      items.push({ ...base, overdue: true });
     } else {
-      items.push({ date: d.expires_on, kind, vehicleId: d.vehicle_id, plate, overdue: false });
+      items.push({ ...base, overdue: false });
     }
   }
 
   for (const p of input.policies ?? []) {
     if (p.status !== "active") continue;
     const vehicleId = p.vehicle_id ?? null;
-    const plate = vehicleId ? plates.get(vehicleId) : null;
-    if (vehicleId && plate === undefined) continue;
+    const v = vehicleId ? vehicles.get(vehicleId) : null;
+    if (vehicleId && !v) continue;
     const label = vehicleId ? undefined : p.insurer || p.kind || undefined;
-    const base = { vehicleId, plate: plate ?? null, ...(label ? { label } : {}), overdue: false };
+    const base = { vehicleId, plate: v?.plate ?? null, ...(label ? { label } : {}), orgId: v?.orgId ?? p.organization_id, overdue: false };
     // Истёкший, но всё ещё активный полис — долг, как просроченный документ: красным
     // в начале первого месяца (лента тоже держит его красным, policyDeadlines).
     if (p.expires_on && p.expires_on < today) items.push({ ...base, date: p.expires_on, kind: "policyEnd", overdue: true });
@@ -107,9 +113,9 @@ export function deadlineItems(input: {
 
   // Срок огнетушителя — конец месяца; просроченный краснеет, как fxTone на карточке.
   for (const [vehicleId, due] of input.fx) {
-    const plate = plates.get(vehicleId);
-    if (plate === undefined || due > end) continue;
-    items.push({ date: due, kind: "extinguisher", vehicleId, plate, overdue: due < today });
+    const v = vehicles.get(vehicleId);
+    if (!v || due > end) continue;
+    items.push({ date: due, kind: "extinguisher", vehicleId, plate: v.plate, orgId: v.orgId, overdue: due < today });
   }
 
   items.sort((a, b) => a.date.localeCompare(b.date) || (a.plate ?? "").localeCompare(b.plate ?? ""));

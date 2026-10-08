@@ -11,6 +11,7 @@ function session(over: Partial<SessionContext> & { access?: Record<string, strin
     isPlatformAdmin: false, observerMode: false, supportMode: false, supportExpiresAt: null,
     billing: null, company: { id: "org-head" } as never,
     depots: [{ id: "org-head", name: "", isHead: true, federal_state: null }],
+    scope: { all: false, eligible: false },
     ...rest,
   } as SessionContext;
 }

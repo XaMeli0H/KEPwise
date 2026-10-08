@@ -66,7 +66,7 @@ export function publishReminderBadge(cacheKey: string, count: number) {
 /** Пункт «Уведомления» в меню на ПК (04.10): вся строка — ссылка, как у остальных
  *  пунктов (`SidebarLink`), а не только иконка; счётчик — справа, как бейдж
  *  «Инструментов». Классы повторяют SidebarLink — меню и строка должны совпадать. */
-export function BellRow({ label, count = 0, active = false }: { label: string; count?: number; active?: boolean }) {
+export function BellRow({ label, count = 0, active = false, note = null }: { label: string; count?: number; active?: boolean; /** «По локации X» в общем виде «Все локации». */ note?: string | null }) {
   return (
     <Link
       href="/reminders"
@@ -76,7 +76,10 @@ export function BellRow({ label, count = 0, active = false }: { label: string; c
       }`}
     >
       <AppIcon name="bell" className="size-5 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {label}
+        {note && <span className="block truncate text-xs font-normal text-muted-foreground">{note}</span>}
+      </span>
       {count > 0 && (
         <span className="min-w-5 rounded-full bg-red-600 px-1.5 text-center text-[11px] font-semibold leading-5 text-white">
           {count > 9 ? "9+" : count}
@@ -86,9 +89,12 @@ export function BellRow({ label, count = 0, active = false }: { label: string; c
   );
 }
 
-export function BellLink({ label, count = 0 }: { label: string; count?: number }) {
+export function BellLink({ label, count = 0, note = null }: { label: string; count?: number; note?: string | null }) {
+  // В шапке телефона места под подпись нет: «По локации X» — в имени ссылки и
+  // во всплывающей подсказке, а на самой странице — строкой под заголовком.
+  const name = note ? `${label} · ${note}` : label;
   return (
-    <Link href="/reminders" aria-label={label} className="relative shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted">
+    <Link href="/reminders" aria-label={name} title={note ?? undefined} className="relative shrink-0 rounded-lg p-2 text-muted-foreground hover:bg-muted">
       <AppIcon name="bell" className="size-5" />
       {count > 0 && (
         <span className="absolute -top-0.5 right-0 min-w-[1.1rem] rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">
@@ -112,7 +118,25 @@ function subscribe(onChange: () => void) {
  * Цифра — внешнее хранилище (память вкладки), поэтому `useSyncExternalStore`, а
  * не состояние: эффект только сходит за свежим числом и объявит о нём событием.
  */
-export function ReminderBell({ label, cacheKey, extra = 0, variant = "icon" }: { label: string; cacheKey: string; extra?: number; /** `row` — пункт меню на ПК; `icon` — колокольчик в шапке телефона. */ variant?: "icon" | "row" }) {
+export function ReminderBell({
+  label,
+  cacheKey,
+  extra = 0,
+  variant = "icon",
+  scopeNote = null,
+}: {
+  label: string;
+  cacheKey: string;
+  extra?: number;
+  /** `row` — пункт меню на ПК; `icon` — колокольчик в шапке телефона. */
+  variant?: "icon" | "row";
+  /**
+   * «По локации X» (07.10): в общем виде «Все локации» напоминания всё ещё
+   * считаются по скрытой активной локации — называем её, чтобы цифру не
+   * приняли за сумму по всем.
+   */
+  scopeNote?: string | null;
+}) {
   // Снимок — строка из sessionStorage: строки сравниваются по значению, и
   // React не перерисовывает значок, пока число действительно не сменилось.
   const raw = useSyncExternalStore(
@@ -160,8 +184,8 @@ export function ReminderBell({ label, cacheKey, extra = 0, variant = "icon" }: {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  if (variant === "row") return <BellRow label={label} count={count + extra} active={pathname.startsWith("/reminders")} />;
-  return <BellLink label={label} count={count + extra} />;
+  if (variant === "row") return <BellRow label={label} count={count + extra} active={pathname.startsWith("/reminders")} note={scopeNote} />;
+  return <BellLink label={label} count={count + extra} note={scopeNote} />;
 }
 
 /** Страница `/reminders` отдаёт значку своё число, посчитанное тем же движком. */

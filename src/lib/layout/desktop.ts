@@ -82,7 +82,8 @@ export function parentPath(pathname: string): string {
 }
 
 // Промежуточные адреса, у которых нет своей страницы: «вверх» перешагивает их.
-const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugang\/(batches|lists)$/];
+// `/locations` — только служебные страницы «Все локации» под ним (07.10).
+const NO_PAGE: readonly RegExp[] = [/^\/i$/, /^\/kepgeo\/[^/]+$/, /^\/marktzugang\/(batches|lists)$/, /^\/locations$/];
 
 /** Куда ведёт «назад», когда по истории идти некуда: страницу открыли ссылкой
  *  из письма, push-уведомления или QR-кода, и `router.back()` ничего бы не

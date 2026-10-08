@@ -1,6 +1,16 @@
 import { describe, it, expect } from "vitest";
-import type { HolidayKey } from "@/lib/scheduling/holidays";
-import { birthdayInWindow, upcomingEvents, upcomingForState, upcomingLineText, type UpcomingEvent } from "./upcoming";
+import { locationsOpenHref } from "@/lib/auth/scope";
+import { t } from "@/lib/i18n/messages";
+import { holidaysBetween, type HolidayKey } from "@/lib/scheduling/holidays";
+import {
+  birthdayInWindow,
+  upcomingAcrossDepots,
+  upcomingEvents,
+  upcomingForState,
+  upcomingLineHref,
+  upcomingLineText,
+  type UpcomingEvent,
+} from "./upcoming";
 
 const dates = (es: UpcomingEvent[]) => es.map((e) => e.date);
 
@@ -107,5 +117,69 @@ describe("upcomingLineText", () => {
   it("дата из ISO без сдвига пояса: 1 января остаётся 1 января", () => {
     const ny: UpcomingEvent = { kind: "holiday", date: "2027-01-01", holiday: "newYear" };
     expect(upcomingLineText(ny, "de")).toBe("Fr 1. Jan. · Neujahr");
+  });
+});
+
+// «Все локации» (07.10): праздники — по земле каждого депо, дни рождения ведут в
+// депо человека. Pfingstmontag 25.05.2026 — во всех землях; Fronleichnam 04.06 —
+// в BY (депо S), не в NI (H).
+describe("upcomingAcrossDepots — праздники по депо", () => {
+  const today = "2026-05-25";
+  const byOrg = new Map([
+    ["H", holidaysBetween(2026, 2027, "NI")],
+    ["S", holidaysBetween(2026, 2027, "BY")],
+  ]);
+  const bd = [
+    { id: "a", name: "Abel", birth_date: "1990-05-30", orgId: "H" },
+    { id: "b", name: "Brandt", birth_date: "1991-06-01", orgId: "S" },
+  ];
+
+  it("общий праздник — без перечня депо, частичный — с депо; дни рождения с депо", () => {
+    const r = upcomingAcrossDepots(byOrg, ["H", "S"], [], bd, today, 10);
+    expect(r).toEqual({
+      stateMissing: false,
+      missingOrgs: [],
+      events: [
+        { kind: "holiday", date: "2026-05-25", holiday: "whitMonday" },
+        { kind: "birthday", date: "2026-05-30", employeeId: "a", name: "Abel", orgId: "H" },
+        { kind: "birthday", date: "2026-06-01", employeeId: "b", name: "Brandt", orgId: "S" },
+        { kind: "holiday", date: "2026-06-04", holiday: "corpusChristi", holidayOrgs: ["S"] },
+      ],
+    });
+  });
+
+  it("у одного депо нет земли — его называем, праздники остальных остаются", () => {
+    const partial = new Map([["H", byOrg.get("H")!], ["S", new Map<string, HolidayKey>()]]);
+    const r = upcomingAcrossDepots(partial, ["H", "S"], ["S"], [], today, 10);
+    expect(r.stateMissing).toBe(false);
+    expect(r.missingOrgs).toEqual(["S"]);
+    // Pfingstmontag знаем только у H — значит, он назван с депо.
+    expect(r.events).toEqual([{ kind: "holiday", date: "2026-05-25", holiday: "whitMonday", holidayOrgs: ["H"] }]);
+  });
+
+  it("земли нет ни у одного депо — прежний признак «праздники не показываются»", () => {
+    const none = new Map([["H", new Map<string, HolidayKey>()], ["S", new Map<string, HolidayKey>()]]);
+    const r = upcomingAcrossDepots(none, ["H", "S"], ["H", "S"], [], today, 10);
+    expect(r).toEqual({ events: [], stateMissing: true, missingOrgs: [] });
+  });
+});
+
+describe("upcomingLineHref / подпись депо", () => {
+  const bday: UpcomingEvent = { kind: "birthday", date: "2026-10-08", employeeId: "p", name: "Plesca", orgId: "S" };
+  const partial: UpcomingEvent = { kind: "holiday", date: "2026-06-04", holiday: "corpusChristi", holidayOrgs: ["S", "N"] };
+  const names = (id: string) => ({ S: "Süd", N: "Nord" })[id] ?? "";
+
+  it("обычный режим: день рождения — в карточку, праздник без ссылки", () => {
+    expect(upcomingLineHref(bday, false)).toBe("/employees/p");
+    expect(upcomingLineHref(partial, false)).toBeUndefined();
+  });
+
+  it("«Все локации»: день рождения — вход в депо человека через /locations/open", () => {
+    expect(upcomingLineHref(bday, true)).toBe(locationsOpenHref("S", "/employees/p"));
+  });
+
+  it("«Все локации»: у дня рождения — депо, у частичного праздника — его депо", () => {
+    expect(upcomingLineText(bday, "de", names)).toBe("Do 8. Okt. · 🎂 Plesca · Süd");
+    expect(upcomingLineText(partial, "de", names)).toBe(`Do 4. Juni · ${t("de", "holidayCorpusChristi")} · Süd, Nord`);
   });
 });

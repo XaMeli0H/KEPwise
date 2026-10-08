@@ -18,6 +18,7 @@ import { moveImpactPreview, moveManyToLocation, type MoveImpact } from "@/lib/ac
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { depotLabel, type DepotInfo } from "@/lib/auth/active-org";
+import type { BulkExtraAction } from "@/components/locations/bulk-extra-actions";
 import { BULK_MOVE_MAX, type BulkKind } from "@/lib/locations/bulk";
 
 const CHUNK = 5;
@@ -33,6 +34,7 @@ export function BulkMoveBar({
   onCancel,
   onDone,
   dialogClassName,
+  extraActions,
 }: {
   kind: BulkKind;
   ids: string[];
@@ -48,6 +50,12 @@ export function BulkMoveBar({
    * без своего класса оба диалога встали бы в body друг на друге.
    */
   dialogClassName?: string;
+  /**
+   * Слот дополнительных действий (для «Связанных фирм»: «Передать пачкой»).
+   * Кнопки встают рядом с «Переместить», подпись приходит уже переведённой,
+   * `onRun` получает выбранные id. Без выбора кнопки недоступны.
+   */
+  extraActions?: BulkExtraAction[];
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -130,6 +138,17 @@ export function BulkMoveBar({
           >
             {t("cancel")}
           </button>
+          {extraActions?.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              disabled={!ids.length}
+              onClick={() => a.onRun(ids)}
+              className="min-h-10 rounded-full border border-border px-3 text-sm text-muted-foreground disabled:opacity-50"
+            >
+              {a.label}
+            </button>
+          ))}
           <button
             type="button"
             disabled={!ids.length}

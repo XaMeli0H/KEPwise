@@ -27,14 +27,17 @@ export async function getVehicleFxDue(orgId: string, vehicleId: string): Promise
   return currentFxDue(rows.data as FxRound[]);
 }
 
-/** Сроки огнетушителей всех машин фирмы: vehicle_id → конец месяца. */
-export async function getFxDuesByVehicle(orgId: string): Promise<Map<string, string>> {
+/**
+ * Сроки огнетушителей всех машин переданных депо: vehicle_id → конец месяца.
+ * Обычно одно депо (`[активная]`); в «Все локации» — `scopeOrgIds` (07.10).
+ */
+export async function getFxDuesByVehicle(orgIds: string[]): Promise<Map<string, string>> {
   const supabase = await createClient();
   const rows = await readAll((from, to) =>
     supabase
       .from("vehicle_inspections")
       .select(FX_COLUMNS)
-      .eq("organization_id", orgId)
+      .in("organization_id", orgIds)
       .is("voided_at", null)
       .order("inspected_on", { ascending: false })
       .order("created_at", { ascending: false })

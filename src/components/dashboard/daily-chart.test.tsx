@@ -3,7 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { addDays } from "@/lib/tourenplanung/week";
-import { DailyChart } from "./daily-chart";
+import { readFileSync } from "node:fs";
+import { chartDayColumn, DailyChart } from "./daily-chart";
 
 afterEach(cleanup);
 
@@ -74,5 +75,40 @@ describe("DailyChart", () => {
     expect(screen.getByText("сейчас 0")).toBeInTheDocument();
     expect(container.querySelectorAll("svg [data-col-title] title")).toHaveLength(14);
     expect(screen.getByText("по нынешнему составу депо")).toBeInTheDocument();
+  });
+});
+
+// «Все локации» (08.10): праздник лишь в части локаций — рабочий день для
+// остальных. Полосы и приглушённой подписи нет, название с локациями — в подсказке.
+describe("праздник не во всех локациях", () => {
+  it("chartDayColumn: полоса только у offDay; частичный праздник — пометка без полосы", () => {
+    expect(chartDayColumn({ date: "2026-11-01", offDay: true, holiday: "allSaints" }, "Allerheiligen", "выходной")).toEqual({
+      date: "2026-11-01",
+      off: "Allerheiligen",
+    });
+    expect(chartDayColumn({ date: "2026-11-02", offDay: false, holiday: "allSaints" }, "Allerheiligen · Süd", "выходной")).toEqual({
+      date: "2026-11-02",
+      off: null,
+      note: "Allerheiligen · Süd",
+    });
+    expect(chartDayColumn({ date: "2026-10-31", offDay: true }, null, "выходной")).toEqual({ date: "2026-10-31", off: "выходной" });
+    expect(chartDayColumn({ date: "2026-10-27", offDay: false }, null, "выходной")).toEqual({ date: "2026-10-27", off: null });
+  });
+
+  it("рабочий день с частичным праздником — без полосы, в подсказке праздник и локации", () => {
+    const partial = days.map((d) => (d.date === "2026-10-29" ? { ...d, off: null, note: "Reformationstag · Süd" } : d));
+    const { container } = render(<DailyChart {...base} days={partial} />);
+    // Те же четыре полосы, что без праздника (сб, вс, сб, вс): у четверга полосы нет.
+    expect(container.querySelectorAll("rect[data-off]")).toHaveLength(4);
+    fireEvent.focus(container.querySelectorAll("[data-col]")[3]);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(/^чт, 29 окт\. \(Reformationstag · Süd\):/);
+  });
+
+  it("обе сводки ПК строят столбики через chartDayColumn, а не «праздник → полоса»", () => {
+    for (const file of ["src/components/dashboard/fleet-dashboard.tsx", "src/components/dashboard/employees-dashboard.tsx"]) {
+      const src = readFileSync(file, "utf8");
+      expect(src, file).toMatch(/chartDayColumn\(d, d\.holiday \? holidayText\(d\) : null/);
+      expect(src, file).not.toMatch(/off: d\.holiday \?/);
+    }
   });
 });
