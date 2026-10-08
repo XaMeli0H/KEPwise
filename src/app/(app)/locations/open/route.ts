@@ -7,12 +7,20 @@
 // Депо — только из своих (`session.depots`), наблюдатель платформы — 404: в
 // чужую фирму он входит из кабинета, с причиной и журналом. Решение — чистая
 // функция `resolveLocationsOpen` (под тестом), здесь только ввод-вывод.
+//
+// Межсайтовый переход (08.10, SG2): GET меняет состояние, а куки `lax` уходят и
+// с чужого сайта при переходе верхнего уровня — ссылка на чужой странице молча
+// переключила бы человеку локацию. Браузер помечает такой запрос заголовком
+// `Sec-Fetch-Site: cross-site`; тогда куки не трогаем: в общем режиме — на
+// «Выбери локацию» с тем же путём (выбор там — уже свой переход), в обычном — на
+// тот же путь в текущей локации. Свой сайт, адресная строка (`none`) и старые
+// браузеры без заголовка — как раньше.
 
 import { type NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocationsOpen, SCOPE_COOKIE } from "@/lib/auth/scope";
+import { isAllScope, pickHref, resolveLocationsOpen, SCOPE_COOKIE } from "@/lib/auth/scope";
 import { setActiveOrgCookie } from "@/lib/auth/active-org-cookie";
 import { seeOther } from "@/lib/auth/see-other";
 
@@ -33,6 +41,10 @@ export async function GET(request: NextRequest) {
   // С телом и типом: пустой ответ без Content-Type браузер принимает за скачивание.
   if (!decision.ok) {
     return new NextResponse("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
+
+  if (request.headers.get("sec-fetch-site") === "cross-site") {
+    return seeOther(isAllScope(session) ? pickHref(decision.to) : decision.to);
   }
 
   const response = seeOther(decision.to);

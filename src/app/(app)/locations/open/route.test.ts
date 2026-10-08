@@ -16,7 +16,8 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const { GET: open } = await import("./route");
 const { GET: reset } = await import("../pick/reset/route");
 
-const req = (path: string) => new NextRequest(`http://localhost:3200${path}`);
+const req = (path: string, headers?: Record<string, string>) =>
+  new NextRequest(`http://localhost:3200${path}`, { headers });
 
 beforeEach(() => {
   session = {
@@ -65,6 +66,41 @@ describe("/locations/open", () => {
     const res = await open(req("/locations/open?org=X&to=%2Ffleet"));
     expect(res.status).toBe(404);
     expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("переход с чужого сайта в обычном режиме — тот же путь, куки не трогаем (SG2)", async () => {
+    const res = await open(
+      req(`/locations/open?org=S&to=${encodeURIComponent("/fleet/v1")}`, { "sec-fetch-site": "cross-site" }),
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/fleet/v1");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("переход с чужого сайта в общем режиме — «Выбери локацию» с тем же путём, метка остаётся (SG2)", async () => {
+    session = {
+      ...session!,
+      scope: { all: true, eligible: true, orgIds: ["H", "S"], access: {} },
+    } as unknown as SessionContext;
+    const res = await open(
+      req(`/locations/open?org=S&to=${encodeURIComponent("/fleet/v1?tab=docs")}`, { "sec-fetch-site": "cross-site" }),
+    );
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/locations/pick?next=${encodeURIComponent("/fleet/v1?tab=docs")}`);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("свой сайт, адресная строка и запрос без заголовка — переключаем, как раньше", async () => {
+    for (const h of [{ "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "none" }, undefined]) {
+      const res = await open(req("/locations/open?org=S&to=%2Ffleet", h));
+      expect(res.headers.get("location")).toBe("/fleet");
+      expect(res.headers.getSetCookie().join("\n")).toMatch(/kepwise-active-org=S;/);
+    }
+  });
+
+  it("чужой сайт и чужое депо — всё равно 404", async () => {
+    const res = await open(req("/locations/open?org=X&to=%2Ffleet", { "sec-fetch-site": "cross-site" }));
+    expect(res.status).toBe(404);
   });
 
   it("без сессии — на вход с полным путём назад, без хоста", async () => {

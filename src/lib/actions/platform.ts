@@ -14,6 +14,7 @@ import { siteUrl } from "@/lib/site";
 import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
 import { requirePlatform, requirePlatformRole } from "@/lib/auth/platform-guard";
 import { SCOPE_COOKIE } from "@/lib/auth/scope";
+import { setActiveOrgCookie as setPlaceCookie } from "@/lib/auth/active-org-cookie";
 import { ensureSupportSession } from "@/lib/platform/support-session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { sendEmail } from "@/lib/email/send";
@@ -44,12 +45,8 @@ import type { BriefingTemplate, DiscountKind, SubscriptionStatus } from "@/types
 // админ попадает туда, где был).
 async function setActiveOrgCookie(orgId: string): Promise<void> {
   const store = await cookies();
-  store.set("kepwise-active-org", orgId, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 30,
-  });
+  // Общий помощник: 30 дней провайдеру и Secure в прод-сборке (08.10).
+  setPlaceCookie(store, orgId, true);
   // Вход в организацию — всегда одна локация: «Все локации» прежней не переносим.
   store.delete(SCOPE_COOKIE);
 }
