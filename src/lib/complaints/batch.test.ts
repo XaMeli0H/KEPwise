@@ -141,3 +141,11 @@ describe("photoErrorKey", () => {
     expect(photoErrorKey(undefined)).toBe("cbatchFail");
   });
 });
+
+// C8 (ревью Batch A, 08.10): маршрут распознавания во «Все локации» отказывает
+// кодом allLocPickToEdit — это «выбери локацию», а не «Не распозналось».
+describe("photoErrorKey — «Все локации»", () => {
+  it("allLocPickToEdit → текст «выбери локацию»", () => {
+    expect(photoErrorKey("allLocPickToEdit")).toBe("allLocPickToEdit");
+  });
+});

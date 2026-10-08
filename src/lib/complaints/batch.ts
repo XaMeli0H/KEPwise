@@ -134,6 +134,9 @@ export function photoErrorKey(code: unknown): string {
       return "aiDisabledByOrg";
     case "forbidden":
       return "aiNoAccess";
+    // «Все локации»: распознаёт и заводит жалобы только одна локация (C8, 08.10).
+    case "allLocPickToEdit":
+      return "allLocPickToEdit";
     case "not_configured":
     case "usage_unavailable":
       return "aiUnavailable";
