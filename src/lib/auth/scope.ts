@@ -126,6 +126,15 @@ export function pickHref(next: string): string {
 }
 
 /**
+ * Снять общий вид и вернуться на `next` в активной локации — для мест, где
+ * действие компании (договор, запрос поддержки) в общем виде закрыто, а выбирать
+ * нечего: локация уже стоит. Обычной ссылкой `<a href>` — GET снимает куку.
+ */
+export function pickResetHref(next: string): string {
+  return `/locations/pick/reset?next=${encodeURIComponent(next)}`;
+}
+
+/**
  * Куда вести после служебной страницы: свой путь с query (через safeNextPath) —
  * но не служебные `/locations/*` сами: иначе `next`, указывающий на них же,
  * строил бы цепочку переходов (pick → open → pick…).
@@ -140,7 +149,7 @@ export function scopeTarget(raw: unknown, fallback: string): string {
 /**
  * Решение `/locations/open`: депо — только из своих (`session.depots`),
  * наблюдатель платформы — никогда (в чужую фирму он входит из кабинета, с
- * причиной и журналом). `ok: false` — 404, ничего не меняем.
+ * причиной и журналом). `ok: false` — куки не меняем, маршрут уводит на выбор или домой.
  */
 export function resolveLocationsOpen(i: {
   depotIds: readonly string[];

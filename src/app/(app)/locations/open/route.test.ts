@@ -62,9 +62,40 @@ describe("/locations/open", () => {
     }
   });
 
-  it("чужое депо — 404, куки не трогаем", async () => {
-    const res = await open(req("/locations/open?org=X&to=%2Ffleet"));
-    expect(res.status).toBe(404);
+  it("чужое депо в обычном режиме — домой по правам, куки не трогаем (R4, не голый 404)", async () => {
+    const res = await open(req("/locations/open?org=X&to=%2Ffleet%2Fv1"));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/fleet");
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("чужое депо в общем режиме — «Выбери локацию» с тем же путём, метка остаётся (R4)", async () => {
+    session = {
+      ...session!,
+      scope: { all: true, eligible: true, orgIds: ["H", "S"], access: {} },
+    } as unknown as SessionContext;
+    const res = await open(req(`/locations/open?org=X&to=${encodeURIComponent("/fleet/v1?tab=docs")}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/locations/pick?next=${encodeURIComponent("/fleet/v1?tab=docs")}`);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("чужое депо в общем режиме, to — служебный /locations/* или чужой хост — выбор с домашним путём", async () => {
+    session = {
+      ...session!,
+      scope: { all: true, eligible: true, orgIds: ["H", "S"], access: {} },
+    } as unknown as SessionContext;
+    for (const to of ["/locations/open?org=S", "//evil.com"]) {
+      const res = await open(req(`/locations/open?org=X&to=${encodeURIComponent(to)}`));
+      expect(res.headers.get("location")).toBe(`/locations/pick?next=${encodeURIComponent("/fleet")}`);
+    }
+  });
+
+  it("наблюдатель платформы — домой, куки не трогаем", async () => {
+    session = { ...session!, observerMode: true } as unknown as SessionContext;
+    const res = await open(req("/locations/open?org=S&to=%2Ffleet%2Fv1"));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).not.toContain("/fleet/v1");
     expect(res.headers.getSetCookie()).toEqual([]);
   });
 
@@ -98,9 +129,11 @@ describe("/locations/open", () => {
     }
   });
 
-  it("чужой сайт и чужое депо — всё равно 404", async () => {
-    const res = await open(req("/locations/open?org=X&to=%2Ffleet", { "sec-fetch-site": "cross-site" }));
-    expect(res.status).toBe(404);
+  it("чужой сайт и чужое депо — домой, куки не трогаем", async () => {
+    const res = await open(req("/locations/open?org=X&to=%2Ffleet%2Fv1", { "sec-fetch-site": "cross-site" }));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/fleet");
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
   it("без сессии — на вход с полным путём назад, без хоста", async () => {

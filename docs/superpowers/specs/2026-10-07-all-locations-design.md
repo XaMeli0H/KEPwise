@@ -111,7 +111,9 @@
 ### `/locations/open` — единственный путь в депо из общего режима
 
 - Route handler `GET /locations/open?org=<id>&to=<path>`: сессия; `org` из
-  `session.depots` (иначе 404); наблюдатель → 404; `to` через `safeNextPath`
+  `session.depots`; иначе (депо не из своих, наблюдатель) — 303 без смены
+  кук: в общем режиме на «Выбери локацию» с тем же `to`, в обычном — на
+  `homePath` (/qa 08.10, R4; раньше голый 404); `to` через `safeNextPath`
   с сохранением query; удаляет `kepwise-scope`, ставит `kepwise-active-org`,
   redirect на `to`. Общий хелпер с `switchDepot` для установки cookie.
 - Им пользуются: строки общих списков; элементы дашбордов (см. «Разделы»);

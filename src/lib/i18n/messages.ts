@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocSettingsHint: "Firmen- und Standorteinstellungen bearbeitest du in einem Standort.",
+    allLocPickToEditShort: "Wähle einen Standort, um etwas zu ändern",
     allLocDashHintEmp: "Diagramme und Termine zeigen alle Standorte",
     allLocDashHint: "Diagramme, Fristen und freie Fahrzeuge zeigen alle Standorte",
     allLocAssistantNote: "Ich antworte für den Standort {name}",
@@ -6133,6 +6135,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocSettingsHint: "Настройки фирмы и локации — в одной локации.",
+    allLocPickToEditShort: "Выбери локацию, чтобы изменить",
     allLocDashHintEmp: "Графики и события — по всем локациям",
     allLocDashHint: "Графики, сроки и свободные машины — по всем локациям",
     allLocAssistantNote: "Отвечаю по локации {name}",
@@ -12260,6 +12264,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocSettingsHint: "Setările firmei și ale locației le modifici într-o singură locație.",
+    allLocPickToEditShort: "Alege o locație ca să modifici",
     allLocDashHintEmp: "Graficele și evenimentele arată toate locațiile",
     allLocDashHint: "Graficele, termenele și vehiculele libere arată toate locațiile",
     allLocAssistantNote: "Răspund pentru locația {name}",
@@ -18387,6 +18393,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocSettingsHint: "You change company and location settings in one location.",
+    allLocPickToEditShort: "Choose a location to make changes",
     allLocDashHintEmp: "Charts and events cover all locations",
     allLocDashHint: "Charts, deadlines and free vehicles cover all locations",
     allLocAssistantNote: "I answer for location {name}",
@@ -24514,6 +24522,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocSettingsHint: "Firma ve lokasyon ayarlarını tek bir lokasyonda değiştirirsin.",
+    allLocPickToEditShort: "Değişiklik yapmak için bir lokasyon seç",
     allLocDashHintEmp: "Grafikler ve etkinlikler tüm lokasyonları gösterir",
     allLocDashHint: "Grafikler, süreler ve boş araçlar tüm lokasyonları gösterir",
     allLocAssistantNote: "{name} lokasyonu için yanıtlıyorum",
@@ -30641,6 +30651,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocSettingsHint: "Ustawienia firmy i lokalizacji zmieniasz w jednej lokalizacji.",
+    allLocPickToEditShort: "Wybierz lokalizację, aby coś zmienić",
     allLocDashHintEmp: "Wykresy i wydarzenia obejmują wszystkie lokalizacje",
     allLocDashHint: "Wykresy, terminy i wolne pojazdy obejmują wszystkie lokalizacje",
     allLocAssistantNote: "Odpowiadam dla lokalizacji {name}",

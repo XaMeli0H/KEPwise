@@ -254,6 +254,7 @@ export default async function AppLayout({
             requestId={supportRequest.id}
             reason={supportRequest.reason}
             createdAt={supportRequest.created_at}
+            allScope={session.scope.all}
           />
         )}
         {session.billing && !session.isPlatformAdmin && (
