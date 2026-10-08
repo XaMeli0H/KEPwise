@@ -175,9 +175,50 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Personalfragebogen",
     why: "Анкета при приёме называется Personalfragebogen; так её спрашивает Steuerberater. В других языках немецкое слово остаётся в скобках после перевода.",
   },
+  // Ревизия названий 08.10 (прогулка с носителем по Топливу, Инвентарю, Compliance).
+  {
+    key: "cardsRegistry",
+    de: "Tankkarten",
+    why: "Ревизия 08.10: в разделе «Топливо» карта — это Tankkarte. Голое «Karte» читается как любая карта (банковская, карта местности).",
+  },
+  {
+    key: "fcHoTitle",
+    de: "Verlauf",
+    why: "Ревизия 08.10: список выдач и возвратов карт за период — это история (Verlauf), а не «Übergaben»; Übergabe — само действие передачи.",
+  },
+  {
+    key: "auditSeverityHard",
+    de: "Kritisch",
+    why: "Ревизия 08.10: «Hart/Weich» по-немецки о находке аудита не говорят. Шкала — Kritisch / Auffällig / Hinweis. Не «Überhöht»: критичны и «Preis fehlt», и «ohne Zuordnung», а там ничего не завышено.",
+  },
+  {
+    key: "auditSeveritySoft",
+    de: "Auffällig",
+    why: "Ревизия 08.10: мягкая находка — «auffällig» (заметное), а не «weich».",
+  },
+  {
+    key: "auditKpiReviewed",
+    de: "Erledigt",
+    why: "Ревизия 08.10: разобранная находка — «Erledigt», как в любом немецком списке задач; «Bearbeitet» звучит как «в работе».",
+  },
+  {
+    key: "remInvBelowMinTitleShort",
+    de: "Unterbestand",
+    why: "Ревизия 08.10: запас ниже Mindestbestand на складе называют Unterbestand. Не путать с Fehlbestand — это недостача при Inventur.",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
+  {
+    word: "Tankung",
+    instead: "Betankung",
+    why: "Ревизия 08.10: заправка по-немецки — Betankung; «Tankung» звучит как ошибка, и в словаре уже стояли оба слова вперемешку.",
+  },
+  {
+    word: "Tankungen",
+    instead: "Betankungen",
+    why: "То же, множественное число.",
+  },
   {
     word: "Unterhaltung",
     instead: "Chat",
