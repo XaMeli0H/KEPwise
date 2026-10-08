@@ -19,7 +19,7 @@ const ev = (p: Partial<JournalEntry>): JournalEntry => ({
   ...p,
 });
 
-const day = { starts_at: "07:00:00", ends_at: "15:30:00", pause_minutes: 30, code: null, net_minutes: 480, confirmed: true };
+const day = { date: "2026-02-02", minutes: 510, code: null, absent_minutes: null, source: "manual", confirmed: true };
 
 describe("группы журнала", () => {
   it("сдвиг одного дня — «дней: 1», хотя событий два (источник и цель)", () => {
@@ -81,15 +81,18 @@ describe("группы журнала", () => {
 
 describe("было → стало", () => {
   it("день словами", () => {
-    expect(describeDay(day, tr, "ru")).toBe("07:00–15:30 · wtJPause(30) · 8:00");
-    expect(describeDay(null, tr, "ru")).toBe("wtJEmpty");
-    expect(describeDay({ code: "X" }, tr, "ru")).toBe("wtCodeHidden");
-    expect(describeDay({ ...day, confirmed: false }, tr, "ru")).toContain("wtJTemplate");
+    expect(describeDay(day, tr)).toBe("8:30");
+    expect(describeDay({ ...day, code: "K" }, tr)).toBe("8:30 · K");
+    expect(describeDay({ date: "2026-02-02", minutes: null, code: "U" }, tr)).toBe("U");
+    expect(describeDay({ date: "2026-02-02", minutes: 510, code: null }, tr)).toContain("8:30");
+    expect(describeDay(null, tr)).toBe("wtJEmpty");
+    expect(describeDay({ code: "X" }, tr)).toBe("wtCodeHidden");
+    expect(describeDay({ ...day, confirmed: false }, tr)).toContain("wtJTemplate");
   });
 
   it("событие дня — дата и два состояния", () => {
     const lines = describeEvent(ev({ before: null, after: day }), tr, "ru");
-    expect(lines).toEqual([{ label: "02.02.", before: "wtJEmpty", after: "07:00–15:30 · wtJPause(30) · 8:00" }]);
+    expect(lines).toEqual([{ label: "02.02.", before: "wtJEmpty", after: "8:30" }]);
   });
 
   it("месяц сотрудника — только изменённые поля; скрытое маской не показывается", () => {
@@ -97,13 +100,13 @@ describe("было → стало", () => {
       ev({
         kind: "employee_month_set",
         workDate: null,
-        before: { written_total_minutes: null, paid_on: null, note: null, added_manually: false },
-        after: { written_total_minutes: 9600, paid_on: null, note: null, added_manually: false },
+        before: { gross_cents: null, paid_on: null, note: null, added_manually: false },
+        after: { gross_cents: 9600, paid_on: null, note: null, added_manually: false },
       }),
       tr,
       "ru",
     );
-    expect(lines).toEqual([{ label: "wtJWrittenTotal", before: "—", after: "160:00" }]);
+    expect(lines).toEqual([{ label: "wtJGross", before: "—", after: expect.stringMatching(/96/) }]);
   });
 
   it("ставка: добавлена и отменена", () => {

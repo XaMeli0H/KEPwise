@@ -8,7 +8,6 @@
 // Решения по клеткам:
 //   • Маска провайдера (`X`) выгружается пустой клеткой: суть скрыта, а «X» в файле
 //     читался бы как код отсутствия. Деньги при маске — пусто.
-//   • Ночная смена — строкой даты НАЧАЛА (так лежит в базе), «Ende» — время утра.
 //   • «Mindestlohn-Minimum €» — число (евро), чтобы по колонке можно было считать.
 //     Минимум посчитан не целиком (есть оплачиваемое отсутствие, а часов по договору
 //     нет) — клетка текстом «≥ 1234,50»: честнее числа, которое занижено; сумма по
@@ -42,7 +41,7 @@ const code = (c: string | null) => (c && c !== "X" ? c : "");
 function overviewCell(row: EmployeeRowView, date: string): string {
   const d = row.days[date];
   if (!d) return "";
-  if (d.netMinutes !== null && d.netMinutes > 0) return formatMinutes(d.netMinutes);
+  if (d.minutes !== null && d.minutes > 0) return formatMinutes(d.minutes);
   return code(d.code);
 }
 
@@ -60,7 +59,7 @@ function resultCell(row: EmployeeRowView): string {
   return say.params ? tFormat(DE, say.key, say.params) : t(DE, say.key);
 }
 
-/** Месяц: «Übersicht» (человек × день) и «Tage» (по строке на каждый внесённый день). */
+/** Месяц: «Übersicht» (человек × день) и «Tage» (по строке на каждый день: часы, код, отсутствие, источник). */
 export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetData; days: SheetData } {
   const columns = boardColumns(view.month, view.calendar).map((c) => c.day);
 
@@ -78,7 +77,7 @@ export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetD
   };
 
   const days: SheetData = {
-    headers: ["Pers.-Nr.", "Name", "Datum", "Beginn", "Pause", "Ende", "Stunden", "Kürzel", "aufgezeichnet am"],
+    headers: ["Pers.-Nr.", "Name", "Datum", "Stunden", "Code", "Abwesenheit", "Quelle"],
     rows: view.rows.flatMap((r) =>
       Object.values(r.days)
         .sort((a, b) => a.date.localeCompare(b.date))
@@ -86,12 +85,10 @@ export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetD
           r.code ?? "",
           r.name,
           ddmmyyyy(d.date),
-          d.startsAt ?? "",
-          d.pauseMinutes ?? "",
-          d.endsAt ?? "",
-          d.netMinutes !== null && d.netMinutes > 0 ? formatMinutes(d.netMinutes) : "",
+          d.minutes !== null && d.minutes > 0 ? formatMinutes(d.minutes) : "",
           code(d.code),
-          ddmmyyyy(d.recordedOn),
+          d.absentMinutes !== null && d.absentMinutes > 0 ? formatMinutes(d.absentMinutes) : "",
+          d.source === "kepwise" ? t(DE, "wtFromKepwise") : "",
         ]),
     ),
   };

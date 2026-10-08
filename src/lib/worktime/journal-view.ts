@@ -111,27 +111,17 @@ type Snap = Record<string, unknown> | null;
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const hhmm = (v: unknown): string | null => str(v)?.slice(0, 5) ?? null;
 
-/** Снимок дня → «07:00–15:30 · пауза 30 мин · 8:00 · K». null — «пусто». */
-export function describeDay(s: Snap, tr: Tr, locale: string): string {
+/** Снимок дня → «8:30 · K». null — «пусто». */
+export function describeDay(s: Snap, tr: Tr): string {
   if (!s) return tr("wtJEmpty");
   const parts: string[] = [];
-  const start = hhmm(s.starts_at);
-  const end = hhmm(s.ends_at);
-  if (start || end) parts.push(`${start ?? "?"}–${end ?? "?"}`);
-  const pause = num(s.pause_minutes);
-  if (pause !== null) parts.push(tr("wtJPause", { n: pause }));
-  const net = num(s.net_minutes);
-  if (net !== null && (start || end)) parts.push(formatMinutes(net));
+  const minutes = num(s.minutes);
+  if (minutes !== null) parts.push(formatMinutes(minutes));
   const code = str(s.code);
   if (code) parts.push(code === "X" ? tr("wtCodeHidden") : code);
   const absent = num(s.absent_minutes);
   if (absent !== null) parts.push(tr("wtJAbsent", { h: formatMinutes(absent) }));
-  const written = num(s.written_minutes);
-  if (written !== null) parts.push(tr("wtJDauer", { h: formatMinutes(written) }));
-  const recorded = str(s.recorded_on);
-  if (recorded) parts.push(tr("wtJRecorded", { date: formatIsoDate(recorded, locale) }));
   if (s.confirmed === false) parts.push(tr("wtJTemplate"));
   return parts.length ? parts.join(" · ") : tr("wtJEmpty");
 }
@@ -164,7 +154,7 @@ export function describeEvent(e: JournalEntry, tr: Tr, locale: string): JournalL
     case "days_moved":
     case "days_confirmed":
     case "batch_undone":
-      return [{ label: e.workDate ? shortDay(e.workDate) : "", before: describeDay(b, tr, locale), after: describeDay(a, tr, locale) }];
+      return [{ label: e.workDate ? shortDay(e.workDate) : "", before: describeDay(b, tr), after: describeDay(a, tr) }];
     case "employee_month_set": {
       const lines: JournalLine[] = [];
       const field = (key: string, label: string, fmt: (v: unknown) => string) => {
@@ -177,7 +167,6 @@ export function describeEvent(e: JournalEntry, tr: Tr, locale: string): JournalL
         lines.push({ label: tr(label), before: fmt(vb), after: fmt(va) });
       };
       const dash = "—";
-      field("written_total_minutes", "wtJWrittenTotal", (v) => (num(v) === null ? dash : formatMinutes(num(v) as number)));
       field("gross_cents", "wtJGross", (v) => (num(v) === null ? dash : formatCents(num(v), locale)));
       field("paid_on", "wtJPaidOn", (v) => (str(v) ? formatIsoDate(str(v) as string, locale) : dash));
       field("note", "wtJNote", (v) => str(v) ?? dash);
