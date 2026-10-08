@@ -61,17 +61,29 @@ describe("readDraft", () => {
     expect(r.error).toBeNull();
   });
 
-  it("часы в виртуальную K — код сохраняется", () => {
+  it("часы в виртуальную K — код снимается, как у U (больничный без часов)", () => {
     const v = rec(D, { minutes: null, code: "K", source: "kepwise" });
-    expect(readDraft(D, draft({ hours: "3", code: "K" }), v).entry).toMatchObject({ code: "K", minutes: 180 });
-    expect(readDraft(D, draft({ hours: "3" }), v).entry).toMatchObject({ code: "K", minutes: 180 });
+    for (const d of [draft({ hours: "3", code: "K" }), draft({ hours: "3" })]) {
+      const r = readDraft(D, d, v);
+      expect(r.error).toBeNull();
+      expect(r.entry).toMatchObject({ code: null, minutes: 180 });
+    }
   });
 
-  it("часы в виртуальный F и X — код сохраняется", () => {
-    for (const code of ["F", "X"] as const) {
-      const v = rec(D, { minutes: null, code, source: "kepwise" });
-      expect(readDraft(D, draft({ hours: "4", code }), v).entry?.code).toBe(code);
-    }
+  it("часы в виртуальный F — код сохраняется", () => {
+    const v = rec(D, { minutes: null, code: "F", source: "kepwise" });
+    expect(readDraft(D, draft({ hours: "4", code: "F" }), v).entry?.code).toBe("F");
+  });
+
+  it("часы в виртуальный X — код остаётся, строка не сохраняется", () => {
+    const v = rec(D, { minutes: null, code: "X", source: "kepwise" });
+    const r = readDraft(D, draft({ hours: "4", code: "X" }), v);
+    expect(r.entry?.code).toBe("X");
+    expect(r.error).toBe("errWorktimeCodeWithHours");
+  });
+
+  it("K с часами вручную — ошибка сочетания", () => {
+    expect(readDraft(D, draft({ hours: "3", code: "K" }), null).error).toBe("errWorktimeCodeWithHours");
   });
 
   it("часы в виртуальную U/UU — код снимается", () => {
@@ -94,10 +106,11 @@ describe("readDraft", () => {
     expect(k.error).toBeNull();
   });
 
-  it("скрытый маской код X проходит как есть", () => {
-    const r = readDraft(D, draft({ hours: "3", code: "X" }), null);
+  it("скрытый маской код X без часов проходит как есть, с часами — ошибка", () => {
+    const r = readDraft(D, draft({ code: "X" }), null);
     expect(r.error).toBeNull();
     expect(r.entry?.code).toBe("X");
+    expect(readDraft(D, draft({ hours: "3", code: "X" }), null).error).toBe("errWorktimeCodeWithHours");
   });
 });
 
@@ -151,8 +164,13 @@ describe("виртуальный день в строке", () => {
     expect(draftWithHours(base, "0", virt("U"))).toEqual(draft({ hours: "0", code: "U" }));
   });
 
-  it("часы поверх K/F и обычного дня код не трогают", () => {
-    expect(draftWithHours(draftFrom(virt("K")), "3", virt("K"))).toEqual(draft({ hours: "3", code: "K" }));
+  it("часы поверх виртуальной K снимают код, пустые — возвращают его", () => {
+    expect(draftWithHours(draftFrom(virt("K")), "3", virt("K"))).toEqual(draft({ hours: "3" }));
+    expect(draftWithHours(draft({ hours: "3" }), "", virt("K"))).toEqual(draft({ code: "K" }));
+  });
+
+  it("часы поверх F и обычного дня код не трогают", () => {
+    expect(draftWithHours(draftFrom(virt("F")), "3", virt("F"))).toEqual(draft({ hours: "3", code: "F" }));
     expect(draftWithHours(draft({ code: "SA" }), "4", null)).toEqual(draft({ hours: "4", code: "SA" }));
   });
 

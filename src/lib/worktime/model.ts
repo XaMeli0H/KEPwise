@@ -13,7 +13,8 @@ export const CODE_RULES: Record<
   Exclude<DayCode, "X">,
   { paid: boolean; fullDay: boolean; times: "forbidden" | "worked" | "partial" }
 > = {
-  K: { paid: true, fullDay: true, times: "worked" },
+  // Больничный — целый день без работы, оплата по договору (EFZG; решение владельца 08.10).
+  K: { paid: true, fullDay: true, times: "forbidden" },
   U: { paid: true, fullDay: true, times: "forbidden" },
   UU: { paid: false, fullDay: true, times: "forbidden" },
   F: { paid: true, fullDay: true, times: "worked" },
@@ -29,8 +30,9 @@ export const MAX_DAY_MINUTES = 1440;
 export const MAX_MONTH_SUM_MINUTES = 744 * 60;
 
 export function dayError(e: DayEntry): "code_with_hours" | "absent_without_code" | null {
-  // Скрытое маской отсутствие: что внутри, не знаем, проверять нечего.
-  if (e.code === "X") return null;
+  // Скрытое маской отсутствие — это больничный: часов у него нет, как у K
+  // (worktime_save_days отвечает на 'X' с часами тем же code_with_hours).
+  if (e.code === "X") return (e.minutes ?? 0) > 0 ? "code_with_hours" : null;
   // Порядок — как в worktime_save_days: сначала сочетание кода и часов, потом absent.
   // times = "forbidden" теперь значит «часов быть не должно» (0 допустим).
   if (e.code && CODE_RULES[e.code].times === "forbidden" && (e.minutes ?? 0) > 0) return "code_with_hours";
@@ -54,7 +56,8 @@ export function absenceMinutes(d: DayRecord, dailyContract: number | null): numb
   const rule = CODE_RULES[d.code];
   if (!rule.paid) return 0;
   if (!rule.fullDay) return d.absentMinutes; // SU
-  // Полный оплачиваемый день: с часами (K, F) отсутствие = 0, без — по договору.
+  // Полный оплачиваемый день: F с часами (работал в праздник) — 0, иначе по договору.
+  // K часов не несёт (dayError) — всегда по договору.
   if (rule.times === "worked" && (d.minutes ?? 0) > 0) return 0;
   return dailyContract;
 }

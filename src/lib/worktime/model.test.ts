@@ -28,7 +28,7 @@ const rec = (p: Partial<DayRecord> = {}): DayRecord => ({
 describe("CODE_RULES", () => {
   it("совпадает с § 3.1", () => {
     expect(CODE_RULES).toEqual({
-      K: { paid: true, fullDay: true, times: "worked" },
+      K: { paid: true, fullDay: true, times: "forbidden" },
       U: { paid: true, fullDay: true, times: "forbidden" },
       UU: { paid: false, fullDay: true, times: "forbidden" },
       F: { paid: true, fullDay: true, times: "worked" },
@@ -47,8 +47,18 @@ describe("dayError", () => {
   it("U с нулём часов — можно", () => {
     expect(dayError(entry({ code: "U", minutes: 0 }))).toBeNull();
   });
-  it("K с часами — можно", () => {
-    expect(dayError(entry({ code: "K", minutes: 180 }))).toBeNull();
+  it("K, WE, FREI с часами — code_with_hours (больничный — целый день без работы)", () => {
+    for (const code of ["K", "UU", "WE", "FREI"] as const) {
+      expect(dayError(entry({ code, minutes: 180 }))).toBe("code_with_hours");
+    }
+  });
+  it("K с нулём часов и F с часами — можно", () => {
+    expect(dayError(entry({ code: "K", minutes: 0 }))).toBeNull();
+    expect(dayError(entry({ code: "F", minutes: 180 }))).toBeNull();
+  });
+  it("X (скрытый больничный) с часами — code_with_hours, как у K", () => {
+    expect(dayError(entry({ code: "X", minutes: 180 }))).toBe("code_with_hours");
+    expect(dayError(entry({ code: "X", minutes: 0 }))).toBeNull();
   });
   it("absentMinutes без SA/SU — absent_without_code", () => {
     expect(dayError(entry({ code: "K", absentMinutes: 0 }))).toBe("absent_without_code");
@@ -84,9 +94,10 @@ describe("absenceMinutes", () => {
   it("SU — absentMinutes", () => {
     expect(absenceMinutes(rec({ code: "SU", absentMinutes: 120, minutes: 420 }), 480)).toBe(120);
   });
-  it("K и F с часами — 0, без часов — по договору", () => {
-    expect(absenceMinutes(rec({ code: "K", minutes: 180 }), 480)).toBe(0);
+  it("K — всегда по договору; F с часами — 0, без часов — по договору", () => {
+    expect(absenceMinutes(rec({ code: "K", minutes: 180 }), 480)).toBe(480);
     expect(absenceMinutes(rec({ code: "F", minutes: 180 }), 480)).toBe(0);
+    expect(absenceMinutes(rec({ code: "F" }), 480)).toBe(480);
     expect(absenceMinutes(rec({ code: "K" }), 480)).toBe(480);
     expect(absenceMinutes(rec({ code: "K", minutes: 0 }), 480)).toBe(480);
   });

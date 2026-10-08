@@ -69,8 +69,10 @@ export function codeHasAbsent(code: string): boolean {
 
 /**
  * Разбор черновика. `choices` — варианты, выбранные человеком у неоднозначных полей.
- * `virtual` — виртуальный день, поверх которого вводят часы: часы в K/F/X оставляют
- * код (X сервер сам превратит в K), в U/UU код снимается — человек работал.
+ * `virtual` — виртуальный день, поверх которого вводят часы: часы в F оставляют код
+ * (работа в праздник), в K/U/UU код снимается — человек работал, и встаёт D-ABS.
+ * X (скрытый больничный у провайдера) остаётся X: часов у него нет, строка не
+ * сохранится (поле часов на такой строке и так отключено).
  * Порядок ошибок: нечитаемое поле → невыбранный вариант → больше суток →
  * сочетание кода и часов (те же правила, что у worktime_save_days, через model.dayError).
  */
@@ -95,8 +97,7 @@ export function readDraft(
 
   let code: DayCode | null = d.code.trim() === "" ? null : (d.code.trim() as DayCode);
   if (virtual && minutes !== null && minutes > 0) {
-    const keeps = virtual.code === "K" || virtual.code === "F" || virtual.code === "X";
-    code = keeps ? virtual.code : null;
+    code = keepsCode(virtual.code) ? virtual.code : null;
   }
   const entry: DayEntry = {
     date,
@@ -142,11 +143,16 @@ export function copyDraft(prev: DayRecord): DayDraft {
   };
 }
 
-/** Код виртуального дня, который часы поверх него сохраняют (K/F; X сервер превратит в K). */
-const keepsCode = (code: DayCode | null) => code === "K" || code === "F" || code === "X";
+/**
+ * Код виртуального дня, который часы поверх него сохраняют: F (работа в праздник).
+ * X не снимается — у провайдера поле часов на такой строке отключено.
+ */
+function keepsCode(code: DayCode | null): boolean {
+  return code === "F" || code === "X";
+}
 
 /**
- * Черновик после ввода в поле часов. Поверх виртуальной U/UU работа снимает код —
+ * Черновик после ввода в поле часов. Поверх виртуальной K/U/UU работа снимает код —
  * так сохранит readDraft, и селект должен показывать то же; стёрли часы — код
  * виртуального дня возвращается. «0» — не работа: код остаётся.
  */

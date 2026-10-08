@@ -34,10 +34,17 @@ describe("dayPayload: день → элемент worktime_save_days (233)", () 
       clear: true,
     });
   });
-  it("X (скрытый больничный у провайдера) проходит как есть", () => {
+  it("X (скрытый больничный у провайдера) без часов проходит как есть", () => {
     expect(
-      (dayPayload({ date: "2026-10-05", minutes: 180, code: "X", absentMinutes: null }, M) as { code: unknown }).code,
+      (dayPayload({ date: "2026-10-05", minutes: null, code: "X", absentMinutes: null }, M) as { code: unknown }).code,
     ).toBe("X");
+  });
+  it("K и X с часами — code_with_hours (больничный без часов)", () => {
+    for (const code of ["K", "X"] as const) {
+      expect(() => dayPayload({ date: "2026-10-05", minutes: 180, code, absentMinutes: null }, M)).toThrow(
+        "errWorktimeCodeWithHours",
+      );
+    }
   });
   it("старые ключи времени в выход не попадают", () => {
     const out = dayPayload(

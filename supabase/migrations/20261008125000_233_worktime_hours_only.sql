@@ -16,13 +16,14 @@
 --     по каждой организации (число строк);
 --   • net_minutes → minutes: часы дня теперь ввод, а не расчёт.
 --     worktime_net_minutes удалена;
---   • code_without_times → code_with_hours: у U, UU, WE, FREI часов работы нет
---     (0 допустим). K и F с часами можно — вышел в праздник / работал на
---     больничном;
+--   • code_without_times → code_with_hours: у K, U, UU, WE, FREI часов работы нет
+--     (0 допустим). Больничный — целый день без работы, оплата по договору
+--     (EFZG; решение владельца 08.10). F с часами можно — вышел в праздник;
 --   • worktime_save_days: элемент {date, minutes, code, absent_minutes, clear};
 --     любой другой ключ (старая вкладка шлёт starts_at…) — 'bad_input', чтобы не
 --     записать полдня молча. 'X' у провайдера принимается и при сохранённом K,
---     и при больничном на эту дату (виртуальный K), сохраняется 'K';
+--     и при больничном на эту дату (виртуальный K), сохраняется 'K'; 'X' с
+--     часами — 'code_with_hours', как у K;
 --   • worktime_confirm_days сначала стирает неподтверждённые дни шаблона на
 --     датах отсутствия (одобренный отпуск любого вида, больничный; без
 --     ends_on — только starts_on) событием day_cleared с причиной 'absence';
@@ -128,9 +129,9 @@ alter table public.worktime_days rename column net_minutes to minutes;
 alter table public.worktime_days
   drop constraint worktime_days_net_minutes_check,
   add constraint worktime_days_minutes_range check (minutes between 0 and 1440),
-  -- У полного дня без работы (U, UU, WE, FREI) часов нет; 0 допустим.
+  -- У полного дня без работы (K, U, UU, WE, FREI) часов нет; 0 допустим.
   add constraint worktime_days_code_with_hours
-    check (code not in ('U', 'UU', 'WE', 'FREI') or coalesce(minutes, 0) = 0),
+    check (code not in ('K', 'U', 'UU', 'WE', 'FREI') or coalesce(minutes, 0) = 0),
   -- Часы отсутствия — только у SA / SU (как в 232).
   add constraint worktime_days_absent_only_sa_su
     check (absent_minutes is null or code in ('SA', 'SU')),
@@ -229,6 +230,7 @@ revoke all on function public.worktime_put_day(uuid, uuid, date, jsonb) from pub
 -- или виртуальный из больничного) как 'X' и, вводя часы, присылает 'X' обратно.
 -- Принимается ТОЛЬКО у маскированного вызывающего и ТОЛЬКО если у дня сохранён
 -- 'K' или на дату есть больничный — тогда сохраняется 'K'. Иначе 'bad_input'.
+-- Часов у больничного нет (как у K): 'X' с часами — 'code_with_hours'.
 create or replace function public.worktime_save_days(
   p_org uuid, p_employee uuid, p_days jsonb, p_source text, p_reason text)
 returns uuid
@@ -307,7 +309,10 @@ begin
      where employee_id = p_employee and work_date = v_date
      for update;
 
-    -- 'X' = «скрытый больничный» (см. шапку функции).
+    -- 'X' = «скрытый больничный» (см. шапку функции). Часов у него нет, как у K.
+    if v_code = 'X' and coalesce(v_minutes, 0) > 0 then
+      raise exception 'code_with_hours' using errcode = 'P0001';
+    end if;
     if v_code = 'X' then
       if v_masked and (v_old.code = 'K' or exists (
             select 1 from public.sick_leaves s
@@ -339,7 +344,7 @@ begin
     end if;
 
     -- У полного дня без работы часов нет.
-    if v_code in ('U', 'UU', 'WE', 'FREI') and coalesce(v_minutes, 0) > 0 then
+    if v_code in ('K', 'U', 'UU', 'WE', 'FREI') and coalesce(v_minutes, 0) > 0 then
       raise exception 'code_with_hours' using errcode = 'P0001';
     end if;
     -- Часы отсутствия — только у SA / SU (поле есть лишь рядом с ними).

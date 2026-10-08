@@ -55,14 +55,21 @@ describe("dayFindings — часы дня (ArbZG)", () => {
     expect(find(fs, "D-8H").map((f) => f.date)).toEqual(["2026-02-10"]);
   });
 
-  it("D-CODE: U с часами — Е; K с часами — нет", () => {
+  it("D-CODE: U и K с часами — Е; F с часами — нет", () => {
     const fs = dayFindings(
       input({
-        days: [work("2026-02-10", 240, { code: "U" }), work("2026-02-11", 240, { code: "K" })],
+        days: [
+          work("2026-02-10", 240, { code: "U" }),
+          work("2026-02-11", 240, { code: "K" }),
+          work("2026-02-12", 240, { code: "F" }),
+        ],
         kepwiseAbsences: new Map([["2026-02-10", "vacation"], ["2026-02-11", "sick"]]),
       }),
     );
-    expect(find(fs, "D-CODE")).toEqual([expect.objectContaining({ date: "2026-02-10", severity: "E" })]);
+    expect(find(fs, "D-CODE").map((f) => [f.date, f.severity])).toEqual([
+      ["2026-02-10", "E"],
+      ["2026-02-11", "E"],
+    ]);
   });
 });
 
@@ -205,9 +212,18 @@ describe("dayFindings — отсутствия KEPwise", () => {
     expect(find(fs, "D-ABS")).toEqual([expect.objectContaining({ date: "2026-02-10", params: { reason: "code_without_record", code: "U" } })]);
   });
 
-  it("сохранённый K на 180 минут при больничном (работал до болезни) — без D-ABS", () => {
+  it("часы без кода на дату больничного (ввели поверх виртуальной K) → D-ABS work_on_absence", () => {
+    const fs = dayFindings(input({ kepwiseAbsences: new Map([["2026-02-10", "sick"]]), days: [work("2026-02-10", 480)] }));
+    expect(find(fs, "D-ABS")).toEqual([
+      expect.objectContaining({ date: "2026-02-10", params: { reason: "work_on_absence", kind: "sick" } }),
+    ]);
+  });
+
+  it("K с часами при больничном больше не «законная работа» → D-ABS", () => {
     const fs = dayFindings(input({ kepwiseAbsences: new Map([["2026-02-10", "sick"]]), days: [work("2026-02-10", 180, { code: "K" })] }));
-    expect(find(fs, "D-ABS")).toEqual([]);
+    expect(find(fs, "D-ABS")).toEqual([
+      expect.objectContaining({ date: "2026-02-10", params: { reason: "work_on_absence", kind: "sick" } }),
+    ]);
   });
 
   it("виртуальные дни: D-ABS не считается, даже без отсутствия под рукой", () => {

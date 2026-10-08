@@ -59,10 +59,10 @@ function hasWork(d: DayRecord): boolean {
 
 /**
  * Совпадения кода листа и отсутствия KEPwise, при которых время в дне законно:
- * K — работал до болезни, SU — частичный отпуск, SA — частичное отсутствие.
+ * SU — частичный отпуск, SA — частичное отсутствие. K часов не несёт (больничный —
+ * целый день без работы, решение владельца 08.10): работа на дату больничного — D-ABS.
  */
 function workAllowedOnAbsence(code: DayRecord["code"], kind: KepwiseAbsence): boolean {
-  if (code === "K") return kind === "sick" || kind === "hidden";
   if (code === "SU") return kind === "vacation";
   if (code === "SA") return true;
   return false;

@@ -148,10 +148,11 @@ export function DayRowEditor({
 
   const parsed = readDraft(date, draft, virtual, choices);
   const masked = entry?.code === "X";
+  const hoursLocked = masked || draft.code === "X";
   const single = layout === "single";
 
   const set = (field: DraftField, value: string) => {
-    // Часы поверх виртуальной U/UU снимают код — селект показывает то, что сохранится.
+    // Часы поверх виртуальной K/U/UU снимают код — селект показывает то, что сохранится.
     setDraft((d) => (field === "hours" ? draftWithHours(d, value, virtual) : { ...d, [field]: value }));
     setChoices((c) => ({ ...c, [field]: undefined }));
     setServerError(null);
@@ -265,7 +266,8 @@ export function DayRowEditor({
           autoFocus={single && first}
           value={draft[field]}
           onChange={(e) => set(field, e.target.value)}
-          disabled={disabled}
+          // Скрытый больничный (X) у провайдера часов не несёт, как K: сервер ответит code_with_hours.
+          disabled={disabled || (first && hoursLocked)}
           inputMode="decimal"
           autoComplete="off"
           enterKeyHint="next"
