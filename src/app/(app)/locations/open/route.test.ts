@@ -14,7 +14,7 @@ vi.mock("@/lib/auth/session", async (orig) => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 const { GET: open } = await import("./route");
-const { GET: reset } = await import("../pick/reset/route");
+const { GET: reset, POST: resetQuiet } = await import("../pick/reset/route");
 
 const req = (path: string, headers?: Record<string, string>) =>
   new NextRequest(`http://localhost:3200${path}`, { headers });
@@ -162,6 +162,15 @@ describe("/locations/pick/reset", () => {
     const res = await reset(req(`/locations/pick/reset?next=${encodeURIComponent("/scheduling?week=2026-W41")}`));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/scheduling?week=2026-W41");
+    expect(res.headers.getSetCookie().join("\n")).toMatch(/kepwise-scope=;/);
+  });
+});
+
+describe("/locations/pick/reset POST — тихое снятие протухшей метки (/qa 08.10, T2)", () => {
+  it("204 без перехода, кука метки снята", async () => {
+    const res = await resetQuiet();
+    expect(res.status).toBe(204);
+    expect(res.headers.get("location")).toBeNull();
     expect(res.headers.getSetCookie().join("\n")).toMatch(/kepwise-scope=;/);
   });
 });

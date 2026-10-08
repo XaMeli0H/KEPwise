@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   allScopeLanding,
   backToAllShown,
+  isStaleScope,
   listStayOn,
   allScopePathAllowed,
   isAllScope,
@@ -417,5 +418,16 @@ describe("«← Все локации» на списке в одной лока
     expect(stay).toBe("/fleet?loc=S&stage=active");
     expect(allScopeLanding(stay, fleet)).toBe("/fleet?loc=S&stage=active");
     expect(listStayOn("/employees", {})).toBe("/employees");
+  });
+});
+
+describe("isStaleScope — протухшая метка (/qa 08.10, T2)", () => {
+  it("кука «all», а общий вид не принят — протухла", () => {
+    expect(isStaleScope("all", { all: false, eligible: false })).toBe(true);
+  });
+  it("общий вид принят, куки нет или она другая — нет", () => {
+    expect(isStaleScope("all", { all: true, eligible: true, orgIds: [], access: {} })).toBe(false);
+    expect(isStaleScope(undefined, { all: false, eligible: false })).toBe(false);
+    expect(isStaleScope("x", { all: false, eligible: true })).toBe(false);
   });
 });

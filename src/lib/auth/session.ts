@@ -7,7 +7,7 @@ import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access
 import { notifyBillingReadError } from "@/lib/billing/alert-server";
 import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
-import { isAllScope, resolveScope, SCOPE_COOKIE } from "./scope";
+import { isAllScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
 import { ActionError } from "@/lib/actions/action-error";
 
 // Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
@@ -249,8 +249,9 @@ export const getSessionContext = cache(
     // Наблюдатель общего режима не получает (resolveScope отдаёт ему
     // { all: false, eligible: false }); права по депо — из своих членств
     // (платформенный админ-член компании — как любой член).
+    const scopeCookie = cookieStore.get(SCOPE_COOKIE)?.value;
     const scope = resolveScope({
-      cookie: cookieStore.get(SCOPE_COOKIE)?.value,
+      cookie: scopeCookie,
       depots,
       observerMode,
       activeOrgId,
@@ -320,6 +321,7 @@ export const getSessionContext = cache(
       depots,
       companies,
       scope,
+      staleScope: isStaleScope(scopeCookie, scope),
     };
   },
 );
