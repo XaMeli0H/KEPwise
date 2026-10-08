@@ -128,6 +128,20 @@ describe("buildWorktimeSheets: обзор", () => {
   });
 });
 
+describe("buildWorktimeSheets: только отпуск из KEPwise (решение владельца 08.10)", () => {
+  it("отпуск весь месяц без сохранённых дней — в «Ergebnis» вердикт, а не «Keine Einträge»", () => {
+    const { overview } = build({
+      absences: [{ employee_id: BORIS, starts_on: "2026-02-01", ends_on: "2026-02-28", kind: "vacation" }],
+      employee_months: [{ employee_id: BORIS, month: "2026-02-01", gross_cents: 30000, paid_on: null, note: null, added_manually: false }],
+    });
+    const boris = overview.rows[1];
+    expect(boris[30]).toBe("0:00");
+    expect(typeof boris[33]).toBe("number");
+    expect(boris.at(-1)).not.toBe("Keine Einträge");
+    expect(String(boris.at(-1))).toMatch(/€/);
+  });
+});
+
 describe("buildWorktimeSheets: неполный минимум", () => {
   it("отпуск без часов по договору → текст «≥ …», а не заниженное число", () => {
     const { overview } = build({

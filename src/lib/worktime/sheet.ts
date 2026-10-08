@@ -55,7 +55,8 @@ function minimumCell(row: EmployeeRowView): SheetCell {
 }
 
 function resultCell(row: EmployeeRowView): string {
-  // Без единой записи за месяц вердикт («нет результата: …») только путает: пишем прямо.
+  // Без записей и без оплачиваемого отсутствия вердикт («нет результата: …») только путает:
+  // пишем прямо. Отпускник весь месяц (виртуальные K/U) — «с записями», у него вердикт.
   if (row.status === "no_records") return "Keine Einträge";
   const say = verdictSay(row.money, DE);
   return say.params ? tFormat(DE, say.key, say.params) : t(DE, say.key);

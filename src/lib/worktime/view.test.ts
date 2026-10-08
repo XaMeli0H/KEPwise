@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { monthCalendar } from "@/lib/fleet-usage/calendar";
 import type { FindingCode } from "./checks";
 import type { WageRate } from "./rates";
+import { rowDot } from "./board";
 import {
   buildEmployeeView,
   buildMonthView,
@@ -516,9 +517,11 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
       absences: [{ employee_id: BARE, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "vacation" }],
     });
     const r = row(v, BARE);
-    expect(r.status).toBe("no_records");
+    // Решение владельца 08.10: оплачиваемый виртуальный отпуск делает строку «с записями».
+    expect(r.status).not.toBe("no_records");
     expect(r.absenceMinutes).toBeNull();
     expect(r.money.reason).toBe("no_contract_hours");
+    expect(rowDot(r)).toBe("yellow");
   });
 
   it("неподтверждённый день шаблона на дату больничного заменяется виртуальной K", () => {
@@ -660,6 +663,66 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
     const r = row(v, MINI);
     expect(r.virtualDates).toEqual(["2026-10-01", "2026-10-02"]);
     expect(r.findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 540 } });
+  });
+});
+
+describe("buildMonthView: только оплачиваемое отсутствие KEPwise (решение владельца 08.10)", () => {
+  // Февраль 2026, пн–пт: 20 рабочих дней. Отпуск на весь месяц, ни одного сохранённого дня.
+  const allMonth = (kind: "vacation" | "sick" | "unpaid") => [
+    { employee_id: MINI, starts_on: "2026-02-01", ends_on: "2026-02-28", kind },
+  ];
+  const vac = (p: Partial<MonthPayload> = {}) =>
+    view({
+      employees: [emp({ id: MINI, full_name: "Maria Mini", weekly_hours: 40 })],
+      days: [],
+      absences: allMonth("vacation"),
+      ...p,
+    });
+
+  it("отпуск весь месяц, 40 ч, брутто 300 € → с записями, M-MILO, точка красная", () => {
+    const r = row(vac({ employee_months: [{ employee_id: MINI, month: "2026-02-01", gross_cents: 30000, paid_on: null, note: null, added_manually: false }] }), MINI);
+    expect(r.status).not.toBe("no_records");
+    expect(r.workedMinutes).toBe(0);
+    expect(r.absenceMinutes).toBe(20 * 480);
+    expect(r.money.verdict).toBe("fail");
+    expect(r.findings.some((f) => f.code === "M-MILO")).toBe(true);
+    // D-EMPTY включается только при сохранённых днях — здесь его нет.
+    expect(r.findings.some((f) => f.code === "D-EMPTY")).toBe(false);
+    expect(rowDot(r)).toBe("red");
+  });
+
+  it("тот же отпуск без брутто, ставки и оклада → жёлтая точка", () => {
+    const r = row(vac(), MINI);
+    expect(r.status).not.toBe("no_records");
+    expect(r.money.minimumCents).not.toBeNull();
+    expect(rowDot(r)).toBe("yellow");
+  });
+
+  it("больничный весь месяц — тоже «с записями»", () => {
+    expect(row(vac({ absences: allMonth("sick") }), MINI).status).not.toBe("no_records");
+  });
+
+  it("только неоплачиваемый отпуск (UU) → нет записей, точки нет", () => {
+    const r = row(vac({ absences: allMonth("unpaid") }), MINI);
+    expect(r.status).toBe("no_records");
+    expect(rowDot(r)).toBeNull();
+  });
+
+  it("только праздник (F), без часов по договору → нет записей, точки нет", () => {
+    // 03.10.2026 — суббота: рабочий день только при неделе пн–сб.
+    const OCT = "2026-10";
+    const v = buildMonthView(
+      payload({ month: OCT, employees: [emp({ id: BARE, weekly_hours: null })], days: [] }),
+      rates,
+      monthCalendar(OCT, "mon_sat", "BE"),
+      "BE",
+      "mon_sat",
+      "2026-11-15",
+    );
+    const r = row(v, BARE);
+    expect(r.virtualDates).toEqual(["2026-10-03"]);
+    expect(r.status).toBe("no_records");
+    expect(rowDot(r)).toBeNull();
   });
 });
 

@@ -462,11 +462,13 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
 
   const workedMinutes = allDays.reduce((s, d) => s + (d.minutes ?? 0), 0);
   const daily = dailyContractMinutes(e.weekly_hours, ctx.week);
-  // «Нет часов по договору» — только у того, кто правда в работе (§ 3.3): есть сохранённый
-  // день или виртуальные K/U. Один праздник (виртуальная F) импортную строку не красит.
+  // Оплачиваемое отсутствие из KEPwise (виртуальные K/U) — строка «в работе» и без
+  // сохранённых дней (§ 3.3). Один праздник (F) или UU импортную строку не красит.
+  const paidVirtual = Object.values(virtual.days).some((d) => d.code === "K" || d.code === "U");
+  // «Нет часов по договору» — только у того, кто правда в работе: есть сохранённый день или K/U.
   const contractMissing =
     daily === null &&
-    (records.length > 0 || Object.values(virtual.days).some((d) => d.code === "K" || d.code === "U")) &&
+    (records.length > 0 || paidVirtual) &&
     allDays.some((d) => absenceMinutes(d, null) === null && d.code !== "SU" && d.code !== "X");
   let absence: number | null = 0;
   for (const d of allDays) {
@@ -572,12 +574,13 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     findings.push({ code: "M-PAYDATE", severity: "W", params: { paidOn, deadline: ctx.deadline } });
   }
 
-  // «С записями» — только по сохранённым дням (§ 3.3): виртуальные день закрывают, но
-  // сотрудника из импорта без единой записи «тихим» оставляют. Неподтверждённый день шаблона,
-  // скрытый виртуальным, всё равно считается: сервер при подтверждении месяца его сотрёт, и
-  // кнопка «Подтвердить месяц» должна остаться доступной.
+  // «С записями» (§ 3.3): есть сохранённый день или оплачиваемое отсутствие из KEPwise —
+  // виртуальные K/U (решение владельца 08.10: отпускнику весь месяц тоже считаем минимум и
+  // вердикт). Один праздник (F) или неоплачиваемый отпуск (UU) сотрудника из импорта «тихим»
+  // оставляют. Неподтверждённый день шаблона, скрытый виртуальным, всё равно считается:
+  // сервер при подтверждении месяца его сотрёт, и кнопка «Подтвердить месяц» должна остаться.
   const status: EmployeeRowView["status"] =
-    records.length === 0
+    records.length === 0 && !paidVirtual
       ? "no_records"
       : records.some((d) => !d.confirmed)
         ? "unconfirmed"
