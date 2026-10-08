@@ -45,6 +45,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errFxDueTooFar",
   "errMemberOtherLocation",
   "errNoRightsHere",
+  // «Добавить из фирмы …»: связку разорвали или человек ушёл из той фирмы (Task 10).
+  "lnkErr_candidate_gone",
   // Удаление депо, по картам или машинам которого есть заправки фирмы (230): база
   // отказывает `depot_has_fuel`, экран называет, что сделать сначала.
   "errDepotHasFuel",

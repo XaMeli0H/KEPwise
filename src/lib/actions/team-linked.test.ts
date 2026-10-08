@@ -87,9 +87,9 @@ beforeEach(() => {
 });
 
 describe("addLinkedTeamMember", () => {
-  it("userId вне связанных фирм — отказ, ни одной записи, ни письма", async () => {
+  it("userId вне связанных фирм (связку разорвали) — свой код, ни одной записи, ни письма", async () => {
     const r = await addLinkedTeamMember({ userId: STRANGER, moduleAccess: { fleet: "view" } });
-    expect(r).toEqual({ ok: false, error: "forbidden" });
+    expect(r).toEqual({ ok: false, error: "lnkErr_candidate_gone" });
     expect(rpcCalls).toHaveLength(0);
     expect(invite).not.toHaveBeenCalled();
   });
@@ -126,10 +126,10 @@ describe("addLinkedTeamMember", () => {
   });
 
   it("отказ базы — код причины, не сырой текст", async () => {
-    rpcError = { message: "grant_too_much" };
+    rpcError = { message: "some unknown db failure" };
     const r = await addLinkedTeamMember({ userId: CAND, moduleAccess: { fleet: "view" } });
-    expect(r.ok).toBe(false);
-    expect(r.error).not.toContain("grant_too_much ");
+    // Неопознанный отказ — общий код, а не «emailExists» из пути приглашения по почте.
+    expect(r).toEqual({ ok: false, error: "error" });
   });
 
   it("не удалось проверить кандидата — закрываемся", async () => {

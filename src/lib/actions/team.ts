@@ -324,6 +324,10 @@ async function attachExistingAccount(
   userId: string,
   access: ModuleAccess,
   depotIds: string[] | undefined,
+  /** Код для отказа базы, который `explainDbError` не распознал: у каждого пути свой. */
+  fallbackError: string,
+  /** Метка пути в логе. */
+  logLabel: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const supabase = await createClient();
   const { error: attachErr } = await supabase.rpc("company_set_member_access", {
@@ -333,8 +337,8 @@ async function attachExistingAccount(
     p_depots: depotIds ?? company.depotIds.slice(0, 1),
   });
   if (attachErr) {
-    console.error("[team/inviteToOrg] attach existing failed:", attachErr.message);
-    return { ok: false, error: explainDbError(attachErr, "emailExists") };
+    console.error(`[${logLabel}] attach existing failed:`, attachErr.message);
+    return { ok: false, error: explainDbError(attachErr, fallbackError) };
   }
   revalidatePath("/settings/team");
   return { ok: true };
@@ -387,7 +391,7 @@ async function inviteToOrg(
     if (inCompany) return { ok: false, error: "errAlreadyInCompany" };
     // 23.09: человек работает в двух фирмах ОДНИМ аккаунтом. Письма нет —
     // аккаунт у него уже есть, войдёт прежним паролем и выберет фирму в шапке.
-    const attached = await attachExistingAccount(company, userId, access, input.depotIds);
+    const attached = await attachExistingAccount(company, userId, access, input.depotIds, "emailExists", "team/inviteToOrg");
     if (!attached.ok) return { ok: false, error: attached.error };
     // invited:false — письма не было, и экран обязан сказать именно это.
     return { ok: true, invited: false, userId };
@@ -494,11 +498,19 @@ export async function addLinkedTeamMember(input: {
     console.error("[team/addLinkedTeamMember] candidates:", e instanceof Error ? e.message : String(e));
     return { ok: false, error: "error" };
   }
-  if (!isCandidate) return { ok: false, error: "forbidden" };
+  // Связку разорвали или человек ушёл из той фирмы, пока форма была открыта.
+  if (!isCandidate) return { ok: false, error: "lnkErr_candidate_gone" };
   const granted = grantedAccess(input.moduleAccess, isOwner(session) || Boolean(session.isPlatformAdmin), granterOf(session));
   if ("error" in granted) return { ok: false, error: granted.error };
   const depotIds = input.depotIds ?? [session.organization!.id];
-  const attached = await attachExistingAccount(companyOf(session), input.userId, granted.access, depotIds);
+  const attached = await attachExistingAccount(
+    companyOf(session),
+    input.userId,
+    granted.access,
+    depotIds,
+    "error",
+    "team/addLinkedTeamMember",
+  );
   if (!attached.ok) return { ok: false, error: attached.error };
   await auditAccess(session, "account_attached", input.userId, { access: granted.access, depots: depotIds, via: "linked_company" });
   return { ok: true };

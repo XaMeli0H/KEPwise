@@ -213,7 +213,7 @@ export async function suggestDriverAt(
       .maybeSingle(),
     // Связанные фирмы: на этот МОМЕНТ (не день) машина могла быть в другой фирме —
     // до передачи сюда или после передачи отсюда. Чтение отказало — подсказка тоже.
-    vehicleOtherCompanyAt(orgId, vehicleId, occurredAt, tz).catch((e) => {
+    vehicleOtherCompanyAt(s.company?.id ?? orgId, vehicleId, occurredAt, tz).catch((e) => {
       console.error("[incidents] vehicle location:", e instanceof Error ? e.message : e);
       throw new ActionError("lookupFailed");
     }),

@@ -44,7 +44,8 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 const { suggestDriverAt } = await import("./lookup-server");
 
-const session = { organization: { id: ORG, timezone: "Europe/Berlin" } } as never;
+const COMP = "aaaaaaaa-0000-4000-8000-0000000000c0";
+const session = { organization: { id: ORG, timezone: "Europe/Berlin" }, company: { id: COMP } } as never;
 
 beforeEach(() => {
   elsewhere = null;
@@ -61,9 +62,9 @@ describe("suggestDriverAt: связанные фирмы", () => {
     expect(loadPeriod).not.toHaveBeenCalled();
   });
 
-  it("в журнал уходит МОМЕНТ и пояс фирмы, а не день", async () => {
+  it("в журнал уходит ФИРМА (не локация), МОМЕНТ и пояс, а не день", async () => {
     await suggestDriverAt(session, VEH, "2026-10-01T08:00:00Z");
-    expect(locCalls[0]).toEqual([ORG, VEH, "2026-10-01T08:00:00Z", "Europe/Berlin"]);
+    expect(locCalls[0]).toEqual([COMP, VEH, "2026-10-01T08:00:00Z", "Europe/Berlin"]);
   });
 
   it("после передачи (журнал молчит) — прежняя логика (журнала закреплений нет — нынешний водитель)", async () => {
