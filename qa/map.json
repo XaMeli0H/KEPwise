@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T01:17:35.778Z",
+  "generatedAt": "2026-10-08T08:57:38.166Z",
   "routes": [
     {
       "route": "/cards",
@@ -7902,7 +7902,7 @@
     },
     {
       "file": "src/lib/inspection/fx-reminders-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inspection/odometer.ts",
@@ -8087,6 +8087,10 @@
     {
       "file": "src/lib/locations/move-history.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/locations/record-elsewhere.ts",
+      "tested": true
     },
     {
       "file": "src/lib/locations/scope-chips.ts",
@@ -9302,7 +9306,6 @@
       "src/lib/incidents/lookup-server.ts",
       "src/lib/incidents/tracker-access-server.ts",
       "src/lib/inspection/date-rules.ts",
-      "src/lib/inspection/fx-reminders-server.ts",
       "src/lib/inspection/odometer.ts",
       "src/lib/inspection/query.ts",
       "src/lib/inventory/count-query.ts",
