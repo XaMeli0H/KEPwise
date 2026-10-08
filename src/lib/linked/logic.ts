@@ -39,6 +39,10 @@ const BLOCK_CODES: readonly string[] = TRANSFER_BLOCKERS.filter(
   (c) => !(BLOCKERS_WITH_VALUE as readonly string[]).includes(c),
 );
 
+// Отказы со значением, которые блокером не бывают: страж «как мяч» (238) называет фирму,
+// где объект сейчас, — `transferred_record_locked:Beta GmbH`.
+export const LINK_CODES_WITH_VALUE = ["transferred_record_locked"] as const;
+
 // Шаги связки (236) и общие отказы функций передачи, которые блокером не бывают.
 export const LINK_CODES = [
   "not_found", "invalid_argument", "accept_required", "same_company", "not_a_company",
@@ -51,13 +55,16 @@ export const LINK_CODES = [
 // Один обход по сообщению: самое левое совпадение выигрывает, длинные коды — раньше
 // коротких. Границы — не буква/цифра/«_»: иначе `forbidden` нашёлся бы внутри
 // `transfer_origin_forbidden`, а `not_found` — внутри `item_not_found`.
-const ALL_CODES = [...BLOCKERS_WITH_VALUE, ...BLOCK_CODES, ...LINK_CODES].sort((a, b) => b.length - a.length);
+const ALL_CODES = [...LINK_CODES_WITH_VALUE, ...BLOCKERS_WITH_VALUE, ...BLOCK_CODES, ...LINK_CODES].sort(
+  (a, b) => b.length - a.length,
+);
 
 /** Все коды, которые карта знает сама, — для сторожа от расхождения с SQL (logic.test.ts). */
 export const KNOWN_TRANSFER_CODES: readonly string[] = ALL_CODES;
 const CODE_RE = new RegExp(`(?<![A-Za-z0-9_])(${ALL_CODES.join("|")})(?![A-Za-z0-9_])(?::([^\\n]*))?`);
 
 const WITH_VALUE = new Set<string>(BLOCKERS_WITH_VALUE);
+const LINK_WITH_VALUE = new Set<string>(LINK_CODES_WITH_VALUE);
 const LINK_ONLY = new Set<string>(LINK_CODES);
 
 /**
@@ -83,6 +90,10 @@ export function transferErrorCode(
   // уникальный индекс (23505) без него теряют точное объяснение.
   if (!m) return explainDbError({ message, code: sqlstate });
   const code = m[1];
+  if (LINK_WITH_VALUE.has(code)) {
+    const value = (m[2] ?? "").trim();
+    return value ? `lnkErr_${code}:${value}` : `lnkErr_${code}`;
+  }
   if (WITH_VALUE.has(code)) {
     const value = (m[2] ?? "").trim();
     return value ? `lnkBlock_${code}:${value}` : `lnkBlock_${code}`;
@@ -157,6 +168,52 @@ export function historySegments(
     });
   }
   return out;
+}
+
+/**
+ * Архивная карточка ОТДАВШЕЙ фирмы: куда и в какой день ушла эта запись (пометка
+ * «Передана в фирму “Б” · 07.10.2026» вместо «В архиве»/«Defekt», финальное ревью 08.10).
+ *
+ * По отрезкам «Прошлой истории» (`historySegments`): хвост «где он сейчас» (`ongoing`)
+ * есть, только когда показанная запись — не живой конец цепочки. Тогда ответ — фирма
+ * отрезка ПОСЛЕ последнего отрезка этой записи и день, когда отрезок закрылся. null —
+ * запись живая (вернули «как мяч»), объект не уезжал или журнал не прочитался: экран
+ * показывает обычный архив, а «Вернуть в парк» откажет стражем базы со своим текстом.
+ */
+export function transferredAway(
+  segments: readonly HistorySegment[],
+  recordId: string,
+): { companyName: string; on: string } | null {
+  if (segments.length < 2 || !segments[segments.length - 1].ongoing) return null;
+  for (let i = segments.length - 2; i >= 0; i--) {
+    const s = segments[i];
+    if (!s.ongoing && s.recordId === recordId) return { companyName: segments[i + 1].companyName, on: s.to };
+  }
+  return null;
+}
+
+// ── События статуса машины при передаче (237) ────────────────────────────────
+
+/**
+ * `vehicle_status_events.event_type` передачи → ключ словаря с `{name}`. Название другой
+ * фирмы 237 пишет в `comment` (снимок в момент передачи): у отдавшей — получатель, у
+ * получившей — отправитель.
+ */
+export const TRANSFER_EVENT_KEY: Record<string, string> = {
+  transferred_out: "lnkTransferredTo",
+  transferred_in: "lnkEvTransferredIn",
+  returned_in: "lnkEvReturnedIn",
+};
+
+/** Строка события передачи для истории машины и досье; null — событие не про передачу. */
+export function transferEventText(
+  eventType: string,
+  comment: string | null | undefined,
+  tf: (key: string, params: Record<string, string>) => string,
+): string | null {
+  const key = TRANSFER_EVENT_KEY[eventType];
+  if (!key) return null;
+  return tf(key, { name: (comment ?? "").trim() || "—" });
 }
 
 // ── Где была машина в момент (штрафы, ДТП) ───────────────────────────────────

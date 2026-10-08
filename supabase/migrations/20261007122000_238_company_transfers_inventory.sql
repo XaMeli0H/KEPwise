@@ -79,9 +79,14 @@
 --   • Состояние вещей пишется под флагом `kepwise.inventory_rpc` (как 224):
 --     флаг ставится и возвращается в прежнее значение до выхода.
 --   • ЧЕЛОВЕК «переданной» НЕ СПИСЫВАЕТ И НЕ ОЖИВЛЯЕТ: inventory_dispose_item с
---     причиной `transferred` и inventory_restore_item у переданной — `forbidden`
---     (иначе вещь оказалась бы живой в двух фирмах; ошибка исправляется
---     возвратом). Тела — из 224 (последняя редакция), плюс эта проверка.
+--     причиной `transferred` — `forbidden`, inventory_restore_item у переданной —
+--     `transferred_record_locked:<фирма, где вещь сейчас>` (иначе вещь оказалась бы
+--     живой в двух фирмах; ошибка исправляется возвратом). Тела — из 224 (последняя
+--     редакция), плюс эта проверка. Все прочие пути (прямая запись, служебный ключ,
+--     удаление) держит страж «как мяч» `company_transfer_lock` — ниже, решение Z;
+--   • КЛЮЧ ЦЕПОЧКИ (`object_key`) — только у штучной: у количества каждая передача
+--     получает свой ключ (финальное ревью 08.10) — «как мяч» у количества нет, и
+--     общий ключ склеил бы приходы в разные позиции Б в одну «Прошлую историю».
 --   • РАЗРЕШЕНИЕ КОДА (224/235): у переданной вещи ответ идёт по журналу передач
 --     (`source_id` = вещь, последняя передача, по цепочке) к живой записи. Есть
 --     членство и право «Инвентаря» в её локации — ответ
@@ -123,7 +128,8 @@
 -- Коды отказов (raise exception '<code>'): not_found, invalid_argument,
 -- same_company, link_inactive, forbidden, item_missing, qty_invalid,
 -- place_required, place_other_org, place_archived, target_item_invalid,
--- count_open, inventory_number_taken:<номер>, transfer_origin_forbidden.
+-- count_open, inventory_number_taken:<номер>, transfer_origin_forbidden,
+-- transferred_record_locked:<фирма> (страж «как мяч» и inventory_restore_item).
 --
 -- Проверка после применения (облако):
 --   select
@@ -145,7 +151,15 @@
 --    (select prosrc like '%disposal_reason = ''transferred''%' from pg_proc
 --      where oid = 'public.inventory_restore_item(uuid,text,uuid)'::regprocedure) as restore_refuses, -- true
 --    (select prosrc like '%? ''item_id''%' from pg_proc
---      where oid = 'public.inventory_resolve_code(text)'::regprocedure) as code_keeps_item;        -- true
+--      where oid = 'public.inventory_resolve_code(text)'::regprocedure) as code_keeps_item,        -- true
+--    (select count(*) from pg_trigger where tgname = 'company_transfer_lock'
+--      and tgrelid in ('public.vehicles'::regclass, 'public.inventory_items'::regclass)) as ball_locks, -- 2
+--    has_function_privilege('authenticated',
+--      'public.transfer_lock_target(text,uuid)', 'EXECUTE') as lock_fn_open,                      -- false
+--    (select prosrc like '%kepwise.company_transfer%' from pg_proc
+--      where oid = 'public.transfer_vehicle_to_company(uuid,uuid,jsonb,uuid)'::regprocedure) as veh_flag, -- true
+--    (select prosrc like '%transferred_record_locked%' from pg_proc
+--      where oid = 'public.inventory_restore_item(uuid,text,uuid)'::regprocedure) as restore_locked;  -- true
 
 begin;
 set local lock_timeout = '5s';
@@ -250,9 +264,12 @@ begin
   if v_item.status <> 'disposed' then
     return;
   end if;
-  -- 238: переданная оживает только возвратом из фирмы, где она сейчас.
+  -- 238: переданная оживает только возвратом из фирмы, где она сейчас. Код — тот же,
+  -- что у стража company_transfer_lock ниже, с названием фирмы: человеку важно, откуда
+  -- её возвращать (место в архиве иначе ответило бы раньше чужой причиной).
   if v_item.disposal_reason = 'transferred' then
-    raise exception 'forbidden' using errcode = '42501';
+    raise exception '%', 'transferred_record_locked:'
+      || coalesce(public.transfer_lock_target('inventory_item', p_item), '—') using errcode = 'P0001';
   end if;
   if v_reason is null then
     raise exception 'reason_missing' using errcode = 'P0001';
@@ -594,6 +611,7 @@ declare
   v_src_org uuid;
   v_ti_org uuid;
   v_constraint text;
+  v_prev_flag text := coalesce(current_setting('kepwise.company_transfer', true), '');
 begin
   if v_me is null then
     raise exception 'forbidden' using errcode = '42501';
@@ -683,6 +701,9 @@ begin
   select p.name into v_place_name from public.inventory_places p where p.id = v_place_id;
 
   perform set_config('kepwise.inventory_rpc', 'on', true);
+  -- Страж «как мяч» (company_transfer_lock ниже) пускает оживление прежней карточки
+  -- только с этим флагом транзакции; снимается до выхода.
+  perform set_config('kepwise.company_transfer', 'on', true);
 
   -- ── Запись у получателя ────────────────────────────────────────────────────
   if v_is_return then
@@ -783,10 +804,17 @@ begin
      v.place_id, (select p.name from public.inventory_places p where p.id = v.place_id),
      coalesce(v_tgt_name, ''), public.inventory_today(v.organization_id), v_me);
 
+  perform set_config('kepwise.company_transfer', v_prev_flag, true);
   perform set_config('kepwise.inventory_rpc', v_prev, true);
 
   -- ── Журнал ─────────────────────────────────────────────────────────────────
-  v_key := coalesce(public.transfer_object_key('inventory_item', p_item), gen_random_uuid());
+  -- Ключ цепочки — только у штучной (финальное ревью 08.10): у количества «как мяч»
+  -- нет, позиция А после передачи жива, и общий ключ склеил бы приходы в разные
+  -- позиции Б в одну «Прошлую историю» с хвостом «сейчас в Б» у живой позиции А.
+  -- Каждая передача количества — свой ключ, своя строка журнала.
+  v_key := case when v.kind = 'piece'
+                then coalesce(public.transfer_object_key('inventory_item', p_item), gen_random_uuid())
+                else gen_random_uuid() end;
   if v_is_return then
     select t.id into v_returns
       from public.company_transfers t
@@ -956,6 +984,123 @@ $$;
 
 revoke all on function public.inventory_resolve_code(text) from public, anon;
 grant execute on function public.inventory_resolve_code(text) to authenticated;
+
+-- ═══ «Как мяч»: переданную запись не оживить и не удалить мимо передачи ═══════
+-- Решение Z (финальное ревью 08.10). Архивная машина или «переданная» вещь у
+-- отправителя — не просто архив: объект жив в другой фирме. «Вернуть в парк»,
+-- удаление админом, откат импорта по снимку (select("*") со старым is_archived) или
+-- служебный ключ оживили бы её здесь — объект оказался бы в двух фирмах сразу, а
+-- «Прошлая история» и возврат перестали бы сходиться. Страж в базе держит все пути
+-- разом, и для служебной роли тоже.
+--
+-- Заперта запись, которая была ИСТОЧНИКОМ передачи своего объекта и не является
+-- получателем последней передачи цепочки (A→Б: заперта A; A→Б→В: заперты A и Б;
+-- A→Б→A: заперта Б, а A — живой конец). Ответ — `transferred_record_locked:<фирма,
+-- где объект сейчас>`: вернуть можно только обратной передачей оттуда.
+--
+-- Пускаются: функции передачи (флаг транзакции `kepwise.company_transfer` ставят
+-- transfer_vehicle_to_company и transfer_inventory_item_to_company — это и есть
+-- оживление «как мяч»), удаление фирмы целиком (флаг `kepwise.org_delete` 164/232
+-- или каскад от уже удалённой организации, как inventory_items_delete_guard 223).
+-- Флаг, а не владелец функции (как transfer_origin_guard): все функции «Инвентаря»
+-- — definer того же владельца, и проверка по владельцу пустила бы
+-- inventory_restore_item.
+
+-- Название фирмы, где объект сейчас, если запись заперта; NULL — не заперта.
+create or replace function public.transfer_lock_target(p_kind text, p_record uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(nullif(l.target_name, ''), '—')
+    from (select t.object_key
+            from public.company_transfers t
+           where t.kind = p_kind and t.source_id = p_record
+           order by t.transferred_at desc
+           limit 1) k
+    cross join lateral (
+      select t.target_id, t.target_name
+        from public.company_transfers t
+       where t.object_key = k.object_key
+       order by t.transferred_at desc, t.id desc
+       limit 1) l
+   where l.target_id is distinct from p_record;
+$$;
+revoke all on function public.transfer_lock_target(text, uuid) from public, anon, authenticated;
+
+create or replace function public.company_transfer_lock_vehicle()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_where text;
+begin
+  if coalesce(current_setting('kepwise.company_transfer', true), '') = 'on' then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  if tg_op = 'UPDATE' then
+    if not (old.is_archived and not new.is_archived) then
+      return new;
+    end if;
+  elsif coalesce(current_setting('kepwise.org_delete', true), '') = 'on'
+        or not exists (select 1 from public.organizations o where o.id = old.organization_id) then
+    return old;
+  end if;
+  v_where := public.transfer_lock_target('vehicle', old.id);
+  if v_where is not null then
+    raise exception '%', 'transferred_record_locked:' || v_where using errcode = 'P0001';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke all on function public.company_transfer_lock_vehicle() from public, anon, authenticated;
+
+drop trigger if exists company_transfer_lock on public.vehicles;
+create trigger company_transfer_lock
+  before update of is_archived or delete on public.vehicles
+  for each row execute function public.company_transfer_lock_vehicle();
+
+-- Вещь: заперта только штучная «передана» (disposed + transferred). Имя триггера
+-- раньше inventory_items_* по алфавиту: человек видит «передана в Б», а не общее
+-- «у вещи есть история».
+create or replace function public.company_transfer_lock_item()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_where text;
+begin
+  if coalesce(current_setting('kepwise.company_transfer', true), '') = 'on'
+     or not (old.status = 'disposed' and old.disposal_reason = 'transferred') then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.status = 'disposed' and new.disposal_reason = 'transferred' then
+      return new;
+    end if;
+  elsif coalesce(current_setting('kepwise.org_delete', true), '') = 'on'
+        or not exists (select 1 from public.organizations o where o.id = old.organization_id) then
+    return old;
+  end if;
+  v_where := public.transfer_lock_target('inventory_item', old.id);
+  if v_where is not null then
+    raise exception '%', 'transferred_record_locked:' || v_where using errcode = 'P0001';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke all on function public.company_transfer_lock_item() from public, anon, authenticated;
+
+drop trigger if exists company_transfer_lock on public.inventory_items;
+create trigger company_transfer_lock
+  before update of status, disposal_reason or delete on public.inventory_items
+  for each row execute function public.company_transfer_lock_item();
 
 -- ═══ Пометка origin = 'transfer' — только функции передачи (решение N, a) ═════
 -- Не definer: страж смотрит current_user. Список РАЗРЕШЁННЫХ (ревью 238): пометку

@@ -57,8 +57,10 @@
 --     (`p_new_vehicle`), чтобы папка файлов совпала с карточкой.
 --
 -- Решения контролёра плана (07.10):
---   • A: отказы с значением — `plate_taken:<госномер>`, `vin_taken:<VIN>`; остальные
---     коды без значения. Превью отдаёт `blockers` в той же форме `<code>[:value]`;
+--   • A: отказы с значением — `plate_taken:<госномер>`, `vin_taken:<VIN>`,
+--     `unsigned_damage:<ГГГГ-ММ-ДД>` (решение AA, финальное ревью 08.10: день самого
+--     раннего неподписанного акта — у импортированного акта напоминания нет, и без
+--     даты человек не нашёл бы, что дозаполнять); остальные коды без значения. Превью отдаёт `blockers` в той же форме `<code>[:value]`;
 --     передача поднимает ПЕРВЫЙ из них.
 --   • C: отказы трекера (`tracker_lock_schedule`, `tracker_live_link`) здесь НЕ
 --     считаются — графики ночной блокировки живут во внешнем Telematic, их
@@ -136,7 +138,11 @@
 --
 -- Коды отказов (raise exception '<code>'): not_found, invalid_argument,
 -- same_company, link_inactive, forbidden, handed_out, open_repairs,
--- unsigned_damage, open_tasks, plate_taken:<госномер>, vin_taken:<VIN>.
+-- unsigned_damage:<день акта>, open_tasks, plate_taken:<госномер>, vin_taken:<VIN>.
+--
+-- Флаг транзакции `kepwise.company_transfer` = 'on' ставит transfer_vehicle_to_company
+-- на время записи: по нему страж «как мяч» из 238 (company_transfer_lock) пускает
+-- оживление прежней карточки при возврате. Снимается до выхода из функции.
 --
 -- Проверка после применения (облако):
 --   select
@@ -510,7 +516,9 @@ declare
   v public.vehicles%rowtype;
   v_src_company uuid;
   v_tgt_company uuid;
+  v_tz text;
   v_today date;
+  v_unsigned_on text;
   v_key uuid;
   v_ret public.vehicles%rowtype;
   v_is_return boolean := false;
@@ -543,9 +551,10 @@ begin
     raise exception 'not_found' using errcode = 'P0002';
   end if;
 
-  select coalesce(o.parent_id, o.id), (now() at time zone coalesce(o.timezone, 'Europe/Berlin'))::date
-    into v_src_company, v_today
+  select coalesce(o.parent_id, o.id), coalesce(o.timezone, 'Europe/Berlin')
+    into v_src_company, v_tz
     from public.organizations o where o.id = v.organization_id;
+  v_today := (now() at time zone v_tz)::date;
   select coalesce(o.parent_id, o.id) into v_tgt_company
     from public.organizations o where o.id = p_target;
   if v_tgt_company is null then
@@ -598,13 +607,17 @@ begin
               where r.vehicle_id = p_vehicle and r.status in ('open', 'in_progress')) then
     v_blockers := v_blockers || 'open_repairs'::text;
   end if;
-  if exists (select 1 from public.vehicle_damage_inspections i
-              where i.vehicle_id = p_vehicle
-                and (i.status = 'draft'
-                     or (i.origin = 'inspection'
-                         and not exists (select 1 from public.vehicle_damage_signatures s
-                                          where s.inspection_id = i.id and s.role = 'inspector')))) then
-    v_blockers := v_blockers || 'unsigned_damage'::text;
+  -- Со значением — день самого раннего такого акта (решение AA): у импортированного
+  -- акта напоминания нет, и без даты человек не нашёл бы, что дозаполнять.
+  select to_char(min((i.created_at at time zone v_tz)::date), 'YYYY-MM-DD') into v_unsigned_on
+    from public.vehicle_damage_inspections i
+   where i.vehicle_id = p_vehicle
+     and (i.status = 'draft'
+          or (i.origin = 'inspection'
+              and not exists (select 1 from public.vehicle_damage_signatures s
+                               where s.inspection_id = i.id and s.role = 'inspector')));
+  if v_unsigned_on is not null then
+    v_blockers := v_blockers || ('unsigned_damage:' || v_unsigned_on);
   end if;
   if exists (select 1 from public.vehicle_tasks k where k.vehicle_id = p_vehicle and k.status = 'open') then
     v_blockers := v_blockers || 'open_tasks'::text;
@@ -802,6 +815,7 @@ declare
   v_fleet text;
   v_transfer uuid;
   v_manifest jsonb;
+  v_prev_flag text := coalesce(current_setting('kepwise.company_transfer', true), '');
 begin
   if v_me is null then
     raise exception 'forbidden' using errcode = '42501';
@@ -874,6 +888,11 @@ begin
   -- (водителя и тура у него там нет).
   v_dest_status := case when v.status in ('in_maintenance', 'out_of_service') then v.status
                         else 'at_base'::public.vehicle_status end;
+
+  -- Страж «как мяч» (238, company_transfer_lock) держит архивную карточку переданной
+  -- машины от «Вернуть в парк» и удаления; оживить её может только эта функция —
+  -- флаг транзакции, снимается до выхода.
+  perform set_config('kepwise.company_transfer', 'on', true);
 
   -- ── Запись у получателя: новая или прежняя карточка ────────────────────────
   if v_is_return then
@@ -1018,6 +1037,7 @@ begin
      set is_archived = true, archived_at = now(), status = 'out_of_service',
          tour_id = null, gls_tour_number = null
    where id = p_vehicle;
+  perform set_config('kepwise.company_transfer', v_prev_flag, true);
 
   insert into public.vehicle_status_events (organization_id, vehicle_id, previous_status, new_status,
                                             event_type, actor_id, comment)

@@ -19,7 +19,8 @@ export type CompanyLinkSides = Pick<
  * `tracker_*` и `tracker_check_failed` добавляет слой приложения (трекер знает только
  * внешний сервис, не база). У `plate_taken`, `vin_taken` и `inventory_number_taken`
  * в строке после двоеточия стоит занятое значение (`plate_taken:KW-BL 21`) —
- * тип описывает КОД, значение несёт строка целиком.
+ * тип описывает КОД, значение несёт строка целиком. `unsigned_damage` — тоже со значением
+ * (день акта, см. `BLOCKERS_WITH_VALUE`).
  */
 export const TRANSFER_BLOCKERS = [
   "link_inactive",
@@ -44,8 +45,12 @@ export const TRANSFER_BLOCKERS = [
 ] as const;
 export type TransferBlocker = (typeof TRANSFER_BLOCKERS)[number];
 
-/** Блокер, который база отдаёт со значением: `<код>:<значение>`. */
-export const BLOCKERS_WITH_VALUE = ["plate_taken", "vin_taken", "inventory_number_taken"] as const;
+/**
+ * Блокер, который база отдаёт со значением: `<код>:<значение>`. У `unsigned_damage` —
+ * день самого раннего неподписанного акта `ГГГГ-ММ-ДД` (решение AA): экран показывает его
+ * датой и ведёт в «Повреждения».
+ */
+export const BLOCKERS_WITH_VALUE = ["plate_taken", "vin_taken", "inventory_number_taken", "unsigned_damage"] as const;
 
 // ── Превью машины (237) ──────────────────────────────────────────────────────
 

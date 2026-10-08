@@ -484,8 +484,12 @@ begin
     and v #>> '{documents_to_copy,0,doc_type}' = 'tuv_hu');
 
   v := public.vehicle_transfer_preview(smoke.id('V6'), smoke.id('B'));
-  perform smoke.ok('V2 превью: незакрытые дела — каждое своим кодом',
-    v -> 'blockers' = '["open_repairs","unsigned_damage","open_tasks"]'::jsonb);
+  -- Неподписанный акт — с днём самого раннего такого акта (решение AA): у
+  -- импортированного акта напоминания нет, без даты его не найти.
+  perform smoke.ok('V2 превью: незакрытые дела — каждое своим кодом, акт с датой',
+    v -> 'blockers' = jsonb_build_array('open_repairs',
+      'unsigned_damage:' || to_char((now() at time zone 'Europe/Berlin')::date, 'YYYY-MM-DD'), 'open_tasks'));
+
   v := public.vehicle_transfer_preview(smoke.id('V3'), smoke.id('B'));
   perform smoke.ok('V2a превью: госномер с номером в коде',
     v -> 'blockers' = '["plate_taken:B-BE 300"]'::jsonb);
@@ -597,7 +601,9 @@ begin
             and not t.manifest ? 'documents_to_copy'
        from public.company_transfers t where t.source_id = smoke.id('V1') and t.target_id = smoke.id('NB')));
   perform smoke.ok('V5k снимок у получателя не считается неподписанным осмотром',
-    not (public.vehicle_transfer_preview(smoke.id('NB'), smoke.id('F')) -> 'blockers') ? 'unsigned_damage');
+    not exists (select 1 from jsonb_array_elements_text(
+      public.vehicle_transfer_preview(smoke.id('NB'), smoke.id('F')) -> 'blockers') b
+      where b like 'unsigned_damage%'));
   perform smoke.expect('V5l второй раз ту же машину не передать', 'not_found',
     $q$select public.transfer_vehicle_to_company(smoke.id('V1'), smoke.id('B'), '[]')$q$);
 
@@ -654,6 +660,7 @@ begin
   v := public.transfer_vehicle_to_company(smoke.id('NF'), smoke.id('A2'), '[]');
   perform smoke.ok('V9a ответ: возврат, прежний id и номер',
     (v ->> 'is_return')::boolean and (v ->> 'target_id')::uuid = smoke.id('V1') and v ->> 'fleet_number' = '1');
+  -- Страж «как мяч» (238) пускает это оживление только из функции передачи (флаг).
   perform smoke.ok('V9b оживает исходная машина Alpha в прежней локации',
     (select not is_archived and archived_at is null and organization_id = smoke.id('A') and fleet_number = '1'
             and tour_id is null
@@ -703,6 +710,33 @@ begin
     (select count(*) from public.vehicles where vin = 'WDB9066331S000001' and organization_id = smoke.id('B')) = 1
     and (select t.returns_transfer_id = smoke.id('TR2') from public.company_transfers t
           where t.source_id = smoke.id('V1') and t.target_id = smoke.id('NB') and t.returns_transfer_id is not null));
+end $$;
+
+-- ═══ Машина: «как мяч» — переданную не оживить и не удалить мимо передачи ════
+-- Решение Z (финальное ревью 08.10, страж company_transfer_lock в 238). Цепочка V1:
+-- Alpha → Beta → Fremd → Alpha → Beta — живая машина NB в Beta. Заперты V1 (Alpha) и
+-- NF (Fremd): обе — источники передачи, не конец цепочки. Код — с фирмой, где машина
+-- сейчас: вернуть её можно только обратной передачей оттуда.
+do $$
+begin
+  perform smoke.as_user('FA');
+  perform smoke.expect('V10b «Вернуть в парк» у переданной машины', 'transferred_record_locked:Beta GmbH',
+    $q$update public.vehicles set is_archived = false, archived_at = null, status = 'at_base'
+        where id = smoke.id('V1')$q$);
+  perform smoke.expect('V10c середина цепочки (Fremd) тоже заперта', 'transferred_record_locked:Beta GmbH',
+    $q$update public.vehicles set is_archived = false where id = smoke.id('NF')$q$);
+  -- Откат импорта пишет снимок строки select("*") целиком — со старым is_archived.
+  perform smoke.expect('V10d откат импорта по снимку не оживляет', 'transferred_record_locked:Beta GmbH',
+    $q$update public.vehicles set plate_number = plate_number, is_archived = false, archived_at = null,
+        status = 'at_base', replacement_suggested_vehicle_id = null where id = smoke.id('V1')$q$);
+  perform smoke.as_user('OA');
+  perform smoke.expect('V10e «Удалить навсегда» админом Alpha', 'transferred_record_locked:Beta GmbH',
+    $q$delete from public.vehicles where id = smoke.id('V1')$q$);
+  perform smoke.as_user('FA');
+  perform smoke.ok('V10f архив переданной на месте, живая — только NB в Beta',
+    (select is_archived from public.vehicles where id = smoke.id('V1'))
+    and (select is_archived from public.vehicles where id = smoke.id('NF'))
+    and (select not is_archived from public.vehicles where id = smoke.id('NB')));
 end $$;
 
 -- ═══ Машина: связка разорвана ═══════════════════════════════════════════════
@@ -772,6 +806,11 @@ reset role;
 -- ═══ Машина: журнал append-only и для служебной роли ════════════════════════
 do $$
 begin
+  -- «Как мяч» держит и postgres без флага функции передачи (служебная роль — ниже, W13e).
+  perform smoke.expect('V12b postgres не оживляет переданную', 'transferred_record_locked:Beta GmbH',
+    $q$update public.vehicles set is_archived = false where id = smoke.id('V1')$q$);
+  perform smoke.expect('V12c postgres не удаляет переданную', 'transferred_record_locked:Beta GmbH',
+    $q$delete from public.vehicles where id = smoke.id('NF')$q$);
   perform smoke.expect('V12 служебная роль журнал не правит', 'company_transfers_append_only',
     $q$update public.company_transfers set target_name = 'X' where source_id = smoke.id('V1')$q$);
   perform smoke.expect('V12a служебная роль журнал не удаляет', 'company_transfers_append_only',
@@ -1037,7 +1076,7 @@ begin
   perform smoke.as_user('IA');
   perform smoke.expect('W7 списать с причиной transferred', 'forbidden',
     $q$select public.inventory_dispose_item(smoke.id('IP3'), 'transferred', null, null, null)$q$);
-  perform smoke.expect('W7a восстановить переданную', 'forbidden',
+  perform smoke.expect('W7a восстановить переданную — с фирмой, где вещь сейчас', 'transferred_record_locked:Beta GmbH',
     $q$select public.inventory_restore_item(smoke.id('IP1'), 'zurück', null)$q$);
   perform smoke.expect('W7b второй раз ту же вещь не передать', 'not_found',
     $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
@@ -1101,6 +1140,11 @@ begin
   perform smoke.ok('W10f старая наклейка снова открывает вещь Alpha',
     (v ->> 'can_open')::boolean and (v ->> 'item_id')::uuid = smoke.id('IP1')
     and (v ->> 'organization_id')::uuid = smoke.id('A') and not v ? 'switch');
+  -- «Как мяч» (решение Z): теперь заперта карточка Beta — объект снова в Alpha.
+  perform smoke.expect('W10g восстановить вещь Beta после возврата', 'transferred_record_locked:Alpha GmbH',
+    $q$select public.inventory_restore_item(smoke.id('NI1'), 'zurück', smoke.id('PB'))$q$);
+  perform smoke.ok('W10h ожившая вещь Alpha активна',
+    (select status = 'active' from public.inventory_items where id = smoke.id('IP1')));
 end $$;
 
 -- ═══ Вещь: по количеству ════════════════════════════════════════════════════
@@ -1133,6 +1177,18 @@ begin
     and (select quantity from public.inventory_items where id = smoke.id('NS1')) = 6
     and (select count(*) from public.inventory_items
           where company_id = smoke.id('B') and kind = 'stock' and unit = 'ream') = 1);
+  -- У количества «как мяч» нет (финальное ревью 08.10): каждая передача — свой ключ
+  -- цепочки, одна строка в нём. Иначе «Прошлая история» живой позиции Alpha склеила бы
+  -- обе передачи и дорисовала хвост «сейчас в Beta».
+  perform smoke.ok('W11d две передачи одной позиции — два разных ключа, по строке в каждом',
+    (select count(distinct object_key) = 2 and count(*) = 2
+       from public.company_transfers where source_id = smoke.id('IS1'))
+    and not exists (
+      select 1 from public.company_transfers t
+       where t.object_key in (select object_key from public.company_transfers where source_id = smoke.id('IS1'))
+       group by t.object_key having count(*) > 1));
+  perform smoke.ok('W11e позиция Alpha после передач жива и не заперта',
+    (select status = 'active' from public.inventory_items where id = smoke.id('IS1')));
 end $$;
 
 -- ═══ Вещь: свой номер заняли у Beta между превью и вставкой ══════════════════
@@ -1223,8 +1279,38 @@ begin
   perform smoke.expect('W13d служебная роль: обход с пометкой transfer', 'transfer_origin_forbidden',
     $q$insert into public.vehicle_inspections (organization_id, vehicle_id, inspected_on, equipment, origin)
        values (smoke.id('A'), smoke.id('V4'), current_date, '{}', 'transfer')$q$);
+  -- «Как мяч» (решение Z) держит и служебный ключ: машина и вещь.
+  perform smoke.expect('W13e служебная роль: «вернуть в парк» переданную машину', 'transferred_record_locked:Beta GmbH',
+    $q$update public.vehicles set is_archived = false where id = smoke.id('V1')$q$);
+  perform set_config('kepwise.inventory_rpc', 'on', true);
+  perform smoke.expect('W13f служебная роль: оживить переданную вещь мимо функции', 'transferred_record_locked:Alpha GmbH',
+    $q$update public.inventory_items set status = 'active', disposal_reason = null, disposed_on = null
+        where id = smoke.id('NI1')$q$);
+  perform set_config('kepwise.inventory_rpc', '', true);
+  perform smoke.expect('W13g служебная роль: удалить переданную вещь', 'transferred_record_locked:Alpha GmbH',
+    $q$delete from public.inventory_items where id = smoke.id('NI1')$q$);
 end $$;
 reset role;
+
+-- Удаление фирмы целиком (платформа, delete_organization_cascade) уносит и запертые
+-- записи: страж пускает флаг kepwise.org_delete. Проверка — в подтранзакции, Fremd
+-- возвращается откатом.
+do $$
+begin
+  begin
+    perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    perform public.delete_organization_cascade(smoke.id('F'));
+    perform smoke.ok('W13h удаление фирмы уносит запертую машину Fremd',
+      not exists (select 1 from public.vehicles where id = smoke.id('NF')));
+    raise exception 'smoke_rollback';
+  exception when others then
+    if sqlerrm <> 'smoke_rollback' then
+      raise;
+    end if;
+  end;
+  perform smoke.ok('W13i после отката Fremd и её машина на месте',
+    exists (select 1 from public.vehicles where id = smoke.id('NF')));
+end $$;
 
 -- Витрина ассистента: перенесённая строка видна с пометкой — у машины, только что
 -- пришедшей в Beta, это единственный срок огнетушителя; обычный обход — 'inspection'.

@@ -10,10 +10,13 @@ import {
   otherCompanyAt,
   parseBlocker,
   transferErrorCode,
+  transferEventText,
+  transferredAway,
   withOpenRights,
   type OwnMembership,
 } from "./logic";
-import type { CompanyLinkSides, TransferJournalRow } from "./types";
+import type { CompanyLinkSides, HistorySegment, TransferJournalRow } from "./types";
+import { lockedRecordCode } from "./locked";
 
 const A = "00000000-0000-0000-0000-00000000000a";
 const B = "00000000-0000-0000-0000-00000000000b";
@@ -64,6 +67,67 @@ describe("transferErrorCode: отказы передачи", () => {
     expect(transferErrorCode("something odd")).toBe("errSaveFailed");
     // Нарушение политики — тот же отказ, что у остальных действий.
     expect(transferErrorCode("new row violates row-level security policy")).toBe("errNoRightsHere");
+  });
+});
+
+describe("transferErrorCode: значения нового вида (финальное ревью 08.10)", () => {
+  it("неподписанный акт приходит с днём — день сохраняется", () => {
+    expect(transferErrorCode("unsigned_damage:2026-09-30")).toBe("lnkBlock_unsigned_damage:2026-09-30");
+    expect(parseBlocker("unsigned_damage:2026-09-30")).toEqual({ code: "unsigned_damage", value: "2026-09-30" });
+  });
+
+  it("страж «как мяч» — отказ с названием фирмы, а не блокер", () => {
+    expect(transferErrorCode("transferred_record_locked:Beta GmbH")).toBe("lnkErr_transferred_record_locked:Beta GmbH");
+  });
+});
+
+describe("lockedRecordCode", () => {
+  it("машина и вещь — свои тексты, фирма в {n}, регистр сохранён", () => {
+    expect(lockedRecordCode("transferred_record_locked:Beta GmbH")).toBe("lnkErr_transferred_record_locked:Beta GmbH");
+    expect(lockedRecordCode("ERROR: transferred_record_locked:Beta GmbH", "inventory_item")).toBe(
+      "lnkErr_transferred_item_locked:Beta GmbH",
+    );
+  });
+  it("чужой отказ — null", () => {
+    expect(lockedRecordCode("item_has_history")).toBeNull();
+    expect(lockedRecordCode(null)).toBeNull();
+    expect(lockedRecordCode("not_transferred_record_locked_x")).toBeNull();
+  });
+});
+
+describe("transferredAway: пометка архивной карточки отдавшей фирмы", () => {
+  const seg = (over: Partial<HistorySegment>): HistorySegment => ({
+    companyName: "Фирма А", from: null, to: "2026-10-07", orgId: A, recordId: "card-a", ongoing: false, ...over,
+  });
+  it("А→Б: карточка А — «передана в Б» в день передачи", () => {
+    const segments = [seg({}), seg({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: B, recordId: "card-b", ongoing: true })];
+    expect(transferredAway(segments, "card-a")).toEqual({ companyName: "Фирма Б", on: "2026-10-07" });
+  });
+  it("А→Б→В на карточке А — ушла в Б (а не туда, где объект сейчас)", () => {
+    const segments = [
+      seg({}),
+      seg({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-12", orgId: B, recordId: "card-b" }),
+      seg({ companyName: "Фирма В", from: "2026-10-12", to: "2026-10-25", orgId: C, recordId: "card-c", ongoing: true }),
+    ];
+    expect(transferredAway(segments, "card-a")).toEqual({ companyName: "Фирма Б", on: "2026-10-07" });
+  });
+  it("вернули «как мяч» (хвоста нет) или истории нет — null", () => {
+    const back = [seg({}), seg({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-20", orgId: B, recordId: "card-b" })];
+    expect(transferredAway(back, "card-a")).toBeNull();
+    expect(transferredAway([], "card-a")).toBeNull();
+  });
+});
+
+describe("transferEventText: события статуса при передаче", () => {
+  const tf = (k: string, p: Record<string, string>) => `${k}(${p.name})`;
+  it("три события — свои ключи, фирма из comment", () => {
+    expect(transferEventText("transferred_out", "Beta GmbH", tf)).toBe("lnkTransferredTo(Beta GmbH)");
+    expect(transferEventText("transferred_in", "Alpha GmbH", tf)).toBe("lnkEvTransferredIn(Alpha GmbH)");
+    expect(transferEventText("returned_in", " Beta GmbH ", tf)).toBe("lnkEvReturnedIn(Beta GmbH)");
+  });
+  it("пустой comment — прочерк; чужое событие — null", () => {
+    expect(transferEventText("transferred_out", "", tf)).toBe("lnkTransferredTo(—)");
+    expect(transferEventText("breakdown", "x", tf)).toBeNull();
   });
 });
 

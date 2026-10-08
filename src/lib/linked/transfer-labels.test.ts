@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { messagesFor } from "@/lib/i18n/messages";
 import { translateActionError } from "@/lib/i18n/action-errors";
-import { TRANSFER_BLOCKERS } from "./types";
+import { BLOCKERS_WITH_VALUE, TRANSFER_BLOCKERS } from "./types";
 import { blockerErrorCode, fileLabelKey, transferErrorForUser } from "./transfer-labels";
 
 const ru = messagesFor("ru");
@@ -17,13 +17,28 @@ describe("blockerErrorCode", () => {
     for (const loc of ["de", "ru", "ro", "en", "tr", "pl"] as const) {
       const dict = messagesFor(loc);
       for (const code of TRANSFER_BLOCKERS) {
-        const raw = ["plate_taken", "vin_taken", "inventory_number_taken"].includes(code) ? `${code}:X 9` : code;
+        const raw = (BLOCKERS_WITH_VALUE as readonly string[]).includes(code) ? `${code}:X 9` : code;
         const text = translateActionError(dict, blockerErrorCode(raw));
         expect(text, `${loc}:${code}`).toBeTruthy();
         if (raw.includes(":")) expect(text, `${loc}:${code}`).toContain("X 9");
         expect(text).not.toContain("{n}");
       }
     }
+  });
+});
+
+describe("неподписанный акт с днём (решение AA)", () => {
+  it("день встаёт в текст датой языка, а не ISO", () => {
+    expect(blockerErrorCode("unsigned_damage:2026-09-30", "ru")).toBe("lnkBlock_unsigned_damage:30.09.2026");
+    expect(translateActionError(ru, blockerErrorCode("unsigned_damage:2026-09-30", "ru"))).toBe(
+      "Есть неподписанный акт повреждений от 30.09.2026 — дозаполни его в «Повреждениях», потом передавай.",
+    );
+    // Без языка — как пришло (серверные пути).
+    expect(blockerErrorCode("unsigned_damage:2026-09-30")).toBe("lnkBlock_unsigned_damage:2026-09-30");
+  });
+  it("отказ действия с тем же кодом — тоже датой", () => {
+    expect(transferErrorForUser("lnkBlock_unsigned_damage:2026-09-30", t, "de")).toBe("lnkBlock_unsigned_damage:30.09.2026");
+    expect(transferErrorForUser("lnkBlock_plate_taken:KW 1", t, "de")).toBe("lnkBlock_plate_taken:KW 1");
   });
 });
 

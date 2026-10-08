@@ -294,8 +294,36 @@ describe("передача вещи инвентаря (238)", () => {
     );
     const restore = lastDefinition("inventory_restore_item") ?? "";
     expect(restore, "inventory_restore_item оживляет переданную — вещь окажется в двух фирмах").toMatch(
-      /disposal_reason\s*=\s*'transferred'[\s\S]*?raise exception 'forbidden'/i,
+      /disposal_reason\s*=\s*'transferred'[\s\S]*?raise exception '%',\s*'transferred_record_locked:'/i,
     );
+  });
+
+  it("«как мяч»: страж на машинах и вещах пускает только функции передачи и удаление фирмы", () => {
+    const sql = file238 ? sqlOf(file238) : "";
+    expect(sql, "страж на vehicles").toMatch(
+      /create trigger company_transfer_lock\s+before update of is_archived or delete on public\.vehicles\b/i,
+    );
+    expect(sql, "страж на inventory_items").toMatch(
+      /create trigger company_transfer_lock\s+before update of status, disposal_reason or delete on public\.inventory_items\b/i,
+    );
+    for (const fn of ["company_transfer_lock_vehicle", "company_transfer_lock_item"]) {
+      const body = lastDefinition(fn) ?? "";
+      expect(body, `${fn}: флаг функций передачи`).toMatch(/current_setting\('kepwise\.company_transfer',\s*true\)/);
+      expect(body, `${fn}: удаление фирмы целиком`).toMatch(/kepwise\.org_delete/);
+      expect(body, `${fn}: отказ с фирмой`).toMatch(/'transferred_record_locked:'/);
+    }
+    // Флаг ставят обе функции передачи и снимают до выхода — иначе он пережил бы вызов
+    // и пустил бы «Вернуть в парк» в той же транзакции.
+    for (const fn of ["transfer_vehicle_to_company", "transfer_inventory_item_to_company"]) {
+      const body = lastDefinition(fn) ?? "";
+      expect(body, fn).toMatch(/set_config\('kepwise\.company_transfer',\s*'on',\s*true\)/);
+      expect(body, fn).toMatch(/set_config\('kepwise\.company_transfer',\s*v_prev_flag,\s*true\)/);
+    }
+  });
+
+  it("у количества каждая передача — свой ключ цепочки", () => {
+    const body = lastDefinition("transfer_inventory_item_to_company") ?? "";
+    expect(body).toMatch(/v_key\s*:=\s*case\s+when\s+v\.kind\s*=\s*'piece'[\s\S]*?else\s+gen_random_uuid\(\)\s+end/i);
   });
 
   it("передача пишет состояние вещи под флагом kepwise.inventory_rpc и возвращает его", () => {

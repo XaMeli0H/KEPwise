@@ -78,6 +78,30 @@
 -- docs/superpowers/coordination/2026-10-07-linked-companies-vs-locations.md).
 -- Отметка времени 120500, а не 120000: 20261007120000 уже занята миграцией 232
 -- «Рабочего времени» в main — одинаковая версия уронила бы `db:reset`.
+--
+-- Проверка после применения (облако):
+--   select
+--    to_regclass('public.company_links') is not null
+--      and to_regclass('public.company_link_events') is not null as tables,                      -- true
+--    (select count(*) from pg_policies where schemaname = 'public'
+--      and tablename in ('company_links', 'company_link_events')) as policies,                   -- 2
+--    (select count(*) from pg_class where relname in ('company_links', 'company_link_events')
+--      and relkind = 'r' and relrowsecurity) as rls_on,                                          -- 2
+--    has_table_privilege('authenticated', 'public.company_links', 'SELECT') as links_sel,        -- true
+--    has_table_privilege('authenticated', 'public.company_links', 'INSERT')
+--      or has_table_privilege('authenticated', 'public.company_links', 'UPDATE')
+--      or has_table_privilege('authenticated', 'public.company_links', 'DELETE') as links_write, -- false
+--    has_table_privilege('authenticated', 'public.company_link_events', 'SELECT') as ev_sel,     -- true
+--    has_table_privilege('authenticated', 'public.company_link_events', 'INSERT')
+--      or has_table_privilege('authenticated', 'public.company_link_events', 'UPDATE')
+--      or has_table_privilege('authenticated', 'public.company_link_events', 'DELETE') as ev_write, -- false
+--    has_table_privilege('anon', 'public.company_links', 'SELECT') as anon_sel,                 -- false
+--    (select count(*) from (values
+--       ('public.propose_company_link(uuid,uuid)'), ('public.respond_company_link(uuid,boolean)'),
+--       ('public.dissolve_company_link(uuid)'), ('public.linked_company_ids(uuid)')) f(sig)
+--      where has_function_privilege('authenticated', f.sig, 'EXECUTE')
+--        and not has_function_privilege('anon', f.sig, 'EXECUTE')) as fn_auth_only,              -- 4
+--    (select count(*) from pg_trigger where tgname = 'company_links_heads_only') as heads_guard; -- 1
 
 begin;
 
