@@ -39,6 +39,8 @@ export interface ReplaceVehicleOption {
   make: string
   model: string
   occupantName: string | null
+  /** За кем машина закреплена сейчас — его нельзя выбрать получателем этой же машины. */
+  occupantId: string | null
   /** Ответственный сегодня в отпуске / отсутствует — готовая подпись (05.10). */
   occupantAway?: string | null
 }
@@ -282,6 +284,36 @@ export function VehicleReplaceWizard({
 
   return (
     <div className="space-y-4">
+      {/* Сначала машина, на которую меняем, потом кто её получает (решение владельца 08.10). */}
+      {!resolvedFixedVehicleId && (
+        <div className={sectionCls}>
+          <label className="mb-1 block text-sm font-semibold">{t('replaceStepNewVehicle')}</label>
+          {vehicleOptions.length === 0 && <p className="mb-1 text-sm text-muted-foreground">{t('emptyNoVehiclesHint')}</p>}
+          <Combobox
+            options={vehicleOptions}
+            value={vehicleId}
+            onChange={setVehicleId}
+            placeholder={t('repairVehicleSearch')}
+          />
+          {/* Машина занята (05.10): прежний водитель сдаёт её отдельным актом с подписью
+              фирмы, и только после явного согласия — не мелкой серой строкой, как раньше. */}
+          {vehicle?.occupantName && (
+            <div className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+              <p>{tf('replaceDonorWarning', { name: vehicle.occupantName })}</p>
+              <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+                <input
+                  type="checkbox"
+                  checked={donorConfirmed}
+                  onChange={(e) => setDonorConfirmedFor(e.target.checked ? vehicle.id : null)}
+                  className="size-5 shrink-0 accent-blue-600"
+                />
+                {tf('replaceDonorConfirm', { name: vehicle.occupantName })}
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
       {!resolvedFixedEmployeeId && (
         <div className={sectionCls}>
           <label className="mb-1 block text-sm font-semibold">{t('replaceStepDriver')}</label>
@@ -289,7 +321,9 @@ export function VehicleReplaceWizard({
           <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={inputCls}>
             <option value="">—</option>
             {employees.map((e) => (
-              <option key={e.id} value={e.id}>
+              // Машину выбирают первой (08.10): её нынешнему водителю менять не на что —
+              // это его же машина, и сервер такую замену отклонит.
+              <option key={e.id} value={e.id} disabled={e.id === vehicle?.occupantId}>
                 {e.full_name}
                 {e.currentVehicleFleetNumber ? ` — № ${e.currentVehicleFleetNumber}` : ''}
               </option>
@@ -322,35 +356,6 @@ export function VehicleReplaceWizard({
               maxLength={500}
               className={`${inputCls} mt-2`}
             />
-          )}
-        </div>
-      )}
-
-      {!resolvedFixedVehicleId && (
-        <div className={sectionCls}>
-          <label className="mb-1 block text-sm font-semibold">{t('replaceStepVehicle')}</label>
-          {vehicleOptions.length === 0 && <p className="mb-1 text-sm text-muted-foreground">{t('emptyNoVehiclesHint')}</p>}
-          <Combobox
-            options={vehicleOptions}
-            value={vehicleId}
-            onChange={setVehicleId}
-            placeholder={t('repairVehicleSearch')}
-          />
-          {/* Машина занята (05.10): прежний водитель сдаёт её отдельным актом с подписью
-              фирмы, и только после явного согласия — не мелкой серой строкой, как раньше. */}
-          {vehicle?.occupantName && (
-            <div className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
-              <p>{tf('replaceDonorWarning', { name: vehicle.occupantName })}</p>
-              <label className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 font-medium">
-                <input
-                  type="checkbox"
-                  checked={donorConfirmed}
-                  onChange={(e) => setDonorConfirmedFor(e.target.checked ? vehicle.id : null)}
-                  className="size-5 shrink-0 accent-blue-600"
-                />
-                {tf('replaceDonorConfirm', { name: vehicle.occupantName })}
-              </label>
-            </div>
           )}
         </div>
       )}

@@ -81,6 +81,7 @@ export default async function ReplaceVehiclePage({
             occupantName: v.assigned_employee_id
               ? (nameByEmployeeId.get(v.assigned_employee_id) ?? null)
               : null,
+            occupantId: v.assigned_employee_id ?? null,
             occupantAway: awayLabel(v.assigned_employee_id),
           }))}
           fixedEmployeeId={sp.employee || undefined}
