@@ -1,6 +1,6 @@
 /**
  * Модель дня и месяца учёта рабочего времени. Чистый модуль: без I/O.
- * Согласован с SQL-функцией worktime_net_minutes (миграция 232).
+ * Часы дня — готовые минуты (worktime_days.minutes, миграция 233).
  */
 import { monthBounds } from "@/lib/fleet-usage/calendar";
 import type { VacationWeek } from "@/types/database";
@@ -28,36 +28,13 @@ export const MAX_DAY_MINUTES = 1440;
 /** Summe месяца: 31 × 24 ч — как в worktime_save_employee_month ('duration_too_long'). */
 export const MAX_MONTH_SUM_MINUTES = 744 * 60;
 
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-/** Чистое время в минутах; null, если нет начала или конца. null-пауза = 0. */
-export function netMinutes(
-  startsAt: string | null,
-  endsAt: string | null,
-  pauseMinutes: number | null,
-): number | null {
-  if (!startsAt || !endsAt) return null;
-  const s = toMinutes(startsAt);
-  const e = toMinutes(endsAt);
-  return e - s + (e < s ? 1440 : 0) - (pauseMinutes ?? 0);
-}
-
-export function dayError(
-  e: DayEntry,
-): "negative_time" | "code_with_times" | "absent_without_code" | null {
+export function dayError(e: DayEntry): "code_with_hours" | "absent_without_code" | null {
   // Скрытое маской отсутствие: что внутри, не знаем, проверять нечего.
   if (e.code === "X") return null;
-  // Порядок и условия — как в worktime_save_days (миграция 232): сначала сочетания
-  // кода и времени, потом отрицательное время; UI не должен пропускать то, что откажет сервер.
-  if (e.code && CODE_RULES[e.code].times === "forbidden" && (e.startsAt || e.endsAt || e.pauseMinutes != null)) {
-    return "code_with_times";
-  }
+  // Порядок — как в worktime_save_days: сначала сочетание кода и часов, потом absent.
+  // times = "forbidden" теперь значит «часов быть не должно» (0 допустим).
+  if (e.code && CODE_RULES[e.code].times === "forbidden" && (e.minutes ?? 0) > 0) return "code_with_hours";
   if (e.absentMinutes != null && e.code !== "SA" && e.code !== "SU") return "absent_without_code";
-  const net = netMinutes(e.startsAt, e.endsAt, e.pauseMinutes);
-  if (net !== null && net < 0) return "negative_time";
   return null;
 }
 
@@ -77,8 +54,8 @@ export function absenceMinutes(d: DayRecord, dailyContract: number | null): numb
   const rule = CODE_RULES[d.code];
   if (!rule.paid) return 0;
   if (!rule.fullDay) return d.absentMinutes; // SU
-  // Полный оплачиваемый день: с временем (K, F) отсутствие = 0, без — по договору.
-  if (rule.times === "worked" && (d.startsAt || d.endsAt)) return 0;
+  // Полный оплачиваемый день: с часами (K, F) отсутствие = 0, без — по договору.
+  if (rule.times === "worked" && (d.minutes ?? 0) > 0) return 0;
   return dailyContract;
 }
 

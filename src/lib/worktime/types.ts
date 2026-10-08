@@ -7,23 +7,18 @@
 export type DayCode = "K" | "U" | "UU" | "F" | "SA" | "SU" | "WE" | "FREI" | "X";
 
 export interface DayEntry {
-  /** ISO-дата начала смены (часы относятся к ней и её месяцу). */
+  /** ISO-дата дня (часы относятся к ней и её месяцу). */
   date: string;
-  /** "HH:MM" */
-  startsAt: string | null;
-  /** "HH:MM"; раньше startsAt = смена через полночь. */
-  endsAt: string | null;
-  pauseMinutes: number | null;
+  /** Отработанные минуты дня (0..1440); null — не внесено. */
+  minutes: number | null;
   code: DayCode | null;
   /** Для SA/SU: сколько минут человек отсутствовал. */
   absentMinutes: number | null;
-  writtenMinutes: number | null;
-  recordedOn: string | null;
 }
 
 export interface DayRecord extends DayEntry {
-  netMinutes: number | null;
-  source: "manual" | "template" | "scan";
+  /** "kepwise" — виртуальный день: считается из данных KEPwise, в базе строки нет. */
+  source: "manual" | "template" | "kepwise";
   confirmed: boolean;
   edited: boolean;
 }

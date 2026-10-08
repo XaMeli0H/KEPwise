@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minijobFinding, money, type MoneyInput } from "./money";
+import { minijobFinding, money, parseAmountCents, type MoneyInput } from "./money";
 import type { PayTerm, WageRate } from "./rates";
 
 const rate: WageRate = { id: "c", validFrom: "2026-01-01", wageCents: 1390, minijobLimitCents: 60300, voidedAt: null };
@@ -155,4 +155,31 @@ describe("minijobFinding", () => {
   it("нет ставки → null", () => {
     expect(minijobFinding({ employmentType: "mini_job", earningsCents: null, workedMinutes: 2700, rate: null })).toBeNull();
   });
+});
+
+describe("parseAmountCents", () => {
+  it.each([
+    ["2.502,00", 250200],
+    ["1 234,56", 123456],
+    ["2502", 250200],
+    ["2502.5", 250250],
+    ["2502.50", 250250],
+    ["2.502", 250200],
+    ["1.234.567", 123456700],
+    ["1.234.567,8", 123456780],
+    ["0,5", 50],
+    ["€ 2.502,00", 250200],
+    ["2502,00 EUR", 250200],
+    ["0", 0],
+  ])("%s -> %d", (s, c) => expect(parseAmountCents(s)).toBe(c));
+
+  it.each(["abc", "", "-5", "12,345", "1,2,3", "12.34.56", "6434 250", "1.2345", "2.502,000"])("rejects %s", (s) =>
+    expect(parseAmountCents(s)).toBeNull(),
+  );
+});
+
+it("amounts above 10,000,000 EUR are rejected", () => {
+  expect(parseAmountCents("10000000")).toBe(1_000_000_000);
+  expect(parseAmountCents("10000000,01")).toBeNull();
+  expect(parseAmountCents("99999999999999999999")).toBeNull();
 });
