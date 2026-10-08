@@ -6,17 +6,23 @@ import type { EmployeeRowView, RowMoney, WorktimeMonthView } from "./view";
 import {
   FILTER_LABEL_KEY,
   boardColumns,
+  boardFindings,
   cellView,
   employeeHref,
+  exportDeltaMinutes,
   filterCounts,
   filterRows,
+  findingsBadge,
+  issueCount,
   minimumCents,
   minimumPartial,
   monthHref,
   monthWithoutRecords,
   resolveFilter,
+  rowDot,
   statusSay,
   verdictSay,
+  verdictHiddenOnBoard,
   visibleFindings,
 } from "./board";
 
@@ -38,20 +44,24 @@ function row(id: string, status: EmployeeRowView["status"], findings: Finding[] 
     days: {},
     workedMinutes: 0,
     absenceMinutes: 0,
+    dailyContractMinutes: 480,
     money: MONEY,
     findings,
+    virtualDates: [],
     status,
     exportDelta: null,
     trackingReason: null,
     archived: false,
     weeklyHours: 40,
     range: { start: null, end: null },
-    writtenTotalMinutes: null,
     grossCents: null,
     paidOn: null,
     note: null,
     addedManually: false,
     kepwiseAbsences: {},
+    unconfirmedCount: status === "unconfirmed" ? 1 : 0,
+    unconfirmedHidden: 0,
+    openSickSince: null,
   };
 }
 
@@ -75,14 +85,9 @@ function view(rows: EmployeeRowView[], trackingOff: EmployeeRowView[] = []): Wor
 
 const day = (over: Partial<DayRecord>): DayRecord => ({
   date: "2026-09-01",
-  startsAt: null,
-  endsAt: null,
-  pauseMinutes: null,
+  minutes: null,
   code: null,
   absentMinutes: null,
-  writtenMinutes: null,
-  recordedOn: null,
-  netMinutes: null,
   source: "manual",
   confirmed: true,
   edited: false,
@@ -91,11 +96,12 @@ const day = (over: Partial<DayRecord>): DayRecord => ({
 
 describe("фильтры", () => {
   const paydate: Finding = { code: "M-PAYDATE", severity: "W", params: { paidOn: "2026-11-05", deadline: "2026-10-30" } };
+  const PASS: RowMoney = { ...MONEY, verdict: "pass", basis: "gross" };
   const v = view(
     [
       row("empty", "no_records", [paydate]),
-      row("ok", "ok", [{ code: "D-8H", severity: "I", date: "2026-09-02" }]),
-      row("bad", "findings", [{ code: "D-REST", severity: "E", date: "2026-09-03" }]),
+      { ...row("ok", "ok", [{ code: "M-AVG6", severity: "I" }]), money: PASS },
+      row("bad", "findings", [{ code: "D-10H", severity: "E", date: "2026-09-03" }]),
       row("tpl", "unconfirmed", [{ code: "D-EMPTY", severity: "W", date: "2026-09-04" }]),
     ],
     [row("off", "no_records")],
@@ -106,6 +112,12 @@ describe("фильтры", () => {
     expect(resolveFilter(["unconfirmed", "x"])).toBe("unconfirmed");
     expect(resolveFilter("drop table")).toBe("all");
     expect(resolveFilter(undefined)).toBe("all");
+  });
+
+  it("«С замечаниями» = жёлтая или красная точка: и строка без брутто/ставки тоже", () => {
+    const noPay = view([row("nopay", "ok"), { ...row("green", "ok"), money: PASS }, row("empty", "no_records")]);
+    expect(filterRows(noPay, "findings").map((r) => r.employeeId)).toEqual(["nopay"]);
+    expect(filterCounts(noPay).findings).toBe(noPay.rows.filter((r) => rowDot(r) === "red" || rowDot(r) === "yellow").length);
   });
 
   it("без часов, с замечаниями (без «нет записей» и без одних сведений), шаблон, учёт не ведётся", () => {
@@ -162,12 +174,12 @@ describe("boardColumns", () => {
 describe("cellView", () => {
   it("часы, код, маска «·», шаблон и правка", () => {
     expect(cellView(undefined)).toBeNull();
-    expect(cellView(day({ startsAt: "22:00", endsAt: "06:00", pauseMinutes: 30, netMinutes: 450 }))?.text).toBe("7:30");
+    expect(cellView(day({ minutes: 450 }))?.text).toBe("7:30");
     expect(cellView(day({ code: "U" }))).toMatchObject({ text: "U", code: null });
-    expect(cellView(day({ code: "SA", netMinutes: 240 }))).toMatchObject({ text: "4:00", code: "SA" });
+    expect(cellView(day({ code: "SA", minutes: 240 }))).toMatchObject({ text: "4:00", code: "SA" });
     expect(cellView(day({ code: "X" }))).toMatchObject({ text: "·", masked: true });
-    expect(cellView(day({ netMinutes: 480, confirmed: false, source: "template" }))?.unconfirmed).toBe(true);
-    expect(cellView(day({ netMinutes: 480, edited: true }))?.edited).toBe(true);
+    expect(cellView(day({ minutes: 480, confirmed: false, source: "template" }))?.unconfirmed).toBe(true);
+    expect(cellView(day({ minutes: 480, edited: true }))?.edited).toBe(true);
   });
 });
 
@@ -192,6 +204,17 @@ describe("verdictSay", () => {
   });
 });
 
+describe("verdictHiddenOnBoard", () => {
+  it("прячем только «не внесены ставка, оклад или брутто»", () => {
+    expect(verdictHiddenOnBoard(MONEY)).toBe(true);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "no_contract_hours" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "absence_hours_missing" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "no_rate" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "masked" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, verdict: "pass", basis: "monthly" })).toBe(false);
+  });
+});
+
 describe("minimumCents и statusSay", () => {
   it("минимум = работа + отсутствие; маска и без ставки — null", () => {
     expect(minimumCents(MONEY)).toBe(102000);
@@ -204,12 +227,160 @@ describe("minimumCents и statusSay", () => {
     expect(minimumPartial({ ...row("a", "ok"), absenceMinutes: null, money: { ...MONEY, absenceMinimumCents: null, reason: "no_contract_hours" } })).toBe(true);
     expect(minimumPartial({ ...row("a", "ok"), absenceMinutes: null, money: { ...MONEY, reason: "masked" } })).toBe(false);
   });
-  it("статус: нарушения красным, только предупреждения — жёлтым", () => {
-    expect(statusSay(row("a", "no_records")).key).toBe("wtStatusNoRecords");
-    expect(statusSay(row("a", "unconfirmed")).key).toBe("wtUnconfirmed");
-    expect(statusSay(row("a", "ok")).key).toBe("wtStatusOk");
-    const bad = statusSay(row("a", "findings", [{ code: "D-REST", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "D-8H", severity: "I" }]));
-    expect(bad).toMatchObject({ key: "wtStatusFindings", params: { n: 2 }, tone: "bad" });
-    expect(statusSay(row("a", "findings", [{ code: "D-WE", severity: "W" }])).tone).toBe("warn");
+  it("статус списка на телефоне — цвет точки и короткая причина", () => {
+    const pass: RowMoney = { ...MONEY, verdict: "pass", basis: "gross" };
+    const E: Finding = { code: "D-10H", severity: "E" };
+    const W: Finding = { code: "D-WE", severity: "W" };
+    const I: Finding = { code: "M-AVG6", severity: "I" };
+    expect(statusSay(row("a", "no_records"))).toEqual({ key: "wtStatusNoRecords", tone: "muted" });
+    expect(statusSay({ ...row("a", "ok", [I]), money: pass })).toEqual({ key: "wtStatusOk", tone: "ok" });
+    expect(statusSay({ ...row("a", "unconfirmed"), money: pass })).toEqual({ key: "wtUnconfirmed", tone: "warn" });
+    // Нарушение «E» — красным; счётчик «И» не считает.
+    expect(statusSay({ ...row("a", "findings", [E, W, I]), money: pass })).toEqual({ key: "wtDotBad", tone: "bad" });
+    expect(statusSay({ ...row("a", "findings", [W, I]), money: pass })).toEqual({ key: "wtStatusFindings", params: { n: 1 }, tone: "warn" });
+    // Недоплата — красным с суммой, ставка ниже минималки — красным.
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, verdict: "fail", shortfallCents: 1250 } }, "de")).toMatchObject({
+      key: "wtVerdictFail",
+      tone: "bad",
+    });
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, verdict: "rate_low", basis: "hourly" } }).key).toBe("wtVerdictRateLow");
+    // Жёлтая из денег: нет ставки/брутто, нет часов по договору, нет минималки, нужно брутто.
+    expect(statusSay(row("a", "ok"))).toEqual({ key: "wtStatusNoPay", tone: "warn" });
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "no_contract_hours" } }).key).toBe("wtStatusNoContractHours");
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "absence_hours_missing" } }).key).toBe("wtStatusAbsenceHours");
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "no_rate" } }).key).toBe("wtVerdictNoRate");
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, verdict: "rate_ok_hours_unknown", basis: "hourly" } }).key).toBe(
+      "wtStatusNeedsGross",
+    );
+    // Маска провайдера: без точки — нейтральное «скрыто для поддержки», а не «в порядке».
+    expect(statusSay({ ...row("a", "ok"), money: { ...MONEY, reason: "masked" } })).toEqual({ key: "wtVerdictMasked", tone: "muted" });
+  });
+
+  it("цвет статуса на телефоне всегда совпадает с точкой на ПК", () => {
+    const tones = { red: "bad", yellow: "warn", green: "ok" } as const;
+    const moneys: Partial<RowMoney>[] = [
+      {},
+      { verdict: "pass", basis: "gross" },
+      { verdict: "fail", shortfallCents: 100 },
+      { verdict: "rate_low", basis: "hourly" },
+      { verdict: "rate_ok_hours_unknown", basis: "hourly" },
+      { reason: "no_contract_hours" },
+      { reason: "masked" },
+    ];
+    const findings: Finding[][] = [[], [{ code: "M-AVG6", severity: "I" }], [{ code: "D-WE", severity: "W" }], [{ code: "D-10H", severity: "E" }]];
+    for (const status of ["no_records", "ok", "findings", "unconfirmed"] as const) {
+      for (const m of moneys) {
+        for (const f of findings) {
+          const r = { ...row("a", status, f), money: { ...MONEY, ...m } };
+          const dot = rowDot(r);
+          expect(statusSay(r).tone).toBe(dot ? tones[dot] : "muted");
+        }
+      }
+    }
+  });
+
+  it("issueCount: без сведений «И» и без M-MILO", () => {
+    const r = row("a", "findings", [
+      { code: "M-AVG6", severity: "I" },
+      { code: "D-WE", severity: "W" },
+      { code: "M-MILO", severity: "E" },
+    ]);
+    expect(issueCount(r)).toBe(1);
+  });
+});
+
+describe("exportDeltaMinutes", () => {
+  const fp = (worked: number, absence: number | null, paid: number | null) => ({ worked, absence, paid });
+  it("«к оплате», когда оно есть в обоих отпечатках", () => {
+    expect(exportDeltaMinutes({ before: fp(360, 8640, 9000), after: fp(360, 9600, 9960) }, false)).toEqual({
+      before: 9000,
+      after: 9960,
+      key: "wtExportDeltaPaid",
+    });
+  });
+  it("нет «к оплате» с одной стороны — отработанное", () => {
+    expect(exportDeltaMinutes({ before: fp(480, null, null), after: fp(960, 0, 960) }, false)).toEqual({
+      before: 480,
+      after: 960,
+      key: "wtExportDeltaWorked",
+    });
+  });
+  it("провайдер (маска) — только отработанное", () => {
+    expect(exportDeltaMinutes({ before: fp(480, 0, 480), after: fp(960, 0, 960) }, true)).toEqual({
+      before: 480,
+      after: 960,
+      key: "wtExportDeltaWorked",
+    });
+  });
+});
+
+describe("брутто — необязательно (§ 3.9)", () => {
+  it("пустое брутто не меняет статус и счётчики фильтров", () => {
+    const withGross = view([{ ...row("a", "ok"), grossCents: 250000 }, row("b", "no_records")]);
+    const without = view([row("a", "ok"), row("b", "no_records")]);
+    expect(filterCounts(without)).toEqual(filterCounts(withGross));
+    expect(statusSay(without.rows[0])).toEqual(statusSay(withGross.rows[0]));
+  });
+});
+
+describe("клетка вердикта: замечания строки и счётчик", () => {
+  const milo: Finding = { code: "M-MILO", severity: "E", params: { basis: "monthly", shortfallCents: 500, wageCents: 1282 } };
+  it("boardFindings: без M-MILO (его говорит вердикт) и пусто у «нет записей»", () => {
+    const r = row("a", "findings", [milo, { code: "D-WE", severity: "W", date: "2026-09-06" }]);
+    expect(boardFindings(r).map((f) => f.code)).toEqual(["D-WE"]);
+    expect(boardFindings(row("a", "no_records", [{ code: "M-PAYDATE", severity: "W" }]))).toEqual([]);
+  });
+  it("findingsBadge: число всех замечаний, цвет — по самому тяжёлому", () => {
+    expect(findingsBadge([])).toBeNull();
+    expect(findingsBadge([{ code: "M-AVG6", severity: "I" }])).toEqual({ n: 1, tone: "muted" });
+    expect(findingsBadge([{ code: "M-AVG6", severity: "I" }, { code: "D-WE", severity: "W" }])).toEqual({ n: 2, tone: "warn" });
+    expect(
+      findingsBadge([{ code: "D-WE", severity: "W" }, { code: "D-10H", severity: "E" }, { code: "M-AVG6", severity: "I" }]),
+    ).toEqual({ n: 3, tone: "bad" });
+  });
+});
+
+describe("rowDot: точка в колонке «Статус»", () => {
+  const E: Finding = { code: "D-10H", severity: "E", date: "2026-09-03" };
+  const W: Finding = { code: "D-WE", severity: "W", date: "2026-09-06" };
+  const I: Finding = { code: "M-AVG6", severity: "I" };
+  const withMoney = (r: EmployeeRowView, money: Partial<RowMoney>): EmployeeRowView => ({ ...r, money: { ...MONEY, ...money } });
+  const pass = { verdict: "pass" as const, basis: "gross" as const };
+
+  it("«нет записей» — пусто, даже с замечаниями", () => {
+    expect(rowDot(row("a", "no_records", [W]))).toBeNull();
+  });
+  it("зелёная: минималка соблюдена, нет E/W (сведения «И» не мешают)", () => {
+    expect(rowDot(withMoney(row("a", "ok", [I]), pass))).toBe("green");
+  });
+  it("красная: недоплата, низкая ставка или нарушение «E»", () => {
+    expect(rowDot(withMoney(row("a", "findings"), { verdict: "fail", shortfallCents: 500 }))).toBe("red");
+    expect(rowDot(withMoney(row("a", "findings"), { verdict: "rate_low", basis: "hourly" }))).toBe("red");
+    expect(rowDot(withMoney(row("a", "findings", [E]), pass))).toBe("red");
+    expect(rowDot(withMoney(row("a", "unconfirmed", [E, W]), pass))).toBe("red");
+  });
+  it("жёлтая: предупреждение «W» или шаблон не подтверждён — даже при соблюдённой минималке", () => {
+    expect(rowDot(withMoney(row("a", "findings", [W]), pass))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "unconfirmed"), pass))).toBe("yellow");
+  });
+  it("жёлтая: вердикта нет по исправимой причине", () => {
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "no_rate" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "no_contract_hours" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "absence_hours_missing" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { verdict: "rate_ok_hours_unknown", basis: "hourly" }))).toBe("yellow");
+  });
+  it("жёлтая: записи есть, но не внесены ставка, оклад или брутто (решение владельца 08.10)", () => {
+    const r = row("a", "ok");
+    expect(verdictHiddenOnBoard(r.money)).toBe(true);
+    expect(rowDot(r)).toBe("yellow");
+  });
+  it("маска провайдера: только замечания и подтверждение, зелёной из денег не бывает", () => {
+    const masked = { reason: "masked" as const, verdict: "pass" as const };
+    expect(rowDot(withMoney(row("a", "ok"), masked))).toBeNull();
+    expect(rowDot(withMoney(row("a", "ok", [I]), masked))).toBeNull();
+    expect(rowDot(withMoney(row("a", "findings", [W]), masked))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "unconfirmed"), masked))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "findings", [E]), masked))).toBe("red");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "masked", verdict: "fail" }))).toBeNull();
   });
 });

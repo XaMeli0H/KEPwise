@@ -116,13 +116,13 @@ describe("exportEmployeeData — рабочее время (232)", () => {
   it("с правом `worktime`: дни, ставки, месяцы, настройка учёта и журнал", async () => {
     adminAllowed = true;
     session = { ...(session as object), membership: { module_access: { hr: "edit", worktime: "view" }, is_owner: false } };
-    results.worktime_employee_months = { data: [{ month: "2026-09-01", written_total_minutes: 9600 }], error: null };
+    results.worktime_employee_months = { data: [{ month: "2026-09-01", gross_cents: 250000 }], error: null };
     results.worktime_employee_settings = { data: { tracking: false, reason: "GF" }, error: null };
     results.worktime_events = { data: [{ kind: "day_set", work_date: "2026-09-01" }], error: null };
     const res = await exportEmployeeData("e1");
     expect(res.ok).toBe(true);
     const data = res.data as Record<string, unknown>;
-    expect(data.worktimeMonths).toEqual([{ month: "2026-09-01", written_total_minutes: 9600 }]);
+    expect(data.worktimeMonths).toEqual([{ month: "2026-09-01", gross_cents: 250000 }]);
     expect(data.worktimeSettings).toEqual({ tracking: false, reason: "GF" });
     expect(data.worktimeJournal).toEqual([{ kind: "day_set", work_date: "2026-09-01" }]);
     expect(data).toHaveProperty("worktimeDays");
@@ -131,6 +131,17 @@ describe("exportEmployeeData — рабочее время (232)", () => {
     expect(selected.worktime_days).not.toBe("*");
     for (const col of ["updated_by", "scan_id", "organization_id", "id,"]) expect(selected.worktime_days).not.toContain(col);
     expect(selected.worktime_days).toContain("work_date");
+  });
+
+  it("колонки 233: день — часы и код; без времени, Summe и скана", async () => {
+    adminAllowed = true;
+    session = { ...(session as object), membership: { module_access: { hr: "edit", worktime: "view" }, is_owner: false } };
+    await exportEmployeeData("e1");
+    const cols = (t: string) => selected[t].split(",").map((c) => c.trim());
+    expect(cols("worktime_days")).toEqual(["work_date", "minutes", "code", "absent_minutes", "source", "confirmed", "updated_at"]);
+    expect(cols("worktime_employee_months")).not.toContain("written_total_minutes");
+    expect(cols("worktime_employee_months")).toEqual(["month", "gross_cents", "paid_on", "note", "added_manually", "updated_at"]);
+    expect(cols("worktime_events")).not.toContain("scan_id");
   });
 
   it("без права `worktime` — ни одного ключа учёта и ни одного чтения его таблиц", async () => {

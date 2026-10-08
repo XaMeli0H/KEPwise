@@ -10,7 +10,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { formatDate } from "@/lib/i18n/datetime";
 import { formatCents, formatIsoDate } from "@/lib/worktime/finding-text";
-import { parseAmountCents } from "@/lib/worktime/gross-paste";
+import { parseAmountCents } from "@/lib/worktime/money";
 import { payTermFor } from "@/lib/worktime/rates";
 import type { PayTermView } from "@/lib/worktime/view";
 import type { AskOptions, WriteResult } from "./use-worktime-write";

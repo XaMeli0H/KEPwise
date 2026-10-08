@@ -5,7 +5,6 @@ import {
   dailyContractMinutes,
   dayError,
   monthMembers,
-  netMinutes,
   type DayEntry,
   type DayRecord,
   type MemberInput,
@@ -13,42 +12,23 @@ import {
 
 const entry = (p: Partial<DayEntry> = {}): DayEntry => ({
   date: "2026-02-10",
-  startsAt: null,
-  endsAt: null,
-  pauseMinutes: null,
+  minutes: null,
   code: null,
   absentMinutes: null,
-  writtenMinutes: null,
-  recordedOn: null,
   ...p,
 });
 const rec = (p: Partial<DayRecord> = {}): DayRecord => ({
   ...entry(),
-  netMinutes: null,
   source: "manual",
   confirmed: true,
   edited: false,
   ...p,
 });
 
-describe("netMinutes", () => {
-  it("считает чистое время", () => {
-    expect(netMinutes("05:00", "14:00", 60)).toBe(480);
-    expect(netMinutes("05:00", "14:00", null)).toBe(540);
-  });
-  it("смена через полночь", () => {
-    expect(netMinutes("22:00", "06:00", 30)).toBe(450);
-  });
-  it("нет начала или конца — null", () => {
-    expect(netMinutes("05:00", null, 60)).toBeNull();
-    expect(netMinutes(null, "14:00", 60)).toBeNull();
-  });
-});
-
 describe("CODE_RULES", () => {
   it("совпадает с § 3.1", () => {
     expect(CODE_RULES).toEqual({
-      K: { paid: true, fullDay: true, times: "worked" },
+      K: { paid: true, fullDay: true, times: "forbidden" },
       U: { paid: true, fullDay: true, times: "forbidden" },
       UU: { paid: false, fullDay: true, times: "forbidden" },
       F: { paid: true, fullDay: true, times: "worked" },
@@ -61,28 +41,32 @@ describe("CODE_RULES", () => {
 });
 
 describe("dayError", () => {
-  it("пауза больше смены — negative_time", () => {
-    expect(dayError(entry({ startsAt: "05:00", endsAt: "14:00", pauseMinutes: 600 }))).toBe("negative_time");
+  it("U с часами — code_with_hours", () => {
+    expect(dayError(entry({ code: "U", minutes: 480 }))).toBe("code_with_hours");
   });
-  it("U со временем — code_with_times", () => {
-    expect(dayError(entry({ code: "U", startsAt: "05:00", endsAt: "14:00" }))).toBe("code_with_times");
+  it("U с нулём часов — можно", () => {
+    expect(dayError(entry({ code: "U", minutes: 0 }))).toBeNull();
   });
-  it("U только с паузой — code_with_times (как на сервере)", () => {
-    expect(dayError(entry({ code: "U", pauseMinutes: 30 }))).toBe("code_with_times");
+  it("K, WE, FREI с часами — code_with_hours (больничный — целый день без работы)", () => {
+    for (const code of ["K", "UU", "WE", "FREI"] as const) {
+      expect(dayError(entry({ code, minutes: 180 }))).toBe("code_with_hours");
+    }
   });
-  it("absentMinutes = 0 без SA/SU — absent_without_code", () => {
-    expect(dayError(entry({ code: "K", absentMinutes: 0 }))).toBe("absent_without_code");
-    expect(dayError(entry({ code: null, absentMinutes: 0 }))).toBe("absent_without_code");
+  it("K с нулём часов и F с часами — можно", () => {
+    expect(dayError(entry({ code: "K", minutes: 0 }))).toBeNull();
+    expect(dayError(entry({ code: "F", minutes: 180 }))).toBeNull();
   });
-  it("K со временем — можно", () => {
-    expect(dayError(entry({ code: "K", startsAt: "05:00", endsAt: "09:00" }))).toBeNull();
-  });
-  it("SU с absentMinutes и временем — можно", () => {
-    expect(dayError(entry({ code: "SU", absentMinutes: 120, startsAt: "05:00", endsAt: "12:00" }))).toBeNull();
+  it("X (скрытый больничный) с часами — code_with_hours, как у K", () => {
+    expect(dayError(entry({ code: "X", minutes: 180 }))).toBe("code_with_hours");
+    expect(dayError(entry({ code: "X", minutes: 0 }))).toBeNull();
   });
   it("absentMinutes без SA/SU — absent_without_code", () => {
+    expect(dayError(entry({ code: "K", absentMinutes: 0 }))).toBe("absent_without_code");
+    expect(dayError(entry({ code: null, absentMinutes: 0 }))).toBe("absent_without_code");
     expect(dayError(entry({ absentMinutes: 60 }))).toBe("absent_without_code");
-    expect(dayError(entry({ code: "K", absentMinutes: 60 }))).toBe("absent_without_code");
+  });
+  it("SU с absentMinutes и часами — можно", () => {
+    expect(dayError(entry({ code: "SU", absentMinutes: 120, minutes: 420 }))).toBeNull();
   });
   it("пустой день и X — без ошибок", () => {
     expect(dayError(entry())).toBeNull();
@@ -108,12 +92,14 @@ describe("absenceMinutes", () => {
     expect(absenceMinutes(rec({ code: "UU" }), 480)).toBe(0);
   });
   it("SU — absentMinutes", () => {
-    expect(absenceMinutes(rec({ code: "SU", absentMinutes: 120, startsAt: "05:00", endsAt: "12:00" }), 480)).toBe(120);
+    expect(absenceMinutes(rec({ code: "SU", absentMinutes: 120, minutes: 420 }), 480)).toBe(120);
   });
-  it("K и F со временем — 0, без времени — по договору", () => {
-    expect(absenceMinutes(rec({ code: "K", startsAt: "05:00", endsAt: "09:00" }), 480)).toBe(0);
-    expect(absenceMinutes(rec({ code: "F", startsAt: "05:00", endsAt: "09:00" }), 480)).toBe(0);
+  it("K — всегда по договору; F с часами — 0, без часов — по договору", () => {
+    expect(absenceMinutes(rec({ code: "K", minutes: 180 }), 480)).toBe(480);
+    expect(absenceMinutes(rec({ code: "F", minutes: 180 }), 480)).toBe(0);
+    expect(absenceMinutes(rec({ code: "F" }), 480)).toBe(480);
     expect(absenceMinutes(rec({ code: "K" }), 480)).toBe(480);
+    expect(absenceMinutes(rec({ code: "K", minutes: 0 }), 480)).toBe(480);
   });
   it("неоплачиваемые и пустой день — 0", () => {
     for (const code of ["SA", "WE", "FREI", null] as const) {
@@ -122,6 +108,7 @@ describe("absenceMinutes", () => {
   });
   it("нет договора — null", () => {
     expect(absenceMinutes(rec({ code: "U" }), null)).toBeNull();
+    expect(absenceMinutes(rec({ code: "F" }), null)).toBeNull();
   });
   it("X (скрыто маской) — не посчитать", () => {
     expect(absenceMinutes(rec({ code: "X" }), 480)).toBeNull();

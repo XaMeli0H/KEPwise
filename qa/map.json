@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T16:43:09.813Z",
+  "generatedAt": "2026-10-08T17:46:53.002Z",
   "routes": [
     {
       "route": "/cards",
@@ -1180,7 +1180,9 @@
       "file": "src/app/(app)/worktime/page.tsx",
       "params": [],
       "modules": [
-        "worktime"
+        "worktime",
+        "hr",
+        "scheduling"
       ],
       "redirects": true
     },
@@ -1189,7 +1191,9 @@
       "file": "src/app/(app)/worktime/[employeeId]/page.tsx",
       "params": [],
       "modules": [
-        "worktime"
+        "worktime",
+        "hr",
+        "scheduling"
       ],
       "redirects": true
     }
@@ -9350,6 +9354,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/day-payload.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/employee-search.ts",
       "tested": true
     },
@@ -9366,7 +9374,7 @@
       "tested": true
     },
     {
-      "file": "src/lib/worktime/gross-paste.ts",
+      "file": "src/lib/worktime/gross-column.ts",
       "tested": true
     },
     {
@@ -9414,6 +9422,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/serial-save.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/sheet.ts",
       "tested": true
     },
@@ -9427,6 +9439,10 @@
     },
     {
       "file": "src/lib/worktime/view.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/virtual.ts",
       "tested": true
     }
   ],

@@ -1,8 +1,9 @@
 "use client";
 
-// Сотрудник за месяц (§ 6.2, § 6.4, § 6.5, § 8 спека): действия месяца, итоги
-// (часы, отсутствие, минимум двумя строками, вердикт), «Summe на листе», дни месяца
-// строками ввода, оплата, «учёт не ведётся», журнал.
+// Сотрудник за месяц (§ 6.2, § 6.4, § 6.5, § 8 спека 2026-10-07; § 3 спека 2026-10-08):
+// действия месяца, итоги (часы, отсутствие, минимум двумя строками, вердикт), дни месяца
+// строками ввода «часы и код» (с виртуальными днями из KEPwise), оплата, «учёт не
+// ведётся», журнал.
 //
 // Каждая запись идёт через useWorktimeWrite: у выгруженного месяца причина
 // спрашивается до записи и уходит в журнал. После записи — useSettledRefresh:
@@ -32,10 +33,9 @@ import {
   visibleFindings,
 } from "@/lib/worktime/board";
 import { previousEntry } from "@/lib/worktime/day-input";
-import { formatCents, shortDay } from "@/lib/worktime/finding-text";
+import { formatCents, formatIsoDate, shortDay } from "@/lib/worktime/finding-text";
 import { groupDayCount, kindKey, lastUndoable } from "@/lib/worktime/journal-view";
-import { MAX_MONTH_SUM_MINUTES } from "@/lib/worktime/model";
-import { formatMinutes, parseDuration } from "@/lib/worktime/parse";
+import { formatMinutes } from "@/lib/worktime/parse";
 import { payTermFor } from "@/lib/worktime/rates";
 import type { WorktimeEmployeeView } from "@/lib/worktime/view";
 import { DAY_GRID, DayRowEditor, type DaySave } from "./day-row-editor";
@@ -59,6 +59,7 @@ export function EmployeeMonth({
   timezone,
   onlyManual,
   canSetState,
+  canEditAbsences,
 }: {
   view: WorktimeEmployeeView;
   /** Право «изменять» и запись открыта. */
@@ -70,6 +71,8 @@ export function EmployeeMonth({
   onlyManual: boolean;
   /** Можно указать землю (ссылка из заметки шаблона). */
   canSetState: boolean;
+  /** Может править отпуска и больничные (`hr` или `scheduling` на запись, не поддержка): подсказка у дня «aus KEPwise». */
+  canEditAbsences: boolean;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const { refresh } = useSettledRefresh();
@@ -94,7 +97,9 @@ export function EmployeeMonth({
 
   const findings = visibleFindings(row);
   const monthFindings = findings.filter((f) => !f.date);
-  const unconfirmed = Object.values(row.days).filter((d) => !d.confirmed).length;
+  // Все сохранённые дни шаблона без подтверждения — и скрытые отсутствием тоже (тот же
+  // источник, что у статуса строки): их подтверждение сотрёт, и кнопка нужна.
+  const unconfirmed = row.unconfirmedCount;
   const last = lastUndoable(view.journal, undoSkip);
   const masked = view.masked;
 
@@ -124,7 +129,11 @@ export function EmployeeMonth({
     setBusy(false);
     if (res.ok) {
       const n = res.value;
-      notify(n > 0 ? "ok" : "warn", n > 0 ? tf("wtConfirmedDays", { n }) : t("wtNothingChanged"));
+      // Дни шаблона под отсутствием сервер стёр тем же пакетом (их вернёт отмена).
+      const cleared = row.unconfirmedHidden;
+      const parts = [n > 0 ? tf("wtConfirmedDays", { n }) : null, cleared > 0 ? tf("wtConfirmClearedDays", { n: cleared }) : null];
+      const text = parts.filter(Boolean).join(" ");
+      notify(text ? "ok" : "warn", text || t("wtNothingChanged"));
       refresh();
     } else if ("error" in res) notify("bad", tError(res.error));
   };
@@ -146,12 +155,13 @@ export function EmployeeMonth({
   };
 
   /** Ошибка — текстом в окне шаблона (окно остаётся открытым); null — готово, закрыть. */
-  const doTemplate = async (tpl: { startsAt: string; endsAt: string; pauseMinutes: number }): Promise<string | null | false> => {
-    const res = await run((reason) => applyTemplate(row.employeeId, view.month, tpl, reason));
+  const doTemplate = async (minutes: number): Promise<string | null | false> => {
+    const res = await run((reason) => applyTemplate(row.employeeId, view.month, minutes, reason));
     if (!res.ok) return "error" in res ? tError(res.error) : false;
-    const notes = res.value.notes.map((n) => t(n === "no_federal_state" ? "wtTemplateNoteNoState" : "wtTemplateNoteOtherLeave"));
+    // Без земли праздники не известны: шаблон заполнил бы и их — говорим и ведём в настройки.
+    const notes = view.federalStateMissing ? [t("wtTemplateNoteNoState")] : [];
     const stateLink =
-      res.value.notes.includes("no_federal_state") && canSetState ? (
+      view.federalStateMissing && canSetState ? (
         <Link href="/settings/depots" className="font-medium underline underline-offset-2">
           {t("holidaysNoStateSet")}
         </Link>
@@ -196,6 +206,16 @@ export function EmployeeMonth({
       )}
       {needsReason && <Banner tone="warn">{t("wtExportedReasonBanner")}</Banner>}
       {view.federalStateMissing && <Banner tone="info">{t("wtBannerNoState")}</Banner>}
+      {row.openSickSince && (
+        <Banner tone="info">
+          {tf("wtOpenSickHint", {
+            date:
+              row.openSickSince.slice(0, 4) === view.month.slice(0, 4)
+                ? shortDay(row.openSickSince)
+                : formatIsoDate(row.openSickSince, locale),
+          })}
+        </Banner>
+      )}
       {readOnlyReason && <Banner tone="info">{readOnlyReason}</Banner>}
 
       {/* Действия месяца; журнал в xlsx — каждому, кто видит страницу. */}
@@ -331,21 +351,6 @@ export function EmployeeMonth({
           <p className={`mt-1 font-medium ${TONE_CLASS[verdict.tone]}`}>{verdictText}</p>
         </div>
 
-        <SheetSum
-          key={String(row.writtenTotalMinutes)}
-          saved={row.writtenTotalMinutes}
-          rowsTotal={row.workedMinutes}
-          disabled={!canEdit}
-          onSave={async (minutes) => {
-            const res = await run((reason) =>
-              saveEmployeeMonth(row.employeeId, view.month, { writtenTotalMinutes: minutes }, reason),
-            );
-            if (res.ok) refresh();
-            else if ("error" in res) notify("bad", tError(res.error));
-            return res.ok;
-          }}
-        />
-
         {monthFindings.length > 0 && (
           <div className="border-t border-border pt-2">
             <FindingsText findings={monthFindings} locale={locale} />
@@ -359,13 +364,9 @@ export function EmployeeMonth({
         <p className="px-2 pb-2 text-xs text-muted-foreground">{t("wtDaysHint")}</p>
         <div className={`hidden px-1.5 pb-1 text-[11px] font-medium text-muted-foreground ${DAY_GRID}`} aria-hidden="true">
           <span>{t("wtFieldDay")}</span>
-          <span>{t("wtFieldStart")}</span>
-          <span>{t("wtFieldPause")}</span>
-          <span>{t("wtFieldEnd")}</span>
+          <span>{t("wtColHoursDay")}</span>
           <span>{t("wtFieldCode")}</span>
-          <span>{t("wtFieldDauer")}</span>
-          <span>{t("wtFieldRecorded")}</span>
-          <span className="text-right">{t("wtColHours")}</span>
+          <span />
           <span />
         </div>
         <div className="space-y-1.5 lg:space-y-0.5">
@@ -381,6 +382,7 @@ export function EmployeeMonth({
                 off={c.kind !== "work"}
                 holiday={c.kind === "holiday" && c.holiday ? t(HOLIDAY_LABEL_KEY[c.holiday]) : undefined}
                 kepwiseAbsence={row.kepwiseAbsences[c.day]}
+                canEditAbsences={canEditAbsences}
                 findings={findings.filter((f) => f.date === c.day)}
                 prev={previousEntry(row.days, c.day)}
                 disabled={!canEdit}
@@ -421,7 +423,7 @@ export function EmployeeMonth({
       <NextLinks view={view} />
 
       {dialogOpen === "template" && (
-        <TemplateDialog month={view.month} onSubmit={doTemplate} onClose={() => setDialogOpen(null)} />
+        <TemplateDialog onSubmit={doTemplate} onClose={() => setDialogOpen(null)} />
       )}
       {dialogOpen === "move" && (
         <MoveDaysDialog
@@ -461,98 +463,6 @@ function Banner({ tone, children }: { tone: "warn" | "info"; children: React.Rea
     >
       {children}
     </p>
-  );
-}
-
-/** «Summe на листе»: сумма с бумаги сверяется с суммой строк (M-SUM). */
-function SheetSum({
-  saved,
-  rowsTotal,
-  disabled,
-  onSave,
-}: {
-  saved: number | null;
-  rowsTotal: number;
-  disabled: boolean;
-  onSave: (minutes: number | null) => Promise<boolean>;
-}) {
-  const { t, tf } = useI18n();
-  const [text, setText] = useState(saved === null ? "" : formatMinutes(saved));
-  // Сохранённое значение — уже выбранный вариант: своя же сумма не спрашивает заново.
-  const [choice, setChoice] = useState<number | null>(saved);
-  const p = parseDuration(text);
-  const value: number | null | undefined = p.ok
-    ? p.value
-    : p.reason === "empty"
-      ? null
-      : p.reason === "ambiguous" && choice !== null && p.options?.includes(choice)
-        ? choice
-        : undefined;
-  // Больше 744 ч в месяце не бывает — не отправляем, говорим причину (как сервер).
-  const tooLong = typeof value === "number" && value > MAX_MONTH_SUM_MINUTES;
-
-  const commit = async () => {
-    if (disabled || value === undefined || tooLong || value === saved) return;
-    await onSave(value);
-  };
-
-  return (
-    <div className="border-t border-border pt-2">
-      <label className="block text-sm">
-        <span className="font-medium">{t("wtSheetSum")}</span>
-        <span className="ml-1 text-xs text-muted-foreground">{t("wtSheetSumHint")}</span>
-        <input
-          value={text}
-          disabled={disabled}
-          inputMode="decimal"
-          autoComplete="off"
-          onChange={(e) => {
-            setText(e.target.value);
-            setChoice(null);
-          }}
-          onBlur={() => void commit()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void commit();
-            }
-          }}
-          className={`mt-1 block min-h-11 w-40 rounded-lg border bg-card px-2 text-base tabular-nums outline-none ring-blue-500 focus:ring-2 ${
-            tooLong || (value === undefined && !(p.ok === false && p.reason === "ambiguous")) ? "border-danger" : "border-border"
-          }`}
-        />
-      </label>
-      <p className="mt-0.5 text-[11px]">
-        {p.ok === false && p.reason === "ambiguous" && p.options ? (
-          <span className="flex flex-wrap items-center gap-1">
-            <span className="text-warning">{t("wtPickOne")}</span>
-            {p.options.map((v) => (
-              <button
-                key={v}
-                type="button"
-                tabIndex={-1}
-                onClick={() => {
-                  setChoice(v);
-                  if (!disabled && v !== saved && v <= MAX_MONTH_SUM_MINUTES) void onSave(v);
-                }}
-                className={`rounded-md border px-1.5 py-0.5 font-medium ${choice === v ? "border-accent" : "border-warning/60"}`}
-              >
-                {formatMinutes(v)}
-              </button>
-            ))}
-          </span>
-        ) : value === undefined ? (
-          <span className="text-danger">{t("wtHintUnreadable")}</span>
-        ) : tooLong ? (
-          <span className="text-danger">{t("errWorktimeDurationTooLong")}</span>
-        ) : (
-          <span className="text-muted-foreground">
-            {value !== null && value !== saved ? `= ${formatMinutes(value)} · ` : ""}
-            {tf("wtSheetSumRows", { h: formatMinutes(rowsTotal) })}
-          </span>
-        )}
-      </p>
-    </div>
   );
 }
 
