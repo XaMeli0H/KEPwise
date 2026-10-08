@@ -1,5 +1,6 @@
-// Обновление колонки на ПК без F5 (решение прогулки 03.10 № 5): при возврате на
-// вкладку не чаще раза в минуту, раз в 10 минут по таймеру, на телефоне — никогда.
+// Обновление раздела без F5 (решение прогулки 03.10 № 5): при возврате на
+// вкладку не чаще раза в минуту — на любой ширине (/qa 08.10, U2), раз в 10 минут
+// по таймеру — только на ПК.
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -56,13 +57,27 @@ describe("DesktopRefresh", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("на телефоне (окно уже 1280) ничего не делает", () => {
+  it("на телефоне (окно уже 1280) таймера нет", () => {
     wide = false;
     render(<DesktopRefresh />);
     vi.advanceTimersByTime(REFRESH_INTERVAL_MS * 2);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("на телефоне возврат на вкладку обновляет — та же минута и та же метка «правит» (/qa 08.10, U2)", () => {
+    wide = false;
+    document.body.innerHTML = '<div class="split-pane"><form><input name="n"></form></div>';
+    render(<DesktopRefresh />);
+    vi.advanceTimersByTime(REFRESH_MIN_GAP_MS);
     setVisibility("hidden");
     setVisibility("visible");
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // Правят форму карточки — набранное не теряем.
+    document.querySelector(".split-pane input")!.dispatchEvent(new Event("input", { bubbles: true }));
+    vi.advanceTimersByTime(REFRESH_MIN_GAP_MS);
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("переход по адресу не перезапускает 10-минутный таймер", () => {

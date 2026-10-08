@@ -53,6 +53,8 @@ import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
 import { getVehicleFxDue } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
+import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
+import { RecordElsewhere } from "@/components/locations/record-elsewhere";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -193,7 +195,24 @@ export default async function VehicleDetailPage({
     getVehicleFxDue(orgId, id).catch(() => null),
   ]);
 
-  if (!vehicle) notFound();
+  if (!vehicle) {
+    // «Все локации» (/qa 08.10, U2): машина в другой СВОЕЙ локации (вкладка
+    // осталась от прежней локации) — не голое «не найдено», а переход туда.
+    // Только депо из session.depots; чужие фирмы («Связанные фирмы») — своим
+    // отдельным блоком, не этим.
+    const elsewhere = await recordInOtherDepot(supabase, "vehicles", id, session);
+    if (elsewhere) {
+      return (
+        <RecordElsewhere
+          locale={locale}
+          depot={elsewhere}
+          path={`/fleet/${id}`}
+          back={hasModuleAccess(session, "fleet") ? { href: "/fleet", label: t(locale, "backToFleet") } : { href: homePath(session), label: t(locale, "backToHome") }}
+        />
+      );
+    }
+    notFound();
+  }
   const v = vehicle as Vehicle;
   const h = health as VehicleHealth | null;
   // Архивная машина — только для чтения (L2, 27.09): статус, поломка, пробег и

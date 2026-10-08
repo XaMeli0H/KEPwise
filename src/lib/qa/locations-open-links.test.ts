@@ -98,6 +98,7 @@ describe("/locations/open — только обычной ссылкой", () =>
    */
   const PRODUCERS: Record<string, string[]> = {
     "src/app/(app)/locations/pick/page.tsx": ["self"],
+    "src/components/locations/record-elsewhere.tsx": ["self"],
     "src/components/dashboard/fleet-dashboard.tsx": ["src/components/dashboard/list-card.tsx"],
     "src/components/dashboard/deadline-strip.tsx": ["self", "src/components/dashboard/deadline-group.tsx"],
     "src/components/personnel/attention-names.tsx": ["self"],

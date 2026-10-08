@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocOpenInLocation: "Am Standort {name} öffnen",
+    allLocRecordElsewhere: "Hier nicht vorhanden – das liegt am Standort {name}.",
     allLocSettingsHint: "Firmen- und Standorteinstellungen bearbeitest du in einem Standort.",
     allLocPickToEditShort: "Wähle einen Standort, um etwas zu ändern",
     allLocDashHintEmp: "Diagramme und Termine zeigen alle Standorte",
@@ -6135,6 +6137,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocOpenInLocation: "Открыть в локации {name}",
+    allLocRecordElsewhere: "Здесь этого нет — это в локации {name}.",
     allLocSettingsHint: "Настройки фирмы и локации — в одной локации.",
     allLocPickToEditShort: "Выбери локацию, чтобы изменить",
     allLocDashHintEmp: "Графики и события — по всем локациям",
@@ -12264,6 +12268,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocOpenInLocation: "Deschide în locația {name}",
+    allLocRecordElsewhere: "Aici nu există – este în locația {name}.",
     allLocSettingsHint: "Setările firmei și ale locației le modifici într-o singură locație.",
     allLocPickToEditShort: "Alege o locație ca să modifici",
     allLocDashHintEmp: "Graficele și evenimentele arată toate locațiile",
@@ -18393,6 +18399,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocOpenInLocation: "Open in {name}",
+    allLocRecordElsewhere: "Not in this location – it is in {name}.",
     allLocSettingsHint: "You change company and location settings in one location.",
     allLocPickToEditShort: "Choose a location to make changes",
     allLocDashHintEmp: "Charts and events cover all locations",
@@ -24522,6 +24530,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocOpenInLocation: "{name} lokasyonunda aç",
+    allLocRecordElsewhere: "Bu lokasyonda yok – {name} lokasyonunda.",
     allLocSettingsHint: "Firma ve lokasyon ayarlarını tek bir lokasyonda değiştirirsin.",
     allLocPickToEditShort: "Değişiklik yapmak için bir lokasyon seç",
     allLocDashHintEmp: "Grafikler ve etkinlikler tüm lokasyonları gösterir",
@@ -30651,6 +30661,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocOpenInLocation: "Otwórz w lokalizacji {name}",
+    allLocRecordElsewhere: "Tu tego nie ma – to jest w lokalizacji {name}.",
     allLocSettingsHint: "Ustawienia firmy i lokalizacji zmieniasz w jednej lokalizacji.",
     allLocPickToEditShort: "Wybierz lokalizację, aby coś zmienić",
     allLocDashHintEmp: "Wykresy i wydarzenia obejmują wszystkie lokalizacje",
