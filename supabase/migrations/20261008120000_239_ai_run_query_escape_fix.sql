@@ -19,7 +19,8 @@
 --     `ts_stat`, `ts_rewrite`: внутри строки `'se' || 't_config(…)'` текстовый
 --     фильтр бессилен), большие объекты (`lo_*`), чтение настроек
 --     (`current_setting` — иначе запрос читал `app.settings.jwt_secret`, если он
---     задан в базе) и комментарии (`/*`, `--`: `net/**/.wake()` проходил и мимо
+--     задан в базе) и комментарии SQL, блочные и строчные (`net` + пустой блочный
+--     комментарий + `.wake()` проходил и мимо
 --     `net\.`, и мимо проверки схем `qualified_names_ok`).
 --  2. Пост-условие: ЯВНЫЙ список настроек прав (`request.jwt.*`, все флаги
 --     `kepwise.*`, которые читает база) и `current_user`/`session_user` до
@@ -100,10 +101,13 @@ begin
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 
+  -- 239: шаблоны `\*\/` и `-{2}` записаны так нарочно: SQL Editor Supabase режет
+  -- строку по двойному дефису и концу блочного комментария даже внутри кавычек, и
+  -- функция приходила в облако битой.
   -- 239: юникод-экранирование имён и строк (`U&"…"`, `U&'…'`, `UESCAPE`) прячет
   -- от фильтра любое слово; функции, исполняющие SQL из строки, прячут его в
   -- конкатенации; большие объекты читают файлы сервера.
-  if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*/|--)' then
+  if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})' then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 
