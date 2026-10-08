@@ -186,9 +186,12 @@ const SECTIONS: { h: string; body: React.ReactNode; id?: string }[] = [
               <tr className="border-b border-border">
                 <td className="py-1 pr-3 font-mono">kepwise-active-org</td>
                 <td className="py-1 pr-3">
-                  Nur für Plattform-Administratoren: aktuell ausgewählte Organisation
+                  Zuletzt gewähltes Unternehmen bzw. gewählter Standort, damit die App dort
+                  weiterarbeitet
                 </td>
-                <td className="py-1 pr-3">Sitzung (bis zum Schließen des Browsers)</td>
+                <td className="py-1 pr-3">
+                  400 Tage (Plattform-Support und Demo: 30 Tage); wird bei Abmeldung gelöscht
+                </td>
                 <td className="py-1">KEPwise (First-Party)</td>
               </tr>
               <tr className="border-b border-border">

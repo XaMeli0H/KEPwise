@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { ACTIVE_ORG_COOKIE, setActiveOrgCookie, setAllScopeCookie } from "./active-org-cookie";
 
 const recorder = () => {
@@ -20,5 +21,17 @@ describe("куки места работы", () => {
     const s = recorder();
     setAllScopeCookie(s);
     expect(s.calls).toEqual([["kepwise-scope", "all", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 400 }]]);
+  });
+
+  it("Datenschutz называет сроки куки так, как их ставит код (400 дней, провайдеру 30)", () => {
+    // Строка таблицы cookies: имя — первая ячейка, срок — третья.
+    const page = readFileSync("src/app/datenschutz/page.tsx", "utf8");
+    const row = (name: string) => {
+      const at = page.indexOf(`>${name}</td>`);
+      return at === -1 ? "" : page.slice(at, page.indexOf("</tr>", at));
+    };
+    expect(row(ACTIVE_ORG_COOKIE)).toMatch(/400 Tage[\s\S]*30 Tage/);
+    expect(row(ACTIVE_ORG_COOKIE)).not.toMatch(/Nur für Plattform-Administratoren|Schließen des Browsers/);
+    expect(row("kepwise-scope")).toMatch(/400 Tage/);
   });
 });
