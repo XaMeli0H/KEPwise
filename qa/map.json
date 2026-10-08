@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T17:46:53.002Z",
+  "generatedAt": "2026-10-08T18:09:57.501Z",
   "routes": [
     {
       "route": "/cards",
@@ -8179,7 +8179,7 @@
     },
     {
       "file": "src/lib/inventory/org.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inventory/paths.ts",
@@ -9576,7 +9576,6 @@
       "src/lib/inventory/files-server.ts",
       "src/lib/inventory/labels.ts",
       "src/lib/inventory/locations-server.ts",
-      "src/lib/inventory/org.ts",
       "src/lib/inventory/query.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
