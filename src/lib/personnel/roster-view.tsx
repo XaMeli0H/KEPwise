@@ -201,7 +201,19 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     onboardingByOrg,
     { data: tours },
   ] = await Promise.all([
-    supabase.from("employees").select("*").in("organization_id", orgIds).order("full_name"),
+    // Сотрудники вместе с архивом растут без потолка (HGB, текучесть), а в общем
+    // режиме — по всем депо разом: одной выборкой PostgREST молча отдал бы первую
+    // тысячу, и пропал бы конец алфавита (I2, 08.10). Страницами; `id` — второй
+    // ключ порядка, иначе тёзки на границе страницы могли бы повториться/выпасть.
+    readAll((from, to) =>
+      supabase
+        .from("employees")
+        .select("*")
+        .in("organization_id", orgIds)
+        .order("full_name")
+        .order("id")
+        .range(from, to),
+    ),
     // Фильтры по датам (T-4, 04.10): списку нужны только документы, что истекают
     // в окне предупреждения или истекли, и только отсутствия, захватывающие
     // сегодня, — а колонка на ПК перечитывает всё это каждые 10 минут. Результат

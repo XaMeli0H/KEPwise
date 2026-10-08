@@ -12,10 +12,17 @@ import type { SessionContext } from "@/types/database";
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
 const adminOrgFilters: unknown[] = [];
+/** Потолок PostgREST: без `.range()` отдаёт первую тысячу строк — со статусом 200 и без ошибки. */
+const MAX_ROWS = 1000;
 function fakeQuery(table: string, admin = false) {
   const preds: ((r: Row) => boolean)[] = [];
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "order", "range", "not", "lte", "gte", "or"]) q[m] = () => q;
+  let window: [number, number] | null = null;
+  for (const m of ["select", "order", "not", "lte", "gte", "or"]) q[m] = () => q;
+  q.range = (from: number, to: number) => {
+    window = [from, to];
+    return q;
+  };
   q.eq = (c: string, v: unknown) => {
     if (admin && c === "organization_id") adminOrgFilters.push(["eq", v]);
     preds.push((r) => r[c] === v);
@@ -26,8 +33,11 @@ function fakeQuery(table: string, admin = false) {
     preds.push((r) => vs.includes(r[c]));
     return q;
   };
-  q.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: (db[table] ?? []).filter((r) => preds.every((p) => p(r))), error: null }).then(resolve);
+  q.then = (resolve: (v: unknown) => unknown) => {
+    const rows = (db[table] ?? []).filter((r) => preds.every((p) => p(r)));
+    const page = window ? rows.slice(window[0], Math.min(window[1] + 1, window[0] + MAX_ROWS)) : rows.slice(0, MAX_ROWS);
+    return Promise.resolve({ data: page, error: null }).then(resolve);
+  };
   return q;
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => fakeQuery(t) }) }));
@@ -295,6 +305,29 @@ describe("loadEmployeeRoster — общий режим", () => {
     );
     expect(normal.docList).toEqual([{ id: "e1", full_name: "Anna", orgId: "H" }]);
     expect(normal.obList).toEqual([{ id: "e1", full_name: "Anna", orgId: "H" }]);
+  });
+
+  // I2 (08.10): сотрудники всех депо вместе с архивом — растут без потолка, а
+  // одной выборкой PostgREST молча отдал бы первую тысячу (конец алфавита пропал бы).
+  it("больше тысячи сотрудников — никто не теряется (страницами), в общем и в обычном режиме", async () => {
+    const many = Array.from({ length: 1150 }, (_, i) =>
+      person(`h${i}`, "H", `P${String(i).padStart(4, "0")}`, i % 3 === 0 ? { archived_at: "2025-01-01T00:00:00Z" } : {}),
+    );
+    db.employees = [...many, person("e2", "S", "Zoe")];
+    const allMode = await loadEmployeeRoster(allSession());
+    const keys = new Set(allMode.cards.map((c) => c.key));
+    expect(keys.has("e2")).toBe(true);
+    expect(keys.has("h1148")).toBe(true);
+    expect(keys.size).toBe(many.filter((e) => !e.archived_at).length + 1);
+    expect(allMode.archivedCards.some((c) => c.key === "h1149")).toBe(true);
+
+    const normal = await loadEmployeeRoster(
+      sessionWith({ hr: "edit", admin: "edit" }, {
+        organization: { id: "H", timezone: "Europe/Berlin" } as unknown as SessionContext["organization"],
+        depots,
+      }),
+    );
+    expect(normal.cards.some((c) => c.key === "h1148")).toBe(true);
   });
 
   it("госномера сервисным ключом — только депо с правом на автопарк", async () => {
