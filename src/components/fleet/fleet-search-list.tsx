@@ -98,6 +98,7 @@ export function FleetSearchList({
   empty,
   noResults,
   emptyForFilter,
+  emptyForLoc,
   bulk,
   activeBase,
   filters,
@@ -119,6 +120,8 @@ export function FleetSearchList({
   noResults: string;
   /** Чип выбран, а машин в таком состоянии нет (колонка ПК). */
   emptyForFilter?: string;
+  /** «Все локации»: выбран только чип локации, а в депо машин нет (E1, 08.10). */
+  emptyForLoc?: string;
   /** Массовый перевод: только когда у компании есть куда переводить и есть право. */
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
   /** Колонка ПК: строка, чей `key` стоит в адресе после этого префикса, подсвечена. */
@@ -425,7 +428,15 @@ export function FleetSearchList({
         <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
           {/* Парк без машин при нажатом чипе — всё равно «пока нет», а не
               «в этом состоянии нет» (E-2, 04.10). */}
-          {query ? noResults : filtered && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
+          {/* Только чип локации, а депо пусто — «в этой локации машин нет»:
+              состояния никто не выбирал (E1, 08.10). */}
+          {query
+            ? noResults
+            : filtered && emptyForFilter && cards.length > 0
+              ? filter.loc && !filter.stage && !filter.fuel && emptyForLoc
+                ? emptyForLoc
+                : emptyForFilter
+              : empty}
         </p>
       )}
     </div>

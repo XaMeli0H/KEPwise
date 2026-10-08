@@ -323,6 +323,22 @@ describe("FleetSearchList — чипы локаций", () => {
     expect(replace).toHaveBeenCalledWith("/fleet?stage=service&loc=S", { scroll: false });
   });
 
+  // E1 (/qa 08.10): депо без машин — «в этой локации машин нет», а не текст
+  // состояния; со стадией вместе — прежний текст фильтра.
+  it("только чип пустого депо — emptyForLoc; со стадией — emptyForFilter", () => {
+    search = "loc=N";
+    const r = render(
+      <FleetSearchList cards={locCards} {...texts} {...allColumn} emptyForFilter="Нет машин в этом состоянии" emptyForLoc="В этой локации машин нет" />,
+    );
+    expect(screen.getByText("В этой локации машин нет")).toBeInTheDocument();
+    r.unmount();
+    search = "loc=S&stage=broken";
+    render(
+      <FleetSearchList cards={locCards} {...texts} {...allColumn} emptyForFilter="Нет машин в этом состоянии" emptyForLoc="В этой локации машин нет" />,
+    );
+    expect(screen.getByText("Нет машин в этом состоянии")).toBeInTheDocument();
+  });
+
   // U5 (/qa 08.10): «⋯ → Список (PDF)» в шапке колонки — по выбранному чипу локации.
   it("PDF-список в шапке колонки следует чипу локации; «Все» — без ?loc=", () => {
     const header = <SectionMenu items={[{ label: "Список (PDF)", href: "/api/lists/vehicles", icon: "download", listLoc: true }]} />;

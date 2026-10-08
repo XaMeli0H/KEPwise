@@ -165,6 +165,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
         placeholder={t(locale, "search")}
         empty={t(locale, "noVehicles")}
         emptyForFilter={t(locale, "noVehiclesForFilter")}
+        // Пустое депо под одним чипом локации — не «в этом состоянии» (E1, 08.10).
+        emptyForLoc={all ? t(locale, "allLocNoVehiclesHere") : undefined}
         noResults={t(locale, "nothingFound")}
       />
     </>

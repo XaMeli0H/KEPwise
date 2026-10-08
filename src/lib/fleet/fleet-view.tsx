@@ -116,6 +116,21 @@ export function fleetStageCounts(cards: { tags: string[] }[], electricOnly: bool
 }
 
 /**
+ * Ключ текста пустого списка страницы `/fleet`. Машин нет вовсе — «пока нет» и под
+ * фильтром (E-2, 04.10). «Все локации» с одним чипом локации, а в депо пусто —
+ * «В этой локации машин нет» (/qa 08.10, E1): состояния никто не выбирал, и «Нет
+ * машин в этом состоянии» читалось как чужой фильтр. Со стадией или ⚡ — текст фильтра.
+ */
+export function fleetEmptyKey(
+  total: number,
+  f: { stage: string | null; electricOnly: boolean; loc: string | null },
+): string {
+  if (total === 0) return "noVehicles";
+  if (f.loc && !f.stage && !f.electricOnly) return "allLocNoVehiclesHere";
+  return f.stage || f.electricOnly || f.loc ? "noVehiclesForFilter" : "noVehicles";
+}
+
+/**
  * Адрес `/fleet` с фильтрами по двум осям (стадия и ⚡): меняется только
  * названная ось, другая сохраняется; `null` снимает свою. Один построитель у
  * плиток телефона и дашборда ПК — клик по стадии держит ⚡ и наоборот.

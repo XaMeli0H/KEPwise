@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocNoVehiclesHere: "An diesem Standort gibt es keine Fahrzeuge",
     allLocOpenInLocation: "Am Standort {name} öffnen",
     allLocRecordElsewhere: "Hier nicht vorhanden – das liegt am Standort {name}.",
     allLocSettingsHint: "Firmen- und Standorteinstellungen bearbeitest du in einem Standort.",
@@ -6137,6 +6138,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocNoVehiclesHere: "В этой локации машин нет",
     allLocOpenInLocation: "Открыть в локации {name}",
     allLocRecordElsewhere: "Здесь этого нет — это в локации {name}.",
     allLocSettingsHint: "Настройки фирмы и локации — в одной локации.",
@@ -12268,6 +12270,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocNoVehiclesHere: "În această locație nu există vehicule",
     allLocOpenInLocation: "Deschide în locația {name}",
     allLocRecordElsewhere: "Aici nu există – este în locația {name}.",
     allLocSettingsHint: "Setările firmei și ale locației le modifici într-o singură locație.",
@@ -18399,6 +18402,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocNoVehiclesHere: "No vehicles at this location",
     allLocOpenInLocation: "Open in {name}",
     allLocRecordElsewhere: "Not in this location – it is in {name}.",
     allLocSettingsHint: "You change company and location settings in one location.",
@@ -24530,6 +24534,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocNoVehiclesHere: "Bu lokasyonda araç yok",
     allLocOpenInLocation: "{name} lokasyonunda aç",
     allLocRecordElsewhere: "Bu lokasyonda yok – {name} lokasyonunda.",
     allLocSettingsHint: "Firma ve lokasyon ayarlarını tek bir lokasyonda değiştirirsin.",
@@ -30661,6 +30666,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocNoVehiclesHere: "W tej lokalizacji nie ma pojazdów",
     allLocOpenInLocation: "Otwórz w lokalizacji {name}",
     allLocRecordElsewhere: "Tu tego nie ma – to jest w lokalizacji {name}.",
     allLocSettingsHint: "Ustawienia firmy i lokalizacji zmieniasz w jednej lokalizacji.",

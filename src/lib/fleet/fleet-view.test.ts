@@ -34,7 +34,7 @@ vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: a
 vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => new Map() }));
 
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { fleetDashTiles, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
+import { fleetDashTiles, fleetEmptyKey, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -138,6 +138,30 @@ describe("fleetDashTiles — плитки дашборда ПК", () => {
     const all = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: null }, labels);
     expect(all.map((x) => x.n)).toEqual([2, 1, 0, 0, 0, 2]);
     expect(all[0].href).toBe("/fleet?stage=free");
+  });
+});
+
+// E1 (/qa 08.10): депо без машин под одним чипом локации — «В этой локации машин
+// нет», а не «Нет машин в этом состоянии» (состояния никто не выбирал).
+describe("fleetEmptyKey — текст пустого списка страницы", () => {
+  const f = (x: Partial<{ stage: string | null; electricOnly: boolean; loc: string | null }>) => ({
+    stage: null,
+    electricOnly: false,
+    loc: null,
+    ...x,
+  });
+  it("только чип локации, а в депо пусто — «в этой локации машин нет»", () => {
+    expect(fleetEmptyKey(5, f({ loc: "S" }))).toBe("allLocNoVehiclesHere");
+  });
+  it("локация вместе со стадией или ⚡ — текст фильтра", () => {
+    expect(fleetEmptyKey(5, f({ loc: "S", stage: "broken" }))).toBe("noVehiclesForFilter");
+    expect(fleetEmptyKey(5, f({ loc: "S", electricOnly: true }))).toBe("noVehiclesForFilter");
+    expect(fleetEmptyKey(5, f({ stage: "broken" }))).toBe("noVehiclesForFilter");
+  });
+  it("машин нет вовсе — «пока нет» при любом фильтре; без фильтра — тоже", () => {
+    expect(fleetEmptyKey(0, f({ loc: "S" }))).toBe("noVehicles");
+    expect(fleetEmptyKey(0, f({ stage: "free" }))).toBe("noVehicles");
+    expect(fleetEmptyKey(3, f({}))).toBe("noVehicles");
   });
 });
 

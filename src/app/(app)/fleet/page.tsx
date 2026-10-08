@@ -27,6 +27,7 @@ import {
 import {
   ArchivedVehicleLink,
   ELECTRIC_TAG,
+  fleetEmptyKey,
   fleetFilterHref,
   fleetStageCounts,
   listColumnShown,
@@ -255,12 +256,9 @@ export default async function FleetPage({
         placeholder={t(locale, "search")}
         // «Машин пока нет» — только когда их правда нет. Под фильтром список
         // пуст по другой причине, и прежний текст читался как «парк пропал».
-        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10).
-        empty={
-          roster.cards.length > 0 && (stageFilter || electricOnly || locFilter)
-            ? t(locale, "noVehiclesForFilter")
-            : t(locale, "noVehicles")
-        }
+        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10); пустое депо
+        // под одним чипом локации — «в этой локации машин нет» (E1, 08.10).
+        empty={t(locale, fleetEmptyKey(roster.cards.length, { stage: stageFilter, electricOnly, loc: locFilter }))}
         noResults={t(locale, "nothingFound")}
       />
 
