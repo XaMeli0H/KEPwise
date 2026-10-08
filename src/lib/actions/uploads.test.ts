@@ -6,6 +6,7 @@ const ORG = "11111111-1111-1111-1111-111111111111";
 const VEH = "22222222-2222-2222-2222-222222222222";
 
 let canEdit = true;
+let sessionOrg: { id: string; parent_id?: string | null } = { id: ORG };
 let ownRow: unknown = { id: VEH };
 let refRows: unknown[] = [];
 let journalRows: unknown[] = [];
@@ -13,9 +14,10 @@ const journalFilters: unknown[] = [];
 const removed: string[][] = [];
 
 vi.mock("@/lib/auth/session", () => ({
-  getSessionContext: async () => ({ organization: { id: ORG }, membership: {} }),
+  getSessionContext: async () => ({ organization: sessionOrg, membership: {} }),
   hasOrgContext: () => true,
   hasModuleEditRight: () => canEdit,
+  moduleEditRightIgnoringScope: () => canEdit,
 }));
 
 function builder(result: () => unknown, table = "") {
@@ -54,6 +56,7 @@ const path = `${ORG}/${VEH}/1759000000000-ab12cd34-scan.pdf`;
 
 beforeEach(() => {
   canEdit = true;
+  sessionOrg = { id: ORG };
   ownRow = { id: VEH };
   refRows = [];
   journalRows = [];
@@ -110,6 +113,16 @@ describe("discardDirectUpload", () => {
     ).toBe(false);
     refRows = [{ id: VEH }];
     expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: own })).ok).toBe(false);
+  });
+
+  it("файл вещи из локации — папка под головной фирмы; старая папка локации не убирается", async () => {
+    const DEPOT = "33333333-3333-3333-3333-333333333333";
+    sessionOrg = { id: DEPOT, parent_id: ORG };
+    const head = `${ORG}/inventory/${VEH}/1759-ab-photo.jpg`;
+    expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: head })).ok).toBe(true);
+    const legacy = `${DEPOT}/inventory/${VEH}/1759-ab-photo.jpg`;
+    expect((await discardDirectUpload({ target: "inventory_file", entityId: VEH, path: legacy })).ok).toBe(false);
+    expect(removed).toEqual([[head]]);
   });
 
   it("прежний чек вещи, на который ссылается журнал, не удаляется (R8)", async () => {

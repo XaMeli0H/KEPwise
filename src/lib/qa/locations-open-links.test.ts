@@ -107,8 +107,6 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/fleet/fleet-view.tsx": ["self", "src/components/fleet/vehicle-card.tsx"],
     "src/lib/personnel/roster-view.tsx": ["self"],
     "src/lib/reminders/scope-href.ts": ["src/app/(app)/reminders/page.tsx"],
-    // QR-наклейка: адрес не рисуется, а уходит серверным redirect (не <Link>, без предзагрузки).
-    "src/app/(app)/i/[id]/page.tsx": ["redirect"],
     // Push огнетушителя: адрес уходит в уведомление, тап открывает его sw.js полным переходом.
     "src/lib/inspection/fx-reminders-server.ts": ["push"],
   };

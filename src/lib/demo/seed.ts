@@ -48,6 +48,8 @@ export const DEMO_TIMEZONE = "Europe/Berlin";
 export interface SeedDemoOptions {
   companyId: string;
   depotId: string;
+  /** Площадка без посетителя (240): её инвентарь посетителю не виден. */
+  hiddenDepotId: string;
   visitorUserId: string;
   ownerUserId: string;
   now: Date;
@@ -182,7 +184,7 @@ const DEPOT_VANS = [
 // ── Главная функция ──────────────────────────────────────────────────────────
 
 export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Promise<SeedDemoSummary> {
-  const { companyId, depotId, visitorUserId, ownerUserId, now } = opts;
+  const { companyId, depotId, hiddenDepotId, visitorUserId, ownerUserId, now } = opts;
   const today = todayIn(DEMO_TIMEZONE, now);
   const D = (n: number) => addDaysIso(today, n);
   const year = Number(today.slice(0, 4));
@@ -252,6 +254,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       { id: visitorMemberId, organization_id: orgId, user_id: visitorUserId, is_owner: false, module_access: access, is_active: true },
     );
   }
+  // «Cottbus» — только владелец: посетитель там не член, её инвентарь ему не виден.
+  memberRows.push({ id: randomUUID(), organization_id: hiddenDepotId, user_id: ownerUserId, is_owner: true, module_access: {}, is_active: true });
   await insert(admin, "organization_members", memberRows, "members");
   // Посетитель отвечает за каждую область: напоминания уходят ему, а не заглушке-владельцу.
   await insert(
@@ -1135,19 +1139,40 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
-  // ── Инвентарь (223): реестр офиса и депо, всё на месте и выше минимума ──
+  // ── Инвентарь (223, 240): один реестр фирмы, всё на месте и выше минимума ──
   // Без пересчётов: состояние вещи и пересчёт пишут только функции 224 под живым
   // пользователем, а ночной сброс ходит служебным ключом. Обычная вставка вещей
   // разрешена (номер INV-… выдаёт триггер, событие «Добавлена» — тоже), поэтому
-  // посетитель видит реестр и сам может начать пересчёт, переместить, списать.
-  // Ничего красного и жёлтого: остатки выше минимума, пропавших нет. Свой номер с
-  // текстом старой наклейки — у кофемашины; остальные номера выдаёт программа.
+  // посетитель видит реестр и сам может начать пересчёт фирмы по своим местам,
+  // переместить, списать. Ничего красного и жёлтого: остатки выше минимума, пропавших
+  // нет. Свой номер с текстом старой наклейки — у кофемашины; остальные выдаёт программа.
+  // С 240 инвентарь один на фирму: места и вещи на голове; комнаты лежат в
+  // месте-локации своей локации (его заводит триггер на organizations), «Garage» —
+  // общее место фирмы. Комната «Lager» в «Cottbus», где посетитель не член, ему не
+  // видна — видно, как инвентарь прячет чужую локацию.
   {
-    const places = async (org: string, names: string[]) => {
+    const places = async (location: string, names: string[]) => {
+      const parent = await must(
+        admin
+          .from("inventory_places")
+          .select("id")
+          .eq("kind", "location")
+          .eq("location_org_id", location)
+          .single(),
+        "inventory location place",
+      );
       const rows = await must(
         admin
           .from("inventory_places")
-          .insert(names.map((name) => ({ organization_id: org, name, created_by: ownerUserId })))
+          .insert(
+            names.map((name) => ({
+              organization_id: companyId,
+              kind: "room",
+              parent_place_id: parent?.id as string,
+              name,
+              created_by: ownerUserId,
+            })),
+          )
           .select("id, name"),
         "inventory places",
       );
@@ -1155,6 +1180,22 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     };
     const office = await places(companyId, ["Büro", "Besprechungsraum", "Küche", "Abstellraum"]);
     const depotPlaces = await places(depotId, ["Halle"]);
+    const hiddenPlaces = await places(hiddenDepotId, ["Lager"]);
+    const shared = await must(
+      admin
+        .from("inventory_places")
+        .insert({ organization_id: companyId, kind: "shared", name: "Garage", created_by: ownerUserId })
+        .select("id")
+        .single(),
+      "inventory shared place",
+    );
+    const sharedPlaces = new Map([["Garage", (shared as { id: string } | null)?.id as string]]);
+    const placesOf = new Map([
+      [companyId, office],
+      [depotId, depotPlaces],
+      [hiddenDepotId, hiddenPlaces],
+      ["shared", sharedPlaces],
+    ]);
     const ITEMS: Array<{ org: string; place: string; row: Row }> = [
       { org: companyId, place: "Büro", row: { kind: "piece", name: "Laptop Lenovo ThinkPad E14", category: "it", manufacturer: "Lenovo", model: "ThinkPad E14", serial_number: "PF4KX2L9", purchased_on: D(-410), unit_cost_net: 749, supplier: "Cyberport" } },
       { org: companyId, place: "Büro", row: { kind: "piece", name: "Monitor Dell P2422H", category: "it", manufacturer: "Dell", model: "P2422H", purchased_on: D(-520), unit_cost_net: 189, place_detail: "Tisch am Fenster" } },
@@ -1166,15 +1207,18 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       { org: companyId, place: "Abstellraum", row: { kind: "stock", name: "Warnwesten", category: "safety", unit: "pcs", quantity: 30, min_quantity: 10, unit_cost_net: 2.4 } },
       { org: depotId, place: "Halle", row: { kind: "piece", name: "Hubwagen Jungheinrich AM 22", category: "tools", manufacturer: "Jungheinrich", purchased_on: D(-800), unit_cost_net: 389 } },
       { org: depotId, place: "Halle", row: { kind: "stock", name: "Klebeband braun 50 mm", category: "consumables", unit: "roll", quantity: 40, min_quantity: 12, unit_cost_net: 1.6 } },
+      { org: "shared", place: "Garage", row: { kind: "piece", name: "Kompressor Einhell TE-AC 270/50", category: "tools", manufacturer: "Einhell", model: "TE-AC 270/50", purchased_on: D(-540), unit_cost_net: 229 } },
+      { org: "shared", place: "Garage", row: { kind: "stock", name: "AdBlue Kanister 10 l", category: "consumables", unit: "pcs", quantity: 8, min_quantity: 4, unit_cost_net: 12.9 } },
+      { org: hiddenDepotId, place: "Lager", row: { kind: "piece", name: "Rollcontainer RC 1200", category: "tools", purchased_on: D(-260), unit_cost_net: 145 } },
     ];
     // По одной: номера INV-… идут по порядку строк, а разнородные строки в пакете
     // получили бы NULL вместо умолчаний (AGENTS.md).
     for (const it of ITEMS) {
-      const placeId = (it.org === companyId ? office : depotPlaces).get(it.place);
+      const placeId = placesOf.get(it.org)?.get(it.place);
       await must(
         admin
           .from("inventory_items")
-          .insert({ inventory_number: "", ...it.row, organization_id: it.org, place_id: placeId, created_by: ownerUserId })
+          .insert({ inventory_number: "", ...it.row, organization_id: companyId, place_id: placeId, created_by: ownerUserId })
           .select("id")
           .single(),
         `inventory item ${it.row.name}`,
@@ -1470,9 +1514,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   // сопровождается событием журнала «day_set», а ставки и учёт — своими событиями: вкладка
   // «Журнал» посетителя не пуста. Правило демо «ничего красного»: нет дня > 10 ч, нет
   // работы без паузы, нет оклада ниже минималки и минджобера выше границы — эти случаи
-  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — ровный месяц, дни шаблона без
+  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — месяц часов 7:30–8:00, дни шаблона без
   // подтверждения, работа в воскресенье с выходным в понедельник (FREI), одобренные
-  // отпуска и больничные кодами U/K, праздники кодом F, оклад и почасовая ставка с
+  // отпуска, больничные и праздники — виртуальные дни (в таблицу не пишутся), оклад и почасовая ставка с
   // брутто, одна отменённая ставка и один сотрудник, у которого учёт не ведётся.
   {
     const monthFirstThis = `${today.slice(0, 8)}01`;
@@ -1515,64 +1559,52 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     if (sickRead.error) throw new SeedError(`worktime sick leaves: ${sickRead.error.message}`);
     const leaveRows = leaveRead.data;
     const sickRows = sickRead.data;
-    const codeOn = (employeeId: string, date: string): "U" | "K" | null => {
-      if ((sickRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && (r.ends_on ?? "9999-12-31") >= date)) return "K";
-      if ((leaveRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && r.ends_on >= date)) return "U";
-      return null;
-    };
+    // Отпуска, больничные и праздники дней в таблице НЕ имеют: K/U/F виртуальные (233),
+    // их выводит экран из отпусков, больничных и праздников. Сид пишет только часы
+    // и коды SA/SU/WE/FREI; дни отсутствия и праздники пропускаем.
+    const absentOn = (employeeId: string, date: string): boolean =>
+      (sickRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && (r.ends_on ?? r.starts_on) >= date) ||
+      (leaveRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && r.ends_on >= date);
 
-    type WDay = { employee_id: string; work_date: string; starts_at: string | null; ends_at: string | null; pause_minutes: number | null; code: string | null; net_minutes: number | null; source: "manual" | "template"; confirmed: boolean };
+    type WDay = { employee_id: string; work_date: string; minutes: number | null; code: string | null; source: "manual" | "template"; confirmed: boolean };
     const dayRows: WDay[] = [];
     const netByEmployee = new Map<string, number>();
-    const addDay = (p: Person, date: string, source: "manual" | "template", opts?: { code?: string }) => {
-      const code = opts?.code ?? (holidays.has(date) ? "F" : codeOn(p.id, date));
+    // Часы: в основном 8:00, изредка 7:30 / 7:45 — месяц не ровная линейка, но среднее ≤ 8 ч (иначе D-AVG).
+    const hoursFor = (idx: number, d: number) => [450, 465][(d * 7 + idx * 13) % 5] ?? 480;
+    const addDay = (p: Person, idx: number, d: number, source: "manual" | "template", code?: string) => {
+      const date = dateOf(d);
       const worked = !code;
-      dayRows.push({
-        employee_id: p.id,
-        work_date: date,
-        starts_at: worked ? "05:00" : null,
-        ends_at: worked ? "14:00" : null,
-        pause_minutes: worked ? 60 : null,
-        code,
-        // День с кодом без времени: net_minutes null, как пишет функция worktime_save_days.
-        net_minutes: worked ? 480 : null,
-        source,
-        confirmed: source !== "template",
-      });
-      netByEmployee.set(p.id, (netByEmployee.get(p.id) ?? 0) + (worked ? 480 : 0));
+      const minutes = worked ? hoursFor(idx, d) : null;
+      dayRows.push({ employee_id: p.id, work_date: date, minutes, code: code ?? null, source, confirmed: source !== "template" });
+      netByEmployee.set(p.id, (netByEmployee.get(p.id) ?? 0) + (minutes ?? 0));
     };
     const regulars = companyDrivers.filter((p) => p.since && p.since < monthStart).slice(0, 10);
     const templatePerson = regulars[8];
     const sundayPerson = regulars[9];
-    for (const p of regulars) {
+    regulars.forEach((p, idx) => {
+      const free = workdays.filter((d) => !holidays.has(dateOf(d)) && !absentOn(p.id, dateOf(d)));
       if (p === templatePerson) {
         // Дни шаблона: ввод «Заполнить будни» ещё не подтверждён.
-        for (const d of workdays) if (!holidays.has(dateOf(d)) && !codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "template");
-        for (const d of workdays) if (holidays.has(dateOf(d)) || codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "manual");
+        for (const d of free) addDay(p, idx, d, "template");
       } else if (p === sundayPerson) {
         // Работа в воскресенье, следующий понедельник — выходной (FREI).
         const sunday = allDays.find((d) => dowOf(d) === 0 && d >= 8 && d < lastDay);
-        for (const d of workdays) addDay(p, dateOf(d), "manual", d === (sunday ?? -1) + 1 ? { code: "FREI" } : undefined);
-        if (sunday) addDay(p, dateOf(sunday), "manual");
+        for (const d of free) addDay(p, idx, d, "manual", d === (sunday ?? -1) + 1 ? "FREI" : undefined);
+        if (sunday) addDay(p, idx, sunday, "manual");
       } else {
-        for (const d of workdays) addDay(p, dateOf(d), "manual");
+        for (const d of free) addDay(p, idx, d, "manual");
       }
-    }
+    });
 
     const actorName = "Demo";
     const batch = () => randomUUID();
     const snapshot = (r: WDay) => ({
-      starts_at: r.starts_at ? `${r.starts_at}:00` : null,
-      ends_at: r.ends_at ? `${r.ends_at}:00` : null,
-      pause_minutes: r.pause_minutes,
+      date: r.work_date,
+      minutes: r.minutes,
       code: r.code,
       absent_minutes: null,
-      net_minutes: r.net_minutes,
-      written_minutes: null,
-      recorded_on: null,
       source: r.source,
       confirmed: r.confirmed,
-      scan_id: null,
     });
     await insert(
       admin,
@@ -1695,7 +1727,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           work_date: null,
           month: monthStart,
           before: null,
-          after: { written_total_minutes: null, gross_cents: grossCents, paid_on: null, note: null, added_manually: false },
+          after: { gross_cents: grossCents, paid_on: null, note: null, added_manually: false },
           actor: ownerUserId,
           actor_name: actorName,
         },

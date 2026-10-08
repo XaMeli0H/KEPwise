@@ -1,21 +1,26 @@
 "use server";
 
 // Передача машины и вещи инвентаря в связанную фирму (спек 2026-10-07,
-// «Передача: общее», «Машина», «Вещь инвентаря»; функции базы 237/238).
+// «Передача: общее», «Машина», «Вещь инвентаря»; функции базы 237/238, вещь — 243).
 //
 // ПОРЯДОК (один для машины и вещи):
 //   1. `acknowledged !== true` → `lnkAckRequired` (галочка на экране — не украшение);
 //   2. гард: право правки раздела в АКТИВНОЙ организации вместе с подпиской
-//      (`canEditModule`); право в организации-получателе и связку проверяет база;
-//   3. источник — только из активной организации (как R24 у переезда в depots.ts):
-//      id приходит от клиента, и выбор в браузере переживает смену фирмы в соседней
-//      вкладке — запись другой фирмы, попавшая в выбор невидимо, уехала бы без ведома;
+//      (`canEditModule`); право в организации-получателе и связку проверяет база.
+//      Вещь — `requireInventoryEdit`: инвентарь общий на фирму (240), «Все локации»
+//      правку не закрывают, а право на МЕСТО вещи и место получателя проверяет база (243);
+//   3. источник — только из активной ФИРМЫ (как R24 у переезда в depots.ts): машина — из
+//      активной организации, вещь — с головной (`inventoryOrgId`, 240) и только видимая
+//      (RLS по месту). id приходит от клиента, и выбор в браузере переживает смену фирмы в
+//      соседней вкладке — запись другой фирмы, попавшая в выбор невидимо, уехала бы без ведома;
 //   4. фирма-получатель не в «только чтение» (спек: read-only не передаёт и не
 //      принимает; база подписку не знает — решение L);
 //   5. превью (+ отказы трекера у машины, решение C) → первый отказ кодом;
 //   6. копии файлов под папку записи у получателя (служебный ключ, copy-files-server);
 //   7. функция передачи; отказ → копии снимаются, код через `transferErrorCode`;
-//   8. `audit_log` в ОБЕИХ организациях (`transferred_company`), сброс кэша.
+//   8. `audit_log` в ОБЕИХ фирмах (`transferred_company`), сброс кэша. У вещи получатель —
+//      головная (243), а человек может состоять лишь в её локации: строка журнала идёт в
+//      его организацию этой фирмы (`receiverAuditOrg`), иначе политика audit_log откажет.
 //   Cookie активной организации не трогаем: человек остаётся там, откуда передаёт.
 //
 // ФУНКЦИИ БАЗЫ — ТОЛЬКО КЛИЕНТОМ СЕССИИ (решение F): права внутри них смотрят
@@ -33,10 +38,12 @@ import type { BulkMoveOutcome } from "@/lib/actions/depots";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { assertCanWrite, canEditModule, getSessionContext, hasModuleEditRight, hasOrgContext, type OrgSessionContext, refuseEdit } from "@/lib/auth/session";
 import { billingAccessLevel } from "@/lib/billing/access";
+import { canEditInventory, inventoryOrgId } from "@/lib/inventory/org";
+import { requireInventoryEdit } from "@/lib/inventory/require-server";
 import { BULK_TRANSFER_MAX } from "@/lib/linked/bulk";
 import { companyOrgIdsServer } from "@/lib/linked/company-orgs-server";
 import { copyFilesForTransfer, removeCopies, type TransferCopy } from "@/lib/linked/copy-files-server";
-import { parseBlocker, transferErrorCode } from "@/lib/linked/logic";
+import { membershipCanEdit, parseBlocker, transferErrorCode } from "@/lib/linked/logic";
 import { trackerBlockers } from "@/lib/linked/tracker-check-server";
 import {
   assertTransferSources,
@@ -67,8 +74,12 @@ function fail(error: DbError): never {
   throw new ActionError(transferErrorCode(error.message, "transfer", error.code));
 }
 
-/** Право правки раздела в активной организации вместе с подпиской. */
+/**
+ * Право правки раздела в активной организации вместе с подпиской. «Инвентарь» — общий
+ * на фирму (240): гард раздела без отказа «Все локации» (`requireInventoryEdit`).
+ */
 async function requireTransferEdit(module: Module): Promise<OrgSessionContext> {
+  if (module === "inventory") return requireInventoryEdit();
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, module)) {
@@ -79,7 +90,11 @@ async function requireTransferEdit(module: Module): Promise<OrgSessionContext> {
   return session;
 }
 
-/** Запись — из активной организации (R24); чужая или невидимая — `notFound`. */
+/**
+ * Запись — из активной фирмы (R24); чужая или невидимая — `notFound`. Машина — из
+ * активной организации, вещь — с головной (`inventoryOrgId`): RLS отдаёт её, только
+ * если человек видит её место (240/241).
+ */
 async function assertSourceInActiveOrg(
   supabase: Db,
   table: "vehicles" | "inventory_items",
@@ -329,10 +344,34 @@ async function transferOneVehicle(
   return { targetId: result.target_id, isReturn: Boolean(result.is_return), fleetNumber: result.fleet_number ?? "" };
 }
 
-/** Человек с правом правки раздела в этом членстве (как `transfer_can_edit` в 237). */
-function memberCanEdit(m: { is_owner?: boolean | null; module_access?: Record<string, unknown> | null }, module: Module) {
-  const access = m.module_access ?? {};
-  return Boolean(m.is_owner) || access.admin === "edit" || access[module] === "edit";
+type OwnMember = { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> };
+
+/** Собственные активные членства человека (клиент сессии читает только свои). */
+async function ownMembers(supabase: Db, userId: string): Promise<OwnMember[]> {
+  const { data, error } = await supabase
+    .from("organization_members")
+    .select("organization_id, is_owner, module_access")
+    .eq("user_id", userId)
+    .eq("is_active", true);
+  if (error) throw new ActionError(explainDbError(error));
+  return (data ?? []) as OwnMember[];
+}
+
+/**
+ * Где писать след передачи у фирмы-получателя вещи. База кладёт вещь на головную (243),
+ * а человек может состоять только в её локации — политика audit_log пускает строку
+ * лишь в организацию, где он член. Головная, если он там член; иначе его локация этой
+ * фирмы; не нашли — головная (сбой журнала не роняет состоявшуюся передачу, см. auditBoth).
+ */
+async function receiverAuditOrg(supabase: Db, userId: string, headId: string): Promise<string> {
+  try {
+    const ids = (await ownMembers(supabase, userId)).map((m) => m.organization_id);
+    if (ids.includes(headId) || ids.length === 0) return headId;
+    const { data } = await supabase.from("organizations").select("id, parent_id").in("id", ids);
+    return ((data ?? []) as { id: string; parent_id: string | null }[]).find((o) => o.parent_id === headId)?.id ?? headId;
+  } catch {
+    return headId;
+  }
 }
 
 // ── Машина ───────────────────────────────────────────────────────────────────
@@ -395,7 +434,7 @@ export async function inventoryTransferPreview(
 ): Promise<InventoryTransferPreview> {
   const session = await requireTransferEdit("inventory");
   const supabase = await createClient();
-  await assertSourceInActiveOrg(supabase, "inventory_items", itemId, session.organization.id);
+  await assertSourceInActiveOrg(supabase, "inventory_items", itemId, inventoryOrgId(session));
   return readInventoryPreview(supabase, itemId, targetOrgId, placeId, qty, targetItemId);
 }
 
@@ -410,11 +449,12 @@ export async function transferInventoryItemToCompany(
   if (acknowledged !== true) throw new ActionError("lnkAckRequired");
   const session = await requireTransferEdit("inventory");
   const supabase = await createClient();
-  await assertSourceInActiveOrg(supabase, "inventory_items", itemId, session.organization.id);
+  await assertSourceInActiveOrg(supabase, "inventory_items", itemId, inventoryOrgId(session));
   await assertTargetWritable(supabase, targetOrgId);
 
   const preview = await readInventoryPreview(supabase, itemId, targetOrgId, placeId, qty, targetItemId);
   throwFirstBlocker(preview.blockers ?? []);
+  // Головная фирмы-получателя (243): туда ляжет вещь, под ней — папка копий файлов.
   const landing = preview.target_org;
   if (!landing) throw new ActionError("errSaveFailed");
   // Возврат и приход в позицию — запись получателя уже есть (её id в превью);
@@ -446,7 +486,8 @@ export async function transferInventoryItemToCompany(
   const result = data as InventoryTransferResult | null;
   if (!result || typeof result !== "object" || !result.target_id) throw new ActionError("errSaveFailed");
 
-  await auditBoth(session, [session.organization.id, result.target_org], "inventory_item", itemId, { ...result });
+  const receiver = await receiverAuditOrg(supabase, session.userId, result.target_org);
+  await auditBoth(session, [session.organization.id, receiver], "inventory_item", itemId, { ...result });
   revalidatePath("/", "layout");
   return {
     targetId: result.target_id,
@@ -459,12 +500,14 @@ export async function transferInventoryItemToCompany(
 // ── Куда передавать ──────────────────────────────────────────────────────────
 
 /**
- * Локации связанных фирм, куда этот человек может передать запись раздела:
- * у него там активное членство с правом правки раздела, а фирма не в «только
- * чтение». Пусто — связок нет или права нет ни в одной (пункт «Передать» тогда
- * не показывается). Всё — клиентом сессии: `linked_company_ids` отвечает только
- * члену фирмы, членства человек читает свои, организации — те, где он член
- * (и их головные).
+ * Куда этот человек может передать запись раздела: у него активное членство с правом
+ * правки раздела в организации связанной фирмы, а фирма не в «только чтение».
+ * Машина — по ЛОКАЦИЯМ (она едет в организацию). Вещь (243) — по ФИРМАМ: одна строка на
+ * фирму, `orgId` — её головная (там лежит инвентарь, 240), место выбирают в дереве мест
+ * получателя (`inventoryTransferOptions`); членства в головной не нужно — хватает
+ * локации. Пусто — связок нет или права нет ни в одной (пункт «Передать» тогда не
+ * показывается). Всё — клиентом сессии: `linked_company_ids` отвечает только члену
+ * фирмы, членства человек читает свои, организации — те, где он член (и их головные).
  */
 export async function transferTargets(
   kind: TransferKind,
@@ -473,7 +516,8 @@ export async function transferTargets(
   if (!section) throw new ActionError("errValueUnsupported");
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, section)) return [];
+  // «Инвентарь» общий на фирму (240): «Все локации» правку не закрывают.
+  if (!(kind === "inventory_item" ? canEditInventory(session) : canEditModule(session, section))) return [];
   // Передавать некуда без членства во второй фирме: у человека одна фирма — ни связок,
   // ни членств не читаем (функцию зовёт каждая карточка машины и вещи).
   if ((session.companies?.length ?? 0) < 2) return [];
@@ -485,14 +529,8 @@ export async function transferTargets(
   const linkedIds = new Set(((linked ?? []) as string[]).filter(Boolean));
   if (linkedIds.size === 0) return [];
 
-  const { data: members, error: membersError } = await supabase
-    .from("organization_members")
-    .select("organization_id, is_owner, module_access")
-    .eq("user_id", session.userId)
-    .eq("is_active", true);
-  if (membersError) throw new ActionError(explainDbError(membersError));
-  const editable = ((members ?? []) as { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> }[])
-    .filter((m) => memberCanEdit(m, section))
+  const editable = (await ownMembers(supabase, session.userId))
+    .filter((m) => membershipCanEdit(m, section))
     .map((m) => m.organization_id);
   if (editable.length === 0) return [];
 
@@ -505,6 +543,20 @@ export async function transferTargets(
   const now = new Date();
 
   const out: { orgId: string; companyId: string; companyName: string; locationName: string; isHead: boolean }[] = [];
+  if (kind === "inventory_item") {
+    const heads = new Set<string>();
+    for (const orgId of editable) {
+      const org = byId.get(orgId);
+      if (org && linkedIds.has(org.parent_id ?? org.id)) heads.add(org.parent_id ?? org.id);
+    }
+    for (const headId of heads) {
+      const head = byId.get(headId);
+      if (!head || !companyWritable(head, now)) continue;
+      // Строка — фирма: уровень локации здесь не нужен, подпись — название фирмы.
+      out.push({ orgId: headId, companyId: headId, companyName: head.name, locationName: "", isHead: true });
+    }
+    return out.sort((a, b) => a.companyName.localeCompare(b.companyName));
+  }
   for (const orgId of new Set(editable)) {
     const org = byId.get(orgId);
     if (!org) continue;

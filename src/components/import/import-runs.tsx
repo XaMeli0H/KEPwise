@@ -221,7 +221,11 @@ function RollbackDialog({
   const blockText =
     preview.block === "no_permission"
       ? t("importRollbackNoRights")
-      : preview.block === "nothing"
+      : preview.block === "hidden_rows"
+        ? t("errRollbackHiddenRows")
+        : preview.block === "check_failed"
+          ? t("errRollbackCheckFailed")
+        : preview.block === "nothing"
         ? t("importRollbackNothing")
         : preview.block === "already"
           ? t("importRunRolledBack")

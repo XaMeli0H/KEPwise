@@ -32,6 +32,8 @@ let memberRows: Record<string, unknown>[] = [];
 let session: Record<string, unknown> | null = null;
 let editRight = true;
 let canWriteOk = true;
+/** «Все локации»: правку раздела закрывает `canEditModule`, а «Инвентарь» (240) — нет. */
+let allScope = false;
 let trackerResult: string[] = [];
 const trackerCalls: string[] = [];
 const copyCalls: { paths: { bucket: string; from: string; label?: string }[]; folder: string; key: string; source: unknown }[] = [];
@@ -103,8 +105,13 @@ vi.mock("@/lib/auth/session", () => ({
   getSessionContext: async () => session,
   hasOrgContext: (s: { organization?: unknown; membership?: unknown; supportMode?: boolean } | null) =>
     Boolean(s?.organization && (s.membership || s.supportMode)),
-  canEditModule: () => editRight && canWriteOk,
+  canEditModule: () => editRight && canWriteOk && !allScope,
   hasModuleEditRight: () => editRight,
+  moduleEditRightIgnoringScope: () => editRight,
+  canWrite: () => canWriteOk,
+  SubscriptionReadOnlyError: class extends Error {
+    digest = "subscription_read_only";
+  },
   refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   assertCanWrite: () => {
     if (!canWriteOk) {
@@ -226,6 +233,7 @@ beforeEach(() => {
   };
   editRight = true;
   canWriteOk = true;
+  allScope = false;
   trackerResult = [];
   trackerCalls.length = 0;
   copyCalls.length = 0;
@@ -521,6 +529,29 @@ describe("transferInventoryItemToCompany", () => {
     expect(rpcCalls).toEqual([]);
   });
 
+  it("человек в локации фирмы: вещь ищется на головной (инвентарь общий на фирму, 240)", async () => {
+    session = { ...session!, organization: { id: ORG_A2, parent_id: ORG_A } };
+    await transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true);
+    expect(rpcCalls.map((c) => c.name)).toEqual(["inventory_transfer_preview", "transfer_inventory_item_to_company"]);
+    // Журнал — в активной локации отправителя (там человек член), а не в головной.
+    expect(audits.map((a) => a.organizationId)).toContain(ORG_A2);
+  });
+
+  it("«Все локации»: «Инвентарь» передаёт (правку закрывает только автопарку)", async () => {
+    allScope = true;
+    const r = await transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true);
+    expect(r.targetId).toMatch(UUID_RE);
+  });
+
+  it("журнал у получателя — в его организации, где человек член, а не в головной без членства", async () => {
+    memberRows = [
+      { organization_id: ORG_A, is_owner: false, module_access: { inventory: "edit" } },
+      { organization_id: ORG_B2, is_owner: false, module_access: { inventory: "edit" } },
+    ];
+    await transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true);
+    expect(audits.map((a) => a.organizationId).sort()).toEqual([ORG_A, ORG_B2].sort());
+  });
+
   it("новая вещь: копии под <получатель>/inventory/<новый id>/, тот же id — p_new_item", async () => {
     const r = await transferInventoryItemToCompany(ITEM, ORG_B, PLACE, null, null, true);
     const { folder, key } = copyCalls[0];
@@ -633,10 +664,29 @@ describe("transferTargets", () => {
     expect(await transferTargets("vehicle")).toEqual([
       { orgId: ORG_B, companyId: ORG_B, companyName: "Beta GmbH", locationName: "", isHead: true },
     ]);
+    // Вещь (243): получатель — ФИРМА, а не локация: вещь ляжет на головную, место
+    // выбирают в дереве мест получателя. Членства в головной не нужно — хватает локации.
     expect(await transferTargets("inventory_item")).toEqual([
-      { orgId: ORG_B2, companyId: ORG_B, companyName: "Beta GmbH", locationName: "Beta Nord", isHead: false },
+      { orgId: ORG_B, companyId: ORG_B, companyName: "Beta GmbH", locationName: "", isHead: true },
     ]);
     expect(adminRpcCalls).toEqual([]);
+  });
+
+  it("вещь: одна фирма — одна строка, сколько бы локаций с правом там ни было", async () => {
+    rpcResults.linked_company_ids = { data: [ORG_B], error: null };
+    memberRows = [
+      { organization_id: ORG_B, is_owner: false, module_access: { inventory: "edit" } },
+      { organization_id: ORG_B2, is_owner: false, module_access: { inventory: "edit" } },
+    ];
+    expect((await transferTargets("inventory_item")).map((x) => x.orgId)).toEqual([ORG_B]);
+  });
+
+  it("вещь в «Все локации» — список есть (инвентарь общий на фирму); машина — пусто", async () => {
+    allScope = true;
+    rpcResults.linked_company_ids = { data: [ORG_B], error: null };
+    memberRows = [{ organization_id: ORG_B2, is_owner: false, module_access: { inventory: "edit", fleet: "edit" } }];
+    expect((await transferTargets("inventory_item")).map((x) => x.orgId)).toEqual([ORG_B]);
+    expect(await transferTargets("vehicle")).toEqual([]);
   });
 
   it("фирма-получатель в «только чтение» — её локаций нет в списке", async () => {

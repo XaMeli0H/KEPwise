@@ -11,8 +11,8 @@ const err = (message: string, details?: string) => worktimeDbError({ code: "P000
 describe("worktimeDbError: коды 232 → ключи словаря", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   it.each([
-    ["negative_time", "errWorktimeNegativeTime"],
-    ["code_with_times", "errWorktimeCodeWithTimes"],
+    ["code_with_hours", "errWorktimeCodeWithHours"],
+    ["duration_too_long", "errWorktimeDurationTooLong"],
     ["reason_required", "errWorktimeReasonRequired"],
     ["support_session_forbidden", "errWorktimeSupportSession"],
     ["already_voided", "errWorktimeAlreadyVoided"],
@@ -27,6 +27,10 @@ describe("worktimeDbError: коды 232 → ключи словаря", () => {
   it("target_has_days несёт даты в тексте", () => {
     expect(err("target_has_days", "2026-02-03,2026-02-04").digest).toBe("errWorktimeTargetHasDays:03.02., 04.02.");
     expect(err("target_has_days").digest).toBe("errWorktimeTargetHasDaysPlain");
+  });
+  it("коды времени (232) ушли с 233 — больше не свои ключи", () => {
+    expect(err("code_with_times").digest).not.toBe("errWorktimeCodeWithTimes");
+    expect(err("negative_time").digest).not.toMatch(/NegativeTime/);
   });
   it("чужой код — общее объяснение базы", () => {
     expect(worktimeDbError({ code: "42501", message: "permission denied for table worktime_days" }).digest).toBe("errNoRightsHere");

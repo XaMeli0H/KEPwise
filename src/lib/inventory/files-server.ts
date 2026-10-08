@@ -1,16 +1,18 @@
 // Фото и чек вещи «Инвентаря»: ссылки и уборка служебным ключом — граница.
 //
-// Папка `documents/<локация>/inventory/<вещь>/` исключена из общего чтения
+// Папка `documents/<организация>/inventory/<вещь>/` исключена из общего чтения
 // участниками (223, спек 5.3): файлы отдаются временной ссылкой ПОСЛЕ проверки
-// права, как сканы Krankenschein (sick-notes-server.ts). После переноса вещи в
-// другую локацию файлы остаются под прежней — путь сверяется со списком локаций
-// компании (`isCompanyInventoryPath`), а не с текущей организацией строки.
+// видимости вещи, как сканы Krankenschein (sick-notes-server.ts). Новые файлы лежат
+// под головной (241), файлы до 240 — под префиксом своей локации: путь сверяется
+// со списком организаций компании (`isCompanyInventoryPath`), а строка вещи
+// читается на головной (`inventoryOrgId`) — инвентарь общий на фирму.
 import "server-only";
 import { hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { inventoryOrgId } from "./org";
 import { inventoryItemFolder, isCompanyInventoryPath } from "./paths";
 
 type OrgLike = { id: string; parent_id?: string | null };
@@ -20,8 +22,8 @@ export const ITEM_FILE_URL_TTL_S = 600;
 
 /**
  * Временная ссылка на фото или чек вещи. `null` — нет права «Инвентаря» на
- * чтение, вещь не этой локации (или не видна по RLS), путь не записан в строке
- * вещи либо лежит вне её папки под локациями компании.
+ * чтение, вещь не этой фирмы (или её место человеку не видно по RLS), путь не
+ * записан в строке вещи либо лежит вне её папки под организациями компании.
  *
  * Строка читается ПОЛЬЗОВАТЕЛЬСКИМ клиентом: путь, которого нет в видимой
  * человеку строке, ссылки не получает, — подставить чужой путь нельзя.
@@ -38,7 +40,7 @@ export async function signedItemFileUrl(
     .from("inventory_items")
     .select("id, photo_path, receipt_path")
     .eq("id", itemId)
-    .eq("organization_id", session.organization.id)
+    .eq("organization_id", inventoryOrgId(session))
     .maybeSingle();
   if (!item || (item.photo_path !== path && item.receipt_path !== path)) return null;
   const orgIds = await companyOrgIdsOf(session.organization);

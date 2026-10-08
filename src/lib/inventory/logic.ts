@@ -65,11 +65,6 @@ export function normalizeNumber(raw: string): string {
   return raw.trim().replace(/\s+/g, " ");
 }
 
-/** «S-» + «17» → «S-17»; если префикс уже есть, второй раз не добавляется. */
-export function prefixNumber(prefix: string, number: string): string {
-  return prefix !== "" && number.startsWith(prefix) ? number : `${prefix}${number}`;
-}
-
 function textOrNull(v: string | null | undefined): string | null {
   if (v == null) return null;
   const t = v.trim();

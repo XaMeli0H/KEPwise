@@ -2,7 +2,7 @@
 //
 // Движок напоминаний считает по одной организации. В общем режиме его зовут по
 // разу на каждое депо метки, а здесь ленты склеиваются: строки уровня компании
-// (Marktzugang) приходят от каждого депо с одним и тем же `key` — их оставляем
+// (Marktzugang, «Инвентарь») приходят от каждого депо с одним и тем же `key` — их оставляем
 // один раз, за первым депо; строки депо остаются все (COMPANY_KEY_PREFIXES). Ссылки карточки ведут в своё депо через
 // `/locations/open`: карточка записи открывается только из её локации.
 //
@@ -29,17 +29,18 @@ export function attentionModule(session: SessionContext, section: "employees" | 
 /**
  * Префиксы ключей строк УРОВНЯ КОМПАНИИ — движок считает их по `companyIdIn`, а
  * не по депо, и каждое депо возвращает одну и ту же строку. Сверено по
- * src/lib/reminders/query.ts (07.10): по компании читаются только Marktzugang
- * (`maReminders(companyId)` → `ma-…`) и регламент обслуживания, но строки
+ * src/lib/reminders/query.ts (08.10): по компании читаются Marktzugang
+ * (`maReminders(companyId)` → `ma-…`), «Инвентарь» (общий на фирму с 240:
+ * `inventory-min`, `inventory-open-<пересчёт>`) и регламент обслуживания, но строки
  * регламента — `plan-<машина>:<пункт>`, по машине депо, и не совпадают.
  *
  * Все остальные совпадения ключей от разных депо — НЕ дубли: сводные строки
  * депо без id (`vdoc-missing-reg`, `briefing-<тема>-<корзина>`,
- * `vacation-balance-missing`, `inventory-min-…`, `worktime-retention-<месяц>`)
- * считают своё депо, и склейка по ключу молча теряла бы данные второго.
+ * `vacation-balance-missing`, `worktime-retention-<месяц>`) считают своё депо, и
+ * склейка по ключу молча теряла бы данные второго.
  * Новый блок движка по компании — допиши его префикс сюда.
  */
-export const COMPANY_KEY_PREFIXES = ["ma-"] as const;
+export const COMPANY_KEY_PREFIXES = ["ma-", "inventory-"] as const;
 
 function isCompanyKey(key: string): boolean {
   return COMPANY_KEY_PREFIXES.some((p) => key.startsWith(p));

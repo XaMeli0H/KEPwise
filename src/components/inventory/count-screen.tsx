@@ -26,12 +26,12 @@ import { recordEntry, refreshCountScreen } from "@/lib/actions/inventory-counts"
 import { effectiveEntry, type EntryLite } from "@/lib/inventory/count-logic";
 import { formatQty, qtyWithUnit } from "@/lib/inventory/labels";
 import { AppIcon } from "@/components/ui/app-icon";
-import type { PlaceOption } from "@/components/inventory/place-picker";
+import { flatPickerTree } from "@/lib/inventory/place-options";
 import { CountAddItem } from "@/components/inventory/count-add-item";
 import { CountSheet } from "@/components/inventory/count-sheet";
 import { isRepeatAnswer, newClientId, parseQty } from "@/components/inventory/count-ids";
 import { createSendQueue, makeSender, type PendingEntry } from "@/components/inventory/send-queue";
-import type { CountScreenData, CountScreenLine } from "@/lib/inventory/count-screen-types";
+import type { CountScreenData, CountScreenLine, CountScreenPlace } from "@/lib/inventory/count-screen-types";
 
 export type { CountScreenLine };
 
@@ -76,7 +76,7 @@ export function CountScreen({
     setPrevInitial(initial);
     setData(initial);
   }
-  const { countId, title, blind, instruction, lines, entries, scopePlaceIds, reviewStarted } = data;
+  const { countId, title, blind, instruction, lines, entries, scopePlaceIds, reviewStarted, role } = data;
   const status = data.status === "review" ? "review" : "counting";
 
   // ── Очередь отметок ───────────────────────────────────────────────────────
@@ -215,10 +215,15 @@ export function CountScreen({
   const hasEntry = (lineId: string) => Boolean(byLine.local[lineId]?.length || byLine.server[lineId]?.length);
 
   // ── Места-вкладки ─────────────────────────────────────────────────────────
-  const [createdPlaces, setCreatedPlaces] = useState<PlaceOption[]>([]);
-  const places = useMemo<PlaceOption[]>(
+  // Места пересчёта, которые человек видит (сервер), и комнаты, заведённые здесь же.
+  const [createdPlaces, setCreatedPlaces] = useState<CountScreenPlace[]>([]);
+  const places = useMemo<CountScreenPlace[]>(
     () => [...data.places, ...createdPlaces.filter((p) => !data.places.some((x) => x.id === p.id))],
     [data.places, createdPlaces],
+  );
+  const pickerTree = useMemo(
+    () => flatPickerTree(data.multiLocation, places.map((p) => ({ id: p.id, label: p.name }))),
+    [data.multiLocation, places],
   );
   const placeName = useMemo(() => {
     const m = new Map<string, string>();
@@ -232,6 +237,7 @@ export function CountScreen({
     const add = (id: string) => {
       if (!ids.includes(id)) ids.push(id);
     };
+    // Сервер уже отдал видимые места рамки в порядке дерева.
     if (scopePlaceIds) scopePlaceIds.forEach(add);
     else [...places].sort((a, b) => a.name.localeCompare(b.name, locale)).forEach((p) => add(p.id));
     // Строки обхода могут стоять и вне области (место заведено на ходу).
@@ -335,6 +341,9 @@ export function CountScreen({
           <h1 className="text-lg font-semibold leading-snug break-words">{title}</h1>
         </div>
       </div>
+
+      {/* Считающий видит и отмечает только строки своих мест; проверку ведёт руководитель. */}
+      {role === "counter" && <p className="rounded-xl bg-muted p-3 text-xs text-muted-foreground">{t("invCountRoleCounter")}</p>}
 
       {instruction.trim() && (
         <details className="rounded-xl bg-card p-3 text-sm shadow-sm">
@@ -592,10 +601,11 @@ export function CountScreen({
         <CountSheet title={t("invAddItem")} onClose={() => setAdding(false)}>
           <CountAddItem
             countId={countId}
-            places={places}
+            tree={pickerTree}
+            createLocations={data.createLocations}
             placeId={currentPlaceId ?? ""}
             onPlaceCreated={(p) => {
-              setCreatedPlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+              setCreatedPlaces((list) => (list.some((x) => x.id === p.id) ? list : [...list, { id: p.id, name: p.label }]));
               setCreatedHere((ids) => (ids.includes(p.id) ? ids : [...ids, p.id]));
             }}
             onDone={(name, placeId) => {

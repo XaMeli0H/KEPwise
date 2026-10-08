@@ -12,6 +12,10 @@
 // Возврат (`is_return`) — это не новая запись, а оживление прежней карточки: так и
 // сказано; тур и отметки дней не восстанавливаются, и экран этого не обещает.
 //
+// Вещь (243): получатель — ФИРМА (инвентарь общий на фирму, 240): в списке только её
+// название, `orgId` — головная; место выбирают из мест этой фирмы, которые человек
+// правит (`inventoryTransferOptions`, подписи «Локация · Комната»). Машина — по локациям.
+//
 // После успеха панель закрывается в список своей локации (карточки переданного здесь
 // больше нет — она в архиве). Исключение — штучная вещь: у неё у получателя новый
 // QR-код, и панель остаётся с кнопкой «Напечатать наклейку». Печать живёт в фирме
@@ -109,7 +113,9 @@ export function TransferSheet({
   const isStock = isItem && item?.kind === "stock";
   const target = targets.find((x) => x.orgId === targetId) ?? null;
   const qtyNum = isStock ? parseQuantity(qty) : null;
-  const locationLabel = (x: TransferTarget) => x.locationName || t("depotHead");
+  // Машина едет в локацию: «Фирма · Локация». Вещь — в фирму (243): только название.
+  const targetLabel = (x: TransferTarget) =>
+    isItem ? x.companyName : `${x.companyName} · ${x.locationName || t("depotHead")}`;
 
   const close = () => router.replace(done ? listPath : basePath);
 
@@ -161,13 +167,12 @@ export function TransferSheet({
   // возврате не должно мигать от каждого нажатия.
   const last = result && target && result.targetOrg === target.orgId ? (result.preview ?? null) : null;
   const lastReturn = last?.is_return === true;
-  // Возврат (финальное ревью 08.10): вещь оживает в прежнем месте, а если оно в архиве,
-  // база просит место (`place_required`) — в организации, где жила прежняя карточка
-  // (`target_org` превью), а не в выбранной локации. Тогда поле места есть и на возврате.
-  const placeCodes = ["place_required", "place_other_org", "place_archived"];
+  // Возврат (финальное ревью 08.10): вещь оживает в прежнем месте, а если оно в архиве
+  // или человеку не правится (243), база просит место (`place_required`) — из мест той же
+  // фирмы-получателя. Тогда поле места есть и на возврате.
+  const placeCodes = ["place_required", "place_other_org", "place_no_right", "place_archived"];
   const returnNeedsPlace =
     isItem && lastReturn && (Boolean(placeId) || (last?.blockers ?? []).some((b) => placeCodes.includes(parseBlocker(b).code)));
-  const returnLanding = lastReturn ? (last?.target_org ?? null) : null;
   // Пока человек не выбрал место или не ввёл количество, «Выбери место» в списке
   // отказов — красный упрёк раньше времени: подсказка стоит у самого поля, а кнопка
   // и так закрыта (отказ остаётся в `blockers`).
@@ -179,10 +184,10 @@ export function TransferSheet({
   });
   const needsPlace = isItem && !targetItemId && (!lastReturn || returnNeedsPlace);
 
-  // Места и позиции получателя — только у вещи, и только когда фирма выбрана. На
-  // возврате — места организации прежней карточки: туда вещь и встанет.
+  // Места и позиции получателя — только у вещи, и только когда фирма выбрана. Возврат
+  // ложится на ту же головную (243), поэтому места — те же.
   const [optionsFor, setOptionsFor] = useState<{ orgId: string; data?: InventoryTransferOptions; error?: string } | null>(null);
-  const wantOptions = isItem && target ? (returnLanding ?? target.orgId) : null;
+  const wantOptions = isItem && target ? target.orgId : null;
   useEffect(() => {
     if (!wantOptions) return;
     let cancelled = false;
@@ -296,9 +301,9 @@ export function TransferSheet({
               }}
               className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
             >
-              <option value="">{t("lnkTrPickTarget")}</option>
+              <option value="">{t(isItem ? "lnkTrPickCompany" : "lnkTrPickTarget")}</option>
               {targets.map((x) => (
-                <option key={x.orgId} value={x.orgId}>{x.companyName} · {locationLabel(x)}</option>
+                <option key={x.orgId} value={x.orgId}>{targetLabel(x)}</option>
               ))}
             </select>
 

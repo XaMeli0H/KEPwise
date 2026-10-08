@@ -12,6 +12,8 @@ import { cache } from "react";
 import { getSessionContext } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
+import { locationLabelsForHead } from "@/lib/inventory/locations-server";
+import { placeFullLabel, type PlaceRow } from "@/lib/inventory/place-tree";
 import { historySegments, membershipOpens, withOpenRights, type OwnMembership, type PastSegment } from "./logic";
 import { isUuid } from "./transfer-paths";
 import type { TransferJournalRow, TransferKind } from "./types";
@@ -71,11 +73,15 @@ export async function loadPastHistory(kind: TransferKind, recordId: string): Pro
 
 /** Где живёт запись, если не в активной организации: для экрана «переключиться?». */
 export type RecordOrg = {
+  /** Организация строки записи; у вещи — всегда головная (инвентарь общий на фирму, 240). */
   orgId: string;
   /** Головная фирма организации записи — её и переключает `switchCompany`. */
   companyId: string;
   companyName: string;
-  /** Название локации, если запись не в головной; null — в головной. */
+  /**
+   * Машина — название локации, если запись не в головной (null — в головной). Вещь —
+   * полная подпись её места («Berlin · Склад»; у фирмы с одной локацией — просто имя).
+   */
   placeName: string | null;
 };
 
@@ -89,11 +95,10 @@ export async function findRecordOrg(kind: TransferKind, id: string): Promise<Rec
   if (!isUuid(id)) return null;
   const session = await getSessionContext();
   if (!session) return null;
+  if (kind === "inventory_item") return findItemOrg(id, session.userId, session.companies);
   const supabase = await createClient();
   const [{ data: rec }, memberships] = await Promise.all([
-    kind === "vehicle"
-      ? supabase.from("vehicles").select("organization_id").eq("id", id).maybeSingle()
-      : supabase.from("inventory_items").select("organization_id").eq("id", id).maybeSingle(),
+    supabase.from("vehicles").select("organization_id").eq("id", id).maybeSingle(),
     ownMemberships(session.userId).catch(() => [] as OwnMembership[]),
   ]);
   const orgId = (rec as { organization_id: string } | null)?.organization_id;
@@ -116,4 +121,53 @@ export async function findRecordOrg(kind: TransferKind, id: string): Promise<Rec
     companyName: company.name,
     placeName: o.parent_id ? o.location_name || o.name : null,
   };
+}
+
+/**
+ * Вещь живёт на головной фирмы (240), а видна по месту: строку отдаёт RLS только тому,
+ * кто видит её место. Кнопка «перейти» — только при СОБСТВЕННОМ активном членстве в
+ * любой организации этой фирмы с правом «Инвентаря» (`switchCompany` войдёт в фирму
+ * через неё); подпись — полная подпись места, как в списках фирмы.
+ */
+async function findItemOrg(
+  id: string,
+  userId: string,
+  companies: { id: string; name: string }[],
+): Promise<RecordOrg | null> {
+  const supabase = await createClient();
+  const [{ data: rec }, memberships] = await Promise.all([
+    supabase.from("inventory_items").select("organization_id, place_id").eq("id", id).maybeSingle(),
+    ownMemberships(userId).catch(() => [] as OwnMembership[]),
+  ]);
+  const item = rec as { organization_id: string; place_id: string } | null;
+  if (!item?.organization_id) return null;
+  const headId = item.organization_id;
+  const company = companies.find((c) => c.id === headId);
+  if (!company) return null;
+  const opening = memberships.filter((m) => membershipOpens("inventory_item", m)).map((m) => m.organization_id);
+  if (!opening.length) return null;
+  const [{ data: orgs }, { data: placeData }] = await Promise.all([
+    supabase.from("organizations").select("id, parent_id").in("id", opening),
+    supabase
+      .from("inventory_places")
+      .select("id, kind, name, note, archived_at, location_org_id, parent_place_id")
+      .eq("id", item.place_id)
+      .maybeSingle(),
+  ]);
+  const inCompany = ((orgs ?? []) as { id: string; parent_id: string | null }[]).some(
+    (o) => (o.parent_id ?? o.id) === headId,
+  );
+  if (!inCompany) return null;
+  const place = placeData as PlaceRow | null;
+  let placeName: string | null = null;
+  if (place) {
+    try {
+      const locations = await locationLabelsForHead(headId);
+      placeName = placeFullLabel(place, new Map([[place.id, place]]), locations, locations.length > 1) || null;
+    } catch (e) {
+      // Без подписи места экран всё равно назовёт фирму — не роняем его.
+      console.error("[linked] item place label:", e instanceof Error ? e.message : e);
+    }
+  }
+  return { orgId: headId, companyId: headId, companyName: company.name, placeName };
 }

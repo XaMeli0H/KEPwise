@@ -2,10 +2,14 @@
 // чипы. Пустая фирма — призыв с тремя способами заполнения (спек 6.1).
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { loadRegister, type RegisterFilter } from "@/lib/inventory/query";
+import { canEditInventory, inventoryImportEntry } from "@/lib/inventory/org";
+import { formatDateTime } from "@/lib/i18n/datetime";
+import { countScopeSummary } from "@/lib/inventory/count-roles";
+import { loadPlaceLabels, loadRegister, type RegisterFilter } from "@/lib/inventory/query";
+import { countScopeText } from "@/components/inventory/count-labels";
 import { RegisterList } from "@/components/inventory/register-list";
 import { RegisterFilters } from "@/components/inventory/register-filters";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
@@ -21,7 +25,6 @@ type SP = {
   missing?: string;
   nolabel?: string;
   status?: string;
-  moved?: string;
   deleted?: string;
 };
 
@@ -32,7 +35,9 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "inventory");
+  const canEdit = canEditInventory(session);
+  // Импорт работает в одной локации: в «Все локации» — подсказка и выбор локации.
+  const importEntry = inventoryImportEntry(session);
 
   const sp = await searchParams;
   const filter: RegisterFilter = {
@@ -46,7 +51,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     q: sp.q?.slice(0, 80) ?? null,
   };
 
-  const view = await loadRegister(session as OrgSessionContext, filter);
+  const org = session as OrgSessionContext;
+  const [view, placeLabels] = await Promise.all([loadRegister(org, filter), loadPlaceLabels(org)]);
   const activePlaces = view.places.filter((p) => !p.archived_at);
   const lowCount = view.items.filter((i) => i.belowMinimum).length;
 
@@ -57,7 +63,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     { label: t(locale, "invCounts"), href: "/inventory/counts", icon: "list" as AppIconName },
     { label: t(locale, "invLblTitle"), href: "/inventory/labels", icon: "grid" as AppIconName },
     { label: t(locale, "invExpTitle"), href: "/inventory/labels#inv-export", icon: "download" as AppIconName },
-    ...(canEdit ? [{ label: t(locale, "invImportExcel"), href: "/import", icon: "import" as AppIconName }] : []),
+    ...(canEdit
+      ? [
+          {
+            label: t(locale, importEntry.hintKey ?? "invImportExcel"),
+            href: importEntry.href,
+            icon: "import" as AppIconName,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -78,11 +92,6 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         <SectionMenu items={menu} />
       </div>
 
-      {sp.moved && (
-        <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
-          {tFormat(locale, "invMovedDone", { to: sp.moved.slice(0, 80) })}
-        </p>
-      )}
       {sp.deleted && (
         <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
           {t(locale, "invDeletedDone")}
@@ -98,14 +107,29 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         >
           <AppIcon name="lock" className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 flex-1">
-            {tFormat(locale, "invOpenCountBanner", { title: view.openCount.title })}
+            <span className="block">{tFormat(locale, "invOpenCountBanner", { title: view.openCount.title })}</span>
+            {/* Номер, кто начал, когда и места: невидимые человеку не называются — «и ещё N». */}
+            <span className="mt-0.5 block text-xs break-words opacity-90">
+              {[
+                tFormat(locale, "invCountNo", { n: String(view.openCount.countNo) }),
+                tFormat(locale, "invCountStartedBy", {
+                  name: view.openCount.startedByName,
+                  date: formatDateTime(view.openCount.startedAt, session.organization.timezone, locale),
+                }),
+                countScopeText(
+                  countScopeSummary(view.openCount.placeIds, placeLabels.rows, placeLabels.labels),
+                  (k) => t(locale, k),
+                  (k, v) => tFormat(locale, k, v),
+                ),
+              ].join(" · ")}
+            </span>
           </span>
           <AppIcon name="chevron" className="mt-0.5 size-4 shrink-0 -rotate-90" />
         </Link>
       )}
 
       {view.isEmpty ? (
-        <EmptyRegister canEdit={canEdit} locale={locale} />
+        <EmptyRegister canEdit={canEdit} locale={locale} importEntry={importEntry} />
       ) : (
         <>
           {canEdit && filter.status !== "disposed" && (
@@ -147,7 +171,15 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 }
 
 /** Пустая фирма: три способа заполнить реестр (спек 6.1, 12 «пусто»). */
-function EmptyRegister({ canEdit, locale }: { canEdit: boolean; locale: ReturnType<typeof resolveLocale> }) {
+function EmptyRegister({
+  canEdit,
+  locale,
+  importEntry,
+}: {
+  canEdit: boolean;
+  locale: ReturnType<typeof resolveLocale>;
+  importEntry: ReturnType<typeof inventoryImportEntry>;
+}) {
   if (!canEdit) {
     return (
       <div className="rounded-2xl bg-card p-6 text-center shadow-sm">
@@ -158,7 +190,12 @@ function EmptyRegister({ canEdit, locale }: { canEdit: boolean; locale: ReturnTy
   }
   const ways: { href: string; icon: AppIconName; title: string; desc: string }[] = [
     { href: "/inventory/new", icon: "plus", title: t(locale, "invAddItem"), desc: t(locale, "invEmptyWayManual") },
-    { href: "/import", icon: "import", title: t(locale, "invImportExcel"), desc: t(locale, "invEmptyWayExcel") },
+    {
+      href: importEntry.href,
+      icon: "import",
+      title: t(locale, "invImportExcel"),
+      desc: t(locale, importEntry.hintKey ?? "invEmptyWayExcel"),
+    },
     { href: "/inventory/counts/new", icon: "list", title: t(locale, "invStartFirstCount"), desc: t(locale, "invEmptyWayCount") },
   ];
   return (

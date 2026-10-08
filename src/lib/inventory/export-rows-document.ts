@@ -6,7 +6,11 @@
 // справочников (категория, единица, причина) приходят готовыми строками из
 // `labels` — маршрут подставляет немецкий словарь.
 //
-// PDF — портретный A4: 14 колонок в него не лезут, поэтому у PDF вариант
+// Инвентарь общий на фирму (240): колонка «Ort» — полная подпись места («Potsdam ·
+// Lager»), шапка — места-локации фирмы (вошедшие и «ohne Zugriff») и общие места;
+// «Letzte Inventur» вещи — по строкам пересчётов, старых и новых (спек 08.10, § 7).
+//
+// PDF — портретный A4: 15 колонок в него не лезут, поэтому у PDF вариант
 // `compact` (описание, производитель, модель и серийный в одной клетке; поставщик
 // и счёт — только в Excel, с пометкой). Excel получает все поля отдельными колонками.
 import { fileDate } from "@/lib/export/file-name";
@@ -62,27 +66,36 @@ export function countStatusText(status: string | null, countedOn?: string | null
 
 const join = (parts: (string | null | undefined)[], sep: string) => parts.filter((p) => p && p.trim()).join(sep);
 
+/** Подпись строки общих мест фирмы в шапке. */
+const SHARED_PLACES = "Gemeinsame Orte der Firma";
+const NOT_INCLUDED = "ohne Zugriff — nicht enthalten";
+
 function itemColumns(compact: boolean): { columns: string[]; numeric: boolean[]; widths?: string[] } {
   if (compact) {
     return {
-      columns: ["Nr.", "Bezeichnung", "Kategorie", "Standort", "Kauf", "Preis netto / Einh.", "Menge", "Wert netto", "GWG-Hinweis"],
-      numeric: [false, false, false, false, false, true, true, true, false],
-      widths: ["9%", "19%", "13%", "10%", "9%", "10%", "8%", "12%", "10%"],
+      // «GWG» короче «GWG-Hinweis»: с колонкой «Inventur» шапка иначе наезжает на соседку.
+      // Слова в PDF не переносятся, поэтому ширины — по самому длинному слову колонки:
+      // «Verbrauchsartikel», дата, «ausgeblendet», шестизначная сумма (сторож —
+      // export-pdf-widths.test.ts меряет по самим TTF).
+      columns: ["Nr.", "Bezeichnung", "Kategorie", "Ort", "Kauf", "Preis netto / Einh.", "Menge", "Wert netto", "GWG", "Inventur"],
+      numeric: [false, false, false, false, false, true, true, true, false, false],
+      widths: ["8.5%", "12.5%", "14.5%", "11%", "9.5%", "8.5%", "11.5%", "9.5%", "5%", "9.5%"],
     };
   }
   return {
     columns: [
-      "Inventarnummer", "Bezeichnung", "Hersteller / Modell", "Seriennummer", "Kategorie", "Standort", "Kaufdatum",
-      "Preis netto je Einheit", "Menge", "Einheit", "Wert netto", "Lieferant", "Rechnung", "GWG-Hinweis",
+      "Inventarnummer", "Bezeichnung", "Hersteller / Modell", "Seriennummer", "Kategorie", "Ort", "Kaufdatum",
+      "Preis netto je Einheit", "Menge", "Einheit", "Wert netto", "Lieferant", "Rechnung", "GWG-Hinweis", "Letzte Inventur",
     ],
-    numeric: [false, false, false, false, false, false, false, true, true, false, true, false, false, false],
+    numeric: [false, false, false, false, false, false, false, true, true, false, true, false, false, false, false],
   };
 }
 
 function itemRow(r: ExportRow, o: ExportDocOptions): TableCell[] {
   const gwg = r.gwg ? GWG_TEXT[r.gwg] : "";
-  const place = join([r.locationLabel, r.placeName], " · ");
+  const place = r.placeLabel;
   const purchased = r.purchased_on ? fileDate(r.purchased_on) : "";
+  const counted = r.lastCountedOn ? fileDate(r.lastCountedOn) : "";
   if (o.compact) {
     return [
       r.inventory_number,
@@ -96,6 +109,7 @@ function itemRow(r: ExportRow, o: ExportDocOptions): TableCell[] {
         : { n: r.quantity, text: `${qtyText(r.quantity)} ${o.labels.unit(r.unit)}`, fmt: "decimal" },
       money(r.valueNet),
       gwg,
+      counted,
     ];
   }
   return [
@@ -113,6 +127,7 @@ function itemRow(r: ExportRow, o: ExportDocOptions): TableCell[] {
     r.supplier ?? "",
     r.invoice_number ?? "",
     gwg,
+    counted,
   ];
 }
 
@@ -176,9 +191,9 @@ function disposedSection(s: ExportSections, o: ExportDocOptions): ReportSection 
     };
   }
   const columns = o.compact
-    ? ["Nr.", "Bezeichnung", "Kategorie", "Standort", "Ausmusterung", "Grund", "Wert netto", "Erlös netto"]
+    ? ["Nr.", "Bezeichnung", "Kategorie", "Ort", "Ausmusterung", "Grund", "Wert netto", "Erlös netto"]
     : [
-        "Inventarnummer", "Bezeichnung", "Hersteller / Modell", "Seriennummer", "Kategorie", "Standort", "Kaufdatum",
+        "Inventarnummer", "Bezeichnung", "Hersteller / Modell", "Seriennummer", "Kategorie", "Ort", "Kaufdatum",
         "Preis netto je Einheit", "Menge", "Einheit", "Wert netto", "Ausmusterung am", "Grund", "Erlös netto",
       ];
   const numeric = o.compact
@@ -187,7 +202,7 @@ function disposedSection(s: ExportSections, o: ExportDocOptions): ReportSection 
   const body = rows.map((r): TableCell[] => {
     const date = r.disposed_on ? fileDate(r.disposed_on) : "";
     const reason = r.disposal_reason ? o.labels.reason(r.disposal_reason) : "";
-    const place = join([r.locationLabel, r.placeName], " · ");
+    const place = r.placeLabel;
     if (o.compact) {
       return [
         r.inventory_number,
@@ -228,7 +243,7 @@ function disposedSection(s: ExportSections, o: ExportDocOptions): ReportSection 
     personal: false,
     blocks: [
       scope,
-      { kind: "table", columns, numeric, ...(o.compact ? { colWidths: ["9%", "21%", "13%", "11%", "11%", "11%", "12%", "12%"] } : {}), rows: [...body, sum] },
+      { kind: "table", columns, numeric, ...(o.compact ? { colWidths: ["9%", "16%", "14.5%", "12%", "12%", "16.5%", "10%", "10%"] } : {}), rows: [...body, sum] },
       totalsNote(s.totals.disposed, ` · Erlös netto ${moneyText(s.totals.disposed.proceedsNet)}`),
     ],
   };
@@ -239,11 +254,14 @@ export function buildInventoryDocument(s: ExportSections, o: ExportDocOptions): 
   const stand = fileDate(o.today);
   const incomplete = !h.complete;
 
+  // Места-локации фирмы (и общие места): какие вошли, к каким доступа нет.
   const locationRows: TableCell[][] = h.locations.map((l) => [
-    l.label,
-    l.included ? "einbezogen" : "kein Zugriff — nicht enthalten",
+    l.kind === "shared" ? SHARED_PLACES : l.label,
+    l.included ? "einbezogen" : NOT_INCLUDED,
     l.included ? countStatusText(l.countStatus, l.countedOn) : "—",
   ]);
+  const sites = h.locations.filter((l) => l.kind === "location");
+  const sitesIn = sites.filter((l) => l.included);
   const locationBlocks: ReportBlock[] = [];
   if (incomplete) {
     locationBlocks.push({
@@ -276,6 +294,7 @@ export function buildInventoryDocument(s: ExportSections, o: ExportDocOptions): 
       blocks: [
         { kind: "note", text: "Preise: Anschaffungspreis netto je Einheit; Wert = Preis × Menge. Gegenstände ohne Preis sind in den Summen nicht enthalten." },
         { kind: "note", text: "Die GWG-Spalte (bis 250 € / bis 800 € / über 800 €) ist nur ein Hinweis zur Einordnung bei Einzelstücken und ersetzt keine steuerliche Beurteilung." },
+        { kind: "note", text: "Ort: Standort und Raum bzw. gemeinsamer Ort der Firma. Letzte Inventur: Stichtag der letzten abgeschlossenen Inventur, in der der Gegenstand gezählt wurde." },
         ...(o.compact
           ? [{ kind: "note" as const, text: "Lieferant und Rechnungsnummer sowie Hersteller, Modell und Seriennummer in eigenen Spalten: siehe Excel-Datei." }]
           : []),
@@ -315,8 +334,8 @@ export function buildInventoryDocument(s: ExportSections, o: ExportDocOptions): 
         {
           label: "Standorte",
           value: incomplete
-            ? `${h.included.length} von ${h.locations.length} enthalten (unvollständig)`
-            : `alle ${h.locations.length} enthalten`,
+            ? `${sitesIn.length} von ${sites.length} enthalten (unvollständig)`
+            : `alle ${sites.length} enthalten`,
         },
       ],
       factsAsOf: `Stand: ${stand}`,

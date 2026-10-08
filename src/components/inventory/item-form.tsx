@@ -35,7 +35,8 @@ import { uploadErrorKey, uploadThenSave } from "@/lib/storage/direct-upload";
 import { checkUploadFile, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
 import { AppIcon } from "@/components/ui/app-icon";
 import { Spinner } from "@/components/ui/spinner";
-import { PlacePicker, type PlaceOption } from "@/components/inventory/place-picker";
+import { PlacePicker, type PickerTree } from "@/components/inventory/place-picker";
+import { pickerOptions, type PickerLocation } from "@/lib/inventory/place-options";
 import {
   ITEM_CATEGORIES,
   ITEM_CONDITIONS,
@@ -70,12 +71,16 @@ const nullable = (v: string) => (v.trim() === "" ? null : v);
 
 export function ItemForm({
   orgId,
-  places: initialPlaces,
+  tree,
+  locations,
   item,
 }: {
+  /** Головная организация фирмы: файлы вещи лежат под ней (240). */
   orgId: string;
-  /** Неархивные места локации. */
-  places: PlaceOption[];
+  /** Дерево мест для выбора (только новая вещь; правка места не меняет). */
+  tree?: PickerTree;
+  /** Места-локации, куда можно завести комнату прямо в списке. */
+  locations?: PickerLocation[];
   /** Есть — правка; нет — новая вещь. */
   item?: EditableItem;
 }) {
@@ -88,8 +93,10 @@ export function ItemForm({
   const [category, setCategory] = useState<ItemCategory>(item?.category ?? "office");
   const [condition, setCondition] = useState<ItemCondition>(item?.condition ?? "good");
   const [unit, setUnit] = useState<ItemUnit>(item?.unit ?? "pcs");
-  const [places, setPlaces] = useState<PlaceOption[]>(initialPlaces);
-  const [placeId, setPlaceId] = useState(initialPlaces.length === 1 ? initialPlaces[0].id : "");
+  const [placeId, setPlaceId] = useState(() => {
+    const options = tree ? pickerOptions(tree) : [];
+    return options.length === 1 ? options[0].id : "";
+  });
   const [text, setText] = useState<Text>({
     name: str(item?.name),
     inventory_number: str(item?.inventory_number),
@@ -318,17 +325,17 @@ export function ItemForm({
             {errAt("inventory_number")}
           </label>
 
-          {!editing && (
+          {!editing && tree && (
             <div className="space-y-1 text-xs text-muted-foreground">
               <label htmlFor="inv-place">{t("invPlace")}</label>
               <PlacePicker
-                places={places}
+                tree={tree}
+                allowCreate={{ locations: locations ?? [] }}
                 value={placeId}
                 onChange={(id) => {
                   setPlaceId(id);
                   setFieldError(null);
                 }}
-                onCreated={(p) => setPlaces((prev) => [...prev, p].sort((a, b) => a.name.localeCompare(b.name)))}
               />
               {errAt("place")}
               <label className={labelCls}>

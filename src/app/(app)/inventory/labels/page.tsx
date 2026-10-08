@@ -3,19 +3,13 @@
 // скачать PDF, потом отметить «Наклейки наклеены». Здесь же — «Принтеры фирмы» и
 // выгрузка Verzeichnis для Steuerberater: обе бумаги из реестра живут в одном месте.
 import { redirect } from "next/navigation";
-import {
-  canEditModule,
-  canWrite,
-  getSessionContext,
-  hasModuleAccess,
-  hasModuleEditRight,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { defaultFiscalYear } from "@/lib/inventory/export-rows";
+import { inventoryEditView } from "@/lib/inventory/org";
 import { labelProfileOrgId, loadLabelProfiles } from "@/lib/inventory/label-profiles-server";
 import { wantsPrinterForm } from "@/lib/inventory/label-target";
 import { loadRegister } from "@/lib/inventory/query";
@@ -31,9 +25,9 @@ export default async function InventoryLabelsPage({ searchParams }: { searchPara
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "inventory");
-  // Право правки есть, но подписка только для чтения: причина — оплата, а не права.
-  const readOnly = !canWrite(session) && hasModuleEditRight(session, "inventory");
+  // Инвентарь общий на фирму: «Все локации» правку не закрывают. readOnly — право
+  // правки есть, но подписка только для чтения: причина — оплата, а не права.
+  const { canEdit, readOnly } = inventoryEditView(session);
   // Наблюдатель провайдера без сессии поддержки печатать не может (маршрут ответит 403):
   // профили ему не читаем вовсе, блок «Куда печатаем» закрыт словами (спек § 5).
   const observer = isObserverWithoutSupport(session);

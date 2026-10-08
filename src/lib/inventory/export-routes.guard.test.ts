@@ -42,7 +42,12 @@ describe("загрузчик выгрузки", () => {
   it("список локаций компании не из companyOrgIdsOf (тот глотает сбой и сужает выгрузку молча)", () => {
     expect(src).not.toMatch(/import[^;]*companyOrgIdsOf/);
     expect(src).not.toMatch(/companyOrgIdsOf\(/);
-    expect(src).toContain("companyLocationIds(");
+    // Локации фирмы (240) — через подписи мест, а те — через companyLocationIds, который
+    // на сбое бросает, а не сужает.
+    expect(src).toContain("loadPlaceLabels(session)");
+    const locations = readFileSync("src/lib/inventory/locations-server.ts", "utf8");
+    expect(locations).toContain("companyLocationIds(");
+    expect(locations).not.toMatch(/companyOrgIdsOf\(/);
   });
   it("остаток под слепым счётом помечается скрытым", () => {
     expect(src).toContain("blind_stock");

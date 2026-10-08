@@ -12,6 +12,12 @@
 //   → печать → рендер (500) → хэш выданного PDF (503) → хранилище и ссылка (500).
 // Журнал и хэш — ДО выдачи: незаписанная выгрузка не оставляет ни файла, ни ссылки.
 //
+// Протокол — тому, кто видит ВСЕ места пересчёта (`inventory_count_full_view`, 242):
+// иначе строки, подписи и печать пришли бы урезанными RLS, и документ соврал бы.
+// Организация пересчёта — его собственная: у пересчёта фирмы голова, у старого (до 240)
+// — его локация; папка подписей, печать и хэш-журнал — по ней (печать старого не
+// меняется). «Standort» у пересчёта фирмы — места из снимков строк.
+//
 // Открытый пересчёт отдаётся как «Vorläufig» (без печати), аннулированный — с
 // плашкой. Слепой счёт: «должно быть» вещей по количеству у открытого пересчёта
 // в документ не попадает вообще (`redactBlindLines` + построитель).
@@ -28,6 +34,7 @@ import { LOCALES, resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { exportFileName, fileCompanyLabel, storageDownloadName } from "@/lib/export/file-name";
 import type { ImageMap } from "@/lib/reports/document";
 import { itemsCreatedByCount, loadCount } from "@/lib/inventory/count-query";
+import { locationLabelsForCompany } from "@/lib/inventory/locations-server";
 import {
   protocolDocument,
   redactBlindLines,
@@ -66,8 +73,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const asked = new URL(request.url).searchParams.get("locale");
   const locale: Locale = LOCALES.includes(asked as Locale) ? (asked as Locale) : resolveLocale(session.profile?.locale);
 
-  const orgId = session.organization.id;
-
   // Полные данные (без `forCounter`): что скрыть при слепом счёте, решает документ,
   // а не чтение — у руководителя тот же PDF «Vorläufig» не должен выдавать остаток.
   let view: Awaited<ReturnType<typeof loadCount>>;
@@ -84,14 +89,17 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     return fail(500, "rptErrBuild");
   }
   if (!view) return fail(404, "errRecordGone");
+  if (!view.fullView) return fail(403, "errNoRightsHere");
   const { count } = view;
   const closed = count.status === "closed";
+  // Подписи, печать и хэш-журнал — по организации самого пересчёта.
+  const orgId = count.organization_id;
 
   // id этой выгрузки: печатается на документе и идёт в хэш-журнал вместе с
   // SHA-256 готового PDF — копию, изменённую после выдачи, опознаёт несовпадение.
   const exportId = crypto.randomUUID();
   const logged = await recordReportExport(session, {
-    organizationId: orgId,
+    organizationId: session.organization.id,
     entityType: "inventory_count",
     entityId: countId,
     report: "inventory_protocol",
@@ -146,9 +154,20 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   }
 
   const org = session.organization;
+  // Локация старого пересчёта — подпись его организации (как у места-локации, без
+  // «Основная»); у пересчёта фирмы «Standort» строится из снимков строк в документе.
+  let location = "";
+  if (!count.company_wide) {
+    try {
+      location = (await locationLabelsForCompany(session)).find((l) => l.orgId === orgId)?.label ?? "";
+    } catch (e) {
+      console.error("[inventory/protocol] location label:", e instanceof Error ? e.message : e);
+      return fail(500, "rptErrBuild");
+    }
+  }
   const data: ProtocolData = {
     company: session.company?.name ?? org.name ?? "",
-    location: org.parent_id ? org.name : org.location_name || org.name || "",
+    location,
     timeZone: org.timezone,
     generatedAt: new Date().toISOString(),
     exportId,
@@ -186,7 +205,8 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     date: today,
     ext: "pdf",
   });
-  const prefix = `${orgId}/inventory-protocol`;
+  // Выгрузки лежат под организацией сессии (её уборка), не пересчёта.
+  const prefix = `${org.id}/inventory-protocol`;
   const path = `${prefix}/${crypto.randomUUID()}.pdf`;
   const bucket = admin.storage.from(REPORT_EXPORTS_BUCKET);
   try {

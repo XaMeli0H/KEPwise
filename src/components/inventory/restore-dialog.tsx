@@ -9,25 +9,27 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { restoreItem } from "@/lib/actions/inventory";
-import { PlacePicker, type PlaceOption } from "@/components/inventory/place-picker";
+import { PlacePicker, type PickerTree } from "@/components/inventory/place-picker";
+import type { PickerLocation } from "@/lib/inventory/place-options";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 
 export function RestoreDialog({
   itemId,
   basePath,
   placeArchived,
-  places: initialPlaces,
+  tree,
+  locations,
 }: {
   itemId: string;
   basePath: string;
   /** Прежнее место в архиве — нужно новое. */
   placeArchived: boolean;
-  places: PlaceOption[];
+  tree: PickerTree;
+  locations: PickerLocation[];
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
-  const [places, setPlaces] = useState(initialPlaces);
   const [placeId, setPlaceId] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -73,10 +75,10 @@ export function RestoreDialog({
           <p className="text-warning">{t("invRestorePlaceArchived")}</p>
           <PlacePicker
             id="inv-restore-place"
-            places={places}
+            tree={tree}
+            allowCreate={{ locations }}
             value={placeId}
             onChange={setPlaceId}
-            onCreated={(p) => setPlaces((prev) => [...prev, p].sort((a, b) => a.name.localeCompare(b.name)))}
           />
         </div>
       )}

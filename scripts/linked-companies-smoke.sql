@@ -1,4 +1,4 @@
--- Смоук «Связанных фирм» (миграции 236–238) на живой базе.
+-- Смоук «Связанных фирм» (миграции 236–238, 243) на живой базе.
 --
 -- Запуск (локальный стек):
 --   PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -f scripts/linked-companies-smoke.sql
@@ -817,16 +817,26 @@ begin
     $q$delete from public.company_transfers where source_id = smoke.id('V1')$q$);
 end $$;
 
--- ═══ Вещь (238): сцена ══════════════════════════════════════════════════════
---   IA — inventory: edit в Alpha и Beta (передаёт, состоит в обеих);
---   IC — inventory: edit только в Alpha.
+-- ═══ Вещь (238/243): сцена ══════════════════════════════════════════════════
+--   Инвентарь — один на фирму (240): места и вещи на ГОЛОВЕ, видимость по месту.
+--   Beta Nord (B2) — локация Beta.
+--   IA — inventory: edit в Alpha и Beta (передаёт, состоит в обеих головных);
+--   IC — inventory: edit только в Alpha;
+--   ID — inventory: edit в Alpha и в Beta Nord (в головной Beta не состоит, 243);
+--   IE — inventory: edit в Alpha Süd и в Beta Nord (243: возврат в место без правки);
+--   IBN — inventory: edit только в Beta Nord (243: история передач по видимости вещи);
+--   IV — inventory: VIEW в Alpha и edit в Beta: вещь источника видит, но не правит
+--   (243: передача по праву правки места, а не по видимости).
 --   Связка Alpha–Beta — новая активная (LV разорвана в разделе «машина»).
---   Alpha: IP1 — штучная со своим номером AL-100, фото и чеком; IP2 — штучная с
+--   Alpha: комната PA «Büro» (место-локация Alpha), PAS «Süd-Lager» (Alpha Süd);
+--   IP1 — штучная со своим номером AL-100, фото и чеком; IP2 — штучная с
 --   номером из счётчика Alpha; IP3 — штучная для Inventur; IPX — номер DUP-1,
 --   занятый в Beta; IPM — штучная, помеченная пропавшей; IS1 — бумага по
---   количеству, 10 пачек.
---   Beta: IBX — DUP-1; IBS — позиция в другой единице (pack); стул с номером
---   INV-00001 из счётчика Beta; места PB и PB2.
+--   количеству, 10 пачек; IPD — дрель с фото (243, ID → Beta Nord); IPS — лестница
+--   в Alpha Süd (243, IE → Beta Nord и возврат).
+--   Beta: комнаты PB «Lager», PB2 «Keller» (место-локация Beta), PBN «Nordlager»
+--   (Beta Nord); IBX — DUP-1; IBS — позиция в другой единице (pack); стул с номером
+--   INV-00001 из счётчика Beta.
 select smoke.put('IA', 'a2000000-0000-4000-8000-00000000000a'),
        smoke.put('IC', 'a2000000-0000-4000-8000-00000000000b'),
        smoke.put('PA', 'c3000000-0000-4000-8000-000000000001'),
@@ -843,7 +853,18 @@ select smoke.put('IA', 'a2000000-0000-4000-8000-00000000000a'),
        smoke.put('IBX', 'd3000000-0000-4000-8000-000000000011'),
        smoke.put('IBS', 'd3000000-0000-4000-8000-000000000012'),
        smoke.put('NI1', 'd3000000-0000-4000-8000-0000000000a1'),
-       smoke.put('NS1', 'd3000000-0000-4000-8000-0000000000a2') \g /dev/null
+       smoke.put('NS1', 'd3000000-0000-4000-8000-0000000000a2'),
+       smoke.put('ID',  'a2000000-0000-4000-8000-00000000000c'),
+       smoke.put('IE',  'a2000000-0000-4000-8000-00000000000d'),
+       smoke.put('IBN', 'a2000000-0000-4000-8000-00000000000e'),
+       smoke.put('IV',  'a2000000-0000-4000-8000-00000000000f'),
+       smoke.put('B2',  'b2000000-0000-4000-8000-000000000007'),
+       smoke.put('PBN', 'c3000000-0000-4000-8000-000000000004'),
+       smoke.put('PAS', 'c3000000-0000-4000-8000-000000000005'),
+       smoke.put('IPD', 'd3000000-0000-4000-8000-000000000008'),
+       smoke.put('IPS', 'd3000000-0000-4000-8000-000000000009'),
+       smoke.put('NI3', 'd3000000-0000-4000-8000-0000000000a4'),
+       smoke.put('NI4', 'd3000000-0000-4000-8000-0000000000a5') \g /dev/null
 
 create function smoke.put_text(p_key text, p_val text) returns text language plpgsql as $$
 begin
@@ -885,11 +906,24 @@ begin
   insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
   values
     (smoke.id('IA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ia@linked.test', '{"full_name":"Ines Inventar"}', now(), now()),
-    (smoke.id('IC'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ic@linked.test', '{"full_name":"Ida Alpha"}', now(), now());
+    (smoke.id('IC'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ic@linked.test', '{"full_name":"Ida Alpha"}', now(), now()),
+    (smoke.id('ID'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-id@linked.test', '{"full_name":"Dana Nord"}', now(), now()),
+    (smoke.id('IE'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ie@linked.test', '{"full_name":"Emil Süd"}', now(), now()),
+    (smoke.id('IBN'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-ibn@linked.test', '{"full_name":"Nora Nord"}', now(), now()),
+    (smoke.id('IV'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-iv@linked.test', '{"full_name":"Vera View"}', now(), now());
+  insert into public.organizations (id, name, parent_id) values
+    (smoke.id('B2'), 'Beta Nord', smoke.id('B'));
   insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
     (smoke.id('A'), smoke.id('IA'), false, '{"inventory":"edit"}'),
     (smoke.id('B'), smoke.id('IA'), false, '{"inventory":"edit"}'),
-    (smoke.id('A'), smoke.id('IC'), false, '{"inventory":"edit"}');
+    (smoke.id('A'), smoke.id('IC'), false, '{"inventory":"edit"}'),
+    (smoke.id('A'), smoke.id('ID'), false, '{"inventory":"edit"}'),
+    (smoke.id('B2'), smoke.id('ID'), false, '{"inventory":"edit"}'),
+    (smoke.id('A2'), smoke.id('IE'), false, '{"inventory":"edit"}'),
+    (smoke.id('B2'), smoke.id('IE'), false, '{"inventory":"edit"}'),
+    (smoke.id('B2'), smoke.id('IBN'), false, '{"inventory":"edit"}'),
+    (smoke.id('A'), smoke.id('IV'), false, '{"inventory":"view"}'),
+    (smoke.id('B'), smoke.id('IV'), false, '{"inventory":"edit"}');
 
   perform smoke.as_user('P');
   v_link := public.propose_company_link(smoke.id('A'), smoke.id('B'));
@@ -897,10 +931,17 @@ begin
   perform smoke.as_user('OA'); perform public.respond_company_link(v_link, true);
   perform smoke.as_user('OB'); perform public.respond_company_link(v_link, true);
 
-  insert into public.inventory_places (id, organization_id, name) values
-    (smoke.id('PA'), smoke.id('A'), 'Büro'),
-    (smoke.id('PB'), smoke.id('B'), 'Lager'),
-    (smoke.id('PB2'), smoke.id('B'), 'Keller');
+  -- Места-локации заводит триггер 240 при вставке организации; комнаты — внутри них.
+  perform smoke.put('LA',  (select id from public.inventory_places where kind = 'location' and location_org_id = smoke.id('A')));
+  perform smoke.put('LA2', (select id from public.inventory_places where kind = 'location' and location_org_id = smoke.id('A2')));
+  perform smoke.put('LB',  (select id from public.inventory_places where kind = 'location' and location_org_id = smoke.id('B')));
+  perform smoke.put('LBN', (select id from public.inventory_places where kind = 'location' and location_org_id = smoke.id('B2')));
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name) values
+    (smoke.id('PA'), smoke.id('A'), 'room', smoke.id('LA'), 'Büro'),
+    (smoke.id('PAS'), smoke.id('A'), 'room', smoke.id('LA2'), 'Süd-Lager'),
+    (smoke.id('PB'), smoke.id('B'), 'room', smoke.id('LB'), 'Lager'),
+    (smoke.id('PB2'), smoke.id('B'), 'room', smoke.id('LB'), 'Keller'),
+    (smoke.id('PBN'), smoke.id('B'), 'room', smoke.id('LBN'), 'Nordlager');
 
   insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, unit, quantity,
                                       manufacturer, serial_number, photo_path, receipt_path,
@@ -915,9 +956,15 @@ begin
     (smoke.id('IPM'), smoke.id('A'), 'piece', 'AL-109', 'Kamera', smoke.id('PA'), 'pcs', 1),
     (smoke.id('IPR'), smoke.id('A'), 'piece', 'RACE-1', 'Scanner', smoke.id('PA'), 'pcs', 1),
     (smoke.id('IS1'), smoke.id('A'), 'stock', 'PAP-1', 'Papier A4', smoke.id('PA'), 'ream', 10),
+    (smoke.id('IPS'), smoke.id('A'), 'piece', 'AL-130', 'Leiter', smoke.id('PAS'), 'pcs', 1),
     (smoke.id('IBX'), smoke.id('B'), 'piece', 'DUP-1', 'Fremder Beamer', smoke.id('PB'), 'pcs', 1),
     (smoke.id('IBS'), smoke.id('B'), 'stock', 'PAP-B', 'Papier Beta', smoke.id('PB'), 'pack', 2),
     ('d3000000-0000-4000-8000-000000000013', smoke.id('B'), 'piece', '', 'Stuhl Beta', smoke.id('PB'), 'pcs', 1);
+
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, unit, quantity,
+                                      photo_path) values
+    (smoke.id('IPD'), smoke.id('A'), 'piece', 'AL-120', 'Bohrer', smoke.id('PA'), 'pcs', 1,
+     smoke.inv_path('A', 'IPD', 'bohrer.jpg'));
 
   perform smoke.put_text('QR1', (select qr_code from public.inventory_items where id = smoke.id('IP1')));
 end $$;
@@ -940,7 +987,7 @@ begin
     and (v #>> '{stays,events}')::int = 1
     and v #>> '{changes,inventory_number_before}' = 'AL-100'
     and v #>> '{changes,inventory_number_after}' = 'AL-100'
-    and (v #>> '{changes,new_qr}')::boolean and v #>> '{changes,place_after}' = 'Lager');
+    and (v #>> '{changes,new_qr}')::boolean and v #>> '{changes,place_after}' = 'Beta GmbH · Lager');
   perform smoke.ok('W1b превью: копировать фото и чек',
     (select array_agg(f ->> 'slot' order by f ->> 'slot') from jsonb_array_elements(v -> 'files_to_copy') f)
       = array['photo', 'receipt']
@@ -1016,6 +1063,19 @@ begin
   perform smoke.ok('W4b вещь в Alpha на месте',
     (select status = 'active' from public.inventory_items where id = smoke.id('IP1')));
 
+  -- Вещь источника видна, но не правится (просмотр в Alpha), у получателя правка есть:
+  -- передача — по праву правки места, видимости мало.
+  perform smoke.as_user('IV');
+  perform smoke.ok('W4d IV видит вещь Alpha',
+    exists (select 1 from public.inventory_items where id = smoke.id('IP1')));
+  v := public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W4e превью для IV (только просмотр у источника) — forbidden',
+    v -> 'blockers' = '["forbidden"]'::jsonb and v -> 'target_org' = 'null'::jsonb);
+  perform smoke.expect('W4f IV не передаёт', 'forbidden',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
+  perform smoke.ok('W4g вещь в Alpha на месте после отказа IV',
+    (select status = 'active' and place_id = smoke.id('PA') from public.inventory_items where id = smoke.id('IP1')));
+
   perform smoke.as_user('OF');
   perform smoke.expect('W4c чужой не видит превью', 'not_found',
     $q$select public.inventory_transfer_preview(smoke.id('IP1'), smoke.id('B'), smoke.id('PB'), null)$q$);
@@ -1055,6 +1115,10 @@ begin
   perform smoke.ok('W6b у Beta события created и transferred_in',
     (select array_agg(kind order by created_at, kind) from public.inventory_events where item_id = smoke.id('NI1'))
       = array['created', 'transferred_in']);
+  -- 243: снимок места — полная подпись «Локация · Комната» (у Beta две локации).
+  perform smoke.ok('W6g приход: снимок места полной подписью, событие на голове Beta',
+    (select to_place_id = smoke.id('PB') and to_place_name = 'Beta GmbH · Lager' and organization_id = smoke.id('B')
+       from public.inventory_events where item_id = smoke.id('NI1') and kind = 'transferred_in'));
   perform smoke.as_user('IC');
   perform smoke.ok('W6c у Alpha вещь списана как переданная, код прежний',
     (select status = 'disposed' and disposal_reason = 'transferred' and disposed_on is not null
@@ -1064,7 +1128,8 @@ begin
     (select count(*) from public.inventory_events
       where item_id = smoke.id('IP1') and kind = 'transferred_out'
         and to_org_id is null and to_place_id is null and to_org_name = 'Beta GmbH'
-        and from_place_id = smoke.id('PA')) = 1);
+        and from_place_id = smoke.id('PA') and from_place_name = 'Alpha GmbH · Büro'
+        and organization_id = smoke.id('A')) = 1);
   perform smoke.ok('W6e строка журнала',
     (select t.kind = 'inventory_item' and t.link_id = smoke.id('LI') and t.source_org = smoke.id('A')
             and t.target_org = smoke.id('B') and t.source_name = 'Alpha GmbH' and t.target_name = 'Beta GmbH'
@@ -1112,7 +1177,7 @@ begin
     v -> 'blockers' = '[]'::jsonb and (v ->> 'is_return')::boolean
     and (v ->> 'target_item_id')::uuid = smoke.id('IP1') and (v ->> 'target_org')::uuid = smoke.id('A')
     and v #>> '{changes,inventory_number_after}' = 'AL-100' and not (v #>> '{changes,new_qr}')::boolean
-    and v #>> '{changes,place_after}' = 'Büro' and v -> 'files_to_copy' = '[]'::jsonb);
+    and v #>> '{changes,place_after}' = 'Alpha GmbH · Büro' and v -> 'files_to_copy' = '[]'::jsonb);
   v := public.transfer_inventory_item_to_company(smoke.id('NI1'), smoke.id('A'), null, null);
   perform smoke.ok('W10a ответ: возврат в прежнюю вещь',
     (v ->> 'is_return')::boolean and (v ->> 'target_id')::uuid = smoke.id('IP1')
@@ -1207,6 +1272,111 @@ begin
   perform smoke.ok('W15c после отказа вещь Alpha жива, у Beta RACE-1 нет',
     (select status = 'active' from public.inventory_items where id = smoke.id('IPR'))
     and not exists (select 1 from public.company_transfers where source_id = smoke.id('IPR')));
+end $$;
+
+-- ═══ Вещь (243): получатель — локация без членства в головной ═════════════
+-- ID — член Alpha и Beta Nord (не головной Beta). p_target — любая организация фирмы:
+-- вещь ложится на ГОЛОВУ Beta (240), место — из тех, что ID правит (комната Nordlager);
+-- комната головной Beta (Lager) ему не дана — place_no_right; файлы — под головой Beta.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('ID');
+  v := public.inventory_transfer_preview(smoke.id('IPD'), smoke.id('B2'), smoke.id('PBN'), null);
+  perform smoke.ok('W16 превью ID: локация получателя → голова Beta, место Beta Nord · Nordlager',
+    v -> 'blockers' = '[]'::jsonb and (v ->> 'target_org')::uuid = smoke.id('B')
+    and v #>> '{changes,place_after}' = 'Beta Nord · Nordlager'
+    and (v ->> 'target_place_id')::uuid = smoke.id('PBN')
+    and (select f ->> 'storage_path' from jsonb_array_elements(v -> 'files_to_copy') f where f ->> 'slot' = 'photo')
+      = smoke.inv_path('A', 'IPD', 'bohrer.jpg'));
+  v := public.inventory_transfer_preview(smoke.id('IPD'), smoke.id('B'), smoke.id('PB'), null);
+  perform smoke.ok('W16a место головной Beta, где ID не член, — place_no_right, без подписи места',
+    v -> 'blockers' = '["place_no_right"]'::jsonb and v #> '{changes,place_after}' = 'null'::jsonb);
+  perform smoke.expect('W16b передача в место без правки', 'place_no_right',
+    $q$select public.transfer_inventory_item_to_company(smoke.id('IPD'), smoke.id('B'), smoke.id('PB'), null)$q$);
+  perform smoke.expect('W16c копия под папкой локации, а не головы Beta', 'invalid_argument',
+    format($q$select public.transfer_inventory_item_to_company(smoke.id('IPD'), smoke.id('B2'), smoke.id('PBN'), null,
+         null, %L, smoke.id('NI3'))$q$,
+      jsonb_build_array(jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('B2', 'NI3', 'bohrer.jpg')))));
+  -- Позиция Beta по количеству в месте без правки — не годится.
+  v := public.inventory_transfer_preview(smoke.id('IS1'), smoke.id('B2'), null, 1, smoke.id('NS1'));
+  perform smoke.ok('W16h позиция Beta в месте без правки — target_item_invalid',
+    v -> 'blockers' = '["target_item_invalid"]'::jsonb);
+  perform smoke.expect('W16i своя фирма — переезд, а не передача', 'same_company',
+    $q$select public.inventory_transfer_preview(smoke.id('IP3'), smoke.id('A2'), smoke.id('PA'), null)$q$);
+
+  v := public.transfer_inventory_item_to_company(smoke.id('IPD'), smoke.id('B2'), smoke.id('PBN'), null, null,
+    jsonb_build_array(jsonb_build_object('slot', 'photo', 'storage_path', smoke.inv_path('B', 'NI3', 'bohrer.jpg'))),
+    smoke.id('NI3'));
+  perform smoke.ok('W16d ответ: голова Beta, новая вещь в Nordlager с копией фото',
+    (v ->> 'target_org')::uuid = smoke.id('B') and (v ->> 'target_id')::uuid = smoke.id('NI3')
+    and (select organization_id = smoke.id('B') and company_id = smoke.id('B') and place_id = smoke.id('PBN')
+                and status = 'active' and photo_path = smoke.inv_path('B', 'NI3', 'bohrer.jpg')
+           from public.inventory_items where id = smoke.id('NI3')));
+  perform smoke.ok('W16e события: приход «Beta Nord · Nordlager», расход «Alpha GmbH · Büro»',
+    (select to_place_name = 'Beta Nord · Nordlager' and organization_id = smoke.id('B')
+       from public.inventory_events where item_id = smoke.id('NI3') and kind = 'transferred_in')
+    and (select from_place_name = 'Alpha GmbH · Büro' and organization_id = smoke.id('A')
+           from public.inventory_events where item_id = smoke.id('IPD') and kind = 'transferred_out'));
+  perform smoke.ok('W16f строка журнала: головы обеих фирм',
+    (select t.source_org = smoke.id('A') and t.target_org = smoke.id('B') and t.target_name = 'Beta GmbH'
+       from public.company_transfers t where t.source_id = smoke.id('IPD') and t.target_id = smoke.id('NI3')));
+end $$;
+
+-- ═══ Вещь (243): история передач — по видимости вещи ══════════════════════
+-- Журнал передач и цепочка видны тому, кто видит вещь (её место), а не членам головной:
+-- IBN (только Beta Nord) видит приход в Nordlager, но не передачу в Lager головной Beta.
+-- Id стороны, чью вещь человек не видит, цепочка не отдаёт.
+do $$
+declare v_key uuid;
+begin
+  perform smoke.as_user('IBN');
+  perform smoke.ok('W17 член одной локации видит строку прихода в свою комнату',
+    (select count(*) from public.company_transfers where target_id = smoke.id('NI3')) = 1);
+  perform smoke.ok('W17a передачу в комнату головной Beta он не видит',
+    (select count(*) from public.company_transfers
+      where smoke.id('IP1') in (source_id, target_id) or smoke.id('NI1') in (source_id, target_id)) = 0);
+  select object_key into v_key from public.company_transfers where target_id = smoke.id('NI3');
+  perform smoke.ok('W17b цепочка: своя сторона с id, сторона Alpha — только название',
+    (select count(*) = 1 and bool_and(c.target_id = smoke.id('NI3') and c.target_org = smoke.id('B')
+                                      and c.source_id is null and c.source_org is null and c.source_name = 'Alpha GmbH')
+       from public.transfer_chain(v_key) c));
+  perform smoke.as_user('IC');
+  perform smoke.ok('W17c отправитель (видит Büro) видит строку и свою сторону цепочки, сторону Beta — без id',
+    (select count(*) from public.company_transfers where source_id = smoke.id('IPD')) = 1
+    and (select bool_and(c.source_id = smoke.id('IPD') and c.target_id is null)
+           from public.transfer_chain(v_key) c));
+  perform smoke.as_user('IE');
+  perform smoke.ok('W17d член Alpha Süd и Beta Nord: видит приход в Nordlager, Büro — нет',
+    (select bool_and(c.target_id = smoke.id('NI3') and c.source_id is null) from public.transfer_chain(v_key) c));
+  perform smoke.as_user('OF');
+  perform smoke.ok('W17e чужому — ни строки, ни цепочки',
+    (select count(*) from public.company_transfers where target_id = smoke.id('NI3')) = 0
+    and not exists (select 1 from public.transfer_chain(v_key)));
+end $$;
+
+-- ═══ Вещь (243): возврат, когда прежнее место человеку не правится ═════════
+-- IE (Alpha Süd + Beta Nord) отдаёт лестницу из Süd-Lager в Nordlager. Обратно её
+-- передаёт ID (Alpha + Beta Nord): прежнее место Süd-Lager ему не правится —
+-- превью просит место (place_required), выбранное Büro годится.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('IE');
+  v := public.transfer_inventory_item_to_company(smoke.id('IPS'), smoke.id('B2'), smoke.id('PBN'), null, null, '[]',
+    smoke.id('NI4'));
+  perform smoke.ok('W18 IE передал лестницу в Beta Nord', (v ->> 'target_id')::uuid = smoke.id('NI4'));
+  perform smoke.as_user('ID');
+  v := public.inventory_transfer_preview(smoke.id('NI4'), smoke.id('A'), null, null);
+  perform smoke.ok('W18a возврат в место без правки — place_required, карточка прежняя',
+    v -> 'blockers' = '["place_required"]'::jsonb and (v ->> 'is_return')::boolean
+    and (v ->> 'target_item_id')::uuid = smoke.id('IPS') and (v ->> 'target_org')::uuid = smoke.id('A')
+    and v #> '{changes,place_after}' = 'null'::jsonb);
+  v := public.transfer_inventory_item_to_company(smoke.id('NI4'), smoke.id('A'), smoke.id('PA'), null);
+  perform smoke.ok('W18b лестница ожила в выбранном Büro со своим номером',
+    (v ->> 'is_return')::boolean and (v ->> 'target_id')::uuid = smoke.id('IPS')
+    and (select status = 'active' and place_id = smoke.id('PA') and inventory_number = 'AL-130'
+           from public.inventory_items where id = smoke.id('IPS')));
 end $$;
 
 -- ═══ Вещь: открытая Inventur ════════════════════════════════════════════════

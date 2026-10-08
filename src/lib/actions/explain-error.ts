@@ -75,7 +75,8 @@ const RAISED: [string, string][] = [
   ["quantity_invalid", "invErrQuantityInvalid"],
   ["inventory_seq_exhausted", "invErrNumberSeqExhausted"],
   ["number_taken_here", "invErrNumberTakenHere"],
-  ["number_taken_other_location", "invErrNumberTakenOther"],
+  // 240: все вещи на голове, «номер в другой локации» — тот же «номер занят в фирме».
+  ["number_taken_other_location", "invErrNumberTakenCompany"],
   ["number_required", "invErrNumberRequired"],
   ["occurred_on_future", "errDateInFuture"],
   ["occurred_on_before_count", "invErrBeforeCount"],
@@ -84,7 +85,9 @@ const RAISED: [string, string][] = [
   ["item_disposed", "invErrItemDisposed"],
   ["place_not_empty", "invErrPlaceNotEmpty"],
   ["place_archived", "invErrPlaceArchived"],
-  ["place_other_location", "invErrPlaceOtherLocation"],
+  // 240: место не на голове вещи — его удалили или оно другой фирмы (места других
+  // локаций теперь той же фирмы и сюда не попадают).
+  ["place_other_location", "errRecordGone"],
   ["piece_quantity", "invErrPieceQuantity"],
   ["quantity_negative", "invErrQuantityNegative"],
   ["book_kind_invalid", "errValueUnsupported"],
@@ -99,7 +102,25 @@ const RAISED: [string, string][] = [
   ["item_company_immutable", "invErrImmutable"],
   ["item_number_source_immutable", "invErrImmutable"],
   ["place_immutable", "invErrImmutable"],
+  // 240: место-локацию не переименовать, не в архив, не удалить; комната — только в
+  // месте-локации (родитель пропал — гонка с удалением локации); локация места — той же
+  // фирмы. «Только голова» — забытый inventoryOrgId в коде: человек тут ни при чём,
+  // честное «не сохранилось», а не «даты не сходятся» по коду 23514.
+  ["place_is_location", "invErrPlaceIsLocation"],
+  ["place_parent_invalid", "errRecordGone"],
+  ["place_other_company", "errOtherCompany"],
+  ["inventory_head_only", "errSaveFailed"],
+  // 241: «Изменить, где место» — место, его вещь или место-локация цели в открытом
+  // пересчёте (название — в DETAIL); имя занято в новом родителе — та же причина, что
+  // у уникального индекса, но словами раньше него; вид — только комната или общее место.
+  ["place_in_count", "invErrPlaceInCount"],
+  ["place_name_taken", "invErrPlaceNameTaken"],
+  ["place_kind_invalid", "errValueUnsupported"],
   ["inventory_event_immutable", "invErrImmutable"],
+  // 242: пересчёт фирмы — рамка обязательна; место находки, новой вещи и «перенести
+  // сюда» — только из рамки (другое место — не «нет прав», а «не тот пересчёт»).
+  ["places_required", "invErrPlacesRequired"],
+  ["place_not_in_count", "invErrPlaceNotInCount"],
   // Пересчёт (Inventur).
   ["count_open", "invErrCountOpen"],
   ["count_not_open", "invErrCountNotOpen"],
@@ -137,6 +158,10 @@ const CONSTRAINTS: [string, string][] = [
   ["inventory_items_piece_shape", "invErrPieceQuantity"],
   ["inventory_items_stock_shape", "invErrStockSerial"],
   ["inventory_places_name_key", "invErrPlaceNameTaken"],
+  // 240: имя комнаты — в пределах места-локации, общего места — в пределах фирмы.
+  ["inventory_places_room_name_key", "invErrPlaceNameTaken"],
+  ["inventory_places_shared_name_key", "invErrPlaceNameTaken"],
+  ["inventory_places_shape", "errValueUnsupported"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

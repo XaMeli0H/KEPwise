@@ -49,6 +49,20 @@ describe("mergeReminders", () => {
     ]);
   });
 
+  it("inventory reminder appears once across depots", () => {
+    // Инвентарь общий на фирму (240): каждое депо считает ту же строку по голове.
+    const out = mergeReminders([
+      { orgId: "H", reminders: [rem("inventory-min", { href: "/inventory?low=1" }), rem("inventory-open-c1")] },
+      { orgId: "S", reminders: [rem("inventory-min", { href: "/inventory?low=1" }), rem("inventory-open-c1")] },
+    ]);
+    expect(out.map((r) => [r.key, r.orgId])).toEqual([
+      ["inventory-min", "H"],
+      ["inventory-open-c1", "H"],
+    ]);
+    // В карту «путь → депо» строка фирмы не идёт: своего депо у неё нет.
+    expect(hrefOrgMap(out).has("/inventory")).toBe(false);
+  });
+
   it("разные ключи сохраняются со своим депо", () => {
     const out = mergeReminders([
       { orgId: "H", reminders: [rem("task-1")] },
@@ -133,7 +147,7 @@ describe("scopeAttentionLinks", () => {
         group({
           items: [
             { label: "B-2", href: "/fleet/v2", note: "x" },
-            { label: "Склад", href: "/inventory" },
+            { label: "Склад", href: "/workshop" },
           ],
         }),
       ],
@@ -142,7 +156,7 @@ describe("scopeAttentionLinks", () => {
     );
     expect(g.items).toEqual([
       { label: "B-2", href: "/locations/pick?next=%2Ffleet%2Fv2", note: "x" },
-      { label: "Склад", href: "/locations/pick?next=%2Finventory" },
+      { label: "Склад", href: "/locations/pick?next=%2Fworkshop" },
     ]);
   });
 

@@ -1,7 +1,7 @@
 // Скачивание шаблона импорта: xlsx собирается на лету на языке скачавшего.
 // ИИ здесь не участвует — файл детерминированный, поэтому роут доступен и тем
 // организациям, у которых ИИ-импорт не настроен.
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, hasOrgContext, isAdmin } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { createClient } from "@/lib/supabase/server";
 import { xlsxResponse } from "@/lib/export/workbook";
@@ -12,15 +12,28 @@ import { exportFileName, fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
 import { listVehicleCatalog } from "@/lib/import/catalog";
 import { exportRows } from "@/lib/import/export-rows";
+import { inventoryOrgId } from "@/lib/inventory/org";
+import { buildPlaceTree, type PlaceNode } from "@/lib/inventory/place-tree";
+import { loadPlaceLabels, type PlaceLabels } from "@/lib/inventory/query";
+
+/** Подписи неархивных мест в порядке дерева: подсказка колонки «Ort». */
+function placeSuggestions(places: PlaceLabels): string[] {
+  const tree = buildPlaceTree(
+    places.rows.filter((p) => !p.archived_at),
+    places.locations,
+  );
+  const walk = (nodes: PlaceNode[]): string[] => nodes.flatMap((n) => [n.fullLabel, ...walk(n.children)]);
+  return walk(tree.roots);
+}
 
 /**
  * Списки-подсказки из данных самой организации: её марки и модели, госномера и
  * водители. Пустой парк — не беда: марки и годы всё равно предложит базовый
  * список, а имена клиент впишет и они появятся в следующем шаблоне.
  */
-async function suggestionsFor(orgId: string, withPlaces: boolean): Promise<TemplateSuggestions> {
+async function suggestionsFor(orgId: string, places: PlaceLabels | null): Promise<TemplateSuggestions> {
   const supabase = await createClient();
-  const [catalog, vehicles, employees, places] = await Promise.all([
+  const [catalog, vehicles, employees] = await Promise.all([
     listVehicleCatalog(supabase),
     supabase
       .from("vehicles")
@@ -33,17 +46,6 @@ async function suggestionsFor(orgId: string, withPlaces: boolean): Promise<Templ
       .eq("organization_id", orgId)
       .is("archived_at", null)
       .eq("is_driver", true),
-    // Места «Инвентаря» — подсказкой в колонке «Ort»: новое имя вписать можно,
-    // импорт заведёт место сам. Без права на раздел — пусто (RLS), и не просим.
-    withPlaces
-      ? supabase
-          .from("inventory_places")
-          .select("name")
-          .eq("organization_id", orgId)
-          .is("archived_at", null)
-          .order("name")
-          .limit(500)
-      : Promise.resolve({ data: [] as { name: string }[] }),
   ]);
   const clean = (values: (string | null)[]) =>
     [...new Set(values.map((v) => v?.trim()).filter((v): v is string => Boolean(v)))];
@@ -54,13 +56,16 @@ async function suggestionsFor(orgId: string, withPlaces: boolean): Promise<Templ
     models: clean([...(vehicles.data ?? []).map((v) => v.model), ...catalog.models]),
     plates: clean((vehicles.data ?? []).map((v) => v.plate_number)),
     drivers: clean((employees.data ?? []).map((e) => e.full_name)),
-    places: clean((places.data ?? []).map((p) => p.name)),
+    // Места «Инвентаря» фирмы — подсказкой в колонке «Ort», полной подписью
+    // («Potsdam · Склад»): незнакомую комнату в известной локации импорт заведёт
+    // сам. Только видимые человеку (RLS); без листа «Inventar» не читаем.
+    places: places ? clean(placeSuggestions(places)).slice(0, 500) : [],
   };
 }
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
-  if (!session?.organization) return new Response("Forbidden", { status: 403 });
+  if (!session?.organization || !hasOrgContext(session)) return new Response("Forbidden", { status: 403 });
 
   // ?sheet=employees — отдельный файл на направление: кто заполняет по очереди,
   // получает во втором файле уже готовый список водителей из первого.
@@ -75,12 +80,21 @@ export async function GET(req: Request) {
   const orgId = session.organization.id;
   const locale = resolveLocale(session.profile?.locale);
   const supabase = await createClient();
+  // «Инвентарь» общий на фирму (240): вещи и места — головной организации, видимое
+  // человеку решает RLS по местам; подписи мест — полные, как их разберёт импорт.
+  const places = sheets.includes("inventory") ? await loadPlaceLabels(session) : null;
   const buffer = await buildTemplateWorkbook(
     locale,
-    await suggestionsFor(orgId, sheets.includes("inventory")),
+    await suggestionsFor(orgId, places),
     sheets,
     // Кадровые номера и реквизиты — только тем, у кого есть право кадров.
-    await exportRows(supabase, orgId, sheets, isAdmin(session) || hasModuleAccess(session, "hr")),
+    await exportRows(
+      supabase,
+      orgId,
+      sheets,
+      isAdmin(session) || hasModuleAccess(session, "hr"),
+      places ? { headId: inventoryOrgId(session), placeLabels: places.labels } : undefined,
+    ),
     session.organization.name,
   );
   // Один лист — его имя («Mitarbeiter»), несколько — «Stammdaten». Язык — тот же,

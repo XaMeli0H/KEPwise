@@ -6,19 +6,24 @@
 //
 // Гард: `requireInventoryEdit` (src/lib/inventory/require-server.ts) — вход,
 // субъект в организации, правка «Инвентаря» и платёжный барьер. Второй слой —
-// функции 224: всё пишут они (таблицы пересчёта у клиента только на чтение),
-// проверяют право в локации пересчёта и отказывают сеансу поддержки
-// (`support_session_forbidden`: протокол ведут только люди фирмы).
+// функции 242: всё пишут они (таблицы пересчёта у клиента только на чтение),
+// проверяют роль (считающий — место строки, руководитель — все места пересчёта) и
+// отказывают сеансу поддержки (`support_session_forbidden`: протокол ведут только люди
+// фирмы).
 //
-// Каждое действие сначала убеждается, что пересчёт (строка, подпись) — этой
-// локации сессии: функции 224 пустили бы и в другую, где у человека есть
-// правка, а экран всегда работает в активной.
+// Пересчёт фирмы лежит на голове, старый (до 240) — на своей локации. Каждое действие
+// сначала убеждается, что пересчёт (строка, подпись) — этой фирмы сессии (голова или
+// локация человека): функции 242 пустили бы и в другую фирму, где у человека есть
+// правка, а экран всегда работает в своей. Организация пересчёта — его собственная:
+// подписи и печать идут в её папку и журнал.
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import type { OrgSessionContext } from "@/lib/auth/session";
+import { countOrgIds } from "@/lib/inventory/count-query";
 import { removeItemFiles } from "@/lib/inventory/files-server";
 import { loadCountScreenData, type CountScreenData } from "@/lib/inventory/count-screen-data";
+import { inventoryOrgId } from "@/lib/inventory/org";
 import { cleanOccurredOn, isStorableNumber } from "@/lib/inventory/input";
 import { inventoryDbError, requireInventoryEdit } from "@/lib/inventory/require-server";
 import {
@@ -98,32 +103,31 @@ function requireDirectMember(session: OrgSessionContext): void {
   if (!session.membership) throw new ActionError("invErrSupportSession");
 }
 
-/** Пересчёт активной локации; иначе — «не найдено» (чужой не выдаём даже по id). */
-async function ownCount(
-  supabase: Db,
-  id: string,
-  orgId: string,
-): Promise<{ id: string; status: CountStatus }> {
+type OwnCount = { id: string; status: CountStatus; organization_id: string };
+
+/** Пересчёт этой фирмы (голова или локация человека); иначе — «не найдено» (чужой не выдаём даже по id). */
+async function ownCount(supabase: Db, id: string, session: OrgSessionContext): Promise<OwnCount> {
   const { data } = await supabase
     .from("inventory_counts")
-    .select("id, status")
+    .select("id, status, organization_id")
     .eq("id", id)
-    .eq("organization_id", orgId)
+    .in("organization_id", countOrgIds(session))
     .maybeSingle();
   if (!data) throw new ActionError("errRecordGone");
-  return data as { id: string; status: CountStatus };
+  return data as OwnCount;
 }
 
+/** Строка пересчёта этой фирмы. Невидимая (место строки человеку не видно) — «не найдено». */
 async function ownLine(
   supabase: Db,
   id: string,
-  orgId: string,
+  session: OrgSessionContext,
 ): Promise<{ id: string; count_id: string; item_id: string | null }> {
   const { data } = await supabase
     .from("inventory_count_lines")
     .select("id, count_id, item_id")
     .eq("id", id)
-    .eq("organization_id", orgId)
+    .in("organization_id", countOrgIds(session))
     .maybeSingle();
   if (!data) throw new ActionError("errRecordGone");
   return data as { id: string; count_id: string; item_id: string | null };
@@ -137,13 +141,13 @@ type ItemFiles = {
   label_applied_at: string | null;
 };
 
-async function itemFiles(supabase: Db, itemId: string | null, orgId: string): Promise<ItemFiles | null> {
+async function itemFiles(supabase: Db, itemId: string | null, session: OrgSessionContext): Promise<ItemFiles | null> {
   if (!itemId) return null;
   const { data } = await supabase
     .from("inventory_items")
     .select("id, photo_path, receipt_path, label_applied_at")
     .eq("id", itemId)
-    .eq("organization_id", orgId)
+    .eq("organization_id", inventoryOrgId(session))
     .maybeSingle();
   return (data as ItemFiles | null) ?? null;
 }
@@ -171,7 +175,8 @@ async function removeFilesIfItemGone(session: OrgSessionContext, before: ItemFil
     return false;
   }
   if (exists) return false;
-  const orgId = session.organization.id;
+  // Файлы вещей — под головой (240); старые пути (префикс депо) берутся из самих путей.
+  const orgId = inventoryOrgId(session);
   const prefixes = [before.photo_path, before.receipt_path].map((p) => p?.split("/")[0]).filter(Boolean) as string[];
   try {
     const { error: rmError } = await removeItemFiles(
@@ -195,30 +200,30 @@ export interface StartCountInput {
   method: CountMethod;
   /** Дата отчёта «ГГГГ-ММ-ДД»; null — сегодня в поясе фирмы. */
   referenceDate: string | null;
-  /** null или пусто — вся локация. */
-  placeIds: string[] | null;
+  /**
+   * Места пересчёта — развёрнутые (`expandPlaceIds`: место-локация с комнатами). Пусто
+   * нельзя: у пересчёта фирмы рамка обязательна (`places_required`).
+   */
+  placeIds: string[];
   /** Слепой счёт для вещей по количеству. */
   blind: boolean;
   /** Указание считающим (Zähleranweisung). */
   instruction: string;
 }
 
-/** Начать пересчёт: снимок области и Inventursperre. Открытый в локации один (`invErrCountOpen`). */
+/** Начать пересчёт фирмы: снимок выбранных мест и Inventursperre. Открытый в фирме один (`invErrCountOpen`). */
 export async function startCount(input: StartCountInput): Promise<{ id: string }> {
   const session = await requireInventoryEdit();
   const method = oneOf(input?.method, COUNT_METHODS);
   const day = cleanOccurredOn(input.referenceDate);
   if (!day.ok) throw new ActionError("errDateInvalid");
-  let places: string[] | null = null;
-  if (input.placeIds != null) {
-    if (!Array.isArray(input.placeIds)) throw new ActionError("errValueUnsupported");
-    places = [...new Set(input.placeIds.map(requireId))];
-    if (!places.length) places = null;
-  }
+  if (!Array.isArray(input.placeIds)) throw new ActionError("errValueUnsupported");
+  const places = [...new Set(input.placeIds.map(requireId))];
+  if (!places.length) throw new ActionError("invErrPlacesRequired");
   if (typeof input.blind !== "boolean") throw new ActionError("errValueUnsupported");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("inventory_start_count", {
-    p_org: session.organization.id,
+    p_org: inventoryOrgId(session),
     p_title: optionalText(input.title, 120),
     p_method: method,
     p_reference_date: day.value,
@@ -260,7 +265,7 @@ export async function recordEntry(input: RecordEntryInput): Promise<{ lineId: st
   if (typeof input.isRecount !== "boolean") throw new ActionError("errValueUnsupported");
   const deviceMs = typeof input.deviceAt === "string" ? Date.parse(input.deviceAt) : Number.NaN;
   const supabase = await createClient();
-  await ownCount(supabase, countId, session.organization.id);
+  await ownCount(supabase, countId, session);
   const { data, error } = await supabase.rpc("inventory_record_entry", {
     p_count: countId,
     p_entry_id: entryId,
@@ -305,9 +310,14 @@ export interface AddItemDuringCountInput {
   placeId: string;
 }
 
+/**
+ * Номер принадлежит вещи, которая лежит вне мест пересчёта (`elsewhere`): `placeLabel` —
+ * полная подпись её места, если человек его видит, иначе null (место не называем);
+ * `canMove` — её можно «перенести сюда» (не списана, место правится, не заперта).
+ */
 export type AddItemDuringCountResult =
   | { itemId: string; lineId: string; duplicate: boolean }
-  | { otherLocation: { itemId: string; locationLabel: string | null; canMove: boolean } };
+  | { elsewhere: { itemId: string; placeLabel: string | null; canMove: boolean } };
 
 function addInput(input: AddItemDuringCountInput) {
   const name = typeof input?.name === "string" ? input.name.trim() : "";
@@ -337,11 +347,13 @@ async function callAddItem(supabase: Db, params: ReturnType<typeof addInput>): P
     duplicate?: boolean;
     other_location?: { item_id: string; location_label: string | null; can_move: boolean };
   };
+  // Ключи ответа — прежние (224), смысл с 242: «вещь в месте вне пересчёта», а
+  // `location_label` — подпись МЕСТА (или null, если человек его не видит).
   if (r.other_location) {
     return {
-      otherLocation: {
+      elsewhere: {
         itemId: String(r.other_location.item_id),
-        locationLabel: r.other_location.location_label ?? null,
+        placeLabel: r.other_location.location_label ?? null,
         canMove: Boolean(r.other_location.can_move),
       },
     };
@@ -350,27 +362,26 @@ async function callAddItem(supabase: Db, params: ReturnType<typeof addInput>): P
 }
 
 /**
- * «Нет в списке — добавить». Номер ищется по всей фирме: числится в другой
- * локации — `otherLocation` (кнопка «Перенести сюда» при `canMove`, иначе
- * пометка «числится в локации X»; `locationLabel` null, если человек там не
- * участник). Иначе заводится вещь и строка обхода.
+ * «Нет в списке — добавить». Номер ищется по всей фирме: вещь лежит в месте вне
+ * пересчёта — `elsewhere` (кнопка «Перенести сюда» при `canMove`, иначе пометка
+ * «числится в месте X»; `placeLabel` null, если человек это место не видит). Иначе
+ * заводится вещь и строка обхода.
  */
 export async function addItemDuringCount(input: AddItemDuringCountInput): Promise<AddItemDuringCountResult> {
   const session = await requireInventoryEdit();
   const params = addInput(input);
   const supabase = await createClient();
-  await ownCount(supabase, params.p_count, session.organization.id);
+  await ownCount(supabase, params.p_count, session);
   // Без revalidatePath — как у recordEntry: экран счёта обновляется сам.
   return callAddItem(supabase, params);
 }
 
 /**
- * «Перенести сюда» (сверх брифа, Task 5 concern 6): вещь другой локации фирмы
- * переезжает в локацию пересчёта на выбранное место и встаёт строкой обхода
- * (итог «найдено») — одной транзакцией базы (`inventory_move_item_here`). Нужна
- * правка в обеих локациях; вещь не должна быть в открытом пересчёте исходной
- * (`invErrItemInCount:…`). Повтор после сбоя связи (вещь уже здесь) не отвечает
- * «это уже текущая локация», а добавляет строку или возвращает `duplicate`.
+ * «Перенести сюда»: вещь из места вне пересчёта переезжает на выбранное место
+ * пересчёта (обычное перемещение, журнал помнит «откуда/куда») и встаёт строкой обхода
+ * (итог «найдено») — одной транзакцией базы (`inventory_move_item_here`, 242). Нужна
+ * правка обоих мест. Повтор после сбоя связи (вещь уже здесь) добавляет строку или
+ * возвращает `duplicate`.
  */
 export async function moveItemHereDuringCount(
   input: AddItemDuringCountInput & { existingItemId: string; note?: string | null },
@@ -380,14 +391,16 @@ export async function moveItemHereDuringCount(
   const params = addInput(input);
   const existingItemId = requireId(input.existingItemId);
   const supabase = await createClient();
-  const count = await ownCount(supabase, params.p_count, session.organization.id);
+  const count = await ownCount(supabase, params.p_count, session);
   if (!OPEN.includes(count.status)) throw new ActionError("invErrCountNotOpen");
   // Переносим ровно ту вещь, чей номер искали: иначе можно было бы увезти
-  // постороннюю вещь и следом завести дубль под введённым номером.
+  // постороннюю вещь и следом завести дубль под введённым номером. Вещь — той же
+  // фирмы, что и пересчёт: чужую по id не читаем, даже если база её отдала бы.
   const { data: existing } = await supabase
     .from("inventory_items")
     .select("id, inventory_number")
     .eq("id", existingItemId)
+    .eq("organization_id", count.organization_id)
     .maybeSingle();
   if (!existing) throw new ActionError("errRecordGone");
   const number = String(existing.inventory_number);
@@ -403,7 +416,7 @@ export async function moveItemHereDuringCount(
   });
   if (error) throw inventoryDbError(error);
   const r = (data ?? {}) as { item_id?: string; line_id?: string; duplicate?: boolean };
-  // Вещь сменила локацию — реестры обеих локаций должны это показать.
+  // Вещь сменила место — реестр должен это показать.
   revalidateInventory();
   return { itemId: String(r.item_id ?? existingItemId), lineId: String(r.line_id), duplicate: Boolean(r.duplicate) };
 }
@@ -414,8 +427,8 @@ export async function withdrawAddedLine(lineId: string, reason: string): Promise
   const id = requireId(lineId);
   const text = requiredReason(reason);
   const supabase = await createClient();
-  const line = await ownLine(supabase, id, session.organization.id);
-  const before = await itemFiles(supabase, line.item_id, session.organization.id);
+  const line = await ownLine(supabase, id, session);
+  const before = await itemFiles(supabase, line.item_id, session);
   const { error } = await supabase.rpc("inventory_withdraw_added_line", { p_line: id, p_reason: text });
   if (error) throw inventoryDbError(error);
   await removeFilesIfItemGone(session, before);
@@ -428,11 +441,10 @@ export async function linkSameItem(addedLineId: string, snapshotLineId: string):
   const addedId = requireId(addedLineId);
   const snapId = requireId(snapshotLineId);
   const supabase = await createClient();
-  const orgId = session.organization.id;
-  const added = await ownLine(supabase, addedId, orgId);
-  const snap = await ownLine(supabase, snapId, orgId);
+  const added = await ownLine(supabase, addedId, session);
+  const snap = await ownLine(supabase, snapId, session);
   if (added.count_id !== snap.count_id) throw new ActionError("errRecordGone");
-  const before = await itemFiles(supabase, added.item_id, orgId);
+  const before = await itemFiles(supabase, added.item_id, session);
   const { error } = await supabase.rpc("inventory_link_same_item", {
     p_added_line: addedId,
     p_snapshot_line: snapId,
@@ -447,7 +459,7 @@ export async function linkSameItem(addedLineId: string, snapshotLineId: string):
       .from("inventory_items")
       .update({ label_applied_at: null })
       .eq("id", snap.item_id)
-      .eq("organization_id", orgId)
+      .eq("organization_id", inventoryOrgId(session))
       .select("id");
     if (resetError || !reset?.length) {
       console.error("[inventory] label mark not reset:", snap.item_id, resetError?.message ?? "no rows");
@@ -469,7 +481,7 @@ export async function markRestMissing(countId: string, placeId: string | null, r
     throw new ActionError("invErrReasonMissing");
   }
   const supabase = await createClient();
-  await ownCount(supabase, id, session.organization.id);
+  await ownCount(supabase, id, session);
   const { data, error } = await supabase.rpc("inventory_mark_rest_missing", {
     p_count: id,
     p_place: place,
@@ -486,7 +498,7 @@ export async function setCountStatus(countId: string, status: "counting" | "revi
   const id = requireId(countId);
   const next = oneOf(status, ["counting", "review"] as const);
   const supabase = await createClient();
-  await ownCount(supabase, id, session.organization.id);
+  await ownCount(supabase, id, session);
   const { error } = await supabase.rpc("inventory_set_count_status", { p_count: id, p_status: next });
   if (error) throw inventoryDbError(error);
   revalidateInventory();
@@ -504,7 +516,7 @@ export async function setLineResolution(
   const why = reason == null ? null : oneOf<DifferenceReason>(reason, DIFFERENCE_REASONS);
   if (typeof applyMove !== "boolean") throw new ActionError("errValueUnsupported");
   const supabase = await createClient();
-  await ownLine(supabase, id, session.organization.id);
+  await ownLine(supabase, id, session);
   const { error } = await supabase.rpc("inventory_set_line_resolution", {
     p_line: id,
     p_reason: why,
@@ -539,10 +551,11 @@ export async function signCount(
   // Сеанс поддержки: политика бакета и функция 224 откажут всё равно — говорим
   // причину сразу, а не «загрузка не удалась».
   requireDirectMember(session);
-  const orgId = session.organization.id;
   const supabase = await createClient();
-  const count = await ownCount(supabase, id, orgId);
+  const count = await ownCount(supabase, id, session);
   if (!OPEN.includes(count.status)) throw new ActionError("invErrCountNotOpen");
+  // Папка — организации пересчёта: у пересчёта фирмы это голова (242), у старого — его локация.
+  const orgId = count.organization_id;
 
   // Без uuid подписанта: путь входит в печать, а uuid в неё не входят (спек 5.1).
   const path = `${inventurSignatureFolder(orgId, id)}${who}-${Date.now()}-${randomUUID().slice(0, 8)}.png`;
@@ -581,7 +594,7 @@ export async function markSignatureUnable(
   if (!signer && !name) throw new ActionError("errValueUnsupported");
   const text = requiredReason(reason);
   const supabase = await createClient();
-  await ownCount(supabase, id, session.organization.id);
+  await ownCount(supabase, id, session);
   const { data, error } = await supabase.rpc("inventory_mark_signature_unable", {
     p_count: id,
     p_signer_user: signer,
@@ -603,7 +616,7 @@ export async function voidSignature(sigId: string, reason: string): Promise<void
     .from("inventory_count_signatures")
     .select("id")
     .eq("id", id)
-    .eq("organization_id", session.organization.id)
+    .in("organization_id", countOrgIds(session))
     .maybeSingle();
   if (!own) throw new ActionError("errRecordGone");
   const { error } = await supabase.rpc("inventory_void_signature", { p_sig: id, p_reason: text });
@@ -649,9 +662,8 @@ export async function closeCount(countId: string): Promise<{ sealed: boolean; su
   const session = await requireInventoryEdit();
   requireDirectMember(session);
   const id = requireId(countId);
-  const orgId = session.organization.id;
   const supabase = await createClient();
-  await ownCount(supabase, id, orgId);
+  const { organization_id: orgId } = await ownCount(supabase, id, session);
   const { data, error } = await supabase.rpc("inventory_close_count", { p_count: id });
   if (error) throw inventoryDbError(error);
   const existing = await hasSeal(orgId, id);
@@ -660,15 +672,24 @@ export async function closeCount(countId: string): Promise<{ sealed: boolean; su
   return { sealed, summary: closeSummary(data) };
 }
 
-/** «Поставить печать» — только закрытому и только если печати ещё нет. */
+/**
+ * «Поставить печать» — только закрытому, только если печати ещё нет и только
+ * руководителю пересчёта. Печать пишется служебным ключом, функции базы за ней нет —
+ * поэтому роль проверяем здесь (`inventory_count_leader`, 242): считающий или любой
+ * другой с правкой печать не ставит.
+ */
 export async function sealCountAgain(countId: string): Promise<{ sealed: boolean }> {
   const session = await requireInventoryEdit();
   requireDirectMember(session);
   const id = requireId(countId);
-  const orgId = session.organization.id;
   const supabase = await createClient();
-  const count = await ownCount(supabase, id, orgId);
+  const count = await ownCount(supabase, id, session);
+  const { data: lead, error: leadError } = await supabase.rpc("inventory_count_leader", { p_count: id });
+  if (leadError) throw inventoryDbError(leadError);
+  if (lead !== true) throw new ActionError("errNoRightsHere");
   if (count.status !== "closed") throw new ActionError("invErrCountNotClosed");
+  // Печать — по организации пересчёта: старый (до 240) печатается на своей локации.
+  const orgId = count.organization_id;
   const existing = await hasSeal(orgId, id);
   if (existing === null) throw new ActionError("error");
   if (existing) return { sealed: true };
@@ -683,7 +704,7 @@ export async function annulCount(countId: string, reason: string): Promise<void>
   const id = requireId(countId);
   const text = requiredReason(reason);
   const supabase = await createClient();
-  await ownCount(supabase, id, session.organization.id);
+  await ownCount(supabase, id, session);
   const { error } = await supabase.rpc("inventory_annul_count", { p_count: id, p_reason: text });
   if (error) throw inventoryDbError(error);
   revalidateInventory();

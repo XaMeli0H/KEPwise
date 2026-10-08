@@ -8,7 +8,6 @@ import {
   canDeleteItem,
   defaultOccurredOn,
   normalizeNumber,
-  prefixNumber,
   validateItemInput,
   valueClassHint,
   type ItemInput,
@@ -94,11 +93,6 @@ describe("validateItemInput", () => {
 describe("номера", () => {
   it("normalizeNumber", () => {
     expect(normalizeNumber("  ab   Cd  1 ")).toBe("ab Cd 1");
-  });
-  it("prefixNumber", () => {
-    expect(prefixNumber("S-", "17")).toBe("S-17");
-    expect(prefixNumber("S-", "S-17")).toBe("S-17");
-    expect(prefixNumber("", "17")).toBe("17");
   });
 });
 

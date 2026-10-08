@@ -39,7 +39,10 @@ import { formatQty, qtyWithUnit } from "./labels";
 export interface ProtocolData {
   /** Фирма (головная организация). */
   company: string;
-  /** Локация (организация, в которой идёт пересчёт). */
+  /**
+   * Локация старого пересчёта (до 240 — на своей локации). У пересчёта фирмы
+   * (`company_wide`) факт «Orte» строится из снимков мест строк, а это поле не печатается.
+   */
   location: string;
   /** Часовой пояс организации: в нём печатаются все отметки времени. */
   timeZone: string | null;
@@ -213,7 +216,14 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   };
 
   const lineNoById = new Map(data.lines.map((l) => [l.id, l.line_no]));
-  const placeName = (l: CountLineView) => l.place_name ?? data.places.find((p) => p.id === l.place_id)?.name ?? "—";
+  // Живая подпись места — только когда снимка нет. Старый пересчёт (до 240) печатал
+  // голое имя комнаты: его повторная выдача не меняется, полная подпись — у пересчёта фирмы.
+  const livePlaceName = (id: string | null): string | undefined => {
+    const p = id ? data.places.find((x) => x.id === id) : undefined;
+    if (!p) return undefined;
+    return !count.company_wide && p.rawName ? p.rawName : p.name;
+  };
+  const placeName = (l: CountLineView) => l.place_name ?? livePlaceName(l.place_id) ?? "—";
 
   /** Итог живой строки: у закрытого — записанный базой, иначе по отметкам. */
   const resultOf = (line: CountLineView): LineState => {
@@ -622,9 +632,29 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
 
   // ── первая страница ────────────────────────────────────────────────────────
   const counterNames = data.counters.map((c) => c.name).join(", ") || "—";
+  // Подписи мест — из снимков строк (`place_name`): повторная выдача закрытого протокола
+  // после переименования локации или комнаты выглядит так же. Живая подпись — только для
+  // места рамки без единой строки (пустая комната).
+  const snapshotName = new Map<string, string>();
+  for (const l of data.lines) if (l.place_id && l.place_name && !snapshotName.has(l.place_id)) snapshotName.set(l.place_id, l.place_name);
+  // Id без снимка и без живого места — место удалено вместе со своей локацией (R19):
+  // протокол выдаётся только при full view, живые места рамки он видит все, значит это
+  // место без строк — ничего не посчитано, печатать нечего (а не «—»).
+  const scopeNames = (count.place_ids ?? []).flatMap((id) => {
+    const name = snapshotName.get(id) ?? livePlaceName(id);
+    return name ? [name] : [];
+  });
+  // Рамка пересчёта фирмы — развёрнутый список (место-локация и её комнаты) в порядке
+  // базы: по алфавиту читается деревом («Depot Süd», «Depot Süd · Halle», …).
   const scope = count.place_ids
-    ? count.place_ids.map((id) => data.places.find((p) => p.id === id)?.name ?? "—").join(", ")
+    ? (count.company_wide ? [...new Set(scopeNames)].sort((a, b) => a.localeCompare(b, "de")) : scopeNames).join(", ") ||
+      "—"
     : t(locale, "invProtoScopeAll");
+  // «Orte» у пересчёта фирмы — места строк из снимков, по порядку строк; «Standort» у
+  // старого — его локация.
+  const location = count.company_wide
+    ? [...new Set([...data.lines].sort((a, b) => a.line_no - b.line_no).map((l) => l.place_name).filter((n): n is string => Boolean(n)))].join(", ")
+    : data.location;
   const period = count.closed_at
     ? `${stampDate(count.started_at)} – ${stampDate(count.closed_at)}`
     : tFormat(locale, "invProtoPeriodOpen", { from: stampDate(count.started_at) });
@@ -681,7 +711,8 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
       tiles,
       facts: [
         { label: t(locale, "briefingNachweisCompany"), value: data.company || "—" },
-        { label: t(locale, "invProtoFactLocation"), value: data.location || "—" },
+        // У пересчёта фирмы это места строк, а не локация: подпись «Orte», не «Standort».
+        { label: t(locale, count.company_wide ? "invProtoFactPlaces" : "invProtoFactLocation"), value: location || "—" },
         { label: t(locale, "invProtoFactCount"), value: `${number} · ${count.title}` },
         { label: t(locale, "invProtoFactMethod"), value: t(locale, METHOD_KEY[count.method]) },
         { label: t(locale, "invProtoFactRefDate"), value: plainDate(count.reference_date) },

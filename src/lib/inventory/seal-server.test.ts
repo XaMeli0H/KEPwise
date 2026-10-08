@@ -12,7 +12,8 @@ const state: {
   inserts: unknown[];
 } = { download: { data: null, error: null }, list: { data: [], error: null }, insert: { data: null, error: null }, sealedRows: [], inserts: [] };
 
-const ORG = "o1";
+// Депо: старый пересчёт (company_wide = false) лежит на своей локации.
+const ORG = "o1-depot";
 const COUNT = "c1";
 const PATH = `${ORG}/inventur/${COUNT}/leader-1-abc.png`;
 
@@ -43,9 +44,16 @@ function rows(table: string): Result {
 function builder(table: string) {
   let result = rows(table);
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "order", "range", "limit"]) b[m] = () => b;
+  for (const m of ["select", "order", "range", "limit"]) b[m] = () => b;
+  // Строки фикстуры лежат на организации ORG: чтение с другой организацией их не видит
+  // (как база) — так тест ловит печать, посчитанную не по организации пересчёта.
+  b.eq = (col: string, v: unknown) => {
+    if (col === "organization_id" && v !== ORG && !b.inserted) result = { data: Array.isArray(result.data) ? [] : null, error: null };
+    return b;
+  };
   b.maybeSingle = () => b;
   b.insert = (row: unknown) => {
+    b.inserted = true;
     state.inserts.push(row);
     result = state.insert;
     return b;
@@ -66,7 +74,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const { recordInventorySeal } = await import("./seal-server");
+const { computeInventorySeal, recordInventorySeal } = await import("./seal-server");
 
 beforeEach(() => {
   state.download = { data: new Blob([new Uint8Array([1, 2, 3])]), error: null };
@@ -109,5 +117,22 @@ describe("recordInventorySeal", () => {
     state.insert = { data: null, error: { message: "duplicate key", code: "23505" } };
     state.sealedRows = [{ sha256: "f".repeat(64) }];
     expect(await recordInventorySeal(ORG, COUNT, "u1")).toBe("f".repeat(64));
+  });
+});
+
+describe("computeInventorySeal — старый пересчёт локации", () => {
+  // Пересчёт до 240 лежит на депо (ORG здесь — id депо): печать по-прежнему считается по
+  // его организации и даёт тот же хэш, что записан при закрытии. Число ниже посчитано
+  // нынешним кодом (`seal-server.ts` в Task 7 не менялся) по этой фикстуре с id депо как
+  // организацией пересчёта; тест держит его неизменным — печать часть протокола для
+  // налоговой (HGB 10 лет), и смена алгоритма сломала бы сверку уже выданных протоколов.
+  const STORED = "0378a8653573d4c4e779c730214e4b00932e213b720fab9dbbe8b85b3290ad77";
+
+  it("old count seal unchanged", async () => {
+    expect(await computeInventorySeal(ORG, COUNT)).toBe(STORED);
+  });
+
+  it("печать по чужой организации (голова вместо депо) — пересчёт не найден", async () => {
+    expect(await computeInventorySeal("head-org", COUNT)).toBeNull();
   });
 });

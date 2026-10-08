@@ -91,7 +91,7 @@ async function storageFiles(orgId: string): Promise<number> {
 
 async function main() {
   const { runDemoReset } = await import("../src/lib/demo/reset");
-  const { DEMO_ORG_SECRET, DEMO_VISITOR_EMAIL } = await import("../src/lib/demo/constants");
+  const { DEMO_HIDDEN_DEPOT_NAME, DEMO_ORG_SECRET, DEMO_VISITOR_EMAIL } = await import("../src/lib/demo/constants");
 
   const { data: before } = await admin.from("organizations").select("id").eq("is_demo", true).limit(100);
   const oldIds = (before ?? []).map((o) => o.id as string);
@@ -111,9 +111,14 @@ async function main() {
   const { data: secret } = await admin.from("platform_secrets").select("value").eq("name", DEMO_ORG_SECRET).maybeSingle();
   check(secret?.value === companyId, "platform_secrets.demo_org_id points to the new company");
   const { data: demoOrgs } = await admin.from("organizations").select("id, parent_id, name").eq("is_demo", true).limit(100);
-  check((demoOrgs ?? []).length === 2, `exactly 2 demo orgs live (company + depot), found ${(demoOrgs ?? []).length}`);
-  const depotId = (demoOrgs ?? []).find((o) => o.parent_id === companyId)?.id as string;
+  check(
+    (demoOrgs ?? []).length === 3,
+    `exactly 3 demo orgs live (company + Potsdam + ${DEMO_HIDDEN_DEPOT_NAME}), found ${(demoOrgs ?? []).length}`,
+  );
+  const depotId = (demoOrgs ?? []).find((o) => o.parent_id === companyId && o.name === "Potsdam")?.id as string;
   check(Boolean(depotId), "depot «Potsdam» belongs to the new company");
+  const hiddenDepotId = (demoOrgs ?? []).find((o) => o.parent_id === companyId && o.name === DEMO_HIDDEN_DEPOT_NAME)?.id as string;
+  check(Boolean(hiddenDepotId), `depot «${DEMO_HIDDEN_DEPOT_NAME}» (visitor not a member) belongs to the new company`);
   for (const [i, id] of oldIds.entries()) {
     const { count: left } = await admin.from("organizations").select("*", { count: "exact", head: true }).eq("id", id);
     check(!left, `old demo org ${id.slice(0, 8)} deleted`);
@@ -154,15 +159,44 @@ async function main() {
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
     "fuel_stations", "fuel_prices", "fuel_statements", "fuel_transactions", "fuel_invoices", "fuel_invoice_parts",
     "vehicle_day_marks",
-    // «Инвентарь» (223): реестр офиса и депо; принтер фирмы для ленты (235) — у головной.
+    // «Инвентарь» (223, 240): реестр фирмы — всё на голове; принтер фирмы для ленты (235).
     "inventory_places", "inventory_items", "inventory_label_profiles",
     // «Рабочее время» (232): прошлый месяц водителей, ставки, журнал.
     "worktime_days", "worktime_events", "employee_pay_terms",
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
-  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "fuel_entries", "vehicle_day_marks", "inventory_items"]) {
+  for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "fuel_entries", "vehicle_day_marks"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
+  }
+  // Инвентарь один на фирму (240): вещи Potsdam лежат на голове, в комнатах места-локации
+  // Potsdam; общее место «Garage» и комната «Cottbus» — там же.
+  const placesOf = async (filter: { location?: string; shared?: boolean }) => {
+    let q = admin.from("inventory_places").select("id").eq("organization_id", companyId);
+    q = filter.shared ? q.eq("kind", "shared") : q.eq("location_org_id", filter.location as string);
+    const { data } = await q.limit(100);
+    return (data ?? []).map((p) => p.id as string);
+  };
+  const itemsIn = async (placeIds: string[]) => {
+    if (!placeIds.length) return 0;
+    const { count: n } = await admin.from("inventory_items").select("id", { count: "exact", head: true })
+      .eq("organization_id", companyId).in("place_id", placeIds);
+    return n ?? 0;
+  };
+  const potsdamPlaces = await placesOf({ location: depotId });
+  const hiddenPlaces = await placesOf({ location: hiddenDepotId });
+  const sharedPlaceIds = await placesOf({ shared: true });
+  counts["inventory_items (Potsdam rooms, at head)"] = await itemsIn(potsdamPlaces);
+  counts[`inventory_items (${DEMO_HIDDEN_DEPOT_NAME}, at head)`] = await itemsIn(hiddenPlaces);
+  counts["inventory_items (shared places)"] = await itemsIn(sharedPlaceIds);
+  {
+    const depotInventory: string[] = [];
+    for (const orgId of [depotId, hiddenDepotId]) {
+      for (const t of ["inventory_places", "inventory_items", "inventory_events"]) {
+        if ((await count(t, orgId)) > 0) depotInventory.push(`${t}@${orgId.slice(0, 8)}`);
+      }
+    }
+    check(depotInventory.length === 0, `inventory only at the head${depotInventory.length ? ` — depot has: ${depotInventory.join(", ")}` : ""}`);
   }
   // Заправки машин Potsdam лежат в голове (230), но ссылаются на машины депо: без них
   // аналитика и аудит депо были бы пусты.
@@ -217,6 +251,21 @@ async function main() {
     check(data.user?.id === visitor.id, `visitor session alive (${where})`);
   };
   await sessionAlive("before reminders");
+
+  // ── Инвентарь глазами посетителя (240): свои локации и общее место видны, «Cottbus» — нет ──
+  {
+    const seen = async (placeIds: string[]) => {
+      if (!placeIds.length) return 0;
+      const { data, error } = await userClient.from("inventory_items").select("id").in("place_id", placeIds).limit(100);
+      if (error) throw new Error(`visitor inventory read: ${error.message}`);
+      return (data ?? []).length;
+    };
+    check((await seen(potsdamPlaces)) > 0, "visitor sees Potsdam inventory");
+    check((await seen(sharedPlaceIds)) > 0, "visitor sees shared places (Garage)");
+    check((await seen(hiddenPlaces)) === 0, `visitor does not see ${DEMO_HIDDEN_DEPOT_NAME} inventory (not a member)`);
+    const { data: hiddenPlaceRows } = await userClient.from("inventory_places").select("id").in("id", hiddenPlaces).limit(10);
+    check((hiddenPlaceRows ?? []).length === 0, `visitor does not see ${DEMO_HIDDEN_DEPOT_NAME} places`);
+  }
   const { getReminders } = await import("../src/lib/reminders/query");
   for (const [label, orgId] of [
     ["KEPwise Demo", companyId],

@@ -13,8 +13,8 @@
 // Порядок как у Nachweis, fail-closed: сессия (401) → право «Инвентарь» (403) →
 // наблюдатель без поддержки (403) → параметры (400) → журнал выгрузки (503) → чтение →
 // сборка (500) → хранилище (500).
-// В наклейку идёт только то, что человек видит по RLS в активной локации: чужой
-// или списанный id молча отпадает.
+// В наклейку идёт только то, что человек видит по RLS среди вещей фирмы (240): чужой,
+// невидимый или списанный id молча отпадает.
 import { NextResponse } from "next/server";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";

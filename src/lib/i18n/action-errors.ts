@@ -52,6 +52,10 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errDepotHasFuel",
   // То же для учёта рабочего времени депо (232, `depot_has_worktime`).
   "errDepotHasWorktime",
+  // И для инвентаря депо (240, `depot_has_inventory`): живые вещи — перенести;
+  // протоколы, списанные вещи и файлы — хранят 10 лет, удалить нельзя.
+  "errDepotHasInventory",
+  "errDepotHasInventoryRecords",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё
@@ -209,6 +213,10 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   already_rolled_back: "errRollbackAlready",
   rollback_expired: "errRollbackExpired",
   nothing_to_rollback: "errRollbackNothing",
+  // Часть загрузки — в местах «Инвентаря», которых человек не видит (243, R16).
+  rollback_hidden_rows: "errRollbackHiddenRows",
+  // Проверку видимости строк загрузки не удалось сделать — откат закрыт, но без «не видишь».
+  rollback_check_failed: "errRollbackCheckFailed",
   file_gone: "errFileGone",
 
   // Незаполненное обязательное — говорим, чего именно не хватает по смыслу,

@@ -73,6 +73,14 @@ describe("L: удаление fail-closed", () => {
     expect(body).not.toContain("error: error.message");
   });
 
+  it("deleteOrganization: компания с депо удаляется целиком (240, R19), аккаунты депо тоже подчищаются", () => {
+    const body = fn(platform, "deleteOrganization");
+    // Депо со следами инвентаря не удаляется по одному никогда — отказ «сначала депо»
+    // сделал бы такую компанию неудаляемой. Депо уносит delete_organization_cascade головы.
+    expect(body).not.toMatch(/if \(children\?\.length\) return/);
+    expect(body).toMatch(/\.in\("organization_id", orgIds\)/);
+  });
+
   it("сырые тексты базы и GoTrue не уходят на экран", () => {
     expect(fn(platform, "requestSupportAccess")).not.toContain("error: error.message");
     expect(fn(platform, "markFeedbackHandled")).not.toContain("throw new Error(");

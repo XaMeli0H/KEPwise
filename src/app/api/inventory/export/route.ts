@@ -9,9 +9,10 @@
 //   (503: ни файла, ни ссылки) → чтение → сборка (500) → хранилище и ссылка (500).
 // Журнал ДО чтения и сборки: незаписанная выгрузка не оставляет файла нигде.
 //
-// Какие локации вошли, какие нет («kein Zugriff»), решает RLS: читается
-// пользовательским клиентом, а шапка файла называет остальные — выгрузка не
-// может молча оказаться неполной.
+// Инвентарь общий на фирму (240): какие места вошли, решает RLS по местам (читается
+// пользовательским клиентом), а шапка файла называет места-локации без доступа
+// («ohne Zugriff») — выгрузка не может молча оказаться неполной. Журнал и файл — на
+// активной локации, как у остальных выгрузок; фирма — в деталях журнала.
 import { NextResponse } from "next/server";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
@@ -22,6 +23,7 @@ import { defaultFiscalYear, exportSections } from "@/lib/inventory/export-rows";
 import { buildInventoryDocument, type ExportDocLabels } from "@/lib/inventory/export-rows-document";
 import { loadInventoryExport, storeInventoryFile } from "@/lib/inventory/export-rows-server";
 import { INV_CATEGORY_KEY, INV_DISPOSAL_KEY, INV_UNIT_KEY } from "@/lib/inventory/labels";
+import { inventoryOrgId } from "@/lib/inventory/org";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { renderPdf } from "@/lib/reports/render/pdf";
 import { renderXlsx } from "@/lib/reports/render/xlsx";
@@ -59,7 +61,7 @@ export async function GET(request: Request) {
     entityType: "inventory_register",
     entityId: orgId,
     report: "inventory_register",
-    details: { format, fiscal_year: fiscalYear, company_id: session.company?.id ?? orgId },
+    details: { format, fiscal_year: fiscalYear, company_id: inventoryOrgId(session) },
   });
   if (!logged) return fail(503, "errReportAuditFailed");
 

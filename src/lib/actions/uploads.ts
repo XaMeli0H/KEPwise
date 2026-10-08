@@ -22,8 +22,15 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, hasModuleEditRight, hasOrgContext } from "@/lib/auth/session";
+import {
+  getSessionContext,
+  hasModuleEditRight,
+  hasOrgContext,
+  moduleEditRightIgnoringScope,
+} from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
+import { inventoryItemFolder } from "@/lib/inventory/paths";
+import { inventoryOrgId } from "@/lib/inventory/org";
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 
@@ -49,7 +56,10 @@ type TargetRule = {
   ref: { table: string; column: string };
   /** Ещё таблицы, где путь мог быть записан (пакет загрузки Marktzugang). */
   extraRefs?: { table: string; column: string }[];
-  /** Строки лежат на компании, а не на активной организации (реестр Marktzugang). */
+  /**
+   * Строки лежат на компании, а не на активной организации (реестр Marktzugang,
+   * «Инвентарь» с 240): владелец папки и ссылки ищутся на головной.
+   */
   companyScoped?: boolean;
   /** Бакет папки; по умолчанию documents. */
   bucket?: string;
@@ -106,11 +116,15 @@ const TARGETS: Record<DirectUploadTarget, TargetRule> = {
     bucket: STORAGE_BUCKETS.signatures,
   },
   // Фото и чек вещи «Инвентаря» (223, спек 5.3) — одна папка на вещь, ссылки
-  // в двух колонках строки.
+  // в двух колонках строки. Инвентарь общий на фирму (240–241): вещь — на головной,
+  // новые файлы — только в её папке под головной (старые папки локаций — только
+  // чтение уже записанного, новых загрузок там не бывает). «Все локации» правку
+  // «Инвентаря» не закрывает — право без учёта режима, как у гарда действий.
   inventory_file: {
-    canEdit: (s) => hasModuleEditRight(s, "inventory"),
+    canEdit: (s) => moduleEditRightIgnoringScope(s, "inventory"),
     owner: "inventory_items",
-    folder: (org, id) => `${org}/inventory/${id}/`,
+    folder: (_org, id, company) => inventoryItemFolder(company, id),
+    companyScoped: true,
     ref: { table: "inventory_items", column: "photo_path" },
     extraRefs: [{ table: "inventory_items", column: "receipt_path" }],
     journalRef: {
@@ -136,17 +150,18 @@ export async function discardDirectUpload(input: {
   // Папка сущности — только по настоящему id: иначе `entityId = "briefings"`
   // превращал бы `<org>/<id>/` в папку чужого модуля.
   if (rule.owner && !UUID_RE.test(entityId)) return { ok: false };
-  const companyId = session.company?.id ?? session.organization!.parent_id ?? orgId;
+  const companyId = inventoryOrgId(session);
   const folders = [rule.folder(orgId, entityId, companyId)].flat();
   if (!folders.some((f) => isOwnedObjectPath(input.path, f))) return { ok: false };
 
+  const refOrg = rule.companyScoped ? companyId : orgId;
   const supabase = await createClient();
   if (rule.owner) {
     const { data: own } = await supabase
       .from(rule.owner)
       .select("id")
       .eq("id", entityId)
-      .eq("organization_id", orgId)
+      .eq("organization_id", refOrg)
       .maybeSingle();
     if (!own) return { ok: false };
   }
@@ -159,7 +174,6 @@ export async function discardDirectUpload(input: {
   }
   // Ссылку ищем служебным ключом: строка могла лечь и стать невидимой для
   // этого человека по RLS — «не вижу» не значит «нет».
-  const refOrg = rule.companyScoped ? companyId : orgId;
   for (const ref of [rule.ref, ...(rule.extraRefs ?? [])]) {
     const { data: used, error } = await admin
       .from(ref.table)

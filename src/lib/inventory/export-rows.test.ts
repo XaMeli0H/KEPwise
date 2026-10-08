@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  companyLocationIds, defaultFiscalYear, exportSections, latestCountState, membershipHasInventory, type ExportItem, type ExportLocation,
+  companyLocationIds, defaultFiscalYear, exportGroups, exportSections, lastCountByItem, latestCountState,
+  type ExportCount, type ExportCountLine, type ExportItem, type ExportLocation,
 } from "./export-rows";
+import type { PlaceRow } from "./place-tree";
 
 function item(over: Partial<ExportItem> & { id: string }): ExportItem {
   return {
@@ -12,8 +14,9 @@ function item(over: Partial<ExportItem> & { id: string }): ExportItem {
     manufacturer: null,
     model: null,
     serial_number: null,
-    organization_id: "loc-1",
-    place_name: "Büro",
+    place_id: "room-1",
+    place_label: "Zentrale · Büro",
+    last_counted_on: null,
     purchased_on: null,
     unit_cost_net: null,
     supplier: null,
@@ -29,8 +32,8 @@ function item(over: Partial<ExportItem> & { id: string }): ExportItem {
 }
 
 const LOCS: ExportLocation[] = [
-  { id: "loc-1", label: "Zentrale", included: true, countStatus: "closed" },
-  { id: "loc-2", label: "Depot Süd", included: false, countStatus: null },
+  { id: "loc-1", kind: "location", label: "Zentrale", included: true, countStatus: "closed" },
+  { id: "loc-2", kind: "location", label: "Depot Süd", included: false, countStatus: null },
 ];
 
 describe("defaultFiscalYear", () => {
@@ -90,9 +93,19 @@ describe("exportSections", () => {
     expect(s.header.excluded).toEqual([]);
   });
 
-  it("вещи исключённой локации в выгрузку не попадают, даже если пришли", () => {
-    const s = exportSections([item({ id: "x", organization_id: "loc-2" }), item({ id: "y" })], [], 2026, LOCS);
-    expect(s.active.map((r) => r.id)).toEqual(["y"]);
+  it("Ort column uses full label", () => {
+    const s = exportSections(
+      [item({ id: "x", place_label: "Potsdam · Lager" }), item({ id: "y", place_label: "Garage" })],
+      [],
+      2026,
+      LOCS,
+    );
+    expect(s.active.map((r) => r.placeLabel)).toEqual(["Potsdam · Lager", "Garage"]);
+  });
+
+  it("дата последнего пересчёта вещи переезжает в строку", () => {
+    const s = exportSections([item({ id: "x", last_counted_on: "2026-12-31" })], [], 2026, LOCS);
+    expect(s.active[0].lastCountedOn).toBe("2026-12-31");
   });
 
   it("цена — за единицу; значение строки = цена × количество; GWG только у штучных", () => {
@@ -181,16 +194,68 @@ describe("слепой счёт: остаток вещей по количест
   });
 });
 
-describe("membershipHasInventory", () => {
-  it("владелец, админ-область, view и edit — да; остальное — нет", () => {
-    expect(membershipHasInventory({ is_owner: true, module_access: {} })).toBe(true);
-    expect(membershipHasInventory({ module_access: { admin: "edit" } })).toBe(true);
-    expect(membershipHasInventory({ module_access: { inventory: "view" } })).toBe(true);
-    expect(membershipHasInventory({ module_access: { inventory: "edit" } })).toBe(true);
-    expect(membershipHasInventory({ module_access: { inventory: "none" } })).toBe(false);
-    expect(membershipHasInventory({ module_access: { fleet: "edit" } })).toBe(false);
-    expect(membershipHasInventory({ module_access: null })).toBe(false);
-    expect(membershipHasInventory(null)).toBe(false);
+describe("lastCountByItem", () => {
+  // Старый пересчёт (до 240) — на депо, новый пересчёт фирмы — на голове.
+  const counts: ExportCount[] = [
+    { id: "old", organization_id: "depot", status: "closed", reference_date: "2025-12-31", closed_at: "2026-01-05T10:00:00Z", place_ids: null },
+    { id: "new", organization_id: "head", status: "closed", reference_date: "2026-12-31", closed_at: "2027-01-04T10:00:00Z", place_ids: ["room-1"] },
+    { id: "void", organization_id: "head", status: "annulled", reference_date: "2027-03-01", closed_at: null, place_ids: ["room-1"] },
+    { id: "open", organization_id: "head", status: "counting", reference_date: "2027-06-30", closed_at: null, place_ids: ["room-1"] },
+  ];
+
+  it("last count from lines of old and new counts", () => {
+    const lines: ExportCountLine[] = [
+      { count_id: "old", item_id: "a", place_id: "room-1" },
+      { count_id: "old", item_id: "b", place_id: "room-1" },
+      { count_id: "new", item_id: "a", place_id: "room-1" },
+      // Аннулированный и открытый пересчёт вещь не «пересчитали».
+      { count_id: "void", item_id: "b", place_id: "room-1" },
+      { count_id: "open", item_id: "b", place_id: "room-1" },
+      { count_id: "new", item_id: null, place_id: "room-1" },
+    ];
+    const last = lastCountByItem(counts, lines);
+    expect(last.get("a")).toBe("2026-12-31");
+    expect(last.get("b")).toBe("2025-12-31");
+    expect(last.has("c")).toBe(false);
+  });
+});
+
+describe("exportGroups", () => {
+  const place = (o: Partial<PlaceRow> & Pick<PlaceRow, "id" | "kind">): PlaceRow => ({
+    name: null, note: null, archived_at: null, location_org_id: null, parent_place_id: null, ...o,
+  });
+  const locations = [
+    { orgId: "head", label: "Zentrale" },
+    { orgId: "potsdam", label: "Potsdam" },
+  ];
+  const rows = [
+    place({ id: "loc-head", kind: "location", location_org_id: "head" }),
+    place({ id: "room-1", kind: "room", name: "Büro", location_org_id: "head", parent_place_id: "loc-head" }),
+    place({ id: "garage", kind: "shared", name: "Garage" }),
+  ];
+
+  it("место-локация без доступа — в шапке «ohne Zugriff», общие места — своей строкой", () => {
+    const counts: ExportCount[] = [
+      { id: "c1", organization_id: "head", status: "closed", reference_date: "2026-12-31", closed_at: null, place_ids: ["room-1"] },
+    ];
+    const lines: ExportCountLine[] = [{ count_id: "c1", item_id: "a", place_id: "room-1" }];
+    expect(exportGroups(rows, locations, counts, lines)).toEqual([
+      { id: "head", kind: "location", label: "Zentrale", included: true, countStatus: "closed", countedOn: "2026-12-31" },
+      { id: "potsdam", kind: "location", label: "Potsdam", included: false, countStatus: null, countedOn: null },
+      { id: "shared", kind: "shared", label: "", included: true, countStatus: null, countedOn: null },
+    ]);
+  });
+
+  it("открытый пересчёт по месту группы важнее закрытого; без общих мест строки нет", () => {
+    const counts: ExportCount[] = [
+      { id: "c1", organization_id: "head", status: "closed", reference_date: "2026-12-31", closed_at: null, place_ids: ["room-1"] },
+      { id: "c2", organization_id: "head", status: "review", reference_date: "2027-06-30", closed_at: null, place_ids: ["loc-head", "room-1"] },
+    ];
+    const groups = exportGroups(rows.filter((r) => r.kind !== "shared"), locations, counts, []);
+    expect(groups.map((g) => [g.id, g.countStatus])).toEqual([
+      ["head", "review"],
+      ["potsdam", null],
+    ]);
   });
 });
 

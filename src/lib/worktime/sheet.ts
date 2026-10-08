@@ -8,7 +8,6 @@
 // Решения по клеткам:
 //   • Маска провайдера (`X`) выгружается пустой клеткой: суть скрыта, а «X» в файле
 //     читался бы как код отсутствия. Деньги при маске — пусто.
-//   • Ночная смена — строкой даты НАЧАЛА (так лежит в базе), «Ende» — время утра.
 //   • «Mindestlohn-Minimum €» — число (евро), чтобы по колонке можно было считать.
 //     Минимум посчитан не целиком (есть оплачиваемое отсутствие, а часов по договору
 //     нет) — клетка текстом «≥ 1234,50»: честнее числа, которое занижено; сумма по
@@ -18,7 +17,9 @@ import { formatDateTime } from "@/lib/i18n/datetime";
 import { boardColumns, minimumCents, minimumPartial, verdictSay } from "./board";
 import { formatIsoDate } from "./finding-text";
 import { describeEvent, kindKey, type Tr } from "./journal-view";
+import { absenceMinutes } from "./model";
 import { formatMinutes } from "./parse";
+import type { DayRecord } from "./model";
 import type { EmployeeRowView, JournalEntry, WorktimeMonthView } from "./view";
 
 export type SheetCell = string | number;
@@ -42,7 +43,7 @@ const code = (c: string | null) => (c && c !== "X" ? c : "");
 function overviewCell(row: EmployeeRowView, date: string): string {
   const d = row.days[date];
   if (!d) return "";
-  if (d.netMinutes !== null && d.netMinutes > 0) return formatMinutes(d.netMinutes);
+  if (d.minutes !== null && d.minutes > 0) return formatMinutes(d.minutes);
   return code(d.code);
 }
 
@@ -54,31 +55,39 @@ function minimumCell(row: EmployeeRowView): SheetCell {
 }
 
 function resultCell(row: EmployeeRowView): string {
-  // Без единой записи за месяц вердикт («нет результата: …») только путает: пишем прямо.
+  // Без записей и без оплачиваемого отсутствия вердикт («нет результата: …») только путает:
+  // пишем прямо. Отпускник весь месяц (виртуальные K/U) — «с записями», у него вердикт.
   if (row.status === "no_records") return "Keine Einträge";
   const say = verdictSay(row.money, DE);
   return say.params ? tFormat(DE, say.key, say.params) : t(DE, say.key);
 }
 
-/** Месяц: «Übersicht» (человек × день) и «Tage» (по строке на каждый внесённый день). */
+/** Оплачиваемое отсутствие дня (как в итоге строки): пусто, если нет или не посчитать. */
+function dayAbsence(d: DayRecord, row: EmployeeRowView): string {
+  const a = absenceMinutes(d, row.dailyContractMinutes);
+  return a !== null && a > 0 ? formatMinutes(a) : "";
+}
+
+/** Месяц: «Übersicht» (человек × день) и «Tage» (по строке на каждый день: часы, код, отсутствие, источник). */
 export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetData; days: SheetData } {
   const columns = boardColumns(view.month, view.calendar).map((c) => c.day);
 
   const overview: SheetData = {
-    headers: ["Pers.-Nr.", "Name", ...columns.map(ddmm), "Stunden", "Abwesenheit", "Mindestlohn-Minimum €", "Ergebnis"],
+    headers: ["Pers.-Nr.", "Name", ...columns.map(ddmm), "Stunden", "Abwesenheit", t(DE, "wtSheetPaidHours"), "Mindestlohn-Minimum €", "Ergebnis"],
     rows: view.rows.map((r) => [
       r.code ?? "",
       r.name,
       ...columns.map((d) => overviewCell(r, d)),
       formatMinutes(r.workedMinutes),
       r.absenceMinutes === null ? "" : formatMinutes(r.absenceMinutes),
+      r.absenceMinutes === null ? "" : formatMinutes(r.workedMinutes + r.absenceMinutes),
       minimumCell(r),
       resultCell(r),
     ]),
   };
 
   const days: SheetData = {
-    headers: ["Pers.-Nr.", "Name", "Datum", "Beginn", "Pause", "Ende", "Stunden", "Kürzel", "aufgezeichnet am"],
+    headers: ["Pers.-Nr.", "Name", "Datum", "Stunden", "Code", "Abwesenheit", "Quelle"],
     rows: view.rows.flatMap((r) =>
       Object.values(r.days)
         .sort((a, b) => a.date.localeCompare(b.date))
@@ -86,12 +95,10 @@ export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetD
           r.code ?? "",
           r.name,
           ddmmyyyy(d.date),
-          d.startsAt ?? "",
-          d.pauseMinutes ?? "",
-          d.endsAt ?? "",
-          d.netMinutes !== null && d.netMinutes > 0 ? formatMinutes(d.netMinutes) : "",
+          d.minutes !== null && d.minutes > 0 ? formatMinutes(d.minutes) : "",
           code(d.code),
-          ddmmyyyy(d.recordedOn),
+          dayAbsence(d, r),
+          d.source === "kepwise" ? t(DE, "wtFromKepwise") : "",
         ]),
     ),
   };

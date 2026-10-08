@@ -1,9 +1,10 @@
 // Правка описания вещи (спек 8): без вида, количества и места — у них свои
 // действия на карточке. Списанную не правят: сначала «Восстановить».
 import { notFound, redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
+import { canEditInventory, inventoryOrgId } from "@/lib/inventory/org";
 import { loadItem } from "@/lib/inventory/query";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { ItemForm } from "@/components/inventory/item-form";
@@ -16,17 +17,18 @@ export default async function EditInventoryItemPage({ params }: { params: Promis
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
-  if (!canEditModule(session, "inventory")) redirect(`/inventory/${id}`);
+  if (!canEditInventory(session)) redirect(`/inventory/${id}`);
   const locale = resolveLocale(session.profile?.locale);
 
-  const view = await loadItem(session as OrgSessionContext, id);
+  const org = session as OrgSessionContext;
+  const view = await loadItem(org, id);
   if (!view) notFound();
   if (view.item.status === "disposed") redirect(`/inventory/${id}`);
 
   return (
     <FocusScreen title={t(locale, "invEditTitle")} subtitle={`${view.item.inventory_number} · ${view.item.name}`}>
       <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <ItemForm orgId={session.organization.id} places={[]} item={view.item} />
+        <ItemForm orgId={inventoryOrgId(org)} item={view.item} />
       </div>
     </FocusScreen>
   );

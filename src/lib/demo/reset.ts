@@ -2,7 +2,8 @@
 //
 // Порядок (решения после прогулки 29.09):
 //   1. учётные записи посетителя и заглушки-владельца есть (создаём, если нет);
-//   2. НОВАЯ компания is_demo + площадка «Potsdam» рядом со вчерашней и полный засев;
+//   2. НОВАЯ компания is_demo + площадка «Potsdam» (и «Cottbus», где посетитель не
+//      состоит, — видно, как инвентарь прячет чужую локацию) рядом со вчерашней и полный засев;
 //      упал засев — полусобранную удаляем, вчерашнее демо остаётся живым (пустота
 //      на витрине хуже вчерашних дат);
 //   3. посетитель и владелец выходят из старых демо-компаний, platform_secrets
@@ -21,6 +22,7 @@ import { randomBytes } from "node:crypto";
 import {
   DEMO_AI_MONTHLY_LIMIT,
   DEMO_COMPANY_NAME,
+  DEMO_HIDDEN_DEPOT_NAME,
   DEMO_ORG_SECRET,
   DEMO_OWNER_EMAIL,
   DEMO_RESET_AT_SECRET,
@@ -186,9 +188,27 @@ export async function runDemoReset(
         .single();
       if (dErr || !depot) throw new Error(`depot insert: ${dErr?.message ?? "no row"}`);
       newOrgs.unshift({ id: depot.id as string, parent_id: companyId });
+      // Вторая площадка, где посетитель НЕ состоит (240): её место инвентаря, комната и
+      // вещь ему не видны — «и ещё N мест», «ohne Zugriff» в выгрузке. Заводится здесь, а
+      // не в засеве: всё is_demo вне newOrgs ниже считается старым демо и удаляется.
+      const { data: hidden, error: hErr } = await admin
+        .from("organizations")
+        .insert({
+          name: DEMO_HIDDEN_DEPOT_NAME,
+          parent_id: companyId,
+          is_demo: true,
+          timezone: DEMO_TIMEZONE,
+          ai_monthly_limit: DEMO_AI_MONTHLY_LIMIT,
+          carrier: "GLS",
+        })
+        .select("id")
+        .single();
+      if (hErr || !hidden) throw new Error(`hidden depot insert: ${hErr?.message ?? "no row"}`);
+      newOrgs.unshift({ id: hidden.id as string, parent_id: companyId });
       seed = await seedDemoCompany(admin, {
         companyId,
         depotId: depot.id as string,
+        hiddenDepotId: hidden.id as string,
         visitorUserId,
         ownerUserId,
         now,

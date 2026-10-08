@@ -12,13 +12,14 @@ import { renderLabelSheet } from "./label-sheet-pdf";
 
 const labels: ExportDocLabels = { category: (c) => `cat:${c}`, unit: (u) => `unit:${u}`, reason: (r) => `why:${r}` };
 const locs: ExportLocation[] = [
-  { id: "l1", label: "Zentrale", included: true, countStatus: "closed", countedOn: "2026-12-31" },
-  { id: "l2", label: "Depot Süd", included: false, countStatus: null },
+  { id: "l1", kind: "location", label: "Zentrale", included: true, countStatus: "closed", countedOn: "2026-12-31" },
+  { id: "l2", kind: "location", label: "Depot Süd", included: false, countStatus: null },
 ];
 function item(id: string, over: Partial<ExportItem> = {}): ExportItem {
   return {
     id, inventory_number: `INV-0000${id}`, name: `Gerät ${id} äöü`, kind: "piece", category: "it", manufacturer: "Dell",
-    model: "XPS", serial_number: "SN", organization_id: "l1", place_name: "Büro", purchased_on: "2025-03-04",
+    model: "XPS", serial_number: "SN", place_id: "r1", place_label: "Zentrale · Büro", last_counted_on: "2026-12-31",
+    purchased_on: "2025-03-04",
     unit_cost_net: 199.9, supplier: "Foo", invoice_number: "R1", quantity: 1, unit: "pcs", status: "active",
     disposed_on: null, disposal_reason: null, disposal_proceeds_net: null, ...over,
   };

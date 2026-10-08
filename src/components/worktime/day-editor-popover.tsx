@@ -22,6 +22,7 @@ export function DayEditorPopover({
   off,
   holiday,
   needsReason,
+  canEditAbsences = false,
   onClose,
 }: {
   row: EmployeeRowView;
@@ -33,6 +34,8 @@ export function DayEditorPopover({
   holiday?: string;
   /** Месяц выгружен — правка с причиной. */
   needsReason: boolean;
+  /** Может править отпуска и больничные — подсказка у дня «aus KEPwise». */
+  canEditAbsences?: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -50,6 +53,7 @@ export function DayEditorPopover({
         off={off}
         holiday={holiday}
         kepwiseAbsence={row.kepwiseAbsences[date]}
+        canEditAbsences={canEditAbsences}
         findings={row.findings.filter((f) => f.date === date)}
         prev={previousEntry(row.days, date)}
         onSave={async (day) => {

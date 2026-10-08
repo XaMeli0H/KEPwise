@@ -290,6 +290,18 @@ export function membershipOpens(kind: TransferKind, m: OwnMembership): boolean {
   });
 }
 
+/**
+ * Правит ли человек раздел в этом членстве: владелец, admin = edit или право раздела
+ * «изменять» — как `transfer_can_edit` (237) и `inventory_transfer_can_edit` (243).
+ */
+export function membershipCanEdit(
+  m: { is_owner?: boolean | null; module_access?: Record<string, unknown> | null },
+  module: string,
+): boolean {
+  const access = m.module_access ?? {};
+  return Boolean(m.is_owner) || access.admin === "edit" || access[module] === "edit";
+}
+
 /** Отрезок «Прошлой истории» с ответом «есть ли кнопка “Открыть в фирме …”». */
 export type PastSegment = HistorySegment & { canOpen: boolean };
 
@@ -307,6 +319,18 @@ export function withOpenRights(
   memberships: readonly OwnMembership[],
 ): PastSegment[] {
   const byOrg = new Map(memberships.map((m) => [m.organization_id, m]));
+  if (kind === "inventory_item") {
+    // Вещь (243): сторона журнала — головная организация, а видит вещь член ЛОКАЦИИ её
+    // места. `transfer_chain` отдаёт id стороны, только если её вещь человеку видна, —
+    // значит, членство с «Инвентарём» в её локации у него есть. Головную не спрашиваем:
+    // член одной локации в ней не состоит. Своё членство с «Инвентарём» хоть где-то —
+    // чтобы платформа без членства кнопки не получала (переход всё равно решает сервер).
+    const opens = memberships.some((m) => membershipOpens(kind, m));
+    return segments.map((s) => ({
+      ...s,
+      canOpen: opens && s.recordId != null && s.recordId !== currentRecordId,
+    }));
+  }
   return segments.map((s) => {
     const m = s.orgId ? byOrg.get(s.orgId) : undefined;
     return {

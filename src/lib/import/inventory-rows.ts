@@ -1,44 +1,68 @@
 // src/lib/import/inventory-rows.ts — что делать со строкой листа «Inventar».
 //
-// Спек 06.10, 6.1 п. 2. Решение принимается здесь, без I/O: одно и то же правило
-// работает в предпросмотре (роут разбора) и в записи (importAll), и проверяется
-// тестом. Сервер готовит контекст — номера этой локации, номера других локаций
-// фирмы, места, текущее состояние вещей — и отдаёт строки сюда.
+// Спек 06.10, 6.1 п. 2, и спек 08.10 (инвентарь фирмы), § 7. Решение принимается
+// здесь, без I/O: одно и то же правило работает в предпросмотре (роут разбора) и в
+// записи (importAll), и проверяется тестом. Сервер готовит контекст — видимые
+// вещи фирмы, номера, занятые в невидимых местах, дерево видимых мест, текущее
+// состояние вещей — и отдаёт строки сюда.
 //
 // Правила:
-//   • ключ строки — инвентарный номер (он на наклейке). Номер этой локации
-//     ОБНОВЛЯЕТ вещь — как остальные листы импорта, — а не даёт ошибку;
+//   • ключ строки — инвентарный номер (он на наклейке). Номер видимой вещи фирмы
+//     ОБНОВЛЯЕТ её — как остальные листы импорта, — а не даёт ошибку;
 //   • у существующей вещи меняются только описательные поля. Место, количество
 //     и вид из файла игнорируются с предупреждением: место и количество меняют
 //     функции с журналом и Inventursperre, вид не меняется вовсе;
 //   • пустая ячейка ничего не стирает; совпавшее с базой не пишется — повторная
 //     загрузка того же файла не плодит пустых «edited» в журнале;
-//   • номер другой локации фирмы — ошибка с названием локации (если человек её
-//     видит). Префикс локации («S-») по желанию превращает «17» в «S-17», а
-//     исходный текст уходит в legacy_label;
+//   • номер вещи в месте, которого человек не видит, — ошибка строки «номер занят
+//     в фирме» (где — не говорим). Не обновление: RLS дал бы ноль строк без ошибки;
+//   • место — «Локация · Комната» или одно слово (resolveImportPlace);
 //   • повтор номера внутри файла — ошибка у второй строки;
 //   • вид, категория и единица — код или подпись на любом из 6 языков;
 //     непонятное — ошибка строки, а не молча «Прочее».
-import { normalizeNumber, prefixNumber, type ItemInput } from "@/lib/inventory/logic";
+import { normalizeNumber, type ItemInput } from "@/lib/inventory/logic";
 import { cleanPlaceName, prepareItemInput, prepareItemPatch, EDITABLE_ITEM_FIELDS } from "@/lib/inventory/input";
 import { ITEM_INPUT_ERROR_KEYS } from "@/lib/inventory/error-keys";
+import type { PlaceNode } from "@/lib/inventory/place-tree";
 import type { ItemCategory, ItemKind, ItemStatus, ItemUnit } from "@/types/inventory";
 import type { InventoryCandidate, InventoryPlanNote } from "./schema";
 import { templateSheet, type TemplateColumn } from "./template-schema";
 import { enumLookup, norm, parseNumber } from "./values";
 
-/** Текущее состояние вещи этой локации — для правки и для «то же самое, что в базе». */
-export type CurrentItem = ItemInput & { id: string; status: ItemStatus; placeName: string };
+/** Текущее состояние видимой вещи фирмы — для правки и для «то же самое, что в базе». */
+export type CurrentItem = ItemInput & {
+  id: string;
+  status: ItemStatus;
+  placeId: string;
+  /** Полная подпись места («Potsdam · Склад»; у одной локации — «Склад»). */
+  placeName: string;
+};
+
+/** Дерево видимых НЕархивных мест фирмы (`buildPlaceTree` без `opts`). */
+export interface ImportPlaceTree {
+  multiLocation: boolean;
+  roots: PlaceNode[];
+}
+
+/** Комната, которую импорт заведёт: в месте-локации `parentPlaceId` локации `locationOrgId`. */
+export interface RoomToCreate {
+  locationOrgId: string;
+  parentPlaceId: string;
+  name: string;
+}
+
+/** Коды ошибок места (ключи словаря — INVENTORY_ERROR_KEYS / ITEM_INPUT_ERROR_KEYS). */
+export type PlaceErrorCode = "place_ambiguous" | "location_unknown" | "place_needs_location" | "place_name_invalid";
+
+export type PlaceResolution = { placeId: string } | { createRoom: RoomToCreate } | { error: PlaceErrorCode };
 
 export interface InventoryRowContext {
-  /** numberKey(номер) → id вещи этой локации (вместе со списанными). */
-  existingHere: Map<string, string>;
-  /** numberKey(номер) → название локации, где номер занят; "" — человек её не видит. */
-  existingElsewhere: Map<string, string>;
-  /** placeKey(имя) → id неархивного места этой локации. */
-  places: Map<string, string>;
-  /** Префикс локации для номеров, занятых в другой локации; null — без префикса. */
-  prefix: string | null;
+  /** numberKey(номер) → id видимой вещи фирмы (вместе со списанными). */
+  existing: Map<string, string>;
+  /** numberKey номеров, занятых в фирме в местах, которых человек не видит. */
+  hidden: Set<string>;
+  /** Видимые неархивные места фирмы деревом. */
+  tree: ImportPlaceTree;
   /** id → текущее состояние. Без него правка не сверяется с базой (только предпросмотр). */
   current?: Map<string, CurrentItem>;
   /** Номера, уже встреченные выше в файле (planInventoryRows ведёт его сам). */
@@ -61,11 +85,9 @@ export interface InventoryRowResult {
   itemId?: string;
   /** Номер, с которым вещь заводится или ищется; null — выдаст программа. */
   number?: string | null;
-  /** Где занят номер (error number_taken_other_location); null — не называем. */
-  location?: string | null;
-  /** create: место. id известного; null — создать по `placeName`. */
+  /** create: место. id известного; null — завести комнату `createRoom`. */
   placeId?: string | null;
-  placeName?: string | null;
+  createRoom?: RoomToCreate;
 }
 
 /** Ключ сравнения номеров: как уникальный индекс базы — lower(номер) после обрезки. */
@@ -73,16 +95,81 @@ export function numberKey(raw: string): string {
   return normalizeNumber(raw).toLowerCase();
 }
 
-/** Ключ сравнения мест: без регистра и лишних пробелов. */
+/** Разделитель полной подписи места; в файле допустим с любыми пробелами вокруг. */
+const PLACE_SEP = "·";
+
+/** Ключ сравнения мест: без регистра и лишних пробелов, «A·B» = «A · B». */
 export function placeKey(raw: string): string {
-  return norm(raw);
+  return norm(raw.replace(/\s*·\s*/g, ` ${PLACE_SEP} `));
+}
+
+function flatten(nodes: PlaceNode[]): PlaceNode[] {
+  return nodes.flatMap((n) => [n, ...flatten(n.children)]);
+}
+
+function uniqueById(nodes: PlaceNode[]): PlaceNode[] {
+  return [...new Map(nodes.map((n) => [n.id, n] as const)).values()];
+}
+
+/**
+ * Место из ячейки «Ort» (спек 08.10, § 7):
+ *   • полная подпись места («Potsdam · Склад», «Склад» у одной локации, «Гараж») —
+ *     это место;
+ *   • «Локация · Комната»: незнакомая локация — ошибка; незнакомая комната в
+ *     известной локации — новая комната там;
+ *   • одно слово: подпись места-локации, комната ровно одной видимой локации или
+ *     общее место. Совпало несколько — ошибка «укажи локацию». Не совпало ничего —
+ *     у фирмы с одной локацией новая комната головной (как раньше новое место), у
+ *     фирмы с несколькими — ошибка: молча заведённое общее место увидели бы все.
+ * Дерево — только видимые неархивные места; невидимую локацию человек назвать не
+ * может (её нет в дереве — «незнакомая»).
+ */
+export function resolveImportPlace(cell: string, tree: ImportPlaceTree): PlaceResolution {
+  const nodes = flatten(tree.roots);
+  const target = placeKey(cell);
+
+  const exact = uniqueById(nodes.filter((n) => placeKey(n.fullLabel) === target));
+  if (exact.length === 1) return { placeId: exact[0].id };
+  if (exact.length > 1) return { error: "place_ambiguous" };
+
+  const locations = nodes.filter((n) => n.kind === "location");
+  const room = (loc: PlaceNode, raw: string): PlaceResolution => {
+    const key = placeKey(raw);
+    const found = nodes.find((n) => n.kind === "room" && n.parent_place_id === loc.id && placeKey(n.name ?? "") === key);
+    if (found) return { placeId: found.id };
+    const name = cleanPlaceName(raw);
+    if (name === null || !loc.location_org_id) return { error: "place_name_invalid" };
+    return { createRoom: { locationOrgId: loc.location_org_id, parentPlaceId: loc.id, name } };
+  };
+
+  const at = cell.indexOf(PLACE_SEP);
+  if (at >= 0) {
+    const locKey = placeKey(cell.slice(0, at));
+    const rest = cell.slice(at + 1).trim();
+    const locs = locations.filter((l) => placeKey(l.label) === locKey);
+    if (locs.length === 0) return { error: "location_unknown" };
+    if (locs.length > 1) return { error: "place_ambiguous" };
+    return rest === "" ? { placeId: locs[0].id } : room(locs[0], rest);
+  }
+
+  const matches = uniqueById(
+    nodes.filter((n) => placeKey(n.kind === "location" ? n.label : (n.name ?? "")) === target),
+  );
+  if (matches.length === 1) return { placeId: matches[0].id };
+  if (matches.length > 1) return { error: "place_ambiguous" };
+  if (tree.multiLocation) return { error: "place_needs_location" };
+  // Одна локация: незнакомое слово — комната головной.
+  const head = locations[0];
+  return head ? room(head, cell) : { error: "location_unknown" };
 }
 
 /** Коды ошибок строки, которых нет у формы вещи, → ключи словаря. */
 export const INVENTORY_ERROR_KEYS: Record<string, string> = {
   number_duplicate_in_file: "invImpErrDuplicateInFile",
-  number_taken_other_location: "invImpErrTakenOther",
-  number_taken_other_hidden: "invImpErrTakenOtherHidden",
+  number_taken_company: "invImpErrNumberTakenCompany",
+  place_ambiguous: "invImpErrPlaceAmbiguous",
+  location_unknown: "invImpErrLocationUnknown",
+  place_needs_location: "invImpErrPlaceNeedsLocation",
   kind_unknown: "invImpErrKindUnknown",
   category_unknown: "invImpErrCategoryUnknown",
   unit_unknown: "invImpErrUnitUnknown",
@@ -98,14 +185,8 @@ export const INVENTORY_WARNING_KEYS: Record<string, string> = {
   number_generated: "invImpWarnNumberGenerated",
 };
 
-/**
- * Ключ словаря для кода ошибки строки. Номер другой локации — два текста:
- * с названием (`invImpErrTakenOther:{локация}`) и без, если человек её не видит.
- */
-export function inventoryErrorKey(code: string, location?: string | null): string {
-  if (code === "number_taken_other_location") {
-    return location ? `${INVENTORY_ERROR_KEYS[code]}:${location}` : INVENTORY_ERROR_KEYS.number_taken_other_hidden;
-  }
+/** Ключ словаря для кода ошибки строки. */
+export function inventoryErrorKey(code: string): string {
   return INVENTORY_ERROR_KEYS[code] ?? ITEM_INPUT_ERROR_KEYS[code] ?? "errValueUnsupported";
 }
 
@@ -181,31 +262,17 @@ export function parseInventoryRow(raw: InventoryCandidate, ctx: InventoryRowCont
   const written = text(raw.inventory_number);
   const original = written === null ? null : normalizeNumber(written);
 
-  // Кто эта строка: вещь этой локации, новая вещь или номер чужой локации.
+  // Кто эта строка: видимая вещь фирмы, новая вещь или номер вещи, которой человек не видит.
   let itemId: string | undefined;
-  let number: string | null = original;
-  let legacy: string | null = null;
+  const number: string | null = original;
   if (original !== null) {
     const key = numberKey(original);
-    if (ctx.existingHere.has(key)) {
-      itemId = ctx.existingHere.get(key);
-    } else if (ctx.existingElsewhere.has(key)) {
-      const prefix = text(ctx.prefix);
-      const location = ctx.existingElsewhere.get(key) || null;
-      if (!prefix) return fail("number_taken_other_location", "inventory_number", { location, number: original });
-      number = prefixNumber(prefix, original);
-      legacy = original;
-      const prefixed = numberKey(number);
-      if (ctx.existingHere.has(prefixed)) {
-        itemId = ctx.existingHere.get(prefixed);
-      } else if (ctx.existingElsewhere.has(prefixed)) {
-        return fail("number_taken_other_location", "inventory_number", {
-          location: ctx.existingElsewhere.get(prefixed) || null,
-          number,
-        });
-      }
+    if (ctx.existing.has(key)) {
+      itemId = ctx.existing.get(key);
+    } else if (ctx.hidden.has(key)) {
+      return fail("number_taken_company", "inventory_number", { number: original });
     }
-  } else if (raw.record_id && [...ctx.existingHere.values()].includes(raw.record_id)) {
+  } else if (raw.record_id && [...ctx.existing.values()].includes(raw.record_id)) {
     // Номер в ячейке стёрли, а строка — из нашей выгрузки: обновляем её вещь.
     itemId = raw.record_id;
   }
@@ -221,16 +288,15 @@ export function parseInventoryRow(raw: InventoryCandidate, ctx: InventoryRowCont
   const kind = mapEnum<ItemKind>(KIND, raw.kind);
   const quantity = mapNumber(raw.quantity);
 
-  if (itemId) return planUpdate(raw, ctx, itemId, number, legacy, described.values, kind, quantity);
+  if (itemId) return planUpdate(raw, ctx, itemId, number, described.values, kind, quantity);
 
   // ── Новая вещь ──
   if (!kind.ok) return fail("kind_unknown", "kind", { number });
   if (!quantity.ok) return fail("quantity_invalid", "quantity", { number });
   const placeText = text(raw.place);
   if (placeText === null) return fail("place_required", "place", { number });
-  const placeName = cleanPlaceName(placeText);
-  if (placeName === null) return fail("place_name_invalid", "place", { number });
-  const placeId = ctx.places.get(placeKey(placeName)) ?? null;
+  const place = resolveImportPlace(placeText, ctx.tree);
+  if ("error" in place) return fail(place.error, "place", { number });
 
   const v = described.values;
   // Вид не указан: количество не 1, единица не «штуки» или минимум — это вещь
@@ -258,15 +324,17 @@ export function parseInventoryRow(raw: InventoryCandidate, ctx: InventoryRowCont
     invoice_number: v.invoice_number ?? null,
     warranty_until: v.warranty_until ?? null,
     note: v.note ?? null,
-    legacy_label: legacy,
+    legacy_label: null,
   };
   const checked = prepareItemInput(input);
   if (!checked.ok) return fail(checked.code, checked.field, { number });
 
   const warnings: string[] = [];
-  if (placeId === null) warnings.push("place_created");
+  if ("createRoom" in place) warnings.push("place_created");
   if (number === null) warnings.push("number_generated");
-  return { action: "create", warnings, values: checked.value, number, placeId, placeName };
+  return "createRoom" in place
+    ? { action: "create", warnings, values: checked.value, number, placeId: null, createRoom: place.createRoom }
+    : { action: "create", warnings, values: checked.value, number, placeId: place.placeId };
 }
 
 function planUpdate(
@@ -274,7 +342,6 @@ function planUpdate(
   ctx: InventoryRowContext,
   itemId: string,
   number: string | null,
-  legacy: string | null,
   values: Partial<ItemInput>,
   kind: Mapped<ItemKind>,
   quantity: Num,
@@ -284,15 +351,13 @@ function planUpdate(
 
   const warnings: string[] = [];
   const placeText = text(raw.place);
-  if (placeText !== null && (!now || placeKey(placeText) !== placeKey(now.placeName))) warnings.push("place_ignored");
+  if (placeText !== null && !(now && samePlace(placeText, now, ctx.tree))) warnings.push("place_ignored");
   if (raw.quantity != null && String(raw.quantity).trim() !== "") {
     if (!now || !quantity.ok || quantity.value !== now.quantity) warnings.push("quantity_ignored");
   }
   if (text(raw.kind) !== null && (!now || !kind.ok || kind.value !== now.kind)) warnings.push("kind_ignored");
 
   const patch: Partial<ItemInput> = { ...values };
-  // Префикс на повторной загрузке: старый номер — текст старой наклейки.
-  if (legacy !== null) patch.legacy_label = legacy;
 
   if (!now) {
     // Без текущего состояния (предпросмотр без базы) сверить не с чем: отдаём
@@ -310,6 +375,13 @@ function planUpdate(
     if (!same(next, before)) (changed as Record<string, unknown>)[field] = next;
   }
   return { action: "update", warnings, values: changed, itemId, number };
+}
+
+/** Ячейка места называет то место, где вещь уже лежит (любым допустимым написанием). */
+function samePlace(cell: string, now: CurrentItem, tree: ImportPlaceTree): boolean {
+  if (placeKey(cell) === placeKey(now.placeName)) return true;
+  const place = resolveImportPlace(cell, tree);
+  return "placeId" in place && place.placeId === now.placeId;
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -331,7 +403,6 @@ export function planNote(r: InventoryRowResult): InventoryPlanNote {
     ...(r.code ? { code: r.code } : {}),
     warnings: r.warnings,
     number: r.number ?? null,
-    ...(r.code === "number_taken_other_location" ? { location: r.location ?? null } : {}),
   };
 }
 

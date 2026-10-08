@@ -70,3 +70,19 @@ export const INV_CLOSE_CODE_KEY: Record<CloseCode, string> = {
   counter_signature_stale: "invErrCounterSignatureStale",
   leader_signature_missing: "invErrLeaderSignatureMissing",
 };
+
+/**
+ * Места пересчёта словами (обзор, баннер открытого пересчёта): видимые подписи, затем
+ * «и ещё N» за места, которых человек не видит (их подписи не раскрываем). Нечего
+ * перечислять (старый пересчёт на всю локацию) — «вся локация».
+ */
+export function countScopeText(
+  s: { labels: string[]; hidden: number },
+  t: (key: string) => string,
+  tf: (key: string, vars: Record<string, string | number>) => string,
+): string {
+  // «Вся локация» — только у старых пересчётов (до 240) с place_ids = null: у пересчёта фирмы список мест есть всегда.
+  if (s.labels.length === 0) return s.hidden > 0 ? tf("invCountPlacesHidden", { n: s.hidden }) : t("invCountScopeAll");
+  const list = s.labels.join(", ");
+  return s.hidden > 0 ? `${list} ${tf("invCountMorePlaces", { n: s.hidden })}` : list;
+}
