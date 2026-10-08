@@ -99,6 +99,14 @@ const RAISED: [string, string][] = [
   ["item_company_immutable", "invErrImmutable"],
   ["item_number_source_immutable", "invErrImmutable"],
   ["place_immutable", "invErrImmutable"],
+  // 240: место-локацию не переименовать, не в архив, не удалить; комната — только в
+  // месте-локации (родитель пропал — гонка с удалением локации); локация места — той же
+  // фирмы. «Только голова» — забытый inventoryOrgId в коде: человек тут ни при чём,
+  // честное «не сохранилось», а не «даты не сходятся» по коду 23514.
+  ["place_is_location", "invErrPlaceIsLocation"],
+  ["place_parent_invalid", "errRecordGone"],
+  ["place_other_company", "errOtherCompany"],
+  ["inventory_head_only", "errSaveFailed"],
   ["inventory_event_immutable", "invErrImmutable"],
   // Пересчёт (Inventur).
   ["count_open", "invErrCountOpen"],
@@ -137,6 +145,10 @@ const CONSTRAINTS: [string, string][] = [
   ["inventory_items_piece_shape", "invErrPieceQuantity"],
   ["inventory_items_stock_shape", "invErrStockSerial"],
   ["inventory_places_name_key", "invErrPlaceNameTaken"],
+  // 240: имя комнаты — в пределах места-локации, общего места — в пределах фирмы.
+  ["inventory_places_room_name_key", "invErrPlaceNameTaken"],
+  ["inventory_places_shared_name_key", "invErrPlaceNameTaken"],
+  ["inventory_places_shape", "errValueUnsupported"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

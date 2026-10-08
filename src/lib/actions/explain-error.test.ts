@@ -73,6 +73,25 @@ describe("explainDbError — почему так нельзя", () => {
     expect(explainDbError({ code: "42501", message: "forbidden_consent" })).toBe("errConsentMemberOnly");
   });
 
+  it("240: место-локация, «только голова» и имя комнаты — своей причиной, а не «даты не сходятся»", () => {
+    expect(explainDbError({ code: "P0001", message: "place_is_location" })).toBe("invErrPlaceIsLocation");
+    expect(explainDbError({ code: "P0001", message: "place_parent_invalid" })).toBe("errRecordGone");
+    expect(explainDbError({ code: "P0001", message: "place_other_company" })).toBe("errOtherCompany");
+    expect(explainDbError({ code: "23514", message: "inventory_head_only" })).toBe("errSaveFailed");
+    expect(
+      explainDbError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "inventory_places_room_name_key"',
+      }),
+    ).toBe("invErrPlaceNameTaken");
+    expect(
+      explainDbError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "inventory_places_shared_name_key"',
+      }),
+    ).toBe("invErrPlaceNameTaken");
+  });
+
   it("простой «forbidden» функции — это нет прав на раздел", () => {
     expect(explainDbError({ code: "42501", message: "forbidden" })).toBe("errNoRightsHere");
   });

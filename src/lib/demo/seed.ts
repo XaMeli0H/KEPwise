@@ -1142,12 +1142,31 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   // посетитель видит реестр и сам может начать пересчёт, переместить, списать.
   // Ничего красного и жёлтого: остатки выше минимума, пропавших нет. Свой номер с
   // текстом старой наклейки — у кофемашины; остальные номера выдаёт программа.
+  // С 240 инвентарь один на фирму: места и вещи на голове, комнаты лежат в
+  // месте-локации своей локации (его заводит триггер на organizations).
   {
-    const places = async (org: string, names: string[]) => {
+    const places = async (location: string, names: string[]) => {
+      const parent = await must(
+        admin
+          .from("inventory_places")
+          .select("id")
+          .eq("kind", "location")
+          .eq("location_org_id", location)
+          .single(),
+        "inventory location place",
+      );
       const rows = await must(
         admin
           .from("inventory_places")
-          .insert(names.map((name) => ({ organization_id: org, name, created_by: ownerUserId })))
+          .insert(
+            names.map((name) => ({
+              organization_id: companyId,
+              kind: "room",
+              parent_place_id: parent?.id as string,
+              name,
+              created_by: ownerUserId,
+            })),
+          )
           .select("id, name"),
         "inventory places",
       );
@@ -1174,7 +1193,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       await must(
         admin
           .from("inventory_items")
-          .insert({ inventory_number: "", ...it.row, organization_id: it.org, place_id: placeId, created_by: ownerUserId })
+          .insert({ inventory_number: "", ...it.row, organization_id: companyId, place_id: placeId, created_by: ownerUserId })
           .select("id")
           .single(),
         `inventory item ${it.row.name}`,

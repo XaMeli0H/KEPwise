@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrPlaceIsLocation: "Das ist der Ort eines Standorts: Sein Name kommt vom Standort. Umbenennen, archivieren oder löschen kannst du ihn nicht.",
+    errDepotHasInventoryRecords: "Dieser Standort hat Inventurprotokolle oder Inventar-Unterlagen (auch ausgemusterte Gegenstände und ihre Dateien). Sie müssen 10 Jahre aufbewahrt werden — deshalb lässt sich der Standort nicht löschen.",
+    errDepotHasInventory: "In den Orten dieses Standorts liegen noch Gegenstände aus dem Inventar. Verschiebe sie zuerst an einen anderen Ort — danach kannst du den Standort löschen.",
     whatsNew6: "Mitarbeiter, Tankkarten, Touren und KEPgeo-Tracker werden nicht übergeben: Mitarbeiter wechseln mit neuem Vertrag, Karten und Touren gehören zu den Verträgen der jeweiligen Firma.",
     lnkTrReturnPlace: "Der frühere Platz des Gegenstands ist im Archiv. Wähle, wo er wieder stehen soll.",
     lnkBlockOpenDamage: "„Schäden“ öffnen",
@@ -6310,6 +6313,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrPlaceIsLocation: "Это место-локация: его название берётся из локации. Переименовать, убрать в архив или удалить его нельзя.",
+    errDepotHasInventoryRecords: "У этой локации есть протоколы инвентаризации (Inventur) или записи «Инвентаря» (в том числе списанные вещи и их файлы). Их обязаны хранить 10 лет — поэтому удалить локацию нельзя.",
+    errDepotHasInventory: "В местах этой локации ещё лежат вещи из «Инвентаря». Сначала перемести их в другое место — после этого локацию можно удалить.",
     whatsNew6: "Сотрудники, топливные карты, туры и трекеры KEPgeo между фирмами не передаются: сотрудник переходит по новому договору, а карты и туры — часть договоров своей фирмы.",
     lnkTrReturnPlace: "Прежнее место вещи в архиве. Выбери, где она встанет теперь.",
     lnkBlockOpenDamage: "Открыть «Повреждения»",
@@ -12614,6 +12620,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrPlaceIsLocation: "Acesta este locul unei locații: numele vine de la locație. Nu îl poți redenumi, arhiva sau șterge.",
+    errDepotHasInventoryRecords: "Această locație are procese-verbale de inventariere sau evidențe din „Inventar” (inclusiv obiecte scoase din evidență și fișierele lor). Trebuie păstrate 10 ani — de aceea locația nu poate fi ștearsă.",
+    errDepotHasInventory: "În locurile acestei locații se mai află obiecte din „Inventar”. Mută-le mai întâi într-un alt loc — apoi poți șterge locația.",
     whatsNew6: "Angajații, cardurile de carburant, turele și trackerele KEPgeo nu se predau: angajatul trece cu un contract nou, iar cardurile și turele țin de contractele firmei lor.",
     lnkTrReturnPlace: "Locul anterior al obiectului este în arhivă. Alege unde va sta acum.",
     lnkBlockOpenDamage: "Deschide „Daune”",
@@ -18918,6 +18927,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrPlaceIsLocation: "This is a location's place: its name comes from the location. You can't rename, archive or delete it.",
+    errDepotHasInventoryRecords: "This location has inventory count records or inventory documents (including disposed items and their files). They must be kept for 10 years — so the location can't be deleted.",
+    errDepotHasInventory: "Items from the inventory are still stored in this location's places. Move them to another place first — then you can delete the location.",
     whatsNew6: "Employees, fuel cards, tours and KEPgeo trackers are not handed over: an employee moves with a new contract, and cards and tours belong to their own company's contracts.",
     lnkTrReturnPlace: "The item's former place is archived. Choose where it will go now.",
     lnkBlockOpenDamage: "Open “Damage”",
@@ -25222,6 +25234,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrPlaceIsLocation: "Bu bir lokasyonun yeri: adı lokasyondan gelir. Yeniden adlandıramaz, arşivleyemez veya silemezsin.",
+    errDepotHasInventoryRecords: "Bu lokasyonun envanter sayım tutanakları veya envanter kayıtları var (envanterden çıkarılan eşyalar ve dosyaları dahil). Bunlar 10 yıl saklanmak zorunda — bu yüzden lokasyon silinemez.",
+    errDepotHasInventory: "Bu lokasyonun yerlerinde hâlâ envanter eşyaları var. Önce onları başka bir yere taşı — sonra lokasyonu silebilirsin.",
     whatsNew6: "Çalışanlar, yakıt kartları, turlar ve KEPgeo takip cihazları devredilmez: çalışan yeni bir sözleşmeyle geçer, kartlar ve turlar kendi firmasının sözleşmelerine aittir.",
     lnkTrReturnPlace: "Eşyanın önceki yeri arşivde. Şimdi nerede duracağını seç.",
     lnkBlockOpenDamage: "“Hasar” bölümünü aç",
@@ -31526,6 +31541,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrPlaceIsLocation: "To miejsce lokalizacji: jego nazwa pochodzi od lokalizacji. Nie możesz zmienić jego nazwy, zarchiwizować go ani usunąć.",
+    errDepotHasInventoryRecords: "Ta lokalizacja ma protokoły inwentaryzacji lub zapisy „Inwentarza” (także przedmioty wycofane z ewidencji i ich pliki). Trzeba je przechowywać 10 lat — dlatego lokalizacji nie można usunąć.",
+    errDepotHasInventory: "W miejscach tej lokalizacji wciąż leżą przedmioty z „Inwentarza”. Najpierw przenieś je w inne miejsce — potem możesz usunąć lokalizację.",
     whatsNew6: "Pracownicy, karty paliwowe, trasy i lokalizatory KEPgeo nie są przekazywane: pracownik przechodzi na nowej umowie, a karty i trasy należą do umów swojej firmy.",
     lnkTrReturnPlace: "Poprzednie miejsce przedmiotu jest w archiwum. Wybierz, gdzie ma teraz stać.",
     lnkBlockOpenDamage: "Otwórz „Uszkodzenia”",

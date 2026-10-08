@@ -37,6 +37,7 @@ function count(over: Partial<InventoryCount> = {}): InventoryCount {
     annulled_at: null,
     annulled_by: null,
     annul_reason: null,
+    company_wide: false,
     created_at: "2026-10-01T08:00:00Z",
     updated_at: "2026-10-02T10:00:00Z",
     ...over,

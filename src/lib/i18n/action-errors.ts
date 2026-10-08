@@ -52,6 +52,10 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errDepotHasFuel",
   // То же для учёта рабочего времени депо (232, `depot_has_worktime`).
   "errDepotHasWorktime",
+  // И для инвентаря депо (240, `depot_has_inventory`): живые вещи — перенести;
+  // протоколы, списанные вещи и файлы — хранят 10 лет, удалить нельзя.
+  "errDepotHasInventory",
+  "errDepotHasInventoryRecords",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё

@@ -19,7 +19,14 @@
 --   N  — Nina: участник Zentrale без права «Инвентаря»;
 --   O  — Otto: владелец чужой фирмы;
 --   S  — платформа (platform_admins) с сеансом поддержки в Zentrale, не участник;
---   D, F — Dora и Fritz: «Инвентарь: изменять» в Smoke Süd (пересчёт K3).
+--   D, F — Dora и Fritz: «Инвентарь: изменять» в Smoke Süd (пересчёт K3);
+--   BEA — Bea: «Инвентарь: изменять» только в Smoke Süd (не член головной, 240).
+--   Smoke Ost — вторая локация Smoke (240: удаление депо с инвентарём); Smoke Demo +
+--   Demo Depot — демо-компания (is_demo) для удаления площадки ночным сбросом.
+--
+-- Секции 240 (метки location_places_exist … demo_depot_deletes_inventory) идут
+-- раньше секций 0–15: те пишут места, вещи и пересчёты по форме до 240 (место
+-- локации, пересчёт на депо) и с 240 падают — их переписывают 241/242.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -70,6 +77,23 @@ begin
     raise exception 'SMOKE FAIL [%]: ждали %, получили % (%)', p_label, p_code, sqlerrm, sqlstate;
   end;
   raise exception 'SMOKE FAIL [%]: ждали %, вызов прошёл', p_label, p_code;
+end $$;
+
+-- Ожидаемый отказ с DETAIL (240: depot_has_inventory говорит, что мешает — items|records).
+create function smoke.expect_detail(p_label text, p_code text, p_detail text, p_sql text) returns void language plpgsql as $$
+declare v_msg text; v_detail text;
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    get stacked diagnostics v_msg = message_text, v_detail = pg_exception_detail;
+    if v_msg = p_code and v_detail is not distinct from p_detail then
+      raise notice 'ok  % → % (%)', p_label, p_code, p_detail;
+      return;
+    end if;
+    raise exception 'SMOKE FAIL [%]: ждали % (%), получили % (%)', p_label, p_code, p_detail, v_msg, v_detail;
+  end;
+  raise exception 'SMOKE FAIL [%]: ждали % (%), вызов прошёл', p_label, p_code, p_detail;
 end $$;
 
 -- Строка пересчёта по вещи (под ролью вызывающего, через RLS). volatile: stable
@@ -124,7 +148,26 @@ select smoke.put('L',  'a1000000-0000-4000-8000-000000000001'),
        smoke.put('X3', 'e1000000-0000-4000-8000-000000000003'),
        smoke.put('X4', 'e1000000-0000-4000-8000-000000000004'),
        smoke.put('X5', 'e1000000-0000-4000-8000-000000000005'),
-       smoke.put('E1', 'f1000000-0000-4000-8000-000000000001') \g /dev/null
+       smoke.put('E1', 'f1000000-0000-4000-8000-000000000001'),
+       -- 240
+       smoke.put('BEA', 'a1000000-0000-4000-8000-000000000009'),
+       smoke.put('A3', 'b1000000-0000-4000-8000-000000000004'),
+       smoke.put('A5', 'b1000000-0000-4000-8000-000000000005'),
+       smoke.put('A6', 'b1000000-0000-4000-8000-000000000006'),
+       smoke.put('PZ1', 'c2400000-0000-4000-8000-000000000001'),
+       smoke.put('PS9', 'c2400000-0000-4000-8000-000000000002'),
+       smoke.put('PO1', 'c2400000-0000-4000-8000-000000000003'),
+       smoke.put('PG1', 'c2400000-0000-4000-8000-000000000004'),
+       smoke.put('PD1', 'c2400000-0000-4000-8000-000000000005'),
+       smoke.put('POLD', 'c2400000-0000-4000-8000-000000000006'),
+       smoke.put('POE', 'c2400000-0000-4000-8000-000000000007'),
+       smoke.put('IZ1', 'd2400000-0000-4000-8000-000000000001'),
+       smoke.put('IS9', 'd2400000-0000-4000-8000-000000000002'),
+       smoke.put('IG1', 'd2400000-0000-4000-8000-000000000003'),
+       smoke.put('IO1', 'd2400000-0000-4000-8000-000000000004'),
+       smoke.put('ID1', 'd2400000-0000-4000-8000-000000000005'),
+       smoke.put('IOLD', 'd2400000-0000-4000-8000-000000000006'),
+       smoke.put('KOST', 'f2400000-0000-4000-8000-000000000001') \g /dev/null
 
 do $$
 begin
@@ -137,13 +180,15 @@ begin
     (smoke.id('O'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-o@inventory.test', '{"full_name":"Otto Fremd"}', now(), now()),
     (smoke.id('S'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-s@inventory.test', '{"full_name":"Support"}', now(), now()),
     (smoke.id('D'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-d@inventory.test', '{"full_name":"Dora Depot"}', now(), now()),
-    (smoke.id('F'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-f@inventory.test', '{"full_name":"Fritz Fehlt"}', now(), now());
+    (smoke.id('F'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-f@inventory.test', '{"full_name":"Fritz Fehlt"}', now(), now()),
+    (smoke.id('BEA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-bea@inventory.test', '{"full_name":"Bea Süd"}', now(), now());
 
   insert into public.organizations (id, name, location_name) values
     (smoke.id('A'), 'Smoke GmbH', 'Zentrale'),
     (smoke.id('B'), 'Fremd GmbH', null);
   insert into public.organizations (id, name, parent_id) values
-    (smoke.id('A2'), 'Smoke Süd', smoke.id('A'));
+    (smoke.id('A2'), 'Smoke Süd', smoke.id('A')),
+    (smoke.id('A3'), 'Smoke Ost', smoke.id('A'));
 
   insert into public.organization_members (organization_id, user_id, is_owner, module_access) values
     (smoke.id('A'),  smoke.id('L'), false, '{"inventory":"edit"}'),
@@ -153,14 +198,402 @@ begin
     (smoke.id('A'),  smoke.id('N'), false, '{"fleet":"edit"}'),
     (smoke.id('A2'), smoke.id('D'), false, '{"inventory":"edit"}'),
     (smoke.id('A2'), smoke.id('F'), false, '{"inventory":"edit"}'),
+    (smoke.id('A2'), smoke.id('BEA'), false, '{"inventory":"edit"}'),
     (smoke.id('B'),  smoke.id('O'), true,  '{}');
 
   insert into public.platform_admins (user_id) values (smoke.id('S'));
   insert into public.platform_support_sessions (admin_user_id, organization_id, reason)
   values (smoke.id('S'), smoke.id('A'), 'smoke');
+end $$;
 
-  insert into public.inventory_places (id, organization_id, name)
-  values (smoke.id('PB1'), smoke.id('B'), 'Fremdlager');
+-- ═══ 240. Места-локации на голове ═══════════════════════════════════════════
+-- Миграция 240 и триггер на organizations заводят каждой организации место-локацию;
+-- строки инвентаря — только на голове (Smoke GmbH), подпись головной — Zentrale.
+do $$
+declare
+  v_a uuid := smoke.id('A');
+  v_locs uuid[] := array[smoke.id('A'), smoke.id('A2'), smoke.id('A3')];
+begin
+  perform smoke.ok('location_places_exist: у Zentrale, Süd и Ost ровно по одному месту-локации, все на голове',
+    (select count(*) from public.inventory_places p
+      where p.kind = 'location' and p.location_org_id = any (v_locs)) = 3
+    and (select count(distinct p.location_org_id) from public.inventory_places p
+          where p.kind = 'location' and p.location_org_id = any (v_locs)) = 3
+    and not exists (select 1 from public.inventory_places p
+                     where p.kind = 'location' and p.location_org_id = any (v_locs)
+                       and (p.organization_id <> v_a or p.name is not null or p.parent_place_id is not null))
+    and (select count(*) from public.inventory_places p
+          where p.kind = 'location' and p.location_org_id = smoke.id('B') and p.organization_id = smoke.id('B')) = 1);
+  perform smoke.put('LA',  (select p.id from public.inventory_places p where p.kind = 'location' and p.location_org_id = v_a));
+  perform smoke.put('LA2', (select p.id from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('A2')));
+  perform smoke.put('LA3', (select p.id from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('A3')));
+  perform smoke.put('LB',  (select p.id from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('B')));
+
+  -- Место-локацию руками не переименовать, не убрать в архив, не удалить, не переложить
+  -- (решение 11) — даже служебной ролью.
+  perform smoke.expect('location_place_locked: имя', 'place_is_location',
+    $q$update public.inventory_places set name = 'Zentrale' where id = smoke.id('LA')$q$);
+  perform smoke.expect('location_place_locked: архив', 'place_is_location',
+    $q$update public.inventory_places set archived_at = now() where id = smoke.id('LA')$q$);
+  perform smoke.expect('location_place_locked: удаление', 'place_is_location',
+    $q$delete from public.inventory_places where id = smoke.id('LA')$q$);
+  perform smoke.expect('location_place_locked: вид без функции', 'place_immutable',
+    $q$update public.inventory_places set kind = 'shared', location_org_id = null where id = smoke.id('LA')$q$);
+  update public.inventory_places set note = 'Empfang links' where id = smoke.id('LA');
+  perform smoke.ok('location_place_locked: заметка места-локации правится',
+    (select note = 'Empfang links' from public.inventory_places where id = smoke.id('LA')));
+end $$;
+
+-- Комнаты, общее место и вещи заводит L (член Zentrale и Süd) под RLS.
+set local role authenticated;
+do $$
+declare v_ret uuid;
+begin
+  perform smoke.as_user('L');
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name) values
+    (smoke.id('PZ1'), smoke.id('A'), 'room', smoke.id('LA'), 'Lager'),
+    (smoke.id('PS9'), smoke.id('A'), 'room', smoke.id('LA2'), 'Werkstatt');
+  insert into public.inventory_places (id, organization_id, kind, name) values
+    (smoke.id('PG1'), smoke.id('A'), 'shared', 'Garage');
+  perform smoke.ok('rooms_take_location: комната берёт локацию родителя, общее место — без локации',
+    (select location_org_id = smoke.id('A') from public.inventory_places where id = smoke.id('PZ1'))
+    and (select location_org_id = smoke.id('A2') from public.inventory_places where id = smoke.id('PS9'))
+    and (select location_org_id is null and parent_place_id is null from public.inventory_places where id = smoke.id('PG1')));
+  perform smoke.expect('room_needs_membership: L не член Ost — комнату там не заводит',
+    'new row violates row-level security policy for table "inventory_places"',
+    format($q$insert into public.inventory_places (organization_id, kind, parent_place_id, name) values (%L, 'room', %L, 'Fremdraum')$q$,
+           smoke.id('A'), smoke.id('LA3')));
+  perform smoke.expect('room_needs_location_parent: родитель комнаты — только место-локация', 'place_parent_invalid',
+    format($q$insert into public.inventory_places (organization_id, kind, parent_place_id, name) values (%L, 'room', %L, 'Unterraum')$q$,
+           smoke.id('A'), smoke.id('PZ1')));
+  perform smoke.expect('room_name_unique: имя комнаты занято в той же локации',
+    'duplicate key value violates unique constraint "inventory_places_room_name_key"',
+    format($q$insert into public.inventory_places (organization_id, kind, parent_place_id, name) values (%L, 'room', %L, ' lager ')$q$,
+           smoke.id('A'), smoke.id('LA')));
+  -- То же имя в другой локации — можно (до 240 «Lager» Zentrale и Süd жили в разных
+  -- организациях). С RETURNING, как PostgREST: новую строку проверяет и политика чтения.
+  insert into public.inventory_places (organization_id, kind, parent_place_id, name)
+  values (smoke.id('A'), 'room', smoke.id('LA2'), 'Lager')
+  returning id into v_ret;
+  perform smoke.ok('room_insert_returning: вставка с RETURNING отдаёт новую комнату', v_ret is not null);
+  perform smoke.expect('location_by_client_refused: место-локацию клиент не заводит',
+    'permission denied for table inventory_places',
+    format($q$insert into public.inventory_places (organization_id, kind, location_org_id) values (%L, 'location', %L)$q$,
+           smoke.id('A'), smoke.id('A3')));
+
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id) values
+    (smoke.id('IZ1'), smoke.id('A'), 'piece', 'Z-240', 'Zentralmonitor', smoke.id('PZ1')),
+    (smoke.id('IS9'), smoke.id('A'), 'piece', 'S-240', 'Südbohrer', smoke.id('PS9')),
+    (smoke.id('IG1'), smoke.id('A'), 'piece', 'G-240', 'Garagenleiter', smoke.id('PG1'));
+  perform smoke.ok('items_on_head: вещи на голове, событие «Добавлена» на голове',
+    (select count(*) from public.inventory_items
+      where id in (smoke.id('IZ1'), smoke.id('IS9'), smoke.id('IG1')) and organization_id = smoke.id('A') and company_id = smoke.id('A')) = 3
+    and (select count(*) from public.inventory_events
+          where item_id in (smoke.id('IZ1'), smoke.id('IS9'), smoke.id('IG1')) and kind = 'created' and organization_id = smoke.id('A')) = 3);
+end $$;
+reset role;
+
+-- Комнаты Ost и Fremd — служебной ролью (L там не член).
+do $$
+begin
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name) values
+    (smoke.id('PO1'), smoke.id('A'), 'room', smoke.id('LA3'), 'Ostlager'),
+    (smoke.id('POE'), smoke.id('A'), 'room', smoke.id('LA3'), 'Ost leer'),
+    (smoke.id('PB1'), smoke.id('B'), 'room', smoke.id('LB'), 'Fremdlager');
+end $$;
+
+-- ═══ 240. Перенос «как до 240»: место депо → комната, вещь и журнал → голова ═
+do $$
+declare
+  v_def text;
+  v_place jsonb;
+  v_item jsonb;
+  v_events integer;
+  r jsonb;
+begin
+  -- Строка формы до 240 (место без родителя на депо) нарушает CHECK формы места: на
+  -- время вставки он снят, ниже возвращается — и проверяет перенесённую строку.
+  -- Стражи 240 («только голова», форма места) на время вставки выключены: postgres в
+  -- Supabase не суперпользователь, session_replication_role ему недоступен. Всё внутри
+  -- транзакции смоука и откатывается.
+  select pg_get_constraintdef(c.oid) into v_def
+    from pg_constraint c
+   where c.conrelid = 'public.inventory_places'::regclass and c.conname = 'inventory_places_shape';
+  if v_def is null then
+    raise exception 'SMOKE FAIL [old_places_became_rooms]: нет CHECK inventory_places_shape';
+  end if;
+  alter table public.inventory_places drop constraint inventory_places_shape;
+  alter table public.inventory_places disable trigger inventory_places_guard;
+  alter table public.inventory_places disable trigger inventory_data_head_only;
+  alter table public.inventory_items disable trigger inventory_data_head_only;
+  alter table public.inventory_events disable trigger inventory_data_head_only;
+  insert into public.inventory_places (id, organization_id, kind, name)
+  values (smoke.id('POLD'), smoke.id('A2'), 'room', 'Altlager');
+  insert into public.inventory_items
+    (id, organization_id, company_id, kind, inventory_number, number_source, name, place_id, qr_code)
+  values
+    (smoke.id('IOLD'), smoke.id('A2'), smoke.id('A'), 'piece', 'ALT-1', 'own', 'Altschrank', smoke.id('POLD'), 'ALTALT22');
+  -- Событие «Добавлена» с id депо пишет триггер журнала 223 (его не выключаем).
+  alter table public.inventory_places enable trigger inventory_places_guard;
+  alter table public.inventory_places enable trigger inventory_data_head_only;
+  alter table public.inventory_items enable trigger inventory_data_head_only;
+  alter table public.inventory_events enable trigger inventory_data_head_only;
+
+  r := public.inventory_240_move_org_data(smoke.id('A2'));
+  perform smoke.ok('old_places_became_rooms: место — комната под местом-локацией Süd, на голове',
+    (select kind = 'room' and parent_place_id = smoke.id('LA2') and location_org_id = smoke.id('A2')
+            and organization_id = smoke.id('A')
+       from public.inventory_places where id = smoke.id('POLD')));
+  perform smoke.ok('old_places_became_rooms: вещь на голове, место прежнее; журнал на голове',
+    (select organization_id = smoke.id('A') and company_id = smoke.id('A') and place_id = smoke.id('POLD')
+       from public.inventory_items where id = smoke.id('IOLD'))
+    and not exists (select 1 from public.inventory_events
+                     where item_id = smoke.id('IOLD') and organization_id <> smoke.id('A'))
+    and (r ->> 'places')::int = 1 and (r ->> 'items')::int = 1 and (r ->> 'events')::int = 1
+    and (r ->> 'location_created')::boolean = false);
+
+  select to_jsonb(p) into v_place from public.inventory_places p where p.id = smoke.id('POLD');
+  select to_jsonb(i) into v_item from public.inventory_items i where i.id = smoke.id('IOLD');
+  select count(*) into v_events from public.inventory_events where item_id = smoke.id('IOLD');
+  r := public.inventory_240_move_org_data(smoke.id('A2'));
+  perform smoke.ok('old_places_became_rooms: повторный вызов ничего не меняет',
+    (r ->> 'places')::int = 0 and (r ->> 'items')::int = 0 and (r ->> 'events')::int = 0
+    and (r ->> 'location_created')::boolean = false
+    and (select to_jsonb(p) from public.inventory_places p where p.id = smoke.id('POLD')) = v_place
+    and (select to_jsonb(i) from public.inventory_items i where i.id = smoke.id('IOLD')) = v_item
+    and (select count(*) from public.inventory_events where item_id = smoke.id('IOLD')) = v_events
+    and (select count(*) from public.inventory_places where kind = 'location' and location_org_id = smoke.id('A2')) = 1);
+
+  execute format('alter table public.inventory_places add constraint inventory_places_shape %s', v_def);
+  perform smoke.ok('old_places_became_rooms: CHECK формы вернулся и принял перенесённое место',
+    exists (select 1 from pg_constraint c
+             where c.conrelid = 'public.inventory_places'::regclass and c.conname = 'inventory_places_shape'
+               and c.convalidated));
+end $$;
+
+-- ═══ 240. Видимость по членству ════════════════════════════════════════════
+set local role authenticated;
+do $$
+declare v_n integer;
+begin
+  perform smoke.as_user('BEA');
+  perform smoke.ok('bea_sees_sued_not_zentrale: из мест-локаций видна только Süd',
+    (select count(*) from public.inventory_places where kind = 'location') = 1
+    and (select location_org_id = smoke.id('A2') from public.inventory_places where kind = 'location'));
+  perform smoke.ok('bea_sees_sued_not_zentrale: комната и вещь Zentrale не видны; Süd и общее место — видны',
+    not exists (select 1 from public.inventory_items where id = smoke.id('IZ1'))
+    and not exists (select 1 from public.inventory_places where id = smoke.id('PZ1'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IG1'))
+    and exists (select 1 from public.inventory_places where id = smoke.id('PG1'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IS9'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IOLD')));
+  perform smoke.ok('bea_sees_sued_not_zentrale: журнал — только видимых вещей',
+    not exists (select 1 from public.inventory_events where item_id = smoke.id('IZ1'))
+    and exists (select 1 from public.inventory_events where item_id = smoke.id('IS9'))
+    and exists (select 1 from public.inventory_events where item_id = smoke.id('IG1')));
+  -- Bea ведёт свою локацию и общие места, но не Zentrale.
+  insert into public.inventory_places (organization_id, kind, parent_place_id, name)
+  values (smoke.id('A'), 'room', smoke.id('LA2'), 'Bea Raum');
+  insert into public.inventory_places (organization_id, kind, name)
+  values (smoke.id('A'), 'shared', 'Bea Regal');
+  perform smoke.expect('bea_sees_sued_not_zentrale: комнату в Zentrale не заводит',
+    'new row violates row-level security policy for table "inventory_places"',
+    format($q$insert into public.inventory_places (organization_id, kind, parent_place_id, name) values (%L, 'room', %L, 'Bea dort')$q$,
+           smoke.id('A'), smoke.id('LA')));
+  perform smoke.expect('bea_sees_sued_not_zentrale: вещь в комнату Zentrale не заводит',
+    'new row violates row-level security policy for table "inventory_items"',
+    format($q$insert into public.inventory_items (organization_id, kind, inventory_number, name, place_id) values (%L, 'piece', 'B-1', 'Bea dort', %L)$q$,
+           smoke.id('A'), smoke.id('PZ1')));
+  update public.inventory_items set note = 'von Bea' where id = smoke.id('IZ1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('bea_sees_sued_not_zentrale: описание вещи Zentrale — 0 строк', v_n = 0);
+  update public.inventory_items set note = 'von Bea' where id = smoke.id('IS9');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('bea_sees_sued_not_zentrale: описание вещи Süd правится', v_n = 1);
+
+  perform smoke.as_user('C');
+  perform smoke.ok('membership_c: C (только Zentrale) видит Zentrale и общее место, не Süd',
+    (select count(*) from public.inventory_places where kind = 'location') = 1
+    and (select location_org_id = smoke.id('A') from public.inventory_places where kind = 'location')
+    and exists (select 1 from public.inventory_items where id = smoke.id('IZ1'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IG1'))
+    and not exists (select 1 from public.inventory_items where id = smoke.id('IS9')));
+
+  perform smoke.as_user('V');
+  perform smoke.ok('membership_v: просмотр видит Zentrale', exists (select 1 from public.inventory_items where id = smoke.id('IZ1')));
+  update public.inventory_items set note = 'von Vera' where id = smoke.id('IZ1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('membership_v: просмотр не правит — 0 строк', v_n = 0);
+  perform smoke.expect('membership_v: просмотр не заводит общее место',
+    'new row violates row-level security policy for table "inventory_places"',
+    format($q$insert into public.inventory_places (organization_id, kind, name) values (%L, 'shared', 'Vera')$q$, smoke.id('A')));
+
+  perform smoke.as_user('N');
+  perform smoke.ok('membership_n: без права «Инвентаря» — ни мест, ни вещей',
+    not exists (select 1 from public.inventory_places where organization_id = smoke.id('A'))
+    and not exists (select 1 from public.inventory_items where organization_id = smoke.id('A')));
+
+  perform smoke.as_user('O');
+  perform smoke.ok('membership_o: чужая фирма видит свою, не Smoke',
+    not exists (select 1 from public.inventory_places where organization_id = smoke.id('A'))
+    and exists (select 1 from public.inventory_places where id = smoke.id('PB1')));
+
+  perform smoke.as_user('S');
+  perform smoke.ok('membership_s: сеанс поддержки видит все места компании',
+    (select count(*) from public.inventory_places where kind = 'location' and organization_id = smoke.id('A')) = 3
+    and exists (select 1 from public.inventory_items where id = smoke.id('IS9')));
+end $$;
+
+-- ═══ 240. Только голова ════════════════════════════════════════════════════
+do $$
+begin
+  perform smoke.as_user('L');
+  perform smoke.expect('head_only_trigger: место с id локации', 'inventory_head_only',
+    format($q$insert into public.inventory_places (organization_id, kind, name) values (%L, 'shared', 'Süd-Regal')$q$, smoke.id('A2')));
+  perform smoke.expect('head_only_trigger: вещь с id локации', 'inventory_head_only',
+    format($q$insert into public.inventory_items (organization_id, kind, inventory_number, name, place_id) values (%L, 'piece', 'S-2', 'Südding', %L)$q$,
+           smoke.id('A2'), smoke.id('PS9')));
+end $$;
+reset role;
+
+do $$
+begin
+  perform smoke.expect('head_only_trigger: перенос места на депо служебной ролью', 'inventory_head_only',
+    $q$update public.inventory_places set organization_id = smoke.id('A2') where id = smoke.id('PG1')$q$);
+  perform smoke.expect('head_only_trigger: пересчёт на депо', 'inventory_head_only',
+    format($q$insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on)
+              values (%L, 99, 'Depot', 'stichtag', current_date, current_date)$q$, smoke.id('A2')));
+
+  -- Старый пересчёт (до 240) остаётся на своей локации: повторная выдача протокола
+  -- пишет строку export в хэш-журнал с id депо — это разрешено.
+  -- Закрытый пересчёт Ost «до 240»: вставка мимо стражей (они выключены на время).
+  alter table public.inventory_counts disable trigger inventory_counts_guard;
+  alter table public.inventory_counts disable trigger inventory_data_head_only;
+  insert into public.inventory_counts
+    (id, organization_id, count_no, title, method, reference_date, snapshot_on, status, closed_at)
+  values (smoke.id('KOST'), smoke.id('A3'), 1, 'Inventur Ost alt', 'stichtag', current_date, current_date, 'closed', now());
+  alter table public.inventory_counts enable trigger inventory_counts_guard;
+  alter table public.inventory_counts enable trigger inventory_data_head_only;
+  insert into public.inventory_count_report_hashes (organization_id, count_id, kind, sha256, export_id)
+  values (smoke.id('A3'), smoke.id('KOST'), 'export', repeat('a', 64), gen_random_uuid());
+  perform smoke.ok('head_only_trigger: export старого пересчёта на депо пишется', true);
+  perform smoke.expect('head_only_trigger: хэш с id депо не своего пересчёта', 'inventory_head_only',
+    format($q$insert into public.inventory_count_report_hashes (organization_id, count_id, kind, sha256, export_id)
+              values (%L, %L, 'export', repeat('b', 64), gen_random_uuid())$q$, smoke.id('A2'), smoke.id('KOST')));
+end $$;
+
+-- ═══ 240. Подпись места в снимке ═══════════════════════════════════════════
+do $$
+begin
+  perform smoke.ok('single_location_snapshot: фирма с одной локацией — комната без приставки',
+    public.inventory_place_label(smoke.id('PB1')) = 'Fremdlager'
+    and public.inventory_place_label(smoke.id('LB')) = 'Fremd GmbH');
+  perform smoke.ok('single_location_snapshot: фирма с локациями — «Локация · Комната»',
+    public.inventory_place_label(smoke.id('PZ1')) = 'Zentrale · Lager'
+    and public.inventory_place_label(smoke.id('PS9')) = 'Smoke Süd · Werkstatt'
+    and public.inventory_place_label(smoke.id('LA')) = 'Zentrale'
+    and public.inventory_place_label(smoke.id('LA2')) = 'Smoke Süd'
+    and public.inventory_place_label(smoke.id('PG1')) = 'Garage');
+  perform smoke.ok('single_location_snapshot: «Добавлена» хранит полную подпись места',
+    (select to_place_name from public.inventory_events where item_id = smoke.id('IZ1') and kind = 'created') = 'Zentrale · Lager'
+    and (select to_place_name from public.inventory_events where item_id = smoke.id('IG1') and kind = 'created') = 'Garage');
+end $$;
+
+-- ═══ 240. Удаление депо с инвентарём ═══════════════════════════════════════
+do $$
+begin
+  -- Платформенная функция: служебный ключ — это пустые claims.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('IO1'), smoke.id('A'), 'piece', 'O-240', 'Ostregal', smoke.id('PO1'));
+
+  -- Протокол важнее живой вещи: удалить нельзя вовсе, «перенеси вещи» не поможет.
+  perform smoke.expect_detail('depot_has_inventory: старый пересчёт на депо', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_count_report_hashes where count_id = smoke.id('KOST');
+  delete from public.inventory_counts where id = smoke.id('KOST');
+  perform set_config('kepwise.org_delete', '', true);
+
+  perform smoke.expect_detail('depot_has_inventory: живая вещь в комнате депо', 'depot_has_inventory', 'items',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+
+  -- Списанная вещь — уже история (10 лет), перенести её нельзя.
+  perform set_config('kepwise.inventory_rpc', 'on', true);
+  update public.inventory_items
+     set status = 'disposed', disposed_on = smoke.today(), disposal_reason = 'scrapped'
+   where id = smoke.id('IO1');
+  perform set_config('kepwise.inventory_rpc', '', true);
+  perform smoke.expect_detail('depot_has_inventory: списанная вещь в комнате депо', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+  delete from public.inventory_items where id = smoke.id('IO1');
+
+  -- Пересчёт фирмы, в рамку которого входила комната депо.
+  insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on, place_ids)
+  values (smoke.id('A'), 900, 'Rahmen Ost', 'stichtag', current_date, current_date, array[smoke.id('POE')]);
+  perform smoke.expect_detail('depot_has_inventory: комната депо в рамке пересчёта', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_counts where organization_id = smoke.id('A') and count_no = 900;
+  perform set_config('kepwise.org_delete', '', true);
+
+  -- Строка пересчёта фирмы с местом депо (рамка — вся фирма).
+  insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on)
+  values (smoke.id('A'), 901, 'Zeile Ost', 'stichtag', current_date, current_date);
+  insert into public.inventory_count_lines
+    (organization_id, count_id, line_no, source, item_kind, inventory_number, item_name, unit, place_id, place_name)
+  select smoke.id('A'), c.id, 1, 'snapshot', 'piece', 'O-9', 'Ostding', 'pcs', smoke.id('POE'), 'Smoke Ost · Ost leer'
+    from public.inventory_counts c where c.organization_id = smoke.id('A') and c.count_no = 901;
+  perform smoke.expect_detail('depot_has_inventory: строка пересчёта с местом депо', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_count_lines where place_id = smoke.id('POE');
+  delete from public.inventory_counts where organization_id = smoke.id('A') and count_no = 901;
+  perform set_config('kepwise.org_delete', '', true);
+
+  -- Файл вещи под префиксом депо (вещь давно в другой локации).
+  update public.inventory_items set photo_path = smoke.id('A3')::text || '/inventory/' || smoke.id('IZ1')::text || '/p.jpg'
+   where id = smoke.id('IZ1');
+  perform smoke.expect_detail('depot_has_inventory: файл вещи в папке депо', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
+  update public.inventory_items set photo_path = null where id = smoke.id('IZ1');
+
+  -- Пустые комнаты не держат: депо удаляется вместе с ними и местом-локацией.
+  perform public.delete_organization_cascade(smoke.id('A3'));
+  perform smoke.ok('depot_has_inventory: пустое депо удалено с комнатами и местом-локацией',
+    not exists (select 1 from public.organizations where id = smoke.id('A3'))
+    and not exists (select 1 from public.inventory_places
+                     where id in (smoke.id('LA3'), smoke.id('PO1'), smoke.id('POE')))
+    and exists (select 1 from public.inventory_places where id = smoke.id('PS9'))
+    and exists (select 1 from public.inventory_places where id = smoke.id('LA2')));
+end $$;
+
+-- Демо-компания (is_demo): ночной сброс удаляет площадку раньше головы, вещи
+-- выдуманы — хранить нечего, площадка уходит вместе с вещами своих комнат.
+do $$
+begin
+  insert into public.organizations (id, name, is_demo) values (smoke.id('A5'), 'Smoke Demo', true);
+  insert into public.organizations (id, name, parent_id, is_demo)
+  values (smoke.id('A6'), 'Smoke Demo Depot', smoke.id('A5'), true);
+  perform smoke.ok('location_place_on_new_org: новая компания и её площадка получили места-локации на голове',
+    (select count(*) from public.inventory_places
+      where kind = 'location' and organization_id = smoke.id('A5')
+        and location_org_id in (smoke.id('A5'), smoke.id('A6'))) = 2);
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name)
+  select smoke.id('PD1'), smoke.id('A5'), 'room', p.id, 'Halle'
+    from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('A6');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('ID1'), smoke.id('A5'), 'piece', 'D-1', 'Hubwagen', smoke.id('PD1'));
+
+  perform public.delete_organization_cascade(smoke.id('A6'));
+  perform smoke.ok('demo_depot_deletes_inventory: демо-площадка удалена вместе с комнатой и вещью',
+    not exists (select 1 from public.organizations where id = smoke.id('A6'))
+    and not exists (select 1 from public.inventory_places where id = smoke.id('PD1') or location_org_id = smoke.id('A6'))
+    and not exists (select 1 from public.inventory_items where id = smoke.id('ID1')));
+  perform public.delete_organization_cascade(smoke.id('A5'));
+  perform smoke.ok('demo_depot_deletes_inventory: компания целиком — как было',
+    not exists (select 1 from public.organizations where id = smoke.id('A5'))
+    and not exists (select 1 from public.inventory_places where organization_id = smoke.id('A5')));
 end $$;
 
 set local role authenticated;

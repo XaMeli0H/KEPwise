@@ -4547,6 +4547,18 @@ async function seedInventoryResponsible(orgId: string, userIdByEmail: Map<string
   if (error) throw new Error(`inventory seed: responsible failed: ${error.message}`);
 }
 
+/** Место-локация организации (240: заводит триггер на organizations). */
+async function locationPlaceId(orgId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("inventory_places")
+    .select("id")
+    .eq("kind", "location")
+    .eq("location_org_id", orgId)
+    .single();
+  if (error || !data) throw new Error(`inventory seed: location place of ${orgId} missing: ${error?.message}`);
+  return data.id as string;
+}
+
 async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) {
   await seedInventoryResponsible(orgId, userIdByEmail);
   const { count: existing, error: existingErr } = await supabase
@@ -4592,11 +4604,15 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   const office = await signInSeedUser("inv-office@kepwise.local");
   const evalBot = await signInSeedUser("eval@kepwise.local");
 
-  /** Места локации от имени пользователя; возвращает id по имени. */
-  const makePlaces = async (client: SupabaseClient, org: string, names: string[]) => {
+  /**
+   * Комнаты места-локации от имени пользователя (240: инвентарь один на фирму — места
+   * на голове, место-локацию заводит триггер на organizations); возвращает id по имени.
+   */
+  const makeRooms = async (client: SupabaseClient, location: string, names: string[]) => {
+    const parent = await locationPlaceId(location);
     const { data, error } = await client
       .from("inventory_places")
-      .insert(names.map((name) => ({ organization_id: org, name })))
+      .insert(names.map((name) => ({ organization_id: orgId, kind: "room", parent_place_id: parent, name })))
       .select("id, name");
     if (error || !data) throw new Error(`inventory seed: places failed: ${error?.message}`);
     return new Map(data.map((p) => [p.name as string, p.id as string]));
@@ -4665,7 +4681,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   };
 
   // ── Головная локация ──
-  const headPlaces = await makePlaces(office.client, orgId, ["Büro 1", "Besprechungsraum", "Küche", "Abstellraum", "Alter Empfang"]);
+  const headPlaces = await makeRooms(office.client, orgId, ["Büro 1", "Besprechungsraum", "Küche", "Abstellraum", "Alter Empfang"]);
   // Пустое место в архиве — чтобы список «Места в архиве» не был пустым.
   {
     const { error } = await office.client
@@ -4722,8 +4738,9 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   }
 
   // ── Depot Süd (Eval Bot): свой номер с префиксом локации и текстом старой наклейки ──
-  const depotPlaces = await makePlaces(evalBot.client, depotId, ["Halle", "Büro Depot"]);
-  await makeItems(evalBot.client, depotId, depotPlaces, [
+  // Комнаты места-локации Depot Süd; вещи, как и все, на голове (240).
+  const depotPlaces = await makeRooms(evalBot.client, depotId, ["Halle", "Büro Depot"]);
+  await makeItems(evalBot.client, orgId, depotPlaces, [
     { kind: "piece", name: "Hubwagen Jungheinrich AM 22", number: "S-17", legacy: "17", category: "tools", place: "Halle", manufacturer: "Jungheinrich", model: "AM 22", purchased: "2022-08-30", cost: 389 },
     { kind: "piece", name: "Etikettendrucker Brother QL-820", category: "it", place: "Büro Depot", manufacturer: "Brother", model: "QL-820NWB", serial: "BR-QL-0093321", purchased: "2024-06-11", cost: 179 },
     { kind: "stock", name: "Klebeband braun 50 mm", category: "consumables", place: "Halle", unit: "roll", qty: 36, min: 12, cost: 1.6 },
@@ -4749,12 +4766,14 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
       .png()
       .toBuffer();
 
+  // Рамка — комнаты головной (без архивной): с 240 вещи Depot Süd тоже на голове, а
+  // «вся локация» (null) взяла бы и их. Пересчёт фирмы по местам двух локаций — 242.
   const closedId = await rpcOrThrow<string>(office.client, "inventory_start_count", {
     p_org: orgId,
     p_title: "Inventur Büro 2026",
     p_method: "stichtag",
     p_reference_date: null,
-    p_place_ids: null,
+    p_place_ids: ["Büro 1", "Besprechungsraum", "Küche", "Abstellraum"].map((n) => headPlaces.get(n)),
     p_blind: true,
     p_instruction: "Jeden Gegenstand dort zählen, wo er steht. Was nicht in der Liste ist, unten hinzufügen.",
   });
@@ -5265,10 +5284,15 @@ async function seedLinkedCompanies(orgId: string) {
 
   const lena = await signInSeedUser("lena@kepwise.local");
 
-  // Места Ost (от имени Lena — у неё «Инвентарь» на правку и там).
+  // Места Ost (от имени Lena — у неё «Инвентарь» на правку и там): комнаты места-локации
+  // GLS Pilot Ost (240).
+  const ostLocation = await locationPlaceId(ost.id);
   const { data: ostPlaces, error: pErr } = await lena.client
     .from("inventory_places")
-    .insert([{ organization_id: ost.id, name: "Büro Ost" }, { organization_id: ost.id, name: "Lager Ost" }])
+    .insert([
+      { organization_id: ost.id, kind: "room", parent_place_id: ostLocation, name: "Büro Ost" },
+      { organization_id: ost.id, kind: "room", parent_place_id: ostLocation, name: "Lager Ost" },
+    ])
     .select("id, name");
   if (pErr || !ostPlaces) throw new Error(`linked seed: Ost places failed: ${pErr?.message}`);
   const buroOst = ostPlaces.find((p) => p.name === "Büro Ost")!.id as string;

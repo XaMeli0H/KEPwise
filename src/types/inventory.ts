@@ -64,11 +64,24 @@ export type SignatureRole = "counter" | "leader";
 export type SignatureStatus = "signed" | "voided" | "unable";
 export type NumberSource = "own" | "generated";
 
-/** Место внутри локации (комната, зона). */
+/**
+ * Вид места (240): место-локация (одно на локацию, без имени — подпись из локации),
+ * комната места-локации или общее место фирмы без локации.
+ */
+export type InventoryPlaceKind = "location" | "room" | "shared";
+
+/** Место «Инвентаря» фирмы (240: строки на головной организации). */
 export interface InventoryPlace {
   id: string;
+  /** Головная организация фирмы. */
   organization_id: string;
-  name: string;
+  kind: InventoryPlaceKind;
+  /** Локация места (у location и room), у общего места — null. */
+  location_org_id: string | null;
+  /** Место-локация комнаты; у остальных — null. */
+  parent_place_id: string | null;
+  /** У места-локации — null: подпись берётся из локации. */
+  name: string | null;
   note: string | null;
   archived_at: string | null;
   created_by: string | null;
@@ -178,6 +191,8 @@ export interface InventoryCount {
   annulled_at: string | null;
   annulled_by: string | null;
   annul_reason: string | null;
+  /** Пересчёт фирмы (240/242); false — пересчёт локации до 240. */
+  company_wide: boolean;
   created_at: string;
   updated_at: string;
 }

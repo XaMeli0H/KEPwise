@@ -462,6 +462,12 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     if (error.message.includes("depot_has_fuel")) return { ok: false, error: "errDepotHasFuel" };
     // 232: учёт рабочего времени депо (§ 17 MiLoG, 2 года) — сначала перевести людей.
     if (error.message.includes("depot_has_worktime")) return { ok: false, error: "errDepotHasWorktime" };
+    // 240: места депо и их вещи лежат в инвентаре фирмы. DETAIL говорит, что мешает:
+    // 'items' — живые вещи (их можно перенести), иначе протоколы, списанные вещи и
+    // файлы — их хранят 10 лет, удалить локацию нельзя вовсе.
+    if (error.message.includes("depot_has_inventory")) {
+      return { ok: false, error: error.details === "items" ? "errDepotHasInventory" : "errDepotHasInventoryRecords" };
+    }
     return { ok: false, error: "error" };
   }
 

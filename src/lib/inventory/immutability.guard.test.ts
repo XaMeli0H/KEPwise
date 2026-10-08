@@ -5,17 +5,18 @@
 // (§ 257 HGB): отметки, подписи и итог нельзя тихо переписать. Поэтому таблицы
 // пересчёта и журнал вещей пишут только функции базы (у клиента — один SELECT),
 // а стражи-триггеры держат переходы статусов и обнуление авторов при удалении
-// аккаунта. Этот файл читает текст миграций 223/224 без поднятой базы: новая
+// аккаунта. Этот файл читает текст миграций 223/224/240 без поднятой базы: новая
 // таблица без стража, лишний grant или новый переход статуса роняют тест.
+// 240 — инвентарь один на фирму: строки на голове, места-локации, видимость по месту.
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
 const MIGRATIONS = "supabase/migrations";
 const files = readdirSync(MIGRATIONS)
-  .filter((f) => f.endsWith(".sql") && /_(223|224)_/.test(f))
+  .filter((f) => f.endsWith(".sql") && /_(223|224|240)_/.test(f))
   .sort();
 
-/** Текст миграций 223/224 без комментариев. */
+/** Текст миграций 223/224/240 без комментариев (функции — последняя редакция). */
 const sql = files
   .map((f) => readFileSync(`${MIGRATIONS}/${f}`, "utf8").replace(/--[^\n]*/g, ""))
   .join("\n");
@@ -502,5 +503,110 @@ describe("Инвентарь 224: правила функций", () => {
     expect(body).toMatch(/= any \(c\.place_ids\)/);
     expect(body).toContain("'count_open'");
     expect(body).toContain("'place_not_empty'");
+  });
+});
+
+// ── 240: инвентарь один на фирму ────────────────────────────────────────────
+// Все строки — на голове (громкий отказ вместо невидимой строки в депо), каждая
+// локация — место-локация, удалить депо со следами инвентаря нельзя (10 лет HGB).
+
+describe("Инвентарь 240: строки на голове, места-локации", () => {
+  it("есть миграция 240", () => {
+    expect(files.some((f) => /_240_inventory_company_wide\.sql$/.test(f)), "нет *_240_inventory_company_wide.sql").toBe(true);
+  });
+
+  it.each(ALL_TABLES)("%s: триггер «только голова» на вставку и перенос", (t) => {
+    expect(sql).toMatch(
+      new RegExp(
+        `create trigger inventory_data_head_only before insert or update of organization_id on public\\.${t}\\s+for each row execute function public\\.inventory_data_head_only\\(\\)`,
+        "i",
+      ),
+    );
+  });
+
+  it("«только голова»: отказ inventory_head_only, исключение — хэш-журнал старого пересчёта", () => {
+    const body = functionBody("inventory_data_head_only");
+    expect(body).toContain("'inventory_head_only'");
+    expect(body).toMatch(/parent_id is not null/);
+    expect(body).toMatch(/'inventory_count_report_hashes'[\s\S]*?not c\.company_wide/);
+  });
+
+  it("место-локацию новой организации заводит триггер на organizations", () => {
+    expect(sql).toMatch(
+      /create trigger organizations_inventory_location_place\s+after insert on public\.organizations\s+for each row execute function public\.organizations_inventory_location_place\(\)/i,
+    );
+    expect(functionBody("organizations_inventory_location_place")).toMatch(/'location'/);
+  });
+
+  it("удаление депо со следами инвентаря — depot_has_inventory (records | items), прежние проверки на месте", () => {
+    const body = functionBody("delete_organization_cascade");
+    expect(body).toContain("'depot_has_inventory'");
+    expect(body).toMatch(/'depot_has_inventory' using errcode = '2BP01', detail = 'records'/);
+    expect(body).toMatch(/'depot_has_inventory' using errcode = '2BP01', detail = 'items'/);
+    expect(body).toContain("'depot_has_fuel'");
+    expect(body).toContain("'depot_has_worktime'");
+    expect(body).toMatch(/set_config\('kepwise\.org_delete', 'on', true\)/);
+  });
+
+  it("UPDATE мест клиенту — по-прежнему ровно (name, note, archived_at)", () => {
+    const updates = grantsOn("inventory_places")
+      .filter((g) => /\bto [^;]*\bauthenticated\b/i.test(g))
+      .filter((g) => /\bupdate\b/i.test(g.replace(/\bon .*$/i, "")));
+    expect(updates.length).toBe(1);
+    const cols = /update\s*\(([^)]*)\)/i.exec(updates[0])?.[1] ?? "";
+    expect(cols.split(",").map((c) => c.trim().toLowerCase()).sort()).toEqual(["archived_at", "name", "note"]);
+  });
+
+  it("вставка мест — поштучно: вид и родитель есть, локации нет (её ставит страж)", () => {
+    expect(sql).toMatch(/revoke insert on public\.inventory_places from authenticated;/i);
+    const inserts = grantsOn("inventory_places").filter((g) => /^grant insert\s*\(/i.test(g));
+    expect(inserts.length).toBe(1);
+    const cols = /insert\s*\(([^)]*)\)/i.exec(inserts[0])?.[1] ?? "";
+    const list = cols.split(",").map((c) => c.trim().toLowerCase());
+    expect(list).toEqual(expect.arrayContaining(["kind", "parent_place_id", "organization_id", "name"]));
+    expect(list).not.toContain("location_org_id");
+  });
+
+  it("страж мест: вид, родитель и локация — только функциями; место-локация заперта", () => {
+    expect(sql).toMatch(
+      /create trigger inventory_places_guard\s+before insert or update or delete on public\.inventory_places\s+for each row execute function public\.inventory_places_guard\(\)/i,
+    );
+    const body = functionBody("inventory_places_guard");
+    expect(body).toMatch(/current_setting\('kepwise\.inventory_rpc', true\)/);
+    expect(body).toContain("'place_is_location'");
+    expect(body).toContain("'place_parent_invalid'");
+    expect(body).toMatch(/new\.location_org_id := v_parent\.location_org_id/);
+  });
+
+  it("форма места держится CHECK-ом, место-локация — одна на локацию", () => {
+    expect(sql).toMatch(/add constraint inventory_places_shape check/i);
+    expect(sql).toMatch(/create unique index (?:if not exists )?inventory_places_location_key\s+on public\.inventory_places \(location_org_id\) where kind = 'location'/i);
+  });
+
+  it.each(["inventory_visible_place_ids", "inventory_editable_place_ids"])(
+    "%s: definer, search_path, выдана authenticated, через хелперы 235/197",
+    (name) => {
+      const header = functionHeader(name);
+      expect(header).toMatch(/security definer/i);
+      expect(header).toMatch(/set search_path = public/i);
+      expect(sql).toMatch(new RegExp(`grant execute on function public\\.${name}\\(\\) to authenticated;`, "i"));
+      const body = functionBody(name);
+      expect(body).toMatch(/inventory_(read|edit)_company_ids\(\)/);
+      expect(body).toMatch(/member_org_ids\(\)/);
+      expect(body).not.toMatch(/auth\.uid\(\)/);
+    },
+  );
+
+  it.each(["inventory_240_move_org_data", "inventory_place_label", "inventory_company_of", "inventory_location_count"])(
+    "%s: служебная, клиенту не выдана",
+    (name) => {
+      expect(sql).toMatch(new RegExp(`revoke all on function public\\.${name}\\([^)]*\\) from public, anon, authenticated;`, "i"));
+      expect(sql).not.toMatch(new RegExp(`grant execute on function public\\.${name}\\(`, "i"));
+    },
+  );
+
+  it("пересчёт фирмы: company_wide неизменен; открытые пересчёты аннулированы с причиной", () => {
+    expect(functionBody("inventory_counts_guard")).toMatch(/new\.company_wide/);
+    expect(sql).toContain("'Umstellung auf firmenweites Inventar (240)'");
   });
 });

@@ -192,7 +192,13 @@ export const loadPlaces = cache(async (session: OrgSessionContext, orgId?: strin
     total.set(i.place_id, (total.get(i.place_id) ?? 0) + 1);
     if (i.status !== "disposed") active.set(i.place_id, (active.get(i.place_id) ?? 0) + 1);
   }
-  return places.map((p) => ({ ...p, activeItems: active.get(p.id) ?? 0, totalItems: total.get(p.id) ?? 0 }));
+  // 240: у места-локации имени нет — подпись берётся из локации, а не из строки.
+  return places.map((p) => ({
+    ...p,
+    name: p.name ?? "",
+    activeItems: active.get(p.id) ?? 0,
+    totalItems: total.get(p.id) ?? 0,
+  }));
 });
 
 export const loadRegister = cache(
