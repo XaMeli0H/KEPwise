@@ -22,6 +22,7 @@ import { cache } from "react";
 import Link from "next/link";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
+import { readAll } from "@/lib/supabase/paged";
 import { ActionError } from "@/lib/actions/action-error";
 import { canWrite, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { isAllScope, locationsOpenHref, scopeGaps, scopeOrgIds } from "@/lib/auth/scope";
@@ -257,7 +258,20 @@ export const loadFleetRoster = cache(async (session: SessionContext): Promise<Fl
     await Promise.all([
       vehiclesQuery,
       supabase.from("vehicle_health").select("*").in("organization_id", orgIds),
-      supabase.from("employees").select("id, full_name, photo_path").in("organization_id", orgIds).eq("is_active", true),
+      // Работающие сотрудники (и архивные — is_active у них остаётся true) растут
+      // без потолка, а во «Все локации» — по всем депо разом: одной выборкой
+      // PostgREST молча отдал бы первую тысячу, и у машин дальних водителей
+      // пропали бы имя, фото и поиск по водителю (/qa 08.10, T1). Страницами,
+      // `id` — устойчивый порядок (как roster-view, 765e9b14).
+      readAll((from, to) =>
+        supabase
+          .from("employees")
+          .select("id, full_name, photo_path")
+          .in("organization_id", orgIds)
+          .eq("is_active", true)
+          .order("id")
+          .range(from, to),
+      ),
       supabase
         .from("vehicles")
         .select("id, fleet_number, plate_number, make, model, archived_at, assigned_employee_id, organization_id")
