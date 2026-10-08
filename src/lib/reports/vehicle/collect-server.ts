@@ -151,9 +151,10 @@ export async function collectVehicleDossier(
   // Снимок повреждений, перенесённый передачей из связанной фирмы (237): из какой фирмы —
   // по журналу передач, где эта машина получатель (только названия). Запрос — лишь если
   // снимок есть, и вместе со вторым кругом. У журнала нет organization_id: граница —
-  // организация машины как получатель и сама машина.
+  // разрешённые локации как получатель и сама машина (не только нынешняя локация:
+  // после передачи машину могли перевезти между локациями получателя).
   const carriedWave = inspectionRows.some((i) => i.origin === "transfer")
-    ? page((f, t) => db.from("company_transfers").select("transferred_at, source_name").eq("kind", "vehicle").eq("target_org", org).eq("target_id", vid).order("transferred_at").order("id").range(f, t))
+    ? page((f, t) => db.from("company_transfers").select("transferred_at, source_name").eq("kind", "vehicle").in("target_org", scope.orgIds).eq("target_id", vid).order("transferred_at").order("id").range(f, t))
     : none;
 
   // Исправления пробега актов (221) — вместе со вторым кругом, одной волной.

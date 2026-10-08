@@ -84,12 +84,23 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
     }
     const hash = data.damageHashes.filter((x) => x.inspection_id === insp.id).at(-1);
     // Одна метка на день, сортировку и печать — та же, что у inspectionDay раздела повреждений.
+    // Снимок передачи из связанной фирмы (237) — не осмотр: ни вины, ни красного,
+    // подписан фирмой, откуда приехали отметки.
+    const carried = insp.origin === "transfer";
     add(inspectionMoment(insp), () => {
-      const item: Built = {
-        kindLabel: ctx.tr("damageInspection"),
-        tone: "alert",
-        text: join(ctx.tr(FAULT_KEY[fault]), ctx.tr("historyDamageCount", { count: marks.length })),
-      };
+      const item: Built = carried
+        ? {
+            kindLabel: insp.carried_from
+              ? ctx.tr("lnkDmgCarried", { name: insp.carried_from })
+              : ctx.tr("lnkDmgCarriedUnknown"),
+            tone: "default",
+            text: ctx.tr("historyDamageCount", { count: marks.length }),
+          }
+        : {
+            kindLabel: ctx.tr("damageInspection"),
+            tone: "alert",
+            text: join(ctx.tr(FAULT_KEY[fault]), ctx.tr("historyDamageCount", { count: marks.length })),
+          };
       if (images.length) item.images = images;
       if (hash) item.hash = hash.sha256;
       return item;

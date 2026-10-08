@@ -178,7 +178,9 @@ describe("сборщик досье: граница", () => {
           : undefined);
     const data = await collectVehicleDossier(db, { orgIds: ["org-b"], companyId: "co" }, params);
     const c = calls.find((x) => x.table === "company_transfers")!;
-    expect(c.filters).toContainEqual(["eq", "target_org", "org-b"]);
+    // Все разрешённые локации, а не только нынешняя: машину могли перевезти между
+    // локациями получателя после передачи, а строка журнала осталась на прежней.
+    expect(c.filters).toContainEqual(["in", "target_org", ["org-b"]]);
     expect(c.filters).toContainEqual(["eq", "target_id", "veh"]);
     expect(data?.inspections[0]).toMatchObject({ origin: "transfer", carried_from: "Alpha GmbH" });
   });

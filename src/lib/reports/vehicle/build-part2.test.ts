@@ -226,6 +226,33 @@ describe("хронология", () => {
     const tl = sec.blocks.find((b) => b.kind === "timeline") as { items: { date: string }[] };
     expect(tl.items.map((i) => i.date)).toEqual(["2026-02-01", "2026-05-01", "2026-09-01"]);
   });
+  it("снимок передачи из связанной фирмы (237) в хронологии — «перенесено из фирмы …», без вины и без красного", () => {
+    const marks = [{ id: "m1", inspection_id: "i1", view: "rear", zone_id: "", label: "1", severity: null, comment: null, photo_url: null, damage_type: "dent", mark_kind: "point", points: [] }];
+    const carried = { id: "i1", status: "submitted", created_at: "2026-07-28T10:00:00Z", submitted_at: "2026-07-28T10:00:00Z", origin: "transfer" as const };
+    const named = buildTimeline(dossierFixture({ inspections: [{ ...carried, carried_from: "Alpha GmbH" }], marks }), base, ctxFixture())
+      .blocks[0] as { items: { kindLabel: string; text: string; tone: string }[] };
+    expect(named.items).toHaveLength(1);
+    expect(named.items[0].kindLabel).toBe("lnkDmgCarried(name=Alpha GmbH)");
+    expect(named.items[0].tone).toBe("default");
+    expect(named.items[0].text).not.toContain("rptFault");
+    expect(named.items[0].text).toContain("historyDamageCount(count=1)");
+    const unknown = buildTimeline(dossierFixture({ inspections: [{ ...carried, carried_from: null }], marks }), base, ctxFixture())
+      .blocks[0] as { items: { kindLabel: string }[] };
+    expect(unknown.items[0].kindLabel).toBe("lnkDmgCarriedUnknown");
+  });
+  it("плитка «Повреждения»: снимок передачи не считается ни в числе, ни в разбивке вины", () => {
+    const inspections = [
+      { id: "i1", status: "submitted", created_at: "2026-07-28T10:00:00Z", submitted_at: "2026-07-28T10:00:00Z", origin: "transfer" as const, carried_from: "Alpha GmbH" },
+      { id: "i2", status: "submitted", created_at: "2026-08-02T10:00:00Z", submitted_at: "2026-08-02T10:00:00Z" },
+    ];
+    const dmg = buildSummary(dossierFixture({ inspections }), base, ctxFixture()).tiles.find((t) => t.label === "rptTileDamage")!;
+    expect(dmg.value).toBe("1");
+    expect(dmg.note).toBe("rptFaultSplit(ours=0,third=0,unknown=1)");
+    // Только снимок — осмотров повреждений не было: «не внесено», как у пустой машины, без разбивки.
+    const dmg2 = buildSummary(dossierFixture({ inspections: [inspections[0]] }), base, ctxFixture()).tiles.find((t) => t.label === "rptTileDamage")!;
+    expect(dmg2.value).toBe("rptNotRecorded");
+    expect(dmg2.note).toBeUndefined();
+  });
   it("точка месячного обхода подписана источником, а не словом «undefined»", () => {
     const data = dossierFixture({ odometer: [{ odometer: 8000, recorded_at: "2026-08-31T21:59:00Z", source: "monthly_round" }] });
     const tl = buildTimeline(data, { ...base, sections: ["timeline"] }, ctxFixture()).blocks[0] as { items: { kindLabel: string; text: string }[] };
