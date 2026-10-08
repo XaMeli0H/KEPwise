@@ -231,11 +231,21 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
   {
     key: "onboardingSettings",
     de: "Onboarding",
-    why: "Ревизия 08.10: чек-лист приёма — «Onboarding». «Einarbeitung» в приложении — только вводный инструктаж (Compliance), иначе одно слово означает два процесса.",
+    why: "Ревизия 08.10: чек-лист приёма — «Onboarding». Вводный инструктаж — «Erstunterweisung»; «Einarbeitung» (ввод в должность) не употребляем вовсе — оно путало оба процесса.",
+  },
+  {
+    key: "briefingGroupEinarbeitung",
+    de: "Erstunterweisung",
+    why: "Ревизия носителя 08.10: вводный инструктаж по охране труда — Erstunterweisung. «Einarbeitung» — ввод в должность (обучение работе), рядом с «Jährliche Unterweisung» выглядит ошибкой категории.",
   },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [
+  {
+    word: "Einarbeitung",
+    instead: "Erstunterweisung (инструктаж) или Onboarding (чек-лист приёма)",
+    why: "Ревизия носителя 08.10: Einarbeitung — ввод в должность, а не инструктаж и не чек-лист. Слово путало два процесса сразу.",
+  },
   {
     word: "Tankung",
     instead: "Betankung",
