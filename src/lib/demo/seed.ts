@@ -1470,9 +1470,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   // сопровождается событием журнала «day_set», а ставки и учёт — своими событиями: вкладка
   // «Журнал» посетителя не пуста. Правило демо «ничего красного»: нет дня > 10 ч, нет
   // работы без паузы, нет оклада ниже минималки и минджобера выше границы — эти случаи
-  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — ровный месяц, дни шаблона без
+  // живут в сиде пилота (scripts/seed-pilot.ts). Здесь — месяц часов 8:00–9:30, дни шаблона без
   // подтверждения, работа в воскресенье с выходным в понедельник (FREI), одобренные
-  // отпуска и больничные кодами U/K, праздники кодом F, оклад и почасовая ставка с
+  // отпуска, больничные и праздники — виртуальные дни (в таблицу не пишутся), оклад и почасовая ставка с
   // брутто, одна отменённая ставка и один сотрудник, у которого учёт не ведётся.
   {
     const monthFirstThis = `${today.slice(0, 8)}01`;
@@ -1515,64 +1515,52 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     if (sickRead.error) throw new SeedError(`worktime sick leaves: ${sickRead.error.message}`);
     const leaveRows = leaveRead.data;
     const sickRows = sickRead.data;
-    const codeOn = (employeeId: string, date: string): "U" | "K" | null => {
-      if ((sickRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && (r.ends_on ?? "9999-12-31") >= date)) return "K";
-      if ((leaveRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && r.ends_on >= date)) return "U";
-      return null;
-    };
+    // Отпуска, больничные и праздники дней в таблице НЕ имеют: K/U/F виртуальные (233),
+    // их выводит экран из отпусков, больничных и праздников. Сид пишет только часы
+    // и коды SA/SU/WE/FREI; дни отсутствия и праздники пропускаем.
+    const absentOn = (employeeId: string, date: string): boolean =>
+      (sickRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && (r.ends_on ?? r.starts_on) >= date) ||
+      (leaveRows ?? []).some((r) => r.employee_id === employeeId && r.starts_on <= date && r.ends_on >= date);
 
-    type WDay = { employee_id: string; work_date: string; starts_at: string | null; ends_at: string | null; pause_minutes: number | null; code: string | null; net_minutes: number | null; source: "manual" | "template"; confirmed: boolean };
+    type WDay = { employee_id: string; work_date: string; minutes: number | null; code: string | null; source: "manual" | "template"; confirmed: boolean };
     const dayRows: WDay[] = [];
     const netByEmployee = new Map<string, number>();
-    const addDay = (p: Person, date: string, source: "manual" | "template", opts?: { code?: string }) => {
-      const code = opts?.code ?? (holidays.has(date) ? "F" : codeOn(p.id, date));
+    // Часы с разбросом 8:00–9:30 (по дню месяца и номеру сотрудника), чтобы месяц не был ровной линейкой.
+    const hoursFor = (idx: number, d: number) => 480 + ((d * 7 + idx * 13) % 4) * 30;
+    const addDay = (p: Person, idx: number, d: number, source: "manual" | "template", code?: string) => {
+      const date = dateOf(d);
       const worked = !code;
-      dayRows.push({
-        employee_id: p.id,
-        work_date: date,
-        starts_at: worked ? "05:00" : null,
-        ends_at: worked ? "14:00" : null,
-        pause_minutes: worked ? 60 : null,
-        code,
-        // День с кодом без времени: net_minutes null, как пишет функция worktime_save_days.
-        net_minutes: worked ? 480 : null,
-        source,
-        confirmed: source !== "template",
-      });
-      netByEmployee.set(p.id, (netByEmployee.get(p.id) ?? 0) + (worked ? 480 : 0));
+      const minutes = worked ? hoursFor(idx, d) : null;
+      dayRows.push({ employee_id: p.id, work_date: date, minutes, code: code ?? null, source, confirmed: source !== "template" });
+      netByEmployee.set(p.id, (netByEmployee.get(p.id) ?? 0) + (minutes ?? 0));
     };
     const regulars = companyDrivers.filter((p) => p.since && p.since < monthStart).slice(0, 10);
     const templatePerson = regulars[8];
     const sundayPerson = regulars[9];
-    for (const p of regulars) {
+    regulars.forEach((p, idx) => {
+      const free = workdays.filter((d) => !holidays.has(dateOf(d)) && !absentOn(p.id, dateOf(d)));
       if (p === templatePerson) {
         // Дни шаблона: ввод «Заполнить будни» ещё не подтверждён.
-        for (const d of workdays) if (!holidays.has(dateOf(d)) && !codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "template");
-        for (const d of workdays) if (holidays.has(dateOf(d)) || codeOn(p.id, dateOf(d))) addDay(p, dateOf(d), "manual");
+        for (const d of free) addDay(p, idx, d, "template");
       } else if (p === sundayPerson) {
         // Работа в воскресенье, следующий понедельник — выходной (FREI).
         const sunday = allDays.find((d) => dowOf(d) === 0 && d >= 8 && d < lastDay);
-        for (const d of workdays) addDay(p, dateOf(d), "manual", d === (sunday ?? -1) + 1 ? { code: "FREI" } : undefined);
-        if (sunday) addDay(p, dateOf(sunday), "manual");
+        for (const d of free) addDay(p, idx, d, "manual", d === (sunday ?? -1) + 1 ? "FREI" : undefined);
+        if (sunday) addDay(p, idx, sunday, "manual");
       } else {
-        for (const d of workdays) addDay(p, dateOf(d), "manual");
+        for (const d of free) addDay(p, idx, d, "manual");
       }
-    }
+    });
 
     const actorName = "Demo";
     const batch = () => randomUUID();
     const snapshot = (r: WDay) => ({
-      starts_at: r.starts_at ? `${r.starts_at}:00` : null,
-      ends_at: r.ends_at ? `${r.ends_at}:00` : null,
-      pause_minutes: r.pause_minutes,
+      date: r.work_date,
+      minutes: r.minutes,
       code: r.code,
       absent_minutes: null,
-      net_minutes: r.net_minutes,
-      written_minutes: null,
-      recorded_on: null,
       source: r.source,
       confirmed: r.confirmed,
-      scan_id: null,
     });
     await insert(
       admin,
@@ -1695,7 +1683,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           work_date: null,
           month: monthStart,
           before: null,
-          after: { written_total_minutes: null, gross_cents: grossCents, paid_on: null, note: null, added_manually: false },
+          after: { gross_cents: grossCents, paid_on: null, note: null, added_manually: false },
           actor: ownerUserId,
           actor_name: actorName,
         },

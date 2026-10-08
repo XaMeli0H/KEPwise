@@ -4920,13 +4920,12 @@ async function sealInventoryCount(orgId: string, countId: string, actorId: strin
 // (октябрь, май) ровный D09 получил бы работу в праздник и вердикты «плыли».
 //
 // Что видно после сида (D-/M-коды — спек § 6.3):
-//   • D09 — ровный месяц: пн–пт 05:00–14:00 / пауза 60 (во ВСЕХ строках «Dauer» с листа =
-//     время + 60 — D-DAUER одним замечанием на месяц);
+//   • D09 — ровный месяц: пн–пт по 8:00 часов (233: в таблице только часы и код дня;
+//     K/U/UU/F виртуальные — их выводят отпуска, больничные и праздники, сид их не пишет);
 //   • D05 — то же, оклад 2 224 € → вердикт «ниже минималки» (M-MILO);
 //   • D04 — работа в воскресенье и пустой следующий понедельник (D-SUNDAY, D-EMPTY),
 //     почасовая ставка 15 € и брутто месяца;
-//   • D06 — день 06:30–17:30/45 (D-10H), день 06:00–13:00 без паузы (D-BREAK),
-//     «Summe на листе» не сходится (M-SUM), ставка внесена с ошибкой и отменена;
+//   • D06 — день 10:15 (D-10H), ставка внесена с ошибкой и отменена;
 //   • D03 — минджобер (employment_type mini_job ставится здесь явно): 15 × 3 ч = 2700 мин,
 //     выше границы минджоба (M-MINIJOB);
 //   • D07 — дни шаблона «Заполнить будни» без подтверждения (бледные);
@@ -4989,15 +4988,9 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
   const { error: miniErr } = await supabase.from("employees").update({ employment_type: "mini_job" }).eq("id", emp("D03"));
   if (miniErr) throw new Error(`worktime seed: D03 mini_job failed: ${miniErr.message}`);
 
-  // «Dauer» с листа = время + 60 минут (бухгалтерия считает с паузой): во всех строках.
-  const day = (d: number, start: string, end: string, pause: number, net: number) => ({
-    date: dateOf(d),
-    starts_at: start,
-    ends_at: end,
-    pause_minutes: pause,
-    written_minutes: net + 60,
-  });
-  const even = (d: number) => day(d, "05:00", "14:00", 60, 480);
+  // Строка дня — часы (минуты) и, редко, код SA/SU/WE/FREI; K/U/UU/F не пишем.
+  const day = (d: number, minutes: number) => ({ date: dateOf(d), minutes });
+  const even = (d: number) => day(d, 480);
 
   const office = await signInSeedUser("wt-office@kepwise.local");
   const wtRpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
@@ -5028,24 +5021,18 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
     ...(sunday ? [even(sunday)] : []),
   ]);
 
-  // D06 — день > 10 ч и день без паузы, остальное ровно.
+  // D06 — день > 10 ч (615 мин), остальное ровно.
   const d6 = weekdays();
   const longDay = d6[3];
-  const noPauseDay = d6[5];
-  await save(
-    "D06",
-    d6.map((d) =>
-      d === longDay ? day(d, "06:30", "17:30", 45, 615) : d === noPauseDay ? day(d, "06:00", "13:00", 0, 420) : even(d),
-    ),
-  );
+  await save("D06", d6.map((d) => (d === longDay ? day(d, 615) : even(d))));
 
   // D03 — минджобер: 15 рабочих дней по 3 ч = 2700 мин.
-  await save("D03", weekdays().slice(0, 15).map((d) => day(d, "08:00", "11:00", 0, 180)));
+  await save("D03", weekdays().slice(0, 15).map((d) => day(d, 180)));
 
   // D07 — дни шаблона: не подтверждены, пока их не подтвердили или не поправили.
   await save(
     "D07",
-    weekdays().map((d) => ({ date: dateOf(d), starts_at: "05:00", ends_at: "14:00", pause_minutes: 60 })),
+    weekdays().map(even),
     "template",
   );
 
@@ -5077,14 +5064,9 @@ async function seedWorktime(orgId: string, userIdByEmail: Map<string, string>) {
     p_org: orgId, p_employee: emp("D06"), p_valid_from: yearStart, p_kind: "hourly", p_amount_cents: 1450,
   });
 
-  // Месяц сотрудника: брутто у D04 (точный вердикт), «Summe на листе» у D06 не сходится
-  // с суммой строк (+30 мин).
+  // Месяц сотрудника: брутто у D04 (точный вердикт).
   await wtRpc("worktime_save_employee_month", {
     p_org: orgId, p_employee: emp("D04"), p_month: monthStart, p_fields: { gross_cents: 264000 }, p_reason: null,
-  });
-  const d6net = d6.reduce((sum, d) => sum + (d === longDay ? 615 : d === noPauseDay ? 420 : 480), 0);
-  await wtRpc("worktime_save_employee_month", {
-    p_org: orgId, p_employee: emp("D06"), p_month: monthStart, p_fields: { written_total_minutes: d6net + 30 }, p_reason: null,
   });
 
   // Дата выплаты фирмы — 15-е текущего месяца.
