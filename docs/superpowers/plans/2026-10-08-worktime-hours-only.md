@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Ветка `feat/worktime-hours-only`; коммиты локально, **не пушить** (выпуск — `/ship` после применения 233 в облаке владельцем).
-- Миграция: `supabase/migrations/20261008120000_233_worktime_hours_only.sql`; 232 не редактировать (хук).
+- Миграция: `supabase/migrations/20261008125000_233_worktime_hours_only.sql`; 232 не редактировать (хук).
 - Перед `npm run db:reset` — `ListAgents`; если живы параллельные сессии kepwise — предупредить их через `SendMessage`.
 - Каждая новая/переписанная функция: `security definer`, `set search_path = public`, `revoke all … from public, anon`, `grant execute … to authenticated` — как в 232; хелперы прав — через `verified_uid()`.
 - Ошибки server action — `ActionError("код")`; даты — `todayIn(tz)` / `localToday()`; выборки растущих таблиц — `readAll`.
@@ -37,7 +37,7 @@
 ### Task 1: Миграция 233
 
 **Files:**
-- Create: `supabase/migrations/20261008120000_233_worktime_hours_only.sql`
+- Create: `supabase/migrations/20261008125000_233_worktime_hours_only.sql`
 - Modify: `src/types/database.ts` (строки `worktime_days`, `worktime_employee_months`, `worktime_events`)
 - Modify: `supabase/CLOUD.md` — не трогать (обновляется `npm run qa:cloud` после применения)
 
@@ -86,7 +86,7 @@ Expected: сброс без ошибок; `qa:grants`/`qa:rls` зелёные.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add supabase/migrations/20261008120000_233_worktime_hours_only.sql src/types/database.ts
+git add supabase/migrations/20261008125000_233_worktime_hours_only.sql src/types/database.ts
 git commit -m "feat(worktime): 233 — только часы, без времени и фото"
 ```
 
