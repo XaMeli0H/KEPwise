@@ -76,6 +76,9 @@ describe("группы журнала", () => {
     expect(kindKey("day_set", "template")).toBe("wtJKindTemplate");
     expect(kindKey("day_set", "manual")).toBe("wtJKindDaySet");
     expect(kindKey("whatever", null)).toBe("wtJKindOther");
+    // Уборка дня шаблона подтверждением месяца (на дате отпуск или больничный) — своим заголовком.
+    expect(kindKey("day_cleared", "absence")).toBe("wtJKindDayClearedAbsence");
+    expect(kindKey("day_cleared", "manual")).toBe("wtJKindDayCleared");
   });
 });
 

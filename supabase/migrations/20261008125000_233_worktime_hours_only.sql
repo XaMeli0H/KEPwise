@@ -26,7 +26,8 @@
 --     часами — 'code_with_hours', как у K;
 --   • worktime_confirm_days сначала стирает неподтверждённые дни шаблона на
 --     датах отсутствия (одобренный отпуск любого вида, больничный; без
---     ends_on — только starts_on) событием day_cleared с причиной 'absence';
+--     ends_on — только starts_on) событием day_cleared с source 'absence' (по
+--     нему журнал называет уборку «из-за отсутствия») и причиной человека;
 --   • worktime_mark_exported(p_org, p_month, p_snapshot): отпечаток месяца
 --     {employee_id: {worked, absence, paid}} считает TS (§ 3.8) — правку
 --     отпуска или договора событие журнала не ловит. Провайдеру отказ
@@ -34,8 +35,11 @@
 --     с бухгалтерским;
 --   • worktime_payload: без prev_days и written_total_minutes; больничные
 --     провайдеру — kind 'hidden' (даты без вида), отпечаток выгрузки — только
---     worked (absence включает больничные); member_ids_without_hours
---     пропускает тех, у кого каждый прошедший рабочий день месяца закрыт отсутствием.
+--     worked (absence включает больничные); история M-AVG6 — 6 прошлых месяцев
+--     (окно первого числа — 6 завершённых) без неподтверждённых дней шаблона на
+--     датах отсутствия (их сотрёт confirm, экран их не считает);
+--     member_ids_without_hours пропускает тех, у кого каждый прошедший рабочий
+--     день месяца в пределах занятости закрыт отсутствием.
 --
 -- Без изменений (тела не читают удаляемых колонок, plpgsql/sql связываются
 -- при вызове): worktime_day_now, worktime_undo_batch, worktime_void_pay_terms,
@@ -148,7 +152,8 @@ alter table public.worktime_employee_months drop column written_total_minutes;
 alter table public.worktime_events
   drop constraint worktime_events_source_check,
   drop column scan_id,
-  add constraint worktime_events_source_check check (source in ('manual', 'template'));
+  -- 'absence' — день шаблона стёрт подтверждением месяца из-за отсутствия (не человеком).
+  add constraint worktime_events_source_check check (source in ('manual', 'template', 'absence'));
 
 -- ═══ 3. Снимки ═════════════════════════════════════════════════════════════
 
@@ -394,8 +399,8 @@ grant execute on function public.worktime_save_days(uuid, uuid, jsonb, text, tex
 
 -- «Подтвердить месяц»: сначала неподтверждённые дни шаблона на датах отсутствия
 -- (одобренный отпуск любого вида или больничный; без ends_on — только
--- starts_on) стираются событием day_cleared с причиной 'absence' — там
--- показывается виртуальный день (§ 3.2). Остальные дни шаблона становятся
+-- starts_on) стираются событием day_cleared с source 'absence' и причиной
+-- человека — там показывается виртуальный день (§ 3.2). Остальные дни шаблона становятся
 -- подтверждёнными. Всё — одним пакетом. У выгруженного месяца нужна причина
 -- (решение 22), спрашивается один раз перед первой правкой. Возвращает число
 -- подтверждённых дней.
@@ -442,7 +447,7 @@ begin
                           or (s.ends_on is null and s.starts_on = v_row.work_date))) then
       delete from public.worktime_days where id = v_row.id;
       perform public.worktime_log(p_org, 'day_cleared', v_batch, p_employee, v_row.work_date, null,
-                                  v_before, null, 'manual', 'absence');
+                                  v_before, null, 'absence', p_reason);
       continue;
     end if;
     update public.worktime_days
@@ -772,7 +777,8 @@ as $$
 declare
   v_month date := date_trunc('month', p_month)::date;
   v_end date := (date_trunc('month', p_month) + interval '1 month')::date;
-  v_hist_from date := (date_trunc('month', p_month) - interval '5 months')::date;
+  -- 6 прошлых месяцев: первого числа в идущем ещё нет записей, и окно M-AVG6 — 6 завершённых.
+  v_hist_from date := (date_trunc('month', p_month) - interval '6 months')::date;
   v_masked boolean := public.worktime_is_masked(p_org);
   v_tz text;
   v_ids uuid[];
@@ -939,14 +945,26 @@ begin
          and s.starts_on < v_end and (s.ends_on is null or s.ends_on >= v_month)
     ) x;
 
-  -- История для скользящего среднего (M-AVG6): 5 прошлых месяцев + текущий.
-  -- Месяцы без записей и без отсутствий не отдаются.
+  -- История для скользящего среднего (M-AVG6): 6 прошлых месяцев + текущий.
+  -- Месяцы без записей и без отсутствий не отдаются. Неподтверждённый день
+  -- шаблона на дате отсутствия не считается — как у worktime_confirm_days
+  -- (он его сотрёт) и у экрана (виртуальный день поверх него).
   with agg as (
     select d.employee_id, date_trunc('month', d.work_date)::date as m,
            coalesce(sum(d.minutes), 0)::integer as worked, count(*)::integer as cnt
       from public.worktime_days d
      where d.organization_id = p_org and d.employee_id = any (v_ids)
        and d.work_date >= v_hist_from and d.work_date < v_end
+       and not (not d.confirmed
+                and (exists (select 1 from public.leaves l
+                              where l.employee_id = d.employee_id and l.organization_id = p_org
+                                and l.status = 'approved'
+                                and l.starts_on <= d.work_date and l.ends_on >= d.work_date)
+                     or exists (select 1 from public.sick_leaves s
+                                 where s.employee_id = d.employee_id and s.organization_id = p_org
+                                   and s.starts_on <= d.work_date
+                                   and (s.ends_on >= d.work_date
+                                        or (s.ends_on is null and s.starts_on = d.work_date)))))
      group by 1, 2
   ), abs_days as (
     select l.employee_id, g::date as dt
@@ -1025,8 +1043,9 @@ revoke all on function public.worktime_payload(uuid, date, uuid) from public, an
 -- вся история ставок (с отменёнными), состав месяца для «следующий сотрудник»
 -- и «следующий без часов». Тело 232; «без часов» (§ 3.3): нет сохранённых дней
 -- в месяце И не так, что каждый рабочий день недели фирмы (без воскресений; без
--- суббот при неделе пн–пт; праздники не исключаются) с 1-го числа по min(вчера в
--- поясе фирмы, конец месяца) закрыт отсутствием (одобренный отпуск любого вида, больничный;
+-- суббот при неделе пн–пт; праздники не исключаются) в пределах занятости
+-- [coalesce(internship_started_on, employed_since), coalesce(employed_until, дата
+-- архива)] с 1-го числа по min(вчера в поясе фирмы, конец месяца) закрыт отсутствием (одобренный отпуск любого вида, больничный;
 -- без ends_on — только starts_on). Месяц ещё не начался — только «нет дней».
 create or replace function public.worktime_employee_month(p_org uuid, p_employee uuid, p_month date)
 returns jsonb
@@ -1039,6 +1058,7 @@ declare
   v_month date := date_trunc('month', p_month)::date;
   v_upto date;
   v_week text;
+  v_tz text;
   v_masked boolean;
   v_journal jsonb;
   v_terms jsonb;
@@ -1057,8 +1077,9 @@ begin
   -- (головной организации), иначе своя, иначе пн–пт.
   select least((now() at time zone coalesce(o.timezone, 'Europe/Berlin'))::date - 1,
                (v_month + interval '1 month')::date - 1),
-         coalesce(h.vacation_week, o.vacation_week, 'mon_fri')
-    into v_upto, v_week
+         coalesce(h.vacation_week, o.vacation_week, 'mon_fri'),
+         coalesce(o.timezone, 'Europe/Berlin')
+    into v_upto, v_week, v_tz
     from public.organizations o
     left join public.organizations h on h.id = coalesce(o.parent_id, o.id)
    where o.id = p_org;
@@ -1105,7 +1126,11 @@ begin
                                 and d.work_date >= v_month
                                 and d.work_date < (v_month + interval '1 month')::date)
              and not (v_upto >= v_month and not exists (
-               select 1 from generate_series(v_month, v_upto, interval '1 day') g(dt)
+               -- Только дни занятости: принят после вчера — «без часов» он не бывает.
+               select 1 from generate_series(
+                               greatest(v_month, coalesce(e.internship_started_on, e.employed_since, v_month)),
+                               least(v_upto, coalesce(e.employed_until, (e.archived_at at time zone v_tz)::date, v_upto)),
+                               interval '1 day') g(dt)
                 where extract(isodow from g.dt) <> 7
                   and (v_week = 'mon_sat' or extract(isodow from g.dt) <> 6)
                   and not exists (select 1 from public.leaves l

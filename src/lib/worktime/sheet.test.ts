@@ -256,6 +256,23 @@ describe("buildJournalSheet", () => {
     expect(buildJournalSheet([]).headers).toEqual(["Zeitpunkt", "Datum", "Änderung", "vorher", "nachher", "durch", "Grund"]);
   });
 
+  it("день шаблона, убранный из-за отсутствия: «Änderung» говорит это словами, в «Grund» — причина человека", () => {
+    const { rows } = buildJournalSheet(
+      [
+        ev({
+          kind: "day_cleared",
+          source: "absence",
+          reason: "Nachtrag Urlaub",
+          before: { date: "2026-02-03", minutes: 480, code: null, absent_minutes: null, source: "template", confirmed: false },
+          after: null,
+        }),
+      ],
+      { timezone: "Europe/Berlin" },
+    );
+    expect(rows[0][2]).toBe("Vorlagetag wegen Abwesenheit entfernt");
+    expect(rows[0][6]).toBe("Nachtrag Urlaub");
+  });
+
   it("строка дня: время в поясе фирмы, было → стало, кто и причина", () => {
     const { rows } = buildJournalSheet([ev({ reason: "Korrektur" })], { timezone: "Europe/Berlin" });
     expect(rows).toHaveLength(1);

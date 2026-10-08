@@ -87,7 +87,8 @@ export function kindKey(kind: string, source: string | null): string {
     case "day_set":
       return source === "template" ? "wtJKindTemplate" : "wtJKindDaySet";
     case "day_cleared":
-      return "wtJKindDayCleared";
+      // source 'absence' — день шаблона стёрт подтверждением месяца: на дате отпуск или больничный.
+      return source === "absence" ? "wtJKindDayClearedAbsence" : "wtJKindDayCleared";
     case "days_moved":
       return "wtJKindDaysMoved";
     case "days_confirmed":
