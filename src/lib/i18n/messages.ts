@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invImpErrPlaceNeedsLocation: "Diesen Ort gibt es noch nicht. Schreib den Standort dazu – „Standort · Ort“ –, dann wird er dort angelegt.",
+    invImpErrLocationUnknown: "Diesen Standort gibt es nicht oder du bist dort kein Mitglied. Prüf die Schreibweise: „Standort · Ort“.",
+    invImpErrPlaceAmbiguous: "Einen Ort mit diesem Namen gibt es an mehreren Standorten. Schreib den Standort dazu: „Standort · Ort“.",
+    invImpErrNumberTakenCompany: "Diese Nummer ist in der Firma schon vergeben – an einem Ort, den du nicht siehst. Nimm eine andere oder lass die Zelle leer, dann vergibt KEPwise eine neue.",
     invCountGoMyLines: "Meine Positionen und Korrekturen",
     invCountOtherPlaceMove: "Hierher übernehmen",
     invCountOtherPlaceCanMove: "Diese Nummer steht am Ort „{label}“, der nicht zu dieser Inventur gehört. Übernimm den Gegenstand hierher — Nummer und Verlauf ziehen mit um.",
@@ -6342,6 +6346,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invImpErrPlaceNeedsLocation: "Такого места пока нет. Допиши локацию — «Локация · Место», — и оно будет создано там.",
+    invImpErrLocationUnknown: "Такой локации нет, или ты в ней не состоишь. Проверь написание: «Локация · Место».",
+    invImpErrPlaceAmbiguous: "Место с таким названием есть в нескольких локациях. Допиши локацию: «Локация · Место».",
+    invImpErrNumberTakenCompany: "Этот номер уже занят в фирме — в месте, которого ты не видишь. Возьми другой или оставь ячейку пустой — KEPwise выдаст новый.",
     invCountGoMyLines: "Мои строки и исправления",
     invCountOtherPlaceMove: "Перенести сюда",
     invCountOtherPlaceCanMove: "Этот номер числится в месте «{label}», оно не входит в пересчёт. Перенеси вещь сюда — номер и журнал переедут вместе с ней.",
@@ -12678,6 +12686,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invImpErrPlaceNeedsLocation: "Acest loc nu există încă. Adaugă locația – „Locație · Loc” – și va fi creat acolo.",
+    invImpErrLocationUnknown: "Această locație nu există sau nu faci parte din ea. Verifică scrierea: „Locație · Loc”.",
+    invImpErrPlaceAmbiguous: "Un loc cu acest nume există în mai multe locații. Adaugă locația: „Locație · Loc”.",
+    invImpErrNumberTakenCompany: "Acest număr este deja folosit în firmă – într-un loc pe care nu-l vezi. Alege altul sau lasă celula goală, iar KEPwise dă un număr nou.",
     invCountGoMyLines: "Rândurile mele și corecturi",
     invCountOtherPlaceMove: "Mută aici",
     invCountOtherPlaceCanMove: "Acest număr figurează la locul „{label}”, care nu face parte din inventariere. Mută obiectul aici — numărul și istoricul vin cu el.",
@@ -19014,6 +19026,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invImpErrPlaceNeedsLocation: "This place doesn't exist yet. Add the location – “Location · Place” – and it will be created there.",
+    invImpErrLocationUnknown: "This location doesn't exist or you're not a member there. Check the spelling: “Location · Place”.",
+    invImpErrPlaceAmbiguous: "A place with this name exists at several locations. Add the location: “Location · Place”.",
+    invImpErrNumberTakenCompany: "This number is already taken in the company – at a place you can't see. Use another one or leave the cell empty and KEPwise will assign a new one.",
     invCountGoMyLines: "My lines and corrections",
     invCountOtherPlaceMove: "Move here",
     invCountOtherPlaceCanMove: "This number is at “{label}”, which isn't part of this count. Move the item here — number and history come along.",
@@ -25350,6 +25366,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invImpErrPlaceNeedsLocation: "Bu yer henüz yok. Lokasyonu da yaz – „Lokasyon · Yer“ – ve orada oluşturulur.",
+    invImpErrLocationUnknown: "Bu lokasyon yok ya da orada üye değilsin. Yazımı kontrol et: „Lokasyon · Yer“.",
+    invImpErrPlaceAmbiguous: "Bu isimde bir yer birden fazla lokasyonda var. Lokasyonu da yaz: „Lokasyon · Yer“.",
+    invImpErrNumberTakenCompany: "Bu numara firmada zaten kullanılıyor – göremediğin bir yerde. Başka bir numara kullan ya da hücreyi boş bırak, KEPwise yeni bir numara verir.",
     invCountGoMyLines: "Satırlarım ve düzeltmeler",
     invCountOtherPlaceMove: "Buraya taşı",
     invCountOtherPlaceCanMove: "Bu numara bu sayıma dahil olmayan “{label}” yerinde kayıtlı. Eşyayı buraya taşı — numara ve geçmiş de taşınır.",
@@ -31686,6 +31706,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invImpErrPlaceNeedsLocation: "Takiego miejsca jeszcze nie ma. Dopisz lokalizację – „Lokalizacja · Miejsce” – a zostanie tam utworzone.",
+    invImpErrLocationUnknown: "Takiej lokalizacji nie ma albo do niej nie należysz. Sprawdź pisownię: „Lokalizacja · Miejsce”.",
+    invImpErrPlaceAmbiguous: "Miejsce o tej nazwie jest w kilku lokalizacjach. Dopisz lokalizację: „Lokalizacja · Miejsce”.",
+    invImpErrNumberTakenCompany: "Ten numer jest już zajęty w firmie – w miejscu, którego nie widzisz. Użyj innego albo zostaw komórkę pustą, a KEPwise nada nowy.",
     invCountGoMyLines: "Moje pozycje i poprawki",
     invCountOtherPlaceMove: "Przenieś tutaj",
     invCountOtherPlaceCanMove: "Ten numer jest w miejscu „{label}”, które nie należy do tej inwentaryzacji. Przenieś przedmiot tutaj — numer i historia przejdą razem z nim.",

@@ -10,7 +10,7 @@ import { IMPORT_HINTS, type ImportHint } from "@/lib/import/schema";
 import { useI18n } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
-import { importAll, planInventoryImport } from "@/lib/actions/import";
+import { importAll } from "@/lib/actions/import";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { importAnalyzeErrorKey } from "@/lib/import/analyze-error";
 import { INVENTORY_WARNING_KEYS, inventoryErrorKey } from "@/lib/import/inventory-rows";
@@ -279,10 +279,6 @@ function FillField({
 
 export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] }) {
   const { t, tf, tError } = useI18n();
-  // Префикс локации для номеров «Инвентаря», занятых в другой локации фирмы.
-  const [prefix, setPrefix] = useState("");
-  const [appliedPrefix, setAppliedPrefix] = useState<string | null>(null);
-  const [planning, setPlanning] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   // «Что в файле»: пусто — модель решает сама; иначе всё кладётся в один раздел.
   const [hint, setHint] = useState<"" | ImportHint>("");
@@ -305,8 +301,6 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
     setSummary(null);
     setFillLater([]);
     setExcluded(new Set());
-    setPrefix("");
-    setAppliedPrefix(null);
   }
 
   async function onAnalyze() {
@@ -414,33 +408,6 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
     return true;
   }
 
-  /**
-   * Префикс локации: сервер заново строит план «Inventar» — «17», занятый в
-   * другой локации, станет «S-17». Ничего не пишет; тот же префикс уйдёт в запись.
-   */
-  async function applyPrefix() {
-    if (!result) return;
-    setPlanning(true);
-    setError(null);
-    try {
-      const value = prefix.trim();
-      const rows = await planInventoryImport(result.inventory, value || null);
-      setResult((prev) => (prev ? { ...prev, inventory: rows } : prev));
-      setExcluded((prev) => {
-        const next = new Set([...prev].filter((k) => !k.startsWith("inventory:")));
-        rows.forEach((row, i) => {
-          if (inventoryBlocked(row)) next.add(`inventory:${i}`);
-        });
-        return next;
-      });
-      setAppliedPrefix(value || null);
-    } catch (e) {
-      setError(tError(errorCode(e)));
-    } finally {
-      setPlanning(false);
-    }
-  }
-
   function toggle(key: string) {
     setExcluded((prev) => {
       const n = new Set(prev);
@@ -503,7 +470,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       }
       setFillLater(todo);
       try {
-        setSummary(await importAll(payload, result?.runId ?? null, { inventoryPrefix: appliedPrefix }));
+        setSummary(await importAll(payload, result?.runId ?? null));
       } catch (e) {
         // Например, «архив загрузки не завёлся» — инвентарь без отката не пишем.
         setError(tError(errorCode(e)));
@@ -648,34 +615,6 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
             )}
           </div>
 
-          {allowed.includes("inventory") &&
-            (appliedPrefix !== null ||
-              result.inventory.some((r) => r.plan?.code === "number_taken_other_location")) && (
-              // Номер занят в другой локации фирмы: по желанию — префикс этой
-              // локации, старый номер остаётся текстом старой наклейки.
-              <div className="space-y-2 rounded-2xl bg-card p-4 text-sm shadow-sm">
-                <label className="block">
-                  <span className="mb-1 block text-xs text-muted-foreground">{t("invImpPrefixLabel")}</span>
-                  <input
-                    value={prefix}
-                    maxLength={10}
-                    placeholder="S-"
-                    onChange={(e) => setPrefix(e.target.value)}
-                    className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"
-                  />
-                </label>
-                <p className="text-xs text-muted-foreground">{t("invImpPrefixHint")}</p>
-                <Button
-                  variant="secondary"
-                  onClick={applyPrefix}
-                  disabled={planning || prefix.trim() === (appliedPrefix ?? "")}
-                  className="w-full"
-                >
-                  {t("invImpPrefixApply")}
-                </Button>
-              </div>
-            )}
-
           {IMPORT_SECTIONS.map((s) => {
             const rows = result[s];
             if (!rows.length) return null;
@@ -744,7 +683,7 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
                           {rowText(s, row as Record<string, unknown>, t)}
                           {plan?.action === "error" && plan.code && (
                             <span className="mt-0.5 block text-danger">
-                              {tError(inventoryErrorKey(plan.code, plan.location))}
+                              {tError(inventoryErrorKey(plan.code))}
                             </span>
                           )}
                           {plan?.warnings.map((w) => (

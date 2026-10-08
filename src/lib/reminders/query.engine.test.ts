@@ -34,6 +34,7 @@ function fakeClient() {
         };
       };
       chain("select");
+      chain("overrideTypes");
       chain("order");
       chain("range");
       chain("limit");
@@ -61,8 +62,27 @@ function fakeClient() {
       };
       return b;
     },
+    // Руководитель пересчёта (`inventory_count_leader`) — ответ задаёт тест.
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      return { data: fn === "inventory_count_leader" ? leaderAnswer : null, error: null };
+    },
   };
 }
+
+const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+let leaderAnswer = true;
+// Локации фирмы с подписями — служебным ключом; здесь подставные.
+const locationCalls: string[] = [];
+vi.mock("@/lib/inventory/locations-server", () => ({
+  locationLabelsForHead: async (companyId: string) => {
+    locationCalls.push(companyId);
+    return [
+      { orgId: "head", label: "Zentrale" },
+      { orgId: "depot", label: "Depot Süd" },
+    ];
+  },
+}));
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/reminders/marktzugang-block", () => ({
@@ -451,63 +471,102 @@ describe("getReminders — движок целиком", () => {
   });
 
   describe("«Инвентарь»", () => {
+    // Инвентарь общий на фирму (240): движок зовут по депо («depot»), а вещи, места и
+    // пересчёты лежат на голове фирмы («head»).
     const stock = (id: string, name: string, quantity: number, min: number | null, extra: Row = {}) => ({
-      id, name, quantity, min_quantity: min, kind: "stock", status: "active", organization_id: "org", ...extra,
+      id, name, quantity, min_quantity: min, kind: "stock", status: "active", organization_id: "head", place_id: "room-lager", ...extra,
+    });
+    const places = () => [
+      { id: "loc-head", kind: "location", name: null, note: null, archived_at: null, location_org_id: "head", parent_place_id: null, organization_id: "head" },
+      { id: "room-lager", kind: "room", name: "Lager", note: null, archived_at: null, location_org_id: "head", parent_place_id: "loc-head", organization_id: "head" },
+      { id: "garage", kind: "shared", name: "Garage", note: null, archived_at: null, location_org_id: null, parent_place_id: null, organization_id: "head" },
+    ];
+    beforeEach(() => {
+      rpcCalls.length = 0;
+      locationCalls.length = 0;
+      leaderAnswer = true;
+      tables.organizations = [
+        { id: "depot", timezone: "Europe/Berlin", parent_id: "head" },
+        { id: "head", timezone: "Europe/Berlin", parent_id: null },
+      ];
+      tables.inventory_places = places();
     });
 
-    it("вещи ниже минимума — одна строка с локацией; на минимуме и без минимума не в счёт", async () => {
-      tables.organizations = [{ id: "org", name: "Depot Süd", timezone: "Europe/Berlin", parent_id: null }];
+    it("вещи ниже минимума — одна строка фирмы, перечень по местам; на минимуме и без минимума не в счёт", async () => {
       tables.inventory_items = [
         stock("i1", "Papier A4", 2, 10),
         stock("i2", "Handschuhe", 10, 10),
-        stock("i3", "Müllsäcke", 0, 5),
+        stock("i3", "Müllsäcke", 0, 5, { place_id: "garage" }),
         stock("i4", "Kaffee", 1, null),
       ];
-      const out = await getReminders("org", "Europe/Berlin", "org");
+      const out = await getReminders("depot", "Europe/Berlin", "head");
       const rows = out.filter((r) => r.category === "inventory");
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({
-        key: "inventory-min-org",
-        titleParams: { location: "Depot Süd" },
+        key: "inventory-min",
+        titleKey: "remInvBelowMinTitleShort",
         detailKey: "remInvBelowMinDetail",
-        detailParams: { items: "Müllsäcke, Papier A4" },
+        detailParams: { items: "Garage: Müllsäcke; Zentrale · Lager: Papier A4" },
       });
+      // Вещи и места — по фирме, а не по депо, из которого спросили.
+      expect(hasOp(opsOf("inventory_items")[0], "eq", "organization_id", "head")).toBe(true);
+      expect(hasOp(opsOf("inventory_places")[0], "eq", "organization_id", "head")).toBe(true);
+      expect(locationCalls).toEqual(["head"]);
     });
 
-    it("пересчёт открыт 8 дней — строка; вещь в нём слепому счёту скрыта, не слепому — с блокировкой", async () => {
+    it("пересчёт открыт 8 дней — строка руководителю; вещь в нём слепому счёту скрыта, не слепому — с блокировкой", async () => {
       tables.inventory_counts = [
-        { id: "c1", title: "Jahresinventur", started_at: "2026-09-19T08:00:00Z", status: "counting", blind_stock: false, organization_id: "org" },
+        { id: "c1", title: "Jahresinventur", started_at: "2026-09-19T08:00:00Z", status: "counting", blind_stock: false, organization_id: "head" },
       ];
       tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
-      tables.inventory_count_lines = [{ id: "l1", count_id: "c1", item_id: "i1", withdrawn_at: null, organization_id: "org" }];
-      let rows = (await getReminders("org", "Europe/Berlin", "org")).filter((r) => r.category === "inventory");
-      expect(rows.map((r) => r.key).sort()).toEqual(["inventory-min-org", "inventory-open-c1"]);
-      expect(rows.find((r) => r.key === "inventory-min-org")!.detailKey).toBe("remInvBelowMinLocked");
+      tables.inventory_count_lines = [{ id: "l1", count_id: "c1", item_id: "i1", withdrawn_at: null, organization_id: "head" }];
+      let rows = (await getReminders("depot", "Europe/Berlin", "head")).filter((r) => r.category === "inventory");
+      expect(rows.map((r) => r.key).sort()).toEqual(["inventory-min", "inventory-open-c1"]);
+      expect(rows.find((r) => r.key === "inventory-min")!.detailKey).toBe("remInvBelowMinLocked");
+      expect(rpcCalls).toEqual([{ fn: "inventory_count_leader", args: { p_count: "c1" } }]);
 
       // Слепой счёт: остаток скрыт в реестре — и в ленте про минимум молчим.
       tables.inventory_counts = [{ ...tables.inventory_counts[0], blind_stock: true }];
-      rows = (await getReminders("org", "Europe/Berlin", "org")).filter((r) => r.category === "inventory");
+      rows = (await getReminders("depot", "Europe/Berlin", "head")).filter((r) => r.category === "inventory");
       expect(rows.map((r) => r.key)).toEqual(["inventory-open-c1"]);
+    });
+
+    it("не руководитель пересчёта строки «открыт дольше недели» не получает", async () => {
+      leaderAnswer = false;
+      tables.inventory_counts = [
+        { id: "c1", title: "Jahresinventur", started_at: "2026-09-19T08:00:00Z", status: "counting", blind_stock: false, organization_id: "head" },
+      ];
+      const rows = (await getReminders("depot", "Europe/Berlin", "head")).filter((r) => r.category === "inventory");
+      expect(rows).toEqual([]);
+    });
+
+    it("свежий пересчёт — руководителя у базы не спрашивает", async () => {
+      tables.inventory_counts = [
+        { id: "c1", title: "Jahresinventur", started_at: "2026-09-25T08:00:00Z", status: "counting", blind_stock: false, organization_id: "head" },
+      ];
+      await getReminders("depot", "Europe/Berlin", "head");
+      expect(rpcCalls).toEqual([]);
     });
 
     it("подписка только для чтения доходит до строк", async () => {
       tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
-      const out = await getReminders("org", "Europe/Berlin", "org", true, false);
+      const out = await getReminders("depot", "Europe/Berlin", "head", true, false);
       const row = out.find((r) => r.category === "inventory")!;
       expect(row).toMatchObject({ detailKey: "remInvBelowMinPaid", actionRequired: false });
     });
 
     it("зритель без права на «Инвентарь»: его чтения не делаются вовсе", async () => {
       tables.inventory_items = [stock("i1", "Papier A4", 2, 10)];
-      const out = await getReminders("org", "Europe/Berlin", "org", true, true, false);
+      const out = await getReminders("depot", "Europe/Berlin", "head", true, true, false);
       expect(opsOf("inventory_counts")).toHaveLength(0);
       expect(opsOf("inventory_items")).toHaveLength(0);
       expect(out.some((r) => r.category === "inventory")).toBe(false);
     });
 
-    it("нет вещей и пересчётов — организацию за названием не читает", async () => {
-      await getReminders("org", "Europe/Berlin", "org");
-      expect(opsOf("organizations")).toHaveLength(0);
+    it("нет вещей и пересчётов — места и локации фирмы не читает", async () => {
+      await getReminders("depot", "Europe/Berlin", "head");
+      expect(opsOf("inventory_places")).toHaveLength(0);
+      expect(locationCalls).toEqual([]);
       expect(opsOf("inventory_count_lines")).toHaveLength(0);
     });
   });

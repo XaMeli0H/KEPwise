@@ -330,12 +330,13 @@ export async function POST(req: Request) {
       return Response.json({ error: "preview_failed" }, { status: 502 });
     }
     // «Инвентарь»: что будет с каждой строкой — создать, обновить или ошибка
-    // (номер занят в другой локации, повтор в файле, непонятный вид…). Тот же
-    // план повторит запись — здесь он только для глаз. Без права на раздел
-    // строки показываются «нет прав», план не строим.
+    // (номер занят в фирме в невидимом месте, место без локации, повтор в файле,
+    // непонятный вид…). Тот же план повторит запись — здесь он только для глаз.
+    // Вещи и места — фирмы (головная организация), загрузка — этой локации. Без
+    // права на раздел строки показываются «нет прав», план не строим.
     if (result.inventory.length && canEditModule(session, "inventory")) {
       try {
-        const ctx = await loadInventoryContext(supabase, orgId, result.inventory, null);
+        const ctx = await loadInventoryContext(supabase, session, result.inventory);
         const plan = planInventoryRows(result.inventory, ctx);
         result.inventory = result.inventory.map((row, i) => ({ ...row, plan: planNote(plan[i]) }));
       } catch (e) {

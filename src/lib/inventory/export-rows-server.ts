@@ -1,11 +1,11 @@
 // Чтение для выгрузок «Инвентаря» (Verzeichnis для Steuerberater и лист наклеек)
-// и выдача готового файла. Всё читается ПОЛЬЗОВАТЕЛЬСКИМ клиентом: права решает
-// RLS 223 (member_org_ids ∩ module_org_ids('inventory')) — какие локации человек
-// видит, те и попадают в файл, а шапка честно называет остальные.
-// Служебный ключ — только для списка локаций компании, журнала выгрузки и Storage.
+// и выдача готового файла. Всё читается ПОЛЬЗОВАТЕЛЬСКИМ клиентом: инвентарь общий на
+// фирму (240), строки на головной организации, а что человек видит, решает RLS 240–242
+// по местам — какие места видны, те и попадают в файл, а шапка честно называет
+// места-локации без доступа. Служебный ключ — только для списка локаций фирмы с
+// подписями (`loadPlaceLabels`), журнала выгрузки и Storage.
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { companyIdOf } from "@/lib/auth/active-org";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { REPORT_EXPORTS_BUCKET, removeStaleExports } from "@/lib/reports/export-storage-server";
 import { readAll } from "@/lib/supabase/paged";
@@ -13,19 +13,23 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { storageDownloadName } from "@/lib/export/file-name";
 import type { DisposalReason, ItemCategory, ItemKind, ItemStatus, ItemUnit } from "@/types/inventory";
+import { countOrgIds } from "./count-query";
 import {
-  companyLocationIds,
-  latestCountState,
-  membershipHasInventory,
+  exportGroups,
+  lastCountByItem,
+  type ExportCount,
+  type ExportCountLine,
   type ExportItem,
   type ExportLocation,
 } from "./export-rows";
+import { inventoryOrgId } from "./org";
+import { loadPlaceLabels } from "./query";
 
 /** Срок подписанной ссылки — как у остальных выгрузок: скачать хватает. */
 export const EXPORT_URL_SECONDS = 600;
 
-/** Название локации, чьё имя человеку не видно (нет членства): честная пометка, не пропуск. */
-const HIDDEN_LOCATION = "Weiterer Standort";
+/** Идентификаторов пересчётов в одном `in(...)`: длинный список не влезает в строку запроса. */
+const COUNT_CHUNK = 100;
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
@@ -45,7 +49,6 @@ type ItemRow = {
   manufacturer: string | null;
   model: string | null;
   serial_number: string | null;
-  organization_id: string;
   place_id: string;
   purchased_on: string | null;
   unit_cost_net: number | string | null;
@@ -60,145 +63,107 @@ type ItemRow = {
 };
 
 const ITEM_COLS =
-  "id, inventory_number, name, kind, category, manufacturer, model, serial_number, organization_id, place_id, " +
+  "id, inventory_number, name, kind, category, manufacturer, model, serial_number, place_id, " +
   "purchased_on, unit_cost_net, supplier, invoice_number, quantity, unit, status, disposed_on, disposal_reason, " +
   "disposal_proceeds_net";
 
-type CountRow = {
-  id: string;
-  organization_id: string;
-  status: string;
-  reference_date: string | null;
-  closed_at: string | null;
-  blind_stock: boolean;
-};
+type CountRow = ExportCount & { blind_stock: boolean };
 
 export interface InventoryExportData {
   items: ExportItem[];
   disposals: ExportItem[];
+  /** Группы шапки: места-локации фирмы (с «ohne Zugriff») и общие места. */
   locations: ExportLocation[];
   /** Фирма (головная организация) — её id идёт в журнал выгрузки. */
   companyId: string;
 }
 
+/** Живые строки пересчётов по списку id — частями, каждая часть постранично. */
+async function readCountLines(supabase: Db, countIds: string[]): Promise<ExportCountLine[]> {
+  const out: ExportCountLine[] = [];
+  for (let i = 0; i < countIds.length; i += COUNT_CHUNK) {
+    const chunk = countIds.slice(i, i + COUNT_CHUNK);
+    const res = await readAll<ExportCountLine>((from, to) =>
+      supabase
+        .from("inventory_count_lines")
+        .select("count_id, item_id, place_id")
+        .in("count_id", chunk)
+        .is("withdrawn_at", null)
+        .order("id")
+        .range(from, to),
+    );
+    out.push(...must("count lines", res).data);
+  }
+  return out;
+}
+
 /**
- * Данные Verzeichnis: вещи и локации ВСЕЙ компании, к которым у человека есть
- * «Инвентарь». Действующие и пропавшие — все; списанные — только внутри
- * Geschäftsjahr (фильтр в базе, чтобы десять лет истории не ехали зря).
+ * Данные Verzeichnis: видимые человеку вещи ФИРМЫ (RLS по местам). Действующие и
+ * пропавшие — все; списанные — только внутри Geschäftsjahr (фильтр в базе, чтобы десять
+ * лет истории не ехали зря). Пересчёты — новые фирмы (голова) и старые (локации
+ * человека): последний пересчёт вещи берётся по их строкам.
  */
 export async function loadInventoryExport(session: OrgSessionContext, fiscalYear: number): Promise<InventoryExportData> {
   const supabase = await createClient();
-  const org = session.organization;
-  const companyId = session.company?.id ?? companyIdOf(org);
-  // Список локаций читаем сами и не глотаем сбой (companyOrgIdsOf отдал бы одну свою
-  // локацию, а шапка написала бы «alle Standorte enthalten»): ошибка → маршрут 500.
-  const { data: companyIds, error: companyErr } = await createAdminClient().rpc("company_org_ids", { p_company: companyId });
-  const orgIds = companyLocationIds(companyIds, companyErr, org.id);
+  const companyId = inventoryOrgId(session);
 
-  const [orgsRes, memberRes] = await Promise.all([
-    supabase.from("organizations").select("id, name, parent_id, location_name").in("id", orgIds).limit(500),
-    supabase
-      .from("organization_members")
-      .select("organization_id, is_owner, module_access")
-      .eq("user_id", session.userId)
-      .eq("is_active", true)
-      .in("organization_id", orgIds)
-      .limit(500),
+  const [places, active, disposed, counts] = await Promise.all([
+    // Видимые места фирмы (и архивные) с полными подписями и ВСЕ локации фирмы. Сбой
+    // списка локаций — исключение (шапка не вправе молча сузиться до одной локации).
+    loadPlaceLabels(session),
+    readAll<ItemRow>((from, to) =>
+      supabase
+        .from("inventory_items")
+        .select(ITEM_COLS)
+        .eq("organization_id", companyId)
+        .in("status", ["active", "missing"])
+        .order("id")
+        .range(from, to)
+        .overrideTypes<ItemRow[], { merge: false }>(),
+    ),
+    readAll<ItemRow>((from, to) =>
+      supabase
+        .from("inventory_items")
+        .select(ITEM_COLS)
+        .eq("organization_id", companyId)
+        .eq("status", "disposed")
+        .gte("disposed_on", `${fiscalYear}-01-01`)
+        .lte("disposed_on", `${fiscalYear}-12-31`)
+        .order("id")
+        .range(from, to)
+        .overrideTypes<ItemRow[], { merge: false }>(),
+    ),
+    readAll<CountRow>((from, to) =>
+      supabase
+        .from("inventory_counts")
+        .select("id, organization_id, status, reference_date, closed_at, place_ids, blind_stock")
+        .in("organization_id", countOrgIds(session))
+        .order("id")
+        .range(from, to),
+    ),
   ]);
-  must("organizations", orgsRes);
-  must("memberships", memberRes);
-
-  const visible = new Map(
-    ((orgsRes.data ?? []) as { id: string; name: string; parent_id: string | null; location_name: string | null }[]).map(
-      (o) => [o.id, o],
-    ),
-  );
-  const members = new Map(
-    ((memberRes.data ?? []) as { organization_id: string; is_owner: boolean; module_access: Record<string, unknown> | null }[]).map(
-      (m) => [m.organization_id, m],
-    ),
-  );
-  // Платформенный наблюдатель/поддержка: RLS открывает ему все локации — значит, и выгрузка полная.
-  const includedIds = orgIds.filter((id) => session.isPlatformAdmin || membershipHasInventory(members.get(id)));
-
-  const labelOf = (id: string): string => {
-    const o = visible.get(id);
-    if (!o) return HIDDEN_LOCATION;
-    // Как inventory_org_label в 224: у основной локации — её имя, иначе имя фирмы; у депо — имя депо.
-    return (o.parent_id === null ? o.location_name?.trim() || o.name : o.name) || HIDDEN_LOCATION;
-  };
-
-  const [places, active, disposed, counts] = await Promise.all(
-    includedIds.length
-      ? [
-          readAll<{ id: string; name: string }>((from, to) =>
-            supabase.from("inventory_places").select("id, name").in("organization_id", includedIds).order("id").range(from, to),
-          ),
-          readAll<ItemRow>((from, to) =>
-            supabase
-              .from("inventory_items")
-              .select(ITEM_COLS)
-              .in("organization_id", includedIds)
-              .in("status", ["active", "missing"])
-              .order("id")
-              .range(from, to)
-              .overrideTypes<ItemRow[], { merge: false }>(),
-          ),
-          readAll<ItemRow>((from, to) =>
-            supabase
-              .from("inventory_items")
-              .select(ITEM_COLS)
-              .in("organization_id", includedIds)
-              .eq("status", "disposed")
-              .gte("disposed_on", `${fiscalYear}-01-01`)
-              .lte("disposed_on", `${fiscalYear}-12-31`)
-              .order("id")
-              .range(from, to)
-              .overrideTypes<ItemRow[], { merge: false }>(),
-          ),
-          readAll<CountRow>((from, to) =>
-            supabase
-              .from("inventory_counts")
-              .select("id, organization_id, status, reference_date, closed_at, blind_stock")
-              .in("organization_id", includedIds)
-              .order("id")
-              .range(from, to),
-          ),
-        ]
-      : [
-          Promise.resolve({ data: [], error: null }),
-          Promise.resolve({ data: [], error: null }),
-          Promise.resolve({ data: [], error: null }),
-          Promise.resolve({ data: [], error: null }),
-        ],
-  );
-  must("places", places);
   must("items", active);
   must("disposals", disposed);
   must("counts", counts);
 
+  // Строки закрытых пересчётов — для «последнего пересчёта» вещи и шапки, открытых — для
+  // шапки и слепого счёта. Аннулированные не нужны.
+  const relevant = counts.data.filter((c) => c.status === "closed" || c.status === "counting" || c.status === "review");
+  const lines = await readCountLines(
+    supabase,
+    relevant.map((c) => c.id),
+  );
+
   // Слепой счёт (спек 6.3, п. 2): вещи в снимке открытого пересчёта с blind_stock —
   // остаток скрыт, как в реестре (query.ts, quantityHiddenFor).
-  const blindCountIds = counts.data
-    .filter((c) => c.blind_stock && (c.status === "counting" || c.status === "review"))
-    .map((c) => c.id);
-  const lockedItemIds = new Set<string>();
-  if (blindCountIds.length) {
-    const lines = await readAll<{ item_id: string | null }>((from, to) =>
-      supabase
-        .from("inventory_count_lines")
-        .select("item_id")
-        .in("count_id", blindCountIds)
-        .is("withdrawn_at", null)
-        .not("item_id", "is", null)
-        .order("id")
-        .range(from, to),
-    );
-    must("blind count lines", lines);
-    for (const l of lines.data) if (l.item_id) lockedItemIds.add(l.item_id);
-  }
+  const blind = new Set(
+    counts.data.filter((c) => c.blind_stock && (c.status === "counting" || c.status === "review")).map((c) => c.id),
+  );
+  const lockedItemIds = new Set(
+    lines.filter((l) => l.item_id && blind.has(l.count_id)).map((l) => l.item_id as string),
+  );
+  const lastCounted = lastCountByItem(counts.data, lines);
 
-  const placeName = new Map(places.data.map((p) => [p.id, p.name]));
   const toItem = (r: ItemRow): ExportItem => ({
     id: r.id,
     inventory_number: r.inventory_number,
@@ -208,8 +173,9 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
     manufacturer: r.manufacturer,
     model: r.model,
     serial_number: r.serial_number,
-    organization_id: r.organization_id,
-    place_name: placeName.get(r.place_id) ?? "",
+    place_id: r.place_id,
+    place_label: places.labels.get(r.place_id) ?? "",
+    last_counted_on: lastCounted.get(r.id) ?? null,
     purchased_on: r.purchased_on,
     unit_cost_net: num(r.unit_cost_net),
     supplier: r.supplier,
@@ -223,27 +189,22 @@ export async function loadInventoryExport(session: OrgSessionContext, fiscalYear
     disposal_proceeds_net: num(r.disposal_proceeds_net),
   });
 
-  const locations: ExportLocation[] = orgIds
-    .map((id): ExportLocation => {
-      const included = includedIds.includes(id);
-      const state = included
-        ? latestCountState(counts.data.filter((c) => c.organization_id === id))
-        : { status: null, countedOn: null };
-      return { id, label: labelOf(id), included, countStatus: state.status, countedOn: state.countedOn };
-    })
-    // Основная локация первой, дальше по названию — порядок не меняется от выгрузки к выгрузке.
-    .sort((a, b) => Number(visible.get(b.id)?.parent_id === null) - Number(visible.get(a.id)?.parent_id === null) || a.label.localeCompare(b.label, "de"));
-
-  return { items: active.data.map(toItem), disposals: disposed.data.map(toItem), locations, companyId };
+  return {
+    items: active.data.map(toItem),
+    disposals: disposed.data.map(toItem),
+    locations: exportGroups(places.rows, places.locations, counts.data, lines),
+    companyId,
+  };
 }
 
 /** Вещь для наклейки: только то, что печатается. */
 export type LabelItem = { id: string; inventory_number: string; name: string; qr_code: string };
 
 /**
- * Вещи наклеек по списку id — только этой локации и не списанные (списанному
- * наклейка не нужна, а страж 223 его всё равно заморозил). Порядок — по номеру.
- * Чужой или лишний id молча отпадает: RLS и фильтр локации не отдают строку.
+ * Вещи наклеек по списку id — только этой фирмы (головная организация, 240), видимые
+ * человеку и не списанные (списанному наклейка не нужна, а страж 223 его всё равно
+ * заморозил). Порядок — по номеру. Чужой или лишний id молча отпадает: RLS и фильтр
+ * фирмы не отдают строку.
  */
 export async function loadLabelItems(session: OrgSessionContext, ids: string[]): Promise<LabelItem[]> {
   const supabase: Db = await createClient();
@@ -253,7 +214,7 @@ export async function loadLabelItems(session: OrgSessionContext, ids: string[]):
       .from("inventory_items")
       .select("id, inventory_number, name, qr_code")
       .in("id", ids.slice(i, i + 100))
-      .eq("organization_id", session.organization.id)
+      .eq("organization_id", inventoryOrgId(session))
       .neq("status", "disposed")
       .limit(100);
     if (error) throw new Error(`inventory labels: ${error.message}`);

@@ -36,6 +36,7 @@ import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-a
 import { companyCardNumberTaken } from "@/lib/fuel-audit/company-check";
 import { EDITABLE_ITEM_FIELDS } from "@/lib/inventory/input";
 import { removeItemFiles } from "@/lib/inventory/files-server";
+import { inventoryOrgId } from "@/lib/inventory/org";
 
 /** Таблицы, которые правит импорт, и модуль, дающий право их вернуть. */
 const MODULE_BY_TABLE = {
@@ -82,6 +83,35 @@ const DELETE_ON_ROLLBACK = new Set<string>([
 ]);
 
 type TrackedTable = keyof typeof MODULE_BY_TABLE;
+
+/**
+ * Организация, в которой лежит строка таблицы. Загрузка (`import_runs`, снимки)
+ * живёт на активной локации загружающего, а вещи и места «Инвентаря» — на головной
+ * организации фирмы (240). Загрузки, сделанные ДО 240 в депо, тоже: миграция
+ * перенесла их вещи и места на голову с теми же id, и откат ищет их по фирме и id
+ * из снимков, а не по организации загрузки.
+ */
+type RowOrgs = { run: string; inventory: string };
+function rowOrgOf(table: string, orgs: RowOrgs): string {
+  return table === "inventory_items" || table === "inventory_places" ? orgs.inventory : orgs.run;
+}
+
+/**
+ * Строка «Инвентаря», которую человек не нашёл своим клиентом, — её нет или RLS её
+ * прячет (место, которого человек не видит или не правит)? Служебным ключом, по id
+ * из снимка загрузки и фирме из сессии — не из запроса. Ответ различает «уже
+ * удалили» (не ошибка отката) и «нет прав» (ошибка, названная человеку).
+ */
+async function inventoryRowExists(table: "inventory_items" | "inventory_places", id: string, headId: string) {
+  const { data, error } = await createAdminClient()
+    .from(table)
+    .select("id")
+    .eq("id", id)
+    .eq("organization_id", headId)
+    .maybeSingle();
+  // Не смогли спросить — считаем, что есть: «нет прав» честнее, чем молча «удалено».
+  return Boolean(data) || Boolean(error);
+}
 
 /**
  * Колонки, которые из снимка не пишем обратно.
@@ -145,7 +175,8 @@ async function loadRun(runId: string) {
     .eq("organization_id", orgId)
     .maybeSingle<ImportRun>();
   if (!run) throw new ActionError("notFound");
-  return { session, supabase, orgId, run };
+  const orgs: RowOrgs = { run: orgId, inventory: inventoryOrgId(session) };
+  return { session, supabase, orgId, orgs, run };
 }
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -156,7 +187,7 @@ const PAGE = 500;
 const CHUNK = 100;
 
 /** Снимки загрузки плюс текущие отметки правки затронутых строк. */
-async function loadSnapshots(supabase: Db, orgId: string, runId: string) {
+async function loadSnapshots(supabase: Db, orgs: RowOrgs, runId: string) {
   // Читаем страницами. Одним запросом нельзя: PostgREST отдаёт не больше
   // тысячи строк, и на смешанном файле откат молча обрывался бы на первой
   // тысяче — а отметка «откачено» ставится один раз, и остальное потерялось бы
@@ -199,7 +230,7 @@ async function loadSnapshots(supabase: Db, orgId: string, runId: string) {
       const { data: rows, error } = await supabase
         .from(table)
         .select("id, updated_at")
-        .eq("organization_id", orgId)
+        .eq("organization_id", rowOrgOf(table, orgs))
         .in("id", ids.slice(i, i + CHUNK));
       if (error) {
         editedUnknown = true;
@@ -228,8 +259,8 @@ function missingModule(
 }
 
 export async function previewRollback(runId: string): Promise<RollbackPreview> {
-  const { session, supabase, orgId, run } = await loadRun(runId);
-  const { snapshots, byTable, updatedAt, editedUnknown } = await loadSnapshots(supabase, orgId, runId);
+  const { session, supabase, orgs, run } = await loadRun(runId);
+  const { snapshots, byTable, updatedAt, editedUnknown } = await loadSnapshots(supabase, orgs, runId);
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
 
   // Порядок причин — от самой объясняющей к остальным: сперва «уже откачено» и
@@ -254,8 +285,9 @@ export async function previewRollback(runId: string): Promise<RollbackPreview> {
 }
 
 export async function rollbackImport(runId: string): Promise<RollbackResult> {
-  const { session, supabase, orgId, run } = await loadRun(runId);
-  const { snapshots, byTable, updatedAt } = await loadSnapshots(supabase, orgId, runId);
+  const { session, supabase, orgId, orgs, run } = await loadRun(runId);
+  const { snapshots, byTable, updatedAt } = await loadSnapshots(supabase, orgs, runId);
+  const headId = orgs.inventory;
 
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
@@ -379,7 +411,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       .from(row.table)
       .update(patch)
       .eq("id", row.record_id)
-      .eq("organization_id", orgId)
+      .eq("organization_id", rowOrgOf(row.table, orgs))
       .select("id");
     const outcome = rowWrite(written, error);
     // В список кладём КЛЮЧ объяснения, а не текст базы: его переведёт экран.
@@ -561,10 +593,12 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
         .from("inventory_items")
         .select("id, photo_path, receipt_path")
         .eq("id", row.record_id)
-        .eq("organization_id", orgId)
+        .eq("organization_id", headId)
         .maybeSingle();
       if (!item) {
-        errors.push(ROW_MISSING_KEY);
+        // Вещь лежит в месте, которого человек не видит, — это отказ прав, а не
+        // «строку удалили после импорта».
+        errors.push((await inventoryRowExists("inventory_items", row.record_id, headId)) ? "errNoRightsHere" : ROW_MISSING_KEY);
         continue;
       }
       const { error: delErr } = await supabase.rpc("inventory_delete_item", { p_item: row.record_id });
@@ -586,7 +620,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
             session.organization!,
             row.record_id,
             [item.photo_path, item.receipt_path],
-            [orgId, ...folders],
+            [headId, ...folders],
           );
           if (rmError) console.error("[import rollback] item files not removed:", row.record_id, rmError);
         } catch (e) {
@@ -622,7 +656,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       .from("inventory_places")
       .delete()
       .eq("id", placeId)
-      .eq("organization_id", orgId)
+      .eq("organization_id", headId)
       .select("id");
     if (placeErr) {
       const text = (placeErr.message ?? "").toLowerCase();
@@ -631,7 +665,13 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
       errors.push(explainDbError(placeErr));
       continue;
     }
-    if (removed?.length) archived += 1;
+    if (removed?.length) {
+      archived += 1;
+      continue;
+    }
+    // Ноль строк без ошибки: место уже убрали руками (не ошибка) — или политика
+    // отказала молча (место не видно или не правится человеку). Второе называем.
+    if (await inventoryRowExists("inventory_places", placeId, headId)) errors.push("errNoRightsHere");
   }
 
   // Журнал передач и закрепления вернулись к прежним — привязка заправок обязана

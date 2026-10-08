@@ -8,14 +8,16 @@ const labels: ExportDocLabels = { category: (c) => `cat:${c}`, unit: (u) => `uni
 function it_(id: string, over: Partial<ExportItem> = {}): ExportItem {
   return {
     id, inventory_number: `INV-${id}`, name: `Laptop ${id}`, kind: "piece", category: "it", manufacturer: "Dell",
-    model: "XPS", serial_number: "SN1", organization_id: "l1", place_name: "Büro", purchased_on: "2025-03-04",
+    model: "XPS", serial_number: "SN1", place_id: "r1", place_label: "Zentrale · Büro", last_counted_on: "2026-12-31",
+    purchased_on: "2025-03-04",
     unit_cost_net: 799.5, supplier: "Foo GmbH", invoice_number: "R-1", quantity: 1, unit: "pcs", status: "active",
     disposed_on: null, disposal_reason: null, disposal_proceeds_net: null, ...over,
   };
 }
 const locs: ExportLocation[] = [
-  { id: "l1", label: "Zentrale", included: true, countStatus: "closed", countedOn: "2026-12-31" },
-  { id: "l2", label: "Depot Süd", included: false, countStatus: null },
+  { id: "l1", kind: "location", label: "Zentrale", included: true, countStatus: "closed", countedOn: "2026-12-31" },
+  { id: "l2", kind: "location", label: "Depot Süd", included: false, countStatus: null },
+  { id: "shared", kind: "shared", label: "", included: true, countStatus: null },
 ];
 
 function tables(doc: ReturnType<typeof buildInventoryDocument>, id: string) {
@@ -46,15 +48,30 @@ describe("buildInventoryDocument", () => {
     const rows = (tables(doc, "locations")[0].rows).map((r) => r.map(cellText));
     expect(rows).toEqual([
       ["Zentrale", "einbezogen", "Inventur abgeschlossen (Stichtag 31.12.2026)"],
-      ["Depot Süd", "kein Zugriff — nicht enthalten", "—"],
+      ["Depot Süd", "ohne Zugriff — nicht enthalten", "—"],
+      ["Gemeinsame Orte der Firma", "einbezogen", "Noch keine Inventur"],
     ]);
-    expect(doc.summary.facts.find((f) => f.label === "Standorte")?.value).toContain("unvollständig");
+    // Standorte zählen nur Standorte, nicht die gemeinsamen Orte.
+    expect(doc.summary.facts.find((f) => f.label === "Standorte")?.value).toBe("1 von 2 enthalten (unvollständig)");
+  });
+
+  it("Ort — полная подпись места; последняя Inventur вещи — своей колонкой", () => {
+    for (const compact of [false, true]) {
+      const doc = buildInventoryDocument(s, { company: "ACME", today: "2027-02-03", labels, compact });
+      const t = tables(doc, "active")[0];
+      const ort = t.columns.indexOf("Ort");
+      expect(ort).toBeGreaterThan(0);
+      expect(t.columns).not.toContain("Standort");
+      expect(cellText(t.rows[0][ort])).toBe("Zentrale · Büro");
+      const last = t.columns.findIndex((c) => c.includes("Inventur"));
+      expect(cellText(t.rows[0][last])).toBe("31.12.2026");
+    }
   });
 
   it("Excel-вариант: все колонки; цена за единицу, значение, GWG только у штучных", () => {
     const doc = buildInventoryDocument(s, { company: "ACME", today: "2027-02-03", labels, compact: false });
     const t = tables(doc, "active")[0];
-    expect(t.columns).toHaveLength(14);
+    expect(t.columns).toHaveLength(15);
     const piece = t.rows[0];
     const stock = t.rows[1];
     expect(cellText(piece[13])).toBe("bis 800 €");
@@ -88,7 +105,7 @@ describe("buildInventoryDocument", () => {
   });
 
   it("пустые разделы — честная строка, а не пустая таблица", () => {
-    const empty = exportSections([], [], 2026, [locs[0]]);
+    const empty = exportSections([], [], 2026, [locs[0], locs[2]]);
     const doc = buildInventoryDocument(empty, { company: "ACME", today: "2027-02-03", labels, compact: false });
     for (const id of ["active", "missing", "disposed"]) {
       const blocks = doc.sections.find((x) => x.id === id)!.blocks;

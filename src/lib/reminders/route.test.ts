@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { engineFlagArgs } from "./personal";
-import { inventoryLocationLabel, mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
+import { mayReceiveInventoryReminder, mayReceiveVacationReminder, mayReceiveWorktimeReminder, visibleReminders, type Reminder, type RoutingMember } from "./query";
 
 const r = (category: Reminder["category"]): Reminder => ({
   key: category,
@@ -414,14 +414,5 @@ describe("engineFlagArgs — одни аргументы движка для к�
 
   it("кладовщик на подписке «только чтение»", () => {
     expect(engineFlagArgs(viewer({ inventory: "edit" }, { accessLevel: "read_only" }))).toEqual([false, false, true, false]);
-  });
-});
-
-describe("inventoryLocationLabel — локация «Инвентаря» как в базе и выгрузке", () => {
-  it("головная с названием локации — location_name, без него — имя фирмы, депо — своё имя", () => {
-    expect(inventoryLocationLabel({ name: "GLS Pilot GmbH", parent_id: null, location_name: "Berlin Zentrale" })).toBe("Berlin Zentrale");
-    expect(inventoryLocationLabel({ name: "GLS Pilot GmbH", parent_id: null, location_name: "  " })).toBe("GLS Pilot GmbH");
-    expect(inventoryLocationLabel({ name: "Depot Süd", parent_id: "p", location_name: "x" })).toBe("Depot Süd");
-    expect(inventoryLocationLabel(null)).toBe("");
   });
 });

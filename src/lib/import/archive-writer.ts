@@ -39,6 +39,11 @@ export type TrackedTable =
  * Возвращает текст ошибки, если снять не удалось, — вызывающий кладёт его в
  * список ошибок секции. Тихо проглатывать нельзя: импорт пройдёт, а откат по
  * этой строке молча перестанет работать.
+ *
+ * `orgId` — организация ЗАГРУЗКИ: снимок обязан лежать там же, где `import_runs`
+ * (политика 111). `rowOrgId` — организация самой строки, если она другая: вещи
+ * «Инвентаря» живут на головной организации фирмы (240), а загрузка — на активной
+ * локации загружающего.
  */
 export async function snapshotBefore(
   supabase: Db,
@@ -47,13 +52,14 @@ export async function snapshotBefore(
   table: TrackedTable,
   id: string,
   seq: number,
+  rowOrgId: string = orgId,
 ): Promise<string | null> {
   if (!runId) return null;
   const { data, error } = await supabase
     .from(table)
     .select("*")
     .eq("id", id)
-    .eq("organization_id", orgId)
+    .eq("organization_id", rowOrgId)
     .maybeSingle();
   if (error) return `снимок ${table}: ${error.message}`;
   // Строки нет — обновлять нечего, и снимать нечего. Не ошибка: сам update
@@ -72,6 +78,7 @@ export async function snapshotBefore(
 
 /**
  * Отметка о строке, созданной импортом. `before: null` — записи не было.
+ * `orgId` — организация загрузки (не строки): см. `snapshotBefore`.
  *
  * При откате такая уходит в архив, а не удаляется: в проекте архив вместо
  * удаления, и за созданной строкой уже могли появиться чужие отметки — акты,

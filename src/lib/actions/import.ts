@@ -13,7 +13,7 @@ import { trackAction } from "@/lib/activity/track-server";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 import { isAllScope } from "@/lib/auth/scope";
 import { t, resolveLocale } from "@/lib/i18n/messages";
@@ -53,10 +53,11 @@ import {
   insertValues,
   placeKey,
   planInventoryRows,
-  planNote,
   type InventoryRowResult,
+  type RoomToCreate,
 } from "@/lib/import/inventory-rows";
-import { cleanPrefix, loadInventoryContext } from "@/lib/import/inventory-server";
+import { loadInventoryContext } from "@/lib/import/inventory-server";
+import { inventoryOrgId } from "@/lib/inventory/org";
 import { RUN_SECTION_MODULE, runMatchesPayload, type RunSection } from "@/lib/import/run-sheet";
 import type {
   ImportPayload,
@@ -111,7 +112,12 @@ async function updateRow(
    * ДО записи: после неё снимать уже нечего, и откат по строке станет
    * невозможен. Нет — импорт идёт как раньше (например, из старого клиента).
    */
-  archive?: { runId: string | null | undefined; seq: () => number },
+  archive?: {
+    runId: string | null | undefined;
+    seq: () => number;
+    /** Организация загрузки, если строка лежит в другой (вещи «Инвентаря» — на голове). */
+    orgId?: string;
+  },
 ): Promise<string | null> {
   const clean: Record<string, unknown> = {
     ...Object.fromEntries(
@@ -121,7 +127,7 @@ async function updateRow(
   };
   if (!Object.keys(clean).length) return null;
   if (archive?.runId) {
-    const snapErr = await snapshotBefore(supabase, archive.runId, orgId, table, id, archive.seq());
+    const snapErr = await snapshotBefore(supabase, archive.runId, archive.orgId ?? orgId, table, id, archive.seq(), orgId);
     // Снимок не удался — говорим об этом, но запись не отменяем: человек
     // пришёл импортировать, а не архивировать. Зато он узнает, что откат по
     // этой строке работать не будет.
@@ -1466,33 +1472,44 @@ async function importDamagesSection(
 /** Строк в одной пачке INSERT вещей: однородные строки, ответ укладывается в лимит. */
 const INVENTORY_BATCH = 100;
 
+/** Ключ новой комнаты: родитель и имя без регистра — одна комната на пару. */
+const roomKey = (room: RoomToCreate) => `${room.parentPlaceId}|${placeKey(room.name)}`;
+
 /**
- * Лист «Inventar» (спек 6.1 п. 2). План строк — тот же, что видел человек в
- * предпросмотре (inventory-rows.ts), но пересчитанный здесь по текущей базе:
- * между разбором и записью вещь могли завести руками.
+ * Лист «Inventar» (спек 6.1 п. 2; инвентарь фирмы — спек 08.10, § 7). План строк —
+ * тот же, что видел человек в предпросмотре (inventory-rows.ts), но пересчитанный
+ * здесь по текущей базе: между разбором и записью вещь могли завести руками.
  *
+ *   • вещи и места пишутся на головную организацию фирмы (`inventoryOrgId`), а
+ *     снимки архива — на организацию загрузки (активную локацию): там лежит
+ *     `import_runs`, и политика снимков требует ту же организацию;
  *   • вещи создаются обычным INSERT под RLS, как из формы: номер (INV-…) и
  *     событие `created` ставят триггеры 223. Пачками, и у каждой строки один и
  *     тот же набор колонок (insertValues) — грабли NULL в PostgREST. Пачка
  *     упала — повторяем её по строке, чтобы назвать виноватую;
- *   • у вещи этой локации пишутся только изменившиеся описательные поля,
+ *   • у видимой вещи фирмы пишутся только изменившиеся описательные поля,
  *     снимок — до записи; место, количество и вид не трогаем;
- *   • неизвестное место заводится по имени и отмечается в архиве: откат удалит
- *     его, если оно опустеет.
+ *   • незнакомая комната заводится в своей локации (`kind = room`, родитель —
+ *     место-локация; локацию комнаты база берёт у родителя) и отмечается в
+ *     архиве: откат удалит её, если она опустеет.
  */
 async function importInventorySection(
   supabase: Db,
-  session: SessionContext,
+  session: OrgSessionContext,
   rows: InventoryCandidate[],
   archive: { runId: string | null | undefined; seq: () => number },
-  prefix: string | null,
 ): Promise<SectionSummary> {
   const out = section();
-  const orgId = session.organization!.id;
+  // Загрузка — на активной локации, вещи и места — на голове фирмы.
+  const runOrgId = session.organization.id;
+  const orgId = inventoryOrgId(session);
   const locale = resolveLocale(session.profile?.locale);
   let plan: InventoryRowResult[];
   try {
-    plan = planInventoryRows(rows, await loadInventoryContext(supabase, orgId, rows, prefix));
+    plan = planInventoryRows(
+      rows,
+      await loadInventoryContext(supabase, session, rows),
+    );
   } catch (e) {
     // Без полного списка номеров план завёл бы дубль там, где надо обновить.
     console.error("[import] inventory context:", e);
@@ -1501,55 +1518,52 @@ async function importInventorySection(
     return out;
   }
   const label = (i: number) => plan[i].number ?? rows[i].name?.trim() ?? `#${rows[i].row ?? i + 1}`;
-  const explain = (code: string, location?: string | null) => {
-    const key = inventoryErrorKey(code, location);
-    const at = key.indexOf(":");
-    return at < 0 ? t(locale, key) : t(locale, key.slice(0, at)).split("{n}").join(key.slice(at + 1));
-  };
 
-  // ── Места, которых ещё нет: по одному разу на имя ──
-  const placeIdByKey = new Map<string, string>();
-  const newPlaces = new Map<string, string>();
+  // ── Комнаты, которых ещё нет: по одной на (место-локация, имя) ──
+  const roomIdByKey = new Map<string, string>();
+  const newRooms = new Map<string, RoomToCreate>();
   for (const r of plan) {
-    if (r.action === "create" && !r.placeId && r.placeName) newPlaces.set(placeKey(r.placeName), r.placeName);
+    if (r.action === "create" && !r.placeId && r.createRoom) newRooms.set(roomKey(r.createRoom), r.createRoom);
   }
-  for (const [key, name] of newPlaces) {
+  for (const [key, room] of newRooms) {
+    // `location_org_id` не шлём: столбец клиенту не выдан, база берёт его у родителя.
     const { data, error } = await supabase
       .from("inventory_places")
-      .insert({ organization_id: orgId, name })
+      .insert({ organization_id: orgId, kind: "room", parent_place_id: room.parentPlaceId, name: room.name })
       .select("id")
       .single();
     if (error || !data) {
-      // Место с этим именем успели завести рядом (гонка) — берём его.
+      // Комнату с этим именем успели завести рядом (гонка) — берём её.
       const { data: found } = await supabase
         .from("inventory_places")
         .select("id, name")
         .eq("organization_id", orgId)
+        .eq("parent_place_id", room.parentPlaceId)
         .is("archived_at", null)
-        .ilike("name", name.replace(/[%_*\\]/g, "_"))
+        .ilike("name", room.name.replace(/[%_*\\]/g, "_"))
         .limit(20);
-      const same = (found ?? []).find((p) => placeKey(String(p.name)) === key);
-      if (same) placeIdByKey.set(key, same.id as string);
-      else out.errors.push(`${name}: ${why(session, error)}`);
+      const same = (found ?? []).find((p) => placeKey(String(p.name)) === placeKey(room.name));
+      if (same) roomIdByKey.set(key, same.id as string);
+      else out.errors.push(`${room.name}: ${why(session, error)}`);
       continue;
     }
-    placeIdByKey.set(key, data.id as string);
-    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "inventory_places", data.id, archive.seq());
-    if (snapErr) out.errors.push(`${name}: ${snapErr}`);
+    roomIdByKey.set(key, data.id as string);
+    const snapErr = await snapshotCreated(supabase, archive.runId, runOrgId, "inventory_places", data.id, archive.seq());
+    if (snapErr) out.errors.push(`${room.name}: ${snapErr}`);
   }
 
   // ── Новые вещи ──
   const creates: { i: number; row: Record<string, unknown> }[] = [];
   for (const [i, r] of plan.entries()) {
     if (r.action === "error") {
-      out.errors.push(`${label(i)}: ${explain(r.code ?? "", r.location)}`);
+      out.errors.push(`${label(i)}: ${t(locale, inventoryErrorKey(r.code ?? ""))}`);
       out.skipped++;
       continue;
     }
     if (r.action !== "create") continue;
-    const placeId = r.placeId ?? (r.placeName ? placeIdByKey.get(placeKey(r.placeName)) : undefined);
+    const placeId = r.placeId ?? (r.createRoom ? roomIdByKey.get(roomKey(r.createRoom)) : undefined);
     if (!placeId) {
-      // Место не завелось — ошибка уже названа выше, у строки.
+      // Комната не завелась — ошибка уже названа выше, у её имени.
       out.skipped++;
       continue;
     }
@@ -1559,7 +1573,7 @@ async function importInventorySection(
   const recordCreated = async (id: string, number: string) => {
     out.inserted++;
     out.created?.push({ id, label: number });
-    const snapErr = await snapshotCreated(supabase, archive.runId, orgId, "inventory_items", id, archive.seq());
+    const snapErr = await snapshotCreated(supabase, archive.runId, runOrgId, "inventory_items", id, archive.seq());
     if (snapErr) out.errors.push(`${number}: ${snapErr}`);
   };
 
@@ -1573,8 +1587,9 @@ async function importInventorySection(
       for (const row of data) await recordCreated(row.id as string, row.inventory_number as string);
       continue;
     }
-    // Пачка отказала целиком (номер успели занять, место ушло в архив…) —
-    // по строке, чтобы остальные легли, а причина назвала свою строку.
+    // Пачка отказала целиком (номер успели занять, место ушло в архив или в
+    // открытый пересчёт…) — по строке, чтобы остальные легли, а причина назвала
+    // свою строку.
     for (const b of batch) {
       const { data: one, error: oneErr } = await supabase
         .from("inventory_items")
@@ -1590,12 +1605,15 @@ async function importInventorySection(
     }
   }
 
-  // ── Вещи этой локации: только изменившиеся описательные поля ──
+  // ── Видимые вещи фирмы: только изменившиеся описательные поля ──
   for (const [i, r] of plan.entries()) {
     if (r.action !== "update" || !r.itemId) continue;
     // Совпало с базой — писать нечего, и «обновлено» тоже не врём (разбор 06.10, M3).
     if (!Object.keys(r.values).length) continue;
-    const err = await updateRow(supabase, "inventory_items", orgId, r.itemId, r.values, undefined, archive);
+    const err = await updateRow(supabase, "inventory_items", orgId, r.itemId, r.values, undefined, {
+      ...archive,
+      orgId: runOrgId,
+    });
     if (err) {
       out.errors.push(`${label(i)}: ${t(locale, explainDbError({ message: err }))}`);
       out.skipped++;
@@ -1605,31 +1623,6 @@ async function importInventorySection(
     out.created?.push({ id: r.itemId, label: label(i) });
   }
   return out;
-}
-
-/**
- * Предпросмотр «Inventar» с префиксом локации (спек 6.1 п. 2): номера, занятые
- * в другой локации, получают префикс («17» → «S-17»), исходный текст уходит в
- * legacy_label. Только план — ничего не пишет и загрузку не заводит.
- */
-export async function planInventoryImport(
-  rows: InventoryCandidate[],
-  prefix: string | null,
-): Promise<InventoryCandidate[]> {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "inventory")) throw refuseEdit(session, "errNoRightsHere");
-  if (!Array.isArray(rows) || rows.length > 20000) throw new ActionError("errValueUnsupported");
-  const supabase = await createClient();
-  const clean = cleanPrefix(prefix);
-  let planned: InventoryRowResult[];
-  try {
-    planned = planInventoryRows(rows, await loadInventoryContext(supabase, session.organization.id, rows, clean));
-  } catch (e) {
-    console.error("[import] inventory preview:", e);
-    throw new ActionError("preview_failed");
-  }
-  return rows.map((row, i) => ({ ...row, plan: planNote(planned[i]) }));
 }
 
 /** Единый коммит всех подтверждённых разделов в порядке зависимостей. */
@@ -1673,8 +1666,6 @@ export async function importAll(
    * раньше: старый клиент, повторный вызов, ручной payload.
    */
   runId?: string | null,
-  /** Префикс локации для номеров «Инвентаря», занятых в другой локации фирмы. */
-  options?: { inventoryPrefix?: string | null },
 ): Promise<ImportSummary> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
@@ -1777,7 +1768,7 @@ export async function importAll(
 
   if (inventoryRows.length) {
     summary.inventory = canEditModule(session, "inventory")
-      ? await importInventorySection(supabase, session, inventoryRows, archive, cleanPrefix(options?.inventoryPrefix))
+      ? await importInventorySection(supabase, session, inventoryRows, archive)
       : denied(inventoryRows);
   }
 

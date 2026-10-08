@@ -26,11 +26,13 @@ import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
 import { accidentReminders } from "@/lib/reminders/accidents-block";
-import { inventoryReminders } from "@/lib/reminders/inventory-block";
+import { countIsStale, inventoryReminders } from "@/lib/reminders/inventory-block";
 import { worktimeReminders } from "@/lib/reminders/worktime-block";
 import { retentionStatus } from "@/lib/worktime/retention";
 import { quantityHiddenFor } from "@/lib/inventory/register";
 import { belowMinimum } from "@/lib/inventory/logic";
+import { locationLabelsForHead } from "@/lib/inventory/locations-server";
+import { placeFullLabel, type PlaceRow } from "@/lib/inventory/place-tree";
 import {
   vacationBalanceReminders,
   vacationMissingPeople,
@@ -262,20 +264,6 @@ export function badgeCount(reminders: readonly { category: ReminderCategory }[])
   return reminders.filter((r) => !isBroadcastReminder(r.category)).length;
 }
 
-
-/**
- * Название локации «Инвентаря» — то же правило, что у базы (inventory_org_label,
- * 224) и выгрузки: у головной — location_name («Berlin Zentrale»), у депо — его
- * имя; пусто — имя организации. Иначе лента писала бы «GLS Pilot GmbH» там, где
- * весь «Инвентарь» говорит «Berlin Zentrale» (шов 7).
- */
-export function inventoryLocationLabel(
-  org: { name?: string | null; parent_id?: string | null; location_name?: string | null } | null,
-): string {
-  if (!org) return "";
-  const own = (org.parent_id == null ? (org.location_name ?? "") : (org.name ?? "")).trim();
-  return own || (org.name ?? "").trim();
-}
 
 /** Участник для маршрутизации: нужен только флаг владельца и права по модулям. */
 export interface RoutingMember {
@@ -679,13 +667,20 @@ export const getReminders = cache(
       .is("archived_at", null)
       .gt("min_quantity", 0),
   );
-  // «Инвентарь» (223): открытые пересчёты и вещи по количеству с минимумом. Всё под
-  // RLS — у кого нет права на раздел, строк не будет. Выборки идут той же волной,
-  // что остальные; остаток считаем в памяти, потому что «количество < минимума»
-  // PostgREST между двумя колонками не фильтрует.
+  // «Инвентарь» (223; общий на фирму — 240): открытый пересчёт фирмы и вещи по
+  // количеству с минимумом. Строки — на головной организации (`companyId`), видимое
+  // решает RLS по местам: у кого нет права на раздел или на место, строк не будет.
+  // Выборки идут той же волной, что остальные; остаток считаем в памяти, потому что
+  // «количество < минимума» PostgREST между двумя колонками не фильтрует.
   const none = <T,>() => Promise.resolve({ data: [] as T[], error: null as { message: string } | null });
   type InvCountRow = { id: string; title: string; started_at: string; blind_stock: boolean };
-  type InvStockRow = { id: string; name: string; quantity: number | string; min_quantity: number | string | null };
+  type InvStockRow = {
+    id: string;
+    name: string;
+    quantity: number | string;
+    min_quantity: number | string | null;
+    place_id: string;
+  };
   const invCountsP = early(
     !includeInventory
       ? none<InvCountRow>()
@@ -693,7 +688,7 @@ export const getReminders = cache(
           supabase
             .from("inventory_counts")
             .select("id, title, started_at, blind_stock")
-            .eq("organization_id", orgId)
+            .eq("organization_id", companyId)
             .in("status", ["counting", "review"])
             .order("id")
             .range(from, to),
@@ -705,8 +700,8 @@ export const getReminders = cache(
       : readAll<InvStockRow>((from, to) =>
           supabase
             .from("inventory_items")
-            .select("id, name, quantity, min_quantity")
-            .eq("organization_id", orgId)
+            .select("id, name, quantity, min_quantity, place_id")
+            .eq("organization_id", companyId)
             .eq("kind", "stock")
             .eq("status", "active")
             .not("min_quantity", "is", null)
@@ -719,13 +714,25 @@ export const getReminders = cache(
       const [counts, stock] = await Promise.all([invCountsP, invStockP]);
       if (counts.error) console.error("[reminders] пересчёты не прочитаны", counts.error.message);
       if (stock.error) console.error("[reminders] вещи по количеству не прочитаны", stock.error.message);
-      const openCounts = counts.error ? [] : counts.data;
+      const openRows = counts.error ? [] : counts.data;
+      // «Открыт дольше недели» — только руководителю пересчёта: закрыть или
+      // аннулировать может лишь он (решение 6). Функция базы спрашивается только у
+      // забытого пересчёта — колокольчик не платит её на каждом опросе. Не ответила —
+      // молчим: строка человеку, который пересчёт не закроет, только шумит.
+      const leaderIds = new Set<string>();
+      for (const c of openRows.filter((r) => countIsStale(r.started_at, todayLocal, orgTimezone))) {
+        const { data: isLeader, error: leaderErr } = await supabase.rpc("inventory_count_leader", { p_count: c.id });
+        if (leaderErr) console.error("[reminders] руководитель пересчёта не определён", leaderErr.message);
+        else if (isLeader === true) leaderIds.add(c.id);
+      }
+      const openCounts = openRows.map((c) => ({ ...c, leader: leaderIds.has(c.id) }));
       const low = stock.error
         ? []
         : stock.data
             .map((i) => ({
               id: i.id,
               name: i.name,
+              place_id: i.place_id,
               quantity: Number(i.quantity),
               min_quantity: i.min_quantity == null ? null : Number(i.min_quantity),
             }))
@@ -735,7 +742,7 @@ export const getReminders = cache(
       // Какие из них держит открытый пересчёт (Inventursperre). Не прочитали строки
       // пересчёта — молчим про «меньше минимума»: «приход свободен» было бы враньём.
       const heldBy = new Map<string, boolean>(); // id вещи → слепой ли пересчёт
-      let belowMin: Parameters<typeof inventoryReminders>[0]["belowMin"] = [];
+      let belowMin: Parameters<typeof inventoryReminders>[0]["belowMin"] = null;
       if (low.length > 0 && !counts.error) {
         let linesOk = true;
         if (openCounts.length > 0) {
@@ -744,7 +751,7 @@ export const getReminders = cache(
             supabase
               .from("inventory_count_lines")
               .select("item_id, count_id")
-              .eq("organization_id", orgId)
+              .eq("organization_id", companyId)
               .in(
                 "count_id",
                 openCounts.map((c) => c.id),
@@ -769,21 +776,35 @@ export const getReminders = cache(
             (i) => !(heldBy.has(i.id) && quantityHiddenFor({ kind: "stock" }, true, heldBy.get(i.id) ?? false)),
           );
           if (visible.length > 0) {
-            const { data: org } = await supabase
-              .from("organizations")
-              .select("name, parent_id, location_name")
-              .eq("id", orgId)
-              .maybeSingle();
-            belowMin = [
-              {
-                locationId: orgId,
-                locationLabel: inventoryLocationLabel(
-                  org as { name?: string | null; parent_id?: string | null; location_name?: string | null } | null,
-                ),
-                items: visible.map((i) => i.name).sort((a, b) => a.localeCompare(b, "de")),
-                locked: visible.some((i) => heldBy.has(i.id)),
-              },
-            ];
+            // Перечень — по местам с полной подписью («Potsdam · Склад»): места видимые
+            // (RLS), подписи локаций фирмы — служебным ключом по фирме из сессии.
+            const [placesRes, locations] = await Promise.all([
+              readAll<PlaceRow>((from, to) =>
+                supabase
+                  .from("inventory_places")
+                  .select("id, kind, name, note, archived_at, location_org_id, parent_place_id")
+                  .eq("organization_id", companyId)
+                  .order("id")
+                  .range(from, to)
+                  .overrideTypes<PlaceRow[], { merge: false }>(),
+              ),
+              locationLabelsForHead(companyId),
+            ]);
+            if (placesRes.error) throw new Error(`inventory places: ${placesRes.error.message}`);
+            const byId = new Map(placesRes.data.map((p) => [p.id, p] as const));
+            const multi = locations.length > 1;
+            const byPlace = new Map<string, string[]>();
+            for (const i of visible) {
+              const place = byId.get(i.place_id);
+              const label = place ? placeFullLabel(place, byId, locations, multi) : "";
+              byPlace.set(label, [...(byPlace.get(label) ?? []), i.name]);
+            }
+            belowMin = {
+              groups: [...byPlace.entries()]
+                .sort(([a], [b]) => a.localeCompare(b, "de"))
+                .map(([placeLabel, items]) => ({ placeLabel, items: items.sort((a, b) => a.localeCompare(b, "de")) })),
+              locked: visible.some((i) => heldBy.has(i.id)),
+            };
           }
         }
       }
@@ -791,7 +812,7 @@ export const getReminders = cache(
     })().catch((err) => {
       // Лента не падает из-за «Инвентаря»: молчание честнее строки по половине данных.
       console.error("[reminders] инвентарь не посчитан", err);
-      return { openCounts: [], belowMin: [] as Parameters<typeof inventoryReminders>[0]["belowMin"] };
+      return { openCounts: [], belowMin: null as Parameters<typeof inventoryReminders>[0]["belowMin"] };
     }),
   );
   // «Рабочее время» (спек § 7.5): самый ранний месяц учёта — двумя дешёвыми чтениями

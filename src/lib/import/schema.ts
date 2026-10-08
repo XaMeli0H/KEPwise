@@ -232,14 +232,12 @@ export type InventoryCandidate = Dup & {
 /** Что будет со строкой «Inventar» — пометка предпросмотра. Ключи кодов — inventory-rows.ts. */
 export type InventoryPlanNote = {
   action: "create" | "update" | "error";
-  /** Код ошибки строки (`number_taken_other_location`, `stock_quantity_required`, …). */
+  /** Код ошибки строки (`number_taken_company`, `place_ambiguous`, `stock_quantity_required`, …). */
   code?: string;
   /** Коды предупреждений (`place_ignored`, `quantity_ignored`, `place_created`, …). */
   warnings: string[];
-  /** Номер, с которым вещь будет заведена (с префиксом локации, если он задан). */
+  /** Номер, с которым вещь будет заведена или найдена. */
   number?: string | null;
-  /** Локация, где номер уже занят (если человек её видит). */
-  location?: string | null;
 };
 
 export type AnalyzeResult = {

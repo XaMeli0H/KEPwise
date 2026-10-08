@@ -20,6 +20,18 @@ import type { InventoryItem } from "@/types/inventory";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 
+/**
+ * Лист «Inventar» — вещи ФИРМЫ (240): все строки на головной организации, видимое
+ * человеку решает RLS по местам. Место в файл уходит полной подписью
+ * («Potsdam · Склад», у одной локации — «Склад»), той же, что разберёт импорт.
+ */
+export interface InventoryExportScope {
+  /** Головная организация фирмы (`inventoryOrgId`). */
+  headId: string;
+  /** id места → полная подпись (видимые места, и архивные). */
+  placeLabels: ReadonlyMap<string, string>;
+}
+
 /** Колонки сотрудника, которые уходят в файл (кроме id). */
 const EMPLOYEE_EXPORT_COLUMNS =
   "full_name, first_name, last_name, employee_code, phone, email, " +
@@ -180,12 +192,13 @@ export function inventoryExportRow(i: ExportedInventoryItem): Record<string, unk
 }
 
 /**
- * Вещи локации для листа «Inventar»: рабочие (без списанных — их файл вернуть
+ * Видимые вещи фирмы для листа «Inventar»: рабочие (без списанных — их файл вернуть
  * не может, списанная заморожена). Пока идёт слепой пересчёт, остаток вещей
  * по количеству из его снимка в файл не уходит — как и на экране (спек 6.3).
  */
-async function inventoryRows(supabase: Db, orgId: string): Promise<ExportedInventoryItem[]> {
-  const [items, places, open] = await Promise.all([
+async function inventoryRows(supabase: Db, scope: InventoryExportScope): Promise<ExportedInventoryItem[]> {
+  const orgId = scope.headId;
+  const [items, open] = await Promise.all([
     readAll<InventoryItem>((from, to) =>
       supabase
         .from("inventory_items")
@@ -201,9 +214,7 @@ async function inventoryRows(supabase: Db, orgId: string): Promise<ExportedInven
         .range(from, to)
         .overrideTypes<InventoryItem[], { merge: false }>(),
     ),
-    readAll<{ id: string; name: string }>((from, to) =>
-      supabase.from("inventory_places").select("id, name").eq("organization_id", orgId).order("id").range(from, to),
-    ),
+    // Открытый пересчёт фирмы — новый, на голове (старые открытые 240 аннулировал).
     supabase
       .from("inventory_counts")
       .select("id, blind_stock")
@@ -214,7 +225,6 @@ async function inventoryRows(supabase: Db, orgId: string): Promise<ExportedInven
   ]);
   // Неполная выгрузка хуже отказа: возврат файла завёл бы «пропавшие» вещи заново.
   if (items.error) throw new Error(`inventory export items: ${items.error.message}`);
-  if (places.error) throw new Error(`inventory export places: ${places.error.message}`);
   if (open.error) throw new Error(`inventory export open count: ${open.error.message}`);
 
   let locked = new Set<string>();
@@ -233,11 +243,10 @@ async function inventoryRows(supabase: Db, orgId: string): Promise<ExportedInven
     if (lines.error) throw new Error(`inventory export lines: ${lines.error.message}`);
     locked = new Set(lines.data.map((l) => l.item_id).filter((id): id is string => Boolean(id)));
   }
-  const placeName = new Map(places.data.map((p) => [p.id, p.name]));
   return items.data.map((i) => ({
     ...i,
     quantity: quantityHiddenFor(i, locked.has(i.id), Boolean(open.data?.blind_stock)) ? null : i.quantity,
-    placeName: placeName.get(i.place_id) ?? "",
+    placeName: scope.placeLabels.get(i.place_id) ?? "",
   }));
 }
 
@@ -256,6 +265,8 @@ export async function exportRows(
    * не стирает, так что импорт от этого не страдает.
    */
   withPersonalIds = true,
+  /** Лист «Inventar»: фирма и подписи мест. Нужен, только если лист запрошен. */
+  inventory?: InventoryExportScope,
 ): Promise<TemplateRows> {
   const out: TemplateRows = {};
   const wants = (key: TemplateSheetKey) => only.includes(key);
@@ -457,7 +468,10 @@ export async function exportRows(
   }
 
   if (wants("inventory")) {
-    out.inventory = (await inventoryRows(supabase, orgId)).map(inventoryExportRow);
+    // Без фирмы и подписей мест лист собрался бы по локации, а не по фирме, —
+    // молча неполным. Громкий отказ лучше.
+    if (!inventory) throw new Error("inventory export: scope missing");
+    out.inventory = (await inventoryRows(supabase, inventory)).map(inventoryExportRow);
   }
 
   return out;
