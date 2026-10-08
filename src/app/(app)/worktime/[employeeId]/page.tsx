@@ -60,9 +60,10 @@ export default async function WorktimeEmployeePage({
   const row = view.row;
   const canEdit = canEditModule(session, "worktime");
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
-  // Дни «aus KEPwise» правятся в Urlaub/Krank: с правом `hr` подсказка ведёт туда,
-  // без него — «вносит отдел кадров» (hasModuleAccess уже пускает админа и владельца).
-  const canHr = hasModuleAccess(session, "hr");
+  // Дни «aus KEPwise» правятся в Urlaub/Krank. Подсказка «правится там» — тому, кто правда
+  // может их править (запись `hr` или `scheduling`); поддержка KEPwise их не правит.
+  const canEditAbsences =
+    !session.isPlatformAdmin && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   // «Убрать из месяца» — только если в месяце он лишь потому, что добавлен руками.
   const { first, last } = monthBounds(month);
   const overlaps = (row.range.start === null || row.range.start <= last) && (row.range.end === null || row.range.end >= first);
@@ -122,7 +123,7 @@ export default async function WorktimeEmployeePage({
         timezone={session.organization.timezone}
         onlyManual={onlyManual}
         canSetState={headerRights(org).canSetState}
-        canHr={canHr}
+        canEditAbsences={canEditAbsences}
       />
     </div>
   );

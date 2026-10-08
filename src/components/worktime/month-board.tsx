@@ -70,15 +70,15 @@ const SHADE: Record<BoardColumn["kind"], string> = {
 export function MonthBoard({
   view,
   canEdit,
-  canHr = false,
+  canEditAbsences = false,
   subscriptionReadOnly,
   filter = "all",
 }: {
   view: WorktimeMonthView;
   /** Право «изменять» и запись открыта: пустые клетки тоже ведут к вводу. */
   canEdit: boolean;
-  /** Право `hr` — подсказка редактора дня у дня «aus KEPwise». */
-  canHr?: boolean;
+  /** Может править отпуска и больничные — подсказка редактора дня у дня «aus KEPwise». */
+  canEditAbsences?: boolean;
   /** Подписка в режиме «только чтение» — причина не в правах, а в оплате. */
   subscriptionReadOnly: boolean;
   filter?: WorktimeFilter;
@@ -109,6 +109,7 @@ export function MonthBoard({
   const month = view.month;
   const rowIds = useMemo(() => rows.map((r) => r.employeeId), [rows]);
   const names = useMemo(() => new Map(rows.map((r) => [r.employeeId, r.name])), [rows]);
+  const grossNow = useMemo(() => new Map(rows.map((r) => [r.employeeId, r.grossCents])), [rows]);
   const [paste, setPaste] = useState<SpreadResult | null>(null);
   const saveGross = useCallback<SaveGross>(
     async (employeeId, cents, returnFocus) => {
@@ -207,7 +208,7 @@ export function MonthBoard({
           off={editing.column.kind !== "work"}
           holiday={columnTitle(editing.column)}
           needsReason={needsReason}
-          canHr={canHr}
+          canEditAbsences={canEditAbsences}
           onClose={() => setEditing(null)}
         />
       )}
@@ -216,6 +217,7 @@ export function MonthBoard({
           month={month}
           spread={paste}
           names={names}
+          previous={grossNow}
           write={run}
           onWritten={refresh}
           onClose={() => setPaste(null)}
@@ -296,7 +298,7 @@ const BoardChunk = memo(function BoardChunk({
               </Link>
               {delta ? (
                 <span className="block whitespace-nowrap text-[11px] font-normal text-warning">
-                  {tf("wtExportDelta", {
+                  {tf(delta.key, {
                     before: formatMinutes(delta.before),
                     after: formatMinutes(delta.after),
                   })}

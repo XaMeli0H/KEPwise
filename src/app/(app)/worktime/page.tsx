@@ -75,8 +75,10 @@ async function WorktimeSection({
   const canEdit = canEditModule(session, "worktime");
   // Право «изменять» есть, а подписка в режиме чтения — причина в оплате, не в правах.
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
-  // Дни «aus KEPwise» правятся в Urlaub/Krank: с правом `hr` подсказка редактора дня ведёт туда.
-  const canHr = hasModuleAccess(session, "hr");
+  // Дни «aus KEPwise» правятся в Urlaub/Krank. Подсказка «правится там» — тому, кто правда
+  // может их править (запись `hr` или `scheduling`); поддержка KEPwise их не правит.
+  const canEditAbsences =
+    !session.isPlatformAdmin && (canEditModule(session, "hr") || canEditModule(session, "scheduling"));
   // Кнопки месяца: без права «изменять» их нет вовсе; подписка в чтении — выключены.
   const editButtons =
     canEdit || subscriptionReadOnly ? (
@@ -161,7 +163,7 @@ async function WorktimeSection({
           <MonthBoard
             view={view}
             canEdit={canEdit}
-            canHr={canHr}
+            canEditAbsences={canEditAbsences}
             subscriptionReadOnly={subscriptionReadOnly}
             filter={filter}
           />

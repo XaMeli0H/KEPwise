@@ -66,9 +66,13 @@ export function findingsBadge(findings: readonly Finding[]): { n: number; tone: 
   return { n: findings.length, tone };
 }
 
-/** Есть нарушение или предупреждение (сведения «И» замечанием не считаются). */
+/**
+ * Строка требует внимания: точка в колонке «Статус» красная или жёлтая (rowDot). Тот же
+ * признак у фильтра «С замечаниями» и у списка на телефоне — счётчик совпадает с точками.
+ */
 export function hasIssues(row: EmployeeRowView): boolean {
-  return visibleFindings(row).some((f) => f.severity !== "I");
+  const dot = rowDot(row);
+  return dot === "red" || dot === "yellow";
 }
 
 export function filterRows(view: WorktimeMonthView, filter: WorktimeFilter): EmployeeRowView[] {
@@ -240,36 +244,90 @@ export function minimumPartial(row: EmployeeRowView): boolean {
 /**
  * Что показать в строке «изменён после выгрузки» (§ 3.8): «к оплате» было → стало, если
  * оно есть в обоих отпечатках; иначе отработанное. У провайдера (маска) — только
- * отработанное: остальное в его отпечатке не значит ничего.
+ * отработанное: остальное в его отпечатке не значит ничего. `key` — подпись с единицей
+ * («к оплате: …» или «отработано: …»), чтобы было видно, что именно сравнивается.
  */
 export function exportDeltaMinutes(
   delta: NonNullable<EmployeeRowView["exportDelta"]>,
   masked: boolean,
-): { before: number; after: number } {
+): { before: number; after: number; key: "wtExportDeltaPaid" | "wtExportDeltaWorked" } {
   if (!masked && delta.before.paid !== null && delta.after.paid !== null) {
-    return { before: delta.before.paid, after: delta.after.paid };
+    return { before: delta.before.paid, after: delta.after.paid, key: "wtExportDeltaPaid" };
   }
-  return { before: delta.before.worked, after: delta.after.worked };
+  return { before: delta.before.worked, after: delta.after.worked, key: "wtExportDeltaWorked" };
 }
 
-/** Статус строки одной фразой (список на телефоне). */
-export function statusSay(row: EmployeeRowView): Say {
-  switch (row.status) {
-    case "no_records":
-      return { key: "wtStatusNoRecords", tone: "muted" };
-    case "unconfirmed":
-      return { key: "wtUnconfirmed", tone: "warn" };
-    case "findings": {
-      const issues = visibleFindings(row).filter((f) => f.severity !== "I");
-      return {
-        key: "wtStatusFindings",
-        params: { n: issues.length },
-        tone: issues.some((f) => f.severity === "E") ? "bad" : "warn",
-      };
-    }
-    case "ok":
-      return { key: "wtStatusOk", tone: "ok" };
+/** Почему точка такого цвета — коротко, для списка на телефоне. */
+export type StatusReason =
+  | "no_records"
+  | "ok"
+  | "fail"
+  | "rate_low"
+  | "violation"
+  | "unconfirmed"
+  | "findings"
+  | "no_pay"
+  | "no_contract_hours"
+  | "absence_hours_missing"
+  | "no_rate"
+  | "needs_gross";
+
+/** Сколько замечаний строки — без сведений «И» (прогноз M-AVG6 не замечание). */
+export function issueCount(row: EmployeeRowView): number {
+  return boardFindings(row).filter((f) => f.severity !== "I").length;
+}
+
+/**
+ * Точка строки и главная причина её цвета (решение 08.10): список на телефоне говорит то же,
+ * что точка на ПК. Красная — недоплата, низкая ставка или нарушение «E»; жёлтая — шаблон не
+ * подтверждён, предупреждения «W», нет ставки / брутто / часов по договору; зелёная — в порядке.
+ */
+export function rowStatus(row: EmployeeRowView): { dot: RowDot | null; reason: StatusReason } {
+  const dot = rowDot(row);
+  if (row.status === "no_records") return { dot, reason: "no_records" };
+  const { verdict, reason } = row.money;
+  if (dot === "red") {
+    if (reason !== "masked" && verdict === "fail") return { dot, reason: "fail" };
+    if (reason !== "masked" && verdict === "rate_low") return { dot, reason: "rate_low" };
+    return { dot, reason: "violation" };
   }
+  if (dot === "yellow") {
+    if (row.status === "unconfirmed") return { dot, reason: "unconfirmed" };
+    if (issueCount(row) > 0) return { dot, reason: "findings" };
+    if (verdict === "rate_ok_hours_unknown") return { dot, reason: "needs_gross" };
+    if (reason === "no_rate") return { dot, reason: "no_rate" };
+    if (reason === "no_contract_hours") return { dot, reason: "no_contract_hours" };
+    if (reason === "absence_hours_missing") return { dot, reason: "absence_hours_missing" };
+    return { dot, reason: "no_pay" };
+  }
+  return { dot, reason: "ok" };
+}
+
+const STATUS_KEY: Record<StatusReason, string> = {
+  no_records: "wtStatusNoRecords",
+  ok: "wtStatusOk",
+  fail: "wtVerdictFail",
+  rate_low: "wtVerdictRateLow",
+  violation: "wtDotBad",
+  unconfirmed: "wtUnconfirmed",
+  findings: "wtStatusFindings",
+  no_pay: "wtStatusNoPay",
+  no_contract_hours: "wtStatusNoContractHours",
+  absence_hours_missing: "wtStatusAbsenceHours",
+  no_rate: "wtVerdictNoRate",
+  needs_gross: "wtStatusNeedsGross",
+};
+
+const DOT_TONE: Record<RowDot, Tone> = { red: "bad", yellow: "warn", green: "ok" };
+
+/** Статус строки одной фразой (список на телефоне) — цвет как у точки на ПК (rowDot). */
+export function statusSay(row: EmployeeRowView, locale = "de"): Say {
+  const { dot, reason } = rowStatus(row);
+  const tone: Tone = dot ? DOT_TONE[dot] : "muted";
+  const key = STATUS_KEY[reason];
+  if (reason === "findings") return { key, params: { n: issueCount(row) }, tone };
+  if (reason === "fail") return { key, params: { amount: formatCents(row.money.shortfallCents, locale) }, tone };
+  return { key, tone };
 }
 
 export const TONE_CLASS: Record<Tone, string> = {

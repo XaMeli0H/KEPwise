@@ -87,8 +87,11 @@ export interface DayRowEditorProps {
   holiday?: string;
   /** Одобренное отсутствие в KEPwise на эту дату. */
   kepwiseAbsence?: KepwiseAbsence;
-  /** Право `hr`: подсказка у дня «aus KEPwise» — «правится в Urlaub/Krank», а не «вносит отдел кадров». */
-  canHr?: boolean;
+  /**
+   * Может править отпуска и больничные (`hr` или `scheduling` на запись, не поддержка): подсказка
+   * у дня «aus KEPwise» — «правится в Urlaub/Krank», а не «вносит отдел кадров».
+   */
+  canEditAbsences?: boolean;
   findings?: readonly Finding[];
   /** Источник «Как вчера»; null — копировать нечего. */
   prev?: DayRecord | null;
@@ -108,7 +111,7 @@ export function DayRowEditor({
   off = false,
   holiday,
   kepwiseAbsence,
-  canHr = false,
+  canEditAbsences = false,
   findings = [],
   prev = null,
   layout = "row",
@@ -363,7 +366,10 @@ export function DayRowEditor({
     </div>
   );
 
-  const fromKepwiseHint = t(canHr ? "wtFromKepwiseHintHr" : "wtFromKepwiseHintNoHr");
+  // Праздник земли — не отпуск и не больничный: править его негде, работу в этот день вносят часами.
+  const fromKepwiseHint = t(
+    virtual?.code === "F" ? "wtFromKepwiseHolidayHint" : canEditAbsences ? "wtFromKepwiseHintHr" : "wtFromKepwiseHintNoHr",
+  );
 
   const badges = (
     <span className="flex flex-wrap items-center gap-1 text-[10px] leading-tight">

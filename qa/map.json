@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T12:16:11.391Z",
+  "generatedAt": "2026-10-08T16:04:11.692Z",
   "routes": [
     {
       "route": "/cards",
@@ -1181,7 +1181,8 @@
       "params": [],
       "modules": [
         "worktime",
-        "hr"
+        "hr",
+        "scheduling"
       ],
       "redirects": true
     },
@@ -1191,7 +1192,8 @@
       "params": [],
       "modules": [
         "worktime",
-        "hr"
+        "hr",
+        "scheduling"
       ],
       "redirects": true
     }
@@ -9419,6 +9421,10 @@
     },
     {
       "file": "src/lib/worktime/retention.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/serial-save.ts",
       "tested": true
     },
     {

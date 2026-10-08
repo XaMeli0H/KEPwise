@@ -422,6 +422,37 @@ describe("buildMonthView: деньги и месячные проверки", ()
       expect(avgOf(days, "2026-10-07")).toMatchObject({ severity: "I", params: { months: 1, avgMinutes: 600 } });
     });
 
+    it("первое число: в идущем записей до сегодня нет — окно из 6 завершённых месяцев, нарушение «E» остаётся", () => {
+      // Апрель–сентябрь 2026 по 10 ч: 6 полных месяцев сверх 8 ч → E. 01.10 записей ещё нет.
+      const months = ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09"];
+      const history = months.map((m) => ({
+        employee_id: MINI,
+        month: `${m}-01`,
+        worked_minutes: 25 * 600,
+        record_count: 25,
+        absence_dates: [],
+      }));
+      const v = buildMonthView(
+        payload({ month: OCT, employees: emps, days: [], history }),
+        rates,
+        octCalendar,
+        "BE",
+        "mon_fri",
+        "2026-10-01",
+      );
+      expect(row(v, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "E", params: { months: 6 } });
+      // 02.10 с записью за 01.10: окно снова — 5 прошлых и идущий (апрель выпадает), тоже 6 месяцев.
+      const next = buildMonthView(
+        payload({ month: OCT, employees: emps, days: [work(MINI, "2026-10-01", { minutes: 600 })], history }),
+        rates,
+        octCalendar,
+        "BE",
+        "mon_fri",
+        "2026-10-02",
+      );
+      expect(row(next, MINI).findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "E", params: { months: 6 } });
+    });
+
     it("месяц прошёл — история базы целиком, знаменатель весь месяц", () => {
       const days = weekdays.map((d) => work(MINI, d));
       expect(avgOf(days, "2026-11-10")).toBeUndefined();
@@ -516,6 +547,51 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
     const r = row(v, MINI);
     expect(r.days["2026-10-05"]).toMatchObject({ code: "K", source: "kepwise" });
     expect(r.status).toBe("unconfirmed");
+  });
+
+  it("unconfirmedCount считает и скрытые отсутствием дни шаблона — кнопке «Подтвердить» есть что подтверждать", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [
+        work(MINI, "2026-10-05", { source: "template", confirmed: false }),
+        work(MINI, "2026-10-06", { source: "template", confirmed: false }),
+        work(MINI, "2026-10-07", { source: "template", confirmed: false }),
+        work(MINI, "2026-10-08"),
+      ],
+      absences: [
+        { employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "sick" },
+        { employee_id: MINI, starts_on: "2026-10-06", ends_on: "2026-10-06", kind: "other" },
+      ],
+    });
+    const r = row(v, MINI);
+    // В строке виден только 07.10; 05.10 под K, 06.10 скрыт «прочим».
+    expect(Object.values(r.days).filter((d) => !d.confirmed)).toHaveLength(1);
+    expect(r.status).toBe("unconfirmed");
+    expect(r.unconfirmedCount).toBe(3);
+    expect(r.unconfirmedHidden).toBe(2);
+  });
+
+  it("открытый больничный: K только в первый день, openSickSince — дата начала; у провайдера — null", () => {
+    const absences = [{ employee_id: MINI, starts_on: "2026-09-28", ends_on: null, kind: "sick" as const }];
+    const v = octView({ employees: [emp({ id: MINI, full_name: "Maria Mini" })], days: [], absences });
+    const r = row(v, MINI);
+    expect(r.openSickSince).toBe("2026-09-28");
+    // Начат в сентябре: в октябре виртуальной K нет (правило «K только в первый день» не меняется).
+    expect(r.virtualDates).toEqual([]);
+    const masked = octView({
+      masked: true,
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [],
+      absences: [{ ...absences[0], kind: "hidden" }],
+    });
+    expect(row(masked, MINI).openSickSince).toBeNull();
+    // Больничный с датой конца — не открытый.
+    const closed = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [],
+      absences: [{ ...absences[0], ends_on: "2026-10-02" }],
+    });
+    expect(row(closed, MINI).openSickSince).toBeNull();
   });
 
   it("неподтверждённый день шаблона в праздник без отсутствия виден (confirm его подтвердит, а не сотрёт)", () => {
@@ -672,6 +748,21 @@ describe("templateBlockedDates: даты, которые шаблон не тр�
       absences: [{ employee_id: MINI, starts_on: "2026-02-04", ends_on: "2026-02-04", kind: "sick" }],
     });
     expect(templateBlockedDates(p, MINI, calendar, "BE").has("2026-02-04")).toBe(true);
+  });
+  it("открытый больничный: «Заполнить будни» не трогает даты с его начала", () => {
+    const p = payload({
+      absences: [{ employee_id: MINI, starts_on: "2026-02-18", ends_on: null, kind: "sick" }],
+    });
+    const blocked = templateBlockedDates(p, MINI, calendar, "BE");
+    expect(blocked.has("2026-02-17")).toBe(false);
+    expect(blocked.has("2026-02-18")).toBe(true);
+    expect(blocked.has("2026-02-27")).toBe(true);
+    // Начат в прошлом месяце — заблокирован весь месяц.
+    const before = payload({ absences: [{ employee_id: MINI, starts_on: "2026-01-20", ends_on: null, kind: "sick" }] });
+    expect(templateBlockedDates(before, MINI, calendar, "BE").has("2026-02-02")).toBe(true);
+    // Маска провайдера: вид скрыт — правило не включается (шаблон ему и так закрыт).
+    const masked = payload({ masked: true, absences: [{ employee_id: MINI, starts_on: "2026-02-18", ends_on: null, kind: "hidden" }] });
+    expect(templateBlockedDates(masked, MINI, calendar, "BE").has("2026-02-19")).toBe(false);
   });
   it("сотрудника нет в составе — пусто", () => {
     expect(templateBlockedDates(payload(), "00000000-0000-4000-8000-0000000000ff", calendar, "BE").size).toBe(0);

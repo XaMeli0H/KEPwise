@@ -23,10 +23,12 @@ import {
   TONE_CLASS,
   boardFindings,
   employeeHref,
+  issueCount,
   rowDot,
   verdictSay,
 } from "@/lib/worktime/board";
 import type { EmployeeRowView } from "@/lib/worktime/view";
+import { shortDay } from "@/lib/worktime/finding-text";
 import { FindingsText } from "./findings-text";
 
 /** Закрыть окно, открытое в другой строке: одновременно открыто одно. */
@@ -67,7 +69,10 @@ export function RowVerdict({
     ? tf(verdict.key, verdict.params)
     : t(verdict.key);
   const findings = boardFindings(row);
+  // «Замечаний: N» — без сведений «И» (прогноз M-AVG6 — справка, не замечание).
+  const issues = issueCount(row);
   const unconfirmed = row.status === "unconfirmed";
+  const openSick = row.openSickSince ? tf("wtOpenSickHint", { date: shortDay(row.openSickSince) }) : null;
   const short = t(
     dot === "red" ? "wtDotBad" : dot === "yellow" ? "wtDotWarn" : "wtStatusOk",
   );
@@ -75,7 +80,8 @@ export function RowVerdict({
     short,
     unconfirmed ? t("wtUnconfirmed") : null,
     text,
-    findings.length ? tf("wtStatusFindings", { n: findings.length }) : null,
+    issues ? tf("wtStatusFindings", { n: issues }) : null,
+    openSick,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -114,6 +120,7 @@ export function RowVerdict({
             {text}
           </p>
           <FindingsText findings={findings} locale={locale} />
+          {openSick ? <p className="mt-2 text-xs text-muted-foreground">{openSick}</p> : null}
           <Link
             href={employeeHref(row.employeeId, month)}
             prefetch={false}

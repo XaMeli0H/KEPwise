@@ -1,8 +1,9 @@
 "use client";
 
 // Месяц «Рабочего времени» на телефоне и узком экране (до lg): список сотрудников —
-// имя, часы, статус одной строкой; тап — страница сотрудника за месяц, там ввод по
-// дням, удобный пальцу (спек § 8). На ПК вместо списка — таблица (month-board.tsx).
+// имя, часы, статус одной строкой (цвет и причина — те же, что у точки на ПК: rowStatus);
+// тап — страница сотрудника за месяц, там ввод по дням, удобный пальцу (спек § 8).
+// На ПК вместо списка — таблица (month-board.tsx).
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
 import {
@@ -17,13 +18,13 @@ import { formatMinutes } from "@/lib/worktime/parse";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
 
 export function MonthList({ view, filter = "all" }: { view: WorktimeMonthView; filter?: WorktimeFilter }) {
-  const { t, tf } = useI18n();
+  const { t, tf, locale } = useI18n();
   const rows = filterRows(view, filter);
   if (!rows.length) return null;
   return (
     <ul className="wt-month-list divide-y divide-border rounded-xl bg-card shadow-sm lg:hidden">
       {rows.map((r) => {
-        const status = statusSay(r);
+        const status = statusSay(r, locale);
         const delta = r.exportDelta ? exportDeltaMinutes(r.exportDelta, view.masked) : null;
         return (
           <li key={r.employeeId}>
@@ -36,7 +37,7 @@ export function MonthList({ view, filter = "all" }: { view: WorktimeMonthView; f
                 <span className="block truncate font-medium">{r.name}</span>
                 {delta ? (
                   <span className="block text-xs text-warning">
-                    {tf("wtExportDelta", { before: formatMinutes(delta.before), after: formatMinutes(delta.after) })}
+                    {tf(delta.key, { before: formatMinutes(delta.before), after: formatMinutes(delta.after) })}
                   </span>
                 ) : r.code ? (
                   <span className="block text-xs text-muted-foreground">{r.code}</span>

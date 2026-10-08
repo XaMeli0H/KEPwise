@@ -1,8 +1,9 @@
 "use client";
 
 // Подтверждение вставки столбца брутто на доске месяца (спек § 3.9): «Записать N сумм:
-// первый … последний?». Суммы уже разложены по строкам таблицы (spreadGross); нечитаемая
-// строка блокирует запись до исправления в Excel, лишние строки — только предупреждение.
+// первый … последний?» и по каждой строке «было → стало» (прежнее брутто или «—»).
+// Суммы уже разложены по строкам таблицы (spreadGross); нечитаемая строка блокирует
+// запись до исправления в Excel, лишние строки — только предупреждение.
 // Отказы по людям (переехал, удалён) — списком с причинами словами.
 import { useState } from "react";
 import { applyGrossPaste } from "@/lib/actions/worktime";
@@ -19,6 +20,7 @@ export function GrossPasteConfirm({
   month,
   spread,
   names,
+  previous,
   write,
   onWritten,
   onClose,
@@ -26,6 +28,8 @@ export function GrossPasteConfirm({
   month: string;
   spread: SpreadResult;
   names: ReadonlyMap<string, string>;
+  /** Брутто строк сейчас (до вставки); null — не внесено. */
+  previous: ReadonlyMap<string, number | null>;
   write: <T>(fn: (reason?: string) => Promise<T>) => Promise<WriteResult<T>>;
   /** Что-то записано — перечитать экран. */
   onWritten: () => void;
@@ -97,7 +101,13 @@ export function GrossPasteConfirm({
             {rows.map((r) => (
               <li key={r.employeeId} className="flex items-baseline justify-between gap-3 px-3 py-1.5">
                 <span className="min-w-0 truncate">{name(r.employeeId)}</span>
-                <span className="shrink-0 tabular-nums">{formatCents(r.cents, locale)}</span>
+                <span className="shrink-0 tabular-nums">
+                  <span className="text-muted-foreground">
+                    {previous.get(r.employeeId) == null ? "—" : formatCents(previous.get(r.employeeId), locale)}
+                  </span>
+                  {" → "}
+                  <span className="font-medium">{formatCents(r.cents, locale)}</span>
+                </span>
               </li>
             ))}
           </ul>

@@ -33,7 +33,7 @@ import {
   visibleFindings,
 } from "@/lib/worktime/board";
 import { previousEntry } from "@/lib/worktime/day-input";
-import { formatCents, shortDay } from "@/lib/worktime/finding-text";
+import { formatCents, formatIsoDate, shortDay } from "@/lib/worktime/finding-text";
 import { groupDayCount, kindKey, lastUndoable } from "@/lib/worktime/journal-view";
 import { formatMinutes } from "@/lib/worktime/parse";
 import { payTermFor } from "@/lib/worktime/rates";
@@ -59,7 +59,7 @@ export function EmployeeMonth({
   timezone,
   onlyManual,
   canSetState,
-  canHr,
+  canEditAbsences,
 }: {
   view: WorktimeEmployeeView;
   /** Право «изменять» и запись открыта. */
@@ -71,8 +71,8 @@ export function EmployeeMonth({
   onlyManual: boolean;
   /** Можно указать землю (ссылка из заметки шаблона). */
   canSetState: boolean;
-  /** Право `hr`: дни «aus KEPwise» правятся в Urlaub/Krank этим же человеком. */
-  canHr: boolean;
+  /** Может править отпуска и больничные (`hr` или `scheduling` на запись, не поддержка): подсказка у дня «aus KEPwise». */
+  canEditAbsences: boolean;
 }) {
   const { t, tf, tError, locale } = useI18n();
   const { refresh } = useSettledRefresh();
@@ -97,8 +97,9 @@ export function EmployeeMonth({
 
   const findings = visibleFindings(row);
   const monthFindings = findings.filter((f) => !f.date);
-  // Виртуальные дни всегда «подтверждены» — подтверждать нечего.
-  const unconfirmed = Object.values(row.days).filter((d) => !d.confirmed).length;
+  // Все сохранённые дни шаблона без подтверждения — и скрытые отсутствием тоже (тот же
+  // источник, что у статуса строки): их подтверждение сотрёт, и кнопка нужна.
+  const unconfirmed = row.unconfirmedCount;
   const last = lastUndoable(view.journal, undoSkip);
   const masked = view.masked;
 
@@ -128,7 +129,11 @@ export function EmployeeMonth({
     setBusy(false);
     if (res.ok) {
       const n = res.value;
-      notify(n > 0 ? "ok" : "warn", n > 0 ? tf("wtConfirmedDays", { n }) : t("wtNothingChanged"));
+      // Дни шаблона под отсутствием сервер стёр тем же пакетом (их вернёт отмена).
+      const cleared = row.unconfirmedHidden;
+      const parts = [n > 0 ? tf("wtConfirmedDays", { n }) : null, cleared > 0 ? tf("wtConfirmClearedDays", { n: cleared }) : null];
+      const text = parts.filter(Boolean).join(" ");
+      notify(text ? "ok" : "warn", text || t("wtNothingChanged"));
       refresh();
     } else if ("error" in res) notify("bad", tError(res.error));
   };
@@ -201,6 +206,16 @@ export function EmployeeMonth({
       )}
       {needsReason && <Banner tone="warn">{t("wtExportedReasonBanner")}</Banner>}
       {view.federalStateMissing && <Banner tone="info">{t("wtBannerNoState")}</Banner>}
+      {row.openSickSince && (
+        <Banner tone="info">
+          {tf("wtOpenSickHint", {
+            date:
+              row.openSickSince.slice(0, 4) === view.month.slice(0, 4)
+                ? shortDay(row.openSickSince)
+                : formatIsoDate(row.openSickSince, locale),
+          })}
+        </Banner>
+      )}
       {readOnlyReason && <Banner tone="info">{readOnlyReason}</Banner>}
 
       {/* Действия месяца; журнал в xlsx — каждому, кто видит страницу. */}
@@ -367,7 +382,7 @@ export function EmployeeMonth({
                 off={c.kind !== "work"}
                 holiday={c.kind === "holiday" && c.holiday ? t(HOLIDAY_LABEL_KEY[c.holiday]) : undefined}
                 kepwiseAbsence={row.kepwiseAbsences[c.day]}
-                canHr={canHr}
+                canEditAbsences={canEditAbsences}
                 findings={findings.filter((f) => f.date === c.day)}
                 prev={previousEntry(row.days, c.day)}
                 disabled={!canEdit}

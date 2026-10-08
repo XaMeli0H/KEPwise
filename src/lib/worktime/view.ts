@@ -11,7 +11,7 @@
 //   • M-TYPE — не находка в строке, а один счётчик над таблицей (`unknownTypeCount`).
 //
 // К сохранённым дням добавляются виртуальные K / U / UU / F из KEPwise (virtual.ts, § 3.2).
-import { monthBounds, type MonthDay } from "@/lib/fleet-usage/calendar";
+import { monthBounds, shiftMonth, type MonthDay } from "@/lib/fleet-usage/calendar";
 import { publicHolidays } from "@/lib/scheduling/holidays";
 import { addDays } from "@/lib/tourenplanung/week";
 import type { FederalState, VacationWeek } from "@/types/database";
@@ -190,6 +190,19 @@ export interface EmployeeRowView {
   addedManually: boolean;
   /** Одобренные отсутствия из KEPwise по датам месяца. */
   kepwiseAbsences: Record<string, KepwiseAbsence>;
+  /**
+   * Сохранённые неподтверждённые дни шаблона — все, и скрытые виртуальным днём тоже: их
+   * «Подтвердить месяц» подтвердит или сотрёт. Тот же источник, что у статуса «unconfirmed».
+   */
+  unconfirmedCount: number;
+  /** Из них скрыты отсутствием (виртуальный день или «прочее»): подтверждение их сотрёт. */
+  unconfirmedHidden: number;
+  /**
+   * Открытый больничный (без даты конца), начатый не позже конца месяца: виртуальная K —
+   * только в его первый день, остальные появятся, когда кадры поставят дату конца. Дата
+   * начала; null — нет. У провайдера (маска) всегда null: что это больничный, не говорим.
+   */
+  openSickSince: string | null;
 }
 
 export interface WorktimeMonthView {
@@ -411,7 +424,28 @@ export function templateBlockedDates(
   if (!e) return new Set();
   const month = payload.month;
   const { virtual } = employeeDays(payload, e, month, workdaysOf(calendar), monthHolidays(month, state));
-  return new Set([...Object.keys(virtual.days), ...virtual.closedDates]);
+  const out = new Set([...Object.keys(virtual.days), ...virtual.closedDates]);
+  // Открытый больничный: человек, скорее всего, ещё болеет — шаблон не пишет 8 ч с его начала.
+  const since = openSickSince(payload, employeeId, month);
+  if (since) {
+    const { first, last } = monthBounds(month);
+    for (let d = since > first ? since : first; d <= last; d = addDays(d, 1)) out.add(d);
+  }
+  return out;
+}
+
+/**
+ * Самый ранний открытый больничный (ends_on null), начатый не позже конца месяца. Вид
+ * "hidden" (маска провайдера) не считается: что это больничный, ему не говорим.
+ */
+export function openSickSince(payload: MonthPayload, employeeId: string, month: string): string | null {
+  const { last } = monthBounds(month);
+  let since: string | null = null;
+  for (const a of payload.absences) {
+    if (a.employee_id !== employeeId || a.kind !== "sick" || a.ends_on !== null || a.starts_on > last) continue;
+    if (since === null || a.starts_on < since) since = a.starts_on;
+  }
+  return since;
 }
 
 function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
@@ -497,7 +531,13 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
         werktage: werktage(hm, ctx.state, range, new Set(h.absence_dates)),
       };
     });
-  const avg = avgFinding({ month, history: incomplete ? [...history, current] : history });
+  // Начало месяца: в идущем ещё нет ни одной записи раньше сегодня — окно из 6 последних
+  // ЗАВЕРШЁННЫХ месяцев (история базы отдаёт 6 прошлых), а не 5 прошлых плюс пустой текущий:
+  // иначе нарушение «E» на полных 6 месяцах первого числа превращалось бы в прогноз.
+  const avg =
+    incomplete && current.recordCount === 0
+      ? avgFinding({ month: shiftMonth(month, -1), history })
+      : avgFinding({ month, history: incomplete ? [...history, current] : history });
   if (avg) findings.push(avg);
 
   // M-MILO — одна форма params для обоих случаев: { basis, shortfallCents (null — без
@@ -568,6 +608,9 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     note: em?.note ?? null,
     addedManually: e.added_manually || Boolean(em?.added_manually),
     kepwiseAbsences: Object.fromEntries(absences),
+    unconfirmedCount: records.filter((d) => !d.confirmed).length,
+    unconfirmedHidden: records.filter((d) => !d.confirmed && days[d.date] !== d).length,
+    openSickSince: payload.masked ? null : openSickSince(payload, e.id, month),
   };
   // Разница с выгрузкой (§ 3.8): отпуск, больничный, договор или неделя фирмы меняют месяц
   // без события в журнале — поэтому сравнивается отпечаток, а не только флаг базы.
