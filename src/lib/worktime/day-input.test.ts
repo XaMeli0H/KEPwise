@@ -169,9 +169,13 @@ describe("«Как вчера»", () => {
     expect(previousEntry(days, "2026-02-02")).toBeNull();
   });
 
-  it("копирует время и код, но не Dauer, не дату записи и не скрытый X", () => {
+  it("копирует время, код и Dauer, но не дату записи и не скрытый X (владелец 08.10)", () => {
     const c = copyDraft(rec("2026-02-02", { writtenMinutes: 480, recordedOn: "2026-02-02" }));
-    expect(c).toEqual({ ...EMPTY_DRAFT, start: "07:00", pause: "30", end: "15:30" });
+    expect(c).toEqual({ ...EMPTY_DRAFT, start: "07:00", pause: "30", end: "15:30", dauer: "8:00" });
     expect(copyDraft(rec("2026-02-02", { code: "X" })).code).toBe("");
+  });
+
+  it("пустой Dauer вчера — пустой и сегодня", () => {
+    expect(copyDraft(rec("2026-02-02", { writtenMinutes: null })).dauer).toBe("");
   });
 });
