@@ -4,10 +4,16 @@
 // не `<Link>`: переход в депо — GET с побочным эффектом, и предзагрузка
 // переключила бы локацию молча.
 //
-// Сессия метку не признаёт (депо стало одно, сняли право) — страница сама куку
-// снять не может (в рендере Next это запрещено), поэтому уводит на
-// `/locations/pick/reset`: тот снимает метку и ведёт на `next`. Ровно один
-// лишний переход, без петли proxy ↔ pick.
+// Общий вид человеку больше недоступен (депо стало одно, сняли право) —
+// страница сама куку снять не может (в рендере Next это запрещено), поэтому
+// уводит на `/locations/pick/reset`: тот снимает метку и ведёт на `next`. Ровно
+// один лишний переход, без петли proxy ↔ pick.
+//
+// Метки нет, но общий вид доступен (/qa 08.10, U1.1) — это «Назад» после
+// неверного выбора: /locations/open метку уже снял. Тогда — снова кнопки депо,
+// а не reset: тот вёл бы на ту же карточку в том же депо, «не найдено» опять, и
+// выбор нельзя было бы переделать. Петли нет: proxy пускает `/locations/*`, а
+// кнопка ведёт в /locations/open, который ставит выбранное депо.
 
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
@@ -27,14 +33,17 @@ export default async function LocationsPickPage({
   const { next } = await searchParams;
   // Чужой адрес или служебный `/locations/*` — как будто `next` не было: домой по правам.
   const to = scopeTarget(typeof next === "string" ? next : null, homePath(session));
-  if (!session.scope?.all) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
+  if (!session.scope?.eligible) redirect(`/locations/pick/reset?next=${encodeURIComponent(to)}`);
 
   const locale = resolveLocale(session.profile?.locale);
   const head = t(locale, "depotHead");
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(locale, "allLocTitle")}</p>
+        {/* Подпись «Все локации» — только в общем виде; после «Назад» человек уже в одной локации. */}
+        {session.scope.all && (
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(locale, "allLocTitle")}</p>
+        )}
         <h1 className="text-xl font-semibold">{t(locale, "allLocPickTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "allLocPickHint")}</p>
       </div>
