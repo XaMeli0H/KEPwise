@@ -32,8 +32,9 @@
 --     ('support_session_forbidden'): его отпечаток без больничных разошёлся бы
 --     с бухгалтерским;
 --   • worktime_payload: без prev_days и written_total_minutes; больничные
---     провайдеру — kind 'hidden' (даты без вида); member_ids_without_hours
---     пропускает тех, у кого каждый прошедший день месяца закрыт отсутствием.
+--     провайдеру — kind 'hidden' (даты без вида), отпечаток выгрузки — только
+--     worked (absence включает больничные); member_ids_without_hours
+--     пропускает тех, у кого каждый прошедший рабочий день месяца закрыт отсутствием.
 --
 -- Без изменений (тела не читают удаляемых колонок, plpgsql/sql связываются
 -- при вызове): worktime_day_now, worktime_undo_batch, worktime_void_pay_terms,
@@ -848,6 +849,16 @@ begin
       ) x;
   end if;
 
+  -- Провайдеру отпечаток только с отработанным: absence включает больничные, и по
+  -- absence/paid время болезни вычислялось бы (решение 038).
+  if v_masked and jsonb_typeof(v_snapshot) = 'object' then
+    select coalesce(jsonb_object_agg(k, case when jsonb_typeof(v) = 'object'
+                                             then jsonb_build_object('worked', v -> 'worked')
+                                             else v end), '{}'::jsonb)
+      into v_snapshot
+      from jsonb_each(v_snapshot) as x(k, v);
+  end if;
+
   select coalesce(jsonb_agg(m.month order by m.month), '[]'::jsonb) into v_changed_months
     from public.worktime_months m
    where m.organization_id = p_org and m.exported_at is not null
@@ -1007,8 +1018,9 @@ revoke all on function public.worktime_payload(uuid, date, uuid) from public, an
 -- Сотрудник за месяц: те же ключи по одному сотруднику плюс журнал месяца,
 -- вся история ставок (с отменёнными), состав месяца для «следующий сотрудник»
 -- и «следующий без часов». Тело 232; «без часов» (§ 3.3): нет сохранённых дней
--- в месяце И не так, что каждый день с 1-го числа по min(вчера в поясе фирмы,
--- конец месяца) закрыт отсутствием (одобренный отпуск любого вида, больничный;
+-- в месяце И не так, что каждый рабочий день недели фирмы (без воскресений; без
+-- суббот при неделе пн–пт; праздники не исключаются) с 1-го числа по min(вчера в
+-- поясе фирмы, конец месяца) закрыт отсутствием (одобренный отпуск любого вида, больничный;
 -- без ends_on — только starts_on). Месяц ещё не начался — только «нет дней».
 create or replace function public.worktime_employee_month(p_org uuid, p_employee uuid, p_month date)
 returns jsonb
@@ -1020,6 +1032,7 @@ as $$
 declare
   v_month date := date_trunc('month', p_month)::date;
   v_upto date;
+  v_week text;
   v_masked boolean;
   v_journal jsonb;
   v_terms jsonb;
@@ -1034,9 +1047,15 @@ begin
     raise exception 'not_found' using errcode = 'P0001';
   end if;
   v_masked := public.worktime_is_masked(p_org);
+  -- Неделя фирмы — как worktimeCalendar (load-server.ts): настройка компании
+  -- (головной организации), иначе своя, иначе пн–пт.
   select least((now() at time zone coalesce(o.timezone, 'Europe/Berlin'))::date - 1,
-               (v_month + interval '1 month')::date - 1)
-    into v_upto from public.organizations o where o.id = p_org;
+               (v_month + interval '1 month')::date - 1),
+         coalesce(h.vacation_week, o.vacation_week, 'mon_fri')
+    into v_upto, v_week
+    from public.organizations o
+    left join public.organizations h on h.id = coalesce(o.parent_id, o.id)
+   where o.id = p_org;
 
   select coalesce(jsonb_agg(jsonb_build_object(
            'id', ev.id,
@@ -1081,7 +1100,9 @@ begin
                                 and d.work_date < (v_month + interval '1 month')::date)
              and not (v_upto >= v_month and not exists (
                select 1 from generate_series(v_month, v_upto, interval '1 day') g(dt)
-                where not exists (select 1 from public.leaves l
+                where extract(isodow from g.dt) <> 7
+                  and (v_week = 'mon_sat' or extract(isodow from g.dt) <> 6)
+                  and not exists (select 1 from public.leaves l
                                    where l.employee_id = e.id and l.organization_id = p_org
                                      and l.status = 'approved'
                                      and l.starts_on <= g.dt::date and l.ends_on >= g.dt::date)
