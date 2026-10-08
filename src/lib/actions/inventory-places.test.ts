@@ -64,7 +64,7 @@ vi.mock("@/lib/auth/session", () => ({
   SubscriptionReadOnlyError: class extends Error {},
 }));
 
-const { createPlace, relocatePlace } = await import("./inventory");
+const { createPlace, relocatePlace, setItemFile } = await import("./inventory");
 
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
@@ -155,9 +155,36 @@ describe("relocatePlace", () => {
     expect(await codeOf(relocatePlace(ROOM, { kind: "shared" }))).toBe("invErrPlaceIsLocation");
   });
 
+  it("место другой фирмы человека (не на головной сессии) — errRecordGone, функция не зовётся", async () => {
+    placeRow = null;
+    expect(await codeOf(relocatePlace(ROOM, { kind: "shared" }))).toBe("errRecordGone");
+    expect(filters).toContainEqual(["inventory_places", "id", ROOM]);
+    expect(filters).toContainEqual(["inventory_places", "organization_id", HEAD]);
+    expect(rpcs).toEqual([]);
+  });
+
   it("мусор вместо цели — отказ без вызова базы", async () => {
     expect(await codeOf(relocatePlace(ROOM, { kind: "room", locationOrgId: "x" }))).toBe("errRecordGone");
     expect(await codeOf(relocatePlace(ROOM, { kind: "location" } as never))).toBe("errValueUnsupported");
     expect(rpcs).toEqual([]);
+  });
+});
+
+describe("setItemFile — чек не уезжает в фото", () => {
+  const ITEM = "55555555-5555-4555-8555-555555555555";
+  const PHOTO = `${HEAD}/inventory/${ITEM}/1759-aa-photo.jpg`;
+  const RECEIPT = `${HEAD}/inventory/${ITEM}/1759-bb-receipt.pdf`;
+
+  it("путь чека в слот фото (и наоборот) — Forbidden, без записи", async () => {
+    placeRow = { id: ITEM, status: "active", photo_path: PHOTO, receipt_path: RECEIPT };
+    expect(await codeOf(setItemFile(ITEM, "photo", RECEIPT))).toBe("Forbidden");
+    expect(await codeOf(setItemFile(ITEM, "receipt", PHOTO))).toBe("Forbidden");
+    // Строка вещи ищется на головной фирмы.
+    expect(filters).toContainEqual(["inventory_items", "organization_id", HEAD]);
+  });
+
+  it("тот же путь в своём слоте — ничего не меняет", async () => {
+    placeRow = { id: ITEM, status: "active", photo_path: PHOTO, receipt_path: RECEIPT };
+    expect(await codeOf(setItemFile(ITEM, "receipt", RECEIPT))).toBe("ok");
   });
 });

@@ -382,6 +382,10 @@ export async function setItemFile(id: string, slot: "photo" | "receipt", path: s
   const prev = row[column];
   // Тот же путь, что уже в строке (в т. ч. старый под локацией), — менять нечего.
   if (next === prev) return;
+  // Путь из другой колонки (чек в фото или наоборот) — отказ: следующая замена фото
+  // сняла бы файл, на который ссылается чек и журнал (Beleg хранят 10 лет).
+  const other = slot === "photo" ? row.receipt_path : row.photo_path;
+  if (next && next === other) throw new ActionError("Forbidden");
   if (next) {
     if (!isItemUploadPath(orgId, next, itemId)) throw new ActionError("Forbidden");
     await assertUploadedObject(next, inventoryItemFolder(orgId, itemId), {
@@ -508,12 +512,22 @@ export async function relocatePlace(
   placeId: string,
   target: { kind: "shared" } | { kind: "room"; locationOrgId: string },
 ): Promise<void> {
-  await requireInventoryEdit();
+  const session = await requireInventoryEdit();
   const id = requireId(placeId);
   const kind = target?.kind;
   if (kind !== "room" && kind !== "shared") throw new ActionError("errValueUnsupported");
   const locationOrg = kind === "room" ? requireId((target as { locationOrgId: unknown }).locationOrgId) : null;
   const supabase = await createClient();
+  // Место — этой фирмы: функция берёт фирму из самого места и пустила бы место другой
+  // фирмы человека (с её подпиской «только чтение») по id из сессии фирмы A.
+  const { data: own, error: ownError } = await supabase
+    .from("inventory_places")
+    .select("id")
+    .eq("id", id)
+    .eq("organization_id", inventoryOrgId(session))
+    .maybeSingle();
+  if (ownError) throw inventoryDbError(ownError);
+  if (!own) throw new ActionError("errRecordGone");
   const { error } = await supabase.rpc("inventory_relocate_place", {
     p_place: id,
     p_kind: kind,
