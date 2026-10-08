@@ -42,6 +42,11 @@ describe("подпись источника", () => {
     expect(sourceLabelKey("handover")).toBe("rptSourceHandover");
   });
 
+  it("точка передачи между связанными фирмами — своей подписью, не «вручную»", () => {
+    expect(sourceLabelKey("transfer")).toBe("lnkOdoSourceTransfer");
+    expect(canVoidSource("transfer")).toBe(false);
+  });
+
   it("незнакомый источник не притворяется прибором", () => {
     expect(sourceLabelKey("from_mars")).toBe("rptSourceManual");
   });

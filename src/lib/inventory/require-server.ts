@@ -7,6 +7,7 @@
 import "server-only";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
+import { lockedRecordCode } from "@/lib/linked/locked";
 import {
   assertCanWrite,
   canEditModule,
@@ -38,6 +39,9 @@ type DbErr = { message: string; code?: string; details?: string | null };
  */
 export function inventoryDbError(error: DbErr): ActionError {
   console.error("[inventory]", error.code ?? "", error.message);
+  // Страж «как мяч» (238): у вещи свой текст — «Вещь передана в фирму …».
+  const locked = lockedRecordCode(error.message, "inventory_item");
+  if (locked) return new ActionError(locked);
   const key = explainDbError(error);
   const title = (error.details ?? "").trim();
   if (key === "invErrItemInCountPlain" && title) return new ActionError(`invErrItemInCount:${title}`);

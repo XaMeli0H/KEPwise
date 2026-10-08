@@ -202,6 +202,25 @@ describe("повреждения", () => {
   const inspections = [{ id: "i1", status: "submitted", created_at: "2026-07-28T10:00:00Z", submitted_at: "2026-07-28T11:00:00Z" }];
   const completions = [{ inspection_id: "i1", fault: "third_party" as const, culprit_employee_id: "a", other_party_name: "Max Muster", other_party_plate: "M-XY 4411", other_party_insurer: "HUK", repair_cost_estimate: 1200 }];
   const marks = [{ id: "m1", inspection_id: "i1", view: "rear", zone_id: "", label: "1", severity: "medium", comment: null, photo_url: "org/damage-marks/p.jpg", damage_type: "dent", mark_kind: "point", points: [{ x: 10, y: 10 }] }];
+  it("снимок передачи из связанной фирмы (237): подписан «перенесено из фирмы …», без вины и оценки, отметки — в досье", () => {
+    const carried = [{ ...inspections[0], origin: "transfer" as const, carried_from: "Alpha GmbH" }];
+    const { section } = buildDamage(
+      dossierFixture({ inspections: carried, completions: [], marks }),
+      { ...base, sections: ["damage", "repairs"] },
+      ctxFixture(false),
+    );
+    const text = JSON.stringify(section);
+    expect(text).toContain("lnkDmgCarried(name=Alpha GmbH)");
+    expect(text).not.toContain("dmgFault");
+    expect(text).not.toContain("rptEstimate");
+    expect(section.blocks.some((b) => b.kind === "table")).toBe(true);
+    const unknown = buildDamage(
+      dossierFixture({ inspections: [{ ...carried[0], carried_from: null }], marks }),
+      { ...base, sections: ["damage"] },
+      ctxFixture(false),
+    );
+    expect(JSON.stringify(unknown.section)).toContain("lnkDmgCarriedUnknown");
+  });
   it("без галочки имён данные второй стороны скрыты", () => {
     const { section } = buildDamage(dossierFixture({ inspections, completions, marks }), { ...base, sections: ["damage"] }, ctxFixture(false));
     expect(JSON.stringify(section)).not.toContain("M-XY 4411");

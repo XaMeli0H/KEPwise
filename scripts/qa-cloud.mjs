@@ -47,6 +47,10 @@ const MANUAL_HEADING = "## После выкладки кода";
 // Разбор миграций
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+// Кусок тела функции идёт в LIKE: обратный слэш там — экранирование, а `%` и `_` —
+// подстановки. Без этого тело с `\m` или `\*` (фильтр ai.run_query, 239) никогда не
+// находилось, и сверка врала «нет в облаке» про уже применённую миграцию (08.10).
+const likeLiteral = (s) => String(s).replace(/[\\%_]/g, (c) => "\\" + c);
 const ident = (s) => s.replace(/"/g, "").toLowerCase();
 const rel = (s) => {
   const parts = ident(s).split(".");
@@ -168,7 +172,7 @@ function candidates(sql) {
     add("function", `${schema}.${name}`, `exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = ${q(schema)} and p.proname = ${q(name)})`, 4);
     out[out.length - 1].body = tokens(body.toLowerCase());
     out[out.length - 1].bodyProbe = (tok) =>
-      `exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = ${q(schema)} and p.proname = ${q(name)} and lower(pg_get_functiondef(p.oid)) like ${q(`%${tok.replace(/^'/, "")}%`)})`;
+      `exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = ${q(schema)} and p.proname = ${q(name)} and lower(pg_get_functiondef(p.oid)) like ${q(`%${likeLiteral(tok.replace(/^'/, ""))}%`)})`;
   }
   const reIdx = /create (?:unique )?index (?:concurrently )?(?:if not exists )?("?\w+"?) on ([\w."]+)/gi;
   while ((m = reIdx.exec(s))) {

@@ -31,7 +31,10 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
   tiles.push({ label: ctx.tr("rptTileDrivers"), value: count(data.assignments.length + (virtualId ? 1 : 0), driverIds.size) });
 
   // Осмотры повреждений с разбивкой вины. Осмотр без завершения — «не установлена».
-  const inspections = inspectionsInPeriod(data, params, ctx);
+  // Снимок передачи из связанной фирмы (237) — не осмотр: ни в числе, ни в разбивке
+  // (его отметки показаны в разделе «Повреждения» с пометкой «перенесено»).
+  const isAct = (i: { origin?: string }) => i.origin !== "transfer";
+  const inspections = inspectionsInPeriod(data, params, ctx).filter(isAct);
   const split = { ours: 0, third: 0, unknown: 0 };
   for (const i of inspections) {
     const fault = data.completions.find((c) => c.inspection_id === i.id)?.fault ?? "unknown";
@@ -39,7 +42,7 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
     else if (fault === "third_party") split.third++;
     else split.unknown++;
   }
-  const damageTile: Tile = { label: ctx.tr("rptTileDamage"), value: count(data.inspections.filter((i) => i.status !== "draft").length, inspections.length) };
+  const damageTile: Tile = { label: ctx.tr("rptTileDamage"), value: count(data.inspections.filter((i) => i.status !== "draft" && isAct(i)).length, inspections.length) };
   if (inspections.length) damageTile.note = ctx.tr("rptFaultSplit", split);
   // Своя вина — предупреждение: в PDF пометка плитки красным.
   if (split.ours > 0) damageTile.tone = "alert";

@@ -2,6 +2,7 @@
 // локациями одним списком по времени. Строки общие с хронологией — без второго правила.
 import type { ReportSection } from "@/lib/reports/document";
 import { VEHICLE_STATUS_KEY } from "@/lib/reports/labels";
+import { transferEventText } from "@/lib/linked/logic";
 import { eventInPeriod } from "@/lib/reports/period";
 import { emptyBlock, emptyReason, sectionShell, type BuildContext } from "./context";
 import type { VehicleDossierData } from "./data";
@@ -27,7 +28,10 @@ export function statusLines(data: VehicleDossierData, ctx: BuildContext): Status
     ...data.statusEvents.map((e) => ({
       at: e.created_at,
       day: ctx.day(e.created_at),
-      kind: ctx.tr(EVENT_KEY[e.event_type] ?? "rptEvStatus"),
+      // Передача в связанную фирму (237) — с названием другой фирмы из comment.
+      kind:
+        transferEventText(e.event_type, e.comment, (k, p) => ctx.tr(k, p)) ??
+        ctx.tr(EVENT_KEY[e.event_type] ?? "rptEvStatus"),
       text: e.previous_status ? `${statusText(ctx, e.previous_status)} → ${statusText(ctx, e.new_status)}` : statusText(ctx, e.new_status),
     })),
     ...data.moves.map((m) => ({ at: m.created_at, day: ctx.day(m.created_at), kind: ctx.tr("rptEvMove"), text: `${place(m.from)} → ${place(m.to)}` })),

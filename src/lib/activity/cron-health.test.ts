@@ -90,6 +90,12 @@ describe("ночной крон: порядок и полнота", () => {
     }
   });
 
+  it("уборка копий передачи — последний прицеп до записи прогона", () => {
+    const sweep = code.indexOf("sweepTransferOrphans(");
+    expect(sweep).toBeGreaterThan(code.indexOf("sweepWorktime("));
+    expect(sweep).toBeLessThan(code.indexOf("recordCronRun("));
+  });
+
   it("телематика получает срок, а итог считается через cronTrailersOk", () => {
     expect(code).toMatch(/runTelematicsSweep\(\{\s*deadline:/);
     expect(code).toContain("cronTrailersOk(");
@@ -98,7 +104,7 @@ describe("ночной крон: порядок и полнота", () => {
 
   it("в итог попадают все прицепы, включая сканы больничных", () => {
     const done = code.slice(code.indexOf("const done ="), code.indexOf("};", code.indexOf("const done =")));
-    for (const k of ["subscriptions", "dismissals", "sickNotes", "imports", "fuelStatements", "activity", "vehicleDays", "reportExports"]) {
+    for (const k of ["subscriptions", "dismissals", "sickNotes", "transferOrphans", "imports", "fuelStatements", "activity", "vehicleDays", "reportExports"]) {
       expect(done, k).toContain(k);
     }
   });

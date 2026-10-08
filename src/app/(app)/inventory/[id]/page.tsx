@@ -47,6 +47,13 @@ import { BookDialog } from "@/components/inventory/book-dialog";
 import { DisposeDialog } from "@/components/inventory/dispose-dialog";
 import { MissingDialog } from "@/components/inventory/missing-dialog";
 import { RestoreDialog } from "@/components/inventory/restore-dialog";
+import { TransferSheet } from "@/components/linked/transfer-sheet";
+import { transferTargets } from "@/lib/actions/company-transfers";
+import { PastHistory } from "@/components/linked/past-history";
+import { OtherCompanyRecord } from "@/components/linked/other-company-record";
+import { RecordElsewhere } from "@/components/locations/record-elsewhere";
+import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
+import { transferredAway } from "@/lib/linked/logic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +68,7 @@ export default async function InventoryItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ a?: string; created?: string; photo?: string }>;
+  searchParams: Promise<{ a?: string; created?: string; photo?: string; transfer?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -72,10 +79,44 @@ export default async function InventoryItemPage({
 
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
-  const view = await loadItem(org, id);
-  if (!view) notFound();
+  // Вещь и её «Прошлая история» (журнал передач) — одной волной: история зависит только от id.
+  const [view, pastHistory] = await Promise.all([loadItem(org, id), loadPastHistory("inventory_item", id)]);
+  if (!view) {
+    // Ссылка на вещь другой своей организации: вместо «не найдено» — переход туда.
+    // Лишний запрос — только на этой ветке. Локация СВОЕЙ фирмы — экран «Все локации»
+    // («это в локации X», как у машины); ДРУГАЯ фирма — вопрос «переключиться?».
+    const other = await findRecordOrg("inventory_item", id);
+    const ownDepot = other ? session.depots.find((d) => d.id === other.orgId) : undefined;
+    if (other && ownDepot && other.orgId !== session.organization.id) {
+      return (
+        <RecordElsewhere
+          locale={locale}
+          depot={ownDepot}
+          path={`/inventory/${id}`}
+          back={{ href: "/inventory", label: t(locale, "inventory") }}
+        />
+      );
+    }
+    if (other && !ownDepot && other.orgId !== session.organization.id) {
+      return (
+        <OtherCompanyRecord
+          kind="inventory_item"
+          recordId={id}
+          companyName={other.companyName}
+          placeName={other.placeName}
+          currentName={session.company?.name ?? session.organization.name}
+          homeHref={homePath(session)}
+        />
+      );
+    }
+    notFound();
+  }
   const { item, lock } = view;
   const disposed = item.status === "disposed";
+  // Передана в связанную фирму (238): вещь жива у получателя — «Восстановить» здесь нет,
+  // вернуть её можно только обратной передачей (страж базы держит это и без экрана).
+  const handedAway = disposed && item.disposal_reason === "transferred";
+  const awayTo = handedAway ? transferredAway(pastHistory, id) : null;
   const base = `/inventory/${id}`;
 
   // Какую шторку открыть: только для правки и только там, где действие возможно.
@@ -87,7 +128,7 @@ export default async function InventoryItemPage({
     : stateOpen && sp.a === "found" && item.status === "missing" ? "found"
     : stateOpen && sp.a === "dispose" ? "dispose"
     : stateOpen && sp.a === "relocate" ? "relocate"
-    : canEdit && disposed && sp.a === "restore" ? "restore"
+    : canEdit && disposed && !handedAway && sp.a === "restore" ? "restore"
     : null;
 
   // «⋯ → Печать наклейки» (спек 2026-10-07-ptouch-labels § 8): печатать может и тот, у кого
@@ -95,13 +136,17 @@ export default async function InventoryItemPage({
   // списанной вещи наклейки нет. Профили принтеров — только когда меню есть.
   const canPrint = !isObserverWithoutSupport(session) && !disposed;
 
-  const [photoUrl, receiptUrl, targets, relocate, places, profiles] = await Promise.all([
+  const [photoUrl, receiptUrl, targets, relocate, places, profiles, transferOptions] = await Promise.all([
     item.photo_path ? signedItemFileUrl(org, id, item.photo_path) : Promise.resolve(null),
     item.receipt_path ? signedItemFileUrl(org, id, item.receipt_path) : Promise.resolve(null),
     canEdit && !disposed ? relocateTargets(org) : Promise.resolve([]),
     sheet === "relocate" ? relocateTargetsWithPlaces(org, t(locale, "depotHead")) : Promise.resolve([]),
     sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
     canPrint ? loadLabelProfiles(org) : Promise.resolve([]),
+    // Куда можно передать (связанные фирмы); сбой чтения не роняет карточку. Без проверки
+    // «списана»: после передачи штучной вещи карточка здесь уже списана, а панель с
+    // кнопкой «Напечатать наклейку» должна пережить обновление страницы.
+    canEdit ? transferTargets("inventory_item").catch(() => []) : Promise.resolve([]),
   ]);
   const activePlaces = places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name }));
 
@@ -207,6 +252,11 @@ export default async function InventoryItemPage({
         </div>
       </div>
 
+      {/* «Прошлая история» — штучная вещь бывала в связанной фирме. У количественной
+          истории нет (финальное ревью 08.10): «как мяч» у неё не бывает, позиция после
+          передачи жива, а приход и расход видны в журнале строками «В фирму …» / «Из фирмы …». */}
+      {item.kind === "piece" && <PastHistory kind="inventory_item" segments={pastHistory} />}
+
       {/* Количество — у вещи по количеству. */}
       {item.kind === "stock" && (
         <div className="rounded-2xl bg-card p-4 shadow-sm">
@@ -258,7 +308,9 @@ export default async function InventoryItemPage({
           <p className="font-medium">
             {t(locale, "invStatusDisposed")} · {formatDate(item.disposed_on, null, locale)}
           </p>
-          {item.disposal_reason && (
+          {awayTo ? (
+            <p className="text-muted-foreground">{tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })}</p>
+          ) : item.disposal_reason && (
             <p className="text-muted-foreground">{t(locale, INV_DISPOSAL_KEY[item.disposal_reason])}</p>
           )}
           {item.disposal_proceeds_net != null && (
@@ -277,7 +329,9 @@ export default async function InventoryItemPage({
           status={item.status}
           lockTitle={lock?.title ?? null}
           canDelete={view.canDelete}
+          canRestore={!handedAway}
           canRelocate={targets.length > 0}
+          canTransfer={!disposed && transferOptions.length > 0}
           labelApplied={Boolean(item.label_applied_at)}
         />
       )}
@@ -341,6 +395,21 @@ export default async function InventoryItemPage({
         <ItemJournal events={view.events} kind={item.kind} unit={item.unit} locale={locale} quantityHidden={view.quantityHidden} />
       </section>
 
+      {/* Передача в связанную фирму — адрес ?transfer=1. Открытая панель не гаснет, когда
+          передача списала вещь: на ней ещё кнопка печати наклейки. Вещь в открытой Inventur
+          (`lock`) панель не открывает: остаток там скрыт слепым счётом. */}
+      {canEdit && !lock && transferOptions.length > 0 && sp.transfer === "1" && (
+        <TransferSheet
+          kind="inventory_item"
+          id={item.id}
+          name={`${item.inventory_number} · ${item.name}`}
+          fromName={session.company?.name ?? session.organization.name}
+          targets={transferOptions}
+          basePath={base}
+          listPath="/inventory"
+          item={{ kind: item.kind, unit: item.unit, quantity: view.quantityHidden ? null : (item.quantity ?? 0) }}
+        />
+      )}
       {sheet && (
         <CardSheet title={sheetTitle[sheet]} basePath={base}>
           {sheet === "move" && (

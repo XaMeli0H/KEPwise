@@ -50,7 +50,7 @@ import {
 import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { buildUnfallberichtFile } from "@/lib/reports/unfallbericht/build-server";
-import type { DriverSuggestion } from "@/lib/incidents/suggest";
+import type { DriverSuggestionResult } from "@/lib/incidents/suggest";
 import type {
   AccidentFault,
   AccidentPhotoKind,
@@ -444,7 +444,7 @@ export async function setAccidentFault(id: string, fault: AccidentFault) {
 export async function suggestAccidentDriver(
   vehicleId: string,
   occurredAt: string,
-): Promise<DriverSuggestion> {
+): Promise<DriverSuggestionResult> {
   const session = await requireIncidentsRead();
   const at = momentToUtcIso(occurredAt, session.organization.timezone);
   return suggestDriverAt(session, vehicleId, at);
@@ -549,13 +549,16 @@ export async function linkDamageAct(accidentId: string, inspectionId: string) {
 
   const { data: act } = await createAdminClient()
     .from("vehicle_damage_inspections")
-    .select("id, vehicle_id, status")
+    .select("id, vehicle_id, status, origin")
     .eq("id", inspectionId)
     .eq("organization_id", orgId)
     .maybeSingle();
   // Чужая фирма, опечатка в ссылке или черновик чужого осмотра — выбирать нечего:
   // в списке карточки (incidentsDamageActs) таких строк нет по построению.
   if (!act || act.status !== "submitted") throw new ActionError("notFound");
+  // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт:
+  // ни подписей, ни осмотра. В списке его нет; прямой вызов с его id — отказ.
+  if (act.origin === "transfer") throw new ActionError("act_carried_snapshot");
   // А вот это человек делает руками: открыл акт соседней машины и прицепил его.
   if (act.vehicle_id !== own.vehicle_id) throw new ActionError("act_other_vehicle");
 

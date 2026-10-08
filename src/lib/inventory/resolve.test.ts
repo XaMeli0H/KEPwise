@@ -44,4 +44,28 @@ describe("resolveDecision", () => {
     const r: ResolveResult = { organization_id: OTHER, location_label: "Bremen", can_open: true, item_id: ITEM };
     expect(resolveDecision(r, HERE, r.item_id!)).toEqual({ kind: "switch", orgId: OTHER, label: "Bremen" });
   });
+
+  // 238: вещь передана в связанную фирму. Живую запись человеку не открыть — база
+  // называет только фирму, куда вещь уехала.
+  it("переданная вещь без доступа к живой записи — вид transferred с названием фирмы", () => {
+    const r: ResolveResult = { transferred: true, company_name: "Beta GmbH" };
+    expect(resolveDecision(r, HERE, ITEM)).toEqual({ kind: "transferred", companyName: "Beta GmbH" });
+  });
+
+  it("transferred без названия (фирму удалили) — всё равно transferred, имя пустое", () => {
+    const r = { transferred: true } as unknown as ResolveResult;
+    expect(resolveDecision(r, HERE, ITEM)).toEqual({ kind: "transferred", companyName: "" });
+  });
+
+  it("переданная вещь с доступом к живой записи — переключение по ответу базы (switch)", () => {
+    const LIVE = "11111111-2222-4333-8444-555555555555";
+    const r: ResolveResult = {
+      organization_id: OTHER, location_label: "Beta", can_open: true, switch: true, item_id: LIVE, company_name: "Beta GmbH",
+    };
+    expect(resolveDecision(r, HERE, r.item_id!)).toEqual({
+      kind: "switch", orgId: OTHER, label: "Beta", companyName: "Beta GmbH",
+    });
+    // Живая запись в активной локации — сразу её карточка, а не старой вещи.
+    expect(resolveDecision(r, OTHER, r.item_id!)).toEqual({ kind: "open", href: `/inventory/${LIVE}` });
+  });
 });

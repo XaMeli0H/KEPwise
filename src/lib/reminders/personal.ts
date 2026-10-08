@@ -12,7 +12,8 @@ import {
   type RoutingMember,
 } from "./query";
 import { getResponsibilities } from "@/lib/responsibilities/query";
-import { applyDismissals } from "./dismiss";
+import { assembleReminders } from "./assemble";
+import { pendingCompanyLinkReminders } from "./company-link-query";
 import { todayIn } from "@/lib/i18n/datetime";
 
 export type ReminderViewer = {
@@ -87,7 +88,10 @@ export async function routedReminders(
   const viewerIsAdmin = Boolean(
     session.membership?.is_owner || session.membership?.module_access?.admin === "edit",
   );
-  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }, { data: openAccess }] =
+  // Связка фирм (236): подтверждает собственник головной фирмы — ему и строка.
+  // Своё членство, не провайдерский вход: в чужой фирме подтверждать нечего.
+  const ownsHead = Boolean(session.membership?.is_owner) && !session.organization.parent_id;
+  const [allReminders, responsibilities, { data: memberRows }, { data: factors }, { data: hidden }, { data: openAccess }, linkReminders] =
     await Promise.all([
       // Пояс и компания — из сессии: колокольчик спрашивает раз в минуту, и
       // перечитывать строку организации на каждый опрос незачем.
@@ -113,6 +117,7 @@ export async function routedReminders(
       viewerIsAdmin
         ? supabase.rpc("dismissed_with_open_access", { p_org: orgId })
         : Promise.resolve({ data: null }),
+      pendingCompanyLinkReminders({ companyId: orgId, isOwner: ownsHead, canWrite: viewerCanWrite(session) }),
     ]);
   const members: RoutingMember[] = (memberRows ?? []).map((m) => ({
     id: m.id as string,
@@ -132,10 +137,13 @@ export async function routedReminders(
         viewerUserId: session.userId ?? null,
         viewerCanSeeHealth: viewerCanSeeHealth(session),
       });
-  const reminders = [
-    ...dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
-    ...applyDismissals(routed, hidden ?? [], today),
-  ];
+  const reminders = assembleReminders({
+    dismissedAccess: dismissedAccessReminders((openAccess as DismissedWithAccess[] | null) ?? []),
+    links: linkReminders,
+    routed,
+    hidden: hidden ?? [],
+    today,
+  });
   const has2fa = (factors?.totp ?? []).some((f) => f.status === "verified");
   // Депо без ответственных: всё уходит владельцу, и админ депо видит пустую
   // страницу без объяснения — страница показывает подсказку.

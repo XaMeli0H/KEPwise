@@ -23,6 +23,7 @@ import {
 } from "@/components/fleet/damage-hub";
 import { formatDate } from "@/lib/i18n/datetime";
 import { incidentsOpenMarkIds } from "@/lib/incidents/lookup-server";
+import { carriedFromName, damageNeedsCompletion } from "@/lib/fleet/damage-origin";
 import type {
   DamageResolution,
   DamageType,
@@ -173,6 +174,8 @@ export default async function VehicleDamagePage({
 
   interface InspRow {
     id: string;
+    /** 'transfer' — снимок открытых отметок, перенесённый передачей из связанной фирмы (237). */
+    origin: "inspection" | "transfer";
     submitted_at: string | null;
     created_at: string;
     /** Ответственный — тот, кто провёл осмотр (решение владельца 05.10). */
@@ -214,7 +217,7 @@ export default async function VehicleDamagePage({
     db
       .from("vehicle_damage_inspections")
       .select(
-        "id, submitted_at, created_at, created_by, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
+        "id, origin, submitted_at, created_at, created_by, culprit_note, culprit_note_i18n, repair_cost_estimate, estimate_note, estimate_note_i18n, " +
           "culprit:employees(full_name), " +
           "marks:vehicle_damage_marks(id, view, zone_id, label, damage_type, mark_kind, points, photo_url), " +
           "signatures:vehicle_damage_signatures(role, signer_name, signer_employee_id, signature_path), " +
@@ -237,7 +240,23 @@ export default async function VehicleDamagePage({
 
   const inspections = (inspectionsRaw ?? []) as unknown as InspRow[];
   // Ответственный за осмотр — тот, кто его провёл (05.10): имена коллег по RLS профилей.
-  const inspectionAuthors = await authorNames(supabase, inspections.map((i) => i.created_by));
+  // Снимок передачи (237): откуда он — по журналу передач, где машина получатель. Только
+  // если снимок есть (редкость), и той же волной, что имена. Журнал читает «Автопарк»;
+  // без права — подпись без названия фирмы.
+  const isCarried = (i: InspRow) => i.origin === "transfer";
+  const hasCarried = inspections.some(isCarried);
+  const [inspectionAuthors, { data: carriedJournal }] = await Promise.all([
+    authorNames(supabase, inspections.map((i) => i.created_by)),
+    hasCarried && !viaAccident
+      ? supabase
+          .from("company_transfers")
+          .select("transferred_at, source_name")
+          .eq("kind", "vehicle")
+          .eq("target_id", id)
+          .order("transferred_at", { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [] as { transferred_at: string; source_name: string }[] }),
+  ]);
 
   // Ремонты нужны не сами по себе, а чтобы вычеркнуть закрытые отметки из
   // бледного слоя: без них человеку из потока ДТП показали бы как «открытые» уже
@@ -318,9 +337,14 @@ export default async function VehicleDamagePage({
     // записью (077) — сама submitted-строка не редактируется. Раз дозаполнена,
     // на неё же переносится подпись «проверяющего» в vehicle_damage_signatures.
     const completion = insp.completion ?? null;
-    const needsCompletion = !signatures.some((s) => s.role === "inspector");
+    // Снимок передачи (237) подписей не имеет по замыслу — дозаполнять в нём нечего.
+    const needsCompletion = damageNeedsCompletion({ origin: insp.origin, signatures });
     hubInspections.push({
       id: insp.id,
+      carried:
+        isCarried(insp)
+          ? { fromName: carriedFromName(insp.submitted_at ?? insp.created_at, carriedJournal ?? []) }
+          : null,
       dateStr: dateStr(insp.submitted_at ?? insp.created_at),
       culpritName: insp.culprit?.full_name ?? completion?.culprit?.full_name ?? null,
       responsibleName: insp.created_by ? (inspectionAuthors.get(insp.created_by) ?? null) : null,

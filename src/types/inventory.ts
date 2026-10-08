@@ -21,12 +21,27 @@ export type ItemStatus = (typeof ITEM_STATUSES)[number];
 export const ITEM_UNITS = ["pcs", "pack", "box", "ream", "pair", "set", "roll", "liter", "kg"] as const;
 export type ItemUnit = (typeof ITEM_UNITS)[number];
 
-export const DISPOSAL_REASONS = ["sold", "scrapped", "defect", "lost", "stolen", "donated", "other"] as const;
+/**
+ * Все значения CHECK базы. `transferred` (238) — «передана в связанную фирму»: её
+ * ставит только функция передачи, из формы списания причина недоступна (база отвечает
+ * `forbidden`), поэтому формы и действия берут MANUAL_DISPOSAL_REASONS.
+ */
+export const DISPOSAL_REASONS = [
+  "sold", "scrapped", "defect", "lost", "stolen", "donated", "other", "transferred",
+] as const;
 export type DisposalReason = (typeof DISPOSAL_REASONS)[number];
+
+/** Причины, которые человек выбирает сам в форме «Списать» (без `transferred`). */
+export const MANUAL_DISPOSAL_REASONS = DISPOSAL_REASONS.filter(
+  (r): r is Exclude<DisposalReason, "transferred"> => r !== "transferred",
+);
+export type ManualDisposalReason = (typeof MANUAL_DISPOSAL_REASONS)[number];
 
 export const EVENT_KINDS = [
   "created", "edited", "moved", "relocated", "booked_in", "booked_out", "corrected",
   "counted", "marked_missing", "found", "disposed", "restored",
+  // 238: вещь передана в связанную фирму / пришла из неё. Пишет только функция передачи.
+  "transferred_out", "transferred_in",
 ] as const;
 export type InventoryEventKind = (typeof EVENT_KINDS)[number];
 

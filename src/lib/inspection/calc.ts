@@ -31,3 +31,35 @@ export function isInspectionDue(
   const due = nextInspectionDue(lastInspectedOn, intervalMonths);
   return due == null || due <= today;
 }
+
+/**
+ * Обход ли это (237, связанные фирмы). Строка `origin = 'transfer'` переносит срок
+ * огнетушителя при передаче машины из связанной фирмы: обхода у получателя не было,
+ * поэтому «последний обход», график и счётчики обходов её пропускают. Срок огнетушителя
+ * (`currentFxDue`) читается из ВСЕХ строк, и из перенесённой тоже. Строка без колонки
+ * (старый выбор полей) — обход.
+ */
+export function isInspectionRound(row: { origin?: string | null }): boolean {
+  return row.origin !== "transfer";
+}
+
+/**
+ * Последний обход каждой машины по строкам, отсортированным «новые сверху»; перенос
+ * срока огнетушителя (`isInspectionRound`) не считается.
+ */
+export function latestRoundByVehicle(
+  rowsNewestFirst: readonly {
+    vehicle_id: string;
+    inspected_on: string;
+    condition: number | null;
+    odometer: number | null;
+    origin?: string | null;
+  }[],
+): Map<string, { inspected_on: string; condition: number | null; odometer: number | null }> {
+  const latest = new Map<string, { inspected_on: string; condition: number | null; odometer: number | null }>();
+  for (const i of rowsNewestFirst) {
+    if (!isInspectionRound(i) || latest.has(i.vehicle_id)) continue;
+    latest.set(i.vehicle_id, { inspected_on: i.inspected_on, condition: i.condition, odometer: i.odometer });
+  }
+  return latest;
+}

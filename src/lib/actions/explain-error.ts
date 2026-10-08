@@ -11,6 +11,8 @@
 //
 // Без I/O: причина выводится из ответа базы, поэтому её можно проверить тестом.
 
+import { lockedRecordCode } from "@/lib/linked/locked";
+
 /**
  * Коды `raise exception`, которые база отдаёт сообщением (149), → объяснение.
  * Порядок не важен: сообщение совпадает с кодом целиком.
@@ -160,6 +162,13 @@ export interface DbFailure {
 export function explainDbError(error: DbFailure, fallback = "errSaveFailed"): string {
   const code = error.code ?? "";
   const text = (error.message ?? "").toLowerCase();
+
+  // Связанные фирмы (238): переданную машину или вещь у прежней фирмы не оживить и не
+  // удалить мимо передачи. Название фирмы — из исходного текста (регистр важен), это
+  // ответ на «откуда её возвращать». Текст по умолчанию — машинный; действия «Инвентаря»
+  // меняют его на «вещь» (inventoryDbError).
+  const locked = lockedRecordCode(error.message);
+  if (locked) return locked;
 
   // Отказы, которые функции и триггеры базы поднимают сами (149): у каждого
   // своя причина, и она точнее общего «нет прав». Код 42501 у них тот же, что у

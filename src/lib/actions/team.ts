@@ -21,6 +21,8 @@ import { normalizeViewOnly } from "@/lib/team/module-access";
 import { authErrorKey } from "@/lib/auth/auth-errors";
 import { findUserIdByEmail, probeEmailRegistered } from "@/lib/auth/admin-users";
 import { recordAuditEvent } from "@/lib/audit/log";
+import { loadLinkedTeamCandidates } from "@/lib/linked/team-candidates-server";
+import { isUuid } from "@/lib/linked/transfer-paths";
 import { changedModuleKeys } from "@/lib/audit/access-payload";
 import type { ModuleAccess, SessionContext } from "@/types/database";
 
@@ -297,6 +299,52 @@ async function isUserInCompany(
   return Boolean(data?.length);
 }
 
+/**
+ * Права к выдаче: нормализованный набор и отказ лимита выдачи (149). Один код на
+ * приглашение по почте и на добавление из связанной фирмы — лимиты не расходятся.
+ * Новый человек: для ИИ отсутствие «none» — это выдача.
+ */
+function grantedAccess(
+  moduleAccess: ModuleAccess,
+  allowAdminGrant: boolean,
+  granter: { access: ModuleAccess; isOwner: boolean } | null,
+): { access: ModuleAccess } | { error: string } {
+  const access: ModuleAccess = normalizeViewOnly({ ...moduleAccess });
+  if (!allowAdminGrant) delete access.admin;
+  const refusal = granter ? grantRefusalKey(checkGrant(granter, access, {}, { targetIsNew: true })) : null;
+  return refusal ? { error: refusal } : { access };
+}
+
+/**
+ * Прикрепить СУЩЕСТВУЮЩИЙ аккаунт к фирме членством. Пускать или нет, решает база
+ * (175/177): здесь не дублируем правило, чтобы оно не разошлось с тем, что реально стоит.
+ * Единственный путь записи и для «существующий адрес», и для «Добавить из фирмы “Б”».
+ */
+async function attachExistingAccount(
+  company: { id: string; depotIds: string[] },
+  userId: string,
+  access: ModuleAccess,
+  depotIds: string[] | undefined,
+  /** Код для отказа базы, который `explainDbError` не распознал: у каждого пути свой. */
+  fallbackError: string,
+  /** Метка пути в логе. */
+  logLabel: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  const { error: attachErr } = await supabase.rpc("company_set_member_access", {
+    p_company: company.id,
+    p_user: userId,
+    p_access: access,
+    p_depots: depotIds ?? company.depotIds.slice(0, 1),
+  });
+  if (attachErr) {
+    console.error(`[${logLabel}] attach existing failed:`, attachErr.message);
+    return { ok: false, error: explainDbError(attachErr, fallbackError) };
+  }
+  revalidatePath("/settings/team");
+  return { ok: true };
+}
+
 // Право «Администрирование» в наборе доступа может выдать только владелец.
 // `invited` отвечает ровно на «письмо ушло?» и не зависит от `ok`/`userId`: после
 // успешного inviteUserByEmail упасть может ещё вставка членства, и тогда молчать
@@ -310,14 +358,11 @@ async function inviteToOrg(
   /** Лимит выдачи (149); `null` — выдающий не ограничен. */
   granter: { access: ModuleAccess; isOwner: boolean } | null,
 ): Promise<{ ok: boolean; error?: string; invited?: boolean; userId?: string }> {
-  const access: ModuleAccess = normalizeViewOnly({ ...input.moduleAccess });
-  if (!allowAdminGrant) delete access.admin;
-
   // Лимит выдачи — ДО письма: после inviteUserByEmail отказ базы оставил бы
-  // человеку письмо в аккаунт, который тут же сносится. Новый человек: для ИИ
-  // отсутствие «none» — это выдача.
-  const grantRefusal = granter ? grantRefusalKey(checkGrant(granter, access, {}, { targetIsNew: true })) : null;
-  if (grantRefusal) return { ok: false, error: grantRefusal };
+  // человеку письмо в аккаунт, который тут же сносится.
+  const granted = grantedAccess(input.moduleAccess, allowAdminGrant, granter);
+  if ("error" in granted) return { ok: false, error: granted.error };
+  const access = granted.access;
 
   let admin;
   try {
@@ -347,21 +392,8 @@ async function inviteToOrg(
     if (inCompany) return { ok: false, error: "errAlreadyInCompany" };
     // 23.09: человек работает в двух фирмах ОДНИМ аккаунтом. Письма нет —
     // аккаунт у него уже есть, войдёт прежним паролем и выберет фирму в шапке.
-    // Пускать или нет, решает база (175): добавить существующий аккаунт может
-    // только тот, кто админ КАЖДОЙ фирмы, где этот аккаунт уже состоит. Здесь
-    // не дублируем правило, чтобы оно не разошлось с тем, что реально стоит.
-    const supabase = await createClient();
-    const { error: attachErr } = await supabase.rpc("company_set_member_access", {
-      p_company: company.id,
-      p_user: userId,
-      p_access: access,
-      p_depots: input.depotIds ?? company.depotIds.slice(0, 1),
-    });
-    if (attachErr) {
-      console.error("[team/inviteToOrg] attach existing failed:", attachErr.message);
-      return { ok: false, error: explainDbError(attachErr, "emailExists") };
-    }
-    revalidatePath("/settings/team");
+    const attached = await attachExistingAccount(company, userId, access, input.depotIds, "emailExists", "team/inviteToOrg");
+    if (!attached.ok) return { ok: false, error: attached.error };
     // invited:false — письма не было, и экран обязан сказать именно это.
     return { ok: true, invited: false, userId };
   }
@@ -442,6 +474,47 @@ export async function inviteAccount(input: {
     });
   }
   return { ok, error, invited };
+}
+
+/**
+ * «Добавить из фирмы “Б”» (Task 10): человек связанной фирмы получает членство в нашей.
+ * Приходит id аккаунта, а не почта: адрес чужого человека клиенту не отдаётся и здесь
+ * не нужен. Кандидата сервер проверяет заново — userId из браузера не доказывает, что
+ * человек состоит в АКТИВНО связанной фирме (связку могли разорвать, пока форма была
+ * открыта). Права, лимит выдачи и «Администрирование — только владельцу» — как у
+ * приглашения; письма нет.
+ */
+export async function addLinkedTeamMember(input: {
+  userId: string;
+  moduleAccess: ModuleAccess;
+  /** Депо с доступом; не передано — текущее. */
+  depotIds?: string[];
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireAdmin();
+  if (!isUuid(input.userId)) return { ok: false, error: "forbidden" };
+  let isCandidate: boolean;
+  try {
+    isCandidate = (await loadLinkedTeamCandidates(session, await createClient())).some((c) => c.userId === input.userId);
+  } catch (e) {
+    console.error("[team/addLinkedTeamMember] candidates:", e instanceof Error ? e.message : String(e));
+    return { ok: false, error: "error" };
+  }
+  // Связку разорвали или человек ушёл из той фирмы, пока форма была открыта.
+  if (!isCandidate) return { ok: false, error: "lnkErr_candidate_gone" };
+  const granted = grantedAccess(input.moduleAccess, isOwner(session) || Boolean(session.isPlatformAdmin), granterOf(session));
+  if ("error" in granted) return { ok: false, error: granted.error };
+  const depotIds = input.depotIds ?? [session.organization!.id];
+  const attached = await attachExistingAccount(
+    companyOf(session),
+    input.userId,
+    granted.access,
+    depotIds,
+    "error",
+    "team/addLinkedTeamMember",
+  );
+  if (!attached.ok) return { ok: false, error: attached.error };
+  await auditAccess(session, "account_attached", input.userId, { access: granted.access, depots: depotIds, via: "linked_company" });
+  return { ok: true };
 }
 
 // Создать аккаунт для сотрудника и связать: ядро inviteAccount + employees.user_id.

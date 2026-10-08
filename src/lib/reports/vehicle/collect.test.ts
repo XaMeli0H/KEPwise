@@ -81,7 +81,8 @@ describe("сборщик досье: граница", () => {
   it("каждый запрос дочерних таблиц машины несёт организацию", async () => {
     const { db, calls } = fakeDb("org-a");
     await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
-    const scoped = calls.slice(1).filter((c) => !["organizations", "service_plan_items", "vehicle_service_points"].includes(c.table));
+    // company_transfers (237) без organization_id: граница — target_org и target_id (тест ниже).
+    const scoped = calls.slice(1).filter((c) => !["organizations", "service_plan_items", "vehicle_service_points", "company_transfers"].includes(c.table));
     expect(scoped.length).toBeGreaterThan(20);
     for (const c of scoped) {
       expect(c.filters.some(([, col]) => col === "organization_id"), `${c.table} без organization_id`).toBe(true);
@@ -166,6 +167,28 @@ describe("сборщик досье: граница", () => {
       },
     } as never;
     await expect(collectVehicleDossier(broken, { orgIds: ["org-a"], companyId: "co" }, params)).rejects.toThrow("dossier: vehicles: down");
+  });
+
+  it("снимок передачи: фирма-источник из журнала — по машине-получателю в её организации", async () => {
+    const { db, calls } = fakeDb("org-b", (t) =>
+      t === "vehicle_damage_inspections"
+        ? ok([{ id: "i1", status: "submitted", created_at: "2026-10-07T09:00:00Z", submitted_at: "2026-10-07T09:00:00Z", origin: "transfer" }])
+        : t === "company_transfers"
+          ? ok([{ transferred_at: "2026-10-07T09:00:00.030Z", source_name: "Alpha GmbH" }])
+          : undefined);
+    const data = await collectVehicleDossier(db, { orgIds: ["org-b"], companyId: "co" }, params);
+    const c = calls.find((x) => x.table === "company_transfers")!;
+    // Все разрешённые локации, а не только нынешняя: машину могли перевезти между
+    // локациями получателя после передачи, а строка журнала осталась на прежней.
+    expect(c.filters).toContainEqual(["in", "target_org", ["org-b"]]);
+    expect(c.filters).toContainEqual(["eq", "target_id", "veh"]);
+    expect(data?.inspections[0]).toMatchObject({ origin: "transfer", carried_from: "Alpha GmbH" });
+  });
+
+  it("без снимка передачи журнал не читается", async () => {
+    const { db, calls } = fakeDb("org-a");
+    await collectVehicleDossier(db, { orgIds: ["org-a"], companyId: "co" }, params);
+    expect(calls.some((x) => x.table === "company_transfers")).toBe(false);
   });
 
   it("переезд из журнала обеих локаций — одна строка, а не две", async () => {

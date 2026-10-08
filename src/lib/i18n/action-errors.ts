@@ -45,6 +45,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "errFxDueTooFar",
   "errMemberOtherLocation",
   "errNoRightsHere",
+  // «Добавить из фирмы …»: связку разорвали или человек ушёл из той фирмы (Task 10).
+  "lnkErr_candidate_gone",
   // Удаление депо, по картам или машинам которого есть заправки фирмы (230): база
   // отказывает `depot_has_fuel`, экран называет, что сделать сначала.
   "errDepotHasFuel",
@@ -191,6 +193,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   too_many_witnesses: "errTooManyWitnesses",
   already_linked: "errAlreadyLinked",
   act_other_vehicle: "errActOtherVehicle",
+  // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт.
+  act_carried_snapshot: "lnkErrActCarried",
   accNeedDriverSignature: "errNeedDriverSignature",
   // Шаг «Повреждения» обязателен (решение владельца 20.09): без акта и без
   // отметки «своих повреждений нет» ни подпись, ни бланк не собираются.

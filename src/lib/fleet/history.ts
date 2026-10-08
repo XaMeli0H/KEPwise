@@ -10,6 +10,7 @@ import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { transferEventText } from "@/lib/linked/logic";
 import type { AppIconName } from "@/components/ui/app-icon";
 
 const STATUS_KEY: Record<string, string> = {
@@ -128,6 +129,7 @@ export async function getVehicleHistory(
         .range(from, to),
     ),
     // Аннулированный по ошибке обход (191) в ленте не показываем — как и точку одометра.
+    // Перенос срока огнетушителя из связанной фирмы (237, origin = 'transfer') — не обход.
     readAll((from, to) =>
       supabase
         .from("vehicle_inspections")
@@ -135,13 +137,14 @@ export async function getVehicleHistory(
         .eq("vehicle_id", vehicleId)
         .eq("organization_id", orgId)
         .is("voided_at", null)
+        .eq("origin", "inspection")
         .order("inspected_on", { ascending: false })
         .order("id")
         .range(from, to),
     ),
     supabase
       .from("vehicle_damage_inspections")
-      .select("created_at, submitted_at, created_by, culprit_employee_id, marks:vehicle_damage_marks(id)")
+      .select("created_at, submitted_at, created_by, culprit_employee_id, origin, marks:vehicle_damage_marks(id)")
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .eq("status", "submitted"),
@@ -257,6 +260,20 @@ export async function getVehicleHistory(
     const icon: AppIconName =
       et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" ? "wrench" : "car";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
+    // Передача в связанную фирму (237): «Передана в фирму «Б»» / «Принята из фирмы «А»»
+    // вместо голого «Не на ходу» — название другой фирмы лежит в comment.
+    const transferTitle = transferEventText(et, s.comment as string | null, (k, p) => tFormat(locale, k, p));
+    if (transferTitle) {
+      events.push({
+        sort: s.created_at as string,
+        date: day(s.created_at as string, tz),
+        icon: "swap",
+        title: transferTitle,
+        detail: "",
+        author: authorOf(s.actor_id),
+      });
+      continue;
+    }
     const title = reasonKey ? t(locale, reasonKey) : statusLabel;
     // Системные события (архивация) пишут в comment служебную строку на английском
     // («Vehicle archived») — её не показываем; статус уже локализован в title.
@@ -295,7 +312,9 @@ export async function getVehicleHistory(
       sort: at,
       date: day(at, tz),
       icon: "warn",
-      title: t(locale, "damageInspection"),
+      // Снимок открытых отметок, перенесённый передачей из связанной фирмы (237), — не
+      // осмотр: подписан иначе, чтобы «осмотр без подписей» не читался как незаконченный.
+      title: t(locale, d.origin === "transfer" ? "lnkDmgCarriedUnknown" : "damageInspection"),
       detail: [
         tFormat(locale, "historyDamageCount", { count: (d.marks as { id: string }[] | null)?.length ?? 0 }),
         culprit ?? "",

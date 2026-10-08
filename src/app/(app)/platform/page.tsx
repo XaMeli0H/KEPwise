@@ -25,6 +25,8 @@ import { BriefingTemplatesSection } from "@/components/platform/briefing-templat
 import { CouponsSection } from "@/components/platform/coupons-section";
 import { TwoFaResetSection } from "@/components/platform/two-fa-reset-section";
 import { DemoSection } from "@/components/platform/demo-section";
+import { CompanyLinksSection } from "@/components/platform/company-links-section";
+import { listAllCompanyLinks, type CompanyLinkAdminView } from "@/lib/actions/company-links";
 import { readDemoStatus } from "@/lib/demo/login-server";
 import { getFeatureModelSettings } from "@/lib/ai/feature-models";
 import { markFeedbackHandled, listBriefingTemplates } from "@/lib/actions/platform";
@@ -43,6 +45,9 @@ const ACCESS_ACTION_KEY: Record<string, string> = {
   // Лимита по машинам больше нет (14.09), но записи в журнале доступа остались.
   set_limit: "accessSetLimit",
   set_carrier: "accessSetCarrier",
+  // Связка фирм (236): платформа предлагает двум фирмам одного владельца связаться.
+  propose_company_link: "accessProposeCompanyLink",
+  dissolve_company_link: "accessDissolveCompanyLink",
   // Ставки минималки (232): действие без организации — ставка общая для всех фирм.
   minimum_wage_add: "accessMinimumWageAdd",
   minimum_wage_void: "accessMinimumWageVoid",
@@ -128,7 +133,7 @@ export default async function PlatformPage() {
   // шли ещё восемь ожиданий ступенями, и кабинет платил их сложением.
   const [
     [{ data: orgs }, { data: vrows }, { data: mrows }, { data: log }, { data: feedback }, { data: aiRows }, { data: ownMemberships }, { data: pendingReqs }, { data: subs }, { data: coupons }, { data: charges }, { data: maProfiles }, { data: vehicleDays }],
-    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus, { data: dayEvents }],
+    [{ data: reports }, anthropicMasks, kepgeoKeys, telemConns, aiModelSettings, { data: owners }, secretStatuses, briefingTemplates, demoStatus, { data: dayEvents }, companyLinks],
   ] = await Promise.all([Promise.all([
     supabase.from("organizations").select("*").order("created_at"),
     // Машины и участники ВСЕХ фирм — постранично. У одной фирмы их число
@@ -213,6 +218,11 @@ export default async function PlatformPage() {
         .order("created_at")
         .range(from, to),
     ),
+    // Связки фирм (236). Не роняем кабинет, пока миграция не применена в облаке.
+    listAllCompanyLinks().catch((e) => {
+      console.error("company_links (кабинет):", e instanceof Error ? e.message : e);
+      return [] as CompanyLinkAdminView[];
+    }),
   ])]);
   const subByOrg = new Map(
     ((subs as Subscription[] | null) ?? []).map((s) => [s.organization_id, s]),
@@ -358,6 +368,12 @@ export default async function PlatformPage() {
       <BriefingTemplatesSection templates={briefingTemplates} />
 
       <DemoSection ready={Boolean(demoStatus.orgId)} resetAt={demoStatus.resetAt} timezone="Europe/Berlin" />
+
+      <CompanyLinksSection
+        companies={heads.map((h) => ({ id: h.id, name: h.name }))}
+        links={companyLinks}
+        timezone="Europe/Berlin"
+      />
 
       <div>
         <p className="mb-2 text-sm font-medium">{t(locale, "allOrganizations")}</p>

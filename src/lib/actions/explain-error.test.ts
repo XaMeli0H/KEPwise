@@ -121,3 +121,12 @@ describe("explainDbError — почему так нельзя", () => {
     );
   });
 });
+
+describe("связанные фирмы: страж «как мяч» (238)", () => {
+  it("«Вернуть в парк», «Удалить навсегда», откат импорта — с фирмой, где машина сейчас", () => {
+    // P0001 не превращается в общий «не сохранилось», название фирмы — в исходном регистре.
+    expect(explainDbError({ code: "P0001", message: "transferred_record_locked:Beta GmbH" })).toBe(
+      "lnkErr_transferred_record_locked:Beta GmbH",
+    );
+  });
+});

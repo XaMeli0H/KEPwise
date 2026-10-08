@@ -27,7 +27,8 @@ import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at
 import { loadPeriod } from "@/lib/tourenplanung/load";
 import { buildBoard } from "@/lib/tourenplanung/board";
 import { todayIn } from "@/lib/i18n/datetime";
-import { pickDriver, type DriverSuggestion } from "./suggest";
+import { pickDriver, type DriverSuggestionResult } from "./suggest";
+import { vehicleOtherCompanyAt } from "@/lib/linked/vehicle-location-server";
 import { openMarkIds } from "@/lib/fleet/damage-sessions";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { isAccidentPhotoPath } from "./accident-photos";
@@ -168,7 +169,7 @@ export async function suggestDriverAt(
   session: SessionContext | null,
   vehicleId: string,
   occurredAt: string,
-): Promise<DriverSuggestion> {
+): Promise<DriverSuggestionResult> {
   const s = requireIncidents(session);
   const orgId = s.organization.id;
   const tz = s.organization.timezone;
@@ -182,7 +183,7 @@ export async function suggestDriverAt(
   const day = todayIn(tz, at);
   const today = todayIn(tz);
 
-  const [vehicleRes, spansRes, sinceRes] = await Promise.all([
+  const [vehicleRes, spansRes, sinceRes, elsewhere] = await Promise.all([
     db
       .from("vehicles")
       .select("id, fleet_number, assigned_employee_id")
@@ -210,8 +211,17 @@ export async function suggestDriverAt(
       .order("assigned_at", { ascending: true })
       .limit(1)
       .maybeSingle(),
+    // Связанные фирмы: на этот МОМЕНТ (не день) машина могла быть в другой фирме —
+    // до передачи сюда или после передачи отсюда. Чтение отказало — подсказка тоже.
+    vehicleOtherCompanyAt(s.company?.id ?? orgId, vehicleId, occurredAt, tz).catch((e) => {
+      console.error("[incidents] vehicle location:", e instanceof Error ? e.message : e);
+      throw new ActionError("lookupFailed");
+    }),
   ]);
   if (!vehicleRes.data) throw new ActionError("vehicle_not_found");
+  // Машина тогда была в другой фирме: ни план, ни закрепления этой фирмы тех дней не
+  // знают, а водителя чужой фирмы подставлять нельзя. Исход отдельный, поле пустое.
+  if (elsewhere) return elsewhere;
 
   const spans: AssignmentSpan[] = spansRes.data.map((r) => ({
     employeeId: r.employee_id,
@@ -384,6 +394,9 @@ export async function incidentsDamageActs(
       .eq("organization_id", orgId)
       .eq("vehicle_id", vehicleId)
       .eq("status", "submitted")
+      // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт:
+      // ни подписей, ни даты осмотра; к страховому случаю его не привязывают.
+      .eq("origin", "inspection")
       .order("submitted_at", { ascending: false }),
     accidentId
       ? db

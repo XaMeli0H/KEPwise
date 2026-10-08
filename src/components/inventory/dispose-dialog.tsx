@@ -12,13 +12,13 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { disposeItem } from "@/lib/actions/inventory";
 import { INV_DISPOSAL_KEY } from "@/lib/inventory/labels";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
-import { DISPOSAL_REASONS, type DisposalReason } from "@/types/inventory";
+import { MANUAL_DISPOSAL_REASONS, type ManualDisposalReason } from "@/types/inventory";
 
 export function DisposeDialog({ itemId, basePath }: { itemId: string; basePath: string }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
-  const [reason, setReason] = useState<DisposalReason | "">("");
+  const [reason, setReason] = useState<ManualDisposalReason | "">("");
   const [day, setDay] = useState(localToday);
   const [note, setNote] = useState("");
   const [proceeds, setProceeds] = useState("");
@@ -55,12 +55,12 @@ export function DisposeDialog({ itemId, basePath }: { itemId: string; basePath: 
         {t("invDisposalReason")}
         <select
           value={reason}
-          onChange={(e) => setReason(e.target.value as DisposalReason)}
+          onChange={(e) => setReason(e.target.value as ManualDisposalReason)}
           className={sheetField}
           required
         >
           <option value="">{t("invPickReason")}</option>
-          {DISPOSAL_REASONS.map((r) => (
+          {MANUAL_DISPOSAL_REASONS.map((r) => (
             <option key={r} value={r}>
               {t(INV_DISPOSAL_KEY[r])}
             </option>

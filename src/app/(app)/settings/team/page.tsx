@@ -1,6 +1,6 @@
 import { homePath } from "@/lib/auth/home";
 import { redirect } from "next/navigation";
-import { getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, hasModuleAccess, SubscriptionReadOnlyError } from "@/lib/auth/session";
 import { ReactivateMemberButton } from "@/components/team/reactivate-member-button";
 import { AddAccountForm } from "@/components/team/add-account-form";
 import { TeamTabs } from "@/components/team/team-tabs";
@@ -8,6 +8,7 @@ import { TeamPeopleList, type TeamPersonRow } from "@/components/team/team-peopl
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { summarizeAccess } from "@/lib/team/module-access";
 import { loadTeam } from "@/lib/team/load-team";
+import { linkedTeamCandidates } from "@/lib/actions/company-links";
 
 // «Команда» → вкладка «Люди» (редизайн 29.09, вариант 1): список с цветными
 // аватарами, ролью и направлениями. Права человека — во вкладке «Права»
@@ -20,7 +21,19 @@ export default async function TeamSettingsPage() {
   const canResp = isAdmin(session) || hasModuleAccess(session, "responsibilities");
 
   // ВТОРОГО ФАКТОРА ЗДЕСЬ БОЛЬШЕ НЕТ (решение владельца 20.09): доступ решают только права.
-  const team = await loadTeam(session);
+  // Люди связанных фирм — той же волной: «Добавить из фирмы “Б”». Нет права или связки,
+  // не прочиталось — блока просто нет, страница от этого не падает.
+  const [team, linkedCandidates] = await Promise.all([
+    loadTeam(session),
+    linkedTeamCandidates().catch((e) => {
+      // Нет права / «только чтение» / демо — штатное «блока нет»; остальное — сбой чтения, в лог.
+      const code = (e as { digest?: string })?.digest;
+      if (code !== "Forbidden" && code !== "errDemoRestricted" && !(e instanceof SubscriptionReadOnlyError)) {
+        console.error("[settings/team] linkedTeamCandidates:", e instanceof Error ? e.message : e);
+      }
+      return [];
+    }),
+  ]);
   if ("error" in team) {
     return (
       <div>
@@ -88,6 +101,7 @@ export default async function TeamSettingsPage() {
             currentDepotId={session.organization.id}
             hiddenModules={team.hiddenModules}
             grantCeiling={team.grantCeiling}
+            linkedCandidates={linkedCandidates}
           />
         )}
         <TeamPeopleList rows={rows} hint={t(locale, "teamOpenHint")} />

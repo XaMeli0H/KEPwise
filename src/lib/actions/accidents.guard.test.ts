@@ -37,6 +37,8 @@ let settledOn: string | null = null;
 
 let canEdit = false;
 let hasAccess = false;
+/** `origin` акта повреждений в ответе заглушки (237): 'transfer' — снимок передачи. */
+let actOrigin: "inspection" | "transfer" = "inspection";
 
 /** Строка, которую заглушка отдаёт на любой запрос: своё живое ДТП своей фирмы. */
 const ROW = {
@@ -77,6 +79,7 @@ function fakeDb() {
             data: one
               ? {
                   ...ROW,
+                  origin: actOrigin,
                   insurer_reported_on: reportedOn,
                   settled_on: settledOn,
                   no_own_damage_at: noOwnDamageAt,
@@ -227,6 +230,7 @@ beforeEach(() => {
   settledOn = null;
   canEdit = false;
   hasAccess = false;
+  actOrigin = "inspection";
 });
 
 describe("без права «ДТП и штрафы» действие не трогает данные", () => {
@@ -283,6 +287,17 @@ describe("с правом правки действие доходит до ба
   beforeEach(() => {
     hasAccess = true;
     canEdit = true;
+  });
+
+  it("акт повреждений привязывается к ДТП", async () => {
+    await linkDamageAct("a1", "i1");
+    expect(calls.some((c) => c.table === "accident_damage_inspections" && c.op === "insert")).toBe(true);
+  });
+
+  it("снимок повреждений, перенесённый передачей из связанной фирмы, — не акт: отказ, связи нет", async () => {
+    actOrigin = "transfer";
+    await expect(linkDamageAct("a1", "i1")).rejects.toMatchObject({ digest: "act_carried_snapshot" });
+    expect(calls.some((c) => c.table === "accident_damage_inspections" && c.op === "insert")).toBe(false);
   });
 
   it("место сохраняется", async () => {

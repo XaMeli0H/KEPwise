@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T11:55:57.715Z",
+  "generatedAt": "2026-10-08T12:16:11.391Z",
   "routes": [
     {
       "route": "/cards",
@@ -269,6 +269,7 @@
         "tab",
         "rtab",
         "status",
+        "transfer",
         "move"
       ],
       "modules": [
@@ -630,7 +631,8 @@
       "file": "src/app/(app)/inventory/[id]/page.tsx",
       "params": [
         "a",
-        "photo"
+        "photo",
+        "transfer"
       ],
       "modules": [
         "inventory"
@@ -1024,6 +1026,13 @@
       "redirects": true
     },
     {
+      "route": "/settings/linked",
+      "file": "src/app/(app)/settings/linked/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
       "route": "/settings/onboarding",
       "file": "src/app/(app)/settings/onboarding/page.tsx",
       "params": [],
@@ -1396,6 +1405,14 @@
         "insert"
       ],
       "guard": "requireSchedulingAccess",
+      "helper": false
+    },
+    {
+      "name": "addLinkedTeamMember",
+      "file": "team.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireAdmin",
       "helper": false
     },
     {
@@ -2761,6 +2778,14 @@
       "helper": false
     },
     {
+      "name": "dissolveCompanyLink",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireOrgSession",
+      "helper": false
+    },
+    {
       "name": "editChatMessage",
       "file": "chat.ts",
       "tables": [],
@@ -3025,6 +3050,25 @@
       "helper": false
     },
     {
+      "name": "inventoryTransferOptions",
+      "file": "company-transfer-options.ts",
+      "tables": [
+        "inventory_places",
+        "inventory_items"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "inventoryTransferPreview",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
+      "helper": false
+    },
+    {
       "name": "inviteAccount",
       "file": "team.ts",
       "tables": [],
@@ -3043,6 +3087,14 @@
         "insert"
       ],
       "guard": "requireIncidentsEdit",
+      "helper": false
+    },
+    {
+      "name": "linkedTeamCandidates",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTeamHolder",
       "helper": false
     },
     {
@@ -3092,6 +3144,16 @@
       "helper": false
     },
     {
+      "name": "listAllCompanyLinks",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links"
+      ],
+      "ops": [],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "listBriefings",
       "file": "briefings.ts",
       "tables": [],
@@ -3114,6 +3176,16 @@
       "file": "kepgeo-journal.ts",
       "tables": [
         "kepgeo_command_log"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "listCompanyLinks",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3417,6 +3489,14 @@
       "helper": false
     },
     {
+      "name": "openRecordInOtherCompany",
+      "file": "linked-records.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "overrideVehicle",
       "file": "fuel-transactions.ts",
       "tables": [
@@ -3434,6 +3514,19 @@
       ],
       "ops": [],
       "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "platformDissolveCompanyLink",
+      "file": "company-links.ts",
+      "tables": [
+        "company_links",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3481,6 +3574,18 @@
       "tables": [],
       "ops": [],
       "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "proposeCompanyLink",
+      "file": "company-links.ts",
+      "tables": [
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
       "helper": false
     },
     {
@@ -3886,6 +3991,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireAdminOnly",
+      "helper": false
+    },
+    {
+      "name": "respondCompanyLink",
+      "file": "company-links.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireOrgSession",
       "helper": false
     },
     {
@@ -5278,6 +5391,41 @@
       "helper": false
     },
     {
+      "name": "transferInventoryItemToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
+      "helper": false
+    },
+    {
+      "name": "transferManyVehiclesToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transferOneVehicle",
+      "helper": false
+    },
+    {
+      "name": "transferTargets",
+      "file": "company-transfers.ts",
+      "tables": [
+        "organization_members",
+        "organizations"
+      ],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "transferVehicleToCompany",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "делегирует:transferOneVehicle",
+      "helper": false
+    },
+    {
       "name": "unarchivePlace",
       "file": "inventory.ts",
       "tables": [
@@ -5721,6 +5869,14 @@
       "helper": false
     },
     {
+      "name": "vehicleTransferPreview",
+      "file": "company-transfers.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireTransferEdit",
+      "helper": false
+    },
+    {
       "name": "vehicleTrips",
       "file": "kepgeo-history.ts",
       "tables": [],
@@ -5924,6 +6080,21 @@
     {
       "name": "company_chat_reads",
       "migration": "20260928070000_202_company_chat.sql",
+      "rls": true
+    },
+    {
+      "name": "company_link_events",
+      "migration": "20261007120500_236_company_links.sql",
+      "rls": true
+    },
+    {
+      "name": "company_links",
+      "migration": "20261007120500_236_company_links.sql",
+      "rls": true
+    },
+    {
+      "name": "company_transfers",
+      "migration": "20261007121000_237_company_transfers_vehicle.sql",
       "rls": true
     },
     {
@@ -7279,6 +7450,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fleet/damage-origin.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fleet/damage-rights.ts",
       "tested": true
     },
@@ -8044,7 +8219,7 @@
     },
     {
       "file": "src/lib/inventory/require-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inventory/resolve.ts",
@@ -8088,6 +8263,58 @@
     },
     {
       "file": "src/lib/layout/split-origin.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/bulk.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/company-orgs-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/copy-files-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/history-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/locked.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/logic.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/orphans-sweep-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/team-candidates-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/tracker-check-server.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/transfer-labels.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/transfer-paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/linked/types.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/vehicle-location-server.ts",
       "tested": true
     },
     {
@@ -8415,11 +8642,23 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/assemble.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/birthday.ts",
       "tested": true
     },
     {
       "file": "src/lib/reminders/briefing-block.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/company-link-block.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/reminders/company-link-query.ts",
       "tested": true
     },
     {
@@ -9334,9 +9573,12 @@
       "src/lib/inventory/labels.ts",
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",
-      "src/lib/inventory/require-server.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
+      "src/lib/linked/bulk.ts",
+      "src/lib/linked/history-server.ts",
+      "src/lib/linked/locked.ts",
+      "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",
       "src/lib/maintenance/labels.ts",
@@ -9453,6 +9695,7 @@
       "accident_signatures",
       "accidents",
       "ai_feedback",
+      "company_links",
       "coupons",
       "feedback_messages",
       "fuel_statements",

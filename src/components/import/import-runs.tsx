@@ -98,8 +98,10 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
         const result = await rollbackImport(run.id);
         setMessage(
           result.errors.length
-            // В errors лежат ключи объяснений, а не текст базы: переводим.
-            ? `${t("importRollbackFailed")}. ${t(result.errors[0])}`
+            // В errors лежат ключи объяснений, а не текст базы: переводим. Через tError —
+            // у ключа бывает деталь (`lnkErr_transferred_record_locked:Beta GmbH`: машина
+            // передана в связанную фирму, откат её не оживит), её надо подставить в текст.
+            ? `${t("importRollbackFailed")}. ${tError(result.errors[0])}`
             : `${t("importRollbackDone")} — ${result.restored + result.archived}` +
               // Вещи с историей откат не удаляет — и говорит, сколько их осталось.
               (result.kept ? `. ${tf("invImpRollbackKept", { count: result.kept })}` : "") +

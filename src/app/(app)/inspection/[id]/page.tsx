@@ -11,7 +11,7 @@ import { DamageMarksEditor } from "@/components/fleet/van-damage-inspector";
 import { getOpenVehicleDamageMarks } from "@/lib/fleet/damage-view";
 import { getVehicleInspections } from "@/lib/inspection/query";
 import { currentFxDue, formatDueMonth } from "@/lib/inspection/extinguisher";
-import { nextInspectionDue } from "@/lib/inspection/calc";
+import { isInspectionRound, nextInspectionDue } from "@/lib/inspection/calc";
 import { todayIn } from "@/lib/i18n/datetime";
 import { getVehicleOdometerState } from "@/lib/inspection/odometer";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
@@ -71,6 +71,9 @@ export default async function InspectionRecordPage({
   // Огнетушитель (211): текущий срок — по живым обходам (история уже новые сверху),
   // следующий плановый обход — от сегодняшнего: «истечёт раньше» подсвечивается в форме.
   const fxDue = currentFxDue(history.filter((h) => !h.voided_at));
+  // В списке обходов — только обходы: перенос срока огнетушителя из связанной фирмы
+  // (237) обходом не был, но срок выше читается и из него.
+  const rounds = history.filter(isInspectionRound);
   const nextRound = nextInspectionDue(todayIn(tz), session.organization.inspection_interval_months ?? 2);
 
   return (
@@ -144,11 +147,11 @@ export default async function InspectionRecordPage({
           заголовок — ответ «ни разу» приходилось домысливать. */}
       <section className="rounded-2xl bg-card p-4 shadow-sm">
         <p className="mb-3 text-sm font-semibold">{t(locale, "inspectionHistory")}</p>
-        {history.length === 0 ? (
+        {rounds.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t(locale, "inspectionNever")}</p>
         ) : (
           <ul className="space-y-2">
-            {history.map((h) => {
+            {rounds.map((h) => {
               const present = INSPECTION_EQUIPMENT.filter((k) => h.equipment?.[k]).length;
               // Время показываем из created_at, но только если обход не внесён задним числом.
               const sameDay = dateIn(h.created_at, tz) === h.inspected_on;

@@ -17,6 +17,12 @@ import { RepairForm } from "@/components/maintenance/repair-form";
 import { VehicleActionsMenu } from "@/components/fleet/vehicle-actions-menu";
 import { canViewVehicleDamage } from "@/lib/fleet/damage-rights";
 import { MoveToLocation } from "@/components/locations/move-to-location";
+import { TransferSheet } from "@/components/linked/transfer-sheet";
+import { PastHistory } from "@/components/linked/past-history";
+import { OtherCompanyRecord } from "@/components/linked/other-company-record";
+import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
+import { transferredAway } from "@/lib/linked/logic";
+import { transferTargets } from "@/lib/actions/company-transfers";
 import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { visibleVehicleTasks } from "@/lib/vehicle-tasks/visible";
@@ -71,7 +77,7 @@ export default async function VehicleDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string; status?: string }>;
+  searchParams: Promise<{ add?: string; edit?: string; tab?: string; rtab?: string; period?: string; year?: string; breakdown?: string; move?: string; status?: string; transfer?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -137,6 +143,8 @@ export default async function VehicleDetailPage({
     history,
     repairsData,
     fxDue,
+    transferOptions,
+    pastHistory,
   ] = await Promise.all([
     supabase.from("vehicles").select("*").eq("id", id).eq("organization_id", orgId).maybeSingle(),
     supabase.from("vehicle_health").select("*").eq("id", id).maybeSingle(),
@@ -193,13 +201,19 @@ export default async function VehicleDetailPage({
     tab === "repairs" && canSeeRepairs ? getVehicleRepairs(orgId, id) : Promise.resolve(null),
     // Огнетушитель (211): срок — из обходов; мастер без права на них получит null.
     getVehicleFxDue(orgId, id).catch(() => null),
+    // Куда можно передать (связанные фирмы): сбой чтения не должен ронять карточку —
+    // пункта «Передать в фирму…» просто не будет.
+    canEditFleetRight ? transferTargets("vehicle").catch(() => []) : Promise.resolve([]),
+    // «Прошлая история» (связанные фирмы): отрезки из журнала передач. Сбой чтения —
+    // пустой блок, а не упавшая карточка (loadPastHistory сам глотает ошибку).
+    loadPastHistory("vehicle", id),
   ]);
 
   if (!vehicle) {
     // «Все локации» (/qa 08.10, U2): машина в другой СВОЕЙ локации (вкладка
     // осталась от прежней локации) — не голое «не найдено», а переход туда.
     // Только депо из session.depots; чужие фирмы («Связанные фирмы») — своим
-    // отдельным блоком, не этим.
+    // отдельным блоком ниже.
     const elsewhere = await recordInOtherDepot(supabase, "vehicles", id, session);
     if (elsewhere) {
       return (
@@ -211,6 +225,21 @@ export default async function VehicleDetailPage({
         />
       );
     }
+    // Связанные фирмы: машина в ДРУГОЙ фирме, где человек — активный член, —
+    // вопрос «переключиться?». Лишний запрос — только на ветке «не найдено».
+    const other = await findRecordOrg("vehicle", id);
+    if (other && other.orgId !== orgId) {
+      return (
+        <OtherCompanyRecord
+          kind="vehicle"
+          recordId={id}
+          companyName={other.companyName}
+          placeName={other.placeName}
+          currentName={session.company?.name ?? session.organization.name}
+          homeHref={homePath(session)}
+        />
+      );
+    }
     notFound();
   }
   const v = vehicle as Vehicle;
@@ -218,6 +247,11 @@ export default async function VehicleDetailPage({
   // Архивная машина — только для чтения (L2, 27.09): статус, поломка, пробег и
   // задачи у выведенной из парка машины не меняют; вернуть её — кнопкой ниже.
   const canEditFleet = canEditFleetRight && !v.is_archived;
+  // Архивная карточка машины, переданной в связанную фирму (не возвращённой): пометка
+  // «Передана в фирму …» вместо «В архиве» и «Defekt», без «Вернуть в парк» и «Удалить
+  // навсегда» — объект жив у получателя, вернуть его можно только обратной передачей
+  // (страж базы company_transfer_lock держит это и без экрана).
+  const awayTo = v.is_archived ? transferredAway(pastHistory, id) : null;
 
   // Не посчитали — говорим «—», а не «0 открытых»: ноль читается как факт
   // «штрафов нет», и человек на него сошлётся.
@@ -308,16 +342,19 @@ export default async function VehicleDetailPage({
     },
     {
       label: t(locale, "status"),
-      value: t(
-        locale,
-        STAGE_LABEL_KEY[
-          resolveVehicleStage(
-            v.status,
-            h?.health_status ?? "green",
-            Boolean(v.assigned_employee_id) && !driverAway,
-          )
-        ],
-      ),
+      // Переданная — не «Defekt»: статус out_of_service у неё служебный.
+      value: awayTo
+        ? tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })
+        : t(
+            locale,
+            STAGE_LABEL_KEY[
+              resolveVehicleStage(
+                v.status,
+                h?.health_status ?? "green",
+                Boolean(v.assigned_employee_id) && !driverAway,
+              )
+            ],
+          ),
     },
     { label: t(locale, "odometer"), value: formatKm(v.current_odometer, locale), wideHidden: v.current_odometer > 0 },
     // Без первого ТО вместо числа — прямая подсказка, что делать, чтобы счётчик появился.
@@ -454,6 +491,7 @@ export default async function VehicleDetailPage({
             canEditFleet={canEditFleet}
             canEditDocs={canEditDocs}
             canMove={canMove && !v.is_archived}
+            canTransfer={canEditFleet && transferOptions.length > 0}
             // Обход и история открываются только со своими правами (L3): мастер
             // цеха без «Автопарка» получал пункт, который уводил его на главную.
             canSeeInspection={isAdmin(session) || hasModuleAccess(session, "inspection") || hasModuleAccess(session, "fleet")}
@@ -464,6 +502,18 @@ export default async function VehicleDetailPage({
       {/* Смена статуса — из меню «⋯», адрес ?status=1; только с правом записи в автопарк. */}
       {canEditFleet && sp.status === "1" && (
         <VehicleStatusSheet vehicleId={id} current={v.status} basePath={`/fleet/${id}`} />
+      )}
+      {/* Передача в связанную фирму — из меню «⋯», адрес ?transfer=1. Архивная машина не передаётся. */}
+      {canEditFleet && transferOptions.length > 0 && sp.transfer === "1" && (
+        <TransferSheet
+          kind="vehicle"
+          id={id}
+          name={vehicle.plate_number}
+          fromName={session.company?.name ?? session.organization!.name}
+          targets={transferOptions}
+          basePath={`/fleet/${id}`}
+          listPath="/fleet"
+        />
       )}
       {/* Перемещение в другую локацию (132) — из меню «⋯», адрес ?move=1. */}
       {canMove && sp.move === "1" && (
@@ -680,7 +730,13 @@ export default async function VehicleDetailPage({
                   )}
                   <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
                   <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
-                  {v.is_archived && (
+                  {awayTo ? (
+                    <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      <AppIcon name="swap" className="mr-1 inline size-3 translate-y-px" />
+                      {tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })}
+                      {` · ${formatDate(awayTo.on, null, locale)}`}
+                    </p>
+                  ) : v.is_archived && (
                     <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                       <AppIcon name="archive" className="mr-1 inline size-3 translate-y-px" />
                       {t(locale, "archivedLabel")}
@@ -691,12 +747,15 @@ export default async function VehicleDetailPage({
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-                <StageBadge
-                  status={v.status}
-                  health={h?.health_status ?? "green"}
-                  hasDriver={Boolean(v.assigned_employee_id) && !driverAway}
-                  hasServiceBase={hasServiceBase(v.last_service_odometer)}
-                />
+                {/* У переданной статус «out_of_service» — служебный, не поломка: «Defekt» врал бы. */}
+                {!awayTo && (
+                  <StageBadge
+                    status={v.status}
+                    health={h?.health_status ?? "green"}
+                    hasDriver={Boolean(v.assigned_employee_id) && !driverAway}
+                    hasServiceBase={hasServiceBase(v.last_service_odometer)}
+                  />
+                )}
               </div>
             </div>
             {driverAway && driverName && (
@@ -727,6 +786,10 @@ export default async function VehicleDetailPage({
             </dl>
           </section>
 
+          {/* «Прошлая история» — машина бывала в связанной фирме: отрезки по фирмам и
+              кнопка «Открыть в фирме …» там, где у человека есть членство. */}
+          <PastHistory kind="vehicle" segments={pastHistory} className="mb-4" />
+
           {/* Плитки ключевых цифр — только на ПК (hidden до lg), между шапкой и
               оглавлением: сводка к шапке, а оглавление остаётся последним перед
               блоками, которые ведёт, и липнет к верху панели над ними. */}
@@ -753,7 +816,7 @@ export default async function VehicleDetailPage({
             </div>
           )}
 
-          {v.is_archived && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
+          {v.is_archived && !awayTo && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
             <div className="mb-4 flex justify-end">
               <ArchivedVehicleActions
                 vehicleId={id}

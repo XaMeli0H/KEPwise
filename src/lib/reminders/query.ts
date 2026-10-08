@@ -21,6 +21,7 @@ import { fuelUnitKeys } from "@/lib/fuel/units";
 import { maReminders } from "@/lib/reminders/marktzugang-block";
 import { getOpenVehicleTasks } from "@/lib/vehicle-tasks/query";
 import { getInspectionOverview } from "@/lib/inspection/query";
+import { damageNeedsCompletion } from "@/lib/fleet/damage-origin";
 import { isBirthdaySoon } from "@/lib/reminders/birthday";
 import { briefingReminders } from "@/lib/reminders/briefing-block";
 import { fineReminders } from "@/lib/reminders/fines-block";
@@ -72,7 +73,8 @@ export type ReminderCategory =
   | "sick_note"
   | "vacation"
   | "inventory"
-  | "worktime";
+  | "worktime"
+  | "company_link";
 /**
  * Подстановка в подпись напоминания: готовое значение или ключ словаря,
  * который переводится уже при рендере (`{ key: "..." }`, со своими
@@ -659,11 +661,14 @@ export const getReminders = cache(
     supabase
       .from("vehicle_damage_inspections")
       .select(
-        "id, vehicle_id, vehicle:vehicles(plate_number, make, model, is_archived), " +
+        "id, vehicle_id, origin, vehicle:vehicles(plate_number, make, model, is_archived), " +
           "signatures:vehicle_damage_signatures(role)",
       )
       .eq("organization_id", orgId)
       .eq("status", "submitted")
+      // Снимок повреждений, перенесённый передачей из связанной фирмы (237), подписей не
+      // имеет по замыслу — это не осмотр, ждущий дозаполнения.
+      .eq("origin", "inspection")
       .gte("submitted_at", inspectionCutoff),
   );
   const wsItemsP = early(
@@ -1405,11 +1410,12 @@ export const getReminders = cache(
   for (const insp of (incompleteInspRaw ?? []) as unknown as {
     id: string;
     vehicle_id: string;
+    origin?: "inspection" | "transfer";
     vehicle: { plate_number: string; make: string; model: string; is_archived: boolean } | null;
     signatures: { role: string }[];
   }[]) {
     if (!insp.vehicle || insp.vehicle.is_archived) continue;
-    if (insp.signatures.some((s) => s.role === "inspector")) continue;
+    if (!damageNeedsCompletion(insp)) continue;
     out.push({
       key: `damage-${insp.id}`,
       category: "damage",

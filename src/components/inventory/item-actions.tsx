@@ -24,7 +24,9 @@ export function ItemActions({
   status,
   lockTitle,
   canDelete,
+  canRestore = true,
   canRelocate,
+  canTransfer = false,
   labelApplied,
 }: {
   itemId: string;
@@ -33,7 +35,11 @@ export function ItemActions({
   /** Название открытого пересчёта, который держит вещь; null — не держит. */
   lockTitle: string | null;
   canDelete: boolean;
+  /** Списанную можно вернуть. Нет — у вещи, переданной в связанную фирму: она жива там. */
+  canRestore?: boolean;
   canRelocate: boolean;
+  /** Передача в связанную фирму: есть хотя бы одна фирма-получатель с правом правки «Инвентаря». */
+  canTransfer?: boolean;
   /** Наклейка уже наклеена: удаление её обессмысливает, скажем об этом в подтверждении. */
   labelApplied: boolean;
 }) {
@@ -80,6 +86,9 @@ export function ItemActions({
   );
 
   if (status === "disposed") {
+    // Переданная в связанную фирму: «Восстановить» оживило бы её в двух фирмах сразу —
+    // вернуть её можно только обратной передачей оттуда (страж базы, 238).
+    if (!canRestore) return null;
     return <div className="grid grid-cols-1 gap-2">{action("restore", "refresh", t("invActRestore"), "", false)}</div>;
   }
 
@@ -100,6 +109,20 @@ export function ItemActions({
           ? action("found", "ok", t("invActMarkFound"))
           : action("missing", "warn", t("invActMarkMissing"))}
         {canRelocate && action("relocate", "truck", t("invActRelocate"))}
+        {canTransfer && (
+          <Link
+            prefetch={false}
+            replace
+            scroll={false}
+            href={`${base}?transfer=1`}
+            aria-disabled={locked || undefined}
+            tabIndex={locked ? -1 : undefined}
+            className={`${btn} ${locked ? off : ""}`}
+          >
+            <AppIcon name="swap" className="size-4 shrink-0" />
+            <span className="min-w-0 leading-tight hyphens-auto">{t("lnkTrMenu")}</span>
+          </Link>
+        )}
         <Link prefetch={false} href={`${base}/edit`} className={btn}>
           <AppIcon name="pencil" className="size-4 shrink-0" />
           <span className="min-w-0 leading-tight hyphens-auto">{t("edit")}</span>
