@@ -159,14 +159,43 @@ describe("fileCompanyLabel", () => {
     );
   });
 
-  it("«Все локации» — только компания: в файле все депо, а не скрытая активная (07.10)", () => {
+  describe("«Все локации» — подпись по депо в файле, а не по режиму (07.10)", () => {
     const all = { all: true, eligible: true, orgIds: ["h", "s"], access: {} } as SessionContext["scope"];
-    expect(
-      fileCompanyLabel({ company, organization: org({ name: "Depot Köln", parent_id: "head" }), depots: two, scope: all }),
-    ).toBe("Sigma Spedition GmbH");
-    expect(fileCompanyLabel({ company, organization: org({ location_name: "Berlin" }), depots: two, scope: all })).toBe(
-      "Sigma Spedition GmbH",
-    );
+    const depots = [
+      { id: "h", name: "Berlin", isHead: true },
+      { id: "s", name: "Depot Süd", isHead: false },
+    ] as SessionContext["depots"];
+    const head = { ...org({ location_name: "Berlin" }), id: "h" } as SessionContext["organization"];
+    const sued = { ...org({ name: "Depot Süd", parent_id: "h" }), id: "s" } as SessionContext["organization"];
+
+    it("в файле несколько депо — только компания, не скрытая активная", () => {
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: all }, ["h", "s"])).toBe("Sigma Spedition GmbH");
+      expect(fileCompanyLabel({ company, organization: head, depots, scope: all }, ["h", "s"])).toBe("Sigma Spedition GmbH");
+    });
+
+    it("данные на всю фирму (топливо, досье) — только компания", () => {
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: all }, "company")).toBe("Sigma Spedition GmbH");
+    });
+
+    it("маршрут без общего режима (старая вкладка) — файл по активной, с её подписью", () => {
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: all })).toBe("Sigma Spedition GmbH · Depot Süd");
+      expect(fileCompanyLabel({ company, organization: head, depots, scope: all })).toBe("Sigma Spedition GmbH · Berlin");
+    });
+
+    it("в файле одно депо, и оно не активное — подпись этого депо", () => {
+      expect(fileCompanyLabel({ company, organization: head, depots, scope: all }, ["s"])).toBe("Sigma Spedition GmbH · Depot Süd");
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: all }, ["s"])).toBe("Sigma Spedition GmbH · Depot Süd");
+    });
+
+    it("в обычном режиме список депо не влияет", () => {
+      const normal = { all: false, eligible: true } as SessionContext["scope"];
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: normal }, ["h", "s"])).toBe(
+        "Sigma Spedition GmbH · Depot Süd",
+      );
+      expect(fileCompanyLabel({ company, organization: sued, depots, scope: normal }, "company")).toBe(
+        "Sigma Spedition GmbH · Depot Süd",
+      );
+    });
   });
 
   it("без компании в сессии — имя организации", () => {

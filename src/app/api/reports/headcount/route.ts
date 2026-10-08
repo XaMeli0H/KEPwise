@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     pdfSheets: [headcountPdfSheet(report, labels, opts)],
     format,
     // «Personalbestand – Фирма – 2023–2026»: период — годами, как на листе.
-    file: { what: t(locale, "rptHeadcountExport"), company: fileCompanyLabel(session), label: from === to ? String(from) : `${from}–${to}` },
+    file: { what: t(locale, "rptHeadcountExport"), company: fileCompanyLabel(session, start.orgIds), label: from === to ? String(from) : `${from}–${to}` },
     locale,
   });
 }

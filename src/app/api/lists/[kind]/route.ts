@@ -113,7 +113,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ kind: string }
       },
     ],
     format: "pdf",
-    file: { what: t(locale, list.what), company: fileCompanyLabel(session), date: today },
+    file: { what: t(locale, list.what), company: fileCompanyLabel(session, start.orgIds), date: today },
     locale,
   });
 }

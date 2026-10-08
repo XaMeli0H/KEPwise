@@ -72,6 +72,7 @@ export async function GET(request: Request) {
       },
     ],
     format,
+    // передачи карт — по локации (карты живут в депо): подпись по активной, даже в «Все локации».
     file: { what: t(locale, "fileNameFuelCards"), company: fileCompanyLabel(session), period },
     locale,
   });

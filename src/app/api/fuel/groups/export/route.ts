@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     ],
     format,
     // «Что» — на языке документа, фирма — с депо, период — датами (спек § 2).
-    file: { what: t(locale, "rptFuelGroupsExport"), company: fileCompanyLabel(session), period },
+    file: { what: t(locale, "rptFuelGroupsExport"), company: fileCompanyLabel(session, "company"), period },
     locale,
   });
 }

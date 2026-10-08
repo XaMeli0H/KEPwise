@@ -103,7 +103,7 @@ export async function GET(req: Request) {
     format,
     file: {
       what: t(locale, "rptAbsencesExport"),
-      company: fileCompanyLabel(session),
+      company: fileCompanyLabel(session, orgIds),
       // День выгрузки — в поясе фирмы: ночью по Берлину UTC-дата была бы вчерашней.
       ...(since ? { period: { from: since, to: pdfYearEnd(today) } } : { date: today }),
     },

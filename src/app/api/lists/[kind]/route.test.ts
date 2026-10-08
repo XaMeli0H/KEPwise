@@ -121,6 +121,18 @@ describe("/api/lists/employees — «Все локации»", () => {
     expect(sent[0].file.company).toBe("Sigma");
   });
 
+  it("право только в одном депо — файл по нему одному и подписан им, а не компанией", async () => {
+    session = {
+      ...allMode,
+      scope: { ...allMode.scope, access: { H: acc({ claims: "view" }), S: acc({ hr: "view" }), X: acc({ claims: "view" }) } },
+    } as unknown as SessionContext;
+    await call("employees");
+    const [sheet] = sent[0].sheets;
+    expect(sheet.headers[0]).not.toBe("Локация");
+    expect(sheet.rows.map((r) => r[1])).toEqual(["Boris"]);
+    expect(sent[0].file.company).toBe("Sigma · Süd");
+  });
+
   it("обычный режим — только активная локация, без колонки локации; ?org= из запроса не значит ничего", async () => {
     session = normal;
     await call("employees");
