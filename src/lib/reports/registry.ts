@@ -26,14 +26,17 @@ export const REPORTS: ReportEntry[] = [
   // (src/lib/reports/employee/rights.ts): штрафы и ДТП — только с «ДТП и штрафы»,
   // больничные — никогда провайдеру.
   { id: "employee_dossier", group: "dossier", titleKey: "rptEmployeeDossier", descKey: "rptEmployeeDossierDesc", href: "/reports/employee", module: null, allScope: true },
-  { id: "fuel_export", group: "exports", titleKey: "fuel", descKey: "rptFuelExportDesc", href: "/api/fuel/export", module: "fuel", format: "xlsx", allScope: true },
+  // «Все локации» (07.10): без allScope — итоги по месяцам читают машины и fuel_entries
+  // ОДНОЙ локации (не общие таблицы 230); в общем виде строка серая «Выбери локацию».
+  { id: "fuel_export", group: "exports", titleKey: "fuel", descKey: "rptFuelExportDesc", href: "/api/fuel/export", module: "fuel", format: "xlsx" },
   // Три строки топлива ведут на ОБЩИЙ экран «период + формат + язык» (решение 54), а не
   // отдают текущий период молча: бухгалтер закрывает август, и ему нужны обе половины
   // месяца, а файл уходит человеку, который интерфейса не видел.
   { id: "fuel_transactions_export", group: "exports", titleKey: "rptFuelTransactionsExport", descKey: "rptFuelTransactionsExportDesc", href: "/reports/fuel?report=transactions", module: "fuel", format: "xlsx", allScope: true },
   { id: "fuel_audit_export", group: "exports", titleKey: "rptFuelAuditExport", descKey: "rptFuelAuditExportDesc", href: "/reports/fuel?report=audit", module: "fuel", format: "xlsx", allScope: true },
   { id: "fuel_groups_export", group: "exports", titleKey: "rptFuelGroupsExport", descKey: "rptFuelGroupsExportDesc", href: "/reports/fuel?report=groups", module: "fuel", format: "xlsx", allScope: true },
-  { id: "fuel_cards_export", group: "exports", titleKey: "rptFuelCardsExport", descKey: "rptFuelCardsExportDesc", href: "/reports/fuel?report=cards", module: "fuel", format: "xlsx", allScope: true },
+  // Передачи карт — по локации (fuel_card_handovers активной; карты живут в депо): без allScope.
+  { id: "fuel_cards_export", group: "exports", titleKey: "rptFuelCardsExport", descKey: "rptFuelCardsExportDesc", href: "/reports/fuel?report=cards", module: "fuel", format: "xlsx" },
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx", allScope: true },
@@ -92,6 +95,15 @@ export function rowAvailability(session: SessionContext, row: ReportEntry): Repo
   if (session.isPlatformAdmin && session.observerMode && !session.supportMode) return "support_only";
   if (isAllScope(session) && !row.allScope) return "pick_location";
   return "open";
+}
+
+/**
+ * Экран топлива `/reports/fuel?report=<id>` в «Все локации»: отчёт открыт, только если
+ * его строка реестра общая (`allScope`). «Передачи карт» — по локации: в общем виде их
+ * нет в выборе, а прямой адрес ведёт на «Выбери локацию».
+ */
+export function fuelScreenReportAllScope(report: string): boolean {
+  return REPORTS.some((r) => r.href === `/reports/fuel?report=${report}` && r.allScope === true);
 }
 
 /**

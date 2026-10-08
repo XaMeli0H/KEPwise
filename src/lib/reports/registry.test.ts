@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
 import { messages } from "@/lib/i18n/messages";
-import { pickTarget, REPORTS, rowAvailability, showReportsHub, visibleReports } from "./registry";
+import { fuelScreenReportAllScope, pickTarget, REPORTS, rowAvailability, showReportsHub, visibleReports } from "./registry";
 
 function s(access: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -144,20 +144,28 @@ describe("хаб в «Все локации»", () => {
   );
   const row = (id: string) => REPORTS.find((r) => r.id === id)!;
 
-  it("общие строки: досье, топливо, отсутствия, численность", () => {
+  it("общие строки: досье, топливо на фирму, отсутствия, численность", () => {
     expect(REPORTS.filter((r) => r.allScope).map((r) => r.id).sort()).toEqual(
       [
         "vehicle_dossier",
         "employee_dossier",
-        "fuel_export",
+        // Заправки, аудит, группы — таблицы головы (230, fuelHeadOf): общие на фирму.
         "fuel_transactions_export",
         "fuel_audit_export",
         "fuel_groups_export",
-        "fuel_cards_export",
         "scheduling_export",
         "headcount_export",
       ].sort(),
     );
+  });
+  it("топливо по месяцам и передачи карт читают одну локацию — «Выбери локацию» (07.10)", () => {
+    expect(rowAvailability(all, row("fuel_export"))).toBe("pick_location");
+    expect(rowAvailability(all, row("fuel_cards_export"))).toBe("pick_location");
+    expect(pickTarget(row("fuel_cards_export"))).toBe("/locations/pick?next=%2Freports%2Ffuel%3Freport%3Dcards");
+    expect(pickTarget(row("fuel_export"))).toBe("/locations/pick?next=%2Freports");
+  });
+  it("экран топлива в общем виде: открыты только общие отчёты", () => {
+    expect(["transactions", "audit", "groups", "cards"].filter(fuelScreenReportAllScope)).toEqual(["transactions", "audit", "groups"]);
   });
   it("ремонты — «Выбери локацию», численность — открыта", () => {
     expect(rowAvailability(all, row("maintenance_export"))).toBe("pick_location");
