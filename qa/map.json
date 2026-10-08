@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T09:54:41.439Z",
+  "generatedAt": "2026-10-08T16:43:09.813Z",
   "routes": [
     {
       "route": "/cards",
@@ -3052,10 +3052,11 @@
       "file": "company-transfer-options.ts",
       "tables": [
         "inventory_places",
-        "inventory_items"
+        "inventory_items",
+        "organization_members"
       ],
       "ops": [],
-      "guard": "getSessionContext",
+      "guard": "requireInventoryEdit",
       "helper": false
     },
     {
@@ -3431,14 +3432,6 @@
       "helper": false
     },
     {
-      "name": "moveItemToLocation",
-      "file": "inventory.ts",
-      "tables": [],
-      "ops": [],
-      "guard": "requireInventoryEdit",
-      "helper": false
-    },
-    {
       "name": "moveManyToLocation",
       "file": "depots.ts",
       "tables": [],
@@ -3467,16 +3460,6 @@
       "helper": false
     },
     {
-      "name": "openInventoryItemInItsLocation",
-      "file": "inventory-qr.ts",
-      "tables": [
-        "organizations"
-      ],
-      "ops": [],
-      "guard": "getSessionContext",
-      "helper": false
-    },
-    {
       "name": "openMaRestrictedFile",
       "file": "marktzugang.ts",
       "tables": [
@@ -3502,16 +3485,6 @@
       ],
       "ops": [],
       "guard": "requireFuelEdit",
-      "helper": false
-    },
-    {
-      "name": "planInventoryImport",
-      "file": "import.ts",
-      "tables": [
-        "import_runs"
-      ],
-      "ops": [],
-      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -3711,6 +3684,16 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "relocatePlace",
+      "file": "inventory.ts",
+      "tables": [
+        "inventory_places"
+      ],
+      "ops": [],
+      "guard": "requireInventoryEdit",
       "helper": false
     },
     {
@@ -5408,7 +5391,6 @@
       "name": "transferTargets",
       "file": "company-transfers.ts",
       "tables": [
-        "organization_members",
         "organizations"
       ],
       "ops": [],
@@ -8120,6 +8102,10 @@
       "tested": false
     },
     {
+      "file": "src/lib/inventory/count-roles.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/inventory/count-screen-data.ts",
       "tested": false
     },
@@ -8180,11 +8166,27 @@
       "tested": false
     },
     {
+      "file": "src/lib/inventory/locations-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/inventory/logic.ts",
       "tested": true
     },
     {
+      "file": "src/lib/inventory/org.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/inventory/paths.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/place-options.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/inventory/place-tree.ts",
       "tested": true
     },
     {
@@ -8210,10 +8212,6 @@
     {
       "file": "src/lib/inventory/register.ts",
       "tested": true
-    },
-    {
-      "file": "src/lib/inventory/relocate-targets.ts",
-      "tested": false
     },
     {
       "file": "src/lib/inventory/require-server.ts",
@@ -9561,8 +9559,9 @@
       "src/lib/inventory/export-rows-server.ts",
       "src/lib/inventory/files-server.ts",
       "src/lib/inventory/labels.ts",
+      "src/lib/inventory/locations-server.ts",
+      "src/lib/inventory/org.ts",
       "src/lib/inventory/query.ts",
-      "src/lib/inventory/relocate-targets.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/linked/bulk.ts",
