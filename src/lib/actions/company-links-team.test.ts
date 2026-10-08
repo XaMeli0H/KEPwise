@@ -13,6 +13,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/auth/platform-guard", () => ({ requirePlatform: async () => ({}) }));
 vi.mock("@/lib/linked/team-candidates-server", () => ({ loadLinkedTeamCandidates: loader }));
 vi.mock("@/lib/auth/session", () => ({
+  refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   getSessionContext: async () => session,
   hasOrgContext: (s: { organization?: unknown } | null) => Boolean(s?.organization),
   isAdmin: (s: { admin?: boolean }) => Boolean(s.admin),

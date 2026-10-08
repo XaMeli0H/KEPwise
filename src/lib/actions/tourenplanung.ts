@@ -8,7 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { assertOwned } from "./ownership";
 import { isGone, notStarted } from "@/lib/tourenplanung/board";
@@ -21,7 +21,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 async function requirePlanEdit() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "scheduling")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "scheduling")) throw refuseEdit(session);
   return session;
 }
 

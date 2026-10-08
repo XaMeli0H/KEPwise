@@ -31,14 +31,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
 import type { BulkMoveOutcome } from "@/lib/actions/depots";
 import { recordAuditEvent } from "@/lib/audit/log";
-import {
-  assertCanWrite,
-  canEditModule,
-  getSessionContext,
-  hasModuleEditRight,
-  hasOrgContext,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext, hasModuleEditRight, hasOrgContext, type OrgSessionContext, refuseEdit } from "@/lib/auth/session";
 import { billingAccessLevel } from "@/lib/billing/access";
 import { BULK_TRANSFER_MAX } from "@/lib/linked/bulk";
 import { companyOrgIdsServer } from "@/lib/linked/company-orgs-server";
@@ -81,7 +74,7 @@ async function requireTransferEdit(module: Module): Promise<OrgSessionContext> {
   if (!canEditModule(session, module)) {
     // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
     if (hasModuleEditRight(session, module)) assertCanWrite(session);
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

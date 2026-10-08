@@ -2,6 +2,9 @@
 // today's availability + attention items, then a rich roster of cards.
 // Строки и счётчики собирает общий загрузчик `roster-view.tsx` (03.10): на ПК
 // те же строки стоят колонкой слева (`@list/default.tsx`).
+// «Все локации» (07.10): люди всех депо с правом, чипы локаций (`?loc=`),
+// строка о депо без доступа; правки нет — «Добавить» и массовый перевод скрыты,
+// тап по человеку — вход в его депо.
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -10,10 +13,22 @@ import { AppIcon } from "@/components/ui/app-icon";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
 import { Button } from "@/components/ui/button";
 import { BirthdayConfetti } from "@/components/personnel/birthday-confetti";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { backToAllShown, isAllScope, listStayOn } from "@/lib/auth/scope";
+import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
+import { locTag } from "@/lib/locations/scope-chips";
+import { listPdfHref } from "@/lib/export/list-href";
+import { AttentionNames } from "@/components/personnel/attention-names";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
-import { employeesListRight, listColumnShown, loadEmployeeRoster } from "@/lib/personnel/roster-view";
+import {
+  employeesFilterHref,
+  employeesListRight,
+  listColumnShown,
+  loadEmployeeRoster,
+  summaryForLoc,
+  type RosterPerson,
+} from "@/lib/personnel/roster-view";
 import { EmployeesDashboard } from "@/components/dashboard/employees-dashboard";
 import { loadAbsenceDaily, loadUpcomingEvents } from "@/lib/dashboard/absences-server";
 import { warmAttention } from "@/lib/dashboard/attention-server";
@@ -22,13 +37,16 @@ import { loadHeadcountTrend } from "@/lib/dashboard/headcount-server";
 export default async function EmployeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; loc?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
 
   if (!employeesListRight(session)) redirect(homePath(session));
+  // В «Все локации» canEditModule и так false (hasModuleEditRight): «Добавить»
+  // скрыт без отдельной проверки режима.
   const canEdit = canEditModule(session, "fleet") || canEditModule(session, "hr");
+  const all = isAllScope(session);
 
   const sp = await searchParams;
   const statusFilter: EmployeeStatus | null =
@@ -55,34 +73,30 @@ export default async function EmployeesPage({
     for (const p of [loadHeadcountTrend(session), loadAbsenceDaily(session), loadUpcomingEvents(session), warmAttention(session, "employees")]) p.catch(() => {});
   }
   const roster = await loadEmployeeRoster(session);
-  const { summary, docList, obList, archivedCards } = roster;
+  const { archivedCards } = roster;
   const emptyCall = column && roster.cards.length === 0;
+  // Общий режим: локация — вторая ось (`?loc=`); чужое или пустое значение — без фильтра.
+  const locFilter = all && roster.locChips.some((c) => c.id === sp.loc) ? sp.loc! : null;
+  // Срез локации — основа и для чисел плиток и «Внимания»: они совпадают со списком.
+  const locCards = locFilter ? roster.cards.filter((c) => c.tags.includes(locTag(locFilter))) : roster.cards;
+  const inLoc = (e: RosterPerson) => !locFilter || e.orgId === locFilter;
+  const docList = roster.docList.filter(inLoc);
+  const obList = roster.obList.filter(inLoc);
+  const summary = summaryForLoc(roster, locFilter);
 
   // Roster filtered by the tapped status chip (toggle: tap again to clear).
-  const shown = statusFilter ? roster.cards.filter((c) => c.tags.includes(statusFilter)) : roster.cards;
-
-  function names(list: { id: string; full_name: string }[], max = 4) {
-    const shown = list.slice(0, max);
-    return (
-      <>
-        {shown.map((e, i) => (
-          <span key={e.id}>
-            <Link prefetch={false} href={`/employees/${e.id}`} className="underline-offset-2 hover:underline">
-              {e.full_name}
-            </Link>
-            {i < shown.length - 1 ? ", " : ""}
-          </span>
-        ))}
-        {list.length > max ? ` +${list.length - max}` : ""}
-      </>
-    );
-  }
+  const shown = statusFilter ? locCards.filter((c) => c.tags.includes(statusFilter)) : locCards;
 
   return (
     // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
     // ширина как у карточки в SplitView (max-w-6xl), по центру.
     <div className={`space-y-4${column ? " xl:mx-auto xl:w-full xl:max-w-6xl" : ""}`}>
       {roster.celebratingAny && <BirthdayConfetti today={roster.orgToday} />}
+      {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
+          в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
+      {backToAllShown(session, sp.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
+      )}
       <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
         <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
         <div className="flex items-center gap-1">
@@ -92,9 +106,39 @@ export default async function EmployeesPage({
             </Link>
           )}
           {/* Список в PDF (02.10) — для чтения и печати, без реквизитов. */}
-          <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
+          {/* Выбран чип локации — файл только по ней (/qa 08.10, U5). */}
+          <SectionMenu items={[{ label: t(locale, "listPdf"), href: listPdfHref("/api/lists/employees", locFilter), icon: "download" }]} />
         </div>
       </div>
+
+      {/* «Все локации»: депо без права на список — названы, а не тихо пропущены. */}
+      {roster.gaps.map((name) => (
+        <p key={name} className={`rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground${hideAtXl}`}>
+          {tFormat(locale, "allLocNoAccess", { name })}
+        </p>
+      ))}
+      {/* «Все локации»: чипы «Все · <депо> …» с числом людей; депо с нулём остаётся.
+          С колонкой на ПК те же чипы стоят в ней. */}
+      {all && roster.locChips.length > 0 && (
+        <div className={`no-scrollbar flex flex-nowrap gap-2 overflow-x-auto text-sm${hideAtXl}`}>
+          {[{ id: null as string | null, label: t(locale, "allLocChipAll"), n: roster.cards.length }, ...roster.locChips].map((c) => {
+            const pressed = locFilter === c.id;
+            return (
+              <Link replace
+                key={c.id ?? "all"}
+                href={employeesFilterHref({ status: statusFilter, loc: locFilter }, { loc: c.id })}
+                aria-pressed={pressed}
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground"
+                }`}
+              >
+                <span className="tabular-nums">{c.n}</span>
+                {c.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {emptyCall && (
         <div className="hidden flex-col items-center gap-3 rounded-2xl bg-card p-8 text-center shadow-sm xl:flex">
@@ -109,7 +153,7 @@ export default async function EmployeesPage({
 
       {/* ПК с колонкой: дашборд раздела вместо плиток и «Внимания» ниже (они
           с xl спрятаны). Пустая фирма — только призыв выше, без дашборда. */}
-      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} />}
+      {column && !emptyCall && <EmployeesDashboard session={session} statusFilter={statusFilter} locFilter={locFilter} />}
 
       {/* Today's availability — tap to filter the roster, tap again to clear.
           С колонкой на ПК эти плитки спрятаны: те же счётчики-фильтры стоят
@@ -124,7 +168,7 @@ export default async function EmployeesPage({
           return (
             <Link replace
               key={s.key}
-              href={isActive ? "/employees" : `/employees?status=${s.status}`}
+              href={employeesFilterHref({ status: statusFilter, loc: locFilter }, { status: isActive ? null : s.status })}
               aria-pressed={isActive}
               className={`rounded-2xl p-3 text-center shadow-sm ${
                 isActive ? "bg-accent/10 ring-1 ring-accent" : "bg-card"
@@ -143,12 +187,12 @@ export default async function EmployeesPage({
           <p className="text-sm font-semibold"><AppIcon name="warn" className="inline size-4 -translate-y-px" /> {t(locale, "attention")}</p>
           {docList.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {t(locale, "docExpiring")} ({docList.length}): {names(docList)}
+              {t(locale, "docExpiring")} ({docList.length}): <AttentionNames list={docList} all={all} />
             </p>
           )}
           {obList.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {t(locale, "onboardingIncomplete")} ({obList.length}): {names(obList)}
+              {t(locale, "onboardingIncomplete")} ({obList.length}): <AttentionNames list={obList} all={all} />
             </p>
           )}
         </section>
@@ -165,7 +209,7 @@ export default async function EmployeesPage({
         placeholder={t(locale, "search")}
         // Фирма без сотрудников — «пока нет» и под фильтром (E-2, 04.10);
         // «по этому фильтру никого» — только когда люди вообще есть.
-        empty={t(locale, roster.cards.length === 0 ? "noEmployees" : statusFilter ? "noEmployeesForFilter" : "noEmployees")}
+        empty={t(locale, roster.cards.length === 0 ? "noEmployees" : statusFilter || locFilter ? "noEmployeesForFilter" : "noEmployees")}
         noResults={t(locale, "nothingFound")}
       />
 

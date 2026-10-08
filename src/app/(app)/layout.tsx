@@ -12,7 +12,8 @@ import { AnniversaryBanner } from "@/components/personnel/anniversary-banner";
 import { anniversaryPeople, birthdayPeople, todayIso } from "@/lib/personnel/celebrations";
 import { CanEditProvider } from "@/lib/auth/can-edit";
 import { I18nProvider } from "@/lib/i18n/context";
-import { resolveLocale, messagesFor, t } from "@/lib/i18n/messages";
+import { resolveLocale, messagesFor, t, tFormat } from "@/lib/i18n/messages";
+import { hiddenDepotLabel } from "@/lib/auth/place-switch";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { AvvGate } from "@/components/legal/avv-gate";
 import { BillingBanner } from "@/components/layout/billing-banner";
@@ -23,6 +24,7 @@ import { ReminderBell } from "@/components/layout/reminder-bell";
 import { DownloadHost } from "@/components/download/download-host";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
+import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { Suspense } from "react";
 
@@ -170,6 +172,12 @@ export default async function AppLayout({
   const needsAvv =
     isAdmin(session) && !session.isPlatformAdmin && !(session.company?.avv_accepted_at ?? session.organization?.avv_accepted_at);
 
+  // «Все локации» (07.10): колокольчик и ассистент всё ещё работают по скрытой
+  // активной локации — называем её. Только из уже собранной сессии, без ожиданий.
+  const hiddenDepot = hiddenDepotLabel(session.scope.all, session.depots, session.organization?.id, t(locale, "depotHead"));
+  const bellScopeNote = hiddenDepot ? tFormat(locale, "allLocByLocation", { name: hiddenDepot }) : null;
+  const assistantScopeNote = hiddenDepot ? tFormat(locale, "allLocAssistantNote", { name: hiddenDepot }) : null;
+
   // Ассистент (`assistantOn` считан выше): fail-soft — без ключа ИИ или без
   // права «ИИ-ассистент» (module_access.ai = 'none') виджет не рендерится.
   if (needsAvv) {
@@ -202,6 +210,8 @@ export default async function AppLayout({
         companyId={session.company?.id ?? null}
         companies={session.companies}
         userId={session.userId}
+        allEligible={session.scope.eligible}
+        allActive={session.scope.all}
         feedbackCount={feedbackCount}
         bellRow={
           // Тот же значок строкой меню на ПК (04.10): цифру оба берут из одного
@@ -211,6 +221,7 @@ export default async function AppLayout({
             label={t(locale, "notifications")}
             cacheKey={`${session.userId}:${session.organization?.id ?? "none"}`}
             extra={supportRequest ? 1 : 0}
+            scopeNote={bellScopeNote}
           />
         }
         bell={
@@ -222,6 +233,7 @@ export default async function AppLayout({
             label={t(locale, "notifications")}
             cacheKey={`${session.userId}:${session.organization?.id ?? "none"}`}
             extra={supportRequest ? 1 : 0}
+            scopeNote={bellScopeNote}
           />
         }
       >
@@ -243,6 +255,7 @@ export default async function AppLayout({
             requestId={supportRequest.id}
             reason={supportRequest.reason}
             createdAt={supportRequest.created_at}
+            allScope={session.scope.all}
           />
         )}
         {session.billing && !session.isPlatformAdmin && (
@@ -257,6 +270,8 @@ export default async function AppLayout({
       <DownloadHost />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
+      {/* Протухшая метка «Все локации» (/qa 08.10, T2) — снять фоном, флаг из уже собранной сессии. */}
+      {session.staleScope && <StaleScopeReset />}
       {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}
       <Suspense fallback={null}>
         <NavProgress />
@@ -269,6 +284,7 @@ export default async function AppLayout({
         userKey={session.userId.slice(0, 8)}
         companyId={session.organization ? (session.company?.id ?? session.organization.id) : null}
         assistantOn={Boolean(assistantOn)}
+        assistantScopeNote={assistantScopeNote}
         canRead={Boolean(session.membership) || session.supportMode}
         presence={Boolean(session.membership)}
       />

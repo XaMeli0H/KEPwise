@@ -13,15 +13,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { requirePlatform } from "@/lib/auth/platform-guard";
-import {
-  assertCanWrite,
-  assertNotDemo,
-  canEditModule,
-  getSessionContext,
-  hasOrgContext,
-  isAdmin,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { assertCanWrite, assertNotDemo, canEditModule, getSessionContext, hasOrgContext, isAdmin, type OrgSessionContext, refuseEdit } from "@/lib/auth/session";
 import { linkSideFor, transferErrorCode } from "@/lib/linked/logic";
 import { loadLinkedTeamCandidates, type LinkedTeamCandidate } from "@/lib/linked/team-candidates-server";
 import type { CompanyLinkStatus } from "@/lib/linked/types";
@@ -89,7 +81,7 @@ async function requireOrgSession(): Promise<SessionContext> {
 async function requireTeamHolder(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session) || (!isAdmin(session) && !canEditModule(session, "team"))) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   assertNotDemo(session);
   assertCanWrite(session);

@@ -16,13 +16,7 @@
 import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { transferTargets } from "@/lib/actions/company-transfers";
-import {
-  assertCanWrite,
-  canEditModule,
-  getSessionContext,
-  hasModuleEditRight,
-  hasOrgContext,
-} from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext, hasModuleEditRight, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 
@@ -36,7 +30,7 @@ export async function inventoryTransferOptions(targetOrgId: string): Promise<Inv
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "inventory")) {
     if (hasModuleEditRight(session, "inventory")) assertCanWrite(session);
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   if (typeof targetOrgId !== "string" || !targetOrgId) throw new ActionError("notFound");
   const targets = await transferTargets("inventory_item");

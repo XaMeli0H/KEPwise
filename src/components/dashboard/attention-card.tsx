@@ -4,9 +4,9 @@
 // телефоне) видны всегда и первыми; к ним до четырёх остальных, прочие — «Ещё N».
 // Нет права на источник — группы в списке нет (это решает сборка групп), а под
 // карточкой строка «Не показано по правам: …» называет, чего зритель не видит.
-import Link from "next/link";
 import { useState } from "react";
 import { AppIcon } from "@/components/ui/app-icon";
+import { DashLink } from "./dash-link";
 import type { AttentionGroup } from "@/lib/dashboard/attention";
 
 const VISIBLE = 4;
@@ -28,9 +28,9 @@ function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
         <span aria-hidden="true" className={`mt-[0.4em] size-2 shrink-0 rounded-full ${g.severity === "red" ? "bg-danger" : "bg-warning"}`} />
         <span className="min-w-0">
           {g.href ? (
-            <Link prefetch={false} href={g.href} className="font-medium hover:underline">
+            <DashLink href={g.href} className="font-medium hover:underline">
               {head}
-            </Link>
+            </DashLink>
           ) : (
             <span className="font-medium">{head}</span>
           )}
@@ -38,9 +38,9 @@ function GroupLine({ g, lessLabel }: { g: AttentionGroup; lessLabel: string }) {
           {!g.summary &&
             names.map((it, i) => (
               <span key={it.href + i}>
-                <Link prefetch={false} href={it.href} title={it.note} className="text-muted-foreground underline-offset-2 hover:underline">
+                <DashLink href={it.href} title={it.note} className="text-muted-foreground underline-offset-2 hover:underline">
                   {it.label}
-                </Link>
+                </DashLink>
                 {/* пояснение («осталось 300 км») видно; у групп телефона заметок нет — их строка не меняется */}
                 {it.note && <span className="text-muted-foreground"> — {it.note}</span>}
                 {i < names.length - 1 ? ", " : ""}

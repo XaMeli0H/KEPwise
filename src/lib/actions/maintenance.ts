@@ -7,7 +7,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import type { RepairSeverity, RepairStatus } from "@/types/database";
 import { trackAction } from "@/lib/activity/track-server";
@@ -22,7 +22,7 @@ async function requireMaintenanceAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "maintenance")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

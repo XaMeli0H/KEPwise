@@ -1,24 +1,19 @@
 // src/lib/reports/headcount/load-server.ts — сотрудники для «Численности по месяцам».
 //
-// Область (решение после прогулки, п. 1): из головной компании — вся фирма (головная и
-// все депо, как `ma_headcount` через `company_org_ids`), из депо — только депо.
+// Область — список депо, который дал гард (решение владельца 6, 07.10): любая
+// локация, включая «Основную», считает только себя; итог фирмы — только во «Все
+// локации», где список — scopeOrgIds по праву выгрузки (`start.orgIds`). Прежнее
+// «из головной — вся фирма» убрано: одно правило везде, без двух «итогов фирмы».
 //
-// Читает СЕРВИСНЫЙ клиент, и вызывать его можно только после `beginReportExport`
-// (гард «hr или Отчёты» + журнал) — как `ma_headcount`, который security definer. Почему
-// не клиент человека: право hr в головной не даёт RLS-доступа к сотрудникам депо, где
-// человек не состоит, и итог фирмы молча оказался бы итогом головной. Наружу уходят
+// Читает СЕРВИСНЫЙ клиент, и вызывать его можно только после `beginReportExport` или
+// гарда экрана (`chooseExportReader` + `exportOrgIds`): «hr или Отчёты». Наружу уходят
 // только ЧИСЛА по месяцам, ни одного имени; колонки — только нужные для счёта (никаких
-// кадровых номеров, IBAN и адресов).
-//
-// Список локаций строится из `organizations` по id активной организации, проверенной
-// гардом, а не из ввода.
+// кадровых номеров, IBAN и адресов). Список депо — только из сессии, не из ввода.
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
 import { dateIn } from "@/lib/i18n/datetime";
 import type { HeadcountEmployee } from "./model";
-
-type Db = ReturnType<typeof createAdminClient>;
 
 type EmployeeRow = {
   id: string;
@@ -39,28 +34,15 @@ function chunks<T>(xs: readonly T[], n: number): T[][] {
   return out;
 }
 
-/** Локации области: головная → она и её депо; депо → только оно. */
-async function scopeOrgIds(db: Db, orgId: string): Promise<{ ids: string[]; depot: boolean }> {
-  const { data: self, error } = await db.from("organizations").select("id, parent_id").eq("id", orgId).maybeSingle();
-  if (error) throw new Error(`headcount: organization: ${error.message}`);
-  if (!self || self.parent_id) return { ids: [orgId], depot: Boolean(self?.parent_id) };
-  const { data: depots, error: listErr } = await db.from("organizations").select("id").eq("parent_id", orgId).order("id").limit(500);
-  if (listErr) throw new Error(`headcount: depots: ${listErr.message}`);
-  return { ids: [orgId, ...((depots ?? []) as { id: string }[]).map((d) => d.id)], depot: false };
-}
-
-export async function loadHeadcountEmployees(
-  orgId: string,
-  timezone: string,
-): Promise<{ employees: HeadcountEmployee[]; depot: boolean }> {
+export async function loadHeadcountEmployees(orgIds: string[], timezone: string): Promise<HeadcountEmployee[]> {
+  if (!orgIds.length) return [];
   const db = createAdminClient();
-  const scope = await scopeOrgIds(db, orgId);
 
   const res = await readAll<EmployeeRow>((f, t) =>
     db
       .from("employees")
       .select("id, employment_type, job_role, employed_since, employed_until, archived_at, internship_started_on, job_role_since")
-      .in("organization_id", scope.ids)
+      .in("organization_id", orgIds)
       .order("id")
       .range(f, t),
   );
@@ -78,7 +60,7 @@ export async function loadHeadcountEmployees(
       db
         .from("import_row_snapshots")
         .select("id, record_id")
-        .in("organization_id", scope.ids)
+        .in("organization_id", orgIds)
         .eq("table_name", "employees")
         .is("before", null)
         .in("record_id", ids)
@@ -89,20 +71,17 @@ export async function loadHeadcountEmployees(
     for (const s of snaps.data) imported.add(s.record_id);
   }
 
-  return {
-    depot: scope.depot,
-    employees: rows.map((r) => ({
-      employment_type: r.employment_type,
-      job_role: r.job_role,
-      employed_since: r.employed_since,
-      employed_until: r.employed_until,
-      // Момент архива → дата в поясе фирмы: в UTC ночная архивация по Берлину — вчера.
-      archived_on: r.archived_at ? dateIn(r.archived_at, timezone) : null,
-      internship_started_on: r.internship_started_on,
-      job_role_since: r.job_role_since,
-      imported_default_role: imported.has(r.id),
-    })),
-  };
+  return rows.map((r) => ({
+    employment_type: r.employment_type,
+    job_role: r.job_role,
+    employed_since: r.employed_since,
+    employed_until: r.employed_until,
+    // Момент архива → дата в поясе фирмы: в UTC ночная архивация по Берлину — вчера.
+    archived_on: r.archived_at ? dateIn(r.archived_at, timezone) : null,
+    internship_started_on: r.internship_started_on,
+    job_role_since: r.job_role_since,
+    imported_default_role: imported.has(r.id),
+  }));
 }
 
 /**
@@ -110,14 +89,14 @@ export async function loadHeadcountEmployees(
  * года предлагать годы и есть ли что считать вообще. Две точечные выборки по одной
  * строке; вызывать только после гарда экрана (тот же, что у маршрута).
  */
-export async function headcountFirstStart(orgId: string): Promise<{ firstStart: string | null; depot: boolean }> {
+export async function headcountFirstStart(orgIds: string[]): Promise<string | null> {
+  if (!orgIds.length) return null;
   const db = createAdminClient();
-  const scope = await scopeOrgIds(db, orgId);
   const earliest = async (column: "employed_since" | "internship_started_on"): Promise<string | null> => {
     const { data, error } = await db
       .from("employees")
       .select(column)
-      .in("organization_id", scope.ids)
+      .in("organization_id", orgIds)
       .not(column, "is", null)
       .order(column, { ascending: true })
       .limit(1)
@@ -126,6 +105,21 @@ export async function headcountFirstStart(orgId: string): Promise<{ firstStart: 
     return ((data as Record<string, string | null> | null)?.[column] ?? null) as string | null;
   };
   const [a, b] = await Promise.all([earliest("employed_since"), earliest("internship_started_on")]);
-  const firstStart = a && b ? (a < b ? a : b) : (a ?? b);
-  return { firstStart, depot: scope.depot };
+  return a && b ? (a < b ? a : b) : (a ?? b);
+}
+
+/**
+ * Есть ли в области хоть один сотрудник (и архивный тоже) — одна строка (/qa 08.10,
+ * E4): без дат «внеси даты в карточке», без людей — «пока нет сотрудников». Тот же
+ * гард, что у headcountFirstStart.
+ */
+export async function headcountHasEmployees(orgIds: string[]): Promise<boolean> {
+  if (!orgIds.length) return false;
+  const { data, error } = await createAdminClient()
+    .from("employees")
+    .select("id")
+    .in("organization_id", orgIds)
+    .limit(1);
+  if (error) throw new Error(`headcount: any employee: ${error.message}`);
+  return (data ?? []).length > 0;
 }

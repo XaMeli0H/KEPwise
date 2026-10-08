@@ -146,3 +146,19 @@ export function holidayLabels(map: ReadonlyMap<string, HolidayKey>): Record<stri
 export function isFederalState(v: unknown): v is FederalState {
   return typeof v === "string" && v in FEDERAL_STATE_LABEL_KEY;
 }
+
+/**
+ * Праздники по депо («Все локации», 07.10): у каждого депо своя земля
+ * (`resolveFederalState`: своя, иначе компании). Только депо из `orgIds`, в их
+ * порядке; депо без земли — пустая карта (праздников не знаем, как и в одной локации).
+ */
+export function holidaysByOrg(
+  orgIds: readonly string[],
+  depots: readonly { id: string; federal_state?: string | null }[],
+  company: { federal_state?: string | null } | null | undefined,
+  fromYear: number,
+  toYear: number,
+): Map<string, Map<string, HolidayKey>> {
+  const byId = new Map(depots.map((d) => [d.id, d]));
+  return new Map(orgIds.map((id) => [id, holidaysBetween(fromYear, toYear, resolveFederalState(byId.get(id), company))]));
+}

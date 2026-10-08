@@ -17,7 +17,13 @@ export function safeNextPath(raw: unknown, fallback = "/fleet"): string {
     const u = new URL(raw, BASE);
     // Любая нормализация, уводящая на другой origin, — отклоняем.
     if (u.origin !== BASE) return fallback;
-    return u.pathname + u.search + u.hash;
+    // Проверка входа на `//` не видит того, что появляется ПОСЛЕ нормализации:
+    // `/.//evil.com`, `/a/..//evil.com`, `/%2e//evil.com` схлопываются в путь
+    // `//evil.com…`, а браузер читает такой Location как protocol-relative — чужой
+    // хост (ревью 08.10). Проверяем и результат.
+    const path = u.pathname + u.search + u.hash;
+    if (path.startsWith("//") || path.startsWith("/\\")) return fallback;
+    return path;
   } catch {
     return fallback;
   }

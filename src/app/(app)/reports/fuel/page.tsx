@@ -15,6 +15,8 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { periodFromSearch } from "@/lib/fuel-audit/period";
 import { FUEL_REPORTS, parseFuelReport } from "@/lib/fuel-audit/export-params";
 import { FuelExportForm } from "@/components/reports/fuel-export-form";
+import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { fuelScreenReportAllScope } from "@/lib/reports/registry";
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -47,6 +49,15 @@ export default async function FuelExportsPage({
 
   const tz = session.organization.timezone;
   const sp = await searchParams;
+  // «Все локации» (07.10): отчёты по одной локации («Передачи карт») в выборе не
+  // показываем, а прямой адрес на такой отчёт ведём на «Выбери локацию» — иначе файл
+  // молча ушёл бы по скрытой активной локации.
+  const all = isAllScope(session);
+  const initialReport = parseFuelReport(first(sp.report));
+  if (all && !fuelScreenReportAllScope(initialReport)) {
+    redirect(pickHref(`/reports/fuel?report=${initialReport}`));
+  }
+  const reports = all ? FUEL_REPORTS.filter((r) => fuelScreenReportAllScope(r.id)) : FUEL_REPORTS;
   // «Сегодня» — в поясе фирмы: в UTC до двух ночи по Берлину это вчера, и период по
   // умолчанию оказался бы прошлой половиной счёта.
   const period = periodFromSearch(
@@ -58,8 +69,8 @@ export default async function FuelExportsPage({
     <FuelExportForm
       title={t(locale, "rptFuelExports")}
       hint={t(locale, "rptFuelExportsHint")}
-      reports={FUEL_REPORTS.map((r) => ({ id: r.id, title: t(locale, r.titleKey), desc: t(locale, r.descKey) }))}
-      initialReport={parseFuelReport(first(sp.report))}
+      reports={reports.map((r) => ({ id: r.id, title: t(locale, r.titleKey), desc: t(locale, r.descKey) }))}
+      initialReport={initialReport}
       initialPeriod={period}
       languages={LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))}
       timezone={tz}

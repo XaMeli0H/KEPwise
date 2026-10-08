@@ -12,7 +12,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { parseStatement, splitStation, StatementFormatError, STATEMENT_PROVIDERS, type ParsedStatement, type StatementProvider } from "@/lib/fuel-audit/providers";
 import { planImport, type ImportPlan, type PlanCard } from "@/lib/fuel-audit/import-plan";
@@ -40,7 +40,7 @@ type FormatFail = Fail & { expected?: string[]; got?: string[] };
 async function requireFuelEdit() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
   return session;
 }
 

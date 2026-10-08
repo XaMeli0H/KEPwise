@@ -14,6 +14,7 @@ import {
   assertCanWrite,
   assertNotDemo,
   SubscriptionReadOnlyError,
+  refuseEdit,
 } from "@/lib/auth/session";
 import { checkGrant, checkTarget, grantRefusalKey } from "@/lib/team/grant-limits";
 import { normalizeViewOnly } from "@/lib/team/module-access";
@@ -64,7 +65,7 @@ async function requireAdmin() {
     !session.organization ||
     (!isAdmin(session) && !canEditModule(session, "team"))
   ) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   // Публичное демо (212): приглашения, права, почта входа, 2FA и удаление
   // аккаунтов закрыты для всех в демо-компании — письма ушли бы на чужие

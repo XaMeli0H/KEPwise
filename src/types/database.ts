@@ -1870,7 +1870,26 @@ export interface SessionContext {
    * Одна фирма — список из одной строки, и переключатель не рисуется.
    */
   companies: { id: string; name: string }[];
+  /**
+   * Метка «Все локации» (07.10): обычный режим — одна активная локация;
+   * общий режим — только чтение по всем депо человека в компании. `eligible` —
+   * может ли человек включить общий режим прямо сейчас (те же условия, что
+   * принимают куку "all"; см. src/lib/auth/scope.ts).
+   */
+  scope: SessionScope;
+  /**
+   * Кука «all» есть, а общий вид не принят (/qa 08.10, T2): оболочка один раз
+   * тихо снимает куку. Необязательное — частичные сессии тестов без него.
+   */
+  staleScope?: boolean;
 }
+
+/** Права человека в одном депо — для отбора локаций по модулю в общем режиме. */
+export type ScopeAccess = { is_owner: boolean; module_access: Record<string, unknown> | null };
+
+export type SessionScope =
+  | { all: false; eligible: boolean }
+  | { all: true; eligible: true; orgIds: string[]; access: Record<string, ScopeAccess> };
 
 // ===== Marktzugang v2 (ТЗ Victorin 28.09; миграции 207–210) =====
 // Реестр — у КОМПАНИИ (головной организации): документы выдаются юрлицу, не депо.

@@ -13,6 +13,7 @@ import {
   getSessionContext,
   hasModuleEditRight,
   hasOrgContext,
+  refuseEdit,
 } from "@/lib/auth/session";
 import { companyIdOf } from "@/lib/auth/active-org";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -43,7 +44,7 @@ function revalidateMa() {
 async function requireMaEdit() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!hasModuleEditRight(session, "marktzugang")) throw new ActionError("Forbidden");
+  if (!hasModuleEditRight(session, "marktzugang")) throw refuseEdit(session);
   assertCanWrite(session);
   if (!canEditModule(session, "marktzugang")) throw new ActionError("Forbidden");
   const companyId = session.company?.id ?? companyIdOf(session.organization!);

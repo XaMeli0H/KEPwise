@@ -59,6 +59,8 @@ import { fineBucket, type FineStatusInput } from "@/lib/incidents/fine-status";
 import { getServicePlanItems, getVehicleServicePoints } from "@/lib/workshop/plan-query";
 import { getVehicleFxDue } from "@/lib/inspection/extinguisher-query";
 import { fxDaysLeft, fxTone, formatDueMonth } from "@/lib/inspection/extinguisher";
+import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
+import { RecordElsewhere } from "@/components/locations/record-elsewhere";
 
 const PERIOD_LABEL: Record<Period, string> = {
   month: "periodMonth",
@@ -208,8 +210,23 @@ export default async function VehicleDetailPage({
   ]);
 
   if (!vehicle) {
-    // Ссылка на машину другой своей организации (фирмы или локации): вместо «не
-    // найдено» — вопрос «переключиться?». Лишний запрос — только на этой ветке.
+    // «Все локации» (/qa 08.10, U2): машина в другой СВОЕЙ локации (вкладка
+    // осталась от прежней локации) — не голое «не найдено», а переход туда.
+    // Только депо из session.depots; чужие фирмы («Связанные фирмы») — своим
+    // отдельным блоком ниже.
+    const elsewhere = await recordInOtherDepot(supabase, "vehicles", id, session);
+    if (elsewhere) {
+      return (
+        <RecordElsewhere
+          locale={locale}
+          depot={elsewhere}
+          path={`/fleet/${id}`}
+          back={hasModuleAccess(session, "fleet") ? { href: "/fleet", label: t(locale, "backToFleet") } : { href: homePath(session), label: t(locale, "backToHome") }}
+        />
+      );
+    }
+    // Связанные фирмы: машина в ДРУГОЙ фирме, где человек — активный член, —
+    // вопрос «переключиться?». Лишний запрос — только на ветке «не найдено».
     const other = await findRecordOrg("vehicle", id);
     if (other && other.orgId !== orgId) {
       return (

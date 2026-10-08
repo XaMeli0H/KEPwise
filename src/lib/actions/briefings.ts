@@ -10,7 +10,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { todayIn } from "@/lib/i18n/datetime";
 import type { Locale } from "@/lib/i18n/messages";
@@ -61,7 +61,7 @@ const BRIEFINGS_LIST_PATH = "/compliance-management/briefings";
 async function requireBriefingAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "compliance")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "compliance")) throw refuseEdit(session);
   return session;
 }
 

@@ -13,9 +13,11 @@ import { isFederalState } from "@/lib/scheduling/holidays";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { assertCanWrite, assertNotDemo, canEditModule, getSessionContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, assertNotDemo, canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { stayPathAfterSwitch } from "@/lib/auth/place-switch";
+import { allScopeLanding, SCOPE_COOKIE } from "@/lib/auth/scope";
+import { setActiveOrgCookie, setAllScopeCookie } from "@/lib/auth/active-org-cookie";
 import { entryOrgInCompany } from "@/lib/auth/active-org";
 import { carrySupportSession } from "@/lib/platform/support-session";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -28,8 +30,6 @@ import { halvesForDates, recomputeFindingsQuietly } from "@/lib/fuel-audit/findi
 import { explainDbError } from "./explain-error";
 import type { SessionContext } from "@/types/database";
 import { BULK_MOVE_MAX } from "@/lib/locations/bulk";
-
-const ACTIVE_ORG_COOKIE = "kepwise-active-org";
 
 // ── Перемещение между локациями (132) ────────────────────────────────────────
 // Владелец или админ компании; обе локации в одной компании — проверяет сама
@@ -473,12 +473,9 @@ export async function switchCompany(orgId: string, stayOn?: string) {
   );
   if (!entry) throw new ActionError("Forbidden");
   const store = await cookies();
-  store.set(ACTIVE_ORG_COOKIE, entry, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 400,
-  });
+  setActiveOrgCookie(store, entry, false);
+  // «Все локации» — метка внутри одной фирмы: в другой она не действует.
+  store.delete(SCOPE_COOKIE);
   revalidatePath("/", "layout");
   // Домашний раздел новой фирмы отсюда не вычислить: `getSessionContext`
   // обёрнут в `cache()` и в этом же запросе вернёт СТАРУЮ фирму со старыми
@@ -509,17 +506,32 @@ export async function switchDepot(orgId: string, stayOn?: string) {
     if (!carried) throw new ActionError("Forbidden");
   }
   const store = await cookies();
-  store.set(ACTIVE_ORG_COOKIE, orgId, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    // Год с лишним: через 30 дней тихий возврат в первое депо путал людей.
-    // Провайдеру — 30 дней, как при входе из кабинета (`setActiveOrgCookie`).
-    maxAge: session.observerMode ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 400,
-  });
+  // Провайдеру — 30 дней, как при входе из кабинета; остальным — год с лишним.
+  setActiveOrgCookie(store, orgId, session.observerMode);
+  // Выбор конкретной локации — выход из «Все локации».
+  store.delete(SCOPE_COOKIE);
   revalidatePath("/", "layout");
   // Права одни на компанию, поэтому домашний раздел тот же, что и в текущем депо.
   redirect(stayPathAfterSwitch(stayOn) ?? homePath(session));
+}
+
+/**
+ * «Все локации» (07.10): только чтение сразу по всем депо человека в фирме.
+ * Условия — ровно те, что сессия применяет к куке (`session.scope.eligible`,
+ * resolveScope): не наблюдатель, депо больше одного, право на автопарк, кадры
+ * или отчёты хотя бы в одном. Правило не повторяем здесь — иначе разойдётся.
+ * Активную локацию не трогаем: напоминания, ассистент и всё, что читает
+ * `session.organization`, продолжают работать по ней.
+ *
+ * Куда после: та же страница, если она открыта в общем режиме, иначе список.
+ */
+export async function switchToAllLocations(stayOn?: string) {
+  const session = await getSessionContext();
+  if (!session?.organization || !session.scope?.eligible) throw new ActionError("Forbidden");
+  const store = await cookies();
+  setAllScopeCookie(store);
+  revalidatePath("/", "layout");
+  redirect(allScopeLanding(stayOn, (module) => hasModuleAccess(session, module)));
 }
 
 /** Владелец или админ компании — управляет депо и командой всей компании. */

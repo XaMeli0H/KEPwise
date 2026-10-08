@@ -7,12 +7,19 @@ import { ActionError } from "@/lib/actions/action-error";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext, isAdmin, assertCanWrite, canEditModule, assertNotDemo } from "@/lib/auth/session";
+import { isAllScope } from "@/lib/auth/scope";
 import type { SessionContext } from "@/types/database";
 import { EUROPE_TIMEZONES } from "@/lib/i18n/datetime";
 
 // Примечание: AVV-принятие и тумблеры доступа поддержки НЕ гейтятся биллингом —
 // это правовое согласие / сервисные действия, они должны оставаться доступны даже
 // в read-only (иначе можно запереть онбординг/поддержку). Гейтим только правку настроек.
+//
+// «Все локации» (08.10) — другое дело: это не подписка, а режим только чтения.
+// Согласия и тумблеры компании в общем виде отказывают явно (`allLocPickToEdit`),
+// хотя от выбранной локации не зависят: обещание «в общем виде ничего не
+// меняется» должно быть правдой без исключений. Биллинг-гейт им по-прежнему не
+// ставим — отказ только по режиму, выход — одна выбранная локация.
 
 /**
  * Настройки компании (145/149): админ ИЛИ право «Настройки компании: изменять».
@@ -38,6 +45,7 @@ export async function setSupportAccess(enabled: boolean) {
   if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
   // Согласие даёт клиент, не провайдер: у сессии поддержки/наблюдателя членства нет.
   if (!session.membership) throw new ActionError("Forbidden");
+  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("organizations")
@@ -63,6 +71,7 @@ export async function setAiEnabled(enabled: boolean) {
   if (!session || !isAdmin(session) || !session.organization) throw new ActionError("Forbidden");
   if (!session.membership) throw new ActionError("Forbidden");
   assertNotDemo(session);
+  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("organizations")
@@ -88,6 +97,8 @@ async function decideSupportRequest(
   if (!session?.organization || !m || !(m.is_owner || m.module_access?.admin === "edit")) {
     throw new ActionError("Forbidden");
   }
+  // Код в ответе, как у остальных отказов этого действия: баннер показывает его тут же.
+  if (isAllScope(session)) return { ok: false, error: "allLocPickToEdit" };
   const supabase = await createClient();
   // Атомарный «захват» решения: проигравший в гонке (второй админ, двойной клик)
   // получает 0 строк — статус уже не pending.
@@ -140,6 +151,7 @@ export async function acceptAvv() {
   // Договор подписывает клиент своим аккаунтом: провайдер в сессии поддержки
   // принять AVV «за него» не может (финальный прогон 13.09).
   if (!session.membership) throw new ActionError("Forbidden");
+  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
 
   const forwarded = (await headers()).get("x-forwarded-for");
   const ip = forwarded ? forwarded.split(",")[0]!.trim() || null : null;

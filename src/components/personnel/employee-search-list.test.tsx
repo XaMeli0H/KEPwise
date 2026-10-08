@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { EmployeeSearchList } = await import("./employee-search-list");
+const { SectionMenu } = await import("@/components/ui/section-menu");
 
 const cards = [
   { key: "a", haystack: "anna", node: <span>Anna</span>, tags: ["available" as const] },
@@ -295,5 +296,68 @@ describe("EmployeeSearchList — chips=active", () => {
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Anna")).toBeInTheDocument();
     expect(screen.getByText("Boris")).toBeInTheDocument();
+  });
+});
+
+// «Все локации» (07.10): вторая ось — локация; чипы «Все · <депо>», депо с нулём не пропадает.
+describe("EmployeeSearchList — чипы локаций", () => {
+  const locCards = [
+    { key: "a", haystack: "anna", node: <span>Anna</span>, tags: ["available", "loc:H"] },
+    { key: "b", haystack: "boris", node: <span>Boris</span>, tags: ["vacation", "loc:S"] },
+    { key: "c", haystack: "clara", node: <span>Clara</span>, tags: ["available", "loc:S"] },
+  ];
+  const locs = { all: "Все", items: [{ key: "H", label: "Основная" }, { key: "S", label: "Süd" }, { key: "N", label: "Nord" }] };
+  const allColumn = { filters, locs, activeBase: "/employees/", syncParam: "status", locParam: "loc" } as const;
+
+  it("депо с нулём в чипах; «Все» нажат без фильтра", () => {
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} />);
+    expect(screen.getByRole("button", { name: /^0\s*Nord$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^2\s*Süd$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^3\s*Все$/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("локация из адреса сужает список и числа статусов", () => {
+    search = "loc=S";
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} />);
+    expect(screen.queryByText("Anna")).not.toBeInTheDocument();
+    expect(screen.getByText("Boris")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Süd/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^1\s*Доступно$/ })).toBeInTheDocument();
+  });
+
+  it("на корне депо держит статус, статус держит депо", () => {
+    search = "status=vacation";
+    const r = render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} />);
+    fireEvent.click(screen.getByRole("button", { name: /Süd/ }));
+    expect(replace).toHaveBeenLastCalledWith("/employees?status=vacation&loc=S", { scroll: false });
+    r.unmount();
+    search = "loc=S";
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} />);
+    fireEvent.click(screen.getByRole("button", { name: /Отпуск/ }));
+    expect(replace).toHaveBeenLastCalledWith("/employees?status=vacation&loc=S", { scroll: false });
+  });
+
+  it("вне корня депо — состояние колонки на место, адрес не меняется", () => {
+    pathname = "/employees/zzz";
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} filterScope="all" />);
+    fireEvent.click(screen.getByRole("button", { name: /Основная/ }));
+    expect(replace).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("kepwise-roster-filter-employee-loc:all")).toBe("H");
+    expect(screen.getByText("Anna")).toBeInTheDocument();
+    expect(screen.queryByText("Boris")).not.toBeInTheDocument();
+  });
+
+  // U5 (/qa 08.10): «⋯ → Список (PDF)» в шапке колонки — по выбранному чипу локации.
+  it("PDF-список в шапке колонки следует чипу локации из адреса", () => {
+    search = "loc=S";
+    const header = <SectionMenu items={[{ label: "Список (PDF)", href: "/api/lists/employees", icon: "download", listLoc: true }]} />;
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} header={header} />);
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/employees?loc=S");
+  });
+
+  it("без locs чипов локаций нет", () => {
+    render(<EmployeeSearchList cards={cards} {...texts} filters={filters} />);
+    expect(screen.queryByRole("button", { name: /Все/ })).not.toBeInTheDocument();
   });
 });

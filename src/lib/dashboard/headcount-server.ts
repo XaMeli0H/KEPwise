@@ -2,12 +2,14 @@ import "server-only";
 
 import { cache } from "react";
 import { ActionError } from "@/lib/actions/action-error";
+import { scopeOrgIds } from "@/lib/auth/scope";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import { employeesListRight } from "@/lib/personnel/roster-view";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionContext } from "@/types/database";
 import { headcountSeries, type StaffRow } from "./headcount";
+import { attentionModule } from "./scoped-reminders";
 import { trendMonths, type TrendMonth } from "./months";
 
 export type HeadcountTrend = {
@@ -24,13 +26,17 @@ export const loadHeadcountTrend = cache(async (session: SessionContext): Promise
   const supabase = await createClient();
   const tz = organization.timezone;
 
-  // Только активная организация под RLS клиента; не отчёт Personalbestand —
-  // он считает по договору и требует права выгрузки.
+  // Активная организация под RLS клиента, а в «Все локации» (07.10) — сумма по
+  // депо списка (scopeOrgIds по праву списка: кадры, без кадров — автопарк), так
+  // что «сейчас» сходится с плиткой «всего». Переезд переписывает карточку на новое
+  // депо — человек не считается дважды. Не отчёт Personalbestand — он считает по
+  // договору и требует права выгрузки.
+  const orgIds = scopeOrgIds(session, attentionModule(session, "employees"));
   const { data: employees, error } = await readAll((from, to) =>
     supabase
       .from("employees")
       .select("id, employed_since, internship_started_on, created_at, archived_at")
-      .eq("organization_id", organization.id)
+      .in("organization_id", orgIds)
       .order("id")
       .range(from, to),
   );

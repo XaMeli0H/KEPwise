@@ -68,6 +68,57 @@ describe("groupReminders", () => {
     expect(g[0].href).toBeUndefined();
   });
 
+  it("сводная из одной строки — число этой строки (одна локация не меняется)", () => {
+    const g = groupReminders([{ ...rem("document", "vdoc-missing-reg", "/fleet"), detail: "3" }], mech, "fleet", "ru");
+    expect(g[0]).toMatchObject({ id: "missingReg", count: 3, summary: "У 3 машин нет Zulassung" });
+    const vac: AttentionRights = { ...hr, vacationCarry: true };
+    const v = groupReminders(
+      [{ ...rem("vacation", "vacation-balance-missing", "/employees/e1"), title: "", titleKey: "remVacationBalanceMissing", titleParams: { count: 1 } }],
+      vac,
+      "employees",
+      "ru",
+    );
+    expect(v[0]).toMatchObject({ id: "vacationCarry", count: 1, href: "/employees/e1", summary: "Отпуск: неизвестен перенос — сотрудников: 1" });
+  });
+
+  it("сводная из нескольких строк (депо) — сумма, а не число первой", () => {
+    const g = groupReminders(
+      [
+        { ...rem("document", "vdoc-missing-reg", "/fleet"), detail: "2" },
+        { ...rem("document", "vdoc-missing-reg", "/fleet"), detail: "5" },
+      ],
+      mech,
+      "fleet",
+      "ru",
+    );
+    expect(g[0]).toMatchObject({ id: "missingReg", count: 7, summary: "У 7 машин нет Zulassung" });
+    const vac: AttentionRights = { ...hr, vacationCarry: true };
+    const row = (count: number, href: string) => ({
+      ...rem("vacation", "vacation-balance-missing", href),
+      title: "",
+      titleKey: "remVacationBalanceMissing",
+      titleParams: { count },
+    });
+    const v = groupReminders([row(1, "/employees/e1"), row(3, "/employees")], vac, "employees", "ru");
+    // Ссылки строк разные (карточка одного и список) — заголовок ведёт в раздел.
+    expect(v[0]).toMatchObject({ count: 4, href: "/employees", summary: "Отпуск: неизвестен перенос — сотрудников: 4" });
+  });
+
+  it("инструктажи из двух депо — различные темы по всем строкам", () => {
+    const comp: AttentionRights = { ...hr, health: false, compliance: true };
+    const g = groupReminders(
+      [
+        rem("briefing", "briefing-annual-overdue", "/compliance-management/briefings", "red"),
+        rem("briefing", "briefing-annual-overdue", "/compliance-management/briefings", "red"),
+        rem("briefing", "briefing-gdpr-never", "/compliance-management/briefings"),
+      ],
+      comp,
+      "employees",
+      "ru",
+    );
+    expect(g[0]).toMatchObject({ id: "briefing", count: 2, summary: "тем: 2" });
+  });
+
   it("инструктажи — одна сводная строка: число тем, без имён и тем", () => {
     const comp: AttentionRights = { ...hr, health: false, compliance: true };
     const g = groupReminders(

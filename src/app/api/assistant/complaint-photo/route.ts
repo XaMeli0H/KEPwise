@@ -1,7 +1,7 @@
 // Фото/скан бумаги рекламации → Haiku извлекает поля → карточка-предложение
 // add_complaint (та же ProposalCard, что в чате). Записи здесь нет — пишет
 // пользователь кнопкой. Гарды по образцу /api/ai/damage-marks.
-import { getSessionContext, canEditModule, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, editRefusalCode, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { aiOrgStatus, isProviderLimitError } from "@/lib/ai/client";
 import { getUsageStatus } from "@/lib/ai/usage-server";
@@ -20,7 +20,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 export async function POST(req: Request) {
   const session = await getSessionContext();
   if (!session?.organization || !canEditModule(session, "claims") || !hasAiAccess(session)) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+    return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
   const orgId = session.organization.id;
   const aiStatus = await aiOrgStatus(orgId);

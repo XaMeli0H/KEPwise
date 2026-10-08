@@ -1,6 +1,9 @@
 // src/app/(app)/fleet/page.tsx — список парка: действия, плитки стадий, поиск, архив.
 // Строки и счётчики собирает общий загрузчик `fleet-view.tsx` (03.10): на ПК
 // те же строки стоят колонкой слева (`@list/default.tsx`).
+// «Все локации» (07.10): машины всех депо с правом, чипы локаций (`?loc=`),
+// строка о депо без доступа; правки нет — «Использование машин» ведёт на
+// «Выбери локацию», действия архива скрыты.
 import { AppIcon } from "@/components/ui/app-icon";
 import { homePath } from "@/lib/auth/home";
 import Link from "next/link";
@@ -11,7 +14,11 @@ import { FleetSearchList } from "@/components/fleet/fleet-search-list";
 import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-actions";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { SectionMenu } from "@/components/ui/section-menu";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { backToAllShown, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
+import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
+import { locTag } from "@/lib/locations/scope-chips";
+import { listPdfHref } from "@/lib/export/list-href";
 import {
   VEHICLE_STAGE_FILTERS,
   STAGE_FILTER_LABEL_KEY,
@@ -20,6 +27,7 @@ import {
 import {
   ArchivedVehicleLink,
   ELECTRIC_TAG,
+  fleetEmptyKey,
   fleetFilterHref,
   fleetStageCounts,
   listColumnShown,
@@ -32,7 +40,7 @@ import { loadDeadlines } from "@/lib/dashboard/deadlines-server";
 export default async function FleetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ stage?: string; fuel?: string }>;
+  searchParams: Promise<{ stage?: string; fuel?: string; loc?: string }>;
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
@@ -43,6 +51,9 @@ export default async function FleetPage({
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fleet");
   const tz = session.organization.timezone;
+  // Общий режим: только смотрим. canEdit тут и так false (hasModuleEditRight), а
+  // гейты на canWrite (подписка) скрываем явно по этому флагу.
+  const all = isAllScope(session);
 
   // На ПК с xl список стоит колонкой слева (`@list/default.tsx`), и страница
   // свои кнопки и список прячет — по ТОМУ ЖЕ правилу, что показывает колонку
@@ -60,7 +71,7 @@ export default async function FleetPage({
     for (const p of [loadDeadlines(session), warmAttention(session, "fleet")]) p.catch(() => {});
   }
   const roster = await loadFleetRoster(session);
-  const { archived, electricCount } = roster;
+  const { archived } = roster;
   // Новая фирма на ПК: вместо нулей — призыв с тем же текстом и той же кнопкой,
   // что в пустом состоянии телефона (решение прогулки 03.10 № 13; ссылки
   // «Импорт» здесь нет — на телефоне её нет, правило «ПК = телефон»).
@@ -73,8 +84,15 @@ export default async function FleetPage({
     : null;
   // Ортогональный фильтр по топливу — пока только «электро» (тумблер).
   const electricOnly = params.fuel === "electric";
+  // Общий режим: локация — третья ось (`?loc=`); чужое или пустое значение — без фильтра.
+  const locFilter = all && roster.locChips.some((c) => c.id === params.loc) ? params.loc! : null;
+  // Срез локации — основа и для чисел плиток: они совпадают с тем, что в списке.
+  const locCards = locFilter ? roster.cards.filter((c) => c.tags.includes(locTag(locFilter))) : roster.cards;
+  const electricCount = locFilter
+    ? locCards.filter((c) => c.tags.includes(ELECTRIC_TAG)).length
+    : roster.electricCount;
 
-  const cards = roster.cards.filter(
+  const cards = locCards.filter(
     (c) =>
       (!stageFilter || c.tags.includes(stageFilter)) &&
       (!electricOnly || c.tags.includes(ELECTRIC_TAG)),
@@ -82,12 +100,12 @@ export default async function FleetPage({
 
   // Счётчики стадий считаем по «электро-срезу», когда тумблер включён —
   // числа на чипах совпадают с тем, что видно в списке.
-  const stageCounts = fleetStageCounts(roster.cards, electricOnly);
+  const stageCounts = fleetStageCounts(locCards, electricOnly);
 
   // Build a /fleet URL, changing only the named filter and keeping the other.
   // Тот же построитель у плиток дашборда ПК (fleetFilterHref).
-  const buildHref = (next: { stage?: string | null; fuel?: string | null }) =>
-    fleetFilterHref({ stage: stageFilter, electricOnly }, next);
+  const buildHref = (next: { stage?: string | null; fuel?: string | null; loc?: string | null }) =>
+    fleetFilterHref({ stage: stageFilter, electricOnly, loc: locFilter }, next);
 
   return (
     // С колонкой справа — дашборд раздела (05.10): две колонки блоков, поэтому
@@ -96,17 +114,52 @@ export default async function FleetPage({
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
+      {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
+          в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
+      {backToAllShown(session, params.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", params)} className="mb-1" />
+      )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
       <div className={`mb-2 flex justify-end${hideAtXl}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
             доходит только тот, кто видит автопарк, а лист открыт и планированию туров. */}
+        {/* В общем режиме ведомость работает по одному депо — «Выбери локацию». */}
         <SectionMenu
           items={[
-            { label: t(locale, "fuTitle"), href: "/fleet/usage", icon: "calendar" },
-            { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+            { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
+            // Выбран чип локации — файл только по ней (/qa 08.10, U5).
+            { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}
         />
       </div>
+      {/* «Все локации»: депо без права на автопарк — названы, а не тихо пропущены. */}
+      {roster.gaps.map((name) => (
+        <p key={name} className={`mb-2 rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground${hideAtXl}`}>
+          {tFormat(locale, "allLocNoAccess", { name })}
+        </p>
+      ))}
+      {/* «Все локации»: чипы «Все · <депо> …» с числом машин; депо с нулём остаётся.
+          С колонкой на ПК те же чипы стоят в ней. */}
+      {all && roster.locChips.length > 0 && (
+        <div className={`no-scrollbar mb-3 flex flex-nowrap gap-2 overflow-x-auto text-sm${hideAtXl}`}>
+          {[{ id: null as string | null, label: t(locale, "allLocChipAll"), n: roster.cards.length }, ...roster.locChips].map((c) => {
+            const pressed = locFilter === c.id;
+            return (
+              <Link replace
+                key={c.id ?? "all"}
+                href={buildHref({ loc: c.id })}
+                aria-pressed={pressed}
+                className={`flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium ${
+                  pressed ? "bg-accent/10 text-accent ring-1 ring-accent" : "bg-card text-muted-foreground"
+                }`}
+              >
+                <span className="tabular-nums">{c.n}</span>
+                {c.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
       {canEdit && (
         <div className={`mb-3 grid grid-cols-2 gap-2${hideAtXl}`}>
           <HandoverMenu />
@@ -137,7 +190,7 @@ export default async function FleetPage({
           Пустой парк — только призыв выше, без дашборда. */}
       {column && !emptyCall && (
         <div className="xl:mb-4">
-          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} />
+          <FleetDashboard session={session} stageFilter={stageFilter} electricOnly={electricOnly} locFilter={locFilter} />
         </div>
       )}
 
@@ -203,12 +256,9 @@ export default async function FleetPage({
         placeholder={t(locale, "search")}
         // «Машин пока нет» — только когда их правда нет. Под фильтром список
         // пуст по другой причине, и прежний текст читался как «парк пропал».
-        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10).
-        empty={
-          roster.cards.length > 0 && (stageFilter || electricOnly)
-            ? t(locale, "noVehiclesForFilter")
-            : t(locale, "noVehicles")
-        }
+        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10); пустое депо
+        // под одним чипом локации — «в этой локации машин нет» (E1, 08.10).
+        empty={t(locale, fleetEmptyKey(roster.cards.length, { stage: stageFilter, electricOnly, loc: locFilter }))}
         noResults={t(locale, "nothingFound")}
       />
 
@@ -224,15 +274,19 @@ export default async function FleetPage({
             {archived.map((a) => (
               <div key={a.id} className="flex items-center justify-between gap-2 rounded-2xl bg-card p-3 opacity-70 shadow-sm">
                 <ArchivedVehicleLink row={a} tz={tz} locale={locale} />
-                <ArchivedVehicleActions
-                  vehicleId={a.id}
-                  plate={a.plate_number}
-                  canDelete={isAdmin(session) && canWrite(session)}
-                  // «Вернуть в парк» пишет в автопарк: без права записи (или под
-                  // read-only подпиской) кнопка только отказала бы (M4, 27.09).
-                  canRestore={canEdit}
-                  returnsWithoutDriver={!a.assigned_employee_id}
-                />
+                {/* Общий режим: действий нет — «Удалить» гейтится подпиской (canWrite),
+                    а не режимом; вернуть или удалить — из карточки в своём депо. */}
+                {!all && (
+                  <ArchivedVehicleActions
+                    vehicleId={a.id}
+                    plate={a.plate_number}
+                    canDelete={isAdmin(session) && canWrite(session)}
+                    // «Вернуть в парк» пишет в автопарк: без права записи (или под
+                    // read-only подпиской) кнопка только отказала бы (M4, 27.09).
+                    canRestore={canEdit}
+                    returnsWithoutDriver={!a.assigned_employee_id}
+                  />
+                )}
               </div>
             ))}
           </div>

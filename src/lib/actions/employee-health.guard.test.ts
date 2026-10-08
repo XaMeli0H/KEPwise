@@ -21,6 +21,7 @@ type Session = {
   observerMode: boolean;
   supportMode: boolean;
   billing: null;
+  scope: { all: false; eligible: boolean };
 };
 let session: Session;
 let employeeRow: unknown = { id: "e1" };
@@ -82,6 +83,7 @@ const member = (access: Record<string, string>, isOwner = false): Session => ({
   observerMode: false,
   supportMode: false,
   billing: null,
+  scope: { all: false, eligible: false },
 });
 
 beforeEach(() => {

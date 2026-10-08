@@ -26,7 +26,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { assertCanWrite, canEditModule, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { assertCanWrite, canEditModule, getSessionContext, hasOrgContext, isAdmin, refuseEdit } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { halvesBetween, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -53,7 +53,7 @@ async function requireOdometerEdit() {
   // молчаливый ноль строк вместо объяснимого отказа, уже́ — отобранный откат у того,
   // кто показание и снял.
   if (!canEditModule(session, "fuel") && !canEditModule(session, "fleet")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { adminHost, hostRule, requestHost } from "@/lib/auth/admin-host";
+import { allScopePathAllowed, pickHref, SCOPE_COOKIE } from "@/lib/auth/scope";
 
 const PUBLIC_PATHS = [
   // Лендинг: «/» публичный (точное совпадение — startsWith даёт лишь "//…").
@@ -82,6 +83,25 @@ export async function proxy(request: NextRequest) {
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  // «Все локации» (07.10), первый слой защиты: в общем режиме открыты только
+  // страницы, которые умеют читать по всем депо или от депо не зависят
+  // (`allScopePathAllowed`); остальное — на «Выбери локацию» с возвратом сюда же
+  // (путь с query). Только GET/HEAD: запись (server actions — POST) держит
+  // второй слой, гарды прав в сессии. Принимает ли сессия куку (депо больше
+  // одного, права), proxy не знает — это решает /locations/pick и, если метка
+  // протухла, снимает её через /locations/pick/reset.
+  if (
+    request.cookies.get(SCOPE_COOKIE)?.value === "all" &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    !allScopePathAllowed(pathname)
+  ) {
+    const redirect = NextResponse.redirect(new URL(pickHref(pathname + request.nextUrl.search), request.url));
+    // Обновлённые updateSession куки сессии (новый refresh token) едут и в этом
+    // ответе — иначе браузер остался бы со старым, уже погашенным токеном.
+    for (const c of response.cookies.getAll()) redirect.cookies.set(c);
+    return redirect;
   }
 
   return response;

@@ -17,7 +17,7 @@
 // всей компании.
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordReportExport } from "@/lib/reports/audit-server";
@@ -149,7 +149,7 @@ function fail(status: number, code: string) {
 export async function GET(request: Request) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) return fail(401, "errSessionExpired");
-  if (!canEditModule(session, "compliance")) return fail(403, "errNoRightsHere");
+  if (!canEditModule(session, "compliance")) return fail(403, editRefusalCode(session, "errNoRightsHere"));
 
   const params = new URL(request.url).searchParams;
   const briefingId = params.get("briefing") ?? "";

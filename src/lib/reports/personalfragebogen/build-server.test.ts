@@ -302,6 +302,7 @@ const session = (over: Partial<SessionContext> = {}) =>
     isPlatformAdmin: false,
     observerMode: false,
     supportMode: false,
+    scope: { all: false, eligible: false },
     ...over,
   }) as unknown as SessionContext;
 

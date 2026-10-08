@@ -74,6 +74,7 @@ vi.mock("@/lib/auth/platform-guard", () => ({
   },
 }));
 vi.mock("@/lib/auth/session", () => ({
+  refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   getSessionContext: async () => session,
   hasOrgContext: (s: { organization?: unknown; membership?: unknown; supportMode?: boolean } | null) =>
     Boolean(s?.organization && (s.membership || s.supportMode)),

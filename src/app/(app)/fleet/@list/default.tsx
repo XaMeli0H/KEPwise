@@ -20,7 +20,8 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import Link from "next/link";
 import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import { t, resolveLocale } from "@/lib/i18n/messages";
+import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { isAllScope, pickHref } from "@/lib/auth/scope";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { HandoverMenu } from "@/components/fleet/handover-menu";
@@ -35,10 +36,11 @@ export default async function FleetListSlot() {
   if (!listColumnShown(session, await headers())) return null;
 
   // Смена фирмы или локации пересоздаёт колонку: поиск и фильтр сбрасываются
-  // (решение прогулки № 14). Корень с xl — flex-колонка на всю высоту aside
-  // (см. employees/@list).
+  // (решение прогулки № 14). «Все локации» — своё место: переход «все ↔ депо»
+  // тоже пересоздаёт колонку (активная локация при этом может не меняться).
+  // Корень с xl — flex-колонка на всю высоту aside (см. employees/@list).
   return (
-    <div key={session.organization.id} className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+    <div key={columnScope(session)} className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
       {/* Строки едут отдельно от оболочки и страницы: каждый await в layout
           платит каждая страница, а здесь он один на раздел. */}
       <Suspense fallback={<ColumnSkeleton />}>
@@ -46,6 +48,11 @@ export default async function FleetListSlot() {
       </Suspense>
     </div>
   );
+}
+
+/** Ключ места колонки: «all» в общем режиме, иначе id локации. */
+function columnScope(session: SessionContext): string {
+  return isAllScope(session) ? "all" : session.organization?.id ?? "";
 }
 
 function ColumnSkeleton() {
@@ -65,6 +72,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
   const canEdit = canEditModule(session, "fleet");
   const roster = await loadFleetRoster(session);
   const tz = organization.timezone;
+  // Общий режим: только смотрим; чипы локаций третьей осью фильтра (`?loc=`).
+  const all = isAllScope(session);
 
   return (
     <>
@@ -84,11 +93,19 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
               </h2>
               <SectionMenu
                 items={[
-                  { label: t(locale, "fuTitle"), href: "/fleet/usage", icon: "calendar" },
-                  { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+                  // В общем режиме ведомость работает по одному депо — «Выбери локацию».
+                  { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
+                  // `listLoc`: выбран чип локации колонки — файл только по ней (U5).
+                  { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download", listLoc: all },
                 ]}
               />
             </div>
+            {/* «Все локации»: депо без права на автопарк — названы, а не тихо пропущены. */}
+            {roster.gaps.map((name) => (
+              <p key={name} className="mb-2 rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                {tFormat(locale, "allLocNoAccess", { name })}
+              </p>
+            ))}
           </>
         }
         actions={
@@ -134,17 +151,22 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
         filters={{
           stages: VEHICLE_STAGE_FILTERS.map((s) => ({ key: s, label: t(locale, STAGE_FILTER_LABEL_KEY[s]) })),
           fuel: [{ key: ELECTRIC_TAG, label: t(locale, "fuelElectric") }],
+          ...(all
+            ? { locs: { all: t(locale, "allLocChipAll"), items: roster.locChips.map((c) => ({ key: c.id, label: c.label })) } }
+            : {}),
         }}
         // Пустой парк — без дашборда (спек: «как сейчас», призыв), значит и без
         // его плиток: нулевые фильтры телефона остаются чипами колонки, как до
         // дашбордов (сторож qa:desktop, проход пустой фирмы).
         chips={roster.cards.length > 0 ? "active" : "all"}
         clearFilterLabel={t(locale, "dashClearFilter")}
-        syncParam={{ stage: "stage", fuel: "fuel" }}
-        filterScope={session.organization?.id}
+        syncParam={all ? { stage: "stage", fuel: "fuel", loc: "loc" } : { stage: "stage", fuel: "fuel" }}
+        filterScope={columnScope(session)}
         placeholder={t(locale, "search")}
         empty={t(locale, "noVehicles")}
         emptyForFilter={t(locale, "noVehiclesForFilter")}
+        // Пустое депо под одним чипом локации — не «в этом состоянии» (E1, 08.10).
+        emptyForLoc={all ? t(locale, "allLocNoVehiclesHere") : undefined}
         noResults={t(locale, "nothingFound")}
       />
     </>

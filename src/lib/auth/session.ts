@@ -7,6 +7,8 @@ import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access
 import { notifyBillingReadError } from "@/lib/billing/alert-server";
 import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
+import { isAllScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
+import { ActionError } from "@/lib/actions/action-error";
 
 // Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
 export { isDemoSession, assertNotDemo } from "@/lib/demo/guard";
@@ -243,6 +245,18 @@ export const getSessionContext = cache(
     // Наблюдатель: платформенный админ в чужой орг (без членства) — только чтение.
     // Запись открывает активная сессия поддержки (platform_support_sessions).
     const observerMode = isPlatformAdmin && activeOrgId !== null && !effectiveMembership;
+    // Метка «Все локации»: кука — только просьба, условия решает resolveScope.
+    // Наблюдатель общего режима не получает (resolveScope отдаёт ему
+    // { all: false, eligible: false }); права по депо — из своих членств
+    // (платформенный админ-член компании — как любой член).
+    const scopeCookie = cookieStore.get(SCOPE_COOKIE)?.value;
+    const scope = resolveScope({
+      cookie: scopeCookie,
+      depots,
+      observerMode,
+      activeOrgId,
+      memberships,
+    });
     let supportMode = false;
     let supportExpiresAt: string | null = null;
     if (observerMode && activeOrgId !== null) {
@@ -306,6 +320,8 @@ export const getSessionContext = cache(
       company,
       depots,
       companies,
+      scope,
+      staleScope: isStaleScope(scopeCookie, scope),
     };
   },
 );
@@ -399,8 +415,27 @@ export class SubscriptionReadOnlyError extends Error {
 
 // Гард записи для АДМИН-действий, которые НЕ проходят через canEditModule
 // (team/organization/responsibilities и точечные isAdmin-проверки). Кидает при read-only/blocked.
+// «Все локации» — только чтение: правка требует одной выбранной локации, поэтому
+// режим проверяется ПЕРВЫМ, до подписки (код отказа объясняет, что сделать).
 export function assertCanWrite(session: SessionContext): void {
+  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
+}
+
+/**
+ * Код отказа гарда правки (/qa 08.10, U3). В «Все локации» право правки снимает
+ * режим, а не выдача: вкладка, открытая в одной локации, пока в соседней
+ * включили общий вид (кука общая), получала «на этот раздел у тебя нет прав…
+ * выдаёт администратор» — неправду. В общем режиме отказ называет, что сделать
+ * (`allLocPickToEdit`), в обычном — код гарда как был.
+ */
+export function editRefusalCode(session: SessionContext | null | undefined, code = "Forbidden"): string {
+  return session && isAllScope(session) ? "allLocPickToEdit" : code;
+}
+
+/** То же для `throw`: `throw refuseEdit(session)` вместо `throw new ActionError("Forbidden")`. */
+export function refuseEdit(session: SessionContext | null | undefined, code = "Forbidden"): ActionError {
+  return new ActionError(editRefusalCode(session, code));
 }
 
 // Редактирование модуля: владелец / админ-область / уровень edit — И орг может писать (биллинг).
@@ -417,6 +452,18 @@ export function canEditModule(session: SessionContext, module: string): boolean 
  * дороже подписки. Для всего остального — `canEditModule`.
  */
 export function hasModuleEditRight(session: SessionContext, module: string): boolean {
+  // «Все локации» — только чтение для всех, включая владельца и платформу:
+  // правка идёт в одной выбранной локации. Режим — первой строкой, до байпасов.
+  if (isAllScope(session)) return false;
+  return moduleEditRightIgnoringScope(session, module);
+}
+
+/**
+ * Право «изменять» на модуль в активной организации без учёта режима «Все
+ * локации». Не гард записи — только для видимости (показать ли кнопку или
+ * раздел, который в общем режиме всё равно ведёт к выбору локации).
+ */
+export function moduleEditRightIgnoringScope(session: SessionContext, module: string): boolean {
   if (session.isPlatformAdmin && session.observerMode) return session.supportMode;
   if (session.isPlatformAdmin) return true;
   const m = session.membership;

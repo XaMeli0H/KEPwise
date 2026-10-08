@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import { explainDbError } from "./explain-error";
 import { inspectionDateRefusal } from "@/lib/inspection/date-rules";
@@ -30,7 +30,7 @@ async function requireInspectionAccess() {
   const ok =
     canEditModule(session, "inspection") ||
     canEditModule(session, "fleet");
-  if (!ok) throw new ActionError("Forbidden");
+  if (!ok) throw refuseEdit(session);
   return session;
 }
 

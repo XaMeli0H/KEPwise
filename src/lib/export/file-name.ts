@@ -61,13 +61,33 @@ export function fileCompanyPart(company: string): string {
  * компания; в депо — «Компания · Депо». У основной локации своё имя
  * (location_name) ставится, только когда у человека в компании больше одной
  * локации: фирме без локаций приписка ничего не говорит.
+ *
+ * «Все локации» (07.10) — подпись по тому, что В ФАЙЛЕ, а не по режиму:
+ * `fileOrgIds` — депо, чьи данные в файле (`start.orgIds` маршрута с `allScope`),
+ * `"company"` — данные на всю фирму (топливо). Больше одного депо или вся фирма —
+ * только компания. Одно депо — его подпись: маршрут без общего режима, открытый из
+ * старой вкладки, читает одну активную локацию, и файл «на компанию» врал бы.
+ * Не передан — файл по активной локации. В обычном режиме `fileOrgIds` не влияет.
  */
 export function fileCompanyLabel(
-  session: Pick<SessionContext, "company" | "organization"> & { depots?: SessionContext["depots"] },
+  session: Pick<SessionContext, "company" | "organization"> & {
+    depots?: SessionContext["depots"];
+    scope?: SessionContext["scope"];
+  },
+  fileOrgIds?: readonly string[] | "company",
 ): string {
   const org = session.organization;
   const company = session.company?.name ?? org?.name ?? "";
   if (!org) return company;
+  if (session.scope?.all) {
+    const ids = fileOrgIds ?? [org.id];
+    if (ids === "company" || ids.length !== 1) return company;
+    if (ids[0] !== org.id) {
+      // Единственное депо файла — не активное (право на раздел только там).
+      const only = session.depots?.find((d) => d.id === ids[0])?.name ?? "";
+      return only && only !== company ? `${company} · ${only}` : company;
+    }
+  }
   const location = org.parent_id
     ? org.name
     : (session.depots?.length ?? 0) > 1

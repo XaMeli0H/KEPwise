@@ -39,10 +39,17 @@ export function monthNames(locale: string): string[] {
 }
 
 /** Примечания под таблицей — переведённые строки, только ненулевые. */
-export function headcountNotes(report: HeadcountReport, labels: HeadcountLabels, opts: { depot: boolean }): string[] {
+/**
+ * `locations` — «Все локации» (/qa 08.10, R3): какие локации в файле. Это локации
+ * человека с правом, а не обязательно вся фирма, — лист называет их строкой.
+ */
+type SheetOpts = { depot: boolean; locations?: string[] };
+
+export function headcountNotes(report: HeadcountReport, labels: HeadcountLabels, opts: SheetOpts): string[] {
   const { notes } = report;
   const out: string[] = [labels.t("rptHcNoteKep"), labels.t("rptHcNoteMonthEnd")];
   if (opts.depot) out.push(labels.t("rptHcNoteDepot"));
+  if (opts.locations?.length) out.push(labels.tf("allLocSheetLocations", { list: opts.locations.join(", ") }));
   if (notes.noStartDate > 0) out.push(labels.tf("rptHcNoteNoStart", { n: notes.noStartDate }));
   if (notes.importedDefaultDriver > 0) out.push(labels.tf("rptHcNoteDefaultDriver", { n: notes.importedDefaultDriver }));
   if (notes.unknownType > 0) out.push(labels.tf("rptHcNoteUnknownType", { n: notes.unknownType }));
@@ -84,7 +91,7 @@ function body(report: HeadcountReport, labels: HeadcountLabels): { cells: Cell[]
 export function headcountSheet(
   report: HeadcountReport,
   labels: HeadcountLabels,
-  opts: { depot: boolean; sheetName: string },
+  opts: SheetOpts & { sheetName: string },
 ): SheetSpec {
   const { cells } = body(report, labels);
   const notes = headcountNotes(report, labels, opts);
@@ -99,7 +106,7 @@ export function headcountSheet(
 export function headcountPdfSheet(
   report: HeadcountReport,
   labels: HeadcountLabels,
-  opts: { depot: boolean; sheetName: string },
+  opts: SheetOpts & { sheetName: string },
 ): PdfSheet {
   const { cells, bold } = body(report, labels);
   const num = new Intl.NumberFormat(intlLocale(labels.locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 });

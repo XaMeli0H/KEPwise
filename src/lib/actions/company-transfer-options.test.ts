@@ -60,6 +60,7 @@ vi.mock("@/lib/linked/company-orgs-server", () => ({ companyOrgIdsServer: async 
 vi.mock("@/lib/linked/copy-files-server", () => ({ copyFilesForTransfer: async () => ({ copied: [] }), removeCopies: async () => {} }));
 vi.mock("@/lib/linked/tracker-check-server", () => ({ trackerBlockers: async () => [] }));
 vi.mock("@/lib/auth/session", () => ({
+  refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   getSessionContext: async () => ({
     userId: "u1",
     organization: { id: A, parent_id: null, timezone: "Europe/Berlin" },

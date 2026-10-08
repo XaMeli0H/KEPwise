@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { todayIn } from "@/lib/i18n/datetime";
-import type { HolidayKey } from "@/lib/scheduling/holidays";
+import { holidaysBetween, type HolidayKey } from "@/lib/scheduling/holidays";
 import { dailyAbsences, type AbsenceRow } from "./absences";
 
 // пн 05.10.2026; окно — пн 05.10 … вс 18.10
@@ -116,5 +116,50 @@ describe("dailyAbsences — отсутствующие по дням на 14 д�
     );
     expect(r.days[0].date).toBe("2026-10-06");
     expect(r.days.every((d) => d.vacation === 0)).toBe(true);
+  });
+});
+
+// «Все локации» (07.10): праздник — по земле депо сотрудника. Пн 25.05.2026 —
+// Pfingstmontag везде; чт 04.06 — Fronleichnam только в BY (депо S), не в NI (H).
+describe("dailyAbsences — праздники по депо («Все локации»)", () => {
+  const today = "2026-05-25";
+  const byOrg = new Map([
+    ["H", holidaysBetween(2026, 2027, "NI")],
+    ["S", holidaysBetween(2026, 2027, "BY")],
+  ]);
+  const people = [
+    { id: "a", archived_on: null as string | null, orgId: "H" },
+    { id: "b", archived_on: null as string | null, orgId: "S" },
+  ];
+  const runAll = (employees = people, rows: AbsenceRow[] = []) =>
+    dailyAbsences(rows, employees, today, { week: "mon_fri", holidays: noHol, holidaysByOrg: byOrg });
+  const day = (r: ReturnType<typeof runAll>, date: string) => r.days.find((d) => d.date === date)!;
+
+  it("праздник во всех депо — обычный нерабочий день, без перечня депо", () => {
+    expect(day(runAll(), "2026-05-25")).toEqual({ date: "2026-05-25", vacation: 0, sick: 0, other: 0, offDay: true, holiday: "whitMonday" });
+  });
+
+  it("праздник не во всех депо — день рабочий, праздник назван с депо; числа не меняются", () => {
+    const r = runAll(people, [{ employee_id: "a", kind: "vacation", starts_on: "2026-06-04", ends_on: "2026-06-04" }]);
+    expect(day(r, "2026-06-04")).toEqual({
+      date: "2026-06-04",
+      vacation: 1,
+      sick: 0,
+      other: 0,
+      offDay: false,
+      holiday: "corpusChristi",
+      holidayOrgs: ["S"],
+    });
+  });
+
+  it("депо графика — по людям в штате: ушедший из S не тянет праздник S", () => {
+    const r = runAll([people[0], { id: "b", archived_on: "2026-05-01", orgId: "S" }]);
+    expect(day(r, "2026-06-04")).toEqual({ date: "2026-06-04", vacation: 0, sick: 0, other: 0, offDay: false });
+  });
+
+  it("людей нет — депо карты: праздник во всех них общий", () => {
+    const onlyS = new Map([["S", byOrg.get("S")!]]);
+    const r = dailyAbsences([], [], today, { week: "mon_fri", holidays: noHol, holidaysByOrg: onlyS });
+    expect(r.days.find((d) => d.date === "2026-06-04")).toMatchObject({ offDay: true, holiday: "corpusChristi" });
   });
 });

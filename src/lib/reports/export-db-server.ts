@@ -1,10 +1,11 @@
 // Общий вход выгрузок (спек досье § 4, § 8, § 9): гард → выбор читателя → журнал.
 // Сервисный ключ обходит RLS, поэтому здесь единственная защита: читатель выбирается
 // только через chooseExportReader, а каждая функция чтения фильтрует по id активной
-// организации, которую этот гард проверил.
+// организации, которую этот гард проверил (во «Все локации» — по orgIds из сессии).
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { chooseExportReader, isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { chooseExportReader, exportOrgIds, isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { isAllScope } from "@/lib/auth/scope";
 import { recordReportExport } from "@/lib/reports/audit-server";
 import { trackAction } from "@/lib/activity/track-server";
 import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
@@ -36,11 +37,27 @@ export async function exportDb(
  * готовый отказ: 403 — нет права/вне границы, 503 — журнал не записан (fail-closed,
  * файл не собирается вовсе). Сессию маршрут получает сам: 401 «не вошёл» у API и
  * редирект мидлвара у страниц различаются.
+ *
+ * «Все локации» (07.10): маршрут, который умеет читать по нескольким депо, ставит
+ * `allScope: true` и читает `.in("organization_id", orgIds)` — список депо только из
+ * сессии (exportOrgIds), никогда из запроса. Журнал тогда — по событию в каждом депо
+ * из `orgIds`. Маршрут без `allScope` читает одну активную (`orgIds` = [orgId]) и
+ * пишет одно событие, как раньше, — иначе журнал депо врал бы о данных, которых в
+ * файле нет.
+ *
+ * `onlyOrg` (/qa 08.10, U5) — выбранный на экране чип локации (`?loc=` PDF-списка):
+ * в общем режиме список депо из сессии СУЖАЕТСЯ до него — пересечение, а не замена,
+ * и ДО журнала, чтобы журнал писался только в депо, чьи данные в файле. Чужое депо
+ * или депо без права дают пустое пересечение — 403, как «нет права». В обычном
+ * режиме не значит ничего: там и так одна активная.
  */
 export async function beginReportExport(
   session: SessionContext,
-  opts: { module: string; report: string; details?: Record<string, unknown> },
-): Promise<{ ok: true; orgId: string; db: ReportDb; reader: "user" | "service" } | { ok: false; response: Response }> {
+  opts: { module: string; report: string; details?: Record<string, unknown>; allScope?: true; onlyOrg?: string | null },
+): Promise<
+  | { ok: true; orgId: string; orgIds: string[]; db: ReportDb; reader: "user" | "service" }
+  | { ok: false; response: Response }
+> {
   const org = session.organization;
   if (!org) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
   // Наблюдатель провайдера без сессии поддержки: право смотреть есть, выносить
@@ -57,14 +74,21 @@ export async function beginReportExport(
   }
   const access = await exportDb(session, opts.module);
   if (!access) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
+  const many = Boolean(opts.allScope) && isAllScope(session);
+  const scoped = many ? exportOrgIds(session, opts.module, access.reader) : [org.id];
+  // Значение из запроса только сужает список из сессии — никогда не расширяет.
+  const orgIds = many && opts.onlyOrg ? scoped.filter((id) => id === opts.onlyOrg) : scoped;
+  // Ни одного депо с правом (рассинхрон прав, чужой ?loc=) — как «нет права»: журнал не пишем.
+  if (!orgIds.length) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
   const locale = resolveLocale(session.profile?.locale);
-  const logged = await recordReportExport(session, {
-    organizationId: org.id,
-    entityType: "organization",
-    entityId: org.id,
+  const event = (id: string) => ({
+    organizationId: id,
+    entityType: "organization" as const,
+    entityId: id,
     report: opts.report,
-    details: { reader: access.reader, locale, ...opts.details },
+    details: { reader: access.reader, locale, ...opts.details, ...(many ? { scope: "all" } : {}) },
   });
+  const logged = await recordReportExport(session, many ? orgIds.map(event) : event(org.id));
   if (!logged) {
     return {
       ok: false,
@@ -81,5 +105,5 @@ export async function beginReportExport(
   // Статистика активности (спек § 9: действие — в справочнике). trackAction не кидает и
   // молчит для провайдера; журнал выгрузки уже записан, так что файл от неё не зависит.
   await trackAction(session, REPORT_EXPORTED_ACTION, "ok");
-  return { ok: true, orgId: org.id, db: access.db, reader: access.reader };
+  return { ok: true, orgId: org.id, orgIds, db: access.db, reader: access.reader };
 }

@@ -105,6 +105,7 @@ vi.mock("@/lib/auth/session", () => ({
     Boolean(s?.organization && (s.membership || s.supportMode)),
   canEditModule: () => editRight && canWriteOk,
   hasModuleEditRight: () => editRight,
+  refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   assertCanWrite: () => {
     if (!canWriteOk) {
       const e = new Error("subscription_read_only") as Error & { digest: string };

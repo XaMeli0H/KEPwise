@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { importAll, planInventoryImport } from "@/lib/actions/import";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { importAnalyzeErrorKey } from "@/lib/import/analyze-error";
 import { INVENTORY_WARNING_KEYS, inventoryErrorKey } from "@/lib/import/inventory-rows";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import {
@@ -327,16 +328,8 @@ export function ImportWizard({ allowed }: { allowed: readonly ImportSection[] })
       const res = await fetch("/api/import/analyze", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        const map: Record<string, string> = {
-          not_configured: "importNotConfigured",
-          ai_disabled: "aiDisabledByOrg",
-          unsupported: "importUnsupported",
-          too_large: "importUnsupported",
-          ai_limit_reached: "aiLimitReached",
-          preview_failed: "importPreviewFailed",
-          import_archive_failed: "invImpArchiveFailed",
-        };
-        setError(t(map[data?.error] ?? "importFailed"));
+        // Код отказа → текст; «Все локации» — «выбери локацию» (C8, 08.10).
+        setError(t(importAnalyzeErrorKey(data?.error)));
         return;
       }
       const analyzed = data as Analyzed;

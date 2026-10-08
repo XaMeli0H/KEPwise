@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasModuleAccess } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/safe-next";
 import { homePath } from "@/lib/auth/home";
+import { isAllScope, locationsOpenHref } from "@/lib/auth/scope";
 import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { resolveDecision, type ResolveResult } from "@/lib/inventory/resolve";
@@ -60,7 +61,12 @@ export default async function InventoryStickerPage({ params }: { params: Promise
   // База сказала «своя локация», а в активной у человека права нет (наблюдатель,
   // платформенный): не открываем карточку, которая всё равно увела бы домой.
   if (decision.kind === "open" && !hasModuleAccess(session, "inventory")) decision = { kind: "no_right" };
-  if (decision.kind === "open") redirect(decision.href);
+  // «Все локации» (08.10): вещь в активной локации, но карточка `/inventory/<id>`
+  // в общем режиме закрыта proxy — входим в локацию вещи через `/locations/open`
+  // (снимает метку и ставит её локацию). Обычный режим — прямо в карточку.
+  if (decision.kind === "open") {
+    redirect(isAllScope(session) && session.organization ? locationsOpenHref(session.organization.id, decision.href) : decision.href);
+  }
   // Вещь передана, и живая запись — в ДРУГОЙ фирме человека (238): говорим «фирма “Б”»,
   // а не «локация». Локация своей фирмы — прежние слова.
   const otherCompany =

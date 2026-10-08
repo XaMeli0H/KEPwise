@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
 import { messages } from "@/lib/i18n/messages";
-import { REPORTS, rowAvailability, showReportsHub, visibleReports } from "./registry";
+import { fuelScreenReportAllScope, pickTarget, REPORTS, rowAvailability, showReportsHub, visibleReports } from "./registry";
 
 function s(access: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
     userId: "u", email: "", profile: null, membership: { is_owner: false, module_access: access } as never,
     organization: { id: "o" } as never, isPlatformAdmin: false, observerMode: false, supportMode: false,
     supportExpiresAt: null, billing: null, company: { id: "o" } as never,
-    depots: [{ id: "o", name: "", isHead: true, federal_state: null }], ...extra,
+    depots: [{ id: "o", name: "", isHead: true, federal_state: null }], scope: { all: false, eligible: false }, ...extra,
   } as SessionContext;
 }
 
@@ -123,5 +123,71 @@ describe("доступность строки хаба (rowAvailability)", () =>
     const fuelMember = s({ fuel: "view" });
     const fuelRow = REPORTS.find((r) => r.id === "fuel_export")!;
     expect(rowAvailability(fuelMember, fuelRow)).toBe("open");
+  });
+});
+
+// «Все локации» (07.10): общий режим — только чтение по всем депо человека. Строка
+// без allScope работает по одной локации — серая «Выбери локацию» со ссылкой туда.
+describe("хаб в «Все локации»", () => {
+  const owner = { is_owner: true, module_access: {} };
+  const all = s(
+    {},
+    {
+      membership: owner as never,
+      depots: [
+        { id: "H", name: "", isHead: true, federal_state: null },
+        { id: "S", name: "Süd", isHead: false, federal_state: null },
+      ],
+      organization: { id: "H" } as never,
+      scope: { all: true, eligible: true, orgIds: ["H", "S"], access: { H: owner, S: owner } },
+    },
+  );
+  const row = (id: string) => REPORTS.find((r) => r.id === id)!;
+
+  it("общие строки: досье, топливо на фирму, отсутствия, численность", () => {
+    expect(REPORTS.filter((r) => r.allScope).map((r) => r.id).sort()).toEqual(
+      [
+        "vehicle_dossier",
+        "employee_dossier",
+        // Заправки, аудит, группы — таблицы головы (230, fuelHeadOf): общие на фирму.
+        "fuel_transactions_export",
+        "fuel_audit_export",
+        "fuel_groups_export",
+        "scheduling_export",
+        "headcount_export",
+      ].sort(),
+    );
+  });
+  it("топливо по месяцам и передачи карт читают одну локацию — «Выбери локацию» (07.10)", () => {
+    expect(rowAvailability(all, row("fuel_export"))).toBe("pick_location");
+    expect(rowAvailability(all, row("fuel_cards_export"))).toBe("pick_location");
+    expect(pickTarget(row("fuel_cards_export"))).toBe("/locations/pick?next=%2Freports%2Ffuel%3Freport%3Dcards");
+    expect(pickTarget(row("fuel_export"))).toBe("/locations/pick?next=%2Freports");
+  });
+  it("экран топлива в общем виде: открыты только общие отчёты", () => {
+    expect(["transactions", "audit", "groups", "cards"].filter(fuelScreenReportAllScope)).toEqual(["transactions", "audit", "groups"]);
+  });
+  it("ремонты — «Выбери локацию», численность — открыта", () => {
+    expect(rowAvailability(all, row("maintenance_export"))).toBe("pick_location");
+    expect(rowAvailability(all, row("headcount_export"))).toBe("open");
+    for (const r of REPORTS) expect(rowAvailability(all, r), r.id).toBe(r.allScope ? "open" : "pick_location");
+  });
+  it("в обычном режиме pick_location не бывает", () => {
+    const owner1 = s({}, { membership: owner as never });
+    for (const r of REPORTS) expect(rowAvailability(owner1, r)).toBe("open");
+  });
+  it("«скоро» сильнее «Выбери локацию»: обещанного экрана нет ни в одной локации", () => {
+    expect(rowAvailability(all, { ...row("maintenance_export"), soon: true })).toBe("soon");
+  });
+  it("наблюдатель без сессии поддержки — support_only сильнее «Выбери локацию»", () => {
+    const odd = { ...all, membership: null, isPlatformAdmin: true, observerMode: true, supportMode: false } as SessionContext;
+    expect(rowAvailability(odd, row("maintenance_export"))).toBe("support_only");
+  });
+  it("куда ведёт «Выбери локацию»: страница отчёта — на неё, файл /api — на хаб отчётов", () => {
+    expect(pickTarget(row("fleet_usage_export"))).toBe("/locations/pick?next=%2Ffleet%2Fusage");
+    expect(pickTarget(row("worktime_export"))).toBe("/locations/pick?next=%2Fworktime");
+    // Файл после выбора скачался бы, а человек остался бы на служебной странице.
+    expect(pickTarget(row("maintenance_export"))).toBe("/locations/pick?next=%2Freports");
+    expect(pickTarget(row("tourenplanung_export"))).toBe("/locations/pick?next=%2Freports");
   });
 });

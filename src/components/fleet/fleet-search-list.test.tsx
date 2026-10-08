@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { FleetSearchList } = await import("./fleet-search-list");
+const { SectionMenu } = await import("@/components/ui/section-menu");
 
 const cards = [
   { key: "a", haystack: "b-kep 1001 free diesel", node: <span>Alpha</span>, tags: ["free"] },
@@ -282,5 +283,78 @@ describe("FleetSearchList — chips=active", () => {
     render(<FleetSearchList cards={cards} {...texts} chips="active" clearFilterLabel="Снять фильтр «{label}»" activeBase="/fleet/" syncParam={{ stage: "stage", fuel: "fuel" }} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("Delta")).toBeInTheDocument();
+  });
+});
+
+// «Все локации» (07.10): третья ось — локация; чипы «Все · <депо>», депо с нулём не пропадает.
+describe("FleetSearchList — чипы локаций", () => {
+  const locCards = [
+    { ...cards[0], tags: ["free", "loc:H"] },
+    { ...cards[1], tags: ["working", "electric", "loc:S"] },
+    { ...cards[2], tags: ["service", "electric", "loc:S"] },
+  ];
+  const locs = { all: "Все", items: [{ key: "H", label: "Основная" }, { key: "S", label: "Süd" }, { key: "N", label: "Nord" }] };
+  const allColumn = {
+    filters: { ...filters, locs },
+    activeBase: "/fleet/",
+    syncParam: { stage: "stage", fuel: "fuel", loc: "loc" },
+  } as const;
+
+  it("депо с нулём в чипах; «Все» нажат без фильтра", () => {
+    render(<FleetSearchList cards={locCards} {...texts} {...allColumn} />);
+    expect(screen.getByRole("button", { name: /^0\s*Nord$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^2\s*Süd$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^3\s*Все$/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("локация из адреса сужает список и числа стадий", () => {
+    search = "loc=S";
+    render(<FleetSearchList cards={locCards} {...texts} {...allColumn} />);
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(screen.getByText("Bravo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Süd/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^0\s*Свободна$/ })).toBeInTheDocument();
+  });
+
+  it("клик по депо на корне ведёт адрес, держа другие оси", () => {
+    search = "stage=service";
+    render(<FleetSearchList cards={locCards} {...texts} {...allColumn} />);
+    fireEvent.click(screen.getByRole("button", { name: /Süd/ }));
+    expect(replace).toHaveBeenCalledWith("/fleet?stage=service&loc=S", { scroll: false });
+  });
+
+  // E1 (/qa 08.10): депо без машин — «в этой локации машин нет», а не текст
+  // состояния; со стадией вместе — прежний текст фильтра.
+  it("только чип пустого депо — emptyForLoc; со стадией — emptyForFilter", () => {
+    search = "loc=N";
+    const r = render(
+      <FleetSearchList cards={locCards} {...texts} {...allColumn} emptyForFilter="Нет машин в этом состоянии" emptyForLoc="В этой локации машин нет" />,
+    );
+    expect(screen.getByText("В этой локации машин нет")).toBeInTheDocument();
+    r.unmount();
+    search = "loc=S&stage=broken";
+    render(
+      <FleetSearchList cards={locCards} {...texts} {...allColumn} emptyForFilter="Нет машин в этом состоянии" emptyForLoc="В этой локации машин нет" />,
+    );
+    expect(screen.getByText("Нет машин в этом состоянии")).toBeInTheDocument();
+  });
+
+  // U5 (/qa 08.10): «⋯ → Список (PDF)» в шапке колонки — по выбранному чипу локации.
+  it("PDF-список в шапке колонки следует чипу локации; «Все» — без ?loc=", () => {
+    const header = <SectionMenu items={[{ label: "Список (PDF)", href: "/api/lists/vehicles", icon: "download", listLoc: true }]} />;
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={locCards} {...texts} {...allColumn} header={header} />);
+    fireEvent.click(screen.getByRole("button", { name: /Süd/ }));
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/vehicles?loc=S");
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    fireEvent.click(screen.getByRole("button", { name: /^3\s*Все$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/vehicles");
+  });
+
+  it("без filters.locs чипов локаций нет", () => {
+    render(<FleetSearchList cards={cards} {...texts} {...column} />);
+    expect(screen.queryByRole("button", { name: /Все/ })).not.toBeInTheDocument();
   });
 });

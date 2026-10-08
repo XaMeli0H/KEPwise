@@ -9,6 +9,12 @@
 //
 // Логика запросов и порядка — без изменений относительно страницы до выноса:
 // одна волна запросов, `orderRoster`, те же классы и бейджи у карточки.
+//
+// «Все локации» (07.10): в общем режиме те же запросы идут по депо, где у
+// человека есть право на кадры (или, без кадров, на автопарк) — `scopeOrgIds`.
+// У строки — плашка локации и тег `loc:<депо>` (чипы `?loc=`), ссылка — вход в
+// депо через `/locations/open` обычной `<a>`. Онбординг считается по шаблону
+// депо самого сотрудника. Писать отсюда нечего: массового перевода нет.
 import "server-only";
 
 import { cache } from "react";
@@ -18,7 +24,11 @@ import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { ActionError } from "@/lib/actions/action-error";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { hasModuleAccess, isAdmin, canEditModule, canWrite } from "@/lib/auth/session";
+import { hasModuleAccess, isAdmin, canWrite, moduleEditRightIgnoringScope } from "@/lib/auth/session";
+import { isAllScope, locationsOpenHref, scopeGaps, scopeOrgIds } from "@/lib/auth/scope";
+import { depotLabel } from "@/lib/auth/active-org";
+import { attentionModule } from "@/lib/dashboard/scoped-reminders";
+import { locTag, scopeChips, type ScopeChip } from "@/lib/locations/scope-chips";
 import { applicableItems, progressFor, requiredItems } from "@/lib/personnel/onboarding-config";
 import { getOnboardingGroupRoles, getOnboardingItems } from "@/lib/personnel/onboarding-query";
 import { isIntern } from "@/lib/personnel/internship";
@@ -39,8 +49,19 @@ import { InitialsAvatar } from "@/components/ui/initials-avatar";
 
 export type RosterStatus = EmployeeStatus;
 
-/** Строка списка: карточка с тегами статуса — по ним фильтрует и страница, и колонка. */
-export type RosterCard = EmployeeCard & { tags: RosterStatus[] };
+/**
+ * Строка списка: карточка с тегами статуса — по ним фильтрует и страница, и
+ * колонка. `orgId` — депо сотрудника; в общем режиме у тегов ещё `loc:<депо>`
+ * (чипы локаций).
+ */
+export type RosterCard = EmployeeCard & { tags: string[]; orgId: string };
+
+/**
+ * Человек в блоке «Внимание»: `orgId` — его депо (в общем режиме ссылка ведёт
+ * туда); `location` — подпись депо, только в общем режиме (однофамильцы бывают в
+ * каждом депо).
+ */
+export type RosterPerson = { id: string; full_name: string; orgId: string; location?: string };
 
 export type EmployeeRoster = {
   /** Действующие сотрудники в порядке списка (именинники, годовщины, онбординг, остальные). */
@@ -49,9 +70,13 @@ export type EmployeeRoster = {
   /** Счётчики «сегодня»: у провайдера без «Больничного» (038, ст. 9 DSGVO). */
   summary: { n: number; key: string; cls: string; status: RosterStatus }[];
   /** Истекающие документы — для блока «Внимание». */
-  docList: { id: string; full_name: string }[];
+  docList: RosterPerson[];
   /** Незавершённый онбординг — для блока «Внимание». */
-  obList: { id: string; full_name: string }[];
+  obList: RosterPerson[];
+  /** Общий режим: чипы локаций (депо с правом, и с нулём); в обычном — пусто. */
+  locChips: ScopeChip[];
+  /** Общий режим: подписи депо без права на список — строка «нет доступа к разделу». */
+  gaps: string[];
   /** Массовый перевод между локациями: только админ с правом записи и двумя+ локациями. */
   bulk?: { labels: Record<string, string>; locations: SessionContext["depots"]; currentId: string };
   /** Есть именинник или юбиляр — конфетти на странице. */
@@ -62,6 +87,59 @@ export type EmployeeRoster = {
 /** Статус строки на сегодня: больничный важнее отпуска. */
 export function rosterTags(id: string, onSick: ReadonlySet<string>, onVacation: ReadonlySet<string>): RosterStatus[] {
   return [onSick.has(id) ? "sick" : onVacation.has(id) ? "vacation" : "available"];
+}
+
+/**
+ * Адрес `/employees` с фильтрами: статус (`?status=`) и локация (`?loc=`, только
+ * «Все локации»). Меняется только названная ось, другая сохраняется; `null`
+ * снимает свою. Без локации адреса прежние.
+ */
+export function employeesFilterHref(
+  current: { status: string | null; loc: string | null },
+  next: { status?: string | null; loc?: string | null },
+): string {
+  const status = next.status !== undefined ? next.status : current.status;
+  const loc = next.loc !== undefined ? next.loc : current.loc;
+  const qs = new URLSearchParams();
+  if (status) qs.set("status", status);
+  if (loc) qs.set("loc", loc);
+  const s = qs.toString();
+  return `/employees${s ? `?${s}` : ""}`;
+}
+
+/**
+ * Сводка «сегодня» по срезу локации (`?loc=`, «Все локации»): числа плиток
+ * совпадают со списком под ними. Без локации — сводка загрузчика как есть.
+ */
+export function summaryForLoc(
+  roster: { cards: { tags: string[] }[]; summary: EmployeeRoster["summary"] },
+  loc: string | null,
+): EmployeeRoster["summary"] {
+  if (!loc) return roster.summary;
+  const tag = locTag(loc);
+  const cards = roster.cards.filter((c) => c.tags.includes(tag));
+  return roster.summary.map((s) => ({ ...s, n: cards.filter((c) => c.tags.includes(s.status)).length }));
+}
+
+/**
+ * Плитки дашборда «Сотрудники» на ПК: статусы «сегодня» и «всего». Повторный тап
+ * снимает статус; локация (`?loc=`) держится во всех адресах, и числа — по её
+ * срезу, как у плиток телефона (`employeesFilterHref`, `summaryForLoc`).
+ */
+export function employeesDashTiles(
+  roster: { cards: { tags: string[] }[]; summary: EmployeeRoster["summary"] },
+  current: { status: RosterStatus | null; loc: string | null },
+  labels: { label: (key: string) => string; total: string },
+): { label: string; n: number; href: string; pressed: boolean; tone?: string }[] {
+  const tag = current.loc ? locTag(current.loc) : null;
+  const total = tag ? roster.cards.filter((c) => c.tags.includes(tag)).length : roster.cards.length;
+  return [
+    ...summaryForLoc(roster, current.loc).map((s) => {
+      const pressed = current.status === s.status;
+      return { label: labels.label(s.key), n: s.n, href: employeesFilterHref(current, { status: pressed ? null : s.status }), pressed, tone: s.cls };
+    }),
+    { label: labels.total, n: total, href: employeesFilterHref(current, { status: null }), pressed: false },
+  ];
 }
 
 /** Право видеть список сотрудников — то же, что гард страницы `/employees`. */
@@ -97,6 +175,22 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   const orgId = organization.id;
   const tz = organization.timezone;
   const today = todayIn(tz);
+  const locale = resolveLocale(session.profile?.locale);
+  // Обычный режим — [активная]; общий — депо с правом на кадры, а без кадров — на
+  // автопарк (то же правило, что у «Требует внимания»; только отсюда).
+  const all = isAllScope(session);
+  const listModule = attentionModule(session, "employees");
+  const orgIds = scopeOrgIds(session, listModule);
+  const headLabel = t(locale, "depotHead");
+  const depotNames = new Map(session.depots.map((d) => [d.id, depotLabel(d, headLabel)]));
+  const locationOf = (id: string) => (all ? depotNames.get(id) ?? "" : "");
+  // Госномера читает сервисный ключ: политика машин не пускает право «Сотрудники».
+  // В общем режиме депо для него — ТОЛЬКО по праву на автопарк (`scopeOrgIds(…,
+  // "fleet")`), не по кадрам: сервисный ключ не должен открывать машины депо, где
+  // человек автопарк не видит. Нет автопарка нигде — не читаем ничего (подпись без
+  // номера). В обычном режиме это [активная], как прежде.
+  const fleetScope = new Set(scopeOrgIds(session, "fleet"));
+  const plateOrgIds = all ? orgIds.filter((id) => fleetScope.has(id)) : [orgId];
 
   const [
     { data: employees },
@@ -104,11 +198,22 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     { data: leaves },
     { data: sick },
     { data: vehicles },
-    onboardingItems,
-    onboardingGroupRoles,
+    onboardingByOrg,
     { data: tours },
   ] = await Promise.all([
-    supabase.from("employees").select("*").eq("organization_id", orgId).order("full_name"),
+    // Сотрудники вместе с архивом растут без потолка (HGB, текучесть), а в общем
+    // режиме — по всем депо разом: одной выборкой PostgREST молча отдал бы первую
+    // тысячу, и пропал бы конец алфавита (I2, 08.10). Страницами; `id` — второй
+    // ключ порядка, иначе тёзки на границе страницы могли бы повториться/выпасть.
+    readAll((from, to) =>
+      supabase
+        .from("employees")
+        .select("*")
+        .in("organization_id", orgIds)
+        .order("full_name")
+        .order("id")
+        .range(from, to),
+    ),
     // Фильтры по датам (T-4, 04.10): списку нужны только документы, что истекают
     // в окне предупреждения или истекли, и только отсутствия, захватывающие
     // сегодня, — а колонка на ПК перечитывает всё это каждые 10 минут. Результат
@@ -121,7 +226,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
       supabase
         .from("employee_documents")
         .select("employee_id, expires_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .not("expires_on", "is", null)
         .lte("expires_on", addDays(today, DOCUMENT_EXPIRY_WARN_DAYS))
         .order("id")
@@ -131,7 +236,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
       supabase
         .from("leaves")
         .select("employee_id, starts_on, ends_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .lte("starts_on", today)
         .gte("ends_on", today)
         .order("id")
@@ -141,7 +246,7 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
       supabase
         .from("sick_leaves")
         .select("employee_id, starts_on, ends_on")
-        .eq("organization_id", orgId)
+        .in("organization_id", orgIds)
         .lte("starts_on", today)
         .or(`ends_on.is.null,ends_on.gte.${today}`)
         .order("id")
@@ -150,27 +255,39 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     // Госномер в подписи — сервисным ключом после гарда страницы, только пары
     // «номер — сотрудник» (qa 01.10): политика машин не пускает право «Сотрудники»,
     // и кадровик видел водителя с машиной как водителя без неё.
-    createAdminClient().from("vehicles").select("plate_number, assigned_employee_id").eq("organization_id", orgId).eq("is_archived", false).not("assigned_employee_id", "is", null),
-    // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не ступенями»).
-    getOnboardingItems(orgId),
-    getOnboardingGroupRoles(orgId),
+    plateOrgIds.length
+      ? createAdminClient()
+          .from("vehicles")
+          .select("plate_number, assigned_employee_id")
+          .in("organization_id", plateOrgIds)
+          .eq("is_archived", false)
+          .not("assigned_employee_id", "is", null)
+      : Promise.resolve({ data: [] }),
+    // Пункты приёма не зависят от списка — в ту же волну (правило «волнами, не
+    // ступенями»). У каждого депо свой шаблон: читаем по каждому депо списка.
+    Promise.all(
+      orgIds.map(async (id) => {
+        const [items, groupRoles] = await Promise.all([getOnboardingItems(id), getOnboardingGroupRoles(id)]);
+        return [id, { items, groupRoles }] as const;
+      }),
+    ).then((pairs) => new Map(pairs)),
     // Туры в подписи карточки (01.10): у человека их может быть несколько.
     supabase
       .from("tours")
       .select("tour_number, assigned_employee_id")
-      .eq("organization_id", orgId)
+      .in("organization_id", orgIds)
       .eq("is_active", true)
       .not("assigned_employee_id", "is", null),
   ]);
 
-  const locale = resolveLocale(session.profile?.locale);
-  const all = (employees as Employee[] | null) ?? [];
+  const people = (employees as Employee[] | null) ?? [];
   // Фото — служебным ключом после гарда страницы, по папке каждого сотрудника под
   // локациями компании: после переезда файл лежит под старой локацией, и подпись
   // пользовательским клиентом его не находила.
-  const photoUrls = await employeePhotoSignedUrls(organization, all);
-  const active = all.filter((e) => !e.archived_at);
-  const archived = all.filter((e) => e.archived_at);
+  // В общем режиме строки — только сотрудники депо из scopeOrgIds, той же компании.
+  const photoUrls = await employeePhotoSignedUrls(organization, people);
+  const active = people.filter((e) => !e.archived_at);
+  const archived = people.filter((e) => e.archived_at);
 
   // Who is absent today (separate vacation vs sick).
   const onVacation = absentEmployeesInRange((leaves as AbsencePeriod[] | null) ?? [], today, today);
@@ -209,8 +326,10 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   // Дату видят все (диспетчеру она нужна, чтобы не ставить человека на туры после
   // ухода), а слово «увольняется» — только тот, кто вправе увольнять: письмо
   // человеку могут вручить вечером, и до этого факт не должен идти по фирме
-  // (решение владельца 20.09).
-  const canSeeDismissal = canEditModule(session, "hr");
+  // (решение владельца 20.09). Это видимость, а не запись: в «Всех локациях»
+  // правка закрыта, но кто вправе увольнять, метку видит и там. Под read-only
+  // подпиской (canWrite) уволить нельзя — и метки «увольняется» нет, как до 07.10.
+  const canSeeDismissal = moduleEditRightIgnoringScope(session, "hr") && canWrite(session);
   const leavingUntil = new Map(
     active.filter((e) => isLeaving(e, today)).map((e) => [e.id, e.employed_until as string]),
   );
@@ -232,16 +351,20 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
   // Считаем по пунктам КОМПАНИИ и должности, как карточка, а не по нашим восьми:
   // иначе список пугал «онбординг не завершён» у бухгалтера, которому положены
   // два пункта, и у фирмы, выключившей чек-лист вовсе. Ноль пунктов — не долг.
-  const onboardingOf = (e: Employee) =>
-    progressFor(
+  // Шаблон — депо самого сотрудника (в общем режиме у депо свои пункты; объединение
+  // шаблонов дало бы чужие пункты и неверный процент).
+  const onboardingOf = (e: Employee) => {
+    const tpl = onboardingByOrg.get(e.organization_id);
+    return progressFor(
       e.onboarding,
       // Новые пункты — только для новых приёмов (204): оформленный раньше остаётся на 100 %.
       requiredItems(
-        applicableItems(onboardingItems, e.job_role, onboardingGroupRoles),
+        applicableItems(tpl?.items ?? [], e.job_role, tpl?.groupRoles),
         e.onboarding,
         e.onboarding_first_marks,
       ),
     );
+  };
   const obList = active.filter((e) => {
     const p = onboardingOf(e);
     return p.total > 0 && p.percent < 100;
@@ -290,20 +413,16 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
     const sub = [t(locale, JOB_ROLE_KEY[e.job_role]), veh, tourLabel(e.id)]
       .filter(Boolean)
       .join(" · ");
-    return (
-      <Link prefetch={false}
-        key={e.id}
-        href={`/employees/${e.id}`}
-        className={
-          // Праздничная карточка: у дня рождения тёплая рамка, у годовщины —
-          // зелёная. Возраст не показываем нигде, стаж — наоборот, называем.
-          birthday
-            ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-card to-fuchsia-500/10 p-3 shadow-sm"
-            : years
-              ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-emerald-400/40 bg-gradient-to-r from-emerald-500/15 via-card to-sky-500/10 p-3 shadow-sm"
-              : "flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm"
-        }
-      >
+    const location = locationOf(e.organization_id);
+    // Праздничная карточка: у дня рождения тёплая рамка, у годовщины —
+    // зелёная. Возраст не показываем нигде, стаж — наоборот, называем.
+    const cardClass = birthday
+      ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-card to-fuchsia-500/10 p-3 shadow-sm"
+      : years
+        ? "relative flex items-center gap-3 overflow-hidden rounded-2xl border border-emerald-400/40 bg-gradient-to-r from-emerald-500/15 via-card to-sky-500/10 p-3 shadow-sm"
+        : "flex items-center gap-3 rounded-2xl bg-card p-3 shadow-sm";
+    const body = (
+      <>
         {e.photo_path && photoUrls.get(e.photo_path) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -341,6 +460,12 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
             )}
           </p>
           {sub && <p className="truncate text-xs text-muted-foreground">{sub}</p>}
+          {/* «Все локации»: плашка депо — однофамильцы бывают в каждом. */}
+          {location && (
+            <p className="truncate text-[11px] text-muted-foreground">
+              <span className="rounded-full bg-muted px-1.5 py-0.5 font-medium text-foreground/80">{location}</span>
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           {/* Праздник не должен прятать статус: именинник может быть в отпуске
@@ -365,6 +490,20 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
             {prog.percent < 100 && <span>{prog.percent}%</span>}
           </div>
         </div>
+      </>
+    );
+    // Общий режим: вход в депо сотрудника обычной `<a>` — GET с побочным эффектом
+    // (меняет локацию) не должен попасть под предзагрузку `<Link>`.
+    if (all) {
+      return (
+        <a key={e.id} href={locationsOpenHref(e.organization_id, `/employees/${e.id}`)} className={cardClass}>
+          {body}
+        </a>
+      );
+    }
+    return (
+      <Link prefetch={false} key={e.id} href={`/employees/${e.id}`} className={cardClass}>
+        {body}
       </Link>
     );
   }
@@ -379,23 +518,39 @@ export const loadEmployeeRoster = cache(async (session: SessionContext): Promise
       t(locale, JOB_ROLE_KEY[e.job_role]),
       vehByEmp.get(e.id),
       ...(toursByEmp.get(e.id) ?? []),
+      locationOf(e.organization_id),
     ]
       .filter(Boolean)
       .join(" ")
       .toLowerCase(),
     node: card(e),
-    tags: rosterTags(e.id, onSick, onVacation),
+    tags: all
+      ? [...rosterTags(e.id, onSick, onVacation), locTag(e.organization_id)]
+      : rosterTags(e.id, onSick, onVacation),
+    orgId: e.organization_id,
   });
 
-  const pick = (e: Employee) => ({ id: e.id, full_name: e.full_name });
+  // Общий режим: чипы — депо с правом (и с нулём), остальные депо метки — строкой.
+  const inScope = new Set(orgIds);
+  const perDepot = new Map<string, number>();
+  for (const e of active) perDepot.set(e.organization_id, (perDepot.get(e.organization_id) ?? 0) + 1);
+
+  const pick = (e: Employee): RosterPerson =>
+    all
+      ? { id: e.id, full_name: e.full_name, orgId: e.organization_id, location: locationOf(e.organization_id) }
+      : { id: e.id, full_name: e.full_name, orgId: e.organization_id };
   return {
     cards: shown.map(toCard),
     archivedCards: archived.map(toCard),
     summary,
     docList: docList.map(pick),
     obList: obList.map(pick),
+    locChips: all ? scopeChips(session.depots.filter((d) => inScope.has(d.id)), perDepot, headLabel) : [],
+    gaps: scopeGaps(session, listModule).map((d) => depotLabel(d, headLabel)),
+    // Массовый перевод: в общем режиме его нет — canWrite про подписку и режим
+    // не учитывает, поэтому явно.
     bulk:
-      isAdmin(session) && canWrite(session) && session.depots.length > 1
+      !all && isAdmin(session) && canWrite(session) && session.depots.length > 1
         ? {
             labels: Object.fromEntries(active.map((e) => [e.id, e.full_name])),
             locations: session.depots,

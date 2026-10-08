@@ -11,6 +11,9 @@ import { ReminderBadgeSync } from "@/components/layout/reminder-bell";
 import { getDoneVehicleTasks } from "@/lib/vehicle-tasks/query";
 import type { Locale } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
+import { hiddenDepotLabel } from "@/lib/auth/place-switch";
+import { reminderScopeHref } from "@/lib/reminders/scope-href";
+import type { ReactNode } from "react";
 
 function categoryLabel(c: ReminderCategory, l: Locale) {
   switch (c) {
@@ -65,10 +68,29 @@ function categoryLabel(c: ReminderCategory, l: Locale) {
   }
 }
 
+// Ссылка строки. «Все локации» (08.10): вход в локацию (`/locations/open`) — GET
+// с побочным эффектом, только обычной `<a>`: предзагрузка `<Link>` молча
+// переключила бы депо, а клиентский переход не перерисовал бы шапку. Остальные
+// адреса — `<Link>`, как прежде (с теми же настройками предзагрузки).
+function RowLink({ href, className, prefetch, children }: { href: string; className: string; prefetch?: boolean; children: ReactNode }) {
+  if (href.startsWith("/locations/open")) {
+    return (
+      <a href={href} className={className}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link prefetch={prefetch} href={href} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 // Строка напоминания. Крестик — только у информационных строк (дни рождения):
 // они приходят всем, и человеку нужно убрать их у себя, не трогая у остальных.
 // То, что требует действия, крестиком не прячется — см. isDismissible.
-function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
+function ReminderRow({ r, locale, href }: { r: Reminder; locale: Locale; href: string }) {
   // Для обхода — локализованный отсчёт «через N дней» / «Просрочен» вместо даты.
   // Остальным подпись собирает reminderDetail: движок отдаёт её частями (ключ
   // словаря, день), потому что не знает локали зрителя.
@@ -82,7 +104,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
         : reminderDetail(r, locale);
   return (
     <div className="flex items-center gap-1 rounded-2xl bg-card p-4 shadow-sm">
-      <Link href={r.href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
+      <RowLink href={href} className="flex min-w-0 flex-1 items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <span
             className={`size-2 shrink-0 rounded-full ${
@@ -104,7 +126,7 @@ function ReminderRow({ r, locale }: { r: Reminder; locale: Locale }) {
         ) : (
           <span className="text-muted-foreground">›</span>
         )}
-      </Link>
+      </RowLink>
       {isDismissible(r) && <DismissButton reminderKey={r.key} label={t(locale, "remHide")} />}
     </div>
   );
@@ -116,6 +138,9 @@ export default async function RemindersPage() {
   const locale = resolveLocale(session.profile?.locale);
   const orgId = session.organization.id;
   const orgTimezone = session.organization.timezone;
+  const hiddenDepot = hiddenDepotLabel(session.scope.all, session.depots, orgId, t(locale, "depotHead"));
+  // Лента — по активной локации, значит и строки ведут в неё (обычный режим — как есть).
+  const hrefOf = (href: string) => reminderScopeHref(href, session.scope.all, orgId);
   // Каждому — только его уведомления (по ответственным; нет ответственного →
   // владельцу; платформенный админ видит все). Общий сборщик с бейджем в шапке.
   const [{ reminders: routed, has2fa, responsiblesCount }, doneTasks] = await Promise.all([
@@ -160,6 +185,11 @@ export default async function RemindersPage() {
           через свою минуту. Считаем по `routed`: строка про 2FA в цифру не идёт. */}
       <ReminderBadgeSync cacheKey={`${session.userId}:${orgId}`} count={badgeCount(routed)} />
       <h1 className="text-xl font-semibold">{t(locale, "notifications")}</h1>
+      {/* «Все локации» (07.10): напоминания считаются по скрытой активной
+          локации — называем её, чтобы список не приняли за общий по всем. */}
+      {hiddenDepot && (
+        <p className="-mt-2 text-sm text-muted-foreground">{tFormat(locale, "allLocByLocation", { name: hiddenDepot })}</p>
+      )}
       {responsiblesCount === 0 && isAdmin(session) && !session.isPlatformAdmin && (
         <p className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground">
           {t(locale, "remNoResponsibleHint")}
@@ -178,7 +208,7 @@ export default async function RemindersPage() {
                 {t(locale, "remCatOnboarding")}
               </p>
               {hiring.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
               ))}
             </section>
           )}
@@ -188,7 +218,7 @@ export default async function RemindersPage() {
                 {t(locale, "remActionRequired")}
               </p>
               {action.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
               ))}
             </section>
           )}
@@ -198,7 +228,7 @@ export default async function RemindersPage() {
                 {t(locale, "remInfo")}
               </p>
               {info.map((r) => (
-                <ReminderRow key={r.key} r={r} locale={locale} />
+                <ReminderRow key={r.key} r={r} locale={locale} href={hrefOf(r.href)} />
               ))}
             </section>
           )}
@@ -213,8 +243,9 @@ export default async function RemindersPage() {
           <ul className="mt-3 space-y-1.5">
             {doneTasks.map((tk) => (
               <li key={tk.id}>
-                <Link prefetch={false}
-                  href={`/fleet/${tk.vehicle_id}`}
+                <RowLink
+                  prefetch={false}
+                  href={hrefOf(`/fleet/${tk.vehicle_id}`)}
                   className="flex items-center justify-between gap-2 text-sm text-muted-foreground hover:underline"
                 >
                   <span className="truncate">
@@ -223,7 +254,7 @@ export default async function RemindersPage() {
                   <span className="shrink-0 text-xs">
                     ✓ {formatDate(tk.done_at, orgTimezone, locale)}
                   </span>
-                </Link>
+                </RowLink>
               </li>
             ))}
           </ul>

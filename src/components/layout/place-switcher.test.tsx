@@ -7,9 +7,11 @@ import type { DepotInfo } from "@/lib/auth/active-org";
 
 const switchDepot = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
 const switchCompany = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
+const switchToAllLocations = vi.fn<(...a: unknown[]) => Promise<void>>(async () => {});
 vi.mock("@/lib/actions/depots", () => ({
   switchDepot: (...a: unknown[]) => switchDepot(...a),
   switchCompany: (...a: unknown[]) => switchCompany(...a),
+  switchToAllLocations: (...a: unknown[]) => switchToAllLocations(...a),
 }));
 vi.mock("@/lib/actions/platform", () => ({
   clearActiveOrg: vi.fn(),
@@ -140,5 +142,61 @@ describe("смена из шапки", () => {
     fireEvent.click(screen.getByRole("button", { name: /Zweite GmbH/ }));
     await vi.waitFor(() => expect(switchCompany).toHaveBeenCalledWith("org-b", "/fleet"));
     expect(await screen.findByRole("alert")).not.toBeEmptyDOMElement();
+  });
+});
+
+describe("«Все локации» в панели (07.10)", () => {
+  const depotButtons = () =>
+    screen.getAllByRole("button").filter((b) => b.closest("section[aria-labelledby='place-depots']"));
+
+  it("метка доступна — «Все локации» первым пунктом раздела локаций", () => {
+    shell({ companies: [two[0]], depots: [head, nord], allEligible: true });
+    fireEvent.click(switchButton(ru.depotSwitch));
+    const labels = depotButtons().map((b) => b.textContent);
+    expect(labels[0]).toContain(ru.allLocTitle);
+    expect(labels).toHaveLength(3);
+  });
+
+  it("метки нет (нет права на автопарк и кадры) — пункта нет", () => {
+    shell({ companies: [two[0]], depots: [head, nord], allEligible: false });
+    fireEvent.click(switchButton(ru.depotSwitch));
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(ru.allLocTitle);
+  });
+
+  it("нажатие зовёт switchToAllLocations с текущей страницей", async () => {
+    shell({ companies: [two[0]], depots: [head, nord], allEligible: true });
+    fireEvent.click(switchButton(ru.depotSwitch));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.allLocTitle) }));
+    await vi.waitFor(() => expect(switchToAllLocations).toHaveBeenCalledWith("/fleet"));
+    expect(switchDepot).not.toHaveBeenCalled();
+  });
+
+  it("…и с её фильтрами: сервер оставит фильтры списка (/qa 08.10, U4)", async () => {
+    switchToAllLocations.mockClear();
+    window.history.replaceState(null, "", "/fleet?loc=org-nord&stage=active");
+    try {
+      shell({ companies: [two[0]], depots: [head, nord], allEligible: true });
+      fireEvent.click(switchButton(ru.depotSwitch));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.allLocTitle) }));
+      await vi.waitFor(() => expect(switchToAllLocations).toHaveBeenCalledWith("/fleet?loc=org-nord&stage=active"));
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("в общем режиме отмечены «Все локации», а не активная локация; выход — нажать на локацию", async () => {
+    shell({ companies: [two[0]], depots: [head, nord], allEligible: true, allActive: true });
+    fireEvent.click(switchButton(ru.depotSwitch));
+    const current = depotButtons().filter((b) => b.getAttribute("aria-current") === "true");
+    expect(current.map((b) => b.textContent)).toEqual([`${ru.allLocTitle}${ru.companyCurrent}`]);
+    // Активная локация не отмечена — её можно нажать, чтобы выйти из общего вида.
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.depotHead) }));
+    await vi.waitFor(() => expect(switchDepot).toHaveBeenCalledWith("org-head", "/fleet"));
+  });
+
+  it("шапка в общем режиме — «Все локации» вместо имени локации", () => {
+    shell({ companies: [two[0]], depots: [head, nord], allEligible: true, allActive: true });
+    expect(switchButton(ru.depotSwitch)).toHaveTextContent(ru.allLocTitle);
+    expect(switchButton(ru.depotSwitch)).not.toHaveTextContent(ru.depotHead);
   });
 });

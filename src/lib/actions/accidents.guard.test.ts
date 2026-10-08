@@ -146,6 +146,9 @@ vi.mock("@/lib/auth/session", () => ({
     isPlatformAdmin: false,
   }),
   hasOrgContext: () => true,
+  // Отказ гарда правки (U3): в этих тестах общего режима нет — код как есть.
+  refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
+  editRefusalCode: (_s: unknown, code = "Forbidden") => code,
   canEditModule: () => canEdit,
   hasModuleAccess: () => hasAccess,
 }));

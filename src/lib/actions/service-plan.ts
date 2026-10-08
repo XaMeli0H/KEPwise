@@ -4,6 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { isAllScope } from "@/lib/auth/scope";
 import { planKey } from "@/lib/workshop/service-plan";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
@@ -19,6 +20,9 @@ type Result = { ok: boolean; error?: string };
 async function access() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) return { error: "Unauthorized" } as const;
+  // «Все локации» — только чтение (08.10): код, который объясняет, что сделать,
+  // а не безличный Forbidden от canEditModule. Первым — до подписки.
+  if (isAllScope(session)) return { error: "allLocPickToEdit" } as const;
   if (!canWrite(session)) return { error: "subscription_read_only" } as const;
   if (!canEditModule(session, "maintenance")) return { error: "Forbidden" } as const;
   return { session } as const;

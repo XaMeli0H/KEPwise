@@ -7,6 +7,7 @@ import {
   getSessionContext,
   hasModuleAccess,
   hasModuleEditRight,
+  refuseEdit,
 } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -68,7 +69,7 @@ export async function vehicleContext(externalId: string, level: GuardLevel): Pro
   // запросы к провайдеру от имени фирмы (адрес, ETA, команды) — нет.
   if (!canQueryProvider(session)) throw new ActionError(OBSERVER_DENIED);
   if (level !== "view") {
-    if (!hasModuleEditRight(session, "kepgeo")) throw new ActionError("Forbidden");
+    if (!hasModuleEditRight(session, "kepgeo")) throw refuseEdit(session);
     if (level === "edit") assertCanWrite(session);
   }
   if (typeof externalId !== "string" || !externalId || externalId.length > 64) throw new ActionError("notFound");
@@ -180,7 +181,7 @@ export async function firmContext(level: GuardLevel, timeoutMs?: number): Promis
   if (!hasModuleAccess(session, "kepgeo")) throw new ActionError("Forbidden");
   if (!canQueryProvider(session)) throw new ActionError(OBSERVER_DENIED);
   if (level !== "view") {
-    if (!hasModuleEditRight(session, "kepgeo")) throw new ActionError("Forbidden");
+    if (!hasModuleEditRight(session, "kepgeo")) throw refuseEdit(session);
     if (level === "edit") assertCanWrite(session);
   }
   const connOrgId = session.company?.id ?? session.organization.id;

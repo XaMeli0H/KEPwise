@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   photoErrorKey,
@@ -139,5 +140,21 @@ describe("photoErrorKey", () => {
     expect(photoErrorKey("provider_limit")).toBe("aiProviderLimit");
     expect(photoErrorKey("failed")).toBe("cbatchFail");
     expect(photoErrorKey(undefined)).toBe("cbatchFail");
+  });
+});
+
+// C8 (ревью Batch A, 08.10): маршрут распознавания во «Все локации» отказывает
+// кодом allLocPickToEdit — это «выбери локацию», а не «Не распозналось».
+describe("photoErrorKey — «Все локации»", () => {
+  it("allLocPickToEdit → текст «выбери локацию»", () => {
+    expect(photoErrorKey("allLocPickToEdit")).toBe("allLocPickToEdit");
+  });
+  // Пакет показывает текст из словаря `labels`, который собирает страница: ключ,
+  // которого там нет, дал бы пустую строку вместо причины.
+  it("каждый ключ photoErrorKey передан пакету страницей", () => {
+    const page = readFileSync("src/app/(app)/complaints/from-photos/page.tsx", "utf8");
+    for (const code of ["ai_limit_reached", "provider_limit", "ai_disabled", "forbidden", "not_configured", "allLocPickToEdit", "x"]) {
+      expect(page).toContain(`"${photoErrorKey(code)}"`);
+    }
   });
 });

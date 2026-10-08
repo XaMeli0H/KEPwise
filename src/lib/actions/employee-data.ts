@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
-import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess, editRefusalCode } from "@/lib/auth/session";
+import { isAllScope } from "@/lib/auth/scope";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
 import { employeeFolders } from "@/lib/personnel/employee-paths";
@@ -32,7 +33,7 @@ export async function exportEmployeeData(
   if (!session?.organization) return { ok: false, error: "unauthorized" };
   const allowed =
     isAdmin(session) || canEditModule(session, "hr") || canEditModule(session, "fleet");
-  if (!allowed) return { ok: false, error: "forbidden" };
+  if (!allowed) return { ok: false, error: editRefusalCode(session, "forbidden") };
 
   const orgId = session.organization.id;
   const supabase = await createClient();
@@ -273,6 +274,10 @@ export async function deleteEmployeeData(
 ): Promise<{ ok: boolean; error?: string; mode?: "deleted" | "anonymized"; accountLeftOpen?: boolean }> {
   const session = await getSessionContext();
   if (!session || !isAdmin(session) || !session.organization) return { ok: false, error: "forbidden" };
+  // «Все локации» — только чтение (08.10): стирание необратимо, а человек в общем
+  // виде смотрит на скрытую активную локацию. Старая вкладка не должна стереть
+  // сотрудника «не той» локации — отказ до подписки и до служебного ключа.
+  if (isAllScope(session)) return { ok: false, error: "allLocPickToEdit" };
   if (!canWrite(session)) return { ok: false, error: "subscription_read_only" };
 
   const orgId = session.organization.id;

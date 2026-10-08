@@ -43,8 +43,9 @@ describe("аккаунт в двух фирмах", () => {
   it("смена фирмы ставит в cookie своё членство внутри фирмы, а не id головной (H1)", () => {
     const fn = depots.slice(depots.indexOf("export async function switchCompany"), depots.indexOf("export async function switchDepot"));
     expect(fn).toContain("entryOrgInCompany(");
-    expect(fn).toContain("store.set(ACTIVE_ORG_COOKIE, entry");
-    expect(fn).not.toContain("store.set(ACTIVE_ORG_COOKIE, orgId");
+    // Куку ставит общий помощник (active-org-cookie.ts, 07.10) — с членством `entry`.
+    expect(fn).toContain("setActiveOrgCookie(store, entry");
+    expect(fn).not.toContain("setActiveOrgCookie(store, orgId");
   });
 
   it("наблюдатель платформы без сессии поддержки не меняет локацию по cookie (L12)", () => {
