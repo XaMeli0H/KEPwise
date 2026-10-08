@@ -274,6 +274,10 @@ describe("allScopePathAllowed — что открыто в «Все локаци
       "/locations/open",
       "/platform",
       "/platform/x",
+      // Инвентарь компании (08.10): реестр и места общие на фирму.
+      "/inventory",
+      "/inventory/places",
+      `/inventory/${UUID}`,
       // QR-наклейка «Инвентаря» (08.10): решает сама и ведёт в локацию вещи.
       `/i/${UUID}`,
       "/i/AB12CD",
@@ -291,7 +295,6 @@ describe("allScopePathAllowed — что открыто в «Все локаци
       "/settings/team",
       "/settings/depots",
       "/scheduling",
-      "/inventory",
       "/cards",
       "/workshop",
       "/kepgeo",
@@ -306,7 +309,7 @@ describe("allScopePathAllowed — что открыто в «Все локаци
     expect(allScopePathAllowed("/platformx")).toBe(false);
     expect(allScopePathAllowed("/i")).toBe(false);
     expect(allScopePathAllowed("/impressum")).toBe(false);
-    expect(allScopePathAllowed("/inventory/x")).toBe(false);
+    expect(allScopePathAllowed("/inventoryx")).toBe(false);
   });
 });
 

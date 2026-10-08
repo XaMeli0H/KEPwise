@@ -40,9 +40,10 @@ vi.mock("@/lib/auth/session", () => ({
   // Отказ гарда правки (U3): в этих тестах общего режима нет — код как есть.
   refuseEdit: (_s: unknown, code = "Forbidden") => Object.assign(new Error(code), { name: "ActionError", digest: code }),
   editRefusalCode: (_s: unknown, code = "Forbidden") => code,
-  canEditModule: () => canEdit,
-  hasModuleEditRight: () => canEdit,
-  assertCanWrite: () => {},
+  // Гард «Инвентаря» (требование 08.10) не знает «Все локации»: право без учёта режима + подписка.
+  moduleEditRightIgnoringScope: () => canEdit,
+  canWrite: () => true,
+  SubscriptionReadOnlyError: class extends Error {},
 }));
 
 const { updateLabelProfile, deleteLabelProfile } = await import("./inventory-label-profiles");

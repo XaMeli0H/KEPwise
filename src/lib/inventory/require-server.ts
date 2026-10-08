@@ -9,22 +9,27 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "@/lib/actions/explain-error";
 import { lockedRecordCode } from "@/lib/linked/locked";
 import {
-  assertCanWrite,
-  canEditModule,
+  canWrite,
   getSessionContext,
-  hasModuleEditRight,
   hasOrgContext,
+  moduleEditRightIgnoringScope,
   type OrgSessionContext,
   refuseEdit,
+  SubscriptionReadOnlyError,
 } from "@/lib/auth/session";
+import { canEditInventory } from "./org";
 
-/** Правка «Инвентаря» в активной организации (вход + субъект + право + платёжный барьер). */
+/**
+ * Правка «Инвентаря» (вход + субъект + право + платёжный барьер). Инвентарь общий на
+ * фирму (240), поэтому «Все локации» правку не закрывает — право проверяется без учёта
+ * режима, а ветки `allLocPickToEdit` здесь нет. Право на конкретное место проверяет база.
+ */
 export async function requireInventoryEdit(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "inventory")) {
+  if (!canEditInventory(session)) {
     // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
-    if (hasModuleEditRight(session, "inventory")) assertCanWrite(session);
+    if (moduleEditRightIgnoringScope(session, "inventory") && !canWrite(session)) throw new SubscriptionReadOnlyError();
     throw refuseEdit(session, "errNoRightsHere");
   }
   return session;

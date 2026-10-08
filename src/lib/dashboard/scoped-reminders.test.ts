@@ -133,7 +133,7 @@ describe("scopeAttentionLinks", () => {
         group({
           items: [
             { label: "B-2", href: "/fleet/v2", note: "x" },
-            { label: "Склад", href: "/inventory" },
+            { label: "Склад", href: "/workshop" },
           ],
         }),
       ],
@@ -142,7 +142,7 @@ describe("scopeAttentionLinks", () => {
     );
     expect(g.items).toEqual([
       { label: "B-2", href: "/locations/pick?next=%2Ffleet%2Fv2", note: "x" },
-      { label: "Склад", href: "/locations/pick?next=%2Finventory" },
+      { label: "Склад", href: "/locations/pick?next=%2Fworkshop" },
     ]);
   });
 

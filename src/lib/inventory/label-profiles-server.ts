@@ -1,16 +1,14 @@
 // Чтение профилей принтеров фирмы. Под RLS пользователя: видны профили фирм, где у человека
 // есть «Инвентарь», поэтому фильтр по головной организации обязателен — печатаем по своей.
 import "server-only";
-import { companyIdOf } from "@/lib/auth/active-org";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import type { InventoryLabelProfile } from "@/types/inventory";
+import { inventoryOrgId } from "./org";
 import { isPtouchModel, isTapeMm, tapeProblem, type PtouchModelKey, type TapeMm } from "./ptouch-models";
 
 /** Головная организация сессии: профили общие на фирму, а не на локацию. */
-export function labelProfileOrgId(session: OrgSessionContext): string {
-  return session.company?.id ?? companyIdOf(session.organization);
-}
+export { inventoryOrgId as labelProfileOrgId } from "./org";
 
 /**
  * Профили фирмы по названию. Читает RLS пользователя, не админский клиент. Чтение
@@ -24,7 +22,7 @@ export async function loadLabelProfiles(session: OrgSessionContext): Promise<Inv
   const { data, error } = await supabase
     .from("inventory_label_profiles")
     .select("id, name, model, tape_mm, updated_at")
-    .eq("organization_id", labelProfileOrgId(session))
+    .eq("organization_id", inventoryOrgId(session))
     .order("name")
     .limit(200);
   if (error) {
@@ -55,7 +53,7 @@ export async function readTapeProfile(
     .select("id, model, tape_mm, updated_at")
     .eq("id", profileId)
     // RLS пускает профили всех фирм, где человек состоит; печатаем только по своей.
-    .eq("organization_id", labelProfileOrgId(session))
+    .eq("organization_id", inventoryOrgId(session))
     .maybeSingle();
   if (error) {
     console.error("[inventory/labels] profile:", error.message);
