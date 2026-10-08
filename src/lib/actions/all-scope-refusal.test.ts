@@ -53,6 +53,7 @@ const photo = await import("./employee-photo");
 const health = await import("./employee-health");
 const data = await import("./employee-data");
 const fuel = await import("./fuel-prices");
+const imports = await import("./import");
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const DEPOT = "22222222-2222-2222-2222-222222222222";
@@ -125,5 +126,33 @@ describe("обычный режим, права правки нет: отказ 
   it.each(GUARDS)("%s — Forbidden/forbidden, как раньше", async (_name, run) => {
     expect(await refusal(run)).toMatch(/^(Forbidden|forbidden)$/);
     expect(dbTouched).toBe(0);
+  });
+});
+
+// C7 (ревью Batch A, 08.10): импорт в общем режиме. Раньше секции получали отказ
+// строкой в `errors` — мастер показывал её как есть, и человек читал буквальное
+// «allLocPickToEdit». Теперь importAll отказывает целиком в самом начале, кодом
+// ActionError (клиент его переводит), до архива и до базы.
+describe("importAll в «Все локации»", () => {
+  const payload = {
+    vehicles: [],
+    employees: [{ full_name: "Anna" }],
+    cards: [],
+    fuel: [],
+    leaves: [],
+    damages: [],
+    inventory: [],
+  } as never;
+
+  it("отказ allLocPickToEdit брошенным кодом, до базы", async () => {
+    session = member(true, "edit");
+    expect(await refusal(() => imports.importAll(payload))).toBe("allLocPickToEdit");
+    expect(dbTouched).toBe(0);
+  });
+
+  it("обычный режим без права — прежняя сводка секции, не брошенный код", async () => {
+    session = member(false, "view");
+    const r = (await imports.importAll(payload)) as { employees?: { errors: string[] } };
+    expect(r.employees?.errors).toEqual(["no permission"]);
   });
 });

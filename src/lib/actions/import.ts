@@ -15,6 +15,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
+import { isAllScope } from "@/lib/auth/scope";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
 import { aggregateFuelMonths } from "@/lib/import/aggregate";
@@ -1677,6 +1678,10 @@ export async function importAll(
 ): Promise<ImportSummary> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
+  // «Все локации» — только смотреть: отказ целиком и сразу, кодом ActionError, до
+  // архива и до базы. Строкой в `errors` секции мастер показал бы буквальное
+  // «allLocPickToEdit» (ревью Batch A, 08.10); брошенный код клиент переводит.
+  if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
   const supabase = await createClient();
   const orgId = session.organization.id;
   const summary: ImportSummary = {};
