@@ -260,8 +260,15 @@ describe("передача вещи инвентаря (238)", () => {
       (m) => m[0],
     );
     expect(hits, "Передача создаёт новые строки; смена organization_id — переезд по локациям (194)").toEqual([]);
-    expect(sql, "238 не переопределяет переезд по локациям (договорённость, п. 2)").not.toMatch(
-      /function\s+public\.inventory_move_item_to_location\b/i,
+    // Переезд по локациям (224) не переопределялся передачей; с 241 его нет вовсе —
+    // перенос в другую локацию стал обычным перемещением вещи фирмы.
+    const file241 = files.find((f) => /_241_/.test(f));
+    expect(file241 ? sqlOf(file241) : "", "241 удаляет переезд по локациям").toMatch(
+      /drop\s+function\s+if\s+exists\s+public\.inventory_move_item_to_location\s*\(uuid, uuid, uuid, text\)/i,
+    );
+    const after241 = files.filter((f) => Number(/_(\d{3})_/.exec(f)?.[1] ?? 0) >= 241).map(sqlOf).join("\n");
+    expect(after241, "переезд по локациям вернулся после 241").not.toMatch(
+      /create\s+or\s+replace\s+function\s+public\.inventory_move_item_to_location\b/i,
     );
     expect(sql, "238 не меняет таблицу журнала передач").not.toMatch(/alter\s+table\s+(?:if\s+exists\s+)?public\.company_transfers\b/i);
   });

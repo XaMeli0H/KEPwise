@@ -5,18 +5,19 @@
 // (§ 257 HGB): отметки, подписи и итог нельзя тихо переписать. Поэтому таблицы
 // пересчёта и журнал вещей пишут только функции базы (у клиента — один SELECT),
 // а стражи-триггеры держат переходы статусов и обнуление авторов при удалении
-// аккаунта. Этот файл читает текст миграций 223/224/240 без поднятой базы: новая
+// аккаунта. Этот файл читает текст миграций 223/224/240/241 без поднятой базы: новая
 // таблица без стража, лишний grant или новый переход статуса роняют тест.
 // 240 — инвентарь один на фирму: строки на голове, места-локации, видимость по месту.
+// 241 — права функций вещи по её месту, «Изменить, где место», файлы под головой.
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
 const MIGRATIONS = "supabase/migrations";
 const files = readdirSync(MIGRATIONS)
-  .filter((f) => f.endsWith(".sql") && /_(223|224|240)_/.test(f))
+  .filter((f) => f.endsWith(".sql") && /_(223|224|240|241)_/.test(f))
   .sort();
 
-/** Текст миграций 223/224/240 без комментариев (функции — последняя редакция). */
+/** Текст миграций 223/224/240/241 без комментариев (функции — последняя редакция). */
 const sql = files
   .map((f) => readFileSync(`${MIGRATIONS}/${f}`, "utf8").replace(/--[^\n]*/g, ""))
   .join("\n");
@@ -250,7 +251,7 @@ describe("Инвентарь: файлы", () => {
 /** Функции, которые зовёт клиент (план, Task 2): имя → параметры по порядку. */
 const RPCS: Record<string, string[]> = {
   inventory_move_item: ["p_item", "p_place", "p_place_detail", "p_note", "p_occurred_on"],
-  inventory_move_item_to_location: ["p_item", "p_target", "p_place", "p_note"],
+  inventory_relocate_place: ["p_place", "p_kind", "p_location_org"],
   inventory_book_quantity: ["p_item", "p_kind", "p_qty", "p_occurred_on", "p_note"],
   inventory_set_missing: ["p_item", "p_missing", "p_note", "p_occurred_on"],
   inventory_dispose_item: ["p_item", "p_reason", "p_on", "p_note", "p_proceeds"],
@@ -278,6 +279,7 @@ const RPCS: Record<string, string[]> = {
 /** Внутренние помощники 224: клиенту не выданы. */
 const INTERNAL = [
   "inventory_require",
+  "inventory_require_place",
   "inventory_today",
   "inventory_org_label",
   "inventory_user_name",
@@ -297,7 +299,6 @@ const INTERNAL = [
 /** Меняют состояние вещи — под флагом kepwise.inventory_rpc и с Inventursperre. */
 const ITEM_STATE_RPCS = [
   "inventory_move_item",
-  "inventory_move_item_to_location",
   "inventory_book_quantity",
   "inventory_set_missing",
   "inventory_dispose_item",
@@ -374,7 +375,7 @@ describe("Инвентарь 224: definer, search_path, права на вызо
 
   it.each(Object.keys(RPCS))("%s: право проверяется хелперами 197", (name) => {
     expect(functionBody(name)).toMatch(
-      /inventory_require\(|inventory_item_for_write\(|module_org_ids\('inventory'\)|edit_org_ids\('inventory'\)/,
+      /inventory_require\(|inventory_require_place\(|inventory_item_for_write\(|inventory_(visible|editable)_place_ids\(\)|module_org_ids\('inventory'\)|edit_org_ids\('inventory'\)/,
     );
   });
 
@@ -403,7 +404,7 @@ describe("Инвентарь 224: правила функций", () => {
     expect(sql).toMatch(new RegExp(`raise exception '${code}' using errcode = 'P0001'`));
   });
 
-  it.each([...ITEM_STATE_RPCS, "inventory_close_count"])(
+  it.each([...ITEM_STATE_RPCS, "inventory_close_count", "inventory_relocate_place"])(
     "%s: флаг kepwise.inventory_rpc ставит и возвращает прежний",
     (name) => {
       const body = functionBody(name);
@@ -608,5 +609,146 @@ describe("Инвентарь 240: строки на голове, места-л�
   it("пересчёт фирмы: company_wide неизменен; открытые пересчёты аннулированы с причиной", () => {
     expect(functionBody("inventory_counts_guard")).toMatch(/new\.company_wide/);
     expect(sql).toContain("'Umstellung auf firmenweites Inventar (240)'");
+  });
+});
+
+// ── 241: права по месту, «Изменить, где место», файлы под головой ────────────
+// Право функций вещи берётся у её МЕСТА; видимость места — по праву в его локации
+// (R8: член локации И право «Инвентаря» именно там), а не где-нибудь в фирме.
+
+const file241 = files.find((f) => /_241_inventory_company_functions\.sql$/.test(f));
+const sql241 = file241 ? readFileSync(`${MIGRATIONS}/${file241}`, "utf8").replace(/--[^\n]*/g, "") : "";
+
+/** Политика мест из 241 целиком (до `;`), с `p.` убранным для сверки с хелпером. */
+function placesPolicy(cmd: "read" | "insert" | "update" | "delete"): string {
+  const m = new RegExp(`create policy "inventory can ${cmd} places"[\\s\\S]*?;`, "i").exec(sql241);
+  return (m?.[0] ?? "").replace(/\s+/g, " ");
+}
+
+/** Тело хелпера в 241, без `p.` и с одним пробелом. */
+function helper241(name: string): string {
+  const m = new RegExp(`create or replace function public\\.${name}\\(\\)[\\s\\S]*?\\n\\$\\$;`, "i").exec(sql241);
+  return (m?.[0] ?? "").replace(/\bp\./g, "").replace(/\s+/g, " ");
+}
+
+const READ_LOCATION =
+  /location_org_id in \(select public\.member_org_ids\(\)\) and location_org_id in \(select public\.module_org_ids\('inventory'\)\)/;
+const EDIT_LOCATION =
+  /location_org_id in \(select public\.member_org_ids\(\)\) and location_org_id in \(select public\.edit_org_ids\('inventory'\)\)/;
+
+describe("Инвентарь 241: права по месту", () => {
+  it("есть миграция 241", () => {
+    expect(file241, "нет *_241_inventory_company_functions.sql").toBeTruthy();
+  });
+
+  it("видимость: хелпер и политика чтения мест — одно условие (член И право «Инвентаря» в локации места)", () => {
+    for (const [what, text] of [
+      ["inventory_visible_place_ids()", helper241("inventory_visible_place_ids")],
+      ["политика чтения мест", placesPolicy("read")],
+    ] as const) {
+      expect(text, `${what}: нет в 241`).not.toBe("");
+      expect(text, what).toMatch(READ_LOCATION);
+      expect(text, what).toMatch(/inventory_read_company_ids\(\)/);
+      expect(text, `${what}: общее место — без локации`).toMatch(/location_org_id is null/);
+      expect(text, `${what}: правка в условии чтения`).not.toMatch(/edit_org_ids\(/);
+    }
+  });
+
+  it("правка: хелпер и политики вставки, правки и удаления мест — одно условие (член И правка в локации места)", () => {
+    for (const [what, text] of [
+      ["inventory_editable_place_ids()", helper241("inventory_editable_place_ids")],
+      ["политика вставки мест", placesPolicy("insert")],
+      ["политика правки мест", placesPolicy("update")],
+      ["политика удаления мест", placesPolicy("delete")],
+    ] as const) {
+      expect(text, `${what}: нет в 241`).not.toBe("");
+      expect(text, what).toMatch(EDIT_LOCATION);
+      expect(text, what).toMatch(/inventory_edit_company_ids\(\)/);
+      expect(text, `${what}: просмотр в условии правки`).not.toMatch(/module_org_ids\(/);
+    }
+  });
+
+  it("политики мест — по колонкам строки, не через хелпер (INSERT … RETURNING, 240)", () => {
+    for (const cmd of ["read", "insert", "update", "delete"] as const) {
+      expect(placesPolicy(cmd)).not.toMatch(/inventory_(visible|editable)_place_ids\(/);
+    }
+  });
+
+  it("вещь под запись проверяет право её места", () => {
+    expect(functionBody("inventory_item_for_write")).toMatch(/inventory_require_place\(v\.place_id, 'edit'\)/);
+    const req = functionBody("inventory_require_place");
+    expect(req).toMatch(/inventory_visible_place_ids\(\)/);
+    expect(req).toMatch(/inventory_editable_place_ids\(\)/);
+    expect(req).toMatch(/member_org_ids_direct\(\)/);
+    expect(req).toContain("'support_session_forbidden'");
+  });
+
+  it.each(["inventory_move_item", "inventory_restore_item"])("%s: место назначения — из мест с правкой", (name) => {
+    expect(functionBody(name)).toMatch(/in \(select public\.inventory_editable_place_ids\(\)\)/);
+    expect(functionBody(name)).toMatch(/inventory_place_label\(/);
+  });
+
+  it("перемещение пишет локации «откуда/куда», когда локация меняется", () => {
+    const body = functionBody("inventory_move_item");
+    expect(body).toMatch(/v_from_loc is distinct from v_place\.location_org_id/);
+    expect(body).toMatch(/inventory_org_label\(v_from_loc\)/);
+  });
+
+  it("«Перенести в другую локацию» удалена в 241 и не возвращается", () => {
+    expect(sql241).toMatch(/drop function if exists public\.inventory_move_item_to_location\(uuid, uuid, uuid, text\);/i);
+    expect(sql241).not.toMatch(/create or replace function public\.inventory_move_item_to_location\b/i);
+  });
+
+  it("«Изменить, где место»: не место-локацию, Inventursperre, имя, событие каждой вещи", () => {
+    const body = functionBody("inventory_relocate_place");
+    for (const code of ["'place_is_location'", "'place_in_count'", "'place_name_taken'", "'place_kind_invalid'", "'no_right'"]) {
+      expect(body).toContain(code);
+    }
+    expect(body).toMatch(/inventory_require_place\(p_place, 'edit'\)/);
+    expect(body).toMatch(/inventory_place_count_title\(/);
+    expect(body).toMatch(/'moved', p_place, v_label_before, p_place, v_label_after/);
+  });
+
+  it("стражи 240 берут автора через verified_uid(), не auth.uid()", () => {
+    for (const name of ["inventory_places_guard", "inventory_items_journal"]) {
+      const body = functionBody(name);
+      expect(body, name).not.toMatch(/auth\.uid\(\)/);
+      expect(body, name).toMatch(/public\.verified_uid\(\)/);
+    }
+  });
+
+  it("служебный перенос 240 отозван и у service_role", () => {
+    expect(sql241).toMatch(/revoke execute on function public\.inventory_240_move_org_data\(uuid\) from service_role;/i);
+  });
+
+  it("номера импорта: только невидимые места и без подписи", () => {
+    const body = functionBody("inventory_import_numbers");
+    expect(body).toMatch(/inventory_visible_place_ids\(\)/);
+    expect(body).toMatch(/null::text/);
+  });
+
+  it("наклейка: открыть — только если место вещи видно", () => {
+    expect(functionBody("inventory_resolve_item")).toMatch(/v_place in \(select public\.inventory_visible_place_ids\(\)\)/);
+  });
+});
+
+describe("Инвентарь 241: файлы вещи под головой", () => {
+  it("разрешающие вставка и удаление — по праву места вещи", () => {
+    for (const pol of ["inventory uploads item files", "inventory deletes item files"]) {
+      const m = new RegExp(`create policy "${pol}"[\\s\\S]*?;`, "i").exec(sql241);
+      expect(m, pol).toBeTruthy();
+      expect(m![0]).toMatch(/inventory_item_file_editable\(name\)/);
+    }
+    const fn = functionBody("inventory_item_file_editable");
+    expect(fn).toMatch(/inventory_editable_place_ids\(\)/);
+    expect(fn).toMatch(/cardinality\(storage\.foldername\(p_name\)\) = 3/);
+  });
+
+  it("ограничительная 223 пересоздана: новое правило или прежнее — только под депо", () => {
+    const m = /create policy "documents inventory uploads need inventory edit"[\s\S]*?\);\n/i.exec(sql241);
+    expect(m, "ограничительная политика не пересоздана в 241").toBeTruthy();
+    expect(m![0]).toMatch(/as restrictive/);
+    expect(m![0]).toMatch(/inventory_item_file_editable\(name\)/);
+    expect(m![0]).toMatch(/edit_org_ids\('inventory'\)[\s\S]*?parent_id is not null/);
   });
 });

@@ -21,12 +21,15 @@
 --   S  — платформа (platform_admins) с сеансом поддержки в Zentrale, не участник;
 --   D, F — Dora и Fritz: «Инвентарь: изменять» в Smoke Süd (пересчёт K3);
 --   BEA — Bea: «Инвентарь: изменять» только в Smoke Süd (не член головной, 240).
+--   W  — Wim: в головной только «Автопарк», в Smoke Süd «Инвентарь: смотреть» (241,
+--        права по локации места, а не по фирме).
 --   Smoke Ost — вторая локация Smoke (240: удаление депо с инвентарём); Smoke Demo +
 --   Demo Depot — демо-компания (is_demo) для удаления площадки ночным сбросом.
 --
--- Секции 240 (метки location_places_exist … demo_depot_deletes_inventory) идут
--- раньше секций 0–15: те пишут места, вещи и пересчёты по форме до 240 (место
--- локации, пересчёт на депо) и с 240 падают — их переписывают 241/242.
+-- Порядок: секции 240 (location_places_exist … demo_depot_deletes_inventory), секции 241
+-- (per_location_right … move_to_location_gone), реестр «0» и QR «15» по форме 241 — и
+-- только потом пересчёт (1–7, 12, 5, 11, 13, 14, 8, 9). Пересчёт пишет и проверяет
+-- старая форма (пересчёт локации): его переписывает 242.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -167,7 +170,14 @@ select smoke.put('L',  'a1000000-0000-4000-8000-000000000001'),
        smoke.put('IO1', 'd2400000-0000-4000-8000-000000000004'),
        smoke.put('ID1', 'd2400000-0000-4000-8000-000000000005'),
        smoke.put('IOLD', 'd2400000-0000-4000-8000-000000000006'),
-       smoke.put('KOST', 'f2400000-0000-4000-8000-000000000001') \g /dev/null
+       smoke.put('KOST', 'f2400000-0000-4000-8000-000000000001'),
+       -- 241
+       smoke.put('W',   'a1000000-0000-4000-8000-000000000010'),
+       smoke.put('PRG', 'c2410000-0000-4000-8000-000000000001'),
+       smoke.put('PGS', 'c2410000-0000-4000-8000-000000000002'),
+       smoke.put('IR1', 'd2410000-0000-4000-8000-000000000001'),
+       smoke.put('IR2', 'd2410000-0000-4000-8000-000000000002'),
+       smoke.put('IB1', 'd2410000-0000-4000-8000-000000000003') \g /dev/null
 
 do $$
 begin
@@ -181,7 +191,8 @@ begin
     (smoke.id('S'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-s@inventory.test', '{"full_name":"Support"}', now(), now()),
     (smoke.id('D'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-d@inventory.test', '{"full_name":"Dora Depot"}', now(), now()),
     (smoke.id('F'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-f@inventory.test', '{"full_name":"Fritz Fehlt"}', now(), now()),
-    (smoke.id('BEA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-bea@inventory.test', '{"full_name":"Bea Süd"}', now(), now());
+    (smoke.id('BEA'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-bea@inventory.test', '{"full_name":"Bea Süd"}', now(), now()),
+    (smoke.id('W'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-w@inventory.test', '{"full_name":"Wim Wagen"}', now(), now());
 
   insert into public.organizations (id, name, location_name) values
     (smoke.id('A'), 'Smoke GmbH', 'Zentrale'),
@@ -199,6 +210,8 @@ begin
     (smoke.id('A2'), smoke.id('D'), false, '{"inventory":"edit"}'),
     (smoke.id('A2'), smoke.id('F'), false, '{"inventory":"edit"}'),
     (smoke.id('A2'), smoke.id('BEA'), false, '{"inventory":"edit"}'),
+    (smoke.id('A'),  smoke.id('W'), false, '{"fleet":"edit"}'),
+    (smoke.id('A2'), smoke.id('W'), false, '{"inventory":"view"}'),
     (smoke.id('B'),  smoke.id('O'), true,  '{}');
 
   insert into public.platform_admins (user_id) values (smoke.id('S'));
@@ -596,19 +609,331 @@ begin
     and not exists (select 1 from public.inventory_places where organization_id = smoke.id('A5')));
 end $$;
 
+-- ═══ 241. Права по месту, «Изменить, где место», файлы на голове ═══════════
+-- Сцена 241 (служебная роль): комната «Regal» в Süd с двумя вещами (одна списана),
+-- комната «Garage» в Süd (имя занято общим местом), вещь Беи в мастерской Süd.
+do $$
+begin
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name) values
+    (smoke.id('PRG'), smoke.id('A'), 'room', smoke.id('LA2'), 'Regal'),
+    (smoke.id('PGS'), smoke.id('A'), 'room', smoke.id('LA2'), 'Garage');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id) values
+    (smoke.id('IR1'), smoke.id('A'), 'piece', 'R-241', 'Regalleiter', smoke.id('PRG')),
+    (smoke.id('IR2'), smoke.id('A'), 'piece', 'R-242', 'Altregal', smoke.id('PRG')),
+    (smoke.id('IB1'), smoke.id('A'), 'piece', 'B-241', 'Beas Bohrer', smoke.id('PS9'));
+  perform set_config('kepwise.inventory_rpc', 'on', true);
+  update public.inventory_items
+     set status = 'disposed', disposed_on = smoke.today(), disposal_reason = 'scrapped'
+   where id = smoke.id('IR2');
+  perform set_config('kepwise.inventory_rpc', '', true);
+  -- Код наклейки вещи Zentrale — для разрешения кода Беей (ей строку не видно).
+  perform set_config('smoke.qr_iz1', (select qr_code from public.inventory_items where id = smoke.id('IZ1')), true);
+  perform set_config('smoke.qr_ig1', (select qr_code from public.inventory_items where id = smoke.id('IG1')), true);
+end $$;
+
 set local role authenticated;
 
--- ═══ 0. Реестр без пересчёта ════════════════════════════════════════════════
+-- R8: право «Инвентаря» — в локации места, а не где-нибудь в фирме. W состоит в
+-- головной (только автопарк) и в Süd (просмотр): до 241 членства в головной и права
+-- на фирму хватало, чтобы видеть комнаты головной.
+do $$
+declare v_n integer;
+begin
+  perform smoke.as_user('W');
+  perform smoke.ok('per_location_right: W видит Süd и общее место, не место-локацию и комнаты головной',
+    exists (select 1 from public.inventory_places where id = smoke.id('PS9'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IS9'))
+    and exists (select 1 from public.inventory_places where id = smoke.id('PG1'))
+    and exists (select 1 from public.inventory_items where id = smoke.id('IG1'))
+    and not exists (select 1 from public.inventory_places where id in (smoke.id('LA'), smoke.id('PZ1')))
+    and not exists (select 1 from public.inventory_items where id = smoke.id('IZ1'))
+    and not exists (select 1 from public.inventory_events where item_id = smoke.id('IZ1')));
+  perform smoke.ok('per_location_right: хелперы говорят то же, правки нет нигде',
+    smoke.id('PS9') in (select public.inventory_visible_place_ids())
+    and smoke.id('PG1') in (select public.inventory_visible_place_ids())
+    and smoke.id('PZ1') not in (select public.inventory_visible_place_ids())
+    and not exists (select 1 from public.inventory_editable_place_ids()));
+  update public.inventory_items set note = 'von Wim' where id = smoke.id('IS9');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('per_location_right: просмотр в Süd — правка описания 0 строк', v_n = 0);
+  perform smoke.expect('per_location_right: перемещение вещи Süd', 'no_right',
+    $q$select public.inventory_move_item(smoke.id('IS9'), smoke.id('PG1'), null, null, null)$q$);
+  perform smoke.expect('per_location_right: вещь головной не видна', 'not_found',
+    $q$select public.inventory_set_missing(smoke.id('IZ1'), true, null, null)$q$);
+  perform smoke.expect('per_location_right: комнату в Süd не заводит',
+    'new row violates row-level security policy for table "inventory_places"',
+    format($q$insert into public.inventory_places (organization_id, kind, parent_place_id, name) values (%L, 'room', %L, 'Wim')$q$,
+           smoke.id('A'), smoke.id('LA2')));
+end $$;
+
+-- Номер занят в невидимом месте — без подписи; код наклейки невидимой вещи — без id.
+do $$
+declare v_keys text[]; v_null boolean; v_r jsonb;
+begin
+  perform smoke.as_user('BEA');
+  select array_agg(n.number_key order by n.number_key), bool_and(n.location_label is null)
+    into v_keys, v_null
+    from public.inventory_import_numbers(smoke.id('A2'), array['Z-240', 's-240', 'G-240', 'nope']) n;
+  perform smoke.ok('hidden_number_no_label: только номер вещи в невидимом месте, подписи нет',
+    v_keys = array['z-240'] and v_null);
+  perform smoke.as_user('W');
+  perform smoke.expect('hidden_number_no_label: просмотр не импортирует', 'no_right',
+    $q$select * from public.inventory_import_numbers(smoke.id('A2'), array['x'])$q$);
+  perform smoke.as_user('BEA');
+
+  v_r := public.inventory_resolve_code(current_setting('smoke.qr_iz1'));
+  perform smoke.ok('hidden_number_no_label: код вещи Zentrale — не открыть, локация названа, без id',
+    (v_r ->> 'can_open')::boolean = false and v_r ->> 'location_label' = 'Zentrale'
+    and (v_r ->> 'organization_id')::uuid = smoke.id('A')
+    and not (v_r ? 'item_id') and not (v_r ? 'no_right'));
+  v_r := public.inventory_resolve_item(smoke.id('IS9'));
+  perform smoke.ok('hidden_number_no_label: своя вещь открывается, организация — голова',
+    (v_r ->> 'can_open')::boolean and (v_r ->> 'organization_id')::uuid = smoke.id('A'));
+
+  perform smoke.as_user('N');
+  v_r := public.inventory_resolve_item(smoke.id('IZ1'));
+  perform smoke.ok('hidden_number_no_label: участник без права «Инвентаря» — no_right',
+    (v_r ->> 'no_right')::boolean and (v_r ->> 'can_open')::boolean = false and not (v_r ? 'item_id'));
+  v_r := public.inventory_resolve_code(current_setting('smoke.qr_ig1'));
+  perform smoke.ok('hidden_number_no_label: общее место без права — подписи нет',
+    (v_r ->> 'no_right')::boolean and v_r ->> 'location_label' is null);
+
+  perform smoke.as_user('O');
+  perform smoke.ok('hidden_number_no_label: чужая фирма — null',
+    public.inventory_resolve_item(smoke.id('IZ1')) is null
+    and public.inventory_resolve_code(current_setting('smoke.qr_iz1')) is null);
+end $$;
+
+-- Файлы вещи — documents/<голова>/inventory/<вещь>/<имя>: по праву правки места вещи.
+do $$
+declare v_n integer;
+begin
+  perform smoke.as_user('BEA');
+  insert into storage.objects (bucket_id, name)
+  values ('documents', smoke.id('A') || '/inventory/' || smoke.id('IS9') || '/p.jpg');
+  perform smoke.ok('depot_only_photo_policy: Bea кладёт фото вещи Süd под голову', true);
+  perform smoke.expect('depot_only_photo_policy: Bea — фото вещи Zentrale',
+    'new row violates row-level security policy for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('documents', %L)$q$,
+           smoke.id('A') || '/inventory/' || smoke.id('IZ1') || '/p.jpg'));
+  perform smoke.expect('depot_only_photo_policy: вложенная папка',
+    'new row violates row-level security policy for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('documents', %L)$q$,
+           smoke.id('A') || '/inventory/' || smoke.id('IS9') || '/x/p.jpg'));
+  -- Старый путь под локацией (код до 241) — по прежнему правилу, пока его не сменит код.
+  insert into storage.objects (bucket_id, name)
+  values ('documents', smoke.id('A2') || '/inventory/' || smoke.id('IS9') || '/q.jpg');
+  perform smoke.ok('depot_only_photo_policy: путь под своей локацией — по старому правилу', true);
+
+  perform smoke.as_user('C');
+  -- Общая разрешающая (член головной) пускает, ограничительная 223/241 — нет.
+  perform smoke.expect('depot_only_photo_policy: C (правка только в головной) — в папку вещи Süd под головой',
+    'new row violates row-level security policy "documents inventory uploads need inventory edit" for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('documents', %L)$q$,
+           smoke.id('A') || '/inventory/' || smoke.id('IS9') || '/c.jpg'));
+  perform smoke.as_user('L');
+  insert into storage.objects (bucket_id, name)
+  values ('documents', smoke.id('A') || '/inventory/' || smoke.id('IZ1') || '/l.jpg');
+  perform smoke.ok('depot_only_photo_policy: L кладёт фото вещи Zentrale', true);
+
+  -- Удаление: своё — да, вещи невидимого места — нет (без WHERE: чтения папки у
+  -- клиента нет, файлы отдаются ссылкой, а DELETE … WHERE требует и чтения).
+  perform smoke.as_user('BEA');
+  perform set_config('storage.allow_delete_query', 'true', true);
+  delete from storage.objects;
+  get diagnostics v_n = row_count;
+  perform set_config('storage.allow_delete_query', '', true);
+  perform smoke.ok('depot_only_photo_policy: Bea удаляет ровно фото вещи Süd под головой', v_n = 1);
+end $$;
+reset role;
+do $$
+begin
+  perform smoke.ok('depot_only_photo_policy: фото вещи Zentrale и путь под локацией на месте',
+    exists (select 1 from storage.objects where name = smoke.id('A') || '/inventory/' || smoke.id('IZ1') || '/l.jpg')
+    and exists (select 1 from storage.objects where name = smoke.id('A2') || '/inventory/' || smoke.id('IS9') || '/q.jpg')
+    and not exists (select 1 from storage.objects where name = smoke.id('A') || '/inventory/' || smoke.id('IS9') || '/p.jpg'));
+end $$;
+set local role authenticated;
+
+-- Перемещение: права по обоим местам, журнал помнит смену локации.
+do $$
+begin
+  perform smoke.as_user('BEA');
+  perform public.inventory_move_item(smoke.id('IS9'), smoke.id('PG1'), 'Haken 2', null, null);
+  perform smoke.ok('bea_moves_sued_to_shared: вещь в общем месте, событие со снимками и локацией «откуда»',
+    (select place_id = smoke.id('PG1') and place_detail = 'Haken 2' from public.inventory_items where id = smoke.id('IS9'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('IS9') and e.kind = 'moved'
+                   and e.from_place_id = smoke.id('PS9') and e.from_place_name = 'Smoke Süd · Werkstatt'
+                   and e.to_place_id = smoke.id('PG1') and e.to_place_name = 'Garage'
+                   and e.from_org_id = smoke.id('A2') and e.from_org_name = 'Smoke Süd'
+                   and e.to_org_id is null and e.to_org_name is null));
+  perform smoke.expect('bea_cannot_move_into_zentrale: в комнату Zentrale', 'no_right',
+    $q$select public.inventory_move_item(smoke.id('IS9'), smoke.id('PZ1'), null, null, null)$q$);
+  perform smoke.expect('bea_cannot_move_into_zentrale: в место-локацию Zentrale', 'no_right',
+    $q$select public.inventory_move_item(smoke.id('IS9'), smoke.id('LA'), null, null, null)$q$);
+  perform smoke.expect('bea_cannot_move_into_zentrale: вещь Zentrale', 'not_found',
+    $q$select public.inventory_move_item(smoke.id('IZ1'), smoke.id('PG1'), null, null, null)$q$);
+  perform smoke.expect('bea_cannot_move_into_zentrale: место чужой фирмы', 'no_right',
+    $q$select public.inventory_move_item(smoke.id('IS9'), smoke.id('PB1'), null, null, null)$q$);
+
+  -- Внутри одной локации — без локаций в событии; прямо в место-локацию — можно.
+  perform public.inventory_move_item(smoke.id('IB1'), smoke.id('PRG'), null, null, null);
+  perform smoke.ok('bea_moves_within_location: локации в событии нет',
+    exists (select 1 from public.inventory_events e
+             where e.item_id = smoke.id('IB1') and e.kind = 'moved'
+               and e.from_place_name = 'Smoke Süd · Werkstatt' and e.to_place_name = 'Smoke Süd · Regal'
+               and e.from_org_id is null and e.to_org_id is null and e.from_org_name is null));
+
+  -- Восстановление — в место, которое можно править.
+  perform public.inventory_dispose_item(smoke.id('IB1'), 'defect', null, null, null);
+  perform smoke.expect('restore_place_editable: в комнату Zentrale', 'no_right',
+    $q$select public.inventory_restore_item(smoke.id('IB1'), 'Irrtum', smoke.id('PZ1'))$q$);
+  perform public.inventory_restore_item(smoke.id('IB1'), 'Irrtum', smoke.id('PG1'));
+  perform smoke.ok('restore_place_editable: восстановлена в общее место, снимки и локация «откуда»',
+    (select status = 'active' and place_id = smoke.id('PG1') from public.inventory_items where id = smoke.id('IB1'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('IB1') and e.kind = 'restored'
+                   and e.from_place_name = 'Smoke Süd · Regal' and e.to_place_name = 'Garage'
+                   and e.from_org_id = smoke.id('A2') and e.to_org_id is null));
+
+  -- Лея (член обеих): из комнаты Süd в комнату Zentrale — обе локации в событии.
+  perform smoke.as_user('L');
+  perform public.inventory_move_item(smoke.id('IOLD'), smoke.id('PZ1'), null, 'Umzug', null);
+  perform smoke.ok('l_moves_sued_to_zentrale: «из Smoke Süd в Zentrale»',
+    exists (select 1 from public.inventory_events e
+             where e.item_id = smoke.id('IOLD') and e.kind = 'moved' and e.note = 'Umzug'
+               and e.from_place_name = 'Smoke Süd · Altlager' and e.to_place_name = 'Zentrale · Lager'
+               and e.from_org_id = smoke.id('A2') and e.from_org_name = 'Smoke Süd'
+               and e.to_org_id = smoke.id('A') and e.to_org_name = 'Zentrale'));
+end $$;
+
+-- «Изменить, где место»: комната ↔ общее место ↔ комната другой локации.
+do $$
+begin
+  perform smoke.as_user('L');
+  perform public.inventory_relocate_place(smoke.id('PRG'), 'shared', null);
+  perform smoke.ok('relocate_place_room_to_shared: место стало общим',
+    (select kind = 'shared' and parent_place_id is null and location_org_id is null and name = 'Regal'
+       from public.inventory_places where id = smoke.id('PRG')));
+  perform smoke.ok('relocate_place_room_to_shared: вещи места — событие moved, место прежнее; списанной — нет',
+    (select count(*) from public.inventory_events e
+      where e.item_id = smoke.id('IR1') and e.kind = 'moved'
+        and e.from_place_id = smoke.id('PRG') and e.to_place_id = smoke.id('PRG')
+        and e.from_place_name = 'Smoke Süd · Regal' and e.to_place_name = 'Regal'
+        and e.from_org_id = smoke.id('A2') and e.from_org_name = 'Smoke Süd'
+        and e.to_org_id is null) = 1
+    and not exists (select 1 from public.inventory_events e where e.item_id = smoke.id('IR2') and e.kind = 'moved')
+    and (select place_id = smoke.id('PRG') from public.inventory_items where id = smoke.id('IR1')));
+
+  perform public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('A'));
+  perform smoke.ok('relocate_place_shared_to_room: общее место → комната Zentrale',
+    (select kind = 'room' and parent_place_id = smoke.id('LA') and location_org_id = smoke.id('A')
+       from public.inventory_places where id = smoke.id('PRG'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('IR1') and e.kind = 'moved'
+                   and e.from_place_name = 'Regal' and e.to_place_name = 'Zentrale · Regal'
+                   and e.from_org_id is null and e.to_org_id = smoke.id('A') and e.to_org_name = 'Zentrale'));
+  perform public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('A2'));
+  perform public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('A2'));
+  perform smoke.ok('relocate_place_room_to_room: комната Zentrale → комната Süd, повтор без события',
+    (select kind = 'room' and parent_place_id = smoke.id('LA2') and location_org_id = smoke.id('A2')
+       from public.inventory_places where id = smoke.id('PRG'))
+    and (select count(*) from public.inventory_events e where e.item_id = smoke.id('IR1') and e.kind = 'moved') = 3
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('IR1') and e.kind = 'moved'
+                   and e.from_place_name = 'Zentrale · Regal' and e.to_place_name = 'Smoke Süd · Regal'
+                   and e.from_org_id = smoke.id('A') and e.to_org_id = smoke.id('A2')));
+
+  perform smoke.expect('relocate_place: место-локацию не переложить', 'place_is_location',
+    $q$select public.inventory_relocate_place(smoke.id('LA2'), 'shared', null)$q$);
+  perform smoke.expect('relocate_place: вид только room или shared', 'place_kind_invalid',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'location', smoke.id('A'))$q$);
+  perform smoke.expect('relocate_place: комнате нужна локация', 'place_kind_invalid',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'room', null)$q$);
+  perform smoke.expect('relocate_place: общему месту локация не нужна', 'place_kind_invalid',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'shared', smoke.id('A'))$q$);
+  perform smoke.expect('relocate_place: имя занято среди общих мест', 'place_name_taken',
+    $q$select public.inventory_relocate_place(smoke.id('PGS'), 'shared', null)$q$);
+  perform smoke.expect('relocate_place: имя занято в новой локации', 'place_name_taken',
+    $q$select public.inventory_relocate_place(smoke.id('PG1'), 'room', smoke.id('A2'))$q$);
+  perform smoke.expect('relocate_place: локация чужой фирмы', 'place_other_company',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('B'))$q$);
+
+  perform smoke.as_user('BEA');
+  perform smoke.expect('relocate_place: Bea — в Zentrale нельзя (цель без правки)', 'no_right',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('A'))$q$);
+  perform smoke.expect('relocate_place: Bea — комнату Zentrale не видно', 'not_found',
+    $q$select public.inventory_relocate_place(smoke.id('PZ1'), 'shared', null)$q$);
+  perform smoke.as_user('V');
+  perform smoke.expect('relocate_place: просмотр', 'no_right',
+    $q$select public.inventory_relocate_place(smoke.id('PZ1'), 'shared', null)$q$);
+end $$;
+reset role;
+
+-- Inventursperre: ни место, ни его вещи, ни цель не в открытом пересчёте. Каждый
+-- случай — в подтранзакции, которая откатывается (пересчёт одного на фирму).
+do $$
+begin
+  perform smoke.as_user('L');
+  begin
+    insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on, place_ids, company_wide)
+    values (smoke.id('A'), 941, 'Rahmen Regal', 'stichtag', current_date, current_date, array[smoke.id('PRG')], true);
+    perform smoke.expect_detail('relocate_place_blocked_in_count: место в рамке', 'place_in_count', 'Rahmen Regal',
+      $q$select public.inventory_relocate_place(smoke.id('PRG'), 'shared', null)$q$);
+    raise exception 'smoke_undo';
+  exception when raise_exception then
+    if sqlerrm <> 'smoke_undo' then raise; end if;
+  end;
+  begin
+    insert into public.inventory_counts (id, organization_id, count_no, title, method, reference_date, snapshot_on, place_ids, company_wide)
+    values ('f2410000-0000-4000-8000-000000000001', smoke.id('A'), 942, 'Zeile Regal', 'stichtag', current_date, current_date,
+            array[smoke.id('PZ1')], true);
+    insert into public.inventory_count_lines
+      (organization_id, count_id, line_no, source, item_kind, inventory_number, item_name, unit, place_id, place_name, item_id)
+    values (smoke.id('A'), 'f2410000-0000-4000-8000-000000000001', 1, 'snapshot', 'piece', 'R-241', 'Regalleiter', 'pcs',
+            smoke.id('PZ1'), 'Zentrale · Lager', smoke.id('IR1'));
+    perform smoke.expect_detail('relocate_place_blocked_in_count: вещь места в пересчёте', 'place_in_count', 'Zeile Regal',
+      $q$select public.inventory_relocate_place(smoke.id('PRG'), 'shared', null)$q$);
+    raise exception 'smoke_undo';
+  exception when raise_exception then
+    if sqlerrm <> 'smoke_undo' then raise; end if;
+  end;
+  begin
+    insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on, place_ids, company_wide)
+    values (smoke.id('A'), 943, 'Zentrale komplett', 'stichtag', current_date, current_date, array[smoke.id('LA'), smoke.id('PZ1')], true);
+    perform smoke.expect_detail('relocate_place_blocked_in_count: место-локация цели в рамке', 'place_in_count', 'Zentrale komplett',
+      $q$select public.inventory_relocate_place(smoke.id('PRG'), 'room', smoke.id('A'))$q$);
+    raise exception 'smoke_undo';
+  exception when raise_exception then
+    if sqlerrm <> 'smoke_undo' then raise; end if;
+  end;
+  perform smoke.ok('relocate_place_blocked_in_count: пересчётов не осталось, место прежнее',
+    not exists (select 1 from public.inventory_counts where count_no in (941, 942, 943))
+    and (select kind = 'room' and location_org_id = smoke.id('A2') from public.inventory_places where id = smoke.id('PRG')));
+  perform set_config('request.jwt.claims', '', true);
+
+  perform smoke.ok('move_to_location_gone: перенос в другую локацию — обычное перемещение',
+    to_regprocedure('public.inventory_move_item_to_location(uuid,uuid,uuid,text)') is null
+    and to_regprocedure('public.inventory_relocate_place(uuid,text,uuid)') is not null);
+  perform smoke.ok('move_to_location_gone: служебный перенос 240 не выдан и служебному ключу',
+    not has_function_privilege('service_role', 'public.inventory_240_move_org_data(uuid)', 'EXECUTE')
+    and has_function_privilege('authenticated', 'public.inventory_relocate_place(uuid,text,uuid)', 'EXECUTE'));
+end $$;
+
+set local role authenticated;
+
+-- ═══ 0. Реестр без пересчёта (241: комнаты мест-локаций, вещи на голове) ════
 do $$
 declare v numeric; v_status text;
 begin
   perform smoke.as_user('L');
-  insert into public.inventory_places (id, organization_id, name) values
-    (smoke.id('PA1'), smoke.id('A'), 'Büro 1'),
-    (smoke.id('PA2'), smoke.id('A'), 'Lager'),
-    (smoke.id('PA3'), smoke.id('A'), 'Küche'),
-    (smoke.id('PS1'), smoke.id('A2'), 'Halle'),
-    (smoke.id('PS2'), smoke.id('A2'), 'Keller');
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name) values
+    (smoke.id('PA1'), smoke.id('A'), 'room', smoke.id('LA'), 'Büro 1'),
+    (smoke.id('PA2'), smoke.id('A'), 'room', smoke.id('LA'), 'Archiv'),
+    (smoke.id('PA3'), smoke.id('A'), 'room', smoke.id('LA'), 'Küche'),
+    (smoke.id('PS1'), smoke.id('A'), 'room', smoke.id('LA2'), 'Halle'),
+    (smoke.id('PS2'), smoke.id('A'), 'room', smoke.id('LA2'), 'Keller');
 
   insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, unit, quantity) values
     (smoke.id('I1'), smoke.id('A'), 'piece', 'M-1', 'Monitor', smoke.id('PA1'), 'pcs', 1),
@@ -616,7 +941,7 @@ begin
     (smoke.id('I3'), smoke.id('A'), 'piece', 'M-3', 'Drucker', smoke.id('PA1'), 'pcs', 1),
     (smoke.id('I4'), smoke.id('A'), 'stock', 'P-1', 'Papier A4', smoke.id('PA2'), 'ream', 10),
     (smoke.id('I5'), smoke.id('A'), 'piece', 'M-5', 'Beamer', smoke.id('PA1'), 'pcs', 1),
-    (smoke.id('I6'), smoke.id('A2'), 'piece', 'S-17', 'Schrank', smoke.id('PS1'), 'pcs', 1),
+    (smoke.id('I6'), smoke.id('A'), 'piece', 'S-17', 'Schrank', smoke.id('PS1'), 'pcs', 1),
     (smoke.id('I7'), smoke.id('A'), 'piece', 'M-7', 'Stuhl', smoke.id('PA3'), 'pcs', 1),
     (smoke.id('I8'), smoke.id('A'), 'piece', 'M-8', 'Tablet', smoke.id('PA1'), 'pcs', 1),
     (smoke.id('I9'), smoke.id('A'), 'piece', 'M-9', 'Lampe', smoke.id('PA3'), 'pcs', 1),
@@ -662,14 +987,15 @@ begin
   select status into v_status from public.inventory_items where id = smoke.id('I5');
   perform smoke.ok('0.5 «Пропала»', v_status = 'missing');
 
-  -- Перемещение внутри локации.
+  -- Перемещение внутри локации: снимки — полная подпись (у фирмы две локации).
   perform public.inventory_move_item(smoke.id('I7'), smoke.id('PA2'), 'Ecke', null, smoke.today());
   perform smoke.ok('0.6 перемещение + событие moved',
     (select i.place_id = smoke.id('PA2') and i.place_detail = 'Ecke' from public.inventory_items i where i.id = smoke.id('I7'))
     and exists (select 1 from public.inventory_events e where e.item_id = smoke.id('I7') and e.kind = 'moved'
-                 and e.from_place_name = 'Küche' and e.to_place_name = 'Lager'));
-  perform smoke.expect('0.6 место другой локации', 'place_other_location',
-    $q$select public.inventory_move_item(smoke.id('I7'), smoke.id('PS1'), null, null, null)$q$);
+                 and e.from_place_name = 'Zentrale · Küche' and e.to_place_name = 'Zentrale · Archiv'
+                 and e.from_org_id is null and e.to_org_id is null));
+  perform smoke.expect('0.6 место чужой фирмы', 'no_right',
+    $q$select public.inventory_move_item(smoke.id('I7'), smoke.id('PB1'), null, null, null)$q$);
 
   -- Удаление добавленной по ошибке.
   perform public.inventory_delete_item(smoke.id('I10'));
@@ -689,21 +1015,205 @@ begin
   perform smoke.expect('0.8 просмотр: старт пересчёта', 'no_right',
     $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null, null, true, '')$q$);
   r := public.inventory_resolve_item(smoke.id('I1'));
-  perform smoke.ok('0.8 QR: просмотр открывает',
-    (r ->> 'can_open')::boolean and (r ->> 'organization_id')::uuid = smoke.id('A') and r ->> 'location_label' = 'Zentrale');
+  perform smoke.ok('0.8 QR: просмотр открывает (вещь видна — подпись локации не нужна)',
+    (r ->> 'can_open')::boolean and (r ->> 'organization_id')::uuid = smoke.id('A') and r ->> 'location_label' is null);
 
   perform smoke.as_user('N');
   perform smoke.expect('0.9 без права: приход', 'not_found',
     $q$select public.inventory_book_quantity(smoke.id('I4'), 'in', 1, null, null)$q$);
   r := public.inventory_resolve_item(smoke.id('I1'));
-  perform smoke.ok('0.9 QR: участник без права → no_right без данных',
-    r = '{"no_right": true}'::jsonb);
+  perform smoke.ok('0.9 QR: участник без права → no_right без данных вещи',
+    r = jsonb_build_object('organization_id', smoke.id('A'), 'can_open', false, 'location_label', 'Zentrale', 'no_right', true));
 
   perform smoke.as_user('O');
   perform smoke.expect('0.10 чужая фирма: приход', 'not_found',
     $q$select public.inventory_book_quantity(smoke.id('I4'), 'in', 1, null, null)$q$);
   perform smoke.ok('0.10 QR: чужая фирма → null', public.inventory_resolve_item(smoke.id('I1')) is null);
 end $$;
+
+reset role;
+
+-- ═══ 15. Миграция 235: код QR, сброс отметки, разрешение кода, профили ═════
+do $$
+begin
+  perform smoke.ok('15a у всех вещей код: 8 знаков алфавита, без повторов',
+    not exists (select 1 from public.inventory_items
+                 where qr_code is null or qr_code !~ '^[2-9A-HJ-NP-Z]{8}$')
+    and (select count(*) = count(distinct qr_code) from public.inventory_items));
+end $$;
+
+set local role authenticated;
+
+do $$
+declare v_code text; v_code_b text; v_r jsonb; v_n int; v_id uuid;
+begin
+  perform smoke.put('Q1', 'd2000000-0000-4000-8000-000000000001');
+  perform smoke.put('QB', 'd2000000-0000-4000-8000-000000000002');
+
+  -- Код ставит база, присланный игнорируется.
+  perform smoke.as_user('L');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, qr_code)
+  values (smoke.id('Q1'), smoke.id('A'), 'piece', 'Q-1', 'Etikettendrucker', smoke.id('PA1'), 'AAAAAAAA');
+  select qr_code into v_code from public.inventory_items where id = smoke.id('Q1');
+  perform smoke.ok('15b вставка с qr_code = AAAAAAAA получает другой код',
+    v_code <> 'AAAAAAAA' and v_code ~ '^[2-9A-HJ-NP-Z]{8}$');
+  perform smoke.expect('15c клиент не правит код (нет права на колонку)',
+    'permission denied for table inventory_items',
+    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
+
+  -- Сброс отметки «наклеены» при смене текста наклейки.
+  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
+  update public.inventory_items set note = 'neu' where id = smoke.id('Q1');
+  perform smoke.ok('15d правка описания отметку не трогает',
+    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
+  update public.inventory_items set inventory_number = ' Q-1 ' where id = smoke.id('Q1');
+  perform smoke.ok('15e пробелы по краям номера отметку не сбрасывают',
+    (select label_applied_at is not null and inventory_number = 'Q-1' from public.inventory_items where id = smoke.id('Q1')));
+  update public.inventory_items set name = 'Etikettendrucker P750W' where id = smoke.id('Q1');
+  perform smoke.ok('15f смена названия отметку НЕ сбрасывает (на ленте только номер)',
+    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1'))
+    and not exists (select 1 from public.inventory_events e
+                     where e.item_id = smoke.id('Q1') and e.kind = 'edited'
+                       and e.changes ? 'name' and e.changes ? 'label_applied_at'));
+  update public.inventory_items set inventory_number = 'Q-1a' where id = smoke.id('Q1');
+  perform smoke.ok('15g смена номера обнуляет отметку, журнал пишет сброс в edited',
+    (select label_applied_at is null from public.inventory_items where id = smoke.id('Q1'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('Q1') and e.kind = 'edited'
+                   and e.changes ? 'inventory_number' and e.changes -> 'label_applied_at' -> 'to' = 'null'::jsonb));
+  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
+  update public.inventory_items set inventory_number = 'Q-1b', label_applied_at = clock_timestamp()
+   where id = smoke.id('Q1');
+  perform smoke.ok('15h смена номера с отметкой в той же правке — отметка остаётся',
+    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
+
+  -- Разрешение кода.
+  v_r := public.inventory_resolve_code(' ' || lower(v_code) || ' ');
+  perform smoke.ok('15i свой код (строчными, с пробелами): can_open и item_id',
+    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1')
+    and (v_r ->> 'organization_id')::uuid = smoke.id('A'));
+  perform smoke.ok('15j кривой код → null',
+    public.inventory_resolve_code('O0O0O0O0') is null
+    and public.inventory_resolve_code('ABC') is null
+    and public.inventory_resolve_code(null) is null);
+
+  perform smoke.as_user('V');
+  v_r := public.inventory_resolve_code(v_code);
+  perform smoke.ok('15k просмотр: can_open и item_id',
+    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1'));
+
+  perform smoke.as_user('N');
+  v_r := public.inventory_resolve_code(v_code);
+  perform smoke.ok('15l участник без права: no_right без item_id',
+    (v_r ->> 'no_right')::boolean and (v_r ->> 'can_open')::boolean = false and not (v_r ? 'item_id'));
+
+  perform smoke.as_user('O');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('QB'), smoke.id('B'), 'piece', 'F-1', 'Fremdmonitor', smoke.id('PB1'));
+  select qr_code into v_code_b from public.inventory_items where id = smoke.id('QB');
+  perform smoke.ok('15m чужая фирма: мой код → null', public.inventory_resolve_code(v_code) is null);
+
+  perform smoke.as_user('L');
+  perform smoke.ok('15n код вещи чужой фирмы → null',
+    v_code_b is not null and public.inventory_resolve_code(v_code_b) is null);
+
+  -- Профили принтеров фирмы.
+  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+  values (smoke.id('A'), 'Büro · P750W', 'PT-P750W', 24)
+  returning id into v_id;
+  perform smoke.put('PR1', v_id);
+  perform smoke.ok('15o профиль: автор подставлен по умолчанию',
+    (select created_by = smoke.id('L')
+       from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.expect('15p профиль на локацию, а не на фирму',
+    'new row violates row-level security policy for table "inventory_label_profiles"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A2'), 'Halle', 'PT-P750W', 12)$q$);
+  perform smoke.expect('15q то же имя другим регистром',
+    'duplicate key value violates unique constraint "inventory_label_profiles_name_key"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'BÜRO · P750W', 'PT-P750W', 12)$q$);
+  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+  values (smoke.id('A'), 'Büro', 'PT-P750W', 12);
+  perform smoke.expect('15q2 «Büro» и «Büro » — одно имя',
+    'duplicate key value violates unique constraint "inventory_label_profiles_name_key"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'Büro ', 'PT-P750W', 12)$q$);
+  perform smoke.expect('15q3 модель из пробелов',
+    'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_model_check"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'Leer', '   ', 12)$q$);
+  perform smoke.expect('15q4 автора при вставке не подставить',
+    'permission denied for table inventory_label_profiles',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm, created_by)
+       values (smoke.id('A'), 'Fremd', 'PT-P750W', 12, smoke.id('V'))$q$);
+  perform smoke.expect('15r лента не из списка',
+    'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_tape_mm_check"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A'), 'Lager', 'PT-P750W', 10)$q$);
+  update public.inventory_label_profiles set tape_mm = 12 where id = smoke.id('PR1');
+  perform smoke.ok('15s правка профиля',
+    (select tape_mm = 12 from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.expect('15t автора профиля клиент не правит',
+    'permission denied for table inventory_label_profiles',
+    $q$update public.inventory_label_profiles set created_by = null where id = smoke.id('PR1')$q$);
+
+  perform smoke.as_user('F');
+  perform smoke.ok('15u право только в локации Süd: профиль фирмы виден',
+    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
+  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+  values (smoke.id('A'), 'Halle Süd', 'PT-P750W', 12)
+  returning id into v_id;
+  perform smoke.ok('15u2 участник одной локации-депо заводит профиль на голову фирмы',
+    (select organization_id = smoke.id('A') and created_by = smoke.id('F')
+       from public.inventory_label_profiles where id = v_id));
+  perform smoke.expect('15u3 участник депо: профиль на саму локацию — отказ',
+    'new row violates row-level security policy for table "inventory_label_profiles"',
+    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
+       values (smoke.id('A2'), 'Depot', 'PT-P750W', 12)$q$);
+
+  perform smoke.as_user('N');
+  perform smoke.ok('15v без права «Инвентаря»: профилей не видно',
+    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
+  perform smoke.as_user('O');
+  perform smoke.ok('15w чужая фирма: профилей не видно',
+    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
+
+  perform smoke.as_user('V');
+  perform smoke.ok('15x просмотр: профиль виден',
+    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
+  delete from public.inventory_label_profiles where id = smoke.id('PR1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('15y просмотр: DELETE удаляет 0 строк', v_n = 0);
+
+  perform smoke.as_user('L');
+  delete from public.inventory_label_profiles where id = smoke.id('PR1');
+  get diagnostics v_n = row_count;
+  perform smoke.ok('15z правка: DELETE удаляет 1 строку', v_n = 1);
+end $$;
+
+reset role;
+
+do $$
+begin
+  perform smoke.expect('15 страж: код не меняет и служебная роль', 'item_qr_code_immutable',
+    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
+
+  -- Восстановление из бэкапа: под флагом пришедший код правильной формы остаётся.
+  perform smoke.put('R1', 'd2000000-0000-4000-8000-000000000011');
+  perform smoke.put('R2', 'd2000000-0000-4000-8000-000000000012');
+  perform set_config('kepwise.inventory_restore', 'on', true);
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, qr_code) values
+    (smoke.id('R1'), smoke.id('A'), 'piece', 'R-1', 'Restore gut', smoke.id('PA1'), 'K7M2QX9A'),
+    (smoke.id('R2'), smoke.id('A'), 'piece', 'R-2', 'Restore schief', smoke.id('PA1'), 'k7m2-x0O');
+  perform set_config('kepwise.inventory_restore', '', true);
+  perform smoke.ok('15r1 восстановление: код правильной формы остаётся',
+    (select qr_code = 'K7M2QX9A' from public.inventory_items where id = smoke.id('R1')));
+  perform smoke.ok('15r2 восстановление: код неверной формы заменён новым',
+    (select qr_code <> 'k7m2-x0O' and qr_code ~ '^[2-9A-HJ-NP-Z]{8}$' from public.inventory_items where id = smoke.id('R2')));
+end $$;
+
+set local role authenticated;
 
 -- ═══ 1–7, 12. Пересчёт K1 в Zentrale ═══════════════════════════════════════
 do $$
@@ -736,8 +1246,6 @@ begin
     $q$select public.inventory_move_item(smoke.id('I1'), smoke.id('PA2'), null, null, null)$q$);
   perform smoke.expect('4f удаление', 'item_in_open_count',
     $q$select public.inventory_delete_item(smoke.id('I1'))$q$);
-  perform smoke.expect('4g перенос в локацию', 'item_in_open_count',
-    $q$select public.inventory_move_item_to_location(smoke.id('I1'), smoke.id('A2'), smoke.id('PS1'), null)$q$);
 
   -- 1. Повтор отметки с тем же id.
   r := public.inventory_record_entry(v_k, smoke.id('E1'), smoke.line('K1', 'I1'), 1, null, 'good', null, false, now());
@@ -815,9 +1323,9 @@ begin
   r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
   perform smoke.ok('3b other_location с правом переноса и названием локации',
     (r -> 'other_location' ->> 'can_move')::boolean = true and r -> 'other_location' ->> 'location_label' = 'Smoke Süd');
-  -- R13: обычный перенос в место, которое сейчас считают, — нет.
-  perform smoke.expect('3b перенос в рамку открытого пересчёта', 'target_in_open_count',
-    $q$select public.inventory_move_item_to_location(smoke.id('I6'), smoke.id('A'), smoke.id('PA3'), null)$q$);
+  -- R13: обычное перемещение в место, которое сейчас считают, — нет.
+  perform smoke.expect('3b перемещение в рамку открытого пересчёта', 'target_in_open_count',
+    $q$select public.inventory_move_item(smoke.id('I6'), smoke.id('PA3'), null, null, null)$q$);
   -- «Перенести сюда» — перенос и строка обхода одной транзакцией.
   r := public.inventory_move_item_here(v_k, smoke.id('I6'), smoke.id('PA3'), null, 'bei Inventur gefunden');
   perform smoke.ok('3c после переноса — строка на эту вещь',
@@ -1052,27 +1560,6 @@ begin
     $q$select public.inventory_delete_item(smoke.id('X1'))$q$);
 end $$;
 
--- 10. Перенос в другую локацию фирмы.
-do $$
-begin
-  perform smoke.as_user('C');
-  perform smoke.expect('10a без права в целевой', 'no_right',
-    $q$select public.inventory_move_item_to_location(smoke.id('I7'), smoke.id('A2'), smoke.id('PS1'), null)$q$);
-  perform smoke.as_user('L');
-  perform smoke.expect('10b в чужую фирму', 'target_other_company',
-    $q$select public.inventory_move_item_to_location(smoke.id('I7'), smoke.id('B'), smoke.id('PB1'), null)$q$);
-  perform smoke.expect('10c место не целевой локации', 'place_other_location',
-    $q$select public.inventory_move_item_to_location(smoke.id('I7'), smoke.id('A2'), smoke.id('PA1'), null)$q$);
-  perform public.inventory_move_item_to_location(smoke.id('I7'), smoke.id('A2'), smoke.id('PS1'), 'Umzug');
-  perform smoke.ok('10d вещь и журнал в Smoke Süd, событие relocated со снимком названий',
-    (select organization_id = smoke.id('A2') and place_id = smoke.id('PS1') and company_id = smoke.id('A')
-       from public.inventory_items where id = smoke.id('I7'))
-    and not exists (select 1 from public.inventory_events where item_id = smoke.id('I7') and organization_id <> smoke.id('A2'))
-    and exists (select 1 from public.inventory_events where item_id = smoke.id('I7') and kind = 'relocated'
-                  and from_org_name = 'Zentrale' and to_org_name = 'Smoke Süd'
-                  and from_place_name = 'Lager' and to_place_name = 'Halle' and note = 'Umzug'));
-end $$;
-
 -- Места в рамке открытого пересчёта; аннулирование.
 do $$
 declare v_k2 uuid;
@@ -1093,8 +1580,6 @@ begin
   -- R13: вещь не въезжает в место, которое сейчас считают, — ни внутри локации, ни переносом.
   perform smoke.expect('13h перемещение в место открытого пересчёта', 'target_in_open_count',
     $q$select public.inventory_move_item(smoke.id('I7'), smoke.id('PS2'), null, null, null)$q$);
-  perform smoke.expect('13i перенос в место открытого пересчёта', 'target_in_open_count',
-    $q$select public.inventory_move_item_to_location(smoke.id('I1'), smoke.id('A2'), smoke.id('PS2'), null)$q$);
   perform public.inventory_move_item(smoke.id('I7'), smoke.id('PS1'), 'Regal', null, null);
   perform smoke.ok('13j уточнение места вне рамки — можно',
     (select place_detail = 'Regal' from public.inventory_items where id = smoke.id('I7')));
@@ -1188,185 +1673,6 @@ begin
     and not exists (select 1 from public.inventory_count_entries where count_id = smoke.id('K1') and counter_name = 'Carl Zähler' and counted_by is not null)
     and (select count(*) from public.inventory_count_signatures where count_id = smoke.id('K1') and signer_name = 'Carl Zähler' and signer_user_id is null) = 2
     and (select status = 'closed' from public.inventory_counts where id = smoke.id('K1')));
-end $$;
-
--- ═══ 15. Миграция 235: код QR, сброс отметки, разрешение кода, профили ═════
-do $$
-begin
-  perform smoke.ok('15a у всех вещей код: 8 знаков алфавита, без повторов',
-    not exists (select 1 from public.inventory_items
-                 where qr_code is null or qr_code !~ '^[2-9A-HJ-NP-Z]{8}$')
-    and (select count(*) = count(distinct qr_code) from public.inventory_items));
-end $$;
-
-set local role authenticated;
-
-do $$
-declare v_code text; v_code_b text; v_r jsonb; v_n int; v_id uuid;
-begin
-  perform smoke.put('Q1', 'd2000000-0000-4000-8000-000000000001');
-  perform smoke.put('QB', 'd2000000-0000-4000-8000-000000000002');
-
-  -- Код ставит база, присланный игнорируется.
-  perform smoke.as_user('L');
-  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, qr_code)
-  values (smoke.id('Q1'), smoke.id('A'), 'piece', 'Q-1', 'Etikettendrucker', smoke.id('PA1'), 'AAAAAAAA');
-  select qr_code into v_code from public.inventory_items where id = smoke.id('Q1');
-  perform smoke.ok('15b вставка с qr_code = AAAAAAAA получает другой код',
-    v_code <> 'AAAAAAAA' and v_code ~ '^[2-9A-HJ-NP-Z]{8}$');
-  perform smoke.expect('15c клиент не правит код (нет права на колонку)',
-    'permission denied for table inventory_items',
-    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
-
-  -- Сброс отметки «наклеены» при смене текста наклейки.
-  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
-  update public.inventory_items set note = 'neu' where id = smoke.id('Q1');
-  perform smoke.ok('15d правка описания отметку не трогает',
-    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
-  update public.inventory_items set inventory_number = ' Q-1 ' where id = smoke.id('Q1');
-  perform smoke.ok('15e пробелы по краям номера отметку не сбрасывают',
-    (select label_applied_at is not null and inventory_number = 'Q-1' from public.inventory_items where id = smoke.id('Q1')));
-  update public.inventory_items set name = 'Etikettendrucker P750W' where id = smoke.id('Q1');
-  perform smoke.ok('15f смена названия отметку НЕ сбрасывает (на ленте только номер)',
-    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1'))
-    and not exists (select 1 from public.inventory_events e
-                     where e.item_id = smoke.id('Q1') and e.kind = 'edited'
-                       and e.changes ? 'name' and e.changes ? 'label_applied_at'));
-  update public.inventory_items set inventory_number = 'Q-1a' where id = smoke.id('Q1');
-  perform smoke.ok('15g смена номера обнуляет отметку, журнал пишет сброс в edited',
-    (select label_applied_at is null from public.inventory_items where id = smoke.id('Q1'))
-    and exists (select 1 from public.inventory_events e
-                 where e.item_id = smoke.id('Q1') and e.kind = 'edited'
-                   and e.changes ? 'inventory_number' and e.changes -> 'label_applied_at' -> 'to' = 'null'::jsonb));
-  update public.inventory_items set label_applied_at = clock_timestamp() where id = smoke.id('Q1');
-  update public.inventory_items set inventory_number = 'Q-1b', label_applied_at = clock_timestamp()
-   where id = smoke.id('Q1');
-  perform smoke.ok('15h смена номера с отметкой в той же правке — отметка остаётся',
-    (select label_applied_at is not null from public.inventory_items where id = smoke.id('Q1')));
-
-  -- Разрешение кода.
-  v_r := public.inventory_resolve_code(' ' || lower(v_code) || ' ');
-  perform smoke.ok('15i свой код (строчными, с пробелами): can_open и item_id',
-    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1')
-    and (v_r ->> 'organization_id')::uuid = smoke.id('A'));
-  perform smoke.ok('15j кривой код → null',
-    public.inventory_resolve_code('O0O0O0O0') is null
-    and public.inventory_resolve_code('ABC') is null
-    and public.inventory_resolve_code(null) is null);
-
-  perform smoke.as_user('V');
-  v_r := public.inventory_resolve_code(v_code);
-  perform smoke.ok('15k просмотр: can_open и item_id',
-    (v_r ->> 'can_open')::boolean and (v_r ->> 'item_id')::uuid = smoke.id('Q1'));
-
-  perform smoke.as_user('N');
-  perform smoke.ok('15l участник без права: no_right без item_id',
-    public.inventory_resolve_code(v_code) = '{"no_right": true}'::jsonb);
-
-  perform smoke.as_user('O');
-  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
-  values (smoke.id('QB'), smoke.id('B'), 'piece', 'F-1', 'Fremdmonitor', smoke.id('PB1'));
-  select qr_code into v_code_b from public.inventory_items where id = smoke.id('QB');
-  perform smoke.ok('15m чужая фирма: мой код → null', public.inventory_resolve_code(v_code) is null);
-
-  perform smoke.as_user('L');
-  perform smoke.ok('15n код вещи чужой фирмы → null',
-    v_code_b is not null and public.inventory_resolve_code(v_code_b) is null);
-
-  -- Профили принтеров фирмы.
-  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-  values (smoke.id('A'), 'Büro · P750W', 'PT-P750W', 24)
-  returning id into v_id;
-  perform smoke.put('PR1', v_id);
-  perform smoke.ok('15o профиль: автор подставлен по умолчанию',
-    (select created_by = smoke.id('L')
-       from public.inventory_label_profiles where id = smoke.id('PR1')));
-  perform smoke.expect('15p профиль на локацию, а не на фирму',
-    'new row violates row-level security policy for table "inventory_label_profiles"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A2'), 'Halle', 'PT-P750W', 12)$q$);
-  perform smoke.expect('15q то же имя другим регистром',
-    'duplicate key value violates unique constraint "inventory_label_profiles_name_key"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A'), 'BÜRO · P750W', 'PT-P750W', 12)$q$);
-  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-  values (smoke.id('A'), 'Büro', 'PT-P750W', 12);
-  perform smoke.expect('15q2 «Büro» и «Büro » — одно имя',
-    'duplicate key value violates unique constraint "inventory_label_profiles_name_key"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A'), 'Büro ', 'PT-P750W', 12)$q$);
-  perform smoke.expect('15q3 модель из пробелов',
-    'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_model_check"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A'), 'Leer', '   ', 12)$q$);
-  perform smoke.expect('15q4 автора при вставке не подставить',
-    'permission denied for table inventory_label_profiles',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm, created_by)
-       values (smoke.id('A'), 'Fremd', 'PT-P750W', 12, smoke.id('V'))$q$);
-  perform smoke.expect('15r лента не из списка',
-    'new row for relation "inventory_label_profiles" violates check constraint "inventory_label_profiles_tape_mm_check"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A'), 'Lager', 'PT-P750W', 10)$q$);
-  update public.inventory_label_profiles set tape_mm = 12 where id = smoke.id('PR1');
-  perform smoke.ok('15s правка профиля',
-    (select tape_mm = 12 from public.inventory_label_profiles where id = smoke.id('PR1')));
-  perform smoke.expect('15t автора профиля клиент не правит',
-    'permission denied for table inventory_label_profiles',
-    $q$update public.inventory_label_profiles set created_by = null where id = smoke.id('PR1')$q$);
-
-  perform smoke.as_user('F');
-  perform smoke.ok('15u право только в локации Süd: профиль фирмы виден',
-    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
-  insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-  values (smoke.id('A'), 'Halle Süd', 'PT-P750W', 12)
-  returning id into v_id;
-  perform smoke.ok('15u2 участник одной локации-депо заводит профиль на голову фирмы',
-    (select organization_id = smoke.id('A') and created_by = smoke.id('F')
-       from public.inventory_label_profiles where id = v_id));
-  perform smoke.expect('15u3 участник депо: профиль на саму локацию — отказ',
-    'new row violates row-level security policy for table "inventory_label_profiles"',
-    $q$insert into public.inventory_label_profiles (organization_id, name, model, tape_mm)
-       values (smoke.id('A2'), 'Depot', 'PT-P750W', 12)$q$);
-
-  perform smoke.as_user('N');
-  perform smoke.ok('15v без права «Инвентаря»: профилей не видно',
-    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
-  perform smoke.as_user('O');
-  perform smoke.ok('15w чужая фирма: профилей не видно',
-    not exists (select 1 from public.inventory_label_profiles where id = smoke.id('PR1')));
-
-  perform smoke.as_user('V');
-  perform smoke.ok('15x просмотр: профиль виден',
-    (select count(*) from public.inventory_label_profiles where id = smoke.id('PR1')) = 1);
-  delete from public.inventory_label_profiles where id = smoke.id('PR1');
-  get diagnostics v_n = row_count;
-  perform smoke.ok('15y просмотр: DELETE удаляет 0 строк', v_n = 0);
-
-  perform smoke.as_user('L');
-  delete from public.inventory_label_profiles where id = smoke.id('PR1');
-  get diagnostics v_n = row_count;
-  perform smoke.ok('15z правка: DELETE удаляет 1 строку', v_n = 1);
-end $$;
-
-reset role;
-
-do $$
-begin
-  perform smoke.expect('15 страж: код не меняет и служебная роль', 'item_qr_code_immutable',
-    $q$update public.inventory_items set qr_code = 'BBBBBBBB' where id = smoke.id('Q1')$q$);
-
-  -- Восстановление из бэкапа: под флагом пришедший код правильной формы остаётся.
-  perform smoke.put('R1', 'd2000000-0000-4000-8000-000000000011');
-  perform smoke.put('R2', 'd2000000-0000-4000-8000-000000000012');
-  perform set_config('kepwise.inventory_restore', 'on', true);
-  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, qr_code) values
-    (smoke.id('R1'), smoke.id('A'), 'piece', 'R-1', 'Restore gut', smoke.id('PA1'), 'K7M2QX9A'),
-    (smoke.id('R2'), smoke.id('A'), 'piece', 'R-2', 'Restore schief', smoke.id('PA1'), 'k7m2-x0O');
-  perform set_config('kepwise.inventory_restore', '', true);
-  perform smoke.ok('15r1 восстановление: код правильной формы остаётся',
-    (select qr_code = 'K7M2QX9A' from public.inventory_items where id = smoke.id('R1')));
-  perform smoke.ok('15r2 восстановление: код неверной формы заменён новым',
-    (select qr_code <> 'k7m2-x0O' and qr_code ~ '^[2-9A-HJ-NP-Z]{8}$' from public.inventory_items where id = smoke.id('R2')));
 end $$;
 
 rollback;

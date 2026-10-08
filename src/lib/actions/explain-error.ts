@@ -107,6 +107,12 @@ const RAISED: [string, string][] = [
   ["place_parent_invalid", "errRecordGone"],
   ["place_other_company", "errOtherCompany"],
   ["inventory_head_only", "errSaveFailed"],
+  // 241: «Изменить, где место» — место, его вещь или место-локация цели в открытом
+  // пересчёте (название — в DETAIL); имя занято в новом родителе — та же причина, что
+  // у уникального индекса, но словами раньше него; вид — только комната или общее место.
+  ["place_in_count", "invErrPlaceInCount"],
+  ["place_name_taken", "invErrPlaceNameTaken"],
+  ["place_kind_invalid", "errValueUnsupported"],
   ["inventory_event_immutable", "invErrImmutable"],
   // Пересчёт (Inventur).
   ["count_open", "invErrCountOpen"],
