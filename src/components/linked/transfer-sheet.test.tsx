@@ -19,7 +19,7 @@ vi.mock("@/lib/actions/company-transfers", () => ({
   transferInventoryItemToCompany: (...a: unknown[]) => transferItem(...a),
 }));
 const transferOptions = vi.fn(async (orgId: string) => ({
-  places: orgId === "org-b2" ? [{ id: "pl-b2", name: "Lager Süd" }] : [{ id: "pl1", name: "Büro 1" }],
+  places: orgId === "org-b" ? [{ id: "pl1", name: "Büro 1" }] : [],
   stockItems: [{ id: "st1", name: "Papier A4", inventoryNumber: "B-3" }],
 }));
 vi.mock("@/lib/actions/company-transfer-options", () => ({
@@ -212,12 +212,43 @@ describe("TransferSheet — вещь", () => {
     expect(screen.queryByText(/у вас останется/)).toBeNull();
   });
 
-  it("возврат, прежнее место в архиве: место выбирают в организации прежней карточки", async () => {
+  it("получатель вещи — фирма: в списке только название фирмы, без «Основная» и локации", async () => {
+    inventoryPreview.mockResolvedValue(stockPreview());
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <TransferSheet
+          kind="inventory_item" id="i1" name="A-7 · Papier A4" fromName="Alpha GmbH"
+          targets={[TARGET, { ...TARGET, orgId: "org-c", companyId: "org-c", companyName: "Gamma GmbH" }]}
+          basePath="/inventory/i1" listPath="/inventory" item={{ kind: "stock", unit: "ream", quantity: 10 }}
+        />
+      </I18nProvider>,
+    );
+    const select = screen.getByLabelText("Куда передать") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Выбери фирму", "Beta GmbH", "Gamma GmbH"]);
+  });
+
+  it("место получателя без правки — причина словами, кнопка закрыта", async () => {
+    inventoryPreview.mockResolvedValue(stockPreview({ kind: "piece", blockers: ["place_no_right"] }));
+    render(
+      <I18nProvider locale="ru" messages={ru}>
+        <TransferSheet
+          kind="inventory_item" id="i1" name="A-7 · Laptop" fromName="Alpha GmbH" targets={[TARGET]}
+          basePath="/inventory/i1" listPath="/inventory" item={{ kind: "piece", unit: "pcs", quantity: null }}
+        />
+      </I18nProvider>,
+    );
+    fireEvent.change(await screen.findByLabelText("Место у получателя"), { target: { value: "pl1" } });
+    expect(await screen.findByText(/ты не состоишь в его локации/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(submitBtn().disabled).toBe(true);
+  });
+
+  it("возврат, прежнее место в архиве или без правки: место выбирают из мест фирмы-получателя", async () => {
     const piece = (over: Partial<InventoryTransferPreview>) =>
       stockPreview({
         kind: "piece",
         is_return: true,
-        target_org: "org-b2",
+        target_org: "org-b",
         target_item_id: "i0",
         changes: { ...stockPreview().changes, new_qr: false, quantity_after_source: null, quantity_after_target: null },
         ...over,
@@ -231,19 +262,21 @@ describe("TransferSheet — вещь", () => {
         />
       </I18nProvider>,
     );
-    expect(await screen.findByText(/Прежнее место вещи в архиве/)).toBeTruthy();
-    await waitFor(() => expect(transferOptions).toHaveBeenCalledWith("org-b2"));
+    expect(await screen.findByText(/Прежнее место вещи в архиве или тебе недоступно/)).toBeTruthy();
+    // Вещь — на головной получателя (243): места — той же фирмы, что выбрана в списке.
+    await waitFor(() => expect(transferOptions).toHaveBeenCalledWith("org-b"));
+    expect(transferOptions).not.toHaveBeenCalledWith("org-b2");
     const select = (await screen.findByLabelText("Место у получателя")) as HTMLSelectElement;
-    await waitFor(() => expect(select.querySelector('option[value="pl-b2"]')).toBeTruthy());
+    await waitFor(() => expect(select.querySelector('option[value="pl1"]')).toBeTruthy());
     fireEvent.click(screen.getByRole("checkbox"));
     expect(submitBtn().disabled).toBe(true);
 
-    inventoryPreview.mockResolvedValue(piece({ blockers: [], changes: { ...piece({}).changes, place_after: "Lager Süd" } }));
-    fireEvent.change(select, { target: { value: "pl-b2" } });
-    await waitFor(() => expect(inventoryPreview).toHaveBeenLastCalledWith("i1", "org-b", "pl-b2", null, null));
+    inventoryPreview.mockResolvedValue(piece({ blockers: [], changes: { ...piece({}).changes, place_after: "Beta GmbH · Büro 1" } }));
+    fireEvent.change(select, { target: { value: "pl1" } });
+    await waitFor(() => expect(inventoryPreview).toHaveBeenLastCalledWith("i1", "org-b", "pl1", null, null));
     await waitFor(() => expect(submitBtn().disabled).toBe(false));
     fireEvent.click(submitBtn());
-    await waitFor(() => expect(transferItem).toHaveBeenCalledWith("i1", "org-b", "pl-b2", null, null, true));
+    await waitFor(() => expect(transferItem).toHaveBeenCalledWith("i1", "org-b", "pl1", null, null, true));
   });
 
   it("возврат в живое прежнее место: поля места нет, место не передаётся", async () => {

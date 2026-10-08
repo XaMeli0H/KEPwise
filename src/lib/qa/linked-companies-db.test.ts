@@ -400,3 +400,70 @@ describe("передача вещи инвентаря (238)", () => {
     expect(sql).toMatch(/grant select on ai\.inspections to ai_reader/i);
   });
 });
+
+// ── 243: передача вещи фирмы — по местам ──────────────────────────────────────
+//
+// После 240 вещи и места на головной, видит и правит их член ЛОКАЦИИ места. Тихие
+// ошибки: функция передачи, пересозданная от тела 238, снова кладёт вещь в локацию
+// (триггер «только голова» откажет только на живой базе) и спрашивает право членством в
+// головной — член одной локации не примет вещь в свою комнату; политика журнала передач
+// по членству открывает члену головной передачи из комнат чужих локаций; политика
+// снимков импорта без условия по записи отдаёт строки вещей локации тем, кто в ней не
+// состоит (R16). Исполнением это держат оба смоука (linked-companies, inventory).
+
+/** Последняя по порядку миграций политика `name` на таблице `table`: её текст. */
+function lastPolicy(table: string, name: string): string {
+  const re = new RegExp(String.raw`create policy "${name}"\s+on public\.${table}\b[\s\S]*?;\s*\n`, "gi");
+  let found = "";
+  for (const f of files) for (const m of sqlOf(f).matchAll(re)) found = m[0];
+  return found;
+}
+
+describe("передача вещи по местам (243)", () => {
+  const file243 = files.find((f) => /_243_/.test(f));
+
+  it("миграция 243 на месте", () => {
+    expect(file243, "нет файла миграции 243 (передача вещи фирмы)").toBeTruthy();
+  });
+
+  it("превью и передача: право по месту, вещь — на головную получателя, свой код места без права", () => {
+    for (const fn of INVENTORY_TRANSFER_FUNCTIONS) {
+      const body = lastDefinition(fn) ?? "";
+      expect(body, `${fn}: право по месту`).toMatch(/inventory_transfer_can_edit\(/);
+      expect(body, `${fn}: голова получателя`).toMatch(/inventory_company_of\(p_target\)/);
+    }
+    const preview = lastDefinition("inventory_transfer_preview") ?? "";
+    expect(preview, "место получателя без правки — place_no_right").toMatch(/'place_no_right'/);
+    expect(preview, "вещь — по видимости места, а не членству").toMatch(/inventory_visible_place_ids\(\)/);
+    expect(preview, "снимок места — полная подпись").toMatch(/inventory_place_label\(v_place_id\)/);
+    const transfer = lastDefinition("transfer_inventory_item_to_company") ?? "";
+    expect(transfer, "замок фирмы против старта пересчёта").toMatch(/pg_advisory_xact_lock_shared\(hashtextextended\('inventory_counts:'/);
+  });
+
+  it("право передачи по месту — членством, без сеанса поддержки и закрыто от клиента", () => {
+    const helper = lastDefinition("inventory_transfer_can_edit") ?? "";
+    expect(helper).toMatch(/security\s+definer/i);
+    expect(helper, "членство — transfer_can_edit (organization_members, без поддержки)").toMatch(/transfer_can_edit\(p\.location_org_id/);
+    expect(all()).toMatch(/revoke all on function public\.inventory_transfer_can_edit\(uuid\) from public, anon, authenticated/i);
+  });
+
+  it("журнал передач и цепочка: вещи — по видимости вещи, машины — как 237", () => {
+    const policy = lastPolicy("company_transfers", "members with module read company transfers");
+    expect(policy, "политика вещей — видимость места вещи").toMatch(/inventory_visible_place_ids\(\)/);
+    expect(policy, "политика машин — право «Автопарка»").toMatch(/current_user_has_module\(source_org, 'fleet'\)/);
+    const chain = lastDefinition("transfer_chain") ?? "";
+    expect(chain).toMatch(/inventory_visible_place_ids\(\)/);
+    expect(chain).toMatch(/verified_uid\(\)/);
+  });
+
+  it("снимки импорта вещей и мест — только по видимости записи (R16), прочие — как 106", () => {
+    const policy = lastPolicy("import_row_snapshots", "import_row_snapshots read");
+    expect(policy).toMatch(/import_snapshot_visible\(table_name, record_id, before\)/);
+    expect(policy).toMatch(/table_name in \('inventory_items', 'inventory_places'\)/);
+    expect(policy, "прежнее условие загрузки на месте").toMatch(/can_use_import_sheet\(r\.organization_id, r\.sheet\)/);
+    expect(lastDefinition("import_snapshot_visible") ?? "").toMatch(/inventory_visible_place_ids\(\)/);
+    const hidden = lastDefinition("import_run_hidden_snapshots") ?? "";
+    expect(hidden).toMatch(/verified_uid\(\)/);
+    expect(all()).toMatch(/revoke all on function public\.import_run_hidden_snapshots\(uuid\) from public, anon/i);
+  });
+});

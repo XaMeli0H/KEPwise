@@ -38,6 +38,8 @@ export const TRANSFER_BLOCKERS = [
   "inventory_number_taken",
   "qty_invalid",
   "place_other_org",
+  // 243: место фирмы-получателя, которое передающий не правит (комната локации, где он не состоит).
+  "place_no_right",
   "place_required",
   "place_archived",
   "target_item_invalid",
@@ -131,6 +133,7 @@ export interface InventoryTransferPreview {
   };
   blockers: string[];
   is_return: boolean | null;
+  /** Головная организация фирмы-получателя (243: инвентарь общий на фирму, 240). */
   target_org: string | null;
   target_item_id: string | null;
   target_place_id: string | null;

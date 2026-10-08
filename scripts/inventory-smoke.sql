@@ -1,4 +1,4 @@
--- Смоук «Инвентаря» (миграции 223/224/235/240/241/242): функции реестра, пересчёта и наклеек на живой базе.
+-- Смоук «Инвентаря» (миграции 223/224/235/240/241/242/243): функции реестра, пересчёта и наклеек на живой базе.
 --
 -- Запуск (локальный стек):
 --   PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -f scripts/inventory-smoke.sql
@@ -2088,6 +2088,64 @@ begin
     and (select last_count_id = v_k3 from public.inventory_items where id = smoke.id('I7')));
 end $$;
 
+reset role;
+
+-- ═══ 243. Снимки загрузки «Инвентаря» — по видимости записи (R16) ═══════════
+-- Загрузка лежит на Smoke Süd (активная локация загружающего L, как в import-archive).
+-- BEA (только Süd, «Инвентарь: изменять» — лист ей доступен) видит саму загрузку и
+-- снимки своей локации, но не снимки вещи и места Zentrale; L (член обеих) — все.
+-- Вещи уже нет — решает место из снимка; нет и снимка (вещь завёл импорт) — скрыт.
+-- Снимки прочих таблиц — как были. import_run_hidden_snapshots считает невидимые
+-- снимки ЖИВЫХ записей — по нему откат закрывается до заявки.
+do $$
+declare
+  v_run uuid := gen_random_uuid();
+  v_item_z uuid;
+  v_item_s uuid;
+begin
+  select i.id into v_item_z
+    from public.inventory_items i join public.inventory_places p on p.id = i.place_id
+   where p.location_org_id = smoke.id('A') order by i.id limit 1;
+  select i.id into v_item_s
+    from public.inventory_items i join public.inventory_places p on p.id = i.place_id
+   where p.location_org_id = smoke.id('A2') order by i.id limit 1;
+  perform smoke.ok('snapshot_scene: есть вещь в Zentrale и в Süd', v_item_z is not null and v_item_s is not null);
+  perform smoke.put('R16RUN', v_run);
+  insert into public.import_runs (id, organization_id, uploaded_by, sheet, file_name, file_path)
+  values (v_run, smoke.id('A2'), smoke.id('L'), 'inventory', 'r16.xlsx', '');
+  insert into public.import_row_snapshots (organization_id, run_id, table_name, record_id, before, seq) values
+    (smoke.id('A2'), v_run, 'inventory_items', v_item_z, jsonb_build_object('name', 'Z alt', 'place_id', smoke.id('LA2')), 1),
+    (smoke.id('A2'), v_run, 'inventory_items', v_item_s, jsonb_build_object('name', 'S alt'), 2),
+    (smoke.id('A2'), v_run, 'inventory_places', smoke.id('LA'), null, 3),
+    (smoke.id('A2'), v_run, 'inventory_places', smoke.id('LA2'), null, 4),
+    (smoke.id('A2'), v_run, 'inventory_items', gen_random_uuid(), jsonb_build_object('place_id', smoke.id('LA')), 5),
+    (smoke.id('A2'), v_run, 'inventory_items', gen_random_uuid(), jsonb_build_object('place_id', smoke.id('LA2')), 6),
+    (smoke.id('A2'), v_run, 'inventory_items', gen_random_uuid(), null, 7),
+    (smoke.id('A2'), v_run, 'vehicles', gen_random_uuid(), null, 8);
+end $$;
+
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('BEA');
+  perform smoke.ok('snapshot_run_visible: BEA видит загрузку своей локации',
+    exists (select 1 from public.import_runs where id = smoke.id('R16RUN')));
+  perform smoke.ok('snapshot_hidden_other_location: снимки вещи и места Zentrale BEA не видит, свои и прочие — видит',
+    (select array_agg(seq order by seq) from public.import_row_snapshots where run_id = smoke.id('R16RUN'))
+      = array[2, 4, 6, 8]);
+  perform smoke.ok('snapshot_hidden_count: невидимых снимков живых записей — 2 (вещь и место Zentrale)',
+    public.import_run_hidden_snapshots(smoke.id('R16RUN')) = 2);
+  perform smoke.as_user('L');
+  perform smoke.ok('snapshot_member_sees: L (член Zentrale и Süd) видит всё, кроме снимка исчезнувшей вещи без места',
+    (select array_agg(seq order by seq) from public.import_row_snapshots where run_id = smoke.id('R16RUN'))
+      = array[1, 2, 3, 4, 5, 6, 8]);
+  perform smoke.ok('snapshot_hidden_count_member: у L скрытых нет',
+    public.import_run_hidden_snapshots(smoke.id('R16RUN')) = 0);
+  perform smoke.as_user('C');
+  perform smoke.ok('snapshot_not_member: C (только Zentrale) загрузки Süd не видит вовсе',
+    not exists (select 1 from public.import_row_snapshots where run_id = smoke.id('R16RUN'))
+    and public.import_run_hidden_snapshots(smoke.id('R16RUN')) is null);
+end $$;
 reset role;
 
 -- ═══ 8, 9. Неизменность и удаление аккаунта (служебная роль) ═══════════════

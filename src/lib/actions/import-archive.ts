@@ -258,16 +258,36 @@ function missingModule(
   return false;
 }
 
+/**
+ * Снимки вещей и мест «Инвентаря», которых человек не видит (243, R16): база их ему не
+ * отдаёт, и план отката без них молча пропустил бы живые записи — а заявка на откат
+ * одноразовая, второй раз их никто не откатит. Есть такие — откат закрыт «нет прав», его
+ * сделает тот, кто видит все места загрузки. Не смогли спросить — считаем, что есть:
+ * «нет прав» честнее молча неполного отката. Загрузки без листа «Инвентаря» не спрашиваем.
+ */
+async function hidesInventorySnapshots(supabase: Db, run: ImportRun): Promise<boolean> {
+  if (!run.sheet.includes("inventory")) return false;
+  const { data, error } = await supabase.rpc("import_run_hidden_snapshots", { p_run: run.id });
+  if (error) {
+    console.error("[import rollback] hidden snapshots:", error.message);
+    return true;
+  }
+  return typeof data === "number" && data > 0;
+}
+
 export async function previewRollback(runId: string): Promise<RollbackPreview> {
   const { session, supabase, orgs, run } = await loadRun(runId);
-  const { snapshots, byTable, updatedAt, editedUnknown } = await loadSnapshots(supabase, orgs, runId);
+  const [{ snapshots, byTable, updatedAt, editedUnknown }, hidden] = await Promise.all([
+    loadSnapshots(supabase, orgs, runId),
+    hidesInventorySnapshots(supabase, run),
+  ]);
   const plan = planRollback(snapshots, updatedAt, run.finished_at ?? run.created_at);
 
   // Порядок причин — от самой объясняющей к остальным: сперва «уже откачено» и
   // срок, потом права, и только потом «нечего откатывать».
   const block =
     rollbackBlock(run, new Date()) ??
-    (missingModule(session, byTable)
+    (missingModule(session, byTable) || hidden
       ? "no_permission"
       // Ни одного снимка по известным таблицам — откатывать нечего, и метку
       // «откачено» за это ставить не за что.
@@ -292,6 +312,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
   if (missingModule(session, byTable)) throw refuseEdit(session, "forbidden");
+  if (await hidesInventorySnapshots(supabase, run)) throw refuseEdit(session, "forbidden");
   if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.

@@ -4,7 +4,8 @@
 // Куда кладём. Функции базы принимают копию только ровно в папке записи у
 // получателя, одним именем без вложенных папок:
 //   машина — `<организация получателя>/<id машины>/<имя>`        (237, vehicle-documents.ts)
-//   вещь   — `<организация получателя>/inventory/<id вещи>/<имя>` (238, inventory/paths.ts)
+//   вещь   — `<ГОЛОВНАЯ получателя>/inventory/<id вещи>/<имя>`    (238/243, inventory/paths.ts:
+//            инвентарь общий на фирму, 240, — `target_org` превью вещи всегда головная)
 // Поэтому отдельной «папки передачи» в пути быть не может, и метка живёт в ИМЕНИ:
 // `transfer-<ключ попытки>-<имя оригинала>`. Браузер свои загрузки так не называет
 // (`direct-upload.ts`: `<время>-<8 hex>-<имя>`), поэтому по метке ночная уборка
@@ -35,9 +36,13 @@ export function vehicleTransferFolder(targetOrgId: string, vehicleId: string): s
   return `${targetOrgId}/${vehicleId}/`;
 }
 
-/** Папка файлов вещи у получателя (со слэшем) — как `inventoryItemFolder`. */
-export function inventoryTransferFolder(targetOrgId: string, itemId: string): string {
-  return inventoryItemFolder(targetOrgId, itemId);
+/**
+ * Папка файлов вещи у получателя (со слэшем) — как `inventoryItemFolder`. `headOrgId` —
+ * головная фирмы-получателя (`target_org` превью, 243): под папкой локации функция
+ * передачи копию не примет.
+ */
+export function inventoryTransferFolder(headOrgId: string, itemId: string): string {
+  return inventoryItemFolder(headOrgId, itemId);
 }
 
 /**

@@ -295,6 +295,20 @@ describe("historySegments", () => {
     expect(withOpenRights(s, "card-a", "vehicle", [own]).map((x) => x.canOpen)).toEqual([false, false, false]);
   });
 
+  it("вещь (243): кнопка — по видимости вещи стороны (id из цепочки), а не по членству в организации стороны", () => {
+    // Член только локации фирмы Б: сторона Б пришла из transfer_chain с id — её вещь он
+    // видит; членства в головной Б (orgId строки журнала) у него нет.
+    const s = historySegments([row({})], "card-a", "2026-10-25");
+    const depotOnly = { organization_id: "depot-b2", is_owner: false, module_access: { inventory: "edit" } };
+    expect(withOpenRights(s, "card-a", "inventory_item", [depotOnly]).map((x) => x.canOpen)).toEqual([false, true]);
+    // Без членства с «Инвентарём» хоть где-то — кнопки нет (платформа без членства — тоже).
+    const fleetOnly = { ...depotOnly, module_access: { fleet: "edit" } };
+    expect(withOpenRights(s, "card-a", "inventory_item", [fleetOnly]).map((x) => x.canOpen)).toEqual([false, false]);
+    // Сторона без id (вещь не видна) — кнопки нет.
+    const hidden = historySegments([row({ target_org: null, target_id: null })], "card-a", "2026-10-25");
+    expect(withOpenRights(hidden, "card-a", "inventory_item", [depotOnly]).map((x) => x.canOpen)).toEqual([false, false]);
+  });
+
   it("две фирмы с одним названием: различает id записи, а не имя", () => {
     const rows = [row({ source_name: "Альфа", target_name: "Альфа" })];
     expect(historySegments(rows, "card-b", "2026-10-25")).toHaveLength(1);
@@ -338,9 +352,9 @@ describe("historySegments", () => {
 
 // Сторож расхождения с SQL. Коды отказов живут в трёх миграциях, а карта — здесь; новый
 // `raise exception '<код>'` или блокер без записи в карте молча уйдёт в общее «не
-// сохранилось». Тест читает сами миграции 236–238 и требует: каждый код либо в карте,
-// либо в явном списке «разбирает explainDbError».
-describe("карта кодов не расходится с миграциями 236–238", () => {
+// сохранилось». Тест читает сами миграции 236–238 и 243 (передача вещи по местам) и
+// требует: каждый код либо в карте, либо в явном списке «разбирает explainDbError».
+describe("карта кодов не расходится с миграциями 236–238, 243", () => {
   // Отдаём общему разбору намеренно: внутренние стражи и коды уже существующих функций
   // инвентаря (inventory_dispose/restore), у которых есть свои ключи в RAISED.
   const DELEGATED = [
@@ -352,7 +366,7 @@ describe("карта кодов не расходится с миграциям�
 
   const dir = "supabase/migrations";
   const sql = readdirSync(dir)
-    .filter((f) => /_23[678]_.*\.sql$/.test(f))
+    .filter((f) => /_(23[678]|243)_.*\.sql$/.test(f))
     .map((f) => readFileSync(`${dir}/${f}`, "utf8").replace(/--[^\n]*/g, ""))
     .join("\n");
 

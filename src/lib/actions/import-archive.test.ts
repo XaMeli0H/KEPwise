@@ -18,6 +18,8 @@ let hiddenIds = new Set<string>();
 /** Удаление, отказанное политикой молча (ноль строк, без ошибки). */
 let deleteRefused = new Set<string>();
 const rpcs: { fn: string; args: Row }[] = [];
+/** Ответ import_run_hidden_snapshots: снимки живых вещей и мест, скрытые от человека (243, R16). */
+let hiddenSnapshots: number | null = 0;
 const writes: { table: string; op: string; filters: [string, unknown][] }[] = [];
 
 function builder(table: string, opts: { admin: boolean }) {
@@ -81,6 +83,7 @@ function fakeDb(admin = false) {
     rpc: async (fn: string, args: Row) => {
       rpcs.push({ fn, args });
       if (fn === "claim_import_rollback") return { data: true, error: null };
+      if (fn === "import_run_hidden_snapshots") return { data: hiddenSnapshots, error: null };
       if (fn === "inventory_delete_item") {
         tables.inventory_items = tables.inventory_items.filter((r) => r.id !== args.p_item);
         return { data: null, error: null };
@@ -129,6 +132,7 @@ vi.mock("@/lib/auth/session", () => ({
 const { rollbackImport, previewRollback } = await import("./import-archive");
 
 beforeEach(() => {
+  hiddenSnapshots = 0;
   hiddenIds = new Set();
   deleteRefused = new Set();
   rpcs.length = 0;
@@ -198,6 +202,22 @@ describe("rollbackImport — «Инвентарь» фирмы", () => {
     const res = await rollbackImport(RUN);
     expect(res.errors).toContain("errNoRightsHere");
     expect(tables.inventory_places).toHaveLength(1);
+  });
+
+  // R16 (243): снимки вещей и мест, которых человек не видит, ему не отдаются вовсе —
+  // откат без них молча оставил бы эти строки, а заявка на откат одноразовая.
+  it("есть снимки живых записей, скрытые от человека, — предпросмотр «нет прав»", async () => {
+    hiddenSnapshots = 2;
+    const preview = await previewRollback(RUN);
+    expect(preview.block).toBe("no_permission");
+    expect(rpcs.find((r) => r.fn === "import_run_hidden_snapshots")?.args).toEqual({ p_run: RUN });
+  });
+
+  it("есть скрытые снимки — откат отказывает ДО заявки, ничего не тронуто", async () => {
+    hiddenSnapshots = 1;
+    await expect(rollbackImport(RUN)).rejects.toThrow("forbidden");
+    expect(rpcs.some((r) => r.fn === "claim_import_rollback")).toBe(false);
+    expect(writes).toEqual([]);
   });
 
   it("комнату уже убрали руками — не ошибка", async () => {
