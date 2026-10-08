@@ -21,7 +21,25 @@ export type DailyColumn = {
   date: string; // "YYYY-MM-DD"
   /** Нерабочий день: «выходной» или название праздника; null — рабочий. */
   off: string | null;
+  /** Пометка рабочего дня в подсказке, без полосы: праздник лишь в части локаций. */
+  note?: string | null;
 };
+
+/**
+ * Столбик графика из дня сводки (08.10). Полоса и приглушённая подпись — только у
+ * дня, нерабочего везде (`offDay`). Праздник лишь в части локаций («Все локации»)
+ * — рабочий день для остальных: без полосы, но с названием праздника и локаций в
+ * подсказке. В одной локации праздник всегда `offDay` — там всё как прежде.
+ */
+export function chartDayColumn(
+  d: { date: string; offDay: boolean; holiday?: unknown },
+  holidayLabel: string | null,
+  dayOffLabel: string,
+): DailyColumn {
+  const holiday = d.holiday ? holidayLabel : null;
+  if (d.offDay) return { date: d.date, off: holiday ?? dayOffLabel };
+  return holiday ? { date: d.date, off: null, note: holiday } : { date: d.date, off: null };
+}
 
 type Props = {
   title: string;
@@ -116,7 +134,8 @@ export function DailyChart({ title, days, series, nowLabel, totalTemplate, footn
     // «пн, 5 окт. (выходной): Отпуск 3 · Больничный 1 · Прочее 0 — всего 4 чел.»
     // «пн, 12 окт.: водитель в отпуске 2 · водитель отсутствует 1 · без водителя 3 — всего машин: 6»
     const name = fmt(d.date, locale, { weekday: "short", day: "numeric", month: "short" });
-    const head = d.off !== null ? `${name} (${d.off})` : name;
+    const mark = d.off ?? d.note ?? null;
+    const head = mark !== null ? `${name} (${mark})` : name;
     const parts = series.map((s) => `${s.label} ${formatNumber(s.values[i] ?? 0, locale)}`).join(" · ");
     const total = totalTemplate.replace("{count}", formatNumber(totals[i], locale));
     hover.push({ date: d.date, left: (x / W) * 100, width: (slot / W) * 100, text: `${head}: ${series.length > 1 ? `${parts} — ${total}` : total}` });

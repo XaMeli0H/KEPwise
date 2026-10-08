@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    allLocDashHintEmp: "Diagramme und Termine zeigen alle Standorte",
+    allLocDashHint: "Diagramme, Fristen und freie Fahrzeuge zeigen alle Standorte",
     allLocAssistantNote: "Ich antworte für den Standort {name}",
     allLocByLocation: "Für Standort {name}",
     allLocHeadcountHintOne: "Nur dieser Standort — für die ganze Firma wähle oben „Alle Standorte“",
@@ -6131,6 +6133,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    allLocDashHintEmp: "Графики и события — по всем локациям",
+    allLocDashHint: "Графики, сроки и свободные машины — по всем локациям",
     allLocAssistantNote: "Отвечаю по локации {name}",
     allLocByLocation: "По локации {name}",
     allLocHeadcountHintOne: "Только эта локация — по всей фирме выбери вверху «Все локации»",
@@ -12256,6 +12260,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    allLocDashHintEmp: "Graficele și evenimentele arată toate locațiile",
+    allLocDashHint: "Graficele, termenele și vehiculele libere arată toate locațiile",
     allLocAssistantNote: "Răspund pentru locația {name}",
     allLocByLocation: "Pentru locația {name}",
     allLocHeadcountHintOne: "Doar această locație — pentru toată firma alege sus „Toate locațiile”",
@@ -18381,6 +18387,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    allLocDashHintEmp: "Charts and events cover all locations",
+    allLocDashHint: "Charts, deadlines and free vehicles cover all locations",
     allLocAssistantNote: "I answer for location {name}",
     allLocByLocation: "For location {name}",
     allLocHeadcountHintOne: "This location only — for the whole company choose “All locations” at the top",
@@ -24506,6 +24514,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    allLocDashHintEmp: "Grafikler ve etkinlikler tüm lokasyonları gösterir",
+    allLocDashHint: "Grafikler, süreler ve boş araçlar tüm lokasyonları gösterir",
     allLocAssistantNote: "{name} lokasyonu için yanıtlıyorum",
     allLocByLocation: "{name} lokasyonu için",
     allLocHeadcountHintOne: "Yalnızca bu lokasyon — tüm firma için yukarıdan „Tüm lokasyonlar“ı seç",
@@ -30631,6 +30641,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    allLocDashHintEmp: "Wykresy i wydarzenia obejmują wszystkie lokalizacje",
+    allLocDashHint: "Wykresy, terminy i wolne pojazdy obejmują wszystkie lokalizacje",
     allLocAssistantNote: "Odpowiadam dla lokalizacji {name}",
     allLocByLocation: "Dla lokalizacji {name}",
     allLocHeadcountHintOne: "Tylko ta lokalizacja — dla całej firmy wybierz u góry „Wszystkie lokalizacje”",

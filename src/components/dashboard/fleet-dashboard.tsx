@@ -26,7 +26,8 @@ import { FailedBlock } from "./failed-block";
 import { DeadlineStrip } from "./deadline-strip";
 import { DashAttentionCard, DashListCard } from "./i18n-cards";
 import { DashTiles, type DashTile } from "./tiles";
-import { DailyChart } from "./daily-chart";
+import { chartDayColumn, DailyChart } from "./daily-chart";
+import { LocChipHint } from "./loc-chip-hint";
 
 /** Цвет числа плитки стадии — как в макете (в работе зелёным, свободны синим, сервис жёлтым). */
 const STAGE_TONE: Record<VehicleStageFilter, string> = {
@@ -132,6 +133,7 @@ export async function FleetDashboard({
       <div className="dash-rise" style={riseStyle(0)}>
         <DashTiles tiles={tiles} />
       </div>
+      <LocChipHint all={all} loc={locFilter} section="fleet" locale={locale} style={riseStyle(0)} />
 
       <div className="dash-rise grid grid-cols-5 gap-4" style={riseStyle(1)}>
         <div className="col-span-3">
@@ -236,10 +238,8 @@ async function FreeDailyBlock({
   // не во всех депо («Все локации») — с их именами: «Allerheiligen · Süd».
   const holidayText = (d: FreeVehicleDay) =>
     [t(locale, HOLIDAY_LABEL_KEY[d.holiday!]), ...(d.holidayOrgs ?? []).map(depotName)].filter(Boolean).join(" · ");
-  const columns = r.value.map((d) => ({
-    date: d.date,
-    off: d.holiday ? holidayText(d) : d.offDay ? t(locale, "dashDayOff") : null,
-  }));
+  // Полоса — только у дня, нерабочего везде; праздник части локаций — в подсказке (08.10).
+  const columns = r.value.map((d) => chartDayColumn(d, d.holiday ? holidayText(d) : null, t(locale, "dashDayOff")));
   // Пометка провайдера — в сноске самого графика, а не отдельной обёрткой: плавное
   // появление (.dash-in > section > :not(:first-child)) берёт только прямых детей секции.
   const footnote = [t(locale, "dashFreeDailyNote"), providerNote].filter(Boolean).join(" · ");
