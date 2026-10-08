@@ -300,7 +300,7 @@ const BoardChunk = memo(function BoardChunk({
               ) : null}
             </th>
             {columns.map((c) => (
-              <td key={c.day} className={`px-px py-0.5 text-center ${SHADE[c.kind]}`}>
+              <td key={c.day} className={`relative h-8 min-w-8 p-0 text-center ${SHADE[c.kind]}`}>
                 <DayCell
                   row={r}
                   day={c.day}
@@ -371,7 +371,7 @@ function DayCell({
 }) {
   const cell = cellView(row.days[day]);
   // Пустой день без права ввода — смотреть нечего, ссылки нет.
-  if (!cell && !canEdit) return <span className="block h-7" />;
+  if (!cell && !canEdit) return <span className="block h-8" />;
   const title = cell
     ? [cell.code, cell.masked ? maskedLabel : null, cell.unconfirmed ? templateLabel : null, cell.edited ? editedLabel : null]
         .filter(Boolean)
@@ -390,12 +390,16 @@ function DayCell({
       }}
       title={title}
       aria-label={cell?.text ? `${ariaBase}: ${[cell.text, title].filter(Boolean).join(", ")}` : ariaBase}
-      className={`relative flex h-7 min-w-8 items-center justify-center rounded text-[11px] tabular-nums hover:bg-muted ${
-        cell?.unconfirmed ? "border border-dashed border-current opacity-50" : ""
-      } ${cell?.masked ? "text-muted-foreground" : ""}`}
+      className="absolute inset-0 flex items-start justify-center rounded px-px py-0.5 text-[11px] tabular-nums hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
-      {cell?.text ?? ""}
-      {cell?.code ? <span className="ml-px text-[9px] font-semibold leading-none">{cell.code}</span> : null}
+      <span
+        className={`flex h-7 w-full items-center justify-center rounded ${
+          cell?.unconfirmed ? "border border-dashed border-current opacity-50" : ""
+        } ${cell?.masked ? "text-muted-foreground" : ""}`}
+      >
+        {cell?.text ?? ""}
+        {cell?.code ? <span className="ml-px text-[9px] font-semibold leading-none">{cell.code}</span> : null}
+      </span>
       {cell?.edited ? (
         <span className="absolute right-0 top-0 size-1.5 rounded-full bg-accent" aria-label={editedLabel} role="img" />
       ) : null}
