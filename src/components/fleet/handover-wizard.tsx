@@ -227,32 +227,35 @@ export function HandoverWizard({
     );
   }
 
+  const driverPicker = (
+    <div className={sectionCls}>
+      <label className="mb-1 block text-sm font-semibold">
+        {t(isIssue ? "handoverPickDriver" : "handoverPickDriverReturn")}
+      </label>
+      <select
+        value={employeeId}
+        onChange={(e) => {
+          setEmployeeId(e.target.value);
+          setOdometerEdit(null);
+        }}
+        className={inputCls}
+      >
+        <option value="">—</option>
+        {employees.map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.full_name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className={sectionCls}>
-        <label className="mb-1 block text-sm font-semibold">
-          {t(isIssue ? "handoverPickDriver" : "handoverPickDriverReturn")}
-        </label>
-        <select
-          value={employeeId}
-          onChange={(e) => {
-            setEmployeeId(e.target.value);
-            setOdometerEdit(null);
-          }}
-          className={inputCls}
-        >
-          <option value="">—</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.full_name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* При выдаче машину выбирают, при возврате она уже известна. */}
+      {/* Выдача (08.10, как у «Замены»): сначала машина, потом кому. Возврат — от
+          водителя: машина у него ровно одна и подставляется сама. */}
       {isIssue ? (
-        employeeId && (
+        <>
           <div className={sectionCls}>
             <label className="mb-1 block text-sm font-semibold">{t("replaceStepVehicle")}</label>
             {vehicles.length === 0 ? (
@@ -269,21 +272,25 @@ export function HandoverWizard({
               />
             )}
           </div>
-        )
+          {driverPicker}
+        </>
       ) : (
-        vehicle && (
-          <>
-            <div className={sectionCls}>
-              <p className="text-sm font-semibold">
-                № {vehicle.fleet_number} · {vehicle.plate_number}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {vehicle.make} {vehicle.model}
-              </p>
-            </div>
-            <IssueActBlock act={issueActs[employeeId] ?? null} />
-          </>
-        )
+        <>
+          {driverPicker}
+          {vehicle && (
+            <>
+              <div className={sectionCls}>
+                <p className="text-sm font-semibold">
+                  № {vehicle.fleet_number} · {vehicle.plate_number}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {vehicle.make} {vehicle.model}
+                </p>
+              </div>
+              <IssueActBlock act={issueActs[employeeId] ?? null} />
+            </>
+          )}
+        </>
       )}
 
       {vehicle && (
