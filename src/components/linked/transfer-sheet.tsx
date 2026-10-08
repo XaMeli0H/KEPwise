@@ -371,8 +371,10 @@ export function TransferSheet({
             {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
 
             {/* Галочка и кнопка прилипают к низу панели: на телефоне превью длиннее экрана,
-                и без этого кнопка уезжала бы за край. */}
-            <div className="sticky bottom-0 -mx-4 mt-3 border-t border-border px-4 pt-3" style={{ background: "var(--card)" }}>
+                и без этого кнопка уезжала бы за край. Тень цвета карточки закрывает нижний
+                отступ панели: без неё под кнопкой просвечивал прокрученный текст (как в
+                формах отчётов). */}
+            <div className="sticky bottom-0 z-10 -mx-4 mt-3 border-t border-border px-4 pt-3 shadow-[0_3rem_0_0_var(--card)]" style={{ background: "var(--card)" }}>
               {target && (
                 <label className="flex items-start gap-2 text-sm">
                   <input
