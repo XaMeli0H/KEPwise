@@ -13,7 +13,7 @@ import { trackAction } from "@/lib/activity/track-server";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import type { SessionContext } from "@/types/database";
 import { t, resolveLocale } from "@/lib/i18n/messages";
 import { zoneLabelKey } from "@/lib/fleet/damage-marks";
@@ -1617,7 +1617,7 @@ export async function planInventoryImport(
 ): Promise<InventoryCandidate[]> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "inventory")) throw new ActionError("errNoRightsHere");
+  if (!canEditModule(session, "inventory")) throw refuseEdit(session, "errNoRightsHere");
   if (!Array.isArray(rows) || rows.length > 20000) throw new ActionError("errValueUnsupported");
   const supabase = await createClient();
   const clean = cleanPrefix(prefix);
@@ -1707,7 +1707,7 @@ export async function importAll(
     inserted: 0,
     skipped: rows.length,
     duplicates: [],
-    errors: ["no permission"],
+    errors: [editRefusalCode(session, "no permission")],
   });
 
   if (payload.employees.length) {

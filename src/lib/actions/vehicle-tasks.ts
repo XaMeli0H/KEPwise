@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import { explainDbError } from "./explain-error";
 import type { VehicleTaskType } from "@/types/database";
@@ -13,7 +13,7 @@ async function requireFleetAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "fleet")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

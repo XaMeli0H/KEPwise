@@ -14,7 +14,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { recordAuditEvent } from "@/lib/audit/log";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 
 export async function setSevereDisability(employeeId: string, value: boolean | null): Promise<void> {
   const session = await getSessionContext();
@@ -22,7 +22,7 @@ export async function setSevereDisability(employeeId: string, value: boolean | n
   // ответ здесь один — «закрыто для поставщика», в любом режиме.
   if (session?.isPlatformAdmin) throw new ActionError("forbidden");
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "hr")) throw new ActionError("forbidden");
+  if (!canEditModule(session, "hr")) throw refuseEdit(session, "forbidden");
   // Действие зовут и мимо формы: всё, что не true/false, — «не указано».
   const next = value === true || value === false ? value : null;
 

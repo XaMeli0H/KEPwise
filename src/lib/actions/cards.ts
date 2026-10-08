@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { uploadSignature } from "@/lib/signatures/upload-server";
 import { clearCardPin, revealCardPin, setCardPin } from "@/lib/cards/pins";
 import { carrySupportSession } from "@/lib/platform/support-session";
@@ -109,7 +109,7 @@ async function recomputeAfterHandover(
 async function requireFuelAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
   return session;
 }
 

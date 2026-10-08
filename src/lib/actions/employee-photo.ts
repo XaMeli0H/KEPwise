@@ -8,7 +8,7 @@
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { companyOrgIdsOf, removeEmployeeFiles } from "@/lib/personnel/sick-notes-server";
 import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { PHOTO_STORED_MAX_BYTES } from "@/lib/personnel/photo-crop";
@@ -21,7 +21,7 @@ async function requireEmployeeAccess() {
   const ok =
     canEditModule(session, "fleet") ||
     canEditModule(session, "hr");
-  if (!ok) throw new ActionError("Forbidden");
+  if (!ok) throw refuseEdit(session);
   return session;
 }
 

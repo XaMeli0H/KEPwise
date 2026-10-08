@@ -9,7 +9,7 @@
 // любой локации области листа (из головной компании — вся фирма, решение 1).
 // Триггер 217 сверяет, что машина той же компании, и что день не дальше месяца.
 import { ActionError } from "@/lib/actions/action-error";
-import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -23,7 +23,7 @@ const CODES = new Set<UsageCode>(["E", "W", "S"]);
 export async function setVehicleDayMark(input: { vehicleId: string; day: string; code: UsageCode | null }): Promise<{ ok: true }> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("forbidden");
-  if (!canEditUsage(session)) throw new ActionError("forbidden");
+  if (!canEditUsage(session)) throw refuseEdit(session, "forbidden");
 
   const vehicleId = typeof input?.vehicleId === "string" ? input.vehicleId : "";
   const day = typeof input?.day === "string" ? input.day : "";

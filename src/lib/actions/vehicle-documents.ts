@@ -6,7 +6,7 @@ import { isOwnedObjectPath } from "@/lib/storage/owned-path";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertUploadedObject, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
 import { assertOwned } from "./ownership";
@@ -18,7 +18,7 @@ async function requireVehicleDocAccess() {
   const ok =
     canEditModule(session, "fleet") ||
     canEditModule(session, "maintenance");
-  if (!ok) throw new ActionError("Forbidden");
+  if (!ok) throw refuseEdit(session);
   return session;
 }
 

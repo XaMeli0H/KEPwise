@@ -19,6 +19,7 @@ import {
   hasModuleEditRight,
   hasOrgContext,
   type OrgSessionContext,
+  refuseEdit,
 } from "@/lib/auth/session";
 
 /** Просмотр раздела (страницы): без входа — на /login, без права — в первый доступный раздел. */
@@ -36,7 +37,7 @@ export async function requireWorktimeEdit(): Promise<OrgSessionContext> {
   if (!canEditModule(session, "worktime")) {
     // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
     if (hasModuleEditRight(session, "worktime")) assertCanWrite(session);
-    throw new ActionError("errNoRightsHere");
+    throw refuseEdit(session, "errNoRightsHere");
   }
   return session;
 }

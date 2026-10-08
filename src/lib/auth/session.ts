@@ -420,6 +420,22 @@ export function assertCanWrite(session: SessionContext): void {
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
 }
 
+/**
+ * Код отказа гарда правки (/qa 08.10, U3). В «Все локации» право правки снимает
+ * режим, а не выдача: вкладка, открытая в одной локации, пока в соседней
+ * включили общий вид (кука общая), получала «на этот раздел у тебя нет прав…
+ * выдаёт администратор» — неправду. В общем режиме отказ называет, что сделать
+ * (`allLocPickToEdit`), в обычном — код гарда как был.
+ */
+export function editRefusalCode(session: SessionContext | null | undefined, code = "Forbidden"): string {
+  return session && isAllScope(session) ? "allLocPickToEdit" : code;
+}
+
+/** То же для `throw`: `throw refuseEdit(session)` вместо `throw new ActionError("Forbidden")`. */
+export function refuseEdit(session: SessionContext | null | undefined, code = "Forbidden"): ActionError {
+  return new ActionError(editRefusalCode(session, code));
+}
+
 // Редактирование модуля: владелец / админ-область / уровень edit — И орг может писать (биллинг).
 // Платформенный админ-наблюдатель (чужая орг) — запись только в режиме поддержки.
 // Владелец тоже гейтится биллингом (его ветка НИЖЕ байпаса платформы).

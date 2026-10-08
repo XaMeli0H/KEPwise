@@ -4,7 +4,7 @@ import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, editRefusalCode } from "@/lib/auth/session";
 import { HANDOVER_MAX_PHOTOS, replacementLegs, requiredHandoverSignatureRole } from "@/lib/fleet/handover";
 import { parseSignatureDataUrl } from "@/lib/fleet/damage-sessions";
 import { getOpenVehicleDamageMarks, getOpenVehicleDamageMarksForReport } from "@/lib/fleet/damage-view";
@@ -523,7 +523,7 @@ export async function replaceDriverVehicle(
 ): Promise<ReplaceDriverVehicleResult> {
   const session = await getSessionContext();
   if (!session?.organization) return { success: false, error: "unauthorized" };
-  if (!canEditModule(session, "fleet")) return { success: false, error: "forbidden" };
+  if (!canEditModule(session, "fleet")) return { success: false, error: editRefusalCode(session, "forbidden") };
 
   const { reason, newVehicleId, oldVehicle, newVehicle, signature, companySignature, archivedVehicleId } = payload;
   if (!REASONS.has(reason)) return { success: false, error: "invalid_payload" };
@@ -797,7 +797,7 @@ export async function handOverVehicle(
 ): Promise<HandoverVehicleResult> {
   const session = await getSessionContext();
   if (!session?.organization || !canEditModule(session, "fleet")) {
-    return { success: false, error: "forbidden" };
+    return { success: false, error: editRefusalCode(session, "forbidden") };
   }
   const orgId = session.organization.id;
   const supabase = await createClient();

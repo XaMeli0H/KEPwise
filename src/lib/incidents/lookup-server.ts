@@ -22,7 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
 import { ActionError } from "@/lib/actions/action-error";
-import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, hasOrgContext, type OrgSessionContext, refuseEdit } from "@/lib/auth/session";
 import { driverOfVehicleOnDay, type AssignmentSpan } from "@/lib/fleet/driver-at";
 import { loadPeriod } from "@/lib/tourenplanung/load";
 import { buildBoard } from "@/lib/tourenplanung/board";
@@ -110,7 +110,7 @@ export async function assertOwnEmployee(orgId: string, employeeId: string) {
 export async function requireIncidentsEdit(): Promise<OrgSessionContext> {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "incidents")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "incidents")) throw refuseEdit(session);
   return session;
 }
 
