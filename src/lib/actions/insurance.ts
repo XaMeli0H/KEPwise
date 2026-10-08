@@ -11,6 +11,7 @@ import {
   hasOrgContext,
   isAdmin,
   assertCanWrite,
+  refuseEdit,
 } from "@/lib/auth/session";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { assertUploadedObject, cleanFileName, removeUploadedObject } from "@/lib/storage/uploaded-object-server";
@@ -25,7 +26,7 @@ const STATUSES = ["active", "cancelled", "expired"] as const;
 async function requireInsuranceEdit() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "insurance")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "insurance")) throw refuseEdit(session);
   return session;
 }
 

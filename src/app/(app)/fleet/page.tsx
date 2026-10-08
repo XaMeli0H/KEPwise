@@ -15,8 +15,10 @@ import { ArchivedVehicleActions } from "@/components/fleet/archived-vehicle-acti
 import { HandoverMenu } from "@/components/fleet/handover-menu";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
-import { isAllScope, pickHref } from "@/lib/auth/scope";
+import { backToAllShown, isAllScope, listStayOn, pickHref } from "@/lib/auth/scope";
+import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
+import { listPdfHref } from "@/lib/export/list-href";
 import {
   VEHICLE_STAGE_FILTERS,
   STAGE_FILTER_LABEL_KEY,
@@ -25,6 +27,7 @@ import {
 import {
   ArchivedVehicleLink,
   ELECTRIC_TAG,
+  fleetEmptyKey,
   fleetFilterHref,
   fleetStageCounts,
   listColumnShown,
@@ -111,6 +114,11 @@ export default async function FleetPage({
       {/* Действия сверху, в ряд — как в «Картах»: передача (меню) и синяя
           «Добавить». Повреждения вносят в карточке машины (решение 27.09):
           пикер машины здесь был лишним шагом перед той же карточкой. */}
+      {/* Вернулись «Назад» из карточки, открытой из «Все локации» (/qa 08.10, U4):
+          в одной локации чипов нет — путь обратно в общий вид с теми же фильтрами. */}
+      {backToAllShown(session, params.loc) && (
+        <BackToAllLocations locale={locale} stayOn={listStayOn("/fleet", params)} className="mb-1" />
+      )}
       {/* Список машин в PDF (02.10) — по праву чтения, поэтому вне ветки canEdit. */}
       <div className={`mb-2 flex justify-end${hideAtXl}`}>
         {/* «Использование машин» (Fahrzeugeinsatz, 03.10) — по праву чтения: сюда
@@ -119,7 +127,8 @@ export default async function FleetPage({
         <SectionMenu
           items={[
             { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
-            { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+            // Выбран чип локации — файл только по ней (/qa 08.10, U5).
+            { label: t(locale, "listPdf"), href: listPdfHref("/api/lists/vehicles", locFilter), icon: "download" },
           ]}
         />
       </div>
@@ -247,12 +256,9 @@ export default async function FleetPage({
         placeholder={t(locale, "search")}
         // «Машин пока нет» — только когда их правда нет. Под фильтром список
         // пуст по другой причине, и прежний текст читался как «парк пропал».
-        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10).
-        empty={
-          roster.cards.length > 0 && (stageFilter || electricOnly || locFilter)
-            ? t(locale, "noVehiclesForFilter")
-            : t(locale, "noVehicles")
-        }
+        // Парк без машин — «пока нет» и под фильтром (E-2, 04.10); пустое депо
+        // под одним чипом локации — «в этой локации машин нет» (E1, 08.10).
+        empty={t(locale, fleetEmptyKey(roster.cards.length, { stage: stageFilter, electricOnly, loc: locFilter }))}
         noResults={t(locale, "nothingFound")}
       />
 

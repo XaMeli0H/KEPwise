@@ -17,6 +17,7 @@
 // с нулём не пропадает. Без `locs` разметка прежняя.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ListLocContext } from "@/components/locations/list-loc-context";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BULK_LIST_PATH } from "@/lib/locations/bulk";
@@ -410,7 +411,8 @@ export function EmployeeSearchList({
       }}
       className={`${className ? `${className} ` : ""}xl:flex xl:min-h-0 xl:flex-1 xl:flex-col`}>
       <div className="shrink-0 -mx-3 px-3">
-        {header}
+        {/* Пункт «⋯ → Список (PDF)» в шапке следует выбранному чипу локации (U5). */}
+        <ListLocContext.Provider value={loc}>{header}</ListLocContext.Provider>
         {head}
       </div>
       {actions}

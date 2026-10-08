@@ -11,7 +11,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { explainDbError } from "./explain-error";
 import { getSignedUrl } from "@/lib/storage/client";
 import { recordAuditEvent } from "@/lib/audit/log";
@@ -259,7 +259,7 @@ export async function rollbackImport(runId: string): Promise<RollbackResult> {
 
   // Права проверяем до заявки: заявка необратима, а отказ по правам должен
   // оставлять загрузку откатываемой.
-  if (missingModule(session, byTable)) throw new ActionError("forbidden");
+  if (missingModule(session, byTable)) throw refuseEdit(session, "forbidden");
   if (!snapshots.length || byTable.size === 0) throw new ActionError("nothing_to_rollback");
   // Быстрый ответ на понятную причину, чтобы человек увидел «уже откачено», а
   // не безымянный отказ заявки.

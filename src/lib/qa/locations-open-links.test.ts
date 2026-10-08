@@ -98,6 +98,7 @@ describe("/locations/open — только обычной ссылкой", () =>
    */
   const PRODUCERS: Record<string, string[]> = {
     "src/app/(app)/locations/pick/page.tsx": ["self"],
+    "src/components/locations/record-elsewhere.tsx": ["self"],
     "src/components/dashboard/fleet-dashboard.tsx": ["src/components/dashboard/list-card.tsx"],
     "src/components/dashboard/deadline-strip.tsx": ["self", "src/components/dashboard/deadline-group.tsx"],
     "src/components/personnel/attention-names.tsx": ["self"],
@@ -108,6 +109,8 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/reminders/scope-href.ts": ["src/app/(app)/reminders/page.tsx"],
     // QR-наклейка: адрес не рисуется, а уходит серверным redirect (не <Link>, без предзагрузки).
     "src/app/(app)/i/[id]/page.tsx": ["redirect"],
+    // Push огнетушителя: адрес уходит в уведомление, тап открывает его sw.js полным переходом.
+    "src/lib/inspection/fx-reminders-server.ts": ["push"],
   };
   const HELPER = "src/lib/auth/scope.ts";
 
@@ -135,6 +138,17 @@ describe("/locations/open — только обычной ссылкой", () =>
         // «redirect» — адрес не рисуется, файл отдаёт его серверным redirect().
         if (sink === "redirect") {
           if (!/redirect\([^;]*locationsOpenHref\(/.test(readFileSync(producer, "utf8"))) bad.push(`${producer} → redirect`);
+          continue;
+        }
+        // «push» — адрес уходит в `url` уведомления; тап по нему sw.js открывает
+        // полным переходом (openWindow / WindowClient.navigate), не клиентским.
+        if (sink === "push") {
+          const sw = readFileSync("public/sw.js", "utf8");
+          const ok =
+            /url:\s*[^,\n]*locationsOpenHref\(/.test(readFileSync(producer, "utf8")) &&
+            /clients\.openWindow\(target\)/.test(sw) &&
+            /\.navigate\(target\)/.test(sw);
+          if (!ok) bad.push(`${producer} → push (public/sw.js)`);
           continue;
         }
         const file = sink === "self" ? producer : sink;

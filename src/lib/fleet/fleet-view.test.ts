@@ -7,15 +7,22 @@ import type { SessionContext } from "@/types/database";
 // поэтому чтение «только активной» локации теряет машины второго депо, как в жизни.
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
+/** Потолок PostgREST: без `.range()` отдаёт первую тысячу строк — со статусом 200 и без ошибки. */
+const MAX_ROWS = 1000;
 function fakeQuery(table: string) {
   const preds: ((r: Row) => boolean)[] = [];
   const q: Record<string, unknown> = {};
+  let window: [number, number] | null = null;
   q.select = () => q;
   q.order = () => q;
+  q.range = (from: number, to: number) => ((window = [from, to]), q);
   q.eq = (c: string, v: unknown) => (preds.push((r) => r[c] === v), q);
   q.in = (c: string, vs: unknown[]) => (preds.push((r) => vs.includes(r[c])), q);
-  q.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: (db[table] ?? []).filter((r) => preds.every((p) => p(r))), error: null }).then(resolve);
+  q.then = (resolve: (v: unknown) => unknown) => {
+    const rows = (db[table] ?? []).filter((r) => preds.every((p) => p(r)));
+    const page = window ? rows.slice(window[0], Math.min(window[1] + 1, window[0] + MAX_ROWS)) : rows.slice(0, MAX_ROWS);
+    return Promise.resolve({ data: page, error: null }).then(resolve);
+  };
   return q;
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => fakeQuery(t) }) }));
@@ -27,7 +34,7 @@ vi.mock("@/lib/personnel/sick-notes-server", () => ({ employeePhotoSignedUrls: a
 vi.mock("@/lib/fleet/driver-away-server", () => ({ loadDriversAway: async () => new Map() }));
 
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { fleetDashTiles, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
+import { fleetDashTiles, fleetEmptyKey, fleetFilterHref, fleetListRight, fleetStageCounts, fleetTags, loadFleetRoster } from "./fleet-view";
 
 function sessionWith(modules: Record<string, string>, extra: Partial<SessionContext> = {}): SessionContext {
   return {
@@ -131,6 +138,30 @@ describe("fleetDashTiles — плитки дашборда ПК", () => {
     const all = fleetDashTiles(locCards, 2, { stage: null, electricOnly: false, loc: null }, labels);
     expect(all.map((x) => x.n)).toEqual([2, 1, 0, 0, 0, 2]);
     expect(all[0].href).toBe("/fleet?stage=free");
+  });
+});
+
+// E1 (/qa 08.10): депо без машин под одним чипом локации — «В этой локации машин
+// нет», а не «Нет машин в этом состоянии» (состояния никто не выбирал).
+describe("fleetEmptyKey — текст пустого списка страницы", () => {
+  const f = (x: Partial<{ stage: string | null; electricOnly: boolean; loc: string | null }>) => ({
+    stage: null,
+    electricOnly: false,
+    loc: null,
+    ...x,
+  });
+  it("только чип локации, а в депо пусто — «в этой локации машин нет»", () => {
+    expect(fleetEmptyKey(5, f({ loc: "S" }))).toBe("allLocNoVehiclesHere");
+  });
+  it("локация вместе со стадией или ⚡ — текст фильтра", () => {
+    expect(fleetEmptyKey(5, f({ loc: "S", stage: "broken" }))).toBe("noVehiclesForFilter");
+    expect(fleetEmptyKey(5, f({ loc: "S", electricOnly: true }))).toBe("noVehiclesForFilter");
+    expect(fleetEmptyKey(5, f({ stage: "broken" }))).toBe("noVehiclesForFilter");
+  });
+  it("машин нет вовсе — «пока нет» при любом фильтре; без фильтра — тоже", () => {
+    expect(fleetEmptyKey(0, f({ loc: "S" }))).toBe("noVehicles");
+    expect(fleetEmptyKey(0, f({ stage: "free" }))).toBe("noVehicles");
+    expect(fleetEmptyKey(3, f({}))).toBe("noVehicles");
   });
 });
 
@@ -261,6 +292,24 @@ describe("loadFleetRoster — общий режим", () => {
     // v1 (H) и v2 (S); v3 из «Nord» без права на автопарк не входит.
     expect(stageSum).toBe(2);
     expect(r.cards).toHaveLength(2);
+  });
+
+  // T1 (/qa 08.10): работающих сотрудников по всем депо (и архивных — у них
+  // is_active остаётся true) больше тысячи — одной выборкой PostgREST молча
+  // отдал бы первую тысячу, и у машин дальних водителей пропали бы имя, фото и
+  // поиск по водителю («Без водителя»). Страницами — никто не теряется.
+  it("больше тысячи сотрудников — водитель машины не теряется (страницами)", async () => {
+    db.employees = Array.from({ length: 1150 }, (_, i) => ({
+      id: `e${String(i).padStart(4, "0")}`,
+      organization_id: i % 2 ? "S" : "H",
+      full_name: `Driver${String(i).padStart(4, "0")}`,
+      photo_path: null,
+      is_active: true,
+    }));
+    db.vehicles = [vehicle("v1", "H", "B-HH 2", { assigned_employee_id: "e1148" }), vehicle("v2", "S", "B-SS 1", { assigned_employee_id: "e1149" })];
+    const r = await loadFleetRoster(allSession());
+    expect(r.cards.find((c) => c.key === "v1")?.haystack).toContain("driver1148");
+    expect(r.cards.find((c) => c.key === "v2")?.haystack).toContain("driver1149");
   });
 
   it("массового перевода нет — даже у платформенного админа", async () => {

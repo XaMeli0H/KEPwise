@@ -7,7 +7,7 @@ import { deriveBillingContext, grandfatheredContext } from "@/lib/billing/access
 import { notifyBillingReadError } from "@/lib/billing/alert-server";
 import type { BillingContext, CompanyInfo, Organization, OrganizationMember, SessionContext, Subscription } from "@/types/database";
 import { companyIdOf, depotsFor, resolveActiveOrg, type DepotInfo } from "./active-org";
-import { isAllScope, resolveScope, SCOPE_COOKIE } from "./scope";
+import { isAllScope, isStaleScope, resolveScope, SCOPE_COOKIE } from "./scope";
 import { ActionError } from "@/lib/actions/action-error";
 
 // Публичное демо (212): гарды по признаку организации — см. src/lib/demo/guard.ts.
@@ -249,8 +249,9 @@ export const getSessionContext = cache(
     // Наблюдатель общего режима не получает (resolveScope отдаёт ему
     // { all: false, eligible: false }); права по депо — из своих членств
     // (платформенный админ-член компании — как любой член).
+    const scopeCookie = cookieStore.get(SCOPE_COOKIE)?.value;
     const scope = resolveScope({
-      cookie: cookieStore.get(SCOPE_COOKIE)?.value,
+      cookie: scopeCookie,
       depots,
       observerMode,
       activeOrgId,
@@ -320,6 +321,7 @@ export const getSessionContext = cache(
       depots,
       companies,
       scope,
+      staleScope: isStaleScope(scopeCookie, scope),
     };
   },
 );
@@ -418,6 +420,22 @@ export class SubscriptionReadOnlyError extends Error {
 export function assertCanWrite(session: SessionContext): void {
   if (isAllScope(session)) throw new ActionError("allLocPickToEdit");
   if (!canWrite(session)) throw new SubscriptionReadOnlyError();
+}
+
+/**
+ * Код отказа гарда правки (/qa 08.10, U3). В «Все локации» право правки снимает
+ * режим, а не выдача: вкладка, открытая в одной локации, пока в соседней
+ * включили общий вид (кука общая), получала «на этот раздел у тебя нет прав…
+ * выдаёт администратор» — неправду. В общем режиме отказ называет, что сделать
+ * (`allLocPickToEdit`), в обычном — код гарда как был.
+ */
+export function editRefusalCode(session: SessionContext | null | undefined, code = "Forbidden"): string {
+  return session && isAllScope(session) ? "allLocPickToEdit" : code;
+}
+
+/** То же для `throw`: `throw refuseEdit(session)` вместо `throw new ActionError("Forbidden")`. */
+export function refuseEdit(session: SessionContext | null | undefined, code = "Forbidden"): ActionError {
+  return new ActionError(editRefusalCode(session, code));
 }
 
 // Редактирование модуля: владелец / админ-область / уровень edit — И орг может писать (биллинг).

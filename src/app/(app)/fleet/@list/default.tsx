@@ -95,7 +95,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
                 items={[
                   // В общем режиме ведомость работает по одному депо — «Выбери локацию».
                   { label: t(locale, "fuTitle"), href: all ? pickHref("/fleet/usage") : "/fleet/usage", icon: "calendar" },
-                  { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download" },
+                  // `listLoc`: выбран чип локации колонки — файл только по ней (U5).
+                  { label: t(locale, "listPdf"), href: "/api/lists/vehicles", icon: "download", listLoc: all },
                 ]}
               />
             </div>
@@ -164,6 +165,8 @@ async function FleetColumn({ session, organization }: { session: SessionContext;
         placeholder={t(locale, "search")}
         empty={t(locale, "noVehicles")}
         emptyForFilter={t(locale, "noVehiclesForFilter")}
+        // Пустое депо под одним чипом локации — не «в этом состоянии» (E1, 08.10).
+        emptyForLoc={all ? t(locale, "allLocNoVehiclesHere") : undefined}
         noResults={t(locale, "nothingFound")}
       />
     </>

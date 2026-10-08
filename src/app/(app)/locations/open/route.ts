@@ -4,8 +4,9 @@
 // эффектом не должен попадать под предзагрузку `<Link>` (префетч молча
 // переключил бы депо), а полный переход перерисует шапку.
 //
-// Депо — только из своих (`session.depots`), наблюдатель платформы — 404: в
-// чужую фирму он входит из кабинета, с причиной и журналом. Решение — чистая
+// Депо — только из своих (`session.depots`), наблюдатель платформы — никогда: в
+// чужую фирму он входит из кабинета, с причиной и журналом. Отказ — переход без
+// смены кук (общий режим — «Выбери локацию», иначе домой), не 404. Решение — чистая
 // функция `resolveLocationsOpen` (под тестом), здесь только ввод-вывод.
 //
 // Межсайтовый переход (08.10, SG2): GET меняет состояние, а куки `lax` уходят и
@@ -16,11 +17,11 @@
 // тот же путь в текущей локации. Свой сайт, адресная строка (`none`) и старые
 // браузеры без заголовка — как раньше.
 
-import { type NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { isAllScope, pickHref, resolveLocationsOpen, SCOPE_COOKIE } from "@/lib/auth/scope";
+import { isAllScope, pickHref, resolveLocationsOpen, scopeTarget, SCOPE_COOKIE } from "@/lib/auth/scope";
 import { setActiveOrgCookie } from "@/lib/auth/active-org-cookie";
 import { seeOther } from "@/lib/auth/see-other";
 
@@ -38,9 +39,13 @@ export async function GET(request: NextRequest) {
     to: params.get("to"),
     home: homePath(session),
   });
-  // С телом и типом: пустой ответ без Content-Type браузер принимает за скачивание.
+  // Депо не из своих (доступ сняли, пока вкладка была открыта) или наблюдатель —
+  // не голый текст «Not found» без оболочки (/qa 08.10, R4), а туда, где выбор
+  // есть: в общем режиме — «Выбери локацию» с тем же путём, иначе — домой по
+  // правам. Куки не трогаем: переключать некуда.
   if (!decision.ok) {
-    return new NextResponse("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    const home = homePath(session);
+    return seeOther(isAllScope(session) ? pickHref(scopeTarget(params.get("to"), home)) : home);
   }
 
   if (request.headers.get("sec-fetch-site") === "cross-site") {

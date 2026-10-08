@@ -101,6 +101,9 @@ import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays"
 import { JOB_ROLE_KEY, JOB_ROLE_ORDER } from "@/lib/personnel/job-roles";
 import { MODULE_LABEL } from "@/lib/team/module-access";
 import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
+import { employeesListRight } from "@/lib/personnel/roster-view";
+import { recordInOtherDepot } from "@/lib/locations/record-elsewhere";
+import { RecordElsewhere } from "@/components/locations/record-elsewhere";
 import type {
   EmployeeDocument,
   DocumentType,
@@ -371,7 +374,25 @@ export default async function EmployeeDetailPage({
         : Promise.resolve({ data: null, error: null }),
     ]);
 
-  if (!employee) notFound();
+  if (!employee) {
+    // «Все локации» (/qa 08.10, U2): человек в другой СВОЕЙ локации (вкладка
+    // осталась от прежней локации, переезд) — не голое «не найдено», а переход
+    // туда. Только депо из session.depots; чужие фирмы («Связанные фирмы») — своим
+    // отдельным блоком, не этим.
+    const elsewhere = await recordInOtherDepot(supabase, "employees", id, session);
+    if (elsewhere) {
+      const lc = resolveLocale(session.profile?.locale);
+      return (
+        <RecordElsewhere
+          locale={lc}
+          depot={elsewhere}
+          path={`/employees/${id}`}
+          back={employeesListRight(session) ? { href: "/employees", label: t(lc, "backToEmployees") } : { href: homePath(session), label: t(lc, "backToHome") }}
+        />
+      );
+    }
+    notFound();
+  }
 
   const e = employee as unknown as EmployeeCardRow;
   const severeDisability =

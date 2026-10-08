@@ -17,6 +17,7 @@
 // депо с нулём не пропадает. Без `filters.locs` разметка прежняя.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ListLocContext } from "@/components/locations/list-loc-context";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SelectableCard, useBulkSelection } from "@/components/locations/bulk-select";
 import { BULK_LIST_PATH } from "@/lib/locations/bulk";
@@ -97,6 +98,7 @@ export function FleetSearchList({
   empty,
   noResults,
   emptyForFilter,
+  emptyForLoc,
   bulk,
   activeBase,
   filters,
@@ -118,6 +120,8 @@ export function FleetSearchList({
   noResults: string;
   /** Чип выбран, а машин в таком состоянии нет (колонка ПК). */
   emptyForFilter?: string;
+  /** «Все локации»: выбран только чип локации, а в депо машин нет (E1, 08.10). */
+  emptyForLoc?: string;
   /** Массовый перевод: только когда у компании есть куда переводить и есть право. */
   bulk?: { labels: Record<string, string>; locations: DepotInfo[]; currentId: string };
   /** Колонка ПК: строка, чей `key` стоит в адресе после этого префикса, подсвечена. */
@@ -424,7 +428,15 @@ export function FleetSearchList({
         <p className="rounded-2xl bg-card p-6 text-center text-sm text-muted-foreground">
           {/* Парк без машин при нажатом чипе — всё равно «пока нет», а не
               «в этом состоянии нет» (E-2, 04.10). */}
-          {query ? noResults : filtered && emptyForFilter && cards.length > 0 ? emptyForFilter : empty}
+          {/* Только чип локации, а депо пусто — «в этой локации машин нет»:
+              состояния никто не выбирал (E1, 08.10). */}
+          {query
+            ? noResults
+            : filtered && emptyForFilter && cards.length > 0
+              ? filter.loc && !filter.stage && !filter.fuel && emptyForLoc
+                ? emptyForLoc
+                : emptyForFilter
+              : empty}
         </p>
       )}
     </div>
@@ -463,7 +475,8 @@ export function FleetSearchList({
       }}
       className={`${className ? `${className} ` : ""}xl:flex xl:min-h-0 xl:flex-1 xl:flex-col`}>
       <div className="shrink-0 -mx-3 px-3">
-        {header}
+        {/* Пункт «⋯ → Список (PDF)» в шапке следует выбранному чипу локации (U5). */}
+        <ListLocContext.Provider value={filter.loc}>{header}</ListLocContext.Provider>
         {head}
       </div>
       {actions}

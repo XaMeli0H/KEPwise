@@ -21,6 +21,7 @@ import { PushSettingsSection } from "@/components/settings/push-settings-section
 import { pushPublicKey } from "@/lib/push/vapid-server";
 import { PUSH_DEVICE_COOKIE } from "@/lib/push/cookie";
 import { AvvAcceptForm } from "@/components/settings/avv-accept-form";
+import { AllScopeSettingsHint } from "@/components/settings/all-scope-settings-hint";
 import { CredentialField } from "@/components/settings/credential-field";
 import { ChangePasswordForm } from "@/components/settings/change-password-form";
 import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
@@ -226,6 +227,8 @@ export default async function SettingsPage() {
         <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
         <StyleSwitcher current={uiStyle} />
       </section>
+      {/* Общий вид: блоки фирмы и локации скрыты — говорим где они (/qa 08.10, R2). */}
+      {personalOnly && <AllScopeSettingsHint locale={locale} />}
       {!personalOnly && (
       <>
       {canOrg && !canEditOrg && (

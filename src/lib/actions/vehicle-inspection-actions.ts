@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, editRefusalCode } from "@/lib/auth/session";
 import { isValidMark, zoneLabelKey } from "@/lib/fleet/damage-marks";
 import {
   hasRequiredSignatures,
@@ -180,7 +180,7 @@ export async function submitVehicleInspection(
   let viaAccident = false;
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
     if (!accidentId || !canEditModule(session, "incidents")) {
-      return { success: false, error: "forbidden" };
+      return { success: false, error: editRefusalCode(session, "forbidden") };
     }
     // Сверяем ДО создания акта: иначе право `incidents` стало бы правом заводить
     // акты на ЛЮБУЮ машину фирмы — достаточно назвать чужой id ДТП.
@@ -433,7 +433,7 @@ export async function createBodyRepair(
   const session = await getSessionContext();
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
-    return { success: false, error: "forbidden" };
+    return { success: false, error: editRefusalCode(session, "forbidden") };
   }
   const { items, note, actualCost } = payload;
   const markIds = Array.isArray(items) ? items.map((i) => i.markId) : [];
@@ -623,7 +623,7 @@ export async function completeVehicleDamageInspection(
   const session = await getSessionContext();
   if (!session?.organization) return { success: false, error: "unauthorized" };
   if (!canEditModule(session, "inspection") && !canEditModule(session, "fleet")) {
-    return { success: false, error: "forbidden" };
+    return { success: false, error: editRefusalCode(session, "forbidden") };
   }
 
   const { culpritEmployeeId, culpritNote, repairCostEstimate, estimateNote, signature } = payload;

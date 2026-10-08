@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
@@ -21,7 +21,7 @@ async function requireClaimsAccess() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, "claims")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

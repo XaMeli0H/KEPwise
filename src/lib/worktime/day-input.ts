@@ -186,7 +186,9 @@ export function previousEntry(days: Record<string, DayRecord>, date: string): Da
 }
 
 /**
- * Черновик «как вчера»: время, пауза и код. Dauer и дата записи — свои у каждого дня.
+ * Черновик «как вчера»: время, пауза, код и Dauer (владелец 08.10: на листе Dauer
+ * у одинаковых дней тот же, и перепечатывать его было лишним). Дата записи
+ * (aufgezeichnet am) — своя у каждого дня: когда день записали, а не каким он был.
  * Скрытый маской код (`X`) не копируется: сервер принимает `X` только у дня, где в базе K.
  */
 export function copyDraft(prev: DayRecord): DayDraft {
@@ -198,5 +200,6 @@ export function copyDraft(prev: DayRecord): DayDraft {
     end: prev.endsAt ?? "",
     code,
     absent: codeHasAbsent(code) && prev.absentMinutes != null ? formatMinutes(prev.absentMinutes) : "",
+    dauer: prev.writtenMinutes == null ? "" : formatMinutes(prev.writtenMinutes),
   };
 }

@@ -5,7 +5,7 @@ import { t, resolveLocale } from "@/lib/i18n/messages";
 import { ActionError } from "@/lib/actions/action-error";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { getSessionContext, canEditModule, isAdmin } from "@/lib/auth/session";
+import { getSessionContext, canEditModule, isAdmin, refuseEdit } from "@/lib/auth/session";
 import { resolvePostalZone } from "@/lib/fleet/geozone";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { syncVehicleAssignment } from "@/lib/fleet/assignment-server";
@@ -32,7 +32,7 @@ async function requireFleetAccess() {
     throw new ActionError("Unauthorized");
   }
   if (!canEditModule(session, "fleet")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

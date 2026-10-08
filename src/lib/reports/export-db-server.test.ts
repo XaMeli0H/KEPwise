@@ -189,6 +189,40 @@ describe("beginReportExport — «Все локации»", () => {
     });
   });
 
+  // U5 (/qa 08.10): PDF-список при выбранном чипе локации — только она. `onlyOrg`
+  // лишь сужает список депо из сессии (пересечение ДО журнала): журнал — только
+  // депо, чьи данные в файле; чужое или недоступное депо — 403 без записи.
+  it("onlyOrg сужает до одного депо — и журнал только в нём", async () => {
+    chooseExportReader.mockReturnValue("user");
+    recordReportExport.mockResolvedValue(true);
+    const s = allSession({ H: acc({ scheduling: "view" }), S: acc({ scheduling: "edit" }), X: acc({ scheduling: "view" }) });
+    const r = await beginReportExport(s, { ...sched, onlyOrg: "S" });
+    if (!r.ok) throw new Error("ожидали ok");
+    expect(r.orgIds).toEqual(["S"]);
+    expect((recordReportExport.mock.calls[0][1] as { organizationId: string }[]).map((x) => x.organizationId)).toEqual(["S"]);
+  });
+
+  it.each([
+    ["чужая фирма", "FOREIGN"],
+    ["депо без права на модуль", "X"],
+  ])("onlyOrg — %s: 403, журнал не пишется", async (_name, onlyOrg) => {
+    chooseExportReader.mockReturnValue("user");
+    recordReportExport.mockResolvedValue(true);
+    const s = allSession({ H: acc({ scheduling: "view" }), S: acc({ scheduling: "view" }), X: acc({ fleet: "view" }) });
+    const r = await beginReportExport(s, { ...sched, onlyOrg });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.response.status).toBe(403);
+    expect(recordReportExport).not.toHaveBeenCalled();
+  });
+
+  it("onlyOrg в обычном режиме ничего не меняет — только активная", async () => {
+    chooseExportReader.mockReturnValue("user");
+    recordReportExport.mockResolvedValue(true);
+    const r = await beginReportExport(session, { ...sched, onlyOrg: "S" });
+    if (!r.ok) throw new Error("ожидали ok");
+    expect(r.orgIds).toEqual(["org-1"]);
+  });
+
   it("обычный режим с allScope — только активная, одно событие без пометки scope", async () => {
     chooseExportReader.mockReturnValue("user");
     recordReportExport.mockResolvedValue(true);

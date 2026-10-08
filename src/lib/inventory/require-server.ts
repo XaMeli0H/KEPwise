@@ -14,6 +14,7 @@ import {
   hasModuleEditRight,
   hasOrgContext,
   type OrgSessionContext,
+  refuseEdit,
 } from "@/lib/auth/session";
 
 /** Правка «Инвентаря» в активной организации (вход + субъект + право + платёжный барьер). */
@@ -23,7 +24,7 @@ export async function requireInventoryEdit(): Promise<OrgSessionContext> {
   if (!canEditModule(session, "inventory")) {
     // Право есть, а подписка в «только чтение» — своя причина, а не «нет прав».
     if (hasModuleEditRight(session, "inventory")) assertCanWrite(session);
-    throw new ActionError("errNoRightsHere");
+    throw refuseEdit(session, "errNoRightsHere");
   }
   return session;
 }

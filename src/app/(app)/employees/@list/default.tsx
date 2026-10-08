@@ -85,7 +85,8 @@ async function RosterColumn({ session }: { session: SessionContext }) {
                 {t(locale, "employees")}{" "}
                 <span className="font-normal tabular-nums text-muted-foreground">{roster.cards.length}</span>
               </h2>
-              <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
+              {/* `listLoc`: выбран чип локации колонки — файл только по ней (U5). */}
+              <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download", listLoc: all }]} />
             </div>
             {/* «Все локации»: депо без права на список — названы, а не тихо пропущены. */}
             {roster.gaps.map((name) => (

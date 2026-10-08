@@ -21,7 +21,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import {
@@ -69,7 +69,7 @@ export type InvoiceFail = { ok: false; error: string; issues?: VerifyIssue[]; ex
 async function requireFuelEdit() {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
-  if (!canEditModule(session, "fuel")) throw new ActionError("Forbidden");
+  if (!canEditModule(session, "fuel")) throw refuseEdit(session);
   return session;
 }
 

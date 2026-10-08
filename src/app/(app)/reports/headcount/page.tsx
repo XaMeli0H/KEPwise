@@ -4,7 +4,8 @@
 // Гард — тот же, что у маршрута (`chooseExportReader`): право «Кадры» (хватает
 // просмотра) ИЛИ право «Отчёты». Наблюдателю провайдера без сессии поддержки экран
 // не прячем, а объясняем: смотреть он может, выносить файлом — только в сессии
-// поддержки. Фирма, где ни у кого нет даты начала, получает объяснение, а не пустой файл.
+// поддержки. Фирма, где ни у кого нет даты начала, получает объяснение, а не пустой файл;
+// локация без единого сотрудника — своё «пока нет сотрудников» (/qa 08.10, E4).
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
@@ -13,9 +14,9 @@ import { LOCALE_LABELS, LOCALES, resolveLocale, t } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { HeadcountExportForm } from "@/components/reports/headcount-export-form";
-import { headcountFirstStart } from "@/lib/reports/headcount/load-server";
+import { headcountFirstStart, headcountHasEmployees } from "@/lib/reports/headcount/load-server";
 import { HEADCOUNT_MAX_YEARS } from "@/lib/reports/headcount/model";
-import { headcountScope } from "@/lib/reports/headcount/scope";
+import { headcountEmptyKey, headcountScope } from "@/lib/reports/headcount/scope";
 import { firmHasManyLocations } from "@/lib/reports/firm-locations-server";
 
 export default async function HeadcountExportPage() {
@@ -41,17 +42,24 @@ export default async function HeadcountExportPage() {
   const today = todayIn(session.organization.timezone);
   // Та же область, что у выгрузки (beginReportExport с allScope): локация — только она
   // (решение 6), «Все локации» — депо из сессии по тому же праву.
-  const [firstStart, manyLocations] = await Promise.all([
-    headcountFirstStart(exportOrgIds(session, "hr", reader)),
+  // «Есть ли люди вообще» — в той же волне, одна строка (/qa 08.10, E4): пустой
+  // локации нечего «вносить в карточке», ей нужен свой текст.
+  const orgIds = exportOrgIds(session, "hr", reader);
+  const [firstStart, hasEmployees, manyLocations] = await Promise.all([
+    headcountFirstStart(orgIds),
+    headcountHasEmployees(orgIds),
     firmHasManyLocations(session),
   ]);
+  // Подсказка области (в т.ч. «все твои локации вместе: вверху «Все локации»») —
+  // и на пустом экране: людей может не быть только здесь.
   const hint = t(locale, headcountScope(session, manyLocations).hintKey);
+  const emptyKey = headcountEmptyKey(firstStart, hasEmployees);
 
   if (!firstStart) {
     return (
       <FocusScreen title={title} subtitle={hint}>
         <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-          {t(locale, "rptHeadcountEmpty")}
+          {t(locale, emptyKey ?? "rptHeadcountEmpty")}
         </p>
       </FocusScreen>
     );

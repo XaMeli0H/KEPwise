@@ -9,7 +9,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
-import { canEditModule, canWrite, getSessionContext, hasOrgContext, isAdmin } from "@/lib/auth/session";
+import { canEditModule, canWrite, getSessionContext, hasOrgContext, isAdmin, refuseEdit } from "@/lib/auth/session";
 import { isAllScope } from "@/lib/auth/scope";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { formatDate, todayIn } from "@/lib/i18n/datetime";
@@ -45,7 +45,7 @@ async function requirePersonnelAccess() {
   const canAccess =
     canEditModule(session, "hr") ||
     canEditModule(session, "fleet");
-  if (!canAccess) throw new ActionError("Forbidden");
+  if (!canAccess) throw refuseEdit(session);
   return session;
 }
 
@@ -66,7 +66,7 @@ async function requireSickLeaveAccess() {
   const canAccess =
     canEditModule(session, "hr") ||
     canEditModule(session, "scheduling");
-  if (!canAccess) throw new ActionError("Forbidden");
+  if (!canAccess) throw refuseEdit(session);
   return session;
 }
 

@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { usePathname } from "next/navigation";
 import { AppIcon } from "@/components/ui/app-icon";
 import { acceptAvv } from "@/lib/actions/organization";
 import { signOut } from "@/lib/actions/auth";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
+import { pickResetHref } from "@/lib/auth/scope";
 
 // Блокирующий экран при входе: владелец/админ должен принять Договор обработки данных (AVV),
 // иначе в приложение не попадает. Показывается, пока avv_accepted_at не заполнен.
@@ -14,6 +16,7 @@ export function AvvGate() {
   const [checked, setChecked] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const pathname = usePathname();
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-lg flex-col justify-center px-4 py-8">
@@ -58,13 +61,19 @@ export function AvvGate() {
         >
           {t("accept")}
         </button>
-        {error && <p role="alert" className="mt-3 text-sm text-danger">{tError(error)}</p>}
+        {/* Общий вид открыт в ЭТОЙ вкладке — подсказка про соседнюю вкладку из
+            полного текста отказа здесь ни к чему, хватает короткой причины. */}
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error === "allLocPickToEdit" ? t("allLocPickToEditShort") : tError(error)}
+          </p>
+        )}
         {/* «Все локации» (08.10): договор подписывают из одной локации — эта
             ссылка снимает метку (route handler, не страница: её закрыл бы этот
-            же экран) и возвращает в активную локацию. Обычная `<a>`: GET с
-            побочным эффектом не предзагружаем. */}
+            же экран) и возвращает в активную локацию на ту же страницу (R5).
+            Обычная `<a>`: GET с побочным эффектом не предзагружаем. */}
         {error === "allLocPickToEdit" && (
-          <a href="/locations/pick/reset" className="mt-2 inline-block text-sm text-accent underline">
+          <a href={pickResetHref(pathname || "/tools")} className="mt-2 inline-block text-sm text-accent underline">
             {t("allLocReportPick")}
           </a>
         )}

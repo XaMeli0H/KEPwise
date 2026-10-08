@@ -15,6 +15,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, tFormat, type Locale } from "@/lib/i18n/messages";
 import { readAll } from "@/lib/supabase/paged";
 import { responsibleCanRead, type RoutingMember } from "@/lib/reminders/query";
+import { locationsOpenHref } from "@/lib/auth/scope";
 import type { Subscription } from "@/types/database";
 import {
   currentFxDueByVehicle,
@@ -252,7 +253,15 @@ async function runLocation(
   }
 }
 
-/** Текст push (экспорт — для теста текста). Одна машина — с номером; несколько — счётчик. */
+/**
+ * Текст push (экспорт — для теста текста). Одна машина — с номером; несколько — счётчик.
+ *
+ * Адрес одной машины — через `/locations/open` с депо прогона (/qa 08.10, U1.2):
+ * голый `/inspection/<машина>` открывался в АКТИВНОЙ локации человека (sw.js
+ * `companyId` не читает), и у того, кто сейчас в другой локации или в «Все
+ * локации», тап давал «не найдено». sw.js открывает адрес полным переходом
+ * (openWindow/navigate) — не клиентским, без предзагрузки.
+ */
 export function pushPayload(locale: Locale, org: { id: string; name: string }, items: readonly Item[]) {
   const one = items.length === 1 ? items[0] : null;
   const body = one
@@ -264,7 +273,7 @@ export function pushPayload(locale: Locale, org: { id: string; name: string }, i
     title: `KEPwise · ${org.name}`,
     body,
     tag: `fx:${org.id}`,
-    url: one ? `/inspection/${one.vehicleId}` : "/reminders",
+    url: one ? locationsOpenHref(org.id, `/inspection/${one.vehicleId}`) : "/reminders",
     companyId: org.id,
   };
 }

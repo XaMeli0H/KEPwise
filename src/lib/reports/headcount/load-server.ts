@@ -107,3 +107,19 @@ export async function headcountFirstStart(orgIds: string[]): Promise<string | nu
   const [a, b] = await Promise.all([earliest("employed_since"), earliest("internship_started_on")]);
   return a && b ? (a < b ? a : b) : (a ?? b);
 }
+
+/**
+ * Есть ли в области хоть один сотрудник (и архивный тоже) — одна строка (/qa 08.10,
+ * E4): без дат «внеси даты в карточке», без людей — «пока нет сотрудников». Тот же
+ * гард, что у headcountFirstStart.
+ */
+export async function headcountHasEmployees(orgIds: string[]): Promise<boolean> {
+  if (!orgIds.length) return false;
+  const { data, error } = await createAdminClient()
+    .from("employees")
+    .select("id")
+    .in("organization_id", orgIds)
+    .limit(1);
+  if (error) throw new Error(`headcount: any employee: ${error.message}`);
+  return (data ?? []).length > 0;
+}

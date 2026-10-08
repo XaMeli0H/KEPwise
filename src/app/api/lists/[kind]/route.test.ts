@@ -91,7 +91,8 @@ const emp = (id: string, org: string, name: string): Row => ({
   first_name: "",
   archived_at: null,
 });
-const call = (kind: string) => GET(new Request(`http://localhost/api/lists/${kind}?org=X`), { params: Promise.resolve({ kind }) });
+const call = (kind: string, query = "org=X") =>
+  GET(new Request(`http://localhost/api/lists/${kind}?${query}`), { params: Promise.resolve({ kind }) });
 
 beforeEach(() => {
   orgReads = [];
@@ -141,5 +142,40 @@ describe("/api/lists/employees — «Все локации»", () => {
     expect(sheet.rows.map((r) => r[1])).toEqual(["Anna"]);
     expect(orgReads.every((r) => r.endsWith(":H"))).toBe(true);
     expect(sent[0].file.company).toBe("Sigma · Berlin");
+  });
+});
+
+// U5 (/qa 08.10): выбран чип локации — файл только по ней (`?loc=`). Значение
+// из адреса лишь сужает область сессии: чужое депо или депо без права — 403 без
+// записи в журнал; в обычном режиме `loc` не значит ничего.
+describe("/api/lists/employees — чип локации (?loc=)", () => {
+  it("?loc=S — только люди Süd, журнал только в Süd, файл подписан локацией", async () => {
+    session = allMode;
+    const res = await call("employees", "loc=S");
+    expect(res.status).toBe(200);
+    const [sheet] = sent[0].sheets;
+    expect(sheet.rows.map((r) => r[1])).toEqual(["Boris"]);
+    expect(orgReads.some((r) => r.includes("H"))).toBe(false);
+    expect((audit[0] as { organizationId: string }[]).map((a) => a.organizationId)).toEqual(["S"]);
+    expect(sent[0].file.company).toBe("Sigma · Süd");
+  });
+
+  it.each([
+    ["чужая фирма", "FOREIGN"],
+    ["депо без права на раздел", "X"],
+  ])("?loc= — %s: 403, ничего не читается и не журналируется", async (_name, loc) => {
+    session = allMode;
+    const res = await call("employees", `loc=${loc}`);
+    expect(res.status).toBe(403);
+    expect(sent).toHaveLength(0);
+    expect(audit).toHaveLength(0);
+    expect(orgReads).toEqual([]);
+  });
+
+  it("обычный режим — ?loc= не значит ничего, только активная", async () => {
+    session = normal;
+    await call("employees", "loc=S");
+    expect(sent[0].sheets[0].rows.map((r) => r[1])).toEqual(["Anna"]);
+    expect(orgReads.every((r) => r.endsWith(":H"))).toBe(true);
   });
 });

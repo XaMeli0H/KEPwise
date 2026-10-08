@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
-import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess } from "@/lib/auth/session";
+import { getSessionContext, isAdmin, canEditModule, canWrite, hasModuleAccess, editRefusalCode } from "@/lib/auth/session";
 import { isAllScope } from "@/lib/auth/scope";
 import { STORAGE_BUCKETS } from "@/lib/storage/paths";
 import { companyOrgIdsOf } from "@/lib/personnel/sick-notes-server";
@@ -33,7 +33,7 @@ export async function exportEmployeeData(
   if (!session?.organization) return { ok: false, error: "unauthorized" };
   const allowed =
     isAdmin(session) || canEditModule(session, "hr") || canEditModule(session, "fleet");
-  if (!allowed) return { ok: false, error: "forbidden" };
+  if (!allowed) return { ok: false, error: editRefusalCode(session, "forbidden") };
 
   const orgId = session.organization.id;
   const supabase = await createClient();

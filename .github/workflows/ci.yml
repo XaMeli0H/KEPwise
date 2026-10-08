@@ -16,7 +16,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # С v0.61.0 проверка типов в `next build` на раннере GitHub падала по
+    # памяти и упиралась в прежние 15 минут (/qa 08.10, C6): куча Node — шире, время — с запасом.
+    timeout-minutes: 25
     env:
       # Сборке нужны только имена переменных, не живые ключи: клиенты Supabase
       # создаются по запросу, а не при импорте. Прод-секреты в CI не кладём.
@@ -34,6 +36,8 @@ jobs:
       - run: npm run lint
       - run: npm run test:run
       - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: npm run qa:map
       - name: Карта приложения в артефактах
         uses: actions/upload-artifact@v4

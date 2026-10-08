@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { EmployeeSearchList } = await import("./employee-search-list");
+const { SectionMenu } = await import("@/components/ui/section-menu");
 
 const cards = [
   { key: "a", haystack: "anna", node: <span>Anna</span>, tags: ["available" as const] },
@@ -344,6 +345,15 @@ describe("EmployeeSearchList — чипы локаций", () => {
     expect(sessionStorage.getItem("kepwise-roster-filter-employee-loc:all")).toBe("H");
     expect(screen.getByText("Anna")).toBeInTheDocument();
     expect(screen.queryByText("Boris")).not.toBeInTheDocument();
+  });
+
+  // U5 (/qa 08.10): «⋯ → Список (PDF)» в шапке колонки — по выбранному чипу локации.
+  it("PDF-список в шапке колонки следует чипу локации из адреса", () => {
+    search = "loc=S";
+    const header = <SectionMenu items={[{ label: "Список (PDF)", href: "/api/lists/employees", icon: "download", listLoc: true }]} />;
+    render(<EmployeeSearchList cards={locCards} {...texts} {...allColumn} header={header} />);
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/employees?loc=S");
   });
 
   it("без locs чипов локаций нет", () => {

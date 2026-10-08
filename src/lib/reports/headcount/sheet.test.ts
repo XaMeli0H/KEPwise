@@ -47,4 +47,16 @@ describe("лист Personalbestand", () => {
     const depot = headcountPdfSheet(report, labels, { depot: true, sheetName: "P" });
     expect(depot.note).toContain("rptHcNoteDepot");
   });
+
+  // R3 (/qa 08.10): «Все локации» — это локации человека, а не вся фирма: лист
+  // называет, какие локации в нём (в Excel строкой, в PDF — в примечании).
+  it("«Все локации» — строка «Локации: …» с включёнными локациями; без списка её нет", () => {
+    const tf = (k: string, v: Record<string, string | number>) => `${k}:${v.list ?? v.n}`;
+    const opts = { depot: false, sheetName: "P", locations: ["Hauptstandort", "Süd"] };
+    const rows = headcountSheet(report, { ...labels, tf }, opts).rows.map((r) => r[0]);
+    expect(rows).toContain("allLocSheetLocations:Hauptstandort, Süd");
+    expect(headcountPdfSheet(report, { ...labels, tf }, opts).note).toContain("allLocSheetLocations:Hauptstandort, Süd");
+    const plain = headcountSheet(report, { ...labels, tf }, { depot: false, sheetName: "P" }).rows.map((r) => r[0]);
+    expect(plain.some((c) => String(c).startsWith("allLocSheetLocations"))).toBe(false);
+  });
 });

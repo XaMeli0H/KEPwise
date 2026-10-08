@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionContext } from "@/types/database";
 import { messages } from "@/lib/i18n/messages";
-import { headcountScope } from "./scope";
+import { headcountEmptyKey, headcountLocations, headcountScope } from "./scope";
 
 const depots = [
   { id: "H", name: "", isHead: true, federal_state: null },
@@ -45,9 +45,47 @@ describe("headcountScope", () => {
       hintKey: "rptHeadcountHintCompany",
     });
   });
+  // R3 (/qa 08.10): «Все локации» — локации человека, не вся фирма; подсказка не
+  // обещает «всю фирму» ни на одном языке.
+  it("подсказка одной локации зовёт в «Все локации» как «все твои локации», не «вся фирма»", () => {
+    expect(messages.ru.allLocHeadcountHintOne).toBe("Только эта локация — все твои локации вместе: вверху «Все локации»");
+    expect(messages.ru.allLocHeadcountHintOne).not.toMatch(/фирм/);
+    expect(messages.de.allLocHeadcountHintOne).not.toMatch(/Firma/);
+    expect(messages.en.allLocHeadcountHintOne).not.toMatch(/company/);
+  });
   it("ключи подсказок есть в словаре", () => {
     for (const k of ["allLocHeadcountHintOne", "allLocHeadcountHint", "rptHcNoteDepot", "rptHeadcountHintCompany"]) {
       expect(messages.de).toHaveProperty(k);
     }
+  });
+});
+
+// E4 (/qa 08.10): в локации нет ни одного сотрудника — не «внеси даты в карточке»:
+// вносить некуда.
+describe("headcountEmptyKey", () => {
+  it("есть первая дата — экран выбора, не пустой", () => {
+    expect(headcountEmptyKey("2024-01-01", true)).toBeNull();
+  });
+  it("сотрудники есть, дат нет — «внеси даты»", () => {
+    expect(headcountEmptyKey(null, true)).toBe("rptHeadcountEmpty");
+  });
+  it("сотрудников нет вовсе — «в этой локации пока нет сотрудников»", () => {
+    expect(headcountEmptyKey(null, false)).toBe("rptHeadcountNoEmployees");
+  });
+  it("ключи есть в словаре", () => {
+    for (const k of ["rptHeadcountEmpty", "rptHeadcountNoEmployees", "allLocSheetLocations"]) expect(messages.de).toHaveProperty(k);
+  });
+});
+
+// R3 (/qa 08.10): лист «Все локации» называет включённые локации — человек в 2 из 3
+// депо не должен принять файл за всю фирму.
+describe("headcountLocations", () => {
+  const all = s({ scope: { all: true, eligible: true, orgIds: ["H", "S"], access: {} } });
+  it("«Все локации» — подписи депо файла в порядке списка, «Основная» — словом", () => {
+    expect(headcountLocations(all, ["H", "S"], "Основная")).toEqual(["Основная", "Süd"]);
+    expect(headcountLocations(all, ["S"], "Основная")).toEqual(["Süd"]);
+  });
+  it("одна локация — списка нет (там своя пометка «только эта локация»)", () => {
+    expect(headcountLocations(s({}), ["H"], "Основная")).toBeUndefined();
   });
 });

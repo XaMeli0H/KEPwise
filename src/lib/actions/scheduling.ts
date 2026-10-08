@@ -6,7 +6,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { explainDbError } from "./explain-error";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { findOrCreateTour } from "@/lib/tours/resolve";
 import { assertOwned } from "./ownership";
@@ -23,7 +23,7 @@ async function requireSchedulingAccess() {
   const canAccess =
     canEditModule(session, "scheduling") ||
     canEditModule(session, "hr");
-  if (!canAccess) throw new ActionError("Forbidden");
+  if (!canAccess) throw refuseEdit(session);
   return session;
 }
 

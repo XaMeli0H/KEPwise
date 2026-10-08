@@ -44,10 +44,16 @@ export async function exportDb(
  * из `orgIds`. Маршрут без `allScope` читает одну активную (`orgIds` = [orgId]) и
  * пишет одно событие, как раньше, — иначе журнал депо врал бы о данных, которых в
  * файле нет.
+ *
+ * `onlyOrg` (/qa 08.10, U5) — выбранный на экране чип локации (`?loc=` PDF-списка):
+ * в общем режиме список депо из сессии СУЖАЕТСЯ до него — пересечение, а не замена,
+ * и ДО журнала, чтобы журнал писался только в депо, чьи данные в файле. Чужое депо
+ * или депо без права дают пустое пересечение — 403, как «нет права». В обычном
+ * режиме не значит ничего: там и так одна активная.
  */
 export async function beginReportExport(
   session: SessionContext,
-  opts: { module: string; report: string; details?: Record<string, unknown>; allScope?: true },
+  opts: { module: string; report: string; details?: Record<string, unknown>; allScope?: true; onlyOrg?: string | null },
 ): Promise<
   | { ok: true; orgId: string; orgIds: string[]; db: ReportDb; reader: "user" | "service" }
   | { ok: false; response: Response }
@@ -69,8 +75,10 @@ export async function beginReportExport(
   const access = await exportDb(session, opts.module);
   if (!access) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
   const many = Boolean(opts.allScope) && isAllScope(session);
-  const orgIds = many ? exportOrgIds(session, opts.module, access.reader) : [org.id];
-  // Ни одного депо с правом (рассинхрон прав) — как «нет права»: журнал не пишем.
+  const scoped = many ? exportOrgIds(session, opts.module, access.reader) : [org.id];
+  // Значение из запроса только сужает список из сессии — никогда не расширяет.
+  const orgIds = many && opts.onlyOrg ? scoped.filter((id) => id === opts.onlyOrg) : scoped;
+  // Ни одного депо с правом (рассинхрон прав, чужой ?loc=) — как «нет права»: журнал не пишем.
   if (!orgIds.length) return { ok: false, response: new Response("Forbidden", { status: 403 }) };
   const locale = resolveLocale(session.profile?.locale);
   const event = (id: string) => ({

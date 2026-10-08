@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/lib/auth/session";
 import { assertOwned } from "./ownership";
 import { trackAction } from "@/lib/activity/track-server";
 import { needsOdometerPoint } from "@/lib/fleet/odometer-point";
@@ -29,7 +29,7 @@ async function requireFuelAccess() {
     throw new ActionError("Unauthorized");
   }
   if (!canEditModule(session, "fuel")) {
-    throw new ActionError("Forbidden");
+    throw refuseEdit(session);
   }
   return session;
 }

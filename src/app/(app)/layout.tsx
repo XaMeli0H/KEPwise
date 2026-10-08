@@ -24,6 +24,7 @@ import { ReminderBell } from "@/components/layout/reminder-bell";
 import { DownloadHost } from "@/components/download/download-host";
 import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
+import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { Suspense } from "react";
 
@@ -254,6 +255,7 @@ export default async function AppLayout({
             requestId={supportRequest.id}
             reason={supportRequest.reason}
             createdAt={supportRequest.created_at}
+            allScope={session.scope.all}
           />
         )}
         {session.billing && !session.isPlatformAdmin && (
@@ -268,6 +270,8 @@ export default async function AppLayout({
       <DownloadHost />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
+      {/* Протухшая метка «Все локации» (/qa 08.10, T2) — снять фоном, флаг из уже собранной сессии. */}
+      {session.staleScope && <StaleScopeReset />}
       {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}
       <Suspense fallback={null}>
         <NavProgress />

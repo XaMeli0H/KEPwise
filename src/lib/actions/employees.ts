@@ -21,7 +21,7 @@ import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { snapshotEntitlement } from "@/lib/personnel/entitlement-snapshot";
 import { normalizeLicenceCountry, parseLicenceCategories } from "@/lib/personnel/licence";
-import { canEditModule, getSessionContext, hasOrgContext, type OrgSessionContext } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasOrgContext, type OrgSessionContext, refuseEdit } from "@/lib/auth/session";
 import { JOB_ROLES, type EmploymentType, type JobRole } from "@/types/database";
 import { parseNumber } from "@/lib/import/values";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -68,7 +68,7 @@ async function requireEmployeeAccess() {
   const canAccess =
     canEditModule(session, "fleet") ||
     canEditModule(session, "hr");
-  if (!canAccess) throw new ActionError("Forbidden");
+  if (!canAccess) throw refuseEdit(session);
   return session;
 }
 

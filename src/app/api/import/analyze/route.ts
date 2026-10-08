@@ -1,6 +1,6 @@
 // Импорт-анализ файла: guard → лимит ИИ → Claude → учёт вызова и токенов.
 // Любой вызов ИИ (Vision, импорт) проходит через квоту организации.
-import { canEditModule, getSessionContext, hasOrgContext, hasAiAccess } from "@/lib/auth/session";
+import { canEditModule, editRefusalCode, getSessionContext, hasOrgContext, hasAiAccess } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { detectKind, extract } from "@/lib/import/extract";
@@ -277,7 +277,7 @@ export async function POST(req: Request) {
       !canEditModule(session, "hr") &&
       !canEditModule(session, "inventory"))
   ) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+    return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
   const orgId = session.organization.id;
 
@@ -377,7 +377,7 @@ export async function POST(req: Request) {
     !canEditModule(session, "fuel") &&
     !canEditModule(session, "hr")
   ) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
+    return Response.json({ error: editRefusalCode(session, "forbidden") }, { status: 403 });
   }
   if (!hasAiAccess(session)) {
     return Response.json({ error: "forbidden" }, { status: 403 });

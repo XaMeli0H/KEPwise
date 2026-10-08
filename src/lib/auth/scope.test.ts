@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   allScopeLanding,
+  backToAllShown,
+  isStaleScope,
+  listStayOn,
   allScopePathAllowed,
   isAllScope,
   locationsOpenHref,
@@ -373,6 +376,17 @@ describe("allScopeLanding — куда после включения «Все л
   it("страница открыта в общем режиме — остаёмся, без query", () => {
     expect(allScopeLanding("/employees?q=x", fleet)).toBe("/employees");
     expect(allScopeLanding("/reports/headcount", hr)).toBe("/reports/headcount");
+    expect(allScopeLanding(`/reports/headcount?id=${UUID}`, hr)).toBe("/reports/headcount");
+  });
+
+  it("фильтры списков /fleet и /employees остаются, прочее из query — нет (/qa 08.10, U4)", () => {
+    expect(allScopeLanding("/fleet?loc=S&stage=active&fuel=electric", fleet)).toBe("/fleet?loc=S&stage=active&fuel=electric");
+    expect(allScopeLanding(`/fleet?stage=active&id=${UUID}&q=x`, fleet)).toBe("/fleet?stage=active");
+    expect(allScopeLanding("/employees?status=sick&loc=S&edit=1", fleet)).toBe("/employees?status=sick&loc=S");
+    // Фильтр чужого списка не переносится.
+    expect(allScopeLanding("/employees?stage=active", fleet)).toBe("/employees");
+    // Длинное значение — не фильтр, а мусор.
+    expect(allScopeLanding(`/fleet?loc=${"x".repeat(100)}`, fleet)).toBe("/fleet");
   });
   it("страница по депо или мусор — список по правам", () => {
     expect(allScopeLanding("/worktime", fleet)).toBe("/fleet");
@@ -380,5 +394,40 @@ describe("allScopeLanding — куда после включения «Все л
     expect(allScopeLanding("//evil.com", fleet)).toBe("/fleet");
     expect(allScopeLanding(undefined, hr)).toBe("/employees");
     expect(allScopeLanding("/locations/pick", fleet)).toBe("/fleet");
+  });
+});
+
+describe("«← Все локации» на списке в одной локации (/qa 08.10, U4)", () => {
+  const depots = [
+    { id: "H", name: "", isHead: true, federal_state: null },
+    { id: "S", name: "Süd", isHead: false, federal_state: null },
+  ];
+  const s = (scope: SessionContext["scope"]) => ({ scope, depots }) as Pick<SessionContext, "scope" | "depots">;
+
+  it("одна локация, общий вид доступен, ?loc= своего депо — да", () => {
+    expect(backToAllShown(s({ all: false, eligible: true }), "S")).toBe(true);
+  });
+  it("без ?loc=, чужое депо, общий вид недоступен или уже включён — нет", () => {
+    expect(backToAllShown(s({ all: false, eligible: true }), undefined)).toBe(false);
+    expect(backToAllShown(s({ all: false, eligible: true }), "X")).toBe(false);
+    expect(backToAllShown(s({ all: false, eligible: false }), "S")).toBe(false);
+    expect(backToAllShown(s({ all: true, eligible: true, orgIds: ["H", "S"], access: {} }), "S")).toBe(false);
+  });
+  it("listStayOn: путь списка с его query; общий вид из него оставит только фильтры", () => {
+    const stay = listStayOn("/fleet", { loc: "S", stage: "active", x: ["a", "b"] });
+    expect(stay).toBe("/fleet?loc=S&stage=active");
+    expect(allScopeLanding(stay, fleet)).toBe("/fleet?loc=S&stage=active");
+    expect(listStayOn("/employees", {})).toBe("/employees");
+  });
+});
+
+describe("isStaleScope — протухшая метка (/qa 08.10, T2)", () => {
+  it("кука «all», а общий вид не принят — протухла", () => {
+    expect(isStaleScope("all", { all: false, eligible: false })).toBe(true);
+  });
+  it("общий вид принят, куки нет или она другая — нет", () => {
+    expect(isStaleScope("all", { all: true, eligible: true, orgIds: [], access: {} })).toBe(false);
+    expect(isStaleScope(undefined, { all: false, eligible: false })).toBe(false);
+    expect(isStaleScope("x", { all: false, eligible: true })).toBe(false);
   });
 });
