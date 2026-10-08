@@ -62,8 +62,8 @@ const USERS = [
   { email: "bogdan@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Bogdan Foreman", modules: { compliance: "edit" } },
   // «Инвентарь» (223): офис ведёт реестр и считает, второй только смотрит. Пара
   // нужна, чтобы проверить экраны без кнопок записи («просмотр» ≠ «правка») и что
-  // счёт и подписи открыты только правке. Оба — только в головной локации: Depot
-  // Süd для них «другая локация фирмы» (номер оттуда, QR оттуда).
+  // счёт и подписи открыты только правке. Оба — только в головной локации: место
+  // Depot Süd с его комнатами и вещами им не видно (240: видимость по членству).
   { email: "inv-office@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Ines Office", modules: { inventory: "edit" } },
   { email: "inv-view@kepwise.local", password: "kepwise-demo", isOwner: false, name: "Volker View", modules: { inventory: "view" } },
   // «Рабочее время» (232): бухгалтер с ОДНИМ правом worktime (у неё нет hr — политики
@@ -4480,20 +4480,24 @@ async function main() {
 // 224, и каждая требует настоящего пользователя: служебный ключ без JWT получает
 // not_found / no_right (verified_uid() пуст). Поэтому сид входит паролем, как человек
 // в приложении (локально Turnstile — тестовый секрет, токен-пустышка проходит), и
-// ведёт вещи и пересчёты обычными вызовами:
-//   • Ines Office (inv-office) — головная локация: места, вещи, оба пересчёта, подписи;
-//   • Eval Bot — второй считающий в головной и вся работа в Depot Süd (inv-office там
-//     не состоит: для неё это «другая локация фирмы»).
+// ведёт вещи и пересчёты обычными вызовами. С 240 инвентарь один на фирму: всё на
+// голове, комнаты лежат в местах-локациях, «Garage» — общее место фирмы.
+//   • Ines Office (inv-office) — член только головной: комнаты головной и «Garage»,
+//     вещи, считает свою часть пересчёта фирмы, ведёт короткий открытый пересчёт;
+//   • Eval Bot — член головной и Depot Süd: комнаты и вещи депо, руководитель
+//     пересчёта фирмы (видит все его места), подписи. Место Depot Süd Ines не видит.
 // Админа не берём: локально у него бывает включён второй фактор, и тогда вход по
 // паролю — это aal1, для базы «никто».
 //
 // Что видно после сида:
-//   • вещи обоих видов в обеих локациях; свой номер с текстом старой наклейки
-//     («S-17» / «17») и номера от программы (INV-…); одна наклейка уже отмечена;
+//   • вещи обоих видов в комнатах обеих локаций и в общем месте; свой номер с текстом
+//     старой наклейки («S-17» / «17») и номера от программы (INV-…); одна наклейка
+//     уже отмечена;
 //   • бумага ниже минимума (жёлтая строка «меньше минимума»), пропавшая гарнитура,
 //     списанный шуруповёрт (Ausmusterung с причиной), вентилятор, заведённый обходом;
-//   • закрытый пересчёт всей локации: два считающих, подпись второго поставлена на
-//     телефоне руководителя, причины расхождений, печать (SHA-256) в журнале;
+//   • закрытый пересчёт фирмы по местам двух локаций и «Garage»: Ines отмечала только
+//     строки головной, Eval Bot — депо и общее место, он же руководитель (причины,
+//     подписи — подпись Ines поставлена на его телефоне, печать SHA-256 в журнале);
 //   • открытый короткий пересчёт одного места, не слепой, одна отметка из трёх —
 //     вещи этого места под Inventursperre.
 // Пересчёт, открытый дольше 7 дней, сидом не показать: начало ставит сама функция.
@@ -4692,6 +4696,19 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
       .single();
     if (error) throw new Error(`inventory seed: place archive failed: ${error.message}`);
   }
+  // Общее место фирмы (240): без локации, его видят все с правом «Инвентарь».
+  const sharedPlaces = await (async () => {
+    const { data, error } = await office.client
+      .from("inventory_places")
+      .insert({ organization_id: orgId, kind: "shared", name: "Garage" })
+      .select("id, name");
+    if (error || !data) throw new Error(`inventory seed: shared place failed: ${error?.message}`);
+    return new Map(data.map((p) => [p.name as string, p.id as string]));
+  })();
+  await makeItems(office.client, orgId, sharedPlaces, [
+    { kind: "piece", name: "Kompressor Einhell TE-AC 270/50", category: "tools", place: "Garage", manufacturer: "Einhell", model: "TE-AC 270/50", purchased: "2023-04-17", cost: 229 },
+    { kind: "stock", name: "AdBlue Kanister 10 l", category: "consumables", place: "Garage", unit: "pcs", qty: 8, min: 4, cost: 12.9 },
+  ]);
   const head = await makeItems(office.client, orgId, headPlaces, [
     {
       kind: "piece", name: "Monitor Dell P2422H", number: "B-017", legacy: "Büro-17", category: "it",
@@ -4737,7 +4754,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
     if (error) throw new Error(`inventory seed: label profile failed: ${error.message}`);
   }
 
-  // ── Depot Süd (Eval Bot): свой номер с префиксом локации и текстом старой наклейки ──
+  // ── Depot Süd (Eval Bot): свой номер с текстом старой наклейки ──
   // Комнаты места-локации Depot Süd; вещи, как и все, на голове (240).
   const depotPlaces = await makeRooms(evalBot.client, depotId, ["Halle", "Büro Depot"]);
   await makeItems(evalBot.client, orgId, depotPlaces, [
@@ -4756,7 +4773,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
     p_note: "Drucker Büro 1",
   });
 
-  // ── Закрытый пересчёт всей головной локации ──
+  // ── Закрытый пересчёт фирмы: места двух локаций и общее место ──
   const signaturePng = () =>
     sharp(
       Buffer.from(
@@ -4766,29 +4783,34 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
       .png()
       .toBuffer();
 
-  // Рамка — комнаты головной (без архивной): с 240 вещи Depot Süd тоже на голове, а
-  // «вся локация» (null) взяла бы и их. Пересчёт фирмы по местам двух локаций — 242.
-  const closedId = await rpcOrThrow<string>(office.client, "inventory_start_count", {
+  // Рамка — места-локации головной и Depot Süd (функция разворачивает их в комнаты, кроме
+  // архивной) и общее место «Garage». Начинает и ведёт Eval Bot: он видит и правит все
+  // места рамки, значит руководитель. Ines депо не видит — она только считающий.
+  const headLocation = await locationPlaceId(orgId);
+  const depotLocation = await locationPlaceId(depotId);
+  const closedId = await rpcOrThrow<string>(evalBot.client, "inventory_start_count", {
     p_org: orgId,
-    p_title: "Inventur Büro 2026",
+    p_title: "Inventur 2026",
     p_method: "stichtag",
     p_reference_date: null,
-    p_place_ids: ["Büro 1", "Besprechungsraum", "Küche", "Abstellraum"].map((n) => headPlaces.get(n)),
+    p_place_ids: [headLocation, depotLocation, sharedPlaces.get("Garage")],
     p_blind: true,
     p_instruction: "Jeden Gegenstand dort zählen, wo er steht. Was nicht in der Liste ist, unten hinzufügen.",
   });
-  const { data: closedLines, error: linesErr } = await office.client
+  const { data: closedLines, error: linesErr } = await evalBot.client
     .from("inventory_count_lines")
     .select("id, item_kind, item_name, place_id, place_name, expected_qty")
     .eq("count_id", closedId)
     .order("line_no");
   if (linesErr || !closedLines?.length) throw new Error(`inventory seed: count lines failed: ${linesErr?.message}`);
 
-  // Считают двое: Ines — офис, кухня и переговорная; Eval Bot — кладовая.
-  // Расхождения: гарнитуры нет (пропала), бумаги меньше (расход), жилетов больше.
+  // Считают двое, каждый — строки своих мест: Ines — Büro 1, Küche, Besprechungsraum;
+  // Eval Bot — Abstellraum, депо и «Garage». Расхождения: гарнитуры нет (пропала),
+  // бумаги меньше (расход), жилетов больше.
+  const inesPlaces = new Set(["Büro 1", "Küche", "Besprechungsraum"].map((n) => headPlaces.get(n)));
   const COUNTED: Record<string, number> = { "Headset Jabra Evolve2 40": 0, "Kopierpapier A4": 3, Warnwesten: 27 };
   for (const line of closedLines) {
-    const counter = line.place_name === "Abstellraum" ? evalBot : office;
+    const counter = inesPlaces.has(line.place_id as string) ? office : evalBot;
     const qty = COUNTED[line.item_name as string] ?? Number(line.expected_qty ?? 1);
     await rpcOrThrow(counter.client, "inventory_record_entry", {
       p_count: closedId,
@@ -4815,25 +4837,26 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   });
   // Штучная без причины не закрывается: гарнитура — «потеряна».
   const headsetLine = closedLines.find((l) => l.item_name === "Headset Jabra Evolve2 40")!;
-  await rpcOrThrow(office.client, "inventory_set_line_resolution", {
+  await rpcOrThrow(evalBot.client, "inventory_set_line_resolution", {
     p_line: headsetLine.id,
     p_reason: "lost",
     p_note: "Seit dem Umzug im Sommer nicht mehr gesehen",
     p_apply_move: false,
   });
 
-  // Подписи — после всех отметок (иначе устаревшие). Подпись Eval Bot поставлена
-  // на телефоне руководителя (captured_by = Ines), как обычно бывает в конце обхода.
+  // Подписи — после всех отметок (иначе устаревшие). Подпись Ines поставлена на
+  // телефоне руководителя (captured_by = Eval Bot), как обычно бывает в конце обхода.
+  // Файлы — в папке головы `<голова>/inventur/<пересчёт>/` (240).
   for (const [role, signer] of [
-    ["counter", evalBot],
-    ["leader", office],
+    ["counter", office],
+    ["leader", evalBot],
   ] as const) {
     const path = `${orgId}/inventur/${closedId}/${role}-${Date.now()}-${randomUUID().slice(0, 8)}.png`;
-    const up = await office.client.storage
+    const up = await evalBot.client.storage
       .from("signatures")
       .upload(path, await signaturePng(), { contentType: "image/png", upsert: false });
     if (up.error) throw new Error(`inventory seed: signature upload failed: ${up.error.message}`);
-    await rpcOrThrow(office.client, "inventory_add_signature", {
+    await rpcOrThrow(evalBot.client, "inventory_add_signature", {
       p_count: closedId,
       p_role: role,
       p_signer_user: signer.userId,
@@ -4841,8 +4864,8 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
       p_path: path,
     });
   }
-  await rpcOrThrow(office.client, "inventory_close_count", { p_count: closedId });
-  await sealInventoryCount(orgId, closedId, office.userId);
+  await rpcOrThrow(evalBot.client, "inventory_close_count", { p_count: closedId });
+  await sealInventoryCount(orgId, closedId, evalBot.userId);
 
   // Шуруповёрт после пересчёта списан (Ausmusterung): в реестре под «Списанные».
   await rpcOrThrow(office.client, "inventory_dispose_item", {
@@ -4854,6 +4877,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   });
 
   // ── Открытый короткий пересчёт одного места (не слепой): одна отметка из трёх ──
+  // Ines видит всю его рамку — она руководитель; один открытый пересчёт на фирму.
   const openId = await rpcOrThrow<string>(office.client, "inventory_start_count", {
     p_org: orgId,
     p_title: "Besprechungsraum",
@@ -4885,7 +4909,7 @@ async function seedInventory(orgId: string, userIdByEmail: Map<string, string>) 
   await office.client.auth.signOut();
   await evalBot.client.auth.signOut();
   console.log(
-    "Inventory: GLS Pilot 14 Gegenstände (Papier unter Minimum, Headset vermisst, Akkuschrauber ausgemustert), Depot Süd 4; Inventur «Inventur Büro 2026» geschlossen + versiegelt, «Besprechungsraum» offen",
+    "Inventory (GLS Pilot, eine Firma): Räume GLS Pilot 14 Gegenstände (Papier unter Minimum, Headset vermisst, Akkuschrauber ausgemustert), Depot Süd 4, Garage 2; Firmen-Inventur «Inventur 2026» über zwei Standorte geschlossen + versiegelt (Leiter Eval Bot), «Besprechungsraum» offen",
   );
 }
 

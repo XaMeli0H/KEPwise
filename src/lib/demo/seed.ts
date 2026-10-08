@@ -48,6 +48,8 @@ export const DEMO_TIMEZONE = "Europe/Berlin";
 export interface SeedDemoOptions {
   companyId: string;
   depotId: string;
+  /** Площадка без посетителя (240): её инвентарь посетителю не виден. */
+  hiddenDepotId: string;
   visitorUserId: string;
   ownerUserId: string;
   now: Date;
@@ -182,7 +184,7 @@ const DEPOT_VANS = [
 // ── Главная функция ──────────────────────────────────────────────────────────
 
 export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Promise<SeedDemoSummary> {
-  const { companyId, depotId, visitorUserId, ownerUserId, now } = opts;
+  const { companyId, depotId, hiddenDepotId, visitorUserId, ownerUserId, now } = opts;
   const today = todayIn(DEMO_TIMEZONE, now);
   const D = (n: number) => addDaysIso(today, n);
   const year = Number(today.slice(0, 4));
@@ -252,6 +254,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       { id: visitorMemberId, organization_id: orgId, user_id: visitorUserId, is_owner: false, module_access: access, is_active: true },
     );
   }
+  // «Cottbus» — только владелец: посетитель там не член, её инвентарь ему не виден.
+  memberRows.push({ id: randomUUID(), organization_id: hiddenDepotId, user_id: ownerUserId, is_owner: true, module_access: {}, is_active: true });
   await insert(admin, "organization_members", memberRows, "members");
   // Посетитель отвечает за каждую область: напоминания уходят ему, а не заглушке-владельцу.
   await insert(
@@ -1135,15 +1139,17 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     );
   }
 
-  // ── Инвентарь (223): реестр офиса и депо, всё на месте и выше минимума ──
+  // ── Инвентарь (223, 240): один реестр фирмы, всё на месте и выше минимума ──
   // Без пересчётов: состояние вещи и пересчёт пишут только функции 224 под живым
   // пользователем, а ночной сброс ходит служебным ключом. Обычная вставка вещей
   // разрешена (номер INV-… выдаёт триггер, событие «Добавлена» — тоже), поэтому
-  // посетитель видит реестр и сам может начать пересчёт, переместить, списать.
-  // Ничего красного и жёлтого: остатки выше минимума, пропавших нет. Свой номер с
-  // текстом старой наклейки — у кофемашины; остальные номера выдаёт программа.
-  // С 240 инвентарь один на фирму: места и вещи на голове, комнаты лежат в
-  // месте-локации своей локации (его заводит триггер на organizations).
+  // посетитель видит реестр и сам может начать пересчёт фирмы по своим местам,
+  // переместить, списать. Ничего красного и жёлтого: остатки выше минимума, пропавших
+  // нет. Свой номер с текстом старой наклейки — у кофемашины; остальные выдаёт программа.
+  // С 240 инвентарь один на фирму: места и вещи на голове; комнаты лежат в
+  // месте-локации своей локации (его заводит триггер на organizations), «Garage» —
+  // общее место фирмы. Комната «Lager» в «Cottbus», где посетитель не член, ему не
+  // видна — видно, как инвентарь прячет чужую локацию.
   {
     const places = async (location: string, names: string[]) => {
       const parent = await must(
@@ -1174,6 +1180,22 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
     };
     const office = await places(companyId, ["Büro", "Besprechungsraum", "Küche", "Abstellraum"]);
     const depotPlaces = await places(depotId, ["Halle"]);
+    const hiddenPlaces = await places(hiddenDepotId, ["Lager"]);
+    const shared = await must(
+      admin
+        .from("inventory_places")
+        .insert({ organization_id: companyId, kind: "shared", name: "Garage", created_by: ownerUserId })
+        .select("id")
+        .single(),
+      "inventory shared place",
+    );
+    const sharedPlaces = new Map([["Garage", (shared as { id: string } | null)?.id as string]]);
+    const placesOf = new Map([
+      [companyId, office],
+      [depotId, depotPlaces],
+      [hiddenDepotId, hiddenPlaces],
+      ["shared", sharedPlaces],
+    ]);
     const ITEMS: Array<{ org: string; place: string; row: Row }> = [
       { org: companyId, place: "Büro", row: { kind: "piece", name: "Laptop Lenovo ThinkPad E14", category: "it", manufacturer: "Lenovo", model: "ThinkPad E14", serial_number: "PF4KX2L9", purchased_on: D(-410), unit_cost_net: 749, supplier: "Cyberport" } },
       { org: companyId, place: "Büro", row: { kind: "piece", name: "Monitor Dell P2422H", category: "it", manufacturer: "Dell", model: "P2422H", purchased_on: D(-520), unit_cost_net: 189, place_detail: "Tisch am Fenster" } },
@@ -1185,11 +1207,14 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       { org: companyId, place: "Abstellraum", row: { kind: "stock", name: "Warnwesten", category: "safety", unit: "pcs", quantity: 30, min_quantity: 10, unit_cost_net: 2.4 } },
       { org: depotId, place: "Halle", row: { kind: "piece", name: "Hubwagen Jungheinrich AM 22", category: "tools", manufacturer: "Jungheinrich", purchased_on: D(-800), unit_cost_net: 389 } },
       { org: depotId, place: "Halle", row: { kind: "stock", name: "Klebeband braun 50 mm", category: "consumables", unit: "roll", quantity: 40, min_quantity: 12, unit_cost_net: 1.6 } },
+      { org: "shared", place: "Garage", row: { kind: "piece", name: "Kompressor Einhell TE-AC 270/50", category: "tools", manufacturer: "Einhell", model: "TE-AC 270/50", purchased_on: D(-540), unit_cost_net: 229 } },
+      { org: "shared", place: "Garage", row: { kind: "stock", name: "AdBlue Kanister 10 l", category: "consumables", unit: "pcs", quantity: 8, min_quantity: 4, unit_cost_net: 12.9 } },
+      { org: hiddenDepotId, place: "Lager", row: { kind: "piece", name: "Rollcontainer RC 1200", category: "tools", purchased_on: D(-260), unit_cost_net: 145 } },
     ];
     // По одной: номера INV-… идут по порядку строк, а разнородные строки в пакете
     // получили бы NULL вместо умолчаний (AGENTS.md).
     for (const it of ITEMS) {
-      const placeId = (it.org === companyId ? office : depotPlaces).get(it.place);
+      const placeId = placesOf.get(it.org)?.get(it.place);
       await must(
         admin
           .from("inventory_items")

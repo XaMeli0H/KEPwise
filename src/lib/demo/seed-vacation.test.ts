@@ -76,6 +76,7 @@ async function missingAt(nowIso: string) {
   await seedDemoCompany(admin as never, {
     companyId: "c0000000-0000-4000-8000-000000000001",
     depotId: "d0000000-0000-4000-8000-000000000002",
+    hiddenDepotId: "d0000000-0000-4000-8000-000000000005",
     visitorUserId: "u0000000-0000-4000-8000-000000000003",
     ownerUserId: "u0000000-0000-4000-8000-000000000004",
     now,

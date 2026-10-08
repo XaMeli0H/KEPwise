@@ -7,6 +7,11 @@ export const DEMO_VISITOR_EMAIL = "demo@kepwise.invalid";
 export const DEMO_OWNER_EMAIL = "demo-owner@kepwise.invalid";
 /** Название демо-компании. */
 export const DEMO_COMPANY_NAME = "KEPwise Demo";
+/**
+ * Вторая площадка демо, где посетитель НЕ состоит: её место инвентаря с комнатой и вещью
+ * ему не видны (240, видимость по членству) — так прятанье видно на витрине.
+ */
+export const DEMO_HIDDEN_DEPOT_NAME = "Cottbus";
 /** platform_secrets: id текущей (живой) демо-компании; нет строки — демо ещё не собрано. */
 export const DEMO_ORG_SECRET = "demo_org_id";
 /** platform_secrets: момент последнего успешного сброса (ISO). */
