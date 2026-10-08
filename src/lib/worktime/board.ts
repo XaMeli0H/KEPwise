@@ -47,6 +47,25 @@ export function visibleFindings(row: EmployeeRowView): Finding[] {
   return row.status === "no_records" ? [] : sortFindings(row.findings);
 }
 
+/**
+ * Замечания строки для клетки вердикта таблицы: M-MILO повторяет сам вердикт
+ * («недоплата N €») — в счётчике и в окне замечаний его нет.
+ */
+export function boardFindings(row: EmployeeRowView): Finding[] {
+  return visibleFindings(row).filter((f) => f.code !== "M-MILO");
+}
+
+/** Счётчик «● N» у вердикта: сколько замечаний и цвет по самому тяжёлому (E → I). Нет замечаний — null. */
+export function findingsBadge(findings: readonly Finding[]): { n: number; tone: Tone } | null {
+  if (!findings.length) return null;
+  const tone: Tone = findings.some((f) => f.severity === "E")
+    ? "bad"
+    : findings.some((f) => f.severity === "W")
+      ? "warn"
+      : "muted";
+  return { n: findings.length, tone };
+}
+
 /** Есть нарушение или предупреждение (сведения «И» замечанием не считаются). */
 export function hasIssues(row: EmployeeRowView): boolean {
   return visibleFindings(row).some((f) => f.severity !== "I");

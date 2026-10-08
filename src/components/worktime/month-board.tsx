@@ -1,7 +1,7 @@
 "use client";
 
 // Таблица месяца «Рабочего времени» на ПК (спек § 8): сотрудники × все дни месяца,
-// закреплённая колонка имени, справа Часы · Брутто · Минимум · Вердикт и первое замечание.
+// закреплённая колонка имени, справа Часы · Брутто · Минимум · Вердикт одной строкой со счётчиком замечаний (row-verdict.tsx).
 // Брутто (спек § 3.9) — необязательно: правится в ячейке (Enter / Tab — запись и следующий
 // сотрудник), столбец из Excel вставляется вниз по строкам таблицы после подтверждения.
 // По образцу листа «Использование машин» (usage-board.tsx).
@@ -20,7 +20,6 @@ import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import {
-  TONE_CLASS,
   boardColumns,
   cellView,
   employeeHref,
@@ -28,8 +27,6 @@ import {
   filterRows,
   minimumCents,
   minimumPartial,
-  verdictSay,
-  visibleFindings,
   type BoardColumn,
   type WorktimeFilter,
 } from "@/lib/worktime/board";
@@ -40,15 +37,15 @@ import { formatMinutes } from "@/lib/worktime/parse";
 import { createSerialSave } from "@/lib/worktime/serial-save";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
 import { DayEditorPopover } from "./day-editor-popover";
-import { FindingsText } from "./findings-text";
 import { GrossPasteConfirm } from "./gross-paste-confirm";
+import { RowVerdict } from "./row-verdict";
 import { useChunkVisibility } from "./use-chunk-visibility";
 import { useWorktimeWrite, type WriteResult } from "./use-worktime-write";
 
 // Итоги строки закреплены справа: на ПК с меню (1440) дни месяца в ширину не
 // помещаются, а часы и вердикт — то, ради чего таблицу открывают.
 const SUMMARY_CELL = "sticky right-0 z-10 border-l border-border bg-[var(--card)] px-2 py-1 text-left";
-const SUMMARY_GRID = "grid w-[26rem] grid-cols-[3.25rem_5.5rem_5.25rem_1fr] items-start gap-2";
+const SUMMARY_GRID = "grid w-[26rem] grid-cols-[3.25rem_5.5rem_5.25rem_1fr] items-center gap-2";
 
 type SaveGross = (employeeId: string, cents: number | null, returnFocus: Element | null) => Promise<WriteResult<void>>;
 
@@ -344,7 +341,7 @@ const BoardChunk = memo(function BoardChunk({
                     {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
                   </span>
                 )}
-                <RowVerdict row={r} />
+                <RowVerdict row={r} month={month} />
               </div>
             </td>
           </tr>
@@ -543,23 +540,5 @@ function GrossCell({
       />
       {error ? <span className="block text-[10px] leading-tight text-danger">{error}</span> : null}
     </span>
-  );
-}
-
-function RowVerdict({ row }: { row: EmployeeRowView }) {
-  const { t, tf, locale } = useI18n();
-  if (row.status === "no_records") return <span className="text-muted-foreground">{t("wtStatusNoRecords")}</span>;
-  const verdict = verdictSay(row.money, locale);
-  const text = verdict.params ? tf(verdict.key, verdict.params) : t(verdict.key);
-  // M-MILO повторяет вердикт — в колонке остаётся первое ДРУГОЕ замечание.
-  const findings = visibleFindings(row).filter((f) => f.code !== "M-MILO");
-  return (
-    <div className="min-w-0 space-y-0.5">
-      {row.status === "unconfirmed" && <p className="font-medium text-warning">{t("wtUnconfirmed")}</p>}
-      <p className={`line-clamp-2 leading-snug ${TONE_CLASS[verdict.tone]}`} title={text}>
-        {text}
-      </p>
-      <FindingsText findings={findings} locale={locale} limit={1} compact />
-    </div>
   );
 }

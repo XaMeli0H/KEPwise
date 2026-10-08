@@ -6,11 +6,13 @@ import type { EmployeeRowView, RowMoney, WorktimeMonthView } from "./view";
 import {
   FILTER_LABEL_KEY,
   boardColumns,
+  boardFindings,
   cellView,
   employeeHref,
   exportDeltaMinutes,
   filterCounts,
   filterRows,
+  findingsBadge,
   minimumCents,
   minimumPartial,
   monthHref,
@@ -230,5 +232,22 @@ describe("брутто — необязательно (§ 3.9)", () => {
     const without = view([row("a", "ok"), row("b", "no_records")]);
     expect(filterCounts(without)).toEqual(filterCounts(withGross));
     expect(statusSay(without.rows[0])).toEqual(statusSay(withGross.rows[0]));
+  });
+});
+
+describe("клетка вердикта: замечания строки и счётчик", () => {
+  const milo: Finding = { code: "M-MILO", severity: "E", params: { basis: "monthly", shortfallCents: 500, wageCents: 1282 } };
+  it("boardFindings: без M-MILO (его говорит вердикт) и пусто у «нет записей»", () => {
+    const r = row("a", "findings", [milo, { code: "D-WE", severity: "W", date: "2026-09-06" }]);
+    expect(boardFindings(r).map((f) => f.code)).toEqual(["D-WE"]);
+    expect(boardFindings(row("a", "no_records", [{ code: "M-PAYDATE", severity: "W" }]))).toEqual([]);
+  });
+  it("findingsBadge: число всех замечаний, цвет — по самому тяжёлому", () => {
+    expect(findingsBadge([])).toBeNull();
+    expect(findingsBadge([{ code: "M-AVG6", severity: "I" }])).toEqual({ n: 1, tone: "muted" });
+    expect(findingsBadge([{ code: "M-AVG6", severity: "I" }, { code: "D-WE", severity: "W" }])).toEqual({ n: 2, tone: "warn" });
+    expect(
+      findingsBadge([{ code: "D-WE", severity: "W" }, { code: "D-10H", severity: "E" }, { code: "M-AVG6", severity: "I" }]),
+    ).toEqual({ n: 3, tone: "bad" });
   });
 });
