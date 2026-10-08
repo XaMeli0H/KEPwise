@@ -66,6 +66,22 @@ describe("hrefOrgMap", () => {
     const m = hrefOrgMap([{ ...rem("a", { href: "/employees/e1?tab=sick#x" }), orgId: "S" }]);
     expect(m.get("/employees/e1")).toBe("S");
   });
+
+  it("путь у строк двух депо — ничей (→ «Выбери локацию»), строка компании — без депо", () => {
+    const m = hrefOrgMap([
+      { ...rem("vacation-balance-missing", { href: "/scheduling?tab=vac" }), orgId: "H" },
+      { ...rem("vacation-balance-missing", { href: "/scheduling" }), orgId: "S" },
+      { ...rem("ma-checks", { href: "/marktzugang" }), orgId: "H" },
+    ]);
+    expect(m.get("/scheduling")).toBeFalsy();
+    expect(m.has("/marktzugang")).toBe(false);
+    const [g] = scopeAttentionLinks(
+      [{ id: "tasks", severity: "yellow", count: 1, label: "x", items: [{ label: "s", href: "/scheduling" }] }],
+      m,
+      (id) => id,
+    );
+    expect(g.items[0].href).toBe("/locations/pick?next=%2Fscheduling");
+  });
 });
 
 describe("scopeAttentionLinks", () => {
@@ -128,6 +144,38 @@ describe("scopeAttentionLinks", () => {
       { label: "B-2", href: "/locations/pick?next=%2Ffleet%2Fv2", note: "x" },
       { label: "Склад", href: "/locations/pick?next=%2Finventory" },
     ]);
+  });
+
+  // IS1 (08.10): депо известно — вход в него по ЛЮБОМУ пути записи, не только машина/сотрудник.
+  it("обход, полис, сводная по сотруднику с известным депо — вход в депо с подписью", () => {
+    const [g] = scopeAttentionLinks(
+      [
+        group({
+          items: [
+            { label: "B-1", href: "/inspection/v1", note: "d" },
+            { label: "B-2", href: "/insurance/p2" },
+            { label: "Ivan", href: "/employees/e1?tab=docs" },
+          ],
+        }),
+      ],
+      new Map([["/inspection/v1", "S"], ["/insurance/p2", "H"], ["/employees/e1", "S"]]),
+      depotName,
+    );
+    expect(g.items).toEqual([
+      { label: "B-1", href: "/locations/open?org=S&to=%2Finspection%2Fv1", note: "Süd · d" },
+      { label: "B-2", href: "/locations/open?org=H&to=%2Finsurance%2Fp2", note: "Основная" },
+      { label: "Ivan", href: "/locations/open?org=S&to=%2Femployees%2Fe1%3Ftab%3Ddocs", note: "Süd" },
+    ]);
+  });
+
+  it("адрес, открытый в общем режиме, — как есть (заголовок и строка), даже если депо известно", () => {
+    const [g] = scopeAttentionLinks(
+      [group({ href: "/fleet?stage=service", items: [{ label: "Все", href: "/employees", note: "n" }] })],
+      new Map([["/employees", "S"]]),
+      depotName,
+    );
+    expect(g.href).toBe("/fleet?stage=service");
+    expect(g.items[0]).toEqual({ label: "Все", href: "/employees", note: "n" });
   });
 
   it("группа без ссылки остаётся без ссылки", () => {
@@ -209,7 +257,8 @@ describe("fleetAttentionGroups", () => {
     // ТО по пробегу: строка автопарка со своим депо — тоже вход в депо.
     const service = groups.find((x) => x.id === "service")!;
     expect(service.items[0].href).toBe("/locations/open?org=S&to=%2Ffleet%2Fv3");
-    expect(service.href).toBe("/locations/pick?next=%2Ffleet%3Fstage%3Dservice");
+    // Заголовок «ТО» — /fleet?stage=service: открыт в общем режиме, ведёт как есть (IS1).
+    expect(service.href).toBe("/fleet?stage=service");
   });
 
   it("общий режим: «нет Zulassung» H (2) и S (5) — в группе 7", async () => {

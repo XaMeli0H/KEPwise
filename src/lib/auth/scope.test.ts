@@ -256,6 +256,9 @@ describe("allScopePathAllowed — что открыто в «Все локаци
       "/locations/open",
       "/platform",
       "/platform/x",
+      // QR-наклейка «Инвентаря» (08.10): решает сама и ведёт в локацию вещи.
+      `/i/${UUID}`,
+      "/i/AB12CD",
     ]) {
       expect(allScopePathAllowed(ok), ok).toBe(true);
     }
@@ -283,6 +286,9 @@ describe("allScopePathAllowed — что открыто в «Все локаци
     expect(allScopePathAllowed("/fleetx")).toBe(false);
     expect(allScopePathAllowed("/reportsx")).toBe(false);
     expect(allScopePathAllowed("/platformx")).toBe(false);
+    expect(allScopePathAllowed("/i")).toBe(false);
+    expect(allScopePathAllowed("/impressum")).toBe(false);
+    expect(allScopePathAllowed("/inventory/x")).toBe(false);
   });
 });
 

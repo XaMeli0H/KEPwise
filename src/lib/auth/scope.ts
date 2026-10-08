@@ -99,8 +99,13 @@ const ALL_SCOPE_EXACT = new Set([
   "/platform",
 ]);
 
-/** Ветки целиком: отчёты общего режима, служебные страницы, кабинет, чат. */
-const ALL_SCOPE_PREFIXES = ["/reports/", "/locations/", "/platform/", "/chat/"];
+/**
+ * Ветки целиком: отчёты общего режима, служебные страницы, кабинет, чат и
+ * QR-наклейка «Инвентаря» (`/i/<код>`, 08.10): скан сам решает, в какой локации
+ * вещь, и ведёт туда через `/locations/open` — иначе proxy увёл бы скан на
+ * «Выбери локацию» без вещи.
+ */
+const ALL_SCOPE_PREFIXES = ["/reports/", "/locations/", "/platform/", "/chat/", "/i/"];
 
 export function allScopePathAllowed(pathname: string): boolean {
   return ALL_SCOPE_EXACT.has(pathname) || ALL_SCOPE_PREFIXES.some((p) => pathname.startsWith(p));

@@ -105,6 +105,9 @@ describe("/locations/open — только обычной ссылкой", () =>
     "src/lib/dashboard/scoped-reminders.ts": ["src/components/dashboard/attention-card.tsx"],
     "src/lib/fleet/fleet-view.tsx": ["self", "src/components/fleet/vehicle-card.tsx"],
     "src/lib/personnel/roster-view.tsx": ["self"],
+    "src/lib/reminders/scope-href.ts": ["src/app/(app)/reminders/page.tsx"],
+    // QR-наклейка: адрес не рисуется, а уходит серверным redirect (не <Link>, без предзагрузки).
+    "src/app/(app)/i/[id]/page.tsx": ["redirect"],
   };
   const HELPER = "src/lib/auth/scope.ts";
 
@@ -129,6 +132,11 @@ describe("/locations/open — только обычной ссылкой", () =>
     const bad: string[] = [];
     for (const [producer, sinks] of Object.entries(PRODUCERS)) {
       for (const sink of sinks) {
+        // «redirect» — адрес не рисуется, файл отдаёт его серверным redirect().
+        if (sink === "redirect") {
+          if (!/redirect\([^;]*locationsOpenHref\(/.test(readFileSync(producer, "utf8"))) bad.push(`${producer} → redirect`);
+          continue;
+        }
         const file = sink === "self" ? producer : sink;
         if (!rendersPlainAnchor(readFileSync(file, "utf8"))) bad.push(`${producer} → ${file}`);
       }
