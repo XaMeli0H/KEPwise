@@ -238,6 +238,21 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Erstunterweisung",
     why: "Ревизия носителя 08.10: вводный инструктаж по охране труда — Erstunterweisung. «Einarbeitung» — ввод в должность (обучение работе), рядом с «Jährliche Unterweisung» выглядит ошибкой категории.",
   },
+  {
+    key: "invExpTitle",
+    de: "Inventarverzeichnis",
+    why: "Решение владельца 08.10: документ называем по тому, что это (Inventarverzeichnis, § 240 HGB), а не по тому, кому его отдают. «Verzeichnis für den Steuerberater» человек в офисе не узнавал как опись имущества; назначение — в подсказке.",
+  },
+  {
+    key: "handoverReturn",
+    de: "Fahrzeugrückgabe",
+    why: "Решение владельца 08.10: пункты меню передачи — существительные одного ряда: Fahrzeugübergabe / Fahrzeugrückgabe / Fahrzeugwechsel.",
+  },
+  {
+    key: "fcReplaceCard",
+    de: "Tankkartentausch",
+    why: "Решение владельца 08.10: Tankkartenübergabe / Tankkartenrückgabe / Tankkartentausch — существительные, слитно (не «Tankkarte-Übergabe»), и Tankkarte, а не голое Karte.",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [

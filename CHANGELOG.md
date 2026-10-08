@@ -8,6 +8,34 @@
 > попали — они существуют только как релизы на GitHub. Восстановить их можно из
 > `gh release view vX.Y.Z`.
 
+## v0.65.4 — Inventarverzeichnis вместо «Verzeichnis für den Steuerberater» (2026-10-08)
+
+_Без заметки «Что нового»: только название выгрузки, работа та же (решение владельца 08.10, выпуск тихо)._
+
+- **Инвентарь → «⋯»:** «Verzeichnis für den Steuerberater» → **«Inventarverzeichnis»**
+  (ru «Инвентарная опись (Inventarverzeichnis)»). Документ назван по содержанию, а не по
+  получателю; назначение — в подсказке: «Für den Jahresabschluss und den Steuerberater: …».
+  PDF внутри и так называется Inventarverzeichnis.
+- Текущая заметка «Что нового» (пункт 7): «Die Liste für den Steuerberater» → «Das
+  Inventarverzeichnis».
+- Справочник ассистента: новое имя, «Импорт из Excel», «Меньше минимума».
+
+## v0.65.4 — Inventarverzeichnis; меню передачи машины и карты существительными (2026-10-08)
+
+_Без заметки «Что нового»: только названия, работа та же (решение владельца 08.10, выпуск тихо)._
+
+- **Инвентарь → «⋯»:** «Verzeichnis für den Steuerberater» → **«Inventarverzeichnis»**
+  (ru «Инвентарная опись (Inventarverzeichnis)»). Документ назван по содержанию, а не по
+  получателю; назначение — в подсказке: «Für den Jahresabschluss und den Steuerberater: …».
+  В текущей заметке «Что нового» «Die Liste für den Steuerberater» → «Das Inventarverzeichnis».
+- **Меню передачи машины:** кнопка «Fahrzeugübergabe» → «Übergabe»; пункты «Fahrzeug
+  übergeben / Fahrzeug zurücknehmen / Fahrzeugwechsel» → **«Fahrzeugübergabe /
+  Fahrzeugrückgabe / Fahrzeugwechsel»** (ru «Выдача / Возврат / Замена машины»).
+- **Меню передачи карты:** кнопка «Tankkartenübergabe» → «Übergabe»; пункты «Karte ausgeben /
+  Karte zurücknehmen / Karte tauschen» → **«Tankkartenübergabe / Tankkartenrückgabe /
+  Tankkartentausch»** (ru «Выдача / Возврат / Замена карты»).
+- Справочник ассистента и глоссарий под новые названия.
+
 ## v0.65.3 — Erstunterweisung вместо Einarbeitung, вопрос возврата машины (2026-10-08)
 
 _Без заметки «Что нового»: только подписи, работа та же (замечания носителя языка 08.10, выпуск тихо)._
