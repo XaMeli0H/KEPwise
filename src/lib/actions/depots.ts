@@ -518,8 +518,8 @@ export async function switchDepot(orgId: string, stayOn?: string) {
 /**
  * «Все локации» (07.10): только чтение сразу по всем депо человека в фирме.
  * Условия — ровно те, что сессия применяет к куке (`session.scope.eligible`,
- * resolveScope): не наблюдатель, депо больше одного, право на автопарк или
- * кадры хотя бы в одном. Правило не повторяем здесь — иначе разойдётся.
+ * resolveScope): не наблюдатель, депо больше одного, право на автопарк, кадры
+ * или отчёты хотя бы в одном. Правило не повторяем здесь — иначе разойдётся.
  * Активную локацию не трогаем: напоминания, ассистент и всё, что читает
  * `session.organization`, продолжают работать по ней.
  *
@@ -531,7 +531,7 @@ export async function switchToAllLocations(stayOn?: string) {
   const store = await cookies();
   setAllScopeCookie(store);
   revalidatePath("/", "layout");
-  redirect(allScopeLanding(stayOn, hasModuleAccess(session, "fleet")));
+  redirect(allScopeLanding(stayOn, (module) => hasModuleAccess(session, module)));
 }
 
 /** Владелец или админ компании — управляет депо и командой всей компании. */

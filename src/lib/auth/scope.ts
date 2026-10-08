@@ -4,7 +4,7 @@
 // всем депо человека в компании; включается кукой `kepwise-scope=all`. Кука —
 // лишь просьба: её принимают, только если человек вправе так смотреть прямо
 // сейчас (не наблюдатель, есть активная организация, депо больше одного и хотя
-// бы в одном право на автопарк или кадры). Иначе — обычный режим.
+// бы в одном право на автопарк, кадры или отчёты). Иначе — обычный режим.
 //
 // Модуль в общем режиме открывается не всем депо разом, а тем, где у человека
 // есть на него право (то же правило, что hasModuleAccess). Депо, выпавшие из
@@ -18,8 +18,12 @@ import { safeNextPath } from "./safe-next";
 
 export const SCOPE_COOKIE = "kepwise-scope";
 
-/** Модули, ради которых общий режим вообще имеет смысл. */
-const ENTRY_MODULES = ["fleet", "hr"] as const;
+/**
+ * Модули, ради которых общий режим вообще имеет смысл. «Отчёты» (08.10, I1):
+ * численность по всей фирме теперь только здесь, и бухгалтер с одним правом
+ * «Отчёты» без метки терял к ней путь.
+ */
+const ENTRY_MODULES = ["fleet", "hr", "reports"] as const;
 
 /** Право на модуль в одном депо — как hasModuleAccess: владелец, admin=edit, view|edit. */
 function grants(a: ScopeAccess | undefined, module: string): boolean {
@@ -151,10 +155,13 @@ export function resolveLocationsOpen(i: {
 
 /**
  * Куда после включения «Все локации»: на ту же страницу, если она открыта в
- * общем режиме (без query — в нём бывают id записей), иначе в список по правам.
+ * общем режиме (без query — в нём бывают id записей), иначе в раздел по правам:
+ * автопарк → кадры → «Отчёты» (у кого нет ни автопарка, ни кадров — бухгалтер с
+ * одним правом «Отчёты», 08.10). `has` — право в активной локации: по нему же
+ * пускают гарды этих страниц, значит, страница точно откроется.
  */
-export function allScopeLanding(stayOn: unknown, canFleet: boolean): string {
-  const fallback = canFleet ? "/fleet" : "/employees";
+export function allScopeLanding(stayOn: unknown, has: (module: string) => boolean): string {
+  const fallback = has("fleet") ? "/fleet" : !has("hr") && has("reports") ? "/reports" : "/employees";
   // Пустой запасной: чужой адрес и служебные `/locations/*` дают "" — и список по правам.
   const path = scopeTarget(stayOn, "").split(/[?#]/)[0];
   if (!path || !allScopePathAllowed(path)) return fallback;

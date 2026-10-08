@@ -122,7 +122,22 @@ describe("resolveScope", () => {
     expect(s).toEqual({ all: false, eligible: false });
   });
 
-  it("ignored: no fleet and no hr anywhere", () => {
+  it("право «Отчёты» без автопарка и кадров — метка есть (бухгалтер, I1)", () => {
+    const s = resolveScope({
+      cookie: "all",
+      depots,
+      observerMode: false,
+      activeOrgId: "H",
+      memberships: [m("H", { reports: "view" }), m("S", { reports: "view" })],
+    });
+    expect(s.all).toBe(true);
+    expect(scopeOrgIds(sessionWith(s, "H"), "reports")).toEqual(["H", "S"]);
+    expect(
+      resolveScope({ cookie: null, depots, observerMode: false, activeOrgId: "H", memberships: [m("H", { reports: "view" }), m("S", {})] }),
+    ).toEqual({ all: false, eligible: true });
+  });
+
+  it("ignored: no fleet, no hr and no reports anywhere", () => {
     const s = resolveScope({
       cookie: "all",
       depots,
@@ -342,16 +357,28 @@ describe("resolveLocationsOpen — вход в депо из общего реж
   });
 });
 
+const rights = (...mods: string[]) => (m: string) => mods.includes(m);
+const fleet = rights("fleet", "hr");
+const hr = rights("hr", "reports");
+
 describe("allScopeLanding — куда после включения «Все локации»", () => {
+  it("ни автопарка, ни кадров, есть «Отчёты» — на /reports (I1); иначе как прежде", () => {
+    expect(allScopeLanding("/worktime", rights("reports"))).toBe("/reports");
+    expect(allScopeLanding(undefined, rights("reports", "fuel"))).toBe("/reports");
+    expect(allScopeLanding(undefined, rights("hr"))).toBe("/employees");
+    expect(allScopeLanding(undefined, rights("fleet", "reports"))).toBe("/fleet");
+    expect(allScopeLanding(undefined, rights())).toBe("/employees");
+  });
+
   it("страница открыта в общем режиме — остаёмся, без query", () => {
-    expect(allScopeLanding("/employees?q=x", true)).toBe("/employees");
-    expect(allScopeLanding("/reports/headcount", false)).toBe("/reports/headcount");
+    expect(allScopeLanding("/employees?q=x", fleet)).toBe("/employees");
+    expect(allScopeLanding("/reports/headcount", hr)).toBe("/reports/headcount");
   });
   it("страница по депо или мусор — список по правам", () => {
-    expect(allScopeLanding("/worktime", true)).toBe("/fleet");
-    expect(allScopeLanding(`/fleet/${UUID}`, false)).toBe("/employees");
-    expect(allScopeLanding("//evil.com", true)).toBe("/fleet");
-    expect(allScopeLanding(undefined, false)).toBe("/employees");
-    expect(allScopeLanding("/locations/pick", true)).toBe("/fleet");
+    expect(allScopeLanding("/worktime", fleet)).toBe("/fleet");
+    expect(allScopeLanding(`/fleet/${UUID}`, hr)).toBe("/employees");
+    expect(allScopeLanding("//evil.com", fleet)).toBe("/fleet");
+    expect(allScopeLanding(undefined, hr)).toBe("/employees");
+    expect(allScopeLanding("/locations/pick", fleet)).toBe("/fleet");
   });
 });
