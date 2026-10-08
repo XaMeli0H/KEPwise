@@ -83,13 +83,24 @@ export function buildDamage(data: VehicleDossierData, params: DossierParams, ctx
   const blocks: ReportBlock[] = [];
   for (const insp of shown) {
     const done = data.completions.find((c) => c.inspection_id === insp.id);
+    // Снимок передачи из связанной фирмы (237) — не акт: ни вины, ни оценки, ни подписей.
+    // В досье он остаётся — его отметки и есть повреждения машины на день передачи.
+    const carried = insp.origin === "transfer";
     // У осмотров до 14.09 завершения нет — вина «не установлена», а не «наша».
-    const rows: KeyValue[] = [
-      { label: ctx.tr("dmgInspectionSession"), value: ctx.date(insp.submitted_at ?? insp.created_at) },
-      { label: ctx.tr("dmgFault"), value: ctx.tr(FAULT_KEY[done?.fault ?? "unknown"]) },
-    ];
-    if (done?.culprit_employee_id) rows.push({ label: ctx.tr("dmgStepCulprit"), value: ctx.people.name(done.culprit_employee_id) });
-    if (showMoney) {
+    const rows: KeyValue[] = carried
+      ? [
+          { label: ctx.tr("dmgInspectionSession"), value: ctx.date(insp.submitted_at ?? insp.created_at) },
+          {
+            label: ctx.tr("lnkPastTitle"),
+            value: insp.carried_from ? ctx.tr("lnkDmgCarried", { name: insp.carried_from }) : ctx.tr("lnkDmgCarriedUnknown"),
+          },
+        ]
+      : [
+          { label: ctx.tr("dmgInspectionSession"), value: ctx.date(insp.submitted_at ?? insp.created_at) },
+          { label: ctx.tr("dmgFault"), value: ctx.tr(FAULT_KEY[done?.fault ?? "unknown"]) },
+        ];
+    if (!carried && done?.culprit_employee_id) rows.push({ label: ctx.tr("dmgStepCulprit"), value: ctx.people.name(done.culprit_employee_id) });
+    if (showMoney && !carried) {
       rows.push({ label: ctx.tr("rptEstimate"), value: done?.repair_cost_estimate == null ? nr : ctx.money(done.repair_cost_estimate) });
     }
     if (params.showNames && done) {

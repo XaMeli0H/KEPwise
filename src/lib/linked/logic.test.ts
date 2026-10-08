@@ -210,6 +210,26 @@ describe("historySegments", () => {
     expect(tail).toEqual({ companyName: "Фирма Б", from: "2026-10-07", to: "2026-10-25", orgId: LOC, recordId: "card-b", ongoing: true });
   });
 
+  it("архив А после А→Б→В (цепочка из transfer_chain): «Б 07.10–12.10» и хвост «В», а не ложное «сейчас в Б»", () => {
+    // Человек — член только А: стороны Б и В приходят без id (решение W).
+    const rows = [
+      row({ target_org: null, target_id: null }),
+      row({
+        source_org: null, source_id: null, target_org: null, target_id: null,
+        source_name: "Фирма Б", target_name: "Фирма В", transferred_at: "2026-10-12T08:00:00Z",
+      }),
+    ];
+    const s = historySegments(rows, "card-a", "2026-10-25");
+    expect(s.map((x) => [x.companyName, x.from, x.to, x.ongoing, x.recordId])).toEqual([
+      ["Фирма А", null, "2026-10-07", false, "card-a"],
+      ["Фирма Б", "2026-10-07", "2026-10-12", false, null],
+      ["Фирма В", "2026-10-12", "2026-10-25", true, null],
+    ]);
+    // Без id стороны кнопки нет, даже если членство в той организации вдруг есть.
+    const own = { organization_id: B, is_owner: true, module_access: null };
+    expect(withOpenRights(s, "card-a", "vehicle", [own]).map((x) => x.canOpen)).toEqual([false, false, false]);
+  });
+
   it("две фирмы с одним названием: различает id записи, а не имя", () => {
     const rows = [row({ source_name: "Альфа", target_name: "Альфа" })];
     expect(historySegments(rows, "card-b", "2026-10-25")).toHaveLength(1);

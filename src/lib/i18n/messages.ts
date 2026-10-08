@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    lnkErrActCarried: "Das ist kein Protokoll, sondern die bei der Übergabe aus einer verknüpften Firma übernommenen offenen Schäden. Verknüpfe ein unterschriebenes Schadensprotokoll.",
+    lnkQrSwitchCompany: "Zur Firma „{name}“ wechseln und öffnen",
+    lnkQrOtherCompany: "Dieser Gegenstand ist jetzt bei der Firma „{name}“.",
     lnkDmgCarriedHint: "Offene Schäden zum Zeitpunkt der Übergabe. Ohne Unterschriften: Die unterschriebenen Protokolle sind bei der früheren Firma geblieben.",
     lnkDmgCarriedUnknown: "Bei der Übergabe aus einer verknüpften Firma übernommen",
     lnkDmgCarried: "Bei der Übergabe aus der Firma „{name}“ übernommen",
@@ -6266,6 +6269,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    lnkErrActCarried: "Это не акт, а открытые повреждения, перенесённые при передаче из связанной фирмы. Привяжи акт осмотра с подписями.",
+    lnkQrSwitchCompany: "Перейти в фирму «{name}» и открыть",
+    lnkQrOtherCompany: "Эта вещь теперь в фирме «{name}».",
     lnkDmgCarriedHint: "Открытые повреждения на момент передачи. Подписей нет: акты с подписями остались в прежней фирме.",
     lnkDmgCarriedUnknown: "Перенесено из связанной фирмы при передаче",
     lnkDmgCarried: "Перенесено из фирмы «{name}» при передаче",
@@ -12526,6 +12532,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    lnkErrActCarried: "Acesta nu este un proces-verbal, ci daunele deschise preluate la predare de la o firmă legată. Leagă un proces-verbal semnat.",
+    lnkQrSwitchCompany: "Treci la firma „{name}” și deschide",
+    lnkQrOtherCompany: "Acest obiect este acum la firma „{name}”.",
     lnkDmgCarriedHint: "Daune deschise la momentul predării. Fără semnături: procesele-verbale semnate au rămas la firma anterioară.",
     lnkDmgCarriedUnknown: "Preluat de la o firmă legată la predare",
     lnkDmgCarried: "Preluat de la firma „{name}” la predare",
@@ -18786,6 +18795,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    lnkErrActCarried: "This is not a report but the open damage carried over at the handover from a linked company. Link a signed damage report.",
+    lnkQrSwitchCompany: "Switch to the company “{name}” and open",
+    lnkQrOtherCompany: "This item is now at the company “{name}”.",
     lnkDmgCarriedHint: "Open damage at the time of the handover. No signatures: the signed reports stayed with the previous company.",
     lnkDmgCarriedUnknown: "Carried over from a linked company at the handover",
     lnkDmgCarried: "Carried over from company “{name}” at the handover",
@@ -25046,6 +25058,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    lnkErrActCarried: "Bu bir tutanak değil, bağlı bir firmadan devirde aktarılan açık hasarlardır. İmzalı bir hasar tutanağı bağla.",
+    lnkQrSwitchCompany: "“{name}” firmasına geç ve aç",
+    lnkQrOtherCompany: "Bu eşya artık “{name}” firmasında.",
     lnkDmgCarriedHint: "Devir anındaki açık hasarlar. İmza yok: imzalı tutanaklar önceki firmada kaldı.",
     lnkDmgCarriedUnknown: "Devirde bağlı bir firmadan aktarıldı",
     lnkDmgCarried: "Devirde “{name}” firmasından aktarıldı",
@@ -31306,6 +31321,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    lnkErrActCarried: "To nie protokół, tylko otwarte uszkodzenia przeniesione przy przekazaniu z powiązanej firmy. Powiąż podpisany protokół szkody.",
+    lnkQrSwitchCompany: "Przejdź do firmy „{name}” i otwórz",
+    lnkQrOtherCompany: "Ten przedmiot jest teraz w firmie „{name}”.",
     lnkDmgCarriedHint: "Otwarte uszkodzenia w chwili przekazania. Bez podpisów: podpisane protokoły zostały w poprzedniej firmie.",
     lnkDmgCarriedUnknown: "Przeniesione z powiązanej firmy przy przekazaniu",
     lnkDmgCarried: "Przeniesione z firmy „{name}” przy przekazaniu",

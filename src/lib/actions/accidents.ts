@@ -549,13 +549,16 @@ export async function linkDamageAct(accidentId: string, inspectionId: string) {
 
   const { data: act } = await createAdminClient()
     .from("vehicle_damage_inspections")
-    .select("id, vehicle_id, status")
+    .select("id, vehicle_id, status, origin")
     .eq("id", inspectionId)
     .eq("organization_id", orgId)
     .maybeSingle();
   // Чужая фирма, опечатка в ссылке или черновик чужого осмотра — выбирать нечего:
   // в списке карточки (incidentsDamageActs) таких строк нет по построению.
   if (!act || act.status !== "submitted") throw new ActionError("notFound");
+  // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт:
+  // ни подписей, ни осмотра. В списке его нет; прямой вызов с его id — отказ.
+  if (act.origin === "transfer") throw new ActionError("act_carried_snapshot");
   // А вот это человек делает руками: открыл акт соседней машины и прицепил его.
   if (act.vehicle_id !== own.vehicle_id) throw new ActionError("act_other_vehicle");
 

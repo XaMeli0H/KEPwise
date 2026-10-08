@@ -62,7 +62,9 @@ describe("resolveDecision", () => {
     const r: ResolveResult = {
       organization_id: OTHER, location_label: "Beta", can_open: true, switch: true, item_id: LIVE, company_name: "Beta GmbH",
     };
-    expect(resolveDecision(r, HERE, r.item_id!)).toEqual({ kind: "switch", orgId: OTHER, label: "Beta" });
+    expect(resolveDecision(r, HERE, r.item_id!)).toEqual({
+      kind: "switch", orgId: OTHER, label: "Beta", companyName: "Beta GmbH",
+    });
     // Живая запись в активной локации — сразу её карточка, а не старой вещи.
     expect(resolveDecision(r, OTHER, r.item_id!)).toEqual({ kind: "open", href: `/inventory/${LIVE}` });
   });

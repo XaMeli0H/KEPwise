@@ -11,6 +11,7 @@
 // Любая ошибка запроса — исключение: частичное досье выглядело бы целым.
 import { readAll } from "@/lib/supabase/paged";
 import { loadActOdometerFixes } from "@/lib/fleet/act-odometer";
+import { carriedFromName } from "@/lib/fleet/damage-origin";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { PersonRow } from "@/lib/reports/people";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
@@ -101,7 +102,7 @@ export async function collectVehicleDossier(
     db.from("organizations").select("id, name, location_name, parent_id, timezone").or(`id.eq.${scope.companyId},parent_id.eq.${scope.companyId}`),
     page((f, t) => db.from("vehicle_assignments").select("id, employee_id, assigned_at, released_at, start_known, end_known").eq("organization_id", org).eq("vehicle_id", vid).order("assigned_at").order("id").range(f, t)),
     page((f, t) => db.from("vehicle_handovers").select("id, from_employee_id, to_employee_id, odometer_km, reason, reason_note, fuel_percent, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).eq("status", "submitted").order("submitted_at").order("id").range(f, t)),
-    page((f, t) => db.from("vehicle_damage_inspections").select("id, status, created_at, submitted_at").eq("organization_id", org).eq("vehicle_id", vid).neq("status", "draft").order("created_at").order("id").range(f, t)),
+    page((f, t) => db.from("vehicle_damage_inspections").select("id, status, created_at, submitted_at, origin").eq("organization_id", org).eq("vehicle_id", vid).neq("status", "draft").order("created_at").order("id").range(f, t)),
     // Аннулированные показания (157) — вне досье: это документ на 10 лет, он уходит
     // страховой и покупателю, и стёртая опечатка «999 999 км» в нём хуже отсутствия строки.
     page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).order("recorded_at").order("id").range(f, t)),
@@ -147,6 +148,14 @@ export async function collectVehicleDossier(
       : none,
   ]);
 
+  // Снимок повреждений, перенесённый передачей из связанной фирмы (237): из какой фирмы —
+  // по журналу передач, где эта машина получатель (только названия). Запрос — лишь если
+  // снимок есть, и вместе со вторым кругом. У журнала нет organization_id: граница —
+  // организация машины как получатель и сама машина.
+  const carriedWave = inspectionRows.some((i) => i.origin === "transfer")
+    ? page((f, t) => db.from("company_transfers").select("transferred_at, source_name").eq("kind", "vehicle").eq("target_org", org).eq("target_id", vid).order("transferred_at").order("id").range(f, t))
+    : none;
+
   // Исправления пробега актов (221) — вместе со вторым кругом, одной волной.
   const actFixesWave = loadActOdometerFixes(db, org, hIds);
 
@@ -178,6 +187,7 @@ export async function collectVehicleDossier(
   ]);
 
   const [accidents, fines] = await incidentsWave;
+  const carriedJournal = must<{ transferred_at: string; source_name: string }>("company_transfers", await carriedWave);
   const actFixes = await actFixesWave;
 
   // Откат импорта: машина создана загрузкой (снимок «до» пуст), которую потом откатили.
@@ -210,7 +220,11 @@ export async function collectVehicleDossier(
     handoverSignatures: toSig(must<Row>("vehicle_handover_signatures", hSigs), "handover_id"),
     handoverPhotos: must<HandoverPhotoRow>("vehicle_handover_photos", hPhotos),
     handoverHashes: must<{ handover_id: string; report_html_sha256: string }>("vehicle_handover_report_hashes", hHashes),
-    inspections: inspectionRows,
+    inspections: inspectionRows.map((i) =>
+      i.origin === "transfer"
+        ? { ...i, carried_from: carriedFromName(i.submitted_at ?? i.created_at, carriedJournal) }
+        : i,
+    ),
     marks: must<DamageMarkRow>("vehicle_damage_marks", marks),
     completions: must<CompletionRow>("vehicle_damage_inspection_completions", completions),
     damageSignatures: toSig(must<Row>("vehicle_damage_signatures", dSigs), "inspection_id"),

@@ -61,20 +61,30 @@ export default async function InventoryStickerPage({ params }: { params: Promise
   // платформенный): не открываем карточку, которая всё равно увела бы домой.
   if (decision.kind === "open" && !hasModuleAccess(session, "inventory")) decision = { kind: "no_right" };
   if (decision.kind === "open") redirect(decision.href);
+  // Вещь передана, и живая запись — в ДРУГОЙ фирме человека (238): говорим «фирма “Б”»,
+  // а не «локация». Локация своей фирмы — прежние слова.
+  const otherCompany =
+    decision.kind === "switch" && decision.companyName && !session.depots.some((d) => d.id === decision.orgId)
+      ? decision.companyName
+      : null;
 
   return (
     <main className="mx-auto flex min-h-[60vh] max-w-md flex-col justify-center gap-4 px-4 py-10">
       {decision.kind === "switch" && itemId ? (
         <>
           <p className="text-base text-foreground">
-            {tFormat(locale, "invQrOtherLocation", { label: decision.label })}
+            {otherCompany
+              ? tFormat(locale, "lnkQrOtherCompany", { name: otherCompany })
+              : tFormat(locale, "invQrOtherLocation", { label: decision.label })}
           </p>
           <form action={openInventoryItemInItsLocation.bind(null, itemId)}>
             <button
               type="submit"
               className="min-h-11 w-full rounded-lg bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
             >
-              {tFormat(locale, "invQrSwitch", { label: decision.label })}
+              {otherCompany
+                ? tFormat(locale, "lnkQrSwitchCompany", { name: otherCompany })
+                : tFormat(locale, "invQrSwitch", { label: decision.label })}
             </button>
           </form>
         </>

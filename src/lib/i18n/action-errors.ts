@@ -189,6 +189,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   too_many_witnesses: "errTooManyWitnesses",
   already_linked: "errAlreadyLinked",
   act_other_vehicle: "errActOtherVehicle",
+  // Снимок повреждений, перенесённый передачей из связанной фирмы (237), — не акт.
+  act_carried_snapshot: "lnkErrActCarried",
   accNeedDriverSignature: "errNeedDriverSignature",
   // Шаг «Повреждения» обязателен (решение владельца 20.09): без акта и без
   // отметки «своих повреждений нет» ни подпись, ни бланк не собираются.

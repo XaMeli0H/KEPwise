@@ -721,6 +721,52 @@ begin
       (select object_key from public.company_transfers where source_id = smoke.id('NF') limit 1)) = 4);
 end $$;
 
+-- ═══ Машина: цепочка для «Прошлой истории» — transfer_chain (решение W) ═════
+-- Цепочка V1: Alpha → Beta → Fremd → Alpha → Beta (4 строки, связка Alpha–Beta уже
+-- разорвана — журнал остаётся фактом). OF — владелец только Fremd: RLS журнала
+-- показывает ему одну строку Beta → Fremd, функция — все четыре, но id Alpha и Beta
+-- для него пусты. OG (Gamma/Delta) и платформа без сессии поддержки — пусто.
+do $$
+declare v_key uuid; n int; n_ids int; n_names int; r record;
+begin
+  perform smoke.as_user('OF');
+  select object_key into v_key from public.company_transfers where source_id = smoke.id('NF') limit 1;
+  perform smoke.ok('V13 RLS журнала: Fremd видит только свои строки',
+    (select count(*) from public.company_transfers where object_key = v_key) = 2);
+  select count(*), count(*) filter (where source_name <> '' and target_name <> '' and transferred_at is not null)
+    into n, n_names from public.transfer_chain(v_key);
+  perform smoke.ok('V13a transfer_chain: член Fremd видит всю цепочку — 4 строки с именами и датами',
+    n = 4 and n_names = 4);
+  perform smoke.ok('V13b порядок по времени: первая — Alpha → Beta, вторая — Beta → Fremd',
+    (select string_agg(source_name || '>' || target_name, ',' order by ord)
+       from (select source_name, target_name, row_number() over () as ord from public.transfer_chain(v_key)) q)
+    = 'Alpha GmbH>Beta GmbH,Beta GmbH>Fremd GmbH,Fremd GmbH>Alpha GmbH,Alpha GmbH>Beta GmbH');
+  -- Id Alpha и Beta (организации и записи) ему не отдаются; Fremd — отдаются.
+  select count(*) into n_ids from public.transfer_chain(v_key) c
+   where c.source_org in (smoke.id('A'), smoke.id('A2'), smoke.id('B')) or c.target_org in (smoke.id('A'), smoke.id('A2'), smoke.id('B'))
+      or c.source_id in (smoke.id('V1'), smoke.id('NB')) or c.target_id in (smoke.id('V1'), smoke.id('NB'));
+  perform smoke.ok('V13c чужие стороны — без id организации и записи', n_ids = 0);
+  for r in select * from public.transfer_chain(v_key) loop
+    if r.source_name = 'Alpha GmbH' or r.source_name = 'Beta GmbH' then
+      perform smoke.ok('V13d сторона-источник чужой фирмы пуста', r.source_org is null and r.source_id is null);
+    end if;
+  end loop;
+  perform smoke.ok('V13e своя сторона — с id: Beta → Fremd ведёт в NF',
+    exists (select 1 from public.transfer_chain(v_key) c where c.target_org = smoke.id('F') and c.target_id = smoke.id('NF'))
+    and exists (select 1 from public.transfer_chain(v_key) c where c.source_org = smoke.id('F') and c.source_id = smoke.id('NF')));
+
+  perform smoke.as_user('FA');
+  select count(*) into n from public.transfer_chain(v_key) c
+   where c.source_id is not null and c.target_id is not null;
+  perform smoke.ok('V13f член всех трёх фирм — все id на месте', n = 4);
+
+  perform smoke.as_user('OG');
+  perform smoke.ok('V13g посторонний — пусто', not exists (select 1 from public.transfer_chain(v_key)));
+  perform smoke.as_user('P');
+  perform smoke.ok('V13h платформа без сессии поддержки — пусто', not exists (select 1 from public.transfer_chain(v_key)));
+  perform smoke.ok('V13i пустой ключ — пусто', not exists (select 1 from public.transfer_chain(null)));
+end $$;
+
 reset role;
 
 -- ═══ Машина: журнал append-only и для служебной роли ════════════════════════

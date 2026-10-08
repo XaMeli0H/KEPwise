@@ -33,7 +33,13 @@ export type ResolveResult =
 
 export type ResolveDecision =
   | { kind: "open"; href: string }
-  | { kind: "switch"; orgId: string; label: string }
+  | {
+      kind: "switch";
+      orgId: string;
+      label: string;
+      /** 238: вещь передана, живая запись — у фирмы `companyName` (пусто — переключение локации). */
+      companyName?: string;
+    }
   | { kind: "transferred"; companyName: string }
   | { kind: "no_right" }
   | { kind: "not_found" };
@@ -52,5 +58,8 @@ export function resolveDecision(
   // Открывать можно только то, что база сама назвала открываемым.
   if (r.can_open !== true) return { kind: "no_right" };
   if (r.organization_id === activeOrgId) return { kind: "open", href: `/inventory/${itemId}` };
+  if (r.switch === true && typeof r.company_name === "string" && r.company_name) {
+    return { kind: "switch", orgId: r.organization_id, label: r.location_label, companyName: r.company_name };
+  }
   return { kind: "switch", orgId: r.organization_id, label: r.location_label };
 }

@@ -21,7 +21,16 @@ export type HandoverRow = {
 /** Подпись акта передачи или осмотра; parent_id — handover_id или inspection_id. */
 export type SignatureRow = { id: string; parent_id: string; role: string; signer_employee_id: string | null; signature_path: string; signed_at: string };
 export type HandoverPhotoRow = { id: string; handover_id: string; photo_path: string; note: string | null };
-export type DamageInspectionRow = { id: string; status: string; created_at: string; submitted_at: string | null };
+export type DamageInspectionRow = {
+  id: string;
+  status: string;
+  created_at: string;
+  submitted_at: string | null;
+  /** 'transfer' — снимок открытых отметок, перенесённый передачей из связанной фирмы (237): не акт. */
+  origin?: "inspection" | "transfer";
+  /** Фирма, из которой пришёл снимок (журнал передач); null — не установлена. */
+  carried_from?: string | null;
+};
 export type DamageMarkRow = {
   id: string; inspection_id: string; view: string; zone_id: string; label: string; severity: string | null;
   comment: string | null; photo_url: string | null; damage_type: string | null; mark_kind: string | null; points: unknown;

@@ -46,15 +46,16 @@ export function PastHistory({
       <p className="mt-0.5 text-xs text-muted-foreground">{t("lnkPastHint")}</p>
       <ul className="mt-2 divide-y divide-border">
         {segments.map((s, i) => (
-          <li key={`${s.recordId}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+          <li key={`${s.recordId ?? "x"}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span className="min-w-0 break-words">{line(s)}</span>
-            {s.canOpen && (
+            {s.canOpen && s.recordId && (
               <button
                 type="button"
                 disabled={pending}
                 onClick={async () => {
                   if (!(await confirm(tf("lnkPastOpenAsk", { name: s.companyName }), t("lnkSwitchGo")))) return;
-                  start(() => openRecordInOtherCompany(kind, s.recordId));
+                  const recordId = s.recordId;
+                  if (recordId) start(() => openRecordInOtherCompany(kind, recordId));
                 }}
                 className="min-h-9 shrink-0 rounded-lg border border-border px-3 text-xs font-medium text-accent hover:bg-muted disabled:opacity-50"
               >

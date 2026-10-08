@@ -206,6 +206,9 @@ export function withOpenRights(
   const byOrg = new Map(memberships.map((m) => [m.organization_id, m]));
   return segments.map((s) => {
     const m = s.orgId ? byOrg.get(s.orgId) : undefined;
-    return { ...s, canOpen: Boolean(m) && s.recordId !== currentRecordId && membershipOpens(kind, m!) };
+    return {
+      ...s,
+      canOpen: Boolean(m) && s.recordId != null && s.recordId !== currentRecordId && membershipOpens(kind, m!),
+    };
   });
 }

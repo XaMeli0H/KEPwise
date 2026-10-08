@@ -103,6 +103,14 @@
 --     обходов 211 пересоздан с `origin` в обоих сравнениях — пометку не
 --     переписать прямым UPDATE (перечень полей — из 211, последней редакции).
 --
+--   • ЦЕПОЧКА ДЛЯ «ПРОШЛОЙ ИСТОРИИ» — `transfer_chain(object_key)` (решение W
+--     контролёра, 08.10): RLS журнала показывает члену фирмы В только строку Б→В,
+--     а спек обещает цепочку целиком (архивная карточка А иначе сказала бы «сейчас в
+--     Б», когда машина давно в В). Функция отдаёт ВСЕ строки цепочки, но только тому,
+--     кто по правилу RLS журнала видит хотя бы одну её строку; иначе — пусто. Стороны,
+--     где вызывающий не член и не читает модуль, приходят без id организации и
+--     записи: названия и даты — да, межфирменных ссылок на записи — нет.
+--
 -- Сознательно оставлено (ревью 07.10):
 --   • `manifest` хранит счётчики «Останется у А» и виден обеим сторонам — так
 --     задумано спеком (§ «Журнал передач»: «счётчики того, что осталось»): Б
@@ -140,7 +148,9 @@
 --    has_function_privilege('authenticated',
 --      'public.transfer_vehicle_to_company(uuid,uuid,jsonb,uuid)', 'EXECUTE') as fn_open,         -- true
 --    has_function_privilege('anon',
---      'public.vehicle_transfer_preview(uuid,uuid)', 'EXECUTE') as anon_preview;                  -- false
+--      'public.vehicle_transfer_preview(uuid,uuid)', 'EXECUTE') as anon_preview,                  -- false
+--    has_function_privilege('authenticated', 'public.transfer_chain(uuid)', 'EXECUTE') as chain_fn,  -- true
+--    has_function_privilege('anon', 'public.transfer_chain(uuid)', 'EXECUTE') as chain_anon;         -- false
 
 begin;
 set local lock_timeout = '5s';
@@ -223,6 +233,68 @@ drop trigger if exists company_transfers_append_only on public.company_transfers
 create trigger company_transfers_append_only
   before update or delete on public.company_transfers
   for each row execute function public.company_transfers_append_only();
+
+-- Цепочка передач одного объекта для «Прошлой истории» (см. шапку, решение W).
+-- Доступ — правило политики журнала: член стороны с правом на модуль вида хотя бы в
+-- одной строке цепочки. Id стороны (организация и запись) видны, только если
+-- вызывающий — её активный член или читает модуль (`current_user_has_module`: тот же
+-- круг, что у RLS журнала); иначе null. Имена — снимки, даты — как есть.
+create or replace function public.transfer_chain(p_object_key uuid)
+returns table (
+  id uuid,
+  kind text,
+  object_key uuid,
+  source_org uuid,
+  source_id uuid,
+  target_org uuid,
+  target_id uuid,
+  source_name text,
+  target_name text,
+  transferred_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+declare
+  v_mine uuid[];
+begin
+  if p_object_key is null or public.verified_uid() is null then
+    return;
+  end if;
+  if not exists (
+    select 1 from public.company_transfers t
+     where t.object_key = p_object_key
+       and ((t.source_org is not null and public.current_user_has_module(
+               t.source_org, case t.kind when 'vehicle' then 'fleet' else 'inventory' end))
+         or (t.target_org is not null and public.current_user_has_module(
+               t.target_org, case t.kind when 'vehicle' then 'fleet' else 'inventory' end)))) then
+    return;
+  end if;
+  select coalesce(array_agg(m), '{}'::uuid[]) into v_mine from public.member_org_ids_direct() m;
+  return query
+    select t.id, t.kind, t.object_key,
+           case when s_ok then t.source_org end,
+           case when s_ok then t.source_id end,
+           case when t_ok then t.target_org end,
+           case when t_ok then t.target_id end,
+           t.source_name, t.target_name, t.transferred_at
+      from public.company_transfers t
+      cross join lateral (
+        select
+          t.source_org is not null and (t.source_org = any (v_mine) or public.current_user_has_module(
+            t.source_org, case t.kind when 'vehicle' then 'fleet' else 'inventory' end)) as s_ok,
+          t.target_org is not null and (t.target_org = any (v_mine) or public.current_user_has_module(
+            t.target_org, case t.kind when 'vehicle' then 'fleet' else 'inventory' end)) as t_ok
+      ) side
+     where t.object_key = p_object_key
+     order by t.transferred_at, t.id;
+end;
+$$;
+revoke all on function public.transfer_chain(uuid) from public, anon;
+grant execute on function public.transfer_chain(uuid) to authenticated;
 
 -- ═══ Перечисления ════════════════════════════════════════════════════════════
 

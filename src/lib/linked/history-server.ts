@@ -2,8 +2,8 @@
 // «Прошлая история» в карточке», § «Доступ и переключение»).
 //
 // Всё — клиентом СЕССИИ. Журнал передач (237) читают члены стороны с правом на модуль
-// вида; другой фирмы, где человека нет, он не увидит — и это правильно: доступ к
-// истории решает только членство. Кнопка «Открыть в фирме …» и экран «переключиться?»
+// вида; цепочку целиком отдаёт `transfer_chain` — тому, кто видит хотя бы одну её
+// строку, и без id сторон, где человек не член (названия и даты — да). Кнопка «Открыть в фирме …» и экран «переключиться?»
 // смотрят СОБСТВЕННЫЕ активные членства (`organization_members`), а не RLS записи: RLS
 // пускает платформенного админа во все фирмы, а переключить cookie можно только туда,
 // где человек член (`switchCompany`/`switchDepot` проверяют то же самое).
@@ -12,13 +12,9 @@ import { cache } from "react";
 import { getSessionContext } from "@/lib/auth/session";
 import { todayIn } from "@/lib/i18n/datetime";
 import { createClient } from "@/lib/supabase/server";
-import { readAll } from "@/lib/supabase/paged";
 import { historySegments, membershipOpens, withOpenRights, type OwnMembership, type PastSegment } from "./logic";
 import { isUuid } from "./transfer-paths";
 import type { TransferJournalRow, TransferKind } from "./types";
-
-const JOURNAL_COLUMNS =
-  "id, source_org, source_id, target_org, target_id, source_name, target_name, transferred_at, object_key";
 
 /** Собственные активные членства — один запрос на запрос страницы. */
 const ownMemberships = cache(async (userId: string): Promise<OwnMembership[]> => {
@@ -34,8 +30,9 @@ const ownMemberships = cache(async (userId: string): Promise<OwnMembership[]> =>
 
 /**
  * Отрезки «Прошлой истории» записи: пусто — объект в другой фирме не бывал (или
- * журнал не прочитался: блок истории не должен ронять карточку). Цепочка ищется по
- * `object_key` строки журнала, где запись — источник или получатель.
+ * журнал не прочитался: блок истории не должен ронять карточку). Ключ цепочки
+ * (`object_key`) — из строки журнала, где запись — источник или получатель (её
+ * человек видит по RLS), сама цепочка — `transfer_chain`.
  */
 export async function loadPastHistory(kind: TransferKind, recordId: string): Promise<PastSegment[]> {
   if (!isUuid(recordId)) return [];
@@ -58,19 +55,14 @@ export async function loadPastHistory(kind: TransferKind, recordId: string): Pro
     if (error) throw new Error(error.message);
     const key = (touch?.[0] as { object_key: string } | undefined)?.object_key;
     if (!key) return [];
-    const rows = await readAll<TransferJournalRow>((from, to) =>
-      supabase
-        .from("company_transfers")
-        .select(JOURNAL_COLUMNS)
-        .eq("kind", kind)
-        .eq("object_key", key)
-        .order("transferred_at")
-        .order("id")
-        .range(from, to),
-    );
-    if (rows.error) throw new Error(rows.error.message);
+    // Цепочка целиком — функцией базы (решение W): RLS журнала показал бы члену фирмы В
+    // только строку Б→В, и архивная карточка А сказала бы «сейчас в Б», когда машина
+    // давно в В. Чужие стороны приходят без id — кнопки к ним не будет.
+    const { data: chain, error: chainError } = await supabase.rpc("transfer_chain", { p_object_key: key });
+    if (chainError) throw new Error(chainError.message);
+    const rows = ((chain ?? []) as (TransferJournalRow & { kind: string })[]).filter((r) => r.kind === kind);
     const tz = session.organization.timezone;
-    return withOpenRights(historySegments(rows.data, recordId, todayIn(tz), tz), recordId, kind, memberships);
+    return withOpenRights(historySegments(rows, recordId, todayIn(tz), tz), recordId, kind, memberships);
   } catch (e) {
     console.error("[linked] past history:", e instanceof Error ? e.message : e);
     return [];

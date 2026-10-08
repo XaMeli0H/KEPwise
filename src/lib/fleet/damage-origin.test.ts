@@ -35,7 +35,11 @@ describe("carriedFromName", () => {
     expect(carriedFromName("2026-10-07T09:00:00Z", [])).toBeNull();
     expect(carriedFromName(null, rows)).toBeNull();
   });
-  it("ни одной передачи рядом со снимком — имени нет, а не чужое", () => {
+  it("несколько передач и ни одной рядом со снимком — имени нет, а не чужое", () => {
     expect(carriedFromName("2026-10-12T00:00:00Z", rows)).toBeNull();
+  });
+  it("передача одна — её фирма, как бы далеко ни разошлось время", () => {
+    expect(carriedFromName("2026-12-31T00:00:00Z", [rows[0]])).toBe("Alpha GmbH");
+    expect(carriedFromName(null, [rows[0]])).toBe("Alpha GmbH");
   });
 });

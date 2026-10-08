@@ -34,6 +34,8 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
   const inspections = inspectionsInPeriod(data, params, ctx);
   const split = { ours: 0, third: 0, unknown: 0 };
   for (const i of inspections) {
+    // Снимок передачи (237) — не осмотр с виной: в разбивку не входит.
+    if (i.origin === "transfer") continue;
     const fault = data.completions.find((c) => c.inspection_id === i.id)?.fault ?? "unknown";
     if (fault === "ours") split.ours++;
     else if (fault === "third_party") split.third++;

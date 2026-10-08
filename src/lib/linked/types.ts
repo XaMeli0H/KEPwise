@@ -156,29 +156,27 @@ export interface InventoryTransferResult {
 // ── Прошлая история ──────────────────────────────────────────────────────────
 
 /**
- * Колонки журнала передач, из которых складываются отрезки «Прошлой истории».
- * `id` — порядок при одинаковом времени; `source_id`/`target_id` — ЗАПИСИ (машина или
- * вещь), по ним решаем, жива ли показанная карточка: имена и организации для этого не
- * годятся (фирму переименуют, `target_org` может быть локацией, названия могут совпасть).
+ * Строка цепочки передач — ответ `transfer_chain` (237, решение W), из которого
+ * складываются отрезки «Прошлой истории». `id` — порядок при одинаковом времени;
+ * `source_id`/`target_id` — ЗАПИСИ (машина или вещь), по ним решаем, жива ли показанная
+ * карточка: имена и организации для этого не годятся (фирму переименуют, `target_org`
+ * может быть локацией, названия могут совпасть). Сторона, где человек не член и не
+ * читает модуль, приходит без id организации и записи (null): имя и дата — да,
+ * ссылка на запись чужой фирмы — нет.
  */
-export type TransferJournalRow = Pick<
-  CompanyTransfer,
-  | "id"
-  | "source_org"
-  | "source_id"
-  | "target_org"
-  | "target_id"
-  | "source_name"
-  | "target_name"
-  | "transferred_at"
-  | "object_key"
->;
+export type TransferJournalRow = Pick<CompanyTransfer, "id" | "source_name" | "target_name" | "transferred_at" | "object_key"> & {
+  source_org: string | null;
+  source_id: string | null;
+  target_org: string | null;
+  target_id: string | null;
+};
 
 /**
  * Отрезок жизни объекта в одной фирме. `from` пуст у первого отрезка (когда объект
  * там появился, журнал не знает), `to` — день передачи по часовому поясу, `orgId` пуст,
  * если фирму удалили: имя берётся из снимка журнала. `recordId` — запись объекта В ТОЙ
- * фирме (`source_id`, у хвоста — `target_id`): кнопка «Открыть в фирме …» ведёт на неё.
+ * фирме (`source_id`, у хвоста — `target_id`): кнопка «Открыть в фирме …» ведёт на неё;
+ * null — сторона чужая для человека (см. `TransferJournalRow`), кнопки нет.
  * `ongoing` — хвост «где он сейчас» на архивной карточке: отрезок не закрыт, `to` — сегодня.
  */
 export type HistorySegment = {
@@ -186,6 +184,6 @@ export type HistorySegment = {
   from: string | null;
   to: string;
   orgId: string | null;
-  recordId: string;
+  recordId: string | null;
   ongoing: boolean;
 };
