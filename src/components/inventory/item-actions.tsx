@@ -24,6 +24,7 @@ export function ItemActions({
   status,
   lockTitle,
   canDelete,
+  canRestore = true,
   canRelocate,
   canTransfer = false,
   labelApplied,
@@ -34,6 +35,8 @@ export function ItemActions({
   /** Название открытого пересчёта, который держит вещь; null — не держит. */
   lockTitle: string | null;
   canDelete: boolean;
+  /** Списанную можно вернуть. Нет — у вещи, переданной в связанную фирму: она жива там. */
+  canRestore?: boolean;
   canRelocate: boolean;
   /** Передача в связанную фирму: есть хотя бы одна фирма-получатель с правом правки «Инвентаря». */
   canTransfer?: boolean;
@@ -83,6 +86,9 @@ export function ItemActions({
   );
 
   if (status === "disposed") {
+    // Переданная в связанную фирму: «Восстановить» оживило бы её в двух фирмах сразу —
+    // вернуть её можно только обратной передачей оттуда (страж базы, 238).
+    if (!canRestore) return null;
     return <div className="grid grid-cols-1 gap-2">{action("restore", "refresh", t("invActRestore"), "", false)}</div>;
   }
 

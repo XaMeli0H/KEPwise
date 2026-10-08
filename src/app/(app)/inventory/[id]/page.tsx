@@ -52,6 +52,7 @@ import { transferTargets } from "@/lib/actions/company-transfers";
 import { PastHistory } from "@/components/linked/past-history";
 import { OtherCompanyRecord } from "@/components/linked/other-company-record";
 import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
+import { transferredAway } from "@/lib/linked/logic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,6 +100,10 @@ export default async function InventoryItemPage({
   }
   const { item, lock } = view;
   const disposed = item.status === "disposed";
+  // Передана в связанную фирму (238): вещь жива у получателя — «Восстановить» здесь нет,
+  // вернуть её можно только обратной передачей (страж базы держит это и без экрана).
+  const handedAway = disposed && item.disposal_reason === "transferred";
+  const awayTo = handedAway ? transferredAway(pastHistory, id) : null;
   const base = `/inventory/${id}`;
 
   // Какую шторку открыть: только для правки и только там, где действие возможно.
@@ -110,7 +115,7 @@ export default async function InventoryItemPage({
     : stateOpen && sp.a === "found" && item.status === "missing" ? "found"
     : stateOpen && sp.a === "dispose" ? "dispose"
     : stateOpen && sp.a === "relocate" ? "relocate"
-    : canEdit && disposed && sp.a === "restore" ? "restore"
+    : canEdit && disposed && !handedAway && sp.a === "restore" ? "restore"
     : null;
 
   // «⋯ → Печать наклейки» (спек 2026-10-07-ptouch-labels § 8): печатать может и тот, у кого
@@ -234,8 +239,10 @@ export default async function InventoryItemPage({
         </div>
       </div>
 
-      {/* «Прошлая история» — вещь бывала в связанной фирме. */}
-      <PastHistory kind="inventory_item" segments={pastHistory} />
+      {/* «Прошлая история» — штучная вещь бывала в связанной фирме. У количественной
+          истории нет (финальное ревью 08.10): «как мяч» у неё не бывает, позиция после
+          передачи жива, а приход и расход видны в журнале строками «В фирму …» / «Из фирмы …». */}
+      {item.kind === "piece" && <PastHistory kind="inventory_item" segments={pastHistory} />}
 
       {/* Количество — у вещи по количеству. */}
       {item.kind === "stock" && (
@@ -288,7 +295,9 @@ export default async function InventoryItemPage({
           <p className="font-medium">
             {t(locale, "invStatusDisposed")} · {formatDate(item.disposed_on, null, locale)}
           </p>
-          {item.disposal_reason && (
+          {awayTo ? (
+            <p className="text-muted-foreground">{tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })}</p>
+          ) : item.disposal_reason && (
             <p className="text-muted-foreground">{t(locale, INV_DISPOSAL_KEY[item.disposal_reason])}</p>
           )}
           {item.disposal_proceeds_net != null && (
@@ -307,6 +316,7 @@ export default async function InventoryItemPage({
           status={item.status}
           lockTitle={lock?.title ?? null}
           canDelete={view.canDelete}
+          canRestore={!handedAway}
           canRelocate={targets.length > 0}
           canTransfer={!disposed && transferOptions.length > 0}
           labelApplied={Boolean(item.label_applied_at)}

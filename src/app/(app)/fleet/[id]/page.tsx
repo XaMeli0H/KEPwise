@@ -21,6 +21,7 @@ import { TransferSheet } from "@/components/linked/transfer-sheet";
 import { PastHistory } from "@/components/linked/past-history";
 import { OtherCompanyRecord } from "@/components/linked/other-company-record";
 import { findRecordOrg, loadPastHistory } from "@/lib/linked/history-server";
+import { transferredAway } from "@/lib/linked/logic";
 import { transferTargets } from "@/lib/actions/company-transfers";
 import { VehicleStatusSheet } from "@/components/fleet/vehicle-status-sheet";
 import { getVehicleTasks } from "@/lib/vehicle-tasks/query";
@@ -229,6 +230,11 @@ export default async function VehicleDetailPage({
   // Архивная машина — только для чтения (L2, 27.09): статус, поломка, пробег и
   // задачи у выведенной из парка машины не меняют; вернуть её — кнопкой ниже.
   const canEditFleet = canEditFleetRight && !v.is_archived;
+  // Архивная карточка машины, переданной в связанную фирму (не возвращённой): пометка
+  // «Передана в фирму …» вместо «В архиве» и «Defekt», без «Вернуть в парк» и «Удалить
+  // навсегда» — объект жив у получателя, вернуть его можно только обратной передачей
+  // (страж базы company_transfer_lock держит это и без экрана).
+  const awayTo = v.is_archived ? transferredAway(pastHistory, id) : null;
 
   // Не посчитали — говорим «—», а не «0 открытых»: ноль читается как факт
   // «штрафов нет», и человек на него сошлётся.
@@ -319,16 +325,19 @@ export default async function VehicleDetailPage({
     },
     {
       label: t(locale, "status"),
-      value: t(
-        locale,
-        STAGE_LABEL_KEY[
-          resolveVehicleStage(
-            v.status,
-            h?.health_status ?? "green",
-            Boolean(v.assigned_employee_id) && !driverAway,
-          )
-        ],
-      ),
+      // Переданная — не «Defekt»: статус out_of_service у неё служебный.
+      value: awayTo
+        ? tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })
+        : t(
+            locale,
+            STAGE_LABEL_KEY[
+              resolveVehicleStage(
+                v.status,
+                h?.health_status ?? "green",
+                Boolean(v.assigned_employee_id) && !driverAway,
+              )
+            ],
+          ),
     },
     { label: t(locale, "odometer"), value: formatKm(v.current_odometer, locale), wideHidden: v.current_odometer > 0 },
     // Без первого ТО вместо числа — прямая подсказка, что делать, чтобы счётчик появился.
@@ -704,7 +713,13 @@ export default async function VehicleDetailPage({
                   )}
                   <p className="mt-1 text-lg font-extrabold tracking-wide">{v.plate_number}</p>
                   <p className="text-[11px] text-muted-foreground">№ {v.fleet_number}</p>
-                  {v.is_archived && (
+                  {awayTo ? (
+                    <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                      <AppIcon name="swap" className="mr-1 inline size-3 translate-y-px" />
+                      {tFormat(locale, "lnkTransferredTo", { name: awayTo.companyName })}
+                      {` · ${formatDate(awayTo.on, null, locale)}`}
+                    </p>
+                  ) : v.is_archived && (
                     <p className="mt-1 inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                       <AppIcon name="archive" className="mr-1 inline size-3 translate-y-px" />
                       {t(locale, "archivedLabel")}
@@ -715,12 +730,15 @@ export default async function VehicleDetailPage({
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <FuelBadge fuel={v.fuel_type ?? "diesel"} locale={locale} />
-                <StageBadge
-                  status={v.status}
-                  health={h?.health_status ?? "green"}
-                  hasDriver={Boolean(v.assigned_employee_id) && !driverAway}
-                  hasServiceBase={hasServiceBase(v.last_service_odometer)}
-                />
+                {/* У переданной статус «out_of_service» — служебный, не поломка: «Defekt» врал бы. */}
+                {!awayTo && (
+                  <StageBadge
+                    status={v.status}
+                    health={h?.health_status ?? "green"}
+                    hasDriver={Boolean(v.assigned_employee_id) && !driverAway}
+                    hasServiceBase={hasServiceBase(v.last_service_odometer)}
+                  />
+                )}
               </div>
             </div>
             {driverAway && driverName && (
@@ -781,7 +799,7 @@ export default async function VehicleDetailPage({
             </div>
           )}
 
-          {v.is_archived && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
+          {v.is_archived && !awayTo && (canEditFleetRight || (isAdmin(session) && canWrite(session))) && (
             <div className="mb-4 flex justify-end">
               <ArchivedVehicleActions
                 vehicleId={id}

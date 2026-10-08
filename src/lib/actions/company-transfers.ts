@@ -481,6 +481,9 @@ export async function transferTargets(
   const session = await getSessionContext();
   if (!hasOrgContext(session)) throw new ActionError("Unauthorized");
   if (!canEditModule(session, section)) return [];
+  // Передавать некуда без членства во второй фирме: у человека одна фирма — ни связок,
+  // ни членств не читаем (функцию зовёт каждая карточка машины и вещи).
+  if ((session.companies?.length ?? 0) < 2) return [];
   const supabase = await createClient();
   const companyId = session.company?.id ?? session.organization.id;
 

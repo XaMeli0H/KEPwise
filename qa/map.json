@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T00:24:10.083Z",
+  "generatedAt": "2026-10-08T02:09:11.996Z",
   "routes": [
     {
       "route": "/cards",
@@ -8174,7 +8174,7 @@
     },
     {
       "file": "src/lib/inventory/require-server.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/inventory/resolve.ts",
@@ -8234,6 +8234,10 @@
     },
     {
       "file": "src/lib/linked/history-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/linked/locked.ts",
       "tested": false
     },
     {
@@ -9501,11 +9505,11 @@
       "src/lib/inventory/labels.ts",
       "src/lib/inventory/query.ts",
       "src/lib/inventory/relocate-targets.ts",
-      "src/lib/inventory/require-server.ts",
       "src/lib/inventory/use-print-target.ts",
       "src/lib/landing/shots-version.ts",
       "src/lib/linked/bulk.ts",
       "src/lib/linked/history-server.ts",
+      "src/lib/linked/locked.ts",
       "src/lib/linked/types.ts",
       "src/lib/locations/bulk.ts",
       "src/lib/locations/move-history.ts",

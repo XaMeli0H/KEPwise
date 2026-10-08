@@ -216,6 +216,11 @@ beforeEach(() => {
     isPlatformAdmin: false,
     organization: { id: ORG_A },
     company: { id: ORG_A, name: "Alpha GmbH" },
+    // Две фирмы у человека: с одной `transferTargets` выходит сразу, без запросов.
+    companies: [
+      { id: ORG_A, name: "Alpha GmbH" },
+      { id: ORG_B, name: "Beta GmbH" },
+    ],
     membership: { is_owner: false, module_access: { fleet: "edit" } },
   };
   editRight = true;
@@ -638,6 +643,13 @@ describe("transferTargets", () => {
     memberRows = [{ organization_id: ORG_B, is_owner: true, module_access: {} }];
     orgRows[0].subscriptions = [{ status: "read_only", trial_ends_at: null, current_period_end: null }];
     expect(await transferTargets("vehicle")).toEqual([]);
+  });
+
+  it("у человека одна фирма — пусто, ни связок, ни членств не читаем", async () => {
+    session = { ...session!, companies: [{ id: ORG_A, name: "Alpha GmbH" }] };
+    rpcResults.linked_company_ids = { data: [ORG_B], error: null };
+    expect(await transferTargets("vehicle")).toEqual([]);
+    expect(rpcCalls).toEqual([]);
   });
 
   it("без права правки раздела в активной фирме — пусто", async () => {

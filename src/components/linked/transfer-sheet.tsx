@@ -18,6 +18,7 @@
 // получателя (профили принтеров и вещь — там), поэтому кнопка входит в ту фирму и
 // открывает её страницу наклеек; сама передача фирму не переключает.
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { inventoryTransferOptions, type InventoryTransferOptions } from "@/lib/actions/company-transfer-options";
@@ -60,7 +61,7 @@ export interface TransferItemInfo {
 }
 
 type Preview = VehicleTransferPreview | InventoryTransferPreview;
-type PreviewResult = { key: string; preview?: Preview; error?: string };
+type PreviewResult = { key: string; targetOrg: string; preview?: Preview; error?: string };
 type Done = { companyId: string; companyName: string; inventoryNumber: string };
 
 /** Количество из поля ввода: запятая или точка; пустое и нечисло — null. */
@@ -120,23 +121,6 @@ export function TransferSheet({
     };
   }, []);
 
-  // Места и позиции получателя — только у вещи, и только когда фирма выбрана.
-  const [optionsFor, setOptionsFor] = useState<{ orgId: string; data?: InventoryTransferOptions; error?: string } | null>(null);
-  const wantOptions = isItem && target ? target.orgId : null;
-  useEffect(() => {
-    if (!wantOptions) return;
-    let cancelled = false;
-    inventoryTransferOptions(wantOptions)
-      .then((data) => !cancelled && setOptionsFor({ orgId: wantOptions, data }))
-      .catch((e) => !cancelled && setOptionsFor({ orgId: wantOptions, error: tError(errorCode(e)) }));
-    return () => {
-      cancelled = true;
-    };
-    // tError пересоздаётся каждым рендером провайдера и в зависимости не нужен.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantOptions]);
-  const options = optionsFor && optionsFor.orgId === wantOptions ? optionsFor : null;
-
   // Превью. Ключ — всё, от чего оно зависит; ответ чужого ключа игнорируем (человек
   // успел поменять поле), а «идёт проверка» выводим из несовпадения ключей.
   // Место нужно только новой записи: в существующую позицию приходят без места.
@@ -152,9 +136,14 @@ export function TransferSheet({
       const load: Promise<Preview> = isItem
         ? inventoryTransferPreview(id, target.orgId, placeArg, qtyNum, isStock ? targetItemId || null : null)
         : vehicleTransferPreview(id, target.orgId);
+      const targetOrg = target.orgId;
       load
-        .then((preview) => !cancelled && setResult({ key: previewKey, preview }))
-        .catch((e) => !cancelled && setResult({ key: previewKey, error: tError(transferErrorForUser(errorCode(e), t)) }));
+        .then((preview) => !cancelled && setResult({ key: previewKey, targetOrg, preview }))
+        .catch(
+          (e) =>
+            !cancelled &&
+            setResult({ key: previewKey, targetOrg, error: tError(transferErrorForUser(errorCode(e), t, locale)) }),
+        );
     }, 250);
     return () => {
       cancelled = true;
@@ -167,18 +156,46 @@ export function TransferSheet({
   const checking = previewKey !== null && current === null;
   const preview = current?.preview ?? null;
 
-  const isReturn = preview?.is_return === true;
   const blockers = preview?.blockers ?? [];
+  // Последний ответ превью для этой фирмы — даже пока идёт перепроверка: поле места на
+  // возврате не должно мигать от каждого нажатия.
+  const last = result && target && result.targetOrg === target.orgId ? (result.preview ?? null) : null;
+  const lastReturn = last?.is_return === true;
+  // Возврат (финальное ревью 08.10): вещь оживает в прежнем месте, а если оно в архиве,
+  // база просит место (`place_required`) — в организации, где жила прежняя карточка
+  // (`target_org` превью), а не в выбранной локации. Тогда поле места есть и на возврате.
+  const placeCodes = ["place_required", "place_other_org", "place_archived"];
+  const returnNeedsPlace =
+    isItem && lastReturn && (Boolean(placeId) || (last?.blockers ?? []).some((b) => placeCodes.includes(parseBlocker(b).code)));
+  const returnLanding = lastReturn ? (last?.target_org ?? null) : null;
   // Пока человек не выбрал место или не ввёл количество, «Выбери место» в списке
   // отказов — красный упрёк раньше времени: подсказка стоит у самого поля, а кнопка
   // и так закрыта (отказ остаётся в `blockers`).
   const shownBlockers = blockers.filter((b) => {
     const { code } = parseBlocker(b);
-    if (code === "place_required") return Boolean(placeId) || isReturn;
+    if (code === "place_required") return Boolean(placeId);
     if (code === "qty_invalid") return qty.trim() !== "";
     return true;
   });
-  const needsPlace = isItem && !isReturn && !targetItemId;
+  const needsPlace = isItem && !targetItemId && (!lastReturn || returnNeedsPlace);
+
+  // Места и позиции получателя — только у вещи, и только когда фирма выбрана. На
+  // возврате — места организации прежней карточки: туда вещь и встанет.
+  const [optionsFor, setOptionsFor] = useState<{ orgId: string; data?: InventoryTransferOptions; error?: string } | null>(null);
+  const wantOptions = isItem && target ? (returnLanding ?? target.orgId) : null;
+  useEffect(() => {
+    if (!wantOptions) return;
+    let cancelled = false;
+    inventoryTransferOptions(wantOptions)
+      .then((data) => !cancelled && setOptionsFor({ orgId: wantOptions, data }))
+      .catch((e) => !cancelled && setOptionsFor({ orgId: wantOptions, error: tError(errorCode(e)) }));
+    return () => {
+      cancelled = true;
+    };
+    // tError пересоздаётся каждым рендером провайдера и в зависимости не нужен.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantOptions]);
+  const options = optionsFor && optionsFor.orgId === wantOptions ? optionsFor : null;
   const canSubmit =
     Boolean(preview) && !checking && blockers.length === 0 && ack && !pending && (!needsPlace || Boolean(placeId));
 
@@ -196,7 +213,7 @@ export function TransferSheet({
         const res = await transferInventoryItemToCompany(
           id,
           target.orgId,
-          isReturn ? null : placeArg,
+          placeArg,
           qtyNum,
           isStock ? targetItemId || null : null,
           true,
@@ -211,7 +228,7 @@ export function TransferSheet({
         router.replace(listPath);
         router.refresh();
       } catch (e) {
-        setError(tError(transferErrorForUser(errorCode(e), t)));
+        setError(tError(transferErrorForUser(errorCode(e), t, locale)));
       }
     });
   }
@@ -319,7 +336,7 @@ export function TransferSheet({
               </div>
             )}
 
-            {isItem && target && needsPlace && !isReturn && (
+            {isItem && target && needsPlace && (
               <div className="mt-3">
                 <label className="block text-xs font-medium text-muted-foreground" htmlFor="lnk-tr-place">{t("lnkTrPlace")}</label>
                 <select
@@ -333,6 +350,7 @@ export function TransferSheet({
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
+                {lastReturn && <p className="mt-1 text-xs text-muted-foreground">{t("lnkTrReturnPlace")}</p>}
                 {options?.data && options.data.places.length === 0 && (
                   <p className="mt-1 text-xs text-warning">{t("lnkTrNoPlaces")}</p>
                 )}
@@ -351,7 +369,19 @@ export function TransferSheet({
                 <h3 className="text-sm font-medium text-danger">{t("lnkTrBlockers")}</h3>
                 <ul className="mt-1 space-y-1 text-sm">
                   {shownBlockers.map((b) => (
-                    <li key={b}>{tError(blockerErrorCode(b))}</li>
+                    <li key={b}>
+                      {tError(blockerErrorCode(b, locale))}
+                      {/* Неподписанный акт (решение AA): у импортированного напоминания нет —
+                          ведём прямо туда, где его дозаполняют. */}
+                      {!isItem && parseBlocker(b).code === "unsigned_damage" && (
+                        <>
+                          {" "}
+                          <Link prefetch={false} href={`/fleet/${id}/damage`} className="font-medium underline">
+                            {t("lnkBlockOpenDamage")}
+                          </Link>
+                        </>
+                      )}
+                    </li>
                   ))}
                 </ul>
               </section>
