@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrPlaceNotInCount: "Dieser Ort gehört nicht zu dieser Inventur. Wähl einen Ort aus der Inventur.",
+    invErrPlacesRequired: "Wähl mindestens einen Ort für die Inventur.",
     invErrPlaceInCount: "Hier läuft gerade eine Inventur – am Ort, an einem Gegenstand darin oder am Ziel. Schließ sie zuerst ab oder annulliere sie, dann kannst du den Ort verschieben.",
     invErrPlaceIsLocation: "Das ist der Ort eines Standorts: Sein Name kommt vom Standort. Umbenennen, archivieren oder löschen kannst du ihn nicht.",
     errDepotHasInventoryRecords: "Dieser Standort hat Inventurprotokolle oder Inventar-Unterlagen (auch ausgemusterte Gegenstände und ihre Dateien). Sie müssen 10 Jahre aufbewahrt werden — deshalb lässt sich der Standort nicht löschen.",
@@ -6314,6 +6316,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrPlaceNotInCount: "Это место не входит в пересчёт. Выбери место из пересчёта.",
+    invErrPlacesRequired: "Выбери хотя бы одно место для пересчёта.",
     invErrPlaceInCount: "Идёт пересчёт — этого места, вещи в нём или локации, куда ты его переносишь. Сначала закрой или аннулируй пересчёт, потом меняй, где место.",
     invErrPlaceIsLocation: "Это место-локация: его название берётся из локации. Переименовать, убрать в архив или удалить его нельзя.",
     errDepotHasInventoryRecords: "У этой локации есть протоколы инвентаризации (Inventur) или записи «Инвентаря» (в том числе списанные вещи и их файлы). Их обязаны хранить 10 лет — поэтому удалить локацию нельзя.",
@@ -12622,6 +12626,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrPlaceNotInCount: "Acest loc nu face parte din inventariere. Alege un loc din inventariere.",
+    invErrPlacesRequired: "Alege cel puțin un loc pentru inventariere.",
     invErrPlaceInCount: "Rulează o inventariere – pentru acest loc, un obiect din el sau locația de destinație. Închide-o sau anuleaz-o mai întâi, apoi mută locul.",
     invErrPlaceIsLocation: "Acesta este locul unei locații: numele vine de la locație. Nu îl poți redenumi, arhiva sau șterge.",
     errDepotHasInventoryRecords: "Această locație are procese-verbale de inventariere sau evidențe din „Inventar” (inclusiv obiecte scoase din evidență și fișierele lor). Trebuie păstrate 10 ani — de aceea locația nu poate fi ștearsă.",
@@ -18930,6 +18936,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrPlaceNotInCount: "This place isn't part of the count. Choose a place from the count.",
+    invErrPlacesRequired: "Choose at least one place for the count.",
     invErrPlaceInCount: "A count is running – for this place, an item in it or the target location. Close or annul it first, then move the place.",
     invErrPlaceIsLocation: "This is a location's place: its name comes from the location. You can't rename, archive or delete it.",
     errDepotHasInventoryRecords: "This location has inventory count records or inventory documents (including disposed items and their files). They must be kept for 10 years — so the location can't be deleted.",
@@ -25238,6 +25246,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrPlaceNotInCount: "Bu yer sayıma dahil değil. Sayımdaki bir yeri seç.",
+    invErrPlacesRequired: "Sayım için en az bir yer seç.",
     invErrPlaceInCount: "Bir sayım sürüyor – bu yerde, içindeki bir eşyada ya da hedef lokasyonda. Önce sayımı kapat ya da iptal et, sonra yerin konumunu değiştir.",
     invErrPlaceIsLocation: "Bu bir lokasyonun yeri: adı lokasyondan gelir. Yeniden adlandıramaz, arşivleyemez veya silemezsin.",
     errDepotHasInventoryRecords: "Bu lokasyonun envanter sayım tutanakları veya envanter kayıtları var (envanterden çıkarılan eşyalar ve dosyaları dahil). Bunlar 10 yıl saklanmak zorunda — bu yüzden lokasyon silinemez.",
@@ -31546,6 +31556,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrPlaceNotInCount: "To miejsce nie należy do tej inwentaryzacji. Wybierz miejsce z inwentaryzacji.",
+    invErrPlacesRequired: "Wybierz co najmniej jedno miejsce do inwentaryzacji.",
     invErrPlaceInCount: "Trwa inwentaryzacja – tego miejsca, przedmiotu w nim albo lokalizacji docelowej. Najpierw ją zamknij albo anuluj, potem przenieś miejsce.",
     invErrPlaceIsLocation: "To miejsce lokalizacji: jego nazwa pochodzi od lokalizacji. Nie możesz zmienić jego nazwy, zarchiwizować go ani usunąć.",
     errDepotHasInventoryRecords: "Ta lokalizacja ma protokoły inwentaryzacji lub zapisy „Inwentarza” (także przedmioty wycofane z ewidencji i ich pliki). Trzeba je przechowywać 10 lat — dlatego lokalizacji nie można usunąć.",

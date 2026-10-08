@@ -114,6 +114,10 @@ const RAISED: [string, string][] = [
   ["place_name_taken", "invErrPlaceNameTaken"],
   ["place_kind_invalid", "errValueUnsupported"],
   ["inventory_event_immutable", "invErrImmutable"],
+  // 242: пересчёт фирмы — рамка обязательна; место находки, новой вещи и «перенести
+  // сюда» — только из рамки (другое место — не «нет прав», а «не тот пересчёт»).
+  ["places_required", "invErrPlacesRequired"],
+  ["place_not_in_count", "invErrPlaceNotInCount"],
   // Пересчёт (Inventur).
   ["count_open", "invErrCountOpen"],
   ["count_not_open", "invErrCountNotOpen"],

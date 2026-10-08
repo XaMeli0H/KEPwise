@@ -5,19 +5,20 @@
 // (§ 257 HGB): отметки, подписи и итог нельзя тихо переписать. Поэтому таблицы
 // пересчёта и журнал вещей пишут только функции базы (у клиента — один SELECT),
 // а стражи-триггеры держат переходы статусов и обнуление авторов при удалении
-// аккаунта. Этот файл читает текст миграций 223/224/240/241 без поднятой базы: новая
+// аккаунта. Этот файл читает текст миграций 223/224/240/241/242 без поднятой базы: новая
 // таблица без стража, лишний grant или новый переход статуса роняют тест.
 // 240 — инвентарь один на фирму: строки на голове, места-локации, видимость по месту.
 // 241 — права функций вещи по её месту, «Изменить, где место», файлы под головой.
+// 242 — пересчёт фирмы: один открытый на фирму, считающий и руководитель.
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
 const MIGRATIONS = "supabase/migrations";
 const files = readdirSync(MIGRATIONS)
-  .filter((f) => f.endsWith(".sql") && /_(223|224|240|241)_/.test(f))
+  .filter((f) => f.endsWith(".sql") && /_(223|224|240|241|242)_/.test(f))
   .sort();
 
-/** Текст миграций 223/224/240/241 без комментариев (функции — последняя редакция). */
+/** Текст миграций 223/224/240/241/242 без комментариев (функции — последняя редакция). */
 const sql = files
   .map((f) => readFileSync(`${MIGRATIONS}/${f}`, "utf8").replace(/--[^\n]*/g, ""))
   .join("\n");
@@ -294,6 +295,8 @@ const INTERNAL = [
   "inventory_count_effective",
   "inventory_count_results",
   "inventory_count_summary",
+  "inventory_count_require",
+  "inventory_places_append_to_count",
 ];
 
 /** Меняют состояние вещи — под флагом kepwise.inventory_rpc и с Inventursperre. */
@@ -331,6 +334,7 @@ const CODES = [
   "quantity_negative", "piece_quantity", "number_taken_here", "number_taken_other_location",
   "place_other_location", "place_archived", "item_has_history", "item_disposed",
   "support_session_forbidden", "not_company_member", "target_other_company", "dispose_before_count",
+  "places_required", "place_not_in_count",
 ];
 
 /** Заголовок функции: от `create or replace function` до `as $$`. */
@@ -375,7 +379,7 @@ describe("Инвентарь 224: definer, search_path, права на вызо
 
   it.each(Object.keys(RPCS))("%s: право проверяется хелперами 197", (name) => {
     expect(functionBody(name)).toMatch(
-      /inventory_require\(|inventory_require_place\(|inventory_item_for_write\(|inventory_(visible|editable)_place_ids\(\)|module_org_ids\('inventory'\)|edit_org_ids\('inventory'\)/,
+      /inventory_require\(|inventory_require_place\(|inventory_count_require\(|inventory_item_for_write\(|inventory_(visible|editable)_place_ids\(\)|inventory_(read|edit)_company_ids\(\)|module_org_ids\('inventory'\)|edit_org_ids\('inventory'\)/,
     );
   });
 
@@ -388,13 +392,31 @@ describe("Инвентарь 224: definer, search_path, права на вызо
     expect(body).toContain("'support_session_forbidden'");
   });
 
+  // 242: права пересчёта — inventory_count_require (фирма → место строки / все места,
+  // старый пересчёт — 'direct' 224); старт — прямое членство в локации фирмы.
   it.each(DIRECT_MEMBER_RPCS)("%s: только действующий участник фирмы", (name) => {
-    expect(functionBody(name)).toMatch(/inventory_require\([^)]*'direct'\)/);
+    const body = functionBody(name);
+    if (name === "inventory_start_count") {
+      expect(body).toMatch(/member_org_ids_direct\(\)/);
+      expect(body).toContain("'support_session_forbidden'");
+    } else {
+      expect(body).toMatch(/inventory_count_require\(/);
+    }
   });
 
-  it("подписант — действующий участник локации пересчёта", () => {
+  it("inventory_count_require: старый пересчёт — 'direct' 224, пересчёт фирмы — прямое членство и роль", () => {
+    const body = functionBody("inventory_count_require");
+    expect(body).toMatch(/if not v_wide then\s+perform public\.inventory_require\(v_org, 'direct'\)/);
+    expect(body).toMatch(/member_org_ids_direct\(\)/);
+    expect(body).toContain("'support_session_forbidden'");
+    expect(body).toMatch(/p_role = 'leader' and not public\.inventory_count_leader\(p_count\)/);
+    expect(body).toMatch(/p_role = 'counter' and not public\.inventory_count_counter\(p_count, p_place\)/);
+  });
+
+  it("подписант — действующий член любой локации фирмы (старый пересчёт — его организации)", () => {
     const body = functionBody("inventory_add_signature");
     expect(body).toMatch(/organization_members[\s\S]*?user_id = p_signer_user[\s\S]*?is_active/);
+    expect(body).toMatch(/m\.organization_id = v_count\.organization_id\s+or \(v_count\.company_wide and o\.parent_id = v_count\.organization_id\)/);
     expect(body).toContain("'not_company_member'");
   });
 });
@@ -750,5 +772,211 @@ describe("Инвентарь 241: файлы вещи под головой", ()
     expect(m![0]).toMatch(/as restrictive/);
     expect(m![0]).toMatch(/inventory_item_file_editable\(name\)/);
     expect(m![0]).toMatch(/edit_org_ids\('inventory'\)[\s\S]*?parent_id is not null/);
+  });
+});
+
+// ── 242: пересчёт фирмы — считающий и руководитель ──────────────────────────
+// Один открытый на фирму (на голове); считающий отмечает только строки своих мест,
+// всё, что решает протокол, — руководитель (все места рамки с правкой). Старые
+// пересчёты локаций (company_wide = false) читаются и проверяются по-старому.
+
+const file242 = files.find((f) => /_242_inventory_company_counts\.sql$/.test(f));
+const sql242 = file242 ? readFileSync(`${MIGRATIONS}/${file242}`, "utf8").replace(/--[^\n]*/g, "") : "";
+
+/** Политика из 242 целиком (до `;`), с одним пробелом. */
+function policy242(name: string): string {
+  const m = new RegExp(`create policy "${name}"[\\s\\S]*?;`, "i").exec(sql242);
+  return (m?.[0] ?? "").replace(/\s+/g, " ");
+}
+
+const COUNTER_RPCS = [
+  "inventory_record_entry",
+  "inventory_add_item_during_count",
+  "inventory_move_item_here",
+  "inventory_withdraw_added_line",
+  "inventory_link_same_item",
+];
+
+const LEADER_RPCS = [
+  "inventory_mark_rest_missing",
+  "inventory_set_count_status",
+  "inventory_set_line_resolution",
+  "inventory_add_signature",
+  "inventory_mark_signature_unable",
+  "inventory_void_signature",
+  "inventory_close_count",
+  "inventory_annul_count",
+];
+
+describe("Инвентарь 242: роли в пересчёте", () => {
+  it("есть миграция 242", () => {
+    expect(file242, "нет *_242_inventory_company_counts.sql").toBeTruthy();
+  });
+
+  it.each(["inventory_count_full_view", "inventory_count_leader", "inventory_count_counter"])(
+    "%s: definer, search_path, выдана authenticated, ветка старого пересчёта",
+    (name) => {
+      const header = functionHeader(name);
+      expect(header).toMatch(/security definer/i);
+      expect(header).toMatch(/set search_path = public/i);
+      expect(sql).toMatch(new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to authenticated;`, "i"));
+      expect(sql).not.toMatch(new RegExp(`grant execute on function public\\.${name}\\([^)]*\\) to [^;]*\\banon\\b`, "i"));
+      const body = functionBody(name);
+      expect(body).not.toMatch(/auth\.uid\(\)/);
+      // Старый пересчёт — правило 223/224 на своей организации.
+      expect(body).toMatch(/c\.organization_id in \(select public\.member_org_ids\(\)\)/);
+      expect(body).toMatch(/c\.organization_id in \(select public\.module_org_ids\('inventory'\)\)/);
+    },
+  );
+
+  it("протокол целиком — все места рамки видны (просмотра достаточно)", () => {
+    const body = functionBody("inventory_count_full_view");
+    expect(body).toMatch(/when c\.company_wide then/);
+    expect(body).toMatch(/inventory_visible_place_ids\(\)/);
+    expect(body).not.toMatch(/inventory_editable_place_ids\(\)/);
+  });
+
+  it("руководитель — правка во всех местах рамки и прямое членство в локации фирмы", () => {
+    const body = functionBody("inventory_count_leader");
+    expect(body).toMatch(/inventory_edit_company_ids\(\)/);
+    expect(body).toMatch(/member_org_ids_direct\(\)/);
+    expect(body).toMatch(/p\.id = any \(c\.place_ids\)[\s\S]*?inventory_editable_place_ids\(\)/);
+  });
+
+  it("считающий — одно место рамки с правкой; место null — только руководитель", () => {
+    const body = functionBody("inventory_count_counter");
+    expect(body).toMatch(/when p_place is null then public\.inventory_count_leader\(p_count\)/);
+    expect(body).toMatch(/p_place = any \(c\.place_ids\)/);
+    expect(body).toMatch(/p_place in \(select public\.inventory_editable_place_ids\(\)\)/);
+    expect(body).toMatch(/member_org_ids_direct\(\)/);
+  });
+
+  it.each(COUNTER_RPCS)("%s: право считающего по месту строки", (name) => {
+    expect(functionBody(name)).toMatch(/inventory_count_require\([^;]*'counter'\)/);
+  });
+
+  it.each(LEADER_RPCS)("%s: право руководителя", (name) => {
+    expect(functionBody(name)).toMatch(/inventory_count_require\([^;]*'leader'\)/);
+  });
+
+  it.each(["inventory_record_entry", "inventory_add_item_during_count", "inventory_move_item_here"])(
+    "%s: место — из рамки пересчёта (place_not_in_count)",
+    (name) => {
+      const body = functionBody(name);
+      expect(body).toMatch(/= any \(v_count\.place_ids\)/);
+      expect(body).toContain("'place_not_in_count'");
+    },
+  );
+
+  it("функции пересчёта не зовут удалённую в 241 «Перенести в другую локацию»", () => {
+    for (const name of [...COUNTER_RPCS, ...LEADER_RPCS, "inventory_start_count"]) {
+      expect(functionBody(name), name).not.toMatch(/inventory_move_item_to_location/);
+    }
+  });
+
+  it("снимки мест в строках и отметках — полная подпись места", () => {
+    expect(functionBody("inventory_start_count")).toMatch(/inventory_place_label\(i\.place_id\)/);
+    expect(functionBody("inventory_add_item_during_count")).toMatch(/inventory_place_label\(v_place\.id\)/);
+    expect(functionBody("inventory_record_entry")).toMatch(/inventory_place_label\(v_place\.id\)/);
+  });
+});
+
+describe("Инвентарь 242: старт и рамка", () => {
+  const start = functionBody("inventory_start_count");
+
+  it("старт: рамка обязательна, пересчёт фирмы на голове под замком фирмы", () => {
+    expect(start).toContain("'places_required'");
+    expect(start).toMatch(/inventory_company_of\(p_org\)/);
+    expect(start).toMatch(/pg_advisory_xact_lock\(hashtextextended\('inventory_counts:' \|\| v_head::text, 0\)\)/);
+    expect(start).toMatch(/c\.organization_id = v_head and c\.status in \('counting', 'review'\)/);
+    expect(start).toMatch(/v_today, v_uid, public\.inventory_user_name\(v_uid\), true\)/);
+  });
+
+  it("старт: место-локация разворачивается в комнаты не из архива, каждое место правится", () => {
+    expect(start).toMatch(/r\.kind = 'room' and r\.archived_at is null and r\.parent_place_id = any \(p_place_ids\)/);
+    expect(start).toMatch(/unnest\(v_places\)[\s\S]*?inventory_editable_place_ids\(\)/);
+  });
+
+  it("номер продолжает счёт всей фирмы (и старых пересчётов локаций)", () => {
+    expect(start).toMatch(/max\(c\.count_no\)[\s\S]*?o\.id = v_head or o\.parent_id = v_head/);
+  });
+
+  it("страж рамки: открытый пересчёт фирмы только дописывает комнаты, чей родитель в рамке", () => {
+    const body = functionBody("inventory_counts_guard");
+    expect(body).toMatch(/new\.place_ids @> old\.place_ids/);
+    expect(body).toMatch(/p\.kind = 'room'\s+and p\.parent_place_id = any \(old\.place_ids\)/);
+    expect(body).toMatch(/old\.company_wide/);
+    // Остальная рамка неизменна, как была (240).
+    expect(body).toMatch(/new\.count_no, new\.blind_stock[\s\S]*?new\.company_wide\)/);
+  });
+
+  it("новая комната дописывается в рамку триггером after insert", () => {
+    expect(sql242).toMatch(
+      /create trigger inventory_places_append_to_count\s+after insert on public\.inventory_places\s+for each row when \(new\.kind = 'room' and new\.archived_at is null\)\s+execute function public\.inventory_places_append_to_count\(\)/i,
+    );
+    const body = functionBody("inventory_places_append_to_count");
+    expect(body).toMatch(/c\.company_wide/);
+    expect(body).toMatch(/new\.parent_place_id = any \(c\.place_ids\)/);
+  });
+
+  it("закрытие: сверка «вещь в другой организации» — только у старого пересчёта", () => {
+    const body = functionBody("inventory_close_count");
+    expect(body).toMatch(/not v_count\.company_wide and i\.organization_id <> v_count\.organization_id/);
+  });
+
+  it("замок фирмы: «Изменить, где место» — до проверок пересчёта; перемещение — разделяемый до замка вещи", () => {
+    const relocate = functionBody("inventory_relocate_place");
+    const lock = relocate.indexOf("pg_advisory_xact_lock(hashtextextended('inventory_counts:' || v_head::text, 0))");
+    expect(lock).toBeGreaterThan(0);
+    expect(relocate.indexOf("inventory_place_count_title(")).toBeGreaterThan(lock);
+    const move = functionBody("inventory_move_item");
+    const shared = move.indexOf("pg_advisory_xact_lock_shared(hashtextextended('inventory_counts:' || v_head::text, 0))");
+    expect(shared).toBeGreaterThan(0);
+    expect(move.indexOf("inventory_item_for_write(")).toBeGreaterThan(shared);
+  });
+});
+
+describe("Инвентарь 242: политики и подписи", () => {
+  it("строки пересчёта фирмы — по месту строки, строка без места — только full_view; старого — как в 223", () => {
+    const pol = policy242("inventory can read count lines");
+    expect(pol).toMatch(/place_id in \(select public\.inventory_visible_place_ids\(\)\)/);
+    expect(pol).toMatch(/place_id is null and count_id in \(select c\.id from public\.inventory_counts c where c\.company_wide and public\.inventory_count_full_view\(c\.id\)\)/);
+    expect(pol).toMatch(/not c\.company_wide/);
+  });
+
+  it.each(["inventory can read count signatures", "inventory can read count report hashes"])(
+    "%s: пересчёт фирмы — full_view, старый — как в 223",
+    (name) => {
+      const pol = policy242(name);
+      expect(pol, `${name}: нет в 242`).not.toBe("");
+      expect(pol).toMatch(/c\.company_wide and public\.inventory_count_full_view\(c\.id\)/);
+      expect(pol).toMatch(/not c\.company_wide\) and organization_id in \(select public\.member_org_ids\(\)\)/);
+    },
+  );
+
+  it("отметки пересчёта фирмы — если видна их строка", () => {
+    const pol = policy242("inventory can read count entries");
+    expect(pol).toMatch(/line_id in \(select l\.id from public\.inventory_count_lines l where l\.place_id in \(select public\.inventory_visible_place_ids\(\)\)/);
+  });
+
+  it("хранилище: запись подписи — руководитель, ровно <голова>/inventur/<count>/<файл>, пока открыт", () => {
+    const fn = functionBody("inventory_count_signature_writable");
+    expect(fn).toMatch(/c\.status in \('counting', 'review'\)/);
+    expect(fn).toMatch(/cardinality\(storage\.foldername\(p_name\)\) = 3\s+and public\.inventory_count_leader\(c\.id\)/);
+    expect(fn).toMatch(/edit_org_ids\('inventory'\)[\s\S]*?member_org_ids_direct\(\)/);
+    const restrictive = policy242("signatures inventur uploads need open count");
+    expect(restrictive).toMatch(/as restrictive for insert/);
+    expect(restrictive).toMatch(/inventory_count_signature_writable\(name\)/);
+    expect(policy242("inventory leaders upload count signatures")).toMatch(/inventory_count_signature_writable\(name\)/);
+  });
+
+  it("хранилище: чтение папки пересчёта фирмы — только full_view (разрешающая и ограничительная)", () => {
+    expect(functionBody("inventory_count_signature_view")).toMatch(/inventory_count_full_view\(c\.id\)/);
+    expect(policy242("inventory reads company count signatures")).toMatch(
+      /coalesce\(public\.inventory_count_signature_view\(name\), false\)/,
+    );
+    const restrictive = policy242("signatures inventur reads need full view");
+    expect(restrictive).toMatch(/as restrictive for select/);
+    expect(restrictive).toMatch(/coalesce\(public\.inventory_count_signature_view\(name\), true\)/);
   });
 });

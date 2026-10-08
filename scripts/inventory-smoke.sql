@@ -1,4 +1,4 @@
--- Смоук «Инвентаря» (миграции 223/224/235): функции реестра, пересчёта и наклеек на живой базе.
+-- Смоук «Инвентаря» (миграции 223/224/235/240/241/242): функции реестра, пересчёта и наклеек на живой базе.
 --
 -- Запуск (локальный стек):
 --   PGPASSWORD=postgres psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -f scripts/inventory-smoke.sql
@@ -23,13 +23,17 @@
 --   BEA — Bea: «Инвентарь: изменять» только в Smoke Süd (не член головной, 240).
 --   W  — Wim: в головной только «Автопарк», в Smoke Süd «Инвентарь: смотреть» (241,
 --        права по локации места, а не по фирме).
---   Smoke Ost — вторая локация Smoke (240: удаление депо с инвентарём); Smoke Demo +
+--   Smoke Ost — вторая локация Smoke (240: удаление депо с инвентарём); Smoke West —
+--   третья (242: место вне рамки и вне членства всех из сцены); Smoke Demo +
 --   Demo Depot — демо-компания (is_demo) для удаления площадки ночным сбросом.
 --
 -- Порядок: секции 240 (location_places_exist … demo_depot_deletes_inventory), секции 241
--- (per_location_right … move_to_location_gone), реестр «0» и QR «15» по форме 241 — и
--- только потом пересчёт (1–7, 12, 5, 11, 13, 14, 8, 9). Пересчёт пишет и проверяет
--- старая форма (пересчёт локации): его переписывает 242.
+-- (per_location_right … move_to_location_gone), реестр «0» и QR «15» по форме 241, затем
+-- пересчёт фирмы 242: сцена (старый пересчёт Süd KS, локация Smoke West),
+-- old_count_readable_by_location, старт, K1 на Zentrale + Süd (1–7, 12, 5 —
+-- one_open_per_company, numbering_continues, depot_counter_records_own_line,
+-- leader_needs_full_view, room_appended_to_open_count, signature_path_head …), 11, K2 (13),
+-- K3 под депо-руководителем Dora (14), 8, 9.
 
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -1213,21 +1217,149 @@ begin
     (select qr_code <> 'k7m2-x0O' and qr_code ~ '^[2-9A-HJ-NP-Z]{8}$' from public.inventory_items where id = smoke.id('R2')));
 end $$;
 
+-- ═══ 242. Сцена пересчёта фирмы (postgres) ═════════════════════════════════
+-- Старый закрытый пересчёт Smoke Süd «до 240» (на локации, номер 5, строка и подпись);
+-- локация Smoke West (депо, в ней никто из сцены не состоит) с комнатой и вещью.
+do $$
+begin
+  perform smoke.put('KS',  'f2420000-0000-4000-8000-000000000001');
+  perform smoke.put('A4',  'b1000000-0000-4000-8000-000000000007');
+  perform smoke.put('PW1', 'c2420000-0000-4000-8000-000000000001');
+  perform smoke.put('PWN', 'c2420000-0000-4000-8000-000000000002');
+  perform smoke.put('PNEU', 'c2420000-0000-4000-8000-000000000003');
+  perform smoke.put('IW1', 'd2420000-0000-4000-8000-000000000001');
+  perform smoke.put('X7',  'e1000000-0000-4000-8000-000000000007');
+
+  -- Мимо стражей (как KOST в секции 240): строки «до 240» сегодня не вставить.
+  alter table public.inventory_counts disable trigger inventory_counts_guard;
+  alter table public.inventory_counts disable trigger inventory_data_head_only;
+  alter table public.inventory_count_lines disable trigger inventory_count_lines_guard;
+  alter table public.inventory_count_lines disable trigger inventory_data_head_only;
+  alter table public.inventory_count_signatures disable trigger inventory_count_signatures_guard;
+  alter table public.inventory_count_signatures disable trigger inventory_data_head_only;
+  insert into public.inventory_counts
+    (id, organization_id, count_no, title, method, reference_date, snapshot_on, status, closed_at)
+  values (smoke.id('KS'), smoke.id('A2'), 5, 'Inventur Süd alt', 'stichtag', current_date - 30, current_date - 30,
+          'closed', now());
+  insert into public.inventory_count_lines
+    (organization_id, count_id, line_no, source, item_kind, inventory_number, item_name, unit, place_id, place_name, result)
+  values (smoke.id('A2'), smoke.id('KS'), 1, 'snapshot', 'piece', 'S-17', 'Schrank', 'pcs', smoke.id('PS1'), 'Halle', 'ok');
+  insert into public.inventory_count_signatures
+    (organization_id, count_id, role, signer_user_id, captured_by, signer_name, signature_path, signed_at, status)
+  values (smoke.id('A2'), smoke.id('KS'), 'leader', smoke.id('D'), smoke.id('D'), 'Dora Depot',
+          smoke.id('A2') || '/inventur/' || smoke.id('KS') || '/d.png', now(), 'signed');
+  alter table public.inventory_counts enable trigger inventory_counts_guard;
+  alter table public.inventory_counts enable trigger inventory_data_head_only;
+  alter table public.inventory_count_lines enable trigger inventory_count_lines_guard;
+  alter table public.inventory_count_lines enable trigger inventory_data_head_only;
+  alter table public.inventory_count_signatures enable trigger inventory_count_signatures_guard;
+  alter table public.inventory_count_signatures enable trigger inventory_data_head_only;
+  -- R6: повторная выдача протокола старого пересчёта пишет export на его локацию.
+  insert into public.inventory_count_report_hashes (organization_id, count_id, kind, sha256, export_id)
+  values (smoke.id('A2'), smoke.id('KS'), 'export', repeat('c', 64), gen_random_uuid());
+
+  insert into public.organizations (id, name, parent_id) values (smoke.id('A4'), 'Smoke West', smoke.id('A'));
+  perform smoke.put('LW', (select p.id from public.inventory_places p
+                            where p.kind = 'location' and p.location_org_id = smoke.id('A4')));
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name)
+  values (smoke.id('PW1'), smoke.id('A'), 'room', smoke.id('LW'), 'Westlager');
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('IW1'), smoke.id('A'), 'piece', 'W-242', 'Westleiter', smoke.id('PW1'));
+end $$;
+
 set local role authenticated;
 
--- ═══ 1–7, 12. Пересчёт K1 в Zentrale ═══════════════════════════════════════
+-- Старый пересчёт локации читают её члены, как в 223; действия — прежние отказы 224.
 do $$
-declare v_k uuid; r jsonb;
+declare v_line uuid;
+begin
+  perform smoke.as_user('D');
+  perform smoke.ok('old_count_readable_by_location: D (Süd) видит старый пересчёт Süd, строку, подпись, хэш',
+    exists (select 1 from public.inventory_counts where id = smoke.id('KS') and not company_wide)
+    and exists (select 1 from public.inventory_count_lines where count_id = smoke.id('KS'))
+    and exists (select 1 from public.inventory_count_signatures where count_id = smoke.id('KS'))
+    and exists (select 1 from public.inventory_count_report_hashes where count_id = smoke.id('KS'))
+    and public.inventory_count_full_view(smoke.id('KS'))
+    and public.inventory_count_leader(smoke.id('KS')));
+  select id into v_line from public.inventory_count_lines where count_id = smoke.id('KS');
+  perform smoke.expect('old_count_readable_by_location: старый закрыт — отметка', 'count_not_open',
+    format('select public.inventory_record_entry(%L, gen_random_uuid(), %L, 1, null, null, null, false, null)',
+           smoke.id('KS'), v_line));
+  perform smoke.expect('old_count_readable_by_location: старый закрыт — аннулировать', 'count_closed_final',
+    $q$select public.inventory_annul_count(smoke.id('KS'), 'x')$q$);
+
+  perform smoke.as_user('C');
+  perform smoke.ok('old_count_readable_by_location: C (только Zentrale) — ни заголовка, ни строк, ни подписей, ни хэша',
+    not exists (select 1 from public.inventory_counts where id = smoke.id('KS'))
+    and not exists (select 1 from public.inventory_count_lines where count_id = smoke.id('KS'))
+    and not exists (select 1 from public.inventory_count_signatures where count_id = smoke.id('KS'))
+    and not exists (select 1 from public.inventory_count_report_hashes where count_id = smoke.id('KS'))
+    and not public.inventory_count_full_view(smoke.id('KS'))
+    and not public.inventory_count_leader(smoke.id('KS')));
+  perform smoke.expect('old_count_readable_by_location: C — старый пересчёт не найден', 'not_found',
+    $q$select public.inventory_annul_count(smoke.id('KS'), 'x')$q$);
+end $$;
+
+-- Старт: рамка обязательна, места — с правкой.
+do $$
 begin
   perform smoke.as_user('L');
-  v_k := public.inventory_start_count(smoke.id('A'), 'Jahresinventur', 'stichtag', null, null, true, 'Alles zählen');
+  -- Пустая комната Süd в архив — место из архива в рамку не берут.
+  update public.inventory_places set archived_at = now()
+   where organization_id = smoke.id('A') and kind = 'room' and name = 'Bea Raum';
+  perform smoke.expect('start: без рамки', 'places_required',
+    $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null, null, true, '')$q$);
+  perform smoke.expect('start: пустая рамка', 'places_required',
+    $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null, '{}'::uuid[], true, '')$q$);
+  perform smoke.expect('start: место чужой фирмы', 'no_right',
+    $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null, array[smoke.id('PB1')], true, '')$q$);
+  perform smoke.expect('start: место локации, где Лея не состоит', 'no_right',
+    $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null, array[smoke.id('LW')], true, '')$q$);
+  perform smoke.expect('start: место из архива', 'place_archived',
+    $q$select public.inventory_start_count(smoke.id('A'), 'x', 'stichtag', null,
+         array[(select id from public.inventory_places where kind = 'room' and name = 'Bea Raum')], true, '')$q$);
+  perform smoke.as_user('BEA');
+  perform smoke.expect('start: Bea — место Zentrale без правки', 'no_right',
+    $q$select public.inventory_start_count(smoke.id('A2'), 'x', 'stichtag', null, array[smoke.id('LA')], true, '')$q$);
+end $$;
+
+-- ═══ 1–7, 12. Пересчёт фирмы K1: Zentrale и Smoke Süd ══════════════════════
+do $$
+declare v_k uuid; r jsonb; v_ids uuid[];
+begin
+  perform smoke.as_user('L');
+  -- p_org — любая организация фирмы: пересчёт ляжет на голову.
+  v_k := public.inventory_start_count(smoke.id('A2'), 'Jahresinventur', 'stichtag', null,
+                                      array[smoke.id('LA'), smoke.id('LA2')], true, 'Alles zählen');
   perform smoke.put('K1', v_k);
-  perform smoke.ok('1.0 снимок: 8 строк, номер 1, день снимка сегодня',
-    (select count(*) from public.inventory_count_lines where count_id = v_k) = 8
-    and (select count_no = 1 and snapshot_on = smoke.today() and status = 'counting' and started_by_name = 'Lea Leiter'
-           from public.inventory_counts where id = v_k));
+  select place_ids into v_ids from public.inventory_counts where id = v_k;
+  perform smoke.ok('one_open_per_company: пересчёт фирмы на голове, рамка — места-локации и их комнаты не из архива',
+    (select organization_id = smoke.id('A') and company_wide and status = 'counting'
+            and started_by_name = 'Lea Leiter' and snapshot_on = smoke.today()
+       from public.inventory_counts where id = v_k)
+    and v_ids @> array[smoke.id('LA'), smoke.id('LA2'), smoke.id('PZ1'), smoke.id('PA1'), smoke.id('PA2'),
+                       smoke.id('PA3'), smoke.id('PS1'), smoke.id('PS2'), smoke.id('PRG')]
+    and cardinality(v_ids) = (select count(*) from public.inventory_places p
+                               where p.id in (smoke.id('LA'), smoke.id('LA2'))
+                                  or (p.kind = 'room' and p.archived_at is null
+                                      and p.parent_place_id in (smoke.id('LA'), smoke.id('LA2'))))
+    and not (smoke.id('PG1') = any (v_ids))
+    and not exists (select 1 from public.inventory_places p where p.id = any (v_ids) and p.archived_at is not null));
+  perform smoke.ok('numbering_continues: номер — после старого пересчёта Süd (5)',
+    (select count_no = 6 from public.inventory_counts where id = v_k));
+  perform smoke.ok('1.0 снимок: 15 строк — вещи рамки, подпись места «Локация · Комната»',
+    (select count(*) from public.inventory_count_lines where count_id = v_k) = 15
+    and (select count(*) from public.inventory_items
+          where place_id = any (v_ids) and status <> 'disposed') = 15
+    and (select place_name = 'Zentrale · Büro 1' from public.inventory_count_lines where id = smoke.line('K1', 'I1'))
+    and (select place_name = 'Smoke Süd · Halle' from public.inventory_count_lines where id = smoke.line('K1', 'I6')));
   perform smoke.expect('1.0 второй открытый пересчёт', 'count_open',
-    $q$select public.inventory_start_count(smoke.id('A'), 'noch einer', 'stichtag', null, null, true, '')$q$);
+    $q$select public.inventory_start_count(smoke.id('A'), 'noch einer', 'stichtag', null, array[smoke.id('PA1')], true, '')$q$);
+  -- Строки для тех, кому их не видно (smoke.line читает под ролью вызывающего).
+  perform smoke.put('LI2', smoke.line('K1', 'I2'));
+  perform smoke.put('LI6', smoke.line('K1', 'I6'));
+  perform smoke.put('LI9', smoke.line('K1', 'I9'));
+  perform smoke.put('LIR1', smoke.line('K1', 'IR1'));
 
   -- 4. Inventursperre.
   perform smoke.expect('4a списание', 'item_in_open_count',
@@ -1246,6 +1378,9 @@ begin
     $q$select public.inventory_move_item(smoke.id('I1'), smoke.id('PA2'), null, null, null)$q$);
   perform smoke.expect('4f удаление', 'item_in_open_count',
     $q$select public.inventory_delete_item(smoke.id('I1'))$q$);
+  -- Место рамки: «Изменить, где место» закрыто (241), рамка — с обеих сторон (R13).
+  perform smoke.expect_detail('4g «Изменить, где место» для места рамки', 'place_in_count', 'Jahresinventur',
+    $q$select public.inventory_relocate_place(smoke.id('PRG'), 'shared', null)$q$);
 
   -- 1. Повтор отметки с тем же id.
   r := public.inventory_record_entry(v_k, smoke.id('E1'), smoke.line('K1', 'I1'), 1, null, 'good', null, false, now());
@@ -1261,11 +1396,59 @@ begin
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I4'), -1, null, null, null, false, null)$q$);
   perform smoke.expect('1e NaN', 'quantity_invalid',
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I4'), 'NaN', null, null, null, false, null)$q$);
-  perform smoke.expect('1f место другой локации', 'place_other_location',
-    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I1'), 1, smoke.id('PS1'), null, null, false, null)$q$);
+  perform smoke.expect('1f найдено в месте вне рамки (общее место)', 'place_not_in_count',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I1'), 1, smoke.id('PG1'), null, null, false, null)$q$);
+  perform smoke.expect('1f найдено в месте чужой фирмы', 'place_not_in_count',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I1'), 1, smoke.id('PB1'), null, null, false, null)$q$);
+
+  perform smoke.as_user('D');
+  perform smoke.expect('one_open_per_company: D не начинает пересчёт Süd, пока открыт пересчёт фирмы', 'count_open',
+    $q$select public.inventory_start_count(smoke.id('A2'), 'Süd', 'stichtag', null, array[smoke.id('LA2')], true, '')$q$);
 end $$;
 
--- Второй считающий.
+-- Считающий депо: только строки своих мест.
+do $$
+declare r jsonb;
+begin
+  perform smoke.as_user('BEA');
+  perform smoke.ok('depot_counter_records_own_line: заголовок пересчёта фирмы виден, строки — только мест Süd',
+    exists (select 1 from public.inventory_counts where id = smoke.id('K1'))
+    and (select count(*) from public.inventory_count_lines where count_id = smoke.id('K1')) = 2
+    and (select bool_and(item_id in (smoke.id('I6'), smoke.id('IR1')))
+           from public.inventory_count_lines where count_id = smoke.id('K1')));
+  perform smoke.ok('depot_counter_records_own_line: роли — считающий Süd, не руководитель, протокол целиком не виден',
+    public.inventory_count_counter(smoke.id('K1'), smoke.id('PRG'))
+    and not public.inventory_count_counter(smoke.id('K1'), smoke.id('PA1'))
+    and not public.inventory_count_counter(smoke.id('K1'), smoke.id('PG1'))
+    and not public.inventory_count_counter(smoke.id('K1'), null)
+    and not public.inventory_count_leader(smoke.id('K1'))
+    and not public.inventory_count_full_view(smoke.id('K1')));
+  r := public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LIR1'), 1, null, null, null, false, now());
+  perform smoke.ok('depot_counter_records_own_line: отметка на строке Süd',
+    (r ->> 'duplicate')::boolean = false and (r ->> 'line_id')::uuid = smoke.id('LIR1'));
+  perform smoke.expect('depot_counter_records_own_line: строка Zentrale', 'no_right',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LI9'), 1, null, null, null, false, null)$q$);
+  perform smoke.expect('depot_counter_records_own_line: найдено в месте Zentrale (не видно)', 'no_right',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LIR1'), 1, smoke.id('PA1'), null, null, false, null)$q$);
+  perform smoke.expect('depot_counter_records_own_line: новая вещь в комнату Zentrale', 'no_right',
+    $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'x', '', 1, 'pcs', smoke.id('PA1'))$q$);
+  perform smoke.expect('leader_needs_full_view: Bea закрывает', 'no_right',
+    $q$select public.inventory_close_count(smoke.id('K1'))$q$);
+  perform smoke.expect('leader_needs_full_view: Bea — к проверке', 'no_right',
+    $q$select public.inventory_set_count_status(smoke.id('K1'), 'review')$q$);
+  perform smoke.expect('leader_needs_full_view: Bea аннулирует', 'no_right',
+    $q$select public.inventory_annul_count(smoke.id('K1'), 'x')$q$);
+
+  perform smoke.as_user('V');
+  perform smoke.expect('просмотр не считает', 'no_right',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LI9'), 1, null, null, null, false, null)$q$);
+  perform smoke.as_user('N');
+  perform smoke.ok('без права «Инвентаря» заголовка не видно', not exists (select 1 from public.inventory_counts where id = smoke.id('K1')));
+  perform smoke.expect('без права «Инвентаря» — not_found', 'not_found',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LI9'), 1, null, null, null, false, null)$q$);
+end $$;
+
+-- Второй считающий (Zentrale).
 do $$
 declare v_k uuid := smoke.id('K1'); r jsonb; v_num text;
 begin
@@ -1275,6 +1458,14 @@ begin
   perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', 'I4'), 8, null, null, null, false, now());
   perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', 'I5'), 0, null, null, null, false, now());
   perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', 'I7'), 1, null, null, null, false, now());
+  perform smoke.ok('C видит строки Zentrale, не Süd',
+    not exists (select 1 from public.inventory_count_lines where count_id = v_k and id in (smoke.id('LI6'), smoke.id('LIR1')))
+    and exists (select 1 from public.inventory_count_lines where count_id = v_k and id = smoke.id('LI9')));
+  perform smoke.expect('C: строка Süd', 'no_right',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LI6'), 1, null, null, null, false, null)$q$);
+  perform smoke.ok('найденное место — снимок полной подписью',
+    exists (select 1 from public.inventory_count_entries e
+             where e.line_id = smoke.line('K1', 'I3') and e.found_place_name = 'Zentrale · Archiv'));
 
   -- 2. Повтор добавления с тем же id вещи.
   r := public.inventory_add_item_during_count(v_k, smoke.id('X1'), 'piece', 'Kaffeemaschine', '', 1, 'pcs', smoke.id('PA3'));
@@ -1282,12 +1473,15 @@ begin
   r := public.inventory_add_item_during_count(v_k, smoke.id('X1'), 'piece', 'Kaffeemaschine', '', 1, 'pcs', smoke.id('PA3'));
   perform smoke.ok('2b повтор → duplicate', (r ->> 'duplicate')::boolean = true and (r ->> 'item_id')::uuid = smoke.id('X1'));
   select inventory_number into v_num from public.inventory_items where id = smoke.id('X1');
-  perform smoke.ok('2c вещь одна, номер INV-, событие created со ссылкой на пересчёт',
-    (select count(*) from public.inventory_items where id = smoke.id('X1')) = 1
+  perform smoke.ok('2c вещь одна на голове, номер INV-, событие created со ссылкой на пересчёт, строка с подписью места',
+    (select count(*) from public.inventory_items where id = smoke.id('X1') and organization_id = smoke.id('A')) = 1
     and v_num like 'INV-%'
-    and (select count(*) from public.inventory_count_lines where count_id = v_k and item_id = smoke.id('X1') and source = 'added') = 1
+    and (select count(*) from public.inventory_count_lines
+          where count_id = v_k and item_id = smoke.id('X1') and source = 'added' and place_name = 'Zentrale · Küche') = 1
     and exists (select 1 from public.inventory_events e where e.item_id = smoke.id('X1') and e.kind = 'created' and e.count_id = v_k)
     and (select count(*) from public.inventory_count_entries e where e.line_id = smoke.line('K1', 'X1') and e.counted_qty = 1) = 1);
+  perform smoke.expect('2a2 новая вещь в место вне рамки', 'place_not_in_count',
+    $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'x', '', 1, 'pcs', smoke.id('PG1'))$q$);
 
   -- I1. Строка обхода: «нет» (0) у неё не бывает — только «Добавлено по ошибке».
   perform smoke.expect('2d строка обхода: отметка 0', 'added_line_zero',
@@ -1302,43 +1496,52 @@ begin
   -- Поправка «Записать» после добавления: закрытие выровняет остаток до 7.
   perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', 'X5'), 7, null, null, null, false, now());
 
-  -- 3. Номер другой локации: у Carl нет права в Smoke Süd.
-  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 's-17', 1, 'pcs', smoke.id('PA3'));
-  perform smoke.ok('3a other_location без права переноса, чужая локация не названа',
-    (r -> 'other_location' ->> 'item_id')::uuid = smoke.id('I6')
+  -- 3. Номер вещи вне рамки, в месте, которого Carl не видит (Smoke West).
+  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Leiter', 'w-242', 1, 'pcs', smoke.id('PA3'));
+  perform smoke.ok('3a вещь вне рамки в невидимом месте: без подписи места и без переноса',
+    (r -> 'other_location' ->> 'item_id')::uuid = smoke.id('IW1')
     and r -> 'other_location' ->> 'location_label' is null
     and (r -> 'other_location' ->> 'can_move')::boolean = false
     and not exists (select 1 from public.inventory_items where id = smoke.id('X2')));
+  perform smoke.expect('3a «перенести сюда» без правки места вещи', 'no_right',
+    $q$select public.inventory_move_item_here(smoke.id('K1'), smoke.id('IW1'), smoke.id('PA3'), null, null)$q$);
 
   -- 7. Дубли обхода.
   perform public.inventory_add_item_during_count(v_k, smoke.id('X3'), 'piece', 'Tablet (doppelt)', '', 1, 'pcs', smoke.id('PA1'));
   perform public.inventory_add_item_during_count(v_k, smoke.id('X4'), 'piece', 'Irrtum', '', 1, 'pcs', smoke.id('PA3'));
 end $$;
 
--- Лея: перенос «сюда» из другой локации, дубли, сеанс поддержки.
+-- Лея: «перенести сюда» из общего места, дубли, комната во время пересчёта, остальной счёт.
 do $$
-declare v_k uuid := smoke.id('K1'); r jsonb; v_lx3 uuid; v_lx4 uuid;
+declare v_k uuid := smoke.id('K1'); r jsonb; v_lx3 uuid; v_lx4 uuid; v_item text;
 begin
   perform smoke.as_user('L');
-  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
-  perform smoke.ok('3b other_location с правом переноса и названием локации',
-    (r -> 'other_location' ->> 'can_move')::boolean = true and r -> 'other_location' ->> 'location_label' = 'Smoke Süd');
+  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Leiter', 'g-240', 1, 'pcs', smoke.id('PA3'));
+  perform smoke.ok('3b вещь вне рамки в видимом месте: подпись места и перенос',
+    (r -> 'other_location' ->> 'item_id')::uuid = smoke.id('IG1')
+    and r -> 'other_location' ->> 'location_label' = 'Garage'
+    and (r -> 'other_location' ->> 'can_move')::boolean = true);
   -- R13: обычное перемещение в место, которое сейчас считают, — нет.
   perform smoke.expect('3b перемещение в рамку открытого пересчёта', 'target_in_open_count',
-    $q$select public.inventory_move_item(smoke.id('I6'), smoke.id('PA3'), null, null, null)$q$);
-  -- «Перенести сюда» — перенос и строка обхода одной транзакцией.
-  r := public.inventory_move_item_here(v_k, smoke.id('I6'), smoke.id('PA3'), null, 'bei Inventur gefunden');
-  perform smoke.ok('3c после переноса — строка на эту вещь',
-    (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = false
-    and (select organization_id = smoke.id('A') and place_id = smoke.id('PA3') from public.inventory_items where id = smoke.id('I6'))
-    and exists (select 1 from public.inventory_events e where e.item_id = smoke.id('I6') and e.kind = 'relocated' and e.note = 'bei Inventur gefunden')
+    $q$select public.inventory_move_item(smoke.id('IG1'), smoke.id('PA3'), null, null, null)$q$);
+  perform smoke.expect('3b «перенести сюда» в место вне рамки', 'place_not_in_count',
+    $q$select public.inventory_move_item_here(smoke.id('K1'), smoke.id('IG1'), smoke.id('PG1'), null, null)$q$);
+  -- «Перенести сюда» — обычное перемещение и строка обхода одной транзакцией.
+  r := public.inventory_move_item_here(v_k, smoke.id('IG1'), smoke.id('PA3'), null, 'bei Inventur gefunden');
+  perform smoke.ok('3c перемещена в место рамки, событие moved со снимками и локацией, строка на эту вещь',
+    (r ->> 'item_id')::uuid = smoke.id('IG1') and (r ->> 'duplicate')::boolean = false
+    and (select organization_id = smoke.id('A') and place_id = smoke.id('PA3') from public.inventory_items where id = smoke.id('IG1'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('IG1') and e.kind = 'moved' and e.note = 'bei Inventur gefunden'
+                   and e.from_place_name = 'Garage' and e.to_place_name = 'Zentrale · Küche'
+                   and e.from_org_id is null and e.to_org_id = smoke.id('A') and e.to_org_name = 'Zentrale')
     and not exists (select 1 from public.inventory_items where id = smoke.id('X2')));
-  -- Повтор «Перенести сюда» (вещь уже здесь) — не «уже текущая локация», а та же строка.
-  r := public.inventory_move_item_here(v_k, smoke.id('I6'), smoke.id('PA3'), null, null);
-  perform smoke.ok('3d повтор «Перенести сюда» → duplicate', (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = true);
-  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Schrank', 'S-17', 1, 'pcs', smoke.id('PA3'));
-  perform smoke.ok('3d повтор добавления → duplicate', (r ->> 'item_id')::uuid = smoke.id('I6') and (r ->> 'duplicate')::boolean = true);
-  perform smoke.expect('3e номер из снимка этой локации', 'number_taken_here',
+  -- Повтор «Перенести сюда» (вещь уже здесь) — та же строка.
+  r := public.inventory_move_item_here(v_k, smoke.id('IG1'), smoke.id('PA3'), null, null);
+  perform smoke.ok('3d повтор «Перенести сюда» → duplicate', (r ->> 'item_id')::uuid = smoke.id('IG1') and (r ->> 'duplicate')::boolean = true);
+  r := public.inventory_add_item_during_count(v_k, smoke.id('X2'), 'piece', 'Leiter', 'G-240', 1, 'pcs', smoke.id('PA3'));
+  perform smoke.ok('3d повтор добавления → duplicate', (r ->> 'item_id')::uuid = smoke.id('IG1') and (r ->> 'duplicate')::boolean = true);
+  perform smoke.expect('3e номер из снимка этого пересчёта', 'number_taken_here',
     $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'Monitor', 'm-1', 1, 'pcs', smoke.id('PA1'))$q$);
 
   -- 7. «Добавлено по ошибке» и «Это та же вещь».
@@ -1346,6 +1549,13 @@ begin
   v_lx4 := smoke.line('K1', 'X4');
   perform smoke.put('LX3', v_lx3);
   perform smoke.put('LX4', v_lx4);
+  perform smoke.put('LX1', smoke.line('K1', 'X1'));
+  perform smoke.as_user('BEA');
+  perform smoke.expect('7a Bea снимает строку обхода Zentrale', 'no_right',
+    format('select public.inventory_withdraw_added_line(%L, %L)', v_lx4, 'falsch'));
+  perform smoke.expect('7c Bea привязывает строки Zentrale', 'no_right',
+    format('select public.inventory_link_same_item(%L, %L)', v_lx3, smoke.id('LI9')));
+  perform smoke.as_user('L');
   perform smoke.expect('7a снять без причины', 'reason_missing',
     format('select public.inventory_withdraw_added_line(%L, %L)', v_lx4, ' '));
   perform public.inventory_withdraw_added_line(v_lx4, 'doppelt erfasst');
@@ -1359,14 +1569,76 @@ begin
   perform smoke.ok('7c «та же вещь»: дубль удалён, строка привязана',
     not exists (select 1 from public.inventory_items where id = smoke.id('X3'))
     and (select same_as_line_id = smoke.line('K1', 'I8') from public.inventory_count_lines where id = v_lx3));
+
+  -- Комната, заведённая во время пересчёта в месте-локации из рамки, — в рамке.
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name)
+  values (smoke.id('PNEU'), smoke.id('A'), 'room', smoke.id('LA2'), 'Neuraum');
+  perform smoke.ok('room_appended_to_open_count: новая комната Süd дописана в рамку',
+    (select smoke.id('PNEU') = any (place_ids) from public.inventory_counts where id = v_k)
+    and public.inventory_count_leader(v_k));
+  r := public.inventory_add_item_during_count(v_k, smoke.id('X7'), 'piece', 'Neuer Stuhl', '', 1, 'pcs', smoke.id('PNEU'));
+  perform smoke.ok('room_appended_to_open_count: в новую комнату вносят вещь',
+    (r ->> 'duplicate')::boolean = false
+    and (select place_name = 'Smoke Süd · Neuraum' from public.inventory_count_lines where id = (r ->> 'line_id')::uuid));
+
+  -- Остальной счёт Леи (обе локации).
+  foreach v_item in array array['IZ1', 'IOLD', 'Q1', 'R1', 'R2', 'I6'] loop
+    perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', v_item), 1, null, null, null, false, now());
+  end loop;
 end $$;
 
--- 12. Сеанс поддержки: отметки и подписи — нет.
+reset role;
+do $$
+declare v_before uuid[];
+begin
+  -- Комната локации вне рамки (Smoke West) — не дописывается.
+  select place_ids into v_before from public.inventory_counts where id = smoke.id('K1');
+  insert into public.inventory_places (id, organization_id, kind, parent_place_id, name)
+  values (smoke.id('PWN'), smoke.id('A'), 'room', smoke.id('LW'), 'Westhalle');
+  perform smoke.ok('room_appended_to_open_count: комната локации вне рамки не дописана',
+    (select place_ids = v_before from public.inventory_counts where id = smoke.id('K1')));
+  -- Рамку иначе не дописать и не сократить — даже служебной ролью.
+  perform smoke.expect('room_appended_to_open_count: общее место в рамку', 'count_immutable',
+    $q$update public.inventory_counts set place_ids = place_ids || smoke.id('PG1') where id = smoke.id('K1')$q$);
+  perform smoke.expect('room_appended_to_open_count: комната чужой локации в рамку', 'count_immutable',
+    $q$update public.inventory_counts set place_ids = place_ids || smoke.id('PWN') where id = smoke.id('K1')$q$);
+  perform smoke.expect('room_appended_to_open_count: рамку не сократить', 'count_immutable',
+    $q$update public.inventory_counts set place_ids = place_ids[2:] where id = smoke.id('K1')$q$);
+
+  -- R9: строка без места (функции таких не пишут) видна только тому, кто видит протокол
+  -- целиком. Вставка служебной ролью; ниже снимается флагом удаления фирмы.
+  insert into public.inventory_count_lines
+    (id, organization_id, count_id, line_no, source, item_kind, inventory_number, item_name, unit)
+  values ('e2420000-0000-4000-8000-000000000001', smoke.id('A'), smoke.id('K1'), 999, 'snapshot', 'piece',
+          'NULL-1', 'Ohne Ort', 'pcs');
+end $$;
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('BEA');
+  perform smoke.ok('null_place_line: Bea не видит строку без места',
+    not exists (select 1 from public.inventory_count_lines where id = 'e2420000-0000-4000-8000-000000000001'));
+  perform smoke.expect('null_place_line: Bea её не отмечает', 'no_right',
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), 'e2420000-0000-4000-8000-000000000001', 1, null, null, null, false, null)$q$);
+  perform smoke.as_user('L');
+  perform smoke.ok('null_place_line: руководитель видит',
+    exists (select 1 from public.inventory_count_lines where id = 'e2420000-0000-4000-8000-000000000001'));
+end $$;
+reset role;
+do $$
+begin
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_count_lines where id = 'e2420000-0000-4000-8000-000000000001';
+  perform set_config('kepwise.org_delete', '', true);
+end $$;
+set local role authenticated;
+
+-- 12. Сеанс поддержки: всё, что формирует протокол, — нет.
 do $$
 begin
   perform smoke.as_user('S');
   perform smoke.expect('12a отметка из сеанса поддержки', 'support_session_forbidden',
-    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.line('K1', 'I9'), 1, null, null, null, false, null)$q$);
+    $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), smoke.id('LI9'), 1, null, null, null, false, null)$q$);
   perform smoke.expect('12b добавление из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'x', '', 1, 'pcs', smoke.id('PA1'))$q$);
   perform smoke.expect('12c подпись из сеанса поддержки', 'support_session_forbidden',
@@ -1374,23 +1646,59 @@ begin
            smoke.id('A') || '/inventur/' || smoke.id('K1') || '/s.png'));
   perform smoke.expect('12d «не может подписать» из сеанса поддержки', 'support_session_forbidden',
     format('select public.inventory_mark_signature_unable(%L, %L, %L, %L)', smoke.id('K1'), smoke.id('C'), 'Carl', 'krank'));
-  -- R4/R6: всё, что формирует протокол, — не из сеанса поддержки.
   perform smoke.expect('12e старт из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_start_count(smoke.id('A'), 'Support', 'stichtag', null, null, true, '')$q$);
   perform smoke.expect('12f статус из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_set_count_status(smoke.id('K1'), 'review')$q$);
   perform smoke.expect('12g причина из сеанса поддержки', 'support_session_forbidden',
-    $q$select public.inventory_set_line_resolution(smoke.line('K1', 'I2'), 'lost', null, false)$q$);
+    $q$select public.inventory_set_line_resolution(smoke.id('LI2'), 'lost', null, false)$q$);
   perform smoke.expect('12h снять строку из сеанса поддержки', 'support_session_forbidden',
-    $q$select public.inventory_withdraw_added_line(smoke.line('K1', 'X1'), 'x')$q$);
+    $q$select public.inventory_withdraw_added_line(smoke.id('LX1'), 'x')$q$);
   perform smoke.expect('12i «та же вещь» из сеанса поддержки', 'support_session_forbidden',
-    $q$select public.inventory_link_same_item(smoke.line('K1', 'X1'), smoke.line('K1', 'I9'))$q$);
+    $q$select public.inventory_link_same_item(smoke.id('LX1'), smoke.id('LI9'))$q$);
   perform smoke.expect('12j «остальное не найдено» из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_mark_rest_missing(smoke.id('K1'), null, 'lost')$q$);
   perform smoke.expect('12k закрытие из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_close_count(smoke.id('K1'))$q$);
   perform smoke.expect('12l аннулирование из сеанса поддержки', 'support_session_forbidden',
     $q$select public.inventory_annul_count(smoke.id('K1'), 'Support')$q$);
+  perform smoke.expect('12m «перенести сюда» из сеанса поддержки', 'support_session_forbidden',
+    $q$select public.inventory_move_item_here(smoke.id('K1'), smoke.id('IW1'), smoke.id('PA3'), null, null)$q$);
+end $$;
+
+-- Подписи — в папке пересчёта на голове; кладёт руководитель (signatures/<голова>/inventur/<K1>/…).
+do $$
+begin
+  perform smoke.as_user('L');
+  insert into storage.objects (bucket_id, name)
+  values ('signatures', smoke.id('A') || '/inventur/' || smoke.id('K1') || '/leader-1.png');
+  perform smoke.ok('signature_path_head: руководитель кладёт подпись в папку пересчёта на голове', true);
+  perform smoke.expect('signature_path_head: вложенная папка',
+    'new row violates row-level security policy "signatures inventur uploads need open count" for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('signatures', %L)$q$,
+           smoke.id('A') || '/inventur/' || smoke.id('K1') || '/x/l.png'));
+  perform smoke.as_user('BEA');
+  perform smoke.expect('signature_path_head: считающий депо (не руководитель) — нет',
+    'new row violates row-level security policy for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('signatures', %L)$q$,
+           smoke.id('A') || '/inventur/' || smoke.id('K1') || '/bea.png'));
+  perform smoke.as_user('C');
+  -- Общая 060 пускает члена головы, ограничительная 242 — только руководителя.
+  perform smoke.expect('signature_path_head: член головы, не руководитель — нет',
+    'new row violates row-level security policy "signatures inventur uploads need open count" for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('signatures', %L)$q$,
+           smoke.id('A') || '/inventur/' || smoke.id('K1') || '/c.png'));
+  perform smoke.ok('signature_path_head: C (член головы без мест Süd) картинку не читает',
+    not exists (select 1 from storage.objects where bucket_id = 'signatures'
+                 and name = smoke.id('A') || '/inventur/' || smoke.id('K1') || '/leader-1.png'));
+  perform smoke.as_user('BEA');
+  perform smoke.ok('signature_path_head: Bea картинку не читает',
+    not exists (select 1 from storage.objects where bucket_id = 'signatures'
+                 and name = smoke.id('A') || '/inventur/' || smoke.id('K1') || '/leader-1.png'));
+  perform smoke.as_user('L');
+  perform smoke.ok('signature_path_head: руководитель читает',
+    exists (select 1 from storage.objects where bucket_id = 'signatures'
+             and name = smoke.id('A') || '/inventur/' || smoke.id('K1') || '/leader-1.png'));
 end $$;
 
 -- 5. Проверка и закрытие.
@@ -1422,16 +1730,46 @@ begin
     format('select public.inventory_add_signature(%L, %L, %L, %L, %L)', v_k, 'counter', smoke.id('O'), 'Otto', v_path || 'o.png'));
   perform smoke.expect('5.6 путь подписи не этого пересчёта', 'signature_path_invalid',
     format('select public.inventory_add_signature(%L, %L, %L, %L, %L)', v_k, 'leader', smoke.id('L'), 'Lea', smoke.id('A') || '/inventur/x/l.png'));
+  perform smoke.expect('5.6 путь подписи под локацией, а не головой', 'signature_path_invalid',
+    format('select public.inventory_add_signature(%L, %L, %L, %L, %L)', v_k, 'leader', smoke.id('L'), 'Lea',
+           smoke.id('A2') || '/inventur/' || v_k || '/l.png'));
   perform public.inventory_add_signature(v_k, 'leader', smoke.id('L'), 'Lea Leiter', v_path || 'l.png');
   -- Подпись Carl на телефоне Леи (captured_by = Лея).
   perform smoke.put('SIG_C1', public.inventory_add_signature(v_k, 'counter', smoke.id('C'), '', v_path || 'c1.png'));
   perform smoke.ok('5.7 подпись на чужом устройстве: captured_by, имя снимком',
     (select captured_by = smoke.id('L') and signer_name = 'Carl Zähler' and status = 'signed'
        from public.inventory_count_signatures where id = smoke.id('SIG_C1')));
+  -- Подписант — член любой локации фирмы: Bea состоит только в Smoke Süd.
+  perform smoke.put('SIG_B', public.inventory_add_signature(v_k, 'counter', smoke.id('BEA'), '', v_path || 'bea.png'));
+  perform smoke.ok('signer_any_location: подпись Беи (член только депо) принята',
+    (select status = 'signed' and signer_name = 'Bea Süd' and organization_id = smoke.id('A')
+       from public.inventory_count_signatures where id = smoke.id('SIG_B')));
   perform smoke.expect('5.8 «не может подписать» — не считал', 'not_found',
     format('select public.inventory_mark_signature_unable(%L, %L, %L, %L)', v_k, smoke.id('N'), 'Nina', 'krank'));
   perform smoke.expect('5.9 отмена подписи без причины', 'reason_missing',
     format('select public.inventory_void_signature(%L, %L)', smoke.id('SIG_C1'), ''));
+end $$;
+
+-- Подписи берёт только руководитель.
+do $$
+begin
+  perform smoke.as_user('C');
+  perform smoke.expect('leader_needs_full_view: C (только Zentrale) подпись не берёт', 'no_right',
+    format('select public.inventory_add_signature(%L, %L, %L, %L, %L)', smoke.id('K1'), 'counter', smoke.id('C'), '',
+           smoke.id('A') || '/inventur/' || smoke.id('K1') || '/c9.png'));
+  perform smoke.expect('leader_needs_full_view: C не снимает подпись', 'no_right',
+    format('select public.inventory_void_signature(%L, %L)', smoke.id('SIG_C1'), 'x'));
+  perform smoke.expect('leader_needs_full_view: C причину не ставит', 'no_right',
+    format('select public.inventory_set_line_resolution(%L, %L, %L, %L)', smoke.line('K1', 'I2'), 'lost', null, false));
+  perform smoke.ok('C подписей пересчёта фирмы не видит (протокол целиком ему не виден)',
+    not exists (select 1 from public.inventory_count_signatures where count_id = smoke.id('K1')));
+  perform smoke.as_user('BEA');
+  -- Видны отметки строк Süd: её IR1, Леи I6 и «Neuraum»; отметок Carl (Zentrale) нет.
+  perform smoke.ok('Bea подписей не видит, отметки — только строк мест Süd',
+    not exists (select 1 from public.inventory_count_signatures where count_id = smoke.id('K1'))
+    and (select count(*) from public.inventory_count_entries where count_id = smoke.id('K1')) = 3
+    and exists (select 1 from public.inventory_count_entries where count_id = smoke.id('K1') and counted_by = smoke.id('BEA'))
+    and not exists (select 1 from public.inventory_count_entries where count_id = smoke.id('K1') and counted_by = smoke.id('C')));
 end $$;
 
 -- Новая отметка Carl после подписи → подпись устарела.
@@ -1466,17 +1804,40 @@ begin
     and (select status = 'voided' from public.inventory_count_signatures where id = smoke.id('SIG_C1')));
 end $$;
 
+-- Просмотр всех мест рамки — протокол целиком (подписи, хэш, картинка), но не руководство.
+reset role;
+insert into public.organization_members (organization_id, user_id, is_owner, module_access)
+values (smoke.id('A2'), smoke.id('V'), false, '{"inventory":"view"}');
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('V');
+  perform smoke.ok('full_view_by_view_right: V (просмотр в обеих локациях) видит протокол, но не руководит и не считает',
+    public.inventory_count_full_view(smoke.id('K1'))
+    and not public.inventory_count_leader(smoke.id('K1'))
+    and not public.inventory_count_counter(smoke.id('K1'), smoke.id('PA1'))
+    and (select count(*) from public.inventory_count_signatures where count_id = smoke.id('K1')) >= 4
+    and exists (select 1 from storage.objects where bucket_id = 'signatures'
+                 and name = smoke.id('A') || '/inventur/' || smoke.id('K1') || '/leader-1.png'));
+  perform smoke.expect('full_view_by_view_right: V не закрывает', 'no_right',
+    $q$select public.inventory_close_count(smoke.id('K1'))$q$);
+  perform smoke.as_user('BEA');
+  perform smoke.expect('leader_needs_full_view: Bea закрывает и в проверке', 'no_right',
+    $q$select public.inventory_close_count(smoke.id('K1'))$q$);
+end $$;
+
 do $$
 declare v_k uuid := smoke.id('K1'); r jsonb; v_day date;
 begin
   perform smoke.as_user('L');
   r := public.inventory_close_count(v_k);
-  perform smoke.ok('5.14 закрыто', (r ->> 'already_closed')::boolean = false
+  perform smoke.ok('leader_needs_full_view: руководитель закрыл', (r ->> 'already_closed')::boolean = false
     and (select status = 'closed' and closed_by = smoke.id('L') and leader_name = 'Lea Leiter' from public.inventory_counts where id = v_k));
   perform smoke.ok('5.14 итоги в ответе',
-    (r -> 'results' ->> 'ok')::int = 3 and (r -> 'results' ->> 'missing')::int = 3
+    (r -> 'results' ->> 'ok')::int = 10 and (r -> 'results' ->> 'missing')::int = 3
     and (r -> 'results' ->> 'still_missing')::int = 1 and (r -> 'results' ->> 'moved')::int = 1
-    and (r -> 'results' ->> 'recorded')::int = 2 and (r -> 'results' ->> 'found')::int = 1);
+    and (r -> 'results' ->> 'recorded')::int = 3 and (r -> 'results' ->> 'found')::int = 1
+    and (r ->> 'lines')::int = 19);
   r := public.inventory_close_count(v_k);
   perform smoke.ok('5.15 повтор закрытия → already_closed', (r ->> 'already_closed')::boolean = true);
 
@@ -1495,7 +1856,8 @@ begin
     and (select quantity = 7 from public.inventory_items where id = smoke.id('X5'))
     and exists (select 1 from public.inventory_events where item_id = smoke.id('X5') and kind = 'counted'
                  and count_id = v_k and qty_delta = 2 and qty_after = 7));
-  perform smoke.ok('5.16 found (перенесена сюда)', (select result = 'found' from public.inventory_count_lines where id = smoke.line('K1', 'I6')));
+  perform smoke.ok('5.16 found (перенесена сюда)', (select result = 'found' from public.inventory_count_lines where id = smoke.line('K1', 'IG1')));
+  perform smoke.ok('5.16 строка депо (Bea) — ok', (select result = 'ok' from public.inventory_count_lines where id = smoke.id('LIR1')));
   perform smoke.ok('5.16 «та же вещь» засчитала строку снимка',
     (select result = 'ok' and counted_qty = 1 from public.inventory_count_lines where id = smoke.line('K1', 'I8')));
   perform smoke.ok('5.16 снятые строки без итога',
@@ -1506,11 +1868,13 @@ begin
     (select status = 'missing' from public.inventory_items where id = smoke.id('I2'))
     and (select place_id = smoke.id('PA2') from public.inventory_items where id = smoke.id('I3'))
     and (select quantity = 8 from public.inventory_items where id = smoke.id('I4'))
-    and (select last_count_id = v_k and last_counted_at is not null from public.inventory_items where id = smoke.id('I1')));
+    and (select last_count_id = v_k and last_counted_at is not null from public.inventory_items where id = smoke.id('I1'))
+    and (select last_count_id = v_k from public.inventory_items where id = smoke.id('IR1')));
   -- События закрытия датированы днём снимка и ссылаются на пересчёт.
-  perform smoke.ok('5.18 события закрытия: occurred_on = день снимка',
+  perform smoke.ok('5.18 события закрытия: occurred_on = день снимка, перенос — полной подписью',
     exists (select 1 from public.inventory_events where item_id = smoke.id('I2') and kind = 'marked_missing' and count_id = v_k and occurred_on = v_day and reason = 'stolen')
-    and exists (select 1 from public.inventory_events where item_id = smoke.id('I3') and kind = 'moved' and count_id = v_k and occurred_on = v_day and to_place_name = 'Lager')
+    and exists (select 1 from public.inventory_events where item_id = smoke.id('I3') and kind = 'moved' and count_id = v_k and occurred_on = v_day
+                  and from_place_name = 'Zentrale · Büro 1' and to_place_name = 'Zentrale · Archiv' and from_org_id is null)
     and exists (select 1 from public.inventory_events where item_id = smoke.id('I4') and kind = 'counted' and count_id = v_k and occurred_on = v_day and qty_delta = -2 and qty_after = 8)
     and not exists (select 1 from public.inventory_events where count_id = v_k and occurred_on <> v_day and kind <> 'created'));
 
@@ -1528,6 +1892,25 @@ begin
     $q$select public.inventory_annul_count(smoke.id('K1'), 'Fehler')$q$);
   perform smoke.expect('8c причина в закрытом', 'count_not_open',
     $q$select public.inventory_set_line_resolution(smoke.line('K1', 'I2'), 'lost', null, false)$q$);
+  perform smoke.expect('8c2 подпись в папку закрытого пересчёта',
+    'new row violates row-level security policy "signatures inventur uploads need open count" for table "objects"',
+    format($q$insert into storage.objects (bucket_id, name) values ('signatures', %L)$q$,
+           smoke.id('A') || '/inventur/' || smoke.id('K1') || '/late.png'));
+end $$;
+
+-- Печать пересчёта фирмы (пишет сервер служебным ключом) — на голове; видна протоколу целиком.
+reset role;
+insert into public.inventory_count_report_hashes (organization_id, count_id, kind, sha256)
+values (smoke.id('A'), smoke.id('K1'), 'sealed', repeat('d', 64));
+set local role authenticated;
+do $$
+begin
+  perform smoke.as_user('V');
+  perform smoke.ok('печать K1 видна тому, кто видит протокол целиком',
+    exists (select 1 from public.inventory_count_report_hashes where count_id = smoke.id('K1')));
+  perform smoke.as_user('C');
+  perform smoke.ok('печать K1 не видна без мест Süd',
+    not exists (select 1 from public.inventory_count_report_hashes where count_id = smoke.id('K1')));
 end $$;
 
 -- 11б. Даты после закрытого пересчёта; списание и восстановление.
@@ -1560,14 +1943,16 @@ begin
     $q$select public.inventory_delete_item(smoke.id('X1'))$q$);
 end $$;
 
--- Места в рамке открытого пересчёта; аннулирование.
+-- ═══ 13. K2: места в рамке открытого пересчёта; «перенести сюда»; аннулирование ═
 do $$
-declare v_k2 uuid;
+declare v_k2 uuid; r jsonb;
 begin
   perform smoke.as_user('L');
   v_k2 := public.inventory_start_count(smoke.id('A2'), 'Keller', 'permanent', smoke.today(), array[smoke.id('PS2')], false, '');
   perform smoke.put('K2', v_k2);
-  perform smoke.ok('13a пересчёт пустого места', (select count(*) from public.inventory_count_lines where count_id = v_k2) = 0);
+  perform smoke.ok('13a пересчёт пустого места: номер следующий',
+    (select count(*) from public.inventory_count_lines where count_id = v_k2) = 0
+    and (select count_no = 7 and place_ids = array[smoke.id('PS2')] from public.inventory_counts where id = v_k2));
   perform smoke.expect('13b удалить место из рамки открытого пересчёта', 'count_open',
     $q$delete from public.inventory_places where id = smoke.id('PS2')$q$);
   perform smoke.expect('13c в архив место из рамки открытого пересчёта', 'count_open',
@@ -1577,14 +1962,20 @@ begin
   -- Шов 4: в архив — только пустое место (держит база, не только экран).
   perform smoke.expect('13d2 в архив место с вещами', 'place_not_empty',
     $q$update public.inventory_places set archived_at = now() where id = smoke.id('PS1')$q$);
-  -- R13: вещь не въезжает в место, которое сейчас считают, — ни внутри локации, ни переносом.
+  -- R13: вещь не въезжает в место, которое сейчас считают.
   perform smoke.expect('13h перемещение в место открытого пересчёта', 'target_in_open_count',
     $q$select public.inventory_move_item(smoke.id('I7'), smoke.id('PS2'), null, null, null)$q$);
   perform public.inventory_move_item(smoke.id('I7'), smoke.id('PS1'), 'Regal', null, null);
-  perform smoke.ok('13j уточнение места вне рамки — можно',
-    (select place_detail = 'Regal' from public.inventory_items where id = smoke.id('I7')));
+  perform smoke.ok('13j перемещение вне рамки (в другую локацию) — можно',
+    (select place_id = smoke.id('PS1') and place_detail = 'Regal' from public.inventory_items where id = smoke.id('I7')));
   -- M2 + шов 5: вещь в строке обхода заперта (уточнение места), снятая строка — нет.
-  perform public.inventory_add_item_during_count(v_k2, null, 'piece', 'Stuhl', 'M-7', 1, 'pcs', smoke.id('PS1'));
+  r := public.inventory_move_item_here(v_k2, smoke.id('I7'), smoke.id('PS2'), null, null);
+  perform smoke.ok('13k «перенести сюда» внутри локации: строка обхода, событие без смены локации',
+    (r ->> 'duplicate')::boolean = false
+    and (select place_id = smoke.id('PS2') from public.inventory_items where id = smoke.id('I7'))
+    and exists (select 1 from public.inventory_events e
+                 where e.item_id = smoke.id('I7') and e.kind = 'moved' and e.to_place_name = 'Smoke Süd · Keller'
+                   and e.from_org_id is null and e.to_org_id is null));
   perform smoke.expect('13k уточнение места вещи из строки обхода', 'item_in_open_count',
     $q$update public.inventory_items set place_detail = 'Tür' where id = smoke.id('I7')$q$);
   perform public.inventory_withdraw_added_line(smoke.line('K2', 'I7'), 'falsch gescannt');
@@ -1596,23 +1987,32 @@ begin
   perform public.inventory_annul_count(v_k2, 'versehentlich gestartet');
   perform smoke.ok('13f аннулирован', (select status = 'annulled' and annul_reason = 'versehentlich gestartet' and annulled_by = smoke.id('L')
                                          from public.inventory_counts where id = v_k2));
-  delete from public.inventory_places where id = smoke.id('PS2');
-  perform smoke.ok('13g после аннулирования место удаляется', not exists (select 1 from public.inventory_places where id = smoke.id('PS2')));
+  -- Строка протокола держит место (удалить нельзя), но пустое — в архив можно.
+  perform public.inventory_move_item(smoke.id('I7'), smoke.id('PS1'), null, null, null);
+  update public.inventory_places set archived_at = now() where id = smoke.id('PS2');
+  perform smoke.ok('13g после аннулирования пустое место уходит в архив',
+    (select archived_at is not null from public.inventory_places where id = smoke.id('PS2')));
 end $$;
 
--- ═══ 14. K3 в Smoke Süd: «не может подписать», удалённый аккаунт, закрытие из счёта ═
+-- ═══ 14. K3 руководит депо (Dora): «не может подписать», удалённый аккаунт, закрытие из счёта ═
 do $$
 declare v_k3 uuid; v_path text;
 begin
-  perform smoke.as_user('L');
-  v_k3 := public.inventory_start_count(smoke.id('A2'), 'Süd', 'stichtag', null, null, true, '');
-  perform smoke.put('K3', v_k3);
-  v_path := smoke.id('A2') || '/inventur/' || v_k3 || '/';
-  perform smoke.ok('14a снимок K3: одна строка (Stuhl)',
-    (select count(*) from public.inventory_count_lines where count_id = v_k3) = 1);
-
   perform smoke.as_user('D');
+  v_k3 := public.inventory_start_count(smoke.id('A2'), 'Süd', 'stichtag', null, array[smoke.id('PS1')], true, '');
+  perform smoke.put('K3', v_k3);
+  v_path := smoke.id('A') || '/inventur/' || v_k3 || '/';
+  perform smoke.ok('14a депо-руководитель начал пересчёт своей комнаты: две строки, на голове',
+    (select count(*) from public.inventory_count_lines where count_id = v_k3) = 2
+    and (select organization_id = smoke.id('A') and company_wide from public.inventory_counts where id = v_k3)
+    and public.inventory_count_leader(v_k3));
+
+  perform public.inventory_record_entry(v_k3, gen_random_uuid(), smoke.line('K3', 'I6'), 1, null, null, null, false, now());
   perform public.inventory_record_entry(v_k3, gen_random_uuid(), smoke.line('K3', 'I7'), 1, null, null, null, false, now());
+  -- Депо-руководитель (не член головы) кладёт картинку подписи в папку на голове.
+  insert into storage.objects (bucket_id, name) values ('signatures', v_path || 'd.png');
+  perform smoke.ok('depot_leader_signature: картинка в папке на голове положена и читается',
+    exists (select 1 from storage.objects where bucket_id = 'signatures' and name = v_path || 'd.png'));
   perform public.inventory_add_signature(v_k3, 'counter', smoke.id('D'), '', v_path || 'd.png');
   perform smoke.as_user('F');
   perform public.inventory_record_entry(v_k3, gen_random_uuid(), smoke.line('K3', 'I7'), 1, null, null, null, false, now());
@@ -1633,8 +2033,8 @@ reset role;
 do $$
 begin
   delete from auth.users where id = smoke.id('D');
-  perform smoke.ok('14e аккаунт Доры удалён: отметка и подпись без uuid, имя на месте',
-    (select counted_by is null and counter_name = 'Dora Depot' from public.inventory_count_entries
+  perform smoke.ok('14e аккаунт Доры удалён: отметки и подпись без uuid, имя на месте',
+    (select bool_and(counted_by is null) from public.inventory_count_entries
       where count_id = smoke.id('K3') and counter_name = 'Dora Depot')
     and (select signer_user_id is null and status = 'signed' from public.inventory_count_signatures
           where count_id = smoke.id('K3') and signer_name = 'Dora Depot'));
@@ -1647,10 +2047,10 @@ begin
   perform smoke.as_user('L');
   r := public.inventory_close_count(v_k3);
   perform smoke.ok('14f закрыт прямо из счёта: unable и подпись удалённого аккаунта засчитаны',
-    (r ->> 'already_closed')::boolean = false and (r -> 'results' ->> 'ok')::int = 1
+    (r ->> 'already_closed')::boolean = false and (r -> 'results' ->> 'ok')::int = 2
     and (select status = 'closed' and review_started_at is not null and closed_at is not null
            from public.inventory_counts where id = v_k3)
-    and (select result = 'ok' from public.inventory_count_lines where count_id = v_k3)
+    and (select bool_and(result = 'ok') from public.inventory_count_lines where count_id = v_k3)
     and (select last_count_id = v_k3 from public.inventory_items where id = smoke.id('I7')));
 end $$;
 
