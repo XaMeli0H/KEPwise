@@ -6,9 +6,9 @@
  * M-MILO, M-MINIJOB, M-PAYDATE, M-TYPE здесь не считаются: они в деньгах и сборке вида.
  */
 import { shiftMonth } from "@/lib/fleet-usage/calendar";
-import { addDays, weekday } from "@/lib/tourenplanung/week";
+import { weekday } from "@/lib/tourenplanung/week";
 import { LAW } from "./law";
-import { dayError, netMinutes, type DayRecord } from "./model";
+import { dayError, type DayRecord } from "./model";
 
 export type FindingCode =
   | "D-DAUER" | "D-DAUER-MONTH" | "D-PART" | "D-CODE" | "D-10H" | "D-8H" | "D-BREAK" | "D-REST" | "D-SUNDAY"
@@ -22,7 +22,8 @@ export interface Finding {
   params?: Record<string, string | number | null>;
 }
 
-export type KepwiseAbsence = "vacation" | "unpaid" | "other" | "sick";
+/** "hidden" — больничный у провайдера (маска): вид скрыт, ранг как у "sick". */
+export type KepwiseAbsence = "vacation" | "unpaid" | "other" | "sick" | "hidden";
 
 export interface CheckInput {
   month: string;
@@ -52,39 +53,18 @@ export interface CheckInput {
   today: string;
 }
 
-const DAY_MS = 86_400_000;
-
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-/** Минуты от эпохи для даты + времени. */
-function absMinutes(date: string, hhmm: string): number {
-  return (Date.parse(`${date}T00:00:00Z`) / DAY_MS) * 1440 + toMinutes(hhmm);
-}
-
-/** Абсолютный конец смены: Ende раньше Beginn — на следующий день. */
-function shiftEnd(date: string, startsAt: string | null | undefined, endsAt: string): number {
-  const overnight = startsAt != null && toMinutes(endsAt) < toMinutes(startsAt);
-  return absMinutes(overnight ? addDays(date, 1) : date, endsAt);
-}
-
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
-}
-
 function inRange(date: string, range: CheckInput["range"]): boolean {
   return (range.start === null || date >= range.start) && (range.end === null || date <= range.end);
 }
 
-function net(d: DayRecord): number | null {
-  return d.netMinutes ?? netMinutes(d.startsAt, d.endsAt, d.pauseMinutes);
+/** В дне есть работа: внесены часы больше нуля. */
+function hasWork(d: DayRecord): boolean {
+  return (d.minutes ?? 0) > 0;
 }
 
-/** В дне есть работа: указано время. */
-function hasWork(d: DayRecord): boolean {
-  return d.startsAt !== null || d.endsAt !== null;
+/** День внесён: часы (и «0») или код. */
+function isFilled(d: DayRecord): boolean {
+  return d.minutes !== null || d.code !== null;
 }
 
 /**
@@ -92,7 +72,7 @@ function hasWork(d: DayRecord): boolean {
  * K — работал до болезни, SU — частичный отпуск, SA — частичное отсутствие.
  */
 function workAllowedOnAbsence(code: DayRecord["code"], kind: KepwiseAbsence): boolean {
-  if (code === "K") return kind === "sick";
+  if (code === "K") return kind === "sick" || kind === "hidden";
   if (code === "SU") return kind === "vacation";
   if (code === "SA") return true;
   return false;
@@ -109,24 +89,16 @@ export function dayFindings(input: CheckInput): Finding[] {
   const days = [...input.days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const byDate = new Map(days.map((d) => [d.date, d]));
 
-  // Конец предыдущей смены для § 5 ArbZG — идёт по строкам в порядке дат.
-  let prevEnd: number | null = input.prevDayEnd
-    ? shiftEnd(input.prevDayEnd.date, input.prevDayEnd.startsAt, input.prevDayEnd.endsAt)
-    : null;
-
+  // Временная перемычка (Task 3 → Task 4): проверки по времени начала/конца, паузе,
+  // дате записи и Dauer с листа сняты вместе с полями дня; prevDayEnd и writtenTotal
+  // во входе остаются до Task 4 и не используются.
   for (const d of days) {
     const masked = d.code === "X";
-    const n = net(d);
-    const pause = d.pauseMinutes ?? 0;
+    const n = d.minutes;
 
     if (!inRange(d.date, input.range)) out.push({ code: "D-OUT", severity: "W", date: d.date });
 
-    // § 17 MiLoG: время без пары и без кода — запись неполная.
-    if (d.code === null && (d.startsAt === null) !== (d.endsAt === null)) {
-      out.push({ code: "D-PART", severity: "E", date: d.date });
-    }
-
-    if (!masked && dayError(d) === "code_with_times") {
+    if (!masked && dayError(d) === "code_with_hours") {
       out.push({ code: "D-CODE", severity: "E", date: d.date, params: { code: d.code ?? "" } });
     }
 
@@ -134,23 +106,7 @@ export function dayFindings(input: CheckInput): Finding[] {
       // § 3 ArbZG. «Больше 8 ч» поверх «больше 10 ч» не дублируем.
       if (n > LAW.maxDaily) out.push({ code: "D-10H", severity: "E", date: d.date, params: { netMinutes: n } });
       else if (n > LAW.regularDaily) out.push({ code: "D-8H", severity: "I", date: d.date, params: { netMinutes: n } });
-
-      // § 4 ArbZG.
-      const required = n > LAW.break9.after ? LAW.break9.min : n > LAW.break6.after ? LAW.break6.min : 0;
-      if (pause < required) {
-        out.push({ code: "D-BREAK", severity: "E", date: d.date, params: { netMinutes: n, pauseMinutes: pause, requiredMinutes: required } });
-      }
     }
-
-    // § 5 ArbZG: от конца прошлой смены до начала этой.
-    if (d.startsAt !== null) {
-      if (prevEnd !== null) {
-        const rest = absMinutes(d.date, d.startsAt) - prevEnd;
-        if (rest < LAW.restWarn) out.push({ code: "D-REST", severity: "E", date: d.date, params: { restMinutes: rest } });
-        else if (rest < LAW.rest) out.push({ code: "D-REST", severity: "W", date: d.date, params: { restMinutes: rest } });
-      }
-    }
-    if (d.endsAt !== null && d.startsAt !== null) prevEnd = shiftEnd(d.date, d.startsAt, d.endsAt);
 
     // §§ 9–10 ArbZG: работа в воскресенье или праздник земли.
     if (hasWork(d)) {
@@ -173,57 +129,22 @@ export function dayFindings(input: CheckInput): Finding[] {
         out.push({ code: "D-ABS", severity: "W", date: d.date, params: { reason: "code_without_record", code: d.code ?? "" } });
       }
     }
-
-    // § 17 Abs. 1 MiLoG: записано позже 7-го дня.
-    if (d.recordedOn !== null) {
-      const late = daysBetween(d.date, d.recordedOn);
-      if (late > LAW.recordDays) out.push({ code: "D-LATE", severity: "E", date: d.date, params: { daysLate: late } });
-    }
   }
 
   // D-EMPTY: только если у сотрудника в месяце есть хоть одна запись, и только за прошедшие
   // дни — в идущем месяце будущее «без часов» ещё не наступило.
-  const anyRecord = days.some((d) => hasWork(d) || d.code !== null);
+  const anyRecord = days.some(isFilled);
   if (anyRecord) {
     for (const date of [...input.workdays].sort()) {
       if (date >= input.today) continue;
       if (!date.startsWith(input.month) || !inRange(date, input.range) || input.holidays.has(date)) continue;
       const d = byDate.get(date);
-      if (d && (hasWork(d) || d.code !== null)) continue;
+      if (d && isFilled(d)) continue;
       out.push({ code: "D-EMPTY", severity: "W", date });
     }
   }
 
-  out.push(...dauerFindings(days));
-
-  // M-SUM: «Summe» с листа против суммы строк (Dauer с листа, иначе чистое время).
-  if (input.writtenTotal !== null) {
-    const rowsTotal = days.reduce((s, d) => s + (d.writtenMinutes ?? net(d) ?? 0), 0);
-    if (rowsTotal !== input.writtenTotal) {
-      out.push({ code: "M-SUM", severity: "W", params: { writtenTotal: input.writtenTotal, rowsTotal } });
-    }
-  }
-
   return out;
-}
-
-/**
- * D-DAUER: Dauer с листа ≠ чистому времени. Если во всех строках с временем и Dauer
- * разница одна и та же (не ноль) — это не ошибки строк, а правило листа («Dauer
- * считает время с паузой»): одно D-DAUER-MONTH. Одной строки для такого вывода мало.
- */
-function dauerFindings(days: DayRecord[]): Finding[] {
-  const rows = days
-    .filter((d) => d.code !== "X" && d.writtenMinutes !== null && net(d) !== null)
-    .map((d) => ({ date: d.date, written: d.writtenMinutes as number, net: net(d) as number }));
-  const deltas = new Set(rows.map((r) => r.written - r.net));
-  if (rows.length >= 2 && deltas.size === 1) {
-    const [delta] = deltas;
-    return delta === 0 ? [] : [{ code: "D-DAUER-MONTH", severity: "W", params: { deltaMinutes: delta } }];
-  }
-  return rows
-    .filter((r) => r.written !== r.net)
-    .map((r) => ({ code: "D-DAUER" as const, severity: "W" as const, date: r.date, params: { writtenMinutes: r.written, netMinutes: r.net } }));
 }
 
 export interface AvgInput {

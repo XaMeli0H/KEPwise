@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { monthCalendar } from "@/lib/fleet-usage/calendar";
 import type { FindingCode } from "./checks";
 import type { WageRate } from "./rates";
-import { buildEmployeeView, buildMonthView, employeeNav, type MonthPayload, type PayloadDay, type PayloadEmployee } from "./view";
+import { buildEmployeeView, buildMonthView, employeeNav, rowFingerprint, type MonthPayload, type PayloadDay, type PayloadEmployee } from "./view";
 
 // Фикстура: февраль 2026, Берлин, пн–пт. 01.02.2026 — воскресенье.
 const MONTH = "2026-02";
@@ -31,23 +31,18 @@ const emp = (p: Partial<PayloadEmployee> & { id: string }): PayloadEmployee => (
 });
 
 const day = (p: Partial<PayloadDay> & { employee_id: string; work_date: string }): PayloadDay => ({
-  starts_at: null,
-  ends_at: null,
-  pause_minutes: null,
+  minutes: null,
   code: null,
   absent_minutes: null,
-  net_minutes: null,
-  written_minutes: null,
-  recorded_on: null,
   source: "manual",
   confirmed: true,
   edited: false,
   ...p,
 });
 
-/** Рабочий день 08:00–16:30, пауза 30 → 480 мин (время — как отдаёт Postgres). */
+/** Рабочий день: 8 ч = 480 мин. */
 const work = (employee_id: string, work_date: string, p: Partial<PayloadDay> = {}) =>
-  day({ employee_id, work_date, starts_at: "08:00:00", ends_at: "16:30:00", pause_minutes: 30, net_minutes: 480, ...p });
+  day({ employee_id, work_date, minutes: 480, ...p });
 
 const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   month: MONTH,
@@ -59,7 +54,6 @@ const payload = (p: Partial<MonthPayload> = {}): MonthPayload => ({
   changed_by_rate: false,
   changed_employee_ids: [],
   changed_months: [],
-  prev_days: [],
   employees: [
     emp({ id: BARE, full_name: "Bernd Bare", employment_type: "unknown" }),
     emp({ id: MINI, full_name: "Maria Mini", employment_type: "mini_job", weekly_hours: 10, employee_code: "M1" }),
@@ -105,12 +99,11 @@ describe("buildMonthView: состав и статус", () => {
     const v = view({ days: [work(MINI, "2026-02-02", { confirmed: false, source: "template" })] });
     expect(row(v, MINI).status).toBe("unconfirmed");
   });
-  it("часы и дни приводятся к HH:MM, net считается", () => {
+  it("часы дней суммируются, день — минуты и код", () => {
     const v = view();
     const r = row(v, MINI);
     expect(r.workedMinutes).toBe(960);
-    expect(r.days["2026-02-02"].startsAt).toBe("08:00");
-    expect(r.days["2026-02-02"].endsAt).toBe("16:30");
+    expect(r.days["2026-02-02"]).toMatchObject({ minutes: 480, code: null, source: "manual" });
     expect(r.name).toBe("Maria Mini");
     expect(r.code).toBe("M1");
     expect(r.employmentType).toBe("mini_job");
@@ -139,37 +132,79 @@ describe("buildMonthView: состав и статус", () => {
 });
 
 describe("buildMonthView: выгрузка", () => {
-  it("exportDelta из export_snapshot и текущих сумм", () => {
+  const fp = (worked: number, absence: number | null, paid: number | null) => ({ worked, absence, paid });
+  it("exportDelta: отпечаток выгрузки против текущего", () => {
     const v = view({
       exported_at: "2026-03-02T10:00:00+00:00",
       changed_after_export: true,
-      export_snapshot: { [MINI]: 480, [BARE]: 0 },
+      export_snapshot: { [MINI]: fp(480, 0, 480), [BARE]: fp(0, 0, 0) },
       changed_employee_ids: [MINI],
     });
     expect(v.exportedAt).toBe("2026-03-02T10:00:00+00:00");
     expect(v.changedAfterExport).toBe(true);
-    expect(row(v, MINI).exportDelta).toEqual({ before: 480, after: 960 });
+    expect(row(v, MINI).exportDelta).toEqual({ before: fp(480, 0, 480), after: fp(960, 0, 960) });
     expect(row(v, BARE).exportDelta).toBeNull();
   });
-  it("после переезда: exported_at null, но базовая цифра из другой локации", () => {
-    const v = view({ exported_at: null, changed_after_export: true, export_snapshot: { [MINI]: 900 }, changed_employee_ids: [MINI] });
+  it("rowFingerprint: к оплате = отработано + отсутствие, null при «не посчитать»", () => {
+    const r = row(view(), MINI);
+    expect(rowFingerprint(r)).toEqual(fp(960, 0, 960));
+    expect(rowFingerprint({ ...r, absenceMinutes: null })).toEqual(fp(960, null, null));
+  });
+  it("после переезда: exported_at null, но отпечаток из другой локации", () => {
+    const v = view({ exported_at: null, changed_after_export: true, export_snapshot: { [MINI]: fp(900, 0, 900) }, changed_employee_ids: [MINI] });
     expect(v.exportedAt).toBeNull();
     expect(v.changedAfterExport).toBe(true);
-    expect(row(v, MINI).exportDelta).toEqual({ before: 900, after: 960 });
+    expect(row(v, MINI).exportDelta).toEqual({ before: fp(900, 0, 900), after: fp(960, 0, 960) });
   });
-  it("сотрудник изменён после выгрузки, а в выгрузке его не было → before 0", () => {
+  it("сотрудника не было в выгрузке → before нули", () => {
     const v = view({ exported_at: "2026-03-02T10:00:00Z", changed_after_export: true, export_snapshot: {}, changed_employee_ids: [MINI] });
-    expect(row(v, MINI).exportDelta).toEqual({ before: 0, after: 960 });
+    expect(row(v, MINI).exportDelta).toEqual({ before: fp(0, 0, 0), after: fp(960, 0, 960) });
   });
-  it("часы совпадают с выгрузкой → без «в выгрузке X → сейчас X», плашка месяца остаётся", () => {
+  it("отпечаток совпадает → без строки разницы, плашка месяца по базе остаётся", () => {
     const v = view({
       exported_at: "2026-03-02T10:00:00Z",
       changed_after_export: true,
-      export_snapshot: { [MINI]: 960 },
+      export_snapshot: { [MINI]: fp(960, 0, 960), [BARE]: fp(0, 0, 0) },
       changed_employee_ids: [MINI],
     });
     expect(row(v, MINI).exportDelta).toBeNull();
     expect(v.changedAfterExport).toBe(true);
+  });
+  it("к оплате 9000 в выгрузке, сейчас 9960 (отпуск исправили в KEPwise) → exportDelta и плашка", () => {
+    // Октябрь 2026: отпуск 01–28.10 = 20 будней × 480 + 29.10 6 ч = 9960.
+    const OCT = "2026-10";
+    const p = payload({
+      month: OCT,
+      exported_at: "2026-11-02T10:00:00Z",
+      changed_after_export: false,
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [work(MINI, "2026-10-29", { minutes: 360 })],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-01", ends_on: "2026-10-28", kind: "vacation" }],
+      export_snapshot: { [MINI]: fp(360, 8640, 9000) },
+    });
+    const v = buildMonthView(p, rates, monthCalendar(OCT, "mon_fri", "BE"), "BE", "mon_fri", "2026-11-15");
+    expect(row(v, MINI).exportDelta).toEqual({ before: fp(360, 8640, 9000), after: fp(360, 9600, 9960) });
+    expect(v.changedAfterExport).toBe(true);
+  });
+  it("без paid у обоих сравнивается отработанное", () => {
+    // Нет часов по договору, а отпуск есть → отсутствие и «к оплате» не посчитать.
+    const v = view({
+      export_snapshot: { [MINI]: fp(960, null, null) },
+      employees: [emp({ id: MINI, weekly_hours: null })],
+      days: [work(MINI, "2026-02-02"), work(MINI, "2026-02-03"), day({ employee_id: MINI, work_date: "2026-02-04", code: "U" })],
+    });
+    expect(rowFingerprint(row(v, MINI))).toEqual(fp(960, null, null));
+    expect(row(v, MINI).exportDelta).toBeNull();
+    expect(v.changedAfterExport).toBe(false);
+  });
+  it("маска: в отпечатке только worked — сравнивается только он", () => {
+    const v = view({ masked: true, pay_terms: null, export_snapshot: { [MINI]: { worked: 960 }, [BARE]: { worked: 0 } } });
+    expect(row(v, MINI).exportDelta).toBeNull();
+    expect(v.changedAfterExport).toBe(false);
+    const v2 = view({ masked: true, pay_terms: null, export_snapshot: { [MINI]: { worked: 480 } } });
+    expect(row(v2, MINI).exportDelta?.before.worked).toBe(480);
+    expect(row(v2, MINI).exportDelta?.after.worked).toBe(960);
+    expect(v2.changedAfterExport).toBe(true);
   });
   it("ставка минималки после выгрузки → changedByRate", () => {
     expect(view({ changed_by_rate: true, changed_after_export: true }).changedByRate).toBe(true);
@@ -195,9 +230,7 @@ describe("buildMonthView: маска провайдера", () => {
       masked: true,
       pay_terms: null,
       days: [work(MINI, "2026-02-02"), day({ employee_id: MINI, work_date: "2026-02-03", code: "X" })],
-      employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: null, paid_on: null, note: null, added_manually: false },
-      ],
+      employee_months: [{ employee_id: MINI, month: "2026-02-01", gross_cents: null, paid_on: null, note: null, added_manually: false }],
     });
     expect(v.masked).toBe(true);
     const r = row(v, MINI);
@@ -220,7 +253,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
     const v = view({
       paid_on: "2026-04-02",
       employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: null, paid_on: "2026-03-15", note: null, added_manually: false },
+        { employee_id: MINI, month: "2026-02-01", gross_cents: null, paid_on: "2026-03-15", note: null, added_manually: false },
       ],
     });
     expect(codes(v, MINI)).not.toContain("M-PAYDATE");
@@ -229,7 +262,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
   it("минджобер выше границы → M-MINIJOB по брутто", () => {
     const v = view({
       employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: 70000, paid_on: null, note: null, added_manually: false },
+        { employee_id: MINI, month: "2026-02-01", gross_cents: 70000, paid_on: null, note: null, added_manually: false },
       ],
     });
     expect(row(v, MINI).findings.find((f) => f.code === "M-MINIJOB")).toMatchObject({ params: { earningsCents: 70000, limitCents: 60300 } });
@@ -289,7 +322,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
       days: [work(MINI, "2026-02-02"), day({ employee_id: MINI, work_date: "2026-02-03", code: "U" })],
       absences: [{ employee_id: MINI, starts_on: "2026-02-03", ends_on: "2026-02-03", kind: "vacation" }],
       employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: 500000, paid_on: null, note: null, added_manually: false },
+        { employee_id: MINI, month: "2026-02-01", gross_cents: 500000, paid_on: null, note: null, added_manually: false },
       ],
     });
     const r = row(v, MINI);
@@ -300,9 +333,9 @@ describe("buildMonthView: деньги и месячные проверки", ()
   it("SU без часов отсутствия при часах по договору: reason absence_hours_missing, не no_contract_hours", () => {
     const v = view({
       employees: [emp({ id: MINI, full_name: "Maria Mini", weekly_hours: 40 })],
-      days: [work(MINI, "2026-02-02"), day({ employee_id: MINI, work_date: "2026-02-03", code: "SU", starts_at: "07:00:00", ends_at: "11:00:00", pause_minutes: 0, net_minutes: 240 })],
+      days: [work(MINI, "2026-02-02"), day({ employee_id: MINI, work_date: "2026-02-03", code: "SU", minutes: 240 })],
       employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: null, gross_cents: 500000, paid_on: null, note: null, added_manually: false },
+        { employee_id: MINI, month: "2026-02-01", gross_cents: 500000, paid_on: null, note: null, added_manually: false },
       ],
     });
     const r = row(v, MINI);
@@ -324,26 +357,14 @@ describe("buildMonthView: деньги и месячные проверки", ()
     expect(row(v, MINI).absenceMinutes).toBe(480);
     expect(codes(v, MINI)).not.toContain("D-ABS");
   });
-  it("U без отпуска в KEPwise → D-ABS; больничный без конца покрывает месяц", () => {
+  it("U без отпуска в KEPwise → D-ABS; больничный без конца — только день начала", () => {
     const v = view({
-      days: [day({ employee_id: MINI, work_date: "2026-02-03", code: "U" }), work(MINI, "2026-02-20")],
-      absences: [{ employee_id: MINI, starts_on: "2026-02-10", ends_on: null, kind: "sick" }],
+      days: [day({ employee_id: MINI, work_date: "2026-02-03", code: "U" }), work(MINI, "2026-02-20"), work(MINI, "2026-02-23")],
+      absences: [{ employee_id: MINI, starts_on: "2026-02-20", ends_on: null, kind: "sick" }],
     });
     const abs = row(v, MINI).findings.filter((f) => f.code === "D-ABS");
     expect(abs.map((f) => f.date)).toEqual(["2026-02-03", "2026-02-20"]);
-  });
-  it("D-REST по prev_days: 31.01 до 23:00, 01.02 с 08:00", () => {
-    const v = view({
-      prev_days: [{ employee_id: MINI, work_date: "2026-01-31", starts_at: "15:00:00", ends_at: "23:00:00" }],
-      days: [day({ employee_id: MINI, work_date: "2026-02-01", starts_at: "08:00:00", ends_at: "12:00:00", net_minutes: 240 })],
-    });
-    expect(row(v, MINI).findings.find((f) => f.code === "D-REST")).toMatchObject({ severity: "E", date: "2026-02-01", params: { restMinutes: 540 } });
-  });
-  it("ночная смена считается датой начала", () => {
-    const v = view({
-      days: [day({ employee_id: MINI, work_date: "2026-02-27", starts_at: "22:00:00", ends_at: "06:00:00", pause_minutes: 30, net_minutes: 450 })],
-    });
-    expect(row(v, MINI).workedMinutes).toBe(450);
+    expect(row(v, MINI).kepwiseAbsences).toEqual({ "2026-02-20": "sick" });
   });
   it("M-AVG6: история с Werktage без нейтральных дней", () => {
     // Январь 2026 BE: 31 день − 4 воскресенья − 1.1 = 26 Werktage; 10 из них отпуск → 16.
@@ -370,7 +391,7 @@ describe("buildMonthView: деньги и месячные проверки", ()
       {
         employee_id: MINI,
         month: "2026-10-01",
-        worked_minutes: days.reduce((s, d) => s + (d.net_minutes ?? 0), 0),
+        worked_minutes: days.reduce((s, d) => s + (d.minutes ?? 0), 0),
         record_count: days.length,
         absence_dates: [],
       },
@@ -390,25 +411,114 @@ describe("buildMonthView: деньги и месячные проверки", ()
 
     it("дни до сегодня по 10 ч — прогноз W по ним, будущий шаблон 8 ч не в счёт", () => {
       // 01, 02, 05, 06.10 — 600 мин; 07.10 (сегодня) и дальше — 480 мин шаблона.
-      const days = weekdays.map((d) => (d < "2026-10-07" ? work(MINI, d, { ends_at: "18:30:00", net_minutes: 600 }) : work(MINI, d)));
+      const days = weekdays.map((d) => (d < "2026-10-07" ? work(MINI, d, { minutes: 600 }) : work(MINI, d)));
       expect(avgOf(days, "2026-10-07")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 600 } });
     });
 
     it("месяц прошёл — история базы целиком, знаменатель весь месяц", () => {
       const days = weekdays.map((d) => work(MINI, d));
       expect(avgOf(days, "2026-11-10")).toBeUndefined();
-      const long = weekdays.map((d) => work(MINI, d, { ends_at: "18:30:00", net_minutes: 600 }));
+      const long = weekdays.map((d) => work(MINI, d, { minutes: 600 }));
       // 22 × 600 ÷ 26 Werktage (31 − 4 воскресенья − 03.10) ≈ 508 > 480.
       expect(avgOf(long, "2026-11-10")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 508 } });
     });
   });
-  it("M-SUM: Summe с листа", () => {
-    const v = view({
-      employee_months: [
-        { employee_id: MINI, month: "2026-02-01", written_total_minutes: 1000, gross_cents: null, paid_on: null, note: null, added_manually: false },
-      ],
+});
+
+describe("buildMonthView: виртуальные дни из KEPwise", () => {
+  // Октябрь 2026, Берлин. 03.10 — суббота и праздник: рабочий день только при неделе ÷6.
+  const OCT = "2026-10";
+  const AFTER = "2026-11-15";
+  const octView = (p: Partial<MonthPayload>, week: "mon_fri" | "mon_sat" = "mon_fri", today = AFTER) =>
+    buildMonthView(payload({ month: OCT, ...p }), rates, monthCalendar(OCT, week, "BE"), "BE", week, today);
+
+  it("без часов по договору, только праздник 03.10 → тихая строка: no_records, без D-EMPTY и без no_contract_hours", () => {
+    const v = octView({ employees: [emp({ id: BARE, weekly_hours: null })], days: [] }, "mon_sat");
+    const r = row(v, BARE);
+    expect(r.days["2026-10-03"]).toMatchObject({ code: "F", source: "kepwise" });
+    expect(r.virtualDates).toEqual(["2026-10-03"]);
+    expect(r.status).toBe("no_records");
+    expect(r.findings.some((f) => f.code === "D-EMPTY")).toBe(false);
+    expect(r.money.reason).not.toBe("no_contract_hours");
+  });
+
+  it("40 ч, больничный 2 дня + 18 ч работы → отработано 1080, отсутствие 960", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [work(MINI, "2026-10-01", { minutes: 600 }), work(MINI, "2026-10-02")],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-06", kind: "sick" }],
     });
-    expect(codes(v, MINI)).toContain("M-SUM");
+    const r = row(v, MINI);
+    expect(r.workedMinutes).toBe(1080);
+    expect(r.absenceMinutes).toBe(960);
+    expect(r.days["2026-10-05"]).toMatchObject({ code: "K", source: "kepwise", confirmed: true });
+    expect(r.virtualDates).toEqual(["2026-10-05", "2026-10-06"]);
+    // Виртуальная K — не «K без больничного» и не работа на больничном.
+    expect(r.findings.filter((f) => f.code === "D-ABS")).toEqual([]);
+  });
+
+  it("маска: hidden → X, деньги masked", () => {
+    const v = octView({
+      masked: true,
+      pay_terms: null,
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [work(MINI, "2026-10-01")],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "hidden" }],
+    });
+    const r = row(v, MINI);
+    expect(r.days["2026-10-05"].code).toBe("X");
+    expect(r.absenceMinutes).toBeNull();
+    expect(r.money.reason).toBe("masked");
+  });
+
+  it("без часов по договору и виртуальный отпуск → no_contract_hours, даже без сохранённых дней", () => {
+    const v = octView({
+      employees: [emp({ id: BARE, weekly_hours: null })],
+      days: [],
+      absences: [{ employee_id: BARE, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "vacation" }],
+    });
+    const r = row(v, BARE);
+    expect(r.status).toBe("no_records");
+    expect(r.absenceMinutes).toBeNull();
+    expect(r.money.reason).toBe("no_contract_hours");
+  });
+
+  it("неподтверждённый день шаблона на дату больничного заменяется виртуальной K", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [
+        work(MINI, "2026-10-05", { source: "template", confirmed: false }),
+        work(MINI, "2026-10-06", { source: "template", confirmed: false }),
+      ],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "sick" }],
+    });
+    const r = row(v, MINI);
+    expect(r.days["2026-10-05"]).toMatchObject({ code: "K", source: "kepwise", minutes: null });
+    expect(r.days["2026-10-06"]).toMatchObject({ source: "template", minutes: 480 });
+    expect(r.workedMinutes).toBe(480);
+    expect(r.absenceMinutes).toBe(480);
+    expect(r.status).toBe("unconfirmed");
+  });
+
+  it("M-AVG6 в идущем месяце: виртуальные дни не делают месяц «с записями»", () => {
+    // Сентябрь 2026 BE: 26 Werktage × 9 ч. В октябре только больничный 01–02.10 (виртуальные K),
+    // сегодня 07.10. Октябрь в окно не входит: месяцев 1, среднее 540.
+    const v = octView(
+      {
+        employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+        days: [],
+        absences: [{ employee_id: MINI, starts_on: "2026-10-01", ends_on: "2026-10-02", kind: "sick" }],
+        history: [
+          { employee_id: MINI, month: "2026-09-01", worked_minutes: 26 * 540, record_count: 26, absence_dates: [] },
+          { employee_id: MINI, month: "2026-10-01", worked_minutes: 0, record_count: 0, absence_dates: ["2026-10-01", "2026-10-02"] },
+        ],
+      },
+      "mon_fri",
+      "2026-10-07",
+    );
+    const r = row(v, MINI);
+    expect(r.virtualDates).toEqual(["2026-10-01", "2026-10-02"]);
+    expect(r.findings.find((f) => f.code === "M-AVG6")).toMatchObject({ severity: "W", params: { months: 1, avgMinutes: 540 } });
   });
 });
 
