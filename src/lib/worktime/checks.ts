@@ -11,7 +11,7 @@ import { LAW } from "./law";
 import { dayError, type DayRecord } from "./model";
 
 export type FindingCode =
-  | "D-CODE" | "D-10H" | "D-8H" | "D-SUNDAY"
+  | "D-CODE" | "D-10H" | "D-SUNDAY"
   | "D-EMPTY" | "D-WE" | "D-ABS" | "D-OUT" | "M-MILO" | "M-AVG6" | "M-MINIJOB" | "M-PAYDATE" | "M-TYPE";
 
 export interface Finding {
@@ -90,9 +90,8 @@ export function dayFindings(input: CheckInput): Finding[] {
     }
 
     if (n !== null) {
-      // § 3 ArbZG. «Больше 8 ч» поверх «больше 10 ч» не дублируем.
+      // § 3 ArbZG. «Больше 8 ч» за день не отмечаем (решение владельца 08.10): 8 ч — среднее, см. M-AVG6.
       if (n > LAW.maxDaily) out.push({ code: "D-10H", severity: "E", date: d.date, params: { netMinutes: n } });
-      else if (n > LAW.regularDaily) out.push({ code: "D-8H", severity: "I", date: d.date, params: { netMinutes: n } });
     }
 
     // §§ 9–10 ArbZG: работа в воскресенье или праздник земли.

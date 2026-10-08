@@ -9,7 +9,6 @@ import { FINDING_KEYS, findingMessage, formatCents, formatIsoDate, shortDay, sor
 const SAMPLES: Finding[] = [
   { code: "D-CODE", severity: "E", date: "2026-09-04", params: { code: "U" } },
   { code: "D-10H", severity: "E", date: "2026-09-05", params: { netMinutes: 630 } },
-  { code: "D-8H", severity: "I", date: "2026-09-06", params: { netMinutes: 540 } },
   { code: "D-SUNDAY", severity: "W", date: "2026-09-13", params: { kind: "sunday" } },
   { code: "D-SUNDAY", severity: "W", date: "2026-10-03", params: { kind: "holiday" } },
   { code: "D-EMPTY", severity: "W", date: "2026-09-09" },
@@ -64,19 +63,19 @@ describe("findingMessage", () => {
 
   it("минуты — h:mm, деньги — евро, даты — дд.мм.гггг", () => {
     expect(findingMessage(SAMPLES[1], "de").params).toEqual({ net: "10:30" });
-    const gross = findingMessage(SAMPLES[13], "de");
+    const gross = findingMessage(SAMPLES[12], "de");
     expect(gross.key).toBe("wtFindingMMiloGross");
     expect(gross.params.amount).toMatch(/^123,45\s€$/);
     expect(gross.params.wage).toMatch(/^12,82\s€$/);
-    const rate = findingMessage(SAMPLES[15], "de");
+    const rate = findingMessage(SAMPLES[14], "de");
     expect(rate.key).toBe("wtFindingMMiloRate");
     expect(rate.params.rate).toMatch(/^12,00\s€$/);
-    expect(findingMessage(SAMPLES[19], "de").params).toEqual({ paidOn: "05.11.2026", deadline: "30.10.2026" });
-    expect(findingMessage(SAMPLES[17], "de")).toEqual({ key: "wtFindingMAvg6Forecast", params: { avg: "8:20", n: 3 } });
+    expect(findingMessage(SAMPLES[18], "de").params).toEqual({ paidOn: "05.11.2026", deadline: "30.10.2026" });
+    expect(findingMessage(SAMPLES[16], "de")).toEqual({ key: "wtFindingMAvg6Forecast", params: { avg: "8:20", n: 3 } });
   });
 
   it("D-ABS с кодом без записи в KEPwise называет код", () => {
-    expect(findingMessage(SAMPLES[11], "ru")).toEqual({ key: "wtFindingDAbsCode", params: { code: "K" } });
+    expect(findingMessage(SAMPLES[10], "ru")).toEqual({ key: "wtFindingDAbsCode", params: { code: "K" } });
   });
 });
 
@@ -94,7 +93,7 @@ describe("форматы", () => {
 describe("sortFindings", () => {
   it("E, потом W, потом I; внутри — по дате", () => {
     const sorted = sortFindings([
-      { code: "D-8H", severity: "I", date: "2026-09-01" },
+      { code: "M-AVG6", severity: "I", date: "2026-09-01" },
       { code: "D-EMPTY", severity: "W", date: "2026-09-05" },
       { code: "D-10H", severity: "E", date: "2026-09-09" },
       { code: "D-WE", severity: "W", date: "2026-09-02" },

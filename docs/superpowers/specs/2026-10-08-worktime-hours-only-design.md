@@ -110,7 +110,7 @@
 D-DAUER-MONTH-LESS, M-SUM — с ключами i18n и полями `CheckInput`
 (`prevDayEnd`, `writtenTotal`).
 
-**Остаются:** D-10H / D-8H (по часам), D-OUT, D-CODE (код с часами),
+**Остаются:** D-10H (по часам; D-8H убран владельцем 08.10), D-OUT, D-CODE (код с часами),
 D-SUNDAY, D-WE, D-ABS, D-EMPTY (с учётом § 3.3), M-AVG6, все денежные.
 
 ### 3.6 Выгрузка xlsx

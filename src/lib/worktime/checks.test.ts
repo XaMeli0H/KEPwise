@@ -35,24 +35,21 @@ const find = (fs: Finding[], code: FindingCode, date?: string) =>
   fs.filter((f) => f.code === code && (date === undefined || f.date === date));
 
 describe("dayFindings — часы дня (ArbZG)", () => {
-  it("660 минут → D-10H Е, без D-8H", () => {
+  it("660 минут → D-10H Е", () => {
     const fs = dayFindings(input({ days: [work("2026-02-10", 660)] }));
     expect(find(fs, "D-10H", "2026-02-10")).toEqual([
       expect.objectContaining({ severity: "E", params: expect.objectContaining({ netMinutes: 660 }) }),
     ]);
-    expect(find(fs, "D-8H")).toEqual([]);
   });
 
-  it("540 минут → D-8H И, без D-10H", () => {
+  it("540 минут → никаких замечаний за день (D-8H убран владельцем 08.10)", () => {
     const fs = dayFindings(input({ days: [work("2026-02-10", 540)] }));
-    expect(find(fs, "D-8H", "2026-02-10")).toEqual([expect.objectContaining({ severity: "I" })]);
-    expect(find(fs, "D-10H")).toEqual([]);
+    expect(fs).toEqual([]);
   });
 
   it("ровно 480 и ровно 600 — без замечаний; день «0» — тоже", () => {
     const fs = dayFindings(input({ days: [work("2026-02-09", 480), work("2026-02-10", 600), work("2026-02-11", 0)] }));
     expect(find(fs, "D-10H")).toEqual([]);
-    expect(find(fs, "D-8H").map((f) => f.date)).toEqual(["2026-02-10"]);
   });
 
   it("D-CODE: U и K с часами — Е; F с часами — нет", () => {

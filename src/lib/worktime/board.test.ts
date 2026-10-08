@@ -91,7 +91,7 @@ describe("фильтры", () => {
   const v = view(
     [
       row("empty", "no_records", [paydate]),
-      row("ok", "ok", [{ code: "D-8H", severity: "I", date: "2026-09-02" }]),
+      row("ok", "ok", [{ code: "M-AVG6", severity: "I" }]),
       row("bad", "findings", [{ code: "D-10H", severity: "E", date: "2026-09-03" }]),
       row("tpl", "unconfirmed", [{ code: "D-EMPTY", severity: "W", date: "2026-09-04" }]),
     ],
@@ -205,7 +205,7 @@ describe("minimumCents и statusSay", () => {
     expect(statusSay(row("a", "no_records")).key).toBe("wtStatusNoRecords");
     expect(statusSay(row("a", "unconfirmed")).key).toBe("wtUnconfirmed");
     expect(statusSay(row("a", "ok")).key).toBe("wtStatusOk");
-    const bad = statusSay(row("a", "findings", [{ code: "D-10H", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "D-8H", severity: "I" }]));
+    const bad = statusSay(row("a", "findings", [{ code: "D-10H", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "M-AVG6", severity: "I" }]));
     expect(bad).toMatchObject({ key: "wtStatusFindings", params: { n: 2 }, tone: "bad" });
     expect(statusSay(row("a", "findings", [{ code: "D-WE", severity: "W" }])).tone).toBe("warn");
   });

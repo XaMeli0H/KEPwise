@@ -18,7 +18,6 @@ export interface FindingMessage {
 export const FINDING_KEYS: Record<FindingCode, readonly string[]> = {
   "D-CODE": ["wtFindingDCode"],
   "D-10H": ["wtFindingD10h"],
-  "D-8H": ["wtFindingD8h"],
   "D-SUNDAY": ["wtFindingDSunday", "wtFindingDSundayHoliday"],
   "D-EMPTY": ["wtFindingDEmpty"],
   "D-WE": ["wtFindingDWe"],
@@ -77,8 +76,6 @@ export function findingMessage(f: Finding, locale: string): FindingMessage {
       return { key: "wtFindingDCode", params: { code: str(p.code) } };
     case "D-10H":
       return { key: "wtFindingD10h", params: { net: hm(p.netMinutes) } };
-    case "D-8H":
-      return { key: "wtFindingD8h", params: { net: hm(p.netMinutes) } };
     case "D-SUNDAY":
       return { key: p.kind === "holiday" ? "wtFindingDSundayHoliday" : "wtFindingDSunday", params: {} };
     case "D-EMPTY":
