@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   photoErrorKey,
@@ -147,5 +148,13 @@ describe("photoErrorKey", () => {
 describe("photoErrorKey — «Все локации»", () => {
   it("allLocPickToEdit → текст «выбери локацию»", () => {
     expect(photoErrorKey("allLocPickToEdit")).toBe("allLocPickToEdit");
+  });
+  // Пакет показывает текст из словаря `labels`, который собирает страница: ключ,
+  // которого там нет, дал бы пустую строку вместо причины.
+  it("каждый ключ photoErrorKey передан пакету страницей", () => {
+    const page = readFileSync("src/app/(app)/complaints/from-photos/page.tsx", "utf8");
+    for (const code of ["ai_limit_reached", "provider_limit", "ai_disabled", "forbidden", "not_configured", "allLocPickToEdit", "x"]) {
+      expect(page).toContain(`"${photoErrorKey(code)}"`);
+    }
   });
 });

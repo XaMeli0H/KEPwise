@@ -46,6 +46,8 @@ export default async function ComplaintsFromPhotosPage() {
     "aiNoAccess",
     "aiUnavailable",
     "aiDisabledByOrg",
+    // Отказ распознавания во «Все локации» (photoErrorKey, C8 08.10).
+    "allLocPickToEdit",
     "error",
   ] as const;
   const labels: Record<string, string> = {};
