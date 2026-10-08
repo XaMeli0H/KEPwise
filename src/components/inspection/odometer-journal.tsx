@@ -98,6 +98,10 @@ function EntryLine({ entry, canVoid, tz }: { entry: OdometerJournalEntry; canVoi
         // Раньше здесь стояло «не аннулируется — внеси новое», а «внеси новое» отказывало
         // как «ниже текущего» — петля без выхода (KW BL 421, 05.10).
         <p className="text-[11px] text-muted-foreground">{t("odoActFixOnAct")}</p>
+      ) : canVoid && entry.source === "transfer" ? (
+        // Точка передачи в связанную фирму (237): общее «показание телематики» было бы
+        // неправдой — число записала сама передача.
+        <p className="text-[11px] text-muted-foreground">{t("lnkOdoTransferFixed")}</p>
       ) : canVoid ? (
         // Причина видна СРАЗУ, а не отказом после нажатия: показание телематики пришло
         // от прибора (решение 31), и человек должен понимать это до того, как начнёт

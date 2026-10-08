@@ -60,7 +60,14 @@ export type PolicyRow = {
   status: "active" | "cancelled" | "expired"; coverage_amount: number | null; deductible: number | null;
 };
 export type CheckRow = { inspected_on: string; odometer: number | null; condition: number | null; notes: string };
-export type StatusEventRow = { previous_status: string | null; new_status: string; event_type: string; created_at: string };
+export type StatusEventRow = {
+  previous_status: string | null;
+  new_status: string;
+  event_type: string;
+  created_at: string;
+  /** У событий передачи (237) — название другой фирмы. */
+  comment?: string | null;
+};
 /**
  * ДТП машины (решение 28.09). Данных второй стороны нет, как и в досье сотрудника:
  * имя, адрес и страховщик чужой машины — дело о страховом случае (карточка ДТП,

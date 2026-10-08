@@ -10,6 +10,7 @@ import { getMoveHistory } from "@/lib/locations/move-history";
 import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { transferEventText } from "@/lib/linked/logic";
 import type { AppIconName } from "@/components/ui/app-icon";
 
 const STATUS_KEY: Record<string, string> = {
@@ -259,6 +260,20 @@ export async function getVehicleHistory(
     const icon: AppIconName =
       et === "breakdown" ? "warn" : et === "accident" ? "car" : et === "scheduled" ? "wrench" : "car";
     const statusLabel = t(locale, STATUS_KEY[s.new_status as string] ?? "outOfService");
+    // Передача в связанную фирму (237): «Передана в фирму «Б»» / «Принята из фирмы «А»»
+    // вместо голого «Не на ходу» — название другой фирмы лежит в comment.
+    const transferTitle = transferEventText(et, s.comment as string | null, (k, p) => tFormat(locale, k, p));
+    if (transferTitle) {
+      events.push({
+        sort: s.created_at as string,
+        date: day(s.created_at as string, tz),
+        icon: "swap",
+        title: transferTitle,
+        detail: "",
+        author: authorOf(s.actor_id),
+      });
+      continue;
+    }
     const title = reasonKey ? t(locale, reasonKey) : statusLabel;
     // Системные события (архивация) пишут в comment служебную строку на английском
     // («Vehicle archived») — её не показываем; статус уже локализован в title.

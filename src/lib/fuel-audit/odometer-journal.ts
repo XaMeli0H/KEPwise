@@ -60,6 +60,10 @@ const SOURCE_LABEL_KEY: Record<string, string> = {
   manual: "rptSourceManual",
   handover: "rptSourceHandover",
   telematics: "rptSourceTelematics",
+  // Передача машины в связанную фирму (237): закрывающая точка у отдавшей фирмы и
+  // стартовая у получившей. Число назвал не человек — без своей подписи журнал и досье
+  // выдавали бы её за «вручную».
+  transfer: "lnkOdoSourceTransfer",
 };
 
 /** Подпись источника точки. Неизвестный источник называем «вручную» — врать нечем. */
