@@ -240,27 +240,22 @@ export interface Tour {
 // ── Рабочее время и минималка (232) ─────────────────────────────────────────
 // Строки таблиц. Клиент читает их не напрямую, а функциями worktime_month /
 // worktime_employee_month (политики отрезают платформенного админа), но форма
-// строки нужна и им, и выгрузке по ст. 15 DSGVO. Время — «HH:MM:SS» (Postgres time).
+// строки нужна и им, и выгрузке по ст. 15 DSGVO. С 233 день — только часы и код.
 
 export type WorktimeDayCode = "K" | "U" | "UU" | "F" | "SA" | "SU" | "WE" | "FREI";
-export type WorktimeSource = "manual" | "template" | "scan";
+export type WorktimeSource = "manual" | "template";
 
 export interface WorktimeDayRow {
   id: string;
   organization_id: string;
   employee_id: string;
   work_date: string;
-  starts_at: string | null;
-  ends_at: string | null;
-  pause_minutes: number | null;
+  /** Часы дня в минутах (0..1440) — ввод, а не расчёт (233). */
+  minutes: number | null;
   code: WorktimeDayCode | null;
   absent_minutes: number | null;
-  net_minutes: number | null;
-  written_minutes: number | null;
-  recorded_on: string | null;
   source: WorktimeSource;
   confirmed: boolean;
-  scan_id: string | null;
   updated_by: string | null;
   updated_at: string;
 }
@@ -290,7 +285,6 @@ export interface WorktimeEventRow {
   after: Record<string, unknown> | null;
   source: WorktimeSource | null;
   reason: string | null;
-  scan_id: string | null;
   actor: string | null;
   /** Снимок имени на момент правки: удалённый аккаунт не стирает «кто исправил». */
   actor_name: string;
@@ -302,7 +296,6 @@ export interface WorktimeEmployeeMonthRow {
   organization_id: string;
   employee_id: string;
   month: string;
-  written_total_minutes: number | null;
   gross_cents: number | null;
   paid_on: string | null;
   note: string | null;
