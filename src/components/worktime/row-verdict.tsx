@@ -1,11 +1,10 @@
 "use client";
 
-// Клетка вердикта таблицы месяца (решение владельца 08.10, вариант A): строка таблицы —
-// одной высоты, поэтому вердикт — одной строкой с многоточием, а замечания — счётчиком
-// «● N» (цвет по самому тяжёлому). Клик (Enter / Space) — маленькое окно у клетки: полный
-// вердикт, все замечания строки и ссылка на страницу сотрудника. Esc и клик мимо
-// закрывают; открыто всегда одно окно. Портал в body: клетка закреплена (sticky) внутри
-// прокрутки таблицы, окно в ней обрезалось бы.
+// Клетка статуса таблицы месяца (решение владельца 08.10): узкая колонка, в строке —
+// только цветная точка (правило цвета — rowDot в board.ts). Клик (Enter / Space) —
+// маленькое окно у точки: полный вердикт, все замечания строки и ссылка на страницу
+// сотрудника. Esc и клик мимо закрывают; открыто всегда одно окно. Портал в body: клетка
+// закреплена (sticky) внутри прокрутки таблицы, окно в ней обрезалось бы.
 import Link from "next/link";
 import {
   useCallback,
@@ -20,12 +19,12 @@ import {
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 import {
+  DOT_CLASS,
   TONE_CLASS,
   boardFindings,
   employeeHref,
-  findingsBadge,
+  rowDot,
   verdictSay,
-  verdictHiddenOnBoard,
 } from "@/lib/worktime/board";
 import type { EmployeeRowView } from "@/lib/worktime/view";
 import { FindingsText } from "./findings-text";
@@ -59,32 +58,27 @@ export function RowVerdict({
     };
   }, [open, close]);
 
-  if (row.status === "no_records")
-    return (
-      <span className="truncate text-muted-foreground">
-        {t("wtStatusNoRecords")}
-      </span>
-    );
+  const dot = rowDot(row);
+  // «Нет записей» и маска без замечаний: нечего показать и нечего открыть.
+  if (!dot) return null;
 
   const verdict = verdictSay(row.money, locale);
   const text = verdict.params
     ? tf(verdict.key, verdict.params)
     : t(verdict.key);
   const findings = boardFindings(row);
-  const badge = findingsBadge(findings);
   const unconfirmed = row.status === "unconfirmed";
-  const hideText = verdictHiddenOnBoard(row.money);
-  const countLabel = badge ? tf("wtStatusFindings", { n: badge.n }) : null;
+  const short = t(
+    dot === "red" ? "wtDotBad" : dot === "yellow" ? "wtDotWarn" : "wtStatusOk",
+  );
   const fullLabel = [
+    short,
     unconfirmed ? t("wtUnconfirmed") : null,
-    hideText ? null : text,
-    countLabel,
+    text,
+    findings.length ? tf("wtStatusFindings", { n: findings.length }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
-
-  // Нечего показать и нечего открыть: клетка пустая, без кнопки.
-  if (hideText && !badge && !unconfirmed) return null;
 
   return (
     <>
@@ -97,26 +91,12 @@ export function RowVerdict({
         aria-controls={open ? popoverId : undefined}
         aria-label={fullLabel}
         title={fullLabel}
-        className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded px-1 text-left hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        className="mx-auto flex size-7 items-center justify-center rounded-full hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
       >
-        {unconfirmed ? (
-          <span
-            aria-hidden="true"
-            className="size-2.5 shrink-0 rounded-sm border border-dashed border-warning"
-          />
-        ) : null}
-        <span className={`min-w-0 flex-1 truncate ${TONE_CLASS[verdict.tone]}`}>
-          {hideText ? null : text}
-        </span>
-        {badge ? (
-          <span
-            aria-hidden="true"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-1.5 text-[11px] font-semibold leading-4 tabular-nums"
-          >
-            <span className={TONE_CLASS[badge.tone]}>●</span>
-            {badge.n}
-          </span>
-        ) : null}
+        <span
+          aria-hidden="true"
+          className={`size-3 rounded-full ring-1 ring-foreground/20 ${DOT_CLASS[dot]}`}
+        />
       </button>
       {open ? (
         <VerdictPopover

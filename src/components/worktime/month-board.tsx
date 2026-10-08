@@ -1,7 +1,7 @@
 "use client";
 
 // Таблица месяца «Рабочего времени» на ПК (спек § 8): сотрудники × все дни месяца,
-// закреплённая колонка имени, справа Часы · Брутто · Минимум · Вердикт одной строкой со счётчиком замечаний (row-verdict.tsx).
+// закреплённая колонка имени, справа Часы · Брутто · Минимум · Статус точкой (row-verdict.tsx).
 // Брутто (спек § 3.9) — необязательно: правится в ячейке (Enter / Tab — запись и следующий
 // сотрудник), столбец из Excel вставляется вниз по строкам таблицы после подтверждения.
 // По образцу листа «Использование машин» (usage-board.tsx).
@@ -45,7 +45,7 @@ import { useWorktimeWrite, type WriteResult } from "./use-worktime-write";
 // Итоги строки закреплены справа: на ПК с меню (1440) дни месяца в ширину не
 // помещаются, а часы и вердикт — то, ради чего таблицу открывают.
 const SUMMARY_CELL = "sticky right-0 z-10 border-l border-border bg-[var(--card)] px-2 py-1 text-left";
-const SUMMARY_GRID = "grid w-[26rem] grid-cols-[3.25rem_5.5rem_5.25rem_1fr] items-center gap-2";
+const SUMMARY_GRID = "grid w-[18.5rem] grid-cols-[3.25rem_5.5rem_5.25rem_3rem] items-center gap-2";
 
 type SaveGross = (employeeId: string, cents: number | null, returnFocus: Element | null) => Promise<WriteResult<void>>;
 
@@ -171,7 +171,7 @@ export function MonthBoard({
                   <span className="text-right">{t("wtColHours")}</span>
                   <span className="text-right">{t("wtColGross")}</span>
                   <span className="text-right">{t("wtColMinimum")}</span>
-                  <span>{t("wtColVerdict")}</span>
+                  <span className="text-center">{t("status")}</span>
                 </div>
               </th>
             </tr>

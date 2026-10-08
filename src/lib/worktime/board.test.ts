@@ -18,6 +18,7 @@ import {
   monthHref,
   monthWithoutRecords,
   resolveFilter,
+  rowDot,
   statusSay,
   verdictSay,
   verdictHiddenOnBoard,
@@ -261,5 +262,50 @@ describe("клетка вердикта: замечания строки и сч
     expect(
       findingsBadge([{ code: "D-WE", severity: "W" }, { code: "D-10H", severity: "E" }, { code: "M-AVG6", severity: "I" }]),
     ).toEqual({ n: 3, tone: "bad" });
+  });
+});
+
+describe("rowDot: точка в колонке «Статус»", () => {
+  const E: Finding = { code: "D-10H", severity: "E", date: "2026-09-03" };
+  const W: Finding = { code: "D-WE", severity: "W", date: "2026-09-06" };
+  const I: Finding = { code: "M-AVG6", severity: "I" };
+  const withMoney = (r: EmployeeRowView, money: Partial<RowMoney>): EmployeeRowView => ({ ...r, money: { ...MONEY, ...money } });
+  const pass = { verdict: "pass" as const, basis: "gross" as const };
+
+  it("«нет записей» — пусто, даже с замечаниями", () => {
+    expect(rowDot(row("a", "no_records", [W]))).toBeNull();
+  });
+  it("зелёная: минималка соблюдена, нет E/W (сведения «И» не мешают)", () => {
+    expect(rowDot(withMoney(row("a", "ok", [I]), pass))).toBe("green");
+  });
+  it("красная: недоплата, низкая ставка или нарушение «E»", () => {
+    expect(rowDot(withMoney(row("a", "findings"), { verdict: "fail", shortfallCents: 500 }))).toBe("red");
+    expect(rowDot(withMoney(row("a", "findings"), { verdict: "rate_low", basis: "hourly" }))).toBe("red");
+    expect(rowDot(withMoney(row("a", "findings", [E]), pass))).toBe("red");
+    expect(rowDot(withMoney(row("a", "unconfirmed", [E, W]), pass))).toBe("red");
+  });
+  it("жёлтая: предупреждение «W» или шаблон не подтверждён — даже при соблюдённой минималке", () => {
+    expect(rowDot(withMoney(row("a", "findings", [W]), pass))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "unconfirmed"), pass))).toBe("yellow");
+  });
+  it("жёлтая: вердикта нет по исправимой причине", () => {
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "no_rate" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "no_contract_hours" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "absence_hours_missing" }))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "ok"), { verdict: "rate_ok_hours_unknown", basis: "hourly" }))).toBe("yellow");
+  });
+  it("жёлтая: записи есть, но не внесены ставка, оклад или брутто (решение владельца 08.10)", () => {
+    const r = row("a", "ok");
+    expect(verdictHiddenOnBoard(r.money)).toBe(true);
+    expect(rowDot(r)).toBe("yellow");
+  });
+  it("маска провайдера: только замечания и подтверждение, зелёной из денег не бывает", () => {
+    const masked = { reason: "masked" as const, verdict: "pass" as const };
+    expect(rowDot(withMoney(row("a", "ok"), masked))).toBeNull();
+    expect(rowDot(withMoney(row("a", "ok", [I]), masked))).toBeNull();
+    expect(rowDot(withMoney(row("a", "findings", [W]), masked))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "unconfirmed"), masked))).toBe("yellow");
+    expect(rowDot(withMoney(row("a", "findings", [E]), masked))).toBe("red");
+    expect(rowDot(withMoney(row("a", "ok"), { reason: "masked", verdict: "fail" }))).toBeNull();
   });
 });

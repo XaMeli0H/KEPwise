@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtDotWarn: "Prüfen",
+    wtDotBad: "Verstoß",
     wtSheetPaidHours: "Bezahlte Stunden",
     wtGrossPasteFailed: "Nicht gespeichert:",
     wtGrossPasteOverflow: "{n} zu viel — darunter steht niemand mehr in der Tabelle, sie werden nicht eingetragen.",
@@ -6279,6 +6281,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtDotWarn: "Проверить",
+    wtDotBad: "Нарушение",
     wtSheetPaidHours: "Оплачиваемые часы",
     wtGrossPasteFailed: "Не записано:",
     wtGrossPasteOverflow: "{n} лишних — ниже в таблице никого нет, они не запишутся.",
@@ -12552,6 +12556,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtDotWarn: "De verificat",
+    wtDotBad: "Încălcare",
     wtSheetPaidHours: "Ore plătite",
     wtGrossPasteFailed: "Nu s-a salvat:",
     wtGrossPasteOverflow: "{n} în plus — mai jos în tabel nu mai e nimeni, nu se trec.",
@@ -18825,6 +18831,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtDotWarn: "Check",
+    wtDotBad: "Violation",
     wtSheetPaidHours: "Paid hours",
     wtGrossPasteFailed: "Not saved:",
     wtGrossPasteOverflow: "{n} extra — nobody is left below in the table, they won't be entered.",
@@ -25098,6 +25106,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtDotWarn: "Kontrol et",
+    wtDotBad: "İhlal",
     wtSheetPaidHours: "Ücretli saatler",
     wtGrossPasteFailed: "Kaydedilmedi:",
     wtGrossPasteOverflow: "{n} fazla — tabloda aşağıda kimse kalmadı, girilmeyecek.",
@@ -31371,6 +31381,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtDotWarn: "Do sprawdzenia",
+    wtDotBad: "Naruszenie",
     wtSheetPaidHours: "Płatne godziny",
     wtGrossPasteFailed: "Nie zapisano:",
     wtGrossPasteOverflow: "{n} za dużo — niżej w tabeli nikogo już nie ma, nie zostaną wpisane.",

@@ -188,6 +188,41 @@ export function verdictHiddenOnBoard(money: RowMoney): boolean {
   return verdictSay(money, "de").key === "wtVerdictNoPay";
 }
 
+export type RowDot = "red" | "yellow" | "green";
+
+/**
+ * Точка в колонке «Статус» доски (решение владельца 08.10): одна точка на строку.
+ * - красная — минималка не соблюдена (fail / rate_low) или есть нарушение «E»;
+ * - жёлтая — есть предупреждение «W», шаблон не подтверждён или вердикта нет по причине,
+ *   которую надо исправить (нет ставки / часов по договору / часов отсутствия, не внесены
+ *   ставка, оклад или брутто), а также «ставка в порядке, часы неизвестны»;
+ * - зелёная — минималка соблюдена и нет ни E, ни W;
+ * - null (пустая клетка) — «нет записей».
+ * Маска провайдера: деньги скрыты, поэтому точка — только по замечаниям и подтверждению;
+ * зелёной из денег не бывает, а без замечаний и с подтверждённым шаблоном — пусто.
+ */
+export function rowDot(row: EmployeeRowView): RowDot | null {
+  if (row.status === "no_records") return null;
+  const findings = boardFindings(row);
+  const hasE = findings.some((f) => f.severity === "E");
+  const hasW = findings.some((f) => f.severity === "W");
+  const unconfirmed = row.status === "unconfirmed";
+  if (row.money.reason === "masked") {
+    if (hasE) return "red";
+    return hasW || unconfirmed ? "yellow" : null;
+  }
+  const { verdict } = row.money;
+  if (hasE || verdict === "fail" || verdict === "rate_low") return "red";
+  if (hasW || unconfirmed || verdict !== "pass") return "yellow";
+  return "green";
+}
+
+export const DOT_CLASS: Record<RowDot, string> = {
+  red: "bg-danger",
+  yellow: "bg-warning",
+  green: "bg-success",
+};
+
 /** Минимум к оплате строки: за работу + за оплачиваемое отсутствие. null — не посчитать. */
 export function minimumCents(money: RowMoney): number | null {
   if (money.reason === "masked" || money.minimumCents === null) return null;
