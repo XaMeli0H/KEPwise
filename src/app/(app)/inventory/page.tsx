@@ -2,9 +2,10 @@
 // чипы. Пустая фирма — призыв с тремя способами заполнения (спек 6.1).
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
+import { canEditInventory } from "@/lib/inventory/org";
 import { loadRegister, type RegisterFilter } from "@/lib/inventory/query";
 import { RegisterList } from "@/components/inventory/register-list";
 import { RegisterFilters } from "@/components/inventory/register-filters";
@@ -21,7 +22,6 @@ type SP = {
   missing?: string;
   nolabel?: string;
   status?: string;
-  moved?: string;
   deleted?: string;
 };
 
@@ -32,7 +32,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   if (!session?.organization) redirect("/login");
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "inventory");
+  const canEdit = canEditInventory(session);
 
   const sp = await searchParams;
   const filter: RegisterFilter = {
@@ -78,11 +78,6 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         <SectionMenu items={menu} />
       </div>
 
-      {sp.moved && (
-        <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
-          {tFormat(locale, "invMovedDone", { to: sp.moved.slice(0, 80) })}
-        </p>
-      )}
       {sp.deleted && (
         <p className="rounded-xl bg-success/10 p-3 text-sm" role="status">
           {t(locale, "invDeletedDone")}

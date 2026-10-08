@@ -35,9 +35,21 @@ export type { RegisterFilter } from "./register";
 export type PlaceTree = ReturnType<typeof buildPlaceTree>;
 /** Вещи места: `active` — не списанные (пока есть, в архив нельзя), `total` — все (пока есть, удалить нельзя). */
 export type PlaceCounts = Map<string, { active: number; total: number }>;
+/** Видимое место-локация: id места, локация и её подпись (для «Добавить комнату» и «Изменить, где место»). */
+export interface LocationPlace {
+  placeId: string;
+  orgId: string;
+  label: string;
+}
 export interface PlacesData {
   tree: PlaceTree;
   counts: PlaceCounts;
+  /**
+   * Все видимые места-локации (головная первой) — и те, что дерево одной локации не
+   * показывает, пока в них пусто. Видно место-локацию = человек состоит в локации: туда он
+   * может завести комнату и переложить место.
+   */
+  locationPlaces: LocationPlace[];
 }
 
 /**
@@ -236,11 +248,15 @@ export const loadPlaces = cache(async (session: OrgSessionContext): Promise<Plac
     counts.set(i.place_id, c);
   }
   const nonEmptyPlaceIds = new Set([...counts].filter(([, c]) => c.total > 0).map(([id]) => id));
-  return { tree: buildPlaceTree(ctx.rows, ctx.locations, { nonEmptyPlaceIds }), counts };
+  const locationPlaces = ctx.locations.flatMap((l) => {
+    const row = ctx.rows.find((r) => r.kind === "location" && r.location_org_id === l.orgId);
+    return row ? [{ placeId: row.id, orgId: l.orgId, label: l.label }] : [];
+  });
+  return { tree: buildPlaceTree(ctx.rows, ctx.locations, { nonEmptyPlaceIds }), counts, locationPlaces };
 });
 
 /** Дерево мест плоским списком в порядке экрана, с полной подписью и счётчиками. */
-export function placeViews({ tree, counts }: PlacesData): PlaceView[] {
+export function placeViews({ tree, counts }: Pick<PlacesData, "tree" | "counts">): PlaceView[] {
   const out: PlaceView[] = [];
   const walk = (nodes: PlaceNode[]) => {
     for (const n of nodes) {

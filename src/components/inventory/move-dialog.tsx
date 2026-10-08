@@ -1,5 +1,6 @@
-// «Переместить» внутри локации (спек 6.2): место + уточнение (полка, стол),
-// деловая дата и заметка. Новое место заводится прямо здесь.
+// «Переместить» (спек 6.2): место из дерева фирмы — в том числе в другую локацию
+// (240: отдельного «В другую локацию» больше нет) — + уточнение (полка, стол), деловая
+// дата и заметка. Новое место заводится прямо здесь.
 "use client";
 
 import { useState } from "react";
@@ -9,26 +10,28 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { localToday } from "@/lib/i18n/local-date";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { moveItem } from "@/lib/actions/inventory";
-import { PlacePicker, type PlaceOption } from "@/components/inventory/place-picker";
+import { PlacePicker, type PickerTree } from "@/components/inventory/place-picker";
+import type { PickerLocation } from "@/lib/inventory/place-options";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 
 export function MoveDialog({
   itemId,
   basePath,
-  places: initialPlaces,
+  tree,
+  locations,
   currentPlaceId,
   currentDetail,
 }: {
   itemId: string;
   basePath: string;
-  places: PlaceOption[];
+  tree: PickerTree;
+  locations: PickerLocation[];
   currentPlaceId: string;
   currentDetail: string | null;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
-  const [places, setPlaces] = useState(initialPlaces);
   const [placeId, setPlaceId] = useState(currentPlaceId);
   const [detail, setDetail] = useState(currentDetail ?? "");
   const [day, setDay] = useState(localToday);
@@ -61,10 +64,10 @@ export function MoveDialog({
         <label htmlFor="inv-move-place">{t("invPlace")}</label>
         <PlacePicker
           id="inv-move-place"
-          places={places}
+          tree={tree}
+          allowCreate={{ locations }}
           value={placeId}
           onChange={setPlaceId}
-          onCreated={(p) => setPlaces((prev) => [...prev, p].sort((a, b) => a.name.localeCompare(b.name)))}
         />
       </div>
       <label className={sheetLabel}>
