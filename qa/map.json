@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T09:12:23.310Z",
+  "generatedAt": "2026-10-08T11:55:57.715Z",
   "routes": [
     {
       "route": "/cards",
@@ -1171,7 +1171,8 @@
       "file": "src/app/(app)/worktime/page.tsx",
       "params": [],
       "modules": [
-        "worktime"
+        "worktime",
+        "hr"
       ],
       "redirects": true
     },
@@ -1180,7 +1181,8 @@
       "file": "src/app/(app)/worktime/[employeeId]/page.tsx",
       "params": [],
       "modules": [
-        "worktime"
+        "worktime",
+        "hr"
       ],
       "redirects": true
     }
@@ -9113,6 +9115,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/worktime/day-payload.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/worktime/employee-search.ts",
       "tested": true
     },
@@ -9129,7 +9135,7 @@
       "tested": true
     },
     {
-      "file": "src/lib/worktime/gross-paste.ts",
+      "file": "src/lib/worktime/gross-column.ts",
       "tested": true
     },
     {
@@ -9190,6 +9196,10 @@
     },
     {
       "file": "src/lib/worktime/view.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/worktime/virtual.ts",
       "tested": true
     }
   ],

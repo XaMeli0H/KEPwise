@@ -8,6 +8,7 @@ import {
   boardColumns,
   cellView,
   employeeHref,
+  exportDeltaMinutes,
   filterCounts,
   filterRows,
   minimumCents,
@@ -40,13 +41,13 @@ function row(id: string, status: EmployeeRowView["status"], findings: Finding[] 
     absenceMinutes: 0,
     money: MONEY,
     findings,
+    virtualDates: [],
     status,
     exportDelta: null,
     trackingReason: null,
     archived: false,
     weeklyHours: 40,
     range: { start: null, end: null },
-    writtenTotalMinutes: null,
     grossCents: null,
     paidOn: null,
     note: null,
@@ -75,14 +76,9 @@ function view(rows: EmployeeRowView[], trackingOff: EmployeeRowView[] = []): Wor
 
 const day = (over: Partial<DayRecord>): DayRecord => ({
   date: "2026-09-01",
-  startsAt: null,
-  endsAt: null,
-  pauseMinutes: null,
+  minutes: null,
   code: null,
   absentMinutes: null,
-  writtenMinutes: null,
-  recordedOn: null,
-  netMinutes: null,
   source: "manual",
   confirmed: true,
   edited: false,
@@ -95,7 +91,7 @@ describe("фильтры", () => {
     [
       row("empty", "no_records", [paydate]),
       row("ok", "ok", [{ code: "D-8H", severity: "I", date: "2026-09-02" }]),
-      row("bad", "findings", [{ code: "D-REST", severity: "E", date: "2026-09-03" }]),
+      row("bad", "findings", [{ code: "D-10H", severity: "E", date: "2026-09-03" }]),
       row("tpl", "unconfirmed", [{ code: "D-EMPTY", severity: "W", date: "2026-09-04" }]),
     ],
     [row("off", "no_records")],
@@ -162,12 +158,12 @@ describe("boardColumns", () => {
 describe("cellView", () => {
   it("часы, код, маска «·», шаблон и правка", () => {
     expect(cellView(undefined)).toBeNull();
-    expect(cellView(day({ startsAt: "22:00", endsAt: "06:00", pauseMinutes: 30, netMinutes: 450 }))?.text).toBe("7:30");
+    expect(cellView(day({ minutes: 450 }))?.text).toBe("7:30");
     expect(cellView(day({ code: "U" }))).toMatchObject({ text: "U", code: null });
-    expect(cellView(day({ code: "SA", netMinutes: 240 }))).toMatchObject({ text: "4:00", code: "SA" });
+    expect(cellView(day({ code: "SA", minutes: 240 }))).toMatchObject({ text: "4:00", code: "SA" });
     expect(cellView(day({ code: "X" }))).toMatchObject({ text: "·", masked: true });
-    expect(cellView(day({ netMinutes: 480, confirmed: false, source: "template" }))?.unconfirmed).toBe(true);
-    expect(cellView(day({ netMinutes: 480, edited: true }))?.edited).toBe(true);
+    expect(cellView(day({ minutes: 480, confirmed: false, source: "template" }))?.unconfirmed).toBe(true);
+    expect(cellView(day({ minutes: 480, edited: true }))?.edited).toBe(true);
   });
 });
 
@@ -208,8 +204,30 @@ describe("minimumCents и statusSay", () => {
     expect(statusSay(row("a", "no_records")).key).toBe("wtStatusNoRecords");
     expect(statusSay(row("a", "unconfirmed")).key).toBe("wtUnconfirmed");
     expect(statusSay(row("a", "ok")).key).toBe("wtStatusOk");
-    const bad = statusSay(row("a", "findings", [{ code: "D-REST", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "D-8H", severity: "I" }]));
+    const bad = statusSay(row("a", "findings", [{ code: "D-10H", severity: "E" }, { code: "D-WE", severity: "W" }, { code: "D-8H", severity: "I" }]));
     expect(bad).toMatchObject({ key: "wtStatusFindings", params: { n: 2 }, tone: "bad" });
     expect(statusSay(row("a", "findings", [{ code: "D-WE", severity: "W" }])).tone).toBe("warn");
+  });
+});
+
+describe("exportDeltaMinutes", () => {
+  const fp = (worked: number, absence: number | null, paid: number | null) => ({ worked, absence, paid });
+  it("«к оплате», когда оно есть в обоих отпечатках", () => {
+    expect(exportDeltaMinutes({ before: fp(360, 8640, 9000), after: fp(360, 9600, 9960) }, false)).toEqual({ before: 9000, after: 9960 });
+  });
+  it("нет «к оплате» с одной стороны — отработанное", () => {
+    expect(exportDeltaMinutes({ before: fp(480, null, null), after: fp(960, 0, 960) }, false)).toEqual({ before: 480, after: 960 });
+  });
+  it("провайдер (маска) — только отработанное", () => {
+    expect(exportDeltaMinutes({ before: fp(480, 0, 480), after: fp(960, 0, 960) }, true)).toEqual({ before: 480, after: 960 });
+  });
+});
+
+describe("брутто — необязательно (§ 3.9)", () => {
+  it("пустое брутто не меняет статус и счётчики фильтров", () => {
+    const withGross = view([{ ...row("a", "ok"), grossCents: 250000 }, row("b", "no_records")]);
+    const without = view([row("a", "ok"), row("b", "no_records")]);
+    expect(filterCounts(without)).toEqual(filterCounts(withGross));
+    expect(statusSay(without.rows[0])).toEqual(statusSay(withGross.rows[0]));
   });
 });

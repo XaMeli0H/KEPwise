@@ -118,7 +118,7 @@ export interface CellView {
 export function cellView(d: DayRecord | undefined): CellView | null {
   if (!d) return null;
   const masked = d.code === "X";
-  const hours = d.netMinutes !== null && d.netMinutes > 0 ? formatMinutes(d.netMinutes) : null;
+  const hours = d.minutes !== null && d.minutes > 0 ? formatMinutes(d.minutes) : null;
   const code = masked ? "·" : d.code;
   return {
     text: hours ?? code ?? "",
@@ -172,6 +172,21 @@ export function minimumCents(money: RowMoney): number | null {
  */
 export function minimumPartial(row: EmployeeRowView): boolean {
   return row.absenceMinutes === null && minimumCents(row.money) !== null;
+}
+
+/**
+ * Что показать в строке «изменён после выгрузки» (§ 3.8): «к оплате» было → стало, если
+ * оно есть в обоих отпечатках; иначе отработанное. У провайдера (маска) — только
+ * отработанное: остальное в его отпечатке не значит ничего.
+ */
+export function exportDeltaMinutes(
+  delta: NonNullable<EmployeeRowView["exportDelta"]>,
+  masked: boolean,
+): { before: number; after: number } {
+  if (!masked && delta.before.paid !== null && delta.after.paid !== null) {
+    return { before: delta.before.paid, after: delta.after.paid };
+  }
+  return { before: delta.before.worked, after: delta.after.worked };
 }
 
 /** Статус строки одной фразой (список на телефоне). */

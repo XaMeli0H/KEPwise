@@ -75,15 +75,15 @@ async function WorktimeSection({
   const canEdit = canEditModule(session, "worktime");
   // Право «изменять» есть, а подписка в режиме чтения — причина в оплате, не в правах.
   const subscriptionReadOnly = !canWrite(session) && hasModuleEditRight(session, "worktime");
+  // Дни «aus KEPwise» правятся в Urlaub/Krank: с правом `hr` подсказка редактора дня ведёт туда.
+  const canHr = hasModuleAccess(session, "hr");
   // Кнопки месяца: без права «изменять» их нет вовсе; подписка в чтении — выключены.
   const editButtons =
     canEdit || subscriptionReadOnly ? (
       <MonthActions
         month={month}
-        members={view.rows.map((r) => ({ id: r.employeeId, name: r.name, code: r.code, grossCents: r.grossCents }))}
         inMonthIds={[...view.rows, ...view.trackingOff].map((r) => r.employeeId)}
         paidOn={view.paidOn}
-        masked={view.masked}
         needsReason={view.exportedAt !== null || view.changedAfterExport}
         subscriptionReadOnly={subscriptionReadOnly}
       />
@@ -157,7 +157,13 @@ async function WorktimeSection({
         <TrackingOffList view={view} />
       ) : (
         <>
-          <MonthBoard view={view} canEdit={canEdit} subscriptionReadOnly={subscriptionReadOnly} filter={filter} />
+          <MonthBoard
+            view={view}
+            canEdit={canEdit}
+            canHr={canHr}
+            subscriptionReadOnly={subscriptionReadOnly}
+            filter={filter}
+          />
           <MonthList view={view} filter={filter} />
         </>
       )}

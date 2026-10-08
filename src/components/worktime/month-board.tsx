@@ -1,7 +1,9 @@
 "use client";
 
 // Таблица месяца «Рабочего времени» на ПК (спек § 8): сотрудники × все дни месяца,
-// закреплённая колонка имени, справа Часы · Минимум · Вердикт и первое замечание.
+// закреплённая колонка имени, справа Часы · Брутто · Минимум · Вердикт и первое замечание.
+// Брутто (спек § 3.9) — необязательно: правится в ячейке (Enter / Tab — запись и следующий
+// сотрудник), столбец из Excel вставляется вниз по строкам таблицы после подтверждения.
 // По образцу листа «Использование машин» (usage-board.tsx).
 //
 // Клетка — часы (h:mm) или код буквой; `X` — «·» (маска провайдера). Дни шаблона,
@@ -12,6 +14,8 @@
 // новой вкладки и без JS. Клик по имени — страница сотрудника.
 import Link from "next/link";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
+import { saveEmployeeMonth } from "@/lib/actions/worktime";
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
@@ -20,6 +24,7 @@ import {
   boardColumns,
   cellView,
   employeeHref,
+  exportDeltaMinutes,
   filterRows,
   minimumCents,
   minimumPartial,
@@ -30,16 +35,26 @@ import {
 } from "@/lib/worktime/board";
 import { CHUNK_ROWS, INITIAL_CHUNKS, ROW_ESTIMATE_PX, chunkKey, chunkRows, placeholderHeight } from "@/lib/worktime/chunks";
 import { formatCents, shortDay } from "@/lib/worktime/finding-text";
+import { grossInputText, parseGrossInput, spreadGross, type SpreadResult } from "@/lib/worktime/gross-column";
 import { formatMinutes } from "@/lib/worktime/parse";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
 import { DayEditorPopover } from "./day-editor-popover";
 import { FindingsText } from "./findings-text";
+import { GrossPasteConfirm } from "./gross-paste-confirm";
 import { useChunkVisibility } from "./use-chunk-visibility";
+import { useWorktimeWrite, type WriteResult } from "./use-worktime-write";
 
 // Итоги строки закреплены справа: на ПК с меню (1440) дни месяца в ширину не
 // помещаются, а часы и вердикт — то, ради чего таблицу открывают.
 const SUMMARY_CELL = "sticky right-0 z-10 border-l border-border bg-[var(--card)] px-2 py-1 text-left";
-const SUMMARY_GRID = "grid w-80 grid-cols-[3.25rem_5.25rem_1fr] items-start gap-2";
+const SUMMARY_GRID = "grid w-[26rem] grid-cols-[3.25rem_5.5rem_5.25rem_1fr] items-start gap-2";
+
+type SaveGross = (employeeId: string, cents: number | null, returnFocus: Element | null) => Promise<WriteResult<void>>;
+
+/** Поле брутто строки на доске (data-gross-id) — чтобы Enter / Tab нашли соседа. */
+function grossInput(employeeId: string): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>(`input[data-gross-id="${CSS.escape(employeeId)}"]`);
+}
 
 const SHADE: Record<BoardColumn["kind"], string> = {
   work: "",
@@ -50,12 +65,15 @@ const SHADE: Record<BoardColumn["kind"], string> = {
 export function MonthBoard({
   view,
   canEdit,
+  canHr = false,
   subscriptionReadOnly,
   filter = "all",
 }: {
   view: WorktimeMonthView;
   /** Право «изменять» и запись открыта: пустые клетки тоже ведут к вводу. */
   canEdit: boolean;
+  /** Право `hr` — подсказка редактора дня у дня «aus KEPwise». */
+  canHr?: boolean;
   /** Подписка в режиме «только чтение» — причина не в правах, а в оплате. */
   subscriptionReadOnly: boolean;
   filter?: WorktimeFilter;
@@ -78,6 +96,41 @@ export function MonthBoard({
   const openEditor = useCallback((row: EmployeeRowView, column: BoardColumn) => setEditing({ row, column }), []);
   // Свежая строка после перечитывания таблицы — редактор видит записанное.
   const editingRow = editing ? (rows.find((r) => r.employeeId === editing.row.employeeId) ?? editing.row) : null;
+
+  // Брутто: запись ячейки и вставка столбца — с причиной у выгруженного месяца.
+  const needsReason = view.exportedAt !== null || view.changedAfterExport;
+  const { run, dialog } = useWorktimeWrite(needsReason);
+  const { refresh } = useSettledRefresh();
+  const month = view.month;
+  const rowIds = useMemo(() => rows.map((r) => r.employeeId), [rows]);
+  const names = useMemo(() => new Map(rows.map((r) => [r.employeeId, r.name])), [rows]);
+  const [paste, setPaste] = useState<SpreadResult | null>(null);
+  const saveGross = useCallback<SaveGross>(
+    async (employeeId, cents, returnFocus) => {
+      const res = await run((reason) => saveEmployeeMonth(employeeId, month, { grossCents: cents }, reason), { returnFocus });
+      if (res.ok) refresh();
+      return res;
+    },
+    [run, month, refresh],
+  );
+  // Следующая (step 1) или предыдущая (−1) строка таблицы в её текущем порядке. false —
+  // соседа нет (край таблицы или его кусок не построен): пусть клавиша делает своё.
+  const moveGross = useCallback(
+    (employeeId: string, step: 1 | -1) => {
+      const at = rowIds.indexOf(employeeId);
+      const next = at < 0 ? undefined : rowIds[at + step];
+      const el = next ? grossInput(next) : null;
+      if (!el) return false;
+      el.focus();
+      el.select();
+      return true;
+    },
+    [rowIds],
+  );
+  const pasteColumn = useCallback(
+    (employeeId: string, text: string) => setPaste(spreadGross(text, rowIds, Math.max(0, rowIds.indexOf(employeeId)))),
+    [rowIds],
+  );
 
   if (!rows.length) return null;
 
@@ -111,6 +164,7 @@ export function MonthBoard({
               <th className={`${SUMMARY_CELL} font-semibold`}>
                 <div className={SUMMARY_GRID}>
                   <span className="text-right">{t("wtColHours")}</span>
+                  <span className="text-right">{t("wtColGross")}</span>
                   <span className="text-right">{t("wtColMinimum")}</span>
                   <span>{t("wtColVerdict")}</span>
                 </div>
@@ -128,8 +182,12 @@ export function MonthBoard({
                 rows={chunk}
                 columns={columns}
                 month={view.month}
+                masked={view.masked}
                 canEdit={canEdit}
                 onOpen={openEditor}
+                onSaveGross={saveGross}
+                onMoveGross={moveGross}
+                onPasteGross={pasteColumn}
               />
             );
           })}
@@ -143,10 +201,22 @@ export function MonthBoard({
           label={`${wd(editing.column.day)} ${shortDay(editing.column.day)}`}
           off={editing.column.kind !== "work"}
           holiday={columnTitle(editing.column)}
-          needsReason={view.exportedAt !== null || view.changedAfterExport}
+          needsReason={needsReason}
+          canHr={canHr}
           onClose={() => setEditing(null)}
         />
       )}
+      {paste && (
+        <GrossPasteConfirm
+          month={month}
+          spread={paste}
+          names={names}
+          write={run}
+          onWritten={refresh}
+          onClose={() => setPaste(null)}
+        />
+      )}
+      {dialog}
     </div>
   );
 }
@@ -162,8 +232,12 @@ const BoardChunk = memo(function BoardChunk({
   rows,
   columns,
   month,
+  masked,
   canEdit,
   onOpen,
+  onSaveGross,
+  onMoveGross,
+  onPasteGross,
 }: {
   cacheKey: string;
   /** Первые куски строятся сразу — одинаково на сервере и при первом рендере клиента. */
@@ -172,8 +246,12 @@ const BoardChunk = memo(function BoardChunk({
   rows: EmployeeRowView[];
   columns: BoardColumn[];
   month: string;
+  masked: boolean;
   canEdit: boolean;
   onOpen: (row: EmployeeRowView, column: BoardColumn) => void;
+  onSaveGross: SaveGross;
+  onMoveGross: (employeeId: string, step: 1 | -1) => boolean;
+  onPasteGross: (employeeId: string, text: string) => void;
 }) {
   const { t, tf, locale } = useI18n();
   const ref = useRef<HTMLTableSectionElement>(null);
@@ -198,61 +276,72 @@ const BoardChunk = memo(function BoardChunk({
   }
   return (
     <tbody ref={ref}>
-      {rows.map((r) => (
-        <tr key={r.employeeId} className="border-b border-border/60 align-top">
-          <th scope="row" className="sticky left-0 z-10 max-w-40 bg-[var(--card)] px-2 py-1 text-left font-medium">
-            <Link
-              href={employeeHref(r.employeeId, month)}
-              prefetch={false}
-              className="block truncate hover:underline"
-              title={r.name}
-            >
-              {r.name}
-            </Link>
-            {r.code ? <span className="block text-[11px] font-normal text-muted-foreground">{r.code}</span> : null}
-            {r.exportDelta ? (
-              <span className="block whitespace-nowrap text-[11px] font-normal text-warning">
-                {tf("wtExportDelta", {
-                  before: formatMinutes(r.exportDelta.before),
-                  after: formatMinutes(r.exportDelta.after),
-                })}
-              </span>
-            ) : null}
-          </th>
-          {columns.map((c) => (
-            <td key={c.day} className={`px-px py-0.5 text-center ${SHADE[c.kind]}`}>
-              <DayCell
-                row={r}
-                day={c.day}
-                month={month}
-                canEdit={canEdit}
-                onOpen={() => onOpen(r, c)}
-                ariaBase={tf("wtCellAria", { name: r.name, date: shortDay(c.day) })}
-                editedLabel={t("wtEdited")}
-                templateLabel={t("wtUnconfirmed")}
-                maskedLabel={t("wtVerdictMasked")}
-              />
+      {rows.map((r) => {
+        const delta = r.exportDelta ? exportDeltaMinutes(r.exportDelta, masked) : null;
+        return (
+          <tr key={r.employeeId} className="border-b border-border/60 align-top">
+            <th scope="row" className="sticky left-0 z-10 max-w-40 bg-[var(--card)] px-2 py-1 text-left font-medium">
+              <Link
+                href={employeeHref(r.employeeId, month)}
+                prefetch={false}
+                className="block truncate hover:underline"
+                title={r.name}
+              >
+                {r.name}
+              </Link>
+              {r.code ? <span className="block text-[11px] font-normal text-muted-foreground">{r.code}</span> : null}
+              {delta ? (
+                <span className="block whitespace-nowrap text-[11px] font-normal text-warning">
+                  {tf("wtExportDelta", {
+                    before: formatMinutes(delta.before),
+                    after: formatMinutes(delta.after),
+                  })}
+                </span>
+              ) : null}
+            </th>
+            {columns.map((c) => (
+              <td key={c.day} className={`px-px py-0.5 text-center ${SHADE[c.kind]}`}>
+                <DayCell
+                  row={r}
+                  day={c.day}
+                  month={month}
+                  canEdit={canEdit}
+                  onOpen={() => onOpen(r, c)}
+                  ariaBase={tf("wtCellAria", { name: r.name, date: shortDay(c.day) })}
+                  editedLabel={t("wtEdited")}
+                  templateLabel={t("wtUnconfirmed")}
+                  maskedLabel={t("wtVerdictMasked")}
+                />
+              </td>
+            ))}
+            <td className={SUMMARY_CELL}>
+              <div className={SUMMARY_GRID}>
+                <span className="text-right font-semibold tabular-nums">
+                  {r.status === "no_records" ? "—" : formatMinutes(r.workedMinutes)}
+                </span>
+                <GrossCell
+                  row={r}
+                  masked={masked}
+                  editable={canEdit}
+                  onSave={onSaveGross}
+                  onMove={onMoveGross}
+                  onPasteColumn={onPasteGross}
+                />
+                {r.status !== "no_records" && minimumPartial(r) ? (
+                  <span className="whitespace-nowrap text-right tabular-nums" title={t("wtMinimumPartial")}>
+                    ≥ {formatCents(minimumCents(r.money), locale)}
+                  </span>
+                ) : (
+                  <span className="whitespace-nowrap text-right tabular-nums">
+                    {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
+                  </span>
+                )}
+                <RowVerdict row={r} />
+              </div>
             </td>
-          ))}
-          <td className={SUMMARY_CELL}>
-            <div className={SUMMARY_GRID}>
-              <span className="text-right font-semibold tabular-nums">
-                {r.status === "no_records" ? "—" : formatMinutes(r.workedMinutes)}
-              </span>
-              {r.status !== "no_records" && minimumPartial(r) ? (
-                <span className="whitespace-nowrap text-right tabular-nums" title={t("wtMinimumPartial")}>
-                  ≥ {formatCents(minimumCents(r.money), locale)}
-                </span>
-              ) : (
-                <span className="whitespace-nowrap text-right tabular-nums">
-                  {r.status === "no_records" ? "—" : formatCents(minimumCents(r.money), locale)}
-                </span>
-              )}
-              <RowVerdict row={r} />
-            </div>
-          </td>
-        </tr>
-      ))}
+          </tr>
+        );
+      })}
     </tbody>
   );
 });
@@ -311,6 +400,120 @@ function DayCell({
         <span className="absolute right-0 top-0 size-1.5 rounded-full bg-accent" aria-label={editedLabel} role="img" />
       ) : null}
     </Link>
+  );
+}
+
+/**
+ * Брутто строки (§ 3.9). Пусто — «—» без цвета: брутто необязательно и ни о чём не просит.
+ * Запись — при уходе из ячейки (Enter / Tab ведут к соседней строке, она и уводит фокус);
+ * Escape — вернуть как было. Вставка нескольких строк — столбец вниз по таблице.
+ */
+function GrossCell({
+  row,
+  masked,
+  editable,
+  onSave,
+  onMove,
+  onPasteColumn,
+}: {
+  row: EmployeeRowView;
+  masked: boolean;
+  editable: boolean;
+  onSave: SaveGross;
+  onMove: (employeeId: string, step: 1 | -1) => boolean;
+  onPasteColumn: (employeeId: string, text: string) => void;
+}) {
+  const { t, tf, tError, locale } = useI18n();
+  /** Текст в поле, пока человек правит; null — показывается сохранённое. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** Записано, а таблица ещё не перечитана: показываем записанное, пока не придёт новое. */
+  const [saved, setSaved] = useState<{ value: number | null; base: number | null } | null>(null);
+  const busy = useRef(false);
+
+  // Провайдеру брутто не видно и править его нельзя.
+  if (masked) return <span className="block text-right text-muted-foreground">{t("wtGrossHidden")}</span>;
+  const current = saved && saved.base === row.grossCents ? saved.value : row.grossCents;
+  const shown = current === null ? "—" : formatCents(current, locale);
+  if (!editable) return <span className="block whitespace-nowrap text-right tabular-nums">{shown}</span>;
+
+  const commit = async (returnFocus: Element | null) => {
+    if (draft === null || busy.current) return;
+    const parsed = parseGrossInput(draft);
+    if (parsed === undefined) {
+      setError(t("wtPayBadAmount"));
+      return;
+    }
+    if (parsed === current) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    busy.current = true;
+    const base = row.grossCents;
+    const submitted = draft;
+    const res = await onSave(row.employeeId, parsed, returnFocus);
+    busy.current = false;
+    if (res.ok) {
+      setSaved({ value: parsed, base });
+      // Пока шла запись, в ячейку могли вернуться и набрать другое — его не трогаем.
+      setDraft((d) => (d === submitted ? null : d));
+      setError(null);
+    } else if ("error" in res) setError(tError(res.error));
+    // Отказались назвать причину — набранное остаётся, повторная попытка спросит снова.
+    else setError(t("wtRowNeedsReason"));
+  };
+
+  return (
+    <span className="block min-w-0">
+      <input
+        type="text"
+        inputMode="decimal"
+        data-gross-id={row.employeeId}
+        value={draft ?? (current === null ? "" : shown)}
+        placeholder="—"
+        aria-label={tf("wtGrossCellAria", { name: row.name })}
+        aria-invalid={error ? true : undefined}
+        title={error ?? undefined}
+        onFocus={(e) => {
+          const el = e.currentTarget;
+          if (draft === null) setDraft(grossInputText(current));
+          requestAnimationFrame(() => el.select());
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+        onBlur={(e) => void commit(e.relatedTarget)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            const el = e.currentTarget;
+            setDraft(grossInputText(current));
+            setError(null);
+            requestAnimationFrame(() => el.select());
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (!onMove(row.employeeId, 1)) e.currentTarget.blur();
+          } else if (e.key === "Tab") {
+            if (onMove(row.employeeId, e.shiftKey ? -1 : 1)) e.preventDefault();
+          }
+        }}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData("text/plain");
+          // Одно значение (Excel добавляет перевод строки в конце) — обычная вставка в поле.
+          if (!/[\r\n]/.test(text.replace(/[\r\n]+$/, ""))) return;
+          e.preventDefault();
+          setDraft(null);
+          setError(null);
+          onPasteColumn(row.employeeId, text);
+        }}
+        className={`h-7 w-full rounded border bg-transparent px-1 text-right text-xs tabular-nums outline-none placeholder:text-muted-foreground hover:border-border focus:border-accent ${
+          error ? "border-danger" : "border-transparent"
+        }`}
+      />
+      {error ? <span className="block text-[10px] leading-tight text-danger">{error}</span> : null}
+    </span>
   );
 }
 
