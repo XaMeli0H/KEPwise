@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPlaceTree, type PlaceRow } from "./place-tree";
-import { newPlaceOption, pickerOptions, type PickerLocation } from "./place-options";
+import { flatPickerTree, newPlaceOption, pickerOptions, type PickerLocation } from "./place-options";
 
 const row = (p: Partial<PlaceRow> & Pick<PlaceRow, "id" | "kind">): PlaceRow => ({
   name: null,
@@ -55,5 +55,18 @@ describe("newPlaceOption", () => {
   });
   it("a shared place is the bare name", () => {
     expect(newPlaceOption({ id: "n", name: "Гараж", parent: null }, true, all).label).toBe("Гараж");
+  });
+});
+
+describe("flatPickerTree", () => {
+  it("keeps given labels and order for the picker", () => {
+    const tree = flatPickerTree(true, [
+      { id: "a", label: "Depot Süd · Halle" },
+      { id: "b", label: "Depot Süd" },
+    ]);
+    expect(pickerOptions(tree)).toEqual([
+      { id: "a", label: "Depot Süd · Halle" },
+      { id: "b", label: "Depot Süd" },
+    ]);
   });
 });

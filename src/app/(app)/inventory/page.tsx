@@ -6,7 +6,10 @@ import { getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/li
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { canEditInventory } from "@/lib/inventory/org";
-import { loadRegister, type RegisterFilter } from "@/lib/inventory/query";
+import { formatDateTime } from "@/lib/i18n/datetime";
+import { countScopeSummary } from "@/lib/inventory/count-roles";
+import { loadPlaceLabels, loadRegister, type RegisterFilter } from "@/lib/inventory/query";
+import { countScopeText } from "@/components/inventory/count-labels";
 import { RegisterList } from "@/components/inventory/register-list";
 import { RegisterFilters } from "@/components/inventory/register-filters";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
@@ -46,7 +49,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     q: sp.q?.slice(0, 80) ?? null,
   };
 
-  const view = await loadRegister(session as OrgSessionContext, filter);
+  const org = session as OrgSessionContext;
+  const [view, placeLabels] = await Promise.all([loadRegister(org, filter), loadPlaceLabels(org)]);
   const activePlaces = view.places.filter((p) => !p.archived_at);
   const lowCount = view.items.filter((i) => i.belowMinimum).length;
 
@@ -93,7 +97,22 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         >
           <AppIcon name="lock" className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 flex-1">
-            {tFormat(locale, "invOpenCountBanner", { title: view.openCount.title })}
+            <span className="block">{tFormat(locale, "invOpenCountBanner", { title: view.openCount.title })}</span>
+            {/* Номер, кто начал, когда и места: невидимые человеку не называются — «и ещё N». */}
+            <span className="mt-0.5 block text-xs break-words opacity-90">
+              {[
+                tFormat(locale, "invCountNo", { n: String(view.openCount.countNo) }),
+                tFormat(locale, "invCountStartedBy", {
+                  name: view.openCount.startedByName,
+                  date: formatDateTime(view.openCount.startedAt, session.organization.timezone, locale),
+                }),
+                countScopeText(
+                  countScopeSummary(view.openCount.placeIds, placeLabels.rows, placeLabels.labels),
+                  (k) => t(locale, k),
+                  (k, v) => tFormat(locale, k, v),
+                ),
+              ].join(" · ")}
+            </span>
           </span>
           <AppIcon name="chevron" className="mt-0.5 size-4 shrink-0 -rotate-90" />
         </Link>

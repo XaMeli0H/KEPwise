@@ -62,7 +62,8 @@ const DIFF_STATES: ReadonlySet<LineState> = new Set(["missing", "surplus", "move
 export function CountReview({
   countId,
   status,
-  canEdit,
+  canLead,
+  canCount,
   lines,
   entries,
   places,
@@ -70,12 +71,15 @@ export function CountReview({
 }: {
   countId: string;
   status: "counting" | "review";
-  canEdit: boolean;
+  /** Руководитель: статус, «остальное не найдено», причины, перенос в реестре. */
+  canLead: boolean;
+  /** Считающий (и руководитель): исправить отметку, «добавлено по ошибке», «та же вещь». */
+  canCount: boolean;
   lines: ReviewLine[];
   entries: ReviewEntry[];
   /** Часовой пояс фирмы — время отметок в истории строки. */
   tz: string | null;
-  /** Все места локации (и архивные) — для подписи «найдено: …» и выбора области. */
+  /** Видимые места фирмы (и архивные) — для подписи «найдено: …» и выбора области. */
   places: { id: string; name: string; archived: boolean }[];
 }) {
   const { locale, t, tf, tError } = useI18n();
@@ -135,7 +139,7 @@ export function CountReview({
 
   return (
     <div className="space-y-3">
-      {canEdit && (
+      {canLead && (
         <div className="space-y-2 rounded-2xl bg-card p-4 shadow-sm">
           {status === "counting" ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -271,7 +275,8 @@ export function CountReview({
                 key={r.line.id}
                 countId={countId}
                 status={status}
-                canEdit={canEdit}
+                canLead={canLead}
+                canCount={canCount}
                 line={r.line}
                 all={r.all}
                 state={r.state}
@@ -331,7 +336,8 @@ export function CountReview({
 function LineRow({
   countId,
   status,
-  canEdit,
+  canLead,
+  canCount,
   line,
   all,
   state,
@@ -344,7 +350,8 @@ function LineRow({
 }: {
   countId: string;
   status: "counting" | "review";
-  canEdit: boolean;
+  canLead: boolean;
+  canCount: boolean;
   line: ReviewLine;
   all: ReviewEntry[];
   state: LineState;
@@ -434,7 +441,7 @@ function LineRow({
           {showReason && (
             <select
               value={line.difference_reason ?? ""}
-              disabled={!canEdit || pending}
+              disabled={!canLead || pending}
               onChange={(e) => save((e.target.value || null) as DifferenceReason | null, line.applyMove)}
               aria-label={t("invReviewColReason")}
               className={`min-h-10 w-full rounded-lg border bg-background px-2 text-sm ${
@@ -456,14 +463,14 @@ function LineRow({
               <input
                 type="checkbox"
                 checked={line.applyMove}
-                disabled={!canEdit || pending}
+                disabled={!canLead || pending}
                 onChange={(e) => save(line.difference_reason, e.target.checked)}
               />
               {t("invReviewApplyMove")}
             </label>
           )}
           {state === "conflict" && <ConflictValues all={all} locale={locale} />}
-          {canEdit && (
+          {canCount && (
             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
               <button type="button" onClick={() => setCorrecting((v) => !v)} className="text-accent underline">
                 {t("invReviewCorrect")}

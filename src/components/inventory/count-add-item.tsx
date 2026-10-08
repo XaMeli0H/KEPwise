@@ -4,10 +4,12 @@
 // Короткая форма: вид, название, свой номер или пусто, количество и единица у
 // вещи по количеству, место = текущее (новое место — прямо здесь).
 //
-// Вещь сразу встаёт в реестр и строкой обхода в пересчёт. Номер сначала ищется
-// по всей фирме: числится в другой локации — «Перенести сюда», если у
-// человека там правка и вещь не в пересчёте там, иначе пометка «числится в
-// локации X» (решение R5: пометка не хранится, только показывается).
+// Место — только из мест пересчёта, которые человек видит (спек 2026-10-08 § 6); «Новое
+// место» — комната в месте-локации пересчёта (база допишет её в рамку), общее место
+// здесь не заводится. Вещь сразу встаёт в реестр и строкой обхода в пересчёт. Номер
+// сначала ищется по всей фирме: вещь лежит в месте вне пересчёта — «Перенести сюда»,
+// если человек правит её место и она не заперта, иначе пометка «числится в месте X»
+// (без подписи, если место ему не видно; пометка не хранится, только показывается).
 // id вещи создаётся здесь и живёт до успеха: повтор после обрыва связи не
 // заводит вторую вещь.
 import { useState } from "react";
@@ -21,27 +23,31 @@ import {
   type AddItemDuringCountResult,
 } from "@/lib/actions/inventory-counts";
 import { INV_UNIT_KEY } from "@/lib/inventory/labels";
-import { PlacePicker, type PlaceOption } from "@/components/inventory/place-picker";
+import type { PickerLocation, PickerOption } from "@/lib/inventory/place-options";
+import { PlacePicker, type PickerTree } from "@/components/inventory/place-picker";
 import { SheetSubmit, sheetField, sheetLabel } from "@/components/inventory/sheet-parts";
 import { ITEM_UNITS, type ItemKind, type ItemUnit } from "@/types/inventory";
 import { newClientId, parseQty } from "@/components/inventory/count-ids";
 
-type OtherLocation = Extract<AddItemDuringCountResult, { otherLocation: unknown }>["otherLocation"];
+type Elsewhere = Extract<AddItemDuringCountResult, { elsewhere: unknown }>["elsewhere"];
 
 export function CountAddItem({
   countId,
-  places,
+  tree,
+  createLocations,
   placeId: initialPlace,
   onPlaceCreated,
   onDone,
   onSearch,
 }: {
   countId: string;
-  /** Неархивные места локации. */
-  places: PlaceOption[];
+  /** Места пересчёта, видимые человеку (плоско, с полной подписью). */
+  tree: PickerTree;
+  /** Места-локации пересчёта, где можно завести комнату; пусто — «Новое место» не показываем. */
+  createLocations: PickerLocation[];
   /** Текущая вкладка экрана счёта. */
   placeId: string;
-  onPlaceCreated: (p: PlaceOption) => void;
+  onPlaceCreated: (p: PickerOption) => void;
   /** Вещь встала в пересчёт — имя для плашки и место, куда встала. */
   onDone: (name: string, placeId: string) => void;
   /** Номер уже в этом пересчёте — найти его поиском. */
@@ -58,7 +64,7 @@ export function CountAddItem({
   const [placeId, setPlaceId] = useState(initialPlace);
   const [error, setError] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  const [other, setOther] = useState<OtherLocation | null>(null);
+  const [other, setOther] = useState<Elsewhere | null>(null);
 
   const input = (): AddItemDuringCountInput | null => {
     if (!kind) {
@@ -100,8 +106,8 @@ export function CountAddItem({
   };
 
   const finish = (res: AddItemDuringCountResult, value: AddItemDuringCountInput) => {
-    if ("otherLocation" in res) {
-      setOther(res.otherLocation);
+    if ("elsewhere" in res) {
+      setOther(res.elsewhere);
       return;
     }
     setItemId(newClientId());
@@ -137,8 +143,8 @@ export function CountAddItem({
     start(async () => {
       try {
         const res = await moveItemHereDuringCount({ ...value, existingItemId: other.itemId });
-        if ("otherLocation" in res) {
-          setOther(res.otherLocation);
+        if ("elsewhere" in res) {
+          setOther(res.elsewhere);
           return;
         }
         setOther(null);
@@ -186,7 +192,7 @@ export function CountAddItem({
         <input
           value={number}
           onChange={(e) => {
-            // Другой номер — новая попытка: ответ «числится в другой локации» к нему не относится.
+            // Другой номер — новая попытка: ответ «числится в другом месте» к нему не относится.
             setNumber(e.target.value);
             setOther(null);
           }}
@@ -225,7 +231,8 @@ export function CountAddItem({
         <span>{t("invPlace")}</span>
         <PlacePicker
           id="inv-count-add-place"
-          places={places}
+          tree={tree}
+          allowCreate={createLocations.length > 0 ? { locations: createLocations, shared: false } : undefined}
           value={placeId}
           onChange={setPlaceId}
           onCreated={onPlaceCreated}
@@ -235,10 +242,10 @@ export function CountAddItem({
       {other && (
         <div className="space-y-2 rounded-xl bg-warning/10 p-3 text-sm" role="status">
           <p>
-            {other.locationLabel === null
-              ? t("invCountOtherLocUnknown")
-              : tf(other.canMove ? "invCountOtherLocCanMove" : "invCountOtherLocNote", {
-                  label: other.locationLabel,
+            {other.placeLabel === null
+              ? t("invCountOtherPlaceHidden")
+              : tf(other.canMove ? "invCountOtherPlaceCanMove" : "invCountOtherPlaceNote", {
+                  label: other.placeLabel,
                 })}
           </p>
           {other.canMove && (
@@ -248,7 +255,7 @@ export function CountAddItem({
               disabled={pending}
               className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
             >
-              {t("invCountOtherLocMove")}
+              {t("invCountOtherPlaceMove")}
             </button>
           )}
         </div>

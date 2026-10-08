@@ -13,20 +13,49 @@ import "server-only";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { loadCount } from "@/lib/inventory/count-query";
 import type { EntryLite } from "@/lib/inventory/count-logic";
+import { countRoleView } from "@/lib/inventory/count-roles";
+import type { PickerLocation } from "@/lib/inventory/place-options";
+import { loadPlaceLabels } from "@/lib/inventory/query";
+import { buildPlaceTree, type PlaceNode } from "@/lib/inventory/place-tree";
 import type { CountScreenData, CountScreenLine } from "@/lib/inventory/count-screen-types";
 
 export type { CountScreenData, CountScreenLine };
 
-/** Данные экрана счёта или null (нет такого пересчёта в активной локации / нет права). */
+/** Данные экрана счёта или null (нет такого пересчёта в фирме / нет права). */
 export async function loadCountScreenData(session: OrgSessionContext, id: string): Promise<CountScreenData | null> {
-  const view = await loadCount(session, id, { forCounter: true });
+  const [view, placeLabels] = await Promise.all([loadCount(session, id, { forCounter: true }), loadPlaceLabels(session)]);
   if (!view) return null;
   const { count } = view;
 
+  // Места рамки, которые человек видит, — в порядке дерева (место-локация, её комнаты,
+  // общие места). Старый пересчёт без рамки — все видимые места.
+  const active = placeLabels.rows.filter((r) => !r.archived_at);
+  const ordered: string[] = [];
+  const walk = (nodes: PlaceNode[]) => {
+    for (const n of nodes) {
+      ordered.push(n.id);
+      walk(n.children);
+    }
+  };
+  walk(buildPlaceTree(active, placeLabels.locations).roots);
+  const inScope = (pid: string) => !count.place_ids || count.place_ids.includes(pid);
+  const scopeIds = ordered.filter(inScope);
+  const places = scopeIds.map((pid) => ({ id: pid, name: placeLabels.labels.get(pid) ?? "" }));
+  const visible = new Set(placeLabels.rows.map((r) => r.id));
+  const createLocations: PickerLocation[] = active.flatMap((r) =>
+    r.kind === "location" && r.location_org_id && inScope(r.id)
+      ? [{ placeId: r.id, orgId: r.location_org_id, label: placeLabels.labels.get(r.id) ?? "" }]
+      : [],
+  );
+
+  // Считающий — только строки своих мест (RLS уже так отдаёт; здесь — чтобы экран не
+  // зависел от этого молча).
+  const ownLines = countRoleView(view, view.lines, visible).lines;
+
   // «Та же вещь»: отметки привязанной строки считаются в целевой.
   const sameAs = new Map<string, string>();
-  for (const l of view.lines) if (l.same_as_line_id && !l.withdrawn_at) sameAs.set(l.id, l.same_as_line_id);
-  const live = view.lines.filter((l) => !l.withdrawn_at && !l.same_as_line_id);
+  for (const l of ownLines) if (l.same_as_line_id && !l.withdrawn_at) sameAs.set(l.id, l.same_as_line_id);
+  const live = ownLines.filter((l) => !l.withdrawn_at && !l.same_as_line_id);
   const liveIds = new Set(live.map((l) => l.id));
 
   const lines: CountScreenLine[] = live.map((l) => ({
@@ -66,8 +95,11 @@ export async function loadCountScreenData(session: OrgSessionContext, id: string
     instruction: count.instruction,
     lines,
     entries,
-    places: view.places.filter((p) => !p.archived_at).map((p) => ({ id: p.id, name: p.name })),
-    scopePlaceIds: count.place_ids,
+    places,
+    scopePlaceIds: count.place_ids ? scopeIds : null,
+    multiLocation: placeLabels.multiLocation,
+    createLocations,
+    role: view.role,
     reviewStarted: count.review_started_at !== null,
   };
 }

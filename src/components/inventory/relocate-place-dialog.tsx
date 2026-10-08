@@ -5,7 +5,7 @@
 // занято в новом месте) объясняется словами через invErr….
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
@@ -30,11 +30,31 @@ export function RelocatePlaceDialog({
   const { t, tError } = useI18n();
   const [pending, start] = useGuardedSubmit();
   const canRoom = locations.length > 0;
-  const [kind, setKind] = useState<"room" | "shared">(place.kind === "room" || canRoom ? "room" : "shared");
+  // По умолчанию — нынешний вид места: «Сохранить» закрыт, пока человек не выбрал другое
+  // (иначе общее место открывалось с «Комнатой» и один клик прятал его от других локаций).
+  const [kind, setKind] = useState<"room" | "shared">(place.kind);
   const [orgId, setOrgId] = useState(
     locations.find((l) => l.orgId === place.locationOrgId)?.orgId ?? locations[0]?.orgId ?? "",
   );
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Фокус — внутрь диалога (на выбранный вариант), чтобы клавиатура и читалка были в нём.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
+  }, []);
+
+  // Escape закрывает, где бы ни был фокус; пока идёт сохранение — нет.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !pending) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pending, onClose]);
 
   const unchanged = kind === place.kind && (kind === "shared" || orgId === place.locationOrgId);
   const invalid = kind === "room" && !orgId;
@@ -66,6 +86,7 @@ export function RelocatePlaceDialog({
       aria-labelledby="inv-relocate-title"
     >
       <form
+        ref={formRef}
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
         className="max-h-[85dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-4 shadow-lg"

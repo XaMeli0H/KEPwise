@@ -53,3 +53,28 @@ export function newPlaceOption(
   );
   return { id: created.id, label };
 }
+
+/**
+ * Готовый плоский список (полные подписи уже посчитаны) в виде дерева для выбора места —
+ * экран счёта: места пересчёта, которые человек видит, и заведённые на ходу.
+ */
+export function flatPickerTree(
+  multiLocation: boolean,
+  options: PickerOption[],
+): { multiLocation: boolean; roots: PlaceNode[] } {
+  return {
+    multiLocation,
+    roots: options.map((o) => ({
+      id: o.id,
+      kind: "room",
+      name: o.label,
+      note: null,
+      archived_at: null,
+      location_org_id: null,
+      parent_place_id: null,
+      label: o.label,
+      fullLabel: o.label,
+      children: [],
+    })),
+  };
+}

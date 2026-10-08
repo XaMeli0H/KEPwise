@@ -1,21 +1,21 @@
-// Пересчёты локации (спек 8): открытый сверху, ниже закрытые и аннулированные
-// со ссылкой на обзор и протокол. Пусто — объяснение и старт (пересчёт можно
-// начать и при пустом реестре — первый обход).
+// Пересчёты фирмы (спек 8; спек 2026-10-08 § 6): открытый (один на фирму) сверху — кто
+// начал, когда и какие места (невидимые человеку не называются — «и ещё N»), ниже
+// закрытые и аннулированные, старые и новые вместе по дате; у старых (до 240, на своей
+// локации) — подпись локации. Пусто — объяснение и старт (пересчёт можно начать и при
+// пустом реестре — первый обход).
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import {
-  canEditModule,
-  canWrite,
-  getSessionContext,
-  hasModuleAccess,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { loadCounts, type CountListItem } from "@/lib/inventory/count-query";
+import { countScopeSummary } from "@/lib/inventory/count-roles";
+import { canEditInventory } from "@/lib/inventory/org";
+import { loadPlaceLabels } from "@/lib/inventory/query";
 import { AppIcon } from "@/components/ui/app-icon";
 import {
+  countScopeText,
   INV_COUNT_STATUS_KEY,
   INV_COUNT_STATUS_TONE,
   INV_METHOD_KEY,
@@ -27,19 +27,31 @@ export default async function InventoryCountsPage() {
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
-  const canEdit = canEditModule(session, "inventory");
+  const canEdit = canEditInventory(session);
   const readOnly = !canWrite(session);
 
-  const counts = await loadCounts(session as OrgSessionContext);
+  const org = session as OrgSessionContext;
+  const [counts, placeLabels] = await Promise.all([loadCounts(org), loadPlaceLabels(org)]);
   const open = counts.find((c) => c.status === "counting" || c.status === "review") ?? null;
   const past = counts.filter((c) => c !== open);
+  const openScope = open
+    ? countScopeText(
+        countScopeSummary(open.place_ids, placeLabels.rows, placeLabels.labels),
+        (k) => t(locale, k),
+        (k, v) => tFormat(locale, k, v),
+      )
+    : "";
 
   const meta = (c: CountListItem) =>
     [
       tFormat(locale, "invCountNo", { n: String(c.count_no) }),
       t(locale, INV_METHOD_KEY[c.method]),
       formatDate(c.reference_date, null, locale),
-    ].join(" · ");
+      // Старый пересчёт (до общего инвентаря) — на своей локации.
+      c.locationLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
   return (
     <div className="space-y-3">
@@ -75,6 +87,9 @@ export default async function InventoryCountsPage() {
               name: open.started_by_name,
               date: formatDateTime(open.started_at, tz, locale),
             })}
+          </span>
+          <span className="block text-xs break-words text-muted-foreground">
+            {t(locale, "invCountScopeLabel")}: {openScope}
           </span>
         </Link>
       ) : (

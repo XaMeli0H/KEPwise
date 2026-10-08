@@ -2,10 +2,9 @@
 // мест ещё нет, и заводить их отдельной страницей перед первой вещью — лишний
 // круг. Новое место создаётся сразу (createPlace) и встаёт выбранным.
 //
-// Два режима. Дерево (`tree`, спек 2026-10-08 § 4): подписи полные — «Potsdam»,
-// «Potsdam · Склад», «Гараж» (у фирмы с одной локацией без приставки); новое место —
-// комната выбранной локации или общее место фирмы. Плоский список (`places`) — для
-// экранов пересчёта, которые Task 7 переведёт на дерево.
+// Дерево (`tree`, спек 2026-10-08 § 4): подписи полные — «Potsdam», «Potsdam · Склад»,
+// «Гараж» (у фирмы с одной локацией без приставки); новое место — комната выбранной
+// локации или общее место фирмы (экран счёта общее место не предлагает: `shared: false`).
 "use client";
 
 import { useMemo, useState } from "react";
@@ -22,60 +21,50 @@ import {
 import type { PlaceNode } from "@/lib/inventory/place-tree";
 import { Spinner } from "@/components/ui/spinner";
 
-export type PlaceOption = { id: string; name: string };
 export type PickerTree = { multiLocation: boolean; roots: PlaceNode[] };
 
 const NEW = "__new__";
 const SHARED = "__shared__";
 
-type Common = {
+type Props = {
   value: string;
   onChange: (placeId: string) => void;
   id?: string;
-};
-type TreeProps = Common & {
   tree: PickerTree;
-  /** Без него «+ Новое место» не показывается. Места-локации, куда человек может завести комнату. */
-  allowCreate?: { locations: PickerLocation[] };
-  places?: never;
+  /**
+   * Без него «+ Новое место» не показывается. `locations` — места-локации, куда человек
+   * может завести комнату; `shared: false` — общее место фирмы не предлагать (экран
+   * счёта: общее место в рамку пересчёта не попадёт).
+   */
+  allowCreate?: { locations: PickerLocation[]; shared?: boolean };
   onCreated?: (option: PickerOption) => void;
-  canCreate?: never;
-};
-type FlatProps = Common & {
-  /** Только неархивные места локации. */
-  places: PlaceOption[];
-  /** Новое место — родитель добавляет его в свой список. */
-  onCreated: (place: PlaceOption) => void;
-  canCreate?: boolean;
-  tree?: never;
-  allowCreate?: never;
 };
 
-export function PlacePicker(props: TreeProps | FlatProps) {
-  const { value, onChange, id = "inv-place" } = props;
+export function PlacePicker({ value, onChange, id = "inv-place", tree, allowCreate, onCreated }: Props) {
   const { t, tError } = useI18n();
-  const tree = props.tree;
-  const locations = props.allowCreate?.locations;
+  const locations = allowCreate?.locations;
+  const sharedAllowed = allowCreate?.shared !== false;
 
-  // Заведённые прямо здесь места (дерево) — с полной подписью, как у соседей по списку.
+  // Заведённые прямо здесь места — с полной подписью, как у соседей по списку.
   const [created, setCreated] = useState<PickerOption[]>([]);
   const options = useMemo<PickerOption[]>(() => {
-    const base = tree ? pickerOptions(tree) : props.places.map((p) => ({ id: p.id, label: p.name }));
+    const base = pickerOptions(tree);
     return [...base, ...created.filter((c) => !base.some((b) => b.id === c.id))];
-  }, [tree, props.places, created]);
+  }, [tree, created]);
 
-  const canCreate = tree ? Boolean(props.allowCreate) : props.canCreate !== false;
   // Куда класть новое место: локация (комната) или «общее». Фирма с одной локацией — только комната.
   const targets = useMemo(() => {
-    if (!tree) return [];
     const list: { key: string; label: string; location: PickerLocation | null }[] = (locations ?? []).map((l) => ({
       key: l.placeId,
       label: l.label,
       location: l,
     }));
-    if (tree.multiLocation || list.length === 0) list.push({ key: SHARED, label: t("invPlaceRelocateShared"), location: null });
+    if (sharedAllowed && (tree.multiLocation || list.length === 0)) {
+      list.push({ key: SHARED, label: t("invPlaceRelocateShared"), location: null });
+    }
     return list;
-  }, [tree, locations, t]);
+  }, [tree, locations, sharedAllowed, t]);
+  const canCreate = Boolean(allowCreate) && targets.length > 0;
   const [targetKey, setTargetKey] = useState<string | null>(null);
   const target = targets.find((x) => x.key === targetKey) ?? targets[0] ?? null;
 
@@ -95,22 +84,15 @@ export function PlacePicker(props: TreeProps | FlatProps) {
     setError(null);
     start(async () => {
       try {
-        if (props.tree) {
-          if (!target) return;
-          const parent = target.location;
-          const { id: placeId } = parent
-            ? await createPlace({ kind: "room", parentPlaceId: parent.placeId, name: clean })
-            : await createPlace({ kind: "shared", name: clean });
-          const option = newPlaceOption({ id: placeId, name: clean, parent }, props.tree.multiLocation, locations ?? []);
-          setCreated((prev) => [...prev, option]);
-          props.onCreated?.(option);
-          onChange(placeId);
-        } else {
-          const { id: placeId } = await createPlace({ kind: "room", name: clean });
-          setCreated((prev) => [...prev, { id: placeId, label: clean }]);
-          props.onCreated({ id: placeId, name: clean });
-          onChange(placeId);
-        }
+        if (!target) return;
+        const parent = target.location;
+        const { id: placeId } = parent
+          ? await createPlace({ kind: "room", parentPlaceId: parent.placeId, name: clean })
+          : await createPlace({ kind: "shared", name: clean });
+        const option = newPlaceOption({ id: placeId, name: clean, parent }, tree.multiLocation, locations ?? []);
+        setCreated((prev) => [...prev, option]);
+        onCreated?.(option);
+        onChange(placeId);
         setName("");
         setAdding(false);
       } catch (e) {

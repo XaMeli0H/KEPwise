@@ -39,7 +39,10 @@ import { formatQty, qtyWithUnit } from "./labels";
 export interface ProtocolData {
   /** Фирма (головная организация). */
   company: string;
-  /** Локация (организация, в которой идёт пересчёт). */
+  /**
+   * Локация старого пересчёта (до 240 — на своей локации). У пересчёта фирмы
+   * (`company_wide`) факт «Standort» строится из снимков мест строк, а это поле не печатается.
+   */
   location: string;
   /** Часовой пояс организации: в нём печатаются все отметки времени. */
   timeZone: string | null;
@@ -622,9 +625,24 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
 
   // ── первая страница ────────────────────────────────────────────────────────
   const counterNames = data.counters.map((c) => c.name).join(", ") || "—";
+  // Подписи мест — из снимков строк (`place_name`): повторная выдача закрытого протокола
+  // после переименования локации или комнаты выглядит так же. Живая подпись — только для
+  // места рамки без единой строки (пустая комната).
+  const snapshotName = new Map<string, string>();
+  for (const l of data.lines) if (l.place_id && l.place_name && !snapshotName.has(l.place_id)) snapshotName.set(l.place_id, l.place_name);
+  const scopeNames = (count.place_ids ?? []).map(
+    (id) => snapshotName.get(id) ?? data.places.find((p) => p.id === id)?.name ?? "—",
+  );
+  // Рамка пересчёта фирмы — развёрнутый список (место-локация и её комнаты) в порядке
+  // базы: по алфавиту читается деревом («Depot Süd», «Depot Süd · Halle», …).
   const scope = count.place_ids
-    ? count.place_ids.map((id) => data.places.find((p) => p.id === id)?.name ?? "—").join(", ")
+    ? (count.company_wide ? [...new Set(scopeNames)].sort((a, b) => a.localeCompare(b, "de")) : scopeNames).join(", ")
     : t(locale, "invProtoScopeAll");
+  // «Standort»: у пересчёта фирмы — места строк из снимков, по порядку строк; у старого —
+  // его локация.
+  const location = count.company_wide
+    ? [...new Set([...data.lines].sort((a, b) => a.line_no - b.line_no).map((l) => l.place_name).filter((n): n is string => Boolean(n)))].join(", ")
+    : data.location;
   const period = count.closed_at
     ? `${stampDate(count.started_at)} – ${stampDate(count.closed_at)}`
     : tFormat(locale, "invProtoPeriodOpen", { from: stampDate(count.started_at) });
@@ -681,7 +699,7 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
       tiles,
       facts: [
         { label: t(locale, "briefingNachweisCompany"), value: data.company || "—" },
-        { label: t(locale, "invProtoFactLocation"), value: data.location || "—" },
+        { label: t(locale, "invProtoFactLocation"), value: location || "—" },
         { label: t(locale, "invProtoFactCount"), value: `${number} · ${count.title}` },
         { label: t(locale, "invProtoFactMethod"), value: t(locale, METHOD_KEY[count.method]) },
         { label: t(locale, "invProtoFactRefDate"), value: plainDate(count.reference_date) },

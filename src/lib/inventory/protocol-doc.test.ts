@@ -270,6 +270,28 @@ describe("protocolDocument — шапка", () => {
     const doc = protocolDocument(data, "de", SEAL_OK);
     expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Lager");
   });
+
+  it("places fact from line snapshots", () => {
+    // Пересчёт фирмы: «Standort» — подписи мест из снимков строк, а не живые подписи
+    // (локацию переименовали после закрытия — повторная выдача выглядит так же).
+    const data = closedData();
+    data.count = count({ company_wide: true, place_ids: [P1, P2] });
+    data.lines = data.lines.map((l) => ({
+      ...l,
+      place_name: l.place_id === P1 ? "Depot Süd · Büro 1" : "Zentrale · Lager",
+    }));
+    data.places = [
+      { id: P1, name: "Depot Nord · Büro 1", archived_at: null },
+      { id: P2, name: "Zentrale · Lager", archived_at: null },
+    ];
+    const doc = protocolDocument(data, "de", SEAL_OK);
+    const fact = doc.summary.facts.find((f) => f.label === "Standort")?.value;
+    expect(fact).toBe("Depot Süd · Büro 1, Zentrale · Lager");
+    expect(all(doc)).not.toContain("Depot Köln");
+    expect(all(doc)).not.toContain("Depot Nord");
+    // «Bereich» тоже из снимков, где строка есть.
+    expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Depot Süd · Büro 1, Zentrale · Lager");
+  });
 });
 
 describe("protocolDocument — Positionen", () => {

@@ -2,24 +2,24 @@
 // 15 с и входы «Считать» / «Проверка и закрытие»; закрытый — итог, печать и
 // протокол; аннулированный — причина. Чтение без `forCounter`: экран сам не
 // показывает «должно быть», а в клиент уходят только числа прогресса.
+//
+// Роли (спек 2026-10-08 § 3.3): считающий видит прогресс только своих мест и считает;
+// печать и протокол — тому, кто видит все места пересчёта; «Поставить печать» —
+// руководителю.
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import {
-  canEditModule,
-  canWrite,
-  getSessionContext,
-  hasModuleAccess,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasModuleAccess, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime } from "@/lib/i18n/datetime";
 import { loadCount } from "@/lib/inventory/count-query";
 import { placeProgress } from "@/lib/inventory/count-logic";
+import { countRoleView, countScopeSummary } from "@/lib/inventory/count-roles";
 import { AppIcon } from "@/components/ui/app-icon";
 import { CountProgress, type ProgressRow } from "@/components/inventory/count-progress";
 import { CountProtocolButton, CountSealButton } from "@/components/inventory/count-doc-actions";
 import {
+  countScopeText,
   INV_COUNT_STATUS_KEY,
   INV_COUNT_STATUS_TONE,
   INV_LINE_STATE_KEY,
@@ -42,7 +42,6 @@ export default async function InventoryCountPage({
   if (!hasModuleAccess(session, "inventory")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
-  const canEdit = canEditModule(session, "inventory");
   const readOnly = !canWrite(session);
   const org = session as OrgSessionContext;
 
@@ -52,20 +51,28 @@ export default async function InventoryCountPage({
   if (!view) notFound();
   const { count } = view;
   const open = count.status === "counting" || count.status === "review";
+  const rv = countRoleView(view, view.lines, new Set(view.places.map((p) => p.id)));
 
   const placeName = new Map<string, string>();
   for (const p of view.places) placeName.set(p.id, p.name);
-  for (const l of view.lines) if (l.place_id && l.place_name) placeName.set(l.place_id, l.place_name);
-  const scope = count.place_ids
-    ? count.place_ids.map((pid) => placeName.get(pid) ?? "—").join(", ")
-    : t(locale, "invCountScopeAll");
+  // У закрытого — подписи из снимков строк (как в протоколе), у открытого — живые.
+  if (!open) for (const l of rv.lines) if (l.place_id && l.place_name) placeName.set(l.place_id, l.place_name);
+  const scope = countScopeText(
+    countScopeSummary(
+      count.place_ids,
+      view.places.map((p) => ({ id: p.id, kind: p.kind ?? "room", parent_place_id: p.parent_place_id ?? null })),
+      placeName,
+    ),
+    (k) => t(locale, k),
+    (k, v) => tFormat(locale, k, v),
+  );
 
   // Прогресс — только у открытого; события «заведено» нужны лишь для «нашлась/заведено».
   const blindCounting = count.blind_stock && count.status === "counting";
   let rows: ProgressRow[] = [];
   if (open) {
     const created = await itemsCreatedByCount(org, id);
-    rows = placeProgress(lineLites(view, created), entriesByLine(entryLites(view))).map((p) => ({
+    rows = placeProgress(lineLites({ ...view, lines: rv.lines }, created), entriesByLine(entryLites(view))).map((p) => ({
       key: p.placeId ?? "none",
       name: p.placeId ? (placeName.get(p.placeId) ?? "—") : t(locale, "invCountNoPlaceTab"),
       counted: p.counted,
@@ -80,7 +87,7 @@ export default async function InventoryCountPage({
   // Итог закрытого — по записанному базой `result` строк.
   const results = new Map<LineResult, number>();
   if (count.status === "closed") {
-    for (const l of view.lines) {
+    for (const l of rv.lines) {
       if (l.withdrawn_at || l.same_as_line_id || !l.result) continue;
       results.set(l.result, (results.get(l.result) ?? 0) + 1);
     }
@@ -129,7 +136,7 @@ export default async function InventoryCountPage({
         </p>
       )}
       {/* Закрыт, а печать не записалась — сразу и наверху, кнопка ниже. */}
-      {sp.sealed === "0" && count.status === "closed" && !view.sealed && (
+      {sp.sealed === "0" && count.status === "closed" && rv.showSignatures && !view.sealed && (
         <p className="rounded-xl bg-warning/10 p-3 text-sm text-warning" role="alert">
           {t(locale, "invCloseSealFailed")}
         </p>
@@ -137,7 +144,7 @@ export default async function InventoryCountPage({
 
       {open && (
         <>
-          {canEdit && (
+          {rv.canCount ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <Link
                 prefetch={false}
@@ -156,8 +163,7 @@ export default async function InventoryCountPage({
                 {t(locale, "invCountGoReview")}
               </Link>
             </div>
-          )}
-          {!canEdit && (
+          ) : (
             <Link
               prefetch={false}
               href={`/inventory/counts/${id}/close`}
@@ -165,6 +171,10 @@ export default async function InventoryCountPage({
             >
               {t(locale, "invCountGoReview")}
             </Link>
+          )}
+          {/* Считающий: только свои места; проверка, подписи и закрытие — у руководителя. */}
+          {view.role === "counter" && (
+            <p className="rounded-xl bg-muted p-3 text-xs text-muted-foreground">{t(locale, "invCountRoleCounter")}</p>
           )}
           {count.instruction.trim() && (
             <details className="rounded-xl bg-card p-3 text-sm shadow-sm">
@@ -195,17 +205,19 @@ export default async function InventoryCountPage({
               ))}
             </ul>
           </div>
-          {view.sealed ? (
-            <p className="flex items-center gap-2 text-sm text-success">
-              <AppIcon name="shield" className="size-4" />
-              {t(locale, "invCountSealed")}
-            </p>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-sm text-warning">{t(locale, "invCountNotSealed")}</p>
-              {canEdit && <CountSealButton countId={id} />}
-            </div>
-          )}
+          {/* Печать видна тому, кто видит все места (хэш-журнал пересчёта фирмы — full_view). */}
+          {rv.showSignatures &&
+            (view.sealed ? (
+              <p className="flex items-center gap-2 text-sm text-success">
+                <AppIcon name="shield" className="size-4" />
+                {t(locale, "invCountSealed")}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-warning">{t(locale, "invCountNotSealed")}</p>
+                {rv.canSeal && <CountSealButton countId={id} />}
+              </div>
+            ))}
         </div>
       )}
 
@@ -218,7 +230,7 @@ export default async function InventoryCountPage({
         </p>
       )}
 
-      <CountProtocolButton countId={id} draft={open} />
+      {rv.canOpenProtocol && <CountProtocolButton countId={id} draft={open} />}
     </div>
   );
 }

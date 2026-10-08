@@ -71,6 +71,11 @@ export interface OpenCountInfo {
   title: string;
   status: CountStatus;
   blindStock: boolean;
+  countNo: number;
+  startedByName: string;
+  startedAt: string;
+  /** Рамка пересчёта (развёрнутая) — для баннера: видимые подписи и «и ещё N». */
+  placeIds: string[] | null;
 }
 
 /** Строка реестра. `quantity` — null, пока остаток скрыт слепым счётом. */
@@ -149,14 +154,23 @@ async function readOpenCount(
 ): Promise<OpenCountInfo | null> {
   const { data, error } = await supabase
     .from("inventory_counts")
-    .select("id, title, status, blind_stock")
+    .select("id, title, status, blind_stock, count_no, started_by_name, started_at, place_ids")
     .eq("organization_id", orgId)
     .in("status", ["counting", "review"])
     .limit(1)
     .maybeSingle();
   if (error) throw new Error(`inventory open count: ${error.message}`);
   return data
-    ? { id: data.id, title: data.title, status: data.status as CountStatus, blindStock: Boolean(data.blind_stock) }
+    ? {
+        id: data.id,
+        title: data.title,
+        status: data.status as CountStatus,
+        blindStock: Boolean(data.blind_stock),
+        countNo: Number(data.count_no),
+        startedByName: String(data.started_by_name ?? ""),
+        startedAt: String(data.started_at),
+        placeIds: (data.place_ids as string[] | null) ?? null,
+      }
     : null;
 }
 
@@ -216,6 +230,21 @@ const loadPlaceContext = cache(async (session: OrgSessionContext): Promise<Place
   ]);
   return { rows, locations, byId: new Map(rows.map((r) => [r.id, r] as const)), multiLocation: locations.length > 1 };
 });
+
+/** Видимые места фирмы (и архивные) с полными подписями — пересчёт, баннер, протокол. */
+export interface PlaceLabels {
+  rows: PlaceRow[];
+  /** id места → полная подпись («Potsdam · Склад», у одной локации — «Склад»). */
+  labels: Map<string, string>;
+  locations: LocationInfo[];
+  multiLocation: boolean;
+}
+
+export async function loadPlaceLabels(session: OrgSessionContext): Promise<PlaceLabels> {
+  const ctx = await loadPlaceContext(session);
+  const labels = new Map(ctx.rows.map((r) => [r.id, placeFullLabel(r, ctx.byId, ctx.locations, ctx.multiLocation)] as const));
+  return { rows: ctx.rows, labels, locations: ctx.locations, multiLocation: ctx.multiLocation };
+}
 
 /** Полная подпись места для строки вещи; место не видно (или его нет) — пусто. */
 function placeLabelOf(ctx: PlaceContext, placeId: string): string {
