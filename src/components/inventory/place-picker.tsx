@@ -48,7 +48,7 @@ export function PlacePicker({
     setError(null);
     start(async () => {
       try {
-        const { id: placeId } = await createPlace(clean);
+        const { id: placeId } = await createPlace({ kind: "room", name: clean });
         onCreated({ id: placeId, name: clean });
         onChange(placeId);
         setName("");

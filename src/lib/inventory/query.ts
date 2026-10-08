@@ -1,6 +1,8 @@
-// Чтения «Инвентаря»: реестр, карточка вещи, места. Пользовательский клиент —
-// права решает RLS 223 (member_org_ids ∩ module_org_ids('inventory')); растущие
-// выборки — постранично через readAll.
+// Чтения «Инвентаря»: реестр, карточка вещи, места. Инвентарь общий на фирму
+// (240): все строки — на головной организации (`inventoryOrgId`), а что человеку
+// видно, решает RLS 240–241 по местам (место-локацию, её комнаты и вещи в них видят
+// члены этой локации, общие места — все с правом). Растущие выборки — постранично
+// через readAll.
 //
 // Слепой счёт (спек 6.3, п. 2): пока открыт пересчёт с `blind_stock`, остаток
 // вещей по количеству из его снимка не попадает в данные страницы вовсе —
@@ -14,30 +16,44 @@ import { authorNames } from "@/lib/auth/authors";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
-import type {
-  CountStatus,
-  InventoryEvent,
-  InventoryItem,
-  InventoryPlace,
-} from "@/types/inventory";
+import type { CountStatus, InventoryEvent, InventoryItem } from "@/types/inventory";
+import { locationLabelsForCompany } from "./locations-server";
 import { belowMinimum, canDeleteItem, valueClassHint } from "./logic";
+import { inventoryOrgId } from "./org";
+import {
+  buildPlaceTree,
+  expandPlaceIds,
+  placeFullLabel,
+  type LocationInfo,
+  type PlaceNode,
+  type PlaceRow,
+} from "./place-tree";
 import { matchesRegisterFilter, quantityHiddenFor, statusesFor, type RegisterFilter } from "./register";
 
 export type { RegisterFilter } from "./register";
 
-/** Место для выбора и подписи. Счётчики — по вещам места (списанные отдельно). */
-export interface PlaceView {
-  id: string;
+export type PlaceTree = ReturnType<typeof buildPlaceTree>;
+/** Вещи места: `active` — не списанные (пока есть, в архив нельзя), `total` — все (пока есть, удалить нельзя). */
+export type PlaceCounts = Map<string, { active: number; total: number }>;
+export interface PlacesData {
+  tree: PlaceTree;
+  counts: PlaceCounts;
+}
+
+/**
+ * Место плоским списком — для выбора и простых списков, в порядке дерева. `name` —
+ * полная подпись («Potsdam · Склад» при нескольких локациях, иначе имя комнаты;
+ * у места-локации — подпись локации).
+ */
+export interface PlaceView extends PlaceRow {
   name: string;
-  note: string | null;
-  archived_at: string | null;
   /** Не списанные вещи на месте: пока они есть, в архив нельзя. */
   activeItems: number;
   /** Все вещи, включая списанные: пока они есть, удалить нельзя. */
   totalItems: number;
 }
 
-/** Открытый пересчёт локации (Inventursperre) — один на локацию. */
+/** Открытый пересчёт (Inventursperre) — один на фирму (242). */
 export interface OpenCountInfo {
   id: string;
   title: string;
@@ -63,12 +79,14 @@ export type RegisterItem = Pick<
 };
 
 export interface RegisterView {
-  /** Все места локации, архивные тоже (для подписи старых вещей). */
+  /** Видимые места фирмы плоским списком, архивные тоже (для подписи старых вещей). */
   places: PlaceView[];
+  /** Те же места деревом (место-локации с комнатами, общие места). */
+  tree: PlaceTree;
   /** Вещи после фильтра, по названию. */
   items: RegisterItem[];
   openCount: OpenCountInfo | null;
-  /** В локации нет ни одной вещи, даже списанной: экран зовёт заполнить реестр. */
+  /** Человеку не видно ни одной вещи фирмы, даже списанной: экран зовёт заполнить реестр. */
   isEmpty: boolean;
   /** Вещей в выбранном статусе до чипов и поиска («ничего не найдено» ≠ «пусто»). */
   total: number;
@@ -151,62 +169,106 @@ async function readLockedItemIds(
   return new Set(data.map((r) => r.item_id).filter((id): id is string => Boolean(id)));
 }
 
-async function readPlaces(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  orgId: string,
-): Promise<Pick<InventoryPlace, "id" | "name" | "note" | "archived_at">[]> {
-  const res = await readAll<Pick<InventoryPlace, "id" | "name" | "note" | "archived_at">>((from, to) =>
+const PLACE_COLUMNS = "id, kind, name, note, archived_at, location_org_id, parent_place_id";
+
+/** Места фирмы, видимые человеку (RLS), все — и архивные. */
+async function readPlaceRows(supabase: Awaited<ReturnType<typeof createClient>>, headId: string): Promise<PlaceRow[]> {
+  const res = await readAll<PlaceRow>((from, to) =>
     supabase
       .from("inventory_places")
-      .select("id, name, note, archived_at")
-      .eq("organization_id", orgId)
-      .order("name")
+      .select(PLACE_COLUMNS)
+      .eq("organization_id", headId)
       .order("id")
-      .range(from, to),
+      .range(from, to)
+      .overrideTypes<PlaceRow[], { merge: false }>(),
   );
   return must("places", res).data;
 }
 
+type PlaceContext = {
+  rows: PlaceRow[];
+  locations: LocationInfo[];
+  byId: Map<string, PlaceRow>;
+  multiLocation: boolean;
+};
+
 /**
- * Места локации со счётчиками вещей. `orgId` — другая локация фирмы (диалог
- * переноса): RLS отдаст её места, только если у человека там есть «Инвентарь».
+ * Основа подписей мест: видимые строки мест и ВСЕ локации фирмы (сколько их —
+ * решает, показывать ли уровень локации; знать это надо и тому, кто в одной).
  */
-export const loadPlaces = cache(async (session: OrgSessionContext, orgId?: string): Promise<PlaceView[]> => {
-  const org = orgId ?? session.organization.id;
+const loadPlaceContext = cache(async (session: OrgSessionContext): Promise<PlaceContext> => {
   const supabase = await createClient();
-  const [places, itemsRes] = await Promise.all([
-    readPlaces(supabase, org),
+  const [rows, locations] = await Promise.all([
+    readPlaceRows(supabase, inventoryOrgId(session)),
+    locationLabelsForCompany(session),
+  ]);
+  return { rows, locations, byId: new Map(rows.map((r) => [r.id, r] as const)), multiLocation: locations.length > 1 };
+});
+
+/** Полная подпись места для строки вещи; место не видно (или его нет) — пусто. */
+function placeLabelOf(ctx: PlaceContext, placeId: string): string {
+  const p = ctx.byId.get(placeId);
+  return p ? placeFullLabel(p, ctx.byId, ctx.locations, ctx.multiLocation) : "";
+}
+
+/**
+ * Места фирмы деревом и счётчики вещей по местам. Фирма с одной локацией: место-локация
+ * в дереве — только если в нём что-то лежит (иначе уровня локации на экране нет).
+ */
+export const loadPlaces = cache(async (session: OrgSessionContext): Promise<PlacesData> => {
+  const supabase = await createClient();
+  const [ctx, itemsRes] = await Promise.all([
+    loadPlaceContext(session),
     readAll<{ place_id: string; status: string }>((from, to) =>
       supabase
         .from("inventory_items")
         .select("place_id, status")
-        .eq("organization_id", org)
+        .eq("organization_id", inventoryOrgId(session))
         .order("id")
         .range(from, to),
     ),
   ]);
-  const items = must("place items", itemsRes).data;
-  const active = new Map<string, number>();
-  const total = new Map<string, number>();
-  for (const i of items) {
-    total.set(i.place_id, (total.get(i.place_id) ?? 0) + 1);
-    if (i.status !== "disposed") active.set(i.place_id, (active.get(i.place_id) ?? 0) + 1);
+  const counts: PlaceCounts = new Map();
+  for (const i of must("place items", itemsRes).data) {
+    const c = counts.get(i.place_id) ?? { active: 0, total: 0 };
+    c.total += 1;
+    if (i.status !== "disposed") c.active += 1;
+    counts.set(i.place_id, c);
   }
-  // 240: у места-локации имени нет — подпись берётся из локации, а не из строки.
-  return places.map((p) => ({
-    ...p,
-    name: p.name ?? "",
-    activeItems: active.get(p.id) ?? 0,
-    totalItems: total.get(p.id) ?? 0,
-  }));
+  const nonEmptyPlaceIds = new Set([...counts].filter(([, c]) => c.total > 0).map(([id]) => id));
+  return { tree: buildPlaceTree(ctx.rows, ctx.locations, { nonEmptyPlaceIds }), counts };
 });
+
+/** Дерево мест плоским списком в порядке экрана, с полной подписью и счётчиками. */
+export function placeViews({ tree, counts }: PlacesData): PlaceView[] {
+  const out: PlaceView[] = [];
+  const walk = (nodes: PlaceNode[]) => {
+    for (const n of nodes) {
+      out.push({
+        id: n.id,
+        kind: n.kind,
+        note: n.note,
+        archived_at: n.archived_at,
+        location_org_id: n.location_org_id,
+        parent_place_id: n.parent_place_id,
+        name: n.fullLabel,
+        activeItems: counts.get(n.id)?.active ?? 0,
+        totalItems: counts.get(n.id)?.total ?? 0,
+      });
+      walk(n.children);
+    }
+  };
+  walk(tree.roots);
+  return out;
+}
 
 export const loadRegister = cache(
   async (session: OrgSessionContext, filter: RegisterFilter = {}): Promise<RegisterView> => {
-    const orgId = session.organization.id;
+    const orgId = inventoryOrgId(session);
     const supabase = await createClient();
-    const [places, itemsRes, openCount, anyItem] = await Promise.all([
+    const [placesData, ctx, itemsRes, openCount, anyItem] = await Promise.all([
       loadPlaces(session),
+      loadPlaceContext(session),
       readAll<ItemRow>((from, to) =>
         supabase
           .from("inventory_items")
@@ -227,7 +289,8 @@ export const loadRegister = cache(
     must("items", itemsRes);
     must("item count", anyItem);
     const locked = openCount ? await readLockedItemIds(supabase, orgId, openCount.id) : new Set<string>();
-    const placeName = new Map(places.map((p) => [p.id, p.name]));
+    // Фильтр по месту-локации включает её комнаты (спек § 5).
+    const placeFilter = filter.placeId ? new Set(expandPlaceIds([filter.placeId], ctx.rows)) : null;
 
     const all: RegisterItem[] = itemsRes.data.map((row) => {
       const inOpenCount = locked.has(row.id);
@@ -240,15 +303,18 @@ export const loadRegister = cache(
         min_quantity,
         quantity: hidden ? null : quantity,
         quantityHidden: hidden,
-        placeName: placeName.get(row.place_id) ?? "",
+        placeName: placeLabelOf(ctx, row.place_id),
         inOpenCount,
         belowMinimum: hidden ? false : belowMinimum({ kind: row.kind, status: row.status, quantity, min_quantity }),
       };
     });
 
     return {
-      places,
-      items: all.filter((i) => matchesRegisterFilter(i, filter)),
+      places: placeViews(placesData),
+      tree: placesData.tree,
+      items: all.filter(
+        (i) => matchesRegisterFilter(i, { ...filter, placeId: null }) && (!placeFilter || placeFilter.has(i.place_id)),
+      ),
       openCount,
       isEmpty: (anyItem.count ?? 0) === 0 && all.length === 0,
       total: all.length,
@@ -263,9 +329,9 @@ type LineWithCount = {
   inventory_counts: { id: string; title: string; status: CountStatus; blind_stock: boolean } | null;
 };
 
-/** Карточка вещи этой локации; `null` — нет такой или она в другой локации (QR решает переход). */
+/** Карточка вещи фирмы; `null` — нет такой, она другой фирмы или её место человеку не видно. */
 export const loadItem = cache(async (session: OrgSessionContext, id: string): Promise<ItemView | null> => {
-  const orgId = session.organization.id;
+  const orgId = inventoryOrgId(session);
   const supabase = await createClient();
   const { data: row, error } = await supabase
     .from("inventory_items")
@@ -277,13 +343,8 @@ export const loadItem = cache(async (session: OrgSessionContext, id: string): Pr
   if (!row) return null;
   const item = row as InventoryItem;
 
-  const [placeRes, eventsRes, linesRes] = await Promise.all([
-    supabase
-      .from("inventory_places")
-      .select("id, name, archived_at")
-      .eq("id", item.place_id)
-      .eq("organization_id", orgId)
-      .maybeSingle(),
+  const [ctx, eventsRes, linesRes] = await Promise.all([
+    loadPlaceContext(session),
     readAll<InventoryEvent>((from, to) =>
       supabase
         .from("inventory_events")
@@ -295,11 +356,13 @@ export const loadItem = cache(async (session: OrgSessionContext, id: string): Pr
         .order("id")
         .range(from, to),
     ),
+    // Без фильтра по организации: строки пересчётов до 240 остались на своей локации
+    // (печать протокола хранит organization_id), а «Удалить» и Inventursperre должны
+    // их видеть. Вещь одна — id уже сужает выборку, видимость решает RLS.
     readAll<LineWithCount>((from, to) =>
       supabase
         .from("inventory_count_lines")
         .select("id, withdrawn_at, same_as_line_id, inventory_counts!inner(id, title, status, blind_stock)")
-        .eq("organization_id", orgId)
         .eq("item_id", id)
         .order("id")
         .range(from, to)
@@ -308,8 +371,8 @@ export const loadItem = cache(async (session: OrgSessionContext, id: string): Pr
     ),
   ]);
 
-  must("item place", placeRes);
   must("item events", eventsRes);
+  const placeRow = ctx.byId.get(item.place_id);
   const lines = must("item count lines", linesRes).data;
   const lockLine = lines.find(
     (l) => l.withdrawn_at == null && (l.inventory_counts?.status === "counting" || l.inventory_counts?.status === "review"),
@@ -340,7 +403,7 @@ export const loadItem = cache(async (session: OrgSessionContext, id: string): Pr
     quantityHidden,
     belowMinimum: quantityHidden ? false : belowMinimum({ kind: item.kind, status: item.status, quantity, min_quantity }),
     valueClass: valueClassHint({ kind: item.kind, unit_cost_net }),
-    place: placeRes.data ?? null,
+    place: placeRow ? { id: placeRow.id, name: placeLabelOf(ctx, placeRow.id), archived_at: placeRow.archived_at } : null,
     lock,
     canDelete: canDeleteItem(eventsRes.data, liveCountLines),
     events: eventsRes.data.map((e) => ({

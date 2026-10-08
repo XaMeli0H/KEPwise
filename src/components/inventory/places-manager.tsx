@@ -130,7 +130,7 @@ export function PlacesManager({ places, canEdit }: { places: PlaceView[]; canEdi
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim()) return;
-            run("new", () => createPlace(name), () => setName(""));
+            run("new", () => createPlace({ kind: "room", name }), () => setName(""));
           }}
           className="space-y-1 rounded-2xl bg-card p-4 shadow-sm"
         >

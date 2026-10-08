@@ -8,7 +8,7 @@ import { canEditModule, getSessionContext, hasModuleAccess, type OrgSessionConte
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { loadCounts } from "@/lib/inventory/count-query";
-import { loadPlaces } from "@/lib/inventory/query";
+import { loadPlaces, placeViews } from "@/lib/inventory/query";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CountStartForm } from "@/components/inventory/count-start-form";
 
@@ -21,7 +21,8 @@ export default async function NewInventoryCountPage() {
   const locale = resolveLocale(session.profile?.locale);
   const org = session as OrgSessionContext;
 
-  const [counts, places] = await Promise.all([loadCounts(org), loadPlaces(org)]);
+  const [counts, placesData] = await Promise.all([loadCounts(org), loadPlaces(org)]);
+  const places = placeViews(placesData);
   const open = counts.find((c) => c.status === "counting" || c.status === "review");
 
   if (open) {

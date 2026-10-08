@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    invErrNumberTakenCompany: "Diese Inventarnummer ist in der Firma schon vergeben. Nimm eine andere oder lass das Feld leer — dann vergibt KEPwise eine neue Nummer.",
+    invQrHidden: "Dieser Gegenstand liegt an einem Standort, an dem du kein Mitglied bist.",
+    invQrHiddenLocation: "Dieser Gegenstand liegt am Standort „{label}“ – dort bist du kein Mitglied.",
     invErrPlaceNotInCount: "Dieser Ort gehört nicht zu dieser Inventur. Wähl einen Ort aus der Inventur.",
     invErrPlacesRequired: "Wähl mindestens einen Ort für die Inventur.",
     invErrPlaceInCount: "Hier läuft gerade eine Inventur – am Ort, an einem Gegenstand darin oder am Ziel. Schließ sie zuerst ab oder annulliere sie, dann kannst du den Ort verschieben.",
@@ -6316,6 +6319,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    invErrNumberTakenCompany: "Этот инвентарный номер в фирме уже занят. Возьми другой или оставь поле пустым — KEPwise выдаст новый номер.",
+    invQrHidden: "Эта вещь лежит в локации, где ты не состоишь.",
+    invQrHiddenLocation: "Эта вещь лежит в локации «{label}», где ты не состоишь.",
     invErrPlaceNotInCount: "Это место не входит в пересчёт. Выбери место из пересчёта.",
     invErrPlacesRequired: "Выбери хотя бы одно место для пересчёта.",
     invErrPlaceInCount: "Идёт пересчёт — этого места, вещи в нём или локации, куда ты его переносишь. Сначала закрой или аннулируй пересчёт, потом меняй, где место.",
@@ -12626,6 +12632,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    invErrNumberTakenCompany: "Acest număr de inventar este deja folosit în firmă. Alege altul sau lasă câmpul gol — KEPwise dă un număr nou.",
+    invQrHidden: "Acest obiect se află într-o locație din care nu faci parte.",
+    invQrHiddenLocation: "Acest obiect se află în locația „{label}”, din care nu faci parte.",
     invErrPlaceNotInCount: "Acest loc nu face parte din inventariere. Alege un loc din inventariere.",
     invErrPlacesRequired: "Alege cel puțin un loc pentru inventariere.",
     invErrPlaceInCount: "Rulează o inventariere – pentru acest loc, un obiect din el sau locația de destinație. Închide-o sau anuleaz-o mai întâi, apoi mută locul.",
@@ -18936,6 +18945,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    invErrNumberTakenCompany: "This inventory number is already taken in the company. Use a different one or leave the field empty — KEPwise will assign a new number.",
+    invQrHidden: "This item is at a location where you are not a member.",
+    invQrHiddenLocation: "This item is at the location “{label}”, where you are not a member.",
     invErrPlaceNotInCount: "This place isn't part of the count. Choose a place from the count.",
     invErrPlacesRequired: "Choose at least one place for the count.",
     invErrPlaceInCount: "A count is running – for this place, an item in it or the target location. Close or annul it first, then move the place.",
@@ -25246,6 +25258,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    invErrNumberTakenCompany: "Bu envanter numarası firmada zaten kullanılıyor. Başka bir numara seç ya da alanı boş bırak — KEPwise yeni bir numara verir.",
+    invQrHidden: "Bu eşya üye olmadığın bir lokasyonda.",
+    invQrHiddenLocation: "Bu eşya „{label}“ lokasyonunda – orada üye değilsin.",
     invErrPlaceNotInCount: "Bu yer sayıma dahil değil. Sayımdaki bir yeri seç.",
     invErrPlacesRequired: "Sayım için en az bir yer seç.",
     invErrPlaceInCount: "Bir sayım sürüyor – bu yerde, içindeki bir eşyada ya da hedef lokasyonda. Önce sayımı kapat ya da iptal et, sonra yerin konumunu değiştir.",
@@ -31556,6 +31571,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    invErrNumberTakenCompany: "Ten numer inwentarzowy jest już zajęty w firmie. Wybierz inny albo zostaw pole puste — KEPwise nada nowy numer.",
+    invQrHidden: "Ten przedmiot jest w lokalizacji, do której nie należysz.",
+    invQrHiddenLocation: "Ten przedmiot jest w lokalizacji „{label}”, do której nie należysz.",
     invErrPlaceNotInCount: "To miejsce nie należy do tej inwentaryzacji. Wybierz miejsce z inwentaryzacji.",
     invErrPlacesRequired: "Wybierz co najmniej jedno miejsce do inwentaryzacji.",
     invErrPlaceInCount: "Trwa inwentaryzacja – tego miejsca, przedmiotu w nim albo lokalizacji docelowej. Najpierw ją zamknij albo anuluj, potem przenieś miejsce.",

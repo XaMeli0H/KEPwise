@@ -25,7 +25,6 @@ export function ItemActions({
   lockTitle,
   canDelete,
   canRestore = true,
-  canRelocate,
   canTransfer = false,
   labelApplied,
 }: {
@@ -37,7 +36,6 @@ export function ItemActions({
   canDelete: boolean;
   /** Списанную можно вернуть. Нет — у вещи, переданной в связанную фирму: она жива там. */
   canRestore?: boolean;
-  canRelocate: boolean;
   /** Передача в связанную фирму: есть хотя бы одна фирма-получатель с правом правки «Инвентаря». */
   canTransfer?: boolean;
   /** Наклейка уже наклеена: удаление её обессмысливает, скажем об этом в подтверждении. */
@@ -108,7 +106,6 @@ export function ItemActions({
         {status === "missing"
           ? action("found", "ok", t("invActMarkFound"))
           : action("missing", "warn", t("invActMarkMissing"))}
-        {canRelocate && action("relocate", "truck", t("invActRelocate"))}
         {canTransfer && (
           <Link
             prefetch={false}

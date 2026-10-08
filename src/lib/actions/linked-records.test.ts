@@ -12,6 +12,7 @@ const LOC_B = "bbbbbbbb-0000-4000-8000-0000000000b2"; // локация фирм
 const VEH_B = "cccccccc-0000-4000-8000-000000000001";
 const VEH_LOC = "cccccccc-0000-4000-8000-000000000002";
 const ITEM_B = "dddddddd-0000-4000-8000-000000000001";
+const ROOM_B = "eeeeeeee-0000-4000-8000-000000000001"; // комната локации Bremen фирмы Б
 
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]> = {};
@@ -19,16 +20,20 @@ let tables: Record<string, Row[]> = {};
 function fakeDb() {
   return {
     from(table: string) {
-      const filters: [string, unknown][] = [];
+      const filters: ((r: Row) => boolean)[] = [];
       let single = false;
       const result = () => {
-        const rows = (tables[table] ?? []).filter((r) => filters.every(([c, v]) => r[c] === v));
+        const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
         return single ? { data: rows[0] ?? null, error: null } : { data: rows, error: null };
       };
       const b = {
         select: () => b,
         eq: (c: string, v: unknown) => {
-          filters.push([c, v]);
+          filters.push((r) => r[c] === v);
+          return b;
+        },
+        in: (c: string, vs: unknown[]) => {
+          filters.push((r) => vs.includes(r[c]));
           return b;
         },
         maybeSingle: () => {
@@ -43,6 +48,13 @@ function fakeDb() {
 }
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
+// Подписи локаций фирмы вещи (служебный ключ) — у фирмы Б две локации.
+vi.mock("@/lib/inventory/locations-server", () => ({
+  locationLabelsForHead: async () => [
+    { orgId: COMP_B, label: "Beta GmbH" },
+    { orgId: LOC_B, label: "Bremen" },
+  ],
+}));
 
 const session = {
   userId: USER,
@@ -103,7 +115,10 @@ beforeEach(() => {
       { id: VEH_B, organization_id: COMP_B },
       { id: VEH_LOC, organization_id: LOC_B },
     ],
-    inventory_items: [{ id: ITEM_B, organization_id: COMP_B }],
+    inventory_items: [{ id: ITEM_B, organization_id: COMP_B, place_id: ROOM_B }],
+    inventory_places: [
+      { id: ROOM_B, kind: "room", name: "Lager", note: null, archived_at: null, location_org_id: LOC_B, parent_place_id: "p-loc-b" },
+    ],
     organizations: [
       { id: ORG_A, name: "Alpha GmbH", parent_id: null, location_name: null },
       { id: COMP_B, name: "Beta GmbH", parent_id: null, location_name: null },
@@ -139,6 +154,18 @@ describe("findRecordOrg — только собственные активные
       orgId: COMP_B, companyId: COMP_B, companyName: "Beta GmbH", placeName: null,
     });
     expect(await findRecordOrg("inventory_item", ITEM_B)).toMatchObject({ orgId: COMP_B });
+  });
+
+  it("вещь — головная фирмы и полная подпись места; членство в локации фирмы тоже годится", async () => {
+    tables.organization_members.push(member(LOC_B));
+    expect(await findRecordOrg("inventory_item", ITEM_B)).toEqual({
+      orgId: COMP_B, companyId: COMP_B, companyName: "Beta GmbH", placeName: "Bremen · Lager",
+    });
+  });
+
+  it("вещь: членство в фирме без права «Инвентаря» — null", async () => {
+    tables.organization_members.push(member(LOC_B, { module_access: { fleet: "edit" } }));
+    expect(await findRecordOrg("inventory_item", ITEM_B)).toBeNull();
   });
 
   it("запись в локации — головная фирмы для switchCompany и название локации", async () => {

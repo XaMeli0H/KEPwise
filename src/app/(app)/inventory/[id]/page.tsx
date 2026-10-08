@@ -1,6 +1,7 @@
 // Карточка вещи (спек 8, макет «Экран 2 · карточка вещи»): фото, номер, статус,
 // место, покупка, журнал, ряд действий. Действия открываются шторкой по адресу
-// `?a=…`; данные для неё (места, локации переноса) читает сервер.
+// `?a=…`; данные для неё (места фирмы) читает сервер. «В другую локацию» больше нет:
+// это обычное перемещение в место другой локации (240).
 //
 // Inventursperre: вещь в снимке открытого пересчёта — кнопки состояния
 // выключены, сказано, какой пересчёт держит; у вещи по количеству при слепом
@@ -18,10 +19,10 @@ import { homePath } from "@/lib/auth/home";
 import { isObserverWithoutSupport } from "@/lib/auth/report-access";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate } from "@/lib/i18n/datetime";
-import { loadItem, loadPlaces } from "@/lib/inventory/query";
+import { inventoryOrgId } from "@/lib/inventory/org";
+import { loadItem, loadPlaces, placeViews } from "@/lib/inventory/query";
 import { signedItemFileUrl } from "@/lib/inventory/files-server";
 import { labelProfileOrgId, loadLabelProfiles } from "@/lib/inventory/label-profiles-server";
-import { relocateTargets, relocateTargetsWithPlaces } from "@/lib/inventory/relocate-targets";
 import { itemShortUrl, qrPath } from "@/lib/inventory/qr";
 import {
   formatEuro,
@@ -42,7 +43,6 @@ import { ItemFiles } from "@/components/inventory/item-files";
 import { InventoryItemMenu } from "@/components/inventory/item-menu";
 import { ItemJournal } from "@/components/inventory/item-journal";
 import { MoveDialog } from "@/components/inventory/move-dialog";
-import { RelocateDialog } from "@/components/inventory/relocate-dialog";
 import { BookDialog } from "@/components/inventory/book-dialog";
 import { DisposeDialog } from "@/components/inventory/dispose-dialog";
 import { MissingDialog } from "@/components/inventory/missing-dialog";
@@ -127,7 +127,6 @@ export default async function InventoryItemPage({
     : stateOpen && sp.a === "missing" && item.status === "active" ? "missing"
     : stateOpen && sp.a === "found" && item.status === "missing" ? "found"
     : stateOpen && sp.a === "dispose" ? "dispose"
-    : stateOpen && sp.a === "relocate" ? "relocate"
     : canEdit && disposed && !handedAway && sp.a === "restore" ? "restore"
     : null;
 
@@ -136,12 +135,10 @@ export default async function InventoryItemPage({
   // списанной вещи наклейки нет. Профили принтеров — только когда меню есть.
   const canPrint = !isObserverWithoutSupport(session) && !disposed;
 
-  const [photoUrl, receiptUrl, targets, relocate, places, profiles, transferOptions] = await Promise.all([
+  const [photoUrl, receiptUrl, places, profiles, transferOptions] = await Promise.all([
     item.photo_path ? signedItemFileUrl(org, id, item.photo_path) : Promise.resolve(null),
     item.receipt_path ? signedItemFileUrl(org, id, item.receipt_path) : Promise.resolve(null),
-    canEdit && !disposed ? relocateTargets(org) : Promise.resolve([]),
-    sheet === "relocate" ? relocateTargetsWithPlaces(org, t(locale, "depotHead")) : Promise.resolve([]),
-    sheet === "move" || sheet === "restore" ? loadPlaces(org) : Promise.resolve([]),
+    sheet === "move" || sheet === "restore" ? loadPlaces(org).then(placeViews) : Promise.resolve([]),
     canPrint ? loadLabelProfiles(org) : Promise.resolve([]),
     // Куда можно передать (связанные фирмы); сбой чтения не роняет карточку. Без проверки
     // «списана»: после передачи штучной вещи карточка здесь уже списана, а панель с
@@ -158,7 +155,6 @@ export default async function InventoryItemPage({
     missing: t(locale, "invActMarkMissing"),
     found: t(locale, "invActMarkFound"),
     dispose: t(locale, "invActDispose"),
-    relocate: t(locale, "invActRelocate"),
     restore: t(locale, "invActRestore"),
   };
 
@@ -330,7 +326,6 @@ export default async function InventoryItemPage({
           lockTitle={lock?.title ?? null}
           canDelete={view.canDelete}
           canRestore={!handedAway}
-          canRelocate={targets.length > 0}
           canTransfer={!disposed && transferOptions.length > 0}
           labelApplied={Boolean(item.label_applied_at)}
         />
@@ -354,7 +349,7 @@ export default async function InventoryItemPage({
         <div className="mt-3">
           <ItemFiles
             itemId={item.id}
-            orgId={session.organization.id}
+            orgId={inventoryOrgId(org)}
             hasPhoto={Boolean(item.photo_path)}
             receiptUrl={receiptUrl}
             hasReceipt={Boolean(item.receipt_path)}
@@ -434,7 +429,6 @@ export default async function InventoryItemPage({
             <MissingDialog itemId={item.id} basePath={base} missing={sheet === "missing"} />
           )}
           {sheet === "dispose" && <DisposeDialog itemId={item.id} basePath={base} />}
-          {sheet === "relocate" && <RelocateDialog itemId={item.id} targets={relocate} />}
           {sheet === "restore" && (
             <RestoreDialog
               itemId={item.id}

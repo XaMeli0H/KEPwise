@@ -1,9 +1,9 @@
-// Граница служебного ключа для файлов вещи: фото и чек лежат в
-// documents/<локация>/inventory/<вещь>/<имя>. После переноса вещи в другую
-// локацию файлы остаются под прежней — поэтому сверка со списком локаций
-// компании, а не с текущей организацией строки.
+// Граница служебного ключа для файлов вещи: новые фото и чек лежат в
+// documents/<головная>/inventory/<вещь>/<имя> (241). Файлы до 240 остались под
+// префиксом своей локации — поэтому чтение сверяется со списком организаций
+// компании, а новая загрузка — только с папкой под головной.
 import { describe, expect, it } from "vitest";
-import { inventoryItemFolder, isCompanyInventoryPath, replacedFilesToRemove } from "./paths";
+import { inventoryItemFolder, isCompanyInventoryPath, isItemUploadPath, replacedFilesToRemove } from "./paths";
 
 const ORGS = ["org1", "org2"];
 
@@ -37,6 +37,24 @@ describe("isCompanyInventoryPath", () => {
     expect(isCompanyInventoryPath(ORGS, "org2/inventory//a.jpg", "")).toBe(false);
     expect(isCompanyInventoryPath(ORGS, "", "item9")).toBe(false);
     expect(isCompanyInventoryPath([], "org2/inventory/item9/a.jpg", "item9")).toBe(false);
+  });
+});
+
+describe("isItemUploadPath — новая загрузка только под головной", () => {
+  it("head folder accepted for upload ref check", () => {
+    expect(isItemUploadPath("head", "head/inventory/item9/1759-ab-photo.jpg", "item9")).toBe(true);
+  });
+
+  it("старая папка локации для новой загрузки не годится (только чтение записанного)", () => {
+    expect(isItemUploadPath("head", "depot/inventory/item9/1759-ab-photo.jpg", "item9")).toBe(false);
+  });
+
+  it("чужая вещь, вложенная папка, «..» и пустые входы — отказ", () => {
+    expect(isItemUploadPath("head", "head/inventory/item8/a.jpg", "item9")).toBe(false);
+    expect(isItemUploadPath("head", "head/inventory/item9/sub/a.jpg", "item9")).toBe(false);
+    expect(isItemUploadPath("head", "head/inventory/item9/../item8/a.jpg", "item9")).toBe(false);
+    expect(isItemUploadPath("", "/inventory/item9/a.jpg", "item9")).toBe(false);
+    expect(isItemUploadPath("head", "head/inventory//a.jpg", "")).toBe(false);
   });
 });
 

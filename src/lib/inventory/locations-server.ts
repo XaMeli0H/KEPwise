@@ -16,7 +16,15 @@ import type { LocationInfo } from "./place-tree";
  * локации список скрыл бы уровень локации.
  */
 export async function locationLabelsForCompany(session: OrgSessionContext): Promise<LocationInfo[]> {
-  const companyId = inventoryOrgId(session);
+  return locationLabelsForHead(inventoryOrgId(session));
+}
+
+/**
+ * То же для головной организации, известной не из сессии, — фирмы записи, которую
+ * человек открывает из другой своей фирмы (`findRecordOrg`). Вызывающий обязан уже
+ * проверить, что человек — член этой фирмы с правом «Инвентаря».
+ */
+export async function locationLabelsForHead(companyId: string): Promise<LocationInfo[]> {
   const admin = createAdminClient();
   const { data: ids, error: idsErr } = await admin.rpc("company_org_ids", { p_company: companyId });
   const orgIds = companyLocationIds(ids, idsErr, companyId);
