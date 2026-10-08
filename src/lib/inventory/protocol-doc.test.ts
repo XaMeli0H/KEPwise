@@ -271,6 +271,33 @@ describe("protocolDocument — шапка", () => {
     expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Lager");
   });
 
+  it("старый пересчёт (до 240): место рамки без строк — голое имя комнаты, как до 240", () => {
+    // Повторная выдача закрытого старого протокола не должна меняться: живая полная
+    // подпись («Depot Köln · Lager») появилась только с 240. Комната без строк в рамке
+    // печатается так, как печаталась — своим именем.
+    const data = closedData();
+    data.count = count({ place_ids: [P2] });
+    data.lines = data.lines.filter((l) => l.place_id !== P2);
+    data.places = [
+      { id: P1, name: "Depot Köln · Büro 1", rawName: "Büro 1", archived_at: null },
+      { id: P2, name: "Depot Köln · Lager", rawName: "Lager", archived_at: null },
+    ];
+    const doc = protocolDocument(data, "de", SEAL_OK);
+    expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Lager");
+  });
+
+  it("пересчёт фирмы: место рамки без строк — живая полная подпись", () => {
+    const data = closedData();
+    data.count = count({ company_wide: true, place_ids: [P2] });
+    data.lines = data.lines.filter((l) => l.place_id !== P2);
+    data.places = [
+      { id: P1, name: "Depot Köln · Büro 1", rawName: "Büro 1", archived_at: null },
+      { id: P2, name: "Depot Köln · Lager", rawName: "Lager", archived_at: null },
+    ];
+    const doc = protocolDocument(data, "de", SEAL_OK);
+    expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Depot Köln · Lager");
+  });
+
   it("places fact from line snapshots", () => {
     // Пересчёт фирмы: «Orte» (не «Standort») — подписи мест из снимков строк, а не живые подписи
     // (локацию переименовали после закрытия — повторная выдача выглядит так же).

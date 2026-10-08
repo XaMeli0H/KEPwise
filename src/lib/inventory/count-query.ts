@@ -53,7 +53,13 @@ export type CountLineView = Omit<InventoryCountLine, "expected_qty" | "counted_q
 /** Место фирмы, видимое человеку: `name` — полная подпись («Potsdam · Склад»). */
 export interface CountPlace {
   id: string;
+  /** Полная подпись места сейчас («Depot Süd · Halle»). */
   name: string;
+  /**
+   * Своё имя строки места (комнаты) без локации. Протокол старого пересчёта (до 240)
+   * печатает им место рамки без строк — как печатал до 240.
+   */
+  rawName?: string | null;
   archived_at: string | null;
   kind?: PlaceRow["kind"];
   parent_place_id?: string | null;
@@ -258,6 +264,7 @@ const loadCountCached = cache(async (session: OrgSessionContext, id: string, for
     places: placeLabels.rows.map((r) => ({
       id: r.id,
       name: placeLabels.labels.get(r.id) ?? "",
+      rawName: r.name,
       archived_at: r.archived_at,
       kind: r.kind,
       parent_place_id: r.parent_place_id,

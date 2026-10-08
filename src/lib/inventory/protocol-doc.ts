@@ -216,7 +216,14 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   };
 
   const lineNoById = new Map(data.lines.map((l) => [l.id, l.line_no]));
-  const placeName = (l: CountLineView) => l.place_name ?? data.places.find((p) => p.id === l.place_id)?.name ?? "—";
+  // Живая подпись места — только когда снимка нет. Старый пересчёт (до 240) печатал
+  // голое имя комнаты: его повторная выдача не меняется, полная подпись — у пересчёта фирмы.
+  const livePlaceName = (id: string | null): string | undefined => {
+    const p = id ? data.places.find((x) => x.id === id) : undefined;
+    if (!p) return undefined;
+    return !count.company_wide && p.rawName ? p.rawName : p.name;
+  };
+  const placeName = (l: CountLineView) => l.place_name ?? livePlaceName(l.place_id) ?? "—";
 
   /** Итог живой строки: у закрытого — записанный базой, иначе по отметкам. */
   const resultOf = (line: CountLineView): LineState => {
@@ -631,7 +638,7 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   const snapshotName = new Map<string, string>();
   for (const l of data.lines) if (l.place_id && l.place_name && !snapshotName.has(l.place_id)) snapshotName.set(l.place_id, l.place_name);
   const scopeNames = (count.place_ids ?? []).map(
-    (id) => snapshotName.get(id) ?? data.places.find((p) => p.id === id)?.name ?? "—",
+    (id) => snapshotName.get(id) ?? livePlaceName(id) ?? "—",
   );
   // Рамка пересчёта фирмы — развёрнутый список (место-локация и её комнаты) в порядке
   // базы: по алфавиту читается деревом («Depot Süd», «Depot Süd · Halle», …).

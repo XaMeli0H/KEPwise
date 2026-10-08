@@ -394,11 +394,13 @@ export async function moveItemHereDuringCount(
   const count = await ownCount(supabase, params.p_count, session);
   if (!OPEN.includes(count.status)) throw new ActionError("invErrCountNotOpen");
   // Переносим ровно ту вещь, чей номер искали: иначе можно было бы увезти
-  // постороннюю вещь и следом завести дубль под введённым номером.
+  // постороннюю вещь и следом завести дубль под введённым номером. Вещь — той же
+  // фирмы, что и пересчёт: чужую по id не читаем, даже если база её отдала бы.
   const { data: existing } = await supabase
     .from("inventory_items")
     .select("id, inventory_number")
     .eq("id", existingItemId)
+    .eq("organization_id", count.organization_id)
     .maybeSingle();
   if (!existing) throw new ActionError("errRecordGone");
   const number = String(existing.inventory_number);

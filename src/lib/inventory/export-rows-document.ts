@@ -74,9 +74,12 @@ function itemColumns(compact: boolean): { columns: string[]; numeric: boolean[];
   if (compact) {
     return {
       // «GWG» короче «GWG-Hinweis»: с колонкой «Inventur» шапка иначе наезжает на соседку.
+      // Слова в PDF не переносятся, поэтому ширины — по самому длинному слову колонки:
+      // «Verbrauchsartikel», дата, «ausgeblendet», шестизначная сумма (сторож —
+      // export-pdf-widths.test.ts меряет по самим TTF).
       columns: ["Nr.", "Bezeichnung", "Kategorie", "Ort", "Kauf", "Preis netto / Einh.", "Menge", "Wert netto", "GWG", "Inventur"],
       numeric: [false, false, false, false, false, true, true, true, false, false],
-      widths: ["8%", "16%", "10%", "13%", "8%", "9%", "8%", "10%", "8%", "10%"],
+      widths: ["8.5%", "12.5%", "14.5%", "11%", "9.5%", "8.5%", "11.5%", "9.5%", "5%", "9.5%"],
     };
   }
   return {
@@ -240,7 +243,7 @@ function disposedSection(s: ExportSections, o: ExportDocOptions): ReportSection 
     personal: false,
     blocks: [
       scope,
-      { kind: "table", columns, numeric, ...(o.compact ? { colWidths: ["9%", "21%", "13%", "11%", "11%", "11%", "12%", "12%"] } : {}), rows: [...body, sum] },
+      { kind: "table", columns, numeric, ...(o.compact ? { colWidths: ["9%", "16%", "14.5%", "12%", "12%", "16.5%", "10%", "10%"] } : {}), rows: [...body, sum] },
       totalsNote(s.totals.disposed, ` · Erlös netto ${moneyText(s.totals.disposed.proceedsNet)}`),
     ],
   };

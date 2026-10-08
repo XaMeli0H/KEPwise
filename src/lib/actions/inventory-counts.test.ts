@@ -7,17 +7,24 @@ const COUNT = "55555555-5555-4555-8555-555555555555";
 
 const state: {
   count: Record<string, unknown> | null;
+  item: Record<string, unknown> | null;
   leader: { data: unknown; error: { message: string } | null };
   rpcs: string[];
   sealed: string[];
-} = { count: null, leader: { data: true, error: null }, rpcs: [], sealed: [] };
+  /** Фильтры `.eq` по таблицам: привязку к организации проверяем по ним. */
+  eqs: { table: string; col: string; val: unknown }[];
+} = { count: null, item: null, leader: { data: true, error: null }, rpcs: [], sealed: [], eqs: [] };
 
 function fakeDb() {
   return {
-    from() {
+    from(table: string) {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in"]) b[m] = () => b;
-      b.maybeSingle = async () => ({ data: state.count, error: null });
+      for (const m of ["select", "in"]) b[m] = () => b;
+      b.eq = (col: string, val: unknown) => {
+        state.eqs.push({ table, col, val });
+        return b;
+      };
+      b.maybeSingle = async () => ({ data: table === "inventory_items" ? state.item : state.count, error: null });
       return b;
     },
     rpc: async (fn: string) => {
@@ -59,7 +66,7 @@ vi.mock("@/lib/inventory/seal-server", () => ({
   },
 }));
 
-const { sealCountAgain } = await import("./inventory-counts");
+const { moveItemHereDuringCount, sealCountAgain } = await import("./inventory-counts");
 
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
@@ -72,9 +79,11 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
 
 beforeEach(() => {
   state.count = { id: COUNT, status: "closed", organization_id: HEAD };
+  state.item = null;
   state.leader = { data: true, error: null };
   state.rpcs = [];
   state.sealed = [];
+  state.eqs = [];
 });
 
 describe("sealCountAgain", () => {
@@ -94,5 +103,28 @@ describe("sealCountAgain", () => {
   it("leader seals on the count's own organization", async () => {
     expect(await sealCountAgain(COUNT)).toEqual({ sealed: true });
     expect(state.sealed).toEqual([HEAD]);
+  });
+});
+
+describe("moveItemHereDuringCount", () => {
+  const ITEM = "66666666-6666-4666-8666-666666666666";
+  const input = {
+    countId: COUNT,
+    itemId: "77777777-7777-4777-8777-777777777777",
+    kind: "piece" as const,
+    name: "Bohrmaschine",
+    number: "INV-7",
+    qty: 1,
+    unit: "pcs" as const,
+    placeId: "88888888-8888-4888-8888-888888888888",
+    existingItemId: ITEM,
+  };
+
+  it("existing item is read only within the count's company (organization_id bound)", async () => {
+    state.count = { id: COUNT, status: "counting", organization_id: HEAD };
+    state.item = { id: ITEM, inventory_number: "INV-7" };
+    await codeOf(moveItemHereDuringCount(input));
+    expect(state.eqs).toContainEqual({ table: "inventory_items", col: "organization_id", val: HEAD });
+    expect(state.rpcs).toContain("inventory_move_item_here");
   });
 });
