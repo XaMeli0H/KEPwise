@@ -137,6 +137,48 @@ describe("virtualDays", () => {
     expect([...closedDates].sort()).toEqual(["2026-10-05", "2026-10-06"]);
   });
 
+  it("неподтверждённый день шаблона в праздник без отсутствия остаётся видимым (confirm его подтвердит)", () => {
+    const tpl = saved("2026-10-05", { source: "template", confirmed: false });
+    const { days, closedDates, hiddenSaved } = virtualDays(
+      input({ holidays: new Set(["2026-10-05"]), saved: { "2026-10-05": tpl } }),
+    );
+    expect(days).toEqual({});
+    expect(closedDates.size).toBe(0);
+    expect(hiddenSaved.size).toBe(0);
+  });
+
+  it("неподтверждённый день шаблона в праздник с отпуском → виртуальная F (confirm сотрёт запись)", () => {
+    const { days, hiddenSaved } = virtualDays(
+      input({
+        holidays: new Set(["2026-10-05"]),
+        list: [abs("2026-10-05", "2026-10-05", "vacation")],
+        saved: { "2026-10-05": saved("2026-10-05", { source: "template", confirmed: false }) },
+      }),
+    );
+    expect(codes(days)).toEqual({ "2026-10-05": "F" });
+    expect(hiddenSaved.size).toBe(0);
+  });
+
+  it("неподтверждённый день шаблона на дате other → дата закрыта, запись скрыта (confirm её сотрёт)", () => {
+    const { days, closedDates, hiddenSaved } = virtualDays(
+      input({
+        list: [abs("2026-10-05", "2026-10-05", "other")],
+        saved: { "2026-10-05": saved("2026-10-05", { source: "template", confirmed: false }) },
+      }),
+    );
+    expect(days).toEqual({});
+    expect([...closedDates]).toEqual(["2026-10-05"]);
+    expect([...hiddenSaved]).toEqual(["2026-10-05"]);
+  });
+
+  it("подтверждённый день на дате other — виден, не закрыт", () => {
+    const { closedDates, hiddenSaved } = virtualDays(
+      input({ list: [abs("2026-10-05", "2026-10-05", "other")], saved: { "2026-10-05": saved("2026-10-05") } }),
+    );
+    expect(closedDates.size).toBe(0);
+    expect(hiddenSaved.size).toBe(0);
+  });
+
   it("маска: hidden → X", () => {
     const { days } = virtualDays(input({ masked: true, list: [abs("2026-10-05", "2026-10-05", "hidden")] }));
     expect(codes(days)).toEqual({ "2026-10-05": "X" });

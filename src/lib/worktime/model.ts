@@ -26,8 +26,6 @@ export const CODE_RULES: Record<
 
 /** Dauer дня больше суток быть не может — как в worktime_save_days ('duration_too_long'). */
 export const MAX_DAY_MINUTES = 1440;
-/** Summe месяца: 31 × 24 ч — как в worktime_save_employee_month ('duration_too_long'). */
-export const MAX_MONTH_SUM_MINUTES = 744 * 60;
 
 export function dayError(e: DayEntry): "code_with_hours" | "absent_without_code" | null {
   // Скрытое маской отсутствие — это больничный: часов у него нет, как у K

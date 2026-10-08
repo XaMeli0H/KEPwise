@@ -419,6 +419,8 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
   const em = payload.employee_months.find((m) => m.employee_id === e.id) ?? null;
   const { records, saved, range, absences, virtual } = employeeDays(payload, e, month, ctx.workdays, ctx.holidays);
   const days: Record<string, DayRecord> = { ...saved, ...virtual.days };
+  // Неподтверждённый день шаблона на дате «прочего» отсутствия confirm сотрёт — строка его не показывает.
+  for (const date of virtual.hiddenSaved) delete days[date];
   const virtualDates = Object.keys(virtual.days).sort();
   const allDays = Object.values(days);
   // Сохранённые дни, которые остались в строке (не перекрыты виртуальными).

@@ -71,6 +71,7 @@ export function codeHasAbsent(code: string): boolean {
  * Разбор черновика. `choices` — варианты, выбранные человеком у неоднозначных полей.
  * `virtual` — виртуальный день, поверх которого вводят часы: часы в F оставляют код
  * (работа в праздник), в K/U/UU код снимается — человек работал, и встаёт D-ABS.
+ * Снимается только код самого виртуального дня или пустой: явно выбранный SU/SA остаётся.
  * X (скрытый больничный у провайдера) остаётся X: часов у него нет, строка не
  * сохранится (поле часов на такой строке и так отключено).
  * Порядок ошибок: нечитаемое поле → невыбранный вариант → больше суток →
@@ -96,7 +97,9 @@ export function readDraft(
   else if (minutes !== null && minutes > MAX_DAY_MINUTES) error = "errWorktimeDurationTooLong";
 
   let code: DayCode | null = d.code.trim() === "" ? null : (d.code.trim() as DayCode);
-  if (virtual && minutes !== null && minutes > 0) {
+  // Снимается только код самого виртуального дня (или пустой): явно выбранный SU/SA
+  // поверх отпуска — частичный день отсутствия, его сохраняем как набрали.
+  if (virtual && minutes !== null && minutes > 0 && (code === null || code === virtual.code)) {
     code = keepsCode(virtual.code) ? virtual.code : null;
   }
   const entry: DayEntry = {

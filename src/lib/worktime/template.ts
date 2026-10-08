@@ -1,7 +1,8 @@
 // src/lib/worktime/template.ts — «Заполнить будни» (§ 6.2 спека). Чистая функция, без I/O.
 //
 // Берёт дни-колонки месяца из `monthCalendar` (воскресенья и нерабочие субботы там уже
-// пропущены, праздники земли — «F») и превращает их в записи для сотрудника.
+// пропущены) и превращает их в записи для сотрудника. Праздники земли сюда приходят в
+// `blocked` (виртуальная F из templateBlockedDates) — шаблон их не трогает.
 // Решение контролёра 6: 24.12 и 31.12 («B» в календаре) шаблон заполняет как обычные
 // рабочие дни — на них часы бывают, и пустая клетка выглядела бы пропуском.
 import type { MonthDay } from "@/lib/fleet-usage/calendar";
@@ -23,13 +24,11 @@ export function templateDays(input: TemplateInput): { days: DayEntry[] } {
   const { range, existing, blocked } = input;
   const days: DayEntry[] = [];
   const sorted = [...input.calendar].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
-  for (const { day, kind } of sorted) {
+  for (const { day } of sorted) {
     if (existing.has(day) || blocked.has(day)) continue;
     if (range.start && day < range.start) continue;
     if (range.end && day > range.end) continue;
-    // Праздник сильнее часов: в праздник человек не работает по шаблону.
-    if (kind === "F") days.push({ date: day, minutes: null, code: "F", absentMinutes: null });
-    else days.push({ date: day, minutes: input.minutes, code: null, absentMinutes: null });
+    days.push({ date: day, minutes: input.minutes, code: null, absentMinutes: null });
   }
   return { days };
 }

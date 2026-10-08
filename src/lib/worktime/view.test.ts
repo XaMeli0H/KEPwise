@@ -518,6 +518,38 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
     expect(r.status).toBe("unconfirmed");
   });
 
+  it("неподтверждённый день шаблона в праздник без отсутствия виден (confirm его подтвердит, а не сотрёт)", () => {
+    const v = octView(
+      {
+        employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+        days: [work(MINI, "2026-10-03", { source: "template", confirmed: false })],
+      },
+      "mon_sat",
+    );
+    const r = row(v, MINI);
+    expect(r.days["2026-10-03"]).toMatchObject({ source: "template", minutes: 480 });
+    expect(r.virtualDates).toEqual([]);
+    expect(r.workedMinutes).toBe(480);
+    expect(r.findings.some((f) => f.code === "D-SUNDAY" && f.date === "2026-10-03")).toBe(true);
+  });
+
+  it("неподтверждённый день шаблона на дате «прочего» не показывается и не считается (confirm его сотрёт)", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [
+        work(MINI, "2026-10-05", { source: "template", confirmed: false }),
+        work(MINI, "2026-10-06", { source: "template", confirmed: false }),
+      ],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "other" }],
+    });
+    const r = row(v, MINI);
+    expect(r.days["2026-10-05"]).toBeUndefined();
+    expect(r.days["2026-10-06"]).toMatchObject({ source: "template", minutes: 480 });
+    expect(r.workedMinutes).toBe(480);
+    expect(r.status).toBe("unconfirmed");
+    expect(r.findings.filter((f) => f.code === "D-EMPTY").map((f) => f.date)).not.toContain("2026-10-05");
+  });
+
   it("виртуальные дни закрывают D-EMPTY, а «прочее» без записи — тоже", () => {
     const v = octView({
       employees: [emp({ id: MINI, full_name: "Maria Mini" })],

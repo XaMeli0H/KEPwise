@@ -88,11 +88,12 @@ async function WorktimeSection({
         subscriptionReadOnly={subscriptionReadOnly}
       />
     ) : null;
-  // Файл видит каждый, у кого есть раздел; пометку «выгружен» ставит только тот, кто может писать.
+  // Файл видит каждый, у кого есть раздел; пометку «выгружен» ставит только тот, кто может писать,
+  // и не поддержка KEPwise (маска): worktime_mark_exported ей откажет.
   const actions = (
     <>
       {editButtons}
-      <ExportButton month={month} mode={canEdit ? "mark" : "download"} />
+      <ExportButton month={month} mode={canEdit && !view.masked ? "mark" : "download"} />
     </>
   );
   const header = (

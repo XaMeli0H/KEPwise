@@ -13,7 +13,7 @@
 // сотрудника на этом дне (`/worktime/<id>?month=…#d-<дата>`) — для просмотра,
 // новой вкладки и без JS. Клик по имени — страница сотрудника.
 import Link from "next/link";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { saveEmployeeMonth } from "@/lib/actions/worktime";
 import { useI18n } from "@/lib/i18n/context";
@@ -37,6 +37,7 @@ import { CHUNK_ROWS, INITIAL_CHUNKS, ROW_ESTIMATE_PX, chunkKey, chunkRows, place
 import { formatCents, shortDay } from "@/lib/worktime/finding-text";
 import { grossInputText, parseGrossInput, spreadGross, type SpreadResult } from "@/lib/worktime/gross-column";
 import { formatMinutes } from "@/lib/worktime/parse";
+import { createSerialSave } from "@/lib/worktime/serial-save";
 import type { EmployeeRowView, WorktimeMonthView } from "@/lib/worktime/view";
 import { DayEditorPopover } from "./day-editor-popover";
 import { FindingsText } from "./findings-text";
@@ -50,6 +51,13 @@ const SUMMARY_CELL = "sticky right-0 z-10 border-l border-border bg-[var(--card)
 const SUMMARY_GRID = "grid w-[26rem] grid-cols-[3.25rem_5.5rem_5.25rem_1fr] items-start gap-2";
 
 type SaveGross = (employeeId: string, cents: number | null, returnFocus: Element | null) => Promise<WriteResult<void>>;
+
+/** Подача ячейки брутто: набранный текст, его сумма и куда вернуть фокус после окна причины. */
+interface GrossSubmit {
+  text: string;
+  value: number | null;
+  focus: Element | null;
+}
 
 /** Поле брутто строки на доске (data-gross-id) — чтобы Enter / Tab нашли соседа. */
 function grossInput(employeeId: string): HTMLInputElement | null {
@@ -433,39 +441,56 @@ function GrossCell({
   const [error, setError] = useState<string | null>(null);
   /** Записано, а таблица ещё не перечитана: показываем записанное, пока не придёт новое. */
   const [saved, setSaved] = useState<{ value: number | null; base: number | null } | null>(null);
-  const busy = useRef(false);
+  const current = saved && saved.base === row.grossCents ? saved.value : row.grossCents;
+  // Записи идут по одной (createSerialSave): набранное, пока первая запись ещё идёт, не
+  // теряется — сохраняется сразу после неё. Очередь живёт дольше одного рендера, поэтому
+  // «что сейчас в ячейке» и сама запись берутся из ref, а не из замыкания рендера.
+  const currentRef = useRef(current);
+  const baseRef = useRef(row.grossCents);
+  const saveRef = useRef<(g: GrossSubmit) => Promise<boolean>>(async () => false);
+  const submitRef = useRef<((g: GrossSubmit) => Promise<void>) | null>(null);
+  useEffect(() => {
+    currentRef.current = current;
+    baseRef.current = row.grossCents;
+    saveRef.current = async ({ text, value, focus }) => {
+      // Пока шла запись, в ячейку могли вернуться и набрать другое — его не трогаем.
+      const settle = () => {
+        setDraft((d) => (d === text ? null : d));
+        setError(null);
+      };
+      if (value === currentRef.current) {
+        settle();
+        return true;
+      }
+      const base = baseRef.current;
+      const res = await onSave(row.employeeId, value, focus);
+      if (res.ok) {
+        currentRef.current = value;
+        setSaved({ value, base });
+        settle();
+        return true;
+      }
+      if ("error" in res) setError(tError(res.error));
+      // Отказались назвать причину — набранное остаётся, повторная попытка спросит снова.
+      else setError(t("wtRowNeedsReason"));
+      return false;
+    };
+  });
 
   // Провайдеру брутто не видно и править его нельзя.
   if (masked) return <span className="block text-right text-muted-foreground">{t("wtGrossHidden")}</span>;
-  const current = saved && saved.base === row.grossCents ? saved.value : row.grossCents;
   const shown = current === null ? "—" : formatCents(current, locale);
   if (!editable) return <span className="block whitespace-nowrap text-right tabular-nums">{shown}</span>;
 
-  const commit = async (returnFocus: Element | null) => {
-    if (draft === null || busy.current) return;
+  const commit = (returnFocus: Element | null) => {
+    if (draft === null) return;
     const parsed = parseGrossInput(draft);
     if (parsed === undefined) {
       setError(t("wtPayBadAmount"));
       return;
     }
-    if (parsed === current) {
-      setDraft(null);
-      setError(null);
-      return;
-    }
-    busy.current = true;
-    const base = row.grossCents;
-    const submitted = draft;
-    const res = await onSave(row.employeeId, parsed, returnFocus);
-    busy.current = false;
-    if (res.ok) {
-      setSaved({ value: parsed, base });
-      // Пока шла запись, в ячейку могли вернуться и набрать другое — его не трогаем.
-      setDraft((d) => (d === submitted ? null : d));
-      setError(null);
-    } else if ("error" in res) setError(tError(res.error));
-    // Отказались назвать причину — набранное остаётся, повторная попытка спросит снова.
-    else setError(t("wtRowNeedsReason"));
+    submitRef.current ??= createSerialSave<GrossSubmit>((g) => saveRef.current(g));
+    void submitRef.current({ text: draft, value: parsed, focus: returnFocus });
   };
 
   return (
@@ -488,7 +513,7 @@ function GrossCell({
           setDraft(e.target.value);
           setError(null);
         }}
-        onBlur={(e) => void commit(e.relatedTarget)}
+        onBlur={(e) => commit(e.relatedTarget)}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();

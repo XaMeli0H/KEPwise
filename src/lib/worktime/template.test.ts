@@ -43,11 +43,11 @@ describe("templateDays", () => {
     expect(both.map((d) => d.date)).toEqual(["2026-02-10", "2026-02-11", "2026-02-12"]);
   });
 
-  it("marks holidays F without minutes; Dec 24 is an ordinary workday", () => {
+  it("holidays come in blocked (virtual F) and stay empty; Dec 24 is an ordinary workday", () => {
     const dec = monthCalendar("2026-12", "mon_fri", "BE");
-    const { days } = templateDays(base({ calendar: dec }));
-    const f = days.find((d) => d.date === "2026-12-25")!;
-    expect(f).toEqual({ date: "2026-12-25", minutes: null, code: "F", absentMinutes: null });
+    const { days } = templateDays(base({ calendar: dec, blocked: new Set(["2026-12-25"]) }));
+    expect(days.find((d) => d.date === "2026-12-25")).toBeUndefined();
+    expect(days.some((d) => d.code !== null)).toBe(false);
     const eve = days.find((d) => d.date === "2026-12-24")!;
     expect(eve.code).toBeNull();
     expect(eve.minutes).toBe(510);

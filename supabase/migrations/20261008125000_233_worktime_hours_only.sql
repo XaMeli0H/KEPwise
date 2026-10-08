@@ -957,10 +957,11 @@ begin
     union
     select s.employee_id, g::date
       from public.sick_leaves s,
-           generate_series(greatest(s.starts_on, v_hist_from), least(coalesce(s.ends_on, v_end - 1), v_end - 1),
+           -- Открытый больничный (без даты конца) — только его первый день (§ 2.5).
+           generate_series(greatest(s.starts_on, v_hist_from), least(coalesce(s.ends_on, s.starts_on), v_end - 1),
                            interval '1 day') g
      where not v_masked and s.organization_id = p_org and s.employee_id = any (v_ids)
-       and s.starts_on < v_end and (s.ends_on is null or s.ends_on >= v_hist_from)
+       and s.starts_on < v_end and coalesce(s.ends_on, s.starts_on) >= v_hist_from
     union
     select d.employee_id, d.work_date
       from public.worktime_days d

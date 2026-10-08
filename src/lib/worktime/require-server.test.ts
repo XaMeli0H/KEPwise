@@ -30,7 +30,7 @@ describe("worktimeDbError: коды 232 → ключи словаря", () => {
   });
   it("коды времени (232) ушли с 233 — больше не свои ключи", () => {
     expect(err("code_with_times").digest).not.toBe("errWorktimeCodeWithTimes");
-    expect(err("negative_time").digest).not.toBe("errWorktimeNegativeTime");
+    expect(err("negative_time").digest).not.toMatch(/NegativeTime/);
   });
   it("чужой код — общее объяснение базы", () => {
     expect(worktimeDbError({ code: "42501", message: "permission denied for table worktime_days" }).digest).toBe("errNoRightsHere");

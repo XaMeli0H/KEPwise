@@ -186,6 +186,24 @@ describe("виртуальный день в строке", () => {
     expect(shouldResync(D, EMPTY_DRAFT, {}, stored, virt("K"))).toBe(true);
   });
 
+  it("часы поверх виртуальной U с явно выбранным SU — код и часы отсутствия сохраняются", () => {
+    const r = readDraft(D, draft({ hours: "4", code: "SU", absent: "4" }), virt("U"));
+    expect(r.error).toBeNull();
+    expect(r.entry).toEqual({ date: D, minutes: 240, code: "SU", absentMinutes: 240 });
+  });
+
+  it("часы поверх виртуальной K с явно выбранным SA — SA остаётся", () => {
+    const r = readDraft(D, draft({ hours: "4", code: "SA", absent: "4" }), virt("K"));
+    expect(r.entry).toEqual({ date: D, minutes: 240, code: "SA", absentMinutes: 240 });
+  });
+
+  it("часы поверх виртуальной U без кода или с тем же U — код снимается; поверх F пустой код даёт F", () => {
+    expect(readDraft(D, draft({ hours: "8" }), virt("U")).entry?.code).toBeNull();
+    expect(readDraft(D, draft({ hours: "8", code: "U" }), virt("U")).entry?.code).toBeNull();
+    expect(readDraft(D, draft({ hours: "3" }), virt("F")).entry?.code).toBe("F");
+    expect(readDraft(D, draft({ hours: "3", code: "F" }), virt("F")).entry?.code).toBe("F");
+  });
+
   it("несохранённое набранное не затирается", () => {
     const stored = rec(D, { minutes: 480 });
     const other = rec(D, { minutes: 300 });
