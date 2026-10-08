@@ -17,7 +17,7 @@ import { todayIn } from "@/lib/i18n/datetime";
 import { buildHeadcount, parseHeadcountYears } from "@/lib/reports/headcount/model";
 import { headcountPdfSheet, headcountSheet } from "@/lib/reports/headcount/sheet";
 import { loadHeadcountEmployees } from "@/lib/reports/headcount/load-server";
-import { headcountScope } from "@/lib/reports/headcount/scope";
+import { headcountLocations, headcountScope } from "@/lib/reports/headcount/scope";
 import { firmHasManyLocations } from "@/lib/reports/firm-locations-server";
 
 export async function GET(request: Request) {
@@ -55,7 +55,9 @@ export async function GET(request: Request) {
     tf: (key: string, vars: Record<string, string | number>) => tFormat(locale, key, vars),
     locale,
   };
-  const opts = { depot, sheetName: t(locale, "rptHeadcountExport") };
+  // «Все локации» — локации человека, не обязательно вся фирма: лист их называет (R3).
+  const locations = headcountLocations(session, start.orgIds, t(locale, "depotHead"));
+  const opts = { depot, locations, sheetName: t(locale, "rptHeadcountExport") };
 
   return sendSheets({
     sheets: [headcountSheet(report, labels, opts)],

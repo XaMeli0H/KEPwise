@@ -38,7 +38,7 @@ function fakeAdmin() {
 }
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeAdmin() }));
 
-const { loadHeadcountEmployees, headcountFirstStart } = await import("./load-server");
+const { loadHeadcountEmployees, headcountFirstStart, headcountHasEmployees } = await import("./load-server");
 
 const person = (id: string, org: string, since: string, extra: Row = {}): Row => ({
   id,
@@ -97,5 +97,18 @@ describe("headcountFirstStart — та же область", () => {
   });
   it("«Все локации» — по всем депо", async () => {
     expect(await headcountFirstStart(["H", "S"])).toBe("2022-05-01");
+  });
+});
+
+// E4 (/qa 08.10): «есть ли вообще сотрудники» — одна строка, та же область.
+describe("headcountHasEmployees", () => {
+  it("люди есть (и без дат тоже) — true; другое депо не в счёт", async () => {
+    tables.employees = [person("x1", "S", "")];
+    expect(await headcountHasEmployees(["S"])).toBe(true);
+    expect(await headcountHasEmployees(["H"])).toBe(false);
+  });
+  it("пустой список депо — false, без чтения", async () => {
+    expect(await headcountHasEmployees([])).toBe(false);
+    expect(reads).toEqual([]);
   });
 });

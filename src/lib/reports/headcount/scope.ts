@@ -8,6 +8,7 @@
 // если пункт человеку доступен (scope.eligible), иначе подсказка вела бы в никуда.
 import type { SessionContext } from "@/types/database";
 import { isAllScope } from "@/lib/auth/scope";
+import { depotLabel } from "@/lib/auth/active-org";
 
 export function headcountScope(
   session: Pick<SessionContext, "scope">,
@@ -17,4 +18,33 @@ export function headcountScope(
   if (isAllScope(session as SessionContext)) return { depotNote: false, hintKey: "allLocHeadcountHint" };
   if (!firmHasManyLocations) return { depotNote: false, hintKey: "rptHeadcountHintCompany" };
   return { depotNote: true, hintKey: session.scope?.eligible ? "allLocHeadcountHintOne" : "rptHcNoteDepot" };
+}
+
+/**
+ * Текст экрана выбора, когда считать нечего (/qa 08.10, E4): есть первая дата —
+ * null (экран выбора); люди есть, а дат нет — «внеси даты в карточке»; людей нет
+ * вовсе (пустая локация, у «Основной» весь штат в депо) — «пока нет сотрудников»,
+ * а не совет вносить даты, которых некуда внести.
+ */
+export function headcountEmptyKey(firstStart: string | null, hasEmployees: boolean): string | null {
+  if (firstStart) return null;
+  return hasEmployees ? "rptHeadcountEmpty" : "rptHeadcountNoEmployees";
+}
+
+/**
+ * «Все локации» — локации ЧЕЛОВЕКА с правом, а не обязательно вся фирма (/qa 08.10,
+ * R3): лист называет, какие вошли (`allLocSheetLocations`), в порядке депо файла.
+ * Одна локация — undefined: там своя пометка «только эта локация» (depotNote).
+ */
+export function headcountLocations(
+  session: Pick<SessionContext, "scope" | "depots">,
+  orgIds: readonly string[],
+  headLabel: string,
+): string[] | undefined {
+  if (!isAllScope(session as SessionContext)) return undefined;
+  const byId = new Map(session.depots.map((d) => [d.id, d]));
+  return orgIds.flatMap((id) => {
+    const d = byId.get(id);
+    return d ? [depotLabel(d, headLabel)] : [];
+  });
 }
