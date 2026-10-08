@@ -25,6 +25,7 @@ import {
   employeeHref,
   findingsBadge,
   verdictSay,
+  verdictHiddenOnBoard,
 } from "@/lib/worktime/board";
 import type { EmployeeRowView } from "@/lib/worktime/view";
 import { FindingsText } from "./findings-text";
@@ -72,10 +73,18 @@ export function RowVerdict({
   const findings = boardFindings(row);
   const badge = findingsBadge(findings);
   const unconfirmed = row.status === "unconfirmed";
+  const hideText = verdictHiddenOnBoard(row.money);
   const countLabel = badge ? tf("wtStatusFindings", { n: badge.n }) : null;
-  const fullLabel = [unconfirmed ? t("wtUnconfirmed") : null, text, countLabel]
+  const fullLabel = [
+    unconfirmed ? t("wtUnconfirmed") : null,
+    hideText ? null : text,
+    countLabel,
+  ]
     .filter(Boolean)
     .join(" · ");
+
+  // Нечего показать и нечего открыть: клетка пустая, без кнопки.
+  if (hideText && !badge && !unconfirmed) return null;
 
   return (
     <>
@@ -97,7 +106,7 @@ export function RowVerdict({
           />
         ) : null}
         <span className={`min-w-0 flex-1 truncate ${TONE_CLASS[verdict.tone]}`}>
-          {text}
+          {hideText ? null : text}
         </span>
         {badge ? (
           <span

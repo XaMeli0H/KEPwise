@@ -179,6 +179,15 @@ export function verdictSay(money: RowMoney, locale: string): Say {
   }
 }
 
+/**
+ * Вердикта нет только потому, что не внесены ставка, оклад или брутто (wtVerdictNoPay).
+ * Брутто необязателен: в клетке доски этот текст не показываем (только плашка замечаний),
+ * во всплывающем окне и на странице месяца сотрудника он остаётся.
+ */
+export function verdictHiddenOnBoard(money: RowMoney): boolean {
+  return verdictSay(money, "de").key === "wtVerdictNoPay";
+}
+
 /** Минимум к оплате строки: за работу + за оплачиваемое отсутствие. null — не посчитать. */
 export function minimumCents(money: RowMoney): number | null {
   if (money.reason === "masked" || money.minimumCents === null) return null;

@@ -20,6 +20,7 @@ import {
   resolveFilter,
   statusSay,
   verdictSay,
+  verdictHiddenOnBoard,
   visibleFindings,
 } from "./board";
 
@@ -188,6 +189,17 @@ describe("verdictSay", () => {
     expect(verdictSay({ ...MONEY, verdict: "rate_ok_hours_unknown", basis: "hourly" }, "de").key).toBe("wtVerdictRateOk");
     expect(verdictSay({ ...MONEY, verdict: "rate_low", basis: "hourly" }, "de").key).toBe("wtVerdictRateLow");
     expect(verdictSay({ ...MONEY, verdict: "pass", basis: "monthly" }, "de").tone).toBe("ok");
+  });
+});
+
+describe("verdictHiddenOnBoard", () => {
+  it("прячем только «не внесены ставка, оклад или брутто»", () => {
+    expect(verdictHiddenOnBoard(MONEY)).toBe(true);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "no_contract_hours" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "absence_hours_missing" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "no_rate" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, reason: "masked" })).toBe(false);
+    expect(verdictHiddenOnBoard({ ...MONEY, verdict: "pass", basis: "monthly" })).toBe(false);
   });
 });
 
