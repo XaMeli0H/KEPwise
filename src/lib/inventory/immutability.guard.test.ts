@@ -297,6 +297,7 @@ const INTERNAL = [
   "inventory_count_summary",
   "inventory_count_require",
   "inventory_places_append_to_count",
+  "inventory_items_count_lock",
 ];
 
 /** Меняют состояние вещи — под флагом kepwise.inventory_rpc и с Inventursperre. */
@@ -978,5 +979,40 @@ describe("Инвентарь 242: политики и подписи", () => {
     const restrictive = policy242("signatures inventur reads need full view");
     expect(restrictive).toMatch(/as restrictive for select/);
     expect(restrictive).toMatch(/coalesce\(public\.inventory_count_signature_view\(name\), true\)/);
+  });
+});
+
+describe("Инвентарь 242: Inventursperre «внести» (решение 13, ревью 242)", () => {
+  it("восстановление списанной — не в место рамки открытого пересчёта, замок фирмы до замка вещи", () => {
+    const body = functionBody("inventory_restore_item");
+    const shared = body.indexOf("pg_advisory_xact_lock_shared(hashtextextended('inventory_counts:' || v_head::text, 0))");
+    expect(shared).toBeGreaterThan(0);
+    expect(body.indexOf("inventory_item_for_write(")).toBeGreaterThan(shared);
+    expect(body).toMatch(/inventory_place_count_title\(v_place\.id\)[\s\S]*?'target_in_open_count' using errcode = 'P0001', detail = v_title/);
+  });
+
+  it("вставка вещи в место рамки — только «нет в списке — добавить» этого пересчёта", () => {
+    expect(sql242).toMatch(
+      /create trigger inventory_items_count_lock\s+before insert on public\.inventory_items\s+for each row execute function public\.inventory_items_count_lock\(\)/i,
+    );
+    const body = functionBody("inventory_items_count_lock");
+    expect(body).toContain("'target_in_open_count'");
+    expect(body).toMatch(/current_setting\('kepwise\.inventory_count_id', true\)/);
+    expect(functionBody("inventory_add_item_during_count")).toMatch(
+      /set_config\('kepwise\.inventory_count_id', p_count::text, true\)/,
+    );
+  });
+
+  it("комната, возвращённая из архива, дописывается в рамку, как заведённая", () => {
+    expect(sql242).toMatch(
+      /create trigger inventory_places_append_to_count_unarchive\s+after update of archived_at on public\.inventory_places\s+for each row when \(new\.kind = 'room' and old\.archived_at is not null and new\.archived_at is null\)\s+execute function public\.inventory_places_append_to_count\(\)/i,
+    );
+  });
+
+  it("«нет в списке — добавить»: вещь рамки в невидимом месте — number_taken_here, без строки", () => {
+    const body = functionBody("inventory_add_item_during_count");
+    const hidden = body.search(/if not \(v_item\.place_id in \(select public\.inventory_visible_place_ids\(\)\)\) then\s+raise exception 'number_taken_here'/);
+    expect(hidden).toBeGreaterThan(0);
+    expect(body.indexOf("insert into public.inventory_count_lines")).toBeGreaterThan(hidden);
   });
 });

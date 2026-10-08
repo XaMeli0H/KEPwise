@@ -1581,6 +1581,26 @@ begin
     (r ->> 'duplicate')::boolean = false
     and (select place_name = 'Smoke Süd · Neuraum' from public.inventory_count_lines where id = (r ->> 'line_id')::uuid));
 
+  -- Комната из архива, возвращённая во время пересчёта в месте-локации рамки, — тоже в рамке.
+  update public.inventory_places set archived_at = null
+   where organization_id = smoke.id('A') and kind = 'room' and name = 'Bea Raum';
+  perform smoke.ok('room_unarchived_appended: комната Süd, возвращённая из архива, дописана в рамку',
+    (select (select p.id from public.inventory_places p where p.kind = 'room' and p.name = 'Bea Raum') = any (place_ids)
+       from public.inventory_counts where id = v_k));
+  -- Inventursperre «внести» (решение 13): списанную не восстановить в место рамки, вещь
+  -- мимо «нет в списке — добавить» в место рамки не завести; вне рамки — можно.
+  perform smoke.expect_detail('restore_into_counted_place: восстановление в место рамки', 'target_in_open_count', 'Jahresinventur',
+    $q$select public.inventory_restore_item(smoke.id('IR2'), 'Irrtum', null)$q$);
+  perform smoke.ok('restore_into_counted_place: вещь осталась списанной',
+    (select status = 'disposed' from public.inventory_items where id = smoke.id('IR2')));
+  perform smoke.expect_detail('client_insert_into_counted_place: вещь в место рамки мимо обхода', 'target_in_open_count', 'Jahresinventur',
+    format($q$insert into public.inventory_items (organization_id, kind, inventory_number, name, place_id) values (%L, 'piece', 'K-242', 'Vorbei', %L)$q$,
+           smoke.id('A'), smoke.id('PA1')));
+  insert into public.inventory_items (organization_id, kind, inventory_number, name, place_id)
+  values (smoke.id('A'), 'piece', 'K-243', 'Garagenkiste', smoke.id('PG1'));
+  perform smoke.ok('client_insert_into_counted_place: вне рамки — можно',
+    exists (select 1 from public.inventory_items where inventory_number = 'K-243' and place_id = smoke.id('PG1')));
+
   -- Остальной счёт Леи (обе локации).
   foreach v_item in array array['IZ1', 'IOLD', 'Q1', 'R1', 'R2', 'I6'] loop
     perform public.inventory_record_entry(v_k, gen_random_uuid(), smoke.line('K1', v_item), 1, null, null, null, false, now());
@@ -1612,6 +1632,15 @@ begin
   values ('e2420000-0000-4000-8000-000000000001', smoke.id('A'), smoke.id('K1'), 999, 'snapshot', 'piece',
           'NULL-1', 'Ohne Ort', 'pcs');
 end $$;
+-- Вещь в месте рамки без строки (заведена под флагом обхода этого пересчёта): номер
+-- знает и считающий, который её места не видит, — но ни строки, ни названия не получает.
+do $$
+begin
+  perform set_config('kepwise.inventory_count_id', smoke.id('K1')::text, true);
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id)
+  values ('d2420000-0000-4000-8000-000000000009', smoke.id('A'), 'piece', 'H-242', 'Geheimer Tresor', smoke.id('PA1'));
+  perform set_config('kepwise.inventory_count_id', '', true);
+end $$;
 set local role authenticated;
 do $$
 begin
@@ -1620,6 +1649,11 @@ begin
     not exists (select 1 from public.inventory_count_lines where id = 'e2420000-0000-4000-8000-000000000001'));
   perform smoke.expect('null_place_line: Bea её не отмечает', 'no_right',
     $q$select public.inventory_record_entry(smoke.id('K1'), gen_random_uuid(), 'e2420000-0000-4000-8000-000000000001', 1, null, null, null, false, null)$q$);
+  perform smoke.expect('hidden_item_number: номер вещи из невидимого места рамки', 'number_taken_here',
+    $q$select public.inventory_add_item_during_count(smoke.id('K1'), gen_random_uuid(), 'piece', 'x', 'h-242', 1, 'pcs', smoke.id('PRG'))$q$);
+  perform smoke.ok('hidden_item_number: строки на эту вещь не появилось',
+    not exists (select 1 from public.inventory_count_lines l
+                 where l.count_id = smoke.id('K1') and l.inventory_number = 'H-242'));
   perform smoke.as_user('L');
   perform smoke.ok('null_place_line: руководитель видит',
     exists (select 1 from public.inventory_count_lines where id = 'e2420000-0000-4000-8000-000000000001'));

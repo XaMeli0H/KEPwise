@@ -87,6 +87,15 @@
 --      перемещения друг другу не мешают, но вещь не въедет в место рамки между сканом и
 --      вставкой снимка параллельного старта; порядок «замок фирмы → строка вещи» тот же,
 --      что у старта, — без взаимной блокировки).
+--  13. Inventursperre «внести» (решение 13, ревью 242): восстановление списанной
+--      (`inventory_restore_item`, тело 241 + проверка и разделяемый замок фирмы) и ЛЮБАЯ
+--      вставка вещи (триггер `inventory_items_count_lock`, клиентская, импорт, передача)
+--      в место рамки открытого пересчёта — target_in_open_count с названием пересчёта.
+--      Исключение одно: «нет в списке — добавить» этого же пересчёта (флаг
+--      kepwise.inventory_count_id, его ставит только функция). Комната, возвращённая из
+--      архива в месте-локации рамки, дописывается в рамку, как заведённая (второй
+--      триггер того же назначения на UPDATE OF archived_at). «Нет в списке — добавить» с
+--      номером вещи в рамке, чьё место человек не видит, — number_taken_here, без строки.
 --
 -- Новые коды: places_required (рамка пуста), place_not_in_count (место не из рамки).
 --
@@ -366,6 +375,51 @@ create trigger inventory_places_append_to_count
   for each row when (new.kind = 'room' and new.archived_at is null)
   execute function public.inventory_places_append_to_count();
 
+-- Комната, возвращённая из архива во время пересчёта, — то же, что заведённая: иначе
+-- в место-локации из рамки появилась бы комната вне пересчёта (ревью 242).
+drop trigger if exists inventory_places_append_to_count_unarchive on public.inventory_places;
+create trigger inventory_places_append_to_count_unarchive
+  after update of archived_at on public.inventory_places
+  for each row when (new.kind = 'room' and old.archived_at is not null and new.archived_at is null)
+  execute function public.inventory_places_append_to_count();
+
+-- Inventursperre «внести» (решение 13) и для вставки вещи: в место рамки открытого
+-- пересчёта вещь заводит только «нет в списке — добавить» этого пересчёта (флаг
+-- kepwise.inventory_count_id ставит inventory_add_item_during_count). Иначе вещь легла
+-- бы в считаемое место без строки снимка, и протокол её бы не увидел. Код — тот же, что
+-- у перемещения в рамку (target_in_open_count, DETAIL — название пересчёта).
+create or replace function public.inventory_items_count_lock()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_count uuid;
+  v_title text;
+begin
+  select c.id, c.title into v_count, v_title
+    from public.inventory_places p
+    join public.inventory_counts c on c.organization_id = p.organization_id
+   where p.id = new.place_id
+     and c.status in ('counting', 'review')
+     and (c.place_ids is null or p.id = any (c.place_ids))
+   limit 1;
+  if v_count is not null
+     and v_count::text is distinct from nullif(current_setting('kepwise.inventory_count_id', true), '') then
+    raise exception 'target_in_open_count' using errcode = 'P0001', detail = v_title;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.inventory_items_count_lock() from public, anon, authenticated;
+
+drop trigger if exists inventory_items_count_lock on public.inventory_items;
+create trigger inventory_items_count_lock
+  before insert on public.inventory_items
+  for each row execute function public.inventory_items_count_lock();
+
 -- ═══ 3. Замок фирмы: «Изменить, где место» и перемещение ════════════════════
 -- Тело 241 + замок 'inventory_counts:'||голова до проверок пересчёта.
 create or replace function public.inventory_relocate_place(p_place uuid, p_kind text, p_location_org uuid)
@@ -555,6 +609,88 @@ $$;
 
 revoke all on function public.inventory_move_item(uuid, uuid, text, text, date) from public, anon;
 grant execute on function public.inventory_move_item(uuid, uuid, text, text, date) to authenticated;
+
+-- Восстановление списанной: тело 241 + Inventursperre места назначения (решение 13:
+-- списанная не возвращается в считаемое место — у неё нет строки снимка) и тот же
+-- разделяемый замок фирмы, что у перемещения.
+create or replace function public.inventory_restore_item(p_item uuid, p_reason text, p_place uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prev text := coalesce(current_setting('kepwise.inventory_rpc', true), '');
+  v_uid uuid := public.verified_uid();
+  v_head uuid;
+  v_item public.inventory_items;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_place public.inventory_places;
+  v_from_loc uuid;
+  v_loc_changed boolean;
+  v_title text;
+begin
+  select i.organization_id into v_head from public.inventory_items i where i.id = p_item;
+  if v_head is not null then
+    perform pg_advisory_xact_lock_shared(hashtextextended('inventory_counts:' || v_head::text, 0));
+  end if;
+  v_item := public.inventory_item_for_write(p_item);
+  if v_item.status <> 'disposed' then
+    return;
+  end if;
+  -- 238: переданная оживает только возвратом из фирмы, где она сейчас. Код — тот же,
+  -- что у стража company_transfer_lock, с названием фирмы: человеку важно, откуда
+  -- её возвращать (место в архиве иначе ответило бы раньше чужой причиной).
+  if v_item.disposal_reason = 'transferred' then
+    raise exception '%', 'transferred_record_locked:'
+      || coalesce(public.transfer_lock_target('inventory_item', p_item), '—') using errcode = 'P0001';
+  end if;
+  if v_reason is null then
+    raise exception 'reason_missing' using errcode = 'P0001';
+  end if;
+  perform public.inventory_assert_unlocked(p_item);
+  select * into v_place from public.inventory_places where id = coalesce(p_place, v_item.place_id);
+  if v_place.id is null or not (v_place.id in (select public.inventory_editable_place_ids())) then
+    raise exception 'no_right' using errcode = 'P0001';
+  end if;
+  if v_place.organization_id <> v_item.organization_id then
+    raise exception 'place_other_company' using errcode = 'P0001';
+  end if;
+  if v_place.archived_at is not null then
+    raise exception 'place_archived' using errcode = 'P0001';
+  end if;
+  -- 242: в место рамки открытого пересчёта — нет (и в своё прежнее место тоже).
+  v_title := public.inventory_place_count_title(v_place.id);
+  if v_title is not null then
+    raise exception 'target_in_open_count' using errcode = 'P0001', detail = v_title;
+  end if;
+  select p.location_org_id into v_from_loc from public.inventory_places p where p.id = v_item.place_id;
+  v_loc_changed := v_place.id <> v_item.place_id and v_from_loc is distinct from v_place.location_org_id;
+
+  perform set_config('kepwise.inventory_rpc', 'on', true);
+  update public.inventory_items
+     set status = 'active', place_id = v_place.id, disposed_on = null, disposal_reason = null,
+         disposal_note = null, disposal_proceeds_net = null
+   where id = p_item;
+  insert into public.inventory_events
+    (organization_id, item_id, kind, from_place_id, from_place_name, to_place_id, to_place_name,
+     from_org_id, from_org_name, to_org_id, to_org_name, reason, occurred_on, created_by)
+  values
+    (v_item.organization_id, p_item, 'restored',
+     case when v_place.id <> v_item.place_id then v_item.place_id end,
+     case when v_place.id <> v_item.place_id then public.inventory_place_label(v_item.place_id) end,
+     v_place.id, public.inventory_place_label(v_place.id),
+     case when v_loc_changed then v_from_loc end,
+     case when v_loc_changed then public.inventory_org_label(v_from_loc) end,
+     case when v_loc_changed then v_place.location_org_id end,
+     case when v_loc_changed then public.inventory_org_label(v_place.location_org_id) end,
+     v_reason, public.inventory_today(v_item.organization_id), v_uid);
+  perform set_config('kepwise.inventory_rpc', v_prev, true);
+end;
+$$;
+
+revoke all on function public.inventory_restore_item(uuid, text, uuid) from public, anon;
+grant execute on function public.inventory_restore_item(uuid, text, uuid) to authenticated;
 
 -- ═══ 4. Старт ════════════════════════════════════════════════════════════════
 -- Снимок «что должно быть» одним запросом: не списанные вещи развёрнутой рамки, по
@@ -769,7 +905,8 @@ grant execute on function public.inventory_record_entry(uuid, uuid, uuid, numeri
 --     ничего не создаётся; location_label — полная подпись места вещи, если человек
 --     его видит, иначе null; can_move — не списана, место вещи правится, не заперта
 --     (тогда клиент зовёт inventory_move_item_here);
---   • вещь в рамке со строкой снимка → 'number_taken_here' (её ищут поиском);
+--   • вещь в рамке со строкой снимка или в месте, которого человек не видит, →
+--     'number_taken_here' (её ищут поиском; невидимую — не раскрываем);
 --   • вещь в рамке без строки (заведена после старта) → строка обхода, итог found;
 --   • иначе вещь создаётся с id клиента (событие created со ссылкой на пересчёт),
 --     строка обхода + отметка «на месте»; итог закрытия — recorded.
@@ -866,6 +1003,11 @@ begin
           'can_move', v_item.status <> 'disposed'
                       and v_item.place_id in (select public.inventory_editable_place_ids())
                       and public.inventory_item_lock_title(v_item.id) is null));
+      end if;
+      -- Вещь в рамке, но в месте, которого человек не видит: номер занят, и всё — ни
+      -- строки с её названием и номером, ни признаков её места (ревью 242).
+      if not (v_item.place_id in (select public.inventory_visible_place_ids())) then
+        raise exception 'number_taken_here' using errcode = 'P0001';
       end if;
       if v_item.status = 'disposed' then
         raise exception 'item_disposed' using errcode = 'P0001';
@@ -1717,7 +1859,8 @@ commit;
 --     where n.nspname = 'public' and p.proname in (
 --       'inventory_count_full_view', 'inventory_count_leader', 'inventory_count_counter',
 --       'inventory_count_require', 'inventory_places_append_to_count',
---       'inventory_count_signature_writable', 'inventory_count_signature_view')) as fns,               -- 7
+--       'inventory_count_signature_writable', 'inventory_count_signature_view',
+--       'inventory_items_count_lock')) as fns,                                                      -- 8
 --   has_function_privilege('authenticated', 'public.inventory_count_leader(uuid)', 'EXECUTE') as leader, -- true
 --   has_function_privilege('anon', 'public.inventory_count_leader(uuid)', 'EXECUTE') as leader_anon,     -- false
 --   has_function_privilege('authenticated', 'public.inventory_count_require(uuid,uuid,text)', 'EXECUTE') as req, -- false
@@ -1727,7 +1870,10 @@ commit;
 --     where oid = 'public.inventory_start_count(uuid,text,text,date,uuid[],boolean,text)'::regprocedure) as start_places, -- true
 --   (select prosrc like '%inventory_counts:%' from pg_proc
 --     where oid = 'public.inventory_relocate_place(uuid,text,uuid)'::regprocedure) as relocate_lock,       -- true
---   exists (select 1 from pg_trigger where tgname = 'inventory_places_append_to_count') as append_trg,      -- true
+--   (select count(*) from pg_trigger where tgname in ('inventory_places_append_to_count',
+--     'inventory_places_append_to_count_unarchive', 'inventory_items_count_lock')) as count_trgs,          -- 3
+--   (select prosrc like '%target_in_open_count%' from pg_proc
+--     where oid = 'public.inventory_restore_item(uuid,text,uuid)'::regprocedure) as restore_lock,         -- true
 --   (select count(*) from pg_policy where polrelid = 'storage.objects'::regclass
 --     and polname in ('signatures inventur uploads need open count', 'inventory leaders upload count signatures',
 --                     'inventory reads company count signatures', 'signatures inventur reads need full view')) as sig_policies, -- 4
