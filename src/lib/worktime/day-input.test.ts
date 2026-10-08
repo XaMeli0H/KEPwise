@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_DRAFT, copyDraft, draftFrom, previousEntry, readDraft, sameDay, type DayDraft } from "./day-input";
+import {
+  EMPTY_DRAFT,
+  copyDraft,
+  draftFrom,
+  draftWithHours,
+  previousEntry,
+  readDraft,
+  sameDay,
+  shouldResync,
+  type DayDraft,
+} from "./day-input";
 import type { DayRecord } from "./model";
 
 const D = "2026-10-05";
@@ -126,5 +136,41 @@ describe("«Как вчера»", () => {
     expect(copyDraft(rec("2026-10-02", { minutes: 510 }))).toEqual({ hours: "8:30", code: "", absent: "" });
     expect(copyDraft(rec("2026-10-02", { code: "X" })).code).toBe("");
     expect(copyDraft(rec("2026-10-02", { code: "SA", absentMinutes: 120 }))).toEqual({ hours: "8:00", code: "SA", absent: "2:00" });
+  });
+});
+
+describe("виртуальный день в строке", () => {
+  const virt = (code: DayRecord["code"]) => rec(D, { minutes: null, code, source: "kepwise" });
+
+  it("часы поверх виртуальной U/UU снимают код в черновике, пустые — возвращают его", () => {
+    const base = draftFrom(virt("U"));
+    expect(draftWithHours(base, "8", virt("U"))).toEqual(draft({ hours: "8" }));
+    expect(draftWithHours(draftFrom(virt("UU")), "8,3", virt("UU"))).toEqual(draft({ hours: "8,3" }));
+    expect(draftWithHours(draft({ hours: "8" }), "", virt("U"))).toEqual(draft({ code: "U" }));
+    // «0» — не работа: код остаётся.
+    expect(draftWithHours(base, "0", virt("U"))).toEqual(draft({ hours: "0", code: "U" }));
+  });
+
+  it("часы поверх K/F и обычного дня код не трогают", () => {
+    expect(draftWithHours(draftFrom(virt("K")), "3", virt("K"))).toEqual(draft({ hours: "3", code: "K" }));
+    expect(draftWithHours(draft({ code: "SA" }), "4", null)).toEqual(draft({ hours: "4", code: "SA" }));
+  });
+
+  it("сохранили часы поверх виртуальной U — строка принимает пришедший день", () => {
+    const saved = rec(D, { minutes: 480, code: null });
+    // Старый черновик: код U не сняли (например, вставили значение).
+    expect(shouldResync(D, draft({ hours: "8", code: "U" }), {}, virt("U"), saved)).toBe(true);
+    expect(shouldResync(D, draft({ hours: "8" }), {}, virt("U"), saved)).toBe(true);
+  });
+
+  it("стёрли сохранённый день поверх отпуска — виртуальный день возвращается", () => {
+    const stored = rec(D, { minutes: 180, code: "K" });
+    expect(shouldResync(D, EMPTY_DRAFT, {}, stored, virt("K"))).toBe(true);
+  });
+
+  it("несохранённое набранное не затирается", () => {
+    const stored = rec(D, { minutes: 480 });
+    const other = rec(D, { minutes: 300 });
+    expect(shouldResync(D, draft({ hours: "6" }), {}, stored, other)).toBe(false);
   });
 });

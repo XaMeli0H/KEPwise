@@ -141,3 +141,39 @@ export function copyDraft(prev: DayRecord): DayDraft {
     absent: codeHasAbsent(code) && prev.absentMinutes != null ? formatMinutes(prev.absentMinutes) : "",
   };
 }
+
+/** Код виртуального дня, который часы поверх него сохраняют (K/F; X сервер превратит в K). */
+const keepsCode = (code: DayCode | null) => code === "K" || code === "F" || code === "X";
+
+/**
+ * Черновик после ввода в поле часов. Поверх виртуальной U/UU работа снимает код —
+ * так сохранит readDraft, и селект должен показывать то же; стёрли часы — код
+ * виртуального дня возвращается. «0» — не работа: код остаётся.
+ */
+export function draftWithHours(d: DayDraft, hours: string, virtual: DayRecord | null): DayDraft {
+  const next = { ...d, hours };
+  if (!virtual || keepsCode(virtual.code) || virtual.code === null) return next;
+  const p = parseDuration(hours);
+  const works = (p.ok && p.value > 0) || (!p.ok && p.reason !== "empty");
+  if (works && d.code === virtual.code) return { ...next, code: "", absent: "" };
+  if (hours.trim() === "" && d.code === "") return { ...next, code: virtual.code };
+  return next;
+}
+
+/**
+ * Сервер прислал другой день (`next`) вместо сверенного (`synced`): заменить ли черновик?
+ * Да — если черновик и есть сверенный день (ничего не набрано) или уже совпадает с
+ * пришедшим; черновик читается поверх сверенного виртуального дня, как его и сохраняли
+ * (часы в U → без кода). Да — и если черновик пуст, а пришёл виртуальный день: стёрли
+ * сохранённую запись поверх отпуска, отпуск снова виден.
+ */
+export function shouldResync(
+  date: string,
+  d: DayDraft,
+  choices: Partial<Record<DraftField, number>>,
+  synced: DayRecord | null,
+  next: DayRecord | null,
+): boolean {
+  const current = readDraft(date, d, synced?.source === "kepwise" ? synced : null, choices).entry;
+  return sameDay(current, synced) || sameDay(current, next) || (current === null && next?.source === "kepwise");
+}

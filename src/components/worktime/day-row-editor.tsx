@@ -24,8 +24,10 @@ import {
   codeHasAbsent,
   copyDraft,
   draftFrom,
+  draftWithHours,
   readDraft,
   sameDay,
+  shouldResync,
   type DayDraft,
   type DraftField,
   type FieldState,
@@ -127,15 +129,15 @@ export function DayRowEditor({
   const [needReason, setNeedReason] = useState(false);
   const [focused, setFocused] = useState(false);
   /** День с сервера, с которым черновик сверен в последний раз. */
-  const [synced, setSynced] = useState<DayEntry | null>(entry ?? null);
+  const [synced, setSynced] = useState<DayRecord | null>(entry ?? null);
   const busy = useRef(false);
 
   // Сервер прислал другой день (запись этой строки легла, правка в соседней вкладке,
   // отмена пакета, поправили отпуск). Пока человек в строке или в ней несохранённое —
-  // не трогаем: набранное не теряется. Иначе — черновик из пришедшего дня.
+  // не трогаем: набранное не теряется. Иначе — черновик из пришедшего дня (правило —
+  // shouldResync: часы поверх отпуска, стёртый день поверх отпуска).
   if (!sameDay(synced, entry ?? null) && !focused && !saving) {
-    const current = readDraft(date, draft, virtual, choices).entry;
-    if (sameDay(current, synced) || sameDay(current, entry ?? null)) {
+    if (shouldResync(date, draft, choices, synced, entry ?? null)) {
       setDraft(draftFrom(entry));
       setChoices({});
       setTried(false);
@@ -149,7 +151,8 @@ export function DayRowEditor({
   const single = layout === "single";
 
   const set = (field: DraftField, value: string) => {
-    setDraft((d) => ({ ...d, [field]: value }));
+    // Часы поверх виртуальной U/UU снимают код — селект показывает то, что сохранится.
+    setDraft((d) => (field === "hours" ? draftWithHours(d, value, virtual) : { ...d, [field]: value }));
     setChoices((c) => ({ ...c, [field]: undefined }));
     setServerError(null);
     setNeedReason(false);
