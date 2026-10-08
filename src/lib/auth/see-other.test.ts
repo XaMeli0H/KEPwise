@@ -11,4 +11,10 @@ describe("seeOther — 303 на свой путь без хоста", () => {
   it("не-ASCII процент-кодируется: иначе заголовок Location не встанет", () => {
     expect(seeOther("/employees?q=Ștefan").headers.get("location")).toBe("/employees?q=%C8%98tefan");
   });
+
+  it("второй слой: путь, который прочтётся как чужой хост, схлопывается в корень", () => {
+    for (const to of ["//evil.com/x", "/\\evil.com", "/.//evil.com//attacker.example/x", "https://evil.com/x"]) {
+      expect(seeOther(to).headers.get("location"), to).toBe("/");
+    }
+  });
 });

@@ -52,6 +52,15 @@ describe("/locations/open", () => {
     expect(res.headers.get("location")).toBe("/fleet");
   });
 
+  it("обход через нормализацию (`/.//`, `/a/..//`, `%2e`) — домой, Location своего сайта (08.10)", async () => {
+    for (const to of ["/.//evil.com//attacker.example/x", "/a/..//evil.com", "/%2e//evil.com", "/.%2F/evil.com"]) {
+      const res = await open(req(`/locations/open?org=S&to=${encodeURIComponent(to)}`));
+      const loc = res.headers.get("location")!;
+      expect(loc.startsWith("/") && !loc.startsWith("//"), `${to} → ${loc}`).toBe(true);
+      expect(new URL(loc, "https://kepwise.de").origin).toBe("https://kepwise.de");
+    }
+  });
+
   it("чужое депо — 404, куки не трогаем", async () => {
     const res = await open(req("/locations/open?org=X&to=%2Ffleet"));
     expect(res.status).toBe(404);
@@ -63,6 +72,19 @@ describe("/locations/open", () => {
     const res = await open(req("/locations/open?org=S&to=%2Ffleet"));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/locations/open?org=S&to=%2Ffleet")}`);
+  });
+});
+
+describe("/locations/pick/reset — обход через нормализацию", () => {
+  it("next с `/.//чужой-хост` — на /tools, Location своего сайта", async () => {
+    for (const next of ["/.//evil.com//attacker.example/x", "/a/..//evil.com", "/%2e//evil.com", "/.%2F/evil.com"]) {
+      const res = await reset(req(`/locations/pick/reset?next=${encodeURIComponent(next)}`));
+      const loc = res.headers.get("location")!;
+      expect(loc.startsWith("/") && !loc.startsWith("//"), `${next} → ${loc}`).toBe(true);
+      expect(new URL(loc, "https://kepwise.de").origin).toBe("https://kepwise.de");
+    }
+    const res = await reset(req(`/locations/pick/reset?next=${encodeURIComponent("/.//evil.com")}`));
+    expect(res.headers.get("location")).toBe("/tools");
   });
 });
 
