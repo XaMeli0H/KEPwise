@@ -89,8 +89,9 @@
 --      что у старта, — без взаимной блокировки).
 --  13. Inventursperre «внести» (решение 13, ревью 242): восстановление списанной
 --      (`inventory_restore_item`, тело 241 + проверка и разделяемый замок фирмы) и ЛЮБАЯ
---      вставка вещи (триггер `inventory_items_count_lock`, клиентская, импорт, передача)
---      в место рамки открытого пересчёта — target_in_open_count с названием пересчёта.
+--      вставка вещи (триггер `inventory_items_count_lock` с тем же разделяемым замком
+--      фирмы; клиентская, импорт, передача) в место рамки открытого пересчёта —
+--      target_in_open_count с названием пересчёта.
 --      Исключение одно: «нет в списке — добавить» этого же пересчёта (флаг
 --      kepwise.inventory_count_id, его ставит только функция). Комната, возвращённая из
 --      архива в месте-локации рамки, дописывается в рамку, как заведённая (второй
@@ -348,7 +349,9 @@ $$;
 
 revoke all on function public.inventory_counts_guard() from public, anon, authenticated;
 
--- Новая комната (не из архива) в месте-локации из рамки открытого пересчёта фирмы.
+-- Комната в месте-локации из рамки открытого пересчёта фирмы дописывается в рамку:
+-- заведённая (AFTER INSERT) и возвращённая из архива (AFTER UPDATE OF archived_at,
+-- второй триггер ниже) — функция одна на оба триггера.
 create or replace function public.inventory_places_append_to_count()
 returns trigger
 language plpgsql
@@ -388,6 +391,10 @@ create trigger inventory_places_append_to_count_unarchive
 -- kepwise.inventory_count_id ставит inventory_add_item_during_count). Иначе вещь легла
 -- бы в считаемое место без строки снимка, и протокол её бы не увидел. Код — тот же, что
 -- у перемещения в рамку (target_in_open_count, DETAIL — название пересчёта).
+-- Разделяемый замок фирмы — как у перемещения и восстановления: вставки друг другу не
+-- мешают, а старт пересчёта (исключительный замок) ждёт их, и вещь не ляжет в место
+-- рамки между сканом снимка и вставкой его строк. organization_id здесь уже голова:
+-- `inventory_data_head_only` срабатывает раньше (порядок имён триггеров).
 create or replace function public.inventory_items_count_lock()
 returns trigger
 language plpgsql
@@ -398,6 +405,7 @@ declare
   v_count uuid;
   v_title text;
 begin
+  perform pg_advisory_xact_lock_shared(hashtextextended('inventory_counts:' || new.organization_id::text, 0));
   select c.id, c.title into v_count, v_title
     from public.inventory_places p
     join public.inventory_counts c on c.organization_id = p.organization_id

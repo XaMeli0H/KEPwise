@@ -787,7 +787,10 @@ export function OrgRow({
             type="button"
             disabled={pending}
             onClick={async () => {
-              if (!(await confirm(t("deleteOrgConfirm")))) return;
+              // Депо уходят вместе с компанией (240): подтверждение называет их число.
+              const n = depots?.length ?? 0;
+              const text = n > 0 ? `${t("deleteOrgConfirm")} ${fill(t("deleteOrgWithDepots"), { n })}` : t("deleteOrgConfirm");
+              if (!(await confirm(text))) return;
               start(async () => {
                 // Результат читаем: отказ (внешний ключ, политика) без него был
                 // молчаливым — человек подтвердил «удалить» и не узнал, что

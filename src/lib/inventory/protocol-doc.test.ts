@@ -298,6 +298,17 @@ describe("protocolDocument — шапка", () => {
     expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Depot Köln · Lager");
   });
 
+  it("место рамки удалено вместе с локацией (R19): в «Bereich» его нет, а не «—»", () => {
+    // Депо, чьё место было лишь в рамке закрытого пересчёта, удаляется; его id остаётся в
+    // place_ids. Протокол видит все живые места рамки (full view), значит id без снимка и без
+    // места — удалённое место без строк: ничего не посчитано, печатать нечего.
+    const data = closedData();
+    data.count = count({ company_wide: true, place_ids: [P1, "99999999-9999-4999-8999-999999999999"] });
+    data.lines = data.lines.filter((l) => l.place_id === P1).map((l) => ({ ...l, place_name: "Zentrale · Büro 1" }));
+    const doc = protocolDocument(data, "de", SEAL_OK);
+    expect(doc.summary.facts.find((f) => f.label === "Bereich")?.value).toBe("Zentrale · Büro 1");
+  });
+
   it("places fact from line snapshots", () => {
     // Пересчёт фирмы: «Orte» (не «Standort») — подписи мест из снимков строк, а не живые подписи
     // (локацию переименовали после закрытия — повторная выдача выглядит так же).

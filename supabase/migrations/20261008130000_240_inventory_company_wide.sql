@@ -45,6 +45,8 @@
 --      пишет полную подпись.
 --   6. Открытые пересчёты всех фирм аннулируются (решение 7): статус annulled, причина
 --      «Umstellung auf firmenweites Inventar (240)», annulled_by null, строка audit_log.
+--      Только старые (company_wide = false): пересчёт фирмы, начатый после 242, этот шаг
+--      не трогает.
 --      Пересчёты остаются на своей локации: печать (`COUNT_SEAL_COLUMNS`) включает
 --      organization_id и count_no, перенос сломал бы сверку закрытых протоколов.
 --   7. Перенос данных — функция `inventory_240_move_org_data(p_org)` (служебная, никому
@@ -57,14 +59,20 @@
 --      организации (головные первыми) и пишет audit_log (actor null), как 230.
 --   8. Удалить ДЕПО со следами инвентаря нельзя (решение 14, по образцу `depot_has_fuel`):
 --      `depot_has_inventory` (2BP01) с DETAIL `records`, если на депо есть старые
---      пересчёты, места депо упоминаются в строках, отметках или рамке пересчётов, в
+--      пересчёты, места депо упоминаются в строках или отметках пересчётов, в
 --      комнатах депо лежат списанные вещи или под префиксом депо лежат файлы вещей
 --      фирмы (хранить 10 лет, § 257 HGB, § 147 AO — удалить нельзя вовсе); с DETAIL
---      `items`, если в местах депо лежат живые вещи (их можно перенести). Иначе пустые
---      комнаты и место-локация депо удаляются вместе с ним. Демо-площадка (is_demo)
---      уходит вместе с вещами своих комнат: данные выдуманы, а ночной сброс удаляет
---      площадку раньше головы (parent_id on delete restrict). Удаление компании
---      целиком — как было.
+--      `items`, если в местах депо лежат живые вещи (их можно перенести). Одна лишь
+--      рамка пересчёта (`place_ids`) депо не держит: место без строк ничего не
+--      посчитало, протокол печатает места из снимков строк, печать рамку не включает.
+--      Иначе пустые комнаты и место-локация депо удаляются вместе с ним.
+--      Демо-площадка (is_demo) уходит вместе с вещами своих комнат: данные выдуманы, а
+--      ночной сброс удаляет площадку раньше головы (parent_id on delete restrict).
+--      Удаление компании целиком — как было: удаляется всё, в том числе её депо (в той
+--      же операции, без проверок депо — топлива, рабочего времени, инвентаря: след
+--      уходит вместе с фирмой, хранить его некому). Раньше депо надо было удалять по
+--      одному, а депо со следами инвентаря не удаляется вовсе — компания с таким депо
+--      осталась бы неудаляемой навсегда.
 --   9. `inventory_counts.company_wide` — признак пересчёта фирмы: старые строки false,
 --      ставит true `inventory_start_count` в 242; меняться не может (страж 223).
 --
@@ -77,17 +85,28 @@
 -- inventory_counts.company_wide.
 --
 -- Проверка после применения (облако) — запрос в конце файла.
+--
+-- Повторный запуск: только пока 241–243 не применены (шаги 1–3 — if not exists /
+-- on conflict, перенос — повторный вызов ничего не делает). ПОСЛЕ 241–243 файлы 240 и
+-- 241 повторно не применять никогда: они переопределяют функции и политики,
+-- которые 242–243 уже заменили своими, и тихо вернули бы старые тела.
 
 begin;
 set local lock_timeout = '5s';
 
 -- ═══ 1. Открытые пересчёты всех фирм — аннулировать (решение 7) ══════════════
 -- Страж 223 пускает переход counting|review → annulled с причиной и сам ставит
--- annulled_at; annulled_by — null (это не человек).
+-- annulled_at; annulled_by — null (это не человек). Признак company_wide заводится здесь
+-- же, до шага: только старые пересчёты (false) — открытый пересчёт фирмы при случайном
+-- повторе файла не аннулируется.
+alter table public.inventory_counts
+  add column if not exists company_wide boolean not null default false;
+
 with open_counts as (
   select c.id, c.organization_id, c.count_no, c.title, c.status
     from public.inventory_counts c
    where c.status in ('counting', 'review')
+     and not c.company_wide
      for update
 ), annulled as (
   update public.inventory_counts c
@@ -821,9 +840,6 @@ begin
          or exists (select 1 from public.inventory_count_entries e
                      where e.organization_id in (select o.id from public.organizations o where o.id = v_parent or o.parent_id = v_parent)
                        and e.found_place_id = any (v_places))
-         or exists (select 1 from public.inventory_counts c
-                     where c.organization_id in (select o.id from public.organizations o where o.id = v_parent or o.parent_id = v_parent)
-                       and c.place_ids && v_places)
          or exists (select 1 from public.inventory_items i
                      where i.place_id = any (v_places) and i.status = 'disposed')
          or exists (select 1 from public.inventory_items i
@@ -838,6 +854,33 @@ begin
   end if;
 
   perform set_config('kepwise.org_delete', 'on', true);
+
+  -- Удаление компании целиком (голова с депо): parent_id on delete restrict требует
+  -- убрать депо раньше головы — здесь же, в одной операции, без проверок депо выше
+  -- (топливо, рабочее время, инвентарь держат след, пока фирма живёт; удаляется фирма
+  -- целиком). Инвентарь фирмы лежит на голове и ссылается на места депо (FK вещей,
+  -- строк, отметок и журнала) — он уходит первым, затем депо, затем голова.
+  if v_parent is null and exists (select 1 from public.organizations o where o.parent_id = p_org) then
+    delete from public.inventory_count_entries e
+     where e.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_count_lines l
+     where l.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_count_signatures s
+     where s.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_count_report_hashes h
+     where h.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_events e
+     where e.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_items i
+     where i.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_counts c
+     where c.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org);
+    delete from public.inventory_places p
+     where p.organization_id in (select o.id from public.organizations o where o.id = p_org or o.parent_id = p_org)
+        or p.location_org_id in (select o.id from public.organizations o where o.parent_id = p_org);
+    delete from public.organizations o where o.parent_id = p_org;
+  end if;
+
   if v_parent is not null and cardinality(v_places) > 0 then
     if v_demo then
       delete from public.inventory_count_entries e

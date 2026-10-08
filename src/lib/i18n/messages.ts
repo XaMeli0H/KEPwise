@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    deleteOrgWithDepots: "Mit der Firma werden auch ihre Depots ({n}) mit allen Daten gelöscht.",
     invImportFromLocation: "Der Excel-Import läuft in einem Standort – wähl ihn zuerst aus.",
     errRollbackCheckFailed: "Wir konnten nicht prüfen, ob du alle Zeilen dieser Ladung siehst – deshalb ist das Zurücknehmen gerade gesperrt. Lade die Seite neu und versuch es noch einmal.",
     errRollbackHiddenRows: "Ein Teil der Zeilen dieser Ladung liegt an Orten, die du nicht siehst. Zurücknehmen kann sie, wer alle diese Orte sieht.",
@@ -6311,6 +6312,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    deleteOrgWithDepots: "Вместе с компанией удалятся и её депо ({n}) со всеми данными.",
     invImportFromLocation: "Загрузка из Excel идёт в одной локации — сначала выбери её.",
     errRollbackCheckFailed: "Не удалось проверить, все ли строки этой загрузки ты видишь, — поэтому откат пока закрыт. Обнови страницу и попробуй ещё раз.",
     errRollbackHiddenRows: "Часть строк этой загрузки — в местах, которых ты не видишь. Откатить её может тот, кто видит все эти места.",
@@ -12616,6 +12618,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    deleteOrgWithDepots: "Odată cu firma se șterg și depourile ei ({n}) cu toate datele.",
     invImportFromLocation: "Importul din Excel se face într-o singură locație – alege-o mai întâi.",
     errRollbackCheckFailed: "Nu am putut verifica dacă vezi toate rândurile acestei încărcări – de aceea anularea e blocată deocamdată. Reîncarcă pagina și încearcă din nou.",
     errRollbackHiddenRows: "O parte din rândurile acestei încărcări se află în locuri pe care nu le vezi. O poate anula cine vede toate aceste locuri.",
@@ -18921,6 +18924,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    deleteOrgWithDepots: "Its depots ({n}) are deleted together with the company, with all their data.",
     invImportFromLocation: "Excel import runs in one location – pick it first.",
     errRollbackCheckFailed: "We couldn't check whether you can see all rows of this upload, so rollback is blocked for now. Reload the page and try again.",
     errRollbackHiddenRows: "Some rows of this upload are in places you can't see. Someone who sees all of these places can roll it back.",
@@ -25226,6 +25230,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    deleteOrgWithDepots: "Şirketle birlikte depoları da ({n}) tüm verileriyle silinir.",
     invImportFromLocation: "Excel'den içe aktarma tek bir lokasyonda yapılır – önce onu seç.",
     errRollbackCheckFailed: "Bu yüklemenin tüm satırlarını görüp görmediğin kontrol edilemedi – bu yüzden geri alma şimdilik kapalı. Sayfayı yenile ve tekrar dene.",
     errRollbackHiddenRows: "Bu yüklemenin bazı satırları göremediğin yerlerde. Onu, bu yerlerin hepsini gören biri geri alabilir.",
@@ -31531,6 +31536,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    deleteOrgWithDepots: "Razem z firmą zostaną usunięte także jej depoty ({n}) ze wszystkimi danymi.",
     invImportFromLocation: "Import z Excela odbywa się w jednej lokalizacji – najpierw ją wybierz.",
     errRollbackCheckFailed: "Nie udało się sprawdzić, czy widzisz wszystkie wiersze tego wgrania – dlatego cofnięcie jest na razie zablokowane. Odśwież stronę i spróbuj ponownie.",
     errRollbackHiddenRows: "Część wierszy tego wgrania jest w miejscach, których nie widzisz. Cofnąć je może ten, kto widzi wszystkie te miejsca.",

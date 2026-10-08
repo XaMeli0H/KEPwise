@@ -175,6 +175,15 @@ select smoke.put('L',  'a1000000-0000-4000-8000-000000000001'),
        smoke.put('ID1', 'd2400000-0000-4000-8000-000000000005'),
        smoke.put('IOLD', 'd2400000-0000-4000-8000-000000000006'),
        smoke.put('KOST', 'f2400000-0000-4000-8000-000000000001'),
+       -- финальная волна 08.10 (R19): рамка пересчёта и удаление компании целиком
+       smoke.put('KFR', 'f2400000-0000-4000-8000-000000000002'),
+       smoke.put('KG8', 'f2400000-0000-4000-8000-000000000003'),
+       smoke.put('A7', 'b1000000-0000-4000-8000-000000000007'),
+       smoke.put('A8', 'b1000000-0000-4000-8000-000000000008'),
+       smoke.put('A9', 'b1000000-0000-4000-8000-000000000009'),
+       smoke.put('IG7', 'd2400000-0000-4000-8000-000000000007'),
+       smoke.put('IG8', 'd2400000-0000-4000-8000-000000000008'),
+       smoke.put('IG9', 'd2400000-0000-4000-8000-000000000009'),
        -- 241
        smoke.put('W',   'a1000000-0000-4000-8000-000000000010'),
        smoke.put('PRG', 'c2410000-0000-4000-8000-000000000001'),
@@ -545,14 +554,15 @@ begin
     format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
   delete from public.inventory_items where id = smoke.id('IO1');
 
-  -- Пересчёт фирмы, в рамку которого входила комната депо.
-  insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on, place_ids)
-  values (smoke.id('A'), 900, 'Rahmen Ost', 'stichtag', current_date, current_date, array[smoke.id('POE')]);
-  perform smoke.expect_detail('depot_has_inventory: комната депо в рамке пересчёта', 'depot_has_inventory', 'records',
-    format('select public.delete_organization_cascade(%L)', smoke.id('A3')));
-  perform set_config('kepwise.org_delete', 'on', true);
-  delete from public.inventory_counts where organization_id = smoke.id('A') and count_no = 900;
-  perform set_config('kepwise.org_delete', '', true);
+  -- Закрытый пересчёт фирмы, в рамку которого входили комната и место-локация депо,
+  -- но без единой строки там (R19): рамка депо не держит — место без строк ничего не
+  -- посчитало. Пересчёт остаётся до конца раздела: удаление ниже проходит при нём.
+  alter table public.inventory_counts disable trigger inventory_counts_guard;
+  insert into public.inventory_counts
+    (id, organization_id, count_no, title, method, reference_date, snapshot_on, status, closed_at, company_wide, place_ids)
+  values (smoke.id('KFR'), smoke.id('A'), 900, 'Rahmen Ost', 'stichtag', current_date, current_date, 'closed', now(), true,
+          array[smoke.id('LA3'), smoke.id('POE'), smoke.id('PS9')]);
+  alter table public.inventory_counts enable trigger inventory_counts_guard;
 
   -- Строка пересчёта фирмы с местом депо (рамка — вся фирма).
   insert into public.inventory_counts (organization_id, count_no, title, method, reference_date, snapshot_on)
@@ -583,6 +593,16 @@ begin
                      where id in (smoke.id('LA3'), smoke.id('PO1'), smoke.id('POE')))
     and exists (select 1 from public.inventory_places where id = smoke.id('PS9'))
     and exists (select 1 from public.inventory_places where id = smoke.id('LA2')));
+  -- Рамка закрытого пересчёта (R19) удалению не помешала; пересчёт цел, id удалённых
+  -- мест в рамке остаются (протокол печатает места из снимков строк, печать рамку не
+  -- включает), живое место рамки — на месте.
+  perform smoke.ok('depot_frame_only_deletable: депо удалено при закрытом пересчёте с его местами в рамке',
+    (select status from public.inventory_counts where id = smoke.id('KFR')) = 'closed'
+    and (select place_ids from public.inventory_counts where id = smoke.id('KFR'))
+        = array[smoke.id('LA3'), smoke.id('POE'), smoke.id('PS9')]);
+  perform set_config('kepwise.org_delete', 'on', true);
+  delete from public.inventory_counts where id = smoke.id('KFR');
+  perform set_config('kepwise.org_delete', '', true);
 end $$;
 
 -- Демо-компания (is_demo): ночной сброс удаляет площадку раньше головы, вещи
@@ -611,6 +631,90 @@ begin
   perform smoke.ok('demo_depot_deletes_inventory: компания целиком — как было',
     not exists (select 1 from public.organizations where id = smoke.id('A5'))
     and not exists (select 1 from public.inventory_places where organization_id = smoke.id('A5')));
+end $$;
+
+-- Удаление компании целиком (спек § 4 «как было», R19): голова уносит свои депо в той
+-- же операции — с инвентарём фирмы (вещи в комнатах депо, живые и списанные, журнал
+-- перемещений между депо и головой, пересчёт фирмы со строками и отметками в местах
+-- депо, старый пересчёт депо с хэш-журналом, файл под префиксом депо). Депо по одному
+-- такое не удалить никогда (depot_has_inventory 'records'), поэтому без этой ветки
+-- компания осталась бы неудаляемой.
+do $$
+declare
+  v_room_d uuid;
+  v_room_h uuid;
+  v_count uuid := gen_random_uuid();
+  v_line uuid := gen_random_uuid();
+begin
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.organizations (id, name, location_name) values (smoke.id('A7'), 'Smoke Ganz GmbH', 'Mitte');
+  insert into public.organizations (id, name, parent_id) values
+    (smoke.id('A8'), 'Smoke Ganz Nord', smoke.id('A7')),
+    (smoke.id('A9'), 'Smoke Ganz Ost', smoke.id('A7'));
+  insert into public.inventory_places (organization_id, kind, parent_place_id, name)
+  select smoke.id('A7'), 'room', p.id, 'Halle Nord'
+    from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('A8')
+  returning id into v_room_d;
+  insert into public.inventory_places (organization_id, kind, parent_place_id, name)
+  select smoke.id('A7'), 'room', p.id, 'Büro'
+    from public.inventory_places p where p.kind = 'location' and p.location_org_id = smoke.id('A7')
+  returning id into v_room_h;
+  insert into public.inventory_places (organization_id, kind, name) values (smoke.id('A7'), 'shared', 'Garage Ganz');
+
+  insert into public.inventory_items (id, organization_id, kind, inventory_number, name, place_id, photo_path) values
+    (smoke.id('IG7'), smoke.id('A7'), 'piece', 'G-1', 'Hubwagen', v_room_d, null),
+    (smoke.id('IG8'), smoke.id('A7'), 'piece', 'G-2', 'Leiter', v_room_d, null),
+    (smoke.id('IG9'), smoke.id('A7'), 'piece', 'G-3', 'Laptop', v_room_d,
+     smoke.id('A8')::text || '/inventory/' || smoke.id('IG9')::text || '/p.jpg');
+  -- Перемещение депо → голова (журнал ссылается на место депо) и списание в депо.
+  perform set_config('kepwise.inventory_rpc', 'on', true);
+  update public.inventory_items set place_id = v_room_h where id = smoke.id('IG9');
+  update public.inventory_items
+     set status = 'disposed', disposed_on = smoke.today(), disposal_reason = 'scrapped'
+   where id = smoke.id('IG8');
+  perform set_config('kepwise.inventory_rpc', '', true);
+
+  -- Пересчёт фирмы со строкой и отметкой в месте депо.
+  insert into public.inventory_counts
+    (id, organization_id, count_no, title, method, reference_date, snapshot_on, company_wide, place_ids)
+  values (v_count, smoke.id('A7'), 1, 'Ganz', 'stichtag', current_date, current_date, true, array[v_room_d, v_room_h]);
+  insert into public.inventory_count_lines
+    (id, organization_id, count_id, line_no, source, item_id, item_kind, inventory_number, item_name, unit, place_id, place_name)
+  values (v_line, smoke.id('A7'), v_count, 1, 'snapshot', smoke.id('IG7'), 'piece', 'G-1', 'Hubwagen', 'pcs', v_room_d,
+          'Smoke Ganz Nord · Halle Nord');
+  insert into public.inventory_count_entries
+    (organization_id, count_id, line_id, counted_qty, found_place_id, found_place_name, counter_name)
+  values (smoke.id('A7'), v_count, v_line, 1, v_room_d, 'Smoke Ganz Nord · Halle Nord', 'Smoke');
+
+  -- Старый пересчёт депо (до 240) с хэш-журналом.
+  alter table public.inventory_counts disable trigger inventory_counts_guard;
+  alter table public.inventory_counts disable trigger inventory_data_head_only;
+  insert into public.inventory_counts
+    (id, organization_id, count_no, title, method, reference_date, snapshot_on, status, closed_at)
+  values (smoke.id('KG8'), smoke.id('A8'), 1, 'Nord alt', 'stichtag', current_date, current_date, 'closed', now());
+  alter table public.inventory_counts enable trigger inventory_counts_guard;
+  alter table public.inventory_counts enable trigger inventory_data_head_only;
+  insert into public.inventory_count_report_hashes (organization_id, count_id, kind, sha256, export_id)
+  values (smoke.id('A8'), smoke.id('KG8'), 'export', repeat('c', 64), gen_random_uuid());
+
+  -- Депо по одному — отказ, как и прежде.
+  perform smoke.expect_detail('company_delete_whole: депо со следами по одному не удаляется', 'depot_has_inventory', 'records',
+    format('select public.delete_organization_cascade(%L)', smoke.id('A8')));
+
+  perform public.delete_organization_cascade(smoke.id('A7'));
+  perform smoke.ok('company_delete_whole: компания удалена вместе с депо и всем инвентарём',
+    not exists (select 1 from public.organizations where id in (smoke.id('A7'), smoke.id('A8'), smoke.id('A9')))
+    and not exists (select 1 from public.inventory_places
+                     where organization_id = smoke.id('A7') or id in (v_room_d, v_room_h)
+                        or location_org_id in (smoke.id('A7'), smoke.id('A8'), smoke.id('A9')))
+    and not exists (select 1 from public.inventory_items where id in (smoke.id('IG7'), smoke.id('IG8'), smoke.id('IG9')))
+    and not exists (select 1 from public.inventory_events where item_id in (smoke.id('IG7'), smoke.id('IG8'), smoke.id('IG9')))
+    and not exists (select 1 from public.inventory_counts where id in (v_count, smoke.id('KG8')))
+    and not exists (select 1 from public.inventory_count_lines where id = v_line)
+    and not exists (select 1 from public.inventory_count_report_hashes where count_id = smoke.id('KG8')));
+  perform smoke.ok('company_delete_whole: соседняя компания не задета',
+    exists (select 1 from public.organizations where id = smoke.id('A'))
+    and exists (select 1 from public.inventory_places where id = smoke.id('LA2')));
 end $$;
 
 -- ═══ 241. Права по месту, «Изменить, где место», файлы на голове ═══════════

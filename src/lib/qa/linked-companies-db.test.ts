@@ -456,14 +456,27 @@ describe("передача вещи по местам (243)", () => {
     expect(chain).toMatch(/verified_uid\(\)/);
   });
 
-  it("снимки импорта вещей и мест — только по видимости записи (R16), прочие — как 106", () => {
+  it("снимки импорта вещей и мест — только по видимости записи (R16), множествами, прочие — как 106", () => {
     const policy = lastPolicy("import_row_snapshots", "import_row_snapshots read");
-    expect(policy).toMatch(/import_snapshot_visible\(table_name, record_id, before\)/);
-    expect(policy).toMatch(/table_name in \('inventory_items', 'inventory_places'\)/);
+    expect(policy, "место — множеством видимых мест").toMatch(
+      /when 'inventory_places' then\s+record_id in \(select public\.inventory_visible_place_ids\(\)\)/,
+    );
+    expect(policy, "вещь — по её текущему месту, множеством").toMatch(
+      /record_id in \(select i\.id from public\.inventory_items i\s+where i\.place_id in \(select public\.inventory_visible_place_ids\(\)\)\)/,
+    );
+    expect(policy, "исчезнувшая вещь — по месту из снимка").toMatch(/import_snapshot_item_gone\(record_id\)/);
+    expect(policy, "функция на каждую строку со списком видимых мест — тайм-аут на 12 тыс. строк").not.toMatch(
+      /import_snapshot_visible/,
+    );
     expect(policy, "прежнее условие загрузки на месте").toMatch(/can_use_import_sheet\(r\.organization_id, r\.sheet\)/);
-    expect(lastDefinition("import_snapshot_visible") ?? "").toMatch(/inventory_visible_place_ids\(\)/);
+    const gone = lastDefinition("import_snapshot_item_gone") ?? "";
+    expect(gone).toMatch(/security\s+definer/i);
+    expect(gone, "только наличие вещи, без списка мест").not.toMatch(/inventory_visible_place_ids/);
     const hidden = lastDefinition("import_run_hidden_snapshots") ?? "";
     expect(hidden).toMatch(/verified_uid\(\)/);
+    expect(hidden, "видимые места — один раз на вызов").toMatch(/visible as materialized/);
+    expect(hidden).not.toMatch(/import_snapshot_visible/);
     expect(all()).toMatch(/revoke all on function public\.import_run_hidden_snapshots\(uuid\) from public, anon/i);
+    expect(all()).toMatch(/revoke all on function public\.import_snapshot_item_gone\(uuid\) from public, anon/i);
   });
 });

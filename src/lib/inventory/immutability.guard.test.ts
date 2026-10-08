@@ -1016,3 +1016,50 @@ describe("Инвентарь 242: Inventursperre «внести» (решени�
     expect(body.indexOf("insert into public.inventory_count_lines")).toBeGreaterThan(hidden);
   });
 });
+
+describe("финальная волна 08.10: удаление, повтор 240, замок вставки", () => {
+  /** Последняя редакция delete_organization_cascade (тело в $fn$). */
+  const cascade = (() => {
+    const re = /create or replace function public\.delete_organization_cascade\s*\(/gi;
+    let last: RegExpExecArray | null = null;
+    for (let m = re.exec(sql); m; m = re.exec(sql)) last = m;
+    const rest = sql.slice(last!.index);
+    return rest.slice(0, rest.indexOf("$fn$;"));
+  })();
+
+  it("депо не держит одна лишь рамка пересчёта (R19): нет проверки place_ids", () => {
+    expect(cascade).toContain("depot_has_inventory");
+    expect(cascade).not.toMatch(/place_ids\s*&&/);
+    // Остальные следы держат: строки, отметки, старые пересчёты, вещи, файлы.
+    expect(cascade).toMatch(/l\.place_id = any \(v_places\)/);
+    expect(cascade).toMatch(/e\.found_place_id = any \(v_places\)/);
+    expect(cascade).toMatch(/inventory_counts c where c\.organization_id = p_org/);
+    expect(cascade).toMatch(/i\.photo_path like p_org::text/);
+  });
+
+  it("удаление компании целиком уносит её депо в той же операции (спек § 4 «как было»)", () => {
+    const head = cascade.search(/if v_parent is null and exists \(select 1 from public\.organizations o where o\.parent_id = p_org\)/);
+    expect(head, "нет ветки «голова с депо»").toBeGreaterThan(0);
+    const branch = cascade.slice(head);
+    expect(branch.indexOf("delete from public.inventory_items")).toBeGreaterThan(0);
+    expect(branch.indexOf("delete from public.organizations o where o.parent_id = p_org")).toBeGreaterThan(
+      branch.indexOf("delete from public.inventory_places"),
+    );
+    // Флаг каскада стоит до ветки: стражи журналов пропускают удаление.
+    expect(cascade.indexOf("set_config('kepwise.org_delete', 'on', true)")).toBeLessThan(head);
+  });
+
+  it("240: аннулирование при повторе файла не трогает пересчёт фирмы", () => {
+    const f240 = readFileSync(`${MIGRATIONS}/${files.find((f) => /_240_/.test(f))}`, "utf8").replace(/--[^\n]*/g, "");
+    const step = f240.slice(0, f240.indexOf("insert into public.audit_log"));
+    expect(step).toMatch(/where c\.status in \('counting', 'review'\)\s+and not c\.company_wide/);
+    expect(step.indexOf("add column if not exists company_wide")).toBeLessThan(step.indexOf("with open_counts"));
+  });
+
+  it("вставка вещи берёт разделяемый замок фирмы, как перемещение и восстановление (гонка со стартом)", () => {
+    const body = functionBody("inventory_items_count_lock");
+    const lock = body.search(/pg_advisory_xact_lock_shared\(hashtextextended\('inventory_counts:' \|\| new\.organization_id::text, 0\)\)/);
+    expect(lock, "нет разделяемого замка фирмы").toBeGreaterThan(0);
+    expect(lock).toBeLessThan(body.indexOf("from public.inventory_places p"));
+  });
+});

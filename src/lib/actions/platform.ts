@@ -427,16 +427,23 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     return { ok: false, error: "serviceKeyMissing" };
   }
 
-  // Компания с депо не удаляется целиком (parent_id on delete restrict, 127):
-  // сначала депо по одному — так случайный клик не сносит несколько площадок.
-  const { data: children } = await admin.from("organizations").select("id").eq("parent_id", orgId).limit(1);
-  if (children?.length) return { ok: false, error: "error" };
+  // Компания с депо удаляется целиком, депо вместе с ней (240, R19): раньше требовали
+  // удалять депо по одному, но депо со следами инвентаря (протоколы, списанные вещи —
+  // 10 лет) не удаляется вовсе, и такая компания осталась бы неудаляемой. Депо уносит
+  // `delete_organization_cascade` головы в той же операции; от случайного клика —
+  // подтверждение на экране называет число депо.
+  const { data: children, error: childrenErr } = await admin.from("organizations").select("id").eq("parent_id", orgId);
+  if (childrenErr) {
+    console.error("[platform/deleteOrganization] depots check failed:", childrenErr.message);
+    return { ok: false, error: "error" };
+  }
+  const orgIds = [orgId, ...(children ?? []).map((c) => c.id as string)];
 
-  // Соберём участников до удаления, чтобы потом подчистить их auth-аккаунты.
-  // Платформенных среди них не трогаем никогда (L, 27.09): владелец платформы,
-  // состоящий в тестовой фирме, при её удалении терял бы свой вход в кабинет.
+  // Соберём участников до удаления (и депо — они уходят вместе с головой), чтобы потом
+  // подчистить их auth-аккаунты. Платформенных среди них не трогаем никогда (L, 27.09):
+  // владелец платформы, состоящий в тестовой фирме, при её удалении терял бы свой вход.
   const [{ data: members, error: membersErr }, { data: platformRows, error: platformErr }] = await Promise.all([
-    admin.from("organization_members").select("user_id").eq("organization_id", orgId),
+    admin.from("organization_members").select("user_id").in("organization_id", orgIds),
     admin.from("platform_admins").select("user_id"),
   ]);
   if (membersErr || platformErr) {

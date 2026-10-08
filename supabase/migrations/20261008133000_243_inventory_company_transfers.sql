@@ -56,10 +56,11 @@
 --      загрузки (активная локация загружающего), а политика 106 открывала их любому члену
 --      этой организации с правом на лист — член депо D читал через PostgREST строки
 --      вещей локации Y, где он не состоит. Теперь у снимков `inventory_items` и
---      `inventory_places` к прежнему условию добавлено «запись видна»
---      (`import_snapshot_visible`): место — `id in inventory_visible_place_ids()`; вещь —
---      её ТЕКУЩЕЕ место видно; вещи уже нет — место из снимка (`before ->> 'place_id'`)
---      видно, а снимка нет (вещь завёл импорт) — не показываем. Снимки прочих таблиц —
+--      `inventory_places` к прежнему условию добавлено «запись видна»: место — `id in
+--      inventory_visible_place_ids()`; вещь — её ТЕКУЩЕЕ место видно; вещи уже нет
+--      (`import_snapshot_item_gone`) — место из снимка (`before ->> 'place_id'`) видно, а
+--      снимка нет (вещь завёл импорт) — не показываем. Проверка — множествами (видимые
+--      места считаются раз на запрос), а не функцией на строку. Снимки прочих таблиц —
 --      как были.
 --  10. Откат загрузки (import-archive.ts) читает снимки клиентом человека. Невидимый ему
 --      снимок ЖИВОЙ записи выпал бы из плана молча, а заявка на откат одноразовая —
@@ -84,7 +85,7 @@
 --     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 --       where n.nspname = 'public' and p.proname in (
 --         'inventory_transfer_can_edit', 'inventory_transfer_company_can_edit',
---         'import_snapshot_visible', 'import_run_hidden_snapshots')) as fns,                              -- 4
+--         'import_snapshot_item_gone', 'import_run_hidden_snapshots')) as fns,                            -- 4
 --     (select prosrc like '%inventory_transfer_can_edit%' and prosrc like '%place_no_right%' from pg_proc
 --       where oid = 'public.inventory_transfer_preview(uuid,uuid,uuid,numeric,uuid)'::regprocedure) as preview_243, -- true
 --     (select prosrc like '%inventory_counts:%' from pg_proc
@@ -94,7 +95,7 @@
 --     (select pg_get_expr(polqual, polrelid) like '%inventory_visible_place_ids%' from pg_policy
 --       where polrelid = 'public.company_transfers'::regclass
 --         and polname = 'members with module read company transfers') as transfers_read,              -- true
---     (select pg_get_expr(polqual, polrelid) like '%import_snapshot_visible%' from pg_policy
+--     (select pg_get_expr(polqual, polrelid) like '%import_snapshot_item_gone%' from pg_policy
 --       where polrelid = 'public.import_row_snapshots'::regclass
 --         and polname = 'import_row_snapshots read') as snapshots_read,                               -- true
 --     has_function_privilege('authenticated', 'public.import_run_hidden_snapshots(uuid)', 'EXECUTE') as hidden_fn, -- true
@@ -820,35 +821,24 @@ revoke all on function public.transfer_chain(uuid) from public, anon;
 grant execute on function public.transfer_chain(uuid) to authenticated;
 
 -- ═══ 5. Снимки импорта: строки «Инвентаря» — по видимости записи (R16) ═══════
--- true — снимок можно показать: место видно; вещь — её текущее место видно, а если
--- вещи уже нет — место из снимка. Прочие таблицы этот хелпер не решает (true).
-create or replace function public.import_snapshot_visible(p_table text, p_record uuid, p_before jsonb)
+-- Снимок можно показать: место видно; вещь — её текущее место видно, а если вещи уже
+-- нет — место из снимка. Проверка — множествами, а не функцией на каждую строку:
+-- `inventory_visible_place_ids()` считается один раз на запрос (некоррелированный
+-- подзапрос), иначе откат загрузки на 12 тыс. строк упирался в тайм-аут.
+-- Вещи нет — спрашиваем служебной функцией: под RLS невидимая живая вещь выглядела бы
+-- исчезнувшей, и снимок открылся бы по месту из снимка.
+create or replace function public.import_snapshot_item_gone(p_record uuid)
 returns boolean
-language plpgsql
+language sql
 stable
 security definer
 set search_path = public
 as $$
-declare
-  v_place uuid;
-begin
-  if p_table = 'inventory_places' then
-    return coalesce(p_record in (select public.inventory_visible_place_ids()), false);
-  elsif p_table = 'inventory_items' then
-    select i.place_id into v_place from public.inventory_items i where i.id = p_record;
-    if found then
-      return coalesce(v_place in (select public.inventory_visible_place_ids()), false);
-    end if;
-    -- Вещи нет: по месту из снимка; снимка нет (вещь завёл импорт) — не показываем.
-    return exists (select 1 from public.inventory_visible_place_ids() v
-                    where v::text = p_before ->> 'place_id');
-  end if;
-  return true;
-end;
+  select not exists (select 1 from public.inventory_items i where i.id = p_record);
 $$;
 
-revoke all on function public.import_snapshot_visible(text, uuid, jsonb) from public, anon;
-grant execute on function public.import_snapshot_visible(text, uuid, jsonb) to authenticated;
+revoke all on function public.import_snapshot_item_gone(uuid) from public, anon;
+grant execute on function public.import_snapshot_item_gone(uuid) to authenticated;
 
 -- Тело 106 + условие по записи для двух таблиц «Инвентаря».
 drop policy if exists "import_row_snapshots read" on public.import_row_snapshots;
@@ -860,14 +850,21 @@ create policy "import_row_snapshots read" on public.import_row_snapshots
        where r.id = run_id
          and public.current_user_is_active_member(r.organization_id)
          and public.can_use_import_sheet(r.organization_id, r.sheet))
-    and case when table_name in ('inventory_items', 'inventory_places')
-             then public.import_snapshot_visible(table_name, record_id, before)
-             else true
+    and case table_name
+          when 'inventory_places' then
+            record_id in (select public.inventory_visible_place_ids())
+          when 'inventory_items' then
+            record_id in (select i.id from public.inventory_items i
+                           where i.place_id in (select public.inventory_visible_place_ids()))
+            or ((before ->> 'place_id') in (select v::text from public.inventory_visible_place_ids() v)
+                and public.import_snapshot_item_gone(record_id))
+          else true
         end
   );
 
 -- Сколько снимков загрузки человек не видит, хотя запись жива (решение 10). NULL —
--- саму загрузку ему не видно (правило политики import_runs read).
+-- саму загрузку ему не видно (правило политики import_runs read). Живая вещь скрыта,
+-- если её место не видно; живое место — если его нет среди видимых.
 create or replace function public.import_run_hidden_snapshots(p_run uuid)
 returns integer
 language plpgsql
@@ -884,15 +881,24 @@ begin
     return null;
   end if;
   return (
-    select count(*)::integer
-      from public.import_row_snapshots s
-     where s.run_id = p_run
-       and s.table_name in ('inventory_items', 'inventory_places')
-       and case s.table_name
-             when 'inventory_items' then exists (select 1 from public.inventory_items i where i.id = s.record_id)
-             else exists (select 1 from public.inventory_places p where p.id = s.record_id)
-           end
-       and not public.import_snapshot_visible(s.table_name, s.record_id, s.before));
+    with visible as materialized (
+      select v as id from public.inventory_visible_place_ids() v
+    )
+    select (
+      select count(*)
+        from public.import_row_snapshots s
+        join public.inventory_items i on i.id = s.record_id
+       where s.run_id = p_run
+         and s.table_name = 'inventory_items'
+         and not exists (select 1 from visible where visible.id = i.place_id))
+      + (
+      select count(*)
+        from public.import_row_snapshots s
+        join public.inventory_places p on p.id = s.record_id
+       where s.run_id = p_run
+         and s.table_name = 'inventory_places'
+         and not exists (select 1 from visible where visible.id = p.id))
+  )::integer;
 end;
 $$;
 

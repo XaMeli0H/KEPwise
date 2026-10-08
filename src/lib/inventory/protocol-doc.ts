@@ -637,13 +637,18 @@ export function protocolDocument(data: ProtocolData, locale: Locale, seal: Proto
   // места рамки без единой строки (пустая комната).
   const snapshotName = new Map<string, string>();
   for (const l of data.lines) if (l.place_id && l.place_name && !snapshotName.has(l.place_id)) snapshotName.set(l.place_id, l.place_name);
-  const scopeNames = (count.place_ids ?? []).map(
-    (id) => snapshotName.get(id) ?? livePlaceName(id) ?? "—",
-  );
+  // Id без снимка и без живого места — место удалено вместе со своей локацией (R19):
+  // протокол выдаётся только при full view, живые места рамки он видит все, значит это
+  // место без строк — ничего не посчитано, печатать нечего (а не «—»).
+  const scopeNames = (count.place_ids ?? []).flatMap((id) => {
+    const name = snapshotName.get(id) ?? livePlaceName(id);
+    return name ? [name] : [];
+  });
   // Рамка пересчёта фирмы — развёрнутый список (место-локация и её комнаты) в порядке
   // базы: по алфавиту читается деревом («Depot Süd», «Depot Süd · Halle», …).
   const scope = count.place_ids
-    ? (count.company_wide ? [...new Set(scopeNames)].sort((a, b) => a.localeCompare(b, "de")) : scopeNames).join(", ")
+    ? (count.company_wide ? [...new Set(scopeNames)].sort((a, b) => a.localeCompare(b, "de")) : scopeNames).join(", ") ||
+      "—"
     : t(locale, "invProtoScopeAll");
   // «Orte» у пересчёта фирмы — места строк из снимков, по порядку строк; «Standort» у
   // старого — его локация.
