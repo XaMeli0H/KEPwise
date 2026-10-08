@@ -4,15 +4,10 @@ import { LAW, lastBankDayOfNextMonth, werktage } from "./law";
 const open = { start: null, end: null };
 
 describe("LAW", () => {
-  it("пороги ArbZG и § 17 MiLoG", () => {
+  it("пороги ArbZG", () => {
     expect(LAW.maxDaily).toBe(600);
     expect(LAW.regularDaily).toBe(480);
-    expect(LAW.break6).toEqual({ after: 360, min: 30 });
-    expect(LAW.break9).toEqual({ after: 540, min: 45 });
-    expect(LAW.rest).toBe(660);
-    expect(LAW.restWarn).toBe(600);
     expect(LAW.avgMonths).toBe(6);
-    expect(LAW.recordDays).toBe(7);
   });
 });
 

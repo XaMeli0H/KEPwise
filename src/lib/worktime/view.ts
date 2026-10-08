@@ -417,16 +417,17 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
       : ("no_contract_hours" as const);
   const m = money({ workedMinutes, absenceMinutes: absence, rate, term, grossCents, absenceUnknown });
 
-  // Пока (до Task 4) в проверки идут только сохранённые дни, оставшиеся в строке.
+  // В проверки идут все дни строки (сохранённые и виртуальные); D-EMPTY включается только
+  // при сохранённых записях (§ 3.5).
   const findings: Finding[] = dayFindings({
     month,
-    days: kept,
-    prevDayEnd: null,
+    days: allDays,
+    closedDates: virtual.closedDates,
+    savedCount: records.length,
     workdays: ctx.workdays,
     holidays: ctx.holidays,
     range,
     kepwiseAbsences: absences,
-    writtenTotal: null,
     today: ctx.today,
   });
 
@@ -493,11 +494,13 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
   }
 
   // «С записями» — только по сохранённым дням (§ 3.3): виртуальные день закрывают, но
-  // сотрудника из импорта без единой записи «тихим» оставляют.
+  // сотрудника из импорта без единой записи «тихим» оставляют. Неподтверждённый день шаблона,
+  // скрытый виртуальным, всё равно считается: сервер при подтверждении месяца его сотрёт, и
+  // кнопка «Подтвердить месяц» должна остаться доступной.
   const status: EmployeeRowView["status"] =
     records.length === 0
       ? "no_records"
-      : kept.some((d) => !d.confirmed)
+      : records.some((d) => !d.confirmed)
         ? "unconfirmed"
         : findings.some((f) => f.severity === "E" || f.severity === "W")
           ? "findings"

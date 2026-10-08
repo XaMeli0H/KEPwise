@@ -500,6 +500,32 @@ describe("buildMonthView: виртуальные дни из KEPwise", () => {
     expect(r.status).toBe("unconfirmed");
   });
 
+  it("единственный неподтверждённый день шаблона скрыт виртуальной K — статус всё равно unconfirmed", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [work(MINI, "2026-10-05", { source: "template", confirmed: false })],
+      absences: [{ employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "sick" }],
+    });
+    const r = row(v, MINI);
+    expect(r.days["2026-10-05"]).toMatchObject({ code: "K", source: "kepwise" });
+    expect(r.status).toBe("unconfirmed");
+  });
+
+  it("виртуальные дни закрывают D-EMPTY, а «прочее» без записи — тоже", () => {
+    const v = octView({
+      employees: [emp({ id: MINI, full_name: "Maria Mini" })],
+      days: [work(MINI, "2026-10-01")],
+      absences: [
+        { employee_id: MINI, starts_on: "2026-10-02", ends_on: "2026-10-02", kind: "sick" },
+        { employee_id: MINI, starts_on: "2026-10-05", ends_on: "2026-10-05", kind: "other" },
+      ],
+    });
+    const empty = row(v, MINI).findings.filter((f) => f.code === "D-EMPTY").map((f) => f.date);
+    expect(empty).not.toContain("2026-10-02");
+    expect(empty).not.toContain("2026-10-05");
+    expect(empty).toContain("2026-10-06");
+  });
+
   it("M-AVG6 в идущем месяце: виртуальные дни не делают месяц «с записями»", () => {
     // Сентябрь 2026 BE: 26 Werktage × 9 ч. В октябре только больничный 01–02.10 (виртуальные K),
     // сегодня 07.10. Октябрь в окно не входит: месяцев 1, среднее 540.

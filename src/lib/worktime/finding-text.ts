@@ -16,14 +16,9 @@ export interface FindingMessage {
 
 /** Все ключи, которыми говорит каждый код (сторож в тесте сверяет их со словарём). */
 export const FINDING_KEYS: Record<FindingCode, readonly string[]> = {
-  "D-DAUER": ["wtFindingDDauer"],
-  "D-DAUER-MONTH": ["wtFindingDDauerMonth", "wtFindingDDauerMonthLess"],
-  "D-PART": ["wtFindingDPart"],
   "D-CODE": ["wtFindingDCode"],
   "D-10H": ["wtFindingD10h"],
   "D-8H": ["wtFindingD8h"],
-  "D-BREAK": ["wtFindingDBreak"],
-  "D-REST": ["wtFindingDRest"],
   "D-SUNDAY": ["wtFindingDSunday", "wtFindingDSundayHoliday"],
   "D-EMPTY": ["wtFindingDEmpty"],
   "D-WE": ["wtFindingDWe"],
@@ -35,8 +30,6 @@ export const FINDING_KEYS: Record<FindingCode, readonly string[]> = {
     "wtFindingDAbsCode",
   ],
   "D-OUT": ["wtFindingDOut"],
-  "D-LATE": ["wtFindingDLate"],
-  "M-SUM": ["wtFindingMSum"],
   "M-MILO": ["wtFindingMMiloGross", "wtFindingMMiloMonthly", "wtFindingMMiloRate"],
   "M-AVG6": ["wtFindingMAvg6", "wtFindingMAvg6Forecast"],
   "M-MINIJOB": ["wtFindingMMinijob"],
@@ -80,31 +73,12 @@ const hm = (v: unknown): string => {
 export function findingMessage(f: Finding, locale: string): FindingMessage {
   const p = f.params ?? {};
   switch (f.code) {
-    case "D-DAUER":
-      return { key: "wtFindingDDauer", params: { written: hm(p.writtenMinutes), net: hm(p.netMinutes) } };
-    case "D-DAUER-MONTH": {
-      // delta = Dauer − время по Beginn/Ende. Больше — похоже, Dauer считает с паузой;
-      // меньше — паузой это не объяснить, говорим как есть.
-      const delta = num(p.deltaMinutes);
-      return delta !== null && delta < 0
-        ? { key: "wtFindingDDauerMonthLess", params: { delta: formatMinutes(-delta) } }
-        : { key: "wtFindingDDauerMonth", params: { delta: hm(p.deltaMinutes) } };
-    }
-    case "D-PART":
-      return { key: "wtFindingDPart", params: {} };
     case "D-CODE":
       return { key: "wtFindingDCode", params: { code: str(p.code) } };
     case "D-10H":
       return { key: "wtFindingD10h", params: { net: hm(p.netMinutes) } };
     case "D-8H":
       return { key: "wtFindingD8h", params: { net: hm(p.netMinutes) } };
-    case "D-BREAK":
-      return {
-        key: "wtFindingDBreak",
-        params: { pause: num(p.pauseMinutes) ?? 0, net: hm(p.netMinutes), required: num(p.requiredMinutes) ?? 0 },
-      };
-    case "D-REST":
-      return { key: "wtFindingDRest", params: { rest: hm(p.restMinutes) } };
     case "D-SUNDAY":
       return { key: p.kind === "holiday" ? "wtFindingDSundayHoliday" : "wtFindingDSunday", params: {} };
     case "D-EMPTY":
@@ -116,10 +90,6 @@ export function findingMessage(f: Finding, locale: string): FindingMessage {
       return { key: ABS_WORK_KEY[str(p.kind)] ?? "wtFindingDAbsWorkOther", params: {} };
     case "D-OUT":
       return { key: "wtFindingDOut", params: {} };
-    case "D-LATE":
-      return { key: "wtFindingDLate", params: { n: num(p.daysLate) ?? 0 } };
-    case "M-SUM":
-      return { key: "wtFindingMSum", params: { written: hm(p.writtenTotal), rows: hm(p.rowsTotal) } };
     case "M-MILO": {
       const wage = formatCents(num(p.wageCents), locale);
       // Ставка ниже минималки: недостачи без брутто не посчитать (shortfallCents null).

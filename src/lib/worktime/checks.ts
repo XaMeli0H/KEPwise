@@ -11,8 +11,8 @@ import { LAW } from "./law";
 import { dayError, type DayRecord } from "./model";
 
 export type FindingCode =
-  | "D-DAUER" | "D-DAUER-MONTH" | "D-PART" | "D-CODE" | "D-10H" | "D-8H" | "D-BREAK" | "D-REST" | "D-SUNDAY"
-  | "D-EMPTY" | "D-WE" | "D-ABS" | "D-OUT" | "D-LATE" | "M-SUM" | "M-MILO" | "M-AVG6" | "M-MINIJOB" | "M-PAYDATE" | "M-TYPE";
+  | "D-CODE" | "D-10H" | "D-8H" | "D-SUNDAY"
+  | "D-EMPTY" | "D-WE" | "D-ABS" | "D-OUT" | "M-MILO" | "M-AVG6" | "M-MINIJOB" | "M-PAYDATE" | "M-TYPE";
 
 export interface Finding {
   code: FindingCode;
@@ -27,15 +27,12 @@ export type KepwiseAbsence = "vacation" | "unpaid" | "other" | "sick" | "hidden"
 
 export interface CheckInput {
   month: string;
-  /** Дни месяца сотрудника (дата = дата начала смены). */
+  /** Дни месяца сотрудника: сохранённые и виртуальные (дата = дата дня). */
   days: DayRecord[];
-  /**
-   * Конец последней смены до месяца — для D-REST первого дня. `date` — дата НАЧАЛА той смены;
-   * `startsAt` обязателен: без него смену через полночь не узнать (Ende раньше Beginn = конец
-   * на день позже), и отдых после ночной смены в конце прошлого месяца молча пропал бы.
-   * null — Beginn у той смены не указан, конец считается в день `date`.
-   */
-  prevDayEnd: { date: string; startsAt: string | null; endsAt: string } | null;
+  /** Даты, закрытые отсутствием «прочее» без записи дня: D-EMPTY их пропускает. */
+  closedDates: ReadonlySet<string>;
+  /** Сколько дней сохранено в базе: D-EMPTY включается, только если сотрудник вёл месяц (> 0). */
+  savedCount: number;
   /** Рабочие дни недели организации в месяце (для D-EMPTY, D-WE). */
   workdays: Set<string>;
   /** Праздники земли в месяце. */
@@ -44,8 +41,6 @@ export interface CheckInput {
   range: { start: string | null; end: string | null };
   /** Одобренные отсутствия из KEPwise по датам. */
   kepwiseAbsences: Map<string, KepwiseAbsence>;
-  /** «Summe» с листа, минуты. */
-  writtenTotal: number | null;
   /**
    * Сегодня в поясе фирмы (YYYY-MM-DD). D-EMPTY только для дней раньше сегодняшнего:
    * сегодняшний день ещё идёт, будущие ещё не наступили — пустыми они не бывают.
@@ -60,11 +55,6 @@ function inRange(date: string, range: CheckInput["range"]): boolean {
 /** В дне есть работа: внесены часы больше нуля. */
 function hasWork(d: DayRecord): boolean {
   return (d.minutes ?? 0) > 0;
-}
-
-/** День внесён: часы (и «0») или код. */
-function isFilled(d: DayRecord): boolean {
-  return d.minutes !== null || d.code !== null;
 }
 
 /**
@@ -89,9 +79,6 @@ export function dayFindings(input: CheckInput): Finding[] {
   const days = [...input.days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const byDate = new Map(days.map((d) => [d.date, d]));
 
-  // Временная перемычка (Task 3 → Task 4): проверки по времени начала/конца, паузе,
-  // дате записи и Dauer с листа сняты вместе с полями дня; prevDayEnd и writtenTotal
-  // во входе остаются до Task 4 и не используются.
   for (const d of days) {
     const masked = d.code === "X";
     const n = d.minutes;
@@ -119,7 +106,8 @@ export function dayFindings(input: CheckInput): Finding[] {
       out.push({ code: "D-WE", severity: "W", date: d.date });
     }
 
-    if (!masked) {
+    // Виртуальный день и есть отсутствие: сверять его с самим собой нечего.
+    if (!masked && d.source !== "kepwise") {
       const kind = input.kepwiseAbsences.get(d.date);
       if (kind && kind !== "other" && hasWork(d) && !workAllowedOnAbsence(d.code, kind)) {
         out.push({ code: "D-ABS", severity: "W", date: d.date, params: { reason: "work_on_absence", kind } });
@@ -131,15 +119,14 @@ export function dayFindings(input: CheckInput): Finding[] {
     }
   }
 
-  // D-EMPTY: только если у сотрудника в месяце есть хоть одна запись, и только за прошедшие
-  // дни — в идущем месяце будущее «без часов» ещё не наступило.
-  const anyRecord = days.some(isFilled);
-  if (anyRecord) {
+  // D-EMPTY: только если у сотрудника в месяце есть хоть одна сохранённая запись, и только
+  // за прошедшие дни — в идущем месяце будущее «без часов» ещё не наступило. День, который
+  // уже есть в `days` (любого источника) или закрыт отсутствием «прочее», пустым не бывает.
+  if (input.savedCount > 0) {
     for (const date of [...input.workdays].sort()) {
       if (date >= input.today) continue;
       if (!date.startsWith(input.month) || !inRange(date, input.range) || input.holidays.has(date)) continue;
-      const d = byDate.get(date);
-      if (d && isFilled(d)) continue;
+      if (byDate.has(date) || input.closedDates.has(date)) continue;
       out.push({ code: "D-EMPTY", severity: "W", date });
     }
   }
