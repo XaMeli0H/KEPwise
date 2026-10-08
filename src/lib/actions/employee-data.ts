@@ -106,11 +106,9 @@ export async function exportEmployeeData(
         ? readAll((from, to) =>
             wtAdmin
               .from("worktime_days")
-              // Поля дня, без служебных: updated_by — uuid другого сотрудника, id/scan_id/
-              // organization_id человеку ничего не говорят (M4 финального ревью).
-              .select(
-                "work_date, starts_at, ends_at, pause_minutes, code, absent_minutes, net_minutes, written_minutes, recorded_on, source, confirmed, updated_at",
-              )
+              // Поля дня (233: часы и код), без служебных: updated_by — uuid другого
+              // сотрудника, id/organization_id человеку ничего не говорят (M4 финального ревью).
+              .select("work_date, minutes, code, absent_minutes, source, confirmed, updated_at")
               .eq("employee_id", employeeId)
               .eq("organization_id", orgId)
               .order("work_date")
@@ -126,12 +124,12 @@ export async function exportEmployeeData(
             .order("valid_from")
             .limit(500)
         : Promise.resolve({ data: null, error: null }),
-      // Месяц сотрудника: Summe с листа, брутто, дата выплаты, заметка. По строке на
+      // Месяц сотрудника: брутто, дата выплаты, заметка. По строке на
       // месяц, хранится два года — граница для сторожа, а не настоящий предел.
       wtAdmin
         ? wtAdmin
             .from("worktime_employee_months")
-            .select("month, written_total_minutes, gross_cents, paid_on, note, added_manually, updated_at")
+            .select("month, gross_cents, paid_on, note, added_manually, updated_at")
             .eq("employee_id", employeeId)
             .eq("organization_id", orgId)
             .order("month")

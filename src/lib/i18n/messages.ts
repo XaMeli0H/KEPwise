@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    errWorktimeCodeWithHours: "Bei diesem Code keine Stunden eintragen.",
     allLocSheetLocations: "Standorte: {list}",
     rptHeadcountNoEmployees: "An diesem Standort gibt es noch keine Mitarbeitenden",
     allLocNoVehiclesHere: "An diesem Standort gibt es keine Fahrzeuge",
@@ -6132,6 +6133,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    errWorktimeCodeWithHours: "При этом коде часы не ставятся.",
     allLocSheetLocations: "Локации: {list}",
     rptHeadcountNoEmployees: "В этой локации пока нет сотрудников",
     allLocNoVehiclesHere: "В этой локации машин нет",
@@ -12258,6 +12260,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    errWorktimeCodeWithHours: "La acest cod nu se trec ore.",
     allLocSheetLocations: "Locații: {list}",
     rptHeadcountNoEmployees: "În această locație nu există încă angajați",
     allLocNoVehiclesHere: "În această locație nu există vehicule",
@@ -18384,6 +18387,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    errWorktimeCodeWithHours: "No hours with this code.",
     allLocSheetLocations: "Locations: {list}",
     rptHeadcountNoEmployees: "No employees at this location yet",
     allLocNoVehiclesHere: "No vehicles at this location",
@@ -24510,6 +24514,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    errWorktimeCodeWithHours: "Bu kodla saat girilmez.",
     allLocSheetLocations: "Lokasyonlar: {list}",
     rptHeadcountNoEmployees: "Bu lokasyonda henüz çalışan yok",
     allLocNoVehiclesHere: "Bu lokasyonda araç yok",
@@ -30636,6 +30641,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    errWorktimeCodeWithHours: "Przy tym kodzie nie wpisuje się godzin.",
     allLocSheetLocations: "Lokalizacje: {list}",
     rptHeadcountNoEmployees: "W tej lokalizacji nie ma jeszcze pracowników",
     allLocNoVehiclesHere: "W tej lokalizacji nie ma pojazdów",

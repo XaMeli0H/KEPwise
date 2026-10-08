@@ -9,7 +9,7 @@
 // выгруженного месяца и пишет событие в журнал в той же транзакции.
 //
 // Здесь — форма входа: UUID, месяц «YYYY-MM», даты внутри месяца, сочетания кода и
-// времени (model.dayError — те же правила, что у worktime_save_days), чтобы отказ
+// часов (day-payload.ts — те же правила, что у worktime_save_days 233), чтобы отказ
 // говорил причину до похода в базу. Отказы базы — коды, worktimeDbError переводит их
 // в ключи errWorktime*.
 //
@@ -21,24 +21,15 @@ import { isMonth } from "@/lib/fleet-usage/calendar";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_SEARCH_RESULTS, likePattern, mergeFound, type FoundEmployee } from "@/lib/worktime/employee-search";
-import { fetchEmployeePayload, worktimeCalendar } from "@/lib/worktime/load-server";
-import {
-  MAX_DAY_MINUTES,
-  MAX_MONTH_SUM_MINUTES,
-  dayError,
-  netMinutes,
-  type DayCode,
-  type DayEntry,
-} from "@/lib/worktime/model";
+import { dayPayload, isIsoDate } from "@/lib/worktime/day-payload";
+import { fetchEmployeePayload, loadWorktimeMonth, worktimeCalendar } from "@/lib/worktime/load-server";
+import { MAX_DAY_MINUTES, type DayEntry } from "@/lib/worktime/model";
 import { requireWorktimeEdit, worktimeDbError } from "@/lib/worktime/require-server";
-import { templateDays, type TemplateAbsence } from "@/lib/worktime/template";
+import { templateDays } from "@/lib/worktime/template";
 import { splitGrossRows } from "@/lib/worktime/gross-apply";
-import { absenceMap, type MonthPayload } from "@/lib/worktime/view";
+import { exportSnapshot, templateBlockedDates, type MonthPayload } from "@/lib/worktime/view";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-const CODES: readonly DayCode[] = ["K", "U", "UU", "F", "SA", "SU", "WE", "FREI", "X"];
 /** Предел пакета дней — как у worktime_save_days. */
 const MAX_DAYS = 400;
 const MAX_REASON = 500;
@@ -64,13 +55,6 @@ function requireMonth(m: unknown): string {
   return m;
 }
 
-/** Настоящая календарная дата «YYYY-MM-DD» (не 2026-02-30). */
-function isIsoDate(v: unknown): v is string {
-  if (typeof v !== "string" || !DATE_RE.test(v)) return false;
-  const d = new Date(`${v}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
-}
-
 function requireDate(v: unknown): string {
   if (!isIsoDate(v)) throw new ActionError("errDateInvalid");
   return v;
@@ -90,18 +74,6 @@ function optionalInt(v: unknown, min: number, max: number): number | null {
   return v == null ? null : intIn(v, min, max);
 }
 
-/** Минуты Dauer / Summe: целое ≥ 0; больше предела — своя причина ('duration_too_long'), а не «нечитаемо». */
-function optionalDuration(v: unknown, max: number): number | null {
-  if (typeof v === "number" && Number.isInteger(v) && v > max) throw new ActionError("errWorktimeDurationTooLong");
-  return optionalInt(v, 0, max);
-}
-
-function optionalClock(v: unknown): string | null {
-  if (v == null || v === "") return null;
-  if (typeof v !== "string" || !CLOCK_RE.test(v)) bad();
-  return v;
-}
-
 /** Необязательный текст: пусто → null, длиннее предела — отказ. */
 function optionalText(v: unknown, max: number): string | null {
   if (v == null) return null;
@@ -111,64 +83,15 @@ function optionalText(v: unknown, max: number): string | null {
   return t === "" ? null : t;
 }
 
-function dayErrorKey(e: DayEntry): string | null {
-  const err = dayError(e);
-  if (err === "negative_time") return "errWorktimeNegativeTime";
-  // SQL отвечает на «часы отсутствия без SA/SU» тем же code_with_times.
-  if (err === "code_with_times" || err === "absent_without_code") return "errWorktimeCodeWithTimes";
-  return null;
-}
-
 type DayInput = DayEntry | { date: string; clear: true };
-
-/** Проверенный день пакета → элемент p_days функции worktime_save_days. */
-function dayPayload(raw: unknown, month: string): Record<string, unknown> {
-  if (!raw || typeof raw !== "object") bad();
-  const r = raw as Record<string, unknown>;
-  const date = requireDate(r.date);
-  if (!date.startsWith(`${month}-`)) bad();
-  if (r.clear === true) return { date, clear: true };
-
-  const e: DayEntry = {
-    date,
-    startsAt: optionalClock(r.startsAt),
-    endsAt: optionalClock(r.endsAt),
-    pauseMinutes: optionalInt(r.pauseMinutes, 0, 720),
-    code: r.code == null || r.code === "" ? null : CODES.includes(r.code as DayCode) ? (r.code as DayCode) : bad(),
-    absentMinutes: optionalInt(r.absentMinutes, 0, 1440),
-    writtenMinutes: optionalDuration(r.writtenMinutes, MAX_DAY_MINUTES),
-    recordedOn: optionalDate(r.recordedOn),
-  };
-  const key = dayErrorKey(e);
-  if (key) throw new ActionError(key);
-  // Одна дата записи без времени, кода и Dauer база читает как «стереть день» (решение 28):
-  // существующий день пропал бы. Стирание — только явным { clear: true }.
-  if (
-    e.recordedOn !== null &&
-    e.startsAt === null &&
-    e.endsAt === null &&
-    e.pauseMinutes === null &&
-    e.code === null &&
-    e.absentMinutes === null &&
-    e.writtenMinutes === null
-  ) {
-    throw new ActionError("wtRecordedOnly");
-  }
-  return {
-    date: e.date,
-    starts_at: e.startsAt,
-    ends_at: e.endsAt,
-    pause_minutes: e.pauseMinutes,
-    code: e.code,
-    absent_minutes: e.absentMinutes,
-    written_minutes: e.writtenMinutes,
-    recorded_on: e.recordedOn,
-  };
-}
 
 // ── Дни ─────────────────────────────────────────────────────────────────────
 
-/** Пакет дней сотрудника за месяц: один день, «как вчера», правки строки. Пустой день или clear — стереть. */
+/**
+ * Пакет дней сотрудника за месяц: один день, «как вчера», правки строки. Элемент —
+ * {date, minutes, code, absent_minutes} или {date, clear: true}; пустой день база тоже
+ * читает как «стереть».
+ */
 export async function saveDays(
   employeeId: string,
   month: string,
@@ -197,26 +120,26 @@ export async function saveDays(
 }
 
 /**
- * «Заполнить будни»: дни строятся здесь по ответу worktime_employee_month (календарь
- * фирмы, праздники земли, одобренные отпуска и больничные, занятость, уже записанные
- * даты) и пишутся одним пакетом с source 'template' (confirmed = false).
+ * «Заполнить будни» (§ 3.4): одно число — минуты на рабочий день. Дни строятся здесь по
+ * ответу worktime_employee_month (календарь фирмы, праздники земли, занятость, уже
+ * записанные даты) и пишутся одним пакетом с source 'template' (confirmed = false).
+ * Даты с виртуальным днём из KEPwise (отпуск, больничный, праздник, «прочее») шаблон
+ * не трогает — правила те же, что у вида месяца (templateBlockedDates).
  * Провайдеру отсутствия не видны — шаблон лёг бы поверх больничных, поэтому отказ.
  */
 export async function applyTemplate(
   employeeId: string,
   month: string,
-  t: { startsAt: string; endsAt: string; pauseMinutes: number },
+  minutes: number,
   reason?: string,
-): Promise<{ batchId: string | null; notes: string[] }> {
+): Promise<{ batchId: string | null }> {
   const session = await requireWorktimeEdit();
   const emp = requireId(employeeId);
   const m = requireMonth(month);
-  const startsAt = optionalClock(t?.startsAt);
-  const endsAt = optionalClock(t?.endsAt);
-  if (!startsAt || !endsAt) bad();
-  const pauseMinutes = intIn(t.pauseMinutes, 0, 720);
-  const net = netMinutes(startsAt, endsAt, pauseMinutes);
-  if (net === null || net <= 0) throw new ActionError("errWorktimeNegativeTime");
+  if (typeof minutes === "number" && Number.isInteger(minutes) && minutes > MAX_DAY_MINUTES) {
+    throw new ActionError("errWorktimeDurationTooLong");
+  }
+  const perDay = intIn(minutes, 1, MAX_DAY_MINUTES);
   // Выгруженный месяц без причины не правится — шаблон тоже.
   const why = optionalText(reason, MAX_REASON);
 
@@ -228,35 +151,25 @@ export async function applyTemplate(
   if (!e) throw new ActionError("errRecordGone");
 
   const { state, calendar } = worktimeCalendar(session, m);
-  const absences = absenceMap(payload.absences, emp, m) as Map<string, TemplateAbsence>;
-  const { days, notes } = templateDays({
+  const { days } = templateDays({
     calendar,
     range: { start: e.start, end: e.end },
     existing: new Set(payload.days.filter((d) => d.employee_id === emp).map((d) => d.work_date)),
-    absences,
-    startsAt,
-    endsAt,
-    pauseMinutes,
-    federalStateMissing: state === null,
+    blocked: templateBlockedDates(payload, emp, calendar, state),
+    minutes: perDay,
   });
-  if (days.length === 0) return { batchId: null, notes };
+  if (days.length === 0) return { batchId: null };
 
   const { data, error } = await supabase.rpc("worktime_save_days", {
     p_org: orgId,
     p_employee: emp,
-    p_days: days.map((d) => ({
-      date: d.date,
-      starts_at: d.startsAt,
-      ends_at: d.endsAt,
-      pause_minutes: d.pauseMinutes,
-      code: d.code,
-    })),
+    p_days: days.map((d) => dayPayload(d, m)),
     p_source: "template",
     p_reason: why,
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();
-  return { batchId: (data as string | null) ?? null, notes };
+  return { batchId: (data as string | null) ?? null };
 }
 
 /**
@@ -398,7 +311,6 @@ export async function saveEmployeeMonth(
   employeeId: string,
   month: string,
   fields: {
-    writtenTotalMinutes?: number | null;
     grossCents?: number | null;
     paidOn?: string | null;
     note?: string | null;
@@ -411,7 +323,6 @@ export async function saveEmployeeMonth(
   const m = requireMonth(month);
   if (!fields || typeof fields !== "object") bad();
   const p: Record<string, unknown> = {};
-  if (fields.writtenTotalMinutes !== undefined) p.written_total_minutes = optionalDuration(fields.writtenTotalMinutes, MAX_MONTH_SUM_MINUTES);
   if (fields.grossCents !== undefined) p.gross_cents = optionalInt(fields.grossCents, 0, MAX_CENTS);
   if (fields.paidOn !== undefined) p.paid_on = optionalDate(fields.paidOn);
   if (fields.note !== undefined) p.note = optionalText(fields.note, MAX_NOTE);
@@ -598,14 +509,23 @@ export async function applyGrossPaste(
   return { saved, unchanged, failed };
 }
 
-/** Пометка «выгружен»: exported_at и событие с итогами месяца. */
+/**
+ * Пометка «выгружен»: exported_at и событие с отпечатком месяца по сотрудникам
+ * ({employee_id: {worked, absence, paid}}, § 3.8) — по нему месяц потом видит, что
+ * правка отпуска, договора или календаря изменила выгруженное. Отпечаток считает TS
+ * по тому же виду, что видит бухгалтер. Провайдеру (маска) — отказ до записи: его
+ * отпечаток без больничных разошёлся бы с бухгалтерским.
+ */
 export async function markMonthExported(month: string): Promise<void> {
   const session = await requireWorktimeEdit();
   const m = requireMonth(month);
+  const view = await loadWorktimeMonth(session, m);
+  if (view.masked) throw new ActionError("errWorktimeSupportSession");
   const supabase = await createClient();
   const { error } = await supabase.rpc("worktime_mark_exported", {
     p_org: session.organization.id,
     p_month: `${m}-01`,
+    p_snapshot: exportSnapshot(view),
   });
   if (error) throw worktimeDbError(error);
   revalidateWorktime();

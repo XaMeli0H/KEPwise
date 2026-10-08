@@ -292,6 +292,11 @@ export function absenceMap(absences: PayloadAbsence[], employeeId: string, month
   return out;
 }
 
+/** Рабочие дни недели фирмы: колонки календаря (24.12 и 31.12 — тоже, решение 6). */
+function workdaysOf(calendar: MonthDay[]): Set<string> {
+  return new Set(calendar.map((c) => c.day));
+}
+
 /** Праздники земли в месяце (включая выходные — для D-SUNDAY). */
 function monthHolidays(month: string, state: FederalState | null): Set<string> {
   if (!state) return new Set();
@@ -307,6 +312,16 @@ export function rowFingerprint(row: EmployeeRowView): ExportFingerprint {
   const worked = row.workedMinutes;
   const absence = row.absenceMinutes;
   return { worked, absence, paid: absence === null ? null : worked + absence };
+}
+
+/**
+ * Отпечаток месяца для worktime_mark_exported (§ 3.8): по строкам таблицы (учёт ведётся),
+ * ключ — сотрудник. Считается у вызывающего без маски — действие проверяет это до записи.
+ */
+export function exportSnapshot(view: Pick<WorktimeMonthView, "rows">): Record<string, ExportFingerprint> {
+  const out: Record<string, ExportFingerprint> = {};
+  for (const row of view.rows) out[row.employeeId] = rowFingerprint(row);
+  return out;
 }
 
 /**
@@ -361,26 +376,46 @@ interface Ctx {
   today: string;
 }
 
-function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
-  const { payload, month, rate } = ctx;
+/** Сохранённые дни, отсутствия и виртуальные дни сотрудника — одни правила для строки и шаблона. */
+function employeeDays(
+  payload: MonthPayload,
+  e: PayloadEmployee,
+  month: string,
+  workdays: Set<string>,
+  holidays: Set<string>,
+) {
   const records = payload.days.filter((d) => d.employee_id === e.id).map(toRecord);
   const saved: Record<string, DayRecord> = {};
   for (const r of records) saved[r.date] = r;
-
-  const em = payload.employee_months.find((m) => m.employee_id === e.id) ?? null;
   const range = { start: e.start, end: e.end };
   const absences = absenceMap(payload.absences, e.id, month);
-
   // Виртуальные дни поверх сохранённых: заменяют только неподтверждённые дни шаблона.
-  const virtual = virtualDays({
-    month,
-    workdays: ctx.workdays,
-    holidays: ctx.holidays,
-    range,
-    absences,
-    saved,
-    masked: payload.masked,
-  });
+  const virtual = virtualDays({ month, workdays, holidays, range, absences, saved, masked: payload.masked });
+  return { records, saved, range, absences, virtual };
+}
+
+/**
+ * Даты, которые «Заполнить будни» не трогает (§ 3.4): виртуальный день из KEPwise
+ * (K / U / UU / F) и рабочий день, закрытый «прочим» отсутствием. Календарь и земля —
+ * те же, что у вида месяца (worktimeCalendar).
+ */
+export function templateBlockedDates(
+  payload: MonthPayload,
+  employeeId: string,
+  calendar: MonthDay[],
+  state: FederalState | null,
+): Set<string> {
+  const e = payload.employees.find((x) => x.id === employeeId);
+  if (!e) return new Set();
+  const month = payload.month;
+  const { virtual } = employeeDays(payload, e, month, workdaysOf(calendar), monthHolidays(month, state));
+  return new Set([...Object.keys(virtual.days), ...virtual.closedDates]);
+}
+
+function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
+  const { payload, month, rate } = ctx;
+  const em = payload.employee_months.find((m) => m.employee_id === e.id) ?? null;
+  const { records, saved, range, absences, virtual } = employeeDays(payload, e, month, ctx.workdays, ctx.holidays);
   const days: Record<string, DayRecord> = { ...saved, ...virtual.days };
   const virtualDates = Object.keys(virtual.days).sort();
   const allDays = Object.values(days);
@@ -552,8 +587,7 @@ function context(
     week,
     today,
     rate: rateFor(month, rates),
-    // Рабочие дни недели фирмы: колонки календаря (24.12 и 31.12 — тоже, решение 6).
-    workdays: new Set(calendar.map((c) => c.day)),
+    workdays: workdaysOf(calendar),
     holidays: monthHolidays(month, state),
     deadline: lastBankDayOfNextMonth(month),
   };

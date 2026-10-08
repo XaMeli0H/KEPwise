@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { monthCalendar } from "@/lib/fleet-usage/calendar";
 import type { FindingCode } from "./checks";
 import type { WageRate } from "./rates";
-import { buildEmployeeView, buildMonthView, employeeNav, rowFingerprint, type MonthPayload, type PayloadDay, type PayloadEmployee } from "./view";
+import {
+  buildEmployeeView,
+  buildMonthView,
+  employeeNav,
+  exportSnapshot,
+  rowFingerprint,
+  templateBlockedDates,
+  type MonthPayload, type PayloadDay, type PayloadEmployee } from "./view";
 
 // Фикстура: февраль 2026, Берлин, пн–пт. 01.02.2026 — воскресенье.
 const MONTH = "2026-02";
@@ -596,5 +603,61 @@ describe("buildEmployeeView", () => {
   });
   it("сотрудника нет в ответе → null", () => {
     expect(buildEmployeeView(ep(), "00000000-0000-4000-8000-000000000099", rates, calendar, "BE", "mon_fri", PAST)).toBeNull();
+  });
+});
+
+describe("templateBlockedDates: даты, которые шаблон не трогает (§ 3.4)", () => {
+  it("виртуальные K/U/UU/F и закрытые «прочим» рабочие дни; выходные и чужие отсутствия — нет", () => {
+    // Февраль 2026 BE: праздников нет. 07.02 — суббота.
+    const p = payload({
+      absences: [
+        { employee_id: MINI, starts_on: "2026-02-02", ends_on: "2026-02-03", kind: "sick" },
+        { employee_id: MINI, starts_on: "2026-02-06", ends_on: "2026-02-09", kind: "vacation" },
+        { employee_id: MINI, starts_on: "2026-02-10", ends_on: "2026-02-10", kind: "unpaid" },
+        { employee_id: MINI, starts_on: "2026-02-11", ends_on: "2026-02-11", kind: "other" },
+        { employee_id: BARE, starts_on: "2026-02-12", ends_on: "2026-02-12", kind: "sick" },
+      ],
+    });
+    const blocked = templateBlockedDates(p, MINI, calendar, "BE");
+    // 02–03.02 — сохранённые подтверждённые дни сильнее отсутствия: не виртуальные.
+    expect([...blocked].sort()).toEqual(["2026-02-06", "2026-02-09", "2026-02-10", "2026-02-11"]);
+  });
+  it("праздник земли — тоже виртуальный день", () => {
+    const may = "2026-05";
+    const cal = monthCalendar(may, "mon_fri", "BE");
+    const blocked = templateBlockedDates(payload({ month: may, days: [] }), BARE, cal, "BE");
+    expect(blocked.has("2026-05-01")).toBe(true);
+    expect(blocked.has("2026-05-04")).toBe(false);
+  });
+  it("без земли праздников нет", () => {
+    const may = "2026-05";
+    const cal = monthCalendar(may, "mon_fri", null);
+    expect(templateBlockedDates(payload({ month: may, days: [] }), BARE, cal, null).size).toBe(0);
+  });
+  it("неподтверждённый день шаблона под отсутствием — дата заблокирована", () => {
+    const p = payload({
+      days: [work(MINI, "2026-02-04", { source: "template", confirmed: false })],
+      absences: [{ employee_id: MINI, starts_on: "2026-02-04", ends_on: "2026-02-04", kind: "sick" }],
+    });
+    expect(templateBlockedDates(p, MINI, calendar, "BE").has("2026-02-04")).toBe(true);
+  });
+  it("сотрудника нет в составе — пусто", () => {
+    expect(templateBlockedDates(payload(), "00000000-0000-4000-8000-0000000000ff", calendar, "BE").size).toBe(0);
+  });
+});
+
+describe("exportSnapshot: отпечаток месяца для worktime_mark_exported (§ 3.8)", () => {
+  it("по строкам таблицы: {employee_id: {worked, absence, paid}}; trackingOff не входит", () => {
+    const v = view({
+      absences: [{ employee_id: MINI, starts_on: "2026-02-04", ends_on: "2026-02-04", kind: "vacation" }],
+    });
+    const snap = exportSnapshot(v);
+    expect(Object.keys(snap).sort()).toEqual([BARE, MINI].sort());
+    expect(snap[MINI]).toEqual(rowFingerprint(row(v, MINI)));
+    expect(snap[MINI].worked).toBe(960);
+    expect(snap[OFF]).toBeUndefined();
+  });
+  it("пустой месяц — пустой объект", () => {
+    expect(exportSnapshot(view({ employees: [], days: [] }))).toEqual({});
   });
 });
