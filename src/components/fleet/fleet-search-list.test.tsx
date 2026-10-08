@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { FleetSearchList } = await import("./fleet-search-list");
+const { SectionMenu } = await import("@/components/ui/section-menu");
 
 const cards = [
   { key: "a", haystack: "b-kep 1001 free diesel", node: <span>Alpha</span>, tags: ["free"] },
@@ -320,6 +321,20 @@ describe("FleetSearchList — чипы локаций", () => {
     render(<FleetSearchList cards={locCards} {...texts} {...allColumn} />);
     fireEvent.click(screen.getByRole("button", { name: /Süd/ }));
     expect(replace).toHaveBeenCalledWith("/fleet?stage=service&loc=S", { scroll: false });
+  });
+
+  // U5 (/qa 08.10): «⋯ → Список (PDF)» в шапке колонки — по выбранному чипу локации.
+  it("PDF-список в шапке колонки следует чипу локации; «Все» — без ?loc=", () => {
+    const header = <SectionMenu items={[{ label: "Список (PDF)", href: "/api/lists/vehicles", icon: "download", listLoc: true }]} />;
+    pathname = "/fleet/zzz";
+    render(<FleetSearchList cards={locCards} {...texts} {...allColumn} header={header} />);
+    fireEvent.click(screen.getByRole("button", { name: /Süd/ }));
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/vehicles?loc=S");
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    fireEvent.click(screen.getByRole("button", { name: /^3\s*Все$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "⋯" }));
+    expect(screen.getByText("Список (PDF)").closest("a")).toHaveAttribute("href", "/api/lists/vehicles");
   });
 
   it("без filters.locs чипов локаций нет", () => {

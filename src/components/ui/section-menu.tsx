@@ -1,12 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon, type AppIconName } from "@/components/ui/app-icon";
 import { downloadFile } from "@/lib/download/client";
+import { ListLocContext } from "@/components/locations/list-loc-context";
+import { listPdfHref } from "@/lib/export/list-href";
 
-export type SectionMenuItem = { label: string; href: string; icon?: AppIconName };
+export type SectionMenuItem = {
+  label: string;
+  href: string;
+  icon?: AppIconName;
+  /**
+   * Колонка ПК во «Все локации»: к адресу добавляется `?loc=` выбранного в списке
+   * чипа локации (ListLocContext) — PDF-список выгружает то же, что видно (U5).
+   */
+  listLoc?: boolean;
+};
 
 /** Меню «⋯» в шапке раздела: добавление, экспорт и прочие действия. */
 export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]; label?: string }) {
@@ -20,6 +31,7 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
   // прокрутке и смене размера окна положение пересчитывается, и меню едет за
   // кнопкой, как ехало раньше вместе с разметкой (закрывать его по прокрутке
   // нельзя: хвост плавной прокрутки после тапа закрывал меню сразу).
+  const listLoc = useContext(ListLocContext);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -92,14 +104,15 @@ export function SectionMenu({ items, label = "⋯" }: { items: SectionMenuItem[]
                   fetch — один запуск; на iPhone с экрана «Домой» переход по ссылке-вложению
                   запирал человека в просмотрщике без «назад»). href остаётся для
                   «открыть в новой вкладке» и без JS. */}
-              {items.map((it) => {
+              {items.map((raw) => {
+                const it = raw.listLoc ? { ...raw, href: listPdfHref(raw.href, listLoc) } : raw;
                 const body = (
                   <>
                     {it.icon ? <AppIcon name={it.icon} className="size-4.5 shrink-0" /> : null}
                     {it.label}
                   </>
                 );
-                const key = it.href + it.label;
+                const key = raw.href + it.label;
                 return it.href.startsWith("/api/") ? (
                   <a
                     key={key}

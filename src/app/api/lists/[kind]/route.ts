@@ -11,6 +11,9 @@
 // «Все локации» (07.10): строки всех депо из `start.orgIds` (scopeOrgIds по тому же
 // праву — никогда из запроса), первой колонкой «Локация»; фирма в имени файла —
 // компания. Депо читаются по одному (exportRows — на одну организацию), параллельно.
+// Выбран чип локации — пункт «⋯» добавляет `?loc=<депо>` (/qa 08.10, U5), и файл —
+// только по ней: beginReportExport пересекает его со списком из сессии до журнала,
+// чужое или недоступное депо — 403. В обычном режиме `loc` не значит ничего.
 import { getSessionContext } from "@/lib/auth/session";
 import { listModuleFor } from "@/lib/export/list-access";
 import { beginReportExport } from "@/lib/reports/export-db-server";
@@ -60,7 +63,7 @@ function show(col: TemplateColumn, raw: unknown, locale: Locale): Cell {
   return v;
 }
 
-export async function GET(_req: Request, ctx: { params: Promise<{ kind: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ kind: string }> }) {
   const { kind } = await ctx.params;
   const list = LISTS[kind];
   if (!list) return new Response("Not found", { status: 404 });
@@ -76,6 +79,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ kind: string }
     report: `list_${kind}`,
     details: { format: "pdf" },
     allScope: true,
+    onlyOrg: new URL(req.url).searchParams.get("loc"),
   });
   if (!start.ok) return start.response;
 

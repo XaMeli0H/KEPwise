@@ -17,6 +17,7 @@ import { t, tFormat, resolveLocale } from "@/lib/i18n/messages";
 import { backToAllShown, isAllScope, listStayOn } from "@/lib/auth/scope";
 import { BackToAllLocations } from "@/components/locations/back-to-all-locations";
 import { locTag } from "@/lib/locations/scope-chips";
+import { listPdfHref } from "@/lib/export/list-href";
 import { AttentionNames } from "@/components/personnel/attention-names";
 import { EmployeeSearchList, type EmployeeStatus } from "@/components/personnel/employee-search-list";
 import { SectionMenu } from "@/components/ui/section-menu";
@@ -105,7 +106,8 @@ export default async function EmployeesPage({
             </Link>
           )}
           {/* Список в PDF (02.10) — для чтения и печати, без реквизитов. */}
-          <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/employees", icon: "download" }]} />
+          {/* Выбран чип локации — файл только по ней (/qa 08.10, U5). */}
+          <SectionMenu items={[{ label: t(locale, "listPdf"), href: listPdfHref("/api/lists/employees", locFilter), icon: "download" }]} />
         </div>
       </div>
 
