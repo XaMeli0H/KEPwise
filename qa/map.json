@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T00:17:39.271Z",
+  "generatedAt": "2026-10-08T01:17:35.778Z",
   "routes": [
     {
       "route": "/cards",
@@ -8435,6 +8435,10 @@
     {
       "file": "src/lib/reminders/query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/reminders/scope-href.ts",
+      "tested": true
     },
     {
       "file": "src/lib/reminders/vacation-block.ts",
