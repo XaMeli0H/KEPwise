@@ -14,13 +14,13 @@ import { getSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocationsOpen, SCOPE_COOKIE } from "@/lib/auth/scope";
 import { setActiveOrgCookie } from "@/lib/auth/active-org-cookie";
+import { seeOther } from "@/lib/auth/see-other";
 
 export async function GET(request: NextRequest) {
   const session = await getSessionContext();
   if (!session) {
-    const login = new URL("/login", request.url);
-    login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
-    return NextResponse.redirect(login, 303);
+    const next = encodeURIComponent(request.nextUrl.pathname + request.nextUrl.search);
+    return seeOther(`/login?next=${next}`);
   }
   const params = request.nextUrl.searchParams;
   const decision = resolveLocationsOpen({
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
 
-  const response = NextResponse.redirect(new URL(decision.to, request.url), 303);
+  const response = seeOther(decision.to);
   // Куки — на самом ответе-переходе: так они точно уходят вместе с ним.
   response.cookies.delete(SCOPE_COOKIE);
   setActiveOrgCookie(response.cookies, decision.orgId, false);

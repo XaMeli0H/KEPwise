@@ -6,12 +6,14 @@
 //
 // Сессия не нужна: удалить свою же метку и уйти на свой путь безопасно всегда.
 
-import { type NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { scopeTarget, SCOPE_COOKIE } from "@/lib/auth/scope";
+import { seeOther } from "@/lib/auth/see-other";
 
 export async function GET(request: NextRequest) {
   const to = scopeTarget(request.nextUrl.searchParams.get("next"), "/tools");
-  const response = NextResponse.redirect(new URL(to, request.url), 303);
+  // Относительный адрес — см. see-other.ts.
+  const response = seeOther(to);
   response.cookies.delete(SCOPE_COOKIE);
   return response;
 }

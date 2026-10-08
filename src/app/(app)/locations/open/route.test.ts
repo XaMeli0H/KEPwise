@@ -1,0 +1,76 @@
+// /locations/open и /locations/pick/reset — переход относительным адресом (07.10).
+// Под `next start` `request.url` несёт хост сервера (localhost): абсолютный
+// Location уводил человека с 127.0.0.1 или с телефона по адресу в сети на
+// localhost — без сессии, на вход (найдено браузерной проверкой задачи 12).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import type { SessionContext } from "@/types/database";
+
+let session: SessionContext | null = null;
+vi.mock("@/lib/auth/session", async (orig) => ({
+  ...(await orig<typeof import("@/lib/auth/session")>()),
+  getSessionContext: async () => session,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+
+const { GET: open } = await import("./route");
+const { GET: reset } = await import("../pick/reset/route");
+
+const req = (path: string) => new NextRequest(`http://localhost:3200${path}`);
+
+beforeEach(() => {
+  session = {
+    userId: "u1",
+    organization: { id: "H" },
+    depots: [
+      { id: "H", name: "", isHead: true },
+      { id: "S", name: "Süd", isHead: false },
+    ],
+    membership: { is_owner: false, module_access: { fleet: "edit" } },
+    isPlatformAdmin: false,
+    observerMode: false,
+  } as unknown as SessionContext;
+});
+
+describe("/locations/open", () => {
+  it("своё депо — 303 на путь без хоста, метка снята, локация поставлена", async () => {
+    const res = await open(req(`/locations/open?org=S&to=${encodeURIComponent("/fleet/v1?tab=docs")}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/fleet/v1?tab=docs");
+    const cookies = res.headers.getSetCookie().join("\n");
+    expect(cookies).toMatch(/kepwise-scope=;/);
+    expect(cookies).toMatch(/kepwise-active-org=S;/);
+  });
+
+  it("не-ASCII в пути процент-кодируется (иначе заголовок не встанет)", async () => {
+    const res = await open(req(`/locations/open?org=S&to=${encodeURIComponent("/employees?q=Ștefan")}`));
+    expect(res.headers.get("location")).toBe("/employees?q=%C8%98tefan");
+  });
+
+  it("чужой адрес в to — домой, тоже без хоста", async () => {
+    const res = await open(req(`/locations/open?org=S&to=${encodeURIComponent("//evil.com")}`));
+    expect(res.headers.get("location")).toBe("/fleet");
+  });
+
+  it("чужое депо — 404, куки не трогаем", async () => {
+    const res = await open(req("/locations/open?org=X&to=%2Ffleet"));
+    expect(res.status).toBe(404);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("без сессии — на вход с полным путём назад, без хоста", async () => {
+    session = null;
+    const res = await open(req("/locations/open?org=S&to=%2Ffleet"));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`/login?next=${encodeURIComponent("/locations/open?org=S&to=%2Ffleet")}`);
+  });
+});
+
+describe("/locations/pick/reset", () => {
+  it("снимает метку и ведёт на next без хоста", async () => {
+    const res = await reset(req(`/locations/pick/reset?next=${encodeURIComponent("/scheduling?week=2026-W41")}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("/scheduling?week=2026-W41");
+    expect(res.headers.getSetCookie().join("\n")).toMatch(/kepwise-scope=;/);
+  });
+});
