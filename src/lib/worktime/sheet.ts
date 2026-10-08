@@ -17,7 +17,9 @@ import { formatDateTime } from "@/lib/i18n/datetime";
 import { boardColumns, minimumCents, minimumPartial, verdictSay } from "./board";
 import { formatIsoDate } from "./finding-text";
 import { describeEvent, kindKey, type Tr } from "./journal-view";
+import { absenceMinutes } from "./model";
 import { formatMinutes } from "./parse";
+import type { DayRecord } from "./model";
 import type { EmployeeRowView, JournalEntry, WorktimeMonthView } from "./view";
 
 export type SheetCell = string | number;
@@ -59,18 +61,25 @@ function resultCell(row: EmployeeRowView): string {
   return say.params ? tFormat(DE, say.key, say.params) : t(DE, say.key);
 }
 
+/** Оплачиваемое отсутствие дня (как в итоге строки): пусто, если нет или не посчитать. */
+function dayAbsence(d: DayRecord, row: EmployeeRowView): string {
+  const a = absenceMinutes(d, row.dailyContractMinutes);
+  return a !== null && a > 0 ? formatMinutes(a) : "";
+}
+
 /** Месяц: «Übersicht» (человек × день) и «Tage» (по строке на каждый день: часы, код, отсутствие, источник). */
 export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetData; days: SheetData } {
   const columns = boardColumns(view.month, view.calendar).map((c) => c.day);
 
   const overview: SheetData = {
-    headers: ["Pers.-Nr.", "Name", ...columns.map(ddmm), "Stunden", "Abwesenheit", "Mindestlohn-Minimum €", "Ergebnis"],
+    headers: ["Pers.-Nr.", "Name", ...columns.map(ddmm), "Stunden", "Abwesenheit", t(DE, "wtSheetPaidHours"), "Mindestlohn-Minimum €", "Ergebnis"],
     rows: view.rows.map((r) => [
       r.code ?? "",
       r.name,
       ...columns.map((d) => overviewCell(r, d)),
       formatMinutes(r.workedMinutes),
       r.absenceMinutes === null ? "" : formatMinutes(r.absenceMinutes),
+      r.absenceMinutes === null ? "" : formatMinutes(r.workedMinutes + r.absenceMinutes),
       minimumCell(r),
       resultCell(r),
     ]),
@@ -87,7 +96,7 @@ export function buildWorktimeSheets(view: WorktimeMonthView): { overview: SheetD
           ddmmyyyy(d.date),
           d.minutes !== null && d.minutes > 0 ? formatMinutes(d.minutes) : "",
           code(d.code),
-          d.absentMinutes !== null && d.absentMinutes > 0 ? formatMinutes(d.absentMinutes) : "",
+          dayAbsence(d, r),
           d.source === "kepwise" ? t(DE, "wtFromKepwise") : "",
         ]),
     ),

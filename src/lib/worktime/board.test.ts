@@ -39,6 +39,7 @@ function row(id: string, status: EmployeeRowView["status"], findings: Finding[] 
     days: {},
     workedMinutes: 0,
     absenceMinutes: 0,
+    dailyContractMinutes: 480,
     money: MONEY,
     findings,
     virtualDates: [],

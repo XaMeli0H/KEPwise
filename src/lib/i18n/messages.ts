@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtSheetPaidHours: "Bezahlte Stunden",
     wtGrossPasteFailed: "Nicht gespeichert:",
     wtGrossPasteOverflow: "{n} zu viel — darunter steht niemand mehr in der Tabelle, sie werden nicht eingetragen.",
     wtGrossPasteBad: "Nicht lesbar — Zeile {lines}. Korrigiere sie in Excel und füge erneut ein.",
@@ -6110,6 +6111,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtSheetPaidHours: "Оплачиваемые часы",
     wtGrossPasteFailed: "Не записано:",
     wtGrossPasteOverflow: "{n} лишних — ниже в таблице никого нет, они не запишутся.",
     wtGrossPasteBad: "Не читается — строка {lines}. Исправь в Excel и вставь снова.",
@@ -12214,6 +12216,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtSheetPaidHours: "Ore plătite",
     wtGrossPasteFailed: "Nu s-a salvat:",
     wtGrossPasteOverflow: "{n} în plus — mai jos în tabel nu mai e nimeni, nu se trec.",
     wtGrossPasteBad: "Nu se poate citi — rândul {lines}. Corectează în Excel și lipește din nou.",
@@ -18318,6 +18321,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtSheetPaidHours: "Paid hours",
     wtGrossPasteFailed: "Not saved:",
     wtGrossPasteOverflow: "{n} extra — nobody is left below in the table, they won't be entered.",
     wtGrossPasteBad: "Can't read line {lines}. Fix it in Excel and paste again.",
@@ -24422,6 +24426,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtSheetPaidHours: "Ücretli saatler",
     wtGrossPasteFailed: "Kaydedilmedi:",
     wtGrossPasteOverflow: "{n} fazla — tabloda aşağıda kimse kalmadı, girilmeyecek.",
     wtGrossPasteBad: "Okunamıyor — satır {lines}. Excel'de düzelt ve tekrar yapıştır.",
@@ -30526,6 +30531,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtSheetPaidHours: "Płatne godziny",
     wtGrossPasteFailed: "Nie zapisano:",
     wtGrossPasteOverflow: "{n} za dużo — niżej w tabeli nikogo już nie ma, nie zostaną wpisane.",
     wtGrossPasteBad: "Nie da się odczytać — wiersz {lines}. Popraw w Excelu i wklej ponownie.",

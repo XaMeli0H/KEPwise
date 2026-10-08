@@ -168,6 +168,8 @@ export interface EmployeeRowView {
   days: Record<string, DayRecord>;
   workedMinutes: number;
   absenceMinutes: number | null;
+  /** Минуты полного дня по договору (для отсутствия по дням); null — часов по договору нет. */
+  dailyContractMinutes: number | null;
   money: RowMoney;
   findings: Finding[];
   /** Дни, которых нет в базе: K / U / UU / F из KEPwise (source "kepwise"), по возрастанию. */
@@ -549,6 +551,7 @@ function buildRow(ctx: Ctx, e: PayloadEmployee): EmployeeRowView {
     days,
     workedMinutes,
     absenceMinutes: absence,
+    dailyContractMinutes: daily,
     money: payload.masked ? { ...m, reason: "masked" } : m,
     findings,
     virtualDates,
