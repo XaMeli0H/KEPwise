@@ -73,8 +73,8 @@ afterEach(() => {
 describe("TransferSheet — машина", () => {
   it("кнопка неактивна без галочки; галочка называет фирму; с ней передача уходит", async () => {
     vehicleSheet();
-    // Превью пришло: раздел «Уедет» на месте.
-    expect(await screen.findByText("Уедет")).toBeTruthy();
+    // Превью пришло: раздел «Передаётся вместе» на месте.
+    expect(await screen.findByText("Передаётся вместе")).toBeTruthy();
     expect(submitBtn().disabled).toBe(true);
     const box = screen.getByRole("checkbox");
     expect(box.closest("label")?.textContent).toContain("Beta GmbH");
@@ -142,7 +142,7 @@ describe("TransferSheet — машина", () => {
   it("отказ действия с пропавшим файлом называет документ, а не код", async () => {
     transferVehicle.mockRejectedValueOnce(Object.assign(new Error("x"), { digest: "lnkErr_source_file_missing:warranty" }));
     vehicleSheet();
-    await screen.findByText("Уедет");
+    await screen.findByText("Передаётся вместе");
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(submitBtn());
     const alert = await screen.findByRole("alert");
@@ -184,7 +184,7 @@ describe("TransferSheet — вещь", () => {
     stockSheet();
     fireEvent.change(await screen.findByLabelText("Сколько передать"), { target: { value: "4" } });
     // Пока место не выбрано, «выбери место» — подсказка у поля, а не красный упрёк.
-    await screen.findByText(/Количество: у вас останется/);
+    await screen.findByText(/Количество: у тебя останется/);
     expect(screen.queryByText("Почему нельзя")).toBeNull();
     fireEvent.click(screen.getByRole("checkbox"));
     expect(submitBtn().disabled).toBe(true);
@@ -197,7 +197,7 @@ describe("TransferSheet — вещь", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/inventory"));
   });
 
-  it("остаток вещи скрыт слепым счётом — строки «у вас останется» нет", async () => {
+  it("остаток вещи скрыт слепым счётом — строки «у тебя останется» нет", async () => {
     inventoryPreview.mockResolvedValue(stockPreview());
     render(
       <I18nProvider locale="ru" messages={ru}>
@@ -208,8 +208,8 @@ describe("TransferSheet — вещь", () => {
       </I18nProvider>,
     );
     fireEvent.change(await screen.findByLabelText("Сколько передать"), { target: { value: "4" } });
-    await screen.findByText("Уедет");
-    expect(screen.queryByText(/у вас останется/)).toBeNull();
+    await screen.findByText("Передаётся вместе");
+    expect(screen.queryByText(/у тебя останется/)).toBeNull();
   });
 
   it("получатель вещи — фирма: в списке только название фирмы, без «Основная» и локации", async () => {
