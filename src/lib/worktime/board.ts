@@ -126,6 +126,22 @@ export function boardColumns(month: string, calendar: readonly MonthDay[]): Boar
   return out;
 }
 
+/**
+ * Колонки ДОСКИ (решение владельца 09.10): выходные и праздники земли фирмы на доске
+ * не нужны — их убираем. Кроме дня, где у кого-то есть отработанные часы: воскресная
+ * смена или работа в праздник считается в Mindestlohn и не должна пропасть с глаз.
+ * Пометки «WE» / «F» / «FREI» без часов колонку не держат. Выгрузка (`sheet.ts`) и
+ * экран сотрудника по-прежнему идут по всем дням — там и вносят работу в выходной.
+ */
+export function visibleBoardColumns(
+  columns: readonly BoardColumn[],
+  rows: readonly Pick<EmployeeRowView, "days">[],
+): BoardColumn[] {
+  return columns.filter(
+    (c) => c.kind === "work" || rows.some((r) => (r.days[c.day]?.minutes ?? 0) > 0),
+  );
+}
+
 export interface CellView {
   /** Что написано в клетке: часы, код или «·» (скрыто маской). */
   text: string;

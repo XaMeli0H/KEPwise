@@ -6,6 +6,7 @@ import type { EmployeeRowView, RowMoney, WorktimeMonthView } from "./view";
 import {
   FILTER_LABEL_KEY,
   boardColumns,
+  visibleBoardColumns,
   boardFindings,
   cellView,
   employeeHref,
@@ -168,6 +169,29 @@ describe("boardColumns", () => {
     const cols = boardColumns("2026-12", monthCalendar("2026-12", "mon_fri", "BE"));
     expect(cols.find((c) => c.day === "2026-12-25")?.kind).toBe("holiday");
     expect(cols.find((c) => c.day === "2026-12-24")?.kind).toBe("work");
+  });
+});
+
+describe("visibleBoardColumns — доска без выходных и праздников (09.10)", () => {
+  const cols = boardColumns("2026-10", monthCalendar("2026-10", "mon_fri", "BE"));
+  it("без отработанных часов — только рабочие дни (Пн–Пт, без 03.10)", () => {
+    const visible = visibleBoardColumns(cols, [{ days: {} }]);
+    expect(visible.every((c) => c.kind === "work")).toBe(true);
+    expect(visible.map((c) => c.day)).not.toContain("2026-10-04"); // воскресенье
+    expect(visible.map((c) => c.day)).not.toContain("2026-10-03"); // суббота и Tag der Deutschen Einheit
+    expect(visible).toHaveLength(22);
+  });
+  it("выходной с отработанными часами остаётся; пометка «WE» без часов — нет", () => {
+    const visible = visibleBoardColumns(cols, [
+      { days: { "2026-10-04": day({ minutes: 360 }) } },
+      { days: { "2026-10-11": day({ code: "WE" }) } },
+    ]);
+    expect(visible.map((c) => c.day)).toContain("2026-10-04");
+    expect(visible.map((c) => c.day)).not.toContain("2026-10-11");
+  });
+  it("Пн–Сб у фирмы — суббота остаётся рабочей колонкой", () => {
+    const sat = boardColumns("2026-10", monthCalendar("2026-10", "mon_sat", "BE"));
+    expect(visibleBoardColumns(sat, [{ days: {} }]).map((c) => c.day)).toContain("2026-10-10");
   });
 });
 

@@ -21,6 +21,7 @@ import { intlLocale } from "@/lib/i18n/datetime";
 import { HOLIDAY_LABEL_KEY } from "@/lib/scheduling/holidays";
 import {
   boardColumns,
+  visibleBoardColumns,
   cellView,
   employeeHref,
   exportDeltaMinutes,
@@ -84,7 +85,12 @@ export function MonthBoard({
   filter?: WorktimeFilter;
 }) {
   const { t, locale } = useI18n();
-  const columns = useMemo(() => boardColumns(view.month, view.calendar), [view.month, view.calendar]);
+  // Выходные и праздники без отработанных часов на доске не показываем (09.10). Считаем
+  // по всем строкам месяца, а не по фильтру: колонки не прыгают при смене фильтра.
+  const columns = useMemo(
+    () => visibleBoardColumns(boardColumns(view.month, view.calendar), [...view.rows, ...view.trackingOff]),
+    [view.month, view.calendar, view.rows, view.trackingOff],
+  );
   const rows = useMemo(() => filterRows(view, filter), [view, filter]);
   const chunks = useMemo(() => chunkRows(rows, CHUNK_ROWS), [rows]);
   // Последние замеры высот кусков — заглушка куска, вернувшегося после смены
