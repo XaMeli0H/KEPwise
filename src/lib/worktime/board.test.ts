@@ -7,6 +7,7 @@ import {
   FILTER_LABEL_KEY,
   boardColumns,
   visibleBoardColumns,
+  employeeDayColumns,
   boardFindings,
   cellView,
   employeeHref,
@@ -192,6 +193,29 @@ describe("visibleBoardColumns — доска без выходных и праз
   it("Пн–Сб у фирмы — суббота остаётся рабочей колонкой", () => {
     const sat = boardColumns("2026-10", monthCalendar("2026-10", "mon_sat", "BE"));
     expect(visibleBoardColumns(sat, [{ days: {} }]).map((c) => c.day)).toContain("2026-10-10");
+  });
+});
+
+describe("employeeDayColumns — страница сотрудника (09.10)", () => {
+  const cols = boardColumns("2026-10", monthCalendar("2026-10", "mon_fri", "BE"));
+  it("по умолчанию без выходных; кнопка называет, сколько скрыто", () => {
+    const { visible, hiddenOff } = employeeDayColumns(cols, { days: {} }, new Set(), false);
+    expect(visible).toHaveLength(22);
+    expect(hiddenOff).toBe(9);
+  });
+  it("день с часами или с замечанием остаётся; «показать» — все 31", () => {
+    const row = { days: { "2026-10-04": day({ minutes: 300 }) } };
+    const { visible, hiddenOff } = employeeDayColumns(cols, row, new Set(["2026-10-11"]), false);
+    expect(visible.map((c) => c.day)).toEqual(expect.arrayContaining(["2026-10-04", "2026-10-11"]));
+    expect(hiddenOff).toBe(7);
+    expect(employeeDayColumns(cols, row, new Set(), true)).toMatchObject({ hiddenOff: 0 });
+    expect(employeeDayColumns(cols, row, new Set(), true).visible).toHaveLength(31);
+  });
+  it("Пн–Сб — субботы на виду, скрыты только воскресенья", () => {
+    const sat = boardColumns("2026-10", monthCalendar("2026-10", "mon_sat", "BE"));
+    const { visible } = employeeDayColumns(sat, { days: {} }, new Set(), false);
+    expect(visible.map((c) => c.day)).toContain("2026-10-10");
+    expect(visible.map((c) => c.day)).not.toContain("2026-10-11");
   });
 });
 

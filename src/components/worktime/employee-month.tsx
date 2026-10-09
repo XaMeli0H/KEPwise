@@ -26,6 +26,7 @@ import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import {
   TONE_CLASS,
   boardColumns,
+  employeeDayColumns,
   employeeHref,
   minimumCents,
   minimumPartial,
@@ -96,6 +97,16 @@ export function EmployeeMonth({
     `${weekdayFmt.format(new Date(`${d}T00:00:00Z`)).replace(/\.$/, "")} ${shortDay(d)}`;
 
   const findings = visibleFindings(row);
+  // Выходные и праздники земли (09.10, как на доске): по умолчанию скрыты. На виду
+  // остаётся день с отработанными часами или с замечанием — иначе замечание повисло бы
+  // на спрятанной строке. Кнопка под списком открывает все дни — внести воскресную смену.
+  const [showOffDays, setShowOffDays] = useState(false);
+  const { visible: dayColumns, hiddenOff: hiddenOffDays } = employeeDayColumns(
+    columns,
+    row,
+    new Set(findings.flatMap((f) => (f.date ? [f.date] : []))),
+    showOffDays,
+  );
   const monthFindings = findings.filter((f) => !f.date);
   // Все сохранённые дни шаблона без подтверждения — и скрытые отсутствием тоже (тот же
   // источник, что у статуса строки): их подтверждение сотрёт, и кнопка нужна.
@@ -370,9 +381,9 @@ export function EmployeeMonth({
           <span />
         </div>
         <div className="space-y-1.5 lg:space-y-0.5">
-          {columns.map((c, i) => {
+          {dayColumns.map((c, i) => {
             const entry = row.days[c.day];
-            const next = columns[i + 1]?.day;
+            const next = dayColumns[i + 1]?.day;
             return (
               <DayRowEditor
                 key={c.day}
@@ -392,6 +403,16 @@ export function EmployeeMonth({
             );
           })}
         </div>
+        {(showOffDays || hiddenOffDays > 0) && (
+          <button
+            type="button"
+            onClick={() => setShowOffDays((v) => !v)}
+            className="mt-2 min-h-11 px-2 text-sm font-medium text-accent"
+            aria-expanded={showOffDays}
+          >
+            {showOffDays ? t("wtHideOffDays") : tf("wtShowOffDays", { n: hiddenOffDays })}
+          </button>
+        )}
       </section>
 
       <PayBlock

@@ -142,6 +142,24 @@ export function visibleBoardColumns(
   );
 }
 
+/**
+ * Дни на странице сотрудника (09.10): как на доске — без выходных и праздников, но
+ * на виду и день с замечанием (иначе замечание висело бы на спрятанной строке).
+ * `showAll` — кнопка «Показать выходные и праздники»: внести воскресную смену.
+ */
+export function employeeDayColumns(
+  columns: readonly BoardColumn[],
+  row: Pick<EmployeeRowView, "days">,
+  findingDays: ReadonlySet<string>,
+  showAll: boolean,
+): { visible: BoardColumn[]; hiddenOff: number } {
+  const visible = showAll
+    ? [...columns]
+    : columns.filter((c) => c.kind === "work" || (row.days[c.day]?.minutes ?? 0) > 0 || findingDays.has(c.day));
+  const off = (list: readonly BoardColumn[]) => list.filter((c) => c.kind !== "work").length;
+  return { visible, hiddenOff: off(columns) - off(visible) };
+}
+
 export interface CellView {
   /** Что написано в клетке: часы, код или «·» (скрыто маской). */
   text: string;

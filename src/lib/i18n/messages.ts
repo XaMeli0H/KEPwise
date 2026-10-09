@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wtHideOffDays: "Wochenenden und Feiertage ausblenden",
+    wtShowOffDays: "Wochenenden und Feiertage anzeigen ({n})",
     filesChosen: "{n} Dateien ausgewählt",
     fileNoneChosen: "Keine Datei ausgewählt",
     filesChoose: "Dateien auswählen",
@@ -6317,6 +6319,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wtHideOffDays: "Скрыть выходные и праздники",
+    wtShowOffDays: "Показать выходные и праздники ({n})",
     filesChosen: "Выбрано файлов: {n}",
     fileNoneChosen: "Файл не выбран",
     filesChoose: "Выбрать файлы",
@@ -12628,6 +12632,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wtHideOffDays: "Ascunde weekendurile și sărbătorile",
+    wtShowOffDays: "Arată weekendurile și sărbătorile ({n})",
     filesChosen: "Fișiere alese: {n}",
     fileNoneChosen: "Niciun fișier ales",
     filesChoose: "Alege fișierele",
@@ -18939,6 +18945,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wtHideOffDays: "Hide weekends and holidays",
+    wtShowOffDays: "Show weekends and holidays ({n})",
     filesChosen: "{n} files chosen",
     fileNoneChosen: "No file chosen",
     filesChoose: "Choose files",
@@ -25250,6 +25258,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wtHideOffDays: "Hafta sonlarını ve tatilleri gizle",
+    wtShowOffDays: "Hafta sonlarını ve tatilleri göster ({n})",
     filesChosen: "{n} dosya seçildi",
     fileNoneChosen: "Dosya seçilmedi",
     filesChoose: "Dosyaları seç",
@@ -31561,6 +31571,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wtHideOffDays: "Ukryj weekendy i święta",
+    wtShowOffDays: "Pokaż weekendy i święta ({n})",
     filesChosen: "Wybrane pliki: {n}",
     fileNoneChosen: "Nie wybrano pliku",
     filesChoose: "Wybierz pliki",
