@@ -60,6 +60,7 @@ import type {
   BriefingTemplateVariant,
   JobRole,
 } from "@/types/database";
+import { FileField } from "@/components/ui/file-field";
 
 /** Готовая тема из справочника — уже переведённая страницей. */
 export interface PresetOption {
@@ -707,11 +708,9 @@ export function BriefingForm({
                 Storage (за лимитом тела server action), а в запись уезжают только
                 путь и имя. Имя печатается в Nachweis, поэтому храним как есть. */}
             {source === "file" && (
-              <input
-                type="file"
+              <FileField
                 accept=".pdf,.ppt,.pptx,.doc,.docx"
                 disabled={uploading || pending}
-                className={field}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";

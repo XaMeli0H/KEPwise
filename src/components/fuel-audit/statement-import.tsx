@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/input";
 import { AppIcon } from "@/components/ui/app-icon";
 import { CardsWithoutHolder, NewStations, Pair, Section, UnknownCards, type PreviewCard } from "./preview-parts";
 import { InvoiceIssues, InvoicePreview, type InvoiceAck } from "./invoice-preview";
+import { FileField } from "@/components/ui/file-field";
 
 export function StatementImport({
   /** Куда ведёт «Завести карту»; номер и метку форма читает из адреса. */
@@ -54,6 +55,8 @@ export function StatementImport({
   const uid = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  // Сброс поля кодом не виден кнопке FileField — пересоздаём её вместе с полем.
+  const [fileFieldKey, setFileFieldKey] = useState(0);
   // Вид документа держим в состоянии, а не вычисляем на месте: от него зависят и
   // предпросмотр, и какое действие зовёт кнопка, и текст отказа.
   const [kind, setKind] = useState<StatementSourceKind | null>(null);
@@ -151,6 +154,7 @@ export function StatementImport({
     setFile(null);
     setKind(null);
     if (fileInput.current) fileInput.current.value = "";
+    setFileFieldKey((k) => k + 1);
     router.refresh();
   };
 
@@ -201,13 +205,12 @@ export function StatementImport({
       <div className="space-y-3 rounded-2xl bg-card p-4 shadow-sm">
         <div>
           <Label htmlFor={`${uid}-file`}>{t("fuelStatementNoFile")}</Label>
-          <input
+          <FileField
+            key={fileFieldKey}
             ref={fileInput}
             id={`${uid}-file`}
-            type="file"
             accept={`.xlsx,.pdf,application/pdf,${XLSX_MIME}`}
             onChange={pick}
-            className="block w-full text-sm text-muted-foreground file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-xl file:border-0 file:bg-muted file:px-4 file:text-sm file:font-medium file:text-foreground"
           />
           <p className="mt-2 text-xs leading-snug text-muted-foreground">{t("fuelStatementUploadHint")}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground">{t("fuelInvoiceUploadHint")}</p>

@@ -4,11 +4,12 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setEmployeePhoto, removeEmployeePhoto } from "@/lib/actions/employee-photo";
 import { Button } from "@/components/ui/button";
-import { FILE_INPUT_CLASS, useUploadErrorText } from "@/components/ui/direct-upload-form";
+import { useUploadErrorText } from "@/components/ui/direct-upload-form";
 import { useI18n } from "@/lib/i18n/context";
 import { uploadThenSave } from "@/lib/storage/direct-upload";
 import { checkUploadFile, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
 import { cropPhotoToJpeg, photoPreviewUrl } from "@/lib/personnel/photo-crop-client";
+import { FileField } from "@/components/ui/file-field";
 
 function initials(name: string): string {
   const p = name.trim().split(/\s+/);
@@ -38,6 +39,8 @@ export function EmployeePhotoForm({
   const router = useRouter();
   const errorText = useUploadErrorText();
   const [preview, setPreview] = useState<string | null>(null);
+  // Сброс поля кодом не виден кнопке FileField — пересоздаём её вместе с полем.
+  const [fileFieldKey, setFileFieldKey] = useState(0);
   const [x, setX] = useState(50);
   const [y, setY] = useState(50);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +101,7 @@ export function EmployeePhotoForm({
           },
         });
         if (fileRef.current) fileRef.current.value = "";
+        setFileFieldKey((k) => k + 1);
         if (preview) URL.revokeObjectURL(preview);
         setPreview(null);
         router.refresh();
@@ -121,14 +125,13 @@ export function EmployeePhotoForm({
       <div className="min-w-0 flex-1 space-y-3">
         <form onSubmit={onSubmit} className="space-y-3">
           {/* Без name — намеренно: сам файл в действие не уходит, только путь. */}
-          <input
+          <FileField
+            key={fileFieldKey}
             ref={fileRef}
-            type="file"
             accept={UPLOAD_ACCEPT_ATTR.image}
             required
             onChange={onPick}
             aria-label={t("uploadPhoto")}
-            className={FILE_INPUT_CLASS}
           />
 
           {preparing && <p className="text-xs text-muted-foreground">{t("photoPreparing")}</p>}

@@ -8,10 +8,10 @@ import { useI18n } from "@/lib/i18n/context";
 import { Label } from "@/components/ui/input";
 import {
   DOCUMENT_FILE_ACCEPT,
-  DOCUMENT_FILE_INPUT_CLASS,
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
 import type { EmployeeFilePrefix } from "@/lib/personnel/document-upload";
+import { FileField } from "@/components/ui/file-field";
 
 export function DocumentFileField({
   orgId,
@@ -44,14 +44,7 @@ export function DocumentFileField({
   return (
     <div>
       <Label htmlFor={id}>{label ?? t("docFile")}</Label>
-      <input
-        id={id}
-        type="file"
-        accept={DOCUMENT_FILE_ACCEPT}
-        onChange={upload.onChange}
-        className={DOCUMENT_FILE_INPUT_CLASS}
-        required={required}
-      />
+      <FileField id={id} accept={DOCUMENT_FILE_ACCEPT} onChange={upload.onChange} required={required} />
       <input type="hidden" name={name} value={upload.path ?? ""} />
       {/* Форма не должна уйти, пока файл летит: пустой путь потерял бы скан. */}
       <input type="hidden" name="file_uploading" value={upload.state === "uploading" ? "1" : ""} />

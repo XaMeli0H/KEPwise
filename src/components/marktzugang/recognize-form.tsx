@@ -10,11 +10,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
-import { FILE_INPUT_CLASS } from "@/components/ui/direct-upload-form";
 import { useI18n } from "@/lib/i18n/context";
 import { compressImage } from "@/lib/fleet/photo-upload";
 import { prepareUploadBody, uploadBody, uploadErrorKey } from "@/lib/storage/direct-upload";
 import { checkUploadFile, isImageFile, storageObjectName, UPLOAD_ACCEPT_ATTR } from "@/lib/storage/upload-rules";
+import { FileField } from "@/components/ui/file-field";
 
 /** Больше фото за раз — это уже пакет, который лучше отсканировать в PDF. */
 const MAX_PHOTOS = 10;
@@ -139,14 +139,12 @@ export function MaRecognizeForm({ companyId }: { companyId: string }) {
     >
       <div>
         <Label htmlFor="ma-ai-file">{t("maAiFileLabel")}</Label>
-        <input
+        <FileField
           id="ma-ai-file"
-          type="file"
           multiple
           accept={UPLOAD_ACCEPT_ATTR.image_or_pdf}
           onChange={onPick}
           disabled={busy}
-          className={FILE_INPUT_CLASS}
         />
         <p className="mt-1 text-[11px] text-muted-foreground">{t("maAiFileHint")}</p>
         {files.length > 1 && (

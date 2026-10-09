@@ -20,9 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import {
   DOCUMENT_FILE_ACCEPT,
-  DOCUMENT_FILE_INPUT_CLASS,
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
+import { FileField } from "@/components/ui/file-field";
 
 /**
  * Что увольнение сделает со входом этого человека (R2/SEC1a, /qa 28.09) — карточка
@@ -223,14 +223,7 @@ function DismissalStep({
 
       <div>
         <Label htmlFor={`${uid}-scan`}>{t("dismissalScan")}</Label>
-        <input
-          key={upload.inputKey}
-          id={`${uid}-scan`}
-          type="file"
-          accept={DOCUMENT_FILE_ACCEPT}
-          onChange={upload.onChange}
-          className={DOCUMENT_FILE_INPUT_CLASS}
-        />
+        <FileField key={upload.inputKey} id={`${uid}-scan`} accept={DOCUMENT_FILE_ACCEPT} onChange={upload.onChange} />
         <p className="mt-1 text-[11px] text-muted-foreground" aria-live="polite">
           {upload.state === "error" ? <span className="text-danger">{upload.error}</span> : upload.statusText(t("docFileHint"), t("docFileUploaded"))}
         </p>

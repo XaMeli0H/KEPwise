@@ -17,11 +17,11 @@ import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import { attachSickNote, detachSickNote, setSickLeaveNoCertificate } from "@/lib/actions/personnel";
 import {
   DOCUMENT_FILE_ACCEPT,
-  DOCUMENT_FILE_INPUT_CLASS,
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
 import { SICK_NO_CERT_REASONS, SICK_NO_CERT_REASON_KEY } from "@/lib/personnel/sick-certificate";
 import type { SickCertificateKind, SickNoCertificateReason } from "@/types/database";
+import { FileField } from "@/components/ui/file-field";
 
 const small = "rounded-lg border border-border bg-background px-2 py-1 text-xs";
 const linkBtn = "text-xs text-blue-600 hover:underline disabled:opacity-50";
@@ -144,13 +144,11 @@ export function SickCertControls({
 
       {mode === "attach" && (
         <div className="space-y-2 rounded-xl bg-muted/50 p-2">
-          <input
+          <FileField
             key={upload.inputKey}
-            type="file"
             accept={DOCUMENT_FILE_ACCEPT}
             onChange={upload.onChange}
             aria-label={t("sickCertAttach")}
-            className={DOCUMENT_FILE_INPUT_CLASS}
           />
           <p className="text-[11px] text-muted-foreground">
             {upload.state === "error" ? <span className="text-danger">{upload.error}</span> : upload.statusText(t("docFileHint"))}

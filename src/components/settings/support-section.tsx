@@ -6,6 +6,7 @@ import { setSupportAccess } from "@/lib/actions/organization";
 import { submitFeedback } from "@/lib/actions/feedback";
 import { uploadFeedbackPhoto } from "@/lib/feedback/photo";
 import { useI18n } from "@/lib/i18n/context";
+import { FileField } from "@/components/ui/file-field";
 
 type Kind = "problem" | "idea";
 
@@ -89,13 +90,7 @@ export function SupportSection({
           placeholder={t("describeDetailed")}
           className="w-full rounded-xl border border-border bg-background p-2 text-sm"
         />
-        <input
-          type="file"
-          name="photos"
-          multiple
-          accept="image/*"
-          className="block w-full text-sm text-muted-foreground file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-sm"
-        />
+        <FileField name="photos" multiple accept="image/*" />
         {failed && <p className="text-sm text-danger">✕ {t("error")}</p>}
         {open === "problem" && isAdmin && (
           <label className="flex items-start gap-2 text-sm">

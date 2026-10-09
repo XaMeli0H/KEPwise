@@ -101,5 +101,3 @@ export function useDocumentUpload(
 }
 
 export const DOCUMENT_FILE_ACCEPT = "image/*,.heic,.heif,application/pdf,.pdf";
-export const DOCUMENT_FILE_INPUT_CLASS =
-  "block w-full text-sm text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground";

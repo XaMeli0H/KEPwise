@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    filesChosen: "{n} Dateien ausgewählt",
+    fileNoneChosen: "Keine Datei ausgewählt",
+    filesChoose: "Dateien auswählen",
+    fileChoose: "Datei auswählen",
     replaceStepNewVehicle: "Auf welches Fahrzeug wird gewechselt?",
     deleteOrgWithDepots: "Mit der Firma werden auch ihre Depots ({n}) mit allen Daten gelöscht.",
     invImportFromLocation: "Der Excel-Import läuft in einem Standort – wähl ihn zuerst aus.",
@@ -6313,6 +6317,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    filesChosen: "Выбрано файлов: {n}",
+    fileNoneChosen: "Файл не выбран",
+    filesChoose: "Выбрать файлы",
+    fileChoose: "Выбрать файл",
     replaceStepNewVehicle: "На какую машину меняем?",
     deleteOrgWithDepots: "Вместе с компанией удалятся и её депо ({n}) со всеми данными.",
     invImportFromLocation: "Загрузка из Excel идёт в одной локации — сначала выбери её.",
@@ -12620,6 +12628,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    filesChosen: "Fișiere alese: {n}",
+    fileNoneChosen: "Niciun fișier ales",
+    filesChoose: "Alege fișierele",
+    fileChoose: "Alege fișierul",
     replaceStepNewVehicle: "Cu ce mașină o înlocuim?",
     deleteOrgWithDepots: "Odată cu firma se șterg și depourile ei ({n}) cu toate datele.",
     invImportFromLocation: "Importul din Excel se face într-o singură locație – alege-o mai întâi.",
@@ -18927,6 +18939,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    filesChosen: "{n} files chosen",
+    fileNoneChosen: "No file chosen",
+    filesChoose: "Choose files",
+    fileChoose: "Choose file",
     replaceStepNewVehicle: "Which vehicle is the replacement?",
     deleteOrgWithDepots: "Its depots ({n}) are deleted together with the company, with all their data.",
     invImportFromLocation: "Excel import runs in one location – pick it first.",
@@ -25234,6 +25250,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    filesChosen: "{n} dosya seçildi",
+    fileNoneChosen: "Dosya seçilmedi",
+    filesChoose: "Dosyaları seç",
+    fileChoose: "Dosya seç",
     replaceStepNewVehicle: "Hangi araçla değiştiriliyor?",
     deleteOrgWithDepots: "Şirketle birlikte depoları da ({n}) tüm verileriyle silinir.",
     invImportFromLocation: "Excel'den içe aktarma tek bir lokasyonda yapılır – önce onu seç.",
@@ -31541,6 +31561,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    filesChosen: "Wybrane pliki: {n}",
+    fileNoneChosen: "Nie wybrano pliku",
+    filesChoose: "Wybierz pliki",
+    fileChoose: "Wybierz plik",
     replaceStepNewVehicle: "Na jaki pojazd zmieniamy?",
     deleteOrgWithDepots: "Razem z firmą zostaną usunięte także jej depoty ({n}) ze wszystkimi danymi.",
     invImportFromLocation: "Import z Excela odbywa się w jednej lokalizacji – najpierw ją wybierz.",

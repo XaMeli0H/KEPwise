@@ -21,9 +21,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { useSettledRefresh } from "@/components/ui/use-settled-refresh";
 import {
   DOCUMENT_FILE_ACCEPT,
-  DOCUMENT_FILE_INPUT_CLASS,
   useDocumentUpload,
 } from "@/components/personnel/use-document-upload";
+import { FileField } from "@/components/ui/file-field";
 
 export function SickLeaveAddForm({
   orgId,
@@ -118,14 +118,7 @@ export function SickLeaveAddForm({
       </div>
       <div>
         <Label htmlFor="sick_certificate">{t("sickCert")}</Label>
-        <input
-          key={upload.inputKey}
-          id="sick_certificate"
-          type="file"
-          accept={DOCUMENT_FILE_ACCEPT}
-          onChange={upload.onChange}
-          className={DOCUMENT_FILE_INPUT_CLASS}
-        />
+        <FileField key={upload.inputKey} id="sick_certificate" accept={DOCUMENT_FILE_ACCEPT} onChange={upload.onChange} />
         <p className="mt-1 text-[11px] text-muted-foreground">
           {upload.state === "error" ? (
             <span className="text-danger">{upload.error}</span>

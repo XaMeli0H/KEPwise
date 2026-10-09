@@ -21,9 +21,7 @@ import { Label } from "@/components/ui/input";
 import { uploadErrorKey, uploadThenSave } from "@/lib/storage/direct-upload";
 import { checkUploadFile, UPLOAD_ACCEPT_ATTR, type UploadAccept } from "@/lib/storage/upload-rules";
 import type { DirectUploadTarget } from "@/lib/actions/uploads";
-
-export const FILE_INPUT_CLASS =
-  "block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium";
+import { FileField } from "@/components/ui/file-field";
 
 /**
  * Выбор файла с проверкой на месте. Файл держится в состоянии, а не читается
@@ -80,14 +78,12 @@ export function DirectFileInput({
     <div>
       <Label htmlFor={id}>{label}</Label>
       {/* Без name — намеренно: файл в действие не уходит, только его путь. */}
-      <input
+      <FileField
         key={picker.inputKey}
         id={id}
-        type="file"
         accept={UPLOAD_ACCEPT_ATTR[picker.accept]}
         required={required}
         onChange={picker.onPick}
-        className={FILE_INPUT_CLASS}
       />
       {picker.fileError ? (
         <p role="alert" className="mt-1 text-[11px] text-danger">

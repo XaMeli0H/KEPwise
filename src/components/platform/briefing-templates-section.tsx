@@ -20,6 +20,7 @@ import { formatDate } from "@/lib/i18n/datetime";
 import { LIBRARY_TOPICS, TEMPLATE_LOCALES } from "@/lib/briefings/template-library";
 import { createClient } from "@/lib/supabase/client";
 import type { BriefingTemplateListRow } from "@/lib/actions/platform";
+import { FileField } from "@/components/ui/file-field";
 
 /** Ключ строки реестра: тема + вариант + язык. Редакции внутри — по дате. */
 function key(category: string, variant: string, locale: string): string {
@@ -215,13 +216,7 @@ export function BriefingTemplatesSection({ templates }: { templates: BriefingTem
             className="min-h-9 rounded-lg border border-border bg-card px-2 text-xs"
           />
         </div>
-        <input
-          type="file"
-          name="file"
-          required
-          accept="application/pdf"
-          className="block w-full text-xs"
-        />
+        <FileField name="file" required accept="application/pdf" />
         <div className="flex items-center gap-2">
           <button
             type="submit"
