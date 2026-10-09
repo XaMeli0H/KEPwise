@@ -8,6 +8,15 @@
 > попали — они существуют только как релизы на GitHub. Восстановить их можно из
 > `gh release view vX.Y.Z`.
 
+## v0.65.7 — Fahrzeugverwaltung / Tankkartenverwaltung на кнопках меню (2026-10-09)
+
+_Без заметки «Что нового»: только название кнопки (решение владельца 09.10 — выпустить тихо)._
+
+- Кнопка меню выдачи, возврата и замены машины: «Übergabe» → **«Fahrzeugverwaltung»**
+  (ru «Управление машинами»); у топливных карт — **«Tankkartenverwaltung»** (ru «Управление
+  картами»). Пункты внутри прежние: Fahrzeugübergabe / Fahrzeugrückgabe / Fahrzeugwechsel и
+  Tankkartenübergabe / Tankkartenrückgabe / Tankkartentausch.
+
 ## v0.65.6 — Выбор файла на языке приложения (2026-10-09)
 
 _Без заметки «Что нового»: та же кнопка, только подпись теперь на языке KEPwise (решение владельца 09.10 — выпустить тихо)._

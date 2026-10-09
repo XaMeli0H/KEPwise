@@ -253,6 +253,16 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     de: "Tankkartentausch",
     why: "Решение владельца 08.10: Tankkartenübergabe / Tankkartenrückgabe / Tankkartentausch — существительные, слитно (не «Tankkarte-Übergabe»), и Tankkarte, а не голое Karte.",
   },
+  {
+    key: "handoverMenuTitle",
+    de: "Fahrzeugverwaltung",
+    why: "Решение владельца 09.10: кнопка меню выдачи/возврата/замены машины — Fahrzeugverwaltung (слитно), а не «Übergabe»: внутри не только передача.",
+  },
+  {
+    key: "fcHandoverMenu",
+    de: "Tankkartenverwaltung",
+    why: "Решение владельца 09.10: кнопка меню выдачи/возврата/замены карты — Tankkartenverwaltung (слитно).",
+  },
 ];
 
 export const GLOSSARY_BANNED: GlossaryBanned[] = [

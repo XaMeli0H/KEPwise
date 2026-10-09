@@ -659,7 +659,7 @@ export const APP_GUIDE = `СПРАВОЧНИК ПО ПРИЛОЖЕНИЮ KEPwise
   было, и «в нашего въехали» приходилось записывать как «виновник неизвестен» —
   тем же, чем «не разобрались»; у всех прежних осмотров вина «не установлена».
 - Передача машины: /fleet/handover — выдать, принять, заменить; /fleet/replace —
-  подбор замены. Меню «Передача машины» (de «Übergabe»): «Выдача машины» (de
+  подбор замены. Меню «Управление машинами» (de «Fahrzeugverwaltung»; у карт — «Управление картами», de «Tankkartenverwaltung»): «Выдача машины» (de
   «Fahrzeugübergabe»), «Возврат машины» (de «Fahrzeugrückgabe»), «Замена машины» (de
   «Fahrzeugwechsel»). У топливных карт так же: «Выдача / Возврат / Замена карты» (de
   «Tankkartenübergabe / Tankkartenrückgabe / Tankkartentausch»).
