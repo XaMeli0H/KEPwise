@@ -173,6 +173,11 @@ export default async function InspectionRecordPage({
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                         {voided && <span className="font-medium text-danger">{t(locale, "fuelTxVoided")}</span>}
+                        {/* Пробег с Check-up — сразу в строке истории, без раскрытия (09.10): его
+                            сверяют чаще всего. Нет показания — «— km», видно, кто его пропустил. */}
+                        <span className={h.odometer != null ? "font-medium tabular-nums text-foreground" : ""}>
+                          {h.odometer != null ? `${h.odometer.toLocaleString(locale)} km` : "— km"}
+                        </span>
                         {h.condition != null && <span>{h.condition}/10</span>}
                         <span>
                           ✓ {present}/{INSPECTION_EQUIPMENT.length}
@@ -206,9 +211,6 @@ export default async function InspectionRecordPage({
                           <AppIcon name="user" className="inline size-3.5 -translate-y-px" />{" "}
                           {t(locale, "inspResponsible")}: {h.driverName}
                         </p>
-                      )}
-                      {h.odometer != null && (
-                        <p className="text-xs text-muted-foreground"><AppIcon name="gauge" className="inline size-3.5 -translate-y-px" /> {h.odometer.toLocaleString(locale)} km</p>
                       )}
                       {h.notes && <p className="text-xs text-muted-foreground">💬 {h.notes}</p>}
                       <p className="text-[11px] text-muted-foreground/70">
