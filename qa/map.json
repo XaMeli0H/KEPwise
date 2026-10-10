@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T21:21:51.528Z",
+  "generatedAt": "2026-10-10T22:25:40.306Z",
   "routes": [
     {
       "route": "/cards",
@@ -1579,8 +1579,12 @@
     {
       "name": "adoptLegacyAppearance",
       "file": "appearance.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
       "guard": "getSessionContext",
       "helper": false
     },
@@ -4475,8 +4479,12 @@
     {
       "name": "setAppearance",
       "file": "appearance.ts",
-      "tables": [],
-      "ops": [],
+      "tables": [
+        "profiles"
+      ],
+      "ops": [
+        "update"
+      ],
       "guard": "getSessionContext",
       "helper": false
     },

@@ -306,8 +306,10 @@ html[data-inapp-browser] [data-landing-header] {
 /* Шрифт: на Apple — системный (SF), как в приложениях iPhone; на остальных
    устройствах -apple-system / BlinkMacSystemFont не находятся, и остаётся Geist.
    Хвост эмодзи — тот же, что у body (чат фирмы, 28.09). */
-.app-root,
-.app-root .chat-text {
+/* Селектор — body под оболочкой, а не .app-root: окна, меню «⋯» и листы рисуются
+   порталом в body, вне .app-root, и остались бы на Geist (стыки 11.10). */
+html:has(.app-root) body,
+html:has(.app-root) .chat-text {
   font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
 }
 
@@ -470,6 +472,11 @@ html[data-inapp-browser] [data-landing-header] {
    страницы — раскрываем их по содержимому. Основной путь печати документов —
    PDF-выгрузки программы; это лишь страховка для Ctrl+P. */
 @media print {
+  /* Лист A4 уже 1024 px — без этого заголовок печатался бы телефонным, 34 px. */
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
   .app-sidebar,
   .app-header,
   .app-nav,

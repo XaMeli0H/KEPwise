@@ -6,7 +6,6 @@
 // сохранение — в профиль и куку (setAppearance). Не сохранилось — вид
 // возвращается и под сегментами пишется причина.
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { setAppearance } from "@/lib/actions/appearance";
 import { formatLook, styleAttr, type DarkVariant, type Look, type LookMode } from "@/lib/appearance/look";
@@ -20,7 +19,6 @@ function paint(l: Look) {
 
 export function AppearanceSettings({ current }: { current: Look }) {
   const { t } = useI18n();
-  const router = useRouter();
   const [look, setLook] = useState(current);
   const [failed, setFailed] = useState(false);
   const [pending, startSave] = useTransition();
@@ -32,8 +30,9 @@ export function AppearanceSettings({ current }: { current: Look }) {
     paint(next);
     startSave(async () => {
       try {
+        // Перерисовку делает само действие (revalidatePath) — второй refresh
+        // гонял бы оболочку дважды.
         await setAppearance(formatLook(next));
-        router.refresh();
       } catch {
         setLook(before);
         paint(before);

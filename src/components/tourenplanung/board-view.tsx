@@ -619,7 +619,7 @@ function PlanSheet({
                   disabled={Boolean(internBlocked) && !internPick}
                   aria-pressed={internPick}
                   onClick={() => setInternPick((v) => !v)}
-                  className={`min-h-9 rounded-full px-3 text-sm font-medium disabled:opacity-50 ${internPick ? "bg-warning text-black" : "border border-warning/60 text-foreground"}`}
+                  className={`min-h-9 rounded-full px-3 text-sm font-medium disabled:opacity-50 ${internPick ? "bg-warning text-white" : "border border-warning/60 text-foreground"}`}
                 >
                   {t("tpAddInternBtn")}
                 </button>

@@ -35,16 +35,13 @@ async function writeLookCookie(look: Look) {
   store.delete(LEGACY_STYLE_COOKIE);
 }
 
-async function saveToProfile(userId: string, look: Look) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("profiles")
-    .update(profileValues(look))
-    .eq("id", userId)
-    .select("id");
-  // Ноль строк без ошибки — RLS отказала молча; без профиля выбор не переживёт
-  // другое устройство и истёкшую куку, поэтому это отказ, а не успех.
-  if (error || !data?.length) throw new ActionError("error");
+/**
+ * Запись в профиль. Запрос — в самих действиях (`.from("profiles")` виден карте
+ * qa:map), здесь только проверка результата: ноль строк без ошибки — RLS отказала
+ * молча; без профиля выбор не переживёт другое устройство и истёкшую куку.
+ */
+function assertSaved(res: { data: { id: string }[] | null; error: unknown }) {
+  if (res.error || !res.data?.length) throw new ActionError("error");
 }
 
 /** Выбор в Настройках: «Авто / Светлая / Тёмная» и «Тёмно-синий / Чёрный». */
@@ -56,7 +53,10 @@ export async function setAppearance(raw: string) {
   // Режим «только чтение» по подписке оформлению не мешает: это личная настройка.
   // Демо-посетитель (212) — один аккаунт на всех: в его профиль не пишем, иначе
   // выбор одного посетителя сверка разнесла бы всем. Только кука этого браузера.
-  if (!isDemoEmail(session.email)) await saveToProfile(session.userId, look);
+  if (!isDemoEmail(session.email)) {
+    const supabase = await createClient();
+    assertSaved(await supabase.from("profiles").update(profileValues(look)).eq("id", session.userId).select("id"));
+  }
   await writeLookCookie(look);
   revalidatePath("/", "layout");
 }
@@ -64,7 +64,8 @@ export async function setAppearance(raw: string) {
 /** Кука догоняет профиль: выбрали на другом устройстве, кука истекла, новый человек. */
 export async function syncAppearanceCookie() {
   const session = await getSessionContext();
-  if (!session?.profile) return;
+  // Демо-посетитель — общий профиль; его кука — только выбор этого браузера.
+  if (!session?.profile || isDemoEmail(session.email)) return;
   await writeLookCookie(lookFromProfile(session.profile.theme, session.profile.ui_style));
 }
 
@@ -79,11 +80,18 @@ export async function adoptLegacyAppearance() {
   if (parseLook(store.get(LOOK_COOKIE)?.value)) return;
   const look = lookFromLegacyCookies(store.get(LEGACY_THEME_COOKIE)?.value, store.get(LEGACY_STYLE_COOKIE)?.value);
   if (!look) return;
-  try {
-    if (!isDemoEmail(session.email)) await saveToProfile(session.userId, look);
-  } catch {
-    // Профиль не записался — кука всё равно переносится: вид устройства не
-    // меняется, а профиль догонит следующий явный выбор.
+  // Профиль получает вид этого устройства. Если раньше на разных устройствах
+  // был выбран разный вид, побеждает последний перенос, и остальные устройства
+  // следом перейдут на него (syncStep) — вид у человека теперь один на все
+  // устройства; так и сказано в «Что нового» (whatsNew5). Не записалось — кука
+  // всё равно переносится, а на следующей отрисовке кука догонит профиль.
+  if (!isDemoEmail(session.email)) {
+    try {
+      const supabase = await createClient();
+      assertSaved(await supabase.from("profiles").update(profileValues(look)).eq("id", session.userId).select("id"));
+    } catch {
+      /* см. выше */
+    }
   }
   await writeLookCookie(look);
 }
