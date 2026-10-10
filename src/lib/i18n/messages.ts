@@ -6,6 +6,10 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    whatsNew6: "In der hellen Darstellung sind Warnungen und Status dunkler geworden – draußen in der Sonne besser lesbar.",
+    whatsNew5: "Die Darstellung wird in deinem Konto gespeichert und gilt auf allen deinen Geräten. Wer schon mit KEPwise gearbeitet hat, sieht nach dem Update dieselbe Darstellung wie vorher.",
+    whatsNew4: "„Einstellungen“ → „Darstellung“: „Automatisch“ (wie am Handy: hell am Tag, dunkel in der Nacht), „Hell“ oder „Dunkel“. Für Dunkel wählst du „Dunkelblau“ oder „Schwarz“.",
+    whatsNew3: "Neues Aussehen – „Glas“ wie auf dem iPhone: große Überschriften, Knöpfe in Kapselform, schwebendes Menü unten. Den klassischen Stil gibt es nicht mehr.",
     darkVariantHint: "Gilt, wenn die Darstellung dunkel ist.",
     darkVariantBlack: "Schwarz",
     darkVariantNavy: "Dunkelblau",
@@ -6316,6 +6320,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    whatsNew6: "В светлом оформлении предупреждения и статусы стали темнее — их легче читать на солнце.",
+    whatsNew5: "Оформление сохраняется в учётной записи и действует на всех твоих устройствах. Кто уже работал в KEPwise, после обновления видит то же оформление, что и раньше.",
+    whatsNew4: "«Настройки» → «Оформление»: «Авто» (как на телефоне: днём светлое, ночью тёмное), «Светлая» или «Тёмная». Для тёмного выбираешь «Тёмно-синий» или «Чёрный».",
+    whatsNew3: "Новый вид — «стекло», как в iPhone: крупные заголовки, кнопки-капсулы, плавающее меню внизу. Классического стиля больше нет.",
     darkVariantHint: "Действует, когда оформление тёмное.",
     darkVariantBlack: "Чёрный",
     darkVariantNavy: "Тёмно-синий",
@@ -12626,6 +12634,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    whatsNew6: "În aspectul luminos, avertismentele și stările sunt mai închise – se citesc mai ușor în soare.",
+    whatsNew5: "Aspectul se salvează în contul tău și se aplică pe toate dispozitivele tale. Cine a lucrat deja în KEPwise vede după actualizare același aspect ca înainte.",
+    whatsNew4: "„Setări” → „Aspect”: „Automat” (ca pe telefon: deschis ziua, închis noaptea), „Luminos” sau „Întunecat”. Pentru întunecat alegi „Bleumarin” sau „Negru”.",
+    whatsNew3: "Aspect nou – „sticlă“ ca pe iPhone: titluri mari, butoane rotunjite, meniu plutitor jos. Stilul clasic nu mai există.",
     darkVariantHint: "Se aplică atunci când aspectul este închis.",
     darkVariantBlack: "Negru",
     darkVariantNavy: "Bleumarin",
@@ -18936,6 +18948,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    whatsNew6: "In the light appearance, warnings and statuses are darker – easier to read in the sun.",
+    whatsNew5: "Your appearance is saved in your account and applies on all your devices. If you already worked in KEPwise, you see the same appearance after the update as before.",
+    whatsNew4: "\"Settings\" → \"Appearance\": \"Auto\" (like your phone: light by day, dark at night), \"Light\" or \"Dark\". For dark you pick \"Navy\" or \"Black\".",
+    whatsNew3: "New look – \"glass\" like on the iPhone: large titles, capsule buttons, a floating menu at the bottom. The classic style is gone.",
     darkVariantHint: "Applies when the appearance is dark.",
     darkVariantBlack: "Black",
     darkVariantNavy: "Navy",
@@ -25246,6 +25262,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    whatsNew6: "Açık görünümde uyarılar ve durumlar koyulaştı – güneşte daha kolay okunur.",
+    whatsNew5: "Görünüm hesabına kaydedilir ve tüm cihazlarında geçerlidir. KEPwise'ı zaten kullananlar güncellemeden sonra öncekiyle aynı görünümü görür.",
+    whatsNew4: "\"Ayarlar\" → \"Görünüm\": \"Otomatik\" (telefondaki gibi: gündüz açık, gece koyu), \"Açık\" veya \"Koyu\". Koyu için \"Lacivert\" ya da \"Siyah\" seçersin.",
+    whatsNew3: "Yeni görünüm – iPhone'daki gibi \"cam\": büyük başlıklar, kapsül düğmeler, altta yüzen menü. Klasik stil artık yok.",
     darkVariantHint: "Görünüm koyu olduğunda geçerlidir.",
     darkVariantBlack: "Siyah",
     darkVariantNavy: "Lacivert",
@@ -31556,6 +31576,10 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    whatsNew6: "W jasnym wyglądzie ostrzeżenia i statusy są ciemniejsze – łatwiej je czytać w słońcu.",
+    whatsNew5: "Wygląd zapisuje się na twoim koncie i działa na wszystkich twoich urządzeniach. Kto już pracował w KEPwise, po aktualizacji widzi ten sam wygląd co wcześniej.",
+    whatsNew4: "„Ustawienia” → „Wygląd”: „Automatycznie” (jak w telefonie: w dzień jasny, w nocy ciemny), „Jasny” lub „Ciemny”. Dla ciemnego wybierasz „Granatowy” albo „Czarny”.",
+    whatsNew3: "Nowy wygląd – „szkło” jak w iPhonie: duże nagłówki, przyciski w kształcie kapsułek, pływające menu na dole. Stylu klasycznego już nie ma.",
     darkVariantHint: "Działa, gdy wygląd jest ciemny.",
     darkVariantBlack: "Czarny",
     darkVariantNavy: "Granatowy",
