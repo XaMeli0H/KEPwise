@@ -10,7 +10,7 @@
   "appendUserAgent": "KEPwiseApp",
   "backgroundColor": "#0f1b35",
   "ios": {
-    "contentInset": "automatic",
+    "contentInset": "never",
     "backgroundColor": "#0f1b35"
   },
   "plugins": {
