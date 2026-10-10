@@ -6,6 +6,14 @@ import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar"
 import { CookieNotice } from "@/components/layout/cookie-notice";
 import { t, resolveRequestLocale } from "@/lib/i18n/messages";
 import { siteUrl } from "@/lib/site";
+import {
+  APPEARANCE_SCRIPT,
+  LEGACY_STYLE_COOKIE,
+  LEGACY_THEME_COOKIE,
+  LOOK_COOKIE,
+  resolveLook,
+  styleAttr,
+} from "@/lib/appearance/look";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -101,13 +109,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Theme + style from cookies for flash-free first paint. Standard default =
-  // dark theme + black glass; an explicit prior choice (liquid/classic) wins.
+  // Оформление (244): кука `kw-look` — кэш первой отрисовки, без запроса к базе
+  // на каждой странице (профиль сверяет оболочка — AppearanceSync). Класс `dark`
+  // сервер НЕ ставит: тему телефона знает только браузер, и ставит его скрипт в
+  // <head> до первой отрисовки (Р4) — иначе React стирал бы его при router.refresh.
   const store = await cookies();
-  const theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
-  const styleCookie = store.get("kepwise-style2")?.value;
-  const style =
-    styleCookie === "liquid" || styleCookie === "classic" ? styleCookie : "liquid_black";
+  const { look } = resolveLook({
+    look: store.get(LOOK_COOKIE)?.value,
+    legacyTheme: store.get(LEGACY_THEME_COOKIE)?.value,
+    legacyStyle: store.get(LEGACY_STYLE_COOKIE)?.value,
+  });
 
   // Локаль для cookie-баннера (профиля может ещё не быть — cookie/браузер)
   const locale = resolveRequestLocale({
@@ -118,11 +129,15 @@ export default async function RootLayout({
   return (
     <html
       lang={locale}
-      data-style={style}
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased ${
-        theme === "dark" ? "dark" : ""
-      }`}
+      data-style={styleAttr(look)}
+      data-look-mode={look.mode}
+      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      // Класс `dark` добавляет скрипт ниже до гидратации — расхождение ожидаемое.
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <script
           type="application/ld+json"

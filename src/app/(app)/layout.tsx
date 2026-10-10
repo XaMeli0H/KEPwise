@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess, isSecondFactorPending } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
@@ -27,6 +27,15 @@ import { ActivityTracker } from "@/components/layout/activity-tracker";
 import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
+import { AppearanceSync } from "@/components/layout/appearance-sync";
+import {
+  LEGACY_STYLE_COOKIE,
+  LEGACY_THEME_COOKIE,
+  LOOK_COOKIE,
+  lookFromProfile,
+  resolveLook,
+  syncStep,
+} from "@/lib/appearance/look";
 import { Suspense } from "react";
 
 export default async function AppLayout({
@@ -179,6 +188,18 @@ export default async function AppLayout({
   const bellScopeNote = hiddenDepot ? tFormat(locale, "allLocByLocation", { name: hiddenDepot }) : null;
   const assistantScopeNote = hiddenDepot ? tFormat(locale, "allLocAssistantNote", { name: hiddenDepot }) : null;
 
+  // Оформление (244): кука первой отрисовки против профиля — без нового запроса,
+  // профиль уже в сессии. Что делать, решает syncStep; делает AppearanceSync.
+  const store = await cookies();
+  const appearanceStep = syncStep(
+    resolveLook({
+      look: store.get(LOOK_COOKIE)?.value,
+      legacyTheme: store.get(LEGACY_THEME_COOKIE)?.value,
+      legacyStyle: store.get(LEGACY_STYLE_COOKIE)?.value,
+    }),
+    session.profile ? lookFromProfile(session.profile.theme, session.profile.ui_style) : null,
+  );
+
   // Ассистент (`assistantOn` считан выше): fail-soft — без ключа ИИ или без
   // права «ИИ-ассистент» (module_access.ai = 'none') виджет не рендерится.
   if (needsAvv) {
@@ -274,6 +295,7 @@ export default async function AppLayout({
       {/* Сторож зависшей загрузки (10.10): логотип висит 8 с — повтор, ещё 8 с —
           перезагрузка. Клиентский, без ожиданий; в журнал — только у фирм, как трекер. */}
       <LoadingWatchdog track={!session.isPlatformAdmin && Boolean(session.organization)} />
+      <AppearanceSync step={appearanceStep} />
       {/* Протухшая метка «Все локации» (/qa 08.10, T2) — снять фоном, флаг из уже собранной сессии. */}
       {session.staleScope && <StaleScopeReset />}
       {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}

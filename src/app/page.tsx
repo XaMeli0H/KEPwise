@@ -73,7 +73,7 @@ export async function generateMetadata(): Promise<Metadata> {
 // кто «не любит писать», а вопрос «сколько у вас машин» нам нужен первым.
 
 // Лендинг живёт на фиксированной палитре (navy-hero → светлое тело) и НЕ
-// зависит от темы приложения (cookie kepwise-theme): маркетинговая страница
+// зависит от темы приложения (cookie kw-look): маркетинговая страница
 // выглядит одинаково у всех. Язык — как на /login: cookie/Accept-Language,
 // плюс явный переключатель в шапке.
 export default async function HomePage() {

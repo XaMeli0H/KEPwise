@@ -1,7 +1,14 @@
 @import "tailwindcss";
 
-/* Theme is driven by CSS variables that flip between light (:root) and dark (.dark).
-   Default theme = dark (brand navy) — set via <html class="dark"> in the root layout. */
+/* `dark:` следует ВЫБОРУ человека (класс .dark на <html>), а не теме ОС. Без этой
+   строки Tailwind v4 смотрел на prefers-color-scheme, и светлое оформление на
+   тёмном iPhone красило плашки ошибок тёмным (разведка 10.10). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Оформление (244, спек Liquid Glass): переменные светлого (:root) и тёмного (.dark).
+   Класс .dark ставит скрипт в <head> по режиму «Авто / Светлая / Тёмная»
+   (src/lib/appearance/look.ts); тёмный вариант — data-style на <html>:
+   liquid — тёмно-синий, liquid_black — чёрный (только под .dark). */
 :root {
   --background: #f8fafc;
   --foreground: #1e293b;
@@ -128,10 +135,11 @@ html[data-inapp-browser] [data-landing-header] {
   position: static;
 }
 
-/* ─── Liquid glass styles ────────────────────────────────────────────────────
-   Two variants share the same frosted treatment via the [data-style^="liquid"]
-   prefix selector: "liquid" (over the navy/light theme) and "liquid_black"
-   (true-black iPhone look). Per-user choice in Settings. */
+/* ─── Liquid Glass ────────────────────────────────────────────────────────────
+   Единственный стиль (с 244 классического нет). data-style на <html> — тёмный
+   вариант: "liquid" — тёмно-синий, "liquid_black" — чёрный; чёрный действует
+   только в тёмном оформлении (:where(.dark) — без прибавки специфичности, чтобы
+   лендинг `html:has([data-landing]) body` по-прежнему перебивал фон). */
 
 /* Let the gradient show through the app column. */
 [data-style^="liquid"] .app-root {
@@ -241,8 +249,8 @@ html[data-inapp-browser] [data-landing-header] {
   box-shadow: 0 12px 34px rgba(2, 6, 23, 0.34);
 }
 
-/* Variant backgrounds. */
-[data-style="liquid"] body {
+/* Фон: свечение акцента над фоном оформления — светлого и тёмно-синего. */
+[data-style^="liquid"] body {
   background:
     radial-gradient(120% 80% at 8% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 60%),
     radial-gradient(120% 80% at 92% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
@@ -250,10 +258,9 @@ html[data-inapp-browser] [data-landing-header] {
   background-attachment: fixed;
 }
 
-/* True-black iPhone variant. Self-contained: it forces a readable dark palette
-   regardless of the light/dark theme, so "light theme + black glass" is never a
-   broken (unreadable) combo — no need to bounce the user to another style. */
-[data-style="liquid_black"] {
+/* Чёрный вариант — только в тёмном оформлении (до 244 он сам делал экран тёмным и
+   запирал выбор темы; теперь «Авто + Чёрный» днём — светлое). */
+[data-style="liquid_black"]:where(.dark) {
   --background: #05070c;
   --card: #141a26;
   --muted: #1a2233;
@@ -262,17 +269,17 @@ html[data-inapp-browser] [data-landing-header] {
   --muted-foreground: #9aa7bd;
   --border: #2a3550;
 }
-[data-style="liquid_black"] body {
+[data-style="liquid_black"]:where(.dark) body {
   background:
     radial-gradient(120% 70% at 12% 0%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 52%),
     radial-gradient(120% 70% at 88% 100%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 48%),
     #05070c;
   background-attachment: fixed;
 }
-[data-style="liquid_black"] .bg-card,
-[data-style="liquid_black"] .app-header,
-[data-style="liquid_black"] .app-nav,
-[data-style="liquid_black"] .app-sheet {
+[data-style="liquid_black"]:where(.dark) .bg-card,
+[data-style="liquid_black"]:where(.dark) .app-header,
+[data-style="liquid_black"]:where(.dark) .app-nav,
+[data-style="liquid_black"]:where(.dark) .app-sheet {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
 
@@ -304,7 +311,7 @@ html[data-inapp-browser] [data-landing-header] {
   border-right: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent);
   box-shadow: 0 8px 30px rgba(2, 6, 23, 0.18);
 }
-[data-style="liquid_black"] .app-sidebar {
+[data-style="liquid_black"]:where(.dark) .app-sidebar {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
 

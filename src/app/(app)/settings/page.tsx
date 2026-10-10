@@ -8,8 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDateTime } from "@/lib/i18n/datetime";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
-import { ThemeSwitcher } from "@/components/layout/theme-switcher";
-import { StyleSwitcher } from "@/components/layout/style-switcher";
+import { AppearanceSettings } from "@/components/layout/appearance-settings";
 import { InspectionIntervalForm } from "@/components/settings/inspection-interval-form";
 import { TimezoneForm } from "@/components/settings/timezone-form";
 import { VacationWeekForm } from "@/components/settings/vacation-week-form";
@@ -28,7 +27,7 @@ import { TwoFactorEnroll, TwoFactorManage } from "@/components/auth/two-factor";
 import { changeOwnEmail } from "@/lib/actions/auth";
 import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
 import { usagePercent } from "@/lib/ai/usage";
-import type { Theme, UiStyle } from "@/lib/actions/theme";
+import { LOOK_COOKIE, lookFromProfile, parseLook } from "@/lib/appearance/look";
 
 // Журнал «Доступ провайдера к вашим данным» показывает клиенту ТОЛЬКО реальный
 // доступ к его данным: вход в организацию, сессия поддержки, запрос доступа.
@@ -76,12 +75,12 @@ export default async function SettingsPage() {
   // раньше: причину (подписка) форма называет при сохранении.
   const canEditOrg = canEditModule(session, "org") || (isAdmin(session) && !canWrite(session));
 
-  // Read the active theme/style from cookies — the same source the root layout
-  // renders from — so the highlighted button always matches what's on screen.
+  // Оформление (244): выбор — из профиля (источник правды); без профиля — из куки
+  // первой отрисовки. Расхождение кука/профиль оболочка чинит сама (AppearanceSync).
   const store = await cookies();
-  const theme: Theme = store.get("kepwise-theme")?.value === "light" ? "light" : "dark";
-  const sc = store.get("kepwise-style2")?.value;
-  const uiStyle: UiStyle = sc === "liquid" || sc === "classic" ? sc : "liquid_black";
+  const look = session.profile
+    ? lookFromProfile(session.profile.theme, session.profile.ui_style)
+    : (parseLook(store.get(LOOK_COOKIE)?.value) ?? lookFromProfile("dark", "liquid_black"));
 
   // Использование ИИ за текущий месяц: видят владелец/админ и обладатели
   // права «Счётчик ИИ» (module_access.ai_usage = 'view'); при ошибке чтения
@@ -232,12 +231,8 @@ export default async function SettingsPage() {
         <LanguageSwitcher />
       </section>
       <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "theme")}</p>
-        <ThemeSwitcher current={theme} locked={uiStyle === "liquid_black"} />
-      </section>
-      <section className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "interfaceStyle")}</p>
-        <StyleSwitcher current={uiStyle} />
+        <p className="mb-2 text-sm font-medium">{t(locale, "appearance")}</p>
+        <AppearanceSettings current={look} />
       </section>
       {/* Общий вид: блоки фирмы и локации скрыты — говорим где они (/qa 08.10, R2). */}
       {personalOnly && <AllScopeSettingsHint locale={locale} />}

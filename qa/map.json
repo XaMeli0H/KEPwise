@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T18:09:57.501Z",
+  "generatedAt": "2026-10-10T21:21:51.528Z",
   "routes": [
     {
       "route": "/cards",
@@ -1574,6 +1574,14 @@
         "insert"
       ],
       "guard": "requireVehicleDocAccess",
+      "helper": false
+    },
+    {
+      "name": "adoptLegacyAppearance",
+      "file": "appearance.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -4465,6 +4473,14 @@
       "helper": false
     },
     {
+      "name": "setAppearance",
+      "file": "appearance.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
       "name": "setCardStatus",
       "file": "cards.ts",
       "tables": [
@@ -5012,18 +5028,6 @@
       "helper": false
     },
     {
-      "name": "setStyle",
-      "file": "theme.ts",
-      "tables": [
-        "profiles"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "getSessionContext",
-      "helper": false
-    },
-    {
       "name": "setSubscriptionChargeStatus",
       "file": "platform.ts",
       "tables": [
@@ -5059,18 +5063,6 @@
         "update"
       ],
       "guard": "requireAdmin",
-      "helper": false
-    },
-    {
-      "name": "setTheme",
-      "file": "theme.ts",
-      "tables": [
-        "profiles"
-      ],
-      "ops": [
-        "update"
-      ],
-      "guard": "getSessionContext",
       "helper": false
     },
     {
@@ -5332,6 +5324,14 @@
     {
       "name": "switchToAllLocations",
       "file": "depots.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "getSessionContext",
+      "helper": false
+    },
+    {
+      "name": "syncAppearanceCookie",
+      "file": "appearance.ts",
       "tables": [],
       "ops": [],
       "guard": "getSessionContext",
@@ -6810,6 +6810,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/activity/stuck-watch.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/activity/sweep.ts",
       "tested": true
     },
@@ -6851,6 +6855,10 @@
     },
     {
       "file": "src/lib/ai/usage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/appearance/look.ts",
       "tested": true
     },
     {
