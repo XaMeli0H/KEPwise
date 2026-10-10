@@ -28,6 +28,7 @@ import { changeOwnEmail } from "@/lib/actions/auth";
 import { getUsageStatus, type OrgAiUsage } from "@/lib/ai/usage-server";
 import { usagePercent } from "@/lib/ai/usage";
 import { LOOK_COOKIE, lookFromProfile, parseLook } from "@/lib/appearance/look";
+import { isDemoEmail } from "@/lib/demo/constants";
 
 // Журнал «Доступ провайдера к вашим данным» показывает клиенту ТОЛЬКО реальный
 // доступ к его данным: вход в организацию, сессия поддержки, запрос доступа.
@@ -78,7 +79,8 @@ export default async function SettingsPage() {
   // Оформление (244): выбор — из профиля (источник правды); без профиля — из куки
   // первой отрисовки. Расхождение кука/профиль оболочка чинит сама (AppearanceSync).
   const store = await cookies();
-  const look = session.profile
+  // Демо-посетитель — общий аккаунт: его выбор живёт только в куке браузера.
+  const look = session.profile && !isDemoEmail(session.email)
     ? lookFromProfile(session.profile.theme, session.profile.ui_style)
     : (parseLook(store.get(LOOK_COOKIE)?.value) ?? lookFromProfile("dark", "liquid_black"));
 

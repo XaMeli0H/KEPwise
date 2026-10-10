@@ -12,6 +12,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth/session";
+import { isDemoEmail } from "@/lib/demo/constants";
 import {
   LEGACY_STYLE_COOKIE,
   LEGACY_THEME_COOKIE,
@@ -53,7 +54,9 @@ export async function setAppearance(raw: string) {
   const session = await getSessionContext();
   if (!session) throw new ActionError("Unauthorized");
   // Режим «только чтение» по подписке оформлению не мешает: это личная настройка.
-  await saveToProfile(session.userId, look);
+  // Демо-посетитель (212) — один аккаунт на всех: в его профиль не пишем, иначе
+  // выбор одного посетителя сверка разнесла бы всем. Только кука этого браузера.
+  if (!isDemoEmail(session.email)) await saveToProfile(session.userId, look);
   await writeLookCookie(look);
   revalidatePath("/", "layout");
 }
@@ -77,7 +80,7 @@ export async function adoptLegacyAppearance() {
   const look = lookFromLegacyCookies(store.get(LEGACY_THEME_COOKIE)?.value, store.get(LEGACY_STYLE_COOKIE)?.value);
   if (!look) return;
   try {
-    await saveToProfile(session.userId, look);
+    if (!isDemoEmail(session.email)) await saveToProfile(session.userId, look);
   } catch {
     // Профиль не записался — кука всё равно переносится: вид устройства не
     // меняется, а профиль догонит следующий явный выбор.

@@ -28,6 +28,7 @@ import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
 import { AppearanceSync } from "@/components/layout/appearance-sync";
+import { isDemoEmail } from "@/lib/demo/constants";
 import {
   LEGACY_STYLE_COOKIE,
   LEGACY_THEME_COOKIE,
@@ -197,7 +198,8 @@ export default async function AppLayout({
       legacyTheme: store.get(LEGACY_THEME_COOKIE)?.value,
       legacyStyle: store.get(LEGACY_STYLE_COOKIE)?.value,
     }),
-    session.profile ? lookFromProfile(session.profile.theme, session.profile.ui_style) : null,
+    // Демо-посетитель — общий аккаунт: его профиль не источник правды (actions/appearance.ts).
+    session.profile && !isDemoEmail(session.email) ? lookFromProfile(session.profile.theme, session.profile.ui_style) : null,
   );
 
   // Ассистент (`assistantOn` считан выше): fail-soft — без ключа ИИ или без
