@@ -3,7 +3,7 @@ import type { InputHTMLAttributes } from "react";
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
-      className={`min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none ring-blue-500 focus:ring-2 ${className}`}
+      className={`min-h-11 w-full rounded-xl border border-border/70 bg-card px-3 text-sm outline-none ring-accent/60 focus:ring-2 ${className}`}
       {...props}
     />
   );
@@ -30,7 +30,7 @@ export function Select({
 }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={`min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none ring-blue-500 focus:ring-2 ${className}`}
+      className={`min-h-11 w-full rounded-xl border border-border/70 bg-card px-3 text-sm outline-none ring-accent/60 focus:ring-2 ${className}`}
       {...props}
     >
       {children}

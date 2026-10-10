@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/messages";
 
 const STATUS_CELL: Record<"green" | "yellow" | "red", string> = {
-  green: "bg-emerald-50 text-emerald-700",
+  green: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
   yellow: "bg-amber-100 text-amber-800",
   red: "bg-red-100 text-red-800",
 };

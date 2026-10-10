@@ -300,7 +300,8 @@ export function AppShell({
 
   const tabBase =
     "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
-  const tabActiveText = "text-accent";
+  // В тёмном акцент #2563eb на тёмно-синем — около 3:1; подпись вкладки светлее (стенд 10.10).
+  const tabActiveText = "text-accent dark:text-blue-400";
   const tabIdle = "text-muted-foreground hover:bg-background";
 
   return (

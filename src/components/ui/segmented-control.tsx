@@ -7,6 +7,8 @@
 //
 // Ячейка закрашена `bg-[var(--card)]`, а не `.bg-card`: в стекле `.bg-card` —
 // отдельный слой с размытием, а у ячейки размывать нечего (globals.css, 07.10).
+// В тёмном цвет карточки почти равен дорожке (стенд 10.10) — там ячейка светлее,
+// как в iOS.
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -44,7 +46,7 @@ export function SegmentedControl<T extends string>({
               size === "sm" ? "min-h-8 text-xs" : "min-h-10 text-sm"
             } ${
               on
-                ? "bg-[var(--card)] font-semibold text-foreground shadow-[0_1px_4px_rgba(2,6,23,0.18)]"
+                ? "bg-[var(--card)] font-semibold text-foreground shadow-[0_1px_4px_rgba(2,6,23,0.18)] dark:bg-foreground/20"
                 : "text-muted-foreground active:bg-foreground/5"
             }`}
           >
