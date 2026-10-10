@@ -71,3 +71,6 @@ qa/**/evidence/*.png
 
 # нативная оболочка (mobile/): зависимости ставятся там же
 /mobile/node_modules
+
+# qa:mobile — сохранённая сессия демо-входа (scripts/qa-mobile.mjs)
+/.qa-mobile-state.json
