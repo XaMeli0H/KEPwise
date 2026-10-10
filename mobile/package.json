@@ -1,0 +1,18 @@
+{
+  "name": "kepwise-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Нативная оболочка KEPwise (iOS, позже Android): открывает kepwise.de и добавляет то, чего нет у сайта",
+  "scripts": {
+    "sync": "cap sync",
+    "icons": "node scripts/icons.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.5.3",
+    "@capacitor/ios": "8.5.3",
+    "@capacitor/splash-screen": "8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3"
+  }
+}

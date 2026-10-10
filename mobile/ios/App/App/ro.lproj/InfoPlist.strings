@@ -1,0 +1,4 @@
+/* Тексты системных запросов разрешений. Источник — mobile/ios/App/App/*.lproj. */
+"NSCameraUsageDescription" = "KEPwise folosește camera pentru fotografii cu daunele vehiculelor, documente și mesaje din chat.";
+"NSLocationWhenInUseUsageDescription" = "KEPwise folosește locația ta pentru a înregistra locul accidentului și a-l afișa pe hartă.";
+"NSPhotoLibraryUsageDescription" = "KEPwise atașează fotografii din galeria ta la vehicule, rapoarte de daune și mesaje din chat.";

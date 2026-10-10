@@ -1,0 +1,4 @@
+/* Тексты системных запросов разрешений. Источник — mobile/ios/App/App/*.lproj. */
+"NSCameraUsageDescription" = "KEPwise uses the camera to take photos of vehicle damage, documents and chat messages.";
+"NSLocationWhenInUseUsageDescription" = "KEPwise uses your location to record the accident location and show it on the map.";
+"NSPhotoLibraryUsageDescription" = "KEPwise lets you attach photos from your library to vehicles, damage reports and chat messages.";
