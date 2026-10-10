@@ -104,7 +104,7 @@ export default async function TelematicsSettingsPage() {
 
 function TrackersSkeleton({ title }: { title: string }) {
   return (
-    <section className="space-y-3 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-sm" aria-busy>
+    <section className="space-y-3 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-sm" aria-busy data-kw-loading="part">
       <p className="text-sm font-medium">{title}</p>
       <div className="h-14 animate-pulse rounded-xl bg-muted/50" />
       <div className="h-14 animate-pulse rounded-xl bg-muted/50" />

@@ -176,7 +176,7 @@ async function WorktimeSection({
 
 function BoardSkeleton() {
   return (
-    <div className="space-y-2" aria-busy="true">
+    <div className="space-y-2" aria-busy="true" data-kw-loading="part">
       <div className="flex gap-1.5">
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="h-6 w-24 animate-pulse rounded-full bg-muted/60" />

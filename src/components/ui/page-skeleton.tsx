@@ -5,7 +5,7 @@ import { KepwiseLogo } from "@/components/brand/kepwise-logo";
 
 export function PageSkeleton() {
   return (
-    <div className="flex min-h-[60vh] items-center justify-center" aria-hidden="true">
+    <div className="flex min-h-[60vh] items-center justify-center" aria-hidden="true" data-kw-loading="page">
       <KepwiseLogo size={28} animate="loop" />
     </div>
   );

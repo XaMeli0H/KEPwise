@@ -31,7 +31,7 @@ export function BlockSkeleton({ kind, title, icon }: { kind: "list" | "chart"; t
   );
   if (kind === "list") {
     return (
-      <section aria-busy="true" data-dash-skel="list" className="h-full min-h-50 space-y-2 rounded-2xl bg-card p-4 shadow-sm">
+      <section aria-busy="true" data-kw-loading="part" data-dash-skel="list" className="h-full min-h-50 space-y-2 rounded-2xl bg-card p-4 shadow-sm">
         {heading}
         <div aria-hidden="true" className="space-y-3 pt-1">
           {["w-3/4", "w-2/3", "w-4/5", "w-1/2"].map((w) => (
@@ -42,7 +42,7 @@ export function BlockSkeleton({ kind, title, icon }: { kind: "list" | "chart"; t
     );
   }
   return (
-    <section aria-busy="true" data-dash-skel="chart" className="h-full rounded-2xl bg-card p-4 shadow-sm">
+    <section aria-busy="true" data-kw-loading="part" data-dash-skel="chart" className="h-full rounded-2xl bg-card p-4 shadow-sm">
       <div className="flex items-baseline justify-between gap-3">{heading}</div>
       <div aria-hidden="true">
         <div className={`mt-2 aspect-[460/182] ${BAR}`} />

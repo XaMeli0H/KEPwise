@@ -49,7 +49,7 @@ function columnScope(session: SessionContext): string {
 
 function ColumnSkeleton() {
   return (
-    <div className="space-y-2" aria-hidden="true">
+    <div className="space-y-2" aria-hidden="true" data-kw-loading="part">
       <div className="mb-3 h-7 w-40 animate-pulse rounded-lg bg-muted/60" />
       <div className="mb-3 h-11 animate-pulse rounded-xl bg-muted/60" />
       {Array.from({ length: 8 }, (_, i) => (

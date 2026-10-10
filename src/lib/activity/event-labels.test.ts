@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { describeEvent, ACTION_LABEL_KEYS, ACTION_NAME_CONSTANTS } from "@/lib/activity/event-labels";
+import { describeEvent, ACTION_LABEL_KEYS, ACTION_NAME_CONSTANTS, CLIENT_ACTIONS } from "@/lib/activity/event-labels";
 import { messages } from "@/lib/i18n/messages";
 
 describe("describeEvent", () => {
@@ -99,6 +99,13 @@ describe("справочник действий", () => {
         if (found.length) perFile.set(file.slice(process.cwd().length + 1), found);
         for (const n of found) names.add(n);
       }
+    }
+    // Действия из браузера (сторож зависшей загрузки): имя должно реально
+    // отправляться из его файла — иначе подпись описывала бы то, чего нет.
+    const watchdog = readFileSync(join(process.cwd(), "src/components/layout/loading-watchdog.tsx"), "utf8");
+    for (const n of CLIENT_ACTIONS) {
+      expect(watchdog, `${n} описан как действие браузера, но сторож его не отправляет`).toContain(`report("${n}"`);
+      names.add(n);
     }
     // Оба входа выгрузок действительно найдены — иначе сторож проверял бы пустоту.
     expect(perFile.get("src/lib/reports/export-db-server.ts")).toContain("reportExported");

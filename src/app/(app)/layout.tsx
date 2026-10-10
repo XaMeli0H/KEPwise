@@ -26,6 +26,7 @@ import { kepgeoEnabledFor } from "@/lib/telematics/positions-query";
 import { ActivityTracker } from "@/components/layout/activity-tracker";
 import { StaleScopeReset } from "@/components/layout/stale-scope-reset";
 import { NavProgress } from "@/components/layout/nav-progress";
+import { LoadingWatchdog } from "@/components/layout/loading-watchdog";
 import { Suspense } from "react";
 
 export default async function AppLayout({
@@ -270,6 +271,9 @@ export default async function AppLayout({
       <DownloadHost />
       {/* Статистика активности (130): платформенные аккаунты и режим поддержки не считаем. */}
       <ActivityTracker enabled={!session.isPlatformAdmin && Boolean(session.organization)} />
+      {/* Сторож зависшей загрузки (10.10): логотип висит 8 с — повтор, ещё 8 с —
+          перезагрузка. Клиентский, без ожиданий; в журнал — только у фирм, как трекер. */}
+      <LoadingWatchdog track={!session.isPlatformAdmin && Boolean(session.organization)} />
       {/* Протухшая метка «Все локации» (/qa 08.10, T2) — снять фоном, флаг из уже собранной сессии. */}
       {session.staleScope && <StaleScopeReset />}
       {/* useSearchParams требует границу Suspense; полоска не влияет на первый байт. */}

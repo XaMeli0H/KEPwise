@@ -135,7 +135,11 @@ async function softNav(path) {
   if (!ok) await page.evaluate((href) => window.next?.router?.push(href), path);
   await page.waitForURL((u) => u.pathname === path, { timeout: 60_000 }).catch(() => {});
   await page.waitForLoadState("networkidle", { timeout: 60_000 }).catch(() => {});
-  await page.waitForFunction(() => !document.querySelector(".shimmer"), null, { timeout: 30_000 }).catch(() => {});
+  // Готовый экран — нет ни одной пометки ожидания (data-kw-loading, с 10.10; тот же
+  // признак у сторожа зависаний и у замера перехода в приложении). До 10.10 здесь
+  // ждали «.shimmer», которого в приложении нет, — проверка ничего не проверяла.
+  // На сборке без пометок условие выполнено сразу: мерь после выпуска.
+  await page.waitForFunction(() => !document.querySelector("[data-kw-loading]"), null, { timeout: 30_000 }).catch(() => {});
   const ms = Date.now() - t0;
   const rsc = log.filter((r) => r.rsc);
   const js = log.filter((r) => r.js);

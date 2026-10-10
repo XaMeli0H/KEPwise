@@ -21,6 +21,12 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))),
       )
+      // Navigation preload (10.10): запрос страницы уходит в сеть параллельно с
+      // пробуждением этого воркера, а не после него. Без него каждое открытие
+      // приложения сначала ждало запуска воркера (на ПК с push чата — у всех).
+      // Safari — с 15.4; где нет, путь прежний.
+      .then(() => self.registration.navigationPreload && self.registration.navigationPreload.enable())
+      .catch(() => {})
       .then(() => self.clients.claim()),
   );
 });
@@ -28,7 +34,15 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate") return;
   event.respondWith(
-    fetch(event.request).catch(() => caches.match("/offline")),
+    (async () => {
+      try {
+        const preloaded = await event.preloadResponse;
+        if (preloaded) return preloaded;
+        return await fetch(event.request);
+      } catch {
+        return (await caches.match("/offline")) || Response.error();
+      }
+    })(),
   );
 });
 

@@ -112,7 +112,7 @@ async function UsageSection({ session, month, monthLabel }: { session: SessionCo
 
 function BoardSkeleton() {
   return (
-    <div className="space-y-2" aria-busy="true">
+    <div className="space-y-2" aria-busy="true" data-kw-loading="part">
       <div className="h-5 w-48 animate-pulse rounded bg-muted/60" />
       <div className="h-64 animate-pulse rounded-xl bg-muted/40" />
     </div>
