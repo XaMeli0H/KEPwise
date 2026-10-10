@@ -49,7 +49,7 @@ const pdfButton = () => screen.getByRole("button", { name: /PDF/ }) as HTMLButto
 const radios = () => screen.getAllByRole("radio") as HTMLInputElement[];
 const prepareButton = () => screen.getByRole("button", { name: /Подготовить картинки \(1\)/ });
 const pngResponse = () =>
-  new Response(new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), {
+  new Response(new Uint8Array([137, 80, 78, 71]), {
     headers: { "content-type": "image/png", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent("INV-00001 · 24 mm.png")}` },
   });
 
