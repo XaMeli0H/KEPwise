@@ -28,7 +28,7 @@ export default async function DailyPage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "toolsDaily")}</h1>
+        <h1 className="page-title">{t(locale, "toolsDaily")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "toolsDailyDesc")}</p>
       </div>
 

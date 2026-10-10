@@ -283,6 +283,59 @@ html[data-inapp-browser] [data-landing-header] {
   background: color-mix(in srgb, #141a26 64%, transparent);
 }
 
+/* ─── Под iPhone: оболочка (спек Liquid Glass, этап 2) ─────────────────────────
+   Только внутри приложения (.app-root): лендинг, вход и юридические страницы
+   остаются на своём шрифте и вёрстке. */
+
+/* Шрифт: на Apple — системный (SF), как в приложениях iPhone; на остальных
+   устройствах -apple-system / BlinkMacSystemFont не находятся, и остаётся Geist.
+   Хвост эмодзи — тот же, что у body (чат фирмы, 28.09). */
+.app-root,
+.app-root .chat-text {
+  font-family: -apple-system, BlinkMacSystemFont, var(--font-sans), system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+}
+
+/* Шапка — без своей панели: логотип, фирма и колокольчик стоят прямо на фоне,
+   как заголовок в iOS. Под шапкой ничего не проезжает (она отдельная строка
+   колонки, прокручивается только main), поэтому стекло ей не нужно. */
+[data-style^="liquid"] .app-header {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Нижнее меню — плавающая стеклянная «таблетка» на всю ширину колонки. Размытие
+   не сильнее прежнего (Р10: blur 16px), только форма. */
+[data-style^="liquid"] .app-nav {
+  margin-inline: 0.75rem;
+  padding: 0.375rem 0.25rem;
+  border-radius: 2rem;
+}
+
+/* Крупный заголовок страницы (Р5): явный класс, а не `main h1` — заголовки
+   окон, ошибок и карточек с именем остаются своими. В слое components: утилита
+   на самом заголовке (mb-1, split-lead…) по-прежнему перебивает. Длинное слово
+   (немецкие составные) переносится с дефисом, а не уходит за край. */
+@layer components {
+  .page-title {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+    font-weight: 600;
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+  @media (max-width: 1023.98px) {
+    .page-title {
+      font-size: 2.125rem;
+      line-height: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+  }
+}
+
 /* Hide the in-app scroll bars (still scrollable) — the overlay scrollbar looked
    out of place on the glass on desktop. Applies to the main content area and any
    horizontal chip strips. */

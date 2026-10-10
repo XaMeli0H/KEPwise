@@ -299,7 +299,7 @@ export function AppShell({
   ) : null;
 
   const tabBase =
-    "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
+    "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 py-1.5 text-[10px] font-medium leading-tight transition-transform duration-100 active:scale-90";
   const tabActiveText = "text-accent";
   const tabIdle = "text-muted-foreground hover:bg-background";
 
@@ -564,7 +564,7 @@ export function AppShell({
                     {feedbackCount}
                   </span>
                 )}
-                <AppIcon name={item.icon} className="size-5" />
+                <AppIcon name={item.icon} className="size-[1.375rem]" />
                 <span className="w-full truncate text-center">{item.label}</span>
               </Link>
             ))}
@@ -583,7 +583,7 @@ export function AppShell({
                 className={`${tabBase} ${active ? tabActiveText : tabIdle}`}
               >
                 <TabPending />
-                <AppIcon name={item.icon} className="size-5" />
+                <AppIcon name={item.icon} className="size-[1.375rem]" />
                 <span className="w-full truncate text-center">{item.label}</span>
               </Link>
             );
@@ -598,7 +598,7 @@ export function AppShell({
                 {feedbackCount}
               </span>
             )}
-            <AppIcon name="grid" className="size-5" />
+            <AppIcon name="grid" className="size-[1.375rem]" />
             <span className="w-full truncate text-center">{t("toolsNav")}</span>
           </Link>
         </div>
@@ -618,7 +618,7 @@ function TabPill({ count, index }: { count: number; index: number }) {
   return (
     <span
       aria-hidden="true"
-      className="tab-pill pointer-events-none absolute inset-y-0 left-0 rounded-xl bg-accent/15"
+      className="tab-pill pointer-events-none absolute inset-y-0 left-0 rounded-full bg-accent/15"
       style={{ width: `calc((100% - ${(count - 1) * 0.125}rem) / ${count})`, transform: `translateX(calc(${index} * (100% + 0.125rem)))` }}
     />
   );

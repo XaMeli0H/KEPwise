@@ -91,7 +91,7 @@ export default async function IncidentsPage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "incidents")}</h1>
+        <h1 className="page-title">{t(locale, "incidents")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "incidentsSubtitle")}</p>
       </div>
       <HubLink

@@ -234,7 +234,7 @@ export default async function BriefingsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "briefingsSection")}</h1>
+      <h1 className="page-title">{t(locale, "briefingsSection")}</h1>
 
       {/* Две группы — первым экраном, две колонки даже на 390 px. Строка под
           названием — из той же карты покрытия, что долги ниже. */}

@@ -155,7 +155,7 @@ export default async function BriefingCardPage({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold">{localizedBriefingTitle(briefing.title, locale)}</h1>
+        <h1 className="page-title">{localizedBriefingTitle(briefing.title, locale)}</h1>
         <p className="text-sm text-muted-foreground">
           {t(locale, CATEGORY_KEY[briefing.category])} ·{" "}
           <span className="tabular-nums">{formatDate(briefing.briefing_date, "UTC", locale)}</span>

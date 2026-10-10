@@ -51,7 +51,7 @@ export default async function WorkshopStockPage({
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "workshopStock")}</h1>
+      <h1 className="page-title">{t(locale, "workshopStock")}</h1>
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-card p-3 shadow-sm">

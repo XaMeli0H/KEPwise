@@ -71,7 +71,7 @@ export default async function ImportRunsPage() {
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t(locale, "importRunsTitle")}</h1>
+        <h1 className="page-title">{t(locale, "importRunsTitle")}</h1>
         <Link href="/import" className="text-sm text-muted-foreground underline">
           {t(locale, "importNav")}
         </Link>

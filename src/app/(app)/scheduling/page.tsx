@@ -243,7 +243,7 @@ export default async function SchedulingPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "calendarNav")}</h1>
+        <h1 className="page-title">{t(locale, "calendarNav")}</h1>
         <SectionMenu
           items={[
             ...(canEdit ? [{ label: t(locale, "addLeave"), href: "/scheduling?add=1", icon: "plus" as const }] : []),

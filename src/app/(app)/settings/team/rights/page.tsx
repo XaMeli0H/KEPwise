@@ -23,7 +23,7 @@ export default async function TeamRightsPage({ searchParams }: { searchParams: P
   if ("error" in team) {
     return (
       <div>
-        <h1 className="mb-4 text-xl font-semibold">{t(locale, "team")}</h1>
+        <h1 className="mb-4 page-title">{t(locale, "team")}</h1>
         <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
           {t(locale, team.error)}
         </p>
@@ -46,7 +46,7 @@ export default async function TeamRightsPage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "team")}</h1>
+      <h1 className="page-title">{t(locale, "team")}</h1>
       <TeamTabs locale={locale} active="rights" peopleCount={team.members.length} canTeam canOnline={isAdmin(session) && !session.observerMode} canResp={canResp} />
       {team.readOnly && (
         <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">

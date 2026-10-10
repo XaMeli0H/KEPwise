@@ -26,7 +26,7 @@ export default async function MaintenancePage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "workshopRepairs")}</h1>
+        <h1 className="page-title">{t(locale, "workshopRepairs")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "workshopRepairsDesc")}</p>
       </div>
       {rows.length === 0 ? (

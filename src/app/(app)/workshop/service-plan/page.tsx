@@ -59,7 +59,7 @@ export default async function ServicePlanPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="mb-1 text-xl font-semibold">{t(locale, "servicePlan")}</h1>
+        <h1 className="mb-1 page-title">{t(locale, "servicePlan")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "servicePlanDesc")}</p>
       </div>
       {readOnly && (

@@ -81,7 +81,7 @@ export default async function TourenplanungPage({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{t(locale, "tpTitle")}</h1>
+          <h1 className="page-title">{t(locale, "tpTitle")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "tpDesc")}</p>
         </div>
         {/* «Использование машин» (03.10): лист открыт и планированию туров — у роли

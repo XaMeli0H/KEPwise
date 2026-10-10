@@ -172,7 +172,7 @@ export default async function FuelAuditPage({
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{t(locale, "auditTitle")}</h1>
+          <h1 className="page-title">{t(locale, "auditTitle")}</h1>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">{t(locale, "auditHint")}</p>
         </div>
         {/* Пересчёт — только праву записи: кнопка, которая откажет, хуже её отсутствия. */}

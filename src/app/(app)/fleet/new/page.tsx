@@ -29,7 +29,7 @@ export default async function NewVehiclePage() {
 
   return (
     <div>
-      <h1 className="split-lead mb-4 text-xl font-semibold">{t(locale, "addVehicle")}</h1>
+      <h1 className="split-lead mb-4 page-title">{t(locale, "addVehicle")}</h1>
       <VehicleForm employees={(employees as { id: string; full_name: string }[]) ?? []} occupiedBy={occupiedBy} />
     </div>
   );

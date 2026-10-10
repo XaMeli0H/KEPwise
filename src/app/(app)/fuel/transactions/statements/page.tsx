@@ -54,7 +54,7 @@ export default async function FuelStatementsPage() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "fuelStatementsTitle")}</h1>
+        <h1 className="page-title">{t(locale, "fuelStatementsTitle")}</h1>
         {canEdit && (
           <Link
             href="/fuel/transactions/import"

@@ -16,7 +16,7 @@ export default async function WorkshopPage() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "workshopNav")}</h1>
+        <h1 className="page-title">{t(locale, "workshopNav")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "workshopSubtitle")}</p>
       </div>
       {/* /maintenance, а не /fleet (M5, 27.09): мастер без «Автопарка» список

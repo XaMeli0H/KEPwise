@@ -31,7 +31,7 @@ export default async function ImportPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-xl font-semibold">{t(locale, "importTitle")}</h1>
+      <h1 className="mb-1 page-title">{t(locale, "importTitle")}</h1>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm text-muted-foreground">{t(locale, "importDesc")}</p>
         {/* Вход в архив держим рядом с самой загрузкой: человек вспоминает про

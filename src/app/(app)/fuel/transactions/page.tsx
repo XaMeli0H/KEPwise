@@ -121,7 +121,7 @@ export default async function FuelTransactionsPage({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "fuelTransactionsTitle")}</h1>
+        <h1 className="page-title">{t(locale, "fuelTransactionsTitle")}</h1>
         <div className="flex items-start gap-2">
           {canEdit && (
             <>

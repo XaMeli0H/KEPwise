@@ -232,7 +232,7 @@ export default async function FinesPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{t(locale, "incFines")}</h1>
+        <h1 className="page-title">{t(locale, "incFines")}</h1>
         {canEdit && (
           <Link
             href="/incidents/fines/new"

@@ -44,7 +44,7 @@ export default async function LocationsPickPage({
         {session.scope.all && (
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t(locale, "allLocTitle")}</p>
         )}
-        <h1 className="text-xl font-semibold">{t(locale, "allLocPickTitle")}</h1>
+        <h1 className="page-title">{t(locale, "allLocPickTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "allLocPickHint")}</p>
       </div>
       {session.depots.map((d) => (

@@ -25,7 +25,7 @@ export default async function NewFinePage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "fineNew")}</h1>
+      <h1 className="page-title">{t(locale, "fineNew")}</h1>
       {/* Машин в фирме ещё нет — форма показала бы пустой обязательный список и
           отказала бы на «Сохранить», не объяснив причину (находка обхода
           маршрутов, пустая организация). Вместо формы — что сделать и куда. */}

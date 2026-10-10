@@ -18,7 +18,7 @@ export default async function WorkshopEquipmentPage() {
 
   return (
     <div className="space-y-3">
-      <h1 className="text-xl font-semibold">{t(locale, "workshopEquipment")}</h1>
+      <h1 className="page-title">{t(locale, "workshopEquipment")}</h1>
       <EquipmentSection equipment={equipment} canEdit={canEdit} locale={locale} today={today} />
     </div>
   );

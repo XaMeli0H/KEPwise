@@ -98,7 +98,7 @@ export default async function EmployeesPage({
         <BackToAllLocations locale={locale} stayOn={listStayOn("/employees", sp)} />
       )}
       <div className={`flex items-center justify-between gap-3${hideAtXl}`}>
-        <h1 className="text-xl font-semibold">{t(locale, "employees")}</h1>
+        <h1 className="page-title">{t(locale, "employees")}</h1>
         <div className="flex items-center gap-1">
           {canEdit && (
             <Link href="/employees/new">

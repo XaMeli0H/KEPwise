@@ -31,7 +31,7 @@ export default async function MarktzugangPage({ searchParams }: { searchParams: 
       const lc = resolveLocale(pre.profile?.locale);
       return (
         <div className="space-y-4">
-          <h1 className="text-xl font-semibold">{t(lc, "marktzugang")}</h1>
+          <h1 className="page-title">{t(lc, "marktzugang")}</h1>
           <MaCompanySwitch companyId={target.id} name={target.name} />
           <p className="text-sm text-muted-foreground">{t(lc, "maNoRightHereSwitch")}</p>
         </div>
@@ -66,7 +66,7 @@ export default async function MarktzugangPage({ searchParams }: { searchParams: 
   return (
     <div className="space-y-4">
       {switchTo && <MaCompanySwitch companyId={switchTo.id} name={switchTo.name} />}
-      <h1 className="text-xl font-semibold">{t(locale, "marktzugang")}</h1>
+      <h1 className="page-title">{t(locale, "marktzugang")}</h1>
       <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />
 
       {/* Следующий шаг — одна конкретная фраза (ТЗ § 7). */}

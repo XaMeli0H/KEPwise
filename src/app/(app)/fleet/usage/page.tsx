@@ -49,7 +49,7 @@ export default async function FleetUsagePage({ searchParams }: { searchParams: P
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{t(locale, "fuTitle")}</h1>
+          <h1 className="page-title">{t(locale, "fuTitle")}</h1>
           <p className="mt-1 text-sm leading-snug text-muted-foreground">
             {t(locale, "fuLegend")} {t(locale, "fuHint")}
           </p>

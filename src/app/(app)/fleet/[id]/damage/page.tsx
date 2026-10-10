@@ -424,7 +424,7 @@ export default async function VehicleDamagePage({
 
   return (
     <div className="space-y-4">
-      <h1 className="split-lead text-xl font-semibold">
+      <h1 className="split-lead page-title">
         <AppIcon name="wrench" className="inline size-5 -translate-y-px" /> {t(locale, "damageInspection")} — {vehicle.fleet_number} · {vehicle.plate_number}
       </h1>
       {accidentLink && canIncidents && (

@@ -25,7 +25,7 @@ export default async function CardsPage() {
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t(locale, "cardsNav")}</h1>
+          <h1 className="page-title">{t(locale, "cardsNav")}</h1>
           <p className="text-sm text-muted-foreground">{t(locale, "cardsSubtitle")}</p>
         </div>
         {/* Реестр карт в PDF (02.10) — для чтения и печати; передачи карт за период (05.10) —

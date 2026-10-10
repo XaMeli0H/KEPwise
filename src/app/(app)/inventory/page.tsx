@@ -78,7 +78,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{t(locale, "toolsInventur")}</h1>
+          <h1 className="page-title">{t(locale, "toolsInventur")}</h1>
           {!view.isEmpty && (
             <p className="text-sm text-muted-foreground">
               {tFormat(locale, filter.status === "disposed" ? "invCountDisposed" : "invCountItems", {

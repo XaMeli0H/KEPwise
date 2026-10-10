@@ -117,7 +117,7 @@ export default async function CardHandoversPage({
     // ширину экрана читались бы с другого конца комнаты.
     <div className="space-y-3 lg:mx-auto lg:w-full lg:max-w-3xl">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "fcHoTitle")}</h1>
+        <h1 className="page-title">{t(locale, "fcHoTitle")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "fcHoDesc")}</p>
       </div>
 

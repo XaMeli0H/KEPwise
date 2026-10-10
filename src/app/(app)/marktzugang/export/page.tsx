@@ -111,7 +111,7 @@ export default async function MaExportPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "maExportTitle")}</h1>
+        <h1 className="page-title">{t(locale, "maExportTitle")}</h1>
         <p className="text-xs text-muted-foreground">{t(locale, "maExportIntro")}</p>
       </div>
       <MaReadOnlyNotice session={session} locale={locale} canEdit={canEdit} editElsewhere={editElsewhere} />

@@ -83,8 +83,11 @@ describe("профиль — то же правило, что миграция 2
     const sql = readFileSync(
       join(process.cwd(), "supabase/migrations/20261010220000_244_profile_appearance.sql"),
       "utf8",
-    );
+    ).replace(/\s+/g, " ");
     expect(sql).toContain("set ui_style = 'liquid_black', theme = 'dark' where ui_style = 'classic' and theme = 'dark'");
+    // Нормализация «чёрное = тёмная» — только при первом применении (повтор не
+    // перетирает «Авто + Чёрный»).
+    expect(sql).toMatch(/where ui_style = 'liquid_black' and theme <> 'dark' and exists \(select 1 from pg_constraint where conname = 'profiles_ui_style_check'/);
     expect(sql).toContain("set ui_style = 'liquid' where ui_style = 'classic'");
     expect(sql).toContain("profiles_appearance_mode_check check (theme in ('system', 'light', 'dark'))");
     expect(sql).toContain("alter column theme set default 'system'");

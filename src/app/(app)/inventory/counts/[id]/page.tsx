@@ -110,7 +110,7 @@ export default async function InventoryCountPage({
             </span>
           )}
         </div>
-        <h1 className="mt-0.5 text-xl font-semibold leading-snug break-words">{count.title}</h1>
+        <h1 className="mt-0.5 page-title leading-snug break-words">{count.title}</h1>
         <p className="text-sm text-muted-foreground">
           {t(locale, INV_METHOD_KEY[count.method])} · {t(locale, "invCountReferenceDate")}{" "}
           {formatDate(count.reference_date, null, locale)}

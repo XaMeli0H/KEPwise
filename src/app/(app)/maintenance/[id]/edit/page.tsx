@@ -27,7 +27,7 @@ export default async function EditRepairPage({
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">{t(locale, "edit")}</h1>
+      <h1 className="page-title">{t(locale, "edit")}</h1>
       <RepairForm
         repair={data.repair}
         vehicleLabel={data.vehicle?.plate_number ?? data.vehicle?.fleet_number ?? ""}

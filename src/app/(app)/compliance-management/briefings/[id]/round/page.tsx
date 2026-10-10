@@ -133,7 +133,7 @@ export default async function BriefingRoundPage({ params }: { params: Promise<{ 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-semibold">{t(locale, "briefingRoundTitle")}</h1>
+        <h1 className="page-title">{t(locale, "briefingRoundTitle")}</h1>
         <p className="text-sm text-muted-foreground">
           {localizedBriefingTitle(briefing.title, locale)} ·{" "}
           <span className="tabular-nums">{formatDate(briefing.briefing_date, "UTC", locale)}</span>
