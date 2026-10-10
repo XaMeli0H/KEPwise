@@ -4,20 +4,31 @@
   "webDir": "www",
   "server": {
     "url": "https://kepwise.de/fleet",
-    "allowNavigation": ["kepwise.de", "*.kepwise.de"],
+    "allowNavigation": [
+      "kepwise.de",
+      "*.kepwise.de"
+    ],
     "errorPath": "offline.html"
   },
   "appendUserAgent": "KEPwiseApp",
   "backgroundColor": "#0f1b35",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#0f1b35"
+    "backgroundColor": "#0f1b35",
+    "allowsLinkPreview": false
   },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 600,
       "backgroundColor": "#0f1b35",
       "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "overlaysWebView": true
+    },
+    "Keyboard": {
+      "resizeOnFullScreen": true
     }
   }
 }
