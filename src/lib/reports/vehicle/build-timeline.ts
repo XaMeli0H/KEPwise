@@ -115,7 +115,7 @@ export function buildTimeline(data: VehicleDossierData, params: DossierParams, c
 
   if (params.sections.includes("repairs")) {
     for (const r of data.repairs) {
-      add(r.occurred_on, () => ({ kindLabel: ctx.tr("maintenance"), tone: "repair", text: join(r.description, r.odometer ? kmText(ctx, r.odometer) : null, repairStatusText(ctx, r.status)) }));
+      add(r.occurred_on, () => ({ kindLabel: ctx.tr("maintenance"), tone: "repair", text: join(r.description, r.kind === "recorded" ? ctx.tr("repairKindRecorded") : null, r.odometer ? kmText(ctx, r.odometer) : null, repairStatusText(ctx, r.status)) }));
     }
   }
 

@@ -3,7 +3,7 @@
 // базой 15.09. Метки времени (timestamptz) — как пришли из базы: перевод в
 // календарный день компании делают построители разделов, не сборщик.
 import type { PersonRow } from "@/lib/reports/people";
-import type { ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint } from "@/types/database";
+import type { RepairKind, RepairStage, ServicePlanItem, VehicleOdometerEntry, VehicleServicePoint, WorkshopItemUnit } from "@/types/database";
 
 export type VehicleRow = {
   id: string; organization_id: string; fleet_number: string; plate_number: string;
@@ -47,11 +47,23 @@ export type DamageRepairRow = { id: string; repaired_at: string; actual_cost: nu
  * десять лет и уходит страховой.
  */
 export type OdometerRow = { odometer: number; recorded_at: string; source: VehicleOdometerEntry["source"] };
+/**
+ * Ремонт машины (247). `status` — этап: new / in_progress / done / cancelled. `kind` —
+ * `recorded` («выполненная работа»): обычный завершённый ремонт для расходов и истории,
+ * но машину с дороги не снимал. Отменённый ремонт остаётся в досье с причиной и в суммы
+ * не входит.
+ */
 export type RepairRow = {
-  id: string; occurred_on: string; description: string; status: string; labor_cost: number; odometer: number | null;
-  invoice_number: string; is_external: boolean; service_name: string;
+  id: string; occurred_on: string; description: string; status: RepairStage; kind: RepairKind; labor_cost: number;
+  odometer: number | null; invoice_number: string; is_external: boolean; service_name: string; cancel_reason: string;
 };
-export type RepairPartRow = { repair_id: string; name: string; cost: number };
+/**
+ * Строка запчасти ремонта (247): живая (`removed_at is null`) — убранных сборщик не читает.
+ * `price_known = false` — цену не знали при списании: в суммы не входит.
+ */
+export type RepairPartRow = {
+  repair_id: string; name: string; quantity: number; unit: WorkshopItemUnit; unit_price: number; price_known: boolean;
+};
 export type FuelRow = { period_month: string; odometer: number | null; liters: number };
 export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
 export type PolicyRow = {

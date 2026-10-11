@@ -48,8 +48,10 @@ function realIds(org) {
     fine: q("select id from fines where organization_id='$ORG' order by occurred_at desc limit 1"),
     accident: q("select id from accidents where organization_id='$ORG' order by occurred_at desc limit 1"),
     card: q("select id from fuel_cards where organization_id='$ORG' limit 1"),
-    stock: q("select id from workshop_items where organization_id='$ORG' limit 1"),
-    repair: q("select id from repairs where organization_id='$ORG' limit 1"),
+    // Склад и оборудование мастерской лежат на головной организации фирмы (246, company_id);
+    // ремонт - по организации машины (247), он же покрывает /workshop/repairs/[id].
+    stock: q("select id from workshop_items where company_id = (select coalesce(parent_id, id) from organizations where id='$ORG') limit 1"),
+    repair: q("select id from repairs where company_id = (select coalesce(parent_id, id) from organizations where id='$ORG') limit 1"),
     complaint: q("select id from complaints where organization_id='$ORG' limit 1"),
     // Заправка — не машина: у /fuel/transactions/[id] свой идентификатор (см. expand).
     fuelTx: q("select id from fuel_transactions where organization_id='$ORG' order by occurred_at desc limit 1"),

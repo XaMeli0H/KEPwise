@@ -207,6 +207,8 @@ async function collectOrgWeek(
       .from("repairs")
       .select("id")
       .in("organization_id", org.orgIds)
+      // Отменённый ремонт — не ремонт недели (247): работа не делалась.
+      .neq("status", "cancelled")
       .gte("occurred_on", start)
       .lte("occurred_on", end),
     admin
