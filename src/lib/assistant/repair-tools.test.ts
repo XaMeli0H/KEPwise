@@ -440,7 +440,8 @@ describe("Security: ошибки запроса не несут значений
   });
   it("42703 с именем колонки — имя остаётся", () => {
     const m = 'column "severity" does not exist';
-    expect(sqlErrorForModel({ message: m, code: "42703" })).toBe(m);
+    // Round 5: имя остаётся, когда оно набрано в запросе (раньше — всегда).
+    expect(sqlErrorForModel({ message: m, code: "42703" }, "select severity from ai.repairs")).toBe(m);
   });
   it("module_forbidden — без изменений", () => {
     expect(sqlErrorForModel({ message: "module_forbidden:maintenance", code: "P0001" })).toBe("module_forbidden:maintenance");
@@ -651,7 +652,8 @@ describe("Round 4: сначала SQLSTATE, постоянные строки б
   });
   it("42703 — дословно; класс 42 вне списка планирования (42501, 42P18) — общий текст", () => {
     const msg = 'column "nope" does not exist';
-    expect(sqlErrorForModel({ message: msg, code: "42703" })).toBe(msg);
+    // Round 5: запрос обязателен и для 42703.
+    expect(sqlErrorForModel({ message: msg, code: "42703" }, "select nope from ai.vehicles")).toBe(msg);
     expect(sqlErrorForModel({ message: "permission denied for table secret", code: "42501" })).toMatch(GENERIC);
     expect(sqlErrorForModel({ message: 'could not determine type of "Müller"', code: "42P18" })).toMatch(GENERIC);
   });
@@ -664,6 +666,74 @@ describe("Round 4: сначала SQLSTATE, постоянные строки б
     expect(sqlErrorForModel({ message: "canceling statement due to statement timeout", code: "57014" })).toMatch(
       /слишком долго.*57014/,
     );
+  });
+
+  describe("Round 5: ни одно сообщение класса 42 не идёт на доверии", () => {
+    const Q = "select vendor_name::regproc, km frm ai.vehicles where km = note group by 1";
+
+    it("42601 от ::regtype по значению строки → общий текст, значения нет", () => {
+      const m = sqlErrorForModel({ message: 'invalid type name "LEAKMARK 9"', code: "42601" }, Q);
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("LEAKMARK");
+    });
+    it("42883 от ::regproc по значению строки → общий текст, значения нет", () => {
+      const m = sqlErrorForModel({ message: 'function "leakmark_fn" does not exist', code: "42883" }, Q);
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("leakmark_fn");
+    });
+    it("значение с кавычкой внутри не протаскивает середину: проверяется всё от первой кавычки до последней", () => {
+      const m = sqlErrorForModel({ message: 'invalid type name "km" LEAKMARK "note"', code: "42601" }, Q);
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("LEAKMARK");
+    });
+    it("42601 с куском, набранным в запросе → дословно", () => {
+      const msg = 'syntax error at or near "frm"';
+      expect(sqlErrorForModel({ message: msg, code: "42601" }, Q)).toBe(msg);
+    });
+    it("42703: имя есть в запросе → дословно, нет → общий текст", () => {
+      const msg = 'column "nope" does not exist';
+      expect(sqlErrorForModel({ message: msg, code: "42703" }, "select nope from ai.vehicles")).toBe(msg);
+      const m = sqlErrorForModel({ message: msg, code: "42703" }, "select km from ai.vehicles");
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("nope");
+    });
+    it("без кавычек: семейство из списка, типы и оператор из запроса → дословно", () => {
+      const op = "operator does not exist: integer = text";
+      expect(sqlErrorForModel({ message: op, code: "42883" }, Q)).toBe(op);
+      const fn = "function date_trunk(unknown, timestamp with time zone) does not exist";
+      expect(sqlErrorForModel({ message: fn, code: "42883" }, "select date_trunk('month', created_at) from ai.repairs")).toBe(fn);
+      const end = "syntax error at end of input";
+      expect(sqlErrorForModel({ message: end, code: "42601" }, Q)).toBe(end);
+      const arg = "argument of WHERE must be type boolean, not type integer";
+      expect(sqlErrorForModel({ message: arg, code: "42804" }, Q)).toBe(arg);
+    });
+    it("без кавычек: семейство из списка, но слово не из запроса и не имя типа (::regoper по значению) → общий текст", () => {
+      const m = sqlErrorForModel({ message: "operator does not exist: leakmark", code: "42883" }, Q);
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("leakmark");
+      const f = sqlErrorForModel({ message: "function leakmark_fn(integer) does not exist", code: "42883" }, Q);
+      expect(f).toMatch(GENERIC);
+      expect(f).not.toContain("leakmark_fn");
+      // оператора «@@@» в запросе нет
+      expect(sqlErrorForModel({ message: "operator does not exist: integer @@@ text", code: "42883" }, Q)).toMatch(GENERIC);
+    });
+    it("без кавычек и не из списка семейств → общий текст", () => {
+      const m = sqlErrorForModel({ message: "text search configuration leakmark does not exist", code: "42704" }, Q);
+      expect(m).toMatch(GENERIC);
+      expect(m).not.toContain("leakmark");
+      expect(sqlErrorForModel({ message: "что-то новое про km", code: "42601" }, Q)).toMatch(GENERIC);
+    });
+    it("запрос не передан → общий текст для любого сообщения класса 42", () => {
+      for (const [message, code] of [
+        ['syntax error at or near "frm"', "42601"],
+        ['column "nope" does not exist', "42703"],
+        ["operator does not exist: integer = text", "42883"],
+        ["syntax error at end of input", "42601"],
+        ['relation "ai.nope" does not exist', "42P01"],
+      ]) {
+        expect(sqlErrorForModel({ message, code }), message).toMatch(GENERIC);
+      }
+    });
   });
 
   const run = async (sql: string, error: { message: string; code?: string }) => {

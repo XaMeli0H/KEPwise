@@ -875,10 +875,13 @@ const GATE_MESSAGES = new Set([
 const RUNTIME_WRAPPERS = new Set(["ai_data_error", "ai_query_failed"]);
 
 /**
- * Коды класса 42, которые поднимает разбор и планирование: в тексте только то, что набрал сам
- * автор запроса, и имена из каталога. 42P01 и 42704 сюда не входят — см. `quotedNamesAreFromQuery`.
+ * Коды класса 42, у которых сообщение МОЖЕТ пойти дословно — если пройдёт сверку с текстом запроса
+ * (`class42IsFromQuery`). Сам код ничего не гарантирует: те же коды поднимает и выполнение
+ * (`значение::regtype` → 42601, `значение::regproc` → 42883, `значение::regclass` → 42P01).
  */
-const PLANNING_CODES = new Set([
+const QUERY_CHECKED_CODES = new Set([
+  "42P01", // undefined table
+  "42704", // undefined object
   "42601", // syntax error
   "42703", // undefined column
   "42883", // undefined function / operator
@@ -894,25 +897,79 @@ const PLANNING_CODES = new Set([
 ]);
 
 /**
- * 42P01 / 42704: имя в кавычках дословно стоит в тексте запроса — значит, его набрал автор
- * (регистр не учитываем: идентификатор без кавычек база приводит к нижнему). Имя должно стоять
- * отдельным словом, а не куском другого; сообщение без имени в кавычках — отказ.
+ * Сообщения класса 42 БЕЗ кавычек, которые пишет планировщик: постоянный английский текст и
+ * переменные части (группы). Каждое слово переменной части сверяется с запросом или со словарём
+ * имён типов — см. `class42IsFromQuery`. Сообщение не из списка наружу не идёт.
  */
-function quotedNamesAreFromQuery(message: string, sql: string): boolean {
-  const names = [...message.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
-  if (names.length === 0 || !sql) return false;
+const UNQUOTED_PLANNING_FAMILIES: RegExp[] = [
+  /^syntax error at end of input$/,
+  /^operator does not exist: (.+)$/,
+  /^function (.+) does not exist$/,
+  /^argument of (.+) must be type (.+), not type (.+)$/,
+  /^cannot cast type (.+) to (.+)$/,
+  /^(.+) types (.+) and (.+) cannot be matched$/,
+  /^each (.+) query must have the same number of columns$/,
+  /^aggregate functions are not allowed in (.+)$/,
+  /^window functions are not allowed in (.+)$/,
+  /^aggregate function calls cannot be nested$/,
+  /^subquery must return only one column$/,
+];
+
+/** Слова, из которых база складывает имена встроенных типов в сообщениях планировщика. */
+const TYPE_WORDS = new Set(
+  (
+    "unknown record void integer bigint smallint numeric real double precision boolean text character varying " +
+    "name bytea date time timestamp with without zone interval uuid json jsonb inet oid anyelement anyarray"
+  ).split(" "),
+);
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/**
+ * Кусок стоит в тексте запроса (оба — в нижнем регистре). Если край куска — буква или цифра,
+ * рядом в запросе не должно быть буквы или цифры: «mark» внутри «remarks» не считается.
+ */
+function occursInQuery(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  const guardStart = WORD_CHAR.test(needle[0]);
+  const guardEnd = WORD_CHAR.test(needle[needle.length - 1]);
+  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
+    const before = haystack[at - 1] ?? "";
+    const after = haystack[at + needle.length] ?? "";
+    if ((!guardStart || !WORD_CHAR.test(before)) && (!guardEnd || !WORD_CHAR.test(after))) return true;
+  }
+  return false;
+}
+
+/**
+ * Можно ли вернуть сообщение класса 42 дословно. Правило одно для всех кодов: всё переменное в
+ * сообщении уже стоит в тексте запроса, то есть автору возвращается только им же набранное.
+ *  - Есть кавычки — проверяется ВСЁ от первой кавычки до последней, одним куском. Не по парам:
+ *    значение с кавычкой внутри (`a" СЕКРЕТ "b`) иначе пронесло бы середину. Цена — сообщения с
+ *    двумя именами (`column "x" of relation "y"`) закрыты.
+ *  - Кавычек нет — только семейства из `UNQUOTED_PLANNING_FAMILIES`, и каждое слово переменной
+ *    части есть в запросе или в словаре имён типов (`значение::regoper` даёт
+ *    `operator does not exist: <значение>` без кавычек).
+ * Регистр не учитываем: идентификатор без кавычек база приводит к нижнему.
+ */
+function class42IsFromQuery(message: string, sql: string): boolean {
+  if (!sql) return false;
   const haystack = sql.toLowerCase();
-  const wordChar = /[\p{L}\p{N}_]/u;
-  return names.every((raw) => {
-    const name = raw.toLowerCase();
-    if (!name) return false;
-    for (let at = haystack.indexOf(name); at !== -1; at = haystack.indexOf(name, at + 1)) {
-      const before = haystack[at - 1] ?? "";
-      const after = haystack[at + name.length] ?? "";
-      if (!wordChar.test(before) && !wordChar.test(after)) return true;
-    }
-    return false;
-  });
+  const first = message.indexOf('"');
+  if (first !== -1) {
+    const last = message.lastIndexOf('"');
+    return last > first && occursInQuery(haystack, message.slice(first + 1, last).toLowerCase());
+  }
+  for (const family of UNQUOTED_PLANNING_FAMILIES) {
+    const m = family.exec(message);
+    if (!m) continue;
+    return m
+      .slice(1)
+      .flatMap((part) => part.toLowerCase().split(/[\s,()[\]]+/))
+      .filter(Boolean)
+      .every((chunk) => TYPE_WORDS.has(chunk) || occursInQuery(haystack, chunk));
+  }
+  return false;
 }
 
 /**
@@ -922,9 +979,9 @@ function quotedNamesAreFromQuery(message: string, sql: string): boolean {
  * `relation "…" does not exist` от `значение::regclass`), а витрины не все security_barrier — значение
  * может быть из строки ЧУЖОЙ организации. Это канал утечки между фирмами.
  *
- * Две фазы, два правила:
- *  - ПЛАНИРОВАНИЕ (нет колонки, синтаксис, несовпадение типов) цитирует только текст самого автора и
- *    имена из каталога — идёт дословно, по нему модель переписывает запрос;
+ * Две фазы:
+ *  - ПЛАНИРОВАНИЕ (нет колонки, синтаксис, несовпадение типов) цитирует текст самого автора и
+ *    имена из каталога — по нему модель переписывает запрос;
  *  - ВЫПОЛНЕНИЕ видит строки. База (249) заменяет такие ошибки постоянным текстом `ai_data_error` /
  *    `ai_query_failed` с ИСХОДНЫМ SQLSTATE. Эти слова наружу не выходят никогда: текст выбирается по
  *    коду (22… → подсказка по подклассу, 57014 → таймаут, любой другой, включая класс 42, → общий).
@@ -934,15 +991,16 @@ function quotedNamesAreFromQuery(message: string, sql: string): boolean {
  *     голым словом: код и подсказки «nullif», «проверь приведение» терялись);
  *  2. отказы шлюза и `module_forbidden:<модуль>` — дословно (их код 42501, поэтому до ветки класса 42);
  *  3. класс 22 и 57014 — постоянные тексты, даже если база прислала сырое сообщение;
- *  4. класс 42 — дословно только коды планирования. 42P01 (нет таблицы) и 42704 (нет объекта) —
- *     ровно то, что поднимает `::regclass` / `::regtype` по ЗНАЧЕНИЮ строки во время выполнения,
- *     и по коду эти случаи не различить. Поэтому имя из сообщения должно дословно стоять в запросе:
- *     набранное автором безопасно и полезно вернуть, а имя, которого в запросе нет, пришло из данных.
- *     Это страховка и на время, пока 249 в облаке не применена, и на случай, если обёртка в базе
- *     что-то пропустит;
- *  5. всё прочее (23… с DETAIL, 42501, P0…, неизвестный код, нет кода) — общий текст.
+ *  4. класс 42 НЕ считается безопасным по коду: фазу по SQLSTATE не различить. Приведение ЗНАЧЕНИЯ
+ *     строки во время выполнения поднимает те же коды, что и планировщик: `::regclass` → 42P01,
+ *     `::regtype` → 42601 `invalid type name "<значение>"` и 42704, `::regproc` / `::regoper` → 42883.
+ *     Правило — сверка с текстом запроса (`class42IsFromQuery`): дословно идёт только то сообщение,
+ *     в котором всё переменное уже набрано автором; чего в запросе нет — пришло из данных.
+ *     После 249 ошибки выполнения приходят обёрнутыми (п. 1) и до этой ветки не доходят; сверка —
+ *     страховка на время до применения миграции в облаке и на случай, если обёртка что-то пропустит;
+ *  5. всё прочее (23… с DETAIL, 42501, прочие 42…, P0…, неизвестный код, нет кода) — общий текст.
  *
- * `sql` — текст запроса, как его прислал автор; без него 42P01 / 42704 закрыты.
+ * `sql` — текст запроса, как его прислал автор; без него весь класс 42 закрыт.
  */
 export function sqlErrorForModel(error: { message: string; code?: string | null }, sql = ""): string {
   const code = error.code ?? "";
@@ -964,9 +1022,8 @@ export function sqlErrorForModel(error: { message: string; code?: string | null 
   if (code === "57014") return `Запрос выполнялся слишком долго${state}. Сузь выборку: фильтр, период, limit.`;
   // 1. Обёртка выполнения с любым другим кодом (в том числе класса 42) — общий текст.
   if (wrapped) return generic;
-  // 4. Класс 42: планирование — дословно; 42P01 / 42704 — только если имя набрано в запросе.
-  if (PLANNING_CODES.has(code)) return error.message;
-  if ((code === "42P01" || code === "42704") && quotedNamesAreFromQuery(error.message, sql)) return error.message;
+  // 4. Класс 42: дословно только то, что сверено с текстом запроса.
+  if (QUERY_CHECKED_CODES.has(code) && class42IsFromQuery(error.message, sql)) return error.message;
   // 5. Закрыто.
   return generic;
 }
