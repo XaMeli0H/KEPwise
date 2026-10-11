@@ -415,6 +415,30 @@ async function seedWorkshopRepairs(headId: string): Promise<void> {
       created.push("work warranty expired");
     }
 
+    // 7б. Гарантия на работу ИСТЕКАЕТ В БЛИЖАЙШИЕ 30 ДНЕЙ: работа почти год назад, гарантия на
+    //     год — осталось 25 дней. Только такая запись даёт напоминание «гарантия на работу до …»
+    //     в колокольчике (окно — 30 дней вперёд); действующая на год и истёкшая его не дают.
+    const M_ENDING = "Auspuffanlage hinten ersetzt";
+    if (await needed(M_ENDING, "done")) {
+      const ducato = needVan("Ducato");
+      await call<string>("repair_record_done", {
+        p_vehicle: ducato,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -340),
+          odometer: await odometerBack(ducato, 21000),
+          description: M_ENDING,
+          labor_cost: 410,
+          is_external: true,
+          service_name: "Werkstatt Berlin-Nord",
+          invoice_number: "RE-2025-1190",
+          under_warranty: false,
+          work_warranty_until: addDaysIso(today, 25),
+          comment: "Nachträglich erfasst, Gewährleistung läuft bald ab",
+        }),
+      });
+      created.push("work warranty ending within 30 days");
+    }
+
     // 8. Машина второй локации (Depot Süd): ремонт лежит на организации машины, а виден
     //    всей фирме. Пробег равен текущему — точка в журнал не идёт, статус не меняется.
     const M_DEPOT = "Winterreifen montiert und ausgewuchtet";

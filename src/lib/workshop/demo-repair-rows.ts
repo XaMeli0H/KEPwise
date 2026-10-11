@@ -224,7 +224,10 @@ export function buildDemoRepairRows(i: DemoRepairInput): DemoRepairRows {
   repair({
     id: recId, v: i.recorded, status: "done", kind: "recorded",
     description: "Inspektion nach Plan", occurredOn: d(30),
-    recordedAt: at(d(28), "13:00"), finishedAt: at(d(30), "14:00"),
+    // Работа сделана d(30), записана через два дня. База ставит записанной работе
+    // finished_at = момент записи (248, repair_record_done), а не дату работы: «завершено»
+    // раньше «записано» не бывает.
+    recordedAt: at(d(28), "13:00"), finishedAt: at(d(28), "13:00"),
     odometer: odoBack(i.recorded.odometer, 30), finishedOdometer: odoBack(i.recorded.odometer, 30),
     labor: 380, service: "Mercedes Service Berlin", invoice: `RE-${d(30).replace(/-/g, "").slice(2)}-2`,
     statusBefore: null,

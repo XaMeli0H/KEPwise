@@ -1390,11 +1390,11 @@ async function main() {
   // ремонт «В работе» (Ducato, со складской запчастью). С 248 ремонт рождают только
   // функции базы под живым пользователем: входим мастером Stefan (maintenance: edit,
   // без второго фактора; у демо-владельца включён TOTP — его вход паролем это aal1).
+  //
+  // Блок возобновляемый ПО СЦЕНАРИЯМ, как в seed-pilot: каждая запись ищется по машине и
+  // описанию и создаётся, только если её нет. Раньше весь блок стоял за «ремонтов ещё нет»:
+  // сид, оборвавшийся на третьей записи, при повторе не досевал остальные четыре.
   {
-    const { count: repairCount } = await supabase
-      .from("repairs")
-      .select("*", { count: "exact", head: true })
-      .eq("organization_id", orgId);
     const { data: repairVans } = await supabase
       .from("vehicles")
       .select("id, plate_number, current_odometer")
@@ -1404,8 +1404,15 @@ async function main() {
       .from("workshop_items")
       .select("id, part_number")
       .eq("company_id", orgId);
+    const { data: existingRepairs, error: existingErr } = await supabase
+      .from("repairs")
+      .select("id, vehicle_id, description, status")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(0, 999);
+    if (existingErr) throw new Error(`repairs: read failed: ${existingErr.message}`);
 
-    if (!repairCount && repairVans?.length && stockRows?.length) {
+    if (repairVans?.length && stockRows?.length) {
       const van = (plate: string) => {
         const v = repairVans.find((x) => x.plate_number === plate);
         if (!v) throw new Error(`repairs: vehicle ${plate} missing`);
@@ -1416,20 +1423,11 @@ async function main() {
         if (!row) throw new Error(`repairs: stock item ${part} missing`);
         return row.id as string;
       };
-      const mechanic = createClient(url!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      const { error: mechErr } = await mechanic.auth.signInWithPassword({
-        email: "stefan.demo@kepwise.local",
-        password: DEMO_PASSWORD,
-        // Локальный Supabase — тестовый секрет Turnstile (always pass).
-        options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
-      });
-      if (mechErr) throw mechErr;
-      const call = async (fn: string, args: Record<string, unknown>) => {
-        const { error } = await mechanic.rpc(fn, args);
-        if (error) throw new Error(`repairs: ${fn} failed: ${error.message}`);
-      };
+      /** Уже заведённый ремонт этого сценария: та же машина и то же описание. */
+      const existing = (vehicleId: string, description: string) =>
+        (existingRepairs ?? []).find((r) => r.vehicle_id === vehicleId && r.description === description) as
+          | { id: string; vehicle_id: string; description: string; status: string }
+          | undefined;
 
       // Записанные работы: пробег приблизительно «на тот день» (≈70 км в сутки назад).
       const RECORDED = [
@@ -1441,36 +1439,96 @@ async function main() {
         { plate: "B-DT 2001", back: 45, description: "Ölwechsel + Filter", service: "Mercedes Service Berlin", labor: 165 },
         { plate: "B-DT 2003", back: 8, description: "Seitenspiegel rechts ersetzt", service: "Werkstatt Berlin-Nord", labor: 95 },
       ];
-      for (const r of RECORDED) {
-        const v = van(r.plate);
-        await call("repair_record_done", {
-          p_vehicle: v.id,
-          p_payload: recordedPayload({
-            occurred_on: plusDays(-r.back),
-            odometer: Math.max(0, v.current_odometer - r.back * 70),
-            description: r.description,
-            labor_cost: r.labor,
-            is_external: true,
-            service_name: r.service,
-            under_warranty: false,
-          }),
-        });
+      const recordedTodo = RECORDED.filter((r) => !existing(van(r.plate).id, r.description));
+
+      // Ducato в мастерской прямо сейчас: «В работе», со складской запчастью — комплект
+      // сцепления именно к Ducato (как в публичном демо, `demo-repair-rows.ts`): деталь должна
+      // подходить и машине, и сути ремонта.
+      const OPEN_DESCRIPTION = "Kupplung prüfen, Geräusch beim Anfahren";
+      const ducato = van("B-DT 2004");
+      const open = existing(ducato.id, OPEN_DESCRIPTION);
+      let openParts = 0;
+      if (open) {
+        const { count, error: partsErr } = await supabase
+          .from("repair_parts")
+          .select("*", { count: "exact", head: true })
+          .eq("repair_id", open.id);
+        if (partsErr) throw new Error(`repairs: parts read failed: ${partsErr.message}`);
+        openParts = count ?? 0;
+      }
+      // Что осталось довести: завести, взять в работу, списать запчасть. Ремонт, который уже
+      // двигали руками (завершён, отменён), не трогаем.
+      const openTodo = {
+        create: !open,
+        start: !open || open.status === "new",
+        part: !open || ((open.status === "new" || open.status === "in_progress") && openParts === 0),
+      };
+      if (open && open.status !== "new" && open.status !== "in_progress") {
+        console.log(`Repairs: «${OPEN_DESCRIPTION}» already exists in stage ${open.status} — left as is`);
       }
 
-      // Ducato в мастерской прямо сейчас: «В работе», со складской запчастью.
-      const ducato = van("B-DT 2004");
-      const { data: repairId, error: createErr } = await mechanic.rpc("repair_create", {
-        p_vehicle: ducato.id,
-        p_odometer: ducato.current_odometer,
-        p_description: "Klimaservice + Desinfektion",
-        p_cause: "breakdown",
-      });
-      if (createErr) throw new Error(`repairs: repair_create failed: ${createErr.message}`);
-      await call("repair_set_stage", { p_repair: repairId, p_stage: "in_progress", p_payload: {} });
-      await call("repair_add_stock_part", { p_repair: repairId, p_item: stockItem("KS-DUC"), p_quantity: 1 });
+      if (recordedTodo.length === 0 && !openTodo.start && !openTodo.part) {
+        console.log("Repairs: nothing to add (all scenarios already seeded)");
+      } else {
+        const mechanic = createClient(url!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: mechErr } = await mechanic.auth.signInWithPassword({
+          email: "stefan.demo@kepwise.local",
+          password: DEMO_PASSWORD,
+          // Локальный Supabase — тестовый секрет Turnstile (always pass).
+          options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
+        });
+        if (mechErr) throw mechErr;
+        const call = async (fn: string, args: Record<string, unknown>) => {
+          const { error } = await mechanic.rpc(fn, args);
+          if (error) throw new Error(`repairs: ${fn} failed: ${error.message}`);
+        };
 
-      await mechanic.auth.signOut();
-      console.log("Seeded", RECORDED.length, "recorded works and 1 repair in progress (via repair_* functions)");
+        let recordedDone = 0;
+        let openDone = 0;
+        try {
+          for (const r of recordedTodo) {
+            const v = van(r.plate);
+            await call("repair_record_done", {
+              p_vehicle: v.id,
+              p_payload: recordedPayload({
+                occurred_on: plusDays(-r.back),
+                odometer: Math.max(0, v.current_odometer - r.back * 70),
+                description: r.description,
+                labor_cost: r.labor,
+                is_external: true,
+                service_name: r.service,
+                under_warranty: false,
+              }),
+            });
+            recordedDone += 1;
+          }
+
+          let repairId = open?.id as string | undefined;
+          if (openTodo.create) {
+            const { data: createdId, error: createErr } = await mechanic.rpc("repair_create", {
+              p_vehicle: ducato.id,
+              p_odometer: ducato.current_odometer,
+              p_description: OPEN_DESCRIPTION,
+              p_cause: "breakdown",
+            });
+            if (createErr) throw new Error(`repairs: repair_create failed: ${createErr.message}`);
+            repairId = createdId as string;
+          }
+          if (repairId && openTodo.start) {
+            await call("repair_set_stage", { p_repair: repairId, p_stage: "in_progress", p_payload: {} });
+          }
+          if (repairId && openTodo.part) {
+            await call("repair_add_stock_part", { p_repair: repairId, p_item: stockItem("KS-DUC"), p_quantity: 1 });
+          }
+          if (openTodo.create || openTodo.start || openTodo.part) openDone = 1;
+        } finally {
+          await mechanic.auth.signOut();
+          // Сводка печатается и при сбое: что успело лечь до исключения.
+          console.log("Seeded", recordedDone, "recorded works and", openDone, "repair in progress (via repair_* functions)");
+        }
+      }
     }
   }
 

@@ -175,6 +175,23 @@ describe("demo repair rows against migrations 246–247", () => {
     }
   });
 
+  it("timestamps of one repair go in order: recorded ≤ started ≤ finished, recorded ≤ cancelled", () => {
+    for (const r of rows.repairs) {
+      const recorded = String(r.recorded_at);
+      const label = String(r.description);
+      if (r.started_at) expect(recorded <= String(r.started_at), `${label}: started before recorded`).toBe(true);
+      if (r.finished_at) {
+        expect(recorded <= String(r.finished_at), `${label}: finished before recorded`).toBe(true);
+        if (r.started_at) expect(String(r.started_at) <= String(r.finished_at), `${label}: finished before started`).toBe(true);
+      }
+      if (r.cancelled_at) expect(recorded <= String(r.cancelled_at), `${label}: cancelled before recorded`).toBe(true);
+      // Записанная работа сделана ДО записи; у настоящего ремонта дата работы — день завершения.
+      if (r.kind === "recorded") {
+        expect(String(r.occurred_on) <= recorded.slice(0, 10), `${label}: work after its record`).toBe(true);
+      }
+    }
+  });
+
   it("dates are spread over past weeks and never in the future", () => {
     const days = new Set(rows.repairs.map((r) => r.occurred_on));
     expect(days.size).toBe(4);
