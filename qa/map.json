@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T22:25:40.306Z",
+  "generatedAt": "2026-10-11T14:25:01.876Z",
   "routes": [
     {
       "route": "/cards",
@@ -1111,7 +1111,9 @@
     {
       "route": "/tourenplanung",
       "file": "src/app/(app)/tourenplanung/page.tsx",
-      "params": [],
+      "params": [
+        "sheet"
+      ],
       "modules": [
         "scheduling",
         "fleet",
@@ -1400,12 +1402,8 @@
     {
       "name": "addLeave",
       "file": "scheduling.ts",
-      "tables": [
-        "leaves"
-      ],
-      "ops": [
-        "insert"
-      ],
+      "tables": [],
+      "ops": [],
       "guard": "requireSchedulingAccess",
       "helper": false
     },
@@ -2322,7 +2320,8 @@
         "employee_ausweis_notices",
         "audit_log",
         "organizations",
-        "employee_hr_health"
+        "employee_hr_health",
+        "courier_day_entries"
       ],
       "ops": [
         "update",
@@ -2886,7 +2885,8 @@
         "employee_pay_terms",
         "worktime_employee_months",
         "worktime_employee_settings",
-        "worktime_events"
+        "worktime_events",
+        "courier_day_entries"
       ],
       "ops": [],
       "guard": "getSessionContext",
@@ -3721,6 +3721,14 @@
       "helper": false
     },
     {
+      "name": "removeCourierDays",
+      "file": "courier-plan.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlanEdit",
+      "helper": false
+    },
+    {
       "name": "removeEmployeePhoto",
       "file": "employee-photo.ts",
       "tables": [
@@ -4516,6 +4524,24 @@
       "tables": [],
       "ops": [],
       "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "setCourierDays",
+      "file": "courier-plan.ts",
+      "tables": [
+        "employees"
+      ],
+      "ops": [],
+      "guard": "requirePlanEdit",
+      "helper": false
+    },
+    {
+      "name": "setCourierLeave",
+      "file": "courier-plan.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requirePlanEdit",
       "helper": false
     },
     {
@@ -5474,6 +5500,16 @@
       "helper": false
     },
     {
+      "name": "undoCourierLeave",
+      "file": "courier-plan.ts",
+      "tables": [
+        "leaves"
+      ],
+      "ops": [],
+      "guard": "requirePlanEdit",
+      "helper": false
+    },
+    {
       "name": "undoFindingAssignment",
       "file": "fuel-audit.ts",
       "tables": [],
@@ -6102,6 +6138,11 @@
     {
       "name": "coupons",
       "migration": "20260722120000_072_subscriptions_billing.sql",
+      "rls": true
+    },
+    {
+      "name": "courier_day_entries",
+      "migration": "20261011120000_245_courier_day_entries.sql",
       "rls": true
     },
     {
@@ -9046,6 +9087,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/scheduling/leave-create-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/scheduling/leave-label.ts",
       "tested": true
     },
@@ -9270,6 +9315,30 @@
       "tested": true
     },
     {
+      "file": "src/lib/tourenplanung/courier-load.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/courier-month-file.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/courier-month.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/courier-rows.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/courier.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/tourenplanung/flex-hint.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/tourenplanung/format.ts",
       "tested": true
     },
@@ -9282,6 +9351,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/tourenplanung/require-server.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/tourenplanung/segments.ts",
       "tested": false
     },
@@ -9291,11 +9364,11 @@
     },
     {
       "file": "src/lib/tourenplanung/sheet.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/tourenplanung/week.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/tours/query.ts",
@@ -9682,6 +9755,7 @@
       "src/lib/reports/vehicle/rights-server.ts",
       "src/lib/reports/vehicle/sketch-marks.ts",
       "src/lib/responsibilities/query.ts",
+      "src/lib/scheduling/leave-create-server.ts",
       "src/lib/signatures/upload-server.ts",
       "src/lib/storage/client.ts",
       "src/lib/storage/direct-upload.ts",
@@ -9696,9 +9770,8 @@
       "src/lib/telematics/sync-server.ts",
       "src/lib/telematics/types.ts",
       "src/lib/tourenplanung/load.ts",
+      "src/lib/tourenplanung/require-server.ts",
       "src/lib/tourenplanung/segments.ts",
-      "src/lib/tourenplanung/sheet.ts",
-      "src/lib/tourenplanung/week.ts",
       "src/lib/tours/query.ts",
       "src/lib/tours/resolve.ts",
       "src/lib/ui/use-sheet-drag.ts",
