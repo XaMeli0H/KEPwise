@@ -15,19 +15,24 @@ import { resolveLocale, t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
-import { hasCouriers, loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
-import type { CourierState } from "@/lib/tourenplanung/courier";
+import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions } from "@/lib/tourenplanung/courier-load";
+import { dayList, tourDriversByDate, type CourierDay, type CourierState } from "@/lib/tourenplanung/courier";
 import { buildCourierMonth, withoutNotes } from "@/lib/tourenplanung/courier-month";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
+import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
+import { loadVacationLedgers } from "@/lib/scheduling/vacation-ledger-server";
+import { roundDays } from "@/lib/personnel/card-form";
 import { addDays, calendarWeek, defaultWeek, isoWeekNumber, mondayOf, resolveCalendarDay, resolveDay, resolveWeek, weekDays } from "@/lib/tourenplanung/week";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { BoardView, type BoardViewKind } from "@/components/tourenplanung/board-view";
 import { WallSheet } from "@/components/tourenplanung/wall-sheet";
 import { CourierMonthSheet } from "@/components/tourenplanung/courier-month-sheet";
+import { CourierDayView, type CourierDayRow } from "@/components/tourenplanung/courier-day";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { canViewUsage } from "@/lib/fleet-usage/load-server";
 import { monthBounds, resolveMonth, shiftMonth } from "@/lib/fleet-usage/calendar";
+import type { VacationWeek } from "@/types/database";
 
 const VIEWS: BoardViewKind[] = ["tours", "people", "day", "sheet"];
 
@@ -63,6 +68,77 @@ function whereWords(locale: Locale) {
         return "";
     }
   };
+}
+
+/**
+ * Дни курьеров для экрана «День»: в браузер уходит только то, что нужно списку и
+ * форме. Платформенному аккаунту заметок нет вовсе — ни текста, ни самой записи
+ * «только заметка»: больничные от него скрыты, и «krank bis Fr» под обычным днём
+ * выдала бы то, что скрыто. Вычищаем здесь, на сервере, а не прячем в браузере.
+ */
+function courierDayRows(days: CourierDay[], orgId: string, hideNotes: boolean): CourierDayRow[] {
+  return days.map((d) => {
+    const e = d.entry;
+    return {
+      employee_id: d.employee_id,
+      name: d.name,
+      date: d.date,
+      is_flex: d.is_flex,
+      state: d.state,
+      shadowed: d.shadowed,
+      note: hideNotes ? "" : d.note,
+      entry:
+        !e || (hideNotes && e.kind === "note")
+          ? null
+          : {
+              // «Своё депо» прежней локации после перевода — уже чужое место (то же правило, что у состояния дня).
+              kind: e.kind === "own_depot" && e.place_org_id !== orgId ? "other_place" : e.kind,
+              tour_id: e.tour_id,
+              place_org_id: e.place_org_id,
+              label: e.label,
+              note: hideNotes ? "" : e.note,
+            },
+    };
+  });
+}
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Остаток отпуска за текущий год для формы дня курьера — то же число, что в
+ * карточке сотрудника: остаток года из гроссбуха; null — права и якоря нет
+ * («лимит не задан»). Сотрудника нет в ответе — ключа нет, форма молчит.
+ */
+async function vacationLeftFor(
+  supabase: Db,
+  org: { id: string; timezone: string; vacation_week: VacationWeek; federal_state: string | null },
+  ids: string[],
+  year: number,
+): Promise<Record<string, number | null>> {
+  if (!ids.length) return {};
+  type Row = {
+    id: string;
+    created_at: string;
+    vacation_days_per_year: number | null;
+    vacation_prorated: boolean;
+    employed_since: string | null;
+    internship_started_on: string | null;
+    employed_until: string | null;
+  };
+  // Только поля отпускного расчёта: наружу уходит одно число на человека.
+  const { data, error } = await supabase
+    .from("employees")
+    .select("id, created_at, vacation_days_per_year, vacation_prorated, employed_since, internship_started_on, employed_until")
+    .eq("organization_id", org.id)
+    .in("id", ids);
+  if (error) throw new Error(`courier vacation: ${error.message}`);
+  const ledgers = await loadVacationLedgers(supabase, org, (data ?? []) as Row[]);
+  const out: Record<string, number | null> = {};
+  for (const [id, ledger] of ledgers) {
+    const balance = vacationYearBalance(ledger, year);
+    out[id] = balance ? roundDays(balance.remaining) : null;
+  }
+  return out;
 }
 
 export default async function TourenplanungPage({
@@ -110,13 +186,39 @@ export default async function TourenplanungPage({
   const platform = session.isPlatformAdmin;
   const courierOpts = { week: vacationWeek, state, hideSick: platform };
   const monthDates = month ? calendarDays(month) : [];
-  const [loaded, couriersExist] = await Promise.all([
-    view === "day"
-      ? loadCourierPeriod(supabase, org, calendarWeek(week), today, courierOpts).then((period) => ({ period, input: { ...period.input, days }, earlier: period.earlier }))
+  // Форма дня курьера: править её может тот, у кого право есть И кто видит заметки.
+  // Платформенный аккаунт заметок не видит (режим поддержки право записи ему даёт) —
+  // сохранение из формы без поля заметки стёрло бы заметку дня, поэтому ему только чтение.
+  // Локации фирмы, подсказки мест и остаток отпуска нужны только правящему — читающему их не грузим.
+  const dayEdit = view === "day" && canEdit && !platform;
+  const dayPeriod = view === "day" ? loadCourierPeriod(supabase, org, calendarWeek(week), today, courierOpts) : null;
+  const [loaded, couriersExist, firmPlaces, placeNames, vacationLeft] = await Promise.all([
+    dayPeriod
+      ? dayPeriod.then((period) => ({ period, input: { ...period.input, days }, earlier: period.earlier }))
       : monthMode
         ? loadCourierPeriod(supabase, org, monthDates, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
         : loadWeek(supabase, org.id, days, today, org.timezone).then((w) => ({ period: null, ...w })),
     hasCouriers(supabase, org.id),
+    dayEdit ? firmLocations({ ...session, organization: org }) : [],
+    dayEdit ? placeSuggestions(supabase, org.id, today) : [],
+    // Остаток — для курьеров выбранного дня, чью форму можно открыть. Сбой — без остатка
+    // в форме: молчание честнее числа без части отпусков (как в «Отпусках»).
+    dayPeriod && dayEdit
+      ? dayPeriod
+          .then((period) => {
+            const lists = dayList(period.days, date);
+            return vacationLeftFor(
+              supabase,
+              { id: org.id, timezone: org.timezone, vacation_week: vacationWeek, federal_state: state },
+              [...lists.unassigned, ...lists.assigned].map((d) => d.employee_id),
+              Number(today.slice(0, 4)),
+            );
+          })
+          .catch((err): Record<string, number | null> => {
+            console.error("tourenplanung: courier vacation", err);
+            return {};
+          })
+      : ({} as Record<string, number | null>),
   ]);
   const { period, input, earlier } = loaded;
   // Месяц: доска уже построена загрузкой за весь период — второй раз её не считаем.
@@ -134,6 +236,24 @@ export default async function TourenplanungPage({
         })
       : null;
   const courierMonth = builtMonth && platform ? withoutNotes(builtMonth) : builtMonth;
+  // «День»: что уходит экрану. Туры — только активные; кто ведёт тур в день — тем же
+  // правилом, что «ведёт» у курьера. Дыры — клетки этого дня; в нерабочий день их нет.
+  const courierDay = (() => {
+    if (view !== "day" || !period) return null;
+    const weekDates = calendarWeek(week);
+    const drivers = tourDriversByDate(period.board, period.workdays);
+    return {
+      rows: courierDayRows(period.days, org.id, platform),
+      weekDates,
+      workdays: weekDates.filter((d) => period.workdays.has(d)),
+      holes: period.workdays.has(date)
+        ? period.board.tours.reduce((n, r) => n + r.cells.filter((c) => c.date === date && c.kind === "hole").length, 0)
+        : 0,
+      tours: period.board.tours
+        .filter((r) => r.tour.is_active)
+        .map((r) => ({ id: r.tour.id, tour_number: r.tour.tour_number, zone: r.tour.zone, driversByDate: drivers[r.tour.id] ?? {} })),
+    };
+  })();
 
   // «День» — адрес без `week=` (неделя следует за днём); остальным видам дата нужна
   // только как подсветка колонки, поэтому пишется лишь когда передана явно.
@@ -287,8 +407,8 @@ export default async function TourenplanungPage({
         </div>
       )}
 
-      {/* В месяце баннер больничных стоит в самом листе. */}
-      {session.isPlatformAdmin && !monthMode && (
+      {/* В месяце и в «Дне» баннер больничных стоит в самом экране. */}
+      {platform && !monthMode && view !== "day" && (
         <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">{t(locale, "sickProviderBlocked")}</p>
       )}
 
@@ -312,12 +432,29 @@ export default async function TourenplanungPage({
               {!canOpenEmployees && ` ${t(locale, "tpAskOwnerAssign")}`}
             </p>
           )}
-          {view === "day" && period ? (
-            // Заглушка до экрана дня курьера: дата и число строк курьеров этого дня.
-            <section className="rounded-2xl bg-card p-3 text-sm shadow-sm">
-              <p className="font-semibold">{dayShort(date, locale)} {dayNum(date, locale)}</p>
-              <p className="text-muted-foreground">{period.days.filter((d) => d.date === date).length}</p>
-            </section>
+          {courierDay ? (
+            // key — день: раскрытые «Отсутствуют», открытая форма и плашка «Отменить» не переезжают на другой день.
+            <CourierDayView
+              key={date}
+              days={courierDay.rows}
+              date={date}
+              weekDates={courierDay.weekDates}
+              workdays={courierDay.workdays}
+              today={today}
+              holes={courierDay.holes}
+              tours={courierDay.tours}
+              locations={firmPlaces}
+              suggestions={placeNames}
+              vacationLeft={vacationLeft}
+              locale={locale}
+              canEdit={canEdit}
+              subscriptionReadOnly={subscriptionReadOnly}
+              moduleLabel={t(locale, "scheduling")}
+              canOpenEmployees={canOpenEmployees}
+              providerBlocked={platform}
+              hasCouriers={couriersExist}
+              hideNotes={platform}
+            />
           ) : courierMonth && month ? (
             <CourierMonthSheet
               month={month}

@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cdProviderReadOnly: "Kuriertage pflegen nur Mitarbeitende des Unternehmens: Die Notizen dazu sind für den Anbieter gesperrt (Art. 9 DSGVO).",
     cdReadOnly: "Kuriertage trägt ein, wer das Recht «{module}: bearbeiten» hat.",
     cdOpenInTours: "In „Touren“ öffnen",
     cdLeaveDone: "✓ {name}: {type} {days}",
@@ -6377,6 +6378,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cdProviderReadOnly: "Дни курьеров ведут только сотрудники компании: заметки к ним закрыты для провайдера (ст. 9 DSGVO).",
     cdReadOnly: "День курьера назначает тот, у кого право «{module}: изменять».",
     cdOpenInTours: "Открыть в «Турах»",
     cdLeaveDone: "✓ {name}: {type} {days}",
@@ -12748,6 +12750,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cdProviderReadOnly: "Zilele curierilor le gestionează doar angajații companiei: notele lor sunt blocate pentru furnizor (art. 9 GDPR).",
     cdReadOnly: "Zilele curierilor le trece cine are dreptul «{module}: editare».",
     cdOpenInTours: "Deschide în „Ture”",
     cdLeaveDone: "✓ {name}: {type} {days}",
@@ -19119,6 +19122,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cdProviderReadOnly: "Courier days are managed only by the company's own staff: their notes are closed to the provider (Art. 9 GDPR).",
     cdReadOnly: "Courier days are set by whoever has the “{module}: edit” right.",
     cdOpenInTours: "Open in “Tours”",
     cdLeaveDone: "✓ {name}: {type} {days}",
@@ -25490,6 +25494,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cdProviderReadOnly: "Kurye günlerini yalnızca şirket çalışanları yönetir: bu günlerin notları sağlayıcıya kapalıdır (GDPR md. 9).",
     cdReadOnly: "Kurye günlerini «{module}: düzenle» yetkisi olan girer.",
     cdOpenInTours: "“Turlar”da aç",
     cdLeaveDone: "✓ {name}: {type} {days}",
@@ -31861,6 +31866,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cdProviderReadOnly: "Dni kurierów prowadzą tylko pracownicy firmy: notatki do nich są zamknięte dla dostawcy (art. 9 RODO).",
     cdReadOnly: "Dni kurierów ustawia osoba z prawem «{module}: edycja».",
     cdOpenInTours: "Otwórz w „Trasach”",
     cdLeaveDone: "✓ {name}: {type} {days}",
