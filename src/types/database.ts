@@ -802,6 +802,12 @@ export interface WorkshopMovement {
   occurred_on: string;
   recorded_by: string;
   created_at: string;
+  /** Поставщик закупки (252), свободный текст; только у прихода без ремонта. */
+  supplier: string;
+  /** Приход — не закупка (252): начальный остаток, корректировка. В закупки и динамику цен не входит. */
+  is_adjustment: boolean;
+  /** Сторно (252): это списание отменяет ошибочный приход с таким id. */
+  reverses_id: string | null;
 }
 
 export interface WorkshopEquipment {

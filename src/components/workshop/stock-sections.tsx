@@ -21,6 +21,7 @@ export function StockSections({
   emptyLabelKey = "wsNoItems",
   canEdit,
   orgToday,
+  suppliers = [],
 }: {
   items: StockItemRow[];
   /**
@@ -32,6 +33,8 @@ export function StockSections({
   emptyLabelKey?: "wsNoItems" | "wsNoItemsForModel";
   canEdit: boolean;
   orgToday: string;
+  /** Прежние поставщики фирмы — подсказки в приходе быстрой шторки. */
+  suppliers?: string[];
 }) {
   const { t, locale } = useI18n();
   const [openItem, setOpenItem] = useState<StockItemRow | null>(null);
@@ -119,6 +122,7 @@ export function StockSections({
         <StockQuickSheet
           item={openItem}
           orgToday={orgToday}
+          suppliers={suppliers}
           onClose={() => setOpenItem(null)}
         />
       )}

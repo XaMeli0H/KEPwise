@@ -43,6 +43,7 @@ import {
   addMovement,
   archiveStockItem,
   restoreStockItem,
+  reverseReceipt,
   setEquipmentStatus,
   updateEquipment,
 } from "./workshop";
@@ -97,5 +98,43 @@ describe("проверка оборудования и правки по id", ()
     await expect(setEquipmentStatus("1", "retired")).rejects.toMatchObject({ digest: "not_found" });
     expect(dbTouched).toBe(0);
     await expect(archiveStockItem(ITEM)).resolves.toEqual({ ok: true });
+  });
+});
+
+describe("закупки (252): поставщик, вид прихода, отмена ошибки", () => {
+  const base = { itemId: ITEM, quantity: 2, occurredOn: today() };
+
+  it("приход: поставщик приводится в порядок, вид прихода записан явно", async () => {
+    await expect(
+      addMovement({ ...base, kind: "in", unitPrice: 8.4, supplier: "  A.T.U.   Berlin " }),
+    ).resolves.toEqual({ ok: true });
+    expect(inserts[0].row).toMatchObject({ supplier: "A.T.U. Berlin", is_adjustment: false });
+  });
+
+  it("«остаток / корректировка» — без поставщика это задаёт форма, а флаг доезжает", async () => {
+    await addMovement({ ...base, kind: "in", isAdjustment: true });
+    expect(inserts[0].row).toMatchObject({ supplier: "", is_adjustment: true });
+  });
+
+  it("расход: поставщик и вид прихода игнорируются (у базы на них CHECK)", async () => {
+    await addMovement({ ...base, kind: "out", reason: "разлили", supplier: "ATU", isAdjustment: true });
+    expect(inserts[0].row).toMatchObject({ supplier: "", is_adjustment: false });
+  });
+
+  it("поставщик длиннее 120 знаков — отказ до записи", async () => {
+    await expect(addMovement({ ...base, kind: "in", supplier: "x".repeat(121) })).resolves.toEqual({
+      ok: false,
+      error: "wsErrSupplierLong",
+    });
+    expect(inserts).toHaveLength(0);
+  });
+
+  it("reverseReceipt: без причины — отказ; не uuid — not_found до базы", async () => {
+    await expect(reverseReceipt({ movementId: ITEM, reason: "  " })).resolves.toEqual({
+      ok: false,
+      error: "wsErrReasonRequired",
+    });
+    await expect(reverseReceipt({ movementId: "abc", reason: "x" })).rejects.toMatchObject({ digest: "not_found" });
+    expect(inserts).toHaveLength(0);
   });
 });

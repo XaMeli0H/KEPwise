@@ -126,6 +126,15 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
   }
 
   const labor = repair.labor_cost;
+  // Завершённый ремонт закрыт (253), правят его через шаг назад и повторное завершение.
+  // Чтобы это не было «заполни всё заново»: у ремонта, который уже завершали, форма
+  // завершения открывается с прежними датой работы, стоимостью, счётом, гарантией и теми
+  // пунктами регламента, что были отмечены. Итоговый пробег и «Общее ТО» шаг назад
+  // обнуляет в базе — их вносят заново, и форма об этом говорит.
+  const reopened = stage === "in_progress" && detail.events.some((e) => e.to_stage === "done");
+  const revertedIds = [...new Set(detail.resets.filter((r) => r.reverted_at).map((r) => r.item_id))].filter((id) =>
+    choices.some((c) => c.itemId === id),
+  );
   const complete = {
     odometer: stage === "done" ? (repair.finished_odometer ?? repair.odometer ?? 0) : (repair.odometer ?? v?.currentOdometer ?? 0),
     minOdometer: repair.odometer ?? undefined,
@@ -143,7 +152,19 @@ export default async function RepairPage({ params }: { params: Promise<{ id: str
             resetCounter: repair.counter_before != null,
             resetItemIds: appliedIds,
           }
-        : undefined,
+        : reopened
+          ? {
+              occurredOn: repair.occurred_on,
+              laborCost: labor ? String(labor) : "",
+              isExternal: repair.is_external,
+              serviceName: repair.service_name,
+              invoiceNumber: repair.invoice_number,
+              underWarranty: repair.under_warranty,
+              workWarrantyUntil: repair.work_warranty_until ?? "",
+              resetCounter: false,
+              resetItemIds: revertedIds,
+            }
+          : undefined,
     choices,
     planState: planState(planItems, vehicleLite, choices.length),
   };

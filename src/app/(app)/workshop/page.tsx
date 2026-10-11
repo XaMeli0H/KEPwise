@@ -35,6 +35,12 @@ export default async function WorkshopPage() {
         desc={t(locale, "workshopStockDesc")}
       />
       <HubLink
+        href="/workshop/purchases"
+        icon="euro"
+        title={t(locale, "wsPurchases")}
+        desc={t(locale, "wsPurchasesDesc")}
+      />
+      <HubLink
         href="/workshop/equipment"
         icon="package"
         title={t(locale, "workshopEquipment")}

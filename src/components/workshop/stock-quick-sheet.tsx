@@ -16,12 +16,16 @@ import { WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { StockItemRow } from "@/lib/workshop/query";
 import type { WorkshopMovementKind } from "@/types/database";
+import { ReceiptExtras } from "./receipt-extras";
 
 export function StockQuickSheet({
   item,
   orgToday,
+  suppliers = [],
   onClose,
 }: {
+  /** Прежние поставщики фирмы — подсказки в приходе. */
+  suppliers?: string[];
   item: StockItemRow;
   /** «Сегодня» в поясе организации (считает сервер). */
   orgToday: string;
@@ -34,6 +38,10 @@ export function StockQuickSheet({
   const [quantity, setQuantity] = useState("1");
   const [reason, setReason] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
+  // Последний поставщик позиции подставлен: шторка — самый короткий путь прихода, и без
+  // этого большинство закупок ушло бы в «Поставщик не указан» навсегда.
+  const [supplier, setSupplier] = useState(item.lastSupplier ?? "");
+  const [isAdjustment, setIsAdjustment] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const field = "min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base";
@@ -64,6 +72,8 @@ export function StockQuickSheet({
           unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
           reason: kind === "out" ? reason.trim() : undefined,
           occurredOn: orgToday,
+          supplier: kind === "in" && !isAdjustment ? supplier : undefined,
+          isAdjustment: kind === "in" && isAdjustment,
         });
         if (!r.ok) {
           setError(tError(r.error));
@@ -141,6 +151,20 @@ export function StockQuickSheet({
               </label>
             )}
           </div>
+
+          {kind === "in" && (
+            <ReceiptExtras
+              supplier={supplier}
+              onSupplier={setSupplier}
+              suggestions={suppliers}
+              isAdjustment={isAdjustment}
+              onAdjustment={setIsAdjustment}
+              quantity={quantity}
+              unitPrice={unitPrice}
+              unitLabel={t(WS_UNIT_KEY[item.unit])}
+              fieldCls={field}
+            />
+          )}
 
           {kind === "out" && (
             <div className="space-y-1">

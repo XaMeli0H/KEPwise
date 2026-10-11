@@ -125,6 +125,11 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "repairErrRecordedNoStepBack",
   // Свободный расход со склада без причины.
   "wsErrReasonRequired",
+  // Закупки (252): поставщик, архивная позиция, отмена ошибочного прихода.
+  "wsErrSupplierLong",
+  "wsErrItemArchived",
+  "wsErrReversalInvalid",
+  "wsErrAlreadyReversed",
   // Штуки и комплекты — только целым числом (сервер проверяет то же, что форма).
   "repairQtyWhole",
   "repairErrHasStockHistory",

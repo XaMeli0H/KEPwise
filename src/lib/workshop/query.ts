@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
 import { planKey } from "./service-plan";
 import { lastReceiptPrice, stockBalance, uvvState, type UvvState } from "./logic";
+import { supplierSuggestions } from "./purchases";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import type {
   CompatibleModel,
@@ -26,6 +27,8 @@ export type StockItemRow = WorkshopItem & {
   balance: number;
   /** Последняя закупочная цена: последний приход с ценой, не возврат из ремонта (`lastReceiptPrice`). */
   lastUnitPrice: number | null;
+  /** Поставщик последней закупки позиции (252) — подставляется в приход. */
+  lastSupplier: string;
 };
 
 /** Машина для подбора совместимости: марка, модель, год (по ним же сверяет `itemFitsVehicle`). */
@@ -64,6 +67,8 @@ export async function getStockOverview(companyId: string): Promise<{
   items: StockItemRow[];
   archivedItems: StockItemRow[];
   models: CompatibleModel[];
+  /** Прежние поставщики фирмы, частые сверху — подсказки в приходе. */
+  suppliers: string[];
 }> {
   const supabase = await createClient();
   const [itemsRes, movementsRes, fleet] = await Promise.all([
@@ -83,7 +88,7 @@ export async function getStockOverview(companyId: string): Promise<{
     readAll((from, to) =>
       supabase
         .from("workshop_movements")
-        .select("item_id, kind, quantity, unit_price, repair_part_id, occurred_on")
+        .select("id, item_id, kind, quantity, unit_price, repair_part_id, reverses_id, occurred_on, supplier")
         .eq("company_id", companyId)
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
@@ -94,24 +99,49 @@ export async function getStockOverview(companyId: string): Promise<{
   ]);
   const items = must("items", itemsRes).data;
   const movements = must("movements", movementsRes).data;
-  type Move = { kind: "in" | "out"; quantity: number; unit_price: number | null; repair_part_id: string | null };
+  type Move = {
+    id: string;
+    kind: "in" | "out";
+    quantity: number;
+    unit_price: number | null;
+    repair_part_id: string | null;
+    reverses_id: string | null;
+    supplier: string;
+    occurred_on: string;
+  };
   // Движения отсортированы новыми сверху — в этом же порядке лежат и по позиции.
   const byItem = new Map<string, Move[]>();
   for (const m of movements ?? []) {
     const list = byItem.get(m.item_id) ?? [];
-    list.push({ kind: m.kind, quantity: Number(m.quantity), unit_price: m.unit_price, repair_part_id: m.repair_part_id });
+    list.push({
+      id: m.id,
+      kind: m.kind,
+      quantity: Number(m.quantity),
+      unit_price: m.unit_price,
+      repair_part_id: m.repair_part_id,
+      reverses_id: m.reverses_id,
+      supplier: m.supplier ?? "",
+      occurred_on: m.occurred_on,
+    });
     byItem.set(m.item_id, list);
   }
+  const reversedAll = new Set((movements ?? []).map((m) => m.reverses_id).filter((x): x is string => Boolean(x)));
   const rows = ((items ?? []) as WorkshopItem[]).map((it) => ({
     ...it,
     min_quantity: Number(it.min_quantity),
     balance: stockBalance(byItem.get(it.id) ?? []),
     lastUnitPrice: lastReceiptPrice(byItem.get(it.id) ?? []),
+    // Движения — новые сверху: первый неотменённый приход с поставщиком и есть последний.
+    lastSupplier:
+      (byItem.get(it.id) ?? []).find((m) => m.kind === "in" && m.supplier && !reversedAll.has(m.id))?.supplier ?? "",
   }));
   return {
     items: rows.filter((r) => !r.archived_at),
     archivedItems: rows.filter((r) => r.archived_at),
     models: distinctModels(fleet),
+    suppliers: supplierSuggestions(
+      [...byItem.values()].flat().filter((m) => m.kind === "in" && m.supplier && !reversedAll.has(m.id)),
+    ),
   };
 }
 
@@ -131,9 +161,12 @@ export async function getStockItem(
   balance: number;
   movements: MovementRow[];
   models: CompatibleModel[];
+  /** Прежние поставщики фирмы (подсказки) и поставщик последней закупки этой позиции. */
+  suppliers: string[];
+  lastSupplier: string;
 } | null> {
   const supabase = await createClient();
-  const [itemRes, movementsRes, fleet] = await Promise.all([
+  const [itemRes, movementsRes, fleet, supplierRes, reversedRes] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
@@ -152,12 +185,35 @@ export async function getStockItem(
         .range(from, to),
     ),
     readFleetModels(supabase),
+    // Поставщики всей фирмы — для подсказок в приходе (журнал растёт: страницами).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("id, supplier, occurred_on, quantity, unit_price")
+        .eq("company_id", companyId)
+        .eq("kind", "in")
+        .neq("supplier", "")
+        .order("occurred_on", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    // Отменённые приходы фирмы: опечатку в поставщике подсказывать незачем.
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("reverses_id")
+        .eq("company_id", companyId)
+        .not("reverses_id", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   // Нет строки — null; сбой базы — исключение, а не «позиции нет».
   const item = must("item", itemRes).data;
   const movements = must("item movements", movementsRes).data;
   if (!item) return null;
   const list = (movements ?? []) as WorkshopMovement[];
+  const reversedIds = new Set(list.map((m) => m.reverses_id).filter((x): x is string => Boolean(x)));
 
   // Расход в ремонт: запчасть → ремонт → машина. Номер машины чужого депо отдаёт функция
   // базы (workshop_repair_vehicles), не таблица `vehicles`.
@@ -194,6 +250,9 @@ export async function getStockItem(
     for (const v of (vehicles ?? []) as { vehicle_id: string; plate: string }[]) plateByVehicle.set(v.vehicle_id, v.plate);
   }
 
+  const companyReversed = new Set(
+    ((must("item reversed", reversedRes).data ?? []) as { reverses_id: string }[]).map((r) => r.reverses_id),
+  );
   const authors = await authorNames(supabase, list.map((m) => m.recorded_by));
   return {
     item: item as WorkshopItem,
@@ -211,6 +270,95 @@ export async function getStockItem(
       };
     }),
     models: distinctModels(fleet),
+    suppliers: supplierSuggestions(
+      ((must("item suppliers", supplierRes).data ?? []) as { id: string; supplier: string; occurred_on: string; quantity: number; unit_price: number | null }[])
+        .filter((m) => !companyReversed.has(m.id))
+        .map((m) => ({ ...m, quantity: Number(m.quantity), unit_price: m.unit_price == null ? null : Number(m.unit_price) })),
+    ),
+    // Поставщик последней НЕОТМЕНЁННОЙ закупки: опечатку подставлять незачем.
+    lastSupplier: list.find((m) => m.kind === "in" && m.supplier && !reversedIds.has(m.id))?.supplier ?? "",
+  };
+}
+
+export type PurchaseRow = {
+  id: string;
+  itemId: string;
+  itemName: string;
+  partNumber: string;
+  unit: WorkshopItem["unit"];
+  itemArchived: boolean;
+  quantity: number;
+  unitPrice: number | null;
+  occurredOn: string;
+  createdAt: string;
+  supplier: string;
+  note: string;
+  authorName: string;
+  /** Приход «остаток / корректировка»: в закупки не входит, но ошибку в нём тоже отменяют. */
+  isAdjustment: boolean;
+  /** Отменён как ошибка: причина, кто и когда. */
+  reversed: { reason: string; authorName: string; occurredOn: string } | null;
+};
+
+/**
+ * Все приходы склада без ремонта (закупки и «остаток / корректировка») вместе с отметкой
+ * отмены. Что из этого закупка и что входит в суммы, решает чистая логика
+ * (`src/lib/workshop/purchases.ts`) — здесь только чтение.
+ */
+export async function getPurchases(companyId: string): Promise<{ rows: PurchaseRow[]; items: WorkshopItem[] }> {
+  const supabase = await createClient();
+  const [itemsRes, movesRes] = await Promise.all([
+    readAll((from, to) =>
+      supabase.from("workshop_items").select("*").eq("company_id", companyId).order("name").order("id").range(from, to),
+    ),
+    // Свободные движения: приходы без ремонта и сторно-списания (остальные расходы не нужны,
+    // но отличить сторно в запросе нельзя без второго прохода — фильтруем ниже).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("*")
+        .eq("company_id", companyId)
+        .is("repair_part_id", null)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const items = (must("purchase items", itemsRes).data ?? []) as WorkshopItem[];
+  const moves = (must("purchases", movesRes).data ?? []) as WorkshopMovement[];
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const stornoByReceipt = new Map(moves.filter((m) => m.reverses_id).map((m) => [m.reverses_id as string, m]));
+  const receipts = moves.filter((m) => m.kind === "in");
+  const authors = await authorNames(supabase, [
+    ...receipts.map((m) => m.recorded_by),
+    ...[...stornoByReceipt.values()].map((m) => m.recorded_by),
+  ]);
+  return {
+    items,
+    rows: receipts.map((m) => {
+      const item = itemById.get(m.item_id);
+      const storno = stornoByReceipt.get(m.id);
+      return {
+        id: m.id,
+        itemId: m.item_id,
+        itemName: item?.name ?? "",
+        partNumber: item?.part_number ?? "",
+        unit: item?.unit ?? "pcs",
+        itemArchived: Boolean(item?.archived_at),
+        quantity: Number(m.quantity),
+        unitPrice: m.unit_price == null ? null : Number(m.unit_price),
+        occurredOn: m.occurred_on,
+        createdAt: m.created_at,
+        supplier: m.supplier ?? "",
+        note: m.note,
+        authorName: authors.get(m.recorded_by) ?? "",
+        isAdjustment: Boolean(m.is_adjustment),
+        reversed: storno
+          ? { reason: storno.reason, authorName: authors.get(storno.recorded_by) ?? "", occurredOn: storno.occurred_on }
+          : null,
+      };
+    }),
   };
 }
 

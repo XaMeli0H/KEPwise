@@ -112,21 +112,22 @@ async function assertCompany(
   if (!data) throw new ActionError("notFound");
 }
 
-/** Позиция этой фирмы и её единица; чужой id — «записи нет». Единицы в ответе нет — не проверяем целое. */
-async function itemUnit(
+/** Позиция этой фирмы: единица и архив; чужой id — «записи нет». Единицы в ответе нет — не проверяем целое. */
+async function itemInfo(
   supabase: Awaited<ReturnType<typeof createClient>>,
   itemId: string,
   companyId: string,
-): Promise<WorkshopItemUnit | undefined> {
+): Promise<{ unit: WorkshopItemUnit | undefined; archived: boolean }> {
   const { data, error } = await supabase
     .from("workshop_items")
-    .select("id, unit")
+    .select("id, unit, archived_at")
     .eq("id", itemId)
     .eq("company_id", companyId)
     .maybeSingle();
   if (error) throw new ActionError(dbError(error));
   if (!data) throw new ActionError("notFound");
-  return (data as { unit?: WorkshopItemUnit }).unit;
+  const row = data as { unit?: WorkshopItemUnit; archived_at?: string | null };
+  return { unit: row.unit, archived: Boolean(row.archived_at) };
 }
 
 // ── Склад: позиции ──────────────────────────────────────────────────────────
@@ -243,7 +244,22 @@ export type MovementInput = {
   reason?: string;
   occurredOn: string;
   note?: string;
+  /** Поставщик закупки (252): только у прихода, до 120 знаков. */
+  supplier?: string;
+  /** Приход — не закупка (252): начальный остаток, корректировка после инвентаризации. */
+  isAdjustment?: boolean;
 };
+
+/** Поставщик — свободный текст: края и лишние пробелы убираем, длину держит и CHECK 252. */
+const SUPPLIER_MAX = 120;
+/** Причина и заметка движения. */
+const TEXT_MAX = 500;
+function supplierOf(value: unknown): string | false {
+  if (value == null) return "";
+  if (typeof value !== "string") return false;
+  const s = value.replace(/\s+/g, " ").trim();
+  return s.length > SUPPLIER_MAX ? false : s;
+}
 
 export async function addMovement(
   input: MovementInput,
@@ -256,12 +272,19 @@ export async function addMovement(
   if (quantity === null) return { ok: false, error: "errAmountInvalid" };
   const unitPrice = input.kind === "in" ? movementPrice(input.unitPrice) : null;
   if (unitPrice === false) return { ok: false, error: "errAmountInvalid" };
-  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  // Потолок длины — как у формы: журнал не правится и не удаляется, и строка любого размера
+  // навсегда утяжеляла бы экраны склада и закупок.
+  const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, TEXT_MAX) : "";
   // Расход без записи о работе обязан объяснить, куда ушла запчасть (CHECK 246 держит то же).
   if (input.kind === "out" && !reason) return { ok: false, error: "wsErrReasonRequired" };
+  // Поставщик — атрибут закупки: у расхода и у прихода «остаток / корректировка» его нет.
+  const supplier = input.kind === "in" && input.isAdjustment !== true ? supplierOf(input.supplier) : "";
+  if (supplier === false) return { ok: false, error: "wsErrSupplierLong" };
   const supabase = await createClient();
   const companyId = workshopCompanyId(session);
-  const unit = await itemUnit(supabase, itemId, companyId);
+  const { unit, archived } = await itemInfo(supabase, itemId, companyId);
+  // В архивную позицию не закупают: карточка форму прячет, действие зовут и мимо неё.
+  if (input.kind === "in" && archived) return { ok: false, error: "wsErrItemArchived" };
   // Штуки и комплекты — только целые (как в ремонте); литры — до сотых.
   if (unit !== undefined && unit !== "liter" && !Number.isInteger(quantity)) return { ok: false, error: "repairQtyWhole" };
   const { error } = await supabase.from("workshop_movements").insert({
@@ -273,8 +296,56 @@ export async function addMovement(
     unit_price: unitPrice,
     reason: input.kind === "out" ? reason : "",
     occurred_on: occurredOn,
-    note: typeof input.note === "string" ? input.note.trim() : "",
+    note: typeof input.note === "string" ? input.note.trim().slice(0, TEXT_MAX) : "",
     recorded_by: session.userId,
+    // Оба поля — в каждой строке явно: атрибуты прихода, у расхода пустые (CHECK 252).
+    supplier,
+    is_adjustment: input.kind === "in" && input.isAdjustment === true,
+  });
+  if (error) return { ok: false, error: dbError(error) };
+  revalidatePath("/workshop", "layout");
+  return { ok: true };
+}
+
+/**
+ * «Это ошибка» у прихода (252): журнал не правится, поэтому ошибочный приход гасится
+ * сторно-списанием на то же количество со ссылкой `reverses_id`. Остаток уменьшается сам,
+ * а приход выпадает из закупок, сумм и «последней цены». Что цель — приход без ремонта этой
+ * фирмы и что её ещё не отменяли, перепроверяет страж базы.
+ */
+export async function reverseReceipt(input: {
+  movementId: string;
+  reason: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const session = await requireWorkshopEdit();
+  const movementId = rowId(input.movementId);
+  const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, TEXT_MAX) : "";
+  if (!reason) return { ok: false, error: "wsErrReasonRequired" };
+  const supabase = await createClient();
+  const companyId = workshopCompanyId(session);
+  const { data: target, error: readError } = await supabase
+    .from("workshop_movements")
+    .select("id, item_id, kind, quantity, repair_part_id")
+    .eq("id", movementId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (readError) return { ok: false, error: dbError(readError) };
+  if (!target) return { ok: false, error: "notFound" };
+  if (target.kind !== "in" || target.repair_part_id) return { ok: false, error: "wsErrReversalInvalid" };
+  const { error } = await supabase.from("workshop_movements").insert({
+    company_id: companyId,
+    item_id: target.item_id,
+    kind: "out",
+    quantity: target.quantity,
+    unit_price: null,
+    reason,
+    // День отмены — сегодня фирмы: сторно случилось сейчас, а не в день ошибочного прихода.
+    occurred_on: todayIn(session.organization.timezone),
+    note: "",
+    recorded_by: session.userId,
+    supplier: "",
+    is_adjustment: false,
+    reverses_id: movementId,
   });
   if (error) return { ok: false, error: dbError(error) };
   revalidatePath("/workshop", "layout");

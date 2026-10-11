@@ -40,7 +40,7 @@ export default async function WorkshopStockPage({
 
   const showArchived = sp.archived === "1";
 
-  const { items, archivedItems, models } = overview;
+  const { items, archivedItems, models, suppliers } = overview;
   // Список для фильтра — модели самих позиций склада (а не видимого парка): позицию под модель
   // чужой локации иначе нельзя найти. Ключ — make_key|model_key.
   const filterModels = [
@@ -138,6 +138,7 @@ export default async function WorkshopStockPage({
         items={visible}
         canEdit={canEdit}
         orgToday={todayIn(session.organization.timezone)}
+        suppliers={suppliers}
         emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
       />
 

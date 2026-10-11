@@ -1882,6 +1882,16 @@ async function main() {
     }
     // Все строки одной формы: пакетная вставка PostgREST подставляет NULL там, где ключа нет.
     const newMovements = movements.filter((m) => m.item && !itemsWithMoves.has(m.item));
+    // Закупки (252): поставщики написаны по-разному нарочно («ATU» / «A.T.U.» — одна строка
+    // сводки), каждый седьмой приход — «остаток / корректировка», каждый пятый — без поставщика.
+    const SUPPLIERS = ["Würth", "ATU", "Reifen Müller", "A.T.U.", "Stahlgruber"];
+    let receiptNo = 0;
+    const receiptMeta = (m: WsMove): { supplier: string; is_adjustment: boolean } => {
+      if (m.kind !== "in") return { supplier: "", is_adjustment: false };
+      receiptNo += 1;
+      if (receiptNo % 7 === 0) return { supplier: "", is_adjustment: true };
+      return { supplier: receiptNo % 5 === 0 ? "" : SUPPLIERS[receiptNo % SUPPLIERS.length], is_adjustment: false };
+    };
     const { error: wsMovesError } = newMovements.length === 0 ? { error: null } : await supabase.from("workshop_movements").insert(
       newMovements.map((m) => ({
         company_id: orgId,
@@ -1893,9 +1903,28 @@ async function main() {
         note: "",
         reason: m.reason,
         recorded_by: recordedBy,
+        ...receiptMeta(m),
       })),
     );
     if (wsMovesError) throw wsMovesError;
+
+    // Ошибочная закупка и её отмена («Это ошибка»): цена упаковки вместо цены за литр.
+    // Только при первом засеве склада — повторный запуск её не дублирует.
+    const oilId = idByPart.get("OIL-5W30");
+    if (newMovements.length > 0 && oilId) {
+      const typo = {
+        company_id: orgId, item_id: oilId, kind: "in", quantity: 20, unit_price: 147, occurred_on: daysAgo(4),
+        note: "Rechnung 2026-1187", reason: "", recorded_by: recordedBy, supplier: "Würth", is_adjustment: false,
+      };
+      const { data: typoRow, error: typoError } = await supabase.from("workshop_movements").insert(typo).select("id").single();
+      if (typoError) throw typoError;
+      const { error: stornoError } = await supabase.from("workshop_movements").insert({
+        company_id: orgId, item_id: oilId, kind: "out", quantity: 20, unit_price: null, occurred_on: daysAgo(3),
+        note: "", reason: "Preis des Kanisters statt Literpreis eingetragen", recorded_by: recordedBy,
+        supplier: "", is_adjustment: false, reverses_id: typoRow.id,
+      });
+      if (stornoError) throw stornoError;
+    }
 
     // Оборудование: подъёмник (UVV скоро), компрессор (UVV просрочена),
     // балансировочный станок (без проверок, на гарантии).

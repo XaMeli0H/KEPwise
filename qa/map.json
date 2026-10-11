@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T20:31:32.927Z",
+  "generatedAt": "2026-10-11T20:55:40.377Z",
   "routes": [
     {
       "route": "/cards",
@@ -1123,6 +1123,17 @@
       "route": "/workshop/equipment",
       "file": "src/app/(app)/workshop/equipment/page.tsx",
       "params": [],
+      "modules": [
+        "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/purchases",
+      "file": "src/app/(app)/workshop/purchases/page.tsx",
+      "params": [
+        "add"
+      ],
       "modules": [
         "maintenance"
       ],
@@ -4049,6 +4060,18 @@
         "update"
       ],
       "guard": "requireFleetAccess",
+      "helper": false
+    },
+    {
+      "name": "reverseReceipt",
+      "file": "workshop.ts",
+      "tables": [
+        "workshop_movements"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -9354,6 +9377,10 @@
     {
       "file": "src/lib/workshop/plan-query.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/workshop/purchases.ts",
+      "tested": true
     },
     {
       "file": "src/lib/workshop/query.ts",

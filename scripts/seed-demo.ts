@@ -1343,6 +1343,7 @@ async function main() {
             note: "",
             reason: "",
             recorded_by: userId,
+            supplier: ["Würth", "ATU", "Stahlgruber"][i % 3],
           },
         ];
         if (c.used > 0) {
@@ -1356,6 +1357,7 @@ async function main() {
             note: "",
             reason: "Werkstattverbrauch ohne Reparaturakte",
             recorded_by: userId,
+            supplier: "",
           });
         }
         return rows;

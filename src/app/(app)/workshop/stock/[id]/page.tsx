@@ -4,12 +4,14 @@ import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { getStockItem } from "@/lib/workshop/query";
 import { formatQty } from "@/lib/workshop/repair-ui";
-import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
+import { isLowStock, isStockMismatch, lastReceiptPrice } from "@/lib/workshop/logic";
+import { averagePrice, isFreeReceipt, isPurchase, itemFlow, priceDeltas, reversals } from "@/lib/workshop/purchases";
+import { ReverseReceiptButton } from "@/components/workshop/reverse-receipt-button";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
@@ -44,7 +46,17 @@ export default async function WorkshopStockItemPage({
   // Право есть, а подписка в «только чтение»: форм нет — говорим почему (как в ремонтах).
   const readOnly = !canWrite(session);
   if (!data) notFound();
-  const { item, balance, movements, models } = data;
+  const { item, balance, movements, models, suppliers, lastSupplier } = data;
+  // Один журнал — два вопроса: «что пришло» (приходы без ремонта) и «куда ушло» (ремонты,
+  // списания, возвраты). Сторно ошибочного прихода показано у самого прихода, не расходом.
+  const reversedBy = reversals(movements);
+  const receipts = movements.filter(isFreeReceipt);
+  const validPurchases = receipts.filter((m) => isPurchase(m) && !reversedBy.has(m.id));
+  const deltas = priceDeltas(validPurchases);
+  const avgPrice = averagePrice(validPurchases);
+  const lastPrice = lastReceiptPrice(movements);
+  const outflow = movements.filter((m) => !isFreeReceipt(m) && !m.reverses_id);
+  const flow = itemFlow(movements);
   const mismatch = isStockMismatch(balance);
   const low = mismatch || isLowStock(balance, Number(item.min_quantity));
 
@@ -105,18 +117,110 @@ export default async function WorkshopStockItemPage({
           <p className="mb-2 text-sm font-medium">
             {t(locale, "wsMoveIn")} / {t(locale, "wsWriteOffTitle")}
           </p>
-          <MovementForm itemId={item.id} unit={item.unit} orgToday={todayIn(session.organization.timezone)} />
+          <MovementForm
+            itemId={item.id}
+            unit={item.unit}
+            orgToday={todayIn(session.organization.timezone)}
+            suppliers={suppliers}
+            lastSupplier={lastSupplier}
+          />
           <p className="mt-2 text-xs text-muted-foreground">{t(locale, "wsMistakeHint")}</p>
         </div>
       )}
 
+      {/* Закупки и остатки: что пришло, у кого и почём; ошибку отменяют кнопкой, журнал не правится. */}
       <div className="rounded-2xl bg-card p-4 shadow-sm">
-        <p className="mb-2 text-sm font-medium">{t(locale, "wsMovements")}</p>
-        {movements.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t(locale, "wsNoMovements")}</p>
-        )}
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <p className="text-sm font-medium">
+            {t(locale, "wsPurchases")} · {validPurchases.length}
+          </p>
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {lastPrice != null && `${t(locale, "wsLastPrice")}: ${formatNumber(lastPrice, locale, 2)} €`}
+            {lastPrice != null && avgPrice != null && " · "}
+            {avgPrice != null && `${t(locale, "wsAvgPrice")}: ${formatNumber(avgPrice, locale, 2)} €`}
+          </p>
+        </div>
+        {receipts.length === 0 && <p className="text-sm text-muted-foreground">{t(locale, "wsNoPurchasesItem")}</p>}
         <ul className="divide-y divide-border">
-          {movements.map((m) => (
+          {receipts.map((m) => {
+            const storno = reversedBy.get(m.id);
+            const delta = storno ? undefined : deltas.get(m.id);
+            const qty = `${formatQty(m.quantity, locale)} ${t(locale, WS_UNIT_KEY[item.unit])}`;
+            return (
+              <li key={m.id} className={`py-2 text-sm ${storno ? "opacity-70" : ""}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`font-medium ${storno ? "line-through" : ""}`}>
+                      <span className="tabular-nums text-success">+{qty}</span>
+                      {m.unit_price != null && (
+                        <span className="tabular-nums text-muted-foreground"> × {formatNumber(m.unit_price, locale, 2)} €</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(m.occurred_on, null, locale)}
+                      {" · "}
+                      {m.is_adjustment ? t(locale, "wsReceiptAdjustment") : m.supplier || t(locale, "wsSupplierNone")}
+                      {m.authorName && ` · ${m.authorName}`}
+                    </p>
+                    {m.note && <p className="truncate text-xs text-muted-foreground/80">{m.note}</p>}
+                    {storno && (
+                      <p className="text-xs text-danger">
+                        {tFormat(locale, "wsReversedInfo", {
+                          date: formatDate(storno.occurred_on, null, locale),
+                          reason: storno.reason,
+                        })}
+                        {storno.authorName && ` · ${storno.authorName}`}
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={`font-semibold tabular-nums ${storno ? "line-through" : ""}`}>
+                      {m.unit_price == null
+                        ? t(locale, "wsPriceNotSet")
+                        : `${formatNumber(Math.round(m.quantity * m.unit_price * 100) / 100, locale, 2)} €`}
+                    </p>
+                    {delta && (
+                      <p className={`text-xs tabular-nums ${delta.abs > 0 ? "text-danger" : "text-success"}`}>
+                        {delta.abs > 0 ? "+" : "−"}
+                        {formatNumber(Math.abs(delta.abs), locale, 2)} €
+                        {delta.pct != null && Math.abs(delta.pct) >= 1 && ` (${delta.pct > 0 ? "+" : "−"}${formatNumber(Math.abs(delta.pct), locale, 0)} %)`}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {canEdit && !storno && (
+                  <div className="mt-1 flex flex-wrap justify-end">
+                    <ReverseReceiptButton movementId={m.id} quantityLabel={qty} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* Куда ушло: в какие ремонты и машины, что списано; возврат из ремонта — отдельной строкой. */}
+      <div className="rounded-2xl bg-card p-4 shadow-sm">
+        <p className="mb-2 text-sm font-medium">{t(locale, "wsFlowTitle")}</p>
+        <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-5">
+          {(
+            [
+              ["wsFlowPurchased", flow.purchased],
+              ["wsFlowAdjusted", flow.adjusted],
+              ["wsFlowToRepairs", flow.toRepairs],
+              ["wsFlowWrittenOff", flow.writtenOff],
+              ["wsBalance", flow.balance],
+            ] as const
+          ).map(([key, value]) => (
+            <div key={key}>
+              <dt className="text-muted-foreground">{t(locale, key)}</dt>
+              <dd className="text-sm font-semibold tabular-nums">{formatQty(value, locale)}</dd>
+            </div>
+          ))}
+        </dl>
+        {outflow.length === 0 && <p className="text-sm text-muted-foreground">{t(locale, "wsFlowEmpty")}</p>}
+        <ul className="divide-y divide-border">
+          {outflow.map((m) => (
             <li key={m.id} className="flex items-center gap-3 py-2 text-sm">
               <span
                 className={`w-16 shrink-0 text-right font-semibold tabular-nums ${
@@ -129,19 +233,14 @@ export default async function WorkshopStockItemPage({
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-muted-foreground">
                   {formatDate(m.occurred_on, null, locale)}
-                  {m.unit_price != null &&
-                    ` · ${formatNumber(m.unit_price, locale, 2)} €`}
+                  {m.unit_price != null && ` · ${formatNumber(m.unit_price, locale, 2)} €`}
                   {m.vehicleLabel && ` · ${m.vehicleLabel}`}
                   {m.authorName && ` · ${m.authorName}`}
                 </span>
                 <span className="block text-xs">
                   {m.repair_part_id ? (
                     m.repairId ? (
-                      <Link
-                        prefetch={false}
-                        href={`/workshop/repairs/${m.repairId}`}
-                        className="font-medium text-accent"
-                      >
+                      <Link prefetch={false} href={`/workshop/repairs/${m.repairId}`} className="font-medium text-accent">
                         {t(locale, m.kind === "out" ? "wsMoveToRepair" : "wsMoveFromRepair")} ›
                       </Link>
                     ) : (
@@ -149,12 +248,12 @@ export default async function WorkshopStockItemPage({
                         {t(locale, m.kind === "out" ? "wsMoveToRepair" : "wsMoveFromRepair")}
                       </span>
                     )
-                  ) : m.kind === "out" ? (
+                  ) : (
                     <span className="text-muted-foreground">
                       {t(locale, "wsMoveFreeOut")}
                       {m.reason && `: ${m.reason}`}
                     </span>
-                  ) : null}
+                  )}
                 </span>
                 {m.note && <span className="block truncate text-xs text-muted-foreground/80">{m.note}</span>}
               </span>

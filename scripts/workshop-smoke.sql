@@ -3301,7 +3301,7 @@ begin
     $q$insert into public.workshop_movements (company_id, item_id, kind, quantity, occurred_on, recorded_by, reason, reverses_id)
        values (smoke.id('H'), smoke.id('IP1'), 'out', 4, current_date, smoke.id('M'), '  ', smoke.id('MP1'))$q$);
   perform smoke.ok('purchase_reversal_must_match: отказы ничего не оставили — сторно в журнале фирмы нет, остатки прежние',
-    smoke.q($q$select count(*)::text from public.workshop_movements where reverses_id is not null$q$) = '0'
+    smoke.q($q$select count(*)::text from public.workshop_movements where reverses_id is not null and company_id = smoke.id('H')$q$) = '0'
     and smoke.balance('IP1') = 4 and smoke.balance('IP5') = 0);
 end $$;
 

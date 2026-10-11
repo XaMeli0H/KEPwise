@@ -86,7 +86,7 @@ describe("мастерская", () => {
 
   it("M7: остатки и проверки — страницами", () => {
     const q = read("src/lib/workshop/query.ts");
-    expect(q).toMatch(/readAll\(\(from, to\) =>\s*supabase\s*\.from\("workshop_movements"\)\s*\.select\("item_id, kind/);
+    expect(q).toMatch(/readAll\(\(from, to\) =>\s*supabase\s*\.from\("workshop_movements"\)\s*\.select\("id, item_id, kind/);
     expect(q).toMatch(/readAll\(\(from, to\) =>\s*supabase\s*\.from\("workshop_equipment_checks"\)/);
   });
 });

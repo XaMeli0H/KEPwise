@@ -243,3 +243,15 @@ describe("buildCompatibleModels", () => {
     expect(buildCompatibleModels(opts, new Map(), keyOf)).toEqual({ ok: true, models: [] });
   });
 });
+
+describe("lastReceiptPrice и отменённый приход (252)", () => {
+  it("приход, отменённый сторно, цену не даёт — берётся предыдущий", () => {
+    expect(
+      lastReceiptPrice([
+        { id: "s", kind: "out", unit_price: null, repair_part_id: null, reverses_id: "typo" },
+        { id: "typo", kind: "in", unit_price: 84, repair_part_id: null, reverses_id: null },
+        { id: "ok", kind: "in", unit_price: 8.4, repair_part_id: null, reverses_id: null },
+      ]),
+    ).toBe(8.4);
+  });
+});

@@ -129,6 +129,10 @@ export function RepairCompleteForm({
         {mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
       </h2>
       {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
+      {/* Повторное завершение после шага назад: прежние данные подставлены, кроме пробега и «Общего ТО». */}
+      {mode === "complete" && initial && (
+        <p className="rounded-xl border border-warning/45 bg-warning/10 p-3 text-xs">{t("repairReopenedHint")}</p>
+      )}
       {/* Пробега в этой форме нет (repair_update его у завершённого не правит) — говорим, как исправить. */}
       {mode === "edit" && (
         <p className="text-xs text-muted-foreground">

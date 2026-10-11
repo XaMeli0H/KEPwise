@@ -1038,6 +1038,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
           note: "",
           reason: e.kind === "out" ? "Monatlicher Werkstattverbrauch" : "",
           recorded_by: ownerUserId,
+          // 252: поставщик только у прихода; первый приход позиции — начальный остаток.
+          supplier: e.kind === "in" && e.back < 300 ? ["Würth", "ATU", "Stahlgruber"][(i + e.back) % 3] : "",
+          is_adjustment: e.kind === "in" && e.back >= 300,
         });
       });
     });

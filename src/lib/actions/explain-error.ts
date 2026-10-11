@@ -185,6 +185,13 @@ const CONSTRAINTS: [string, string][] = [
   ["inventory_places_shape", "errValueUnsupported"],
   // 246: расход со склада без ремонта обязан назвать причину.
   ["workshop_movements_free_out_reason_check", "wsErrReasonRequired"],
+  // 252: поставщик, вид прихода и сторно ошибочного прихода.
+  ["workshop_movements_supplier_check", "wsErrSupplierLong"],
+  ["workshop_already_reversed", "wsErrAlreadyReversed"],
+  ["workshop_movements_reverses_key", "wsErrAlreadyReversed"],
+  ["workshop_reversal_invalid", "wsErrReversalInvalid"],
+  ["workshop_movements_reversal_check", "wsErrReversalInvalid"],
+  ["workshop_movements_adjustment_check", "wsErrReversalInvalid"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

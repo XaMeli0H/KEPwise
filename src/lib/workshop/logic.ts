@@ -17,15 +17,25 @@ export function stockBalance(
 }
 
 /**
- * Последняя закупочная цена позиции — правило базы (248, `repair_part_put_stock`): последний
- * ПРИХОД с ценой, который не возврат из ремонта (`repair_part_id is null`). Возврат несёт
- * цену, по которой запчасть уходила, а не цену закупки: с ним экран склада и списание в
- * ремонт называли бы разные цены. `movements` — новые сверху.
+ * Последняя закупочная цена позиции — правило базы (252, `repair_part_put_stock` и `ai.stock`):
+ * последний НЕОТМЕНЁННЫЙ приход с ценой, который не возврат из ремонта (`repair_part_id is
+ * null`). Возврат несёт цену, по которой запчасть уходила, а не цену закупки; отменённый
+ * приход («Это ошибка», сторно с `reverses_id`) — опечатка, а не цена. Вид прихода (закупка
+ * или остаток/корректировка) не важен. `movements` — новые сверху, все движения позиции.
  */
 export function lastReceiptPrice(
-  movements: { kind: WorkshopMovementKind; unit_price: number | string | null; repair_part_id: string | null }[],
+  movements: {
+    id?: string;
+    kind: WorkshopMovementKind;
+    unit_price: number | string | null;
+    repair_part_id: string | null;
+    reverses_id?: string | null;
+  }[],
 ): number | null {
-  const m = movements.find((x) => x.kind === "in" && x.unit_price != null && !x.repair_part_id);
+  const reversed = new Set(movements.map((x) => x.reverses_id).filter((x): x is string => Boolean(x)));
+  const m = movements.find(
+    (x) => x.kind === "in" && x.unit_price != null && !x.repair_part_id && !(x.id && reversed.has(x.id)),
+  );
   return m ? Number(m.unit_price) : null;
 }
 
