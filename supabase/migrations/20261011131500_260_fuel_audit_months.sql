@@ -31,7 +31,7 @@
 --      Уже заданное начало повторный прогон не трогает.
 --   5. Статус находки — переход в ДВА шага (§ 3.6): миграцию применяют в облаке раньше, чем
 --      выкладывают код. Здесь `check` расширен до шести значений (старые `checked`,
---      `explained` и новые `ok`, `wrong_vehicle`, `violation`), данные НЕ трогаются — старый
+--      `explained` и новые `ok`, `wrong_vehicle`, `violation`), статусы в данных НЕ трогаются — старый
 --      код на проде продолжает работать. Перевод старых значений в `ok` и сужение `check` —
 --      следующим релизом.
 --   6. Снимок решения `decided_details`: страж находок (158/170) при смене статуса на любое
@@ -50,6 +50,21 @@
 --      переопределяется: журнал лежит в голове и удалению депо не мешает, а копия тела в 160
 --      строк стёрла бы правки параллельных веток этой же функции. Обнуление топлива из
 --      платформы стирает журнал кодом (`src/lib/actions/platform.ts`), служебным ключом.
+--   9. Решениям, вынесенным до миграции, снимок заполняется нынешними `details` — это снимок
+--      «на момент миграции», а не на момент решения.
+--
+-- На заметку следующим миграциям и коду:
+--   а) Шаг 2 (перевод `checked`, `explained` → `ok`) меняет статус, а страж при смене статуса
+--      без явно заданного снимка переписывает `decided_details` нынешними `details`. На время
+--      перевода триггер `fuel_audit_findings_guard_update` надо отключить (disable trigger …
+--      enable trigger в той же транзакции) и сверить `decided_details` до и после.
+--   б) Запись начала аудита в настройки (раздел 3) строки в `audit_log` намеренно не пишет:
+--      это умолчание выпуска, а не чьё-то решение; правки с экрана «Пороги аудита» журнал
+--      пишет, как у остальных порогов.
+--   в) Переходы состояния месяца SQL не проверяет: человек с правом правки топлива может
+--      вставить `closed` напрямую — со своей подписью (политика) и временем базы (триггер).
+--      Статус месяца вычисляется: закрытый месяц с хвостами показывается «открыт снова»
+--      (§ 3.4, строка 3). Готовность к закрытию проверяет действие `closeMonth`.
 --
 -- Модуль доступа: 'fuel'. Повторный прогон безопасен (if not exists / drop … if exists).
 begin;
@@ -106,6 +121,24 @@ drop trigger if exists fuel_data_head_only on public.fuel_audit_month_events;
 create trigger fuel_data_head_only before insert or update of organization_id on public.fuel_audit_month_events
   for each row execute function public.fuel_data_head_only();
 
+-- Время события ставит база, а не тот, кто вставляет. На порядке created_at держится статус
+-- месяца (последнее из closed/reopened) и правило fuel_month_reopen: присланное клиентом
+-- '2099-01-01' у `closed` навсегда оставило бы месяц «закрытым» поверх любых `reopened`, а
+-- время задним числом спрятало бы событие под более ранние. Для ВСЕХ ролей, включая
+-- служебный ключ. clock_timestamp(), а не now(): события одной транзакции не должны
+-- получить одно и то же время.
+create or replace function public.fuel_audit_month_events_stamp()
+returns trigger language plpgsql set search_path = public as $fn$
+begin
+  new.created_at := clock_timestamp();
+  return new;
+end;
+$fn$;
+revoke all on function public.fuel_audit_month_events_stamp() from public, anon, authenticated;
+drop trigger if exists fuel_audit_month_events_stamp on public.fuel_audit_month_events;
+create trigger fuel_audit_month_events_stamp before insert on public.fuel_audit_month_events
+  for each row execute function public.fuel_audit_month_events_stamp();
+
 -- Страж смены организации (194) — на каждой таблице с organization_id. Право update у людей
 -- здесь отозвано вовсе, но страж не должен зависеть от того, останется ли оно отозванным.
 drop trigger if exists zzz_org_change_guard on public.fuel_audit_month_events;
@@ -147,7 +180,7 @@ begin
   end if;
   -- Блокировка до конца транзакции: второй пересчёт того же месяца ждёт здесь и после
   -- первого видит уже `reopened`.
-  perform pg_advisory_xact_lock(hashtext(p_org::text || p_month::text));
+  perform pg_advisory_xact_lock(hashtextextended('fuel_month:' || p_org::text || ':' || p_month::text, 0));
   select e.kind into v_last
     from public.fuel_audit_month_events e
    where e.organization_id = p_org and e.month = p_month
@@ -193,6 +226,16 @@ on conflict (organization_id) do update
 
 -- ── 4. Находки: шесть статусов и снимок решения ──────────────────────────────
 alter table public.fuel_audit_findings add column if not exists decided_details jsonb;
+
+-- Решениям, вынесенным до этой миграции, снимок — нынешние details: иначе пересчёту не с чем
+-- сравнивать, и «прикрыли одну заправку, стало шесть» по старым решениям не всплыло бы
+-- никогда. Это снимок НА МОМЕНТ МИГРАЦИИ, а не на момент решения (того состояния уже нет).
+-- Статус и подпись не трогаются. Идёт ролью владельца миграции без JWT — страж пропускает
+-- её веткой service_role и снимок, заданный явно, не переписывает. Повторный прогон
+-- заполненное не трогает.
+update public.fuel_audit_findings
+   set decided_details = details
+ where status <> 'open' and decided_details is null;
 
 -- Старый check объявлен в 158 прямо у колонки, имя ему дал Postgres. Снимаем по смыслу, а не
 -- по угаданному имени: останься он под другим именем, новые решения молча не записывались бы.
@@ -452,6 +495,10 @@ commit;
 --   (select count(*) from information_schema.columns where table_schema = 'public'
 --      and ((table_name = 'fuel_audit_settings' and column_name in ('audit_start_month', 'reconcile_invoices'))
 --        or (table_name = 'fuel_audit_findings' and column_name = 'decided_details'))) as new_columns, -- 3
+--   (select count(*) from pg_trigger where tgname = 'fuel_audit_month_events_stamp'
+--      and tgrelid = 'public.fuel_audit_month_events'::regclass and not tgisinternal) as stamp_trigger, -- 1
+--   (select count(*) from public.fuel_audit_findings
+--     where status <> 'open' and decided_details is null) as verdicts_without_snapshot,           -- 0
 --   (select pg_get_function_identity_arguments('public.fuel_month_reopen'::regproc)) as reopen_args, -- p_org uuid, p_month date, p_code text, p_details jsonb
 --   has_function_privilege('authenticated', 'public.fuel_month_reopen(uuid,date,text,jsonb)', 'EXECUTE') as reopen_for_user, -- false
 --   has_function_privilege('service_role', 'public.fuel_month_reopen(uuid,date,text,jsonb)', 'EXECUTE') as reopen_for_service, -- true

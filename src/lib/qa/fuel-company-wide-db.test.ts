@@ -141,6 +141,14 @@ describe("аудит топлива по месяцам: журнал, сним�
     expect(sql).not.toMatch(/vehicle_id uuid[^,\n]*references/i);
   });
 
+  it("время события ставит база, а не клиент: на его порядке держится статус месяца", () => {
+    const body = lastDefinition("fuel_audit_month_events_stamp") ?? "";
+    expect(body).toContain("new.created_at := clock_timestamp()");
+    expect(body).toMatch(/set search_path = public/);
+    expect(sql).toMatch(/create trigger fuel_audit_month_events_stamp before insert on public\.fuel_audit_month_events/i);
+    expect(sql).toMatch(/revoke all on function public\.fuel_audit_month_events_stamp\(\) from public, anon, authenticated/i);
+  });
+
   it("человек пишет в журнал только от своего имени и только ручные причины", () => {
     const insert = [...policies.values()].find((p) => /for insert/i.test(p)) ?? "";
     expect(insert).toContain("fuel_edit_company_ids()");
@@ -160,7 +168,7 @@ describe("аудит топлива по месяцам: журнал, сним�
   it("системное «открыт снова» пишет только служебный ключ, под блокировкой месяца", () => {
     const body = lastDefinition("fuel_month_reopen") ?? "";
     expect(body).toMatch(/security definer/i);
-    expect(body).toContain("pg_advisory_xact_lock(hashtext(p_org::text || p_month::text))");
+    expect(body).toContain("pg_advisory_xact_lock(hashtextextended('fuel_month:' || p_org::text || ':' || p_month::text, 0))");
     expect(body).toMatch(/kind in \('closed',\s*'reopened'\)/);
     expect(sql).toMatch(/revoke all on function public\.fuel_month_reopen\(uuid, date, text, jsonb\) from public, anon, authenticated/i);
     expect(sql).toMatch(/grant execute on function public\.fuel_month_reopen\(uuid, date, text, jsonb\) to service_role/i);
@@ -170,8 +178,10 @@ describe("аудит топлива по месяцам: журнал, сним�
     const check = /constraint fuel_audit_findings_status_check\s+check \(status in \(([^)]*)\)\)/i.exec(sql)?.[1] ?? "";
     const values = [...check.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(values).toEqual(["checked", "explained", "ok", "open", "violation", "wrong_vehicle"]);
-    // Данные шаг 1 не трогает: перевод checked/explained → ok — следующим релизом.
-    expect(sql).not.toMatch(/update public\.fuel_audit_findings/i);
+    // Статусы шаг 1 не трогает: перевод checked/explained → ok — следующим релизом.
+    expect(sql).not.toMatch(/set\s+status\s*=/i);
+    // Старым решениям снимок — нынешние details, заполненное не переписывается.
+    expect(sql).toMatch(/update public\.fuel_audit_findings\s+set decided_details = details\s+where status <> 'open' and decided_details is null/i);
   });
 
   it("страж находок: снимок решения ведёт база, прежние запреты на месте", () => {
