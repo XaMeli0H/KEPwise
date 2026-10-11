@@ -210,3 +210,6 @@ export function monthRange(first: MonthKey, last: MonthKey): MonthKey[] {
   }
   return out;
 }
+
+/** Итог на момент закрытия — details события closed, спек § 3.3. */
+export type MonthCloseDetails = { excluded: number; no_consumption: number; accepted_halves: number };

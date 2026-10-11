@@ -37,6 +37,7 @@ import { addDaysIso } from "@/lib/marktzugang/dates";
 import { holidaysBetween } from "@/lib/scheduling/holidays";
 import { readAll } from "@/lib/supabase/paged";
 import { invoicePeriodFor } from "@/lib/fuel-audit/period";
+import type { MonthCloseDetails } from "@/lib/fuel-audit/month";
 import { addMonths, demoMonthPlan, lastFinishedMonth } from "@/lib/fuel-audit/seed-months";
 import { localToUtcIso } from "@/lib/fuel-audit/normalize";
 import { loadResolveContext } from "@/lib/fuel-audit/query";
@@ -704,7 +705,7 @@ export async function seedDemoFuel(admin: Admin, opts: SeedDemoFuelOptions): Pro
         kind: "closed",
         reason_code: "manual",
         reason: "",
-        details: { excluded_vehicles: 0, no_consumption: 0, accepted_halves: 0 },
+        details: { excluded: 0, no_consumption: 0, accepted_halves: 0 } satisfies MonthCloseDetails,
         actor_id: ownerUserId,
       })),
       "month events",

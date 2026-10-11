@@ -31,7 +31,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { addDays } from "../src/lib/fuel-audit/period";
-import { findingMonth, monthHalves, type MonthKey } from "../src/lib/fuel-audit/month";
+import { findingMonth, monthHalves, type MonthCloseDetails, type MonthKey } from "../src/lib/fuel-audit/month";
 import { localToUtcIso } from "../src/lib/fuel-audit/normalize";
 import { pilotAuditStart, pilotMonths, weekdayWithin, type SeedMonth } from "../src/lib/fuel-audit/seed-months";
 
@@ -131,7 +131,7 @@ export async function seedFuelMonths(
   const months = pilotMonths(today);
   const auditStart = pilotAuditStart(today);
 
-  // Повторный запуск на той же базе: журнал месяцев есть — уже засеяно.
+  // Повторный запуск на той же базе: журнал месяцев пишется последним — он есть, значит засеяно.
   const { count: seeded } = await supabase
     .from("fuel_audit_month_events")
     .select("id", { count: "exact", head: true })
@@ -139,6 +139,16 @@ export async function seedFuelMonths(
   if (seeded) {
     console.log("Fuel months already seeded");
     return;
+  }
+  // Журнала нет, а выписки сида есть — прошлый запуск оборвался посередине: повторная вставка
+  // упала бы на уникальном file_sha256. Говорим прямо, что делать.
+  const { count: partial } = await supabase
+    .from("fuel_statements")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .or("file_name.like.Hoyer_Umsatzliste_%,file_name.like.Hoyer_Rechnung_SEED-%");
+  if (partial) {
+    throw new Error("fuel months seed: найден частичный засев месяцев топлива (выписки есть, журнала нет) — выполни db:reset");
   }
 
   const { data: ownerRow } = await supabase
@@ -148,8 +158,10 @@ export async function seedFuelMonths(
     .eq("is_owner", true)
     .maybeSingle();
   const ownerId = ownerRow?.user_id as string | undefined;
-  const actorId = userIdByEmail.get(ACTOR_EMAIL) ?? ownerId;
-  if (!ownerId || !actorId) throw new Error("fuel months seed: owner / actor not found");
+  const actorId = userIdByEmail.get(ACTOR_EMAIL);
+  if (!ownerId) throw new Error("fuel months seed: owner not found");
+  // Без запасного «владелец»: «закрыл обычный сотрудник» молча стало бы «закрыл владелец».
+  if (!actorId) throw new Error(`fuel months seed: пользователь ${ACTOR_EMAIL} не найден — месяцы закрывает обычный сотрудник`);
 
   // ── Кто заправляется: три карты с держателями и их дизельные машины с баком ──
   const cards = await must(
@@ -444,7 +456,7 @@ export async function seedFuelMonths(
   };
   // Итог закрытия: ключи — по спеку § 3.3 («сколько машин вне аудита, у скольких расход не
   // посчитан, сколько половин принято»); чистые месяцы закрыты без исключений и принятий.
-  const closedDetails = { excluded_vehicles: 0, no_consumption: 0, accepted_halves: 0 };
+  const closedDetails: MonthCloseDetails = { excluded: 0, no_consumption: 0, accepted_halves: 0 };
   const closedMonth = months.find((m) => m.plan === "closed")!;
   const reopenedMonth = months.find((m) => m.plan === "reopened")!;
   await insertEvent({ month: `${closedMonth.month}-01`, kind: "closed", reason_code: "manual", reason: "", details: closedDetails, actor_id: actorId });

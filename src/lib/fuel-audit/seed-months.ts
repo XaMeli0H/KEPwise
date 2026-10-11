@@ -86,6 +86,6 @@ function isoWeekday(day: string): number {
  */
 export function weekdayWithin(from: string, to: string, want: string): string {
   for (let d = want; d <= to; d = addDays(d, 1)) if (isoWeekday(d) <= 5) return d;
-  for (let d = want; d >= from; d = addDays(d, -1)) if (isoWeekday(d) <= 5) return d;
+  for (let d = want < to ? want : to; d >= from; d = addDays(d, -1)) if (isoWeekday(d) <= 5) return d;
   return want;
 }
