@@ -217,20 +217,42 @@ function buildGroup(spec: Spec, list: Reminder[], locale: Locale): AttentionGrou
 }
 
 /**
+ * Горизонт карточки «Требует внимания» у автопарка (решение владельца 11.10): срок дальше
+ * месяца сюда ещё не выходит. Движок напоминаний предупреждает о документах и полисах за
+ * 60 дней, и карточка неделями держала HU/TÜV, до которого ещё полтора месяца, — рядом с
+ * тем, что горит сегодня. Дальние сроки никуда не теряются: они на шкале «Сроки на 90
+ * дней» и в «Уведомлениях». Просроченное и строки без даты горизонт не трогает.
+ */
+export const ATTENTION_HORIZON_DAYS = 30;
+
+/** Дата ISO плюс N дней; UTC — это дата без пояса. */
+function plusDays(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
  * Группы из ленты движка для одного раздела. Ленту зовёт вызывающий БЕЗ
  * маршрутизации и скрытия крестиком: дашборд показывает состояние раздела, а не
- * личные задачи зрителя.
+ * личные задачи зрителя. `today` — сегодня по поясу фирмы: с ним у автопарка
+ * действует горизонт в месяц; без него (тесты, старые вызовы) — вся лента.
  */
 export function groupReminders(
   reminders: Reminder[],
   rights: AttentionRights,
   section: "employees" | "fleet",
   locale: Locale,
+  today?: string,
 ): AttentionGroup[] {
+  const horizon = today && section === "fleet" ? plusDays(today, ATTENTION_HORIZON_DAYS) : null;
+  // Виды, которых нет на шкале «Сроки на 90 дней», горизонт не трогает: иначе срок через
+  // 31–60 дней не был бы виден на дашборде нигде (ревью стыков 11.10).
+  const offScale = (r: Reminder) => r.detailKey === "vdocAccounting" || r.detailKey === "otherDoc";
+  const near = (r: Reminder) => !horizon || !r.detailDate || r.detailDate <= horizon || offScale(r);
   const out: AttentionGroup[] = [];
   for (const spec of SPECS) {
     if (spec.section !== section || !spec.right(rights)) continue;
-    const list = reminders.filter(spec.match);
+    const list = reminders.filter(spec.match).filter(near);
     if (list.length > 0) out.push(buildGroup(spec, list, locale));
   }
   return sortGroups(out);
