@@ -76,6 +76,8 @@ export type FindingListShared = {
   tz: string;
   /** Показывать ли кнопки решения и отмену привязки: кнопка, которая откажет, — пустое обещание. */
   canEdit: boolean;
+  /** Можно ли менять машину у заправки («Не та машина»): в закрытом месяце — нет. */
+  canRebind?: boolean;
   /** Месяц только на чтение (до начала аудита): в «Подробнее» нет и «Указать машину». */
   readOnly?: boolean;
   labels: SubjectLabels;
@@ -98,6 +100,7 @@ export function FindingList({
   locale,
   tz,
   canEdit,
+  canRebind = true,
   readOnly = false,
   labels,
   drivers,
@@ -273,6 +276,7 @@ export function FindingList({
                 note={f.note}
                 hard={f.severity === "hard"}
                 transactionId={f.subject_kind === "transaction" ? f.transaction_id : null}
+                canRebind={canRebind}
               />
             )}
           </li>

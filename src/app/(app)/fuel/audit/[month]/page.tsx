@@ -24,12 +24,16 @@ import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { activeMarks, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
+import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month-assemble";
+import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
 import { actorNames, loadMonthViews } from "@/lib/fuel-audit/month-server";
 import { monthTitle, reopenReasonText, statusLabelKey } from "@/lib/fuel-audit/month-text";
 import { resolvePeriod } from "@/lib/fuel-audit/period";
 import { getTransactions } from "@/lib/fuel-audit/query";
-import { getFindings, getSubjectLabels, sortForMonth, splitForMonth } from "@/lib/fuel-audit/findings-query";
+import {
+  getFindings, getSubjectLabels, sortForMonth, splitForMonth, type SubjectLabels,
+} from "@/lib/fuel-audit/findings-query";
 import {
   companyScope, companySubjectPlaces, loadAuditBatches, type CompanyScope,
 } from "@/lib/fuel-audit/finding-details-server";
@@ -38,9 +42,7 @@ import { explainDiff } from "@/lib/fuel-audit/explain-diff";
 import { reconcile, summarize } from "@/lib/fuel-audit/totals";
 import { UNASSIGNED_BLOCK_SHARE } from "@/lib/fuel-audit/readiness";
 import { isUuid } from "@/lib/fuel-audit/validate";
-import { getManualOdometerPoints } from "@/lib/fuel/query";
 import { vehicleHref } from "@/lib/fuel/vehicle-link";
-import type { ReportDb } from "@/lib/reports/export-db-server";
 import type { OdometerJournalEntry } from "@/lib/inspection/odometer";
 import { ScrollKeeper } from "@/components/layout/scroll-keeper";
 import { AuditMenu } from "@/components/fuel-audit/audit-menu";
@@ -62,7 +64,30 @@ type InvoiceRow = {
 
 type LastReading = { at: string; km: number | null; source: string | null };
 
-const cents = (v: number | string) => Math.round(Number(v) * 100);
+/** Сколько ручных показаний показывает «Журнал пробега» машины. */
+const JOURNAL_LIMIT = 15;
+
+function chunked<T>(list: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+}
+
+/**
+ * Подписи машин и карт пачками: у большого парка список id в одном `in(...)` не влезает в
+ * адрес запроса. Пачки идут одной волной и складываются в одну карту.
+ */
+async function subjectLabels(orgId: string, vehicleIds: readonly string[], cardIds: readonly string[]): Promise<SubjectLabels> {
+  const vehicles = chunked([...new Set(vehicleIds)], IDS_PER_QUERY);
+  const cards = chunked([...new Set(cardIds)], IDS_PER_QUERY);
+  const parts = await Promise.all(
+    Array.from({ length: Math.max(vehicles.length, cards.length) }, (_, i) => getSubjectLabels(orgId, vehicles[i] ?? [], cards[i] ?? [])),
+  );
+  const out: SubjectLabels = { vehicles: new Map(), cards: new Map() };
+  for (const part of parts) {
+    for (const [id, v] of part.vehicles) out.vehicles.set(id, v);
+    for (const [id, c] of part.cards) out.cards.set(id, c);
+  }
+  return out;
+}
 
 /**
  * Последнее неаннулированное показание машин месяца — «откуда пробег» в шаге 3. Момент
@@ -70,54 +95,74 @@ const cents = (v: number | string) => Math.round(Number(v) * 100);
  * машины, по индексу); само показание дочитывается по точному моменту — строк столько же,
  * сколько машин, а не вся история журнала. Служебный клиент `companyScope`: показания машины
  * депо лежат в журнале депо, и граница — локации компании этой сессии.
+ *
+ * Это ПОДПИСЬ, а не счётчик: «есть ли показание» решает загрузчик месяца. Поэтому сбой чтения
+ * экран не роняет — строка машины остаётся с одной датой (её знает загрузчик), сбой — в логе.
  */
 async function lastReadings(scope: CompanyScope, vehicleIds: readonly string[]): Promise<Map<string, LastReading>> {
   const out = new Map<string, LastReading>();
   if (vehicleIds.length === 0) return out;
-  const tail = await scope.db.rpc("fuel_month_odometer_tail", { p_org_ids: scope.orgIds, p_vehicle_ids: [...vehicleIds] });
-  if (tail.error) throw new Error(`fuel month odometer tail: ${tail.error.message}`);
-  const rows = ((tail.data ?? []) as { vehicle_id: string; last_at: string }[]).filter((r) => typeof r.last_at === "string");
-  for (const r of rows) out.set(r.vehicle_id, { at: r.last_at, km: null, source: null });
-  const pages = await Promise.all(
-    Array.from({ length: Math.ceil(rows.length / IDS_PER_QUERY) }, (_, i) => rows.slice(i * IDS_PER_QUERY, (i + 1) * IDS_PER_QUERY)).map((part) =>
-      scope.db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
-        .in("organization_id", scope.orgIds).in("vehicle_id", part.map((r) => r.vehicle_id))
-        .in("recorded_at", part.map((r) => r.last_at)).is("voided_at", null)
-        .order("recorded_at", { ascending: false }).order("id").limit(1000)),
-  );
-  for (const { data, error } of pages) {
-    // Число и источник — подпись к дате: без них строка машины остаётся правдивой.
-    if (error) {
-      console.error("[fuel-month] last readings:", error.message);
-      continue;
+  try {
+    const tail = await scope.db.rpc("fuel_month_odometer_tail", { p_org_ids: scope.orgIds, p_vehicle_ids: [...vehicleIds] });
+    if (tail.error) {
+      console.error("[fuel-month] last readings tail:", tail.error.message);
+      return out;
     }
-    for (const e of data ?? []) {
-      const known = out.get(e.vehicle_id as string);
-      if (known && known.km === null && Date.parse(e.recorded_at as string) === Date.parse(known.at)) {
-        out.set(e.vehicle_id as string, { at: known.at, km: Number(e.odometer), source: String(e.source) });
+    const rows = ((tail.data ?? []) as { vehicle_id: string; last_at: string }[]).filter((r) => typeof r.last_at === "string");
+    for (const r of rows) out.set(r.vehicle_id, { at: r.last_at, km: null, source: null });
+    const pages = await Promise.all(
+      chunked(rows, IDS_PER_QUERY).map((part) =>
+        scope.db.from("vehicle_odometer_entries").select("vehicle_id, odometer, recorded_at, source")
+          .in("organization_id", scope.orgIds).in("vehicle_id", part.map((r) => r.vehicle_id))
+          .in("recorded_at", part.map((r) => r.last_at)).is("voided_at", null)
+          .order("recorded_at", { ascending: false }).order("id").limit(1000)),
+    );
+    for (const { data, error } of pages) {
+      if (error) {
+        console.error("[fuel-month] last readings:", error.message);
+        continue;
+      }
+      for (const e of data ?? []) {
+        const known = out.get(e.vehicle_id as string);
+        if (known && known.km === null && Date.parse(e.recorded_at as string) === Date.parse(known.at)) {
+          out.set(e.vehicle_id as string, { at: known.at, km: Number(e.odometer), source: String(e.source) });
+        }
       }
     }
+  } catch (e) {
+    console.error("[fuel-month] last readings:", e);
   }
   return out;
 }
 
 /**
  * «Журнал пробега» одной машины шага 3 — только той, что раскрыта (параметр адреса), а не
- * всех сразу. Машина другой локации читается служебным клиентом `companyScope`; аннулировать
- * её показания можно только в её локации.
+ * всех сразу: ручные показания (то, что вообще можно аннулировать) вместе с уже
+ * аннулированными — человек должен видеть, что его отмена легла. По всем локациям компании
+ * служебным клиентом `companyScope`: журнал машины, переехавшей между депо, лежит в обеих.
+ * Имена авторов — только членов команды компании (`actorNames`).
  */
-async function vehicleJournal(
-  scope: CompanyScope,
-  here: string,
-  vehicleId: string,
-): Promise<{ entries: OdometerJournalEntry[]; orgId: string } | null> {
-  const { data, error } = await scope.db.from("vehicles").select("organization_id")
-    .eq("id", vehicleId).in("organization_id", scope.orgIds).maybeSingle();
-  if (error) throw new Error(`fuel month journal vehicle: ${error.message}`);
-  if (!data) return null;
-  const orgId = data.organization_id as string;
-  const entries = await getManualOdometerPoints(orgId, vehicleId, orgId === here ? undefined : (scope.db as unknown as ReportDb));
-  return { entries, orgId };
+async function vehicleJournal(scope: CompanyScope, anyOrgId: string, vehicleId: string): Promise<OdometerJournalEntry[]> {
+  const { data, error } = await scope.db.from("vehicle_odometer_entries")
+    .select("id, odometer, recorded_at, recorded_by, source, voided_at, void_reason")
+    .in("organization_id", scope.orgIds).eq("vehicle_id", vehicleId).in("source", ["manual", "monthly_round"])
+    .order("recorded_at", { ascending: false }).order("id", { ascending: false }).limit(JOURNAL_LIMIT);
+  if (error) throw new Error(`fuel month journal: ${error.message}`);
+  const rows = (data ?? []) as {
+    id: string; odometer: number | string; recorded_at: string; recorded_by: string | null;
+    source: string; voided_at: string | null; void_reason: string | null;
+  }[];
+  const authors = await actorNames(anyOrgId, rows.map((r) => r.recorded_by).filter((id): id is string => Boolean(id)));
+  return rows.map((r) => ({
+    id: r.id,
+    odometer: Number(r.odometer),
+    recordedAt: r.recorded_at,
+    source: r.source,
+    voidedAt: r.voided_at,
+    voidReason: r.void_reason ?? "",
+    authorName: r.recorded_by ? (authors.get(r.recorded_by) ?? null) : null,
+    canVoid: canVoidSource(r.source) && !r.voided_at,
+  }));
 }
 
 export default async function FuelAuditMonthPage({
@@ -177,11 +222,14 @@ export default async function FuelAuditMonthPage({
   // Пометки («вне аудита», принять расхождение): ещё и месяц закончился и не закрыт.
   const canMark = canEdit && allowed(markGate(view));
   // Почему кнопок нет вовсе — одна причина на экран.
+  // Сначала — есть ли у человека право записи вообще: тому, кто только смотрит, «выбери
+  // локацию» ничего бы не дало. Затем — что мешает праву: «Все локации» или подписка.
   const accessNote = canEdit
     ? beforeStart ? t(locale, "fuelMonthNoteBeforeStart") : null
-    : isAllScope(session) ? t(locale, "fuelMonthNoteAllLoc")
+    : !moduleEditRightIgnoringScope(session, "fuel") ? t(locale, "fuelMonthNoteViewOnly")
+      : isAllScope(session) ? t(locale, "fuelMonthNoteAllLoc")
       // Право есть, а писать не даёт подписка: плашка подписки стоит сверху, здесь — следствие.
-      : moduleEditRightIgnoringScope(session, "fuel") && !canWrite(session) ? t(locale, "fuelMonthNoteBilling")
+      : !canWrite(session) ? t(locale, "fuelMonthNoteBilling")
       : t(locale, "fuelMonthNoteViewOnly");
   // Почему в шагах 1 и 3 нет пометок, хотя право есть.
   const markNote = !canEdit || beforeStart ? null
@@ -211,13 +259,13 @@ export default async function FuelAuditMonthPage({
   // карты, пачки «Указать машину», водители месяца, имена, последние показания и журнал
   // пробега одной раскрытой машины.
   const [labels, places, batches, drivers, names, readings, journalData] = await Promise.all([
-    getSubjectLabels(orgId, vehicleIds, cardIds),
+    subjectLabels(orgId, vehicleIds, cardIds),
     companySubjectPlaces(session, vehicleIds, cardIds),
     loadAuditBatches(session, findings),
     vehicleDriverNames(session, vehicleIds, period, tz, scope),
     actorNames(orgId, actorIds),
     lastReadings(scope, monthVehicleIds),
-    journalId ? vehicleJournal(scope, here, journalId) : Promise.resolve(null),
+    journalId ? vehicleJournal(scope, orgId, journalId) : Promise.resolve(null),
   ]);
 
   const former = t(locale, "fuelFormerEmployee");
@@ -230,7 +278,8 @@ export default async function FuelAuditMonthPage({
   }
 
   const shared: FindingListShared = {
-    locale, tz, canEdit: canDecide, readOnly: beforeStart, labels, drivers, places, here, vehicleLinks, batches, names,
+    // Машину у заправки в закрытом месяце не меняют — сервер откажет (`monthGate`).
+    locale, tz, canEdit: canDecide, canRebind: canDecide && !closed, readOnly: beforeStart, labels, drivers, places, here, vehicleLinks, batches, names,
   };
 
   // ── Шаг 1: половины счёта ────────────────────────────────────────────────────
@@ -238,16 +287,11 @@ export default async function FuelAuditMonthPage({
   const halfViews = monthHalves(month).map((range, i): HalfView => {
     const half = (i + 1) as 1 | 2;
     const state = input.halves[i];
-    const totals = summarize(txs.filter((r) => {
-      const d = r.occurred_local.slice(0, 10);
-      return d >= range.from && d <= range.to;
-    }));
-    const own = invoices.filter((inv) => inv.period_from === range.from && inv.period_to === range.to);
-    // Итоги нескольких провайдеров за половину складываются — как в загрузчике месяца.
-    const invoice = own.length === 0 ? null : {
-      net_total: own.reduce((sum, inv) => sum + cents(inv.net_total), 0) / 100,
-      gross_total: own.some((inv) => inv.gross_total == null) ? null : own.reduce((sum, inv) => sum + cents(inv.gross_total ?? 0), 0) / 100,
-    };
+    // Строки и итог счёта половины — теми же функциями, что у загрузчика месяца: «сходится»
+    // на сервере и сумма на экране считаются об одном.
+    const totals = summarize(halfRows(txs, range));
+    const own = halfInvoices(invoices, range);
+    const invoice = halfInvoiceTotal(own);
     const accepted = marks.acceptedHalves.get(half);
     return {
       half,
@@ -278,12 +322,17 @@ export default async function FuelAuditMonthPage({
   const unassigned = live.filter((r) => r.resolution !== "resolved" && r.resolution !== "override").length;
   const blocked = live.length > 0 && unassigned / live.length > UNASSIGNED_BLOCK_SHARE;
   // Ушедшие группы показываем только ради отмены привязки.
-  const assignedGone = groups.gone.filter((f) => f.rule === "A9" && (batches.get(f.id)?.length ?? 0) > 0);
+  const withUndo = groups.gone.filter((f) => (batches.get(f.id)?.length ?? 0) > 0);
+  const assignedGone = withUndo.filter((f) => f.rule === "A9");
+  // Шаг 4: находка по заправке после перепривязки обычно перестаёт срабатывать — отмена
+  // привязки остаётся при ней.
+  const reassignedGone = withUndo.filter((f) => f.rule !== "A9");
 
   // ── Шаг 3: пробег ────────────────────────────────────────────────────────────
   const odoVehicles: OdoVehicle[] = input.vehicles.map((v) => {
     const place = places.vehicles.get(v.id);
     const mark = marks.excludedVehicles.get(v.id);
+    const reading = readings.get(v.id);
     return {
       id: v.id,
       plate: labels.vehicles.get(v.id)?.plate_number ?? "",
@@ -292,18 +341,17 @@ export default async function FuelAuditMonthPage({
       place: place && place.orgId !== here ? (place.place?.name ?? "") : null,
       // То же правило «нет показания к концу месяца», что в счётчике; пометки отброшены.
       missing: monthSummary({ ...input, reconcile: false, events: [], findings: [], vehicles: [v] }).step3 === 1,
-      last: readings.get(v.id) ?? null,
+      // Число и источник — из журнала; не прочитались — остаётся дата, которую знает загрузчик.
+      last: reading
+        ? { date: formatDate(reading.at, tz, locale), km: reading.km, source: reading.source }
+        : v.lastOdometerAt ? { date: day(v.lastOdometerAt.slice(0, 10)), km: null, source: null } : null,
       excluded: mark ? { reason: mark.reason, who: nameOf(mark.actor_id), at: mark.created_at } : null,
     };
   }).sort((a, b) => a.plate.localeCompare(b.plate) || a.id.localeCompare(b.id));
   const canEnter = canEdit && monthVehicleIds.length > 0 && allowed(odometerGate(view, monthVehicleIds[0]));
+  // Аннулирует показание действие месяца — для машины любой локации, по тому же правилу, что «Внести».
   const journal: OdoJournal | null = journalId && journalData
-    ? {
-        vehicleId: journalId,
-        entries: journalData.entries,
-        canVoid: canDecide && journalData.orgId === here,
-        elsewhere: journalData.orgId === here ? null : (scope.places.get(journalData.orgId)?.name ?? ""),
-      }
+    ? { vehicleId: journalId, entries: journalData, canVoid: canEnter }
     : null;
 
   // ── Шапка ────────────────────────────────────────────────────────────────────
@@ -416,6 +464,7 @@ export default async function FuelAuditMonthPage({
           tz={tz}
           canMark={canMark}
           canUpload={canDecide}
+          plain={beforeStart}
           note={markNote}
         />
       )}
@@ -429,6 +478,7 @@ export default async function FuelAuditMonthPage({
         open={sortForMonth(groups.binding)}
         decided={sortForMonth(groups.bindingDecided)}
         gone={assignedGone}
+        plain={beforeStart}
         note={null}
         shared={shared}
       />
@@ -442,6 +492,7 @@ export default async function FuelAuditMonthPage({
         canEnter={canEnter}
         journal={journal}
         tz={tz}
+        plain={beforeStart}
         note={markNote}
       />
       <StepFindings
@@ -451,7 +502,9 @@ export default async function FuelAuditMonthPage({
         decided={sortForMonth(groups.decided)}
         late={sortForMonth(groups.late)}
         setup={sortForMonth(groups.setup)}
+        assigned={reassignedGone}
         canFixPrices={canDecide}
+        plain={beforeStart}
         note={null}
         shared={shared}
       />

@@ -131,6 +131,23 @@ function acceptanceHolds(ev: FuelAuditMonthEvent | undefined, h: HalfState): boo
   return typeof snap === "number" && h.netDiff != null && cents(snap) === cents(h.netDiff);
 }
 
+/**
+ * «После закрытия появилось» (§ 3.5, шаг 4; решение владельца 11): мягкая находка, которую
+ * система открыла уже после последнего закрытия месяца (`status_by` пуст, а `first_seen_at`
+ * или `status_at` позже закрытия). В «осталось N» она не идёт и месяц не открывает. Жёсткая
+ * сюда не попадает никогда, как и находка, решение по которой вернул человек.
+ * Одно правило на счётчик и на экран (`splitForMonth`): статус и «ушла ли находка» вызывающий
+ * проверяет сам. `lastCloseAt` — момент последнего `closed` или null (месяц не закрывали).
+ */
+export function isLateSoft(
+  f: { severity: string; status_by: string | null; status_at: string | null; first_seen_at: string },
+  lastCloseAt: string | null,
+): boolean {
+  if (lastCloseAt == null || f.severity !== "soft" || f.status_by !== null) return false;
+  const closed = Date.parse(lastCloseAt);
+  return Date.parse(f.first_seen_at) > closed || (f.status_at != null && Date.parse(f.status_at) > closed);
+}
+
 export function monthSummary(input: MonthInput): MonthSummary {
   const marks = activeMarks(input.events);
   const lastDay = lastDayOf(input.month);
@@ -156,10 +173,7 @@ export function monthSummary(input: MonthInput): MonthSummary {
     if (f.resolved_gone || normalizeStatus(f.status) !== "open") continue;
     if (f.rule === "A9") { step2++; continue; }
     if (f.severity === "info") continue;
-    const late = lastCloseAt != null && f.severity === "soft" && f.status_by === null
-      && (Date.parse(f.first_seen_at) > Date.parse(lastCloseAt)
-        || (f.status_at != null && Date.parse(f.status_at) > Date.parse(lastCloseAt)));
-    if (late) lateSoft++; else step4++;
+    if (isLateSoft(f, lastCloseAt)) lateSoft++; else step4++;
   }
 
   // Шаг 3 — пробег: нужно показание не раньше чем за 7 дней до конца месяца.

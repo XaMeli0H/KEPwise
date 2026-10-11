@@ -1,6 +1,6 @@
 // src/lib/actions/fuel-month.ts — действия месяца аудита топлива (спек 2026-10-11, § 3.3,
 // 3.5, 3.8): закрыть и открыть снова, вывести машину из аудита и вернуть, принять расхождение
-// по счёту и отменить, внести пробег из шага 3.
+// по счёту и отменить, внести пробег из шага 3 и аннулировать показание там же.
 //
 // Гард у всех один — `requireFuelEdit()`: право «Топливо: запись» вместе с биллингом; в режиме
 // «Все локации» отказ называет, что сделать (`allLocPickToEdit`). Закрывает любой с этим
@@ -25,7 +25,7 @@
 // то, что блокирует месяц уже сейчас, ДО действия человека) и только потом делает своё. Запись
 // не удалась — действие не выполняется. Причин от действий человека система не выдумывает.
 //
-// ОТКАЗ — КОДОМ В ОТВЕТЕ. Все семь действий возвращают `{ ok: false, error }`; исключение
+// ОТКАЗ — КОДОМ В ОТВЕТЕ. Все восемь действий возвращают `{ ok: false, error }`; исключение
 // (`ActionError`) кидает только гард.
 //
 // «УЖЕ ТАК» — НЕ ОШИБКА. Месяц уже закрыт, машина уже возвращена, принятие уже лежит или уже
@@ -51,28 +51,15 @@ import {
   EXCLUDE_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, markGate, monthGate, monthHalfKeys,
   odometerGate, odometerRecomputeRange, parseMonthKey, sameAcceptance,
 } from "@/lib/fuel-audit/month-actions";
-import { reopenClosedMonths } from "@/lib/fuel-audit/month-reopen-server";
+import { loadView, openStaleClosed, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { isMonthClosedNow, writeMonthEvents, type MonthJournalResult } from "@/lib/fuel-audit/month-journal-server";
-import { loadMonthViews, type MonthView } from "@/lib/fuel-audit/month-server";
+import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 type Result = { ok: boolean; error?: string };
 
 /** id в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 100;
-
-/**
- * Месяц из единого загрузчика. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: чтение идёт служебным ключом.
- * Сбой чтения — null и строка в логе: действие отвечает «Ошибка», а не решает по половине данных.
- */
-async function loadView(orgId: string, tz: string, month: string): Promise<MonthView | null> {
-  try {
-    return (await loadMonthViews(orgId, tz, [month]))[0] ?? null;
-  } catch (e) {
-    console.error("[fuel-month] month read:", month, e);
-    return null;
-  }
-}
 
 /** Отказ журнала → код для человека: право отозвали — как отказ гарда, остальное — «Ошибка». */
 async function journalRefused(session: OrgSessionContext, name: string, r: Exclude<MonthJournalResult, "ok">): Promise<Result> {
@@ -84,39 +71,6 @@ async function done(session: OrgSessionContext, name: string): Promise<Result> {
   await trackAction(session, name, "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
-}
-
-/**
- * Месяц закрыт по журналу, но с хвостами (`sync_reopen`): дописать системное «открыт снова».
- * Причину выводит проверка пересчёта из того, что блокирует месяц сейчас (§ 3.7); событие
- * пишет функция базы под блокировкой месяца — параллельный вызов второго не добавит (тогда
- * ответ 0, и это тоже успех: журнал уже правдив). false — запись не удалась.
- * ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА и только по решению `monthGate`.
- */
-async function openStaleClosed(session: OrgSessionContext, month: string): Promise<boolean> {
-  try {
-    await reopenClosedMonths(fuelOrgId(session), session.organization.timezone, monthHalfKeys(month), null);
-    return true;
-  } catch (e) {
-    console.error("[fuel-month] stale closed month: reopen write failed:", month, e);
-    return false;
-  }
-}
-
-/**
- * Общий вход пометок и пробега: код отказа — или null, когда править можно (в том числе после
- * успешной записи «открыт снова» у месяца, закрытого с хвостами).
- */
-async function passGate(
-  session: OrgSessionContext,
-  month: string,
-  gate: "ok" | "open_first" | "sync_reopen" | "not_closable" | "not_found",
-): Promise<string | null> {
-  if (gate === "ok") return null;
-  if (gate === "not_closable") return "fuelMonthNotClosable";
-  if (gate === "open_first") return "fuelMonthOpenFirst";
-  if (gate === "not_found") return "notFound";
-  return (await openStaleClosed(session, month)) ? null : "error";
 }
 
 /** «Уже так»: события нет, но кеш раздела сбрасываем — отставшая вкладка увидит, как есть. */
@@ -459,6 +413,108 @@ export async function addMonthOdometer(month: string, vehicleId: string, odomete
   revalidatePath("/fuel", "layout");
   // Триггер 157 поднял `current_odometer` машины; обход считает «нет пробега за месяц» по
   // живым точкам — обе страницы обязаны показать новое число.
+  revalidatePath("/inspection", "layout");
+  revalidatePath("/fleet", "layout");
+  return { ok: true };
+}
+
+/** Столько же, сколько у аннулирования на обходе (`voidOdometerEntry`). */
+const VOID_REASON_MAX = 300;
+
+/**
+ * «Аннулировать» показание в «Журнале пробега» шага 3 — для машины ЛЮБОЙ локации компании
+ * (§ 4.3: единственное место, где человек с одним правом на топливо чинит опечатку в пробеге).
+ * Обычное аннулирование (`voidOdometerEntry`) работает только в локации сессии, а опечатка
+ * «999 999» у машины депо не дала бы внести верное число: `addMonthOdometer` отвечал бы
+ * `odoNotGrowing`.
+ *
+ * Границы — те же, что у `addMonthOdometer`, и задаёт их сервер: показание читается служебным
+ * ключом только среди локаций компании вызывающего; его машина обязана быть машиной ЭТОГО
+ * месяца, а месяц — не раньше начала аудита и не закрытый без хвостов (`odometerGate`).
+ * Аннулируется только то, что внёс человек (`canVoidSource`): показание телематики прислал
+ * прибор, пробег акта исправляют на самом акте.
+ *
+ * Страж 157/221 (`vehicle_odometer_entries_guard_update`) служебному ключу правку разрешает
+ * целиком, поэтому правила стража повторены здесь: аннулирование не снимается (строка
+ * обновляется только пока `voided_at` пуст), подпись — вызывающий. Причина обязательна.
+ */
+export async function voidMonthOdometer(month: string, entryId: string, reason: string): Promise<Result> {
+  const session = await requireFuelEdit();
+  const orgId = fuelOrgId(session);
+  const tz = session.organization.timezone;
+  if (!parseMonthKey(month) || !isUuid(entryId)) return { ok: false, error: "notFound" };
+  const why = cleanReason(reason).slice(0, VOID_REASON_MAX);
+  if (!why) return { ok: false, error: "fuelVoidReasonRequired" };
+
+  const view = await loadView(orgId, tz, month);
+  if (!view) return { ok: false, error: "error" };
+
+  let companyIds: string[];
+  try {
+    companyIds = await fuelCompanyOrgIds(orgId);
+  } catch (e) {
+    console.error("[fuel-month] odometer void: company read", e);
+    return { ok: false, error: "error" };
+  }
+  if (companyIds.length === 0) return { ok: false, error: "notFound" };
+
+  const admin = createAdminClient();
+  const { data: entry, error: readErr } = await admin.from("vehicle_odometer_entries")
+    .select("id, organization_id, vehicle_id, odometer, recorded_at, source, voided_at")
+    .eq("id", entryId).in("organization_id", companyIds).maybeSingle();
+  if (readErr) {
+    console.error("[fuel-month] odometer void: read", readErr.message);
+    return { ok: false, error: "error" };
+  }
+  // Показание чужой фирмы — «не найдено», как и несуществующее.
+  if (!entry) return { ok: false, error: "notFound" };
+
+  const refusal = await passGate(session, month, odometerGate(view, entry.vehicle_id as string));
+  if (refusal) return { ok: false, error: refusal };
+  if (entry.voided_at) return { ok: false, error: "odoAlreadyVoided" };
+  if (entry.source === "handover") return { ok: false, error: "odoActFixOnAct" };
+  if (!canVoidSource(entry.source as string)) return { ok: false, error: "odoNotVoidable" };
+
+  const { data, error } = await admin.from("vehicle_odometer_entries")
+    .update({ voided_at: new Date().toISOString(), voided_by: session.userId, void_reason: why })
+    .eq("id", entryId).in("organization_id", companyIds).is("voided_at", null).select("id");
+  if (error) {
+    console.error("[fuel-month] odometer void:", error.message);
+    await trackAction(session, "voidFuelMonthOdometer", errorResult(error.code));
+    return { ok: false, error: "error" };
+  }
+  // Ноль строк без ошибки: показание аннулировали между чтением и записью.
+  if (!data?.length) return { ok: false, error: "odoAlreadyVoided" };
+
+  try {
+    await recordAuditEvent({
+      // Журнал — в локации, где человек действует: в организации машины он может не состоять.
+      organizationId: session.organization.id, actorId: session.userId,
+      entityType: "vehicle_odometer_entry", entityId: entryId, action: "voided",
+      payload: {
+        month, reason: why, source: entry.source, vehicle_id: entry.vehicle_id,
+        vehicle_organization_id: entry.organization_id, odometer: entry.odometer, recorded_at: entry.recorded_at,
+      },
+    });
+  } catch (e) {
+    // Аннулирование уже подписано на самой строке (кто, когда, почему) и не снимается.
+    console.error("[fuel-month] odometer void audit failed (void kept, signed on row):", entryId, e);
+  }
+
+  // Исчезнувшая точка меняет интервал от себя до сегодня — расход считается заново во всех
+  // его половинах. Пересчёт ждём; его сбой аннулирование не отменяет.
+  const range = odometerRecomputeRange(todayIn(tz), String(entry.recorded_at).slice(0, 10));
+  try {
+    const { failed } = await recomputeFindings(orgId, tz, { halves: halvesBetween(range.from, range.to) });
+    if (failed > 0) console.error("[fuel-month] odometer void: recompute failed rows", failed);
+  } catch (e) {
+    console.error("[fuel-month] odometer void: recompute", e);
+  }
+
+  await trackAction(session, "voidFuelMonthOdometer", "ok");
+  revalidatePath("/fuel", "layout");
+  // Триггер 157 пересчитал `current_odometer` по живым точкам — он мог упасть, и обход с
+  // карточкой машины обязаны показать новое число.
   revalidatePath("/inspection", "layout");
   revalidatePath("/fleet", "layout");
   return { ok: true };

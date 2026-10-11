@@ -13,21 +13,21 @@
 // не станет. При возврате отправляем УЖЕ СОХРАНЁННЫЙ комментарий обратно: действие пишет поле
 // целиком, и пустая строка стёрла бы объяснение, написанное коллегой неделю назад.
 //
-// «Не та машина» — только у находки по заправке. Если у заправки машины ещё нет, правильную
-// можно назвать тут же (та же привязка, что «Указать машину»). Если машина уже стоит —
-// перепривязка живёт в карточке заправки, сюда ведёт ссылка; а решение «не та» выносится,
-// когда правильную назвать нельзя.
+// «Не та машина» — только у находки по заправке, и нажатие открывает выбор машины: у
+// заправки без машины это та же привязка, что «Указать машину», у заправки с машиной —
+// перепривязка (`reassignFindingVehicle`). После неё находка обычно уходит, а строка «Машина
+// указана · Отменить» остаётся. Само решение «не та» выносится, когда правильную назвать
+// нельзя. В закрытом месяце заправки не перепривязывают — остаётся только решение.
 //
 // После ЛЮБОГО отказа страница перечитывается: чаще всего он значит, что коллега успел
 // раньше, и карточка на экране уже устарела.
 import { useId, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { assignFindingVehicle, getFindingDetails, setFindingStatus } from "@/lib/actions/fuel-audit";
-import { Button, buttonClasses } from "@/components/ui/button";
+import { assignFindingVehicle, getFindingDetails, reassignFindingVehicle, setFindingStatus } from "@/lib/actions/fuel-audit";
+import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import type { FindingVerdict } from "@/lib/fuel-audit/month";
 import type { VehicleOptionRow } from "@/lib/fuel-audit/query";
@@ -45,8 +45,14 @@ const VERDICT_KEY: Record<Decision, string> = {
   violation: "fuelVerdictViolation",
 };
 
-/** Парк для «Не та машина»; пустой список — назвать машину здесь нельзя (она уже стоит). */
-type Fleet = { state: "idle" | "loading" } | { state: "ready"; vehicles: VehicleOptionRow[] };
+/**
+ * Парк для «Не та машина». `assign` — у заправки машины нет, `reassign` — машина уже стоит,
+ * `none` — назвать машину здесь нельзя (месяц закрыт или заправка аннулирована).
+ */
+type Fleet =
+  | { state: "idle" | "loading" }
+  | { state: "error"; text: string }
+  | { state: "ready"; mode: "assign" | "reassign" | "none"; vehicles: VehicleOptionRow[] };
 
 export function FindingActions({
   id,
@@ -54,6 +60,7 @@ export function FindingActions({
   note,
   hard,
   transactionId,
+  canRebind,
 }: {
   id: string;
   /** Уже приведённый статус: старые «проверено» и «объяснено» — это «в порядке». */
@@ -64,6 +71,8 @@ export function FindingActions({
   hard: boolean;
   /** Заправка находки; null — находка по периоду, и «Не та машина» ей не предлагается. */
   transactionId: string | null;
+  /** Можно ли менять машину у заправки: в закрытом месяце — нет, сервер откажет. */
+  canRebind: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -96,26 +105,42 @@ export function FindingActions({
     run(async () => {
       setError(null);
       try {
-        finish(await assignFindingVehicle(id, null, vehicleId, text.slice(0, ASSIGN_NOTE_MAX)));
+        finish(
+          fleet.state === "ready" && fleet.mode === "reassign"
+            ? await reassignFindingVehicle(id, vehicleId)
+            : await assignFindingVehicle(id, null, vehicleId, text.slice(0, ASSIGN_NOTE_MAX)),
+        );
       } catch (e) {
         setError(tError(errorCode(e)));
         router.refresh();
       }
     });
 
+  // Парк спрашиваем только для «Не та машина»: находок сотни, нажимают единицы.
+  const loadFleet = () => {
+    setFleet({ state: "loading" });
+    getFindingDetails(id)
+      .then((r) => {
+        if (!r.ok || !r.data) {
+          setFleet({ state: "error", text: tError(r.error) });
+          return;
+        }
+        const options = canRebind ? (r.data.assign ?? r.data.reassign) : null;
+        setFleet({
+          state: "ready",
+          mode: !options || options.vehicles.length === 0 ? "none" : r.data.assign ? "assign" : "reassign",
+          vehicles: options?.vehicles ?? [],
+        });
+      })
+      .catch((e) => setFleet({ state: "error", text: tError(errorCode(e)) }));
+  };
+
   const openForm = (decision: Decision) => {
     setError(null);
     setText(note);
     setVehicleId("");
     setForm(decision);
-    // Парк спрашиваем один раз и только для «Не та машина»: находок сотни, нажимают единицы.
-    if (decision === "wrong_vehicle" && fleet.state === "idle") {
-      setFleet({ state: "loading" });
-      getFindingDetails(id)
-        .then((r) => setFleet({ state: "ready", vehicles: r.ok && r.data?.assign ? r.data.assign.vehicles : [] }))
-        // Парк не прочитался — решение «не та» вынести всё равно можно.
-        .catch(() => setFleet({ state: "ready", vehicles: [] }));
-    }
+    if (decision === "wrong_vehicle" && (fleet.state === "idle" || fleet.state === "error")) loadFleet();
   };
 
   const pick = (decision: Decision) => {
@@ -124,7 +149,7 @@ export function FindingActions({
   };
 
   const decisions: Decision[] = transactionId ? ["ok", "wrong_vehicle", "violation"] : ["ok", "violation"];
-  const canName = form === "wrong_vehicle" && fleet.state === "ready" && fleet.vehicles.length > 0;
+  const canName = form === "wrong_vehicle" && fleet.state === "ready" && fleet.mode !== "none";
 
   return (
     <div className="mt-2 space-y-2">
@@ -202,14 +227,17 @@ export function FindingActions({
               </Select>
             </div>
           )}
-          {form === "wrong_vehicle" && fleet.state === "ready" && fleet.vehicles.length === 0 && transactionId && (
-            // Машина у заправки уже стоит: другую называют в карточке заправки, там же и отмена.
-            <p className="text-xs leading-snug text-muted-foreground">
-              {t("fuelVerdictRebindHint")}{" "}
-              <Link prefetch={false} href={`/fuel/transactions/${transactionId}`} className={buttonClasses("secondary", "mt-1 min-h-8 px-2.5 py-1 text-xs")}>
-                {t("auditOpenTransaction")}
-              </Link>
+          {form === "wrong_vehicle" && fleet.state === "error" && (
+            // Парк не прочитался: решение вынести можно, а выбор машины — повторить.
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger">
+              {fleet.text}
+              <Button type="button" variant="secondary" onClick={loadFleet} className="min-h-8 px-2.5 py-1 text-xs">
+                {t("fuelVerdictRetry")}
+              </Button>
             </p>
+          )}
+          {form === "wrong_vehicle" && fleet.state === "ready" && fleet.mode === "none" && (
+            <p className="text-xs leading-snug text-muted-foreground">{t(canRebind ? "fuelVerdictNoVehicles" : "fuelVerdictRebindClosed")}</p>
           )}
 
           <div>

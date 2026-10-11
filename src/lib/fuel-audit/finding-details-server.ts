@@ -245,6 +245,12 @@ export type FindingDetailsView = {
   drivers: DriverView[] | null;
   /** «Указать машину»: только праву записи и только если есть строки без машины. */
   assign: { ids: string[]; vehicles: VehicleOptionRow[] } | null;
+  /**
+   * «Не та машина» у заправки, на которой машина уже стоит (спек 2026-10-11, § 3.6): парк
+   * компании на дату заправки без её нынешней машины. Только праву записи и только у
+   * находки по одной живой заправке с машиной; иначе null.
+   */
+  reassign: { vehicles: VehicleOptionRow[] } | null;
 };
 
 const num = (v: number | string | null): number | null => (v === null || v === undefined ? null : Number(v));
@@ -402,6 +408,13 @@ export async function loadFindingDetails(session: SessionContext | null, finding
     assign = { ids, vehicles: await companyFleetOn(s, earliest) };
   }
 
+  // Перепривязка — у находки по одной заправке, когда машина у неё уже есть (иначе это `assign`).
+  let reassign: FindingDetailsView["reassign"] = null;
+  if (tx && !tx.voided_at && tx.vehicle_id && canEditModule(s, "fuel")) {
+    const fleet = await companyFleetOn(s, tx.occurred_local.slice(0, 10));
+    reassign = { vehicles: fleet.filter((v) => v.id !== tx.vehicle_id) };
+  }
+
   return {
     window,
     refuels,
@@ -428,6 +441,7 @@ export async function loadFindingDetails(session: SessionContext | null, finding
         }))
       : null,
     assign,
+    reassign,
   };
 }
 

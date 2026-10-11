@@ -18,6 +18,7 @@ import {
   splitForMonth,
   type FindingRow,
 } from "./findings-query";
+import { monthSummary, type MonthInput } from "./month";
 import type { RuleCode } from "./rules";
 
 /** Все коды движка — список из rules.ts, дословно. */
@@ -301,5 +302,50 @@ describe("группы находок на экране месяца", () => {
 
   it("месяц не закрывали — группы «после закрытия» нет", () => {
     expect(splitForMonth([row({ severity: "soft", first_seen_at: "2026-10-06T08:00:00Z" })], null).late).toEqual([]);
+  });
+});
+
+describe("экран и счётчик делят находки одинаково", () => {
+  const closedAt = "2026-10-05T10:00:00Z";
+  const rows = [
+    row({ id: "a9", rule: "A9", severity: "hard" }),
+    row({ id: "a9-done", rule: "A9", severity: "hard", status: "ok" }),
+    row({ id: "hard", severity: "hard" }),
+    row({ id: "hard-late", severity: "hard", first_seen_at: "2026-10-06T08:00:00Z" }),
+    row({ id: "soft", severity: "soft", first_seen_at: "2026-10-01T08:00:00Z" }),
+    row({ id: "soft-late", severity: "soft", first_seen_at: "2026-10-06T08:00:00Z" }),
+    row({ id: "soft-lapsed", severity: "soft", first_seen_at: "2026-09-20T08:00:00Z", status_at: "2026-10-06T09:00:00Z" }),
+    row({ id: "soft-returned", severity: "soft", status_by: "u1", status_at: "2026-10-07T08:00:00Z" }),
+    row({ id: "old-verdict", severity: "soft", status: "explained" }),
+    row({ id: "info", rule: "A10", severity: "info" }),
+    row({ id: "gone", severity: "hard", resolved_gone: true }),
+  ];
+  const input = (closed: boolean): MonthInput => ({
+    month: "2026-09", today: "2026-10-11", auditStart: "2026-09", reconcile: false,
+    events: closed
+      ? [{
+          id: "e1", organization_id: "o", month: "2026-09-01", kind: "closed", half: null, vehicle_id: null,
+          reason_code: "manual", reason: "", details: {}, actor_id: "u1", created_at: closedAt,
+        } as MonthInput["events"][number]]
+      : [],
+    halves: [
+      { half: 1, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null },
+      { half: 2, hasInvoice: true, matches: true, netDiff: 0, accepted: false, invoiceDate: null },
+    ],
+    txCount: 10,
+    findings: rows,
+    vehicles: [],
+  });
+
+  it.each([[false], [true]])("месяц закрывали: %s — «Привязка», «Находки» и «после закрытия» совпадают со счётчиком", (closed) => {
+    const summary = monthSummary(input(closed));
+    const groups = splitForMonth(rows, closed ? closedAt : null);
+    expect(groups.binding.length).toBe(summary.step2);
+    expect(groups.open.length).toBe(summary.step4);
+    expect(groups.late.length).toBe(summary.lateSoft);
+  });
+
+  it("после закрытия в счётчике остаются жёсткие и то, что вернул человек", () => {
+    expect(splitForMonth(rows, closedAt).late.map((f) => f.id).sort()).toEqual(["soft-lapsed", "soft-late"]);
   });
 });

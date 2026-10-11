@@ -17,7 +17,9 @@ export function StepFindings({
   decided,
   late,
   setup,
+  assigned,
   canFixPrices,
+  plain = false,
   note,
   shared,
 }: {
@@ -28,6 +30,10 @@ export function StepFindings({
   decided: FindingRow[];
   late: FindingRow[];
   setup: FindingRow[];
+  /** Находки, ушедшие после перепривязки заправки: остаются ради «Машина указана · Отменить». */
+  assigned: FindingRow[];
+  /** Месяц до начала аудита: строка шага без «к решению». */
+  plain?: boolean;
   /** Ссылка «Цены» у группы «Не хватает данных»: цены заводит право записи в «Топливе». */
   canFixPrices: boolean;
   note: string | null;
@@ -35,8 +41,9 @@ export function StepFindings({
 }) {
   const { locale } = shared;
   const hard = open.filter((f) => f.severity === "hard").length;
-  const line =
-    left > 0
+  const line = plain
+    ? tFormat(locale, "fuelStep4Plain", { n: String(open.length + decided.length + late.length) })
+    : left > 0
       ? hard > 0
         ? tFormat(locale, "fuelStep4LeftHard", { n: String(left), m: String(hard) })
         : tFormat(locale, "fuelStep4Left", { n: String(left) })
@@ -45,7 +52,7 @@ export function StepFindings({
         : t(locale, "fuelStep4None");
 
   return (
-    <StepShell n={n} title={t(locale, "fuelStep4Title")} line={line} left={left}>
+    <StepShell n={n} title={t(locale, "fuelStep4Title")} line={line} left={left} plain={plain}>
       {note && <StepNote>{note}</StepNote>}
 
       {open.length > 0 ? (
@@ -61,6 +68,17 @@ export function StepFindings({
           </summary>
           <div className="mt-2">
             <FindingList rows={decided} empty={null} {...shared} />
+          </div>
+        </details>
+      )}
+
+      {assigned.length > 0 && (
+        <details>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted-foreground">
+            {tFormat(locale, "fuelStep2Assigned", { n: String(assigned.length) })}
+          </summary>
+          <div className="mt-2">
+            <FindingList rows={assigned} empty={null} {...shared} />
           </div>
         </details>
       )}

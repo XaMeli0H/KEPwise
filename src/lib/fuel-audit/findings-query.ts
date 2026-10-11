@@ -22,6 +22,7 @@ import { HOLIDAY_LABEL_KEY, type HolidayKey } from "@/lib/scheduling/holidays";
 import { parseAuditSettings, type AuditSettings } from "./audit-settings";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "./labels";
 import { localToUtcIso } from "./normalize";
+import { isLateSoft, normalizeStatus } from "./month";
 import { addDays, type Period } from "./period";
 import type {
   FuelAuditFinding,
@@ -456,9 +457,12 @@ export function sortForMonth(rows: readonly FindingRow[]): FindingRow[] {
   });
 }
 
-/** Старые `checked` и `explained` — это решение «в порядке» (как `normalizeStatus` в month.ts). */
+/**
+ * Находка без решения. Любое другое значение — решение, в том числе старые `checked` и
+ * `explained`: они читаются как «в порядке» (`normalizeStatus` в month.ts).
+ */
 function isOpenStatus(status: FuelAuditFindingStatus): boolean {
-  return status === "open";
+  return normalizeStatus(status) === "open";
 }
 
 export type MonthFindingGroups = {
@@ -479,14 +483,13 @@ export type MonthFindingGroups = {
 };
 
 /**
- * Находки месяца по группам экрана (спек § 3.5, § 4.3). Правило «мягкая после закрытия» —
- * то же, что в `monthSummary`: система открыла её (`status_by` пуст) позже последнего
- * закрытия. Экран и счётчик обязаны делить одинаково, иначе «осталось 0» стояло бы над
- * списком открытых. `lastCloseAt` — момент последнего `closed` или null.
+ * Находки месяца по группам экрана (спек § 3.5, § 4.3). «Мягкая после закрытия» — та же
+ * функция `isLateSoft`, что считает «осталось N»: экран и счётчик обязаны делить одинаково,
+ * иначе «осталось 0» стояло бы над списком открытых. `lastCloseAt` — момент последнего
+ * `closed` или null.
  */
 export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string | null): MonthFindingGroups {
   const g: MonthFindingGroups = { binding: [], bindingDecided: [], open: [], decided: [], late: [], setup: [], gone: [] };
-  const closed = lastCloseAt ? Date.parse(lastCloseAt) : null;
   for (const f of rows) {
     if (f.resolved_gone) {
       g.gone.push(f);
@@ -497,10 +500,7 @@ export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string |
       g.decided.push(f);
     } else if (isSetupFinding(f)) {
       g.setup.push(f);
-    } else if (
-      closed !== null && f.severity === "soft" && f.status_by === null &&
-      (Date.parse(f.first_seen_at) > closed || (f.status_at != null && Date.parse(f.status_at) > closed))
-    ) {
+    } else if (isLateSoft(f, lastCloseAt)) {
       g.late.push(f);
     } else {
       g.open.push(f);

@@ -9,6 +9,7 @@ export function StepShell({
   line,
   left,
   open,
+  plain = false,
   children,
 }: {
   /** Номер шага на экране (у фирмы без сверки счетов шагов три, и номера идут подряд). */
@@ -18,25 +19,27 @@ export function StepShell({
   line: string;
   /** Сколько единиц шага осталось; 0 — шаг готов. */
   left: number;
+  /** Месяц только на чтение (до начала аудита): ни галочки, ни «осталось» — просто раздел. */
+  plain?: boolean;
   /** Раскрыть готовый шаг принудительно (открыт журнал пробега машины). */
   open?: boolean;
   children: ReactNode;
 }) {
-  const done = left === 0;
+  const done = !plain && left === 0;
   return (
-    <details id={`step-${n}`} open={open ?? !done} className="group scroll-mt-4 rounded-2xl bg-card shadow-sm">
+    <details id={`step-${n}`} open={open ?? (!plain && !done)} className="group scroll-mt-4 rounded-2xl bg-card shadow-sm">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <span
           aria-hidden="true"
           className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-            done ? "bg-success/15 text-success" : "bg-accent/10 text-accent"
+            done ? "bg-success/15 text-success" : plain ? "bg-muted text-muted-foreground" : "bg-accent/10 text-accent"
           }`}
         >
           {done ? "✓" : n}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">{title}</span>
-          <span className={`block text-xs leading-snug tabular-nums ${done ? "text-muted-foreground" : "text-foreground"}`}>{line}</span>
+          <span className={`block text-xs leading-snug tabular-nums ${done || plain ? "text-muted-foreground" : "text-foreground"}`}>{line}</span>
         </span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true">
           <path d="m6 9 6 6 6-6" />

@@ -57,7 +57,7 @@ export function FindingDetails({
       setState((s) => (s.kind === "ready" ? s : { kind: "loading" }));
       try {
         const r = await getFindingDetails(findingId);
-        const data = r.ok && r.data ? (readOnly ? { ...r.data, assign: null } : r.data) : null;
+        const data = r.ok && r.data ? (readOnly ? { ...r.data, assign: null, reassign: null } : r.data) : null;
         setState(data ? { kind: "ready", data } : { kind: "error", text: tError(r.error) });
       } catch (e) {
         setState({ kind: "error", text: tError(errorCode(e)) });

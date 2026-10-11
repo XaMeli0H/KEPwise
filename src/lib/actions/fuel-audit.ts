@@ -26,7 +26,10 @@ import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { findingMonth } from "@/lib/fuel-audit/month";
-import { isVerdict, isVerdictReturn, verdictRefusal, verdictReturnReopens } from "@/lib/fuel-audit/month-actions";
+import {
+  isVerdict, isVerdictReturn, monthGate, parseMonthKey, verdictRefusal, verdictReturnReopens,
+} from "@/lib/fuel-audit/month-actions";
+import { loadView, passGate } from "@/lib/fuel-audit/month-gate-server";
 import { isMonthClosedNow, writeMonthEvents } from "@/lib/fuel-audit/month-journal-server";
 import { AUDIT_ASSIGNED_NOTE, assignableIds, inBatch } from "@/lib/fuel-audit/finding-details";
 import {
@@ -524,6 +527,68 @@ export async function assignFindingVehicle(
   await trackAction(session, "assignFuelFindingVehicle", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true, recomputed: r.recomputed, changed: r.changed };
+}
+
+/**
+ * «Не та машина» → назвать правильную у заправки, на которой машина УЖЕ СТОИТ (спек
+ * 2026-10-11, § 3.6): основной случай — «92 л при баке 80 л», карту записали не на ту машину.
+ * `assignFindingVehicle` берёт только строки без машины, поэтому перепривязка — своим
+ * действием, но под капотом та же ручная привязка (`writeVehicleOverride`): то же событие
+ * журнала, тот же откат при провале журнала, тот же ожидаемый пересчёт. Отмена — прежняя,
+ * `undoFindingAssignment`: строка «Машина указана · Отменить» остаётся у находки, даже когда
+ * та после перепривязки перестала срабатывать.
+ *
+ * Только находка по одной заправке, и заправку сервер берёт из самой находки — id строки от
+ * клиента не принимается. Закрытый месяц не правят (как пометки, `monthGate`): сначала
+ * «Открыть снова»; месяц, закрытый по журналу, но с хвостами, сначала открывает система.
+ */
+export async function reassignFindingVehicle(
+  findingId: string,
+  vehicleId: string,
+): Promise<Result & { recomputed?: boolean }> {
+  const session = await requireFuelEdit();
+  if (!isUuid(findingId) || !isUuid(vehicleId)) return { ok: false, error: "notFound" };
+
+  let row;
+  try {
+    const finding = await readFinding(session, findingId);
+    if (!finding) return { ok: false, error: "notFound" };
+    if (finding.subject_kind !== "transaction" || !finding.transaction_id) return { ok: false, error: "findingVerdictNotAllowed" };
+    row = (await readFindingRows(session, finding))[0];
+  } catch (e) {
+    console.error("[fuel-audit] reassign read:", e);
+    return { ok: false, error: "error" };
+  }
+  if (!row) return { ok: false, error: "notFound" };
+  if (row.voided_at) return { ok: false, error: "fuelAlreadyVoided" };
+  // Машины ещё нет — это «Указать машину»; та же машина — менять нечего.
+  if (row.vehicle_id === null || row.vehicle_id === vehicleId) return { ok: false, error: "auditNothingToAssign" };
+
+  const month = parseMonthKey(row.occurred_local.slice(0, 7));
+  if (!month) return { ok: false, error: "notFound" };
+  const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
+  if (!view) return { ok: false, error: "error" };
+  const refusal = await passGate(session, month, monthGate(view));
+  if (refusal) return { ok: false, error: refusal };
+
+  // Машина — из парка компании на дату заправки (с ушедшими в архив позже неё); машина чужой
+  // фирмы в списке не бывает.
+  try {
+    const fleet = await companyFleetOn(session, row.occurred_local.slice(0, 10));
+    if (!fleet.some((v) => v.id === vehicleId)) return { ok: false, error: "notFound" };
+  } catch (e) {
+    console.error("[fuel-audit] reassign fleet:", e);
+    return { ok: false, error: "error" };
+  }
+
+  const r = await writeVehicleOverride(session, fuelOrgId(session), [row.id], vehicleId, AUDIT_ASSIGNED_NOTE);
+  if (!r.ok) {
+    if (r.error === "error") await trackAction(session, "reassignFuelFindingVehicle", errorResult("write"));
+    return { ok: false, error: r.error };
+  }
+  await trackAction(session, "reassignFuelFindingVehicle", "ok");
+  revalidatePath("/fuel", "layout");
+  return { ok: true, recomputed: r.recomputed };
 }
 
 /**

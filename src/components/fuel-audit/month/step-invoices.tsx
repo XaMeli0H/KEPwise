@@ -46,6 +46,7 @@ export function StepInvoices({
   tz,
   canMark,
   canUpload,
+  plain = false,
   note,
 }: {
   n: number;
@@ -58,21 +59,24 @@ export function StepInvoices({
   canMark: boolean;
   /** Ссылка «Загрузить файл»: право записи. */
   canUpload: boolean;
+  /** Месяц до начала аудита: строка шага без «к решению». */
+  plain?: boolean;
   /** Почему кнопок нет — одной строкой; null — кнопки есть. */
   note: string | null;
 }) {
   const day = (iso: string) => formatDate(`${iso}T12:00:00Z`, "UTC", locale);
   const money = (v: number) => formatNumber(v, locale, 2);
   const withInvoice = halves.filter((h) => h.hasInvoice).length;
-  const line =
-    left === 0
+  const line = plain
+    ? tFormat(locale, "fuelStep1Plain", { n: String(withInvoice) })
+    : left === 0
       ? halves.every((h) => h.hasInvoice && h.matches)
         ? tFormat(locale, "fuelStep1Done", { n: String(withInvoice) })
         : tFormat(locale, "fuelStep1DoneAccepted", { n: String(withInvoice) })
       : tFormat(locale, "fuelStep1Left", { n: String(left) });
 
   return (
-    <StepShell n={n} title={t(locale, "fuelStep1Title")} line={line} left={left}>
+    <StepShell n={n} title={t(locale, "fuelStep1Title")} line={line} left={left} plain={plain}>
       {note && <StepNote>{note}</StepNote>}
       <ul className="space-y-3">
         {halves.map((h) => {
@@ -103,7 +107,7 @@ export function StepInvoices({
               {h.hasInvoice && h.matches && <p className="mt-1.5 text-sm font-medium text-success">{t(locale, "fuelStep1Matches")} ✓</p>}
               {h.hasInvoice && !h.matches && (
                 <>
-                  <p className={`mt-1.5 text-sm font-medium tabular-nums ${held ? "text-muted-foreground" : "text-danger"}`}>
+                  <p className={`mt-1.5 text-sm font-medium tabular-nums ${held || plain ? "text-muted-foreground" : "text-danger"}`}>
                     {h.netDiff !== null && h.netDiff !== 0
                       ? tFormat(locale, "fuelStep1Differs", { amount: money(Math.abs(h.netDiff)) })
                       : t(locale, "fuelStep1DiffersPlain")}

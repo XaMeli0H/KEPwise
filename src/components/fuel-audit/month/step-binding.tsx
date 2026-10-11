@@ -23,6 +23,7 @@ export function StepBinding({
   open,
   decided,
   gone,
+  plain = false,
   note,
   shared,
 }: {
@@ -40,12 +41,15 @@ export function StepBinding({
   decided: FindingRow[];
   /** Группы, которые ушли после привязки: остаются ради строки «Машина указана · Отменить». */
   gone: FindingRow[];
+  /** Месяц до начала аудита: строка шага без «к решению». */
+  plain?: boolean;
   note: string | null;
   shared: FindingListShared;
 }) {
   const { locale } = shared;
-  const line =
-    left > 0
+  const line = plain
+    ? tFormat(locale, "fuelStep2Plain", { n: String(rows), m: String(unassigned) })
+    : left > 0
       ? tFormat(locale, "fuelStep2Left", { n: String(left), m: String(unassigned) })
       : rows === 0
         ? t(locale, "fuelStep2Empty")
@@ -56,10 +60,10 @@ export function StepBinding({
   const groups = <FindingList rows={open} empty={null} {...shared} />;
 
   return (
-    <StepShell n={n} title={t(locale, "fuelStep2Title")} line={line} left={left}>
+    <StepShell n={n} title={t(locale, "fuelStep2Title")} line={line} left={left} plain={plain}>
       {note && <StepNote>{note}</StepNote>}
 
-      {blocked && (
+      {blocked && !plain && (
         <div className="rounded-xl border border-warning/40 bg-warning/10 p-3">
           <p className="text-sm font-semibold text-warning">{t(locale, "fuelStep2BlockedTitle")}</p>
           <p className="mt-1 text-xs leading-snug text-muted-foreground tabular-nums">

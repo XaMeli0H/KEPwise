@@ -12,15 +12,16 @@
 // Помеченные «вне аудита» стоят отдельным списком с причиной и кнопкой «Вернуть в аудит».
 //
 // Журнал одной машины грузит страница — по параметру адреса, а не для всех машин сразу.
-// Аннулировать показание можно только в локации машины: точка журнала принадлежит её депо.
+// Аннулирует показание действие месяца (`voidMonthOdometer`): оно берёт машину любой локации
+// компании, но только из списка этого шага.
 import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
-import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
-import { addMonthOdometer, excludeVehicles, includeVehicle } from "@/lib/actions/fuel-month";
+import { formatDateTime, formatNumber } from "@/lib/i18n/datetime";
+import { addMonthOdometer, excludeVehicles, includeVehicle, voidMonthOdometer } from "@/lib/actions/fuel-month";
 import { EXCLUDE_MAX, REASON_MAX } from "@/lib/fuel-audit/month-actions";
 import { sourceLabelKey } from "@/lib/fuel-audit/odometer-journal";
 import { OdometerJournal } from "@/components/inspection/odometer-journal";
@@ -41,18 +42,19 @@ export type OdoVehicle = {
   place: string | null;
   /** Единица шага: показания к концу месяца нет (пометка «вне аудита» её снимает). */
   missing: boolean;
-  /** Последнее неаннулированное показание; null — показаний нет вовсе. */
-  last: { at: string; km: number | null; source: string | null } | null;
+  /**
+   * Последнее неаннулированное показание; null — показаний нет вовсе. Дата — уже словами
+   * читателя; число и источник могут не прочитаться — тогда строка остаётся с одной датой.
+   */
+  last: { date: string; km: number | null; source: string | null } | null;
   excluded: { reason: string; who: string; at: string } | null;
 };
 
 export type OdoJournal = {
   vehicleId: string;
   entries: OdometerJournalEntry[];
-  /** Аннулировать: право записи и машина этой локации. */
+  /** Аннулировать: право записи и месяц, в котором пробег правят. */
   canVoid: boolean;
-  /** Машина другой локации: имя локации, где её показания правят. */
-  elsewhere: string | null;
 };
 
 export function StepOdometer({
@@ -65,6 +67,7 @@ export function StepOdometer({
   canEnter,
   journal,
   tz,
+  plain = false,
   note,
 }: {
   n: number;
@@ -79,6 +82,8 @@ export function StepOdometer({
   canEnter: boolean;
   journal: OdoJournal | null;
   tz: string;
+  /** Месяц до начала аудита: строка шага без «нет показания». */
+  plain?: boolean;
   note: string | null;
 }) {
   const { t, tf, tError, locale } = useI18n();
@@ -135,8 +140,9 @@ export function StepOdometer({
     });
   };
 
-  const line =
-    left > 0
+  const line = plain
+    ? tf("fuelStep3Plain", { n: vehicles.length })
+    : left > 0
       ? tf("fuelStep3Left", { n: left, date: monthEnd })
       : vehicles.length === 0
         ? t("fuelStep3Empty")
@@ -150,12 +156,13 @@ export function StepOdometer({
         {journal.entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("fuelStep3JournalEmpty")}</p>
         ) : (
-          <OdometerJournal entries={journal.entries} canVoid={journal.canVoid} tz={tz} title="fuelManualReadings" />
-        )}
-        {journal.elsewhere !== null && (
-          <p className="text-xs leading-snug text-muted-foreground">
-            {tf("fuelStep3JournalElsewhere", { name: journal.elsewhere || t("depotHead") })}
-          </p>
+          <OdometerJournal
+            entries={journal.entries}
+            canVoid={journal.canVoid}
+            tz={tz}
+            title="fuelManualReadings"
+            voidAction={(id, reason) => voidMonthOdometer(month, id, reason)}
+          />
         )}
         <Link replace scroll={false} prefetch={false} href={base} className={buttonClasses("ghost", "min-h-8 px-2.5 py-1 text-xs text-muted-foreground")}>
           {t("fuelStep3JournalHide")}
@@ -177,12 +184,12 @@ export function StepOdometer({
     );
 
   return (
-    <StepShell n={n} title={t("fuelStep3Title")} line={line} left={left} open={journal !== null || left > 0}>
+    <StepShell n={n} title={t("fuelStep3Title")} line={line} left={left} plain={plain} open={journal !== null || (!plain && left > 0)}>
       {note && <StepNote>{note}</StepNote>}
 
       {missing.length > 0 && (
         <>
-          <p className="text-xs leading-snug text-muted-foreground">{t("fuelStep3Hint")}</p>
+          {!plain && <p className="text-xs leading-snug text-muted-foreground">{t("fuelStep3Hint")}</p>}
           <ul className="divide-y divide-border">
             {missing.map((v) => (
               <li key={v.id} className="py-2.5">
@@ -198,7 +205,7 @@ export function StepOdometer({
                   )}
                   <div className="min-w-0 flex-1">
                     <VehicleName v={v} />
-                    <LastReading v={v} tz={tz} />
+                    <LastReading v={v} />
                     <div className="mt-1.5 flex flex-wrap items-start gap-2">
                       {canEnter && <EnterReading month={month} vehicleId={v.id} />}
                       {journalLink(v)}
@@ -304,7 +311,7 @@ export function StepOdometer({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <VehicleName v={v} />
-                    <LastReading v={v} tz={tz} />
+                    <LastReading v={v} />
                   </div>
                   {journalLink(v)}
                 </div>
@@ -342,10 +349,10 @@ function VehicleName({ v }: { v: OdoVehicle }) {
 }
 
 /** Откуда пробег: последнее показание, его дата и источник («телематика», «вручную»). */
-function LastReading({ v, tz }: { v: OdoVehicle; tz: string }) {
+function LastReading({ v }: { v: OdoVehicle }) {
   const { t, tf, locale } = useI18n();
   if (!v.last) return <p className="text-xs text-warning">{t("fuelStep3NoReadings")}</p>;
-  const date = formatDate(v.last.at, tz, locale);
+  const date = v.last.date;
   return (
     <p className="text-xs tabular-nums text-muted-foreground">
       {v.last.km !== null

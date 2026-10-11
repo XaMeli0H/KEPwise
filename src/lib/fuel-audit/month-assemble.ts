@@ -115,6 +115,38 @@ function invoiceDates(data: Pick<RawMonthData, "invoices" | "invoiceParts" | "in
   return out;
 }
 
+type HalfRange = { from: string; to: string };
+
+/** Заправки половины — по местному дню (`occurred_local`), границы включительно. */
+export function halfRows<T extends { occurred_local: string }>(rows: readonly T[], range: HalfRange): T[] {
+  return rows.filter((t) => {
+    const day = t.occurred_local.slice(0, 10);
+    return day >= range.from && day <= range.to;
+  });
+}
+
+/** Итоги счетов половины: период итога совпадает с половиной точно. */
+export function halfInvoices<T extends { period_from: string; period_to: string }>(invoices: readonly T[], range: HalfRange): T[] {
+  return invoices.filter((i) => i.period_from === range.from && i.period_to === range.to);
+}
+
+/**
+ * Один итог на половину: итоги нескольких провайдеров складываются, как складываются и строки.
+ * Брутто — только если оно есть у каждого итога. Нет итогов — null. Этим же числом пользуется
+ * экран месяца: «сходится» на сервере и сумма на экране обязаны быть об одном.
+ */
+export function halfInvoiceTotal(
+  invoices: readonly { net_total: number | string; gross_total: number | string | null }[],
+): { net_total: number; gross_total: number | null } | null {
+  if (invoices.length === 0) return null;
+  return {
+    net_total: invoices.reduce((sum, i) => sum + cents(Number(i.net_total)), 0) / 100,
+    gross_total: invoices.some((i) => i.gross_total == null)
+      ? null
+      : invoices.reduce((sum, i) => sum + cents(Number(i.gross_total ?? 0)), 0) / 100,
+  };
+}
+
 /**
  * Вход `monthSummary` / `monthStatus` по каждому запрошенному месяцу — в порядке запроса,
  * без повторов; строка, не похожая на месяц, пропускается.
@@ -157,17 +189,9 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
     const accepted = activeMarks(events).acceptedHalves;
 
     const halfState = (range: { from: string; to: string }, half: 1 | 2): HalfState => {
-      const totals = summarize(rows.filter((t) => {
-        const day = t.occurred_local.slice(0, 10);
-        return day >= range.from && day <= range.to;
-      }));
-      const invoices = data.invoices.filter((i) => i.period_from === range.from && i.period_to === range.to);
-      const invoice = invoices.length === 0 ? null : {
-        net_total: invoices.reduce((sum, i) => sum + cents(i.net_total), 0) / 100,
-        gross_total: invoices.some((i) => i.gross_total == null)
-          ? null
-          : invoices.reduce((sum, i) => sum + cents(i.gross_total ?? 0), 0) / 100,
-      };
+      const totals = summarize(halfRows(rows, range));
+      const invoices = halfInvoices(data.invoices, range);
+      const invoice = halfInvoiceTotal(invoices);
       const invoiceDate = invoices.map((i) => dates.get(i.id)).filter((d): d is string => !!d)
         .reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
       return {
