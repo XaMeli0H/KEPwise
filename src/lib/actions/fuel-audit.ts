@@ -27,9 +27,9 @@ import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
 import { requireFuelEdit } from "@/lib/fuel-audit/fuel-edit-guard";
 import { findingMonth } from "@/lib/fuel-audit/month";
 import {
-  bindingGate, isVerdict, isVerdictReturn, parseMonthKey, verdictRefusal, verdictReturnReopens,
+  bindingGate, isVerdict, isVerdictReturn, verdictRefusal, verdictReturnReopens,
 } from "@/lib/fuel-audit/month-actions";
-import { loadView, passGate } from "@/lib/fuel-audit/month-gate-server";
+import { fillsRefusal } from "@/lib/fuel-audit/month-gate-server";
 import { isMonthClosedNow, writeMonthEvents } from "@/lib/fuel-audit/month-journal-server";
 import { AUDIT_ASSIGNED_NOTE, assignableIds, inBatch } from "@/lib/fuel-audit/finding-details";
 import {
@@ -474,19 +474,11 @@ const ASSIGN_NOTE_MAX = 300;
  * правка месяца: закрытый месяц не правят (`fuelMonthOpenFirst`; в замороженном месяце она
  * сменила бы машину без пересчёта находок), месяц до начала аудита открыт только на чтение
  * (`fuelMonthNotClosable`), а месяц, закрытый по журналу, но с хвостами, сначала открывает
- * система (`passGate`). Проверяется месяц КАЖДОЙ затронутой заправки; отказ одного месяца —
- * отказ всему вызову. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: месяц читается служебным ключом.
+ * система. Проверяется месяц КАЖДОЙ затронутой заправки; отказ одного месяца — отказ всему
+ * вызову (`fillsRefusal`). ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: месяц читается служебным ключом.
  */
 async function bindingRefusal(session: OrgSessionContext, occurredLocal: readonly string[]): Promise<string | null> {
-  for (const raw of [...new Set(occurredLocal.map((at) => at.slice(0, 7)))].sort()) {
-    const month = parseMonthKey(raw);
-    if (!month) return "notFound";
-    const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
-    if (!view) return "error";
-    const refusal = await passGate(session, month, bindingGate(view));
-    if (refusal) return refusal;
-  }
-  return null;
+  return fillsRefusal(session, occurredLocal, bindingGate);
 }
 
 /**

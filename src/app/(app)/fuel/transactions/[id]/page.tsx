@@ -10,13 +10,14 @@
 // держателю — без этой пометки спорную строку не отличить от обычной.
 import { isDocPriced, lineNet } from "@/lib/fuel-audit/line-net";
 import Link from "next/link";
-import { actionChipClasses } from "@/components/ui/action-chip";
+import { ACTION_ROW, actionChipClasses } from "@/components/ui/action-chip";
 import { notFound, redirect } from "next/navigation";
-import { canEditModule, getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { canEditModule, getSessionContext, hasModuleAccess, isAdmin, type OrgSessionContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
 import { getTransactionCard, getVehicleOptions } from "@/lib/fuel-audit/query";
+import { isMonthClosedNow } from "@/lib/fuel-audit/month-journal-server";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "@/lib/fuel-audit/labels";
 import { TransactionList } from "@/components/fuel-audit/transaction-list";
 import { TransactionActions } from "@/components/fuel-audit/transaction-actions";
@@ -50,8 +51,20 @@ export default async function FuelTransactionCardPage({
   const { tx, neighbours, handoverOnDay, voidedByName, overrideByName } = card;
   const voided = !!tx.voided_at;
   const canEdit = canEditModule(session, "fuel");
-  // Список машин нужен только форме привязки: аннулированную строку привязывать нельзя.
-  const vehicles = canEdit && !voided ? await getVehicleOptions(session.organization.id, tx.occurred_local.slice(0, 10)) : [];
+  const month = tx.occurred_local.slice(0, 7);
+  // Одной волной: список машин нужен только форме привязки (аннулированную строку привязывать
+  // нельзя), а «закрыт ли месяц заправки» — одно лёгкое чтение журнала месяца. В закрытом
+  // месяце заправку не правят (сервер откажет) — вместо кнопок стоит причина и ссылка на
+  // месяц. Журнал не прочитался — кнопки остаются: отказ, если он нужен, даст сервер.
+  const [vehicles, monthClosed] = canEdit && !voided
+    ? await Promise.all([
+        getVehicleOptions(session.organization.id, tx.occurred_local.slice(0, 10)),
+        isMonthClosedNow(session as OrgSessionContext, month).catch((e) => {
+          console.error("[fuel-transactions] card: month journal read:", e);
+          return false;
+        }),
+      ])
+    : [[], false];
   const resolutionKey = resolutionLabelKey(tx.resolution);
   const unit = t(locale, productUnitKey(tx.product));
   // Заданное или составленное имя (05.10): у станций без имени оно больше не пустое.
@@ -192,8 +205,18 @@ export default async function FuelTransactionCardPage({
         )}
       </section>
 
-      {canEdit && !voided && (
+      {canEdit && !voided && !monthClosed && (
         <TransactionActions txId={tx.id} vehicles={vehicles} hasOverride={!!tx.vehicle_override_id} />
+      )}
+      {canEdit && !voided && monthClosed && (
+        <div className="rounded-2xl bg-muted p-3 text-sm leading-snug text-muted-foreground">
+          <p>{t(locale, "fuelTxMonthClosed")}</p>
+          <p className={ACTION_ROW}>
+            <Link href={`/fuel/audit/${month}`} className={actionChipClasses()}>
+              {t(locale, "fuelTxOpenMonth")} ›
+            </Link>
+          </p>
+        </div>
       )}
 
       {neighbours.length > 0 && (

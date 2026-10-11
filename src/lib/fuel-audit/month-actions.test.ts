@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  bindingGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  bindingGate, fillGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
@@ -342,5 +342,46 @@ describe("привязка заправки из находки: когда ме
     const tails = view({ events: [ev("closed")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
     expect(tails.status).toBe("reopened");
     expect(bindingGate(tails)).toBe("sync_reopen");
+  });
+});
+
+describe("матрица ворот: действие × состояние месяца", () => {
+  const closedEv = () => [ev("closed")];
+  const states = {
+    // Месяц не закрывали.
+    open: view(),
+    running: { ...view(), status: "running" as const },
+    beforeStart: { ...view(), status: "before_start" as const },
+    // До начала аудита, но когда-то закрывали (начало аудита сдвинули вперёд).
+    beforeStartClosed: { ...view({ events: closedEv() }), status: "before_start" as const },
+    closed: view({ events: closedEv() }),
+    closedWithTails: view({ events: closedEv(), vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] }),
+    reopened: view({ events: [ev("closed"), ev("reopened")] }),
+  };
+
+  it("состояния названы верно", () => {
+    expect(states.closed.status).toBe("closed");
+    expect(states.closedWithTails.status).toBe("reopened");
+  });
+
+  it("пометки («вне аудита», принять расхождение): только в закончившемся незакрытом месяце", () => {
+    expect(Object.fromEntries(Object.entries(states).map(([k, v]) => [k, markGate(v)]))).toEqual({
+      open: "ok", running: "not_closable", beforeStart: "not_closable", beforeStartClosed: "not_closable",
+      closed: "open_first", closedWithTails: "sync_reopen", reopened: "ok",
+    });
+  });
+
+  it("привязка из находки («Указать машину», «Не та машина», «Отменить»): идущий месяц — да, до начала аудита — нет", () => {
+    expect(Object.fromEntries(Object.entries(states).map(([k, v]) => [k, bindingGate(v)]))).toEqual({
+      open: "ok", running: "ok", beforeStart: "not_closable", beforeStartClosed: "not_closable",
+      closed: "open_first", closedWithTails: "sync_reopen", reopened: "ok",
+    });
+  });
+
+  it("карточка заправки (привязка, аннулирование): до начала аудита — да, закрытый — нет", () => {
+    expect(Object.fromEntries(Object.entries(states).map(([k, v]) => [k, fillGate(v)]))).toEqual({
+      open: "ok", running: "ok", beforeStart: "ok", beforeStartClosed: "ok",
+      closed: "open_first", closedWithTails: "sync_reopen", reopened: "ok",
+    });
   });
 });

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    fuelTxOpenMonth: "Monat öffnen",
+    fuelTxMonthClosed: "Der Monat dieser Betankung ist abgeschlossen. Um das Fahrzeug zu ändern oder die Betankung zu stornieren, öffne zuerst den Monat wieder.",
     actAddFuelMonthOdometer: "Kilometerstand im Kraftstoff-Audit eingetragen",
     actUnacceptFuelHalf: "Akzeptierte Abweichung zur Hoyer-Rechnung aufgehoben",
     actAcceptFuelHalf: "Abweichung zur Hoyer-Rechnung akzeptiert",
@@ -6452,6 +6454,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    fuelTxOpenMonth: "Открыть месяц",
+    fuelTxMonthClosed: "Месяц этой заправки закрыт. Чтобы сменить машину или аннулировать заправку, сначала открой месяц снова.",
     actAddFuelMonthOdometer: "Внесли пробег в аудите топлива",
     actUnacceptFuelHalf: "Отменили принятие расхождения по счёту Hoyer",
     actAcceptFuelHalf: "Приняли расхождение по счёту Hoyer",
@@ -12898,6 +12902,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    fuelTxOpenMonth: "Deschide luna",
+    fuelTxMonthClosed: "Luna acestei alimentări este închisă. Ca să schimbi vehiculul sau să anulezi alimentarea, redeschide mai întâi luna.",
     actAddFuelMonthOdometer: "A introdus kilometrajul în auditul de combustibil",
     actUnacceptFuelHalf: "A anulat acceptarea diferenței față de factura Hoyer",
     actAcceptFuelHalf: "A acceptat diferența față de factura Hoyer",
@@ -19344,6 +19350,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    fuelTxOpenMonth: "Open the month",
+    fuelTxMonthClosed: "The month of this fill-up is closed. To change the vehicle or void the fill-up, reopen the month first.",
     actAddFuelMonthOdometer: "Entered an odometer reading in the fuel audit",
     actUnacceptFuelHalf: "Undid an accepted difference with the Hoyer invoice",
     actAcceptFuelHalf: "Accepted a difference with the Hoyer invoice",
@@ -25790,6 +25798,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    fuelTxOpenMonth: "Ayı aç",
+    fuelTxMonthClosed: "Bu dolumun ayı kapalı. Aracı değiştirmek veya dolumu iptal etmek için önce ayı yeniden aç.",
     actAddFuelMonthOdometer: "Yakıt denetiminde kilometre girdi",
     actUnacceptFuelHalf: "Hoyer faturasıyla kabul edilen farkı geri aldı",
     actAcceptFuelHalf: "Hoyer faturasıyla farkı kabul etti",
@@ -32236,6 +32246,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    fuelTxOpenMonth: "Otwórz miesiąc",
+    fuelTxMonthClosed: "Miesiąc tego tankowania jest zamknięty. Żeby zmienić pojazd albo anulować tankowanie, najpierw otwórz miesiąc ponownie.",
     actAddFuelMonthOdometer: "Wpisano przebieg w audycie paliwa",
     actUnacceptFuelHalf: "Cofnięto akceptację różnicy z fakturą Hoyer",
     actAcceptFuelHalf: "Zaakceptowano różnicę z fakturą Hoyer",

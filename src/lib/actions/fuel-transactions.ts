@@ -3,6 +3,10 @@
 // Гард: модуль 'fuel', запись. Второй слой — RLS и страж update 151 (строка выписки неизменна,
 // аннулирование не снимается). Клиенту — i18n-коды; сырой текст БД — в лог сервера.
 //
+// ЗАКРЫТЫЙ МЕСЯЦ НЕ ПРАВЯТ — и отсюда тоже (спек 2026-10-11, решение контролёра 11.10): обе
+// правки меняют данные месяца заправки, и в закрытом месяце отвечают `fuelMonthOpenFirst`
+// (`fillGate`). Месяц до начала аудита — вне аудита, старые заправки чинят именно здесь.
+//
 // Журнал audit_log: recordAuditEvent кидает при провале записи.
 // - Ручная привязка на самой строке перезаписываема (прежнюю привязку следующая сотрёт), поэтому
 //   без события в журнале она не остаётся: при провале журнала правку откатываем.
@@ -19,6 +23,8 @@ import { recordAuditEvent } from "@/lib/audit/log";
 import { halvesForDates, recomputeFindingsQuietly, withNeighbourHalves } from "@/lib/fuel-audit/findings-server";
 import { writeVehicleOverride } from "@/lib/fuel-audit/override-server";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
+import { fillGate } from "@/lib/fuel-audit/month-actions";
+import { fillsRefusal } from "@/lib/fuel-audit/month-gate-server";
 import { isUuid } from "@/lib/fuel-audit/validate";
 
 const NOTE_MAX = 300;
@@ -45,6 +51,19 @@ export async function overrideVehicle(
   // сам (`audit:assigned`), а карточка заправки — место, где человек объясняет своими словами.
   if (vehicleId && !cleanNote) return { ok: false, error: "fuelOverrideNoteRequired" };
 
+  // День заправки — из базы: по нему и месяц для ворот, и парк на дату.
+  const supabase = await createClient();
+  const { data: txDay, error: txErr } = await supabase.from("fuel_transactions").select("occurred_local")
+    .eq("id", txId).eq("organization_id", orgId).maybeSingle();
+  if (txErr) {
+    console.error("[fuel-transactions] override: fill read:", txErr.message);
+    return { ok: false, error: "error" };
+  }
+  if (typeof txDay?.occurred_local !== "string") return { ok: false, error: "notFound" };
+  // Привязка и её снятие — правка месяца заправки: закрытый месяц сначала открывают.
+  const gate = await fillsRefusal(session, [txDay.occurred_local], fillGate);
+  if (gate) return { ok: false, error: gate };
+
   if (vehicleId) {
     // Машина — из парка КОМПАНИИ (201): выписку фирмы разбирают в одной локации, а машина
     // может стоять в депо. Тот же список, что у формы (`fuel_company_vehicles`), — он же
@@ -53,10 +72,7 @@ export async function overrideVehicle(
     // проверяется по ЛОКАЦИИ, где человек работает, — поэтому p_org — она, а не голова.
     // Машины, ушедшие в архив ПОСЛЕ даты заправки, тоже годятся (230, решение 4 прогулки):
     // сентябрь сверяют в октябре, машину к тому времени могли вернуть в лизинг.
-    const supabase = await createClient();
-    const { data: txDay } = await supabase.from("fuel_transactions").select("occurred_local")
-      .eq("id", txId).eq("organization_id", fuelOrgId(session)).maybeSingle();
-    const on = typeof txDay?.occurred_local === "string" ? txDay.occurred_local.slice(0, 10) : null;
+    const on = txDay.occurred_local.slice(0, 10);
     const { data: fleet, error } = await supabase.rpc("fuel_company_vehicles", { p_org: session.organization.id, p_on: on });
     if (error) {
       console.error("[fuel-transactions] vehicle read:", error.message);
@@ -87,6 +103,19 @@ export async function voidTransaction(txId: string, reason: string): Promise<{ o
   const cleanReason = typeof reason === "string" ? reason.trim().slice(0, NOTE_MAX) : "";
   if (!cleanReason) return { ok: false, error: "fuelVoidReasonRequired" };
   const supabase = await createClient();
+
+  // Месяц заправки — до записи: аннулирование убирает строку из сумм и находок месяца, и в
+  // закрытом месяце это правка, которую сначала разрешают «Открыть снова».
+  const { data: before, error: readErr } = await supabase.from("fuel_transactions").select("occurred_local, voided_at")
+    .eq("id", txId).eq("organization_id", orgId).maybeSingle();
+  if (readErr) {
+    console.error("[fuel-transactions] void: fill read:", readErr.message);
+    return { ok: false, error: "error" };
+  }
+  if (typeof before?.occurred_local !== "string") return { ok: false, error: "notFound" };
+  if (before.voided_at) return { ok: false, error: "fuelAlreadyVoided" };
+  const gate = await fillsRefusal(session, [before.occurred_local], fillGate);
+  if (gate) return { ok: false, error: gate };
 
   const { data, error } = await supabase.from("fuel_transactions")
     .update({ voided_at: new Date().toISOString(), voided_by: session.userId, void_reason: cleanReason })

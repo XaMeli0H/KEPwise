@@ -430,14 +430,49 @@ describe("fuel-audit: перепривязка заправки из наход�
   });
 
   it("ворота привязки — общие: месяц каждой заправки, закрытый и «до начала аудита» — отказ", () => {
-    const fn = body(audit, "bindingRefusal", "async function ");
+    expect(body(audit, "bindingRefusal", "async function ")).toContain("return fillsRefusal(session, occurredLocal, bindingGate);");
+    const fn = body(gates, "fillsRefusal");
     expect(fn).toContain("occurredLocal.map((at) => at.slice(0, 7))");
-    expect(fn).toContain("const refusal = await passGate(session, month, bindingGate(view));");
+    expect(fn).toContain("const refusal = await passGate(session, month, gate(view));");
     expect(fn).toContain("if (refusal) return refusal;");
     const rules = read("src/lib/fuel-audit/month-actions.ts");
     const gate = body(rules, "bindingGate", "export function ");
     expect(gate).toContain('return view.status === "before_start" ? "not_closable" : monthGate(view);');
     // Наружу из файла действий ворота не торчат: это не server action.
     expect(audit).not.toMatch(/export (async )?function bindingRefusal/);
+  });
+});
+
+describe("fuel-transactions: карточка заправки закрытый месяц не правит", () => {
+  const tx = read("src/lib/actions/fuel-transactions.ts");
+
+  it("overrideVehicle: ворота месяца заправки — после гарда и до записи; снятие привязки — тоже", () => {
+    const b = body(tx, "overrideVehicle");
+    const guardAt = b.indexOf("await requireFuelEdit()");
+    const rule = b.indexOf("const gate = await fillsRefusal(session, [txDay.occurred_local], fillGate);");
+    const stop = b.indexOf("if (gate) return { ok: false, error: gate };");
+    expect(guardAt).toBeGreaterThan(0);
+    expect(rule).toBeGreaterThan(guardAt);
+    expect(stop).toBeGreaterThan(rule);
+    // Ворота стоят ДО ветки «машина задана»: снять привязку в закрытом месяце тоже нельзя.
+    expect(b.indexOf("if (vehicleId) {")).toBeGreaterThan(stop);
+    expect(b.indexOf("writeVehicleOverride(")).toBeGreaterThan(stop);
+    // День заправки — из базы, под головой компании, а не от клиента.
+    expect(b).toContain('.eq("id", txId).eq("organization_id", orgId).maybeSingle()');
+  });
+
+  it("voidTransaction: ворота месяца заправки — до записи аннулирования", () => {
+    const b = body(tx, "voidTransaction");
+    const rule = b.indexOf("const gate = await fillsRefusal(session, [before.occurred_local], fillGate);");
+    const stop = b.indexOf("if (gate) return { ok: false, error: gate };");
+    expect(rule).toBeGreaterThan(b.indexOf("await requireFuelEdit()"));
+    expect(stop).toBeGreaterThan(rule);
+    expect(b.indexOf(".update({ voided_at:")).toBeGreaterThan(stop);
+  });
+
+  it("правило карточки — своё: месяц до начала аудита открыт, закрытый — нет", () => {
+    const rules = read("src/lib/fuel-audit/month-actions.ts");
+    expect(body(rules, "fillGate", "export function ")).toContain('return view.status === "before_start" ? "ok" : monthGate(view);');
+    expect(dict).toContain('"fuelMonthOpenFirst",');
   });
 });

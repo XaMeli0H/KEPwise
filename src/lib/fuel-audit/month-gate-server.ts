@@ -9,7 +9,7 @@
 import "server-only";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { fuelOrgId } from "./fuel-org";
-import { monthHalfKeys } from "./month-actions";
+import { monthHalfKeys, parseMonthKey, type ActionMonthView } from "./month-actions";
 import { reopenClosedMonths } from "./month-reopen-server";
 import { loadMonthViews, type MonthView } from "./month-server";
 
@@ -57,4 +57,27 @@ export async function passGate(
   if (gate === "open_first") return "fuelMonthOpenFirst";
   if (gate === "not_found") return "notFound";
   return (await openStaleClosed(session, month)) ? null : "error";
+}
+
+/**
+ * Можно ли править заправки этих моментов (`occurred_local`) — код отказа или null. Месяц
+ * берётся у КАЖДОЙ затронутой заправки; отказ одного месяца — отказ всему вызову. Что значит
+ * «можно», решает переданное правило: `bindingGate` у привязки из находки, `fillGate` у
+ * карточки заправки. Месяц, закрытый по журналу, но с хвостами, сначала открывает система.
+ * ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА: месяц читается служебным ключом.
+ */
+export async function fillsRefusal(
+  session: OrgSessionContext,
+  occurredLocal: readonly string[],
+  gate: (view: Pick<ActionMonthView, "status" | "input">) => Parameters<typeof passGate>[2],
+): Promise<string | null> {
+  for (const raw of [...new Set(occurredLocal.map((at) => at.slice(0, 7)))].sort()) {
+    const month = parseMonthKey(raw);
+    if (!month) return "notFound";
+    const view = await loadView(fuelOrgId(session), session.organization.timezone, month);
+    if (!view) return "error";
+    const refusal = await passGate(session, month, gate(view));
+    if (refusal) return refusal;
+  }
+  return null;
 }
