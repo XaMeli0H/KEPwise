@@ -166,7 +166,12 @@ export function AuditSettingsForm({ settings }: { settings: AuditSettings }) {
   const reset = () => {
     // Сброс — это сохранение умолчаний, а не удаление строки: различать «ещё не
     // настраивали» и «сбросили» пересчёт не умеет (решение 20).
-    const next = toForm(DEFAULT_AUDIT_SETTINGS, locale);
+    // Сбрасываем только пороги: начало аудита и «счета сверяем» — не пороги правил.
+    const next = {
+      ...toForm(DEFAULT_AUDIT_SETTINGS, locale),
+      startMonth: form.startMonth,
+      reconcileInvoices: form.reconcileInvoices,
+    };
     setForm(next);
     submit(toInput(next));
   };
@@ -367,6 +372,7 @@ export function AuditSettingsForm({ settings }: { settings: AuditSettings }) {
           type="month"
           value={form.startMonth}
           onChange={(e) => set("startMonth", e.target.value)}
+          disabled={pending}
         />
         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("auditFieldStartMonthHint")}</p>
         {fieldError("startMonth")}

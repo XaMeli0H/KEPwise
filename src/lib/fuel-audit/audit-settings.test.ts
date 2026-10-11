@@ -4,7 +4,7 @@
 // делает каждое сравнение ложным — и движок молчит на всём парке, выглядя
 // исправным. Поэтому разбор проверяем на мусоре, а не только на пустоте.
 import { describe, it, expect } from "vitest";
-import { DEFAULT_AUDIT_SETTINGS, parseAuditSettings } from "./audit-settings";
+import { DEFAULT_AUDIT_SETTINGS, parseAuditSettings, parseStartMonthInput } from "./audit-settings";
 
 describe("DEFAULT_AUDIT_SETTINGS", () => {
   it("совпадает с умолчаниями миграции 158 — иначе экран и база разойдутся", () => {
@@ -178,5 +178,18 @@ describe("начало аудита и «счета не сверяем»", () =
   it("reconcile_invoices: false → false; не-булево → умолчание true", () => {
     expect(parseAuditSettings({ reconcile_invoices: false }).reconcileInvoices).toBe(false);
     expect(parseAuditSettings({ reconcile_invoices: "no" }).reconcileInvoices).toBe(true);
+  });
+});
+
+describe("parseStartMonthInput", () => {
+  it("пусто → null", () => expect(parseStartMonthInput("", "2026-10")).toEqual({ ok: true, value: null }));
+  it("прошлый месяц → первое число", () =>
+    expect(parseStartMonthInput("2026-09", "2026-10")).toEqual({ ok: true, value: "2026-09-01" }));
+  it("текущий месяц допустим", () =>
+    expect(parseStartMonthInput("2026-10", "2026-10")).toEqual({ ok: true, value: "2026-10-01" }));
+  it("будущий месяц отвергается", () => expect(parseStartMonthInput("2026-11", "2026-10")).toEqual({ ok: false }));
+  it("несуществующий месяц и мусор отвергаются", () => {
+    expect(parseStartMonthInput("2026-13", "2026-10")).toEqual({ ok: false });
+    expect(parseStartMonthInput("abc", "2026-10")).toEqual({ ok: false });
   });
 });

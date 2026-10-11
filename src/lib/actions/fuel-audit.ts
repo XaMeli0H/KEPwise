@@ -20,7 +20,7 @@ import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/l
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
-import { DEFAULT_AUDIT_SETTINGS } from "@/lib/fuel-audit/audit-settings";
+import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput } from "@/lib/fuel-audit/audit-settings";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
@@ -186,20 +186,6 @@ function daysField(value: unknown, fallback: number[]): number[] | null {
 type SettingsRow = Record<string, number | string | boolean | null | number[] | { hard: number; soft: number; info: number }>;
 
 /**
- * Месяц начала аудита → первое число месяца для колонки date. Пусто — null (с начала данных).
- * Будущий месяц отвергаем: аудит «с будущего» оставил бы список месяцев пустым без объяснения.
- * Текущий месяц — по поясу организации, не по UTC (ночью по Берлину UTC — ещё вчера).
- */
-function startMonthField(value: unknown, currentMonth: string): string | null | undefined {
-  if (omitted(value)) return null;
-  if (typeof value !== "string") return undefined;
-  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value.trim());
-  if (!m) return undefined;
-  const month = `${m[1]}-${m[2]}`;
-  return month <= currentMonth ? `${month}-01` : undefined;
-}
-
-/**
  * Вход формы → строка таблицы, либо код ошибки ПО КОНКРЕТНОМУ ПОЛЮ.
  *
  * Те же границы стоят в CHECK-ограничениях 158 (`fuel_audit_settings_sane`,
@@ -256,9 +242,10 @@ function buildAuditSettingsRow(input: AuditSettingsInput, currentMonth: string):
   const info = decField(w.info, d.ruleWeights.info, 0);
   if (hard === null || soft === null || info === null) return { error: "auditErrWeights" };
 
-  const auditStartMonth = startMonthField(i.auditStartMonth, currentMonth);
-  if (auditStartMonth === undefined) return { error: "auditErrStartMonth" };
-  const reconcileInvoices = typeof i.reconcileInvoices === "boolean" ? i.reconcileInvoices : d.reconcileInvoices;
+  // Эти два ключа НЕ пишем, если их нет во входе: вызывающий, который про них не знает,
+  // не должен молча обнулить сохранённые начало аудита и «счета сверяем».
+  const startMonth = "auditStartMonth" in i ? parseStartMonthInput(i.auditStartMonth, currentMonth) : null;
+  if (startMonth && !startMonth.ok) return { error: "auditErrStartMonth" };
 
   return {
     row: {
@@ -276,8 +263,8 @@ function buildAuditSettingsRow(input: AuditSettingsInput, currentMonth: string):
       km_tolerance_percent: kmTolerancePercent,
       group_min_size: groupMinSize,
       rule_weights: { hard, soft, info },
-      audit_start_month: auditStartMonth,
-      reconcile_invoices: reconcileInvoices,
+      ...(startMonth ? { audit_start_month: startMonth.value } : {}),
+      ...(typeof i.reconcileInvoices === "boolean" ? { reconcile_invoices: i.reconcileInvoices } : {}),
     },
   };
 }

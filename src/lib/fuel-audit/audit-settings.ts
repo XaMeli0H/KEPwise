@@ -159,3 +159,23 @@ export function parseAuditSettings(row: unknown): AuditSettings {
     reconcileInvoices: typeof r.reconcile_invoices === "boolean" ? r.reconcile_invoices : d.reconcileInvoices,
   };
 }
+
+/**
+ * Месяц начала аудита из поля формы → значение колонки date (первое число) либо null.
+ * Пусто — null («с начала данных»). Будущий месяц и мусор отвергаются: аудит «с будущего»
+ * оставил бы список месяцев пустым без объяснения. `currentMonth` — «ГГГГ-ММ» в поясе
+ * организации (вызывающий берёт его из todayIn, не из UTC).
+ */
+export function parseStartMonthInput(
+  raw: unknown,
+  currentMonth: string,
+): { ok: true; value: string | null } | { ok: false } {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== "string") return { ok: false };
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(raw.trim());
+  if (!m) return { ok: false };
+  const month = `${m[1]}-${m[2]}`;
+  return month <= currentMonth ? { ok: true, value: `${month}-01` } : { ok: false };
+}
