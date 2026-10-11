@@ -19,7 +19,9 @@ import {
 } from "@/lib/report/damage-report-html";
 import { orgDateStr } from "@/lib/report/report-date";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
+import { recordDoneWork } from "@/lib/actions/repairs";
 import type {
+  BodyRepairWorkshopRecord,
   SaveInspectionResult,
   InspectionSessionPayload,
   BodyRepairPayload,
@@ -453,7 +455,7 @@ export async function createBodyRepair(
 
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, fleet_number, plate_number")
+    .select("id, fleet_number, plate_number, current_odometer")
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -518,9 +520,13 @@ export async function createBodyRepair(
     return key ? t(locale, key) : fallback;
   };
 
-  // Дублируем факт во вкладку «Ремонт» машины (модуль обслуживания): пометка
-  // «кузовной ремонт», фактическая стоимость. Ошибка здесь не роняет операцию —
-  // источник правды остаётся в модуле повреждений.
+  // Расход на кузовной ремонт — записью «выполненная работа» в Веркштате (kind `recorded`,
+  // этап «Завершён», машину с дороги не снимает). Источник правды — модуль повреждений, поэтому
+  // отказ мастерской кузовной ремонт НЕ откатывает: результат возвращается флагом, и экран
+  // говорит человеку, что расход не записан. Запись заводит `repair_record_done`, которой нужно
+  // право «Мастерская» на запись: у механика с одним `fleet` / `inspection` его нет, и тогда
+  // не пишется ничего (прямой вставки в `repairs` больше нет — клиентам право отозвано в 247).
+  let workshopRecord: BodyRepairWorkshopRecord = "failed";
   try {
     const markRowById = new Map((markRows ?? []).map((m) => [m.id, m]));
     const panels = effectiveItems
@@ -530,19 +536,24 @@ export async function createBodyRepair(
       })
       .filter(Boolean)
       .join(", ");
-    await supabase.from("repairs").insert({
-      organization_id: orgId,
-      vehicle_id: vehicleId,
-      occurred_on: todayIn(session.organization!.timezone),
-      severity: "minor",
+    await recordDoneWork({
+      vehicleId,
+      occurredOn: todayIn(session.organization!.timezone),
+      odometer: vehicle.current_odometer,
       description: `${t(locale, "dmgBodyRepair")}: ${panels}`,
-      status: "done",
-      labor_cost: actualCost ?? 0,
+      laborCost: actualCost ?? 0,
       comment: note?.trim() || "",
-      recorded_by: session.userId,
+      parts: [],
     });
-  } catch {
-    // намеренно молча
+    workshopRecord = "recorded";
+  } catch (e) {
+    const code = (e as { digest?: string } | null)?.digest;
+    if (code === "forbidden" || code === "subscription_read_only") {
+      workshopRecord = "no_right";
+    } else {
+      console.error("[createBodyRepair] запись в Веркштат не удалась:", e);
+      workshopRecord = "failed";
+    }
   }
 
   {
@@ -591,7 +602,7 @@ export async function createBodyRepair(
 
   revalidatePath(`/fleet/${vehicleId}`);
   revalidatePath(`/fleet/${vehicleId}/damage`);
-  return { success: true, inspectionId: repair.id };
+  return { success: true, inspectionId: repair.id, workshopRecord };
 }
 
 /** Чья вина в повреждении (144). */

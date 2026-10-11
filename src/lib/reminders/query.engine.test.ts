@@ -135,6 +135,7 @@ vi.mock("@/lib/vehicle-tasks/query", () => ({
 }));
 
 import { getReminders } from "./query";
+import { planKey } from "@/lib/workshop/service-plan";
 
 function fixtures(): Record<string, Row[]> {
   return {
@@ -196,17 +197,17 @@ function fixtures(): Record<string, Row[]> {
     ma_company_profiles: [],
     vehicle_damage_inspections: [],
     workshop_items: [
-      { id: "w1", name: "Öl", unit: "l", min_quantity: 5, archived_at: null, organization_id: "org" },
-      { id: "w2", name: "Filter", unit: "pc", min_quantity: 0, archived_at: null, organization_id: "org" },
+      { id: "w1", name: "Öl", unit: "l", min_quantity: 5, archived_at: null, company_id: "org" },
+      { id: "w2", name: "Filter", unit: "pc", min_quantity: 0, archived_at: null, company_id: "org" },
     ],
     workshop_movements: [
-      { id: "m1", item_id: "w1", kind: "in", quantity: 4, organization_id: "org" },
-      { id: "m2", item_id: "w1", kind: "out", quantity: 1, organization_id: "org" },
-      { id: "m3", item_id: "w2", kind: "out", quantity: 9, organization_id: "org" },
+      { id: "m1", item_id: "w1", kind: "in", quantity: 4, company_id: "org" },
+      { id: "m2", item_id: "w1", kind: "out", quantity: 1, company_id: "org" },
+      { id: "m3", item_id: "w2", kind: "out", quantity: 9, company_id: "org" },
     ],
     repairs: [],
     workshop_equipment: [
-      { id: "eq1", name: "Hebebühne", warranty_until: "2026-10-05", uvv_interval_months: 12, status: "active", organization_id: "org" },
+      { id: "eq1", name: "Hebebühne", warranty_until: "2026-10-05", uvv_interval_months: 12, status: "active", company_id: "org" },
     ],
     workshop_equipment_checks: [],
     fuel_cards: [{ id: "card1", card_number: "7001", valid_until: null, status: "lost", organization_id: "org" }],
@@ -260,6 +261,8 @@ const EXPECTED: [string, string, string, string, string | null][] = [
   ["accident-insurer_report-a1", "B-3", "", "yellow", "2026-10-03"],
   ["birthday-e1", "Anna", "", "yellow", "1990-09-30"],
   ["stock-w1", "Öl", "3 / min 5", "yellow", null],
+  // Расхода больше, чем прихода: своя строка про закупку, не «ниже минимума».
+  ["stock-negative-w2", "Filter", "", "yellow", null],
   ["warranty-equipment-eq1", "Hebebühne", "", "yellow", "2026-10-05"],
   ["uvv-eq1", "Hebebühne", "", "yellow", null],
   ["card-card1", "7001", "", "yellow", null],
@@ -320,7 +323,9 @@ describe("getReminders — движок целиком", () => {
     // Имена водителей — только по просроченным рекламациям.
     const drivers = opsOf("employees").find((c) => c.ops.some(([n]) => n === "in"))!;
     expect(hasOp(drivers, "in", "id", ["e3"])).toBe(true);
-    expect(hasOp(opsOf("workshop_movements")[0], "in", "item_id", ["w1"])).toBe(true);
+    // Склад — на фирме (246): по company_id, весь журнал страницами, без списка id позиций.
+    expect(hasOp(opsOf("workshop_movements")[0], "eq", "company_id", "org")).toBe(true);
+    expect(opsOf("workshop_movements")[0].ops.some(([n]) => n === "range")).toBe(true);
     const participants = opsOf("staff_briefing_participants")[0];
     expect(hasOp(participants, "in", "status", ["signed", "paper"])).toBe(true);
     expect(hasOp(participants, "eq", "staff_briefings.status", "closed")).toBe(true);
@@ -464,10 +469,104 @@ describe("getReminders — движок целиком", () => {
     expect(vdocs.sort()).toEqual(["vdoc-d3", "vdoc-d7", "vdoc-missing-reg"]);
   });
 
-  it("журнал склада не читается вовсе, когда позиций с минимумом нет", async () => {
+  it("журнал склада не читается вовсе, когда на складе нет позиций", async () => {
     tables.workshop_items = [];
     await getReminders("org", "Europe/Berlin", "org");
     expect(opsOf("workshop_movements")).toHaveLength(0);
+  });
+
+  describe("мастерская после 246–248", () => {
+    const planFixture = () => {
+      tables.service_plan_items = [
+        {
+          id: "pi1", title: "Ölwechsel", make_key: planKey("Ford"), model_key: planKey("Transit"),
+          year_from: null, year_to: null, interval_km: 10_000, interval_months: null,
+          archived_at: null, company_id: "org",
+        },
+      ];
+      tables.vehicle_service_points = [
+        { vehicle_id: "v1", item_id: "pi1", last_done_odometer: 92_000, last_done_on: null, skipped_at: null, company_id: "org" },
+      ];
+    };
+    const repair = (status: string, extra: Row = {}) => ({
+      id: "r1", vehicle_id: "v1", organization_id: "org", company_id: "org", kind: "repair", status, ...extra,
+    });
+    const serviceKeys = (out: { key: string; category: string }[]) =>
+      out.filter((r) => r.category === "service").map((r) => r.key);
+
+    it("открытый ремонт машины гасит и пункт регламента, и «скоро ТО»; после выполнения они возвращаются", async () => {
+      planFixture();
+      tables.repairs = [repair("in_progress")];
+      const open = await getReminders("org", "Europe/Berlin", "org");
+      expect(serviceKeys(open)).toEqual([]);
+      tables.repairs = [repair("done")];
+      const done = await getReminders("org", "Europe/Berlin", "org");
+      expect(serviceKeys(done)).toEqual(["service-v1", "plan-v1:pi1"]);
+    });
+
+    it("новый ремонт гасит так же, как ремонт в работе", async () => {
+      planFixture();
+      tables.repairs = [repair("new")];
+      expect(serviceKeys(await getReminders("org", "Europe/Berlin", "org"))).toEqual([]);
+    });
+
+    it("отменённый ремонт — не «незакрытый»: срок обслуживания показывается", async () => {
+      planFixture();
+      tables.repairs = [repair("cancelled")];
+      expect(serviceKeys(await getReminders("org", "Europe/Berlin", "org"))).toEqual(["service-v1", "plan-v1:pi1"]);
+    });
+
+    it("«выполненная работа» (recorded) машину не гасит: она в ремонт не ставила", async () => {
+      planFixture();
+      tables.repairs = [repair("in_progress", { kind: "recorded" })];
+      expect(serviceKeys(await getReminders("org", "Europe/Berlin", "org"))).toEqual(["service-v1", "plan-v1:pi1"]);
+    });
+
+    it("открытые ремонты читаются страницами по новым этапам", async () => {
+      await getReminders("org", "Europe/Berlin", "org");
+      const call = opsOf("repairs").find((c) => hasOp(c, "in", "status", ["new", "in_progress"]))!;
+      expect(call).toBeTruthy();
+      expect(hasOp(call, "eq", "kind", "repair")).toBe(true);
+      expect(call.ops.some(([n]) => n === "range")).toBe(true);
+    });
+
+    it("гарантия работ — только у завершённых ремонтов, ссылка на карточку ремонта", async () => {
+      tables.repairs = [
+        { id: "r1", vehicle_id: "v1", organization_id: "org", status: "done", work_warranty_until: "2026-10-10" },
+        { id: "r2", vehicle_id: "v1", organization_id: "org", status: "cancelled", work_warranty_until: "2026-10-10" },
+        { id: "r3", vehicle_id: "v1", organization_id: "org", status: "in_progress", work_warranty_until: "2026-10-10" },
+      ];
+      const out = await getReminders("org", "Europe/Berlin", "org");
+      const w = out.filter((r) => r.category === "warranty" && r.key.startsWith("warranty-repair"));
+      expect(w.map((r) => [r.key, r.href])).toEqual([["warranty-repair-r1", "/workshop/repairs/r1"]]);
+    });
+
+    it("отрицательный остаток — своя строка с ссылкой на позицию, вместо «ниже минимума»", async () => {
+      tables.workshop_items = [{ id: "w9", name: "Bremsbelag", unit: "pc", min_quantity: 5, archived_at: null, company_id: "org" }];
+      tables.workshop_movements = [{ id: "m9", item_id: "w9", kind: "out", quantity: 2, company_id: "org" }];
+      const out = await getReminders("org", "Europe/Berlin", "org");
+      const stock = out.filter((r) => r.category === "stock");
+      expect(stock).toHaveLength(1);
+      expect(stock[0]).toMatchObject({
+        key: "stock-negative-w9", severity: "yellow", href: "/workshop/stock/w9",
+        detailKey: "wsStockNegative", detailNumber: -2,
+      });
+    });
+
+    it("склад и оборудование фирмы — одна строка на позицию под любой локацией", async () => {
+      const head = await getReminders("org", "Europe/Berlin", "org");
+      const depot = await getReminders("depot", "Europe/Berlin", "org");
+      const pick = (o: { key: string; category: string }[]) =>
+        o.filter((r) => ["stock", "uvv", "warranty"].includes(r.category)).map((r) => r.key);
+      expect(pick(depot)).toEqual(pick(head));
+      expect(new Set(pick(depot)).size).toBe(pick(depot).length);
+      expect(pick(depot)).toEqual(expect.arrayContaining(["stock-w1", "uvv-eq1", "warranty-equipment-eq1"]));
+      // Чтение — по компании, не по организации локации.
+      for (const t of ["workshop_items", "workshop_movements", "workshop_equipment", "workshop_equipment_checks"]) {
+        expect(hasOp(opsOf(t).at(-1)!, "eq", "company_id", "org")).toBe(true);
+        expect(opsOf(t).at(-1)!.ops.some(([n, a]) => n === "eq" && a[0] === "organization_id")).toBe(false);
+      }
+    });
   });
 
   describe("«Инвентарь»", () => {

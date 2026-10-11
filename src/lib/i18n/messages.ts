@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    dmgWorkshopFailed: "Karosserie-Reparatur gespeichert. Die Kosten konnten nicht in der Werkstatt erfasst werden – bitte trage sie dort nach.",
+    dmgWorkshopNoRight: "Karosserie-Reparatur gespeichert. Die Kosten sind nicht in der Werkstatt erfasst – dir fehlt das Recht auf die Werkstatt.",
+    wsStockNegative: "Bestand stimmt nicht – bitte Einkauf erfassen",
     repairRowNeedName: "Gib der Einzelkauf-Zeile einen Namen oder entferne sie.",
     repairRowNeedItem: "Wähle eine Lagerposition oder entferne die Zeile.",
     repairVehicleBusy: "Das Fahrzeug ist schon in Reparatur oder defekt — vielleicht ist die Reparatur schon angelegt.",
@@ -6485,6 +6488,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    dmgWorkshopFailed: "Кузовной ремонт сохранён. Расход не удалось записать в Веркштат — внесите его там вручную.",
+    dmgWorkshopNoRight: "Кузовной ремонт сохранён. Расход не записан в Веркштат — нет права на мастерскую.",
+    wsStockNegative: "Остаток не сходится — внесите закупку",
     repairRowNeedName: "Укажи название разовой покупки или убери строку.",
     repairRowNeedItem: "Выбери позицию со склада или убери строку.",
     repairVehicleBusy: "Машина уже в ремонте или сломана — возможно, ремонт уже заведён.",
@@ -12964,6 +12970,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    dmgWorkshopFailed: "Reparația caroseriei a fost salvată. Costul nu a putut fi înregistrat în atelier – introdu-l acolo manual.",
+    dmgWorkshopNoRight: "Reparația caroseriei a fost salvată. Costul nu a fost înregistrat în atelier – nu ai dreptul la atelier.",
+    wsStockNegative: "Stocul nu se potrivește – introdu achiziția",
     repairRowNeedName: "Dă un nume achiziției unice sau elimină rândul.",
     repairRowNeedItem: "Alege o poziție din depozit sau elimină rândul.",
     repairVehicleBusy: "Vehiculul este deja în reparație sau defect — poate reparația e deja creată.",
@@ -19443,6 +19452,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    dmgWorkshopFailed: "Body repair saved. The cost could not be recorded in the workshop – please add it there manually.",
+    dmgWorkshopNoRight: "Body repair saved. The cost was not recorded in the workshop – you don't have the workshop permission.",
+    wsStockNegative: "Stock doesn't add up – please enter the purchase",
     repairRowNeedName: "Name the one-off purchase or remove the row.",
     repairRowNeedItem: "Choose a stock item or remove the row.",
     repairVehicleBusy: "The vehicle is already in repair or broken down — the repair may already exist.",
@@ -25922,6 +25934,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    dmgWorkshopFailed: "Kaporta onarımı kaydedildi. Maliyet atölyeye kaydedilemedi – lütfen orada elle ekle.",
+    dmgWorkshopNoRight: "Kaporta onarımı kaydedildi. Maliyet atölyeye kaydedilmedi – atölye yetkin yok.",
+    wsStockNegative: "Stok tutmuyor – lütfen alımı girin",
     repairRowNeedName: "Tek seferlik alıma ad ver veya satırı kaldır.",
     repairRowNeedItem: "Depodan bir kalem seç veya satırı kaldır.",
     repairVehicleBusy: "Araç zaten onarımda veya arızalı — onarım zaten açılmış olabilir.",
@@ -32401,6 +32416,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    dmgWorkshopFailed: "Naprawa karoserii zapisana. Nie udało się zapisać kosztu w warsztacie – dodaj go tam ręcznie.",
+    dmgWorkshopNoRight: "Naprawa karoserii zapisana. Koszt nie został zapisany w warsztacie – brak uprawnienia do warsztatu.",
+    wsStockNegative: "Stan się nie zgadza – wprowadź zakup",
     repairRowNeedName: "Podaj nazwę zakupu jednorazowego lub usuń wiersz.",
     repairRowNeedItem: "Wybierz pozycję z magazynu lub usuń wiersz.",
     repairVehicleBusy: "Pojazd jest już w naprawie lub zepsuty — naprawa mogła już zostać założona.",

@@ -152,6 +152,9 @@ export type Reminder = {
   viewerAddressed?: boolean;
 };
 
+/** «Незакрытый» ремонт: новый или в работе. Отменённый и выполненный — закрыты (247). */
+const OPEN_REPAIR_STAGES = ["new", "in_progress"];
+
 const SERVICE_SOON = 2000; // km
 const SERVICE_URGENT = 500; // km
 
@@ -547,14 +550,20 @@ export const getReminders = cache(
     Promise.all([
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
-      readAll<{ vehicle_id: string; service_item_id: string }>((from, to) =>
+      // Открытый ремонт машины (новый или в работе, вид «ремонт»): пока он идёт, пункт
+      // регламента и «скоро ТО» по этой машине молчат — машину и так обслуживают. Отменённый
+      // ремонт и «выполненная работа» (`recorded`) сюда не входят. Читается под правами
+      // зрителя (RLS 247: «Мастерская» фирмы): у ответственного за парк без этого права строк
+      // нет, и гашения для него не будет — лента честно покажет срок.
+      readAll<{ vehicle_id: string }>((from, to) =>
         supabase
           .from("repairs")
-          .select("vehicle_id, service_item_id")
+          .select("vehicle_id")
           .eq("organization_id", orgId)
-          .neq("status", "done")
-          .not("service_item_id", "is", null)
+          .eq("kind", "repair")
+          .in("status", OPEN_REPAIR_STAGES)
           .order("vehicle_id")
+          .order("id")
           .range(from, to),
       ),
     ]),
@@ -669,13 +678,19 @@ export const getReminders = cache(
       .eq("origin", "inspection")
       .gte("submitted_at", inspectionCutoff),
   );
+  // Мастерская — одна на фирму (246): склад и оборудование лежат на головной организации
+  // (`companyId`), строки видит любой, у кого «Мастерская» есть хотя бы в одной локации
+  // фирмы. Позиции читаются все (не только с минимумом): отрицательный остаток — своя строка.
   const wsItemsP = early(
-    supabase
-      .from("workshop_items")
-      .select("id, name, unit, min_quantity")
-      .eq("organization_id", orgId)
-      .is("archived_at", null)
-      .gt("min_quantity", 0),
+    readAll<{ id: string; name: string; unit: string; min_quantity: number | string | null }>((from, to) =>
+      supabase
+        .from("workshop_items")
+        .select("id, name, unit, min_quantity")
+        .eq("company_id", companyId)
+        .is("archived_at", null)
+        .order("id")
+        .range(from, to),
+    ),
   );
   // «Инвентарь» (223; общий на фирму — 240): открытый пересчёт фирмы и вещи по
   // количеству с минимумом. Строки — на головной организации (`companyId`), видимое
@@ -862,17 +877,31 @@ export const getReminders = cache(
   const warrantyCutoff = addDays(today, 30);
   const warrantyP = early(
     Promise.all([
+      // Гарантия работ — только у завершённых ремонтов: отменённый и незавершённый
+      // гарантии не дают. Машины этой локации (`organization_id` ремонта = организация машины).
       supabase
         .from("repairs")
         .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
         .eq("organization_id", orgId)
+        .eq("status", "done")
         .gte("work_warranty_until", today)
         .lte("work_warranty_until", warrantyCutoff),
-      supabase
-        .from("workshop_equipment")
-        .select("id, name, warranty_until, uvv_interval_months, status, created_at")
-        .eq("organization_id", orgId)
-        .eq("status", "active"),
+      readAll<{
+        id: string;
+        name: string;
+        warranty_until: string | null;
+        uvv_interval_months: number | null;
+        status: string;
+        created_at: string;
+      }>((from, to) =>
+        supabase
+          .from("workshop_equipment")
+          .select("id, name, warranty_until, uvv_interval_months, status, created_at")
+          .eq("company_id", companyId)
+          .eq("status", "active")
+          .order("id")
+          .range(from, to),
+      ),
     ]),
   );
   const wsChecksP = early(
@@ -880,9 +909,10 @@ export const getReminders = cache(
       supabase
         .from("workshop_equipment_checks")
         .select("equipment_id, checked_on, result")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .order("checked_on", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id")
         .range(from, to),
     ),
   );
@@ -1051,7 +1081,7 @@ export const getReminders = cache(
     isOverdue(c.updated_at, nowIsoForComplaints, isResolved(c.internal_status)),
   );
   const driverIds = [...new Set(overdueComplaints.map((c) => c.driver_id).filter(Boolean) as string[])];
-  const stockItemIds = (wsItemsEarly.data ?? []).map((i) => i.id as string);
+  if (wsItemsEarly.error) console.error("[reminders] позиции склада не прочитаны", wsItemsEarly.error.message);
   type Rows<T> = { data: T[] | null; error: { message: string } | null };
   const archivedPlatesP = early<Rows<{ id: string; plate_number: string }>>(
     archivedIds.length
@@ -1064,23 +1094,41 @@ export const getReminders = cache(
       : Promise.resolve({ data: [], error: null }),
   );
   // Журнал движений растёт бесконечно; остаток — сумма по нему. Без страниц
-  // лента и карточка позиции считали три разных числа для одного остатка.
+  // лента и карточка позиции считали три разных числа для одного остатка. Читается
+  // весь журнал фирмы (а не по списку id позиций): отрицательный остаток бывает и у
+  // позиции без минимума, а длинный `in (...)` упёрся бы в предел адреса запроса.
   const wsMovesP = early(
-    stockItemIds.length
+    wsItemsEarly.data.length
       ? readAll<{ item_id: string; kind: string; quantity: number }>((from, to) =>
           supabase
             .from("workshop_movements")
             .select("item_id, kind, quantity")
-            .eq("organization_id", orgId)
-            .in("item_id", stockItemIds)
+            .eq("company_id", companyId)
             .order("id")
             .range(from, to),
         )
       : Promise.resolve({ data: [] as { item_id: string; kind: string; quantity: number }[], error: null }),
   );
 
+  // Регламент и открытые ремонты читаются одной волной (servicePlanP); открытый ремонт нужен
+  // уже блоку 1: «скоро ТО» по машине в ремонте молчит так же, как пункты регламента.
+  let servicePlanRes: Awaited<typeof servicePlanP> | null = null;
+  try {
+    servicePlanRes = await servicePlanP;
+  } catch (e) {
+    // Пока миграция 143 не в облаке — лента не должна падать из-за регламента.
+    console.error("[reminders] service plan skipped:", e);
+  }
+  const openRepairsRes = servicePlanRes?.[2] ?? { data: [] as { vehicle_id: string }[], error: null };
+  if (openRepairsRes.error) {
+    console.error("[reminders] открытые ремонты не прочитаны", openRepairsRes.error.message);
+  }
+  // Машины с открытым ремонтом: срок обслуживания по ним в ленту не идёт.
+  const openRepairVehicleIds = new Set(openRepairsRes.data.map((r) => r.vehicle_id));
+
   // 1. Service due (km until service <= threshold).
   for (const v of vehicles ?? []) {
+    if (openRepairVehicleIds.has(v.id)) continue;
     // Без первого ТО напоминания нет: счётчик считался бы от нулевого пробега последнего
     // ТО, и у каждой машины из импорта в ленте висело бы «скоро ТО» на пустом месте
     // (решение владельца 22.09).
@@ -1105,24 +1153,19 @@ export const getReminders = cache(
   // её в тур, не знает, что её ждут в сервисе (решение владельца 14.09).
   try {
     // Регламент живёт на компании (companyId выше): у локации своего нет (143).
-    const [{ data: planItems }, { data: planPoints }, { data: openRepairs }] = await servicePlanP;
+    const [{ data: planItems }, { data: planPoints }] = servicePlanRes ?? [{ data: [] }, { data: [] }];
     const items = (planItems ?? []) as ServicePlanItem[];
     if (items.length) {
       const pointOf = new Map(
         ((planPoints ?? []) as VehicleServicePoint[]).map((p) => [`${p.vehicle_id}:${p.item_id}`, p]),
       );
-      // Работа уже заказана — не красим: напоминать не о чем.
-      const inWork = new Set(
-        ((openRepairs ?? []) as { vehicle_id: string; service_item_id: string }[]).map(
-          (r) => `${r.vehicle_id}:${r.service_item_id}`,
-        ),
-      );
       for (const v of vehicles ?? []) {
+        // Машина в ремонте — работа уже ведётся, напоминать не о чем.
+        if (openRepairVehicleIds.has(v.id)) continue;
         const lite = { id: v.id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer };
         for (const item of items) {
           if (!itemAppliesTo(item, lite)) continue;
           const key = `${v.id}:${item.id}`;
-          if (inWork.has(key)) continue;
           const due = dueFor(item, pointOf.get(key) ?? null, v.current_odometer, today);
           if (due.state !== "due" || due.severity === "green") continue;
           out.push({
@@ -1459,20 +1502,39 @@ export const getReminders = cache(
   }
 
   // Red first.
-  // 11. Мастерская: остаток ниже минимума. Подпись здесь языконезависимая —
-  // «3 / min 5», — поэтому ключей словаря ей не нужно.
-  // Движения — только по позициям с минимумом (вторая волна, wsMovesP).
-  const [{ data: wsItems }, { data: wsMoves }] = [wsItemsEarly, await wsMovesP];
-  if (wsItems?.length) {
+  // 11. Мастерская: остаток ниже минимума и отрицательный остаток. Подпись здесь
+  // языконезависимая — «3 / min 5», — поэтому ключей словаря ей не нужно.
+  // Склад один на фирму (246): строка одна на позицию, а не по строке на локацию.
+  // Движения — весь журнал фирмы (вторая волна, wsMovesP).
+  const wsMovesRes = await wsMovesP;
+  if (wsMovesRes.error) console.error("[reminders] движения склада не прочитаны", wsMovesRes.error.message);
+  const wsItems = wsItemsEarly.error ? [] : wsItemsEarly.data;
+  // Журнал не прочитан — остаток неизвестен: молчим, а не насчитываем «ниже минимума» от нуля.
+  if (wsItems.length && !wsMovesRes.error) {
     const byItem = new Map<string, number>();
-    for (const m of wsMoves ?? []) {
+    for (const m of wsMovesRes.data) {
       const delta = m.kind === "in" ? Number(m.quantity) : -Number(m.quantity);
       byItem.set(m.item_id, (byItem.get(m.item_id) ?? 0) + delta);
     }
     for (const it of wsItems) {
       const balance = byItem.get(it.id) ?? 0;
-      const min = Number(it.min_quantity);
-      if (balance >= min) continue;
+      if (balance < 0) {
+        // Расхода больше, чем прихода: закупку не внесли. Это важнее «ниже минимума».
+        out.push({
+          key: `stock-negative-${it.id}`,
+          category: "stock",
+          title: it.name,
+          detail: "",
+          detailKey: "wsStockNegative",
+          detailNumber: balance,
+          href: `/workshop/stock/${it.id}`,
+          severity: "yellow",
+          actionRequired: true,
+        });
+        continue;
+      }
+      const min = Number(it.min_quantity ?? 0);
+      if (!(min > 0) || balance >= min) continue;
       out.push({
         key: `stock-${it.id}`,
         category: "stock",
@@ -1487,7 +1549,9 @@ export const getReminders = cache(
 
   // 12. Гарантии: истекают в ближайшие 30 дней (работы из ремонтов + активное
   // оборудование). Уже истёкшие в колокольчик не сыпем — для них есть сводка.
-  const [{ data: warrRepairs }, { data: wsEquip }] = await warrantyP;
+  const [{ data: warrRepairs }, wsEquipRes] = await warrantyP;
+  if (wsEquipRes.error) console.error("[reminders] оборудование не прочитано", wsEquipRes.error.message);
+  const wsEquip = wsEquipRes.error ? [] : wsEquipRes.data;
   for (const r of (warrRepairs ?? []) as unknown as {
     id: string;
     vehicle_id: string;
@@ -1502,7 +1566,7 @@ export const getReminders = cache(
       detail: "",
       detailKey: "wsWarrantyUntil",
       detailDate: r.work_warranty_until,
-      href: `/fleet/${r.vehicle_id}?tab=repairs`,
+      href: `/workshop/repairs/${r.id}`,
       severity: "yellow",
       actionRequired: false,
       daysUntil: wsDaysUntil(r.work_warranty_until, today),
@@ -1510,7 +1574,9 @@ export const getReminders = cache(
   }
 
   // 13. UVV-проверки оборудования: первая не проведена / скоро / просрочена.
-  const { data: wsChecks } = await wsChecksP;
+  const wsChecksRes = await wsChecksP;
+  if (wsChecksRes.error) console.error("[reminders] проверки оборудования не прочитаны", wsChecksRes.error.message);
+  const wsChecks = wsChecksRes.data;
   // Журнал одной единицы, новые сверху: срок — от последней ПРОЙДЕННОЙ проверки,
   // последняя с замечаниями — открытый дефект (M4, 27.09; правило `uvvState`).
   const checksByEq = new Map<string, { checked_on: string; result: string }[]>();
@@ -1542,6 +1608,8 @@ export const getReminders = cache(
       });
     }
     if (!eq.uvv_interval_months) continue;
+    // Журнал проверок не прочитан — «первая проверка не проведена» было бы враньём.
+    if (wsChecksRes.error) continue;
     const uvv = wsUvvState(
       checksByEq.get(eq.id) ?? [],
       eq.uvv_interval_months,
