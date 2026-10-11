@@ -8,16 +8,19 @@ import { homePath } from "@/lib/auth/home";
 import { canWrite, getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import {
   getCompanyRepairs,
+  getRepairPresence,
   getRepairVehicles,
   getVehicleRepairStats,
+  repairPickerVehicles,
   type RepairFilters,
 } from "@/lib/maintenance/query";
 import { workshopPageRights } from "@/lib/workshop/require-server";
-import { capDone, repairsHref } from "@/lib/workshop/repairs-list";
+import { capDone, repairsHref, repairsListView } from "@/lib/workshop/repairs-list";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -122,23 +125,25 @@ async function RepairsTab({
   const warranty = sp.warranty === "1";
   const showAll = sp.all === "1";
 
-  const thisYear = Number(todayIn(tz).slice(0, 4));
+  const today = todayIn(tz);
+  const thisYear = Number(today.slice(0, 4));
   const yearParam = sp.year === undefined ? NaN : Number(sp.year);
-  const year = Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= thisYear + 1 ? yearParam : thisYear;
+  const yearValid = Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= thisYear + 1;
+  const year = yearValid ? yearParam : thisYear;
 
-  // Одной волной: список, машины фирмы и (если выбрана машина) её статистика за год.
-  // Список и статистика берут id из адреса как есть; устаревший id даёт пустой результат,
+  // Одной волной: список, машины фирмы, счёт отменённых и (если выбрана машина) её статистика
+  // за год. Список и статистика берут id из адреса как есть; устаревший id даёт пустой результат,
   // а в фильтре ниже показывается «все» (значение сверяется со списком машин и локаций).
-  const filters: RepairFilters = {
-    stage,
-    vehicleId: vehicleParam,
-    orgId: orgParam,
-    warranty: warranty || undefined,
-  };
-  const [firstRepairs, vehicles, stats0] = await Promise.all([
-    getCompanyRepairs(companyId, filters),
-    getRepairVehicles(companyId),
+  // «На гарантии» — гарантия на работу ещё действует сегодня (а не отметка «работу не оплачивали»).
+  const warrantyValidOn = warranty ? today : undefined;
+  const filters: RepairFilters = { stage, vehicleId: vehicleParam, orgId: orgParam, warrantyValidOn };
+  // Машины читаются один раз: список ремонтов берёт то же чтение, а не зовёт функцию базы снова.
+  const fleet = getRepairVehicles(companyId);
+  const [firstRepairs, vehicles, stats0, firstPresence] = await Promise.all([
+    getCompanyRepairs(companyId, filters, fleet),
+    fleet,
     vehicleParam ? getVehicleRepairStats(companyId, vehicleParam, year) : Promise.resolve(null),
+    getRepairPresence(companyId, { vehicleId: vehicleParam, orgId: orgParam }),
   ]);
 
   const locations = [...new Map(vehicles.map((v) => [v.organizationId, v.locationLabel])).entries()].map(
@@ -147,15 +152,26 @@ async function RepairsTab({
   // Разобранное значение: чего нет среди вариантов — «все», а не пустой контрол.
   const vehicleId = vehicles.some((v) => v.vehicleId === vehicleParam) ? vehicleParam : undefined;
   const orgId = locations.some((l) => l.id === orgParam) ? orgParam : undefined;
-  const anyFilter = Boolean(stage || vehicleId || orgId || warranty);
   // Устаревший id в адресе не фильтрует: контрол показывает «все», и список тоже полный.
   const stale = (vehicleParam && !vehicleId) || (orgParam && !orgId);
-  const allRepairs = stale
-    ? await getCompanyRepairs(companyId, { stage, vehicleId, orgId, warranty: warranty || undefined })
-    : firstRepairs;
+  const [allRepairs, presence] = stale
+    ? await Promise.all([
+        getCompanyRepairs(companyId, { stage, vehicleId, orgId, warrantyValidOn }, fleet),
+        getRepairPresence(companyId, { vehicleId, orgId }),
+      ])
+    : [firstRepairs, firstPresence];
   const stats = vehicleId ? stats0 : null;
-  const { shown: repairs, hidden } = capDone(allRepairs, { all: showAll, vehicleFiltered: Boolean(vehicleId) });
-  const sameParams = { stage, vehicle: vehicleId, org: orgId, warranty: warranty && "1" };
+  const { shown: repairs, hidden, done } = capDone(allRepairs, { all: showAll, vehicleFiltered: Boolean(vehicleId) });
+  // Год и «показать все» переживают друг друга: смена года не сворачивает список, а
+  // «Показать все» не сбрасывает выбранный год.
+  const sameParams = {
+    stage,
+    vehicle: vehicleId,
+    org: orgId,
+    warranty: warranty && "1",
+    year: yearValid && vehicleId ? String(year) : undefined,
+    all: showAll && "1",
+  };
   const vehicleOptions = vehicles.map((v) => ({
     id: v.vehicleId,
     label: [v.plateNumber, [v.make, v.model].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
@@ -163,8 +179,18 @@ async function RepairsTab({
 
   // Адрес списка с другим годом: остальные фильтры остаются.
   const yearHref = (y: number) => repairsHref({ ...sameParams, year: String(y) });
-  // Машина из ссылки карточки: ремонтов у неё может ещё не быть — это не «фильтр ничего не нашёл».
-  const vehicleWithoutRepairs = Boolean(vehicleId) && repairs.length === 0 && !stage && !orgId && !warranty;
+  // Что на месте списка: пусто у фирмы, пусто у машины из ссылки карточки или фильтры со списком.
+  // Отменённые считаются отдельно — список без фильтра этапа их не показывает.
+  const { view, cancelledLink, onlyCancelled } = repairsListView({
+    shown: repairs.length,
+    anyInCompany: presence.any,
+    cancelled: presence.cancelled,
+    stage,
+    vehicleFiltered: Boolean(vehicleId),
+    orgFiltered: Boolean(orgId),
+    warranty,
+  });
+  const vehicleWithoutRepairs = view === "vehicle_empty";
 
   const buttons = canEdit && (
     <div className="flex flex-col gap-2 sm:flex-row">
@@ -217,7 +243,7 @@ async function RepairsTab({
             {t(locale, "repairFilterReset")}
           </Link>
         </div>
-      ) : repairs.length === 0 && !anyFilter ? (
+      ) : view === "empty" ? (
         <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
           <p className="text-sm font-medium">{t(locale, "repairListEmpty")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t(locale, "repairListEmptyHint")}</p>
@@ -237,18 +263,22 @@ async function RepairsTab({
           )}
           {repairs.length === 0 ? (
             <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
-              <p className="text-sm text-muted-foreground">{t(locale, "repairFilterNone")}</p>
-              <Link
-                href="/workshop/repairs"
-                replace
-                prefetch={false}
-                className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent"
-              >
-                {t(locale, "repairFilterReset")}
-              </Link>
+              <p className="text-sm text-muted-foreground">
+                {t(locale, onlyCancelled ? "repairListOnlyCancelled" : "repairFilterNone")}
+              </p>
+              {!onlyCancelled && (
+                <Link
+                  href="/workshop/repairs"
+                  replace
+                  prefetch={false}
+                  className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-accent"
+                >
+                  {t(locale, "repairFilterReset")}
+                </Link>
+              )}
             </div>
           ) : (
-            <RepairsBoard repairs={repairs} locale={locale} tz={tz} showLocation={locations.length > 1} />
+            <RepairsBoard repairs={repairs} locale={locale} tz={tz} today={today} showLocation={locations.length > 1} />
           )}
           {hidden > 0 && (
             <Link
@@ -257,7 +287,18 @@ async function RepairsTab({
               prefetch={false}
               className="flex min-h-11 items-center justify-center text-sm font-medium text-accent"
             >
-              {tFormat(locale, "repairShowAll", { n: allRepairs.length })}
+              {tFormat(locale, "repairShowAll", { n: done })}
+            </Link>
+          )}
+          {/* Отменённые в общий список не входят — без этой строки до них не добраться. */}
+          {cancelledLink && (
+            <Link
+              href={repairsHref({ stage: "cancelled", vehicle: vehicleId, org: orgId })}
+              replace
+              prefetch={false}
+              className="flex min-h-11 items-center justify-center text-sm text-muted-foreground"
+            >
+              {tFormat(locale, "repairCancelledCount", { n: presence.cancelled })}
             </Link>
           )}
         </>
@@ -284,29 +325,33 @@ async function PlanTab({
   readOnly: boolean;
 }) {
   const supabase = await createClient();
-  const orgIds = session.depots.map((d) => d.id);
 
-  // Волной, не ступенями: три независимых запроса (правило AGENTS.md).
-  const [itemsRes, vehiclesRes, pointsRes] = await Promise.all([
+  // Волной, не ступенями: три независимых запроса (правило AGENTS.md). Машины — функцией
+  // мастерской, а не из `vehicles`: мастер из другого депо таблицу машин читает только по
+  // своим локациям и видел бы в регламенте часть парка (а точки — по всей фирме).
+  const [itemsRes, fleet, pointsRes] = await Promise.all([
     readAll<ServicePlanItem>((from, to) =>
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).order("make").range(from, to),
     ),
-    readAll<PlanVehicle>((from, to) =>
-      supabase
-        .from("vehicles")
-        .select("id, fleet_number, make, model, year, current_odometer")
-        .in("organization_id", orgIds)
-        .eq("is_archived", false)
-        .order("fleet_number")
-        .range(from, to),
-    ),
+    getRepairVehicles(companyId),
     readAll<VehicleServicePoint>((from, to) =>
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId).order("vehicle_id").range(from, to),
     ),
   ]);
 
   const items = must("items", itemsRes);
-  const vehicles = must("vehicles", vehiclesRes);
+  // Архивные (они приходят ради подписи в списке ремонтов) в регламент не идут. Подпись
+  // строки — госномер: бортовой номер функция мастерской не отдаёт.
+  const vehicles: PlanVehicle[] = repairPickerVehicles(fleet)
+    .map((v) => ({
+      id: v.vehicleId,
+      fleet_number: v.plateNumber,
+      make: v.make,
+      model: v.model,
+      year: v.year,
+      current_odometer: v.currentOdometer,
+    }))
+    .sort((a, b) => compareFleetNumbers(a.fleet_number, b.fleet_number));
   const points = must("points", pointsRes);
 
   return (

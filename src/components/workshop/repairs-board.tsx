@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { isUnderWarranty } from "@/lib/maintenance/calc";
 import type { RepairListItem } from "@/lib/maintenance/query";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 
@@ -30,11 +31,14 @@ export function RepairsBoard({
   repairs,
   locale,
   tz,
+  today,
   showLocation,
 }: {
   repairs: RepairListItem[];
   locale: Locale;
   tz: string | null;
+  /** «Сегодня» в поясе фирмы: по нему гарантия на работу действует или истекла. */
+  today: string;
   /** У фирмы больше одной локации — подписываем, где стоит машина. */
   showLocation: boolean;
 }) {
@@ -75,15 +79,22 @@ export function RepairsBoard({
                         {r.kind === "recorded" ? ` · ${t(locale, "repairKindRecorded")}` : ""}
                         {r.authorName ? ` · ${r.authorName}` : ""}
                       </p>
-                      {r.under_warranty && (
-                        <p className="mt-0.5 text-xs text-accent">
-                          {r.work_warranty_until
-                            ? tFormat(locale, "repairWarrantyUntil", {
-                                date: formatDate(r.work_warranty_until, tz, locale),
-                              })
-                            : t(locale, "repairWarranty")}
-                        </p>
-                      )}
+                      {/* Два независимых факта: работу не оплачивали («по гарантии») и срок гарантии на работу. */}
+                      {r.under_warranty && <p className="mt-0.5 text-xs text-accent">{t(locale, "repairWarranty")}</p>}
+                      {r.work_warranty_until &&
+                        (isUnderWarranty(r.work_warranty_until, today) ? (
+                          <p className="mt-0.5 text-xs text-accent">
+                            {tFormat(locale, "repairWarrantyUntil", {
+                              date: formatDate(r.work_warranty_until, tz, locale),
+                            })}
+                          </p>
+                        ) : (
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {tFormat(locale, "repairWorkWarrantyExpired", {
+                              date: formatDate(r.work_warranty_until, tz, locale),
+                            })}
+                          </p>
+                        ))}
                     </div>
                     <p className="shrink-0 pl-2 text-right text-sm font-semibold tabular-nums">
                       {formatNumber(cents(r.total), locale, 2)} €

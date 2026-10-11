@@ -17,6 +17,7 @@ import type {
   VehicleStatus,
 } from "@/types/database";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
+import { repairStatsByYear, repairsOfYear, type VehicleRepairStats } from "@/lib/workshop/repair-stats";
 import { repairTotal } from "./calc";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -121,14 +122,25 @@ export type RepairFilters = {
   vehicleId?: string;
   /** Локация машины (organization_id ремонта). */
   orgId?: string;
-  /** «На гарантии»: работа не оплачивалась (`under_warranty`). */
-  warranty?: boolean;
+  /**
+   * «На гарантии»: гарантия на работу ещё действует на этот день («сегодня» фирмы, ISO).
+   * Не `under_warranty` — та отметка значит «работу не оплачивали» и срока не несёт.
+   */
+  warrantyValidOn?: string;
 };
 
 type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null };
 
-/** Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`. */
-export async function getCompanyRepairs(companyId: string, filters: RepairFilters = {}): Promise<RepairListItem[]> {
+/**
+ * Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`.
+ * `fleet` — уже начатое чтение машин (`getRepairVehicles`): страница читает их и сама, второй
+ * вызов функции базы на ту же загрузку не нужен.
+ */
+export async function getCompanyRepairs(
+  companyId: string,
+  filters: RepairFilters = {},
+  fleet?: Promise<RepairVehicle[]>,
+): Promise<RepairListItem[]> {
   const supabase = await createClient();
   const { data: repairs } = must("list", await readAll((from, to) => {
     let q = supabase
@@ -143,16 +155,16 @@ export async function getCompanyRepairs(companyId: string, filters: RepairFilter
     else q = q.neq("status", "cancelled");
     if (filters.vehicleId) q = q.eq("vehicle_id", filters.vehicleId);
     if (filters.orgId) q = q.eq("organization_id", filters.orgId);
-    if (filters.warranty) q = q.eq("under_warranty", true);
+    if (filters.warrantyValidOn) q = q.gte("work_warranty_until", filters.warrantyValidOn);
     return q;
   }));
   const list = (repairs ?? []) as Repair[];
   const ids = list.map((r) => r.id);
-  const filtered = Boolean(filters.stage || filters.vehicleId || filters.orgId || filters.warranty);
+  const filtered = Boolean(filters.stage || filters.vehicleId || filters.orgId || filters.warrantyValidOn);
 
   const [parts, vehicles] = await Promise.all([
     filtered ? readPartsFor(supabase, companyId, ids) : readAllParts(supabase, companyId),
-    fetchRepairVehicles(supabase, companyId),
+    fleet ?? fetchRepairVehicles(supabase, companyId),
   ]);
   const byRepair = new Map<string, PartCostRow[]>();
   for (const p of parts) {
@@ -182,6 +194,33 @@ export async function getCompanyRepairs(companyId: string, filters: RepairFilter
       authorName: authors.get(r.recorded_by) ?? "",
     };
   });
+}
+
+/**
+ * Есть ли у фирмы хоть один ремонт (с отменёнными) и сколько отменённых под фильтром машины
+ * и локации. Список без фильтра этапа отменённые не показывает: без этих двух чисел фирма,
+ * у которой единственный ремонт отменён, видела «Ремонтов пока нет» без фильтров — и до
+ * него было не добраться.
+ */
+export async function getRepairPresence(
+  companyId: string,
+  filters: Pick<RepairFilters, "vehicleId" | "orgId"> = {},
+): Promise<{ any: boolean; cancelled: number }> {
+  const supabase = await createClient();
+  let cancelled = supabase
+    .from("repairs")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .eq("status", "cancelled");
+  if (filters.vehicleId) cancelled = cancelled.eq("vehicle_id", filters.vehicleId);
+  if (filters.orgId) cancelled = cancelled.eq("organization_id", filters.orgId);
+  const [anyRes, cancelledRes] = await Promise.all([
+    supabase.from("repairs").select("id").eq("company_id", companyId).limit(1),
+    cancelled,
+  ]);
+  must("presence", anyRes);
+  must("cancelled count", cancelledRes);
+  return { any: (anyRes.data ?? []).length > 0, cancelled: cancelledRes.count ?? 0 };
 }
 
 async function readAllParts(supabase: Supabase, companyId: string): Promise<PartCostRow[]> {
@@ -389,17 +428,7 @@ export async function getVehicleRepairHistory(vehicleId: string): Promise<Vehicl
   }));
 }
 
-export type VehicleRepairStats = {
-  year: number;
-  /** Ремонтов за год по дате работы (без отменённых). */
-  count: number;
-  /** Сумма расходов за год: работа + живые запчасти. */
-  total: number;
-  /** Разрез по месяцам: индекс 0 — январь. */
-  months: { count: number; total: number }[];
-  /** Годы, в которых у машины есть ремонты, — для переключателя года. */
-  years: number[];
-};
+export type { VehicleRepairStats } from "@/lib/workshop/repair-stats";
 
 /** Статистика расходов по машине за год (переехала из карточки машины в список ремонтов). */
 export async function getVehicleRepairStats(
@@ -420,25 +449,12 @@ export async function getVehicleRepairStats(
       .range(from, to),
   ));
   const list = (repairs ?? []) as { id: string; occurred_on: string; labor_cost: number }[];
-  const years = [...new Set(list.map((r) => Number(r.occurred_on.slice(0, 4))))].sort((a, b) => b - a);
-  const inYear = list.filter((r) => r.occurred_on.startsWith(`${year}-`));
-  const parts = await readPartsFor(supabase, companyId, inYear.map((r) => r.id));
+  const parts = await readPartsFor(supabase, companyId, repairsOfYear(list, year).map((r) => r.id));
   const byRepair = new Map<string, PartCostRow[]>();
   for (const p of parts) {
     const cur = byRepair.get(p.repair_id) ?? [];
     cur.push({ ...p, quantity: Number(p.quantity), unit_price: Number(p.unit_price) });
     byRepair.set(p.repair_id, cur);
   }
-  const months = Array.from({ length: 12 }, () => ({ count: 0, total: 0 }));
-  let total = 0;
-  for (const r of inYear) {
-    const sum = repairTotal(Number(r.labor_cost), byRepair.get(r.id) ?? []);
-    const m = months[Number(r.occurred_on.slice(5, 7)) - 1];
-    if (m) {
-      m.count += 1;
-      m.total += sum;
-    }
-    total += sum;
-  }
-  return { year, count: inYear.length, total, months, years };
+  return repairStatsByYear(list, byRepair, year);
 }

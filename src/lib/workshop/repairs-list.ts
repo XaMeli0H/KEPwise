@@ -11,12 +11,46 @@ export const DONE_LIMIT = 50;
 export function capDone<T extends { status: RepairStage }>(
   repairs: T[],
   opts: { all: boolean; vehicleFiltered: boolean; limit?: number },
-): { shown: T[]; hidden: number } {
+): { shown: T[]; hidden: number; done: number } {
   const limit = opts.limit ?? DONE_LIMIT;
-  if (opts.all || opts.vehicleFiltered) return { shown: repairs, hidden: 0 };
+  // Сколько завершённых всего — это число стоит в «Показать все (N)»: скрыты только они.
+  const total = repairs.filter((r) => r.status === "done").length;
+  if (opts.all || opts.vehicleFiltered) return { shown: repairs, hidden: 0, done: total };
   let done = 0;
   const shown = repairs.filter((r) => r.status !== "done" || ++done <= limit);
-  return { shown, hidden: repairs.length - shown.length };
+  return { shown, hidden: repairs.length - shown.length, done: total };
+}
+
+/**
+ * Что показать на месте списка.
+ *  - `empty` — у фирмы нет ни одного ремонта, даже отменённого: фильтровать нечего;
+ *  - `vehicle_empty` — пришли по ссылке из карточки машины, а ремонтов у неё не было вовсе;
+ *  - `list` — фильтры и список (или «по фильтрам пусто»). Сюда же попадает фирма, у которой
+ *    есть только отменённые: без фильтров до них было бы не добраться.
+ * `cancelledLink` — строка «Отменённые · N»: список без фильтра этапа отменённые прячет.
+ * `onlyCancelled` — список пуст потому, что всё отменено, а не потому, что фильтр ничего не нашёл.
+ */
+export function repairsListView(o: {
+  /** Строк в списке после фильтров. */
+  shown: number;
+  /** Есть ли у фирмы хоть один ремонт, включая отменённые. */
+  anyInCompany: boolean;
+  /** Отменённых под теми же фильтрами машины и локации. */
+  cancelled: number;
+  stage?: RepairStage;
+  vehicleFiltered: boolean;
+  orgFiltered: boolean;
+  warranty: boolean;
+}): { view: "empty" | "vehicle_empty" | "list"; cancelledLink: boolean; onlyCancelled: boolean } {
+  const noNarrowing = !o.stage && !o.warranty;
+  const nothingAtAll = o.shown === 0 && o.cancelled === 0 && noNarrowing;
+  const view = o.vehicleFiltered && !o.orgFiltered && nothingAtAll ? "vehicle_empty" : o.anyInCompany ? "list" : "empty";
+  const listed = view === "list";
+  return {
+    view,
+    cancelledLink: listed && o.cancelled > 0 && o.stage !== "cancelled",
+    onlyCancelled: listed && o.shown === 0 && o.cancelled > 0 && noNarrowing,
+  };
 }
 
 /** Адрес списка с заданными параметрами; пустые не пишем. */
