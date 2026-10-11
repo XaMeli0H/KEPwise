@@ -13,6 +13,7 @@ import { revalidatePath } from "next/cache";
 import { ActionError } from "@/lib/actions/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_ODOMETER } from "@/lib/fleet/odometer-point";
+import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
 import { todayIn } from "@/lib/i18n/datetime";
 import { trackAction } from "@/lib/activity/track-server";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -98,14 +99,12 @@ export type OneOffPartInput = {
 
 // ── Проверка ввода ───────────────────────────────────────────────────────────
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STAGES: readonly RepairStage[] = ["new", "in_progress", "done", "cancelled"];
 const UNITS: readonly WorkshopItemUnit[] = ["pcs", "set", "liter"];
 
 /** Чужой или битый id не уходит в базу: она ответила бы 22P02, а человеку нужно «записи нет». */
 function id(value: unknown): string {
-  if (typeof value !== "string" || !UUID.test(value)) throw new ActionError("not_found");
+  if (!isUuid(value)) throw new ActionError("not_found");
   return value;
 }
 
@@ -123,11 +122,19 @@ function money(value: unknown): number {
   return Math.round(value * 100) / 100;
 }
 
-function quantity(value: unknown): number {
+/**
+ * Количество запчасти: больше нуля, до сотых. Единица известна (разовая покупка) — штуки и
+ * комплекты только целые: форма это проверяет, но действие зовут и мимо формы. У складской
+ * запчасти единицу знает позиция в базе — здесь она не читается.
+ */
+function quantity(value: unknown, unit?: WorkshopItemUnit): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100_000) {
     throw new ActionError("errAmountInvalid");
   }
-  return Math.round(value * 100) / 100;
+  const q = Math.round(value * 100) / 100;
+  if (!(q > 0)) throw new ActionError("errAmountInvalid");
+  if (unit !== undefined && unit !== "liter" && !Number.isInteger(q)) throw new ActionError("repairQtyWhole");
+  return q;
 }
 
 function unitValue(value: unknown): WorkshopItemUnit {
@@ -135,10 +142,9 @@ function unitValue(value: unknown): WorkshopItemUnit {
   return value as WorkshopItemUnit;
 }
 
+/** Дата «YYYY-MM-DD», которая существует: 31 февраля `Date.parse` молча переносит на март. */
 function date(value: unknown): string {
-  if (typeof value !== "string" || !ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
-    throw new ActionError("errDateInvalid");
-  }
+  if (!isIsoDate(value)) throw new ActionError("errDateInvalid");
   return value;
 }
 
@@ -253,7 +259,8 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
       : {
           source: "one_off",
           name: text(p.name, true),
-          quantity: quantity(p.quantity),
+          // Без единицы база ставит «шт.» (248, repair_record_done) — по ней и проверяем целое.
+          quantity: quantity(p.quantity, p.unit === undefined ? "pcs" : unitValue(p.unit)),
           ...(p.unit === undefined ? {} : { unit: unitValue(p.unit) }),
           ...(p.unitPrice == null ? {} : { unit_price: money(p.unitPrice) }),
           supplier: text(p.supplier),
@@ -284,7 +291,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
 
 /** Правка полей: нового ремонта (суть, пробег, причина) и завершённого (стоимость, сервис, галочки…). */
 export async function updateRepair(input: { id: string } & RepairPatch): Promise<NotRevertedResult> {
-  await requireWorkshopEdit();
+  const session = await requireWorkshopEdit();
   const repairId = id(input.id);
   const payload = donePayload(input);
   if (input.description !== undefined) payload.description = text(input.description, true);
@@ -295,6 +302,7 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
   }
   const supabase = await createClient();
   const data = await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
+  await trackAction(session, "updateRepair", "ok");
   refresh();
   return { notReverted: notReverted(data) };
 }
@@ -343,6 +351,7 @@ export async function cancelRepair(input: { id: string; reason: string }): Promi
   const supabase = await createClient();
   const data = await call(supabase, "repair_cancel", { p_repair: repairId, p_reason: reason });
   await statusChanged(session);
+  await trackAction(session, "cancelRepair", "ok");
   refresh();
   return { notReverted: notReverted(data) };
 }
@@ -353,6 +362,7 @@ export async function restoreRepair(repairId: string): Promise<void> {
   const supabase = await createClient();
   await call(supabase, "repair_restore", { p_repair: id(repairId) });
   await statusChanged(session);
+  await trackAction(session, "restoreRepair", "ok");
   refresh();
 }
 
@@ -365,6 +375,7 @@ export async function deleteRepair(repairId: string): Promise<NotRevertedResult>
   const supabase = await createClient();
   const data = await call(supabase, "repair_delete", { p_repair: id(repairId) });
   await statusChanged(session);
+  await trackAction(session, "deleteRepair", "ok");
   refresh();
   return { notReverted: notReverted(data) };
 }
@@ -373,46 +384,50 @@ export async function deleteRepair(repairId: string): Promise<NotRevertedResult>
 
 /** Со склада: списание проходит сразу; остаток может уйти в минус — экран предупреждает до этого. */
 export async function addStockPart(input: { repairId: string; itemId: string; quantity: number }): Promise<{ id: string }> {
-  await requireWorkshopEdit();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   const data = await call(supabase, "repair_add_stock_part", {
     p_repair: id(input.repairId),
     p_item: id(input.itemId),
     p_quantity: quantity(input.quantity),
   });
+  await trackAction(session, "addStockPart", "ok");
   refresh();
   return { id: newId(data) };
 }
 
 /** Разовая покупка: склад не трогает. */
 export async function addOneOffPart(input: OneOffPartInput): Promise<{ id: string }> {
-  await requireWorkshopEdit();
-  if (!UNITS.includes(input.unit)) throw new ActionError("errValueUnsupported");
+  const session = await requireWorkshopEdit();
+  const unit = unitValue(input.unit);
   const supabase = await createClient();
   const data = await call(supabase, "repair_add_one_off_part", {
     p_repair: id(input.repairId),
     p_name: text(input.name, true),
-    p_quantity: quantity(input.quantity),
-    p_unit: input.unit,
+    p_quantity: quantity(input.quantity, unit),
+    p_unit: unit,
     p_unit_price: input.unitPrice == null ? null : money(input.unitPrice),
     p_supplier: text(input.supplier),
   });
+  await trackAction(session, "addOneOffPart", "ok");
   refresh();
   return { id: newId(data) };
 }
 
 /** Убрать запчасть: строка остаётся с отметкой, складская возвращается встречным приходом. */
 export async function removeRepairPart(partId: string): Promise<void> {
-  await requireWorkshopEdit();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   await call(supabase, "repair_remove_part", { p_part: id(partId) });
+  await trackAction(session, "removeRepairPart", "ok");
   refresh();
 }
 
 /** Внести цену запчасти, чья цена была неизвестна, — один раз. */
 export async function setPartPrice(input: { id: string; unitPrice: number }): Promise<void> {
-  await requireWorkshopEdit();
+  const session = await requireWorkshopEdit();
   const supabase = await createClient();
   await call(supabase, "repair_set_part_price", { p_part: id(input.id), p_unit_price: money(input.unitPrice) });
+  await trackAction(session, "setPartPrice", "ok");
   refresh();
 }

@@ -43,6 +43,29 @@ function pastDate(value: unknown, timezone: string): string {
   return value;
 }
 
+/** Название из формы: строка без краёв; нет поля или не строка — пусто (отказ «поле не заполнено», а не TypeError). */
+function nameOf(input: { name?: unknown } | null | undefined): string {
+  return typeof input?.name === "string" ? input.name.trim() : "";
+}
+
+/** Потолки ввода — как у запчастей ремонта (`repairs.ts`): выше — опечатка, а не количество. */
+const MAX_QUANTITY = 100_000;
+const MAX_PRICE = 1_000_000;
+
+/** Количество движения: число больше нуля, до сотых (`numeric(10,2)`); иначе null. */
+function movementQuantity(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_QUANTITY) return null;
+  const q = Math.round(value * 100) / 100;
+  return q > 0 ? q : null;
+}
+
+/** Цена прихода: пусто — «не указана» (null); иначе неотрицательное число до центов. `false` — отказ. */
+function movementPrice(value: unknown): number | null | false {
+  if (value == null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_PRICE) return false;
+  return Math.round(value * 100) / 100;
+}
+
 /** Модель в форме позиции: марка, модель и необязательные годы выпуска. */
 export type CompatibleModelInput = {
   make: string;
@@ -89,6 +112,23 @@ async function assertCompany(
   if (!data) throw new ActionError("notFound");
 }
 
+/** Позиция этой фирмы и её единица; чужой id — «записи нет». Единицы в ответе нет — не проверяем целое. */
+async function itemUnit(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  itemId: string,
+  companyId: string,
+): Promise<WorkshopItemUnit | undefined> {
+  const { data, error } = await supabase
+    .from("workshop_items")
+    .select("id, unit")
+    .eq("id", itemId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw new ActionError(dbError(error));
+  if (!data) throw new ActionError("notFound");
+  return (data as { unit?: WorkshopItemUnit }).unit;
+}
+
 // ── Склад: позиции ──────────────────────────────────────────────────────────
 
 export type StockItemInput = {
@@ -105,7 +145,7 @@ export async function addStockItem(
   input: StockItemInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
   const session = await requireWorkshopEdit();
-  const name = input.name.trim();
+  const name = nameOf(input);
   if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -133,7 +173,7 @@ export async function updateStockItem(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
   rowId(id);
-  const name = input.name.trim();
+  const name = nameOf(input);
   if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data: changed, error } = await supabase
@@ -211,23 +251,29 @@ export async function addMovement(
   const session = await requireWorkshopEdit();
   const itemId = rowId(input.itemId);
   const occurredOn = pastDate(input.occurredOn, session.organization.timezone);
-  if (!(input.quantity > 0)) return { ok: false, error: "errAmountInvalid" };
-  const reason = input.reason?.trim() ?? "";
+  // Форма проверяет то же, но действие зовут и мимо неё: NaN, бесконечность и минус до базы не идут.
+  const quantity = movementQuantity(input.quantity);
+  if (quantity === null) return { ok: false, error: "errAmountInvalid" };
+  const unitPrice = input.kind === "in" ? movementPrice(input.unitPrice) : null;
+  if (unitPrice === false) return { ok: false, error: "errAmountInvalid" };
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   // Расход без записи о работе обязан объяснить, куда ушла запчасть (CHECK 246 держит то же).
   if (input.kind === "out" && !reason) return { ok: false, error: "wsErrReasonRequired" };
   const supabase = await createClient();
   const companyId = workshopCompanyId(session);
-  await assertCompany(supabase, "workshop_items", itemId, companyId);
+  const unit = await itemUnit(supabase, itemId, companyId);
+  // Штуки и комплекты — только целые (как в ремонте); литры — до сотых.
+  if (unit !== undefined && unit !== "liter" && !Number.isInteger(quantity)) return { ok: false, error: "repairQtyWhole" };
   const { error } = await supabase.from("workshop_movements").insert({
     company_id: companyId,
     item_id: itemId,
     kind: input.kind,
-    quantity: input.quantity,
+    quantity,
     // Цена закупки — атрибут прихода; для расхода игнорируем молча.
-    unit_price: input.kind === "in" ? (input.unitPrice ?? null) : null,
+    unit_price: unitPrice,
     reason: input.kind === "out" ? reason : "",
     occurred_on: occurredOn,
-    note: input.note?.trim() ?? "",
+    note: typeof input.note === "string" ? input.note.trim() : "",
     recorded_by: session.userId,
   });
   if (error) return { ok: false, error: dbError(error) };
@@ -250,7 +296,7 @@ export type EquipmentInput = {
 
 function equipmentRow(input: EquipmentInput) {
   return {
-    name: input.name.trim(),
+    name: nameOf(input),
     description: input.description?.trim() ?? "",
     purchased_on: input.purchasedOn || null,
     purchase_cost: input.purchaseCost ?? null,
@@ -265,7 +311,7 @@ export async function addEquipment(
   input: EquipmentInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
   const session = await requireWorkshopEdit();
-  if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
+  if (!nameOf(input)) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("workshop_equipment")
@@ -283,7 +329,7 @@ export async function updateEquipment(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
   rowId(id);
-  if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
+  if (!nameOf(input)) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_equipment")

@@ -63,7 +63,11 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeDb() }));
-vi.mock("@/lib/activity/track-server", () => ({ trackAction: async () => {}, errorResult: () => "error" }));
+const tracked: string[] = [];
+vi.mock("@/lib/activity/track-server", () => ({
+  trackAction: async (_s: unknown, name: string, result: string) => void tracked.push(`${name}:${result}`),
+  errorResult: () => "error",
+}));
 vi.mock("@/lib/fuel-audit/findings-server", () => ({
   recomputeFindingsQuietly: (...a: unknown[]) => (recompute as (...x: unknown[]) => unknown)(...a),
   currentAndPreviousHalves: () => ["2026-H2"],
@@ -114,6 +118,7 @@ beforeEach(() => {
   guardCalls.length = 0;
   recompute.mockClear();
   revalidated.length = 0;
+  tracked.length = 0;
   rpcResult = { data: NEW_ID, error: null };
   session = sessionWith({ maintenance: "edit" });
 });
@@ -598,5 +603,120 @@ describe("карточка машины обновляется после люб
     await run();
     expect(revalidated).toContain("/fleet|layout");
     expect(revalidated).toContain("/workshop|layout");
+  });
+});
+
+describe("проверка ввода на сервере (A7)", () => {
+  it("несуществующая дата (31 февраля) — errDateInvalid до базы, а не сырой отказ Postgres", async () => {
+    const work = { vehicleId: VEHICLE, odometer: 1, description: "x", laborCost: 0, parts: [] };
+    expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2026-02-31" }))).toBe("errDateInvalid");
+    expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2026-10-01", workWarrantyUntil: "2027-02-30" }))).toBe(
+      "errDateInvalid",
+    );
+    expect(await codeOf(repairs.updateRepair({ id: REPAIR, occurredOn: "2026-04-31" }))).toBe("errDateInvalid");
+    expect(
+      await codeOf(repairs.setRepairStage({ id: REPAIR, stage: "done", completion: { occurredOn: "2026-13-01" } })),
+    ).toBe("errDateInvalid");
+    expect(rpcs).toEqual([]);
+    // Настоящая дата проходит.
+    expect(await codeOf(repairs.recordDoneWork({ ...work, occurredOn: "2024-02-29" }))).toBe("ok");
+  });
+
+  it("штуки и комплекты — только целые, литры — дробные: разовая покупка", async () => {
+    const part = { repairId: REPAIR, name: "Лампа", unitPrice: 1 };
+    expect(await codeOf(repairs.addOneOffPart({ ...part, quantity: 0.5, unit: "pcs" }))).toBe("repairQtyWhole");
+    expect(await codeOf(repairs.addOneOffPart({ ...part, quantity: 1.5, unit: "set" }))).toBe("repairQtyWhole");
+    expect(rpcs).toEqual([]);
+    expect(await codeOf(repairs.addOneOffPart({ ...part, quantity: 0.25, unit: "liter" }))).toBe("ok");
+    expect(await codeOf(repairs.addOneOffPart({ ...part, quantity: 2, unit: "pcs" }))).toBe("ok");
+  });
+
+  it("записанная работа: разовая запчасть без единицы — это штуки (умолчание базы), дробь не проходит", async () => {
+    const work = { vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0 };
+    const one = (quantity: number, unit?: "pcs" | "liter") => ({ source: "one_off" as const, name: "Масло", quantity, unit });
+    expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [one(0.5)] }))).toBe("repairQtyWhole");
+    expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [one(0.5, "pcs")] }))).toBe("repairQtyWhole");
+    expect(rpcs).toEqual([]);
+    expect(await codeOf(repairs.recordDoneWork({ ...work, parts: [one(0.5, "liter")] }))).toBe("ok");
+  });
+
+  it("разовая запчасть без названия — errFieldMissing, а не TypeError", async () => {
+    const bad = { repairId: REPAIR, quantity: 1, unit: "pcs" } as unknown as Parameters<typeof repairs.addOneOffPart>[0];
+    expect(await codeOf(repairs.addOneOffPart(bad))).toBe("errFieldMissing");
+    expect(rpcs).toEqual([]);
+  });
+});
+
+describe("addMovement: количество и цена проверяются на сервере (A7)", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const move = { itemId: ITEM, kind: "in" as const, occurredOn: today };
+
+  it("ноль, минус, не число, бесконечность и слишком много — отказ до записи", async () => {
+    for (const quantity of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 100_001, "2" as unknown as number]) {
+      expect(await workshop.addMovement({ ...move, quantity })).toEqual({ ok: false, error: "errAmountInvalid" });
+    }
+    expect(inserts).toEqual([]);
+  });
+
+  it("количество — до сотых: 0,005 не превращается в запись с нулём", async () => {
+    expect(await workshop.addMovement({ ...move, quantity: 0.004 })).toEqual({ ok: false, error: "errAmountInvalid" });
+    expect(inserts).toEqual([]);
+    expect(await workshop.addMovement({ ...move, quantity: 0.3 })).toEqual({ ok: true });
+    expect(inserts[0].row.quantity).toBe(0.3);
+  });
+
+  it("цена прихода: отрицательная, не число и запредельная — отказ; до центов", async () => {
+    for (const unitPrice of [-1, Number.NaN, Number.POSITIVE_INFINITY, 1_000_001]) {
+      expect(await workshop.addMovement({ ...move, quantity: 1, unitPrice })).toEqual({ ok: false, error: "errAmountInvalid" });
+    }
+    expect(inserts).toEqual([]);
+    expect(await workshop.addMovement({ ...move, quantity: 1, unitPrice: 12.345 })).toEqual({ ok: true });
+    expect(inserts[0].row.unit_price).toBe(12.35);
+    expect(await workshop.addMovement({ ...move, quantity: 1, unitPrice: 0 })).toEqual({ ok: true });
+    expect(inserts[1].row.unit_price).toBe(0);
+  });
+
+  it("позиция, оборудование и разовая запчасть без названия — errFieldMissing, а не TypeError", async () => {
+    const item = { category: "other", unit: "pcs", minQuantity: 0, compatibleModels: [] } as unknown as Parameters<typeof workshop.addStockItem>[0];
+    expect(await workshop.addStockItem(item)).toEqual({ ok: false, error: "errFieldMissing" });
+    expect(await workshop.updateStockItem(ITEM, item)).toEqual({ ok: false, error: "errFieldMissing" });
+    const eq = {} as unknown as Parameters<typeof workshop.addEquipment>[0];
+    expect(await workshop.addEquipment(eq)).toEqual({ ok: false, error: "errFieldMissing" });
+    expect(await workshop.updateEquipment(ITEM, eq)).toEqual({ ok: false, error: "errFieldMissing" });
+    expect(inserts).toEqual([]);
+  });
+});
+
+describe("журнал действий (A8): каждое действие ремонта пишет своё имя", () => {
+  it("отмена, возврат, удаление, правка и запчасти попадают в журнал — как создание и этап", async () => {
+    await repairs.createRepair(newRepair);
+    await repairs.setRepairStage({ id: REPAIR, stage: "in_progress" });
+    await repairs.updateRepair({ id: REPAIR, description: "x" });
+    await repairs.cancelRepair({ id: REPAIR, reason: "дубль" });
+    await repairs.restoreRepair(REPAIR);
+    await repairs.deleteRepair(REPAIR);
+    await repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 1 });
+    await repairs.addOneOffPart({ repairId: REPAIR, name: "Лампа", quantity: 1, unit: "pcs", unitPrice: 1 });
+    await repairs.removeRepairPart(PART);
+    await repairs.setPartPrice({ id: PART, unitPrice: 1 });
+    expect(tracked).toEqual([
+      "createRepair:ok",
+      "setRepairStage:ok",
+      "updateRepair:ok",
+      "cancelRepair:ok",
+      "restoreRepair:ok",
+      "deleteRepair:ok",
+      "addStockPart:ok",
+      "addOneOffPart:ok",
+      "removeRepairPart:ok",
+      "setPartPrice:ok",
+    ]);
+  });
+
+  it("отказ базы в журнал как успех не пишется", async () => {
+    rpcResult = { data: null, error: { message: "repair_wrong_stage", code: "P0001" } };
+    expect(await codeOf(repairs.cancelRepair({ id: REPAIR, reason: "x" }))).toBe("repair_wrong_stage");
+    expect(await codeOf(repairs.removeRepairPart(PART))).toBe("repair_wrong_stage");
+    expect(tracked).toEqual([]);
   });
 });

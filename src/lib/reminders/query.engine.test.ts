@@ -527,6 +527,25 @@ describe("getReminders — движок целиком", () => {
       expect(w.map((r) => [r.key, r.href])).toEqual([["warranty-repair-r1", "/workshop/repairs/r1"]]);
     });
 
+    it("гарантия работ — по фирме: ремонт машины депо виден и под головной организацией, и под самим депо", async () => {
+      tables.repairs = [
+        { id: "rh", vehicle_id: "v1", organization_id: "org", company_id: "org", status: "done", work_warranty_until: "2026-10-10" },
+        { id: "rd", vehicle_id: "vd", organization_id: "depot", company_id: "org", status: "done", work_warranty_until: "2026-10-12" },
+        // Чужая фирма не попадает ни под какой локацией.
+        { id: "rx", vehicle_id: "vx", organization_id: "other", company_id: "other", status: "done", work_warranty_until: "2026-10-12" },
+      ];
+      const keys = (o: { key: string }[]) => o.filter((r) => r.key.startsWith("warranty-repair")).map((r) => r.key);
+      const head = await getReminders("org", "Europe/Berlin", "org");
+      expect(keys(head)).toEqual(["warranty-repair-rh", "warranty-repair-rd"]);
+      // Чтение — по компании, как у склада и UVV, а не по активной локации.
+      const read = opsOf("repairs").at(-1)!;
+      expect(hasOp(read, "eq", "company_id", "org")).toBe(true);
+      expect(read.ops.some(([n, a]) => n === "eq" && a[0] === "organization_id")).toBe(false);
+      expect(hasOp(read, "eq", "status", "done")).toBe(true);
+      const depot = await getReminders("depot", "Europe/Berlin", "org");
+      expect(keys(depot)).toEqual(keys(head));
+    });
+
     it("отрицательный остаток — своя строка с ссылкой на позицию, вместо «ниже минимума»", async () => {
       tables.workshop_items = [{ id: "w9", name: "Bremsbelag", unit: "pc", min_quantity: 5, archived_at: null, company_id: "org" }];
       tables.workshop_movements = [{ id: "m9", item_id: "w9", kind: "out", quantity: 2, company_id: "org" }];

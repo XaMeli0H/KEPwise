@@ -896,7 +896,9 @@ export const getReminders = cache(
   const warrantyP = early(
     Promise.all([
       // Гарантия работ — только у завершённых ремонтов: отменённый и незавершённый
-      // гарантии не дают. Машины этой локации (`organization_id` ремонта = организация машины).
+      // гарантии не дают. Ремонты ФИРМЫ (`company_id`), а не активной локации — как склад и UVV:
+      // под головной организацией иначе не было бы видно гарантий по машинам депо. Машину
+      // чужой локации RLS может не отдать — строка тогда идёт с общим заголовком (titleKey).
       readAll<{
         id: string;
         vehicle_id: string;
@@ -907,7 +909,7 @@ export const getReminders = cache(
         supabase
           .from("repairs")
           .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
-          .eq("organization_id", orgId)
+          .eq("company_id", companyId)
           .eq("status", "done")
           .gte("work_warranty_until", today)
           .lte("work_warranty_until", warrantyCutoff)
@@ -1577,7 +1579,8 @@ export const getReminders = cache(
   }
 
   // 12. Гарантии: истекают в ближайшие 30 дней (работы из ремонтов + активное
-  // оборудование). Уже истёкшие в колокольчик не сыпем — для них есть сводка.
+  // оборудование). Уже истёкшие в колокольчик не сыпем: истёкшая гарантия на работу видна в
+  // карточке ремонта и в списке ремонтов, гарантия оборудования — в самом предмете.
   const [warrRepairsRes, wsEquipRes] = await warrantyP;
   if (warrRepairsRes.error) console.error("[reminders] гарантии работ не прочитаны", warrRepairsRes.error.message);
   const warrRepairs = warrRepairsRes.error ? [] : warrRepairsRes.data;
