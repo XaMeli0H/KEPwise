@@ -35,9 +35,12 @@ type Scope = { kind: "one"; id: string; at: string } | { kind: "all"; n: number 
 export function FindingDetails({
   findingId,
   tz,
+  readOnly = false,
   children,
 }: {
   findingId: string;
+  /** Месяц только на чтение (до начала аудита): «Указать машину» не предлагаем. */
+  readOnly?: boolean;
   /** Пояс организации: время заправок показываем в нём, а не в поясе браузера. */
   tz: string;
   /** Кнопки-переходы карточки (машина, журнал карты, заправка) — в одном ряду с «Подробнее». */
@@ -54,7 +57,8 @@ export function FindingDetails({
       setState((s) => (s.kind === "ready" ? s : { kind: "loading" }));
       try {
         const r = await getFindingDetails(findingId);
-        setState(r.ok && r.data ? { kind: "ready", data: r.data } : { kind: "error", text: tError(r.error) });
+        const data = r.ok && r.data ? (readOnly ? { ...r.data, assign: null } : r.data) : null;
+        setState(data ? { kind: "ready", data } : { kind: "error", text: tError(r.error) });
       } catch (e) {
         setState({ kind: "error", text: tError(errorCode(e)) });
       }

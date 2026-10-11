@@ -6,6 +6,24 @@
 // `/fuel/<id>` открывает машину любой локации компании (только на чтение, если она не здесь),
 // поэтому она — путь по умолчанию, а в автопарк ведём лишь тогда, когда он точно откроется.
 // Переход машина депо А → машина депо Б не переключает локацию и не даёт отказа.
+import { hasModuleAccess } from "@/lib/auth/session";
+import type { SessionContext } from "@/types/database";
+
+/**
+ * Номер машины на экранах топлива — ссылка, только если человек может её открыть (спек
+ * 2026-10-11, § 4.1): право «Автопарк» или «Мастерская» (гард карточки `/fleet/<id>`) и
+ * машина его локации (карточку читает RLS текущей локации). Иначе null — номер остаётся
+ * текстом: топливная карточка `/fuel/<id>`, куда вёл `fuelVehicleHref`, уходит.
+ */
+export function vehicleHref(
+  session: SessionContext | null,
+  vehicle: { id: string; organization_id: string },
+): string | null {
+  if (!session?.organization) return null;
+  if (vehicle.organization_id !== session.organization.id) return null;
+  if (!hasModuleAccess(session, "fleet") && !hasModuleAccess(session, "maintenance")) return null;
+  return `/fleet/${encodeURIComponent(vehicle.id)}`;
+}
 
 export type VehicleLinkInput = {
   vehicleId: string;
@@ -17,7 +35,10 @@ export type VehicleLinkInput = {
   canOpenFleet: boolean;
 };
 
-/** Адрес машины с экрана топлива: автопарк — только своя локация и право; иначе топливо. */
+/**
+ * Адрес машины с экрана топлива: автопарк — только своя локация и право; иначе топливо.
+ * Старый путь: остаётся, пока жива топливная карточка машины; новым экранам — `vehicleHref`.
+ */
 export function fuelVehicleHref(v: VehicleLinkInput): string {
   const id = encodeURIComponent(v.vehicleId);
   return v.canOpenFleet && v.vehicleOrgId !== null && v.vehicleOrgId === v.hereOrgId ? `/fleet/${id}` : `/fuel/${id}`;

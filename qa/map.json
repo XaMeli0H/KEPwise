@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-08T18:09:57.501Z",
+  "generatedAt": "2026-10-11T13:24:18.085Z",
   "routes": [
     {
       "route": "/cards",
@@ -388,6 +388,17 @@
         "fuel",
         "fleet",
         "maintenance"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/fuel/audit/[month]",
+      "file": "src/app/(app)/fuel/audit/[month]/page.tsx",
+      "params": [
+        "journal"
+      ],
+      "modules": [
+        "fuel"
       ],
       "redirects": true
     },
@@ -1208,6 +1219,14 @@
       "helper": false
     },
     {
+      "name": "acceptHalf",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "accidentPlaceFromTracker",
       "file": "accident-tracker.ts",
       "tables": [
@@ -1463,6 +1482,17 @@
         "insert"
       ],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "addMonthOdometer",
+      "file": "fuel-month.ts",
+      "tables": [
+        "vehicles",
+        "vehicle_odometer_entries"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -1929,6 +1959,14 @@
       "tables": [],
       "ops": [],
       "guard": "requireInventoryEdit",
+      "helper": false
+    },
+    {
+      "name": "closeMonth",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -2845,6 +2883,14 @@
       "helper": false
     },
     {
+      "name": "excludeVehicles",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "expireCoupon",
       "file": "platform.ts",
       "tables": [
@@ -3044,6 +3090,14 @@
         "insert",
         "update"
       ],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
+      "name": "includeVehicle",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
       "guard": "requireFuelEdit",
       "helper": false
     },
@@ -3590,6 +3644,19 @@
       "helper": false
     },
     {
+      "name": "recomputeAuditIncludingClosed",
+      "file": "platform.ts",
+      "tables": [
+        "organizations",
+        "platform_access_log"
+      ],
+      "ops": [
+        "insert"
+      ],
+      "guard": "requirePlatform",
+      "helper": false
+    },
+    {
       "name": "recomputeAuditNow",
       "file": "fuel-audit.ts",
       "tables": [],
@@ -3822,6 +3889,16 @@
       "helper": false
     },
     {
+      "name": "reopenMonth",
+      "file": "fuel-month.ts",
+      "tables": [
+        "vehicles"
+      ],
+      "ops": [],
+      "guard": "requireFuelEdit",
+      "helper": false
+    },
+    {
       "name": "reopenParticipant",
       "file": "briefings.ts",
       "tables": [
@@ -3957,8 +4034,7 @@
       "file": "platform.ts",
       "tables": [
         "platform_access_log",
-        "audit_log",
-        "organizations"
+        "audit_log"
       ],
       "ops": [
         "insert"
@@ -5403,6 +5479,14 @@
       "tables": [],
       "ops": [],
       "guard": "делегирует:transferOneVehicle",
+      "helper": false
+    },
+    {
+      "name": "unacceptHalf",
+      "file": "fuel-month.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireFuelEdit",
       "helper": false
     },
     {
@@ -7635,6 +7719,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/fuel-edit-guard.ts",
+      "tested": false
+    },
+    {
       "file": "src/lib/fuel-audit/fuel-org-server.ts",
       "tested": false
     },
@@ -7676,6 +7764,46 @@
     },
     {
       "file": "src/lib/fuel-audit/money.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-actions.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-assemble.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-bell.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-journal-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-reopen-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-reopen.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month-server.ts",
+      "tested": false
+    },
+    {
+      "file": "src/lib/fuel-audit/month-text.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/month.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/monthly-fuel.ts",
       "tested": true
     },
     {
@@ -7751,6 +7879,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/fuel-audit/seed-months.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/fuel-audit/source-kind.ts",
       "tested": false
     },
@@ -7776,6 +7908,10 @@
     },
     {
       "file": "src/lib/fuel-audit/vehicle-drivers.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/fuel-audit/verdict-snapshot.ts",
       "tested": true
     },
     {
@@ -8675,6 +8811,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/reminders/fuel-month-block.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/reminders/inventory-block.ts",
       "tested": true
     },
@@ -9537,9 +9677,13 @@
       "src/lib/fuel-audit/export-request.ts",
       "src/lib/fuel-audit/export-scope-server.ts",
       "src/lib/fuel-audit/finding-details-server.ts",
+      "src/lib/fuel-audit/fuel-edit-guard.ts",
       "src/lib/fuel-audit/fuel-org-server.ts",
       "src/lib/fuel-audit/fuel-org.ts",
       "src/lib/fuel-audit/groups-export-server.ts",
+      "src/lib/fuel-audit/month-journal-server.ts",
+      "src/lib/fuel-audit/month-reopen-server.ts",
+      "src/lib/fuel-audit/month-server.ts",
       "src/lib/fuel-audit/override-server.ts",
       "src/lib/fuel-audit/providers/__fixtures__/path.ts",
       "src/lib/fuel-audit/providers/index.ts",

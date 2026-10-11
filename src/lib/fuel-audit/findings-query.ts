@@ -8,9 +8,9 @@
 // ссылке, которой делятся, и в разговоре с поддержкой.
 //
 // Файл разделён надвое сознательно:
-//   • чистая часть (название, фраза, порядок, вкладки, рейтинг) — под тестом, без базы;
+//   • чистая часть (название, фраза, порядок, группы экрана месяца) — под тестом, без базы;
 //   • серверная — только выборки, `readAll` с `.order()`/`.range()`.
-// Экран НИЧЕГО не пишет (решение 26): здесь нет ни одной записи, пересчёт — по кнопке.
+// Экран НИЧЕГО не пишет (решение 26): здесь нет ни одной записи.
 import { createClient } from "@/lib/supabase/server";
 import { getSessionContext } from "@/lib/auth/session";
 import { ActionError } from "@/lib/actions/action-error";
@@ -19,7 +19,7 @@ import { companyScope } from "./finding-details-server";
 import { fuelHeadOf } from "./fuel-org-server";
 import { readAll } from "@/lib/supabase/paged";
 import { HOLIDAY_LABEL_KEY, type HolidayKey } from "@/lib/scheduling/holidays";
-import { parseAuditSettings, type AuditSettings, type RuleWeights } from "./audit-settings";
+import { parseAuditSettings, type AuditSettings } from "./audit-settings";
 import { productLabelKey, productUnitKey, resolutionLabelKey } from "./labels";
 import { localToUtcIso } from "./normalize";
 import { addDays, type Period } from "./period";
@@ -376,14 +376,7 @@ export function findingText(
   }
 }
 
-// ── Вкладки, фильтр, порядок ─────────────────────────────────────────────────
-
-export type AuditTab = "open" | "checked" | "explained" | "gone" | "setup";
-export const AUDIT_TABS: AuditTab[] = ["open", "checked", "explained", "setup", "gone"];
-
-export function parseTab(raw: string | null | undefined): AuditTab {
-  return AUDIT_TABS.includes(raw as AuditTab) ? (raw as AuditTab) : "open";
-}
+// ── Фильтр, порядок, группы месяца ─────────────────────────────────────────────────
 
 /**
  * Настроечная находка — та, что говорит «данных не хватает», а не «человек сделал не то»:
@@ -392,17 +385,6 @@ export function parseTab(raw: string | null | undefined): AuditTab {
  */
 export function isSetupFinding(f: { severity: string }): boolean {
   return f.severity === "info";
-}
-
-export function matchesTab(
-  f: { status: FuelAuditFindingStatus; severity: string; resolved_gone: boolean },
-  tab: AuditTab,
-): boolean {
-  // Ушедшая находка живёт только на своей вкладке, даже разобранная: «правило больше не
-  // срабатывает» — это другой разговор, чем «разбери это».
-  if (f.resolved_gone) return tab === "gone";
-  if (isSetupFinding(f)) return tab === "setup";
-  return f.status === tab;
 }
 
 /**
@@ -445,98 +427,86 @@ export function sortFindings(rows: readonly FindingRow[]): FindingRow[] {
   );
 }
 
-export type AuditKpi = { fresh: number; hard: number; reviewed: number; setup: number; gone: number };
+/** Литры находки (`details.liters`); у находки без литров — null. */
+function findingLiters(f: FindingRow): number | null {
+  const raw = f.details?.liters;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = num(raw, Number.NaN);
+  return Number.isFinite(n) ? n : null;
+}
 
 /**
- * KPI первого экрана: сколько разбирать (новых), сколько из них жёстких и сколько уже
- * разобрано. Настроечные находки в «новых» не считаются — иначе счётчик показывал бы
- * работу, которой у человека нет (решение 34).
+ * Порядок находок на экране месяца (спек 2026-10-11, § 4.3): сначала жёсткие, внутри — по
+ * литрам по убыванию, находки без литров — после; затем мягкие тем же порядком. Суммы в
+ * `details` нет, литры — её честная замена. Последний ключ — `id`: список не должен прыгать
+ * между обновлениями страницы.
  */
-export function auditKpi(rows: readonly FindingRow[]): AuditKpi {
-  const kpi: AuditKpi = { fresh: 0, hard: 0, reviewed: 0, setup: 0, gone: 0 };
+export function sortForMonth(rows: readonly FindingRow[]): FindingRow[] {
+  return [...rows].sort((a, b) => {
+    const bySeverity = (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9);
+    if (bySeverity !== 0) return bySeverity;
+    const la = findingLiters(a);
+    const lb = findingLiters(b);
+    if (la !== lb) {
+      if (la === null) return 1;
+      if (lb === null) return -1;
+      return lb - la;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/** Старые `checked` и `explained` — это решение «в порядке» (как `normalizeStatus` в month.ts). */
+function isOpenStatus(status: FuelAuditFindingStatus): boolean {
+  return status === "open";
+}
+
+export type MonthFindingGroups = {
+  /** Шаг 2: открытые «заправки без привязки» — единицы счётчика. */
+  binding: FindingRow[];
+  /** Шаг 2: по группе вынесено решение. */
+  bindingDecided: FindingRow[];
+  /** Шаг 4: без решения — единицы счётчика. */
+  open: FindingRow[];
+  /** Шаг 4: с решением. */
+  decided: FindingRow[];
+  /** Мягкие, которые система открыла после закрытия месяца: в счётчик не идут. */
+  late: FindingRow[];
+  /** «Не хватает данных»: пробелы настройки, в счётчик не идут. */
+  setup: FindingRow[];
+  /** Правило больше не срабатывает: нужны только ради строки отмены «Машина указана». */
+  gone: FindingRow[];
+};
+
+/**
+ * Находки месяца по группам экрана (спек § 3.5, § 4.3). Правило «мягкая после закрытия» —
+ * то же, что в `monthSummary`: система открыла её (`status_by` пуст) позже последнего
+ * закрытия. Экран и счётчик обязаны делить одинаково, иначе «осталось 0» стояло бы над
+ * списком открытых. `lastCloseAt` — момент последнего `closed` или null.
+ */
+export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string | null): MonthFindingGroups {
+  const g: MonthFindingGroups = { binding: [], bindingDecided: [], open: [], decided: [], late: [], setup: [], gone: [] };
+  const closed = lastCloseAt ? Date.parse(lastCloseAt) : null;
   for (const f of rows) {
     if (f.resolved_gone) {
-      kpi.gone += 1;
-      continue;
-    }
-    if (isSetupFinding(f)) {
-      kpi.setup += 1;
-      continue;
-    }
-    if (f.status === "open") {
-      kpi.fresh += 1;
-      if (f.severity === "hard") kpi.hard += 1;
+      g.gone.push(f);
+    } else if (f.rule === "A9") {
+      (isOpenStatus(f.status) ? g.binding : g.bindingDecided).push(f);
+    } else if (!isOpenStatus(f.status)) {
+      // Решение по настроечной находке — тоже решение: его показываем с подписью.
+      g.decided.push(f);
+    } else if (isSetupFinding(f)) {
+      g.setup.push(f);
+    } else if (
+      closed !== null && f.severity === "soft" && f.status_by === null &&
+      (Date.parse(f.first_seen_at) > closed || (f.status_at != null && Date.parse(f.status_at) > closed))
+    ) {
+      g.late.push(f);
     } else {
-      kpi.reviewed += 1;
+      g.open.push(f);
     }
   }
-  return kpi;
-}
-
-// ── Рейтинг за период (§ 5.6) ────────────────────────────────────────────────
-
-export type RatingEntry = { id: string; score: number; hard: number };
-export type Rating = { vehicles: RatingEntry[]; cards: RatingEntry[] };
-
-/** Топ-5: список длиннее на телефоне не читают, а рейтинг нужен, чтобы выбрать, с кого начать. */
-export const RATING_TOP = 5;
-
-/** Ключ «объект + правило» для бонуса повторяемости. */
-export function repeatKey(kind: "veh" | "card", id: string, rule: string): string {
-  return `${kind}:${id}|${rule}`;
-}
-
-/**
- * Рейтинг объектов за период: сумма весов находок со статусом «открыто» и «проверено»
- * (объяснённые не считаются — причина известна) плюс по единице за правило, которое
- * сработало по тому же объекту и в предыдущем периоде. Повтор — это и есть разница между
- * случайностью и привычкой.
- */
-export function buildRating(
-  rows: readonly FindingRow[],
-  weights: RuleWeights,
-  repeats: ReadonlySet<string>,
-): Rating {
-  const acc = { veh: new Map<string, RatingEntry>(), card: new Map<string, RatingEntry>() };
-  const weightOf = (severity: string) =>
-    severity === "hard" ? weights.hard : severity === "soft" ? weights.soft : weights.info;
-
-  for (const f of rows) {
-    if (f.resolved_gone) continue;
-    if (f.status === "explained") continue;
-    for (const [kind, id] of [["veh", f.vehicle_id] as const, ["card", f.card_id] as const]) {
-      if (!id) continue;
-      const map = acc[kind];
-      const entry = map.get(id) ?? { id, score: 0, hard: 0 };
-      entry.score += weightOf(f.severity) + (repeats.has(repeatKey(kind, id, f.rule)) ? 1 : 0);
-      if (f.severity === "hard") entry.hard += 1;
-      map.set(id, entry);
-    }
-  }
-
-  const top = (map: Map<string, RatingEntry>) =>
-    [...map.values()]
-      .filter((e) => e.score > 0)
-      .sort((a, b) => b.score - a.score || b.hard - a.hard || a.id.localeCompare(b.id))
-      .slice(0, RATING_TOP);
-  return { vehicles: top(acc.veh), cards: top(acc.card) };
-}
-
-// ── Адрес экрана ─────────────────────────────────────────────────────────────
-
-/**
- * Адрес аудита с периодом, вкладкой и фильтром. Период живёт в адресе так же, как на
- * «Заправках»: вкладка не должна молча увозить человека на текущую половину месяца.
- */
-export function auditHref(period: Period, tab: AuditTab = "open", kind: string | null = null): string {
-  const params = new URLSearchParams({ preset: period.preset, anchor: period.from });
-  if (period.preset === "custom") {
-    params.set("from", period.from);
-    params.set("to", period.to);
-  }
-  if (tab !== "open") params.set("tab", tab);
-  if (kind) params.set("kind", kind);
-  return `/fuel/audit?${params}`;
+  return g;
 }
 
 // ── Серверные выборки ────────────────────────────────────────────────────────
@@ -575,32 +545,6 @@ export async function getFindings(orgId: string, period: Period): Promise<Findin
   );
   failed("list", error);
   return data;
-}
-
-/**
- * Пары «объект + правило» предыдущего периода — бонус повторяемости рейтинга. Колонок
- * три: рейтингу не нужно ничего, кроме факта «уже было».
- */
-export async function getRepeatKeys(orgId: string, previous: Period): Promise<Set<string>> {
-  const [supabase, head] = await Promise.all([createClient(), fuelHeadOf(orgId)]);
-  const { data, error } = await readAll<Pick<FindingRow, "rule" | "vehicle_id" | "card_id">>((from, to) =>
-    supabase
-      .from("fuel_audit_findings")
-      .select("rule, vehicle_id, card_id")
-      .eq("organization_id", head)
-      .eq("resolved_gone", false)
-      .lte("period_from", previous.to)
-      .gte("period_to", previous.from)
-      .order("id")
-      .range(from, to),
-  );
-  failed("previous", error);
-  const keys = new Set<string>();
-  for (const row of data) {
-    if (row.vehicle_id) keys.add(repeatKey("veh", row.vehicle_id, row.rule));
-    if (row.card_id) keys.add(repeatKey("card", row.card_id, row.rule));
-  }
-  return keys;
 }
 
 export type VehicleLabel = { fleet_number: string; plate_number: string };

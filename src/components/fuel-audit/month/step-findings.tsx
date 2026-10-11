@@ -1,0 +1,95 @@
+// Шаг 4 экрана месяца — находки (спек 2026-10-11, § 3.5 и § 4.3). Без решения — сверху:
+// сначала жёсткие, внутри по литрам (`sortForMonth`). С решением — свёрнуты ниже, с подписью
+// «кто, когда» и кнопкой «Вернуть». Отдельными группами: «После закрытия появилось» (мягкие,
+// которые система открыла уже после закрытия — месяц они не открывают и в счётчик не идут)
+// и «Не хватает данных» (пробелы настройки со ссылкой на починку). Рейтинга «топ-5» нет.
+import Link from "next/link";
+import { t, tFormat } from "@/lib/i18n/messages";
+import { actionChipClasses, ACTION_ROW } from "@/components/ui/action-chip";
+import type { FindingRow } from "@/lib/fuel-audit/findings-query";
+import { FindingList, type FindingListShared } from "@/components/fuel-audit/finding-list";
+import { StepNote, StepShell } from "./step-shell";
+
+export function StepFindings({
+  n,
+  left,
+  open,
+  decided,
+  late,
+  setup,
+  canFixPrices,
+  note,
+  shared,
+}: {
+  n: number;
+  left: number;
+  /** Без решения, уже в порядке экрана. */
+  open: FindingRow[];
+  decided: FindingRow[];
+  late: FindingRow[];
+  setup: FindingRow[];
+  /** Ссылка «Цены» у группы «Не хватает данных»: цены заводит право записи в «Топливе». */
+  canFixPrices: boolean;
+  note: string | null;
+  shared: FindingListShared;
+}) {
+  const { locale } = shared;
+  const hard = open.filter((f) => f.severity === "hard").length;
+  const line =
+    left > 0
+      ? hard > 0
+        ? tFormat(locale, "fuelStep4LeftHard", { n: String(left), m: String(hard) })
+        : tFormat(locale, "fuelStep4Left", { n: String(left) })
+      : decided.length > 0
+        ? tFormat(locale, "fuelStep4Done", { n: String(decided.length) })
+        : t(locale, "fuelStep4None");
+
+  return (
+    <StepShell n={n} title={t(locale, "fuelStep4Title")} line={line} left={left}>
+      {note && <StepNote>{note}</StepNote>}
+
+      {open.length > 0 ? (
+        <FindingList rows={open} empty={null} {...shared} />
+      ) : (
+        <p className="text-sm text-muted-foreground">{t(locale, decided.length > 0 ? "fuelStep4AllDecided" : "fuelStep4None")}</p>
+      )}
+
+      {decided.length > 0 && (
+        <details>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-muted-foreground">
+            {tFormat(locale, "fuelStepDecided", { n: String(decided.length) })}
+          </summary>
+          <div className="mt-2">
+            <FindingList rows={decided} empty={null} {...shared} />
+          </div>
+        </details>
+      )}
+
+      {late.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{tFormat(locale, "fuelStep4Late", { n: String(late.length) })}</h3>
+          <p className="text-xs leading-snug text-muted-foreground">{t(locale, "fuelStep4LateHint")}</p>
+          <FindingList rows={late} empty={null} {...shared} />
+        </section>
+      )}
+
+      {setup.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{tFormat(locale, "fuelStep4Setup", { n: String(setup.length) })}</h3>
+          <p className="text-xs leading-snug text-muted-foreground">
+            {t(locale, "fuelStep4SetupHint")}
+            {canFixPrices && (
+              <span className={ACTION_ROW}>
+                <Link href="/fuel/prices" className={actionChipClasses()}>
+                  {t(locale, "fuelStep4OpenPrices")} ›
+                </Link>
+              </span>
+            )}
+          </p>
+          {/* Пробел настройки — не отклонение: решения по нему не выносят, его закрывают данными. */}
+          <FindingList rows={setup} empty={null} {...shared} canEdit={false} />
+        </section>
+      )}
+    </StepShell>
+  );
+}

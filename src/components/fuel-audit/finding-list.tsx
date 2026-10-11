@@ -2,12 +2,12 @@
 //
 // Порядок чтения карточки задан вопросом экрана («что разбирать»): сверху важность и
 // название правила, затем сама фраза с числами, затем объект (машина, карта, заправка) и
-// период, и только потом кнопки разбора. Кода правила («A1») на экране нет нигде —
+// период, и только потом кнопки решения. Кода правила («A1») на экране нет нигде —
 // ни в подписи, ни в ссылке (решения 24 и 35).
 //
-// Кто именно разобрал находку, здесь не показано намеренно: имя стоило бы отдельной
-// выборки авторов на каждый список, а подпись и так лежит на строке в базе (status_by) —
-// в споре смотрят туда, а не на экран.
+// С решением карточка подписана «кто, когда» (спек 2026-10-11, § 4.3). Имена читает
+// страница одним запросом на список; человека, которого в команде уже нет, называем
+// «бывший сотрудник» — журнал живёт 10 лет, и пустая подпись в нём хуже нейтральной.
 import Link from "next/link";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, formatNumber } from "@/lib/i18n/datetime";
@@ -17,12 +17,13 @@ import { depotLabel } from "@/lib/auth/active-org";
 import type { BatchView, SubjectPlace, SubjectPlaces } from "@/lib/fuel-audit/finding-details-server";
 import { buttonClasses } from "@/components/ui/button";
 import { AppIcon } from "@/components/ui/app-icon";
-import { fuelVehicleHref } from "@/lib/fuel/vehicle-link";
+import { normalizeStatus, type FindingVerdict } from "@/lib/fuel-audit/month";
+import { snapshotDelta, type SnapshotField } from "@/lib/fuel-audit/verdict-snapshot";
 import { FindingActions } from "./finding-actions";
 import { FindingDetails } from "./finding-details";
 import { AssignmentUndo } from "./assignment-undo";
 
-/** Переход в стиле «Проверено» / «Объяснено» (B2): вторичная кнопка с иконкой, не синяя ссылка. */
+/** Переход рядом с «Подробнее» (B2): вторичная кнопка с иконкой, не синяя ссылка. */
 const LINK_BUTTON = buttonClasses("secondary", "px-3 text-xs");
 
 const SEVERITY_STYLE: Record<string, { key: string; cls: string }> = {
@@ -31,31 +32,52 @@ const SEVERITY_STYLE: Record<string, { key: string; cls: string }> = {
   info: { key: "auditSeverityInfo", cls: "bg-muted text-muted-foreground" },
 };
 
-/** Подпись статуса — те же слова, что на кнопках: «проверено» на карточке и в действии одно. */
-const STATUS_KEY: Record<string, string | null> = {
-  open: null,
-  checked: "auditStatusChecked",
-  explained: "auditStatusExplained",
+/** Слова решения — те же, что на кнопках: «в порядке» на карточке и в действии одно. */
+const VERDICT_KEY: Record<Exclude<FindingVerdict, "open">, string> = {
+  ok: "fuelVerdictOk",
+  wrong_vehicle: "fuelVerdictWrongVehicle",
+  violation: "fuelVerdictViolation",
 };
 
-export function FindingList({
-  rows,
-  locale,
-  tz,
-  canEdit,
-  labels,
-  drivers,
-  places,
-  here,
-  canOpenFleet,
-  batches,
-  empty,
-}: {
-  rows: FindingRow[];
+/** Что выросло после решения — своей фразой: «заправок было 1, стало 6». */
+const SNAPSHOT_KEY: Record<SnapshotField, string> = {
+  count: "fuelSnapChangedCount",
+  liters: "fuelSnapChangedLiters",
+  consumption: "fuelSnapChangedConsumption",
+  km: "fuelSnapChangedKm",
+};
+
+type Snapshot = Record<string, string | number>;
+
+/**
+ * Решение погасло, потому что находка выросла (§ 3.6): пересчёт вернул её в «открыто» и
+ * положил в `details` прежний снимок (`prev_decided`) и прежнее решение (`prev_status`).
+ * Возвращает строку для карточки или null, если следа нет.
+ */
+function lapsedLine(f: FindingRow, locale: Locale, num: (value: number, digits?: number) => string): string | null {
+  const details = f.details as unknown as Record<string, unknown>;
+  const prevStatus = typeof details.prev_status === "string" ? details.prev_status : null;
+  const prevDecided = details.prev_decided && typeof details.prev_decided === "object" ? (details.prev_decided as Snapshot) : null;
+  if (!prevStatus && !prevDecided) return null;
+  const delta = snapshotDelta(prevDecided, f.details);
+  const digits = delta && (delta.field === "liters" || delta.field === "consumption") ? 1 : 0;
+  const changed = delta
+    ? tFormat(locale, SNAPSHOT_KEY[delta.field], { was: num(delta.was, digits), now: num(delta.now, digits) })
+    : t(locale, "fuelSnapChangedGeneric");
+  const verdict = prevStatus ? normalizeStatus(prevStatus as FindingRow["status"]) : "open";
+  const known = verdict === "ok" || verdict === "wrong_vehicle" || verdict === "violation";
+  return known ? `${changed} ${tFormat(locale, "fuelSnapPrev", { verdict: t(locale, VERDICT_KEY[verdict]) })}` : changed;
+}
+
+/** Всё, что списку нужно кроме самих строк: одно и то же у шага «Привязка» и шага «Находки». */
+export type FindingListShared = {
   locale: Locale;
   /** Пояс организации: моменты показываем в нём, а не в поясе браузера. */
   tz: string;
+  /** Показывать ли кнопки решения и отмену привязки: кнопка, которая откажет, — пустое обещание. */
   canEdit: boolean;
+  /** Месяц только на чтение (до начала аудита): в «Подробнее» нет и «Указать машину». */
+  readOnly?: boolean;
   labels: SubjectLabels;
   /** Машина → водитель периода (`vehicleDriverNames`): подпись «госномер · водитель». */
   drivers: Map<string, string>;
@@ -63,15 +85,35 @@ export function FindingList({
   places: SubjectPlaces;
   /** Текущая локация человека (`session.organization.id`). */
   here: string;
-  /** Пустит ли карточка автопарка: право «Автопарк» или «Мастерская» (vehicle-link.ts). */
-  canOpenFleet: boolean;
+  /** Машина → адрес карточки автопарка или null, если человек её не откроет (`vehicleHref`). */
+  vehicleLinks: Map<string, string | null>;
   /** Пачки «Указать машину» по находкам — строка «Машина указана … · Отменить». */
   batches: Map<string, BatchView[]>;
-  /** Текст пустого списка — у каждой вкладки он свой («ещё нет» ≠ «нет под фильтром»). */
-  empty: string;
+  /** Имена тех, кто выносил решения (только члены команды компании). */
+  names: Map<string, string>;
+};
+
+export function FindingList({
+  rows,
+  locale,
+  tz,
+  canEdit,
+  readOnly = false,
+  labels,
+  drivers,
+  places,
+  here,
+  vehicleLinks,
+  batches,
+  names,
+  empty,
+}: FindingListShared & {
+  rows: FindingRow[];
+  /** Текст пустого списка; null — пустой список не рисуется вовсе. */
+  empty: string | null;
 }) {
   if (rows.length === 0) {
-    return <p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground shadow-sm">{empty}</p>;
+    return empty === null ? null : <p className="rounded-xl bg-muted/60 p-3 text-sm text-muted-foreground">{empty}</p>;
   }
 
   // Числа и даты фраза получает уже в локали пользователя: «12,4» и «20.09.2026»,
@@ -94,7 +136,12 @@ export function FindingList({
     <ul className="space-y-2">
       {rows.map((f) => {
         const severity = SEVERITY_STYLE[f.severity] ?? SEVERITY_STYLE.info;
-        const statusKey = STATUS_KEY[f.status] ?? null;
+        const verdict = normalizeStatus(f.status);
+        const statusKey = verdict === "open" ? null : VERDICT_KEY[verdict];
+        const lapsed = verdict === "open" ? lapsedLine(f, locale, fmt.num) : null;
+        // Подпись — только у решения человека: у находки, которую вернул пересчёт, `status_by` пуст.
+        const signer = f.status_by ? (names.get(f.status_by) ?? t(locale, "fuelFormerEmployee")) : null;
+        const vehicleLink = f.vehicle_id ? (vehicleLinks.get(f.vehicle_id) ?? null) : null;
         const text = findingText(f, fmt);
         const vehicle = f.vehicle_id ? labels.vehicles.get(f.vehicle_id) : undefined;
         const card = f.card_id ? labels.cards.get(f.card_id) : undefined;
@@ -102,13 +149,17 @@ export function FindingList({
         const cardPlace = f.card_id ? places.cards.get(f.card_id) : undefined;
 
         return (
-          <li key={f.id} className={`rounded-2xl bg-card p-4 shadow-sm ${f.resolved_gone ? "opacity-60" : ""}`}>
+          <li key={f.id} className={`rounded-xl border border-border p-3 ${f.resolved_gone ? "opacity-60" : ""}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${severity.cls}`}>
                 {t(locale, severity.key)}
               </span>
               {statusKey && (
-                <span className="rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    verdict === "violation" ? "bg-danger/10 text-danger" : "bg-success/15 text-success"
+                  }`}
+                >
                   {t(locale, statusKey)}
                 </span>
               )}
@@ -125,6 +176,10 @@ export function FindingList({
               <p className="mt-0.5 text-xs leading-snug tabular-nums text-muted-foreground">
                 {tFormat(locale, text.extra.key, text.extra.values)}
               </p>
+            )}
+
+            {lapsed && (
+              <p className="mt-1.5 rounded-xl bg-warning/10 px-2.5 py-1.5 text-xs leading-snug tabular-nums text-warning">{lapsed}</p>
             )}
 
             {/* Номер карты и период — подписью: по ним человек сводит экран со счётом. */}
@@ -150,20 +205,23 @@ export function FindingList({
               key={(batches.get(f.id) ?? []).map((b) => `${b.at}|${b.vehicleId}`).join(",")}
               findingId={f.id}
               tz={tz}
+              readOnly={readOnly}
             >
-              {/* Машина открывается всегда: своя локация и право «Автопарк» — в автопарк, иначе в
-                  топливную карточку машины, которая читает машину любого депо (решение 2). */}
-              {vehicle && f.vehicle_id && (
-                <Link
-                  prefetch={false}
-                  href={fuelVehicleHref({ vehicleId: f.vehicle_id, vehicleOrgId: vehiclePlace?.orgId ?? null, hereOrgId: here, canOpenFleet })}
-                  className={LINK_BUTTON}
-                >
-                  <AppIcon name="truck" className="size-4" />
-                  {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
-                  {elsewhere(vehiclePlace) && <span className="font-normal text-muted-foreground"> · {elsewhere(vehiclePlace)}</span>}
-                </Link>
-              )}
+              {/* Номер машины — ссылка, только если человек её откроет: право «Автопарк» или
+                  «Мастерская» и машина его локации (§ 4.1). Иначе номер — просто текст. */}
+              {vehicle && f.vehicle_id &&
+                (vehicleLink ? (
+                  <Link prefetch={false} href={vehicleLink} className={LINK_BUTTON}>
+                    <AppIcon name="truck" className="size-4" />
+                    {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
+                  </Link>
+                ) : (
+                  <span className="inline-flex min-h-11 items-center gap-2 px-1 text-xs font-medium">
+                    <AppIcon name="truck" className="size-4 text-muted-foreground" />
+                    {vehicleCaption(vehicle.plate_number, drivers.get(f.vehicle_id))}
+                    {elsewhere(vehiclePlace) && <span className="font-normal text-muted-foreground"> · {elsewhere(vehiclePlace)}</span>}
+                  </span>
+                ))}
               {/* Водитель в находке взят из журнала передач карты (fuel_card_handovers) — если
                   журнал отстаёт (карту передали в пятницу, запись сделали в понедельник), назван
                   не тот человек. Правка — только там, поэтому переход сразу в карточку карты с
@@ -197,15 +255,26 @@ export function FindingList({
             ))}
 
             {f.note && <p className="mt-2 rounded-xl bg-muted p-2 text-xs leading-snug break-words">{f.note}</p>}
-            {f.status_at && f.status !== "open" && (
+            {f.status_at && verdict !== "open" && (
               <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
-                {tFormat(locale, "auditReviewedAt", { date: fmt.dateTime(f.status_at) })}
+                {signer
+                  ? tFormat(locale, "fuelVerdictSigned", { who: signer, date: fmt.dateTime(f.status_at) })
+                  : fmt.dateTime(f.status_at)}
               </p>
             )}
 
-            {/* Право «просмотр» видит находку и разбор, но не кнопки: кнопка, которая
-                откажет, — обещание, которого экран не держит. */}
-            {canEdit && <FindingActions id={f.id} status={f.status} note={f.note} />}
+            {/* Право «просмотр» видит находку и решение, но не кнопки: кнопка, которая
+                откажет, — обещание, которого экран не держит. У находки, которая больше не
+                срабатывает, решать нечего. */}
+            {canEdit && !f.resolved_gone && (
+              <FindingActions
+                id={f.id}
+                status={verdict}
+                note={f.note}
+                hard={f.severity === "hard"}
+                transactionId={f.subject_kind === "transaction" ? f.transaction_id : null}
+              />
+            )}
           </li>
         );
       })}
