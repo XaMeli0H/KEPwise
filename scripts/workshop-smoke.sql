@@ -1880,7 +1880,7 @@ end $$;
 -- transfer_allowed_after_cancel, transferred_out_repairs_stay, transfer_return_brings_repairs_back,
 -- depot_delete_refused_with_stock_repairs, company_delete_clears_workshop, ai_views_scoped,
 -- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check,
--- ai_views_barrier, schema_249.
+-- ai_views_barrier, ai_run_query_no_value_in_error, schema_249.
 -- Сцена 249: A — Anton Admin (админ головной: переносит машины между локациями);
 -- T — Tom Transfer («Автопарк: изменять» в Nord и в WS Fremd: передаёт машины);
 -- связка WS Smoke ↔ WS Fremd активна; W1 (Nord) — переедет в Süd с открытым ремонтом;
@@ -2542,11 +2542,11 @@ begin
       r.view_name, r.col, r.col));
     perform smoke.ok('ai_views_barrier: ' || r.view_name || ' — условие с приведением типа не дошло до строк WS Fremd (' || v || ')',
       v = 'rows:0' and position('LEAKMARK' in v) = 0);
-    -- Грубая форма того же: приведение падает уже на своих строках — в тексте ошибки
-    -- только своё.
+    -- Грубая форма того же: приведение падает уже на своих строках. Текст ошибки данных
+    -- ai.run_query отдаёт без значения (см. секцию ниже) — чужого в нём нет тем более.
     v := smoke.ai_try('HS', format('select 1 as hit from %s where %I::int = 1', r.view_name, r.col));
-    perform smoke.ok('ai_views_barrier: ' || r.view_name || ' — ошибка приведения называет только свою строку',
-      v like 'error:invalid input syntax for type integer: "WS Smoke%' and position('Fremd' in v) = 0);
+    perform smoke.ok('ai_views_barrier: ' || r.view_name || ' — ошибка приведения на своих строках не несёт ни своего, ни чужого значения',
+      v = 'error:ai_data_error');
   end loop;
   -- Сам Xaver свои помеченные строки видит: метка в базе есть, проверка не пустая.
   perform smoke.as_user('X');
@@ -2554,6 +2554,58 @@ begin
     smoke.ai_try('FR', $q$select 1 as hit from ai.repairs where description like 'LEAKMARK%'$q$) = 'rows:1'
     and smoke.ai_try('FR', $q$select 1 as hit from ai.stock where name like 'LEAKMARK%'$q$) = 'rows:1'
     and smoke.ai_try('FR', $q$select 1 as hit from ai.equipment where name like 'LEAKMARK%'$q$) = 'rows:1');
+end $$;
+reset role;
+
+-- ═══ 249. ai_run_query_no_value_in_error ════════════════════════════════════
+-- ai.run_query выдана каждому вошедшему и зовётся и напрямую через API. У вью без
+-- security_barrier (здесь — ai.vehicles) условие из запроса доходит до строк чужой фирмы;
+-- текст ошибки данных не должен выносить их содержимое. Планы — те же принудительные,
+-- что в секции выше.
+do $$
+begin
+  insert into public.vehicles (organization_id, fleet_number, plate_number)
+  values (smoke.id('FR'), 'WS-249L', 'LEAKMARK-FR 9');
+end $$;
+
+-- Ответ запроса или «SQLSTATE|текст ошибки».
+create function smoke.ai_state(p_org text, p_sql text) returns text language plpgsql as $$
+begin
+  return 'rows:' || jsonb_array_length(ai.run_query(p_sql, smoke.id(p_org)))::text;
+exception when others then
+  return sqlstate || '|' || sqlerrm;
+end $$;
+grant execute on function smoke.ai_state(text, text) to authenticated;
+
+set local role authenticated;
+do $$
+declare v text;
+begin
+  perform smoke.as_user('F');
+  v := smoke.ai_state('HN', $q$select 1 as hit from ai.vehicles
+                                 where case when plate_number like 'LEAKMARK%' then plate_number::int else 0 end = 1$q$);
+  perform smoke.ok('ai_run_query_no_value_in_error: приведение типа на строке чужой фирмы — код прежний, значения в тексте нет (' || v || ')',
+    position('LEAKMARK' in v) = 0 and v in ('22P02|ai_data_error', 'rows:0'));
+  v := smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number::int = 1');
+  perform smoke.ok('ai_run_query_no_value_in_error: и своё значение в тексте ошибки не называется (' || v || ')',
+    v = '22P02|ai_data_error');
+  v := smoke.ai_state('HN', 'select 1 / (current_odometer - current_odometer) as hit from ai.vehicles');
+  perform smoke.ok('ai_run_query_no_value_in_error: деление на ноль — свой код 22012, тот же текст',
+    v = '22012|ai_data_error');
+  v := smoke.ai_state('HN', 'select nope from ai.vehicles');
+  perform smoke.ok('ai_run_query_no_value_in_error: неизвестная колонка по-прежнему названа (' || v || ')',
+    v = '42703|column "nope" does not exist');
+  v := smoke.ai_state('HN', 'select name from ai.stock');
+  perform smoke.ok('ai_run_query_no_value_in_error: отказ гейта не изменился (' || v || ')',
+    v = '42501|module_forbidden:maintenance');
+  perform smoke.ok('ai_run_query_no_value_in_error: отказы самой функции не изменились',
+    smoke.ai_state('H', 'select 1 as hit from ai.vehicles') = '42501|not_a_member'
+    and smoke.ai_state('HN', 'drop view ai.vehicles') = '42501|not_select');
+  v := smoke.ai_state('HN', $q$select plate_number from ai.vehicles where plate_number like 'WS-SM%'$q$);
+  perform smoke.ok('ai_run_query_no_value_in_error: обычный запрос отдаёт строки своей организации (' || v || ')',
+    v like 'rows:%' and v <> 'rows:0');
+  perform smoke.ok('ai_run_query_no_value_in_error: после пойманной ошибки настройки запроса не остались испорченными — следующий вызов работает',
+    smoke.ai_state('HN', 'select 1 as hit from ai.vehicles limit 1') = 'rows:1');
 end $$;
 reset role;
 set local enable_indexscan = on;
@@ -2570,6 +2622,12 @@ begin
       and not has_table_privilege('authenticated', t, 'select')
       and not has_table_privilege('anon', t, 'select'));
   end loop;
+  perform smoke.ok('schema_249: ai.run_query — владелец ai_reader, исполняет authenticated, не anon; флаг ремонтов в списке настроек',
+    (select p.proowner::regrole::text = 'ai_reader' and p.prosecdef
+            and p.prosrc like '%''kepwise.repair_rpc''%' and p.prosrc like '%query_changed_settings%'
+       from pg_proc p where p.oid = 'ai.run_query(text, uuid, int)'::regprocedure)
+    and has_function_privilege('authenticated', 'ai.run_query(text, uuid, int)', 'execute')
+    and not has_function_privilege('anon', 'ai.run_query(text, uuid, int)', 'execute'));
   perform smoke.ok('schema_249: три витрины мастерской — с security_barrier',
     (select count(*) = 3 from pg_class c
       where c.relnamespace = 'ai'::regnamespace and c.relname in ('repairs', 'stock', 'equipment')

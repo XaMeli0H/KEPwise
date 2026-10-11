@@ -36,6 +36,7 @@
 --      каскад головы.
 --   4. вью ai.repairs, ai.stock, ai.equipment — заново (прежние редакции: 111 для
 --      ai.repairs, 105 для ai.stock и ai.equipment), с правом select для ai_reader.
+--   5. ai.run_query(text, uuid, int) — тело 248; см. «Решения».
 --
 -- Прочитано и оставлено как есть:
 --   • public.transfer_vehicle_to_company (237) — ремонтов не читает, отказы берёт из
@@ -78,7 +79,7 @@
 --     company_id), барьер закрывает его от условий снаружи. Остальные витрины ai.*
 --     получат барьер отдельной миграцией.
 --   • Даты из отметок времени (started_on, finished_on, cancelled_on) и «сегодня» для
---     days_to_uvv считаются по часам организации запроса (фирмы пользователя), как на
+--     days_to_uvv считаются по часам организации запроса (у депо может быть свой пояс), как на
 --     экранах; у локаций одной фирмы пояс обычно общий.
 --   • ai.equipment считает срок UVV как экран (src/lib/workshop/logic.ts, uvvState):
 --     от последней ПРОЙДЕННОЙ проверки; пройденной нет — от самой ранней записи
@@ -93,6 +94,14 @@
 --     архивная карточка машины (в том числе переданной в связанную фирму) с ремонтом, по
 --     которому списывали со склада, не удалить, пока эту карточку не перенесут в другую
 --     локацию — ремонты переданной машины остаются при ней (237).
+--   • ai.run_query (тело 248 = 239 + флаг kepwise.repair_rpc) пересоздана с одной
+--     правкой: ошибка данных (SQLSTATE класса 22) уходит наружу с тем же кодом и
+--     постоянным текстом 'ai_data_error'. Функция выдана authenticated и зовётся и мимо
+--     ассистента — напрямую через API; сырой текст «invalid input syntax …: "<значение>"»
+--     выносил содержимое строк чужой фирмы из любой вью ai.* без security_barrier.
+--     Это закрывает только ТЕКСТ ошибки. Сам факт «упало / не упало» остаётся каналом
+--     в один бит на запрос; полностью его закрывает security_barrier на КАЖДОЙ вью
+--     ai.* — отдельной миграцией.
 --   • delete_organization_cascade больше не зависит от порядка системных триггеров
 --     ключей: инвентарь головы без депо уходит явно, как у головы с депо (см. тело).
 --
@@ -738,7 +747,7 @@ grant execute on function public.delete_organization_cascade(uuid) to service_ro
  * Машина присоединяется С ПРИВЯЗКОЙ К ОРГАНИЗАЦИИ ремонта (как 160): ремонт,
  * указывающий на машину другой организации, не отдаёт её номер.
  * started_on / finished_on / cancelled_on — дата отметки времени по часам организации
- * запроса (фирмы пользователя), не по UTC и не по поясу локации машины.
+ * запроса, не по UTC и не по поясу локации машины; occurred_on — дата как введена.
  * security_barrier: условия из запроса человека не опускаются под фильтр фирмы.
  */
 drop view if exists ai.repairs;
@@ -880,6 +889,123 @@ left join lateral (
 revoke all on ai.repairs, ai.stock, ai.equipment from public, anon, authenticated;
 grant select on ai.repairs, ai.stock, ai.equipment to ai_reader;
 
+-- ═══ 5. ai.run_query: ошибка данных без значения ════════════════════════════
+-- Тело — из 248 дословно (то есть 239 + 'kepwise.repair_rpc' в v_watch), изменено одно:
+-- исполнение запроса обёрнуто, ошибка класса 22 уходит наружу с тем же SQLSTATE и
+-- текстом 'ai_data_error'. Все проверки, тайм-аут, список настроек, владелец и права —
+-- прежние; alter owner / revoke / grant повторены как в 248.
+create or replace function ai.run_query(p_sql text, p_org uuid, p_limit int default 200)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ai, public, pg_temp
+as $$
+declare
+  v_sql text;
+  v_probe text;
+  v_out jsonb;
+  v_before text;
+  v_after text;
+  v_state text;
+  -- 239: настройки, на которых держатся права и стражи. Новый флаг — сюда.
+  v_watch constant text[] := array[
+    'request.jwt.claims', 'request.jwt.claim', 'request.jwt.claim.sub', 'request.jwt.claim.role',
+    'request.jwt.claim.aal', 'role',
+    'kepwise.ai_org', 'kepwise.chat_erase', 'kepwise.chat_events_purge', 'kepwise.company_transfer',
+    'kepwise.fuel_station_merge', 'kepwise.inventory_count_id', 'kepwise.inventory_move_into_count',
+    'kepwise.inventory_restore', 'kepwise.inventory_rpc', 'kepwise.invoice_rollback', 'kepwise.move',
+    'kepwise.org_delete', 'kepwise.pay_erase', 'kepwise.renumber', 'kepwise.repair_rpc', 'kepwise.sick_leave_delete',
+    'kepwise.worktime_purge'
+  ];
+begin
+  if not ai.member_of(p_org) then
+    raise exception 'not_a_member' using errcode = '42501';
+  end if;
+
+  -- Хвостовая точка с запятой у модели допустима, но ломает обёртку подзапросом.
+  v_sql := regexp_replace(coalesce(p_sql, ''), '\s*;\s*$', '');
+  -- Текст для проверок: без кавычек, иначе `"net".wake()` проходит мимо всего.
+  v_probe := replace(v_sql, '"', '');
+
+  if v_probe !~* '^\s*(select|with)\s' then
+    raise exception 'not_select' using errcode = '42501';
+  end if;
+  if v_probe ~ ';' then
+    raise exception 'multiple_statements' using errcode = '42501';
+  end if;
+  if length(v_sql) > 4000 then
+    raise exception 'too_long' using errcode = '42501';
+  end if;
+
+  if v_probe ~* '(set_config|\mset\M|\minto\M|\mcopy\M|\mcall\M|\mdo\M|\mtable\M|\mmerge\M|\mtruncate\M|\mgrant\M|\mrevoke\M|\minsert\M|\mupdate\M|\mdelete\M|\mdrop\M|\malter\M|\mcreate\M|pg_|information_schema|dblink|net\.|http_|\\)' then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+
+  -- 239: шаблоны `\*\/` и `-{2}` записаны так нарочно: SQL Editor Supabase режет
+  -- строку по двойному дефису и концу блочного комментария даже внутри кавычек, и
+  -- функция приходила в облако битой.
+  -- 239: юникод-экранирование имён и строк (`U&"…"`, `U&'…'`, `UESCAPE`) прячет
+  -- от фильтра любое слово; функции, исполняющие SQL из строки, прячут его в
+  -- конкатенации; большие объекты читают файлы сервера.
+  if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})' then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+
+  if not ai.qualified_names_ok(v_sql) then
+    raise exception 'unknown_relation' using errcode = '42501';
+  end if;
+
+  perform set_config('kepwise.ai_org', p_org::text, true);
+  -- Тяжёлый разрез не должен занимать общую базу дольше, чем человек готов ждать.
+  perform set_config('statement_timeout', '4s', true);
+
+  -- 239: снимок настроек, которыми держатся права (кто я, фирма запроса, флаги
+  -- стражей), — до выполнения; сверка — после. `current_setting(…, true)` не
+  -- создаёт незаданную переменную, ложных срабатываний нет.
+  select current_user || '|' || session_user || '|' ||
+         string_agg(w || '=' || coalesce(current_setting(w, true), '<unset>'), ';' order by w)
+    into v_before
+    from unnest(v_watch) as w;
+
+  -- 249: ошибка данных (класс 22 — неверное приведение типа, переполнение, плохая дата,
+  -- деление на ноль) несёт в тексте само значение. У вью без security_barrier условие из
+  -- запроса вычисляется и на строках чужой фирмы, и такая ошибка выносила их содержимое
+  -- любому вошедшему, кто зовёт функцию напрямую. Наружу уходит тот же SQLSTATE и
+  -- постоянный текст без значения; DETAIL, HINT и CONTEXT исходной ошибки не переносятся.
+  -- Остальные ошибки (42xxx, отказы гейта — они 42501, тайм-аут 57014) идут как были.
+  -- Блок с exception — подтранзакция: настройки выше (kepwise.ai_org, statement_timeout)
+  -- поставлены до неё и остаются; на пойманном пути всё, что запрос успел изменить,
+  -- откатывается вместе с ней, и функция выходит ошибкой, как и раньше.
+  begin
+    execute format(
+      'select coalesce(jsonb_agg(t), ''[]''::jsonb) from (select * from (%s) q limit %s) t',
+      v_sql,
+      greatest(1, least(coalesce(p_limit, 200), 1000))
+    ) into v_out;
+  exception
+    when data_exception then
+      get stacked diagnostics v_state = returned_sqlstate;
+      raise exception 'ai_data_error' using errcode = v_state;
+  end;
+
+  select current_user || '|' || session_user || '|' ||
+         string_agg(w || '=' || coalesce(current_setting(w, true), '<unset>'), ';' order by w)
+    into v_after
+    from unnest(v_watch) as w;
+
+  if v_after is distinct from v_before then
+    raise exception 'query_changed_settings' using errcode = '42501';
+  end if;
+
+  return v_out;
+end;
+$$;
+
+alter function ai.run_query(text, uuid, int) owner to ai_reader;
+revoke all on function ai.run_query(text, uuid, int) from public, anon, authenticated;
+grant execute on function ai.run_query(text, uuid, int) to authenticated;
+
 commit;
 
 -- Проверка после применения (SQL Editor) — одна строка, все значения true:
@@ -896,4 +1022,6 @@ commit;
 --   (select prosrc like '%depot_has_repairs%' from pg_proc
 --     where proname = 'delete_organization_cascade') as depot_guard,
 --   (select prosrc like '%(''new'', ''in_progress'')%' from pg_proc
---     where proname = 'vehicle_transfer_preview') as transfer_stages;
+--     where proname = 'vehicle_transfer_preview') as transfer_stages,
+--   (select prosrc like '%ai_data_error%' and prosrc like '%kepwise.repair_rpc%' from pg_proc
+--     where proname = 'run_query' and pronamespace = 'ai'::regnamespace) as run_query_quiet;
