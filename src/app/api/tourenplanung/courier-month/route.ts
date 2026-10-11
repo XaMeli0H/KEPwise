@@ -15,7 +15,7 @@ import { addDays } from "@/lib/tourenplanung/week";
 import { buildCourierMonth } from "@/lib/tourenplanung/courier-month";
 import { loadCourierPeriod } from "@/lib/tourenplanung/courier-load";
 import { buildCourierMonthPdf } from "@/lib/tourenplanung/courier-month-pdf";
-import { buildCourierMonthWorkbook, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "@/lib/tourenplanung/courier-month-file";
+import { buildCourierMonthWorkbook, exportHidesNotes, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "@/lib/tourenplanung/courier-month-file";
 
 export async function GET(req: Request) {
   const session = await getSessionContext();
@@ -33,6 +33,11 @@ export async function GET(req: Request) {
     details: { format, month },
   });
   if (!start.ok) return start.response;
+  // Два разных замка. Больничные и пометка о них в файле — только про платформенный аккаунт.
+  // Заметки и вписанные руками названия мест — шире: ещё и тому, кого читает сервисный ключ
+  // (право «Отчёты» без `scheduling`), потому что политика таблицы ему заметок не показала бы.
+  const platform = session.isPlatformAdmin;
+  const noNotes = exportHidesNotes({ platform, reader: start.reader });
 
   const { first, last } = monthBounds(month);
   const dates: string[] = [];
@@ -47,7 +52,7 @@ export async function GET(req: Request) {
     { id: start.orgId, timezone: org.timezone },
     dates,
     today,
-    { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: session.isPlatformAdmin },
+    { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: platform },
   );
   const built = buildCourierMonth(period.days, {
     dates,
@@ -58,8 +63,9 @@ export async function GET(req: Request) {
     where: whereDe,
   });
   // Платформенный аккаунт: больничные уже вырезаны, и день болезни для расчёта обычный — правило
-  // «заметки отсутствия не идут» к нему не применимо. Заметок в файле провайдера нет вовсе.
-  const sheet = session.isPlatformAdmin ? withoutNotes(built) : built;
+  // «заметки отсутствия не идут» к нему не применимо. Заметок в его файле нет вовсе, а место,
+  // вписанное руками, подписано «anderer Ort». То же получает человек только с «Отчётами».
+  const sheet = noNotes ? withoutNotes(built, t("de", "cdPlaceHidden")) : built;
 
   const input = {
     title: `Kuriere FLEX · ${monthTitleDe(month)}`,
@@ -68,7 +74,7 @@ export async function GET(req: Request) {
     // «11.10.2026, 14:30» → «11.10.2026 14:30»; прошлые дни правятся без срока, по штампу видно, какой файл ушёл.
     stand: formatDateTime(new Date().toISOString(), org.timezone, "de").replace(", ", " "),
     sheet,
-    note: session.isPlatformAdmin ? t("de", "sickProviderBlocked") : undefined,
+    note: platform ? t("de", "sickProviderBlocked") : undefined,
   };
   const fileOf = (ext: string) =>
     exportFileName({ what: "Kuriere FLEX", company: fileCompanyLabel(session), label: month, ext });

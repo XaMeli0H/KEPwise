@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cdPlaceHint: "Der Name steht im Monatsblatt. Schreib nichts über die Gesundheit.",
+    cdPlaceHidden: "anderer Ort",
     cdProviderReadOnly: "Kuriertage pflegen nur Mitarbeitende des Unternehmens: Die Notizen dazu sind für den Anbieter gesperrt (Art. 9 DSGVO).",
     cdReadOnly: "Kuriertage trägt ein, wer das Recht «{module}: bearbeiten» hat.",
     cdOpenInTours: "In „Touren“ öffnen",
@@ -6378,6 +6380,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cdPlaceHint: "Название попадёт в месячный лист. Не пиши о здоровье.",
+    cdPlaceHidden: "другое место",
     cdProviderReadOnly: "Дни курьеров ведут только сотрудники компании: заметки к ним закрыты для провайдера (ст. 9 DSGVO).",
     cdReadOnly: "День курьера назначает тот, у кого право «{module}: изменять».",
     cdOpenInTours: "Открыть в «Турах»",
@@ -12750,6 +12754,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cdPlaceHint: "Denumirea apare în foaia lunară. Nu scrie nimic despre sănătate.",
+    cdPlaceHidden: "alt loc",
     cdProviderReadOnly: "Zilele curierilor le gestionează doar angajații companiei: notele lor sunt blocate pentru furnizor (art. 9 GDPR).",
     cdReadOnly: "Zilele curierilor le trece cine are dreptul «{module}: editare».",
     cdOpenInTours: "Deschide în „Ture”",
@@ -19122,6 +19128,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cdPlaceHint: "The name goes into the monthly sheet. Don't write anything about health.",
+    cdPlaceHidden: "other place",
     cdProviderReadOnly: "Courier days are managed only by the company's own staff: their notes are closed to the provider (Art. 9 GDPR).",
     cdReadOnly: "Courier days are set by whoever has the “{module}: edit” right.",
     cdOpenInTours: "Open in “Tours”",
@@ -25494,6 +25502,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cdPlaceHint: "Ad, aylık sayfaya girer. Sağlık hakkında bir şey yazma.",
+    cdPlaceHidden: "başka yer",
     cdProviderReadOnly: "Kurye günlerini yalnızca şirket çalışanları yönetir: bu günlerin notları sağlayıcıya kapalıdır (GDPR md. 9).",
     cdReadOnly: "Kurye günlerini «{module}: düzenle» yetkisi olan girer.",
     cdOpenInTours: "“Turlar”da aç",
@@ -31866,6 +31876,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cdPlaceHint: "Nazwa trafi do arkusza miesięcznego. Nie pisz nic o zdrowiu.",
+    cdPlaceHidden: "inne miejsce",
     cdProviderReadOnly: "Dni kurierów prowadzą tylko pracownicy firmy: notatki do nich są zamknięte dla dostawcy (art. 9 RODO).",
     cdReadOnly: "Dni kurierów ustawia osoba z prawem «{module}: edycja».",
     cdOpenInTours: "Otwórz w „Trasach”",

@@ -39,7 +39,8 @@ export async function loadCourierPeriod(
   const first = dates[0];
   const last = dates[dates.length - 1];
   const [period, entries, tracking] = await Promise.all([
-    loadPeriod(supabase, org.id, dates, today, { tz: org.timezone }),
+    // strict: сбой чтения (больничные!) — отказ, а не лист, где больной день стал обычным с заметкой.
+    loadPeriod(supabase, org.id, dates, today, { tz: org.timezone, strict: true }),
     readAll((a, b) =>
       supabase
         .from("courier_day_entries")

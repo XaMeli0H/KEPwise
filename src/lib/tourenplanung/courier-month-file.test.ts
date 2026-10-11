@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import type { CourierState } from "./courier";
 import { buildCourierMonth, type CourierMonth } from "./courier-month";
-import { LEGEND_DE, buildCourierMonthWorkbook, defaultReportMonth, monthMatrix, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "./courier-month-file";
+import { LEGEND_DE, buildCourierMonthWorkbook, defaultReportMonth, exportHidesNotes, monthMatrix, monthTitleDe, reportMonthOf, whereDe, withoutNotes } from "./courier-month-file";
 
 const absent = (reason: "vacation" | "unpaid" | "sick" | "other"): CourierState =>
   ({ kind: "absent", absence: { reason } as never });
@@ -34,7 +35,7 @@ describe("whereDe", () => {
   });
   it("место, депо, свободный день", () => {
     expect(whereDe({ kind: "own_depot" })).toBe("Eigenes Depot");
-    expect(whereDe({ kind: "other_place", label: "Depot Köln" })).toBe("Depot Köln");
+    expect(whereDe({ kind: "other_place", label: "Depot Köln", custom: false })).toBe("Depot Köln");
     expect(whereDe({ kind: "frei" })).toBe("Frei");
   });
   it("отсутствие: отпуск и unbezahlt по имени, остальное — abwesend, больничный не выдаётся", () => {
@@ -174,12 +175,75 @@ describe("Excel-файл платформенного аккаунта", () => {
     expect(built.details.map((d) => d.note)).toContain("krank bis Fr");
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await buildCourierMonthWorkbook({
-      title: "Kuriere FLEX · September 2026", company: "Firma", location: "", stand: "11.10.2026 14:30", sheet: withoutNotes(built),
+      title: "Kuriere FLEX · September 2026", company: "Firma", location: "", stand: "11.10.2026 14:30", sheet: withoutNotes(built, "anderer Ort"),
     })) as ArrayBuffer);
     const text: string[] = [];
     for (const ws of wb.worksheets) ws.eachRow((r) => r.eachCell((c) => text.push(String(c.value ?? ""))));
     expect(text.join("|")).not.toMatch(/krank|Arzttermin/);
     expect(wb.getWorksheet("Tage")!.rowCount).toBe(2); // шапка и день с назначением
   });
+
+  it("место, вписанное руками, в файле — «anderer Ort»: ни текста, ни сокращения из него", async () => {
+    const typed = [
+      { employee_id: "e1", name: "Ivanov", date: "2026-09-01", is_flex: true, entry: null, shadowed: false, note: "",
+        state: { kind: "other_place", label: "Arzt / krank zu Hause", custom: true } as CourierState },
+      { employee_id: "e1", name: "Ivanov", date: "2026-09-02", is_flex: true, entry: null, shadowed: false, note: "",
+        state: { kind: "other_place", label: "Depot Nord", custom: false } as CourierState },
+    ];
+    const built = buildCourierMonth(typed as never, {
+      dates: ["2026-09-01", "2026-09-02"],
+      workdays: new Set(["2026-09-01", "2026-09-02"]),
+      today: "2026-10-11",
+      trackingFrom: "2026-09-01",
+      external: true,
+      where: whereDe,
+    });
+    const read = async (sheet: CourierMonth) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load((await buildCourierMonthWorkbook({
+        title: "Kuriere FLEX · September 2026", company: "Firma", location: "", stand: "11.10.2026 14:30", sheet,
+      })) as ArrayBuffer);
+      const text: string[] = [];
+      for (const ws of wb.worksheets) ws.eachRow((r) => r.eachCell((c) => text.push(String(c.value ?? ""))));
+      return text;
+    };
+    // Файл самой фирмы: вписанное название — содержание отчёта, оно остаётся.
+    expect(await read(built)).toContain("Arzt / krank zu Hause");
+    const hidden = await read(withoutNotes(built, "anderer Ort"));
+    expect(hidden.join("|")).not.toMatch(/Arzt|krank|ARZ/);
+    expect(hidden).toContain("anderer Ort");
+    expect(hidden).toContain("Depot Nord");
+    expect(hidden).toContain("NOR");
+  });
 });
 
+describe("exportHidesNotes — кому файл идёт без заметок и вписанных мест", () => {
+  it("платформенный аккаунт — всегда", () => {
+    expect(exportHidesNotes({ platform: true, reader: "user" })).toBe(true);
+    expect(exportHidesNotes({ platform: true, reader: "service" })).toBe(true);
+  });
+  it("человек только с «Отчётами» читает сервисным ключом — RLS заметок ему не показала бы, и файл не должен", () => {
+    expect(exportHidesNotes({ platform: false, reader: "service" })).toBe(true);
+  });
+  it("человек с правом на план (свой читатель под RLS) получает заметки", () => {
+    expect(exportHidesNotes({ platform: false, reader: "user" })).toBe(false);
+  });
+});
+
+// Маршрут целиком тест не поднимает; здесь — что решение о заметках в нём одно и стоит там, где надо.
+describe("маршрут выгрузки месяца — проводка", () => {
+  const route = readFileSync("src/app/api/tourenplanung/courier-month/route.ts", "utf8");
+
+  it("условие «без заметок» считается один раз и от читателя тоже", () => {
+    expect(route).toContain("const platform = session.isPlatformAdmin;");
+    expect(route).toContain("const noNotes = exportHidesNotes({ platform, reader: start.reader });");
+    expect(route.match(/exportHidesNotes\(/g)).toHaveLength(1);
+    expect(route.match(/session\.isPlatformAdmin/g)).toHaveLength(1);
+  });
+
+  it("вычистка стоит на широком условии, больничные и пометка в файле — только на платформенном аккаунте", () => {
+    expect(route).toMatch(/noNotes \? withoutNotes\(built, t\("de", "cdPlaceHidden"\)\) : built/);
+    expect(route).toContain("hideSick: platform");
+    expect(route).toMatch(/note: platform \? t\("de", "sickProviderBlocked"\) : undefined/);
+  });
+});

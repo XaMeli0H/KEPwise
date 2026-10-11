@@ -79,14 +79,18 @@ export function useCourierLabels(locale: string) {
   return { absence, state, entry };
 }
 
-/** Пункт выбора «один из»: кнопка с ролью radio, как чипы дней — без скрытых input. */
-function Radio({ checked, disabled = false, onPick, compact = false, children }: {
-  checked: boolean; disabled?: boolean; onPick: () => void; compact?: boolean; children: React.ReactNode;
+/**
+ * Пункт выбора «один из»: кнопка с ролью radio, как чипы дней — без скрытых input.
+ * `track` — постоянное имя события в журнале активности (вместо текста кнопки).
+ */
+function Radio({ checked, disabled = false, onPick, compact = false, track, children }: {
+  checked: boolean; disabled?: boolean; onPick: () => void; compact?: boolean; track: string; children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       role="radio"
+      data-track={`courier-form:${track}`}
       aria-checked={checked}
       disabled={disabled}
       onClick={onPick}
@@ -262,7 +266,7 @@ export function CourierSheet({
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <div className="flex items-start justify-between gap-2">
           <p className="text-base font-semibold">{title}</p>
-          <button type="button" onClick={close} disabled={pending} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50">✕</button>
+          <button type="button" data-track="courier-form:close" onClick={close} disabled={pending} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50">✕</button>
         </div>
         {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
 
@@ -289,6 +293,7 @@ export function CourierSheet({
                   <button
                     key={d}
                     type="button"
+                    data-track="courier-form:day"
                     aria-pressed={on}
                     disabled={dayClosed(d)}
                     onClick={() => toggleDay(d)}
@@ -313,7 +318,7 @@ export function CourierSheet({
                 <p className="mt-1 text-[11px] text-muted-foreground">{t("tpDaysHint")}</p>
                 <div className="mt-3 space-y-1.5" role="radiogroup" aria-label={t("cdAssignBtn")}>
                   {tours.length > 0 ? (
-                    <Radio checked={choice === "tour_help"} onPick={() => setChoice("tour_help")}>{t("cdKindHelp")}</Radio>
+                    <Radio track="kind-help" checked={choice === "tour_help"} onPick={() => setChoice("tour_help")}>{t("cdKindHelp")}</Radio>
                   ) : (
                     <p className="px-1 text-[11px] text-muted-foreground">{t("cdNoToursHint")}</p>
                   )}
@@ -335,9 +340,9 @@ export function CourierSheet({
                     </div>
                   )}
 
-                  <Radio checked={choice === "own_depot"} onPick={() => setChoice("own_depot")}>{t("cdOwnDepot")}</Radio>
+                  <Radio track="kind-own-depot" checked={choice === "own_depot"} onPick={() => setChoice("own_depot")}>{t("cdOwnDepot")}</Radio>
 
-                  <Radio checked={choice === "other_place"} onPick={() => setChoice("other_place")}>{t("cdOtherPlace")}</Radio>
+                  <Radio track="kind-other-place" checked={choice === "other_place"} onPick={() => setChoice("other_place")}>{t("cdOtherPlace")}</Radio>
                   {choice === "other_place" && (
                     <div className="space-y-1.5 pl-5">
                       {/* Локация фирмы из списка ИЛИ своё название; у фирмы с одной локацией списка нет. */}
@@ -367,18 +372,20 @@ export function CourierSheet({
                               <option key={s} value={s} />
                             ))}
                           </datalist>
+                          {/* Вписанное название — тот же свободный текст, что заметка, и уходит дальше неё: в сам лист. */}
+                          <p className="text-[11px] text-muted-foreground">{t("cdPlaceHint")}</p>
                         </>
                       )}
                     </div>
                   )}
 
-                  <Radio checked={choice === "free"} onPick={() => setChoice("free")}>{t("cdFreeDay")}</Radio>
+                  <Radio track="kind-free" checked={choice === "free"} onPick={() => setChoice("free")}>{t("cdFreeDay")}</Radio>
                   {choice === "free" && (
                     <div className="pl-5">
                       <div className="flex gap-1.5" role="radiogroup" aria-label={t("cdFreeDay")}>
-                        <Radio compact checked={free === "vacation"} disabled={hasPast} onPick={() => setFree("vacation")}>{t("tpAbsVacation")}</Radio>
-                        <Radio compact checked={free === "unpaid"} disabled={hasPast} onPick={() => setFree("unpaid")}>{t("tpAbsUnpaid")}</Radio>
-                        <Radio compact checked={free === "frei"} onPick={() => setFree("frei")}>{t("cdFrei")}</Radio>
+                        <Radio track="free-vacation" compact checked={free === "vacation"} disabled={hasPast} onPick={() => setFree("vacation")}>{t("tpAbsVacation")}</Radio>
+                        <Radio track="free-unpaid" compact checked={free === "unpaid"} disabled={hasPast} onPick={() => setFree("unpaid")}>{t("tpAbsUnpaid")}</Radio>
+                        <Radio track="free-frei" compact checked={free === "frei"} onPick={() => setFree("frei")}>{t("cdFrei")}</Radio>
                       </div>
                       {hasPast && (
                         <p className="mt-1 text-[11px] text-muted-foreground">
@@ -409,13 +416,14 @@ export function CourierSheet({
             )}
 
             <div className="mt-3 flex items-center justify-between gap-2">
-              <button type="button" disabled={pending || !canSave} onClick={save} className="min-h-10 rounded-full bg-accent px-5 text-sm font-medium text-accent-foreground disabled:opacity-50">
+              <button type="button" data-track="courier-form:save" disabled={pending || !canSave} onClick={save} className="min-h-10 rounded-full bg-accent px-5 text-sm font-medium text-accent-foreground disabled:opacity-50">
                 {t("save")}
               </button>
               {/* «Убрать» снимает назначение и заметку выбранных дней; нечего снимать — кнопки нет. */}
               {hasEntry && (
                 <button
                   type="button"
+                  data-track="courier-form:remove"
                   disabled={pending}
                   onClick={() => run(() => removeCourierDays({ employeeId: row.employee_id, dates }))}
                   className="min-h-10 rounded-full border border-danger/40 px-4 text-sm text-danger disabled:opacity-50"

@@ -6,6 +6,9 @@
 // отсутствие, видна строкой и снимается тут же. Дни считает сервер
 // (`courierDays`), сюда они приходят готовыми; нажатие на строку открывает форму
 // назначения (`CourierSheet`).
+//
+// У каждой кнопки — постоянный `data-track`: журнал активности иначе записал бы её
+// текст (имя курьера и первую строку заметки), а читает его платформенный кабинет.
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -122,7 +125,7 @@ export function CourierDayView({
   };
   const removeBtn = (r: CourierDayRow) =>
     editable && (
-      <button type="button" disabled={pending} onClick={() => remove(r)} className={SMALL_BTN}>{t("tpRemove")}</button>
+      <button type="button" data-track="courier-day:remove" disabled={pending} onClick={() => remove(r)} className={SMALL_BTN}>{t("tpRemove")}</button>
     );
 
   const prev = addDays(date, -1);
@@ -163,7 +166,7 @@ export function CourierDayView({
             {lists.unassigned.map((r) => {
               const note = noteOf(r);
               return (
-                <button key={r.employee_id} type="button" onClick={() => setTarget(r.employee_id)} className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm">
+                <button key={r.employee_id} type="button" data-track="courier-day:assign" onClick={() => setTarget(r.employee_id)} className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm">
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{r.name}</span>
                     {note && <small className="block truncate text-[11px] text-muted-foreground">{note}</small>}
@@ -193,7 +196,7 @@ export function CourierDayView({
               const fromTours = r.state.kind === "drives" || r.state.kind === "rides_with";
               return (
                 <div key={r.employee_id} className="py-2">
-                  <button type="button" onClick={() => setTarget(r.employee_id)} className="flex w-full items-start justify-between gap-2 text-left text-sm">
+                  <button type="button" data-track="courier-day:open" onClick={() => setTarget(r.employee_id)} className="flex w-full items-start justify-between gap-2 text-left text-sm">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{r.name}</span>
                       {note && <small className="block truncate text-[11px] text-muted-foreground">{note}</small>}
@@ -222,19 +225,30 @@ export function CourierDayView({
         </section>
       )}
 
-      {/* С человека сняли FLEX, а запись дня осталась: иначе её нечем снять, и она уедет в отчёт (§ 3.1). */}
+      {/* С человека сняли FLEX или он в этот день в фирме уже (ещё) не работает, а запись дня осталась:
+          иначе её нечем снять, и она уедет в отчёт (§ 3.1). */}
       {lists.exFlex.length > 0 && (
         <section className={CARD}>
           <p className={HEAD}>{t("cdExFlex")} · {lists.exFlex.length}</p>
           <div className="mt-1 divide-y divide-border">
             {lists.exFlex.map((r) => {
               const note = noteOf(r);
-              const what = r.shadowed && r.entry ? tf("cdStillSet", { what: labels.entry(r.entry) }) : labels.state(r.state);
+              // Ушедший (или ещё не вышедший) подписан как на доске — «уволен»: FLEX с него могли и не снимать.
+              const gone = r.state.kind === "outside";
+              const what = gone
+                ? t("tpGone")
+                : r.shadowed && r.entry
+                  ? tf("cdStillSet", { what: labels.entry(r.entry) })
+                  : labels.state(r.state);
               return (
                 <div key={r.employee_id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{r.name}</span>
                     {what && <small className="block truncate text-[11px] text-muted-foreground">{what}</small>}
+                    {/* Что именно снимет «убрать»: у ушедшего состояние дня об этом молчит. */}
+                    {gone && r.entry && r.entry.kind !== "note" && (
+                      <small className="block truncate text-[11px] text-muted-foreground">{tf("cdWasSet", { what: labels.entry(r.entry) })}</small>
+                    )}
                     {note && <small className="block truncate text-[11px] text-muted-foreground">{note}</small>}
                   </span>
                   {removeBtn(r)}
@@ -248,7 +262,7 @@ export function CourierDayView({
       {/* Свёрнуто: имён нет в разметке, пока строку не раскрыли. */}
       {lists.absent.length > 0 && (
         <section className={CARD}>
-          <button type="button" aria-expanded={absentOpen} onClick={() => setAbsentOpen((v) => !v)} className={`flex w-full items-center justify-between gap-2 text-left ${HEAD}`}>
+          <button type="button" data-track="courier-day:absent-toggle" aria-expanded={absentOpen} onClick={() => setAbsentOpen((v) => !v)} className={`flex w-full items-center justify-between gap-2 text-left ${HEAD}`}>
             <span>{t("cdAbsent")} · {lists.absent.length}</span>
             <span aria-hidden="true">{absentOpen ? "⌃" : "⌄"}</span>
           </button>
@@ -319,6 +333,7 @@ function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () 
         {!error && (
           <button
             type="button"
+            data-track="courier-day:leave-undo"
             disabled={pending}
             onClick={() =>
               start(async () => {
@@ -341,7 +356,7 @@ function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () 
         )}
         {/* «Закрыть», а не «Отмена»: рядом стоит «Отменить» с обратным смыслом. Пока отмена идёт, плашку
             не убрать — иначе отказ некому показать. */}
-        <button type="button" onClick={onClose} disabled={pending} aria-label={t("dlClose")} className="flex size-7 items-center justify-center rounded-full disabled:opacity-50">✕</button>
+        <button type="button" data-track="courier-day:notice-close" onClick={onClose} disabled={pending} aria-label={t("dlClose")} className="flex size-7 items-center justify-center rounded-full disabled:opacity-50">✕</button>
       </span>
     </div>
   );

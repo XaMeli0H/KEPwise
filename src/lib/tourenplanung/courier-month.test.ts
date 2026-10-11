@@ -110,7 +110,7 @@ describe("коды клеток", () => {
   });
 
   it("другое место — код из placeCodes", () => {
-    const cell = build([day({ kind: "other_place", label: "Depot Köln" })]).rows[0].cells[0];
+    const cell = build([day({ kind: "other_place", label: "Depot Köln", custom: false })]).rows[0].cells[0];
     expect(cell.code).toBe("KÖL");
     expect(cell.kind).toBe("place");
   });
@@ -202,7 +202,7 @@ describe("заметки и details", () => {
     ]);
     expect(m.rows.find((r) => r.name === "Ivanov")!.cells.find((c) => c.date === "2026-10-06")!.note).toBe(true);
     expect(m.details.map((d) => `${d.date} ${d.name}`)).toEqual(["2026-10-05 Adam", "2026-10-06 Adam", "2026-10-06 Ivanov"]);
-    expect(m.details[2]).toEqual({ date: "2026-10-06", name: "Ivanov", where: "own_depot", note: "ключ у вахтёра" });
+    expect(m.details[2]).toEqual({ date: "2026-10-06", employee_id: "e1", name: "Ivanov", where: "own_depot", note: "ключ у вахтёра" });
   });
 
   it("заметка без места в воскресенье — точка у клетки и строка в details", () => {
@@ -210,7 +210,7 @@ describe("заметки и details", () => {
     const cell = m.rows[0].cells.find((c) => c.date === "2026-10-10")!;
     expect(cell.kind).toBe("blank");
     expect(cell.note).toBe(true);
-    expect(m.details).toEqual([{ date: "2026-10-10", name: "Ivanov", where: "unassigned", note: "позвонить диспетчеру" }]);
+    expect(m.details).toEqual([{ date: "2026-10-10", employee_id: "e1", name: "Ivanov", where: "unassigned", note: "позвонить диспетчеру" }]);
   });
 
   it("пустые дни (blank) в details не идут", () => {
@@ -242,12 +242,45 @@ describe("заметки и details", () => {
   });
 });
 
+describe("день вне работы в фирме (outside) заметку не несёт", () => {
+  // Диспетчер написал «krank bis Fr» на пн–пт, кадры внесли больничный, в среду человека уволили:
+  // чт и пт — уже outside, и правило «заметки дней отсутствия не идут» их не накрывает.
+  const sick: CourierState = { kind: "absent", absence: absence("sick") };
+  const week = () => [
+    ...["05", "06", "07"].map((d) => day(sick, { date: `2026-10-${d}`, note: "krank bis Fr" })),
+    ...["08", "09"].map((d) => day({ kind: "outside" }, { date: `2026-10-${d}`, note: "krank bis Fr" })),
+  ];
+
+  it("файл наружу: A A A и две пустые клетки; строк чт и пт в details нет, «krank» нет нигде", () => {
+    const m = build(week(), { external: true });
+    expect(m.rows[0].cells.slice(0, 5).map((c) => c.code)).toEqual(["A", "A", "A", "", ""]);
+    expect(m.rows[0].cells.some((c) => c.note)).toBe(false);
+    expect(m.details.map((d) => d.date)).toEqual(["2026-10-05", "2026-10-06", "2026-10-07"]);
+    expect(JSON.stringify(m)).not.toMatch(/krank/);
+  });
+
+  it("экран фирмы: у дней после ухода ни точки, ни строки; заметка дня болезни остаётся", () => {
+    const m = build(week());
+    const by = (d: string) => m.rows[0].cells.find((c) => c.date === d)!;
+    expect(by("2026-10-07").note).toBe(true);
+    expect(by("2026-10-08")).toEqual({ date: "2026-10-08", kind: "blank", code: "", note: false });
+    expect(by("2026-10-09").note).toBe(false);
+    expect(m.details.map((d) => d.date)).toEqual(["2026-10-05", "2026-10-06", "2026-10-07"]);
+  });
+
+  it("обычный пустой нерабочий день с заметкой строку и точку сохраняет", () => {
+    const m = build([day({ kind: "unassigned" }, { date: "2026-10-10", note: "позвонить диспетчеру" })], { external: true });
+    expect(m.rows[0].cells.find((c) => c.date === "2026-10-10")!.note).toBe(true);
+    expect(m.details.map((d) => d.note)).toEqual(["позвонить диспетчеру"]);
+  });
+});
+
 describe("легенда и строки", () => {
   it("legend содержит только места, встретившиеся в месяце", () => {
     const m = build([
-      day({ kind: "other_place", label: "Depot Köln" }),
-      day({ kind: "other_place", label: "Köln Süd" }, { date: "2026-10-06" }),
-      day({ kind: "other_place", label: "Depot Köln" }, { date: "2026-10-07" }),
+      day({ kind: "other_place", label: "Depot Köln", custom: false }),
+      day({ kind: "other_place", label: "Köln Süd", custom: false }, { date: "2026-10-06" }),
+      day({ kind: "other_place", label: "Depot Köln", custom: false }, { date: "2026-10-07" }),
       day({ kind: "own_depot" }, { date: "2026-10-08" }),
     ]);
     expect(m.legend).toEqual([
@@ -276,6 +309,8 @@ describe("легенда и строки", () => {
   });
 });
 
+const HIDDEN = "anderer Ort";
+
 describe("withoutNotes", () => {
   // Ivanov: заметка у дня с назначением и заметка у пустой субботы (строка details живёт только ради неё).
   const noted = () =>
@@ -285,7 +320,7 @@ describe("withoutNotes", () => {
     ]);
   it("ни одной заметки в details и ни одной точки", () => {
     const built = noted();
-    const out = withoutNotes(built);
+    const out = withoutNotes(built, HIDDEN);
     expect(out.details.every((d) => d.note === "")).toBe(true);
     expect(out.rows.flatMap((r) => r.cells).some((c) => c.note)).toBe(false);
     // Исходный лист не тронут: вызывающий может держать его для экрана.
@@ -293,6 +328,95 @@ describe("withoutNotes", () => {
   });
   it("строка details пустого дня с заметкой исчезает, строка дня с назначением остаётся", () => {
     expect(noted().details.map((d) => d.date)).toEqual(["2026-10-06", "2026-10-10"]);
-    expect(withoutNotes(noted()).details.map((d) => d.date)).toEqual(["2026-10-06"]);
+    expect(withoutNotes(noted(), HIDDEN).details.map((d) => d.date)).toEqual(["2026-10-06"]);
+  });
+});
+
+describe("withoutNotes — место, вписанное руками, без текста", () => {
+  // Колонка «где был» словами: у места — его подпись, как у экрана и у файла.
+  const words = (s: CourierState) => (s.kind === "other_place" ? s.label : s.kind);
+  const typed = (label: string): CourierState => ({ kind: "other_place", label, custom: true });
+  const listed = (label: string): CourierState => ({ kind: "other_place", label, custom: false });
+  const sheet = () =>
+    build(
+      [
+        day(typed("Arzt / krank zu Hause"), { date: "2026-10-05" }),
+        day(typed("Zahnarzt"), { employee_id: "e2", name: "Popescu", date: "2026-10-06" }),
+        day(listed("Depot Nord"), { date: "2026-10-07" }),
+        day({ kind: "drives", tours: [T("6405")] }, { date: "2026-10-08" }),
+      ],
+      { where: words },
+    );
+  const cellOn = (m: ReturnType<typeof build>, name: string, date: string) =>
+    m.rows.find((r) => r.name === name)!.cells.find((c) => c.date === date)!;
+
+  it("у фирмы вписанное название остаётся как есть (контроль)", () => {
+    const m = sheet();
+    expect(m.legend.map((l) => l.label)).toEqual(["Arzt / krank zu Hause", "Depot Nord", "Zahnarzt"]);
+    expect(cellOn(m, "Ivanov", "2026-10-05").code).toBe("ARZ");
+    expect(m.details.find((d) => d.date === "2026-10-05")!.where).toBe("Arzt / krank zu Hause");
+  });
+
+  it("все вписанные места — один код и одна строка легенды; текста нет ни в клетках, ни в легенде, ни в details", () => {
+    const out = withoutNotes(sheet(), HIDDEN);
+    expect(JSON.stringify(out)).not.toMatch(/Arzt|krank|Zahnarzt|ARZ|ZAH/);
+    const a = cellOn(out, "Ivanov", "2026-10-05");
+    const b = cellOn(out, "Popescu", "2026-10-06");
+    expect(a.kind).toBe("place");
+    expect(a.code).toBe(b.code);
+    expect(out.legend.filter((l) => l.label === HIDDEN)).toEqual([{ code: a.code, label: HIDDEN }]);
+    expect(out.details.find((d) => d.date === "2026-10-05")!.where).toBe(HIDDEN);
+    expect(out.details.find((d) => d.date === "2026-10-06")!.where).toBe(HIDDEN);
+  });
+
+  it("локация из списка фирмы и номер тура не тронуты", () => {
+    const out = withoutNotes(sheet(), HIDDEN);
+    expect(cellOn(out, "Ivanov", "2026-10-07").code).toBe("NOR");
+    expect(out.legend).toContainEqual({ code: "NOR", label: "Depot Nord" });
+    expect(out.details.find((d) => d.date === "2026-10-07")!.where).toBe("Depot Nord");
+    expect(cellOn(out, "Ivanov", "2026-10-08").code).toBe("6405");
+    expect(out.legend).toHaveLength(2);
+  });
+
+  it("код нейтральной подписи не совпадает с кодом локации фирмы", () => {
+    const out = withoutNotes(
+      build([day(listed("Andernach"), { date: "2026-10-05" }), day(typed("Arzt"), { date: "2026-10-06" })], { where: words }),
+      HIDDEN,
+    );
+    const firm = cellOn(out, "Ivanov", "2026-10-05").code;
+    const hidden = cellOn(out, "Ivanov", "2026-10-06").code;
+    expect(firm).toBe("AND");
+    expect(hidden).not.toBe(firm);
+    expect(out.legend).toEqual(expect.arrayContaining([{ code: "AND", label: "Andernach" }, { code: hidden, label: HIDDEN }]));
+  });
+
+  it("одно название и вписано, и выбрано из списка: день из списка остаётся, вписанный — скрыт", () => {
+    const out = withoutNotes(
+      build([day(listed("Depot Nord"), { date: "2026-10-05" }), day(typed("Depot Nord"), { date: "2026-10-06" })], { where: words }),
+      HIDDEN,
+    );
+    expect(cellOn(out, "Ivanov", "2026-10-05").code).toBe("NOR");
+    expect(out.details.find((d) => d.date === "2026-10-05")!.where).toBe("Depot Nord");
+    expect(out.details.find((d) => d.date === "2026-10-06")!.where).toBe(HIDDEN);
+    expect(out.legend.map((l) => l.label).sort()).toEqual(["Depot Nord", HIDDEN].sort());
+  });
+
+  it("вписанных мест нет — строки нейтральной подписи в легенде нет", () => {
+    const out = withoutNotes(build([day(listed("Depot Nord"))], { where: words }), HIDDEN);
+    expect(out.legend).toEqual([{ code: "NOR", label: "Depot Nord" }]);
+  });
+});
+
+describe("withoutNotes — однофамильцы", () => {
+  it("строка пустого дня одного Ivanov не выживает за счёт дня другого Ivanov", () => {
+    const built = build([
+      // e1: пустая суббота с заметкой — строка details живёт только ради неё.
+      day({ kind: "unassigned" }, { employee_id: "e1", name: "Ivanov", date: "2026-10-10", note: "krank bis Fr" }),
+      // e2: тёзка, в ту же субботу в своём депо.
+      day({ kind: "own_depot" }, { employee_id: "e2", name: "Ivanov", date: "2026-10-10" }),
+    ]);
+    expect(built.details.map((d) => d.employee_id).sort()).toEqual(["e1", "e2"]);
+    const out = withoutNotes(built, HIDDEN);
+    expect(out.details).toEqual([{ date: "2026-10-10", employee_id: "e2", name: "Ivanov", where: "own_depot", note: "" }]);
   });
 });

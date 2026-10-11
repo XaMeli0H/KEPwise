@@ -172,8 +172,9 @@ export function CourierMonthSheet({
         <details className="rounded-2xl bg-card p-3 text-xs shadow-sm">
           <summary className="cursor-pointer font-medium">{tFormat(locale, "cmNotes", { n: notes.length })}</summary>
           <ul className="mt-2 space-y-2">
-            {notes.map((n, i) => (
-              <li key={`${n.date}|${n.name}|${i}`}>
+            {notes.map((n) => (
+              // Ключ — сотрудник и день (пара в `details` единственная), не имя: однофамильцы не редкость.
+              <li key={`${n.employee_id}|${n.date}`}>
                 <p>
                   <span className="font-medium">{dayShort(n.date, locale)} {dayNum(n.date, locale)} · {n.name}</span>{" "}
                   <span className="text-muted-foreground">{n.where}</span>

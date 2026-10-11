@@ -245,10 +245,23 @@ describe("courierDays — кто и в каком состоянии", () => {
       ],
     });
     expect(at(out, "f1", MON).state).toEqual({ kind: "own_depot" });
-    expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Köln" });
-    expect(at(out, "f1", WED).state).toEqual({ kind: "other_place", label: "Leipzig" });
+    // Имя локации из списка фирмы — не «вписано руками», и у переехавшего «своего депо» тоже.
+    expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Köln", custom: false });
+    expect(at(out, "f1", WED).state).toEqual({ kind: "other_place", label: "Leipzig", custom: false });
     expect(at(out, "f1", THU).state).toEqual({ kind: "frei" });
     expect(at(out, "f1", FRI).state).toEqual({ kind: "unassigned" });
+  });
+
+  it("место, вписанное руками (place_org_id пуст), помечено custom; локация из списка — нет", () => {
+    const { out } = run({
+      employees: [flex("f1")],
+      entries: [
+        entry({ plan_date: MON, employee_id: "f1", kind: "other_place", place_org_id: null, label: "Arzt / krank zu Hause" }),
+        entry({ plan_date: TUE, employee_id: "f1", kind: "other_place", place_org_id: "loc-2", label: "Depot Nord" }),
+      ],
+    });
+    expect(at(out, "f1", MON).state).toEqual({ kind: "other_place", label: "Arzt / krank zu Hause", custom: true });
+    expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Depot Nord", custom: false });
   });
 
   it("запись note — состояние unassigned, note заполнен", () => {
@@ -318,6 +331,27 @@ describe("courierDays — кто и в каком состоянии", () => {
 });
 
 describe("dayList", () => {
+  it("человек ушёл в среду, а записи на чт и пт остались — строки стоят в exFlex, иначе их нечем снять", () => {
+    const { out } = run({
+      employees: [flex("f1", { employed_until: WED }), flex("f2", { employed_until: WED }), flex("late", { employed_since: FRI })],
+      entries: [
+        entry({ plan_date: THU, employee_id: "f1", kind: "note", note: "krank bis Fr" }),
+        entry({ plan_date: FRI, employee_id: "f1", kind: "other_place", label: "Köln" }),
+        // Запись раньше первого рабочего дня — тот же случай с другой стороны.
+        entry({ plan_date: THU, employee_id: "late", kind: "frei" }),
+      ],
+    });
+    expect(at(out, "f1", THU).state).toEqual({ kind: "outside" });
+    const thu = dayList(out, THU);
+    expect(ids(thu.exFlex)).toEqual(["f1", "late"]);
+    expect([...thu.unassigned, ...thu.assigned, ...thu.absent]).toEqual([]);
+    expect(ids(dayList(out, FRI).exFlex)).toEqual(["f1"]);
+    // Ушедший без записи по-прежнему не стоит нигде.
+    expect(ids(dayList(out, THU).exFlex)).not.toContain("f2");
+    // Пока он работал, он обычный курьер.
+    expect(ids(dayList(out, WED).unassigned)).toEqual(["f1", "f2"]);
+  });
+
   it("снята галочка FLEX, запись есть — dayList.exFlex", () => {
     const { out } = run({
       employees: [emp("e1"), flex("f1")],

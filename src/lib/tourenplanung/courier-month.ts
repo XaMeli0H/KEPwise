@@ -6,7 +6,14 @@
 import type { CourierDay, CourierState } from "./courier";
 
 export type MonthCellKind = "drives" | "help" | "place" | "own" | "U" | "UU" | "FR" | "K" | "A" | "unfilled" | "blank";
-export interface MonthCell { date: string; kind: MonthCellKind; code: string; note: boolean }
+export interface MonthCell {
+  date: string;
+  kind: MonthCellKind;
+  code: string;
+  note: boolean;
+  /** Место вписано руками, а не выбрано из локаций фирмы: `withoutNotes` прячет его подпись и код. */
+  custom?: true;
+}
 export interface MonthRow { employee_id: string; name: string; cells: MonthCell[]; unfilled: number }
 export interface CourierMonth {
   days: { date: string; workday: boolean }[];
@@ -16,7 +23,7 @@ export interface CourierMonth {
   unfilled: number;
   trackingFrom: string | null;
   /** Лист «по дням» и список заметок экрана: по дате, затем по имени. */
-  details: { date: string; name: string; where: string; note: string }[];
+  details: { date: string; employee_id: string; name: string; where: string; note: string }[];
 }
 
 /** Знак «не заполнено» в клетке. */
@@ -38,18 +45,23 @@ export function placeCodes(labels: string[]): Map<string, string> {
   const out = new Map<string, string>();
   const taken = new Set(RESERVED);
   for (const label of [...new Set(labels)].sort((a, b) => compare(a.toLowerCase(), b.toLowerCase()) || compare(a, b))) {
-    const rest = label.trim().replace(LEADING_WORD, "");
-    // От названия остались одни слова-пустышки («Depot») — берём его как есть, цифра разведёт с DEP.
-    const chars = Array.from(rest || label.trim()).filter((c) => /[\p{L}\p{N}]/u.test(c));
-    let base = Array.from((chars.join("") || "ORT").toUpperCase()).slice(0, 3).join("");
-    // Одни цифры в файле не отличить от номера тура: «Depot 12» → «O12» (Ort).
-    if (/^\p{N}+$/u.test(base)) base = Array.from(`O${base}`).slice(0, 3).join("");
-    let code = base;
-    for (let n = 2; taken.has(code); n++) code = `${Array.from(base).slice(0, 2).join("")}${n}`;
-    taken.add(code);
-    out.set(label, code);
+    out.set(label, freeCode(label, taken));
   }
   return out;
+}
+
+/** Сокращение одного названия, не занятое в `taken`; занимает его. */
+function freeCode(label: string, taken: Set<string>): string {
+  const rest = label.trim().replace(LEADING_WORD, "");
+  // От названия остались одни слова-пустышки («Depot») — берём его как есть, цифра разведёт с DEP.
+  const chars = Array.from(rest || label.trim()).filter((c) => /[\p{L}\p{N}]/u.test(c));
+  let base = Array.from((chars.join("") || "ORT").toUpperCase()).slice(0, 3).join("");
+  // Одни цифры в файле не отличить от номера тура: «Depot 12» → «O12» (Ort).
+  if (/^\p{N}+$/u.test(base)) base = Array.from(`O${base}`).slice(0, 3).join("");
+  let code = base;
+  for (let n = 2; taken.has(code); n++) code = `${Array.from(base).slice(0, 2).join("")}${n}`;
+  taken.add(code);
+  return code;
 }
 
 /** Номер первого тура клетки; у «едет с» водитель может не вести тура — тогда только «+». */
@@ -125,10 +137,16 @@ export function buildCourierMonth(days: CourierDay[], opts: {
       const { kind, code } = cellOf(d.state, codes, external, unfilled);
       if (kind === "unfilled") unfilledInRow++;
       // Заметку к больничному наружу не отдаём: «krank bis Fr» в файле — это диагноз.
-      const note = d.state.kind === "absent" && external ? "" : d.note.trim();
+      // День вне работы в фирме (ушёл, ещё не вышел) заметку не несёт нигде, ни на экране, ни в
+      // файле: больничный такого дня уже не «отсутствие», и «krank bis Fr», написанная на неделю
+      // вперёд, уехала бы в лист «Tage» под пустой клеткой. Запись снимают в «Дне» («Больше не FLEX»).
+      const hidden = d.state.kind === "outside" || (d.state.kind === "absent" && external);
+      const note = hidden ? "" : d.note.trim();
       // Заметка без места (воскресенье, до учёта) тоже должна быть достижима: строка есть, пока есть текст.
-      if (kind !== "blank" || note !== "") details.push({ date, name, where: where(d.state), note });
-      return { date, kind, code, note: note !== "" };
+      if (kind !== "blank" || note !== "") details.push({ date, employee_id, name, where: where(d.state), note });
+      const cell: MonthCell = { date, kind, code, note: note !== "" };
+      if (d.state.kind === "other_place" && d.state.custom) cell.custom = true;
+      return cell;
     });
     rows.push({ employee_id, name, cells, unfilled: unfilledInRow });
   }
@@ -152,13 +170,42 @@ export function buildCourierMonth(days: CourierDay[], opts: {
  * аккаунта: его читатель уже без больничных, больничный день для расчёта — обычный, и
  * правило «заметки дней отсутствия не идут» к нему не применяется; «krank bis Fr» ушёл бы
  * в файл. Лишнее отрезать дешевле, чем потерять замок: заметок у провайдера нет вовсе.
+ *
+ * Название места, вписанное руками, — тот же свободный текст («Arzt / krank zu Hause»):
+ * все такие места сходятся в один код и одну строку легенды с подписью `hiddenPlace`
+ * (её даёт вызывающий: экран — на языке человека, файл — немецкую). Локация, выбранная из
+ * списка фирмы, и номера туров остаются как есть.
  */
-export function withoutNotes(sheet: CourierMonth): CourierMonth {
-  const filled = new Set<string>(); // «имя|дата» клеток, у которых есть что показать без заметки
-  for (const r of sheet.rows) for (const c of r.cells) if (c.kind !== "blank") filled.add(`${r.name}|${c.date}`);
+export function withoutNotes(sheet: CourierMonth, hiddenPlace: string): CourierMonth {
+  // Ключ — «сотрудник|дата», не имя: два однофамильца иначе делили бы одну клетку.
+  const key = (employeeId: string, date: string) => `${employeeId}|${date}`;
+  const filled = new Set<string>(); // клетки, у которых есть что показать без заметки
+  const typed = new Set<string>(); // клетки с местом, вписанным руками
+  const listed = new Set<string>(); // коды мест, выбранных из локаций фирмы
+  for (const r of sheet.rows) {
+    for (const c of r.cells) {
+      if (c.kind !== "blank") filled.add(key(r.employee_id, c.date));
+      if (c.kind !== "place") continue;
+      if (c.custom) typed.add(key(r.employee_id, c.date));
+      else listed.add(c.code);
+    }
+  }
+  // Строка легенды живёт, пока её кодом подписан хоть один день из списка фирмы.
+  const legend = sheet.legend.filter((l) => listed.has(l.code));
+  let hiddenCode = "";
+  if (typed.size) {
+    hiddenCode = freeCode(hiddenPlace, new Set([...RESERVED, ...legend.map((l) => l.code)]));
+    legend.push({ code: hiddenCode, label: hiddenPlace });
+  }
   return {
     ...sheet,
-    rows: sheet.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, note: false })) })),
-    details: sheet.details.filter((d) => filled.has(`${d.name}|${d.date}`)).map((d) => ({ ...d, note: "" })),
+    rows: sheet.rows.map((r) => ({
+      ...r,
+      cells: r.cells.map((c) => (c.custom ? { ...c, code: hiddenCode, note: false } : { ...c, note: false })),
+    })),
+    legend,
+    details: sheet.details
+      .filter((d) => filled.has(key(d.employee_id, d.date)))
+      .map((d) => ({ ...d, where: typed.has(key(d.employee_id, d.date)) ? hiddenPlace : d.where, note: "" })),
   };
 }

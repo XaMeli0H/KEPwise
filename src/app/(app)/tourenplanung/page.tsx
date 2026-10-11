@@ -209,7 +209,8 @@ export default async function TourenplanungPage({
           where: whereWords(locale),
         })
       : null;
-  const courierMonth = builtMonth && platform ? withoutNotes(builtMonth) : builtMonth;
+  // Платформенному аккаунту — без заметок и без названий мест, вписанных руками (тот же свободный текст).
+  const courierMonth = builtMonth && platform ? withoutNotes(builtMonth, t(locale, "cdPlaceHidden")) : builtMonth;
   // «День»: что уходит экрану. Туры — только активные; кто ведёт тур в день — тем же
   // правилом, что «ведёт» у курьера. Дыры — клетки этого дня; в нерабочий день их нет.
   const courierDay = (() => {
@@ -217,7 +218,7 @@ export default async function TourenplanungPage({
     const weekDates = calendarWeek(week);
     const drivers = tourDriversByDate(period.board, period.workdays);
     return {
-      rows: courierDayRows(period.days, org.id, platform),
+      rows: courierDayRows(period.days, org.id, platform, t(locale, "cdPlaceHidden")),
       weekDates,
       workdays: weekDates.filter((d) => period.workdays.has(d)),
       holes: period.workdays.has(date)

@@ -54,6 +54,18 @@ export function reportMonthOf(param: string | null | undefined, today: string): 
 // `withoutNotes` живёт рядом с `buildCourierMonth` (экран не тянет ExcelJS); здесь — для маршрута выгрузки.
 export { withoutNotes } from "./courier-month";
 
+/**
+ * Кому файл идёт без заметок и без названий мест, вписанных руками (`withoutNotes`):
+ *   • платформенному аккаунту — всегда (больничные от него скрыты, заметка их выдала бы);
+ *   • тому, кого читает сервисный ключ: это человек только с правом «Отчёты», без
+ *     `scheduling`. Политика таблицы заметок ему не показала бы — ключ её обходит, и файл
+ *     не должен отдавать больше, чем дал бы экран.
+ * Одно условие на весь маршрут: посчитанное в двух местах, оно разойдётся.
+ */
+export function exportHidesNotes(opts: { platform: boolean; reader: "user" | "service" }): boolean {
+  return opts.platform || opts.reader === "service";
+}
+
 const MONTHS_DE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 
 /** «2026-10» → «Oktober 2026». */

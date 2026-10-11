@@ -1,6 +1,7 @@
 // Месячный лист курьеров на экране (спек 2026-10-11-flex-courier-day-plan, § 6.3).
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clickName } from "@/lib/activity/names";
 import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { buildCourierMonth, type CourierMonth } from "@/lib/tourenplanung/courier-month";
@@ -150,7 +151,7 @@ describe("таблица", () => {
 describe("платформенный аккаунт: заметок нет", () => {
   // Лист платформы строит страница: withoutNotes после buildCourierMonth (больничный день там — обычный, с заметкой).
   const platformSheet = () =>
-    withoutNotes(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]));
+    withoutNotes(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]), ru.cdPlaceHidden);
 
   it("ни точки заметки, ни блока «Заметки»", () => {
     const { container } = show(platformSheet(), { providerBlocked: true });
@@ -167,6 +168,41 @@ describe("платформенный аккаунт: заметок нет", () 
   });
 });
 
+describe("платформенный аккаунт: место, вписанное руками", () => {
+  const typed = () =>
+    month([
+      day("Anna", "2026-10-05", { kind: "other_place", label: "Arzt / krank zu Hause", custom: true }),
+      day("Boris", "2026-10-06", { kind: "other_place", label: "Zahnarzt", custom: true }),
+      day("Boris", "2026-10-07", { kind: "other_place", label: "Depot Nord", custom: false }),
+    ]);
+
+  it("на экране — «другое место» одной строкой легенды; ни названия, ни сокращения из него", () => {
+    const { container } = show(withoutNotes(typed(), ru.cdPlaceHidden), { providerBlocked: true });
+    expect(container).not.toHaveTextContent(/Arzt|krank|Zahnarzt|ARZ|ZAH/);
+    expect(container.innerHTML).not.toMatch(/Arzt|krank|Zahnarzt|ARZ|ZAH/);
+    const items = within(screen.getByTestId("cm-legend")).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(items.filter((x) => x.includes(ru.cdPlaceHidden))).toHaveLength(1);
+    // Локация из списка фирмы осталась со своим именем.
+    expect(items.some((x) => x.includes("Depot Nord"))).toBe(true);
+  });
+
+  it("у фирмы те же названия видны (контроль теста)", () => {
+    const { container } = show(typed());
+    expect(container).toHaveTextContent("Arzt / krank zu Hause");
+    expect(container).toHaveTextContent("Zahnarzt");
+  });
+});
+
+describe("журнал активности", () => {
+  it("клетка — ссылка: в журнал уходит только путь, без имени курьера из aria-label и без кода", () => {
+    show(month([day("Anna", "2026-10-05", { kind: "other_place", label: "Arzt", custom: true })]));
+    const link = screen.getByRole("link", { name: /Anna · 05\.10/ });
+    expect(clickName(link)).toBe("link:/tourenplanung");
+    // Подпись для чтения с экрана при этом на месте.
+    expect(link.getAttribute("aria-label")).toContain("Anna");
+  });
+});
+
 describe("подписи клеток для экранного чтения", () => {
   it("незаполненная читается словами, пустая — без кода", () => {
     show(month([day("Anna", "2026-10-05", { kind: "unassigned" })]));
@@ -177,7 +213,7 @@ describe("подписи клеток для экранного чтения", (
 
 describe("легенда и заметки", () => {
   it("легенда содержит код места и его полное название", () => {
-    const sheet = month([day("Anna", "2026-10-05", { kind: "other_place", label: "Köln Ehrenfeld" })]);
+    const sheet = month([day("Anna", "2026-10-05", { kind: "other_place", label: "Köln Ehrenfeld", custom: false })]);
     show(sheet);
     const legend = screen.getByTestId("cm-legend");
     expect(legend).toHaveTextContent("KÖL");
@@ -212,6 +248,24 @@ describe("легенда и заметки", () => {
     expect(details).toHaveTextContent("Anna");
     expect(details).toHaveTextContent("Zugang Hof");
     expect(details).not.toHaveTextContent("Boris");
+  });
+
+  it("два однофамильца с заметкой в один день — две строки списка, ключи не сталкиваются", () => {
+    const sheet = month([
+      { ...day("Ivanov", "2026-10-05", { kind: "own_depot" }, { note: "Zugang Hof" }), employee_id: "e1" },
+      { ...day("Ivanov", "2026-10-05", { kind: "frei" }, { note: "Schlüssel" }), employee_id: "e2" },
+    ]);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { container } = show(sheet);
+      expect(container.querySelectorAll("details li")).toHaveLength(2);
+      expect(container.querySelector("details")).toHaveTextContent("Zugang Hof");
+      expect(container.querySelector("details")).toHaveTextContent("Schlüssel");
+      // React ругается в console.error на повторяющийся key — его быть не должно.
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("заметок нет — блока нет", () => {

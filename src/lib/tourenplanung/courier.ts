@@ -18,7 +18,8 @@ export type CourierState =
   | { kind: "rides_with"; driver_name: string; tours: TourRef[] }
   | { kind: "tour_help"; tour_id: string | null; tour_number: string; no_driver: boolean }
   | { kind: "own_depot" }
-  | { kind: "other_place"; label: string }
+  /** `custom` — название вписано руками (у записи нет `place_org_id`), а не выбрано из локаций фирмы. */
+  | { kind: "other_place"; label: string; custom: boolean }
   | { kind: "frei" }
   | { kind: "unassigned" };
 
@@ -185,10 +186,12 @@ function placedState(
       };
     }
     // Человека перевели в другую локацию: его «своё депо» там — уже чужое место.
+    // Подпись «своего депо» всегда ставит сервер — вписанной руками она не бывает.
     case "own_depot":
-      return e.place_org_id === orgId ? { kind: "own_depot" } : { kind: "other_place", label: e.label };
+      return e.place_org_id === orgId ? { kind: "own_depot" } : { kind: "other_place", label: e.label, custom: false };
+    // Без ссылки на локацию подпись — свободный текст диспетчера: тот же канал, что заметка.
     case "other_place":
-      return { kind: "other_place", label: e.label };
+      return { kind: "other_place", label: e.label, custom: e.place_org_id === null };
     case "frei":
       return { kind: "frei" };
     default:
@@ -201,15 +204,21 @@ function placedState(
 const byName = (a: CourierDay, b: CourierDay) => a.name.localeCompare(b.name, "de");
 
 /**
- * «День»: курьеры на дату в четырёх списках. `outside` не попадает никуда;
- * не-FLEX без записи на эту дату в списке нет. «Больше не FLEX» (`exFlex`) — не
- * FLEX с живой записью, кроме отсутствующих: те стоят в `absent` (запись видна
- * в раскрытой строке и снимается там).
+ * «День»: курьеры на дату в четырёх списках. Не-FLEX без записи на эту дату в
+ * списке нет. `exFlex` — те, кто в плане дня уже не участвует, а живая запись
+ * осталась: не FLEX (кроме отсутствующих — те стоят в `absent`, запись видна в
+ * раскрытой строке и снимается там) и `outside` — ушёл или ещё не вышел. Без
+ * записи `outside` не попадает никуда; с записью стоит здесь, иначе её нечем
+ * снять: форма у такого дня не открывается, а строка осталась бы в базе.
  */
 export function dayList(days: CourierDay[], date: string) {
   const out = { unassigned: [] as CourierDay[], assigned: [] as CourierDay[], absent: [] as CourierDay[], exFlex: [] as CourierDay[] };
   for (const d of days) {
-    if (d.date !== date || d.state.kind === "outside") continue;
+    if (d.date !== date) continue;
+    if (d.state.kind === "outside") {
+      if (d.entry) out.exFlex.push(d);
+      continue;
+    }
     if (!d.is_flex && !d.entry) continue;
     if (d.state.kind === "absent") out.absent.push(d);
     else if (!d.is_flex) out.exFlex.push(d);

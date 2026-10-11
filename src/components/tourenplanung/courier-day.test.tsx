@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActionError } from "@/lib/actions/action-error";
+import { clickName } from "@/lib/activity/names";
 import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
@@ -274,6 +275,39 @@ describe("списки дня", () => {
     expect(screen.queryByText(new RegExp(ru.cdExFlex))).toBeNull();
   });
 
+  it("человек уже ушёл, а запись дня осталась — строка в «Больше не FLEX» с «уволен» и «убрать»", async () => {
+    show({
+      days: [
+        unassigned("Ivanov"),
+        // FLEX с него не снимали: в блок он попал, потому что в этот день в фирме уже не работает.
+        row("Weber", { kind: "outside" }, { entry: place("Depot Köln", "krank bis Fr"), note: "krank bis Fr" }),
+        // Ушедший без записи не показывается нигде.
+        row("Lang", { kind: "outside" }),
+      ],
+    });
+    const block = screen.getByText(`${ru.cdExFlex} · 1`).closest("section") as HTMLElement;
+    expect(within(block).getByText("Weber")).toBeInTheDocument();
+    expect(within(block).getByText(ru.tpGone)).toBeInTheDocument();
+    expect(within(block).getByText(interpolate(ru.cdWasSet, { what: "Depot Köln" }))).toBeInTheDocument();
+    expect(screen.queryByText("Lang")).toBeNull();
+    // Форма у такой строки не открывается — только «убрать».
+    expect(screen.queryByRole("button", { name: /Weber/ })).toBeNull();
+    fireEvent.click(within(block).getByRole("button", { name: ru.tpRemove }));
+    await waitFor(() => expect(removeCourierDays).toHaveBeenCalledWith({ employeeId: "weber", dates: [THU] }));
+  });
+
+  it("ушедший с записью «только заметка» — «уволен» и текст заметки, без «был назначен»", () => {
+    show({
+      days: [row("Weber", { kind: "outside" }, { entry: { kind: "note", tour_id: null, place_org_id: null, label: "", note: "krank bis Fr" }, note: "krank bis Fr" })],
+    });
+    const block = screen.getByText(`${ru.cdExFlex} · 1`).closest("section") as HTMLElement;
+    expect(within(block).getByText(ru.tpGone)).toBeInTheDocument();
+    expect(within(block).getByText("krank bis Fr")).toBeInTheDocument();
+    expect(within(block).queryByText(new RegExp(ru.cdWasSet.replace("{what}", "")))).toBeNull();
+    // В «никого нет» такой день не превращается: строка на экране есть.
+    expect(screen.queryByText(ru.cdNobodyThisDay)).toBeNull();
+  });
+
   it("шапка дня: стрелки на вчера и завтра по календарю, нерабочий день подписан", () => {
     const first = show({ date: SAT });
     expect(screen.getByText(ru.cdNonWorkday)).toBeInTheDocument();
@@ -486,6 +520,16 @@ describe("форма назначения", () => {
     await waitFor(() => expect(setCourierDays).toHaveBeenLastCalledWith({ employeeId: "ivanov", dates: [THU], kind: "other_place", placeLabel: "Depot Köln", note: "" }));
   });
 
+  it("под полем своего названия — подсказка: название уйдёт в месячный лист; у локации из списка её нет", () => {
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    expect(within(dialog).queryByText(ru.cdPlaceHint)).toBeNull();
+    pick(dialog, ru.cdOtherPlace);
+    expect(within(dialog).getByText(ru.cdPlaceHint)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(ru.cdOtherPlace, { selector: "select" }), { target: { value: "loc2" } });
+    expect(within(dialog).queryByText(ru.cdPlaceHint)).toBeNull();
+  });
+
   it("другое место без названия — ошибка в форме, действие не зовётся", () => {
     show({ locations: [], days: weekOf(unassigned("Ivanov")) });
     const dialog = open("Ivanov");
@@ -517,7 +561,7 @@ describe("форма назначения", () => {
   });
 
   it("правка поверх: форма открывается с тем, что стоит; «убрать» снимает выбранные дни", async () => {
-    const popescu = row("Popescu", { kind: "other_place", label: "Depot Köln" }, {
+    const popescu = row("Popescu", { kind: "other_place", label: "Depot Köln", custom: true }, {
       note: "bis 14 Uhr",
       entry: { kind: "other_place", tour_id: null, place_org_id: null, label: "Depot Köln", note: "bis 14 Uhr" },
     });
@@ -651,6 +695,71 @@ describe("отпуск из формы", () => {
   });
 });
 
+// Трекер активности пишет у кнопки data-track, иначе aria-label, иначе её текст до 40 знаков
+// (`names.ts`). Текст строки курьера — имя и первая строка заметки, а журнал читает платформенный
+// кабинет: у каждой кнопки экрана и формы поэтому своё постоянное имя.
+describe("журнал активности: имена событий без курьеров, заметок и мест", () => {
+  const SECRET = /Ivanov|Popescu|Kaya|Meyer|Braun|Weber|krank|Arzt|Köln|Bonn/;
+  const NEUTRAL = /^courier-(day|form):[a-z-]+$/;
+  const trackedButtons = () => {
+    const buttons = [...document.body.querySelectorAll("button")];
+    expect(buttons.length).toBeGreaterThan(0);
+    return buttons.map((b) => ({ el: b, name: clickName(b) }));
+  };
+
+  it("строки дня, «Назначить», «убрать» и раскрытие «Отсутствуют»", () => {
+    show({
+      days: [
+        row("Ivanov", { kind: "unassigned" }, { note: "krank bis Fr", entry: { kind: "note", tour_id: null, place_org_id: null, label: "", note: "krank bis Fr" } }),
+        row("Popescu", { kind: "other_place", label: "Arzt", custom: true }, { note: "krank zu Hause", entry: place("Arzt", "krank zu Hause") }),
+        row("Weber", { kind: "outside" }, { entry: place("Depot Köln") }),
+        ...removableRows(),
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.cdAbsent) }));
+    const tracked = trackedButtons();
+    for (const { name } of tracked) {
+      expect(name).toMatch(NEUTRAL);
+      expect(name).not.toMatch(SECRET);
+    }
+    expect(new Set(tracked.map((x) => x.name))).toEqual(
+      new Set(["courier-day:assign", "courier-day:open", "courier-day:remove", "courier-day:absent-toggle"]),
+    );
+    // Нажимают обычно на имя или заметку внутри кнопки — имя события то же.
+    expect(clickName(screen.getByText("Ivanov"))).toBe("courier-day:assign");
+    expect(clickName(screen.getByText("krank zu Hause"))).toBe("courier-day:open");
+  });
+
+  it("форма: дни, все пункты выбора, «Сохранить», «убрать», крестик", () => {
+    const popescu = row("Popescu", { kind: "other_place", label: "Arzt", custom: true }, { note: "krank zu Hause", entry: place("Arzt", "krank zu Hause") });
+    show({ days: weekOf(popescu) });
+    const dialog = open("Popescu");
+    pick(dialog, ru.cdFreeDay);
+    const inForm = [...dialog.querySelectorAll("button")].map((b) => clickName(b));
+    expect(inForm.length).toBeGreaterThan(10);
+    for (const name of inForm) {
+      expect(name).toMatch(/^courier-form:[a-z-]+$/);
+      expect(name).not.toMatch(SECRET);
+    }
+    expect(new Set(inForm)).toEqual(
+      new Set([
+        "courier-form:close", "courier-form:day", "courier-form:kind-help", "courier-form:kind-own-depot", "courier-form:kind-other-place",
+        "courier-form:kind-free", "courier-form:free-vacation", "courier-form:free-unpaid", "courier-form:free-frei", "courier-form:save", "courier-form:remove",
+      ]),
+    );
+  });
+
+  it("плашка после отпуска: «Отменить» и «Закрыть»", async () => {
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    pick(dialog, ru.cdFreeDay);
+    pick(dialog, ru.tpAbsVacation);
+    fireEvent.click(saveBtn(dialog));
+    const notice = await screen.findByRole("status");
+    expect([...notice.querySelectorAll("button")].map((b) => clickName(b)).sort()).toEqual(["courier-day:leave-undo", "courier-day:notice-close"]);
+  });
+});
+
 // Страницу целиком тест не рендерит; здесь — что она подаёт экрану то, на чём стоят его правила
 // (образец — employee-card-wiring.test.ts).
 describe("проводка страницы", () => {
@@ -659,7 +768,9 @@ describe("проводка страницы", () => {
   it("один флаг платформенного аккаунта подан во все три места; что именно вычищается — courier-rows.test.ts", () => {
     expect(page).toContain("const platform = session.isPlatformAdmin;");
     expect(page).toContain("hideSick: platform");
-    expect(page).toContain("courierDayRows(period.days, org.id, platform)");
+    // Тот же флаг прячет и вписанные руками названия мест — подпись вместо них даёт страница.
+    expect(page).toContain('courierDayRows(period.days, org.id, platform, t(locale, "cdPlaceHidden"))');
+    expect(page).toContain('builtMonth && platform ? withoutNotes(builtMonth, t(locale, "cdPlaceHidden")) : builtMonth');
     expect(page).toContain("providerBlocked={platform}");
     // Баннер «Дня» — в самом экране, второй над ним не нужен.
     expect(page).toMatch(/platform && !monthMode && view !== "day"/);

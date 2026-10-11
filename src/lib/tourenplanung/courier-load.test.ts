@@ -8,7 +8,7 @@ type Tables = Record<string, Row[]>;
 
 // Минимальный двойник PostgREST-клиента: цепочка фильтров применяется к строкам
 // таблицы, так что тест проверяет не «был вызван eq», а что выборка отдаёт нужное.
-function fakeDb(tables: Tables) {
+function fakeDb(tables: Tables, errors: Record<string, string> = {}) {
   const calls: { table: string; select: string; opts?: unknown }[] = [];
   const from = (table: string) => {
     let rows = [...(tables[table] ?? [])];
@@ -34,7 +34,13 @@ function fakeDb(tables: Tables) {
     b.range = (a: number, z: number) => { rows = rows.slice(a, z + 1); return b; };
     b.limit = (n: number) => { rows = rows.slice(0, n); return b; };
     b.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) =>
-      Promise.resolve(head ? { count: rows.length, data: null, error: null } : { data: rows, error: null }).then(ok, bad);
+      Promise.resolve(
+        errors[table]
+          ? { count: null, data: null, error: { message: errors[table] } }
+          : head
+            ? { count: rows.length, data: null, error: null }
+            : { data: rows, error: null },
+      ).then(ok, bad);
     return b;
   };
   return { client: { from } as never, calls };
@@ -125,6 +131,21 @@ describe("loadCourierPeriod", () => {
     expect(hidden.days.find((d) => d.employee_id === "boris" && d.date === "2026-10-13")?.state).toMatchObject({ kind: "absent", absence: { reason: "vacation" } });
     expect(hidden.input.absences.some((a) => a.reason === "sick")).toBe(false);
     expect(hidden.board.days).toEqual(WEEK);
+  });
+
+  it("сбой чтения больничных — отказ, а не лист, где больничный день стал обычным", async () => {
+    const tables: Tables = {
+      employees: [emp("anna", { is_flex: true })],
+      sick_leaves: [{ organization_id: ORG.id, employee_id: "anna", starts_on: "2026-10-12", ends_on: "2026-10-16" }],
+    };
+    await expect(
+      loadCourierPeriod(fakeDb(tables, { sick_leaves: "upstream timeout" }).client, ORG, WEEK, TODAY, { week: "mon_sat", state: null }),
+    ).rejects.toThrow(/sick_leaves.*upstream timeout/);
+  });
+
+  it.each(["employees", "leaves", "tours", "tour_plan_entries", "vehicles"])("сбой чтения %s — тоже отказ", async (table) => {
+    const { client } = fakeDb({ employees: [emp("anna", { is_flex: true })] }, { [table]: "boom" });
+    await expect(loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null })).rejects.toThrow(new RegExp(table));
   });
 
   it("не-FLEX с живой записью остаётся в днях, пока запись есть", async () => {

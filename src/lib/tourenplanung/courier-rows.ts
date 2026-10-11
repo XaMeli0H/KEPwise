@@ -16,16 +16,23 @@ export type CourierDayRow = Omit<CourierDay, "entry"> & { entry: CourierEntryLit
  * Дни курьеров для экрана «День». `hideNotes` — платформенный аккаунт: заметок
  * нет вовсе, ни текста, ни самой записи «только заметка». Больничные от него
  * скрыты, и «krank bis Fr» под обычным с виду днём выдала бы то, что скрыто.
+ *
+ * Тем же замком закрыты ещё два места, куда свободный текст попал бы в обход:
+ *   • название места, вписанное руками («Arzt / krank zu Hause»), — вместо него
+ *     `hiddenPlace` и в состоянии дня, и в записи. Подпись даёт вызывающий (у него
+ *     язык). Локация из списка фирмы и номера туров остаются;
+ *   • строка не-FLEX, у которого после вычистки записи не осталось: он был в списке
+ *     только из-за заметки, и пустая строка с именем выдала бы, что заметка была.
  */
-export function courierDayRows(days: CourierDay[], orgId: string, hideNotes: boolean): CourierDayRow[] {
-  return days.map((d) => {
+export function courierDayRows(days: CourierDay[], orgId: string, hideNotes: boolean, hiddenPlace: string): CourierDayRow[] {
+  const rows = days.map((d): CourierDayRow => {
     const e = d.entry;
     return {
       employee_id: d.employee_id,
       name: d.name,
       date: d.date,
       is_flex: d.is_flex,
-      state: d.state,
+      state: hideNotes && d.state.kind === "other_place" && d.state.custom ? { ...d.state, label: hiddenPlace } : d.state,
       shadowed: d.shadowed,
       note: hideNotes ? "" : d.note,
       entry:
@@ -36,9 +43,11 @@ export function courierDayRows(days: CourierDay[], orgId: string, hideNotes: boo
               kind: e.kind === "own_depot" && e.place_org_id !== orgId ? "other_place" : e.kind,
               tour_id: e.tour_id,
               place_org_id: e.place_org_id,
-              label: e.label,
+              // Вписанное руками — то же условие, что `custom` у состояния дня (`placedState`).
+              label: hideNotes && e.kind === "other_place" && e.place_org_id === null ? hiddenPlace : e.label,
               note: hideNotes ? "" : e.note,
             },
     };
   });
+  return hideNotes ? rows.filter((r) => r.is_flex || r.entry !== null) : rows;
 }
