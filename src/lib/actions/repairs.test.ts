@@ -370,6 +370,38 @@ describe("setRepairStage", () => {
   });
 });
 
+describe("ответ {not_reverted} у правки, отмены и удаления (248)", () => {
+  const NOT = {
+    not_reverted: [
+      { item_id: ITEM, title: "Bremsen", why: "moved_by_other" },
+      { item_id: null, title: "", why: "counter_changed" },
+    ],
+  };
+  const expected = [
+    { itemId: ITEM, title: "Bremsen", why: "moved_by_other" },
+    { itemId: "", title: "", why: "counter_changed" },
+  ];
+
+  it("updateRepair, cancelRepair, deleteRepair отдают неоткатившиеся пункты", async () => {
+    rpcResult = { data: NOT, error: null };
+    expect(await repairs.updateRepair({ id: REPAIR, resetItemIds: [] })).toEqual({ notReverted: expected });
+    expect(await repairs.cancelRepair({ id: REPAIR, reason: "ошиблись" })).toEqual({ notReverted: expected });
+    expect(await repairs.deleteRepair(REPAIR)).toEqual({ notReverted: expected });
+  });
+
+  it("ответ без пунктов или пустой — пустой список", async () => {
+    rpcResult = { data: null, error: null };
+    expect(await repairs.updateRepair({ id: REPAIR, description: "x" })).toEqual({ notReverted: [] });
+    rpcResult = { data: { not_reverted: [] }, error: null };
+    expect(await repairs.deleteRepair(REPAIR)).toEqual({ notReverted: [] });
+  });
+
+  it("repair_invalid_payload доезжает кодом", async () => {
+    rpcResult = { data: null, error: { message: "repair_invalid_payload", code: "P0001" } };
+    expect(await codeOf(repairs.deleteRepair(REPAIR))).toBe("repair_invalid_payload");
+  });
+});
+
 describe("запчасти", () => {
   it("со склада: функция получает ремонт, позицию и количество", async () => {
     await repairs.addStockPart({ repairId: REPAIR, itemId: ITEM, quantity: 3.5 });

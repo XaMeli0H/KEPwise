@@ -117,6 +117,7 @@ export const REPAIR_DB_CODES = [
   "repair_odometer_below_current",
   "repair_wrong_stage",
   "repair_reason_required",
+  "repair_invalid_payload",
   "repair_not_empty",
   "repair_not_author",
   "repair_cross_company",

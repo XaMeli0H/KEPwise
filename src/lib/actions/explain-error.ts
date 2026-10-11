@@ -150,6 +150,7 @@ const RAISED: [string, string][] = [
   ["repair_odometer_below_current", "repairErrOdometerBelow"],
   ["repair_wrong_stage", "repairErrWrongStage"],
   ["repair_reason_required", "repairErrReasonRequired"],
+  ["repair_invalid_payload", "repairErrInvalidPayload"],
   ["repair_not_empty", "repairErrNotEmpty"],
   ["repair_not_author", "repairErrNotAuthor"],
   ["repair_cross_company", "repairErrCrossCompany"],

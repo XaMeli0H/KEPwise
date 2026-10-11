@@ -72,7 +72,14 @@ export type RepairPatch = DonePatch & {
 /** Данные формы завершения: поля `DonePatch` плюс итоговый пробег. */
 export type CompletionInput = DonePatch & { finishedOdometer?: number };
 
+/**
+ * Пункт регламента (или счётчик), который шаг не откатил. `why`: `moved_by_other`,
+ * `point_missing`, `counter_changed`. Для `counter_changed` база шлёт `item_id = null` —
+ * здесь это пустая строка (тип остаётся `string`, чтобы экраны не меняли).
+ */
 export type NotRevertedPoint = { itemId: string; title: string; why: string };
+
+export type NotRevertedResult = { notReverted: NotRevertedPoint[] };
 
 export type OneOffPartInput = {
   repairId: string;
@@ -155,6 +162,12 @@ async function call(supabase: Supabase, fn: string, args: Record<string, unknown
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw workshopDbError(error);
   return data;
+}
+
+/** `{"not_reverted": [...]}` из ответа repair_update / set_stage / cancel / delete. */
+function notReverted(data: unknown): NotRevertedPoint[] {
+  const list = (data as { not_reverted?: { item_id: string | null; title: string; why: string }[] } | null)?.not_reverted;
+  return (list ?? []).map((n) => ({ itemId: n.item_id ?? "", title: n.title ?? "", why: n.why }));
 }
 
 /** Id из ответа функции: пусто — это сбой, а не строка «null». */
@@ -248,7 +261,7 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
 }
 
 /** Правка полей: нового ремонта (суть, пробег, причина) и завершённого (стоимость, сервис, галочки…). */
-export async function updateRepair(input: { id: string } & RepairPatch): Promise<void> {
+export async function updateRepair(input: { id: string } & RepairPatch): Promise<NotRevertedResult> {
   await requireWorkshopEdit();
   const repairId = id(input.id);
   const payload = donePayload(input);
@@ -259,8 +272,9 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
     payload.cause = input.cause;
   }
   const supabase = await createClient();
-  await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
+  const data = await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
   refresh();
+  return { notReverted: notReverted(data) };
 }
 
 // ── Этапы ────────────────────────────────────────────────────────────────────
@@ -273,7 +287,7 @@ export async function setRepairStage(input: {
   id: string;
   stage: RepairStage;
   completion?: CompletionInput;
-}): Promise<{ notReverted: NotRevertedPoint[] }> {
+}): Promise<NotRevertedResult> {
   const session = await requireWorkshopEdit();
   const repairId = id(input.id);
   if (!STAGES.includes(input.stage)) throw new ActionError("errValueUnsupported");
@@ -287,29 +301,28 @@ export async function setRepairStage(input: {
     }
   }
   const supabase = await createClient();
-  const data = (await call(supabase, "repair_set_stage", {
+  const data = await call(supabase, "repair_set_stage", {
     p_repair: repairId,
     p_stage: input.stage,
     p_payload: payload,
-  })) as { not_reverted?: { item_id: string; title: string; why: string }[] } | null;
+  });
   await statusChanged(session);
   await trackAction(session, "setRepairStage", "ok");
   refresh();
-  return {
-    notReverted: (data?.not_reverted ?? []).map((n) => ({ itemId: n.item_id, title: n.title, why: n.why })),
-  };
+  return { notReverted: notReverted(data) };
 }
 
 /** Отмена нового ремонта или ремонта в работе — причина обязательна. */
-export async function cancelRepair(input: { id: string; reason: string }): Promise<void> {
+export async function cancelRepair(input: { id: string; reason: string }): Promise<NotRevertedResult> {
   const session = await requireWorkshopEdit();
   const repairId = id(input.id);
   const reason = text(input.reason);
   if (!reason) throw new ActionError("repair_reason_required");
   const supabase = await createClient();
-  await call(supabase, "repair_cancel", { p_repair: repairId, p_reason: reason });
+  const data = await call(supabase, "repair_cancel", { p_repair: repairId, p_reason: reason });
   await statusChanged(session);
   refresh();
+  return { notReverted: notReverted(data) };
 }
 
 /** Вернуть из отмены: ремонт снова «Новый», машина снова «Сломана»; запчасти вносятся заново. */
@@ -325,12 +338,13 @@ export async function restoreRepair(repairId: string): Promise<void> {
  * Удалить: новый ремонт без живых запчастей или записанную работу. Автору пустого нового
  * это можно и с одним «Автопарком» — автора и пустоту проверяет база.
  */
-export async function deleteRepair(repairId: string): Promise<void> {
+export async function deleteRepair(repairId: string): Promise<NotRevertedResult> {
   const session = await requireRepairEntry();
   const supabase = await createClient();
-  await call(supabase, "repair_delete", { p_repair: id(repairId) });
+  const data = await call(supabase, "repair_delete", { p_repair: id(repairId) });
   await statusChanged(session);
   refresh();
+  return { notReverted: notReverted(data) };
 }
 
 // ── Запчасти ─────────────────────────────────────────────────────────────────

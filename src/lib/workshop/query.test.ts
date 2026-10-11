@@ -39,6 +39,7 @@ vi.mock("@/lib/auth/authors", () => ({ authorNames: async () => new Map() }));
 
 const stock = await import("./query");
 const repairs = await import("@/lib/maintenance/query");
+const { repairPickerVehicles } = repairs;
 
 describe("ошибки чтения всплывают", () => {
   it("вторая страница журнала склада упала — getStockOverview отклоняется", async () => {
@@ -63,5 +64,20 @@ describe("ошибки чтения всплывают", () => {
     singleError = true;
     await expect(repairs.getRepair("c1", "r1")).rejects.toThrow(/boom single/);
     singleError = false;
+  });
+});
+
+describe("repairPickerVehicles", () => {
+  const v = (id: string, archived: boolean) =>
+    ({ vehicleId: id, plateNumber: id, make: "", model: "", year: null, organizationId: "o", locationLabel: "", currentOdometer: 0, status: "at_base", is_archived: archived }) as import("@/lib/maintenance/query").RepairVehicle;
+
+  it("архивные машины в выбор не попадают, порядок сохраняется", () => {
+    const list = [v("a", false), v("b", true), v("c", false)];
+    expect(repairPickerVehicles(list).map((x) => x.vehicleId)).toEqual(["a", "c"]);
+    expect(list).toHaveLength(3);
+  });
+
+  it("пустой список (нет права или нет машин) — пустой выбор, не ошибка", () => {
+    expect(repairPickerVehicles([])).toEqual([]);
   });
 });

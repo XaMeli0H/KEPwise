@@ -36,7 +36,10 @@ function chunks<T>(list: T[], size = ID_CHUNK): T[][] {
   return out;
 }
 
-/** Машина с ремонтами — ответ `workshop_repair_vehicles`. */
+/**
+ * Машина фирмы для мастерской — ответ `workshop_repair_vehicles` (248): весь неархивный парк
+ * плюс архивные машины, у которых есть ремонты (для подписи в списке; `is_archived = true`).
+ */
 export type RepairVehicle = {
   vehicleId: string;
   plateNumber: string;
@@ -47,7 +50,14 @@ export type RepairVehicle = {
   locationLabel: string;
   currentOdometer: number;
   status: VehicleStatus;
+  /** Архивная (в т.ч. переданная в связанную фирму): ремонт на ней завести нельзя. Имя — как колонка базы. */
+  is_archived: boolean;
 };
+
+/** Машины, на которых можно завести ремонт (выбор машины в формах): без архивных. */
+export function repairPickerVehicles(vehicles: RepairVehicle[]): RepairVehicle[] {
+  return vehicles.filter((v) => !v.is_archived);
+}
 
 type RepairVehicleRow = {
   vehicle_id: string;
@@ -59,11 +69,13 @@ type RepairVehicleRow = {
   location_label: string;
   current_odometer: number;
   status: VehicleStatus;
+  is_archived: boolean;
 };
 
 /**
- * Машины фирмы, у которых есть ремонты, — через функцию базы (`workshop_repair_vehicles`):
+ * Машины фирмы для мастерской — через функцию базы (`workshop_repair_vehicles`):
  * мастер из депо Süd видит номер и модель машины депо Nord, хотя `vehicles` ему не читается.
+ * Нет права «Мастерская» — база отвечает пустым списком, а не ошибкой: пусто — не сбой.
  */
 export async function getRepairVehicles(companyId: string): Promise<RepairVehicle[]> {
   const supabase = await createClient();
@@ -84,6 +96,7 @@ async function fetchRepairVehicles(supabase: Supabase, companyId: string): Promi
       locationLabel: v.location_label,
       currentOdometer: Number(v.current_odometer),
       status: v.status,
+      is_archived: Boolean(v.is_archived),
     }))
     .sort((a, b) => compareFleetNumbers(a.plateNumber, b.plateNumber));
 }
