@@ -8,6 +8,7 @@
 // держит результат на наборе данных, который задевает почти все блоки, и
 // заодно форму запросов: пояс и компания из сессии, рекламации без решённых.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { reminderDetail } from "./detail";
 
 type Row = Record<string, unknown>;
 type Call = { table: string; ops: [string, unknown[]][] };
@@ -262,7 +263,8 @@ const EXPECTED: [string, string, string, string, string | null][] = [
   ["birthday-e1", "Anna", "", "yellow", "1990-09-30"],
   ["stock-w1", "Öl", "3 / min 5", "yellow", null],
   // Расхода больше, чем прихода: своя строка про закупку, не «ниже минимума».
-  ["stock-negative-w2", "Filter", "-9", "yellow", null],
+  // Остаток («-9») уходит числом в detailNumber — формат даёт локаль зрителя (проверено ниже).
+  ["stock-negative-w2", "Filter", "", "yellow", null],
   ["warranty-equipment-eq1", "Hebebühne", "", "yellow", "2026-10-05"],
   ["uvv-eq1", "Hebebühne", "", "yellow", null],
   ["card-card1", "7001", "", "yellow", null],
@@ -295,6 +297,7 @@ describe("getReminders — движок целиком", () => {
     // Поля, которых нет в таблице выше, но на которых держится маршрутизация.
     const sick = out.find((r) => r.key === "sick-note-s1")!;
     expect(sick).toMatchObject({ category: "sick_note", titleParams: { name: "Anna" }, alsoUserIds: ["u1"] });
+    expect(out.find((r) => r.key === "stock-negative-w2")).toMatchObject({ detailNumber: -9, detailDigits: 0 });
   });
 
   it("без пояса и компании дочитывает организацию сам — одним запросом", async () => {
@@ -532,11 +535,36 @@ describe("getReminders — движок целиком", () => {
       expect(stock).toHaveLength(1);
       expect(stock[0]).toMatchObject({
         key: "stock-negative-w9", severity: "yellow", href: "/workshop/stock/w9",
-        detailKey: "wsStockNegative", detail: "-2",
+        detailKey: "wsStockNegative", detail: "", detailNumber: -2, detailDigits: 0,
       });
     });
 
-    it("дробные количества: 0,3 − 0,1 − 0,2 — это ноль, строки нет; минус полулитра показан как −0.5", async () => {
+    it("гарантия работ: машина приходит из PostgREST ОБЪЕКТОМ (связь «многие к одному») — госномер в заголовке", async () => {
+      // Настоящая форма ответа на `vehicle:vehicles(...)` у repairs.vehicle_id → vehicles:
+      // один объект, не массив. Типы supabase-js без схемы обещают массив — рантайм иной.
+      tables.repairs = [
+        {
+          id: "r1", vehicle_id: "v1", organization_id: "org", status: "done", work_warranty_until: "2026-10-10",
+          vehicle: { plate_number: "B-KEP 1001", make: "Ford", model: "Transit" },
+        },
+        // Массив (так было бы у связи «один ко многим») читается так же — заголовок не пустеет.
+        {
+          id: "r2", vehicle_id: "v2", organization_id: "org", status: "done", work_warranty_until: "2026-10-11",
+          vehicle: [{ plate_number: "B-KEP 1002", make: "VW", model: "Crafter" }],
+        },
+        // Машину зритель не видит (RLS) — общий заголовок из словаря, а не пустая строка.
+        { id: "r3", vehicle_id: "v3", organization_id: "org", status: "done", work_warranty_until: "2026-10-12", vehicle: null },
+      ];
+      const out = await getReminders("org", "Europe/Berlin", "org");
+      const w = out.filter((r) => r.key.startsWith("warranty-repair"));
+      expect(w.map((r) => [r.key, r.title, r.titleKey])).toEqual([
+        ["warranty-repair-r1", "B-KEP 1001 · Ford Transit", undefined],
+        ["warranty-repair-r2", "B-KEP 1002 · VW Crafter", undefined],
+        ["warranty-repair-r3", "", "wsWarrantyWorks"],
+      ]);
+    });
+
+    it("дробные количества: 0,3 − 0,1 − 0,2 — это ноль, строки нет; минус полулитра — числом, формат даёт локаль зрителя", async () => {
       tables.workshop_items = [
         { id: "f1", name: "AdBlue", unit: "liter", min_quantity: 0, archived_at: null, company_id: "org" },
         { id: "f2", name: "Öl", unit: "liter", min_quantity: 0, archived_at: null, company_id: "org" },
@@ -548,7 +576,13 @@ describe("getReminders — движок целиком", () => {
         { id: "b1", item_id: "f2", kind: "out", quantity: 0.5, company_id: "org" },
       ];
       const stock = (await getReminders("org", "Europe/Berlin", "org")).filter((r) => r.category === "stock");
-      expect(stock.map((r) => [r.key, r.detail])).toEqual([["stock-negative-f2", "-0.5"]]);
+      // Число уходит частью, а не строкой с точкой: «-0,5» по-русски и по-немецки, «-0.5» по-английски.
+      expect(stock.map((r) => [r.key, r.detail, r.detailNumber, r.detailDigits])).toEqual([
+        ["stock-negative-f2", "", -0.5, 1],
+      ]);
+      expect(reminderDetail(stock[0], "de")).toBe("Bestand stimmt nicht – bitte Einkauf erfassen · -0,5");
+      expect(reminderDetail(stock[0], "ru")).toMatch(/ · -0,5$/);
+      expect(reminderDetail(stock[0], "en")).toMatch(/ · -0\.5$/);
     });
 
     it("склад и оборудование фирмы — одна строка на позицию под любой локацией", async () => {

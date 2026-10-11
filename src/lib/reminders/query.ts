@@ -169,6 +169,25 @@ function roundStock(n: number): number {
   return r === 0 ? 0 : r;
 }
 
+/**
+ * Знаков после запятой у остатка: ровно столько, сколько есть (0, 1 или 2) — «-2», «-0,5»,
+ * «-1,25», без хвостовых нулей. Само число форматирует локаль зрителя (`detailNumber`).
+ */
+function stockDigits(n: number): number {
+  if (Number.isInteger(n)) return 0;
+  return Number.isInteger(Math.round(n * 100) / 10) ? 1 : 2;
+}
+
+/**
+ * Вложенная связь PostgREST «многие к одному» (`vehicle:vehicles(...)` у строки с
+ * `vehicle_id`) приходит ОДНИМ объектом, а типы supabase-js без схемы обещают массив.
+ * Читаем обе формы: объект — как есть, массив — первый элемент, пусто — null.
+ */
+function embeddedOne<T>(v: T | T[] | null | undefined): T | null {
+  if (Array.isArray(v)) return v[0] ?? null;
+  return v ?? null;
+}
+
 const SERVICE_SOON = 2000; // km
 const SERVICE_URGENT = 500; // km
 
@@ -873,6 +892,7 @@ export const getReminders = cache(
         }),
   );
   const warrantyCutoff = addDays(today, 30);
+  type WarrantyVehicle = { plate_number: string; make: string; model: string };
   const warrantyP = early(
     Promise.all([
       // Гарантия работ — только у завершённых ремонтов: отменённый и незавершённый
@@ -881,7 +901,8 @@ export const getReminders = cache(
         id: string;
         vehicle_id: string;
         work_warranty_until: string;
-        vehicle: { plate_number: string; make: string; model: string } | null;
+        // Рантайм — объект (связь «многие к одному»), типы клиента — массив: см. `embeddedOne`.
+        vehicle: WarrantyVehicle | WarrantyVehicle[] | null;
       }>((from, to) =>
         supabase
           .from("repairs")
@@ -1529,8 +1550,11 @@ export const getReminders = cache(
           key: `stock-negative-${it.id}`,
           category: "stock",
           title: it.name,
-          // Остаток строкой: до двух знаков без хвостовых нулей, не «−1» и не «−0».
-          detail: String(balance),
+          // Остаток числом — запятую или точку ставит локаль зрителя (`reminderDetail`):
+          // до двух знаков без хвостовых нулей.
+          detail: "",
+          detailNumber: balance,
+          detailDigits: stockDigits(balance),
           detailKey: "wsStockNegative",
           href: `/workshop/stock/${it.id}`,
           severity: "yellow",
@@ -1560,11 +1584,12 @@ export const getReminders = cache(
   if (wsEquipRes.error) console.error("[reminders] оборудование не прочитано", wsEquipRes.error.message);
   const wsEquip = wsEquipRes.error ? [] : wsEquipRes.data;
   for (const r of warrRepairs) {
+    const vehicle = embeddedOne(r.vehicle);
     out.push({
       key: `warranty-repair-${r.id}`,
       category: "warranty",
-      title: r.vehicle ? vehicleTitle(r.vehicle.plate_number, r.vehicle.make, r.vehicle.model) : "",
-      titleKey: r.vehicle ? undefined : "wsWarrantyWorks",
+      title: vehicle ? vehicleTitle(vehicle.plate_number, vehicle.make, vehicle.model) : "",
+      titleKey: vehicle ? undefined : "wsWarrantyWorks",
       detail: "",
       detailKey: "wsWarrantyUntil",
       detailDate: r.work_warranty_until,

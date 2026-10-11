@@ -57,8 +57,11 @@ export const ACTION_LABEL_KEYS: Record<string, string> = {
   recomputeFuelAudit: "actRecomputeFuelAudit",
   addFuelEntry: "actAddFuelEntry",
   deleteFuelEntry: "actDeleteFuelEntry",
-  saveRepair: "actSaveRepair",
-  completeRepair: "actCompleteRepair",
+  // Ремонты в три этапа (248). Отмена, возврат и удаление в журнал не пишутся —
+  // сторож двусторонний, поэтому здесь ровно три живых действия из actions/repairs.ts.
+  createRepair: "actCreateRepair",
+  recordDoneWork: "actRecordDoneWork",
+  setRepairStage: "actSetRepairStage",
   addInspection: "actAddInspection",
   createTourForEmployee: "actCreateTour",
   updateTour: "actUpdateTour",
