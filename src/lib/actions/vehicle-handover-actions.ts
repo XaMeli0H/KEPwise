@@ -18,6 +18,7 @@ import { ActionError } from "@/lib/actions/action-error";
 import { photoDataUrls } from "@/lib/report/photo-data-urls";
 import { orgDateStr } from "@/lib/report/report-date";
 import { resolveLocale } from "@/lib/i18n/messages";
+import { statusWasHeld } from "@/lib/fleet/status-hold";
 import { buildReplacementReportFile } from "@/lib/report/handover-report-html";
 import type {
   HandoverPhotoInput,
@@ -199,7 +200,7 @@ interface CreateLegParams {
 async function createHandoverLeg(
   supabase: Supabase,
   p: CreateLegParams,
-): Promise<{ id: string } | { error: string }> {
+): Promise<{ id: string; statusHeld?: boolean } | { error: string }> {
   const role = requiredHandoverSignatureRole(p.toEmployeeId);
   const driverSigns = p.driverSigns !== false;
   // Акт без подписи водителя держится только на подписи фирмы, и осмотра у него нет:
@@ -362,19 +363,24 @@ async function createHandoverLeg(
     .eq("id", p.vehicleId)
     .eq("organization_id", p.orgId)
     .maybeSingle();
+  const requestedStatus = p.statusAfter ?? (p.activate ? "active" : undefined);
   const { data: assignRows, error: assignError } = await supabase
     .from("vehicles")
     .update({
       assigned_employee_id: p.toEmployeeId,
-      ...(p.statusAfter ? { status: p.statusAfter } : p.activate ? { status: "active" } : {}),
+      ...(requestedStatus ? { status: requestedStatus } : {}),
     })
     .eq("id", p.vehicleId)
     .eq("organization_id", p.orgId)
-    .select("id");
+    .select("id, status");
   if (assignError || !assignRows?.length) {
     await rollback();
     return { error: assignError?.message ?? "assign_failed" };
   }
+  // Открытый ремонт держит статус (248, спек § 3.7): акт проводится, статус остаётся. Событие
+  // статуса здесь не пишется вовсе (его пишет только ручная смена) — но экран должен знать,
+  // что «На базе»/«В работе» не наступило, и не обещать этого.
+  const statusHeld = statusWasHeld(requestedStatus, assignRows[0].status);
   assignedTo = (before?.assigned_employee_id as string | null) ?? null;
   try {
     await syncVehicleAssignment(supabase, p.orgId, p.vehicleId, p.toEmployeeId, p.createdBy);
@@ -501,7 +507,7 @@ async function createHandoverLeg(
     return { error: submitError?.message ?? "submit_failed" };
   }
 
-  return { id: handover.id };
+  return { id: handover.id, ...(statusHeld ? { statusHeld: true } : {}) };
 }
 
 async function legReportPhotos(supabase: Supabase, photos: HandoverPhotoInput[] | undefined) {
@@ -780,7 +786,12 @@ export async function replaceDriverVehicle(
   revalidatePath(`/employees/${employeeId}`);
   if (donorId) revalidatePath(`/employees/${donorId}`);
 
-  return { success: true, oldHandoverId, newHandoverId: newResult.id };
+  return {
+    success: true,
+    oldHandoverId,
+    newHandoverId: newResult.id,
+    ...(newResult.statusHeld ? { statusHeld: true } : {}),
+  };
 }
 
 /**
@@ -938,7 +949,7 @@ export async function handOverVehicle(
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicle.id}`);
   revalidatePath(`/employees/${employeeId}`);
-  return { success: true, handoverId: result.id };
+  return { success: true, handoverId: result.id, ...(result.statusHeld ? { statusHeld: true } : {}) };
 }
 
 export interface EmployeeCurrentVehicleInfo {

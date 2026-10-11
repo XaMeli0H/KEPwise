@@ -124,6 +124,7 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "wsErrReasonRequired",
   "repairErrHasStockHistory",
   "repairErrInternal",
+  "repairErrStatusHeld",
   "error",
 ]);
 
@@ -332,6 +333,8 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   repair_price_already_known: "repairErrPriceKnown",
   repair_recorded_no_step_back: "repairErrRecordedNoStepBack",
   repair_has_stock_history: "repairErrHasStockHistory",
+  // Статус машины держит открытый ремонт (триггер 248): действие отказывает кодом, не молчит.
+  vehicle_status_held_by_repair: "repairErrStatusHeld",
   repair_vehicle_org_mismatch: "repairErrInternal",
   workshop_part_other_company: "repairErrInternal",
   workshop_part_item_mismatch: "repairErrInternal",

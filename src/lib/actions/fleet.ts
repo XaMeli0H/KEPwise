@@ -15,6 +15,7 @@ import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
 import { createRepair, setRepairStage } from "./repairs";
+import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -445,12 +446,24 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
   // засоряться пустыми «at_base → at_base».
   if (previous === input.status && !comment) return;
 
-  const { error } = await supabase
+  // Пока у машины есть открытый ремонт, статус держит триггер базы (248, спек § 3.7) и молча
+  // приводит любой UPDATE к ремонтному. Отказываем ДО записи: иначе в историю ушёл бы переход,
+  // которого не было, а человек увидел бы «готово».
+  if ((await getVehicleOpenRepairs(input.vehicleId)).length) {
+    throw new ActionError("vehicle_status_held_by_repair");
+  }
+
+  const { data: written, error } = await supabase
     .from("vehicles")
     .update({ status: input.status })
     .eq("id", input.vehicleId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("status");
   if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — отказ политики. Статус, отличный от запрошенного, — ремонт завёлся
+  // между проверкой и записью (гонка): триггер оставил свой. Ни там, ни там события не пишем.
+  if (!written?.length) throw new ActionError("errNoRightsHere");
+  if (written[0].status !== input.status) throw new ActionError("vehicle_status_held_by_repair");
 
   const { error: eventError } = await supabase.from("vehicle_status_events").insert({
     organization_id: orgId,
@@ -530,7 +543,7 @@ export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; 
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .eq("is_archived", true)
-    .select("id");
+    .select("id, status");
   if (error) {
     console.error("[restoreVehicle]", error.message);
     return { ok: false, error: explainDbError(error) };
@@ -553,7 +566,9 @@ export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; 
     organization_id: orgId,
     vehicle_id: vehicleId,
     previous_status: null,
-    new_status: "at_base",
+    // Возвращённую машину с открытым ремонтом триггер ставит в ремонтный статус (248): пишем
+    // тот, что остался в базе, а не тот, что просили.
+    new_status: (restored[0].status as VehicleStatus | undefined) ?? "at_base",
     event_type: "restored",
     actor_id: session.userId,
     comment: "",
