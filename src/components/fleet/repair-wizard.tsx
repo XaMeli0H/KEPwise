@@ -3,7 +3,7 @@
 // Мастер кузовного ремонта: выбор открытых меток + резолюция. Метки закрываются
 // ссылкой (append-only) — история осмотров не меняется.
 
-import { useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import type { DamageResolution } from '@/types/vehicle-inspection'
 import { createBodyRepair } from '@/lib/actions/vehicle-inspection-actions'
 import { useI18n } from '@/lib/i18n/context'
@@ -38,6 +38,22 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone, preselect
   // сказать словами, а не закрыть мастер молча.
   const [workshopNotice, setWorkshopNotice] = useState<{ kind: 'no_right' | 'failed'; closedIds: string[] } | null>(null)
   const [isPending, startTransition] = useTransition()
+  // Ремонт сохранён, пока висит панель: если её закрыли не кнопкой (родитель убрал мастер),
+  // список меток родителя всё равно обновляем — один раз.
+  const pendingDone = useRef<string[] | null>(null)
+  const onDoneRef = useRef(onDone)
+  onDoneRef.current = onDone
+  useEffect(() => {
+    pendingDone.current = workshopNotice ? workshopNotice.closedIds : null
+  }, [workshopNotice])
+  useEffect(
+    () => () => {
+      const ids = pendingDone.current
+      pendingDone.current = null
+      if (ids) onDoneRef.current(ids)
+    },
+    [],
+  )
 
   const selectedIds = openMarks.filter((m) => selected[m.id]).map((m) => m.id)
   const allSelected = openMarks.length > 0 && selectedIds.length === openMarks.length
@@ -63,7 +79,10 @@ export function RepairWizard({ vehicleId, openMarks, onCancel, onDone, preselect
         <p className="mb-3 text-sm">{t(workshopNotice.kind === 'no_right' ? 'dmgWorkshopNoRight' : 'dmgWorkshopFailed')}</p>
         <button
           type="button"
-          onClick={() => onDone(workshopNotice.closedIds)}
+          onClick={() => {
+            pendingDone.current = null
+            onDone(workshopNotice.closedIds)
+          }}
           className="w-full rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground"
         >
           {t('gotIt')}

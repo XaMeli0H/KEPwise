@@ -539,6 +539,8 @@ export async function createBodyRepair(
     await recordDoneWork({
       vehicleId,
       occurredOn: todayIn(session.organization!.timezone),
+      // Текущий пробег машины: на неизменном показании база точку журнала не пишет (только если
+      // пробег ВЫШЕ текущего), так что запись пробег не трогает.
       odometer: vehicle.current_odometer,
       description: `${t(locale, "dmgBodyRepair")}: ${panels}`,
       laborCost: actualCost ?? 0,
@@ -548,7 +550,8 @@ export async function createBodyRepair(
     workshopRecord = "recorded";
   } catch (e) {
     const code = (e as { digest?: string } | null)?.digest;
-    if (code === "forbidden" || code === "subscription_read_only") {
+    // `repair_no_access` — отказ самой базы (право на машину / организацию): тот же исход, что `forbidden`.
+    if (code === "forbidden" || code === "repair_no_access" || code === "subscription_read_only") {
       workshopRecord = "no_right";
     } else {
       console.error("[createBodyRepair] запись в Веркштат не удалась:", e);

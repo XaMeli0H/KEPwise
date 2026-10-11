@@ -110,7 +110,13 @@ describe("createBodyRepair — расход в Веркштат", () => {
       comment: "Lack",
       parts: [],
     });
-    expect(recordDoneWork.mock.calls[0][0].description).toContain("Karosserie-Reparatur");
+    const sent = recordDoneWork.mock.calls[0][0];
+    expect(sent.description).toMatch(/^Karosserie-Reparatur: /);
+    expect(sent.description.length).toBeGreaterThan("Karosserie-Reparatur: ".length);
+    // Дата — день фирмы (YYYY-MM-DD), запчастей нет, ни статуса машины, ни этапа в вызове нет.
+    expect(sent.occurredOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(sent.parts).toEqual([]);
+    expect(Object.keys(sent).sort()).toEqual(["comment", "description", "laborCost", "occurredOn", "odometer", "parts", "vehicleId"]);
     // Клиент таблицу ремонтов больше не пишет (247).
     expect(calls.some((c) => c.table === "repairs")).toBe(false);
   });
@@ -122,6 +128,12 @@ describe("createBodyRepair — расход в Веркштат", () => {
     expect(result).toMatchObject({ success: true, inspectionId: "br-1", workshopRecord: "no_right" });
     expect(calls.some((c) => c.table === "vehicle_damage_repairs" && c.op === "insert")).toBe(true);
     expect(calls.some((c) => c.table === "repairs")).toBe(false);
+  });
+
+  it("отказ базы repair_no_access — тоже «нет права», не сбой", async () => {
+    recordDoneWork.mockRejectedValue(Object.assign(new Error("repair_no_access"), { digest: "repair_no_access" }));
+    const result = await createBodyRepair("v1", payload);
+    expect(result).toMatchObject({ success: true, workshopRecord: "no_right" });
   });
 
   it("сбой записи не роняет кузовной ремонт и не прячется: флаг failed", async () => {

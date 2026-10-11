@@ -9,68 +9,96 @@ import { fileCompanyLabel } from "@/lib/export/file-name";
 import { todayIn } from "@/lib/i18n/datetime";
 import { REPORT_AUDIT_FAILED } from "@/lib/reports/export-db-server";
 import { recordReportExport } from "@/lib/reports/audit-server";
-import { isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { canExportReports, isObserverWithoutSupport } from "@/lib/auth/report-access";
+import { reportOrgIdsForUser } from "@/lib/auth/report-access-server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { readRepairsForOrgs } from "@/lib/reports/repairs-export-server";
 import { trackAction } from "@/lib/activity/track-server";
 import { REPORT_EXPORTED_ACTION } from "@/lib/activity/event-labels";
 
-// Выгрузка ремонтов — по ФИРМЕ, а не по активной локации (мастерская общая, 246/247).
-// Гард, данные и журнал — один и тот же охват, `rights.companyId`:
-//  * гард: право «Мастерская» в любой организации фирмы (`workshopPageRights`), как у
-//    страницы «Ремонты»; нет права — 403, журнал не пишется;
-//  * данные: getCompanyRepairs под правами человека (клиент с RLS по фирме, без сервисного
-//    ключа), страницами; живые и отменённые отдельно — отменённые в файле видны, в суммах нулевые;
-//  * журнал (append-only, спек досье § 9): строка в журнал ФИРМЫ (головная организация) после
-//    успешного чтения и до отдачи файла; активная локация — в деталях. Не записан журнал —
-//    файла нет (503). Ошибка чтения — 500, а не пустой файл «ремонтов нет».
+// Выгрузка ремонтов. Два основания допуска — как до перехода на фирму, и оба остаются:
+//  1. «Мастерская» (в любой организации фирмы, `workshopPageRights`) -> ВСЯ фирма, чтение под
+//     правами человека (клиент с RLS по фирме, без сервисного ключа). Приоритетное основание.
+//  2. «Отчёты» (`canExportReports`) -> организации из охвата отчётов человека
+//     (`reportOrgIdsForUser`, как у досье машины), чтение сервисным читателем с явным фильтром
+//     `organization_id in (...)` (`readRepairsForOrgs`) — запроса без фильтра нет.
+//  Ни того ни другого — 403 с кодом `x-error-code`.
+// Гард, данные и журнал — один охват. Журнал (append-only, спек досье § 9) пишется после
+// успешного чтения и до отдачи файла: основание (`basis`) и реальный охват (фирма или список
+// организаций) в деталях; не записан — файла нет (503). Ошибка чтения — 500, не пустой файл.
+function fail(status: number, code: string): Response {
+  return new Response(code, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", "x-error-code": code, "cache-control": "no-store" },
+  });
+}
+
 export async function GET(req: Request) {
   const format = parseExportFormat(new URL(req.url).searchParams.get("format"));
   const session = await getSessionContext();
   if (!session) return new Response("Unauthorized", { status: 401 });
-  if (!hasOrgContext(session)) return new Response("Forbidden", { status: 403 });
-  if (isObserverWithoutSupport(session)) {
-    return new Response("Forbidden", { status: 403, headers: { "x-error-code": "rptSupportOnly", "cache-control": "no-store" } });
-  }
-  const rights = await workshopPageRights(session);
-  if (!rights.view) return new Response("Forbidden", { status: 403 });
+  if (!hasOrgContext(session)) return fail(403, "rptErrNoRepairsRight");
+  if (isObserverWithoutSupport(session)) return fail(403, "rptSupportOnly");
 
-  const locale = resolveLocale(session.profile?.locale);
+  let basis: "workshop" | "reports";
+  let companyId: string | null = null;
+  let orgIds: string[] = [];
   let repairs: Awaited<ReturnType<typeof getCompanyRepairs>>;
   try {
-    const [active, cancelled] = await Promise.all([
-      getCompanyRepairs(rights.companyId),
-      getCompanyRepairs(rights.companyId, { stage: "cancelled" }),
-    ]);
-    // Новые сверху, как в списке: по дате работы, затем по времени записи.
-    repairs = [...active, ...cancelled].sort(
-      (a, b) =>
-        b.occurred_on.localeCompare(a.occurred_on) ||
-        b.recorded_at.localeCompare(a.recorded_at) ||
-        a.id.localeCompare(b.id),
-    );
+    const rights = await workshopPageRights(session);
+    if (rights.view) {
+      basis = "workshop";
+      companyId = rights.companyId;
+      const [active, cancelled] = await Promise.all([
+        getCompanyRepairs(rights.companyId),
+        getCompanyRepairs(rights.companyId, { stage: "cancelled" }),
+      ]);
+      repairs = [...active, ...cancelled];
+    } else if (canExportReports(session)) {
+      basis = "reports";
+      const admin = createAdminClient();
+      orgIds = await reportOrgIdsForUser(admin, session);
+      if (orgIds.length === 0) return fail(403, "rptErrNoRight");
+      repairs = await readRepairsForOrgs(admin, orgIds);
+    } else {
+      return fail(403, "rptErrNoRepairsRight");
+    }
   } catch (e) {
     console.error("[maintenance/export] read:", e instanceof Error ? e.message : e);
-    return new Response("Export failed", { status: 500, headers: { "cache-control": "no-store" } });
+    return fail(500, "rptErrBuild");
   }
+  const locale = resolveLocale(session.profile?.locale);
+  // Новые сверху, как в списке: по дате работы, затем по времени записи.
+  repairs = [...repairs].sort(
+    (a, b) =>
+      b.occurred_on.localeCompare(a.occurred_on) ||
+      b.recorded_at.localeCompare(a.recorded_at) ||
+      a.id.localeCompare(b.id),
+  );
 
   const today = todayIn(session.organization.timezone);
   const since = format === "pdf" ? pdfYearStart(today) : null;
   const picked = since ? repairs.filter((r) => keepInPdfYear(r.occurred_on, today, isOpenRepair(r))) : repairs;
 
-  const logged = await recordReportExport(session, {
-    organizationId: rights.companyId,
-    entityType: "organization",
-    entityId: rights.companyId,
+  const details = {
+    format,
+    locale,
+    reader: basis === "workshop" ? "user" : "service",
+    basis,
+    scope: basis === "workshop" ? "company" : "organizations",
+    ...(basis === "workshop" ? { companyId } : { organizationIds: orgIds }),
+    activeOrganizationId: session.organization.id,
+    rows: picked.length,
+    filters: { stages: "all_incl_cancelled", ...(since ? { from: since, to: today, plusOpen: true } : {}) },
+  };
+  const event = (organizationId: string) => ({
+    organizationId,
+    entityType: "organization" as const,
+    entityId: organizationId,
     report: "maintenance_export",
-    details: {
-      format,
-      locale,
-      reader: "user",
-      scope: "company",
-      activeOrganizationId: session.organization.id,
-      rows: picked.length,
-      filters: { stages: "all_incl_cancelled", ...(since ? { from: since, to: today, plusOpen: true } : {}) },
-    },
+    details,
   });
+  const logged = await recordReportExport(session, basis === "workshop" ? event(companyId!) : orgIds.map(event));
   if (!logged) {
     return new Response(t(locale, REPORT_AUDIT_FAILED), {
       status: 503,

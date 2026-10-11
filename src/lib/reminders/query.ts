@@ -152,8 +152,22 @@ export type Reminder = {
   viewerAddressed?: boolean;
 };
 
-/** «Незакрытый» ремонт: новый или в работе. Отменённый и выполненный — закрыты (247). */
-const OPEN_REPAIR_STAGES = ["new", "in_progress"];
+/**
+ * Статусы машины, при которых срок обслуживания молчит: пока ремонт открыт (новый или в
+ * работе), триггер базы держит статус машины «Сломана» / «В ремонте», а «выполненная
+ * работа» статуса не трогает. Суждение — по самому статусу машины, а не по таблице
+ * ремонтов: напоминание о сроке идёт ответственному за ПАРК, у которого права на
+ * мастерскую (а значит и строк `repairs` под RLS) обычно нет. Принятая цена: машина,
+ * переведённая вручную в «Сломана» без ремонта, тоже не получает напоминания о сроке,
+ * пока остаётся в этом статусе.
+ */
+const SERVICE_QUIET_STATUSES = new Set(["out_of_service", "in_maintenance"]);
+
+/** Остаток склада — до сотых: хвост плавающей запятой не должен давать ни «−0,00», ни ложный минус. */
+function roundStock(n: number): number {
+  const r = Math.round(n * 100) / 100;
+  return r === 0 ? 0 : r;
+}
 
 const SERVICE_SOON = 2000; // km
 const SERVICE_URGENT = 500; // km
@@ -541,7 +555,7 @@ export const getReminders = cache(
     supabase
       .from("vehicles")
       .select(
-        "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km, vehicle_class",
+        "id, fleet_number, plate_number, make, model, year, current_odometer, last_service_odometer, service_interval_km, vehicle_class, status",
       )
       .eq("organization_id", orgId)
       .eq("is_archived", false),
@@ -550,22 +564,6 @@ export const getReminders = cache(
     Promise.all([
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).is("archived_at", null),
       supabase.from("vehicle_service_points").select("*").eq("company_id", companyId),
-      // Открытый ремонт машины (новый или в работе, вид «ремонт»): пока он идёт, пункт
-      // регламента и «скоро ТО» по этой машине молчат — машину и так обслуживают. Отменённый
-      // ремонт и «выполненная работа» (`recorded`) сюда не входят. Читается под правами
-      // зрителя (RLS 247: «Мастерская» фирмы): у ответственного за парк без этого права строк
-      // нет, и гашения для него не будет — лента честно покажет срок.
-      readAll<{ vehicle_id: string }>((from, to) =>
-        supabase
-          .from("repairs")
-          .select("vehicle_id")
-          .eq("organization_id", orgId)
-          .eq("kind", "repair")
-          .in("status", OPEN_REPAIR_STAGES)
-          .order("vehicle_id")
-          .order("id")
-          .range(from, to),
-      ),
     ]),
   );
   // Рекламации: в ленту идут только нерешённые, которые не трогали дольше трёх
@@ -879,13 +877,22 @@ export const getReminders = cache(
     Promise.all([
       // Гарантия работ — только у завершённых ремонтов: отменённый и незавершённый
       // гарантии не дают. Машины этой локации (`organization_id` ремонта = организация машины).
-      supabase
-        .from("repairs")
-        .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
-        .eq("organization_id", orgId)
-        .eq("status", "done")
-        .gte("work_warranty_until", today)
-        .lte("work_warranty_until", warrantyCutoff),
+      readAll<{
+        id: string;
+        vehicle_id: string;
+        work_warranty_until: string;
+        vehicle: { plate_number: string; make: string; model: string } | null;
+      }>((from, to) =>
+        supabase
+          .from("repairs")
+          .select("id, vehicle_id, work_warranty_until, vehicle:vehicles(plate_number, make, model)")
+          .eq("organization_id", orgId)
+          .eq("status", "done")
+          .gte("work_warranty_until", today)
+          .lte("work_warranty_until", warrantyCutoff)
+          .order("id")
+          .range(from, to),
+      ),
       readAll<{
         id: string;
         name: string;
@@ -1110,8 +1117,8 @@ export const getReminders = cache(
       : Promise.resolve({ data: [] as { item_id: string; kind: string; quantity: number }[], error: null }),
   );
 
-  // Регламент и открытые ремонты читаются одной волной (servicePlanP); открытый ремонт нужен
-  // уже блоку 1: «скоро ТО» по машине в ремонте молчит так же, как пункты регламента.
+  // Регламент читается одной волной (servicePlanP); статус машины в ремонте гасит и «скоро ТО»
+  // (блок 1), и пункты регламента (1б) — см. SERVICE_QUIET_STATUSES.
   let servicePlanRes: Awaited<typeof servicePlanP> | null = null;
   try {
     servicePlanRes = await servicePlanP;
@@ -1119,16 +1126,11 @@ export const getReminders = cache(
     // Пока миграция 143 не в облаке — лента не должна падать из-за регламента.
     console.error("[reminders] service plan skipped:", e);
   }
-  const openRepairsRes = servicePlanRes?.[2] ?? { data: [] as { vehicle_id: string }[], error: null };
-  if (openRepairsRes.error) {
-    console.error("[reminders] открытые ремонты не прочитаны", openRepairsRes.error.message);
-  }
-  // Машины с открытым ремонтом: срок обслуживания по ним в ленту не идёт.
-  const openRepairVehicleIds = new Set(openRepairsRes.data.map((r) => r.vehicle_id));
+  const serviceQuiet = (v: { status?: string | null }) => SERVICE_QUIET_STATUSES.has(v.status ?? "");
 
   // 1. Service due (km until service <= threshold).
   for (const v of vehicles ?? []) {
-    if (openRepairVehicleIds.has(v.id)) continue;
+    if (serviceQuiet(v)) continue;
     // Без первого ТО напоминания нет: счётчик считался бы от нулевого пробега последнего
     // ТО, и у каждой машины из импорта в ленте висело бы «скоро ТО» на пустом месте
     // (решение владельца 22.09).
@@ -1161,7 +1163,7 @@ export const getReminders = cache(
       );
       for (const v of vehicles ?? []) {
         // Машина в ремонте — работа уже ведётся, напоминать не о чем.
-        if (openRepairVehicleIds.has(v.id)) continue;
+        if (serviceQuiet(v)) continue;
         const lite = { id: v.id, make: v.make, model: v.model, year: v.year, current_odometer: v.current_odometer };
         for (const item of items) {
           if (!itemAppliesTo(item, lite)) continue;
@@ -1517,16 +1519,19 @@ export const getReminders = cache(
       byItem.set(m.item_id, (byItem.get(m.item_id) ?? 0) + delta);
     }
     for (const it of wsItems) {
-      const balance = byItem.get(it.id) ?? 0;
+      // Сумма дробных количеств в JS копит хвост (0,3 − 0,1 − 0,2 = −2,8e-17): без округления
+      // позиция ровно в нуле получала бы жёлтую строку. Округляем до сотых ДО любого сравнения;
+      // `stockBalance` (workshop/logic.ts) сам не округляет — ему стоило бы.
+      const balance = roundStock(byItem.get(it.id) ?? 0);
       if (balance < 0) {
         // Расхода больше, чем прихода: закупку не внесли. Это важнее «ниже минимума».
         out.push({
           key: `stock-negative-${it.id}`,
           category: "stock",
           title: it.name,
-          detail: "",
+          // Остаток строкой: до двух знаков без хвостовых нулей, не «−1» и не «−0».
+          detail: String(balance),
           detailKey: "wsStockNegative",
-          detailNumber: balance,
           href: `/workshop/stock/${it.id}`,
           severity: "yellow",
           actionRequired: true,
@@ -1549,15 +1554,12 @@ export const getReminders = cache(
 
   // 12. Гарантии: истекают в ближайшие 30 дней (работы из ремонтов + активное
   // оборудование). Уже истёкшие в колокольчик не сыпем — для них есть сводка.
-  const [{ data: warrRepairs }, wsEquipRes] = await warrantyP;
+  const [warrRepairsRes, wsEquipRes] = await warrantyP;
+  if (warrRepairsRes.error) console.error("[reminders] гарантии работ не прочитаны", warrRepairsRes.error.message);
+  const warrRepairs = warrRepairsRes.error ? [] : warrRepairsRes.data;
   if (wsEquipRes.error) console.error("[reminders] оборудование не прочитано", wsEquipRes.error.message);
   const wsEquip = wsEquipRes.error ? [] : wsEquipRes.data;
-  for (const r of (warrRepairs ?? []) as unknown as {
-    id: string;
-    vehicle_id: string;
-    work_warranty_until: string;
-    vehicle: { plate_number: string; make: string; model: string } | null;
-  }[]) {
+  for (const r of warrRepairs) {
     out.push({
       key: `warranty-repair-${r.id}`,
       category: "warranty",

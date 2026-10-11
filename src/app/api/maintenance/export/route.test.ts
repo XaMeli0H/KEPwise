@@ -16,7 +16,13 @@ vi.mock("@/lib/auth/session", () => ({
   }),
   hasOrgContext: () => true,
 }));
-vi.mock("@/lib/auth/report-access", () => ({ isObserverWithoutSupport: () => false }));
+let reportsRight = false;
+const reportOrgIdsForUser = vi.fn();
+const readRepairsForOrgs = vi.fn();
+vi.mock("@/lib/auth/report-access", () => ({ isObserverWithoutSupport: () => false, canExportReports: () => reportsRight }));
+vi.mock("@/lib/auth/report-access-server", () => ({ reportOrgIdsForUser: (...a: unknown[]) => reportOrgIdsForUser(...a) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+vi.mock("@/lib/reports/repairs-export-server", () => ({ readRepairsForOrgs: (...a: unknown[]) => readRepairsForOrgs(...a) }));
 vi.mock("@/lib/workshop/require-server", () => ({ workshopPageRights: (...a: unknown[]) => workshopPageRights(...a) }));
 vi.mock("@/lib/maintenance/query", () => ({ getCompanyRepairs: (...a: unknown[]) => getCompanyRepairs(...a) }));
 vi.mock("@/lib/reports/audit-server", () => ({ recordReportExport: (...a: unknown[]) => recordReportExport(...a) }));
@@ -33,7 +39,9 @@ const req = () => new Request("http://x/api/maintenance/export?format=xlsx");
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reportsRight = false;
   recordReportExport.mockResolvedValue(true);
+  readRepairsForOrgs.mockResolvedValue([]);
   getCompanyRepairs.mockResolvedValue([]);
 });
 
@@ -53,10 +61,46 @@ describe("GET /api/maintenance/export", () => {
     });
   });
 
-  it("без права: 403, чтения нет, записи «выгружено» нет", async () => {
+  it("основание «мастерская» записано в журнал, чтение сервисным читателем не идёт", async () => {
+    workshopPageRights.mockResolvedValue({ companyId: "head-1", view: true, edit: false });
+    reportsRight = true; // оба права: приоритет у мастерской
+    await GET(req());
+    expect(readRepairsForOrgs).not.toHaveBeenCalled();
+    expect(recordReportExport.mock.calls[0][1].details).toMatchObject({ basis: "workshop", reader: "user" });
+  });
+
+  it("только «Отчёты»: 200, ремонты — только по его организациям, журнал по каждой, основание reports", async () => {
+    workshopPageRights.mockResolvedValue({ companyId: "head-1", view: false, edit: false });
+    reportsRight = true;
+    reportOrgIdsForUser.mockResolvedValue(["depot-1", "depot-2"]);
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    expect(getCompanyRepairs).not.toHaveBeenCalled();
+    expect(readRepairsForOrgs).toHaveBeenCalledWith({ admin: true }, ["depot-1", "depot-2"]);
+    const events = recordReportExport.mock.calls[0][1];
+    expect(events.map((e: { organizationId: string }) => e.organizationId)).toEqual(["depot-1", "depot-2"]);
+    expect(events[0].details).toMatchObject({
+      basis: "reports", scope: "organizations", organizationIds: ["depot-1", "depot-2"], reader: "service",
+    });
+  });
+
+  it("«Отчёты» без единой организации в охвате: 403 с кодом, записи нет", async () => {
+    workshopPageRights.mockResolvedValue({ companyId: "head-1", view: false, edit: false });
+    reportsRight = true;
+    reportOrgIdsForUser.mockResolvedValue([]);
+    const res = await GET(req());
+    expect(res.status).toBe(403);
+    expect(res.headers.get("x-error-code")).toBe("rptErrNoRight");
+    expect(readRepairsForOrgs).not.toHaveBeenCalled();
+    expect(recordReportExport).not.toHaveBeenCalled();
+  });
+
+  it("ни того ни другого: 403 с кодом, чтения нет, записи «выгружено» нет", async () => {
     workshopPageRights.mockResolvedValue({ companyId: "head-1", view: false, edit: false });
     const res = await GET(req());
     expect(res.status).toBe(403);
+    expect(res.headers.get("x-error-code")).toBe("rptErrNoRepairsRight");
+    expect(readRepairsForOrgs).not.toHaveBeenCalled();
     expect(getCompanyRepairs).not.toHaveBeenCalled();
     expect(recordReportExport).not.toHaveBeenCalled();
     expect(sendSheets).not.toHaveBeenCalled();

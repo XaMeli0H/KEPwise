@@ -37,6 +37,11 @@ export const REPORTS: ReportEntry[] = [
   { id: "fuel_groups_export", group: "exports", titleKey: "rptFuelGroupsExport", descKey: "rptFuelGroupsExportDesc", href: "/reports/fuel?report=groups", module: "fuel", format: "xlsx", allScope: true },
   // Передачи карт — по локации (fuel_card_handovers активной; карты живут в депо): без allScope.
   { id: "fuel_cards_export", group: "exports", titleKey: "rptFuelCardsExport", descKey: "rptFuelCardsExportDesc", href: "/reports/fuel?report=cards", module: "fuel", format: "xlsx" },
+  // Выгрузка ремонтов открыта по двум основаниям (route.ts): «Мастерская» в любой организации
+  // фирмы ИЛИ «Отчёты». Строка видна ровно тем, кому её открывает эта функция по данным сессии:
+  // «Отчёты» (canExportReports) или «Мастерская» в АКТИВНОЙ организации. Ограничение: человек
+  // с «Мастерской» только в другом депо пройдёт маршрут, но строки не увидит — company-wide
+  // право проверяет асинхронная функция базы, а реестр синхронный и живёт на данных сессии.
   { id: "maintenance_export", group: "exports", titleKey: "rptRepairsExport", descKey: "rptRepairsExportDesc", href: "/api/maintenance/export", module: "maintenance", format: "xlsx" },
   { id: "complaints_export", group: "exports", titleKey: "rptComplaintsExport", descKey: "rptComplaintsExportDesc", href: "/api/complaints/export", module: "claims", format: "xlsx" },
   { id: "scheduling_export", group: "exports", titleKey: "rptAbsencesExport", descKey: "rptAbsencesExportDesc", href: "/api/scheduling/export", module: "scheduling", format: "xlsx", allScope: true },

@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    assistOdometerFromCard: "aus der Fahrzeugkarte",
+    rptErrNoRepairsRight: "Dir fehlt das Recht „Werkstatt“ oder „Berichte“. Der Firmen-Administrator kann es geben.",
     importRollbackStatusKept: "Fahrzeugstatus bei {count} Fahrzeug(en) bleibt, wie er jetzt ist — der Rollback ändert ihn nicht.",
     importStatusCheckFailed: "Status konnte nicht geprüft werden.",
     repairIssueWarning: "Dieses Fahrzeug hat eine offene Reparatur oder ist nicht fahrbereit. Du kannst es trotzdem übergeben.",
@@ -6510,6 +6512,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    assistOdometerFromCard: "из карточки машины",
+    rptErrNoRepairsRight: "Нет права «Мастерская» или «Отчёты». Его выдаёт администратор компании.",
     importRollbackStatusKept: "Статус у машин ({count}) оставлен как сейчас — откат статус не меняет.",
     importStatusCheckFailed: "Не удалось проверить статус.",
     repairIssueWarning: "У машины открыт ремонт или она не на ходу. Выдать всё равно можно.",
@@ -13014,6 +13018,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    assistOdometerFromCard: "din fișa vehiculului",
+    rptErrNoRepairsRight: "Îți lipsește dreptul „Atelier” sau „Rapoarte”. Îl acordă administratorul firmei.",
     importRollbackStatusKept: "Statusul a rămas ca acum la {count} vehicul(e) — anularea nu îl modifică.",
     importStatusCheckFailed: "Statusul nu a putut fi verificat.",
     repairIssueWarning: "Vehiculul are o reparație deschisă sau nu poate circula. Îl poți preda totuși.",
@@ -19518,6 +19524,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    assistOdometerFromCard: "from the vehicle card",
+    rptErrNoRepairsRight: "You need the Workshop or Reports permission. Your company admin can grant it.",
     importRollbackStatusKept: "The status of {count} vehicle(s) was left as it is now — rollback never changes it.",
     importStatusCheckFailed: "Could not check the status.",
     repairIssueWarning: "This vehicle has an open repair or is out of service. You can still hand it over.",
@@ -26022,6 +26030,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    assistOdometerFromCard: "araç kartından",
+    rptErrNoRepairsRight: "„Atölye“ veya „Raporlar“ yetkisi eksik. Şirket yöneticisi verebilir.",
     importRollbackStatusKept: "{count} aracın durumu şu an olduğu gibi bırakıldı — geri alma durumu değiştirmez.",
     importStatusCheckFailed: "Durum kontrol edilemedi.",
     repairIssueWarning: "Bu aracın açık bir onarımı var veya hizmet dışı. Yine de teslim edebilirsin.",
@@ -32526,6 +32536,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    assistOdometerFromCard: "z karty pojazdu",
+    rptErrNoRepairsRight: "Brakuje uprawnienia „Warsztat” lub „Raporty”. Nadaje je administrator firmy.",
     importRollbackStatusKept: "Status {count} pojazd(ów) pozostał taki, jak teraz — wycofanie go nie zmienia.",
     importStatusCheckFailed: "Nie udało się sprawdzić statusu.",
     repairIssueWarning: "Pojazd ma otwartą naprawę lub jest niesprawny. Możesz go mimo to wydać.",
