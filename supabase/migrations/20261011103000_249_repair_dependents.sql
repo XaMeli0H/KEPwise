@@ -104,9 +104,16 @@
 --     запроса и имена каталога; фаза 2 — исполнение, ошибка ЛЮБОГО класса уходит с тем
 --     же SQLSTATE и постоянным текстом ('ai_data_error' для класса 22, иначе
 --     'ai_query_failed'); дословно проходят только отказы гейта (42501: not_a_member,
---     ai_org_not_set, module_forbidden:<модуль>) и тайм-аут (57014).
---     Что остаётся: сам факт «упало / не упало» — один бит на запрос — и время ответа.
---     Их закрывает только security_barrier на КАЖДОЙ вью ai.* — отдельной миграцией.
+--     ai_org_not_set, module_forbidden:<модуль из закрытого списка>) и тайм-аут (57014).
+--     Запрос человека не вызывает функций схем ai и public вовсе (forbidden_keyword):
+--     ai.require_org вписывает в отказ свой аргумент, и вызов из запроса выносил бы
+--     закодированное значение чужой строки дословно.
+--     Что остаётся — и это шире одного бита. SQLSTATE исходной ошибки сохраняется, а
+--     запрос может развести значение строки по разным кодам (22012, 22003, 22P02, 22007,
+--     2201B, 42P01, 42704, 54000 …): несколько бит на запрос; сверх того — время ответа и
+--     число строк. Коды не схлопнуты намеренно: по подклассу 22 ассистент подсказывает
+--     модели, что исправить. Канал убирает только security_barrier на КАЖДОЙ вью ai.* —
+--     отдельной миграцией; до неё это осознанный компромисс.
 --   • delete_organization_cascade больше не зависит от порядка системных триггеров
 --     ключей: инвентарь головы без депо уходит явно, как у головы с депо (см. тело).
 --
@@ -916,6 +923,16 @@ declare
   v_state text;
   v_msg text;
   v_exec text;
+  -- 249: помощники слоя ai — в запросе человека их имён с вызовом быть не должно.
+  v_helpers constant text[] := array[
+    'require_org', 'member_of', 'member_has_module', 'can', 'can_see_employee', 'can_see_vehicle',
+    'org_today', 'qualified_names_ok', 'run_query'
+  ];
+  -- 249: модули, на которые вью ai.* зовут ai.require_org, — только их отказ уходит дословно.
+  v_modules constant text[] := array[
+    'claims', 'compliance', 'fleet', 'fuel', 'hr', 'incidents', 'inspection', 'insurance',
+    'maintenance', 'marktzugang', 'scheduling'
+  ];
   -- 239: настройки, на которых держатся права и стражи. Новый флаг — сюда.
   v_watch constant text[] := array[
     'request.jwt.claims', 'request.jwt.claim', 'request.jwt.claim.sub', 'request.jwt.claim.role',
@@ -957,6 +974,37 @@ begin
   -- от фильтра любое слово; функции, исполняющие SQL из строки, прячут его в
   -- конкатенации; большие объекты читают файлы сервера.
   if v_probe ~* '(\mu&|uescape|_to_xml|to_xmlschema|\mts_stat\M|\mts_rewrite\M|\mlo_|current_setting|/\*|\*\/|-{2})' then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+
+  -- 249: запрос человека не вызывает НАШИХ функций — ни слоя ai, ни public. Из схемы ai
+  -- ему положено одно: вью в FROM. Иначе функция с отказом, в текст которого попадает её
+  -- аргумент, становится каналом: `ai.require_org(<закодированное значение строки>)` даёт
+  -- 'module_forbidden:<значение>', а этот отказ уходит наружу дословно. Вызывать их можно и
+  -- без схемы (search_path этой функции — ai, public), и через CTE с именем схемы
+  -- (`with public as (…) select public.f()` проходит ai.qualified_names_ok), поэтому
+  -- правил три, все — по тексту без кавычек (v_probe), без учёта регистра и пробелов;
+  -- комментарии и юникод-экранирование отклонены выше:
+  --   1) вызов с префиксом ai: `ai . имя (`;
+  --   2) имена помощников слоя — списком в v_helpers (его сверяет сторож
+  --      src/lib/qa/ai-run-query-escape.test.ts: пересоздание функции их не потеряет);
+  --   3) имя ЛЮБОЙ функции схем ai и public по каталогу — новая функция закрыта сразу,
+  --      без правки списка. Встроенные функции (count, sum, lower, to_char …) живут в
+  --      другой схеме каталога и под правило не попадают.
+  if v_probe ~* '\mai\s*\.\s*[a-z_0-9]+\s*\(' then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+  if v_probe ~* ('\m(' || array_to_string(v_helpers, '|') || ')\s*\(') then
+    raise exception 'forbidden_keyword' using errcode = '42501';
+  end if;
+  if exists (
+    select 1
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+     where n.nspname in ('ai', 'public')
+       and p.proname ~ '^[a-z_0-9]+$'
+       and v_probe ~* ('\m' || p.proname || '\s*\(')
+  ) then
     raise exception 'forbidden_keyword' using errcode = '42501';
   end if;
 
@@ -1013,8 +1061,16 @@ begin
   -- (приведение типа, переполнение, дата, деление на ноль), 'ai_query_failed' для
   -- остального. DETAIL, HINT и CONTEXT исходной ошибки не переносятся. Дословно проходят
   -- только отказы нашего же гейта — ai.require_org внутри вью: SQLSTATE 42501 и ровно
-  -- 'ai_org_not_set', 'not_a_member' или 'module_forbidden:<ключ модуля>'; встроенных
-  -- ошибок с таким текстом нет, значение строки в него не попадает.
+  -- 'ai_org_not_set', 'not_a_member' или 'module_forbidden:<ключ>' с ключом из ЗАКРЫТОГО
+  -- списка v_modules. Шаблон «любые буквы после двоеточия» был бы каналом: require_org
+  -- вписывает в отказ свой аргумент. Запрос человека вызвать её не может (правила выше),
+  -- но список держит границу и без них. Определения ключей модулей в базе нет (они живут
+  -- в jsonb organization_members.module_access и в src/types/database.ts), поэтому список
+  -- здесь — единственное место: это модули, на которые вью ai.* зовут require_org. Новая
+  -- вью на новом модуле — добавить ключ сюда, иначе её отказ выйдет как 'ai_query_failed'
+  -- (закрыто по умолчанию).
+  -- SQLSTATE исходной ошибки сохраняется намеренно: по подклассу 22 ассистент подсказывает
+  -- модели, что не так (плохая дата, деление на ноль, переполнение). Цена названа в шапке.
   -- `when others` не ловит отмену запроса: тайм-аут (57014, «canceling statement due to
   -- statement timeout») выходит как был. Блок — подтранзакция: настройки выше
   -- (kepwise.ai_org, statement_timeout) поставлены до неё и остаются; что запрос успел
@@ -1025,7 +1081,8 @@ begin
     when others then
       get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
       if v_state = '42501'
-         and (v_msg in ('ai_org_not_set', 'not_a_member') or v_msg ~ '^module_forbidden:[a-z_]+$') then
+         and (v_msg in ('ai_org_not_set', 'not_a_member')
+              or (left(v_msg, 17) = 'module_forbidden:' and substr(v_msg, 18) = any (v_modules))) then
         raise exception '%', v_msg using errcode = '42501';
       end if;
       if left(v_state, 2) = '22' then
@@ -1068,5 +1125,5 @@ commit;
 --     where proname = 'delete_organization_cascade') as depot_guard,
 --   (select prosrc like '%(''new'', ''in_progress'')%' from pg_proc
 --     where proname = 'vehicle_transfer_preview') as transfer_stages,
---   (select prosrc like '%ai_query_failed%' and prosrc like '%kepwise.repair_rpc%' from pg_proc
+--   (select prosrc like '%ai_query_failed%' and prosrc like '%v_helpers%' and prosrc like '%kepwise.repair_rpc%' from pg_proc
 --     where proname = 'run_query' and pronamespace = 'ai'::regnamespace) as run_query_quiet;

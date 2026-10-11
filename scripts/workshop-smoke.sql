@@ -1881,7 +1881,7 @@ end $$;
 -- depot_delete_refused_with_stock_repairs, company_delete_clears_workshop, ai_views_scoped,
 -- ai_repairs_parts_total_live_only, ai_stock_flags, ai_equipment_uses_passed_check,
 -- ai_views_barrier, ai_run_query_no_value_in_error, ai_run_query_runtime_errors_are_silent,
--- schema_249.
+-- ai_run_query_gate_cannot_carry_data, schema_249.
 -- Сцена 249: A — Anton Admin (админ головной: переносит машины между локациями);
 -- T — Tom Transfer («Автопарк: изменять» в Nord и в WS Fremd: передаёт машины);
 -- связка WS Smoke ↔ WS Fremd активна; W1 (Nord) — переедет в Süd с открытым ремонтом;
@@ -2685,6 +2685,115 @@ begin
 end $$;
 set local statement_timeout = 0;
 reset role;
+
+-- ═══ 249. ai_run_query_gate_cannot_carry_data ═══════════════════════════════
+-- Отказ гейта уходит из ai.run_query дословно — значит, он не должен уметь нести данные.
+-- ai.require_org вписывает в отказ свой аргумент: вызванная из запроса человека с
+-- закодированным значением строки, она выносила бы его целиком. Два замка: запрос не
+-- вызывает функций схем ai и public вовсе; дословно проходит отказ только с ключом модуля
+-- из закрытого списка. Второй проверяется отдельно от первого — через вью, которая сама
+-- поднимает такой отказ (в запросе человека имени функции нет).
+create function smoke.zz_gate(p_message text) returns integer language plpgsql volatile as $$
+begin
+  raise exception '%', p_message using errcode = '42501';
+end $$;
+create view ai.zz_gate_leak as select smoke.zz_gate('module_forbidden:zzzleak') as x;
+create view ai.zz_gate_real as select smoke.zz_gate('module_forbidden:maintenance') as x;
+grant usage on schema smoke to ai_reader;
+grant execute on function smoke.zz_gate(text) to ai_reader;
+grant select on ai.zz_gate_leak, ai.zz_gate_real to ai_reader;
+
+set local role authenticated;
+do $$
+declare
+  v text;
+  t text;
+  v_marker text := translate(encode(convert_to('LEAKMARK_FR8', 'UTF8'), 'hex'), '0123456789', 'ghijklmnop');
+begin
+  perform smoke.as_user('F');   -- обычный участник: «Автопарк» в Nord, «Мастерской» нет
+
+  -- (a) Атака: значение чужой строки, закодированное буквами, — аргументом ai.require_org.
+  v := smoke.ai_state('HN', $q$select 1 as hit from ai.vehicles
+         where case when plate_number like 'LEAKMARK%8'
+                    then ai.require_org(translate(encode(convert_to(plate_number, 'UTF8'), 'hex'), '0123456789', 'ghijklmnop')) is not null
+                    else false end$q$);
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (a) ai.require_org(<значение строки>) — отказ до исполнения, значения в тексте нет (' || v || ')',
+    v = '42501|forbidden_keyword' and position(v_marker in v) = 0);
+  -- Тот же приём без условия на метку: до 249 (раунд 4) отказ выносил закодированное
+  -- значение первой прочитанной строки дословно — 'module_forbidden:<буквы>'.
+  v := smoke.ai_state('HN', $q$select 1 as hit from ai.vehicles
+         where ai.require_org(translate(encode(convert_to(plate_number, 'UTF8'), 'hex'), '0123456789', 'ghijklmnop')) is not null$q$);
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (a) закодированное значение строки аргументом — отказ до исполнения (' || v || ')',
+    v = '42501|forbidden_keyword');
+
+  -- (b) То же без схемы, в другом регистре, с пробелами, в кавычках; прочие помощники
+  -- слоя; функции public — без схемы и через CTE с именем схемы.
+  foreach t in array array[
+    $q$select require_org('x') as m from ai.vehicles$q$,
+    $q$select REQUIRE_ORG  ('x') as m from ai.vehicles$q$,
+    $q$select "ai" . "require_org" ('x') as m from ai.vehicles$q$,
+    $q$select ai .require_org('x') as m from ai.vehicles$q$,
+    $q$select "require_org"('x') as m from ai.vehicles$q$,
+    $q$select 1 as hit from ai.vehicles where Ai.Require_Org(plate_number) is not null$q$,
+    $q$select can('fleet') as m from ai.vehicles$q$,
+    $q$select member_has_module(null, plate_number) as m from ai.vehicles$q$,
+    $q$select ai.member_of(null) as m from ai.vehicles$q$,
+    $q$select org_today() as m from ai.vehicles$q$,
+    $q$select is_platform_admin() as m from ai.vehicles$q$,
+    $q$select has_active_support_session(null) as m from ai.vehicles$q$,
+    $q$select workdays_between(now()::date, now()::date) as m from ai.vehicles$q$,
+    $q$with public as (select 1 as a) select public.is_platform_admin() as m from public$q$
+  ] loop
+    v := smoke.ai_state('HN', t);
+    perform smoke.ok('ai_run_query_gate_cannot_carry_data: (b) ' || t || ' → ' || v, v = '42501|forbidden_keyword');
+  end loop;
+
+  -- (c) Рекурсия.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (c) ai.run_query внутри запроса — отказ',
+    smoke.ai_state('HN', format($q$select ai.run_query('select 1 as x', %L) as m$q$, smoke.id('HN'))) = '42501|forbidden_keyword'
+    and smoke.ai_state('HN', format($q$select run_query('select 1 as x', %L) as m$q$, smoke.id('HN'))) = '42501|forbidden_keyword');
+
+  -- (d) Настоящий отказ — дословно, как был.
+  v := smoke.ai_state('HN', 'select description from ai.repairs');
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (d) нет права на «Мастерскую» — дословно (' || v || ')',
+    v = '42501|module_forbidden:maintenance');
+
+  -- (e) Второй замок сам по себе: отказ с ключом не из списка выходит постоянным текстом,
+  -- с ключом из списка — дословно. Имени функции в запросе нет — первый замок не при чём.
+  v := smoke.ai_state('HN', 'select x from ai.zz_gate_leak');
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (e) module_forbidden:zzzleak из исполнения — не дословно (' || v || ')',
+    v = '42501|ai_query_failed');
+  v := smoke.ai_state('HN', 'select x from ai.zz_gate_real');
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: (e) module_forbidden:maintenance из исполнения — дословно (' || v || ')',
+    v = '42501|module_forbidden:maintenance');
+
+  -- Встроенные функции под запрет не попали.
+  v := smoke.ai_state('HN', $q$select count(*) as n, lower(max(plate_number)) as p, coalesce(sum(current_odometer), 0) as km,
+                                      to_char(now(), 'YYYY') as y, string_agg(distinct make, ',') as makes
+                                 from ai.vehicles where plate_number like 'WS-SM%'$q$);
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: обычный запрос со встроенными функциями проходит (' || v || ')',
+    v = 'rows:1');
+
+  -- Остаток подготовленного оператора от оборванного вызова не мешает следующему.
+  execute 'prepare kepwise_ai_probe as select 1';
+  v := smoke.ai_state('HN', 'select 1 as hit from ai.vehicles limit 1');
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: остаток kepwise_ai_probe в сеансе убирается, вызов работает (' || v || ')',
+    v = 'rows:1' and (select count(*) from pg_prepared_statements where name = 'kepwise_ai_probe') = 0);
+  -- Свои prepare / execute / deallocate человек подать не может.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: prepare / execute / deallocate в запросе — not_select',
+    smoke.ai_state('HN', 'prepare zz as select 1') = '42501|not_select'
+    and smoke.ai_state('HN', 'execute kepwise_ai_probe') = '42501|not_select'
+    and smoke.ai_state('HN', 'deallocate kepwise_ai_probe') = '42501|not_select');
+  -- Параметр в тексте запроса.
+  -- Параметр в тексте запроса: разбор его принимает (тип выводится), исполнение без
+  -- значения падает «there is no parameter $1» — наружу код 42P02 и постоянный текст.
+  perform smoke.ok('ai_run_query_gate_cannot_carry_data: `$1` в запросе — 42P02 с постоянным текстом, строк нет',
+    smoke.ai_state('HN', 'select $1 as x from ai.vehicles') = '42P02|ai_query_failed'
+    and smoke.ai_state('HN', 'select 1 as hit from ai.vehicles where plate_number = $1') = '42P02|ai_query_failed');
+end $$;
+reset role;
+drop view ai.zz_gate_leak, ai.zz_gate_real;
+revoke usage on schema smoke from ai_reader;
 set local enable_indexscan = on;
 set local enable_bitmapscan = on;
 set local enable_nestloop = on;

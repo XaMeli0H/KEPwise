@@ -50,6 +50,37 @@ describe("ai.run_query держит фикс 239", () => {
       expect(body).toContain(`'${name}'`);
     }
   });
+  // 249 (раунд 4). `ai.require_org` вписывает в отказ свой аргумент, а отказ гейта уходит
+  // из функции дословно: вызов помощника из запроса человека выносил закодированное
+  // значение строки целиком. Два замка, оба обязаны пережить пересоздание функции.
+  it("запрос человека не вызывает функций слоя: по префиксу ai, по именам помощников и по каталогу", () => {
+    expect(body).toContain("\\mai\\s*\\.\\s*[a-z_0-9]+\\s*\\(");
+    for (const name of [
+      "require_org",
+      "member_of",
+      "member_has_module",
+      "can",
+      "can_see_employee",
+      "can_see_vehicle",
+      "org_today",
+      "qualified_names_ok",
+      "run_query",
+    ]) {
+      expect(body, `помощник ${name} не в списке v_helpers`).toContain(`'${name}'`);
+    }
+    expect(body).toMatch(/array_to_string\(v_helpers, '\|'\)/);
+    // Любая функция схем ai и public — по каталогу, без правки списка.
+    expect(body).toMatch(/pg_catalog\.pg_proc/);
+    expect(body).toMatch(/n\.nspname in \('ai', 'public'\)/);
+  });
+  it("дословно уходит отказ только с ключом модуля из закрытого списка, а не по шаблону", () => {
+    expect(body).toMatch(/substr\(v_msg, 18\) = any \(v_modules\)/);
+    expect(body, "шаблон вместо списка — канал для значения строки").not.toMatch(/v_msg\s*~/);
+    // Ошибка исполнения любого класса — постоянным текстом; разбор — отдельной фазой.
+    expect(body).toMatch(/when others then/);
+    expect(body).toContain("'ai_query_failed'");
+    expect(body).toMatch(/'prepare kepwise_ai_probe as '/);
+  });
   it("в списке — каждый флаг kepwise.*, который ставит база", () => {
     const flags = new Set<string>();
     for (const f of files) {
