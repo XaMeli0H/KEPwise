@@ -3,7 +3,6 @@
 "use client";
 
 import { useState } from "react";
-import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
@@ -11,19 +10,16 @@ import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopMovementKind } from "@/types/database";
 
-function today(): string {
-  return localToday();
-}
-
-export function MovementForm({ itemId }: { itemId: string }) {
-  const { t, tError } = useI18n();
+/** `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты. */
+export function MovementForm({ itemId, orgToday }: { itemId: string; orgToday: string }) {
+  const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [kind, setKind] = useState<WorkshopMovementKind>("in");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
   const [reason, setReason] = useState("");
-  const [occurredOn, setOccurredOn] = useState(today);
+  const [occurredOn, setOccurredOn] = useState(orgToday);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +27,10 @@ export function MovementForm({ itemId }: { itemId: string }) {
     e.preventDefault();
     const q = Number(quantity);
     if (!occurredOn) return;
+    if (occurredOn > orgToday) {
+      setError(tf("wsDateFuture", { date: orgToday }));
+      return;
+    }
     if (!(q > 0)) {
       setError(t("wsErrQuantity"));
       return;
@@ -97,6 +97,7 @@ export function MovementForm({ itemId }: { itemId: string }) {
           <input
             type="date"
             value={occurredOn}
+            max={orgToday}
             onChange={(e) => setOccurredOn(e.target.value)}
             className={field}
             required

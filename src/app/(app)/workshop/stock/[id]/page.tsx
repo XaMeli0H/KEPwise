@@ -5,7 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
-import { formatDate, formatNumber } from "@/lib/i18n/datetime";
+import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockItem } from "@/lib/workshop/query";
 import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
 import { workshopPageRights } from "@/lib/workshop/require-server";
@@ -91,7 +91,7 @@ export default async function WorkshopStockItemPage({
           <p className="mb-2 text-sm font-medium">
             {t(locale, "wsMoveIn")} / {t(locale, "wsWriteOffTitle")}
           </p>
-          <MovementForm itemId={item.id} />
+          <MovementForm itemId={item.id} orgToday={todayIn(session.organization.timezone)} />
           <p className="mt-2 text-xs text-muted-foreground">{t(locale, "wsMistakeHint")}</p>
         </div>
       )}

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
 import { workshopPageRights } from "@/lib/workshop/require-server";
 import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
@@ -113,6 +113,7 @@ export default async function WorkshopStockPage({
       <StockSections
         items={visible}
         canEdit={canEdit}
+        orgToday={todayIn(session.organization.timezone)}
         emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
       />
 

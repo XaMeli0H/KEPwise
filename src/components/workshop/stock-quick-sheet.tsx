@@ -4,7 +4,6 @@
 "use client";
 
 import { useState } from "react";
-import { localToday } from "@/lib/i18n/local-date";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,9 +18,12 @@ import type { WorkshopMovementKind } from "@/types/database";
 
 export function StockQuickSheet({
   item,
+  orgToday,
   onClose,
 }: {
   item: StockItemRow;
+  /** «Сегодня» в поясе организации (считает сервер). */
+  orgToday: string;
   onClose: () => void;
 }) {
   const { t, locale, tError } = useI18n();
@@ -55,7 +57,7 @@ export function StockQuickSheet({
         quantity: q,
         unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
         reason: kind === "out" ? reason.trim() : undefined,
-        occurredOn: localToday(),
+        occurredOn: orgToday,
       });
       if (!r.ok) {
         setError(tError(r.error));

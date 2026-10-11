@@ -84,7 +84,7 @@ describe("MovementForm — списание без ремонта", () => {
   const openWriteOff = () => fireEvent.click(screen.getByRole("button", { name: ru.wsWriteOffTitle }));
 
   it("у списания нет поля «машина», причина обязательна", async () => {
-    render(wrap(<MovementForm itemId="i1" />));
+    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
     openWriteOff();
     expect(screen.queryByText(ru.wsMoveVehicle)).toBeNull();
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
@@ -94,7 +94,7 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("с причиной уходит расход без машины", async () => {
-    render(wrap(<MovementForm itemId="i1" />));
+    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
     openWriteOff();
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
     fireEvent.change(screen.getByLabelText(ru.wsWriteOffReason), { target: { value: "разлили" } });
@@ -106,15 +106,37 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("количество 0 — сообщение, а не тихий возврат", async () => {
-    render(wrap(<MovementForm itemId="i1" />));
+    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "0" } });
     fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
     expect(await screen.findByText(ru.wsErrQuantity)).toBeInTheDocument();
     expect(addMovement).not.toHaveBeenCalled();
   });
 
+  it("дата по умолчанию — «сегодня» организации, даже если часы устройства ушли вперёд", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-12T00:30:00"));
+    try {
+      render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+      const date = screen.getByLabelText(ru.repairDate) as HTMLInputElement;
+      expect(date.value).toBe("2026-10-11");
+      expect(date.max).toBe("2026-10-11");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("дата позже сегодняшней отвергается с причиной", async () => {
+    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText(ru.repairDate), { target: { value: "2026-10-12" } });
+    fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
+    expect(await screen.findByText(/2026-10-11/)).toBeInTheDocument();
+    expect(addMovement).not.toHaveBeenCalled();
+  });
+
   it("приход причину не требует", async () => {
-    render(wrap(<MovementForm itemId="i1" />));
+    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(addMovement).toHaveBeenCalled());

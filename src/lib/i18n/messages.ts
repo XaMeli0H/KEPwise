@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    wsDateFuture: "Das Datum darf nicht nach heute liegen ({date}, Zeitzone der Firma).",
     exportRepairCancelled: "Storniert am",
     exportRepairFinished: "Abgeschlossen am",
     exportRepairStarted: "In Arbeit seit",
@@ -6495,6 +6496,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    wsDateFuture: "Дата не может быть позже сегодняшней ({date}, часовой пояс фирмы).",
     exportRepairCancelled: "Отменён",
     exportRepairFinished: "Завершён",
     exportRepairStarted: "В работе с",
@@ -12984,6 +12986,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    wsDateFuture: "Data nu poate fi după ziua de azi ({date}, fusul orar al firmei).",
     exportRepairCancelled: "Anulat la",
     exportRepairFinished: "Finalizat la",
     exportRepairStarted: "În lucru din",
@@ -19473,6 +19476,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    wsDateFuture: "The date cannot be later than today ({date}, company time zone).",
     exportRepairCancelled: "Cancelled on",
     exportRepairFinished: "Finished on",
     exportRepairStarted: "In progress since",
@@ -25962,6 +25966,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    wsDateFuture: "Tarih bugünden sonra olamaz ({date}, firmanın saat dilimi).",
     exportRepairCancelled: "İptal tarihi",
     exportRepairFinished: "Bitiş tarihi",
     exportRepairStarted: "Başlangıç tarihi",
@@ -32451,6 +32456,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    wsDateFuture: "Data nie może być późniejsza niż dziś ({date}, strefa czasowa firmy).",
     exportRepairCancelled: "Anulowano",
     exportRepairFinished: "Zakończono",
     exportRepairStarted: "W trakcie od",
