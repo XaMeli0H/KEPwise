@@ -1,4 +1,4 @@
--- supabase/migrations/20261011102000_248_repair_functions.sql
+-- supabase/migrations/20261012103000_248_repair_functions.sql
 -- 248. Мастерская: функции этапов ремонта и удержание статуса машины (модуль 'maintenance').
 --
 -- Зачем: 247 оставила клиенту на repairs, repair_parts, repair_stage_events и

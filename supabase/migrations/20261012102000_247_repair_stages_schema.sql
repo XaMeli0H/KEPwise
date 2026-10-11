@@ -1,4 +1,4 @@
--- supabase/migrations/20261011101000_247_repair_stages_schema.sql
+-- supabase/migrations/20261012102000_247_repair_stages_schema.sql
 -- 247. Мастерская: схема ремонтов в три этапа (модуль 'maintenance').
 --
 -- Зачем: ремонт был одной строкой со статусом «открыт / в работе / готов», запчасти —

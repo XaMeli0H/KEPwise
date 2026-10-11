@@ -6550,12 +6550,12 @@
     },
     {
       "name": "repair_service_resets",
-      "migration": "20261011101000_247_repair_stages_schema.sql",
+      "migration": "20261012102000_247_repair_stages_schema.sql",
       "rls": true
     },
     {
       "name": "repair_stage_events",
-      "migration": "20261011101000_247_repair_stages_schema.sql",
+      "migration": "20261012102000_247_repair_stages_schema.sql",
       "rls": true
     },
     {

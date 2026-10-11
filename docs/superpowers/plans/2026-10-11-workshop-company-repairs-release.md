@@ -78,17 +78,17 @@
 
 ## Порядок в день выпуска
 
-1. **246** — `supabase/migrations/20261011100000_246_workshop_company_wide.sql` целиком → Run.
+1. **246** — `supabase/migrations/20261012101000_246_workshop_company_wide.sql` целиком → Run.
    Затем запрос «Проверка после 246».
-2. **247** — `supabase/migrations/20261011101000_247_repair_stages_schema.sql` → Run.
+2. **247** — `supabase/migrations/20261012102000_247_repair_stages_schema.sql` → Run.
    Затем «Проверка после 247» и «Сразу после 247: права служебной роли».
-3. **248** — `supabase/migrations/20261011102000_248_repair_functions.sql` → Run.
+3. **248** — `supabase/migrations/20261012103000_248_repair_functions.sql` → Run.
    Затем «Проверка после 248».
-4. **249** — `supabase/migrations/20261011103000_249_repair_dependents.sql` → Run.
+4. **249** — `supabase/migrations/20261012104000_249_repair_dependents.sql` → Run.
    Затем «Проверка после 249».
 5. **`npm run qa:cloud`** → запрос из буфера выполнить в SQL Editor → Export → Copy as Markdown →
    `pbpaste | npm run qa:cloud`. В `supabase/CLOUD.md` должно стать «Применено по:
-   `20261011103000_249_repair_dependents.sql`». Пока там не 249 — пуш не пройдёт (хук и pre-push
+   `20261012104000_249_repair_dependents.sql`». Пока там не 249 — пуш не пройдёт (хук и pre-push
    его остановят, и правильно).
 6. **Пуш — только пуш.** Код, заметка «Что нового» и версия уже закоммичены на шаге «До начала».
    Единственное новое в этот момент — обновлённый `supabase/CLOUD.md`: закоммитить его и отправить

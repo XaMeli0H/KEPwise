@@ -1,4 +1,4 @@
--- supabase/migrations/20261011103000_249_repair_dependents.sql
+-- supabase/migrations/20261012104000_249_repair_dependents.sql
 -- 249. Мастерская: зависимые объекты после 246–248 (модуль 'maintenance').
 --
 -- Зачем: 246 перенесла склад и оборудование на фирму (company_id), 247 пересобрала

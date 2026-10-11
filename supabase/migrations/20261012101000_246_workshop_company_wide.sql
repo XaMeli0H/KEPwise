@@ -1,4 +1,4 @@
--- supabase/migrations/20261011100000_246_workshop_company_wide.sql
+-- supabase/migrations/20261012101000_246_workshop_company_wide.sql
 -- 246. Мастерская: чистка данных, склад и оборудование — на фирме (модуль 'maintenance').
 --
 -- Зачем: склад запчастей и оборудование жили на локации (organization_id), и у фирмы с

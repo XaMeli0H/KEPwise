@@ -12,7 +12,7 @@ import {
 
 // Список ключей берём из самой миграции: сид, расходящийся с базой, падает здесь, а не на сбросе.
 const migration = readFileSync(
-  resolve(process.cwd(), "supabase/migrations/20261011102000_248_repair_functions.sql"),
+  resolve(process.cwd(), "supabase/migrations/20261012103000_248_repair_functions.sql"),
   "utf8",
 );
 

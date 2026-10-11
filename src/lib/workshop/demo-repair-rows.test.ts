@@ -8,8 +8,8 @@ import { DEMO_WORKSHOP_CATALOG, VANS } from "../demo/seed";
 const MIGRATIONS = [
   "20260618140000_016_maintenance.sql",
   "20260831220000_079_workshop.sql",
-  "20261011100000_246_workshop_company_wide.sql",
-  "20261011101000_247_repair_stages_schema.sql",
+  "20261012101000_246_workshop_company_wide.sql",
+  "20261012102000_247_repair_stages_schema.sql",
 ].map((f) => readFileSync(resolve(process.cwd(), "supabase/migrations", f), "utf8").replace(/--.*$/gm, ""));
 const sql = MIGRATIONS.join("\n");
 

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Номера миграций **246, 247, 248, 249**, отметки времени `20261011100000`, `…101000`, `…102000`, `…103000`. Перед созданием: `ls supabase/migrations | tail -3` и `git fetch && git ls-tree --name-only origin/main supabase/migrations | tail -3`; если 246+ занят — остановиться и спросить владельца. 245 принадлежит сессии «Курьеры».
+- Номера миграций **246, 247, 248, 249**, отметки времени `20261012101000`, `…102000`, `…103000`, `…104000` (переименованы 11.10 перед выпуском: прежние метки были раньше уже выпущенных 245, 250, 251). Перед созданием: `ls supabase/migrations | tail -3` и `git fetch && git ls-tree --name-only origin/main supabase/migrations | tail -3`; если 246+ занят — остановиться и спросить владельца. 245 принадлежит сессии «Курьеры».
 - **Только локально.** Никакого `git push`, никакого облака. Коммиты — в локальной ветке `feat/workshop-company-repairs`, по явному списку файлов (никогда `git add -A`), автор `XaMeli0H <dizertot@gmail.com>`, трейлер `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
 - **Локальная база общая на три сессии.** `npm run db:reset` и запуск dev на 3000 — только после предупреждения владельца и его «да». Миграции накатывать поверх: `docker exec -i supabase_db_kepwise psql -U postgres -d postgres -v ON_ERROR_STOP=1 < <файл>`. Если Docker выключен — остановиться и спросить.
 - **Не трогать:** `src/app/(app)/fuel/**`, `src/app/(app)/cards/page.tsx`, `src/lib/fuel/**`, `src/lib/fuel-audit/**`, `src/lib/actions/fuel*.ts`, `src/components/fuel*/**`, `src/app/api/fuel/**`, `src/lib/demo/seed-fuel.ts`, `src/app/(app)/tourenplanung/**`, `src/components/tourenplanung/**`, `src/lib/tourenplanung/**`, `src/lib/actions/tourenplanung.ts`, `src/lib/actions/scheduling.ts`. Нужна правка там — остановиться и сказать владельцу.
@@ -39,7 +39,7 @@
 ### Task 1: Миграция 246 — чистка, склад и оборудование на фирме
 
 **Files:**
-- Create: `supabase/migrations/20261011100000_246_workshop_company_wide.sql`
+- Create: `supabase/migrations/20261012101000_246_workshop_company_wide.sql`
 - Create: `scripts/workshop-smoke.sql` (образец устройства — `scripts/inventory-smoke.sql`)
 - Modify: `src/types/database.ts` (типы `WorkshopItem`, `WorkshopMovement`, `WorkshopEquipment`, `WorkshopEquipmentCheck`, `CompatibleModel`)
 
@@ -67,7 +67,7 @@
 ### Task 2: Миграция 247 — схема ремонтов
 
 **Files:**
-- Create: `supabase/migrations/20261011101000_247_repair_stages_schema.sql`
+- Create: `supabase/migrations/20261012102000_247_repair_stages_schema.sql`
 - Modify: `scripts/workshop-smoke.sql`, `src/types/database.ts` (`Repair`, `RepairPart`, `RepairStage`, `RepairStageEvent`, `RepairServiceReset`)
 
 **Interfaces:**
@@ -91,7 +91,7 @@
 ### Task 3: Миграция 248 — функции этапов и удержание статуса
 
 **Files:**
-- Create: `supabase/migrations/20261011102000_248_repair_functions.sql`
+- Create: `supabase/migrations/20261012103000_248_repair_functions.sql`
 - Modify: `scripts/workshop-smoke.sql`
 
 **Interfaces:**
@@ -134,7 +134,7 @@
 ### Task 4: Миграция 249 — зависимые объекты
 
 **Files:**
-- Create: `supabase/migrations/20261011103000_249_repair_dependents.sql`
+- Create: `supabase/migrations/20261012104000_249_repair_dependents.sql`
 - Modify: `scripts/workshop-smoke.sql`
 
 **Interfaces:**
