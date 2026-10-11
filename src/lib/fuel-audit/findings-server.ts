@@ -23,6 +23,7 @@
 //     память «мы это уже смотрели» и есть вся ценность таблицы (решение 36).
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
+import { verdictStillHolds } from "./verdict-snapshot";
 import { holidaysBetween, resolveFederalState } from "@/lib/scheduling/holidays";
 import { fuelHeadOf } from "./fuel-org-server";
 import { loadTourDays, type TourDay } from "@/lib/tourenplanung/period";
@@ -339,7 +340,8 @@ export type FindingRow = {
   card_id: string | null;
   period_from: string | null;
   period_to: string | null;
-  details: Finding["details"];
+  // prev_decided / prev_status — след погашенного решения (verdict-snapshot.ts); правила их не пишут.
+  details: Record<string, string | number | Record<string, string | number>>;
   dedupe_key: string;
   last_seen_at: string;
   resolved_gone: boolean;
@@ -387,6 +389,14 @@ export function dedupeFindings(findings: readonly Finding[]): Finding[] {
 
 /** Сохранённая находка глазами пересчёта: ключ, к какой половине относится, жива ли. */
 export type StoredFinding = { dedupe_key: string; period_from: string | null; resolved_gone: boolean };
+
+/** Она же с памятью решения (260): статус, снимок на момент решения и текущие details. */
+export type StoredFindingVerdict = StoredFinding & {
+  id: string;
+  status: string;
+  decided_details: Record<string, string | number> | null;
+  details: Record<string, string | number | Record<string, string | number>> | null;
+};
 
 /**
  * Ключи находок, которые пересчёт обязан пометить ушедшими: они лежат в ПЕРЕСЧИТАННОЙ
@@ -717,11 +727,11 @@ export async function recomputeFindings(
         : db.from("fuel_transactions").select(TX_COLUMNS).eq("organization_id", head).is("voided_at", null)
             .order("occurred_at").order("id").range(from, to),
     ),
-    readAll<StoredFinding>((from, to) =>
+    readAll<StoredFindingVerdict>((from, to) =>
       scopedWindow
-        ? db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
+        ? db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, decided_details, details").eq("organization_id", head)
             .gte("period_from", scopedWindow.from).lte("period_from", scopedWindow.to).order("id").range(from, to)
-        : db.from("fuel_audit_findings").select("dedupe_key, period_from, resolved_gone").eq("organization_id", head)
+        : db.from("fuel_audit_findings").select("id, dedupe_key, period_from, resolved_gone, status, decided_details, details").eq("organization_id", head)
             .order("id").range(from, to),
     ),
     // Строки настроек может не быть вовсе — она появляется при первом сохранении
@@ -1000,6 +1010,33 @@ export async function recomputeFindings(
 
   // Находки пишутся только в голову — туда же, где их читает экран аудита любой локации.
   const rows = dedupeFindings(produced).map((f) => findingRow(head, f, new Date().toISOString()));
+
+  // Снимок решения (§ 3.6). Upsert перезаписывает details целиком, поэтому след погашенного
+  // решения (prev_*) переносим в строку для открытой находки, пока человек не решил заново;
+  // у решённой находки details остаются чистыми от rules — след сбрасывается сам.
+  const storedByKey = new Map(stored.data.map((r) => [r.dedupe_key, r]));
+  const lapsed: { id: string; details: FindingRow["details"] }[] = [];
+  for (const row of rows) {
+    const prev = storedByKey.get(row.dedupe_key);
+    if (!prev) continue;
+    if (prev.status === "open") {
+      const pd = prev.details?.prev_decided;
+      const ps = prev.details?.prev_status;
+      if (pd && typeof pd === "object" && typeof ps === "string") {
+        row.details = { ...row.details, prev_decided: pd, prev_status: ps };
+      }
+    } else if (!verdictStillHolds(row.rule, prev.decided_details, row.details as Record<string, string | number>)) {
+      // Триггер очистит decided_details при возврате в open — прежний снимок кладём в details.
+      lapsed.push({
+        id: prev.id,
+        details: {
+          ...row.details,
+          ...(prev.decided_details ? { prev_decided: prev.decided_details } : {}),
+          prev_status: prev.status,
+        },
+      });
+    }
+  }
   let written = 0;
   let failedRows = 0;
   for (const part of chunk(rows, WRITE_CHUNK)) {
@@ -1014,6 +1051,22 @@ export async function recomputeFindings(
     } catch (e) {
       console.error("[fuel-audit] findings upsert", e);
       failedRows += part.length;
+    }
+  }
+
+  // Решение погасло: находка снова «открыта». Примечание (`note`) не трогаем. Условие
+  // status != open — страховка от гонки: человек мог решить заново между чтением и записью.
+  const lapseAt = new Date().toISOString();
+  for (const l of lapsed) {
+    try {
+      const { data, error } = await db.from("fuel_audit_findings")
+        .update({ status: "open", status_by: null, status_at: lapseAt, details: l.details })
+        .eq("id", l.id).eq("organization_id", head).neq("status", "open").select("id");
+      if (error) throw error;
+      if ((data?.length ?? 0) < 1) failedRows += 1;
+    } catch (e) {
+      console.error("[fuel-audit] findings verdict lapse", e);
+      failedRows += 1;
     }
   }
 
