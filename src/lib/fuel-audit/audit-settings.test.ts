@@ -4,7 +4,7 @@
 // делает каждое сравнение ложным — и движок молчит на всём парке, выглядя
 // исправным. Поэтому разбор проверяем на мусоре, а не только на пустоте.
 import { describe, it, expect } from "vitest";
-import { DEFAULT_AUDIT_SETTINGS, parseAuditSettings, parseStartMonthInput } from "./audit-settings";
+import { DEFAULT_AUDIT_SETTINGS, parseAuditSettings, parseStartMonthInput, thresholdsChanged } from "./audit-settings";
 
 describe("DEFAULT_AUDIT_SETTINGS", () => {
   it("совпадает с умолчаниями миграции 158 — иначе экран и база разойдутся", () => {
@@ -191,5 +191,51 @@ describe("parseStartMonthInput", () => {
   it("несуществующий месяц и мусор отвергаются", () => {
     expect(parseStartMonthInput("2026-13", "2026-10")).toEqual({ ok: false });
     expect(parseStartMonthInput("abc", "2026-10")).toEqual({ ok: false });
+  });
+});
+
+describe("thresholdsChanged — менялись ли пороги правил", () => {
+  const row = (extra: Record<string, unknown> = {}) => ({
+    a1_hours: 6, a2_tank_percent: 100, a3_min_liters: 15, a6_from: "05:00:00", a6_to: "19:00:00",
+    work_days: [1, 2, 3, 4, 5, 6], plausible_min: 5, plausible_max: 35, norm_tolerance_percent: 15,
+    p_min_days: 7, p_min_km: 200, km_tolerance_percent: 15, group_min_size: 6,
+    rule_weights: { hard: 3, soft: 1, info: 0 }, audit_start_month: "2026-09-01", reconcile_invoices: true,
+    ...extra,
+  });
+  it("та же строка — нет", () => expect(thresholdsChanged(row(), row())).toBe(false));
+  it("время из базы «05:00:00» и из формы «05:00», numeric строкой — одно и то же", () => {
+    expect(thresholdsChanged(row(), row({ a6_from: "05:00", a6_to: "19:00", plausible_min: "5.00" }))).toBe(false);
+  });
+  it("рабочие дни в другом порядке, но тем же набором — нет", () => {
+    expect(thresholdsChanged(row(), row({ work_days: [6, 5, 4, 3, 2, 1] }))).toBe(false);
+  });
+  it("одно число изменилось — да", () => {
+    expect(thresholdsChanged(row(), row({ norm_tolerance_percent: 10 }))).toBe(true);
+    expect(thresholdsChanged(row(), row({ a3_min_liters: 0 }))).toBe(true);
+  });
+  it("окно суток, рабочие дни или вес правила — тоже пороги", () => {
+    expect(thresholdsChanged(row(), row({ a6_to: "20:00" }))).toBe(true);
+    expect(thresholdsChanged(row(), row({ work_days: [1, 2, 3, 4, 5] }))).toBe(true);
+    expect(thresholdsChanged(row(), row({ rule_weights: { hard: 3, soft: 2, info: 0 } }))).toBe(true);
+  });
+  it("каждая колонка порога замечается", () => {
+    for (const [key, value] of Object.entries({
+      a1_hours: 8, a2_tank_percent: 110, a3_min_liters: 10, a6_from: "06:00", a6_to: "18:00",
+      plausible_min: 6, plausible_max: 40, norm_tolerance_percent: 20, p_min_days: 5, p_min_km: 100,
+      km_tolerance_percent: 20, group_min_size: 8,
+    })) {
+      expect(thresholdsChanged(row(), row({ [key]: value })), key).toBe(true);
+    }
+  });
+  it("только месяц начала или «счета сверяем» — нет", () => {
+    expect(thresholdsChanged(row(), row({ audit_start_month: "2026-08-01" }))).toBe(false);
+    expect(thresholdsChanged(row(), row({ reconcile_invoices: false }))).toBe(false);
+  });
+  it("строки ещё не было, значения равны умолчаниям — нет", () => {
+    expect(thresholdsChanged(null, row())).toBe(false);
+    expect(row().a1_hours).toBe(DEFAULT_AUDIT_SETTINGS.a1Hours);
+  });
+  it("строки ещё не было, значение не по умолчанию — да", () => {
+    expect(thresholdsChanged(null, row({ a1_hours: 8 }))).toBe(true);
   });
 });

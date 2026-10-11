@@ -1046,6 +1046,8 @@ export interface FuelAuditSettings {
   audit_start_month: string | null;
   /** Сверяем ли счета Hoyer: false убирает шаг «Счета» из месяца. */
   reconcile_invoices: boolean;
+  /** Когда в последний раз меняли пороги правил (не любое сохранение формы); null — не меняли. */
+  thresholds_changed_at: string | null;
   created_at: string;
   updated_at: string;
 }

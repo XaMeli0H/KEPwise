@@ -161,6 +161,27 @@ export function parseAuditSettings(row: unknown): AuditSettings {
 }
 
 /**
+ * Изменились ли ПОРОГИ ПРАВИЛ между прежней строкой настроек и новой. Месяц начала аудита и
+ * «счета сверяем» порогами не считаются: на находки они не влияют. Обе стороны идут через
+ * `parseAuditSettings`, поэтому сравниваются действующие значения: строки нет — умолчания
+ * кода, «05:00:00» и «05:00» — одно время, дни недели — набором, numeric строкой и числом —
+ * одно число. По ответу ставится отметка `thresholds_changed_at`, от которой считается
+ * заморозка закрытых месяцев (`frozenMonths`).
+ */
+export function thresholdsChanged(before: unknown, after: unknown): boolean {
+  const a = parseAuditSettings(before);
+  const b = parseAuditSettings(after);
+  const scalars: (keyof AuditSettings)[] = [
+    "a1Hours", "a2TankPercent", "a3MinLiters", "plausibleMin", "plausibleMax", "normTolerancePercent",
+    "pMinDays", "pMinKm", "kmTolerancePercent", "groupMinSize", "a6From", "a6To",
+  ];
+  if (scalars.some((k) => a[k] !== b[k])) return true;
+  if (a.workDays.join(",") !== b.workDays.join(",")) return true;
+  return a.ruleWeights.hard !== b.ruleWeights.hard || a.ruleWeights.soft !== b.ruleWeights.soft
+    || a.ruleWeights.info !== b.ruleWeights.info;
+}
+
+/**
  * Месяц начала аудита из поля формы → значение колонки date (первое число) либо null.
  * Пусто — null («с начала данных»). Будущий месяц и мусор отвергаются: аудит «с будущего»
  * оставил бы список месяцев пустым без объяснения. `currentMonth` — «ГГГГ-ММ» в поясе

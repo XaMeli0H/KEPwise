@@ -28,7 +28,10 @@
 --      аудит) и `reconcile_invoices` («счета сверяем», по умолчанию да). Фирмам, у которых уже
 --      есть заправки, начало аудита — сентябрь 2026 (строка настроек создаётся, если её нет:
 --      остальные пороги берутся из умолчаний схемы, они равны умолчаниям кода — 158).
---      Уже заданное начало повторный прогон не трогает.
+--      Уже заданное начало повторный прогон не трогает. `thresholds_changed_at` — когда в
+--      последний раз меняли ПОРОГИ ПРАВИЛ (ставит действие сохранения, только если пороги
+--      действительно изменились; `updated_at` двигает любое сохранение формы). Месяц, закрытый
+--      раньше этой отметки, рядовой пересчёт не трогает (решение 11). Пусто — пороги не меняли.
 --   5. Статус находки — переход в ДВА шага (§ 3.6): миграцию применяют в облаке раньше, чем
 --      выкладывают код. Здесь `check` расширен до шести значений (старые `checked`,
 --      `explained` и новые `ok`, `wrong_vehicle`, `violation`), статусы в данных НЕ трогаются — старый
@@ -212,7 +215,10 @@ grant execute on function public.fuel_month_reopen(uuid, date, text, jsonb) to s
 -- ── 3. Настройки: месяц начала аудита и «счета сверяем» ──────────────────────
 alter table public.fuel_audit_settings
   add column if not exists audit_start_month date,
-  add column if not exists reconcile_invoices boolean not null default true;
+  add column if not exists reconcile_invoices boolean not null default true,
+  -- Без умолчания намеренно: у существующих строк пороги «не меняли», и закрытых месяцев,
+  -- которые пришлось бы заморозить, до этой миграции нет.
+  add column if not exists thresholds_changed_at timestamptz;
 alter table public.fuel_audit_settings drop constraint if exists fuel_audit_settings_start_month;
 alter table public.fuel_audit_settings
   add constraint fuel_audit_settings_start_month check (
@@ -540,8 +546,8 @@ commit;
 --   (select count(*) from pg_trigger where tgname = 'zzz_org_change_guard'
 --      and tgrelid = 'public.fuel_audit_month_events'::regclass) as org_guard,                   -- 1
 --   (select count(*) from information_schema.columns where table_schema = 'public'
---      and ((table_name = 'fuel_audit_settings' and column_name in ('audit_start_month', 'reconcile_invoices'))
---        or (table_name = 'fuel_audit_findings' and column_name = 'decided_details'))) as new_columns, -- 3
+--      and ((table_name = 'fuel_audit_settings' and column_name in ('audit_start_month', 'reconcile_invoices', 'thresholds_changed_at'))
+--        or (table_name = 'fuel_audit_findings' and column_name = 'decided_details'))) as new_columns, -- 4
 --   (select count(*) from pg_trigger where tgname = 'fuel_audit_month_events_stamp'
 --      and tgrelid = 'public.fuel_audit_month_events'::regclass and not tgisinternal) as stamp_trigger, -- 1
 --   (select count(*) from public.fuel_audit_findings

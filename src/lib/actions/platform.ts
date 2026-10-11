@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { voidMonthPointsForReset } from "@/lib/fuel/reset-points";
+import { recomputeFindings } from "@/lib/fuel-audit/findings-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildAuditEvent } from "@/lib/audit/event";
 import { authErrorKey } from "@/lib/auth/auth-errors";
@@ -774,6 +775,51 @@ export async function resetFuelData(
   // локаций» с топливом с 230 не бывает (до 230 здесь стоял пересчёт депо).
   revalidatePath("/platform");
   return { ok: true, counts: deleted };
+}
+
+/**
+ * Полный пересчёт аудита топлива фирмы «включая закрытые месяцы» (спек 2026-10-11, § 3.7).
+ *
+ * Единственный путь догнать закрытый месяц после тихо упавшего фонового пересчёта. Только
+ * платформа: проход идёт по всей истории по НЫНЕШНИМ порогам и обходит заморозку закрытых
+ * месяцев (решение 11) — закрытый месяц с новыми жёсткими находками откроется снова. Человеку
+ * фирмы с правом «Топливо: запись» этот режим не дан (`recomputeAuditNow` закрытое пропускает).
+ * `orgId` — любая локация компании: проход один на компанию, к голове его приводит пересчёт.
+ */
+export async function recomputeAuditIncludingClosed(
+  orgId: string,
+): Promise<{ ok: boolean; error?: string; written?: number; gone?: number; failed?: number }> {
+  const session = await requirePlatform();
+  if (typeof orgId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)) {
+    return { ok: false, error: "error" };
+  }
+  let admin;
+  try {
+    admin = createAdminClient();
+  } catch {
+    return { ok: false, error: "serviceKeyMissing" };
+  }
+  const { data: org, error: orgErr } = await admin.from("organizations").select("id, timezone").eq("id", orgId).maybeSingle();
+  if (orgErr || !org) {
+    if (orgErr) console.error("[platform/fuelRecompute] organization:", orgErr.message);
+    return { ok: false, error: "error" };
+  }
+  try {
+    const { written, gone, failed } = await recomputeFindings(
+      org.id as string, (org.timezone as string | null) || "Europe/Berlin", { includeFrozen: true },
+    );
+    await admin.from("platform_access_log").insert({
+      admin_user_id: session.userId,
+      organization_id: org.id as string,
+      action: "recompute_fuel_audit",
+      reason: `включая закрытые месяцы: записано ${written}, ушло ${gone}, не записалось ${failed}`,
+    });
+    revalidatePath("/fuel", "layout");
+    return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };
+  } catch (e) {
+    console.error("[platform/fuelRecompute]", e);
+    return { ok: false, error: "error" };
+  }
 }
 
 // Хост: сменить email (логин) владельца компании.

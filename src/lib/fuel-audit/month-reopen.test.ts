@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
 import {
-  closedMonthsOf, closedMonthsToSkip, frozenMonths, halvesOfMonths, monthsOfHalves, reopenCalls, reopenReason,
+  closedMonthsOf, closedMonthsToSkip, frozenMonths, halvesForPass, halvesOfMonths, monthsOfHalves, reopenCalls, reopenReason,
   type ReopenHint, type ReopenView,
 } from "./month-reopen";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -200,6 +200,28 @@ describe("frozenMonths — закрытый месяц после смены п�
       ev("2026-07", "closed", "2026-10-08T14:30:00+02:00"), // 12:30Z — после
     ];
     expect([...frozenMonths(events, SETTINGS_AT)].sort()).toEqual(["2026-08", "2026-09"]);
+  });
+});
+
+describe("halvesForPass — что проход считает при замороженных месяцах", () => {
+  const halves = ["2026-08-H2", "2026-09-H1", "2026-09-H2", "2026-10-H1"];
+  const frozen = new Set(["2026-08", "2026-09"]);
+  it("рядовой проход: половины замороженных месяцев уходят", () => {
+    expect(halvesForPass(halves, frozen, null)).toEqual(["2026-10-H1"]);
+  });
+  it("документ размораживает только свой месяц: соседняя половина августа остаётся закрытой", () => {
+    expect(halvesForPass(halves, frozen, septemberInvoice)).toEqual(["2026-09-H1", "2026-09-H2", "2026-10-H1"]);
+  });
+  it("документ через границу месяцев размораживает оба", () => {
+    const hint: ReopenHint = { code: "new_statement", docFrom: "2026-08-20", docTo: "2026-09-05" };
+    expect(halvesForPass(halves, frozen, hint)).toEqual(halves);
+  });
+  it("документ другого месяца или с испорченным периодом никого не размораживает", () => {
+    expect(halvesForPass(halves, frozen, { code: "new_invoice", docFrom: "2026-10-01", docTo: "2026-10-15" })).toEqual(["2026-10-H1"]);
+    expect(halvesForPass(halves, frozen, { code: "new_invoice", docFrom: "", docTo: "" })).toEqual(["2026-10-H1"]);
+  });
+  it("замороженных нет — список прежний", () => {
+    expect(halvesForPass(halves, new Set(), null)).toEqual(halves);
   });
 });
 

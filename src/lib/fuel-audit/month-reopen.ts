@@ -84,6 +84,18 @@ export function monthsOfHalves(halves: readonly string[]): MonthKey[] {
   return [...out].sort();
 }
 
+/**
+ * Половины рядового или документного прохода без замороженных месяцев. Подсказка о документе
+ * размораживает только месяцы, которые пересекает период документа: импорт считает и соседние
+ * половины, но сентябрьский счёт не причина переписывать замороженный август по новым порогам.
+ */
+export function halvesForPass(halves: readonly string[], frozen: ReadonlySet<MonthKey>, hint: ReopenHint | null): string[] {
+  return halves.filter((h) => {
+    const month = h.slice(0, 7);
+    return !frozen.has(month) || (hint !== null && MONTH_RE.test(month) && touchesMonth(hint, month));
+  });
+}
+
 /** Половины без закрытых месяцев: смена порогов и полный пересчёт закрытое не трогают (§ 3.7). */
 export function closedMonthsToSkip(halves: readonly string[], closed: ReadonlySet<MonthKey>): string[] {
   return halves.filter((h) => !closed.has(h.slice(0, 7)));
@@ -120,13 +132,14 @@ function lastCloseOrReopen(events: readonly JournalEvent[]): [MonthKey, JournalE
 }
 
 /**
- * Замороженные месяцы (решение 11): закрыты сейчас, и пороги аудита менялись ПОСЛЕ закрытия.
+ * Замороженные месяцы (решение 11): закрыты сейчас, и пороги аудита менялись ПОСЛЕ закрытия
+ * (`fuel_audit_settings.thresholds_changed_at` — только пороги правил, не любое сохранение формы).
  * Их находки проверены по прежним порогам, и рядовой пересчёт переписал бы их по новым —
  * смена порогов открыла бы месяц окольным путём. Месяц, закрытый уже после смены порогов,
- * проверен по ним и не заморожен. Строки настроек нет (пороги не трогали) — пусто.
+ * проверен по ним и не заморожен. Пороги не меняли (строки настроек нет или отметка пуста) — пусто.
  */
-export function frozenMonths(events: readonly JournalEvent[], settingsUpdatedAt: string | null): Set<MonthKey> {
-  const changedAt = settingsUpdatedAt ? Date.parse(settingsUpdatedAt) : NaN;
+export function frozenMonths(events: readonly JournalEvent[], thresholdsChangedAt: string | null): Set<MonthKey> {
+  const changedAt = thresholdsChangedAt ? Date.parse(thresholdsChangedAt) : NaN;
   if (!Number.isFinite(changedAt)) return new Set();
   return new Set(lastCloseOrReopen(events)
     .filter(([, e]) => e.kind === "closed" && Date.parse(e.created_at) < changedAt)

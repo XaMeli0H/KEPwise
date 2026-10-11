@@ -163,6 +163,8 @@ describe("аудит топлива по месяцам: журнал, сним�
     }
     expect(sql).toMatch(/extract\(day from month\) = 1/);
     expect(sql).toMatch(/audit_start_month is null or extract\(day from audit_start_month\) = 1/);
+    // Отметка смены порогов — без умолчания: у существующих строк пороги «не меняли».
+    expect(sql).toMatch(/add column if not exists thresholds_changed_at timestamptz;/);
   });
 
   it("системное «открыт снова» пишет только служебный ключ, под блокировкой месяца", () => {

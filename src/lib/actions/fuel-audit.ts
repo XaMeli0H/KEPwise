@@ -20,7 +20,7 @@ import { canEditModule, getSessionContext, hasOrgContext, refuseEdit } from "@/l
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { recordAuditEvent } from "@/lib/audit/log";
 import { recomputeFindings, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
-import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput } from "@/lib/fuel-audit/audit-settings";
+import { DEFAULT_AUDIT_SETTINGS, parseStartMonthInput, thresholdsChanged } from "@/lib/fuel-audit/audit-settings";
 import { isUuid } from "@/lib/fuel-audit/validate";
 import { roundCents } from "@/lib/fuel-audit/normalize";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
@@ -293,8 +293,15 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
     return { ok: false, error: "error" };
   }
 
+  // Отметка смены порогов — только если пороги правил действительно изменились (месяц начала,
+  // «счета сверяем» и сохранение без изменений не в счёт): от неё считается заморозка закрытых
+  // месяцев. Иначе колонки в строке нет вовсе — upsert одного объекта её не трогает.
+  const changed = thresholdsChanged(before, parsed.row);
   const { data, error } = await supabase.from("fuel_audit_settings")
-    .upsert({ organization_id: orgId, ...parsed.row }, { onConflict: "organization_id" })
+    .upsert(
+      { organization_id: orgId, ...parsed.row, ...(changed ? { thresholds_changed_at: new Date().toISOString() } : {}) },
+      { onConflict: "organization_id" },
+    )
     .select("id");
   if (error) {
     console.error("[fuel-audit] settings save:", error.message);
@@ -333,24 +340,20 @@ export type RecomputeAuditResult = Result & { written?: number; gone?: number; f
  * пересчёт догоняет находки после сбоя фонового прохода. Кнопки в разделе больше нет
  * (решение 16) — действие остаётся для платформенного кабинета.
  *
- * По умолчанию закрытые месяцы пропускаются (§ 3.7): догоняются только незакрытые, от начала
- * аудита. Закрытый месяц догоняет только режим `includeClosed` — проход по всему, где есть
- * данные, по НЫНЕШНИМ порогам: если у закрытого месяца появятся хвосты, он откроется снова.
+ * Закрытые месяцы пропускаются (§ 3.7): догоняются только незакрытые, от начала аудита.
+ * Закрытый месяц догоняет только платформа — `recomputeAuditIncludingClosed` в
+ * `actions/platform.ts`: этот режим обходит заморозку, и праву «Топливо: запись» он не дан.
  *
  * В отличие от фоновых вызовов, здесь пересчёт НЕ тихий: вызывающий ждёт ответа, поэтому
  * числа возвращаются ему (сколько записано, сколько ушло, сколько не записалось).
  */
-export async function recomputeAuditNow(opts?: { includeClosed?: boolean }): Promise<RecomputeAuditResult> {
+export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
   const session = await requireFuelEdit();
   // Пересчёт один на фирму: находки лежат под головной организацией.
   const orgId = fuelOrgId(session);
   try {
-    // Без `halves`: неизвестно, что именно отстало. Аргумент приходит от клиента — режимом
-    // «включая закрытые» считается только явное `true`.
-    const { written, gone, failed } = await recomputeFindings(
-      orgId, session.organization.timezone,
-      opts?.includeClosed === true ? { includeFrozen: true } : { skipClosed: true },
-    );
+    // Без `halves`: неизвестно, что именно отстало. Закрытые месяцы не трогаем.
+    const { written, gone, failed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
     await trackAction(session, "recomputeFuelAudit", failed > 0 ? errorResult("partial") : "ok");
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };
