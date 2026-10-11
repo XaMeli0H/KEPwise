@@ -13,11 +13,10 @@ import { removeCourierDays, undoCourierLeave } from "@/lib/actions/courier-plan"
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { dayList, type CourierDay } from "@/lib/tourenplanung/courier";
+import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { addDays } from "@/lib/tourenplanung/week";
-import { CourierSheet, toursHref, useCourierLabels, type CourierDayRow, type CourierTour, type LeaveNotice } from "./courier-sheet";
-
-export type { CourierDayRow, CourierEntryLite } from "./courier-sheet";
+import { CourierSheet, toursHref, useCourierLabels, type CourierTour, type LeaveNotice } from "./courier-sheet";
 
 export interface CourierDayProps {
   /** Дни курьеров за всю календарную неделю выбранного дня. */
@@ -41,11 +40,12 @@ export interface CourierDayProps {
   subscriptionReadOnly: boolean;
   moduleLabel: string;
   canOpenEmployees: boolean;
-  /** Платформенный аккаунт: больничных в списке нет — стоит баннер. */
+  /**
+   * Платформенный аккаунт: больничных в списке нет — стоит баннер; заметок нет
+   * вовсе (сервер их уже вычистил, `courierDayRows`); форма только для чтения.
+   */
   providerBlocked: boolean;
   hasCouriers: boolean;
-  /** Платформенный аккаунт: заметок нет вовсе (сервер их уже вычистил). */
-  hideNotes: boolean;
 }
 
 const dayHref = (date: string) => `/tourenplanung?view=day&date=${date}`;
@@ -57,7 +57,7 @@ const NAV = "rounded-full bg-card px-3 py-1.5 text-xs font-medium shadow-sm";
 
 export function CourierDayView({
   days, date, weekDates, workdays, today, holes, tours, locations, suggestions, vacationLeft, locale,
-  canEdit, subscriptionReadOnly, moduleLabel, canOpenEmployees, providerBlocked, hasCouriers, hideNotes,
+  canEdit, subscriptionReadOnly, moduleLabel, canOpenEmployees, providerBlocked, hasCouriers,
 }: CourierDayProps) {
   const { t, tf, tError } = useI18n();
   const labels = useCourierLabels(locale);
@@ -71,7 +71,7 @@ export function CourierDayView({
   const [absentOpen, setAbsentOpen] = useState(false);
   // Без заметок править нельзя: сохранение из формы без поля заметки стёрло бы заметку дня.
   // Платформенный аккаунт в режиме поддержки право записи имеет — здесь оно не действует.
-  const editable = canEdit && !hideNotes;
+  const editable = canEdit && !providerBlocked;
 
   const holesLink = holes > 0 && (
     <Link replace href={toursHref(weekDates[0], date)} className="flex items-center justify-between gap-2 rounded-xl bg-danger/15 px-3 py-2 text-sm font-medium text-danger">
@@ -106,7 +106,7 @@ export function CourierDayView({
   const total = lists.unassigned.length + lists.assigned.length + lists.absent.length + lists.exFlex.length;
   const opened = target ? ([...lists.unassigned, ...lists.assigned].find((r) => r.employee_id === target) ?? null) : null;
   /** Первая строка заметки; платформенному аккаунту — ничего, даже если текст дошёл. */
-  const noteOf = (r: CourierDayRow) => (hideNotes ? "" : r.note.trim().split("\n")[0]);
+  const noteOf = (r: CourierDayRow) => (providerBlocked ? "" : r.note.trim().split("\n")[0]);
 
   // «Убрать» прямо из списка: запись, которую перекрыл тур или отсутствие, и запись того, с кого сняли FLEX.
   const remove = (r: CourierDayRow) => {
@@ -297,7 +297,7 @@ export function CourierDayView({
           canEdit={editable}
           subscriptionReadOnly={subscriptionReadOnly}
           moduleLabel={moduleLabel}
-          hideNotes={hideNotes}
+          providerBlocked={providerBlocked}
           onClose={() => setTarget(null)}
           onNotice={setNotice}
         />
@@ -339,7 +339,9 @@ function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () 
             {t("tpPairUndo")}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label={t("cancel")} className="flex size-7 items-center justify-center rounded-full">✕</button>
+        {/* «Закрыть», а не «Отмена»: рядом стоит «Отменить» с обратным смыслом. Пока отмена идёт, плашку
+            не убрать — иначе отказ некому показать. */}
+        <button type="button" onClick={onClose} disabled={pending} aria-label={t("dlClose")} className="flex size-7 items-center justify-center rounded-full disabled:opacity-50">✕</button>
       </span>
     </div>
   );

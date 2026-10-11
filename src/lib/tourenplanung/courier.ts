@@ -196,7 +196,9 @@ function placedState(
   }
 }
 
-const byName = (a: CourierDay, b: CourierDay) => a.name.localeCompare(b.name);
+// Локаль задана явно: список сортируется и на сервере, и в браузере, и по локали
+// машины «Özdemir» и «Ozturk» встали бы в разном порядке (расхождение при гидрации).
+const byName = (a: CourierDay, b: CourierDay) => a.name.localeCompare(b.name, "de");
 
 /**
  * «День»: курьеры на дату в четырёх списках. `outside` не попадает никуда;

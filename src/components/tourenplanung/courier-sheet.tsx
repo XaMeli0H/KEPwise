@@ -15,14 +15,9 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
 import type { Absence } from "@/lib/tourenplanung/board";
-import { consecutiveRuns, type CourierDay, type CourierState } from "@/lib/tourenplanung/courier";
+import { consecutiveRuns, type CourierState } from "@/lib/tourenplanung/courier";
+import type { CourierDayRow, CourierEntryLite } from "@/lib/tourenplanung/courier-rows";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
-import type { CourierDayEntry } from "@/types/database";
-
-/** Запись дня в том виде, в каком она нужна экрану: без идентификаторов строки и авторов. */
-export type CourierEntryLite = Pick<CourierDayEntry, "kind" | "tour_id" | "place_org_id" | "label" | "note">;
-/** День курьера для экрана: тот же `CourierDay`, запись урезана на сервере. */
-export type CourierDayRow = Omit<CourierDay, "entry"> & { entry: CourierEntryLite | null };
 
 export interface CourierTour {
   id: string;
@@ -55,12 +50,14 @@ export function useCourierLabels(locale: string) {
     return `${reason} · ${until}`;
   };
   /** «тур 07 + 09»: два тура в день пишутся через плюс (§ 3.2). */
-  const numbers = (tours: { tour_number: string }[]) => tours.map((x) => x.tour_number).join(" + ") || "—";
+  const numbers = (tours: { tour_number: string }[]) => tours.map((x) => x.tour_number).join(" + ");
   const state = (s: CourierState): string => {
     switch (s.kind) {
       case "absent": return absence(s.absence);
       case "drives": return tf("cdDrives", { n: numbers(s.tours) });
-      case "rides_with": return tf("cdRidesWith", { name: s.driver_name, n: numbers(s.tours) });
+      // Тура у водителя в этот день может не оказаться — тогда только «едет с …», без «тур —».
+      case "rides_with":
+        return s.tours.length ? tf("cdRidesWith", { name: s.driver_name, n: numbers(s.tours) }) : tf("tpInternWith", { name: s.driver_name });
       case "tour_help": return tf("cdHelps", { n: s.tour_number });
       case "own_depot": return t("cdOwnDepot");
       case "other_place": return s.label;
@@ -106,7 +103,7 @@ function Radio({ checked, disabled = false, onPick, compact = false, children }:
 const FIELD = "min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm";
 
 export function CourierSheet({
-  row, week, weekDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, hideNotes, onClose, onNotice,
+  row, week, weekDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, onClose, onNotice,
 }: {
   /** День, с которого открыли форму. */
   row: CourierDayRow;
@@ -124,7 +121,7 @@ export function CourierSheet({
   subscriptionReadOnly: boolean;
   moduleLabel: string;
   /** Платформенный аккаунт: ни текста заметки, ни её поля; форма у него только для чтения. */
-  hideNotes: boolean;
+  providerBlocked: boolean;
   onClose: () => void;
   onNotice: (n: LeaveNotice) => void;
 }) {
@@ -146,7 +143,7 @@ export function CourierSheet({
   const [placeLabel, setPlaceLabel] = useState(e?.kind === "other_place" && !knownPlace ? e.label : "");
   // Вид свободного дня выбирают явно: Urlaub пишет в «Отпуска», по умолчанию его ставить нельзя.
   const [free, setFree] = useState<FreeKind | null>(e?.kind === "frei" ? "frei" : null);
-  const [note, setNote] = useState(hideNotes ? "" : row.note);
+  const [note, setNote] = useState(providerBlocked ? "" : row.note);
 
   // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
   useEffect(() => {
@@ -186,6 +183,7 @@ export function CourierSheet({
     if (dates.some((d) => d.slice(0, 4) !== today.slice(0, 4))) return t("cdVacationNextYear");
     if (vacationLeft === undefined) return null;
     if (vacationLeft === null) return t("cdVacationNoLimit");
+    // Ноль и минус — один текст: отрицательное число счётом дней не печатаем.
     if (vacationLeft <= 0) return t("cdVacationZero");
     return tf("cdVacationLeft", { n: new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 2 }).format(vacationLeft) });
   })();
@@ -244,12 +242,17 @@ export function CourierSheet({
 
   const title = `${row.name} · ${dayShort(row.date, locale)} ${dayNum(row.date, locale)}`;
   const stateText = labels.state(row.state);
-  const shownNote = hideNotes ? "" : row.note;
+  const shownNote = providerBlocked ? "" : row.note;
+  // Пока действие идёт, лист не закрывается ни фоном, ни крестиком: иначе отказ
+  // пришёл бы в уже снятый компонент, и человек не узнал бы, что не сохранилось.
+  const close = () => {
+    if (!pending) onClose();
+  };
 
   // Портал в body: оболочка анимирует вкладки transform'ом и создаёт свой
   // stacking context, из-за чего панель уходила под плавающую кнопку ассистента.
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true" aria-label={title}>
       {/* Не bg-card: в стеклянном стиле карточки полупрозрачные, а панель поверх списка должна быть глухой. */}
       <div
         className="max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
@@ -259,7 +262,7 @@ export function CourierSheet({
         <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
         <div className="flex items-start justify-between gap-2">
           <p className="text-base font-semibold">{title}</p>
-          <button type="button" onClick={onClose} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted">✕</button>
+          <button type="button" onClick={close} disabled={pending} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50">✕</button>
         </div>
         {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
 
@@ -270,7 +273,7 @@ export function CourierSheet({
             {shownNote && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{shownNote}</p>}
             {/* Платформенному аккаунту причина своя: право модуля тут ни при чём, заметок он не видит.
                 Подписка закрыла запись — баннер уже в оболочке, про право модуля молчим. */}
-            {hideNotes ? (
+            {providerBlocked ? (
               <p className="mt-3 text-xs text-muted-foreground">{t("cdProviderReadOnly")}</p>
             ) : (
               !subscriptionReadOnly && <p className="mt-3 text-xs text-muted-foreground">{tf("cdReadOnly", { module: moduleLabel })}</p>
@@ -390,7 +393,7 @@ export function CourierSheet({
               </>
             )}
 
-            {!hideNotes && (
+            {!providerBlocked && (
               <div className="mt-3">
                 <textarea
                   value={note}

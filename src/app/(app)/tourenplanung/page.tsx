@@ -16,7 +16,8 @@ import { buildBoard, pairCardState } from "@/lib/tourenplanung/board";
 import { buildSheet } from "@/lib/tourenplanung/sheet";
 import { loadWeek } from "@/lib/tourenplanung/load";
 import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions } from "@/lib/tourenplanung/courier-load";
-import { dayList, tourDriversByDate, type CourierDay, type CourierState } from "@/lib/tourenplanung/courier";
+import { dayList, tourDriversByDate, type CourierState } from "@/lib/tourenplanung/courier";
+import { courierDayRows } from "@/lib/tourenplanung/courier-rows";
 import { buildCourierMonth, withoutNotes } from "@/lib/tourenplanung/courier-month";
 import { resolveFederalState } from "@/lib/scheduling/holidays";
 import { vacationYearBalance } from "@/lib/scheduling/vacation-ledger";
@@ -27,7 +28,7 @@ import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { BoardView, type BoardViewKind } from "@/components/tourenplanung/board-view";
 import { WallSheet } from "@/components/tourenplanung/wall-sheet";
 import { CourierMonthSheet } from "@/components/tourenplanung/courier-month-sheet";
-import { CourierDayView, type CourierDayRow } from "@/components/tourenplanung/courier-day";
+import { CourierDayView } from "@/components/tourenplanung/courier-day";
 import { AppIcon } from "@/components/ui/app-icon";
 import { SectionMenu } from "@/components/ui/section-menu";
 import { canViewUsage } from "@/lib/fleet-usage/load-server";
@@ -68,38 +69,6 @@ function whereWords(locale: Locale) {
         return "";
     }
   };
-}
-
-/**
- * Дни курьеров для экрана «День»: в браузер уходит только то, что нужно списку и
- * форме. Платформенному аккаунту заметок нет вовсе — ни текста, ни самой записи
- * «только заметка»: больничные от него скрыты, и «krank bis Fr» под обычным днём
- * выдала бы то, что скрыто. Вычищаем здесь, на сервере, а не прячем в браузере.
- */
-function courierDayRows(days: CourierDay[], orgId: string, hideNotes: boolean): CourierDayRow[] {
-  return days.map((d) => {
-    const e = d.entry;
-    return {
-      employee_id: d.employee_id,
-      name: d.name,
-      date: d.date,
-      is_flex: d.is_flex,
-      state: d.state,
-      shadowed: d.shadowed,
-      note: hideNotes ? "" : d.note,
-      entry:
-        !e || (hideNotes && e.kind === "note")
-          ? null
-          : {
-              // «Своё депо» прежней локации после перевода — уже чужое место (то же правило, что у состояния дня).
-              kind: e.kind === "own_depot" && e.place_org_id !== orgId ? "other_place" : e.kind,
-              tour_id: e.tour_id,
-              place_org_id: e.place_org_id,
-              label: e.label,
-              note: hideNotes ? "" : e.note,
-            },
-    };
-  });
 }
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -453,7 +422,6 @@ export default async function TourenplanungPage({
               canOpenEmployees={canOpenEmployees}
               providerBlocked={platform}
               hasCouriers={couriersExist}
-              hideNotes={platform}
             />
           ) : courierMonth && month ? (
             <CourierMonthSheet

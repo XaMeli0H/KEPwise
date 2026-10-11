@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildBoard, type BoardEmployee, type BoardLeave, type BoardTour } from "./board";
 import { consecutiveRuns, courierDays, dayList, tourDriversByDate, workdaySet, type CourierDay } from "./courier";
 import { weekDays } from "./week";
@@ -348,6 +348,20 @@ describe("dayList", () => {
     expect(ids(list.assigned)).toEqual(["helper"]);
     expect(ids(list.absent)).toEqual(["ex-sick", "sick-flex"]);
     expect(ids(list.exFlex)).toEqual(["ex"]);
+  });
+
+  it("порядок имён — по одной локали «de», а не по локали машины: сервер и браузер сортируют одинаково", () => {
+    // «Özdemir» / «Ozturk»: в немецкой сортировке Ö идёт как O, в турецкой — отдельной буквой после O.
+    // Список пересортировывается и в браузере; без фиксированной локали порядок разошёлся бы с серверным.
+    const { out } = run({ employees: [flex("oz", { full_name: "Ozturk" }), flex("oe", { full_name: "Özdemir" }), flex("st", { full_name: "Stan" }), flex("se", { full_name: "Șerban" })] });
+    const compare = vi.spyOn(String.prototype, "localeCompare");
+    try {
+      expect(dayList(out, MON).unassigned.map((d) => d.name)).toEqual(["Özdemir", "Ozturk", "Șerban", "Stan"]);
+      expect(compare).toHaveBeenCalled();
+      for (const call of compare.mock.calls) expect(call[1]).toBe("de");
+    } finally {
+      compare.mockRestore();
+    }
   });
 });
 

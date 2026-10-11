@@ -10,7 +10,8 @@ import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import type { CourierState } from "@/lib/tourenplanung/courier";
 import { calendarWeek } from "@/lib/tourenplanung/week";
-import type { CourierDayProps, CourierDayRow } from "./courier-day";
+import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
+import type { CourierDayProps } from "./courier-day";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -46,6 +47,20 @@ const weekOf = (r: CourierDayRow, other: Record<string, Partial<CourierDayRow>> 
   WEEK.map((d) => (d === r.date ? r : { ...r, date: d, state: { kind: "unassigned" }, entry: null, shadowed: false, note: "", ...other[d] }));
 
 const unassigned = (name: string) => row(name, { kind: "unassigned" });
+const place = (label: string, note = ""): CourierDayRow["entry"] => ({ kind: "other_place", tour_id: null, place_org_id: null, label, note });
+/** Три строки, у которых в списке есть «убрать»: перекрытая туром запись, запись отсутствующего, запись бывшего FLEX. */
+const removableRows = (): CourierDayRow[] => [
+  row("Kaya", { kind: "drives", tours: [{ tour_id: "t7", tour_number: "07" }] }, { shadowed: true, entry: place("Depot Köln") }),
+  row("Meyer", { kind: "absent", absence: { reason: "vacation", starts_on: MON, ends_on: FRI } }, { shadowed: true, entry: place("Depot Bonn") }),
+  row("Braun", { kind: "frei" }, { is_flex: false, entry: { kind: "frei", tour_id: null, place_org_id: null, label: "", note: "" } }),
+];
+/** Все три строки на экране (блок «Отсутствуют» раскрыт) — без этого «кнопки нет» ничего не доказывает. */
+function expectRemovableRowsShown() {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(ru.cdAbsent) }));
+  expect(screen.getByText(new RegExp(interpolate(ru.cdStillSet, { what: "Depot Köln" })))).toBeInTheDocument();
+  expect(screen.getByText(interpolate(ru.cdWasSet, { what: "Depot Bonn" }))).toBeInTheDocument();
+  expect(screen.getByText("Braun")).toBeInTheDocument();
+}
 const everyDay = (names: string[]) => Object.fromEntries(WEEK.map((d) => [d, names]));
 const TOURS: CourierDayProps["tours"] = [
   { id: "t7", tour_number: "07", zone: "Nord", driversByDate: everyDay(["Kaya"]) },
@@ -73,7 +88,6 @@ function show(over: Partial<CourierDayProps> = {}) {
         canOpenEmployees
         providerBlocked={false}
         hasCouriers
-        hideNotes={false}
         {...over}
       />
     </I18nProvider>,
@@ -110,7 +124,7 @@ describe("списки дня", () => {
   });
 
   it("нет курьеров у платформенного аккаунта — баннер о больничных всё равно стоит", () => {
-    show({ hasCouriers: false, providerBlocked: true, hideNotes: true });
+    show({ hasCouriers: false, providerBlocked: true });
     expect(screen.getByText(ru.cdNoCouriers)).toBeInTheDocument();
     expect(screen.getByText(ru.sickProviderBlocked)).toBeInTheDocument();
   });
@@ -230,6 +244,12 @@ describe("списки дня", () => {
     expect(screen.getByText(interpolate(ru.cdRidesWith, { name: "Kaya", n: "07" }))).toBeInTheDocument();
   });
 
+  it("едет с водителем, у которого в этот день тура нет, — «едет с Kaya», без «тур —»", () => {
+    show({ days: [row("Stan", { kind: "rides_with", driver_name: "Kaya", tours: [] })] });
+    expect(screen.getByText(interpolate(ru.tpInternWith, { name: "Kaya" }))).toBeInTheDocument();
+    expect(screen.queryByText(/—/)).toBeNull();
+  });
+
   it("заметка: под именем её первая строка и значок ✎", () => {
     show({ days: [row("Popescu", { kind: "own_depot" }, { note: "bis 14 Uhr\nzweite Zeile" })] });
     expect(screen.getByText("bis 14 Uhr")).toBeInTheDocument();
@@ -269,16 +289,20 @@ describe("списки дня", () => {
   it("платформенный аккаунт: баннер о больничных; заметок, ✎ и поля заметки нет", () => {
     show({
       providerBlocked: true,
-      hideNotes: true,
       // В режиме поддержки право записи у аккаунта есть — форма всё равно только для чтения:
       // без поля заметки сохранение стёрло бы заметку дня.
       canEdit: true,
       // Сервер заметку уже вычистил; экран не рисует её, даже если она дошла бы.
-      days: [row("Popescu", { kind: "own_depot" }, { note: "krank bis Fr", entry: { kind: "own_depot", tour_id: null, place_org_id: "own", label: "Depot", note: "krank bis Fr" } })],
+      days: [
+        row("Popescu", { kind: "own_depot" }, { note: "krank bis Fr", entry: { kind: "own_depot", tour_id: null, place_org_id: "own", label: "Depot", note: "krank bis Fr" } }),
+        ...removableRows(),
+      ],
     });
     expect(screen.getByText(ru.sickProviderBlocked)).toBeInTheDocument();
     expect(screen.queryByText(/krank bis Fr/)).toBeNull();
     expect(screen.queryByText("✎")).toBeNull();
+    // Строки, у которых правящий видит «убрать», на экране есть — а кнопки нет ни у одной.
+    expectRemovableRowsShown();
     expect(screen.queryByRole("button", { name: ru.tpRemove })).toBeNull();
     const dialog = open("Popescu");
     expect(within(dialog).queryByText(/krank bis Fr/)).toBeNull();
@@ -292,9 +316,15 @@ describe("списки дня", () => {
 
 describe("форма назначения", () => {
   it("canEdit false — в форме нет кнопки «Сохранить», есть причина", () => {
-    show({ canEdit: false, days: [...weekOf(unassigned("Ivanov")), ...weekOf(row("Popescu", { kind: "own_depot" }, { note: "bis 14 Uhr" }))] });
+    show({
+      canEdit: false,
+      days: [...weekOf(unassigned("Ivanov")), ...weekOf(row("Popescu", { kind: "own_depot" }, { note: "bis 14 Uhr" })), ...removableRows()],
+    });
     // Кнопка «Назначить» не обещает того, чего право не даст.
     expect(screen.queryByText(ru.cdAssignBtn)).toBeNull();
+    // И «убрать» в списке: строки с записью на экране есть, кнопки нет ни у одной.
+    expectRemovableRowsShown();
+    expect(screen.queryByRole("button", { name: ru.tpRemove })).toBeNull();
     const dialog = open("Popescu");
     expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: ru.tpRemove })).toBeNull();
@@ -303,6 +333,12 @@ describe("форма назначения", () => {
     // Что стоит и заметка видны и без права.
     expect(within(dialog).getByText(ru.cdOwnDepot)).toBeInTheDocument();
     expect(within(dialog).getByText("bis 14 Uhr")).toBeInTheDocument();
+  });
+
+  it("с правом на тех же строках «убрать» есть у каждой из трёх", () => {
+    show({ days: removableRows() });
+    expectRemovableRowsShown();
+    expect(screen.getAllByRole("button", { name: ru.tpRemove })).toHaveLength(3);
   });
 
   it("запись закрыта подпиской — про право модуля форма молчит (баннер в оболочке)", () => {
@@ -515,6 +551,27 @@ describe("форма назначения", () => {
     await waitFor(() => expect(setCourierDays).toHaveBeenCalledWith({ employeeId: "kaya", dates: [THU], kind: "note", note: "Schlüssel im Büro" }));
   });
 
+  it("пока действие идёт, лист не закрыть ни фоном, ни крестиком — отказ потом виден в нём", async () => {
+    let fail: (e: Error) => void = () => {};
+    setCourierDays.mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }));
+    show({ days: weekOf(unassigned("Ivanov")) });
+    const dialog = open("Ivanov");
+    pick(dialog, ru.cdOwnDepot);
+    fireEvent.click(saveBtn(dialog));
+    await waitFor(() => expect(saveBtn(dialog)).toBeDisabled());
+    // Нажатие мимо листа на медленной связи — обычный жест.
+    fireEvent.click(dialog);
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.cancel }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    fail(new ActionError("errNotWorkingThen"));
+    expect(await within(dialog).findByText(ru.errNotWorkingThen)).toBeInTheDocument();
+    // Действие закончилось (кнопка снова живая) — лист снова закрывается.
+    await waitFor(() => expect(saveBtn(dialog)).not.toBeDisabled());
+    fireEvent.click(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("ошибка действия показана в листе, лист остаётся открытым", async () => {
     setCourierDays.mockRejectedValueOnce(new ActionError("errNotWorkingThen"));
     show({ days: weekOf(unassigned("Ivanov")) });
@@ -541,6 +598,9 @@ describe("отпуск из формы", () => {
 
     const notice = await screen.findByRole("status");
     expect(notice).toHaveTextContent(interpolate(ru.cdLeaveDone, { name: "Ivanov", type: ru.tpAbsVacation, days: "15.10–16.10" }));
+    // Крестик — «Закрыть», а не «Отмена»: рядом «Отменить» с обратным смыслом.
+    expect(within(notice).getByRole("button", { name: ru.dlClose })).toBeInTheDocument();
+    expect(within(notice).queryByRole("button", { name: ru.cancel })).toBeNull();
     fireEvent.click(within(notice).getByRole("button", { name: ru.tpPairUndo }));
     await waitFor(() => expect(undoCourierLeave).toHaveBeenCalledWith({ employeeId: "ivanov", ...LEAVE_RESULT }));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
@@ -596,15 +656,11 @@ describe("отпуск из формы", () => {
 describe("проводка страницы", () => {
   const page = readFileSync("src/app/(app)/tourenplanung/page.tsx", "utf8");
 
-  it("один флаг платформенного аккаунта: больничные скрыты, заметки вычищены на сервере, баннер стоит", () => {
+  it("один флаг платформенного аккаунта подан во все три места; что именно вычищается — courier-rows.test.ts", () => {
     expect(page).toContain("const platform = session.isPlatformAdmin;");
     expect(page).toContain("hideSick: platform");
     expect(page).toContain("courierDayRows(period.days, org.id, platform)");
     expect(page).toContain("providerBlocked={platform}");
-    expect(page).toContain("hideNotes={platform}");
-    // Вычистка — и текста, и самой записи «только заметка».
-    expect(page).toMatch(/note: hideNotes \? "" : d\.note/);
-    expect(page).toMatch(/hideNotes && e\.kind === "note"/);
     // Баннер «Дня» — в самом экране, второй над ним не нужен.
     expect(page).toMatch(/platform && !monthMode && view !== "day"/);
   });
