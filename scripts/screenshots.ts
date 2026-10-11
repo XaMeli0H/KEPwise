@@ -161,15 +161,12 @@ async function resolveShots(): Promise<Shot[]> {
 
   // Продающий набор: показываем весь функционал, ничего тревожного не
   // раскрываем — все страницы в состоянии «как есть» сверху.
-  // День с незакрытым туром считаем ровно так же, как продукт: по поясу
-  // организации и по её рабочей неделе. UTC-дата здесь давала расхождение на
-  // целую неделю в ночь с пятницы на субботу (до двух ночи по Берлину UTC ещё
-  // пятница), и кадр Tourenplanung уезжал на лендинг пустым.
-  const planWeek = defaultWeek(
-    todayIn(org.timezone as string | null),
-    (org.vacation_week as "mon_fri" | "mon_sat" | null) ?? "mon_fri",
-  );
-  const openDay = addDays(planWeek, 1);
+  // Неделю плана считаем ровно так же, как продукт: по поясу организации и по её
+  // рабочей неделе. UTC-дата здесь давала расхождение на целую неделю в ночь с
+  // пятницы на субботу (до двух ночи по Берлину UTC ещё пятница), и кадры
+  // Tourenplanung уезжали на лендинг пустыми.
+  const today = todayIn(org.timezone as string | null);
+  const planWeek = defaultWeek(today, (org.vacation_week as "mon_fri" | "mon_sat" | null) ?? "mon_fri");
 
   // Сид расставляет замены относительно ТОЙ ЖЕ недели. Засеяли на прошлой
   // неделе, снимаем на этой — доска пустая, а скрипт этого не заметит: экран
@@ -190,6 +187,29 @@ async function resolveShots(): Promise<Shot[]> {
     );
   }
 
+  // Кадр «День» — план дня курьеров FLEX (245): нужен день, где записи есть. Сид
+  // кладёт их на рабочие дни прошлого и текущего месяца до сегодня, поэтому берём
+  // последний день не позже сегодня, где записано хотя бы три курьера.
+  const { data: courierRows } = await supabase
+    .from("courier_day_entries")
+    .select("plan_date")
+    .eq("organization_id", org.id)
+    .is("removed_at", null)
+    .lte("plan_date", today)
+    .order("plan_date", { ascending: false })
+    .limit(300);
+  const perDay = new Map<string, number>();
+  for (const r of courierRows ?? []) perDay.set(r.plan_date as string, (perDay.get(r.plan_date as string) ?? 0) + 1);
+  const courierDay = [...perDay].find(([, n]) => n >= 3)?.[0];
+  if (!courierDay) {
+    throw new Error(
+      "В демо-организации нет дней курьеров FLEX (≥ 3 записей на день до сегодня) — " +
+        "кадр «День» вышел бы пустым. Сид идемпотентен и поверх старых записей " +
+        "ничего не допишет — нужен полный пересев:\n" +
+        "  npm run db:reset && docker restart supabase_kong_kepwise && npm run seed && npm run seed:demo",
+    );
+  }
+
   return [
     { route: "/fleet", filename: "fleet-dashboard.png" },
     { route: `/fleet/${heroVan.id}`, filename: "vehicle-card.png" },
@@ -199,9 +219,9 @@ async function resolveShots(): Promise<Shot[]> {
     { route: "/fleet", filename: "assistant.png", clickKey: "assistTitle", settleMs: 4000 },
     // Ремонты живут вкладкой в карточке авто (/maintenance — редирект в /fleet).
     // Tourenplanung (135) — три ответа трём людям: неделя диспетчеру, день
-    // тому, кто закрывает пропуск, лист на стену — в цех.
+    // курьеров FLEX (245) — кто сегодня где, лист на стену — в цех.
     { route: "/tourenplanung", filename: "tourenplanung.png" },
-    { route: `/tourenplanung?view=day&date=${openDay}`, filename: "tourenplanung-day.png" },
+    { route: `/tourenplanung?view=day&date=${courierDay}`, filename: "tourenplanung-day.png" },
     { route: "/tourenplanung?view=sheet", filename: "tourenplanung-sheet.png" },
     // Marktzugang (§ 6 PostG) — центр готовности и реестр Nachweise.
     { route: "/marktzugang", filename: "marktzugang.png" },
