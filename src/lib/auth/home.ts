@@ -14,7 +14,7 @@ const HOMES: [module: string, path: string][] = [
   ["fleet", "/fleet"],
   ["kepgeo", "/kepgeo"],
   ["hr", "/employees"],
-  ["fuel", "/cards"],
+  ["fuel", "/fuel/audit"],
   ["maintenance", "/workshop"],
   ["scheduling", "/scheduling"],
   ["claims", "/complaints"],

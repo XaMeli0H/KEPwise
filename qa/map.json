@@ -5,9 +5,7 @@
       "route": "/cards",
       "file": "src/app/(app)/cards/page.tsx",
       "params": [],
-      "modules": [
-        "fuel"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -389,9 +387,7 @@
       "modules": [
         "fuel",
         "fleet",
-        "maintenance",
-        "hr",
-        "inspection"
+        "maintenance"
       ],
       "redirects": true
     },

@@ -20,6 +20,8 @@ import { handoverExportHref, handoverPeriodHref, parseHandoverPeriod, type Hando
 import { CardHandoversList, type CardHandoverItem } from "@/components/cards/card-handovers-list";
 import { ReplaceGetForm } from "@/components/ui/replace-get-form";
 import { Input, Label } from "@/components/ui/input";
+import { FuelTabs } from "@/components/fuel-audit/fuel-tabs";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { DownloadLink } from "@/components/download/download-link";
 
 const BASE = "/cards/handovers";
@@ -116,9 +118,13 @@ export default async function CardHandoversPage({
     // На ПК — колонка не шире ~770 px по центру, как обзоры разделов: строки журнала на всю
     // ширину экрана читались бы с другого конца комнаты.
     <div className="space-y-3 lg:mx-auto lg:w-full lg:max-w-3xl">
-      <div>
-        <h1 className="text-xl font-semibold">{t(locale, "fcHoTitle")}</h1>
-        <p className="text-sm text-muted-foreground">{t(locale, "fcHoDesc")}</p>
+      <FuelTabs active="cards" />
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{t(locale, "fcHoTitle")}</h1>
+          <p className="text-sm text-muted-foreground">{t(locale, "fcHoDesc")}</p>
+        </div>
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/cards", icon: "download" }]} />
       </div>
 
       {/* Период: чипы меняют адрес без записи в историю — «назад» ведёт с экрана, а не по фильтрам. */}

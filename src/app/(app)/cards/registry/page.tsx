@@ -2,11 +2,14 @@
 // блок) и карточки с полосой «факт против нормы».
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { homePath } from "@/lib/auth/home";
 import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { getCards } from "@/lib/cards/query";
 import { needsAttention } from "@/lib/cards/logic";
 import { CardForm } from "@/components/cards/card-form";
+import { FuelTabs } from "@/components/fuel-audit/fuel-tabs";
+import { SectionMenu } from "@/components/ui/section-menu";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { CardLine } from "@/components/cards/card-line";
 import { CardHandoverMenu } from "@/components/cards/card-handover-menu";
@@ -31,7 +34,7 @@ export default async function CardsRegistryPage({
 }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect("/cards");
+  if (!isAdmin(session) && !hasModuleAccess(session, "fuel")) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
   const canEdit = canEditModule(session, "fuel");
   const today = todayIn(session.organization.timezone);
@@ -88,12 +91,17 @@ export default async function CardsRegistryPage({
 
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="text-xl font-semibold">{t(locale, "fcTitle")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
-          {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
-        </p>
+      <FuelTabs active="cards" />
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{t(locale, "fcTitle")}</h1>
+          <p className="text-sm text-muted-foreground">
+            {tFormat(locale, "fcCardsCount", { count: String(liveCount) })}
+            {attention > 0 && ` · ${tFormat(locale, "fcNeedAttention", { count: String(attention) })}`}
+          </p>
+        </div>
+        {/* «Реестр карт в PDF» жил на упразднённом хабе /cards — теперь в меню вкладки. */}
+        <SectionMenu items={[{ label: t(locale, "listPdf"), href: "/api/lists/cards", icon: "download" }]} />
       </div>
 
       {/* Итог переноса карты (QA 28.09, U4): метку перенос не снимает и не возвращает молча.
