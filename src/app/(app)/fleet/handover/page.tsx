@@ -41,7 +41,7 @@ export default async function HandoverPage({
       .order("full_name"),
     supabase
       .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model, current_odometer, assigned_employee_id")
+      .select("id, fleet_number, plate_number, make, model, current_odometer, assigned_employee_id, status")
       .eq("organization_id", orgId)
       .eq("is_archived", false)
       .order("fleet_number"),
@@ -99,6 +99,7 @@ export default async function HandoverPage({
             model: v.model,
             current_odometer: v.current_odometer,
             holderId: (v.assigned_employee_id as string | null) ?? null,
+            status: v.status as string,
           }))}
         />
       </div>

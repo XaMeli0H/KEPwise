@@ -663,49 +663,105 @@ export interface FuelEntry {
   updated_at: string;
 }
 
-export type RepairSeverity = "minor" | "major";
-export type RepairStatus = "open" | "in_progress" | "done";
+// Этап и вид ремонта объявлены один раз — в чистой логике этапов; здесь только ссылка.
+import type { RepairKind, RepairStage } from "@/lib/workshop/repair-stage";
+export type { RepairKind, RepairStage };
+export type RepairCause = "breakdown" | "accident";
+export type RepairPartSource = "stock" | "one_off";
 
+/** Ремонт (247). Клиент только читает: пишут функции базы repair_* (248). */
 export interface Repair {
   id: string;
+  /** Организация машины; переезжает вместе с ней. */
   organization_id: string;
+  /** Головная организация фирмы; ставит триггер repairs_company_sync. */
+  company_id: string;
   vehicle_id: string;
   occurred_on: string;
-  severity: RepairSeverity;
+  kind: RepairKind;
+  cause: RepairCause;
+  status: RepairStage;
   description: string;
   is_external: boolean;
   service_name: string;
   under_warranty: boolean;
-  is_service: boolean;
-  status: RepairStatus;
   labor_cost: number;
   invoice_number: string;
   odometer: number | null;
   comment: string;
   work_warranty_until: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  finished_odometer: number | null;
+  cancelled_at: string | null;
+  cancel_reason: string;
+  /** Статус машины до ремонта: к нему она возвращается после закрытия последнего открытого. */
+  vehicle_status_before: VehicleStatus | null;
+  /** Точка пробега, записанная ремонтом (source = "repair"). */
+  odometer_entry_id: string | null;
+  /** «Пол» пробега машины до точки создания (248); null — точку ремонт не писал. */
+  odometer_before: number | null;
+  /** Точка пробега завершения (итоговый пробег выше текущего); шаг назад её аннулирует (248). */
+  finished_odometer_entry_id: string | null;
+  /** «Пол» пробега машины до точки завершения (248). */
+  finished_odometer_before: number | null;
+  /** vehicles.last_service_odometer до «Общего ТО» этого ремонта; null — счётчик не трогали. */
+  counter_before: number | null;
+  /** Итоговый пробег прошлого завершения (248): подсказка форме повторного завершения после шага назад. */
+  last_finished_odometer: number | null;
   recorded_by: string;
   recorded_at: string;
   updated_at: string;
-  /** Пункт регламента, который закрывает этот ремонт (143); null — обычный ремонт. */
-  service_item_id: string | null;
-  /**
-   * Снимок точки отсчёта ДО того, как этот ремонт её сдвинул (149). null — ремонт
-   * точку не двигал. Возврат в работу, смена пункта и удаление ремонта
-   * восстанавливают его.
-   */
-  service_point_before: ServicePointSnapshot | null;
 }
 
+/** Запчасть ремонта (247). Строка не удаляется: «убрать» ставит removed_at. */
 export interface RepairPart {
   id: string;
   organization_id: string;
+  company_id: string;
   repair_id: string;
+  source: RepairPartSource;
+  /** Позиция склада; обязательна при source = "stock". */
+  item_id: string | null;
   name: string;
   part_number: string;
   supplier: string;
-  cost: number;
-  install_odometer: number | null;
+  quantity: number;
+  unit: WorkshopItemUnit;
+  unit_price: number;
+  /** false — цену при списании не знали; дописывается один раз. */
+  price_known: boolean;
+  created_by: string;
   created_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
+}
+
+/** Журнал этапов ремонта (247), только дописывается. */
+export interface RepairStageEvent {
+  id: string;
+  company_id: string;
+  vehicle_id: string;
+  /** null — ремонт удалён (строка журнала остаётся при машине). */
+  repair_id: string | null;
+  from_stage: RepairStage | null;
+  to_stage: RepairStage | "deleted";
+  reason: string;
+  actor_id: string;
+  created_at: string;
+}
+
+/** Пункт регламента, закрытый ремонтом (247; вместо repairs.service_item_id + service_point_before). */
+export interface RepairServiceReset {
+  id: string;
+  company_id: string;
+  repair_id: string;
+  item_id: string;
+  vehicle_id: string;
+  /** Снимок точки отсчёта до сдвига; existed = false — точки не было. */
+  point_before: ServicePointSnapshot;
+  applied_at: string;
+  reverted_at: string | null;
 }
 
 export type WorkshopItemCategory =
@@ -729,15 +785,24 @@ export type WorkshopMovementKind = "in" | "out";
 export type WorkshopEquipmentStatus = "active" | "retired";
 export type WorkshopCheckResult = "passed" | "issues";
 
-/** Совместимость позиции склада: модель из парка орги; пустой список = подходит всем. */
+/**
+ * Совместимость позиции склада: модель из парка фирмы; пустой список = подходит всем.
+ * `make_key` / `model_key` — нормализованные марка и модель для сверки с машиной,
+ * годы необязательны (246).
+ */
 export interface CompatibleModel {
   make: string;
   model: string;
+  make_key: string;
+  model_key: string;
+  year_from?: number;
+  year_to?: number;
 }
 
 export interface WorkshopItem {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   name: string;
   category: WorkshopItemCategory;
   part_number: string;
@@ -752,21 +817,32 @@ export interface WorkshopItem {
 
 export interface WorkshopMovement {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   item_id: string;
   kind: WorkshopMovementKind;
   quantity: number;
   unit_price: number | null;
-  vehicle_id: string | null;
+  /** Запчасть ремонта, по которой прошло движение; null — приход или расход без записи о работе. */
+  repair_part_id: string | null;
+  /** Причина расхода без записи о работе — обязательна при `out` без `repair_part_id`. */
+  reason: string;
   note: string;
   occurred_on: string;
   recorded_by: string;
   created_at: string;
+  /** Поставщик закупки (252), свободный текст; только у прихода без ремонта. */
+  supplier: string;
+  /** Приход — не закупка (252): начальный остаток, корректировка. В закупки и динамику цен не входит. */
+  is_adjustment: boolean;
+  /** Сторно (252): это списание отменяет ошибочный приход с таким id. */
+  reverses_id: string | null;
 }
 
 export interface WorkshopEquipment {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   name: string;
   description: string;
   purchased_on: string | null;
@@ -782,7 +858,8 @@ export interface WorkshopEquipment {
 
 export interface WorkshopEquipmentCheck {
   id: string;
-  organization_id: string;
+  /** Фирма-владелец: головная организация (246). */
+  company_id: string;
   equipment_id: string;
   checked_on: string;
   result: WorkshopCheckResult;
@@ -1609,9 +1686,10 @@ export interface VehicleOdometerEntry {
   comment: string;
   /**
    * monthly_round — месячный обход одометра (157); transfer — стартовая точка машины,
-   * пришедшей из связанной фирмы (237), её пишет только функция передачи.
+   * пришедшей из связанной фирмы (237), её пишет только функция передачи; repair — точка
+   * ремонта мастерской (248), её пишут только функции repair_*.
    */
-  source: "manual" | "telematics" | "handover" | "monthly_round" | "transfer";
+  source: "manual" | "telematics" | "handover" | "monthly_round" | "transfer" | "repair";
   voided_at: string | null;
   voided_by: string | null;
   void_reason: string;

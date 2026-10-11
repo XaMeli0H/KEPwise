@@ -1,7 +1,6 @@
-// Оборудование (вкладка «Мастерской»): карточки в стиле макета — имя, строка
+// Оборудование (вкладка «Мастерской», общее на фирму): карточки в стиле макета — имя, строка
 // статуса UVV, бейдж срока справа; управление (форма, проверки, списание) в
 // раскрывашках внутри карточки. Серверный компонент.
-import Link from "next/link";
 import { t, tFormat } from "@/lib/i18n/messages";
 import type { Locale } from "@/lib/i18n/messages";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
@@ -85,9 +84,6 @@ export function EquipmentSection({
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
           {t(locale, "wsEquipmentSection")} · {active.length}
         </p>
-        <Link href="/workshop/warranty" className="text-xs font-medium text-accent">
-          {t(locale, "workshopWarranty")} ›
-        </Link>
       </div>
 
       {canEdit && (
@@ -170,7 +166,7 @@ export function EquipmentSection({
                   </ul>
                 )}
                 {canEdit && eq.status === "active" && eq.uvv_interval_months && (
-                  <EquipmentCheckForm equipmentId={eq.id} />
+                  <EquipmentCheckForm equipmentId={eq.id} orgToday={today} />
                 )}
               </div>
             </details>

@@ -55,7 +55,7 @@ describe("сводка", () => {
     expect(JSON.stringify(s)).not.toContain("null");
   });
   it("сумма ремонтов и расход в сводке — только при отмеченных разделах", () => {
-    const data = dossierFixture({ repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "" }] });
+    const data = dossierFixture({ repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", kind: "repair", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "", cancel_reason: "" }] });
     const without = buildSummary(data, base, ctxFixture());
     expect(without.tiles.some((t) => t.label === "rptTileRepairs")).toBe(false);
     expect(without.tiles.some((t) => t.label === "rptTileConsumption")).toBe(false);
@@ -342,8 +342,8 @@ describe("ключи построителей части 1 есть в слов�
       handoverPhotos: [{ id: "hp1", handover_id: "h0", photo_path: "org/handover/h0/1.jpg", note: "n" }],
       handoverSignatures: [{ id: "hs1", parent_id: "h0", role: "driver", signer_employee_id: "a", signature_path: "org/handover/h0/driver.png", signed_at: "2026-05-01T08:00:00Z" }],
       odometer: (["manual", "telematics", "handover"] as const).map((source, i) => ({ odometer: 1000 + i, recorded_at: `2026-0${i + 1}-15T08:00:00Z`, source })),
-      repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "" }],
-      repairParts: [{ repair_id: "r1", name: "Filter", cost: 20 }],
+      repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", kind: "repair", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "", cancel_reason: "" }],
+      repairParts: [{ repair_id: "r1", name: "Filter", quantity: 1, unit: "pcs", unit_price: 20, price_known: true }],
       fuel: [{ period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const, product: "diesel" as const, odometer: null }],
       documents: [{ doc_type: "tuv_hu", number: "1", issued_on: "2025-01-01", expires_on: "2027-01-01", file_path: null }, { doc_type: "registration", number: "ZB-1", issued_on: "2021-01-01", expires_on: null, file_path: null }],
       statusEvents: ["active", "at_base", "in_maintenance", "out_of_service", "reserved"].map((s) => ({ previous_status: null, new_status: s, event_type: "status_change", created_at: "2026-02-01T08:00:00Z" })),

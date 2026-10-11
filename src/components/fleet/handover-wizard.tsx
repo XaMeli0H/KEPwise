@@ -44,6 +44,8 @@ export interface HandoverVehicleOption {
   current_odometer: number;
   /** Для возврата: за кем машина числится. */
   holderId?: string | null;
+  /** Статус машины: «Сломана» / «В ремонте» (открытый ремонт держит именно их) — предупреждаем при выдаче. */
+  status?: string;
 }
 
 const REASON_OPTIONS: { value: HandoverReason; labelKey: string }[] = [
@@ -190,7 +192,8 @@ export function HandoverWizard({
         companySignature: { name: companyName.trim(), dataUrl: companySignature },
       });
       if (result.success) {
-        router.push(`/fleet/${vehicle.id}`);
+        // Открытый ремонт удержал статус — карточка скажет об этом (акт при этом проведён).
+        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : `/fleet/${vehicle.id}`);
         router.refresh();
       } else {
         // Сервер различает четыре причины (машина занята, у водителя уже есть
@@ -270,6 +273,11 @@ export function HandoverWizard({
                 }}
                 placeholder={t("repairVehicleSearch")}
               />
+            )}
+            {vehicle && (vehicle.status === "out_of_service" || vehicle.status === "in_maintenance") && (
+              <p role="status" className="mt-2 rounded-lg border border-warning/45 bg-warning/10 px-3 py-2 text-xs">
+                {t("repairIssueWarning")}
+              </p>
             )}
           </div>
           {driverPicker}

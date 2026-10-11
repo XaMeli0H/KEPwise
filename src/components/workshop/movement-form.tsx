@@ -1,62 +1,97 @@
-// Приход/расход по позиции склада. Расход можно привязать к машине (опционально).
+// Приход/расход по позиции склада. Расход здесь — только свободное списание без
+// машины и с обязательной причиной; на машину запчасть уходит внутри ремонта.
 "use client";
 
 import { useState } from "react";
-import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
-import type { WorkshopMovementKind } from "@/types/database";
-import type { VehicleOption } from "@/lib/workshop/query";
+import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
+import { ReceiptExtras } from "./receipt-extras";
+import type { WorkshopItemUnit, WorkshopMovementKind } from "@/types/database";
 
-function today(): string {
-  return localToday();
-}
-
+/**
+ * `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты.
+ * `unit` — единица позиции: литры идут до сотых (ремонт списывает 0,01 л — остаток 0,7 л или
+ * −0,3 л должен исправляться этой же формой), штуки и комплекты — целые.
+ */
 export function MovementForm({
   itemId,
-  vehicles,
+  unit,
+  orgToday,
+  suppliers = [],
+  lastSupplier = "",
 }: {
   itemId: string;
-  vehicles: VehicleOption[];
+  unit: WorkshopItemUnit;
+  orgToday: string;
+  /** Прежние поставщики фирмы (подсказки) и последний поставщик этой позиции (подставляется). */
+  suppliers?: string[];
+  lastSupplier?: string;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
   const [kind, setKind] = useState<WorkshopMovementKind>("in");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
-  const [vehicleId, setVehicleId] = useState("");
-  const [occurredOn, setOccurredOn] = useState(today);
+  const [reason, setReason] = useState("");
+  const [occurredOn, setOccurredOn] = useState(orgToday);
   const [note, setNote] = useState("");
+  const [supplier, setSupplier] = useState(lastSupplier);
+  const [isAdjustment, setIsAdjustment] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const q = Number(quantity);
-    if (!(q > 0) || !occurredOn) return;
+    if (!occurredOn) return;
+    if (occurredOn > orgToday) {
+      setError(tf("wsDateFuture", { date: orgToday }));
+      return;
+    }
+    if (!(q > 0)) {
+      setError(t("wsErrQuantity"));
+      return;
+    }
+    if (!qtyValid(unit, q)) {
+      setError(t("repairQtyWhole"));
+      return;
+    }
+    if (kind === "out" && !reason.trim()) {
+      setError(t("wsErrReasonRequired"));
+      return;
+    }
     setError(null);
     start(async () => {
-      const r = await addMovement({
-        itemId,
-        kind,
-        quantity: q,
-        unitPrice: unitPrice === "" ? null : Number(unitPrice),
-        vehicleId: vehicleId || null,
-        occurredOn,
-        note,
-      });
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
+      try {
+        const r = await addMovement({
+          itemId,
+          kind,
+          quantity: q,
+          unitPrice: unitPrice === "" ? null : Number(unitPrice),
+          reason: kind === "out" ? reason.trim() : undefined,
+          occurredOn,
+          note,
+          supplier: kind === "in" && !isAdjustment ? supplier : undefined,
+          isAdjustment: kind === "in" && isAdjustment,
+        });
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        setQuantity("");
+        setUnitPrice("");
+        setReason("");
+        setNote("");
+        router.refresh();
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
-      setQuantity("");
-      setUnitPrice("");
-      setVehicleId("");
-      setNote("");
-      router.refresh();
     });
   };
 
@@ -73,7 +108,7 @@ export function MovementForm({
           {t("wsMoveIn")}
         </button>
         <button type="button" onClick={() => setKind("out")} className={tabCls(kind === "out")}>
-          {t("wsMoveOut")}
+          {t("wsWriteOffTitle")}
         </button>
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -82,8 +117,8 @@ export function MovementForm({
           <input
             type="number"
             min="0"
-            step="0.5"
-            inputMode="decimal"
+            step={qtyStep(unit)}
+            inputMode={unit === "liter" ? "decimal" : "numeric"}
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
             className={field}
@@ -95,6 +130,7 @@ export function MovementForm({
           <input
             type="date"
             value={occurredOn}
+            max={orgToday}
             onChange={(e) => setOccurredOn(e.target.value)}
             className={field}
             required
@@ -102,30 +138,45 @@ export function MovementForm({
         </label>
       </div>
       {kind === "in" ? (
-        <label className="block space-y-1 text-xs text-muted-foreground">
-          {t("wsUnitPrice")}
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            value={unitPrice}
-            onChange={(e) => setUnitPrice(e.target.value)}
-            className={field}
+        <>
+          <label className="block space-y-1 text-xs text-muted-foreground">
+            {t("wsUnitPrice")}
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={unitPrice}
+              onChange={(e) => setUnitPrice(e.target.value)}
+              className={field}
+            />
+          </label>
+          <ReceiptExtras
+            supplier={supplier}
+            onSupplier={setSupplier}
+            suggestions={suppliers}
+            isAdjustment={isAdjustment}
+            onAdjustment={setIsAdjustment}
+            quantity={quantity}
+            unitPrice={unitPrice}
+            unitLabel={t(WS_UNIT_KEY[unit])}
+            fieldCls={field}
           />
-        </label>
+        </>
       ) : (
-        <label className="block space-y-1 text-xs text-muted-foreground">
-          {t("wsMoveVehicle")}
-          <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className={field}>
-            <option value="">{t("wsNoVehicle")}</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.plate_number} · {v.make} {v.model}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="space-y-1">
+          <label className="block space-y-1 text-xs text-muted-foreground">
+            {t("wsWriteOffReason")}
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className={field}
+              required
+              aria-required
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">{t("wsWriteOffHint")}</p>
+        </div>
       )}
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("note")}

@@ -7,9 +7,10 @@
 //   • deleteEmployeeData — необратимое стирание по ст. 17 DSGVO (SG1/I4);
 //   • setSupportAccess, setAiEnabled, approve/rejectSupportRequest, acceptAvv —
 //     согласия и тумблеры компании, биллингом не гейтятся по замыслу (SG3);
-//   • service-plan — отказывал безличным «Forbidden» вместо кода, который
-//     объясняет, что сделать; discardUploadedEmployeeFile — отказ явный, не
-//     только потому, что canEditModule в общем режиме закрыт.
+//   • discardUploadedEmployeeFile — отказ явный, не только потому, что
+//     canEditModule в общем режиме закрыт.
+// Регламент обслуживания сюда больше не входит: он часть мастерской, а мастерская
+// общая на фирму и в «Все локации» правится (см. service-plan.guard.test.ts).
 // Каждое действие в общем режиме отказывает ДО базы; в обычном — идёт в базу,
 // как раньше.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +59,6 @@ vi.mock("@/lib/auth/session", async (orig) => ({
 const { deleteEmployeeData } = await import("./employee-data");
 const { discardUploadedEmployeeFile } = await import("./personnel");
 const org = await import("./organization");
-const plan = await import("./service-plan");
 
 const ORG = "11111111-1111-1111-1111-111111111111";
 const DEPOT = "22222222-2222-2222-2222-222222222222";
@@ -122,17 +122,6 @@ describe("общий режим: действия мимо canEditModule отк�
     expect(await refusal(run)).toBe("allLocPickToEdit");
     expect(dbTouched).toBe(0);
   });
-
-  it.each([
-    ["saveServicePlanItem", () =>
-      plan.saveServicePlanItem({ make: "VW", model: "Crafter", title: "Öl", icon: "oil" as never, intervalKm: 30000, intervalMonths: null })],
-    ["setServicePlanItemArchived", () => plan.setServicePlanItemArchived("i1", true)],
-    ["setServicePoint", () => plan.setServicePoint({ vehicleId: "v1", itemId: "i1", odometer: 1000 })],
-    ["setServicePointSkipped", () => plan.setServicePointSkipped({ vehicleId: "v1", itemId: "i1", skipped: true })],
-  ])("регламент: %s — код allLocPickToEdit, не Forbidden", async (_name, run) => {
-    expect(await run()).toEqual({ ok: false, error: "allLocPickToEdit" });
-    expect(dbTouched).toBe(0);
-  });
 });
 
 describe("обычный режим: те же действия идут в базу, как раньше", () => {
@@ -146,7 +135,6 @@ describe("обычный режим: те же действия идут в ба
     ["setAiEnabled", () => org.setAiEnabled(false)],
     ["approveSupportRequest", () => org.approveSupportRequest("r1")],
     ["acceptAvv", () => org.acceptAvv()],
-    ["setServicePlanItemArchived", () => plan.setServicePlanItemArchived("i1", true)],
   ])("%s — не отказ режима, запрос к базе есть", async (_name, run) => {
     expect(await refusal(run)).not.toBe("allLocPickToEdit");
     expect(dbTouched).toBeGreaterThan(0);

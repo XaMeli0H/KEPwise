@@ -109,7 +109,7 @@ export async function collectVehicleDossier(
     // Аннулированные показания (157) — вне досье: это документ на 10 лет, он уходит
     // страховой и покупателю, и стёртая опечатка «999 999 км» в нём хуже отсутствия строки.
     page((f, t) => db.from("vehicle_odometer_entries").select("odometer, recorded_at, source").eq("organization_id", org).eq("vehicle_id", vid).is("voided_at", null).order("recorded_at").order("id").range(f, t)),
-    page((f, t) => db.from("repairs").select("id, occurred_on, description, status, labor_cost, odometer, invoice_number, is_external, service_name").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_on").order("id").range(f, t)),
+    page((f, t) => db.from("repairs").select("id, occurred_on, description, status, kind, labor_cost, odometer, invoice_number, is_external, service_name, cancel_reason").eq("organization_id", org).eq("vehicle_id", vid).order("occurred_on").order("id").range(f, t)),
     // Старый месячный журнал: читается только за месяцы, где заправок нет (monthlyFuelByVehicle).
     page((f, t) => db.from("fuel_entries").select("period_month, odometer, liters").eq("organization_id", org).eq("vehicle_id", vid).order("period_month").order("id").range(f, t)),
     // Заправки лежат в голове компании (230), а не в локации машины. Аннулированные не в счёте.
@@ -179,7 +179,9 @@ export async function collectVehicleDossier(
     hashFilter ? page((f, t) => db.from("vehicle_damage_report_hashes").select("inspection_id, repair_id, sha256").eq("organization_id", org).or(hashFilter).order("created_at").order("id").range(f, t)) : none,
     // Позиции ремонтов повреждений — по id ремонтов (у позиции нет vehicle_id).
     drIds.length ? page((f, t) => db.from("vehicle_damage_repair_items").select("repair_id, mark_id").eq("organization_id", org).in("repair_id", drIds).order("id").range(f, t)) : none,
-    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, cost").eq("organization_id", org).in("repair_id", rIds).order("created_at").order("id").range(f, t)) : none,
+    // Живые запчасти ремонтов (убранные — `removed_at` — в документ не идут); граница — организация
+    // машины и id её ремонтов (запчасть переезжает вместе с ремонтом, 249).
+    rIds.length ? page((f, t) => db.from("repair_parts").select("repair_id, name, quantity, unit, unit_price, price_known").eq("organization_id", org).in("repair_id", rIds).is("removed_at", null).order("created_at").order("id").range(f, t)) : none,
     page((f, t) => db.from("service_plan_items").select("*").eq("company_id", scope.companyId).order("title").order("id").range(f, t)),
     page((f, t) => db.from("employees").select("id, full_name, archive_reason").in("organization_id", companyOrgIds).order("id").range(f, t)),
     vehicle.is_archived
@@ -255,8 +257,8 @@ export async function collectVehicleDossier(
     damageRepairs: dRepairRows.map((r) => ({ ...r, mark_ids: itemRows.filter((i) => i.repair_id === r.id).map((i) => i.mark_id) })),
     damageHashes: must<{ inspection_id: string | null; repair_id: string | null; sha256: string }>("vehicle_damage_report_hashes", dHashes),
     odometer: must<OdometerRow>("vehicle_odometer_entries", odometer),
-    repairs: repairRows,
-    repairParts: must<RepairPartRow>("repair_parts", parts),
+    repairs: repairRows.map((r) => ({ ...r, labor_cost: Number(r.labor_cost) })),
+    repairParts: must<RepairPartRow>("repair_parts", parts).map((x) => ({ ...x, quantity: Number(x.quantity), unit_price: Number(x.unit_price) })),
     servicePlanItems: must<ServicePlanItem>("service_plan_items", planItems),
     servicePoints: must<VehicleServicePoint>("vehicle_service_points", points),
     fuel: fuelMonths,

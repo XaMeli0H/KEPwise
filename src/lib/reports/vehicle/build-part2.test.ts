@@ -26,7 +26,8 @@ const tablesOf = (sec: { blocks: { kind: string }[] }) => sec.blocks.filter((b) 
 const rowsOf = (sec: { blocks: { kind: string }[] }) => (tablesOf(sec)[0]?.rows ?? []).map((r) => r.map(cellText));
 const ALL: VehicleSectionId[] = VEHICLE_SECTIONS.map((s) => s.id);
 
-const repair = (over: Partial<VehicleDossierData["repairs"][number]> = {}) => ({ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done", labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "", ...over });
+const repair = (over: Partial<VehicleDossierData["repairs"][number]> = {}) => ({ id: "r1", occurred_on: "2026-05-01", description: "Öl", status: "done" as const, kind: "repair" as const, labor_cost: 100, odometer: null, invoice_number: "", is_external: false, service_name: "", cancel_reason: "", ...over });
+const part = (over: Partial<VehicleDossierData["repairParts"][number]> = {}): VehicleDossierData["repairParts"][number] => ({ repair_id: "r1", name: "Filter", quantity: 1, unit: "pcs", unit_price: 20, price_known: true, ...over });
 const policy = (over: Partial<PolicyRow>): PolicyRow => ({ id: "p", organization_id: "org1", scope: "vehicle", vehicle_id: "veh", kind: "kfz_vollkasko", insurer: "Allianz", policy_number: "1", starts_on: "2026-01-01", expires_on: null, status: "active", coverage_amount: 1000000, deductible: 500, ...over });
 const planItem = (over: Partial<ServicePlanItem> = {}): ServicePlanItem => ({ id: "it1", company_id: "org1", make: "Mercedes-Benz", model: "Sprinter", make_key: "mercedesbenz", model_key: "sprinter", title: "Zahnriemen", title_key: "zahnriemen", icon: "belt" as ServicePlanItem["icon"], year_from: null, year_to: null, interval_km: 150000, interval_months: null, archived_at: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", ...over });
 const point = (over: Partial<VehicleServicePoint> = {}): VehicleServicePoint => ({ company_id: "org1", vehicle_id: "veh", item_id: "it1", last_done_odometer: 0, last_done_on: "2025-01-01", set_by_repair_id: null, skipped_at: null, skip_reason: "", created_at: "2025-01-01T00:00:00Z", updated_at: "2025-01-01T00:00:00Z", ...over });
@@ -34,26 +35,59 @@ const point = (over: Partial<VehicleServicePoint> = {}): VehicleServicePoint => 
 describe("ремонты", () => {
   it("все статусы, как плитка сводки; статус строкой; суммы и итог; внутренний", () => {
     const data = dossierFixture({
-      repairs: [repair(), repair({ id: "r2", occurred_on: "2026-06-01", status: "open", labor_cost: 0, description: "Bremse" })],
-      repairParts: [{ repair_id: "r1", name: "Filter", cost: 20 }],
+      repairs: [repair(), repair({ id: "r2", occurred_on: "2026-06-01", status: "new", labor_cost: 0, description: "Bremse" })],
+      repairParts: [part()],
     });
     const p = { ...base, sections: ["repairs"] as VehicleSectionId[] };
     const sec = buildRepairs(data, p, ctxFixture());
     expect(sec.internal).toBe(true);
     const rows = rowsOf(sec);
-    // Две строки ремонтов + итог — столько же, сколько считает плитка сводки.
-    expect(rows).toHaveLength(3);
+    // Два ремонта + строка запчасти + итог.
+    expect(rows).toHaveLength(4);
     const tile = buildSummary(data, p, ctxFixture()).tiles.find((t) => t.label === "rptTileRepairs");
     expect(tile?.value).toBe("2");
     const json = sp(sec);
-    expect(json).toContain("repairDone");
-    expect(json).toContain("repairOpen");
+    expect(json).toContain("repairStageDone");
+    expect(json).toContain("repairStageNew");
     expect(json).toContain("120,00 €");
     // Плановый ремонт без цены — прочерк, а не «0 €».
-    expect(rows[1].slice(4, 7)).toEqual(["—", "—", "—"]);
+    expect(rows[2].slice(4, 7)).toEqual(["—", "—", "—"]);
     // Excel: суммы — числа, без цены — пустая ячейка.
     expect(tablesOf(sec)[0].rows[0].slice(4, 7)).toMatchObject([{ n: 20, fmt: "money" }, { n: 100, fmt: "money" }, { n: 120, fmt: "money" }]);
-    expect(tablesOf(sec)[0].rows[1][6]).toMatchObject({ n: null, fmt: "money" });
+    expect(tablesOf(sec)[0].rows[2][6]).toMatchObject({ n: null, fmt: "money" });
+  });
+  it("отменённый ремонт виден с причиной, но не входит ни в сумму, ни в плитку", () => {
+    const data = dossierFixture({
+      repairs: [repair(), repair({ id: "r2", status: "cancelled", cancel_reason: "Doppelt", labor_cost: 500, description: "Bremse" })],
+      repairParts: [part(), part({ repair_id: "r2", name: "Scheibe", unit_price: 300 })],
+    });
+    const p = { ...base, sections: ["repairs"] as VehicleSectionId[] };
+    const sec = buildRepairs(data, p, ctxFixture());
+    const json = sp(sec);
+    expect(json).toContain("repairCancelledReason");
+    expect(json).toContain("Doppelt");
+    expect(json).toContain("rptRepairsCancelledNote");
+    // Запчасти отменённого не перечислены; итог = 100 + 20.
+    expect(json).not.toContain("Scheibe");
+    const total = tablesOf(sec)[0].rows.at(-1)!;
+    expect(total[6]).toMatchObject({ n: 120 });
+    expect(buildSummary(data, p, ctxFixture()).tiles.find((t) => t.label === "rptTileRepairs")?.value).toBe("1");
+  });
+  it("запчасть без цены названа неизвестной и в сумму не входит, под таблицей — пояснение", () => {
+    const data = dossierFixture({
+      repairs: [repair({ labor_cost: 0 })],
+      repairParts: [part({ unit_price: 20, quantity: 2 }), part({ name: "Dichtung", unit_price: 0, price_known: false })],
+    });
+    const sec = buildRepairs(data, { ...base, sections: ["repairs"] as VehicleSectionId[] }, ctxFixture());
+    const json = sp(sec);
+    expect(json).toContain("Dichtung");
+    expect(json).toContain("repairPartPriceUnknown");
+    expect(json).toContain("repairTotalsUnknown");
+    expect(tablesOf(sec)[0].rows.at(-1)![6]).toMatchObject({ n: 40 });
+  });
+  it("выполненная работа помечена", () => {
+    const sec = buildRepairs(dossierFixture({ repairs: [repair({ kind: "recorded" })] }), { ...base, sections: ["repairs"] as VehicleSectionId[] }, ctxFixture());
+    expect(sp(sec)).toContain("repairKindRecorded");
   });
   it("нет ремонтов / не в периоде", () => {
     expect(buildRepairs(dossierFixture(), base, ctxFixture()).blocks[0]).toMatchObject({ kind: "empty", reason: "not_recorded" });
@@ -394,8 +428,8 @@ describe("ключи досье есть в словаре", () => {
       marks: [{ id: "m1", inspection_id: "i1", view: "rear", zone_id: "", label: "1", severity: null, comment: null, photo_url: "p", damage_type: null, mark_kind: "point", points: null }],
       damageRepairs: [{ id: "dr1", repaired_at: "2026-06-10T08:00:00Z", actual_cost: 10, note: null, mark_ids: ["m1"] }],
       odometer: (["manual", "telematics", "handover"] as const).map((source, i) => ({ odometer: 1000 + i, recorded_at: `2026-0${i + 1}-15T08:00:00Z`, source })),
-      repairs: ["open", "in_progress", "done", "weird"].map((status, i) => repair({ id: `r${i}`, status, is_external: true, service_name: "Werkstatt", invoice_number: "R-1", odometer: 1000 })),
-      repairParts: [{ repair_id: "r2", name: "Filter", cost: 20 }],
+      repairs: ["new", "in_progress", "done", "cancelled", "weird"].map((status, i) => repair({ id: `r${i}`, status: status as never, cancel_reason: "x", kind: i === 2 ? "recorded" : "repair", is_external: true, service_name: "Werkstatt", invoice_number: "R-1", odometer: 1000 })),
+      repairParts: [part({ repair_id: "r2" }), part({ repair_id: "r2", unit: "set", price_known: false }), part({ repair_id: "r2", unit: "liter" })],
       servicePlanItems: [planItem(), planItem({ id: "it2" }), planItem({ id: "it3" }), planItem({ id: "it4", interval_km: 1000, interval_months: 1 })],
       servicePoints: [point({ item_id: "it2", skipped_at: "2026-01-01T00:00:00Z" }), point({ item_id: "it3", last_done_odometer: 99999999 }), point({ item_id: "it4", last_done_odometer: 1000, last_done_on: "2020-01-01" })],
       fuel: [{ period_month: "2026-07-01", liters: 10, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const, product: "diesel" as const, odometer: null }],

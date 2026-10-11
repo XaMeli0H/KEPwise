@@ -293,6 +293,10 @@ export async function runDemoReset(
     const { error: prErr } = await admin.from("profiles").update({ locale: "de" }).eq("id", visitorUserId);
     if (prErr) warnings.push(`profile locale: ${prErr.message}`);
 
+    // Ремонты демо — вставки с проглоченной ошибкой (сбой не должен ронять ночной сброс):
+    // в журнале сброса он обязан быть виден.
+    if (!seed.repairsSeeded) warnings.push("demo repairs: not seeded (see 'demo seed: repairs skipped' in the logs)");
+
     const removed = await removeOrgs(admin, oldOrgs, warnings);
     return done({
       ok: true,

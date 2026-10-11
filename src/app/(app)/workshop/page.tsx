@@ -1,16 +1,19 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
+import { workshopPageRights } from "@/lib/workshop/require-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
 
-// Хаб «Werkstatt» по схеме Миши (колонка 4): ремонты живут во вкладке машины;
-// склад, оборудование (вместе с UVV-проверками) и гарантия — свои страницы.
+// Хаб «Werkstatt» («Обзор»): три раздела. Регламент и сводка гарантий — не отдельные
+// плитки: регламент — вкладка внутри «Ремонтов», гарантия видна в ремонтах и оборудовании.
 export default async function WorkshopPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   // Как у «Карт»: без права на модуль хаб не показываем — иначе прямой адрес
-  // открывал бы пять ссылок, из которых четыре молча отскакивают.
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/tools");
+  // открывал бы ссылки, которые молча отскакивают. Право — «в любой организации фирмы».
+  const rights = await workshopPageRights(session as OrgSessionContext);
+  if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   return (
@@ -19,13 +22,11 @@ export default async function WorkshopPage() {
         <h1 className="page-title">{t(locale, "workshopNav")}</h1>
         <p className="text-sm text-muted-foreground">{t(locale, "workshopSubtitle")}</p>
       </div>
-      {/* /maintenance, а не /fleet (M5, 27.09): мастер без «Автопарка» список
-          автопарка не открывает, и ссылка молча уводила его на главную. */}
       <HubLink
-        href="/maintenance"
+        href="/workshop/repairs"
         icon="wrench"
         title={t(locale, "workshopRepairs")}
-        desc={t(locale, "workshopRepairsDesc")}
+        desc={t(locale, "repairHubDesc")}
       />
       <HubLink
         href="/workshop/stock"
@@ -34,28 +35,16 @@ export default async function WorkshopPage() {
         desc={t(locale, "workshopStockDesc")}
       />
       <HubLink
+        href="/workshop/purchases"
+        icon="euro"
+        title={t(locale, "wsPurchases")}
+        desc={t(locale, "wsPurchasesDesc")}
+      />
+      <HubLink
         href="/workshop/equipment"
         icon="package"
         title={t(locale, "workshopEquipment")}
         desc={t(locale, "workshopEquipmentDesc")}
-      />
-      <HubLink
-        href="/workshop/service-plan"
-        icon="belt"
-        title={t(locale, "servicePlan")}
-        desc={t(locale, "servicePlanDesc")}
-      />
-      <HubLink
-        href="/workshop/warranty"
-        icon="ok"
-        title={t(locale, "workshopWarranty")}
-        desc={t(locale, "workshopWarrantyDesc")}
-      />
-      <HubLink
-        href="/workshop/equipment"
-        icon="shield"
-        title={t(locale, "workshopUvv")}
-        desc={t(locale, "workshopUvvDesc")}
       />
     </div>
   );

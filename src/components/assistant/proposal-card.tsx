@@ -7,23 +7,20 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { AppIcon } from "@/components/ui/app-icon";
 import { useI18n } from "@/lib/i18n/context";
 import { addInspection } from "@/lib/actions/inspection";
-import {
-  recordOdometer,
-  createVehicle,
-  reportBreakdown,
-} from "@/lib/actions/fleet";
+import { recordOdometer, createVehicle } from "@/lib/actions/fleet";
 import {
   createVehicleTask,
   completeVehicleTask,
   reopenVehicleTask,
 } from "@/lib/actions/vehicle-tasks";
-import { addRepair, startRepairWork, completeRepair } from "@/lib/actions/maintenance";
+import { createRepair, recordDoneWork, setRepairStage } from "@/lib/actions/repairs";
 import { addComplaint, updateComplaint } from "@/lib/actions/complaints";
 import { addLeave, setLeaveStatus, createTour } from "@/lib/actions/scheduling";
 import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
 import { addVehicleDocument } from "@/lib/actions/vehicle-documents";
 import type { AssistantProposal } from "@/lib/assistant/chat-types";
+import { notRevertedKey } from "@/lib/workshop/labels";
 
 // Payload собран и проверен сервером в execute.ts под сигнатуру каждого action.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -31,7 +28,8 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
   add_inspection: (p) => addInspection(p),
   record_odometer: (p) => recordOdometer(p.vehicleId, p.odometer, p.comment ?? ""),
   create_vehicle_task: (p) => createVehicleTask(p),
-  add_repair: (p) => addRepair(p),
+  add_repair: (p) => createRepair(p),
+  record_done_work: (p) => recordDoneWork(p),
   add_complaint: (p) => addComplaint(p),
   add_leave: (p) => addLeave(p),
   // createVehicle возвращает {ok,error} вместо throw — приводим к общему контракту.
@@ -39,9 +37,10 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
     const r = await createVehicle(p);
     if (!r.ok) throw new Error(r.error ?? "failed");
   },
-  report_breakdown: (p) => reportBreakdown(p),
-  start_repair: (p) => startRepairWork({ id: p.id }),
-  complete_repair: (p) => completeRepair({ id: p.id, laborCost: p.laborCost ?? undefined }),
+  // Тонкий псевдоним add_repair: один createRepair, без второго шага.
+  report_breakdown: (p) => createRepair(p),
+  start_repair: (p) => setRepairStage({ id: p.id, stage: "in_progress" }),
+  complete_repair: (p) => setRepairStage({ id: p.id, stage: "done", completion: p.completion }),
   set_task_status: (p) =>
     p.status === "done" ? completeVehicleTask(p.id, p.vehicleId) : reopenVehicleTask(p.id, p.vehicleId),
   update_complaint_status: (p) => updateComplaint(p),
@@ -55,6 +54,16 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+// Пункты регламента, которые шаг не откатил: человек должен увидеть, а не поверить «Записано».
+
+type NotRevertedLine = { why: string; title: string };
+
+/** Что вернул server action: у шагов ремонта это `{ notReverted: [...] }`. */
+export function notRevertedOf(result: unknown): NotRevertedLine[] {
+  const list = (result as { notReverted?: unknown } | null | undefined)?.notReverted;
+  return Array.isArray(list) ? (list as NotRevertedLine[]) : [];
+}
+
 export type ProposalOutcome = "saved" | "cancelled" | "failed";
 
 export function ProposalCard({
@@ -65,15 +74,17 @@ export function ProposalCard({
   /** Исход уходит в разговор — ассистент видит, что случилось. */
   onDone: (outcome: ProposalOutcome) => void;
 }) {
-  const { t, tError } = useI18n();
+  const { t, tf, tError } = useI18n();
   const [pending, start] = useTransition();
   const [state, setState] = useState<"idle" | ProposalOutcome>("idle");
   const [reason, setReason] = useState<string | null>(null);
+  const [notReverted, setNotReverted] = useState<NotRevertedLine[]>([]);
 
   function save() {
     start(async () => {
       try {
-        await ACTIONS[proposal.action](proposal.payload);
+        const result = await ACTIONS[proposal.action](proposal.payload);
+        setNotReverted(notRevertedOf(result));
         setState("saved");
         onDone("saved");
       } catch (e) {
@@ -135,6 +146,20 @@ export function ProposalCard({
               ? (reason ?? t("error"))
               : t("assistCancelled")}
         </p>
+      )}
+      {notReverted.length > 0 && (
+        <div role="status" className="mt-2 space-y-1 rounded-lg border border-warning/50 p-2 text-xs">
+          <p className="font-medium">{t("repairNotRevertedTitle")}</p>
+          <ul className="list-disc space-y-0.5 pl-4">
+            {notReverted.map((n, i) => (
+              <li key={i}>
+                {tf(notRevertedKey(n.why), {
+                  title: n.why === "counter_changed" || !n.title ? t("repairResetCounter") : n.title,
+                })}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

@@ -476,6 +476,11 @@ export async function deleteOrganization(orgId: string): Promise<{ ok: boolean; 
     if (error.message.includes("depot_has_inventory")) {
       return { ok: false, error: error.details === "items" ? "errDepotHasInventory" : "errDepotHasInventoryRecords" };
     }
+    // 249: у ремонтов машин этого депо есть списания со склада мастерской. Склад лежит на
+    // голове, списание — след на 10 лет, каскад от депо его бы порвал. Машины сначала
+    // переносят в другую локацию (ремонты едут за ними). DETAIL сейчас один —
+    // 'stock_history'; появится второй — развести ключи, как у инвентаря выше.
+    if (error.message.includes("depot_has_repairs")) return { ok: false, error: "errDepotHasRepairs" };
     return { ok: false, error: "error" };
   }
 

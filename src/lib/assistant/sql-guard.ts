@@ -17,6 +17,7 @@ export type GuardError =
   | { kind: "not_select" }
   | { kind: "multiple_statements" }
   | { kind: "forbidden_keyword"; word: string }
+  | { kind: "forbidden_character"; char: '"' | "$" }
   | { kind: "unknown_relation"; relation: string }
   | { kind: "module_forbidden"; module: string }
   | { kind: "too_long" };
@@ -24,6 +25,20 @@ export type GuardError =
 export type GuardResult =
   | { ok: true; relations: string[] }
   | { ok: false; error: GuardError };
+
+/**
+ * Что сказать модели на `forbidden_character`. Постоянный текст: в нём нет ничего из запроса,
+ * поэтому он одинаково годится и модели, и журналу.
+ *
+ * Шлюз базы (`ai.run_query`, миграция 249) отвергает любую двойную кавычку и любой знак $ в
+ * тексте запроса — где бы они ни стояли, хоть в строке, хоть в комментарии. Отвечает он одним
+ * словом `forbidden_keyword`, а модель привыкла писать псевдонимы в кавычках
+ * (`as "Kosten gesamt"`): без причины она повторила бы ту же ошибку трижды и сдалась.
+ */
+export const FORBIDDEN_CHARACTER_HINT =
+  "В запросе нельзя использовать двойные кавычки и знак $ — нигде, даже внутри строки в одинарных " +
+  "кавычках и в комментарии. Не используй двойные кавычки и знак $; псевдонимы — латиницей в snake_case " +
+  "без кавычек (as kosten_gesamt), имена колонок и витрин — как в списке, без кавычек; строки — в одинарных кавычках.";
 
 /** Предел длины запроса. Всё осмысленное по нашим витринам укладывается втрое короче. */
 const MAX_LENGTH = 4000;
@@ -363,6 +378,17 @@ export function checkQuery(
   // границы строки. Снаружи литералов он в SQL не нужен вовсе.
   if (sql.includes("\\")) {
     return { ok: false, error: { kind: "forbidden_keyword", word: "\\" } };
+  }
+
+  // Двойная кавычка и знак $ — отказ по сырому тексту, как это делает шлюз базы (249): ему всё
+  // равно, литерал это, комментарий или имя. Отдельный вид ошибки — чтобы модель получила причину
+  // и способ переписать запрос (`FORBIDDEN_CHARACTER_HINT`), а не голое `forbidden_keyword`.
+  // Ветки `$…$` и `"…"` в разборе ниже после этого недостижимы; оставлены как второй замок —
+  // на случай, если эту проверку когда-нибудь ослабят.
+  for (const char of ['"', "$"] as const) {
+    if (sql.includes(char)) {
+      return { ok: false, error: { kind: "forbidden_character", char } };
+    }
   }
 
   const stripped = stripQuotedAndComments(sql);

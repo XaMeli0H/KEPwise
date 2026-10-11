@@ -33,12 +33,18 @@ export function VehicleForm({
   vehicle,
   employees,
   occupiedBy = {},
+  statusHeld = false,
+  statusUnknown = false,
 }: {
   vehicle?: Vehicle;
   /** Только выпадающий список водителей — реквизиты сотрудника сюда не тянем. */
   employees: { id: string; full_name: string }[];
   /** employeeId -> fleet_number авто, за которым он уже закреплён (без текущего). */
   occupiedBy?: Record<string, string>;
+  /** У машины есть открытый ремонт: статус держит он (триггер 248), форма его не меняет. */
+  statusHeld?: boolean;
+  /** Ремонты не загрузились: селект выключен с этим пояснением. */
+  statusUnknown?: boolean;
 }) {
   const { t, tError } = useI18n();
   const router = useRouter();
@@ -339,7 +345,19 @@ export function VehicleForm({
         </div>
         {/* Статус задаётся при заведении машины; дальше — только «⋯ → Изменить
             статус», чтобы смена попала в историю (M5, 27.09). */}
-        {vehicle ? (
+        {vehicle && statusHeld ? (
+          <div>
+            <Label htmlFor="status">{t("status")}</Label>
+            <Select id="status" name="status" value={vehicle.status} disabled aria-describedby="status-held">
+              <option value="active">{t("active")}</option>
+              <option value="at_base">{t("atBase")}</option>
+              <option value="in_maintenance">{t("inMaintenance")}</option>
+              <option value="out_of_service">{t("outOfService")}</option>
+              <option value="reserved">{t("reserved")}</option>
+            </Select>
+            <p id="status-held" className="mt-1 text-xs text-muted-foreground">{t(statusUnknown ? "repairOpenLoadFailed" : "repairStatusHeld")}</p>
+          </div>
+        ) : vehicle ? (
           <p className="text-xs text-muted-foreground">{t("vehStatusViaMenu")}</p>
         ) : (
           <div>

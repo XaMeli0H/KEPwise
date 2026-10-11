@@ -75,6 +75,8 @@ export interface ReplaceDriverVehicleResult {
   success: boolean
   oldHandoverId?: string
   newHandoverId?: string
+  /** Статус новой машины не сменился: его держит открытый ремонт (акт при этом проведён). */
+  statusHeld?: boolean
   error?: string
 }
 
@@ -147,5 +149,7 @@ export interface HandoverVehiclePayload {
 export interface HandoverVehicleResult {
   success: boolean
   handoverId?: string
+  /** Статус машины не сменился: его держит открытый ремонт (акт при этом проведён). */
+  statusHeld?: boolean
   error?: string
 }

@@ -1,6 +1,7 @@
 // Сводка досье (спек § 6.2): плитки за период и факты на конец периода (иначе — на
 // сегодня). Пустое и ноль — «не внесён», а не «0 км»; суммы ремонтов и расход —
 // только при отмеченных внутренних разделах.
+import { repairSums, round2 } from "./repair-sums";
 import { vehicleStatusAt, type StatusEvent } from "@/lib/fleet/status-at";
 import type { KeyValue, ReportDocument, Tile } from "@/lib/reports/document";
 import { VEHICLE_STATUS_KEY } from "@/lib/reports/labels";
@@ -65,10 +66,13 @@ export function buildSummary(data: VehicleDossierData, params: DossierParams, ct
 
   if (params.sections.includes("repairs")) {
     const repairs = data.repairs.filter((r) => eventInPeriod(r.occurred_on, p));
-    const ids = new Set(repairs.map((r) => r.id));
-    const sum = repairs.reduce((s, r) => s + r.labor_cost, 0) + data.repairParts.filter((x) => ids.has(x.repair_id)).reduce((s, x) => s + x.cost, 0);
-    const tile: Tile = { label: ctx.tr("rptTileRepairs"), value: count(data.repairs.length, repairs.length) };
-    if (repairs.length) tile.note = ctx.money(sum);
+    // Те же суммы, что в разделе «Ремонты»: отменённые не считаются, запчасти без цены — мимо суммы.
+    const sums = repairSums(repairs, data.repairParts);
+    const tile: Tile = { label: ctx.tr("rptTileRepairs"), value: count(data.repairs.filter((r) => r.status !== "cancelled").length, sums.counted.length) };
+    if (sums.counted.length) {
+      const sum = ctx.money(round2(sums.labor + sums.parts));
+      tile.note = sums.unknownPrice > 0 ? `${sum} · ${ctx.tr("repairTotalsUnknown", { n: sums.unknownPrice })}` : sum;
+    }
     tiles.push(tile);
   }
   if (params.sections.includes("fuel")) {

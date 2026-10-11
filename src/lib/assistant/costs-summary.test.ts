@@ -12,7 +12,7 @@ function query(table: string) {
   const call: Call = { table, filters: [] };
   calls.push(call);
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "is", "not", "order", "range", "in", "gte"]) {
+  for (const m of ["select", "eq", "neq", "is", "not", "order", "range", "in", "gte"]) {
     chain[m] = (...a: unknown[]) => {
       call.filters.push([m, ...a]);
       return chain;

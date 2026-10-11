@@ -105,7 +105,8 @@ export function ImportRunsList({ runs }: { runs: RunView[] }) {
             : `${t("importRollbackDone")} — ${result.restored + result.archived}` +
               // Вещи с историей откат не удаляет — и говорит, сколько их осталось.
               (result.kept ? `. ${tf("invImpRollbackKept", { count: result.kept })}` : "") +
-              (result.inCount ? `. ${tf("invImpRollbackInCount", { count: result.inCount })}` : ""),
+              (result.inCount ? `. ${tf("invImpRollbackInCount", { count: result.inCount })}` : "") +
+              (result.statusKept ? `. ${tf("importRollbackStatusKept", { count: result.statusKept })}` : ""),
         );
       } catch (e) {
         setMessage(tError(errorCode(e)));

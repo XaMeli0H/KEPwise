@@ -130,6 +130,8 @@ export async function POST(req: Request) {
         userName: session.profile?.full_name ?? "",
         today: todayIn(session.organization.timezone),
         sickHidden: session.isPlatformAdmin,
+        // Инструкции про ремонт называют только инструменты, которые роли реально предложены.
+        toolNames: tools.map((tool) => tool.name),
         // Стабилен для пользователя, поэтому попадает в кэшируемый блок вместе
         // с промптом; меняется только когда меняют права.
         dataCatalog: catalogText(
@@ -190,7 +192,7 @@ export async function POST(req: Request) {
       for (const tu of toolUses) {
         const input = (tu.input ?? {}) as Record<string, unknown>;
         if (tu.name.startsWith("propose_")) {
-          const built = await buildProposal(tu.name, input, orgId, locale);
+          const built = await buildProposal(tu.name, input, orgId, locale, todayIn(session.organization.timezone));
           if (built.ok) {
             proposals.push({ ...built.proposal, id: tu.id });
             results.push({

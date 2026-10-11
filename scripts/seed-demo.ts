@@ -16,6 +16,7 @@ import sharp from "sharp";
 import { WHATS_NEW_VERSION } from "../src/lib/whats-new";
 import { defaultWeek } from "../src/lib/tourenplanung/week";
 import { todayIn } from "../src/lib/i18n/datetime";
+import { compatModel, recordedPayload } from "../src/lib/workshop/seed-shapes";
 import { courierDemoRows, demoWorkDays } from "../src/lib/demo/courier-days";
 
 function loadEnv() {
@@ -885,78 +886,8 @@ async function main() {
     }
   }
 
-  // --- Ремонты: два закрытых (обслуженный парк, ничего тревожного) ---
-  const { count: repairCount } = await supabase
-    .from("repairs")
-    .select("*", { count: "exact", head: true })
-    .eq("organization_id", orgId);
-
-  if (!repairCount && vehicles?.length) {
-    const vanByPlate = (plate: string) => vehicles.find((v) => v.plate_number === plate);
-    const rows = [
-      // B-DT 2002 — три записи: журнал одного авто должен показывать историю.
-      {
-        plate: "B-DT 2002", occurred_on: plusDays(-12), status: "done",
-        description: "Bremsbeläge vorn erneuert", service_name: "Werkstatt Berlin-Nord",
-        labor_cost: 240, is_service: false,
-      },
-      {
-        plate: "B-DT 2002", occurred_on: plusDays(-50), status: "done",
-        description: "Inspektion nach Plan", service_name: "Ford Service Berlin",
-        labor_cost: 350, is_service: true,
-      },
-      {
-        plate: "B-DT 2002", occurred_on: plusDays(-95), status: "done",
-        description: "Reifen gewechselt (Sommer)", service_name: "Werkstatt Berlin-Nord",
-        labor_cost: 310, is_service: false,
-      },
-      {
-        plate: "B-DT 2006", occurred_on: plusDays(-30), status: "done",
-        description: "Inspektion nach Plan", service_name: "Mercedes Service Berlin",
-        labor_cost: 380, is_service: true,
-      },
-      {
-        plate: "B-DT 2001", occurred_on: plusDays(-45), status: "done",
-        description: "Ölwechsel + Filter", service_name: "Mercedes Service Berlin",
-        labor_cost: 165, is_service: true,
-      },
-      {
-        plate: "B-DT 2003", occurred_on: plusDays(-8), status: "done",
-        description: "Seitenspiegel rechts ersetzt", service_name: "Werkstatt Berlin-Nord",
-        labor_cost: 95, is_service: false,
-      },
-      {
-        plate: "B-DT 2004", occurred_on: plusDays(-3), status: "in_progress",
-        description: "Klimaservice + Desinfektion", service_name: "Bosch Service Spandau",
-        labor_cost: 120, is_service: true,
-      },
-    ]
-      .map((r) => {
-        const v = vanByPlate(r.plate);
-        return v
-          ? {
-              organization_id: orgId,
-              vehicle_id: v.id,
-              occurred_on: r.occurred_on,
-              severity: "minor" as const,
-              description: r.description,
-              is_external: true,
-              service_name: r.service_name,
-              under_warranty: false,
-              is_service: r.is_service,
-              status: r.status,
-              labor_cost: r.labor_cost,
-              recorded_by: userId,
-            }
-          : null;
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null);
-    if (rows.length) {
-      const { error } = await supabase.from("repairs").insert(rows);
-      if (error) throw error;
-      console.log("Inserted", rows.length, "repairs");
-    }
-  }
+  // --- Ремонты: заводятся в блоке «Мастерская» ниже (после склада). С 248 ремонт
+  // рождают только функции базы под мастером, а запчасти ему нужны со склада.
 
   // --- Схема повреждений: поданный осмотр Crafter (B-DT 2003) с метками на
   // панелях кузова — лёгкие/средние, ничего «страшного».
@@ -1360,11 +1291,11 @@ async function main() {
     const { count: itemCount } = await supabase
       .from("workshop_items")
       .select("*", { count: "exact", head: true })
-      .eq("organization_id", orgId);
+      .eq("company_id", orgId); // 246: склад мастерской лежит на фирме (головная организация)
     if (!itemCount) {
-      const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
-      const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
-      const transit = { make: "FORD", model: "Transit" };
+      const sprinter = compatModel("Mercedes-Benz", "Sprinter");
+      const crafter = compatModel("Volkswagen", "Crafter");
+      const transit = compatModel("Ford", "Transit");
       // stock/used/price — только для генерации движений, в таблицу не идут.
       // Четыре позиции осознанно ниже минимума: иначе плашку «Докупить» не снять.
       const CATALOG = [
@@ -1384,12 +1315,14 @@ async function main() {
         { name: "Glühlampen H7", category: "consumables", unit: "pcs", min_quantity: 10, compatible_models: [], part_number: "H7-12V", stock: 12, used: 8, price: 3.1 },
         { name: "Bremsenreiniger 500 ml", category: "consumables", unit: "pcs", min_quantity: 6, compatible_models: [], part_number: "BR-500", stock: 9, used: 5, price: 3.6 },
         { name: "Keilrippenriemen", category: "other", unit: "pcs", min_quantity: 2, compatible_models: [sprinter, crafter], part_number: "KRR-6PK", stock: 3, used: 1, price: 28.5 },
+        // Под ремонт Ducato (repair_add_stock_part ниже): деталь должна подходить машине.
+        { name: "Kupplungssatz (Ducato)", category: "other", unit: "set", min_quantity: 1, compatible_models: [compatModel("Fiat", "Ducato")], part_number: "KS-DUC", stock: 2, used: 0, price: 312 },
       ];
       const { data: items, error: itemsErr } = await supabase
         .from("workshop_items")
         .insert(
           CATALOG.map((c) => ({
-            organization_id: orgId,
+            company_id: orgId,
             name: c.name,
             category: c.category,
             unit: c.unit,
@@ -1402,38 +1335,35 @@ async function main() {
       if (itemsErr) throw itemsErr;
       const itemId = new Map((items ?? []).map((r) => [r.name, r.id]));
 
-      const { data: vans } = await supabase
-        .from("vehicles")
-        .select("id")
-        .eq("organization_id", orgId)
-        .eq("is_archived", false);
-      const vanId = (i: number) => vans?.[i % (vans?.length || 1)]?.id ?? null;
-
+      // Расход на машину теперь идёт только через запчасть ремонта (ниже); остальной
+      // расход обязан назвать причину (246, reason).
       const moves = CATALOG.flatMap((c, i) => {
         const rows = [
           {
-            organization_id: orgId,
+            company_id: orgId,
             item_id: itemId.get(c.name),
             kind: "in",
             quantity: c.stock + c.used,
-            unit_price: c.price,
-            vehicle_id: null as string | null,
+            unit_price: c.price as number | null,
             occurred_on: dayISO(-(55 + (i % 6) * 9)),
             note: "",
+            reason: "",
             recorded_by: userId,
+            supplier: ["Würth", "ATU", "Stahlgruber"][i % 3],
           },
         ];
         if (c.used > 0) {
           rows.push({
-            organization_id: orgId,
+            company_id: orgId,
             item_id: itemId.get(c.name),
             kind: "out",
             quantity: c.used,
-            unit_price: null as unknown as number,
-            vehicle_id: vanId(i),
+            unit_price: null,
             occurred_on: dayISO(-(2 + (i % 19))),
             note: "",
+            reason: "Werkstattverbrauch ohne Reparaturakte",
             recorded_by: userId,
+            supplier: "",
           });
         }
         return rows;
@@ -1444,23 +1374,169 @@ async function main() {
       const { data: eq, error: eqErr } = await supabase
         .from("workshop_equipment")
         .insert([
-          { organization_id: orgId, name: "Hebebühne Consul H300", description: "2-Säulen-Hebebühne, 3 t", purchased_on: dayISO(-700), purchase_cost: 6400, supplier: "Consul", serial_number: "CH300-4471", uvv_interval_months: 12, warranty_until: null },
-          { organization_id: orgId, name: "Kompressor Atlas 90 L", description: "Druckluft für Werkstatt und Reifen", purchased_on: dayISO(-1100), purchase_cost: 890, supplier: "Atlas", serial_number: "AT90-0192", uvv_interval_months: 24, warranty_until: null },
-          { organization_id: orgId, name: "Reifenmontiermaschine RM-500", description: "Montage/Demontage bis 24 Zoll", purchased_on: dayISO(-430), purchase_cost: 3250, supplier: "ATH-Heinl", serial_number: "RM500-2210", uvv_interval_months: 12, warranty_until: null },
-          { organization_id: orgId, name: "Diagnosegerät OBD Pro", description: "Fehlerspeicher, Serviceintervall zurücksetzen", purchased_on: dayISO(-150), purchase_cost: 890, supplier: "Autel", serial_number: "AUT-OBD-4417", uvv_interval_months: null, warranty_until: dayISO(210) },
-          { organization_id: orgId, name: "Werkstattwagen mit Werkzeug", description: "7 Schubladen, Grundausstattung", purchased_on: dayISO(-260), purchase_cost: 1180, supplier: "Hazet", serial_number: "HZ-7SD-118", uvv_interval_months: null, warranty_until: null },
+          { company_id: orgId, name: "Hebebühne Consul H300", description: "2-Säulen-Hebebühne, 3 t", purchased_on: dayISO(-700), purchase_cost: 6400, supplier: "Consul", serial_number: "CH300-4471", uvv_interval_months: 12, warranty_until: null },
+          { company_id: orgId, name: "Kompressor Atlas 90 L", description: "Druckluft für Werkstatt und Reifen", purchased_on: dayISO(-1100), purchase_cost: 890, supplier: "Atlas", serial_number: "AT90-0192", uvv_interval_months: 24, warranty_until: null },
+          { company_id: orgId, name: "Reifenmontiermaschine RM-500", description: "Montage/Demontage bis 24 Zoll", purchased_on: dayISO(-430), purchase_cost: 3250, supplier: "ATH-Heinl", serial_number: "RM500-2210", uvv_interval_months: 12, warranty_until: null },
+          { company_id: orgId, name: "Diagnosegerät OBD Pro", description: "Fehlerspeicher, Serviceintervall zurücksetzen", purchased_on: dayISO(-150), purchase_cost: 890, supplier: "Autel", serial_number: "AUT-OBD-4417", uvv_interval_months: null, warranty_until: dayISO(210) },
+          { company_id: orgId, name: "Werkstattwagen mit Werkzeug", description: "7 Schubladen, Grundausstattung", purchased_on: dayISO(-260), purchase_cost: 1180, supplier: "Hazet", serial_number: "HZ-7SD-118", uvv_interval_months: null, warranty_until: null },
         ])
         .select("id, name");
       if (eqErr) throw eqErr;
       const eqId = new Map((eq ?? []).map((r) => [r.name, r.id]));
       const { error: checksErr } = await supabase.from("workshop_equipment_checks").insert([
         // Подъёмник: следующая UVV примерно через 25 дней → «скоро».
-        { organization_id: orgId, equipment_id: eqId.get("Hebebühne Consul H300"), checked_on: dayISO(-340), result: "passed", recorded_by: userId },
+        { company_id: orgId, equipment_id: eqId.get("Hebebühne Consul H300"), checked_on: dayISO(-340), result: "passed", recorded_by: userId },
         // Компрессор: интервал 24 мес, проверка 800 дней назад → просрочена.
-        { organization_id: orgId, equipment_id: eqId.get("Kompressor Atlas 90 L"), checked_on: dayISO(-800), result: "passed", recorded_by: userId },
+        { company_id: orgId, equipment_id: eqId.get("Kompressor Atlas 90 L"), checked_on: dayISO(-800), result: "passed", recorded_by: userId },
       ]);
       if (checksErr) throw checksErr;
       console.log("Seeded workshop stock, movements, equipment and UVV checks");
+    }
+  }
+
+  // --- Ремонты: шесть записанных работ (обслуженный парк, ничего тревожного) и один
+  // ремонт «В работе» (Ducato, со складской запчастью). С 248 ремонт рождают только
+  // функции базы под живым пользователем: входим мастером Stefan (maintenance: edit,
+  // без второго фактора; у демо-владельца включён TOTP — его вход паролем это aal1).
+  //
+  // Блок возобновляемый ПО СЦЕНАРИЯМ, как в seed-pilot: каждая запись ищется по машине и
+  // описанию и создаётся, только если её нет. Раньше весь блок стоял за «ремонтов ещё нет»:
+  // сид, оборвавшийся на третьей записи, при повторе не досевал остальные четыре.
+  {
+    const { data: repairVans } = await supabase
+      .from("vehicles")
+      .select("id, plate_number, current_odometer")
+      .eq("organization_id", orgId)
+      .eq("is_archived", false);
+    const { data: stockRows } = await supabase
+      .from("workshop_items")
+      .select("id, part_number")
+      .eq("company_id", orgId);
+    const { data: existingRepairs, error: existingErr } = await supabase
+      .from("repairs")
+      .select("id, vehicle_id, description, status")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(0, 999);
+    if (existingErr) throw new Error(`repairs: read failed: ${existingErr.message}`);
+
+    if (repairVans?.length && stockRows?.length) {
+      const van = (plate: string) => {
+        const v = repairVans.find((x) => x.plate_number === plate);
+        if (!v) throw new Error(`repairs: vehicle ${plate} missing`);
+        return v as { id: string; plate_number: string; current_odometer: number };
+      };
+      const stockItem = (part: string) => {
+        const row = stockRows.find((x) => x.part_number === part);
+        if (!row) throw new Error(`repairs: stock item ${part} missing`);
+        return row.id as string;
+      };
+      /** Уже заведённый ремонт этого сценария: та же машина и то же описание. */
+      const existing = (vehicleId: string, description: string) =>
+        (existingRepairs ?? []).find((r) => r.vehicle_id === vehicleId && r.description === description) as
+          | { id: string; vehicle_id: string; description: string; status: string }
+          | undefined;
+
+      // Записанные работы: пробег приблизительно «на тот день» (≈70 км в сутки назад).
+      const RECORDED = [
+        // B-DT 2002 — три записи: журнал одного авто должен показывать историю.
+        { plate: "B-DT 2002", back: 12, description: "Bremsbeläge vorn erneuert", service: "Werkstatt Berlin-Nord", labor: 240 },
+        { plate: "B-DT 2002", back: 50, description: "Inspektion nach Plan", service: "Ford Service Berlin", labor: 350 },
+        { plate: "B-DT 2002", back: 95, description: "Reifen gewechselt (Sommer)", service: "Werkstatt Berlin-Nord", labor: 310 },
+        { plate: "B-DT 2006", back: 30, description: "Inspektion nach Plan", service: "Mercedes Service Berlin", labor: 380 },
+        { plate: "B-DT 2001", back: 45, description: "Ölwechsel + Filter", service: "Mercedes Service Berlin", labor: 165 },
+        { plate: "B-DT 2003", back: 8, description: "Seitenspiegel rechts ersetzt", service: "Werkstatt Berlin-Nord", labor: 95 },
+      ];
+      const recordedTodo = RECORDED.filter((r) => !existing(van(r.plate).id, r.description));
+
+      // Ducato в мастерской прямо сейчас: «В работе», со складской запчастью — комплект
+      // сцепления именно к Ducato (как в публичном демо, `demo-repair-rows.ts`): деталь должна
+      // подходить и машине, и сути ремонта.
+      const OPEN_DESCRIPTION = "Kupplung prüfen, Geräusch beim Anfahren";
+      const ducato = van("B-DT 2004");
+      const open = existing(ducato.id, OPEN_DESCRIPTION);
+      let openParts = 0;
+      if (open) {
+        const { count, error: partsErr } = await supabase
+          .from("repair_parts")
+          .select("*", { count: "exact", head: true })
+          .eq("repair_id", open.id);
+        if (partsErr) throw new Error(`repairs: parts read failed: ${partsErr.message}`);
+        openParts = count ?? 0;
+      }
+      // Что осталось довести: завести, взять в работу, списать запчасть. Ремонт, который уже
+      // двигали руками (завершён, отменён), не трогаем.
+      const openTodo = {
+        create: !open,
+        start: !open || open.status === "new",
+        part: !open || ((open.status === "new" || open.status === "in_progress") && openParts === 0),
+      };
+      if (open && open.status !== "new" && open.status !== "in_progress") {
+        console.log(`Repairs: «${OPEN_DESCRIPTION}» already exists in stage ${open.status} — left as is`);
+      }
+
+      if (recordedTodo.length === 0 && !openTodo.start && !openTodo.part) {
+        console.log("Repairs: nothing to add (all scenarios already seeded)");
+      } else {
+        const mechanic = createClient(url!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: mechErr } = await mechanic.auth.signInWithPassword({
+          email: "stefan.demo@kepwise.local",
+          password: DEMO_PASSWORD,
+          // Локальный Supabase — тестовый секрет Turnstile (always pass).
+          options: { captchaToken: "XXXX.DUMMY.TOKEN.XXXX" },
+        });
+        if (mechErr) throw mechErr;
+        const call = async (fn: string, args: Record<string, unknown>) => {
+          const { error } = await mechanic.rpc(fn, args);
+          if (error) throw new Error(`repairs: ${fn} failed: ${error.message}`);
+        };
+
+        let recordedDone = 0;
+        let openDone = 0;
+        try {
+          for (const r of recordedTodo) {
+            const v = van(r.plate);
+            await call("repair_record_done", {
+              p_vehicle: v.id,
+              p_payload: recordedPayload({
+                occurred_on: plusDays(-r.back),
+                odometer: Math.max(0, v.current_odometer - r.back * 70),
+                description: r.description,
+                labor_cost: r.labor,
+                is_external: true,
+                service_name: r.service,
+                under_warranty: false,
+              }),
+            });
+            recordedDone += 1;
+          }
+
+          let repairId = open?.id as string | undefined;
+          if (openTodo.create) {
+            const { data: createdId, error: createErr } = await mechanic.rpc("repair_create", {
+              p_vehicle: ducato.id,
+              p_odometer: ducato.current_odometer,
+              p_description: OPEN_DESCRIPTION,
+              p_cause: "breakdown",
+            });
+            if (createErr) throw new Error(`repairs: repair_create failed: ${createErr.message}`);
+            repairId = createdId as string;
+          }
+          if (repairId && openTodo.start) {
+            await call("repair_set_stage", { p_repair: repairId, p_stage: "in_progress", p_payload: {} });
+          }
+          if (repairId && openTodo.part) {
+            await call("repair_add_stock_part", { p_repair: repairId, p_item: stockItem("KS-DUC"), p_quantity: 1 });
+          }
+          if (openTodo.create || openTodo.start || openTodo.part) openDone = 1;
+        } finally {
+          await mechanic.auth.signOut();
+          // Сводка печатается и при сбое: что успело лечь до исключения.
+          console.log("Seeded", recordedDone, "recorded works and", openDone, "repair in progress (via repair_* functions)");
+        }
+      }
     }
   }
 

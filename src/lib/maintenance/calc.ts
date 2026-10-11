@@ -1,8 +1,36 @@
 // Pure maintenance math. No I/O.
 
-/** Total repair cost = labour + all parts. */
-export function repairTotal(laborCost: number, parts: { cost: number }[]): number {
-  return parts.reduce((sum, p) => sum + (p.cost || 0), laborCost || 0);
+/**
+ * Сумма до центов. ОДИН помощник на экраны ремонта, досье, выгрузку и ассистента:
+ * хвосты float (0.1 + 0.2) на экран не попадают.
+ */
+export function cents(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Сумма строки запчасти: количество × цена, до центов. */
+export function partLineCost(p: { quantity: number; unit_price: number }): number {
+  return cents((p.quantity || 0) * (p.unit_price || 0));
+}
+
+/**
+ * Total repair cost = labour + Σ line costs of live (not removed) parts.
+ *
+ * Одно правило округления на всё приложение: каждая строка запчасти округляется до центов,
+ * затем строки складываются — итог равен сумме того, что напечатано в карточке. Раньше
+ * список и статистика складывали сырые произведения и округляли один раз: две строки
+ * 0,5 × 0,99 давали 0,99 в списке и 1,00 в карточке.
+ */
+export function repairTotal(
+  laborCost: number,
+  parts: { quantity: number; unit_price: number; removed_at: string | null }[],
+): number {
+  return cents(parts.reduce((sum, p) => (p.removed_at ? sum : sum + partLineCost(p)), cents(laborCost || 0)));
+}
+
+/** Сумма итогов нескольких ремонтов (месяц, год, машина) — тем же правилом, без хвостов. */
+export function sumTotals(totals: number[]): number {
+  return cents(totals.reduce((s, n) => s + n, 0));
 }
 
 /** True if the vehicle's warranty is still valid on `today` (both ISO YYYY-MM-DD). */
@@ -13,49 +41,6 @@ export function isUnderWarranty(
   if (!warrantyExpiresAt) return false;
   // ISO dates compare correctly as strings.
   return warrantyExpiresAt >= today;
-}
-
-/** Закрытое плановое ТО в том виде, в каком его знает счётчик «до ТО». */
-export type DoneServiceRepair = {
-  /** Дата, когда ТО СДЕЛАЛИ (не когда завели запись). */
-  occurred_on: string;
-  /** Пробег в день ТО; null — не вписали. */
-  odometer: number | null;
-};
-
-/**
- * Пробег, от которого считается следующее ТО: пробег ПОСЛЕДНЕГО закрытого ТО.
- *
- * До 22.09 счётчик обнулялся текущим пробегом машины в момент закрытия записи, и
- * ТО, занесённое задним числом, ломало расчёт: замену сделали на 25 000, запись
- * завели, когда на одометре 40 000, — и программа считала следующее ТО от 40 000,
- * то есть «подарила» машине 15 000 км пробега. Занести историю было нельзя вовсе.
- *
- * Решает ДАТА ТО, а не дата записи: старое ТО, занесённое позже нового, счётчик
- * назад не тянет. Равные даты — побеждает больший пробег (тот же день, но позже).
- * Пробег в записи пуст — берём текущий: «ТО сделали сейчас», это прежнее поведение.
- *
- * Пусто (закрытых ТО нет) — null: счётчик не трогаем, там значение из карточки
- * машины или из импорта, и перебивать его нечем.
- */
-export function lastServiceOdometer(
-  rows: DoneServiceRepair[],
-  currentOdometer: number,
-): number | null {
-  let best: DoneServiceRepair | null = null;
-  for (const row of rows) {
-    if (!row.occurred_on) continue;
-    if (
-      !best ||
-      row.occurred_on > best.occurred_on ||
-      (row.occurred_on === best.occurred_on &&
-        (row.odometer ?? currentOdometer) > (best.odometer ?? currentOdometer))
-    ) {
-      best = row;
-    }
-  }
-  if (!best) return null;
-  return best.odometer ?? currentOdometer;
 }
 
 /**

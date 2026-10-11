@@ -205,8 +205,8 @@ describe("Excel", () => {
 
   it("ремонты и топливо из настоящих построителей — числа ячейками-числами с форматом", async () => {
     const document = built({
-      repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Bremsen", status: "done", labor_cost: 100, odometer: 60000, invoice_number: "RE-1", is_external: false, service_name: "" }],
-      repairParts: [{ repair_id: "r1", name: "Beläge", cost: 20.5 }],
+      repairs: [{ id: "r1", occurred_on: "2026-05-01", description: "Bremsen", status: "done", kind: "repair", labor_cost: 100, odometer: 60000, invoice_number: "RE-1", is_external: false, service_name: "", cancel_reason: "" }],
+      repairParts: [{ repair_id: "r1", name: "Beläge", quantity: 1, unit: "pcs", unit_price: 20.5, price_known: true }],
       fuel: [{ period_month: "2026-07-01", liters: 90, km: null, per100: null, source: "transactions" as const, product: "diesel" as const, odometer: null }, { period_month: "2026-08-01", liters: 100, km: 1000, per100: 10, source: "transactions" as const, product: "diesel" as const, odometer: null }],
     }, ["repairs", "fuel"], "xlsx");
     const wb = new ExcelJS.Workbook();

@@ -11,6 +11,8 @@ import { authorNames } from "@/lib/auth/authors";
 import { actKmText, loadActOdometerFixes, type ActOdometerFix } from "@/lib/fleet/act-odometer";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { transferEventText } from "@/lib/linked/logic";
+import { getVehicleRepairHistory, type VehicleRepairHistoryRow } from "@/lib/maintenance/query";
+import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
 import type { AppIconName } from "@/components/ui/app-icon";
 
 const STATUS_KEY: Record<string, string> = {
@@ -31,6 +33,8 @@ export type VehicleHistoryEvent = {
   author?: string;
   /** Ссылка на печатный акт/отчёт (повреждения, передача) — открывается в новой вкладке. */
   reportUrl?: string;
+  /** Переход внутри приложения (ремонт → Веркштат): только тем, у кого есть право на раздел. */
+  href?: string;
 };
 
 export type VehicleHistory = {
@@ -92,12 +96,56 @@ export function assignmentEvents(
   });
 }
 
+/**
+ * Ремонты в ленте машины: дата, суть, этап (спек 2026-10-11 § 3.3). Строку видят все, у кого
+ * есть история; ссылка в Веркштат — только с правом на мастерскую (иначе она увела бы на главную).
+ * Записанная работа (kind = recorded) помечена.
+ */
+export function repairHistoryEvents(
+  rows: VehicleRepairHistoryRow[] | null,
+  locale: Locale,
+  workshopView: boolean,
+): VehicleHistoryEvent[] {
+  // null = чтение не удалось. Не «ремонтов нет»: в ленте стоит строка-пометка, причина — в логе.
+  if (rows === null) {
+    return [
+      {
+        sort: "9999-12-31",
+        date: "",
+        icon: "warn",
+        title: t(locale, "repairHistoryLoadFailed"),
+        detail: "",
+      },
+    ];
+  }
+  return rows.map((r) => ({
+    sort: r.occurredOn,
+    date: r.occurredOn,
+    icon: "wrench",
+    title: r.description ? `${t(locale, "maintenance")}: ${r.description}` : t(locale, "maintenance"),
+    detail: [
+      t(locale, REPAIR_STAGE_KEY[r.status] ?? "repairStageNew"),
+      r.kind === "recorded" ? t(locale, "repairKindRecorded") : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    href: workshopView ? `/workshop/repairs/${r.id}` : undefined,
+    // Завершённый ремонт — документ, как акт передачи: печатный акт в новой вкладке.
+    reportUrl: workshopView && r.status === "done" ? `/workshop/repairs/${r.id}/report` : undefined,
+  }));
+}
+
 export async function getVehicleHistory(
   orgId: string,
   vehicleId: string,
   locale: Locale,
   /** Пояс организации — им режутся дни событий. */
   tz?: string | null,
+  /**
+   * Есть ли у зрителя право на мастерскую (ссылка на ремонт). Можно передать обещание: карточка
+   * считает право в той же волне, что и историю, и ждать его до запуска истории нечем.
+   */
+  workshopView: boolean | Promise<boolean> = false,
 ): Promise<VehicleHistory | null> {
   const supabase = await createClient();
 
@@ -109,7 +157,7 @@ export async function getVehicleHistory(
     .single();
   if (!vehicle) return null;
 
-  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers] = await Promise.all([
+  const [assignments, statusEvents, inspections, damages, repairs, odo, telematicsLast, employees, handovers, canOpenWorkshop] = await Promise.all([
     supabase
       .from("vehicle_assignments")
       .select("employee_id, assigned_at, released_at, assigned_by, start_known, end_known")
@@ -148,11 +196,13 @@ export async function getVehicleHistory(
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .eq("status", "submitted"),
-    supabase
-      .from("repairs")
-      .select("occurred_on, severity, description, status, recorded_by")
-      .eq("vehicle_id", vehicleId)
-      .eq("organization_id", orgId),
+    // Ремонты — функцией базы (248): таблицу `repairs` человек с одним «Автопарком» не читает,
+    // а строку в истории видят все. Без права функция отдаёт пустой список, не ошибку.
+    getVehicleRepairHistory(vehicleId).catch((e) => {
+      // Сбой чтения не роняет карточку; лента получает пометку «Ремонты не загрузились».
+      console.error("[vehicle history] repairs:", e instanceof Error ? e.message : e);
+      return null;
+    }),
     // Аннулированное показание (157) в ленте не показываем: человек аннулировал именно
     // опечатку, и оставить её рядом с верной значит снова заставить гадать, какая из двух.
     //
@@ -187,6 +237,7 @@ export async function getVehicleHistory(
       .eq("vehicle_id", vehicleId)
       .eq("organization_id", orgId)
       .eq("status", "submitted"),
+    Promise.resolve(workshopView),
   ]);
 
   const nameById = new Map(
@@ -218,7 +269,6 @@ export async function getVehicleHistory(
     ...(statusEvents.data ?? []).map((s) => s.actor_id as string | null),
     ...(inspections.data ?? []).map((i) => i.inspected_by as string | null),
     ...(damages.data ?? []).map((d) => d.created_by as string | null),
-    ...(repairs.data ?? []).map((r) => r.recorded_by as string | null),
     ...(odo.data ?? []).map((o) => o.recorded_by as string | null),
     ...(handovers.data ?? []).map((h) => h.created_by as string | null),
   ]);
@@ -325,18 +375,7 @@ export async function getVehicleHistory(
     });
   }
 
-  for (const r of repairs.data ?? []) {
-    events.push({
-      sort: r.occurred_on as string,
-      date: r.occurred_on as string,
-      icon: "wrench",
-      title: r.description
-        ? `${t(locale, "maintenance")}: ${r.description}`
-        : t(locale, "maintenance"),
-      detail: t(locale, r.severity === "major" ? "repairMajor" : "repairMinor"),
-      author: authorOf(r.recorded_by),
-    });
-  }
+  events.push(...repairHistoryEvents(repairs, locale, canOpenWorkshop));
 
   for (const o of odo.data ?? []) {
     events.push({

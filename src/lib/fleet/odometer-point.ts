@@ -23,8 +23,12 @@ type Db = Awaited<ReturnType<typeof createClient>>;
  * «Обход одометра» до 21.09. Экрана больше нет (показание снимают на обходе машины), и
  * новых строк с этим источником приложение не пишет; читать и подписывать их надо
  * по-прежнему — они лежат на проде и держат расход за прошлые месяцы.
+ *
+ * `repair` (247) — точка, которую пишут функции ремонтов (`repair_*`, база); `transfer` (237) —
+ * точка передачи машины в связанную фирму. Оба пишет база, не `recordOdometerPoint`; тип
+ * нужен, чтобы чтение журнала не считало их неизвестными.
  */
-export type OdometerSource = "manual" | "telematics" | "handover" | "monthly_round";
+export type OdometerSource = "manual" | "telematics" | "handover" | "monthly_round" | "repair" | "transfer";
 
 /**
  * Потолок показания. В схеме стоит только `odometer > 0` (169), и опечатка «123456789»

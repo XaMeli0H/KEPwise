@@ -65,10 +65,19 @@ export interface VehicleInspectionDamageRow {
   created_at: string
 }
 
+/**
+ * Что вышло с записью расхода кузовного ремонта в Веркштат: `recorded` — записано;
+ * `no_right` — у человека нет права на мастерскую, ничего не записано; `failed` — запись
+ * не удалась. Кузовной ремонт сохранён при любом значении.
+ */
+export type BodyRepairWorkshopRecord = 'recorded' | 'no_right' | 'failed'
+
 export interface SaveInspectionResult {
   success: boolean
   inspectionId?: string
   error?: string
+  /** Только у кузовного ремонта (`createBodyRepair`). */
+  workshopRecord?: BodyRepairWorkshopRecord
 }
 
 // --- Сессии осмотра (Ф2) и кузовной ремонт (Ф3) ---

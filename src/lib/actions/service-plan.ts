@@ -3,8 +3,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { canEditModule, canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
-import { isAllScope } from "@/lib/auth/scope";
+import { getRepairVehicles } from "@/lib/maintenance/query";
+import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-server";
 import { planKey } from "@/lib/workshop/service-plan";
 import { trackAction } from "@/lib/activity/track-server";
 import type { ServicePlanIcon } from "@/types/database";
@@ -13,26 +13,23 @@ import { explainDbError } from "@/lib/actions/explain-error";
 type Result = { ok: boolean; error?: string };
 
 /**
- * Гард возвращает код, а не бросает. Экран регламента сохраняет по строке на
- * уходе с поля и читает только `r.ok`: брошенный отказ там не показывался никак —
- * человек вводил пробег и не видел ни успеха, ни ошибки (прогон 14.09, B3).
+ * Регламент — часть мастерской, а она общая на фирму (246/247): право «Мастерская» в любой
+ * организации фирмы и без оглядки на «Все локации» — тот же гард, что у ремонтов и склада,
+ * и тот же ответ, что у вкладки (`workshopPageRights`). До 11.10 гард смотрел на активную
+ * локацию: поля были рабочими, а каждое сохранение уходило в отказ.
+ *
+ * Отказ прав и подписки — брошенный `ActionError` (код в `digest`); экран регламента ловит
+ * его в `useRunAction`. Ошибки ввода и базы по-прежнему возвращаются кодом в `{ ok, error }`.
  */
 async function access() {
-  const session = await getSessionContext();
-  if (!hasOrgContext(session)) return { error: "Unauthorized" } as const;
-  // «Все локации» — только чтение (08.10): код, который объясняет, что сделать,
-  // а не безличный Forbidden от canEditModule. Первым — до подписки.
-  if (isAllScope(session)) return { error: "allLocPickToEdit" } as const;
-  if (!canWrite(session)) return { error: "subscription_read_only" } as const;
-  if (!canEditModule(session, "maintenance")) return { error: "Forbidden" } as const;
-  return { session } as const;
+  return { session: await requireWorkshopEdit() };
 }
 
-type Session = NonNullable<Extract<Awaited<ReturnType<typeof access>>, { session: unknown }>["session"]>;
+type Session = Awaited<ReturnType<typeof access>>["session"];
 
 /** Компания, а не локация: регламент один на фирму (см. шапку миграции 143). */
 function companyOf(session: Session): string {
-  return session.company?.id ?? session.organization!.id;
+  return workshopCompanyId(session);
 }
 
 /** Отказ базы → код для `tError`. Сырой текст Postgres человеку не показываем. */
@@ -68,9 +65,7 @@ export interface ServicePlanItemInput {
 export async function saveServicePlanItem(
   input: ServicePlanItemInput,
 ): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const a = await access();
-  if ("error" in a) return { ok: false, error: a.error };
-  const { session } = a;
+  const { session } = await access();
   const supabase = await createClient();
   const companyId = companyOf(session);
 
@@ -111,7 +106,7 @@ export async function saveServicePlanItem(
   // Правка без строки — отказ RLS или пункт исчез: ноль строк без ошибки.
   if (!data) return { ok: false, error: input.id ? "errRecordGone" : "errNoRightsHere" };
   await trackAction(session, "saveServicePlanItem", "ok");
-  revalidatePath("/workshop/service-plan");
+  revalidatePath("/workshop", "layout");
   revalidatePath("/fleet", "layout");
   return { ok: true, id: data.id as string };
 }
@@ -119,7 +114,6 @@ export async function saveServicePlanItem(
 /** Архив и возврат из архива. Удаления нет: за пунктом стоят точки и ремонты (149). */
 export async function setServicePlanItemArchived(id: string, archived: boolean): Promise<Result> {
   const a = await access();
-  if ("error" in a) return { ok: false, error: a.error };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("service_plan_items")
@@ -131,7 +125,7 @@ export async function setServicePlanItemArchived(id: string, archived: boolean):
   // индекс — это и надо сказать словами.
   if (error) return { ok: false, error: dbError(error) };
   if (!data?.length) return { ok: false, error: "errRecordGone" };
-  revalidatePath("/workshop/service-plan");
+  revalidatePath("/workshop", "layout");
   revalidatePath("/fleet", "layout");
   return { ok: true };
 }
@@ -149,7 +143,6 @@ export async function setServicePoint(input: {
   doneOn?: string | null;
 }): Promise<Result> {
   const a = await access();
-  if ("error" in a) return { ok: false, error: a.error };
   const supabase = await createClient();
   const companyId = companyOf(a.session);
 
@@ -159,15 +152,13 @@ export async function setServicePoint(input: {
   }
   if (input.doneOn && !ISO_DATE.test(input.doneOn)) return { ok: false, error: "invalid_date" };
   if (odometer != null) {
-    const { data: v } = await supabase
-      .from("vehicles")
-      .select("current_odometer")
-      .eq("id", input.vehicleId)
-      .maybeSingle();
+    // Через функцию мастерской, не из `vehicles`: мастер из другого депо таблицу машин
+    // не читает (политика 116), и прямое чтение отвечало бы ему «записи нет».
+    const v = (await getRepairVehicles(companyId)).find((x) => x.vehicleId === input.vehicleId);
     if (!v) return { ok: false, error: "errRecordGone" };
     // Одометр назад не крутится: точка выше текущего пробега дала бы уверенный
     // зелёный срок там, где на деле опечатка или устаревший пробег машины.
-    if (odometer > Number(v.current_odometer)) return { ok: false, error: "errServicePointAhead" };
+    if (odometer > v.currentOdometer) return { ok: false, error: "errServicePointAhead" };
   }
 
   const { data, error } = await supabase
@@ -189,7 +180,7 @@ export async function setServicePoint(input: {
     .select("vehicle_id");
   if (error) return { ok: false, error: dbError(error) };
   if (!data?.length) return { ok: false, error: "errNoRightsHere" };
-  revalidatePath("/workshop/service-plan");
+  revalidatePath("/workshop", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
   return { ok: true };
 }
@@ -208,7 +199,6 @@ export async function setServicePointSkipped(input: {
   reason?: string;
 }): Promise<Result> {
   const a = await access();
-  if ("error" in a) return { ok: false, error: a.error };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("vehicle_service_points")
@@ -225,7 +215,7 @@ export async function setServicePointSkipped(input: {
     .select("vehicle_id");
   if (error) return { ok: false, error: dbError(error) };
   if (!data?.length) return { ok: false, error: "errNoRightsHere" };
-  revalidatePath("/workshop/service-plan");
+  revalidatePath("/workshop", "layout");
   revalidatePath(`/fleet/${input.vehicleId}`);
   return { ok: true };
 }

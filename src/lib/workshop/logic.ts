@@ -1,14 +1,42 @@
 // Чистая логика мастерской: остатки склада, сроки UVV-проверок, совместимость.
 // Без I/O — остаток никогда не хранится в БД, только считается из журнала.
 import type { CompatibleModel, WorkshopMovementKind } from "@/types/database";
+import { planKey, type VehicleLite } from "./service-plan";
 
+/**
+ * Остаток по журналу, до сотых (точность колонки `quantity numeric(10,2)`): хвост плавающей
+ * запятой (0.3 − 0.1 − 0.2 = −2.8e−17) иначе давал бы «остаток не сходится» и «−0» у
+ * позиции ровно в нуле. Округляет сам — потребителям округлять не нужно.
+ */
 export function stockBalance(
   movements: { kind: WorkshopMovementKind; quantity: number }[],
 ): number {
-  return movements.reduce(
-    (sum, m) => sum + (m.kind === "in" ? m.quantity : -m.quantity),
-    0,
+  const sum = movements.reduce((acc, m) => acc + (m.kind === "in" ? m.quantity : -m.quantity), 0);
+  const rounded = Math.round(sum * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Последняя закупочная цена позиции — правило базы (252, `repair_part_put_stock` и `ai.stock`):
+ * последний НЕОТМЕНЁННЫЙ приход с ценой, который не возврат из ремонта (`repair_part_id is
+ * null`). Возврат несёт цену, по которой запчасть уходила, а не цену закупки; отменённый
+ * приход («Это ошибка», сторно с `reverses_id`) — опечатка, а не цена. Вид прихода (закупка
+ * или остаток/корректировка) не важен. `movements` — новые сверху, все движения позиции.
+ */
+export function lastReceiptPrice(
+  movements: {
+    id?: string;
+    kind: WorkshopMovementKind;
+    unit_price: number | string | null;
+    repair_part_id: string | null;
+    reverses_id?: string | null;
+  }[],
+): number | null {
+  const reversed = new Set(movements.map((x) => x.reverses_id).filter((x): x is string => Boolean(x)));
+  const m = movements.find(
+    (x) => x.kind === "in" && x.unit_price != null && !x.repair_part_id && !(x.id && reversed.has(x.id)),
   );
+  return m ? Number(m.unit_price) : null;
 }
 
 /** Ниже минимума только при заданном (>0) минимуме. */
@@ -42,17 +70,27 @@ export function daysUntil(dateIso: string, todayIso: string): number {
   return Math.round(ms / 86_400_000);
 }
 
-/** Пустой список моделей = универсальная позиция. Сравнение без учёта регистра. */
+/**
+ * Подходит ли позиция машине — по правилу регламента: ключ марки и модели
+ * (`planKey`) и годы выпуска. Пустой список = универсальная позиция. Машина без
+ * года проходит по ключам (позиция не должна пропадать из выбора из-за пустого поля).
+ */
 export function itemFitsVehicle(
-  models: CompatibleModel[],
-  vehicle: { make: string; model: string },
+  item: { compatible_models: CompatibleModel[] },
+  vehicle: VehicleLite,
 ): boolean {
-  if (models.length === 0) return true;
-  const make = vehicle.make.trim().toLowerCase();
-  const model = vehicle.model.trim().toLowerCase();
-  return models.some(
-    (m) => m.make.trim().toLowerCase() === make && m.model.trim().toLowerCase() === model,
-  );
+  if (item.compatible_models.length === 0) return true;
+  const make = planKey(vehicle.make);
+  const model = planKey(vehicle.model);
+  const year = vehicle.year ?? null;
+  return item.compatible_models.some((m) => {
+    if (m.make_key !== make) return false;
+    if (m.model_key !== model) return false;
+    if (year == null) return true;
+    if (m.year_from != null && year < m.year_from) return false;
+    if (m.year_to != null && year > m.year_to) return false;
+    return true;
+  });
 }
 
 /** Оценка стоимости остатков: Σ balance × последняя закупочная цена (без цены — 0). */
@@ -65,9 +103,76 @@ export function stockValue(
   );
 }
 
-/** Ключ модели для URL и сравнения: «mercedes-benz|sprinter». */
-export function modelKey(m: CompatibleModel): string {
-  return `${m.make}|${m.model}`.toLowerCase();
+/** Ключ модели для URL и сравнения: «mercedesbenz|sprinter» (ключи `planKey`, 246). */
+export function modelKey(m: Pick<CompatibleModel, "make_key" | "model_key">): string {
+  return `${m.make_key}|${m.model_key}`;
+}
+
+/**
+ * Позиция под фильтром склада по модели (`?model=`): универсальная (пустой список)
+ * показывается вместе с подходящими. Годы не участвуют — фильтр по модели, не по борту.
+ * Пустой ключ = фильтра нет.
+ */
+export function itemMatchesModelKey(
+  item: { compatible_models: CompatibleModel[] },
+  key: string,
+): boolean {
+  if (!key || item.compatible_models.length === 0) return true;
+  return item.compatible_models.some((m) => modelKey(m) === key);
+}
+
+/** Годы выпуска в форме позиции: разумные границы те же, что режет сервер. */
+export const COMPAT_YEAR_MIN = 1950;
+export const COMPAT_YEAR_MAX = 2100;
+
+/** Что пользователь отметил в форме: ключ модели → годы строками (пусто = без ограничения). */
+export type CompatSelection = Map<string, { from: string; to: string }>;
+
+/** Модель в том виде, как её принимает сервер: ключи `planKey` он считает сам. */
+export type CompatInput = { make: string; model: string; year_from?: number; year_to?: number };
+
+function parseYear(raw: string): number | null | "bad" {
+  const v = raw.trim();
+  if (v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= COMPAT_YEAR_MIN && n <= COMPAT_YEAR_MAX ? n : "bad";
+}
+
+/**
+ * Список совместимости из формы: отмеченные модели с необязательными годами.
+ * Пустой год = без границы; «с года» позже «по год» или нечисловой год — отказ.
+ */
+export function buildCompatibleModels(
+  options: Pick<CompatibleModel, "make" | "model">[],
+  selected: CompatSelection,
+  keyOf: (m: Pick<CompatibleModel, "make" | "model">) => string,
+): { ok: true; models: CompatInput[] } | { ok: false } {
+  const models: CompatInput[] = [];
+  for (const m of options) {
+    const years = selected.get(keyOf(m));
+    if (!years) continue;
+    const from = parseYear(years.from);
+    const to = parseYear(years.to);
+    if (from === "bad" || to === "bad") return { ok: false };
+    if (from != null && to != null && from > to) return { ok: false };
+    models.push({
+      make: m.make,
+      model: m.model,
+      ...(from != null ? { year_from: from } : {}),
+      ...(to != null ? { year_to: to } : {}),
+    });
+  }
+  return { ok: true, models };
+}
+
+/** Остаток ушёл в минус: расход записан, а приход ещё нет («остаток не сходится»). */
+export function isStockMismatch(balance: number): boolean {
+  return balance < 0;
+}
+
+/** В «ниже минимума» и в список закупки: ниже заданного минимума ИЛИ остаток не сходится. */
+export function needsRestock(balance: number, minQuantity: number): boolean {
+  return isLowStock(balance, minQuantity) || isStockMismatch(balance);
 }
 
 /**

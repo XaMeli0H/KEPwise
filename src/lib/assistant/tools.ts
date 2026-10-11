@@ -14,6 +14,8 @@ export type AssistantTool = {
    * пустоту, и агрегат выглядел бы как «нули» — честнее скрыть инструмент.
    */
   alsoRequires?: ModuleKey[];
+  /** Запись: достаточно права «изменять» на любой из этих модулей ИЛИ на основной. */
+  orModules?: ModuleKey[];
   mode: "read" | "write";
   description: string;
   input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
@@ -148,10 +150,7 @@ export const TOOLS: AssistantTool[] = [
     alsoRequires: ["fuel", "maintenance"],
     mode: "read",
     description:
-      "Экономика по каждому авто: затраты на ремонты, топливо (fuelLiters — литры основного топлива машины, у электромашины кВт·ч: по заправкам из выписок, а за старые месяцы без заправок — по прежнему месячному учёту; " +
-      "fuelNetAmount — сумма нетто по всем продуктам, ТОЛЬКО по заправкам с известной ценой: заправки без цены в неё не входят, поэтому она может быть меньше настоящих затрат; null — цены нет ни у одной), " +
-      "fuelPer100km — расход на 100 км тем же расчётом, что в досье машины, по месяцам, где есть и заправки, и пробег (fuelKm — эти километры; null — таких месяцев нет), " +
-      "пробег за отслеживаемый период (kmTracked) и стоимость ремонтов на километр — для вопросов «какая машина самая убыточная». Убыточность оценивай относительно пробега (costPerKm), а не только по абсолютным суммам.",
+      "Экономика по каждому авто: расходы на ремонт (работа + запчасти), топливо (fuelLiters — литры основного топлива машины, у электромашины кВт·ч: по заправкам из выписок, а за старые месяцы без заправок — по прежнему месячному учёту; fuelNetAmount — сумма нетто по всем продуктам, ТОЛЬКО по заправкам с известной ценой: заправки без цены в неё не входят, поэтому она может быть меньше настоящих затрат; null — цены нет ни у одной; fuelPer100km — расход на 100 км тем же расчётом, что в досье машины, по месяцам, где есть и заправки, и пробег; fuelKm — эти километры; null — таких месяцев нет), пробег за отслеживаемый период (kmTracked) и стоимость ремонтов на километр — для вопросов «какая машина самая убыточная». ОХВАТ: только машины активной локации (не вся фирма) и ремонты за всё время, без разбивки по годам. Поэтому с экранами число сходится не всегда: статистика в списке ремонтов Мастерской считает выбранный год, досье машины — свой период; называя сумму, говори «за всё время», а если человек сверяет её с экраном — объясни разницу периодом. Правило подсчёта при этом одно на всех: расходы на ремонт машины — это все НЕ отменённые ремонты, завершённые и открытые (новые и в работе) вместе. repairsCost — сумма, repairsCount — число этих ремонтов; из них открытых — openRepairs, их часть суммы — openRepairsCost (она ещё не окончательная: если больше нуля, скажи, сколько из суммы приходится на незавершённые ремонты). Отменённые не считаются нигде. Убыточность оценивай относительно пробега (costPerKm), а не только по абсолютным суммам. Запчасти с неизвестной ценой в repairsCost НЕ входят — их число в unknownPriceParts (по тем же ремонтам, что и repairsCost); если оно больше нуля, скажи, что сумма занижена.",
     input_schema: { type: "object", properties: {} },
   },
   {
@@ -238,20 +237,47 @@ export const TOOLS: AssistantTool[] = [
     name: "propose_add_repair",
     module: "maintenance",
     mode: "write",
-    description: "Предложить запись ремонта: авто, дата, что делали, стоимость работ.",
+    description:
+      "Предложить мастерской завести НОВЫЙ ремонт, когда известны пробег и суть (поломка или ДТП): авто, пробег сейчас, что случилось, причина. ВАЖНО: машина сразу получает статус «Сломана» (выбывает из работы), пока ремонт не завершат в Мастерской. Если работа УЖЕ сделана (счёт внешнего сервиса, долили масло, поменяли лампочку) и машина не вставала — это другой инструмент, propose_record_done_work.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        occurredOn: { type: "string", description: "YYYY-MM-DD" },
-        description: { type: "string", description: "Что делали" },
-        laborCost: { type: "number", description: "Стоимость работ, EUR" },
-        severity: { type: "string", enum: ["minor", "major"], description: "Серьёзность; сомневаешься — minor" },
-        isExternal: { type: "boolean", description: "Внешний сервис?" },
-        serviceName: { type: "string", description: "Название сервиса, если внешний" },
-        odometer: { type: "number" },
+        odometer: { type: "number", description: "Текущий пробег, км" },
+        description: { type: "string", description: "Что случилось / что надо сделать" },
+        cause: {
+          type: "string",
+          enum: ["breakdown", "accident"],
+          description: "Причина: breakdown (поломка) или accident (ДТП); не сказано — breakdown",
+        },
       },
-      required: ["vehicle", "occurredOn", "description", "laborCost"],
+      required: ["vehicle", "odometer", "description"],
+    },
+  },
+  {
+    name: "propose_record_done_work",
+    module: "maintenance",
+    mode: "write",
+    description:
+      "Предложить записать УЖЕ ВЫПОЛНЕННУЮ работу (счёт внешнего сервиса, долили масло, поменяли лампочку): дата, пробег на момент работы, что сделано, стоимость работы. Дата и пробег могут быть в прошлом. Статус машины НЕ меняется, в «Сломана» она не уходит. Запчасти со склада и отметки пунктов регламента через ассистента не вносятся — для них отправь человека в карточку этого ремонта в Мастерской. Если машина сломалась и встаёт на ремонт — это propose_add_repair.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (сегодня или в прошлом)" },
+        odometer: { type: "number", description: "Пробег на момент работы, км" },
+        description: { type: "string", description: "Что сделано" },
+        laborCost: { type: "number", description: "Стоимость работы, EUR (0 — если работа не оплачивалась)" },
+        serviceName: { type: "string", description: "Название внешнего сервиса (необязательно)" },
+        invoiceNumber: { type: "string", description: "Номер счёта (необязательно)" },
+        underWarranty: { type: "boolean", description: "По гарантии: работа не оплачивалась" },
+        workWarrantyUntil: { type: "string", description: "Гарантия на работу до, YYYY-MM-DD (необязательно)" },
+        resetCounter: {
+          type: "boolean",
+          description: "Сбросить счётчик «Общее ТО» (последнее ТО) этим пробегом — только если человек сказал, что это было ТО",
+        },
+      },
+      required: ["vehicle", "occurredOn", "odometer", "description", "laborCost"],
     },
   },
   {
@@ -294,26 +320,22 @@ export const TOOLS: AssistantTool[] = [
   {
     name: "propose_report_breakdown",
     module: "fleet",
+    orModules: ["maintenance"],
     mode: "write",
     description:
-      "Предложить оформление поломки авто: статус → ремонт/простой, событие в историю, запись ремонта. Вызывать, когда пользователь говорит «машина сломалась», «попала в ДТП». Пересадку водителя на замену этот инструмент не делает — она оформляется отдельно через передачу автомобиля (осмотр + подписи), голосом недоступна.",
+      "Предложить оформление поломки авто со слов водителя или диспетчера, когда подробности неизвестны: «машина сломалась», «попала в ДТП». Заводится новый ремонт, машина получает статус «Сломана» (выбывает из работы). Пробег не спрашивай: берётся текущий пробег из карточки машины, карточка так и пишет. Пересадку водителя на замену этот инструмент не делает — она оформляется отдельно через передачу автомобиля (осмотр + подписи), голосом недоступна.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        targetStatus: {
-          type: "string",
-          enum: ["in_maintenance", "out_of_service"],
-          description: "Куда перевести: in_maintenance (в ремонт) или out_of_service (простой); сомневаешься — in_maintenance",
-        },
         reason: {
           type: "string",
-          enum: ["breakdown", "accident", "scheduled"],
+          enum: ["breakdown", "accident"],
           description: "Причина; не сказано — breakdown",
         },
         comment: { type: "string", description: "Что случилось (необязательно)" },
       },
-      required: ["vehicle", "targetStatus"],
+      required: ["vehicle"],
     },
   },
   {
@@ -349,20 +371,38 @@ export const TOOLS: AssistantTool[] = [
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить старт работ по открытому ремонту авто: ремонт → «В процессе», авто → «На ремонте».",
-    input_schema: { type: "object", properties: { ...vehicleRef }, required: ["vehicle"] },
+      "Предложить взять в работу НОВЫЙ ремонт авто: этап «Новый» → «В работе», машина → «На ремонте». Если у машины несколько новых ремонтов — укажи description (часть названия).",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        description: { type: "string", description: "Часть описания ремонта, если их несколько" },
+      },
+      required: ["vehicle"],
+    },
   },
   {
     name: "propose_complete_repair",
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить завершение текущего ремонта авто: ремонт закрывается, авто возвращается в строй (если нет других открытых ремонтов). Вызывать на «машина починена / вернулась из ремонта / ремонт готов».",
+      "Предложить завершить ремонт авто, который сейчас «В работе»: машина возвращается к прежнему статусу — тому, что был у неё до ремонта (если он сам был «Сломана» или «На ремонте» — «На базе»); если у неё остались другие открытые ремонты, статус не меняется. Не обещай человеку «вернётся на базу». Вызывать на «машина починена / вернулась из ремонта / ремонт готов». Запчасти и пункты регламента через ассистента не вносятся — для них отправь человека в карточку ремонта в Мастерской. Если у машины несколько ремонтов в работе — укажи description.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        laborCost: { type: "number", description: "Стоимость работ, EUR (если названа)" },
+        description: { type: "string", description: "Часть описания ремонта, если их несколько" },
+        laborCost: { type: "number", description: "Стоимость работы, EUR (если названа)" },
+        occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (не в будущем); не названа — сегодня" },
+        finishedOdometer: {
+          type: "number",
+          description: "Итоговый пробег, км (не ниже пробега ремонта; больший обновит пробег машины)",
+        },
+        serviceName: { type: "string", description: "Название внешнего сервиса (необязательно)" },
+        invoiceNumber: { type: "string", description: "Номер счёта (необязательно)" },
+        underWarranty: { type: "boolean", description: "По гарантии: работа не оплачивалась" },
+        workWarrantyUntil: { type: "string", description: "Гарантия на работу до, YYYY-MM-DD (необязательно)" },
+        resetCounter: { type: "boolean", description: "Сбросить счётчик «Общее ТО» — только если человек сказал, что это было ТО" },
       },
       required: ["vehicle"],
     },
@@ -604,7 +644,10 @@ export function filterTools(
   if (adminBypass) return tools;
   const canRead = (m: ModuleKey) => access[m] === "view" || access[m] === "edit";
   return tools.filter((t) => {
-    const main = t.mode === "read" ? canRead(t.module) : access[t.module] === "edit";
+    const main =
+      t.mode === "read"
+        ? canRead(t.module)
+        : [t.module, ...(t.orModules ?? [])].some((m) => access[m] === "edit");
     return main && (t.alsoRequires ?? []).every(canRead);
   });
 }

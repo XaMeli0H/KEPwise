@@ -14,6 +14,7 @@ import { odometerRefusal } from "@/lib/fleet/odometer-rules";
 import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-rules";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
+import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
 import { currentAndPreviousHalves, recomputeFindingsQuietly } from "@/lib/fuel-audit/findings-server";
@@ -423,7 +424,7 @@ export async function recordOdometer(
 }
 
 // Ручная смена статуса из меню «⋯» карточки (решение владельца 14.09.2026).
-// Поломка и ремонт идут своими путями (reportBreakdown, saveRepair) и создают
+// Поломка и ремонт идут своими путями (мастерская: createRepair, recordDoneWork) и создают
 // запись ремонта; здесь только статус и событие в истории — без ремонта.
 export async function setVehicleStatus(input: { vehicleId: string; status: VehicleStatus; comment?: string }) {
   const session = await requireFleetAccess();
@@ -444,12 +445,30 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
   // засоряться пустыми «at_base → at_base».
   if (previous === input.status && !comment) return;
 
-  const { error } = await supabase
+  // Пока у машины есть открытый ремонт, статус держит триггер базы (248, спек § 3.7) и молча
+  // приводит любой UPDATE к ремонтному. Отказываем ДО записи: иначе в историю ушёл бы переход,
+  // которого не было, а человек увидел бы «готово».
+  // Сбой чтения — тоже отказ, но с кодом из словаря: сырой Error в проде показал бы «Ошибка» без причины.
+  let held: boolean;
+  try {
+    held = (await getVehicleOpenRepairs(input.vehicleId)).length > 0;
+  } catch (e) {
+    console.error("[setVehicleStatus] open repairs:", e instanceof Error ? e.message : e);
+    throw new ActionError("errSaveFailed");
+  }
+  if (held) throw new ActionError("vehicle_status_held_by_repair");
+
+  const { data: written, error } = await supabase
     .from("vehicles")
     .update({ status: input.status })
     .eq("id", input.vehicleId)
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    .select("status");
   if (error) throw new ActionError(explainDbError(error));
+  // Ноль строк без ошибки — отказ политики. Статус, отличный от запрошенного, — ремонт завёлся
+  // между проверкой и записью (гонка): триггер оставил свой. Ни там, ни там события не пишем.
+  if (!written?.length) throw new ActionError("errNoRightsHere");
+  if (written[0].status !== input.status) throw new ActionError("vehicle_status_held_by_repair");
 
   const { error: eventError } = await supabase.from("vehicle_status_events").insert({
     organization_id: orgId,
@@ -529,7 +548,7 @@ export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; 
     .eq("id", vehicleId)
     .eq("organization_id", orgId)
     .eq("is_archived", true)
-    .select("id");
+    .select("id, status");
   if (error) {
     console.error("[restoreVehicle]", error.message);
     return { ok: false, error: explainDbError(error) };
@@ -552,7 +571,9 @@ export async function restoreVehicle(vehicleId: string): Promise<{ ok: boolean; 
     organization_id: orgId,
     vehicle_id: vehicleId,
     previous_status: null,
-    new_status: "at_base",
+    // Возвращённую машину с открытым ремонтом триггер ставит в ремонтный статус (248): пишем
+    // тот, что остался в базе, а не тот, что просили.
+    new_status: (restored[0].status as VehicleStatus | undefined) ?? "at_base",
     event_type: "restored",
     actor_id: session.userId,
     comment: "",
@@ -693,83 +714,6 @@ export async function archiveVehicle(vehicleId: string) {
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
   return replacementId as string | null;
-}
-
-// Авто сломалось: меняем статус (НЕ архивируем — остаётся в парке) и пишем событие.
-// Пересадка водителя на замену больше НЕ делается здесь — это отдельный обязательный
-// шаг через экран передачи (replaceDriverVehicle, reason='archive_replacement'),
-// который UI (BreakdownDialog) открывает сразу после этого действия.
-export async function reportBreakdown(input: {
-  vehicleId: string;
-  targetStatus: "out_of_service" | "in_maintenance";
-  reason?: "breakdown" | "accident" | "scheduled";
-  comment?: string;
-  startNow?: boolean; // создать ремонт сразу «В процессе», минуя «Запланирован»
-}) {
-  const session = await requireFleetAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const { data: vehicle } = await supabase
-    .from("vehicles")
-    .select("assigned_employee_id, fleet_number")
-    .eq("id", input.vehicleId)
-    .eq("organization_id", orgId)
-    .single();
-  if (!vehicle) throw new ActionError("notFound");
-
-  // 1. Сменить статус.
-  await supabase
-    .from("vehicles")
-    .update({ status: input.targetStatus })
-    .eq("id", input.vehicleId)
-    .eq("organization_id", orgId);
-
-  // 2. Событие статуса (append-only).
-  const reason = input.reason ?? "breakdown";
-  await supabase.from("vehicle_status_events").insert({
-    organization_id: orgId,
-    vehicle_id: input.vehicleId,
-    previous_status: null,
-    new_status: input.targetStatus,
-    event_type: reason, // 'breakdown' | 'accident' — для истории и иконки
-    actor_id: session.userId,
-    comment: input.comment ?? "",
-  });
-
-  // 2b. Создаём запись ремонта — чтобы авто сразу появилось во вкладке «Ремонты»
-  // (единая система). Открытая, major; описание из комментария или дефолт.
-  // RLS ремонтов требует права maintenance: у fleet-редактора без него запись
-  // не создастся — поломку не валим, но фиксируем в логе (иначе теряется молча).
-  const { error: repairError } = await supabase.from("repairs").insert({
-    organization_id: orgId,
-    vehicle_id: input.vehicleId,
-    occurred_on: todayIn(session.organization!.timezone),
-    severity: "major",
-    // Описание по умолчанию — словами языка того, кто сообщил (L7): склейка
-    // «Поломка / Breakdown» читалась одинаково чужой на всех шести локалях.
-    description:
-      input.comment?.trim() ||
-      t(
-        resolveLocale(session.profile?.locale),
-        reason === "accident" ? "reasonAccident" : reason === "scheduled" ? "reasonScheduled" : "reasonBreakdown",
-      ),
-    is_external: false,
-    service_name: "",
-    under_warranty: false,
-    status: input.startNow ? "in_progress" : "open",
-    labor_cost: 0,
-    invoice_number: "",
-    comment: "",
-    recorded_by: session.userId,
-  });
-  if (repairError) {
-    console.error("[reportBreakdown] repair record failed:", repairError.message);
-  }
-
-  revalidatePath("/fleet");
-  revalidatePath(`/fleet/${input.vehicleId}`);
-  revalidatePath("/maintenance");
 }
 
 export async function markNotificationRead(notificationId: string) {

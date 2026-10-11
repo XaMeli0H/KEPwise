@@ -143,6 +143,27 @@ const RAISED: [string, string][] = [
   ["line_not_added", "invErrLineNotAdded"],
   ["line_kind_mismatch", "invErrLineKindMismatch"],
   ["signature_path_invalid", "errSignatureInvalid"],
+  // Ремонты Веркштата (248). Действия ремонтов отдают сам код (workshopDbError), а этот
+  // разбор страхует остальные пути (сервисные чтения, ассистент).
+  ["repair_no_access", "repairErrNoAccess"],
+  ["repair_vehicle_archived", "repairErrVehicleArchived"],
+  ["repair_odometer_below_current", "repairErrOdometerBelow"],
+  ["repair_wrong_stage", "repairErrWrongStage"],
+  ["repair_reason_required", "repairErrReasonRequired"],
+  ["repair_invalid_payload", "repairErrInvalidPayload"],
+  ["repair_not_empty", "repairErrNotEmpty"],
+  ["repair_not_author", "repairErrNotAuthor"],
+  ["repair_cross_company", "repairErrCrossCompany"],
+  ["repair_part_removed", "repairErrPartRemoved"],
+  ["repair_price_already_known", "repairErrPriceKnown"],
+  ["repair_recorded_no_step_back", "repairErrRecordedNoStepBack"],
+  ["repair_has_stock_history", "repairErrHasStockHistory"],
+  ["repair_done_closed", "repairErrDoneClosed"],
+  ["vehicle_status_held_by_repair", "repairErrStatusHeld"],
+  ["repair_vehicle_org_mismatch", "repairErrInternal"],
+  ["workshop_part_other_company", "repairErrInternal"],
+  ["workshop_part_item_mismatch", "repairErrInternal"],
+  ["workshop_head_only", "repairErrInternal"],
 ];
 
 /**
@@ -162,6 +183,15 @@ const CONSTRAINTS: [string, string][] = [
   ["inventory_places_room_name_key", "invErrPlaceNameTaken"],
   ["inventory_places_shared_name_key", "invErrPlaceNameTaken"],
   ["inventory_places_shape", "errValueUnsupported"],
+  // 246: расход со склада без ремонта обязан назвать причину.
+  ["workshop_movements_free_out_reason_check", "wsErrReasonRequired"],
+  // 252: поставщик, вид прихода и сторно ошибочного прихода.
+  ["workshop_movements_supplier_check", "wsErrSupplierLong"],
+  ["workshop_already_reversed", "wsErrAlreadyReversed"],
+  ["workshop_movements_reverses_key", "wsErrAlreadyReversed"],
+  ["workshop_reversal_invalid", "wsErrReversalInvalid"],
+  ["workshop_movements_reversal_check", "wsErrReversalInvalid"],
+  ["workshop_movements_adjustment_check", "wsErrReversalInvalid"],
 ];
 
 /** Ответ базы в том виде, в каком его отдаёт supabase-js. */

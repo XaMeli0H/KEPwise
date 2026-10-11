@@ -56,6 +56,9 @@ export const KNOWN_ACTION_ERRORS = new Set([
   // протоколы, списанные вещи и файлы — хранят 10 лет, удалить нельзя.
   "errDepotHasInventory",
   "errDepotHasInventoryRecords",
+  // И для ремонтов депо со списаниями со склада мастерской (249, `depot_has_repairs`):
+  // сначала перенести машины в другую локацию.
+  "errDepotHasRepairs",
   // Журнал выгрузки не записан — файл не отдан (fail-closed, спек досье § 9).
   "errReportAuditFailed",
   // Schwerbehinderung (215) не прочиталась: выгрузка DSGVO не отдаётся без неё
@@ -107,6 +110,32 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "invLblErrTapeNoQr",
   // «Все локации» (07.10): общий режим — только чтение; правка — в одной локации.
   "allLocPickToEdit",
+  // Ремонты Веркштата (248): отказы функций repair_* — каждый со своей причиной.
+  "repairErrNoAccess",
+  "repairErrVehicleArchived",
+  "repairErrOdometerBelow",
+  "repairErrWrongStage",
+  "repairErrReasonRequired",
+  "repairErrInvalidPayload",
+  "repairErrNotEmpty",
+  "repairErrNotAuthor",
+  "repairErrCrossCompany",
+  "repairErrPartRemoved",
+  "repairErrPriceKnown",
+  "repairErrRecordedNoStepBack",
+  // Свободный расход со склада без причины.
+  "wsErrReasonRequired",
+  // Закупки (252): поставщик, архивная позиция, отмена ошибочного прихода.
+  "wsErrSupplierLong",
+  "wsErrItemArchived",
+  "wsErrReversalInvalid",
+  "wsErrAlreadyReversed",
+  // Штуки и комплекты — только целым числом (сервер проверяет то же, что форма).
+  "repairQtyWhole",
+  "repairErrHasStockHistory",
+  "repairErrDoneClosed",
+  "repairErrInternal",
+  "repairErrStatusHeld",
   // Аудит топлива по месяцам (11.10): действия месяца и решения у находки возвращают
   // эти коды в `error` — без списка формы, читающие результат через actionErrorKey,
   // показали бы общее «Ошибка».
@@ -312,6 +341,27 @@ export const ACTION_ERROR_ALIASES: Record<string, string> = {
   already_complete: "errAlreadyComplete",
   telemRateLimit: "telemRateLimitMsg",
   failed: "error",
+  // Ремонты Веркштата (248): функции базы кидают код, действие отдаёт его как есть.
+  repair_no_access: "repairErrNoAccess",
+  repair_vehicle_archived: "repairErrVehicleArchived",
+  repair_odometer_below_current: "repairErrOdometerBelow",
+  repair_wrong_stage: "repairErrWrongStage",
+  repair_reason_required: "repairErrReasonRequired",
+  repair_invalid_payload: "repairErrInvalidPayload",
+  repair_not_empty: "repairErrNotEmpty",
+  repair_not_author: "repairErrNotAuthor",
+  repair_cross_company: "repairErrCrossCompany",
+  repair_part_removed: "repairErrPartRemoved",
+  repair_price_already_known: "repairErrPriceKnown",
+  repair_recorded_no_step_back: "repairErrRecordedNoStepBack",
+  repair_has_stock_history: "repairErrHasStockHistory",
+  repair_done_closed: "repairErrDoneClosed",
+  // Статус машины держит открытый ремонт (триггер 248): действие отказывает кодом, не молчит.
+  vehicle_status_held_by_repair: "repairErrStatusHeld",
+  repair_vehicle_org_mismatch: "repairErrInternal",
+  workshop_part_other_company: "repairErrInternal",
+  workshop_part_item_mismatch: "repairErrInternal",
+  workshop_head_only: "repairErrInternal",
 };
 
 /**

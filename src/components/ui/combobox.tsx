@@ -87,7 +87,7 @@ export function Combobox({
         className="w-full rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
       />
       {open && (
-        <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
+        <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-border bg-[var(--card)] shadow-lg">
           {filtered.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">{t('nothingFound')}</p>
           ) : (

@@ -10,7 +10,7 @@ import { parseCan } from "@/lib/telematics/can";
  */
 describe("один потолок пробега", () => {
   it("ремонт и CAN берут MAX_ODOMETER, а не своё число", () => {
-    for (const f of ["src/lib/actions/maintenance.ts", "src/lib/telematics/can.ts"]) {
+    for (const f of ["src/lib/actions/repairs.ts", "src/lib/telematics/can.ts"]) {
       const src = readFileSync(f, "utf8");
       expect(src, f).toContain("MAX_ODOMETER");
       expect(src, f).not.toMatch(/5_000_000|5000000/);

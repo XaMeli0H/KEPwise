@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addEquipment, updateEquipment } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopEquipment } from "@/types/database";
@@ -48,22 +49,26 @@ export function EquipmentForm({
       uvvIntervalMonths: uvvInterval === "" ? null : Number(uvvInterval),
     };
     start(async () => {
-      const r = equipment ? await updateEquipment(equipment.id, input) : await addEquipment(input);
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
-      }
-      router.refresh();
-      onDone?.();
-      if (!equipment) {
-        setName("");
-        setDescription("");
-        setPurchasedOn("");
-        setPurchaseCost("");
-        setSupplier("");
-        setSerialNumber("");
-        setWarrantyUntil("");
-        setUvvInterval("");
+      try {
+        const r = equipment ? await updateEquipment(equipment.id, input) : await addEquipment(input);
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        router.refresh();
+        onDone?.();
+        if (!equipment) {
+          setName("");
+          setDescription("");
+          setPurchasedOn("");
+          setPurchaseCost("");
+          setSupplier("");
+          setSerialNumber("");
+          setWarrantyUntil("");
+          setUvvInterval("");
+        }
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
     });
   };

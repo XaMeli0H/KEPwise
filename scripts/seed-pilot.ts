@@ -3,6 +3,15 @@
  * Usage: npx tsx scripts/seed-pilot.ts
  *
  * Requires SUPABASE_SERVICE_ROLE_KEY and NEXT_PUBLIC_SUPABASE_URL in .env.local
+ *
+ * Повторный запуск (мастерская, 246–248): блок возобновляем, а не «всё или ничего».
+ *   • позиции склада — по артикулу; приходы позиции кладутся, только если у неё ещё нет
+ *     ни одного прихода/расхода вне ремонтов; оборудование — по названию; проверки — по предмету;
+ *   • ремонты — по точному тексту описания (маркер сценария): нет — создаётся и доводится
+ *     до целевого этапа, есть на целевом этапе — пропускается, есть, но оборван (другой
+ *     этап или не хватает запчастей) — печатается `Workshop repairs WARNING: repair <id> …`,
+ *     сид его не трогает. Повтор после сбоя создаёт только недостающее и не дублирует.
+ *   • ремонты идут ПОСЛЕДНИМ шагом сида (после журнала пробега и топлива).
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readFileSync, existsSync } from "fs";
@@ -11,6 +20,11 @@ import sharp from "sharp";
 import { resolve } from "path";
 import { sealFilePaths, sealPayload, type SealCount, type SealEntry, type SealLine, type SealSignature } from "../src/lib/inventory/seal";
 import { publicHolidays } from "../src/lib/scheduling/holidays";
+import { compatModel, finishPayload, recordedPayload } from "../src/lib/workshop/seed-shapes";
+import { planKey } from "../src/lib/workshop/service-plan";
+import { readAll } from "../src/lib/supabase/paged";
+import { todayIn } from "../src/lib/i18n/datetime";
+import { addDaysIso } from "../src/lib/marktzugang/dates";
 import type { FederalState } from "../src/types/database";
 import { seedFuelMonths } from "./seed-fuel-months";
 
@@ -122,6 +136,360 @@ async function ensureUser(
   });
   if (error) throw error;
   return data.user.id;
+}
+
+/**
+ * Ремонты мастерской GLS Pilot (247–248). Таблицы ремонтов клиенту и даже служебному
+ * ключу напрямую не пишутся по смыслу: ремонт рождается функциями базы, а они узнают
+ * автора по `verified_uid()` — служебный ключ без JWT получит `repair_no_access`.
+ * Поэтому сид входит паролем мастером (Eval Bot: `maintenance: edit`, без второго
+ * фактора) и ведёт ремонты теми же вызовами, что и приложение. Склад (позиции,
+ * приходы) к этому моменту уже лежит — его заводит служебный ключ в блоке «Мастерская».
+ *
+ * Вызывается В КОНЦЕ сида (после журнала пробега, топлива, норм и передач): ремонт
+ * «Завершён» пишет точку в журнал пробега, а блок месячного обхода засевает журнал
+ * только при пустом журнале организации — раньше него ремонты лишили бы его работы.
+ *
+ * Машины берём из хвоста парка (номер в парке 16 и выше, госномер B-KEP …), дизель, НЕ закреплённые за водителем:
+ *   • блок «цепочка k-метки» (аудит топлива) выбирает первую машину С водителем и
+ *     переписывает весь её журнал пробега — наши машины заведомо не она;
+ *   • у первых пятнадцати водители, и другие блоки разобрали их под свои истории.
+ *
+ * Что остаётся после сида:
+ *   • Transit        — ремонт «Новый» (машина «Сломана»);
+ *   • Sprinter №1    — ДВА открытых ремонта: «В работе» (склад: сцепление уходит
+ *                      в минус, масло по последней цене, позиция без цены → «цена
+ *                      неизвестна»; разовая покупка) и «Новый» (машина «В ремонте»);
+ *   • Sprinter №2    — «Завершён»: работа, гарантия на работу, итоговый пробег выше
+ *                      стартового, «Общее ТО» и пункт «Ölwechsel» сброшены;
+ *   • Crafter        — «Отменён» с причиной; и «выполненная работа» ПО ГАРАНТИИ
+ *                      (under_warranty, работа 0 €) с действующей гарантией на работу;
+ *   • Ducato         — «выполненная работа» задним числом, пробег ниже нынешнего
+ *                      (модель без пунктов регламента — сбросов нет); и ещё одна, старая,
+ *                      у которой гарантия на работу уже ИСТЕКЛА (момент «через время»);
+ *   • первая машина «Depot Süd» (S-01…) — «выполненная работа» на машине ВТОРОЙ
+ *                      локации: мастерская одна на фирму, ремонт виден под любой локацией,
+ *                      а `repairs.organization_id` — организация самой машины. Депо нет
+ *                      (или в нём нет машин) — сценарий пропускается с сообщением;
+ *   • Master и вся голова парка (номера 1…15) — без единого ремонта.
+ * Три последних сценария — «выполненная работа»: статус машины она не трогает, склад
+ * не задевает (запчастей со склада в них нет), поэтому остатки и статусы прежние.
+ * Статус машин ведёт сама база: руками его здесь не трогаем и не перезаписываем.
+ *
+ * ПОВТОР. Каждый сценарий опознаётся по точному тексту `description` (маркер) среди
+ * ремонтов фирмы. Нет ремонта — создаётся и доводится до целевого этапа; есть и
+ * на целевом этапе — пропускается; есть, но НЕ на целевом этапе (прогон оборвался
+ * посреди сценария) или без части запчастей — печатается сообщение с id ремонта,
+ * ремонт не пересоздаётся и не достраивается (доводить такой ремонт надо вручную в
+ * приложении). Итог: повтор после сбоя создаёт только недостающие сценарии.
+ */
+async function seedWorkshopRepairs(headId: string): Promise<void> {
+  const { data: org } = await supabase.from("organizations").select("timezone").eq("id", headId).maybeSingle();
+  const today = todayIn((org?.timezone as string | undefined) ?? "Europe/Berlin");
+
+  const { data: items, error: itemsErr } = await supabase
+    .from("workshop_items")
+    .select("id, part_number")
+    .eq("company_id", headId);
+  if (itemsErr) throw itemsErr;
+  const itemByPart = new Map((items ?? []).map((i) => [i.part_number as string, i.id as string]));
+  const item = (part: string): string => {
+    const id = itemByPart.get(part);
+    if (!id) throw new Error(`workshop seed: stock item ${part} missing`);
+    return id;
+  };
+
+  const { data: fleet, error: fleetErr } = await supabase
+    .from("vehicles")
+    .select("id, fleet_number, model")
+    .eq("organization_id", headId)
+    .eq("is_archived", false)
+    .eq("fuel_type", "diesel")
+    .is("assigned_employee_id", null)
+    .like("plate_number", "B-KEP %");
+  if (fleetErr) throw fleetErr;
+  // Номер в парке выдаёт триггер из счётчика локации (063) — это число, а не «B-16»:
+  // хвост парка отбираем по числу и сортируем как числа, а не как строки.
+  const tail = (fleet ?? [])
+    .filter((v) => Number(v.fleet_number) >= 16)
+    .sort((a, b) => Number(a.fleet_number) - Number(b.fleet_number));
+  const byModel = (model: string) => tail.filter((x) => planKey(x.model) === planKey(model));
+  const needVan = (model: string, n = 0) => {
+    const v = byModel(model)[n];
+    if (!v) throw new Error(`workshop seed: no free ${model} #${n + 1} among fleet numbers 16+ (B-KEP …) without a driver`);
+    return v.id as string;
+  };
+  // Пробег — из базы прямо перед вызовом: блоки выше (обход, цепочка) его двигали.
+  const odometerOf = async (vehicleId: string): Promise<number> => {
+    const { data, error } = await supabase.from("vehicles").select("current_odometer").eq("id", vehicleId).single();
+    if (error) throw error;
+    return Number(data.current_odometer);
+  };
+
+  const { data: oilChange } = await supabase
+    .from("service_plan_items")
+    .select("id")
+    .eq("company_id", headId)
+    .eq("model_key", "sprinter")
+    .eq("title_key", "ölwechsel")
+    .limit(1)
+    .maybeSingle();
+  if (!oilChange) throw new Error("workshop seed: service plan item «Ölwechsel» (Sprinter) missing");
+
+  // Что уже есть: ремонты фирмы по маркеру (description) + число живых запчастей.
+  const { data: existing, error: existErr } = await readAll<{ id: string; description: string; status: string }>((from, to) =>
+    supabase.from("repairs").select("id, description, status").eq("company_id", headId).order("id").range(from, to),
+  );
+  if (existErr) throw new Error(`workshop seed: repairs read failed: ${existErr.message}`);
+  const found = new Map(existing.map((r) => [r.description, r]));
+  const partsOf = async (repairId: string): Promise<number> => {
+    const { count } = await supabase.from("repair_parts").select("*", { count: "exact", head: true }).eq("repair_id", repairId);
+    return count ?? 0;
+  };
+
+  const master = await signInSeedUser("eval@kepwise.local");
+  const call = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+    const { data, error } = await master.client.rpc(fn, args);
+    if (error) throw new Error(`workshop seed: ${fn} failed: ${error.message}${error.details ? ` (${error.details})` : ""}`);
+    return data as T;
+  };
+  const create = async (vehicleId: string, description: string, cause: "breakdown" | "accident") =>
+    call<string>("repair_create", {
+      p_vehicle: vehicleId,
+      p_odometer: await odometerOf(vehicleId),
+      p_description: description,
+      p_cause: cause,
+    });
+  const stage = (repair: string, to: "in_progress" | "done", payload: Record<string, unknown> = {}) =>
+    call("repair_set_stage", { p_repair: repair, p_stage: to, p_payload: payload });
+  const stockPart = (repair: string, part: string, quantity: number) =>
+    call<string>("repair_add_stock_part", { p_repair: repair, p_item: item(part), p_quantity: quantity });
+
+  const created: string[] = [];
+  const interrupted: string[] = [];
+  /** true — сценарий надо проводить; false — уже есть (или оборван и об этом сказано). */
+  const needed = async (marker: string, target: string, expectParts = 0): Promise<boolean> => {
+    const r = found.get(marker);
+    if (!r) return true;
+    const parts = expectParts ? await partsOf(r.id) : 0;
+    if (r.status !== target || parts < expectParts) {
+      interrupted.push(
+        `ремонт ${r.id} «${marker}» уже существует в этапе ${r.status} (сид ждал ${target}), запчастей ${parts} из ${expectParts} — не трогаю`,
+      );
+    }
+    return false;
+  };
+
+  try {
+    // 1. «Новый»: только что заведён, машина стала «Сломана».
+    const M_NEW = "Bremsen quietschen vorn rechts, Fahrer meldet längeren Bremsweg";
+    if (await needed(M_NEW, "new")) {
+      await create(needVan("Transit"), M_NEW, "breakdown");
+      created.push("new");
+    }
+
+    // 2. «В работе» + второй открытый ремонт на той же машине (Sprinter №1).
+    const M_CLUTCH = "Kupplung rutscht bei Last";
+    const M_FLAP = "Heckklappe schließt nicht richtig";
+    const sprinter1 = needVan("Sprinter");
+    if (await needed(M_CLUTCH, "in_progress", 4)) {
+      const clutch = await create(sprinter1, M_CLUTCH, "breakdown");
+      await stage(clutch, "in_progress");
+      await stockPart(clutch, "KS-SPR-19", 3); // на складе пришло 2 → остаток −1
+      await stockPart(clutch, "OIL-5W30", 7.5); // литры, цена — последнего прихода (7,35)
+      await stockPart(clutch, "DM-01", 1); // приход без цены → price_known = false
+      await call<string>("repair_add_one_off_part", {
+        p_repair: clutch,
+        p_name: "Kupplungsausrücklager (Sonderbestellung)",
+        p_quantity: 1,
+        p_unit: "pcs",
+        p_unit_price: 84.9,
+        p_supplier: "Autoteile Krause",
+      });
+      created.push("in_progress");
+    }
+    if (await needed(M_FLAP, "new")) {
+      await create(sprinter1, M_FLAP, "accident");
+      created.push("second open on the same van");
+    }
+
+    // 3. «Завершён»: работа, гарантия на работу, пробег выше стартового, сбросы ТО.
+    const M_SERVICE = "Ölwechsel und Inspektion nach Plan";
+    if (await needed(M_SERVICE, "done", 2)) {
+      const sprinter2 = needVan("Sprinter", 1);
+      const service = await create(sprinter2, M_SERVICE, "breakdown");
+      await stage(service, "in_progress");
+      await stockPart(service, "OIL-5W30", 8);
+      await stockPart(service, "OF-100", 1);
+      await stage(
+        service,
+        "done",
+        finishPayload({
+          labor_cost: 185.5,
+          is_external: true,
+          service_name: "Werkstatt Berlin-Nord",
+          invoice_number: "RE-2026-1044",
+          under_warranty: false,
+          work_warranty_until: addDaysIso(today, 365),
+          finished_odometer: (await odometerOf(sprinter2)) + 120,
+          reset_counter: true, // «Общее ТО» (vehicles.last_service_odometer)
+          reset_item_ids: [oilChange.id as string],
+          comment: "Ölwechsel mit Filter, Bremsflüssigkeit geprüft",
+        }),
+      );
+      created.push("done");
+    }
+
+    // 4. «Отменён»: ремонт не понадобился, причина обязательна.
+    const M_MIRROR = "Außenspiegel rechts wackelt";
+    if (await needed(M_MIRROR, "cancelled")) {
+      const mirror = await create(needVan("Crafter"), M_MIRROR, "breakdown");
+      await call("repair_cancel", { p_repair: mirror, p_reason: "Kein Defekt: Halterung am Standort nachgezogen" });
+      created.push("cancelled");
+    }
+
+    // 5. «Выполненная работа» задним числом: пробег ниже нынешнего — точка в журнал не идёт.
+    const M_WIPER = "Scheibenwischer und Frostschutz erneuert";
+    if (await needed(M_WIPER, "done", 2)) {
+      const ducato = needVan("Ducato");
+      await call<string>("repair_record_done", {
+        p_vehicle: ducato,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -70),
+          odometer: (await odometerOf(ducato)) - 4200,
+          description: M_WIPER,
+          labor_cost: 60,
+          is_external: false,
+          comment: "Nachträglich erfasst aus dem Werkstattbuch",
+          parts: [
+            { source: "stock", item_id: item("SW-65"), quantity: 2 },
+            { source: "one_off", name: "Scheibenfrostschutz 5 l", quantity: 1, unit: "pcs", unit_price: 6.4, supplier: "Baumarkt Spandau" },
+          ],
+        }),
+      });
+      created.push("recorded work");
+    }
+
+    // Пробег «задним числом»: ниже нынешнего и не ниже нуля — точка в журнал не идёт.
+    const odometerBack = async (vehicleId: string, km: number) => Math.max(0, (await odometerOf(vehicleId)) - km);
+
+    // 6. «По гарантии» + действующая гарантия на работу: обе отметки сразу в списке и в
+    //    карточке, фильтр «на гарантии» не пуст. Работа не оплачивалась — 0 €.
+    const M_WARRANTY = "Lichtmaschine getauscht (Garantiefall)";
+    if (await needed(M_WARRANTY, "done")) {
+      const crafter = needVan("Crafter");
+      await call<string>("repair_record_done", {
+        p_vehicle: crafter,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -20),
+          odometer: await odometerBack(crafter, 900),
+          description: M_WARRANTY,
+          labor_cost: 0,
+          is_external: true,
+          service_name: "Volkswagen Zentrum Berlin",
+          invoice_number: "GA-2026-0312",
+          under_warranty: true,
+          work_warranty_until: addDaysIso(today, 345),
+          comment: "Herstellergarantie, keine Kosten",
+        }),
+      });
+      created.push("under warranty + valid work warranty");
+    }
+
+    // 7. Гарантия на работу ИСТЕКЛА: работа больше года назад, гарантия была на год.
+    //    Экран обязан сказать «истекла», а не «на гарантии до …»; в фильтр она не попадает.
+    const M_EXPIRED = "Stoßdämpfer hinten erneuert";
+    if (await needed(M_EXPIRED, "done")) {
+      const ducato = needVan("Ducato");
+      await call<string>("repair_record_done", {
+        p_vehicle: ducato,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -400),
+          odometer: await odometerBack(ducato, 24000),
+          description: M_EXPIRED,
+          labor_cost: 320,
+          is_external: true,
+          service_name: "Werkstatt Berlin-Nord",
+          invoice_number: "RE-2025-0871",
+          under_warranty: false,
+          work_warranty_until: addDaysIso(today, -35),
+          comment: "Nachträglich erfasst, Gewährleistung abgelaufen",
+        }),
+      });
+      created.push("work warranty expired");
+    }
+
+    // 7б. Гарантия на работу ИСТЕКАЕТ В БЛИЖАЙШИЕ 30 ДНЕЙ: работа почти год назад, гарантия на
+    //     год — осталось 25 дней. Только такая запись даёт напоминание «гарантия на работу до …»
+    //     в колокольчике (окно — 30 дней вперёд); действующая на год и истёкшая его не дают.
+    const M_ENDING = "Auspuffanlage hinten ersetzt";
+    if (await needed(M_ENDING, "done")) {
+      const ducato = needVan("Ducato");
+      await call<string>("repair_record_done", {
+        p_vehicle: ducato,
+        p_payload: recordedPayload({
+          occurred_on: addDaysIso(today, -340),
+          odometer: await odometerBack(ducato, 21000),
+          description: M_ENDING,
+          labor_cost: 410,
+          is_external: true,
+          service_name: "Werkstatt Berlin-Nord",
+          invoice_number: "RE-2025-1190",
+          under_warranty: false,
+          work_warranty_until: addDaysIso(today, 25),
+          comment: "Nachträglich erfasst, Gewährleistung läuft bald ab",
+        }),
+      });
+      created.push("work warranty ending within 30 days");
+    }
+
+    // 8. Машина второй локации (Depot Süd): ремонт лежит на организации машины, а виден
+    //    всей фирме. Пробег равен текущему — точка в журнал не идёт, статус не меняется.
+    const M_DEPOT = "Winterreifen montiert und ausgewuchtet";
+    if (await needed(M_DEPOT, "done")) {
+      const { data: depot } = await supabase
+        .from("organizations")
+        .select("id")
+        .eq("parent_id", headId)
+        .eq("name", "Depot Süd")
+        .maybeSingle();
+      const { data: depotVans, error: depotErr } = depot
+        ? await supabase
+            .from("vehicles")
+            .select("id")
+            .eq("organization_id", depot.id as string)
+            .eq("is_archived", false)
+            .order("fleet_number")
+            .limit(1)
+        : { data: [], error: null };
+      if (depotErr) throw depotErr;
+      const depotVan = depotVans?.[0]?.id as string | undefined;
+      if (!depotVan) {
+        console.log("Workshop repairs: no vehicle in «Depot Süd» — second-location repair skipped");
+      } else {
+        await call<string>("repair_record_done", {
+          p_vehicle: depotVan,
+          p_payload: recordedPayload({
+            occurred_on: addDaysIso(today, -9),
+            odometer: await odometerOf(depotVan),
+            description: M_DEPOT,
+            labor_cost: 80,
+            is_external: false,
+            comment: "Depot Süd, eigene Werkstatt",
+            parts: [
+              { source: "one_off", name: "Auswuchtgewichte Satz", quantity: 1, unit: "set", unit_price: 9.8, supplier: "Reifen Huber" },
+            ],
+          }),
+        });
+        created.push("second location (Depot Süd)");
+      }
+    }
+  } finally {
+    await master.client.auth.signOut();
+    // Сводка печатается и при сбое: что успело лечь до исключения.
+    console.log(`Workshop repairs: created [${created.join(", ") || "nothing"}]`);
+    for (const line of interrupted) console.error(`Workshop repairs WARNING: ${line}`);
+  }
 }
 
 async function main() {
@@ -1490,12 +1858,13 @@ async function main() {
   }
 
   // ── Мастерская: склад, движения, оборудование, проверки ──────────────────
-  const { count: wsItemCount } = await supabase
-    .from("workshop_items")
-    .select("*", { count: "exact", head: true })
-    .eq("organization_id", orgId);
-
-  if (!wsItemCount) {
+  // С 246 мастерская одна на фирму: строки склада и оборудования лежат на головной
+  // организации (company_id = orgId, колонки organization_id больше нет). Ремонты
+  // заводятся ниже, функциями базы под мастером (seedWorkshopRepairs).
+  // Возобновляемо (повтор достраивает недостающее, не дублируя): позиция — по артикулу,
+  // приходы — по позиции (нет ни одного прихода/расхода без ремонта → кладём все её
+  // строки одной вставкой), оборудование — по названию, проверки — по предмету.
+  {
     const { data: adminUser } = await supabase
       .from("organization_members")
       .select("user_id")
@@ -1503,18 +1872,13 @@ async function main() {
       .eq("is_owner", true)
       .maybeSingle();
     const recordedBy = adminUser?.user_id as string;
-    const { data: someVehicles } = await supabase
-      .from("vehicles")
-      .select("id, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false)
-      .limit(40);
-    const sprinter = { make: "MERCEDES-BENZ", model: "Sprinter" };
-    const transit = { make: "FORD", model: "Transit" };
-    const crafter = { make: "VOLKSWAGEN", model: "Crafter" };
-    const ducato = { make: "FIAT", model: "Ducato" };
-    const master = { make: "RENAULT", model: "Master" };
-    const masterE = { make: "RENAULT", model: "Master E-Tech" };
+    // Совместимость — ключи planKey (246), как у сверки с машиной.
+    const sprinter = compatModel("Mercedes-Benz", "Sprinter");
+    const transit = compatModel("Ford", "Transit");
+    const crafter = compatModel("Volkswagen", "Crafter");
+    const ducato = compatModel("Fiat", "Ducato");
+    const master = compatModel("Renault", "Master");
+    const masterE = compatModel("Renault", "Master E-Tech");
 
     // Каталог склада: stock — остаток «на полке», used — сколько уже ушло на
     // машины, price — закупочная цена. Движения генерятся ниже из этих чисел,
@@ -1559,8 +1923,31 @@ async function main() {
       { name: "Türgriff außen", category: "other", unit: "pcs", min_quantity: 1, compatible_models: [sprinter], part_number: "TGA-01", stock: 1, used: 0, price: 41 },
       { name: "Wischerarm vorn", category: "other", unit: "pcs", min_quantity: 1, compatible_models: [transit], part_number: "WA-TRA", stock: 1, used: 0, price: 26.5 },
     ];
+    // Позиции для сценариев ремонтов (seedWorkshopRepairs) — приходы заданы явно:
+    //   • «Kupplungssatz»: привязан к модели с диапазоном лет; пришло 2 штуки по разным
+    //     ценам и датам, ремонт «В работе» спишет 3 → остаток −1 (минус не запрещён);
+    //   • «Dichtmasse Motor»: универсальная, приход БЕЗ цены → в ремонте «цена неизвестна».
+    const EXTRA_ITEMS = [
+      {
+        name: "Kupplungssatz (Sprinter ab 2019)", category: "other", unit: "set", min_quantity: 1,
+        compatible_models: [compatModel("Mercedes-Benz", "Sprinter", { from: 2019, to: 2024 })], part_number: "KS-SPR-19",
+        receipts: [{ ago: 120, quantity: 1, price: 275 as number | null }, { ago: 40, quantity: 1, price: 289 }],
+      },
+      {
+        name: "Dichtmasse Motor", category: "consumables", unit: "pcs", min_quantity: 2,
+        compatible_models: [], part_number: "DM-01",
+        receipts: [{ ago: 30, quantity: 6, price: null as number | null }],
+      },
+    ];
+    // История цен для будущих «закупок»: у масла и колодок есть приходы по разным
+    // ценам и датам; ремонт берёт цену ПОСЛЕДНЕГО прихода по дате (масло — 7,35).
+    const PRICE_HISTORY: { part: string; ago: number; quantity: number; price: number }[] = [
+      { part: "OIL-5W30", ago: 150, quantity: 10, price: 6.2 },
+      { part: "OIL-5W30", ago: 20, quantity: 10, price: 7.35 },
+      { part: "BB-SPR-V", ago: 30, quantity: 2, price: 61.5 },
+    ];
     // В таблицу — только колонки БД (stock/used/price нужны лишь для движений).
-    const wsItems = CATALOG.map((c) => ({
+    const wsItems = [...CATALOG, ...EXTRA_ITEMS].map((c) => ({
       name: c.name,
       category: c.category,
       unit: c.unit,
@@ -1568,49 +1955,107 @@ async function main() {
       compatible_models: c.compatible_models,
       part_number: c.part_number,
     }));
-    const { data: insertedItems, error: wsItemsError } = await supabase
-      .from("workshop_items")
-      .insert(wsItems.map((it) => ({ ...it, organization_id: orgId })))
-      .select("id, name");
-    if (wsItemsError) throw wsItemsError;
-
-    const idByName = new Map((insertedItems ?? []).map((r) => [r.name, r.id]));
-    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
-    const vid = (i: number) => someVehicles?.[i]?.id ?? null;
-    const movements = CATALOG.flatMap((c, idx) => {
-      const rows: {
-        item: string; kind: "in" | "out"; quantity: number;
-        unit_price?: number; vehicle?: string | null; occurred_on: string; note?: string;
-      }[] = [
-        { item: c.name, kind: "in", quantity: c.stock + c.used, unit_price: c.price, occurred_on: daysAgo(60 + (idx % 6) * 11) },
+    const { data: haveItems, error: haveItemsError } = await readAll<{ id: string; name: string; part_number: string }>((from, to) =>
+      supabase.from("workshop_items").select("id, name, part_number").eq("company_id", orgId).order("id").range(from, to),
+    );
+    if (haveItemsError) throw new Error(`workshop seed: items read failed: ${haveItemsError.message}`);
+    const havePart = new Set(haveItems.map((i) => i.part_number));
+    const missingItems = wsItems.filter((it) => !havePart.has(it.part_number));
+    let insertedItems: { id: string; name: string; part_number: string }[] = [];
+    if (missingItems.length) {
+      const { data, error: wsItemsError } = await supabase
+        .from("workshop_items")
+        .insert(missingItems.map((it) => ({ ...it, company_id: orgId })))
+        .select("id, name, part_number");
+      if (wsItemsError) throw wsItemsError;
+      insertedItems = data ?? [];
+    }
+    const allItems = [...haveItems, ...insertedItems];
+    const idByName = new Map(allItems.map((r) => [r.name, r.id]));
+    const idByPart = new Map(allItems.map((r) => [r.part_number, r.id]));
+    // Позиции, у которых приходы уже лежат (расход ремонтов — repair_part_id — не считаем).
+    const { data: haveMoves, error: haveMovesError } = await readAll<{ item_id: string }>((from, to) =>
+      supabase.from("workshop_movements").select("item_id").eq("company_id", orgId).is("repair_part_id", null).order("id").range(from, to),
+    );
+    if (haveMovesError) throw new Error(`workshop seed: movements read failed: ${haveMovesError.message}`);
+    const itemsWithMoves = new Set(haveMoves.map((m) => m.item_id));
+    // «Сегодня» организации (не UTC): ночью по Берлину UTC-дата — это вчера.
+    const { data: wsOrg } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+    const wsToday = todayIn((wsOrg?.timezone as string | undefined) ?? "Europe/Berlin");
+    const daysAgo = (n: number) => addDaysIso(wsToday, -n);
+    type WsMove = {
+      item: string | undefined; kind: "in" | "out"; quantity: number;
+      unit_price: number | null; occurred_on: string; reason: string;
+    };
+    const movements: WsMove[] = CATALOG.flatMap((c, idx) => {
+      const rows: WsMove[] = [
+        { item: idByName.get(c.name), kind: "in", quantity: c.stock + c.used, unit_price: c.price, occurred_on: daysAgo(60 + (idx % 6) * 11), reason: "" },
       ];
       if (c.used > 0) {
-        rows.push({ item: c.name, kind: "out", quantity: c.used, vehicle: vid(idx % 12), occurred_on: daysAgo(2 + (idx % 21)) });
+        // Расход без записи о работе обязан объяснить себя (246, reason); расход на
+        // машину теперь идёт только через запчасть ремонта.
+        rows.push({ item: idByName.get(c.name), kind: "out", quantity: c.used, unit_price: null, occurred_on: daysAgo(2 + (idx % 21)), reason: "Werkstattverbrauch ohne Reparaturakte (Altbestand)" });
       }
       return rows;
     });
-    const { error: wsMovesError } = await supabase.from("workshop_movements").insert(
-      movements.map((m) => ({
-        organization_id: orgId,
-        item_id: idByName.get(m.item),
+    for (const x of EXTRA_ITEMS) {
+      for (const r of x.receipts) {
+        movements.push({ item: idByName.get(x.name), kind: "in", quantity: r.quantity, unit_price: r.price, occurred_on: daysAgo(r.ago), reason: "" });
+      }
+    }
+    for (const h of PRICE_HISTORY) {
+      movements.push({ item: idByPart.get(h.part), kind: "in", quantity: h.quantity, unit_price: h.price, occurred_on: daysAgo(h.ago), reason: "" });
+    }
+    // Все строки одной формы: пакетная вставка PostgREST подставляет NULL там, где ключа нет.
+    const newMovements = movements.filter((m) => m.item && !itemsWithMoves.has(m.item));
+    // Закупки (252): поставщики написаны по-разному нарочно («ATU» / «A.T.U.» — одна строка
+    // сводки), каждый седьмой приход — «остаток / корректировка», каждый пятый — без поставщика.
+    const SUPPLIERS = ["Würth", "ATU", "Reifen Müller", "A.T.U.", "Stahlgruber"];
+    let receiptNo = 0;
+    const receiptMeta = (m: WsMove): { supplier: string; is_adjustment: boolean } => {
+      if (m.kind !== "in") return { supplier: "", is_adjustment: false };
+      receiptNo += 1;
+      if (receiptNo % 7 === 0) return { supplier: "", is_adjustment: true };
+      return { supplier: receiptNo % 5 === 0 ? "" : SUPPLIERS[receiptNo % SUPPLIERS.length], is_adjustment: false };
+    };
+    const { error: wsMovesError } = newMovements.length === 0 ? { error: null } : await supabase.from("workshop_movements").insert(
+      newMovements.map((m) => ({
+        company_id: orgId,
+        item_id: m.item,
         kind: m.kind,
         quantity: m.quantity,
-        unit_price: m.unit_price ?? null,
-        vehicle_id: m.vehicle ?? null,
+        unit_price: m.unit_price,
         occurred_on: m.occurred_on,
-        note: m.note ?? "",
+        note: "",
+        reason: m.reason,
         recorded_by: recordedBy,
+        ...receiptMeta(m),
       })),
     );
     if (wsMovesError) throw wsMovesError;
 
+    // Ошибочная закупка и её отмена («Это ошибка»): цена упаковки вместо цены за литр.
+    // Только при первом засеве склада — повторный запуск её не дублирует.
+    const oilId = idByPart.get("OIL-5W30");
+    if (newMovements.length > 0 && oilId) {
+      const typo = {
+        company_id: orgId, item_id: oilId, kind: "in", quantity: 20, unit_price: 147, occurred_on: daysAgo(4),
+        note: "Rechnung 2026-1187", reason: "", recorded_by: recordedBy, supplier: "Würth", is_adjustment: false,
+      };
+      const { data: typoRow, error: typoError } = await supabase.from("workshop_movements").insert(typo).select("id").single();
+      if (typoError) throw typoError;
+      const { error: stornoError } = await supabase.from("workshop_movements").insert({
+        company_id: orgId, item_id: oilId, kind: "out", quantity: 20, unit_price: null, occurred_on: daysAgo(3),
+        note: "", reason: "Preis des Kanisters statt Literpreis eingetragen", recorded_by: recordedBy,
+        supplier: "", is_adjustment: false, reverses_id: typoRow.id,
+      });
+      if (stornoError) throw stornoError;
+    }
+
     // Оборудование: подъёмник (UVV скоро), компрессор (UVV просрочена),
     // балансировочный станок (без проверок, на гарантии).
-    const { data: insertedEq, error: wsEqError } = await supabase
-      .from("workshop_equipment")
-      .insert([
+    const equipmentRows = ([
         {
-          organization_id: orgId,
           name: "Hebebühne Consul H300",
           description: "2-Säulen-Hebebühne, 3t",
           purchased_on: daysAgo(700),
@@ -1620,7 +2065,6 @@ async function main() {
           uvv_interval_months: 12,
         },
         {
-          organization_id: orgId,
           name: "Kompressor Atlas 90L",
           description: "Druckluft für Werkstatt und Reifen",
           purchased_on: daysAgo(1100),
@@ -1630,7 +2074,6 @@ async function main() {
           uvv_interval_months: 24,
         },
         {
-          organization_id: orgId,
           name: "Reifenmontiermaschine RM-500",
           description: "Montage/Demontage bis 24 Zoll",
           purchased_on: daysAgo(430),
@@ -1640,7 +2083,6 @@ async function main() {
           uvv_interval_months: 12,
         },
         {
-          organization_id: orgId,
           name: "Werkstattwagen mit Werkzeug",
           description: "7 Schubladen, Grundausstattung",
           purchased_on: daysAgo(260),
@@ -1649,7 +2091,6 @@ async function main() {
           serial_number: "HZ-7SD-118",
         },
         {
-          organization_id: orgId,
           name: "Diagnosegerät OBD Pro",
           description: "Fehlerspeicher, Serviceintervall zurücksetzen",
           purchased_on: daysAgo(150),
@@ -1659,7 +2100,6 @@ async function main() {
           warranty_until: daysAgo(-210),
         },
         {
-          organization_id: orgId,
           name: "Reifenwuchtmaschine RW-200",
           description: "Auswuchten bis 24 Zoll",
           purchased_on: daysAgo(90),
@@ -1668,29 +2108,50 @@ async function main() {
           serial_number: "RW200-7731",
           warranty_until: daysAgo(-640), // ещё ~21 месяц гарантии
         },
-      ])
-      .select("id, name");
-    if (wsEqError) throw wsEqError;
-    const eqByName = new Map((insertedEq ?? []).map((r) => [r.name, r.id]));
-    const { error: wsChecksError } = await supabase.from("workshop_equipment_checks").insert([
-      {
-        organization_id: orgId,
-        equipment_id: eqByName.get("Hebebühne Consul H300"),
-        checked_on: daysAgo(340), // следующая через ~25 дней → «скоро»
+        // Все строки одной формы: недостающие поля — явный null, а не умолчание пакета.
+      ] as Record<string, unknown>[]).map((e): Record<string, unknown> => ({ uvv_interval_months: null, warranty_until: null, ...e, company_id: orgId }));
+    const { data: haveEq, error: haveEqError } = await readAll<{ id: string; name: string }>((from, to) =>
+      supabase.from("workshop_equipment").select("id, name").eq("company_id", orgId).order("id").range(from, to),
+    );
+    if (haveEqError) throw new Error(`workshop seed: equipment read failed: ${haveEqError.message}`);
+    const haveEqNames = new Set(haveEq.map((e) => e.name));
+    const missingEq = equipmentRows.filter((e) => !haveEqNames.has(e.name as string));
+    let insertedEq: { id: string; name: string }[] = [];
+    if (missingEq.length) {
+      const { data, error: wsEqError } = await supabase.from("workshop_equipment").insert(missingEq).select("id, name");
+      if (wsEqError) throw wsEqError;
+      insertedEq = data ?? [];
+    }
+    const eqByName = new Map([...haveEq, ...insertedEq].map((r) => [r.name, r.id]));
+    const { data: haveChecks, error: haveChecksError } = await readAll<{ equipment_id: string }>((from, to) =>
+      supabase.from("workshop_equipment_checks").select("equipment_id").eq("company_id", orgId).order("id").range(from, to),
+    );
+    if (haveChecksError) throw new Error(`workshop seed: checks read failed: ${haveChecksError.message}`);
+    const checked = new Set(haveChecks.map((c) => c.equipment_id));
+    const checkRows = [
+      { name: "Hebebühne Consul H300", checked_on: daysAgo(340) }, // следующая через ~25 дней → «скоро»
+      { name: "Kompressor Atlas 90L", checked_on: daysAgo(800) }, // 24 мес интервал → просрочена
+      { name: "Reifenmontiermaschine RM-500", checked_on: daysAgo(60) }, // 12 мес интервал → в порядке
+    ]
+      .filter((c) => eqByName.get(c.name) && !checked.has(eqByName.get(c.name) as string))
+      .map((c) => ({
+        company_id: orgId,
+        equipment_id: eqByName.get(c.name),
+        checked_on: c.checked_on,
         result: "passed",
         recorded_by: recordedBy,
-      },
-      {
-        organization_id: orgId,
-        equipment_id: eqByName.get("Kompressor Atlas 90L"),
-        checked_on: daysAgo(800), // 24 мес интервал → просрочена
-        result: "passed",
-        recorded_by: recordedBy,
-      },
-    ]);
-    if (wsChecksError) throw wsChecksError;
-    console.log("Inserted workshop stock, movements, equipment and checks");
+      }));
+    if (checkRows.length) {
+      const { error: wsChecksError } = await supabase.from("workshop_equipment_checks").insert(checkRows);
+      if (wsChecksError) throw wsChecksError;
+    }
+    console.log(
+      `Workshop stock: +${missingItems.length} items, +${newMovements.length} movements; equipment +${missingEq.length}, checks +${checkRows.length}`,
+    );
   }
+
+  // Ремонты заводятся в самом конце сида (см. seedWorkshopRepairs): после журнала
+  // пробега, топлива и передач.
 
 
   // ── Топливные карты Hoyer: реестр, передачи, PIN ─────────────────────────
@@ -2673,28 +3134,16 @@ async function main() {
       .limit(1)
       .maybeSingle();
 
-    const { count: repairCount } = await supabase
-      .from("repairs")
+    // Ремонты здесь больше не заводим: с 248 их рождают только функции базы под
+    // мастером (seedWorkshopRepairs, блок «Мастерская» выше). Страж повтора — по
+    // рекламациям: «ремонтов нет» теперь не признак пустого сида.
+    const { count: complaintCount } = await supabase
+      .from("complaints")
       .select("*", { count: "exact", head: true })
       .eq("organization_id", orgId);
 
-    if (anyVehicle && recordedBy && !repairCount) {
+    if (anyVehicle && recordedBy && !complaintCount) {
       const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-      const { error: repErr } = await supabase.from("repairs").insert({
-        organization_id: orgId,
-        vehicle_id: anyVehicle.id,
-        occurred_on: day(-12),
-        severity: "minor",
-        description: "Замена передних колодок",
-        is_external: true,
-        service_name: "Autohaus Berlin Mitte",
-        status: "done",
-        labor_cost: 180,
-        invoice_number: "RB-2026-0412",
-        recorded_by: recordedBy,
-      });
-      if (repErr) console.log("repair skipped:", repErr.message);
-      else console.log("Inserted 1 repair");
 
       const { error: compErr } = await supabase.from("complaints").insert({
         organization_id: orgId,
@@ -4594,6 +5043,10 @@ async function main() {
   // «Связанные фирмы» (236–238): вторая фирма с активной связкой, пара «предложено»,
   // человек в обеих, переданные машина и вещь. Demo Nord и Depot Süd не трогает.
   await seedLinkedCompanies(orgId);
+
+  // Мастерская, ремонты (248): после месячного обхода — завершённый ремонт пишет точку в журнал
+  // пробега, а блок месячного обхода засевает журнал только пока он пуст.
+  await seedWorkshopRepairs(orgId);
 
   // Аудит топлива по месяцам (250): все состояния месяца, находки пересчётом, журнал месяца.
   // После всех блоков выше — пересчёт читает машины, закрепления и туры целиком. «GLS Pilot

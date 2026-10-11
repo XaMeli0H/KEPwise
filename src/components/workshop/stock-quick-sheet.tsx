@@ -1,29 +1,34 @@
-// Шторка быстрых действий по позиции склада: расход (обязательно на машину —
-// списание уходит на конкретное авто) и приход. Рутина в два тапа, без захода
+// Шторка быстрых действий по позиции склада: свободное списание (без машины, с
+// обязательной причиной — на машину запчасть уходит внутри ремонта) и приход. Рутина в два тапа, без захода
 // в карточку; карточка остаётся для истории и правки.
 "use client";
 
 import { useState } from "react";
-import { localToday } from "@/lib/i18n/local-date";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
-import { formatNumber } from "@/lib/i18n/datetime";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import type { StockItemRow, VehicleOption } from "@/lib/workshop/query";
+import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
+import type { StockItemRow } from "@/lib/workshop/query";
 import type { WorkshopMovementKind } from "@/types/database";
+import { ReceiptExtras } from "./receipt-extras";
 
 export function StockQuickSheet({
   item,
-  vehicles,
+  orgToday,
+  suppliers = [],
   onClose,
 }: {
+  /** Прежние поставщики фирмы — подсказки в приходе. */
+  suppliers?: string[];
   item: StockItemRow;
-  vehicles: VehicleOption[];
+  /** «Сегодня» в поясе организации (считает сервер). */
+  orgToday: string;
   onClose: () => void;
 }) {
   const { t, locale, tError } = useI18n();
@@ -31,37 +36,54 @@ export function StockQuickSheet({
   const [pending, start] = useGuardedSubmit();
   const [kind, setKind] = useState<WorkshopMovementKind>("out");
   const [quantity, setQuantity] = useState("1");
-  const [vehicleId, setVehicleId] = useState("");
+  const [reason, setReason] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
+  // Последний поставщик позиции подставлен: шторка — самый короткий путь прихода, и без
+  // этого большинство закупок ушло бы в «Поставщик не указан» навсегда.
+  const [supplier, setSupplier] = useState(item.lastSupplier ?? "");
+  const [isAdjustment, setIsAdjustment] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const digits = item.unit === "liter" ? 1 : 0;
   const field = "min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base";
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const q = Number(quantity);
-    if (!(q > 0)) return;
-    if (kind === "out" && !vehicleId) {
-      setError(t("wsPickVehicle"));
+    if (!(q > 0)) {
+      setError(t("wsErrQuantity"));
+      return;
+    }
+    // Литры — до сотых (как списание в ремонт), штуки и комплекты — целые.
+    if (!qtyValid(item.unit, q)) {
+      setError(t("repairQtyWhole"));
+      return;
+    }
+    if (kind === "out" && !reason.trim()) {
+      setError(t("wsErrReasonRequired"));
       return;
     }
     setError(null);
     start(async () => {
-      const r = await addMovement({
-        itemId: item.id,
-        kind,
-        quantity: q,
-        unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
-        vehicleId: kind === "out" ? vehicleId : null,
-        occurredOn: localToday(),
-      });
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
+      try {
+        const r = await addMovement({
+          itemId: item.id,
+          kind,
+          quantity: q,
+          unitPrice: kind === "in" && unitPrice !== "" ? Number(unitPrice) : null,
+          reason: kind === "out" ? reason.trim() : undefined,
+          occurredOn: orgToday,
+          supplier: kind === "in" && !isAdjustment ? supplier : undefined,
+          isAdjustment: kind === "in" && isAdjustment,
+        });
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        router.refresh();
+        onClose();
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
-      router.refresh();
-      onClose();
     });
   };
 
@@ -86,7 +108,7 @@ export function StockQuickSheet({
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <p className="min-w-0 flex-1 truncate text-base font-semibold">{item.name}</p>
           <p className="shrink-0 text-sm text-muted-foreground">
-            {formatNumber(item.balance, locale, digits)} {t(WS_UNIT_KEY[item.unit])}
+            {formatQty(item.balance, locale)} {t(WS_UNIT_KEY[item.unit])}
           </p>
         </div>
 
@@ -100,35 +122,14 @@ export function StockQuickSheet({
             </button>
           </div>
 
-          {kind === "out" && (
-            <label className="block space-y-1 text-xs text-muted-foreground">
-              {t("wsMoveVehicle")}
-              {vehicles.length === 0 && <span className="block text-sm">{t("emptyNoVehiclesHint")}</span>}
-              <select
-                value={vehicleId}
-                onChange={(e) => setVehicleId(e.target.value)}
-                className={field}
-                required
-                disabled={vehicles.length === 0}
-              >
-                <option value="">{t("wsPickVehicle")}</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.plate_number} · {v.make} {v.model}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
           <div className={kind === "in" ? "grid grid-cols-2 gap-2" : ""}>
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("wsMoveQuantity")}
               <input
                 type="number"
                 min="0"
-                step={item.unit === "liter" ? "0.5" : "1"}
-                inputMode="decimal"
+                step={qtyStep(item.unit)}
+                inputMode={item.unit === "liter" ? "decimal" : "numeric"}
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 className={field}
@@ -150,6 +151,36 @@ export function StockQuickSheet({
               </label>
             )}
           </div>
+
+          {kind === "in" && (
+            <ReceiptExtras
+              supplier={supplier}
+              onSupplier={setSupplier}
+              suggestions={suppliers}
+              isAdjustment={isAdjustment}
+              onAdjustment={setIsAdjustment}
+              quantity={quantity}
+              unitPrice={unitPrice}
+              unitLabel={t(WS_UNIT_KEY[item.unit])}
+              fieldCls={field}
+            />
+          )}
+
+          {kind === "out" && (
+            <div className="space-y-1">
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                {t("wsWriteOffReason")}
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className={field}
+                  required
+                  aria-required
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">{t("wsWriteOffHint")}</p>
+            </div>
+          )}
 
           {error && <p className="text-sm text-danger">{error}</p>}
 

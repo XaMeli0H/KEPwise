@@ -1,14 +1,18 @@
-// Склад запчастей: плитки «стоимость / ниже минимума», фильтр по машине
-// (совместимость по модели) и категориям, карточки позиций.
+// Склад запчастей — один на фирму (246): плитки «стоимость / ниже минимума»,
+// фильтр по модели парка (универсальные позиции показываются вместе с подходящими)
+// и категориям, карточки позиций.
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule } from "@/lib/auth/session";
+import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatNumber, todayIn } from "@/lib/i18n/datetime";
 import { getStockOverview } from "@/lib/workshop/query";
-import { isLowStock, itemFitsVehicle, modelKey, stockValue } from "@/lib/workshop/logic";
+import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
+import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { ModelFilter } from "@/components/workshop/model-filter";
@@ -19,24 +23,41 @@ export default async function WorkshopStockPage({
   searchParams: Promise<{ model?: string; archived?: string; add?: string }>;
 }) {
   const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/workshop");
+  if (!hasOrgContext(session)) redirect("/login");
+  // Право «Мастерская» в любой организации фирмы открывает всю мастерскую (не только активную локацию).
+  // Право, адрес и склад — одной волной: фирма считается из сессии так же, как внутри
+  // workshopPageRights; без права RLS отдаст пустой склад, а решение ниже уведёт со страницы.
+  const [rights, sp, overview] = await Promise.all([
+    workshopPageRights(session),
+    searchParams,
+    getStockOverview(workshopCompanyId(session)),
+  ]);
+  if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
-  const canEdit = canEditModule(session, "maintenance");
+  const canEdit = rights.edit;
+  // Право есть, а подписка в «только чтение»: кнопок нет — говорим почему (как в ремонтах).
+  const readOnly = !canWrite(session);
 
-  const sp = await searchParams;
   const showArchived = sp.archived === "1";
 
-  const { items, archivedItems, models, vehicles } = await getStockOverview(session.organization.id);
-  // Фильтр по модели парка: совместимость запчасти задана моделью, а не бортом.
-  const model = models.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
+  const { items, archivedItems, models, suppliers } = overview;
+  // Список для фильтра — модели самих позиций склада (а не видимого парка): позицию под модель
+  // чужой локации иначе нельзя найти. Ключ — make_key|model_key.
+  const filterModels = [
+    ...new Map(
+      [...items, ...archivedItems].flatMap((i) => i.compatible_models).map((m) => [modelKey(m), m] as const),
+    ).values(),
+  ].sort((a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`));
+  const model = filterModels.find((m) => modelKey(m) === (sp.model ?? "")) ?? null;
   const base = showArchived ? archivedItems : items;
-  const visible = base.filter(
-    (i) => !model || itemFitsVehicle(i.compatible_models, model),
-  );
-  const low = items.filter((i) => isLowStock(i.balance, i.min_quantity));
+  const visible = base.filter((i) => itemMatchesModelKey(i, model ? modelKey(model) : ""));
+  // В «ниже минимума» и в закупку идут и позиции с остатком в минусе (расход есть, прихода нет).
+  const low = items.filter((i) => needsRestock(i.balance, i.min_quantity));
   const lowCount = low.length;
   const value = stockValue(items);
+  // Позиции с остатком, у которых цены нет ни в одном приходе, входят в стоимость нулём —
+  // говорим сколько их, иначе «0 €» при полном складе читается как пустой склад.
+  const unpriced = items.filter((i) => i.balance > 0 && i.lastUnitPrice == null).length;
 
   // Новая позиция склада — отдельным экраном, а сохранение возвращает к списку.
   if (canEdit && sp.add) {
@@ -51,7 +72,23 @@ export default async function WorkshopStockPage({
 
   return (
     <div className="space-y-3">
-      <h1 className="page-title">{t(locale, "workshopStock")}</h1>
+      {/* «Добавить позицию» — сверху: под списком в 30+ позиций её приходилось искать прокруткой. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="page-title">{t(locale, "workshopStock")}</h1>
+        {canEdit && !showArchived && (
+          <Link
+            href="/workshop/stock?add=1"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"
+          >
+            ＋ {t(locale, "wsAddItem")}
+          </Link>
+        )}
+      </div>
+      {readOnly && (
+        <p className="rounded-xl border border-red-500/45 bg-red-500/12 p-3 text-sm text-red-700 dark:text-red-300">
+          {t(locale, "billingReadOnlyBanner")}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl bg-card p-3 shadow-sm">
@@ -59,6 +96,9 @@ export default async function WorkshopStockPage({
           <p className="mt-1 text-2xl font-bold tabular-nums">
             {formatNumber(value, locale, 0)} <span className="text-base font-normal">€</span>
           </p>
+          {unpriced > 0 && (
+            <p className="mt-0.5 text-xs text-warning">{tFormat(locale, "wsStockValueUnpriced", { n: unpriced })}</p>
+          )}
         </div>
         <div className="rounded-2xl bg-card p-3 shadow-sm">
           <p className="text-xs text-muted-foreground">{t(locale, "wsLowStock")}</p>
@@ -79,10 +119,15 @@ export default async function WorkshopStockPage({
               <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <Link prefetch={false} href={`/workshop/stock/${i.id}`} className="min-w-0 flex-1 truncate">
                   {i.name}
+                  {isStockMismatch(i.balance) && (
+                    <span className="ml-2 rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-medium text-danger">
+                      {t(locale, "wsStockMismatch")}
+                    </span>
+                  )}
                 </Link>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {tFormat(locale, "wsMissing", {
-                    count: `${formatNumber(Math.max(0, i.min_quantity - i.balance), locale, i.unit === "liter" ? 1 : 0)} ${t(locale, WS_UNIT_KEY[i.unit])}`,
+                    count: `${formatQty(Math.max(0, i.min_quantity - i.balance), locale)} ${t(locale, WS_UNIT_KEY[i.unit])}`,
                   })}
                   {i.lastUnitPrice != null && ` · ~${formatNumber(i.lastUnitPrice, locale, 2)} €`}
                 </span>
@@ -92,24 +137,16 @@ export default async function WorkshopStockPage({
         </details>
       )}
 
-      <ModelFilter models={models} value={sp.model ?? ""} />
+      <ModelFilter models={filterModels} value={model ? modelKey(model) : ""} archived={showArchived} />
 
       {/* Под фильтром по модели пустой список — это не «склад пуст». */}
       <StockSections
         items={visible}
-        vehicles={vehicles}
         canEdit={canEdit}
+        orgToday={todayIn(session.organization.timezone)}
+        suppliers={suppliers}
         emptyLabelKey={model ? "wsNoItemsForModel" : "wsNoItems"}
       />
-
-      {canEdit && !showArchived && (
-        <Link
-          href="/workshop/stock?add=1"
-          className="flex items-center gap-2 rounded-2xl bg-card p-4 text-sm font-medium shadow-sm hover:bg-muted"
-        >
-          ＋ {t(locale, "wsAddItem")}
-        </Link>
-      )}
 
       {archivedItems.length > 0 && (
         <p className="text-center">

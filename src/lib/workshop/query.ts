@@ -1,10 +1,13 @@
 // I/O-слой мастерской: чтение склада и оборудования одним заходом на страницу.
-// Объёмы пилота малы (20–30 позиций) — остатки считаем в памяти из журнала.
+// Склад и оборудование общие на фирму (246): всё читается по `company_id` (головная
+// организация), активная локация на выборки не влияет. Объёмы пилота малы
+// (20–30 позиций) — остатки считаем в памяти из журнала.
 import { readAll } from "@/lib/supabase/paged";
 import { createClient } from "@/lib/supabase/server";
 import { authorNames } from "@/lib/auth/authors";
-import { compareFleetNumbers } from "@/lib/fleet/sort";
-import { stockBalance, uvvState, type UvvState } from "./logic";
+import { planKey } from "./service-plan";
+import { lastReceiptPrice, stockBalance, uvvState, type UvvState } from "./logic";
+import { supplierSuggestions } from "./purchases";
 import { dateIn, todayIn } from "@/lib/i18n/datetime";
 import type {
   CompatibleModel,
@@ -14,156 +17,348 @@ import type {
   WorkshopMovement,
 } from "@/types/database";
 
+/** Ошибка чтения — исключение: остаток по обрезанному журналу выглядел бы полным. */
+function must<T extends { error: { message: string } | null }>(what: string, r: T): T {
+  if (r.error) throw new Error(`workshop ${what}: ${r.error.message}`);
+  return r;
+}
+
 export type StockItemRow = WorkshopItem & {
   balance: number;
-  /** Последняя закупочная цена (из прихода) — для оценки стоимости остатка. */
+  /** Последняя закупочная цена: последний приход с ценой, не возврат из ремонта (`lastReceiptPrice`). */
   lastUnitPrice: number | null;
+  /** Поставщик последней закупки позиции (252) — подставляется в приход. */
+  lastSupplier: string;
 };
 
-export type VehicleOption = {
-  id: string;
-  fleet_number: string;
-  plate_number: string;
-  make: string;
-  model: string;
-};
+/** Машина для подбора совместимости: марка, модель, год (по ним же сверяет `itemFitsVehicle`). */
+export type FleetModelSource = { make: string; model: string; year: number | null };
 
-/** Уникальные модели действующего парка — источник галочек совместимости. */
-export function distinctModels(
-  vehicles: { make: string; model: string }[],
-): CompatibleModel[] {
+/** Уникальные модели видимого парка — источник галочек совместимости (с ключами `planKey`). */
+export function distinctModels(vehicles: { make: string; model: string }[]): CompatibleModel[] {
   const seen = new Map<string, CompatibleModel>();
   for (const v of vehicles) {
     const make = v.make.trim();
     const model = v.model.trim();
     if (!make || !model) continue;
-    seen.set(`${make.toLowerCase()}|${model.toLowerCase()}`, { make, model });
+    const make_key = planKey(make);
+    const model_key = planKey(model);
+    if (!make_key || !model_key) continue;
+    seen.set(`${make_key}|${model_key}`, { make, model, make_key, model_key });
   }
-  return [...seen.values()].sort((a, b) =>
-    `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`),
-  );
+  return [...seen.values()].sort((a, b) => `${a.make} ${a.model}`.localeCompare(`${b.make} ${b.model}`));
 }
 
-export async function getStockOverview(orgId: string): Promise<{
+async function readFleetModels(supabase: Awaited<ReturnType<typeof createClient>>): Promise<FleetModelSource[]> {
+  // Видимый парк (RLS: локации, где человек состоит). Источник галочек — не граница
+  // доступа: чужие модели остаются в списке совместимости, если уже выбраны.
+  const { data } = must("fleet", await readAll((from, to) =>
+    supabase
+      .from("vehicles")
+      .select("id, make, model, year")
+      .eq("is_archived", false)
+      .order("id")
+      .range(from, to),
+  ));
+  return (data ?? []) as FleetModelSource[];
+}
+
+export async function getStockOverview(companyId: string): Promise<{
   items: StockItemRow[];
   archivedItems: StockItemRow[];
   models: CompatibleModel[];
-  vehicles: VehicleOption[];
+  /** Прежние поставщики фирмы, частые сверху — подсказки в приходе. */
+  suppliers: string[];
 }> {
   const supabase = await createClient();
-  const [{ data: items }, { data: movements }, { data: vehicles }] = await Promise.all([
-    supabase
-      .from("workshop_items")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("name"),
+  const [itemsRes, movementsRes, fleet] = await Promise.all([
+    // Позиции — тоже страницами: каталог склада растёт, а PostgREST отдаёт не больше 1000 строк
+    // со статусом 200 (позиции за тысячной молча пропадали бы из склада и из выбора запчасти).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_items")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("name")
+        .order("id")
+        .range(from, to),
+    ),
     // Журнал движений — растущая таблица: без страниц остаток после тысячной
     // строки считался бы неверно, выглядя целым (M7, 27.09).
     readAll((from, to) =>
       supabase
         .from("workshop_movements")
-        .select("item_id, kind, quantity, unit_price, occurred_on")
-        .eq("organization_id", orgId)
+        .select("id, item_id, kind, quantity, unit_price, repair_part_id, reverses_id, occurred_on, supplier")
+        .eq("company_id", companyId)
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
         .order("id")
         .range(from, to),
     ),
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
+    readFleetModels(supabase),
   ]);
-  const byItem = new Map<string, { kind: "in" | "out"; quantity: number }[]>();
-  const lastPrice = new Map<string, number>();
+  const items = must("items", itemsRes).data;
+  const movements = must("movements", movementsRes).data;
+  type Move = {
+    id: string;
+    kind: "in" | "out";
+    quantity: number;
+    unit_price: number | null;
+    repair_part_id: string | null;
+    reverses_id: string | null;
+    supplier: string;
+    occurred_on: string;
+  };
+  // Движения отсортированы новыми сверху — в этом же порядке лежат и по позиции.
+  const byItem = new Map<string, Move[]>();
   for (const m of movements ?? []) {
     const list = byItem.get(m.item_id) ?? [];
-    list.push({ kind: m.kind, quantity: Number(m.quantity) });
+    list.push({
+      id: m.id,
+      kind: m.kind,
+      quantity: Number(m.quantity),
+      unit_price: m.unit_price,
+      repair_part_id: m.repair_part_id,
+      reverses_id: m.reverses_id,
+      supplier: m.supplier ?? "",
+      occurred_on: m.occurred_on,
+    });
     byItem.set(m.item_id, list);
-    // движения отсортированы по дате desc — первая встреченная цена прихода = последняя
-    if (m.kind === "in" && m.unit_price != null && !lastPrice.has(m.item_id)) {
-      lastPrice.set(m.item_id, Number(m.unit_price));
-    }
   }
+  const reversedAll = new Set((movements ?? []).map((m) => m.reverses_id).filter((x): x is string => Boolean(x)));
   const rows = ((items ?? []) as WorkshopItem[]).map((it) => ({
     ...it,
     min_quantity: Number(it.min_quantity),
     balance: stockBalance(byItem.get(it.id) ?? []),
-    lastUnitPrice: lastPrice.get(it.id) ?? null,
+    lastUnitPrice: lastReceiptPrice(byItem.get(it.id) ?? []),
+    // Движения — новые сверху: первый неотменённый приход с поставщиком и есть последний.
+    lastSupplier:
+      (byItem.get(it.id) ?? []).find((m) => m.kind === "in" && m.supplier && !reversedAll.has(m.id))?.supplier ?? "",
   }));
-  const sortedVehicles = ((vehicles ?? []) as VehicleOption[]).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
-  );
   return {
     items: rows.filter((r) => !r.archived_at),
     archivedItems: rows.filter((r) => r.archived_at),
-    models: distinctModels(sortedVehicles),
-    vehicles: sortedVehicles,
+    models: distinctModels(fleet),
+    suppliers: supplierSuggestions(
+      [...byItem.values()].flat().filter((m) => m.kind === "in" && m.supplier && !reversedAll.has(m.id)),
+    ),
   };
 }
 
 export type MovementRow = WorkshopMovement & {
   authorName: string;
+  /** Номер машины, если расход ушёл в ремонт; null — приход или свободный расход. */
   vehicleLabel: string | null;
+  /** Ремонт, в который ушла запчасть (ссылка на запись); null — без ремонта. */
+  repairId: string | null;
 };
 
 export async function getStockItem(
-  orgId: string,
+  companyId: string,
   itemId: string,
 ): Promise<{
   item: WorkshopItem;
   balance: number;
   movements: MovementRow[];
   models: CompatibleModel[];
-  vehicles: VehicleOption[];
+  /** Прежние поставщики фирмы (подсказки) и поставщик последней закупки этой позиции. */
+  suppliers: string[];
+  lastSupplier: string;
 } | null> {
   const supabase = await createClient();
-  const [{ data: item }, { data: movements }, { data: vehicles }] = await Promise.all([
+  const [itemRes, movementsRes, fleet, supplierRes, reversedRes] = await Promise.all([
     supabase
       .from("workshop_items")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .eq("id", itemId)
       .maybeSingle(),
     readAll((from, to) =>
       supabase
         .from("workshop_movements")
         .select("*")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .eq("item_id", itemId)
         .order("occurred_on", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id")
         .range(from, to),
     ),
-    supabase
-      .from("vehicles")
-      .select("id, fleet_number, plate_number, make, model")
-      .eq("organization_id", orgId)
-      .eq("is_archived", false),
+    readFleetModels(supabase),
+    // Поставщики всей фирмы — для подсказок в приходе (журнал растёт: страницами).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("id, supplier, occurred_on, quantity, unit_price")
+        .eq("company_id", companyId)
+        .eq("kind", "in")
+        .neq("supplier", "")
+        .order("occurred_on", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    // Отменённые приходы фирмы: опечатку в поставщике подсказывать незачем.
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("reverses_id")
+        .eq("company_id", companyId)
+        .not("reverses_id", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
+  // Нет строки — null; сбой базы — исключение, а не «позиции нет».
+  const item = must("item", itemRes).data;
+  const movements = must("item movements", movementsRes).data;
   if (!item) return null;
   const list = (movements ?? []) as WorkshopMovement[];
-  const authors = await authorNames(supabase, list.map((m) => m.recorded_by));
-  const vehicleById = new Map((vehicles ?? []).map((v) => [v.id, v as VehicleOption]));
-  const sortedVehicles = ((vehicles ?? []) as VehicleOption[]).sort((a, b) =>
-    compareFleetNumbers(a.fleet_number, b.fleet_number),
+  const reversedIds = new Set(list.map((m) => m.reverses_id).filter((x): x is string => Boolean(x)));
+
+  // Расход в ремонт: запчасть → ремонт → машина. Номер машины чужого депо отдаёт функция
+  // базы (workshop_repair_vehicles), не таблица `vehicles`.
+  const partIds = [...new Set(list.map((m) => m.repair_part_id).filter((x): x is string => Boolean(x)))];
+  const repairByPart = new Map<string, string>();
+  const vehicleByRepair = new Map<string, string>();
+  const plateByVehicle = new Map<string, string>();
+  if (partIds.length) {
+    const { data: parts } = must("item parts", await readAll((from, to) =>
+      supabase
+        .from("repair_parts")
+        .select("id, repair_id")
+        .eq("company_id", companyId)
+        .eq("item_id", itemId)
+        .order("id")
+        .range(from, to),
+    ));
+    for (const p of (parts ?? []) as { id: string; repair_id: string }[]) repairByPart.set(p.id, p.repair_id);
+    const repairIds = [...new Set(repairByPart.values())];
+    for (let i = 0; i < repairIds.length; i += 150) {
+      const { data: repairs } = must("item repairs", await readAll((from, to) =>
+        supabase
+          .from("repairs")
+          .select("id, vehicle_id")
+          .eq("company_id", companyId)
+          .in("id", repairIds.slice(i, i + 150))
+          .order("id")
+          .range(from, to),
+      ));
+      for (const r of (repairs ?? []) as { id: string; vehicle_id: string }[]) vehicleByRepair.set(r.id, r.vehicle_id);
+    }
+    const { data: vehicles, error } = await supabase.rpc("workshop_repair_vehicles", { p_company: companyId });
+    if (error) throw new Error(`workshop repair vehicles: ${error.message}`);
+    for (const v of (vehicles ?? []) as { vehicle_id: string; plate: string }[]) plateByVehicle.set(v.vehicle_id, v.plate);
+  }
+
+  const companyReversed = new Set(
+    ((must("item reversed", reversedRes).data ?? []) as { reverses_id: string }[]).map((r) => r.reverses_id),
   );
+  const authors = await authorNames(supabase, list.map((m) => m.recorded_by));
   return {
     item: item as WorkshopItem,
     balance: stockBalance(list.map((m) => ({ kind: m.kind, quantity: Number(m.quantity) }))),
     movements: list.map((m) => {
-      const v = m.vehicle_id ? vehicleById.get(m.vehicle_id) : null;
+      const repairId = m.repair_part_id ? (repairByPart.get(m.repair_part_id) ?? null) : null;
+      const vehicleId = repairId ? vehicleByRepair.get(repairId) : undefined;
       return {
         ...m,
         quantity: Number(m.quantity),
         unit_price: m.unit_price == null ? null : Number(m.unit_price),
         authorName: authors.get(m.recorded_by) ?? "",
-        vehicleLabel: v ? `${v.plate_number}` : null,
+        vehicleLabel: vehicleId ? (plateByVehicle.get(vehicleId) ?? null) : null,
+        repairId,
       };
     }),
-    models: distinctModels(sortedVehicles),
-    vehicles: sortedVehicles,
+    models: distinctModels(fleet),
+    suppliers: supplierSuggestions(
+      ((must("item suppliers", supplierRes).data ?? []) as { id: string; supplier: string; occurred_on: string; quantity: number; unit_price: number | null }[])
+        .filter((m) => !companyReversed.has(m.id))
+        .map((m) => ({ ...m, quantity: Number(m.quantity), unit_price: m.unit_price == null ? null : Number(m.unit_price) })),
+    ),
+    // Поставщик последней НЕОТМЕНЁННОЙ закупки: опечатку подставлять незачем.
+    lastSupplier: list.find((m) => m.kind === "in" && m.supplier && !reversedIds.has(m.id))?.supplier ?? "",
+  };
+}
+
+export type PurchaseRow = {
+  id: string;
+  itemId: string;
+  itemName: string;
+  partNumber: string;
+  unit: WorkshopItem["unit"];
+  itemArchived: boolean;
+  quantity: number;
+  unitPrice: number | null;
+  occurredOn: string;
+  createdAt: string;
+  supplier: string;
+  note: string;
+  authorName: string;
+  /** Приход «остаток / корректировка»: в закупки не входит, но ошибку в нём тоже отменяют. */
+  isAdjustment: boolean;
+  /** Отменён как ошибка: причина, кто и когда. */
+  reversed: { reason: string; authorName: string; occurredOn: string } | null;
+};
+
+/**
+ * Все приходы склада без ремонта (закупки и «остаток / корректировка») вместе с отметкой
+ * отмены. Что из этого закупка и что входит в суммы, решает чистая логика
+ * (`src/lib/workshop/purchases.ts`) — здесь только чтение.
+ */
+export async function getPurchases(companyId: string): Promise<{ rows: PurchaseRow[]; items: WorkshopItem[] }> {
+  const supabase = await createClient();
+  const [itemsRes, movesRes] = await Promise.all([
+    readAll((from, to) =>
+      supabase.from("workshop_items").select("*").eq("company_id", companyId).order("name").order("id").range(from, to),
+    ),
+    // Свободные движения: приходы без ремонта и сторно-списания (остальные расходы не нужны,
+    // но отличить сторно в запросе нельзя без второго прохода — фильтруем ниже).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("*")
+        .eq("company_id", companyId)
+        .is("repair_part_id", null)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const items = (must("purchase items", itemsRes).data ?? []) as WorkshopItem[];
+  const moves = (must("purchases", movesRes).data ?? []) as WorkshopMovement[];
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const stornoByReceipt = new Map(moves.filter((m) => m.reverses_id).map((m) => [m.reverses_id as string, m]));
+  const receipts = moves.filter((m) => m.kind === "in");
+  const authors = await authorNames(supabase, [
+    ...receipts.map((m) => m.recorded_by),
+    ...[...stornoByReceipt.values()].map((m) => m.recorded_by),
+  ]);
+  return {
+    items,
+    rows: receipts.map((m) => {
+      const item = itemById.get(m.item_id);
+      const storno = stornoByReceipt.get(m.id);
+      return {
+        id: m.id,
+        itemId: m.item_id,
+        itemName: item?.name ?? "",
+        partNumber: item?.part_number ?? "",
+        unit: item?.unit ?? "pcs",
+        itemArchived: Boolean(item?.archived_at),
+        quantity: Number(m.quantity),
+        unitPrice: m.unit_price == null ? null : Number(m.unit_price),
+        occurredOn: m.occurred_on,
+        createdAt: m.created_at,
+        supplier: m.supplier ?? "",
+        note: m.note,
+        authorName: authors.get(m.recorded_by) ?? "",
+        isAdjustment: Boolean(m.is_adjustment),
+        reversed: storno
+          ? { reason: storno.reason, authorName: authors.get(storno.recorded_by) ?? "", occurredOn: storno.occurred_on }
+          : null,
+      };
+    }),
   };
 }
 
@@ -176,28 +371,32 @@ export type EquipmentRow = WorkshopEquipment & {
   checks: (WorkshopEquipmentCheck & { authorName: string })[];
 };
 
-export async function getEquipmentList(orgId: string, tz?: string | null): Promise<EquipmentRow[]> {
+export async function getEquipmentList(companyId: string, tz?: string | null): Promise<EquipmentRow[]> {
   const supabase = await createClient();
   const today = todayIn(tz);
-  const [{ data: equipment }, { data: checks }] = await Promise.all([
+  const [equipmentRes, checksRes] = await Promise.all([
     supabase
       .from("workshop_equipment")
       .select("*")
-      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
       .order("status")
-      .order("name"),
+      .order("name")
+      .order("id"),
     // Журнал проверок растёт годами: страницами, иначе за тысячей строк у части
     // оборудования «последняя проверка» молча пропадала бы (M7, 27.09).
     readAll((from, to) =>
       supabase
         .from("workshop_equipment_checks")
         .select("*")
-        .eq("organization_id", orgId)
+        .eq("company_id", companyId)
         .order("checked_on", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id")
         .range(from, to),
     ),
   ]);
+  const equipment = must("equipment", equipmentRes).data;
+  const checks = must("equipment checks", checksRes).data;
   const allChecks = (checks ?? []) as WorkshopEquipmentCheck[];
   const authors = await authorNames(supabase, allChecks.map((c) => c.recorded_by));
   return ((equipment ?? []) as WorkshopEquipment[]).map((eq) => {
@@ -215,96 +414,4 @@ export async function getEquipmentList(orgId: string, tz?: string | null): Promi
       checks: own,
     };
   });
-}
-
-export type WarrantyEntry = {
-  key: string;
-  title: string;
-  detail: string;
-  /** Ключ словаря вида записи; экран ставит его перед `detail`. */
-  detailKey?: string;
-  until: string;
-  href: string;
-};
-
-export async function getWarrantyOverview(orgId: string): Promise<{
-  works: WarrantyEntry[];
-  equipment: WarrantyEntry[];
-  /** Гарантия дилера и пакеты обслуживания — документы машин (123). */
-  vehicles: WarrantyEntry[];
-}> {
-  const supabase = await createClient();
-  const [{ data: repairs }, { data: equipment }, { data: vehicleDocs }] = await Promise.all([
-    readAll((from, to) =>
-      supabase
-        .from("repairs")
-        .select("id, description, work_warranty_until, vehicle_id, vehicles(plate_number, make, model)")
-        .eq("organization_id", orgId)
-        .not("work_warranty_until", "is", null)
-        .order("work_warranty_until")
-        .range(from, to),
-    ),
-    supabase
-      .from("workshop_equipment")
-      .select("id, name, warranty_until, status")
-      .eq("organization_id", orgId)
-      .eq("status", "active")
-      .not("warranty_until", "is", null)
-      .order("warranty_until"),
-    readAll((from, to) =>
-      supabase
-        .from("vehicle_documents")
-        .select("id, doc_type, provider, expires_on, vehicle_id, vehicles(plate_number, make, model, is_archived)")
-        .eq("organization_id", orgId)
-        .in("doc_type", ["warranty", "maintenance_package"])
-        .not("expires_on", "is", null)
-        .order("expires_on")
-        .range(from, to),
-    ),
-  ]);
-  type VehicleDocRow = {
-    id: string;
-    doc_type: "warranty" | "maintenance_package";
-    provider: string | null;
-    expires_on: string;
-    vehicle_id: string;
-    vehicles: { plate_number: string; make: string; model: string; is_archived: boolean } | null;
-  };
-  type RepairRow = {
-    id: string;
-    description: string;
-    work_warranty_until: string;
-    vehicle_id: string;
-    vehicles: { plate_number: string; make: string; model: string } | null;
-  };
-  return {
-    works: ((repairs ?? []) as unknown as RepairRow[]).map((r) => ({
-      key: `repair-${r.id}`,
-      title: r.vehicles ? `${r.vehicles.plate_number} · ${r.vehicles.make} ${r.vehicles.model}` : r.description,
-      detail: r.description,
-      until: r.work_warranty_until,
-      href: `/fleet/${r.vehicle_id}?tab=repairs`,
-    })),
-    vehicles: ((vehicleDocs ?? []) as unknown as VehicleDocRow[])
-      .filter((d) => !d.vehicles?.is_archived)
-      .map((d) => ({
-        key: `vdoc-${d.id}`,
-        title: d.vehicles ? `${d.vehicles.plate_number} · ${d.vehicles.make} ${d.vehicles.model}` : "",
-        // Вид документа — ключом словаря (L, 27.09): немецкое слово на всех
-        // локалях было захардкожено; экран переводит `detailKey`.
-        detail: d.provider ?? "",
-        detailKey: d.doc_type === "warranty" ? "vdocWarranty" : "vdocMaintenancePackage",
-        until: d.expires_on,
-        href: `/fleet/${d.vehicle_id}`,
-      })),
-    equipment: ((equipment ?? []) as { id: string; name: string; warranty_until: string }[]).map(
-      (e) => ({
-        key: `equipment-${e.id}`,
-        title: e.name,
-        detail: "",
-        until: e.warranty_until,
-        href: "/workshop/equipment",
-      }),
-    ),
-  };
 }

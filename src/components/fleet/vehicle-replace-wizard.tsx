@@ -260,7 +260,7 @@ export function VehicleReplaceWizard({
         archivedVehicleId,
       })
       if (result.success) {
-        router.push(`/fleet/${vehicle.id}`)
+        router.push(result.statusHeld ? `/fleet/${vehicle.id}?held=1` : `/fleet/${vehicle.id}`)
         router.refresh()
       } else {
         // Сервер называет причину кодом (пустой одометр, занятая машина, архив) —

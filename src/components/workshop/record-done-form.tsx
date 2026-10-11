@@ -1,0 +1,432 @@
+// «Записать выполненную работу» (спек 3.5): работа уже сделана — запись сразу «Завершён»,
+// статус машины не трогается, дата и пробег могут быть в прошлом. Одна форма: машина, дата,
+// пробег, суть, запчасти (со склада и разовые), стоимость, сервис, гарантия, список с галочками.
+"use client";
+
+import { useState } from "react";
+import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
+import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
+import { recordDoneWork, type RecordDonePartInput } from "@/lib/actions/repairs";
+import { Spinner } from "@/components/ui/spinner";
+import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import {
+  formatQty,
+  goesNegative,
+  partCandidates,
+  planState,
+  qtyStep,
+  qtyValid,
+  toResetRows,
+  type StockPartOption,
+} from "@/lib/workshop/repair-ui";
+import { resetChoices } from "@/lib/workshop/reset-plan";
+import type { VehicleLite } from "@/lib/workshop/service-plan";
+import { WORKSHOP_ITEM_UNITS, type ServicePlanItem, type VehicleServicePoint, type WorkshopItemUnit } from "@/types/database";
+import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
+import { NoVehicles, VehiclePicker, odometerHint, type RepairFormVehicle } from "./repair-new-form";
+
+type StockRow = { key: number; itemId: string; quantity: string };
+type OneOffRow = {
+  key: number;
+  name: string;
+  quantity: string;
+  unit: WorkshopItemUnit;
+  unitPrice: string;
+  supplier: string;
+};
+
+export function RecordDoneForm({
+  vehicleId,
+  vehicles,
+  planItems,
+  points,
+  stock,
+  orgToday,
+  onDone,
+  onCancel,
+}: {
+  /** Машина задана заранее (адрес, карточка машины) — выбор заблокирован. */
+  vehicleId?: string;
+  vehicles: RepairFormVehicle[];
+  /** Регламент фирмы и точки отсчёта машин — для списка с галочками. */
+  planItems: ServicePlanItem[];
+  points: VehicleServicePoint[];
+  /** Позиции склада для запчастей. */
+  stock: StockPartOption[];
+  /** Сегодня в часовом поясе ФИРМЫ (с сервера): дата работы по умолчанию и верхняя граница. */
+  orgToday: string;
+  /** Запись создана: `id` ремонта. */
+  onDone: (repairId: string) => void;
+  onCancel?: () => void;
+}) {
+  const { t, tf, tError, locale } = useI18n();
+  const [pending, start] = useGuardedSubmit();
+  const initial = vehicles.find((v) => v.vehicleId === vehicleId) ?? (vehicles.length === 1 ? vehicles[0] : undefined);
+  const [selected, setSelected] = useState(initial?.vehicleId ?? "");
+  const [odometer, setOdometer] = useState(initial ? odometerHint(initial.currentOdometer) : "");
+  const [description, setDescription] = useState("");
+  const [fields, setFields] = useState<DoneFieldsValue>(() => ({
+    occurredOn: orgToday,
+    laborCost: "",
+    isExternal: false,
+    serviceName: "",
+    invoiceNumber: "",
+    underWarranty: false,
+    workWarrantyUntil: "",
+  }));
+  const [counter, setCounter] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [stockRows, setStockRows] = useState<StockRow[]>([]);
+  const [oneOffRows, setOneOffRows] = useState<OneOffRow[]>([]);
+  const [seq, setSeq] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  // Ошибка строки запчасти: показывается под самой строкой (ключ s<key> / o<key>).
+  const [rowErr, setRowErr] = useState<Record<string, string>>({});
+
+  const vehicle = vehicles.find((v) => v.vehicleId === selected);
+  const lite: VehicleLite | null = vehicle
+    ? { id: vehicle.vehicleId, make: vehicle.make, model: vehicle.model, year: vehicle.year, current_odometer: vehicle.currentOdometer }
+    : null;
+  const choices = lite ? toResetRows(resetChoices(planItems, points, lite, orgToday)) : [];
+  const listState = planState(planItems, lite, choices.length);
+
+  const pickVehicle = (id: string) => {
+    setSelected(id);
+    setPicked(new Set());
+    setStockRows([]);
+    const v = vehicles.find((x) => x.vehicleId === id);
+    if (v) setOdometer(odometerHint(v.currentOdometer));
+  };
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // Один товар в нескольких строках: минус считаем по сумме.
+  const wanted = new Map<string, number>();
+  for (const r of stockRows) wanted.set(r.itemId, (wanted.get(r.itemId) ?? 0) + (Number(r.quantity) || 0));
+  const itemById = new Map(stock.map((i) => [i.id, i]));
+  const { fitting } = partCandidates(stock, lite, "");
+  const otherOptions = stock.filter((i) => !fitting.some((f) => f.id === i.id));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const km = Number(odometer);
+    if (!vehicle) {
+      setError(t("repairPickVehicle"));
+      return;
+    }
+    if (!description.trim() || !fields.occurredOn || odometer === "" || !Number.isFinite(km) || km < 0) {
+      setError(tError("errFieldMissing"));
+      return;
+    }
+    if (fields.occurredOn > orgToday) {
+      setError(tf("repairDateFuture", { date: orgToday }));
+      return;
+    }
+    const parts: RecordDonePartInput[] = [];
+    const errs: Record<string, string> = {};
+    for (const r of stockRows) {
+      const item = itemById.get(r.itemId);
+      // Совсем пустая строка (ни позиции, ни количества) — игнорируем.
+      if (!r.itemId && r.quantity.trim() === "") continue;
+      if (!item) {
+        errs[`s${r.key}`] = t("repairRowNeedItem");
+        continue;
+      }
+      const q = Number(r.quantity);
+      if (!(q > 0)) errs[`s${r.key}`] = t("wsErrQuantity");
+      else if (!qtyValid(item.unit, q)) errs[`s${r.key}`] = t("repairQtyWhole");
+      else parts.push({ source: "stock", itemId: r.itemId, quantity: q });
+    }
+    for (const r of oneOffRows) {
+      if (!r.name.trim() && r.quantity.trim() === "" && r.unitPrice.trim() === "" && !r.supplier.trim()) continue;
+      if (!r.name.trim()) {
+        errs[`o${r.key}`] = t("repairRowNeedName");
+        continue;
+      }
+      const q = Number(r.quantity);
+      if (!(q > 0)) errs[`o${r.key}`] = t("wsErrQuantity");
+      else if (!qtyValid(r.unit, q)) errs[`o${r.key}`] = t("repairQtyWhole");
+      else {
+        parts.push({
+          source: "one_off",
+          name: r.name.trim(),
+          quantity: q,
+          unit: r.unit,
+          unitPrice: r.unitPrice === "" ? null : Number(r.unitPrice),
+          supplier: r.supplier.trim(),
+        });
+      }
+    }
+    setRowErr(errs);
+    if (Object.keys(errs).length > 0) {
+      setError(Object.values(errs)[0]);
+      return;
+    }
+    setError(null);
+    start(async () => {
+      try {
+        const { id } = await recordDoneWork({
+          vehicleId: vehicle.vehicleId,
+          occurredOn: fields.occurredOn,
+          odometer: Math.round(km),
+          description: description.trim(),
+          laborCost: Number(fields.laborCost) || 0,
+          isExternal: fields.isExternal,
+          serviceName: fields.isExternal ? fields.serviceName.trim() : "",
+          invoiceNumber: fields.isExternal ? fields.invoiceNumber.trim() : "",
+          underWarranty: fields.underWarranty,
+          workWarrantyUntil: fields.workWarrantyUntil || null,
+          resetCounter: counter,
+          resetItemIds: [...picked],
+          parts,
+        });
+        onDone(id);
+      } catch (err) {
+        setError(tError(errorCode(err)));
+      }
+    });
+  };
+
+  const unitLabel = (i: StockPartOption) => t(WS_UNIT_KEY[i.unit]);
+  const num = (n: number) => formatQty(n, locale);
+
+  if (vehicles.length === 0) return <NoVehicles onCancel={onCancel} />;
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
+      <div>
+        <h2 className="text-base font-semibold">{t("repairRecordDone")}</h2>
+        <p className="text-xs text-muted-foreground">{t("repairRecordedHint")}</p>
+      </div>
+      <VehiclePicker
+        vehicles={vehicles}
+        value={selected}
+        onChange={pickVehicle}
+        locked={Boolean(vehicleId) && vehicles.some((v) => v.vehicleId === vehicleId)}
+      />
+      <label className={labelCls}>
+        {t("repairDescription")}
+        <input value={description} onChange={(e) => setDescription(e.target.value)} className={fieldCls} required maxLength={2000} />
+      </label>
+      <label className={labelCls}>
+        {t("odometer")} (km)
+        <input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={odometer}
+          onChange={(e) => setOdometer(e.target.value)}
+          className={fieldCls}
+          required
+        />
+      </label>
+      <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">{t("repairParts")}</legend>
+        {stockRows.map((r) => {
+          const item = itemById.get(r.itemId);
+          const need = item ? (wanted.get(item.id) ?? 0) : 0;
+          return (
+            <div key={r.key} className="space-y-1 rounded-xl border border-border bg-background p-3">
+              <div className="grid grid-cols-[1fr_6rem_auto] items-end gap-2">
+                <label className={labelCls}>
+                  {t("repairPartAddStock")}
+                  <select
+                    value={r.itemId}
+                    onChange={(e) =>
+                      setStockRows((rows) => rows.map((x) => (x.key === r.key ? { ...x, itemId: e.target.value } : x)))
+                    }
+                    className={fieldCls}
+                  >
+                    <option value="" disabled>
+                      {t("repairStockTitle")}
+                    </option>
+                    <optgroup label={t("repairStockFitting")}>
+                      {fitting.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name} · {num(i.balance)} {unitLabel(i)}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {otherOptions.length > 0 && (
+                      <optgroup label={t("repairStockOther")}>
+                        {otherOptions.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name} · {num(i.balance)} {unitLabel(i)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  {t("wsMoveQuantity")}
+                  <input
+                    type="number"
+                    min="0"
+                    step={item ? qtyStep(item.unit) : "1"}
+                    inputMode="decimal"
+                    value={r.quantity}
+                    onChange={(e) =>
+                      setStockRows((rows) => rows.map((x) => (x.key === r.key ? { ...x, quantity: e.target.value } : x)))
+                    }
+                    className={fieldCls}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setStockRows((rows) => rows.filter((x) => x.key !== r.key))}
+                  className="min-h-11 rounded-xl border border-border px-3 text-sm text-danger"
+                >
+                  {t("repairPartRemove")}
+                </button>
+              </div>
+              {rowErr[`s${r.key}`] && (
+                <p role="alert" className="text-sm text-danger">
+                  {rowErr[`s${r.key}`]}
+                </p>
+              )}
+              {item && goesNegative(item.balance, need) && (
+                <p role="alert" className="text-sm text-warning">
+                  {tf("repairStockNegative", { have: num(item.balance), need: num(need), unit: unitLabel(item) })}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {oneOffRows.map((r) => {
+          const upd = (patch: Partial<OneOffRow>) =>
+            setOneOffRows((rows) => rows.map((x) => (x.key === r.key ? { ...x, ...patch } : x)));
+          return (
+            <div key={r.key} className="space-y-2 rounded-xl border border-border bg-background p-3">
+              <label className={labelCls}>
+                {t("partName")}
+                <input value={r.name} onChange={(e) => upd({ name: e.target.value })} className={fieldCls} maxLength={200} />
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                <label className={labelCls}>
+                  {t("wsMoveQuantity")}
+                  <input
+                    type="number"
+                    min="0"
+                    step={qtyStep(r.unit)}
+                    inputMode="decimal"
+                    value={r.quantity}
+                    onChange={(e) => upd({ quantity: e.target.value })}
+                    className={fieldCls}
+                  />
+                </label>
+                <label className={labelCls}>
+                  {t("wsUnit")}
+                  <select value={r.unit} onChange={(e) => upd({ unit: e.target.value as WorkshopItemUnit })} className={fieldCls}>
+                    {WORKSHOP_ITEM_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {t(WS_UNIT_KEY[u])}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={labelCls}>
+                  {t("wsUnitPrice")}
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={r.unitPrice}
+                    onChange={(e) => upd({ unitPrice: e.target.value })}
+                    className={fieldCls}
+                  />
+                </label>
+              </div>
+              <label className={labelCls}>
+                {t("partSupplier")}
+                <input value={r.supplier} onChange={(e) => upd({ supplier: e.target.value })} className={fieldCls} maxLength={200} />
+              </label>
+              {rowErr[`o${r.key}`] && (
+                <p role="alert" className="text-sm text-danger">
+                  {rowErr[`o${r.key}`]}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => setOneOffRows((rows) => rows.filter((x) => x.key !== r.key))}
+                className="min-h-11 rounded-xl border border-border px-3 text-sm text-danger"
+              >
+                {t("repairPartRemove")}
+              </button>
+            </div>
+          );
+        })}
+        {stock.length === 0 && stockRows.length === 0 && (
+          <p className="text-xs text-muted-foreground">{t("repairStockEmpty")}</p>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            disabled={stock.length === 0}
+            onClick={() => {
+              setStockRows((rows) => [...rows, { key: seq, itemId: "", quantity: "" }]);
+              setSeq(seq + 1);
+            }}
+            className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-medium disabled:opacity-50"
+          >
+            {t("repairPartAddStock")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOneOffRows((rows) => [...rows, { key: seq, name: "", quantity: "", unit: "pcs", unitPrice: "", supplier: "" }]);
+              setSeq(seq + 1);
+            }}
+            className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-medium"
+          >
+            {t("repairPartAddOneOff")}
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground">{t("repairPartsMistake")}</p>
+      </fieldset>
+
+      <ResetChecklist
+        choices={choices}
+        state={listState}
+        counter={counter}
+        onCounter={setCounter}
+        selected={picked}
+        onToggle={toggle}
+      />
+
+      {error && <p className="text-sm text-danger">{error}</p>}
+      <div className="flex gap-2">
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={pending}
+            className="min-h-12 flex-1 rounded-xl border border-border bg-background px-3 text-sm font-medium disabled:opacity-50"
+          >
+            {t("cancel")}
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={pending}
+          aria-busy={pending || undefined}
+          className="inline-flex min-h-12 flex-[2] items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-semibold text-accent-foreground transition-transform duration-100 active:scale-[0.98] disabled:opacity-50"
+        >
+          {pending && <Spinner />}
+          {t("repairRecordedSubmit")}
+        </button>
+      </div>
+    </form>
+  );
+}

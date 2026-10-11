@@ -2,23 +2,20 @@
 "use client";
 
 import { useState } from "react";
-import { localToday } from "@/lib/i18n/local-date";
 import { useRouter } from "next/navigation";
 import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
+import { errorCode } from "@/lib/i18n/action-errors";
 import { addEquipmentCheck, setEquipmentStatus } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import type { WorkshopCheckResult } from "@/types/database";
 
-function today(): string {
-  return localToday();
-}
-
-export function EquipmentCheckForm({ equipmentId }: { equipmentId: string }) {
-  const { t, tError } = useI18n();
+/** `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты. */
+export function EquipmentCheckForm({ equipmentId, orgToday }: { equipmentId: string; orgToday: string }) {
+  const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
-  const [checkedOn, setCheckedOn] = useState(today);
+  const [checkedOn, setCheckedOn] = useState(orgToday);
   const [result, setResult] = useState<WorkshopCheckResult>("passed");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,15 +23,24 @@ export function EquipmentCheckForm({ equipmentId }: { equipmentId: string }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkedOn) return;
+    if (checkedOn > orgToday) {
+      setError(tf("wsDateFuture", { date: orgToday }));
+      return;
+    }
     setError(null);
     start(async () => {
-      const r = await addEquipmentCheck({ equipmentId, checkedOn, result, note });
-      if (!r.ok) {
-        setError(tError(r.error));
-        return;
+      // Гард и проверка ввода на сервере бросают ActionError — без catch это общий экран ошибки.
+      try {
+        const r = await addEquipmentCheck({ equipmentId, checkedOn, result, note });
+        if (!r.ok) {
+          setError(tError(r.error));
+          return;
+        }
+        setNote("");
+        router.refresh();
+      } catch (err) {
+        setError(tError(errorCode(err)));
       }
-      setNote("");
-      router.refresh();
     });
   };
 
@@ -45,7 +51,14 @@ export function EquipmentCheckForm({ equipmentId }: { equipmentId: string }) {
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("repairDate")}
-          <input type="date" value={checkedOn} onChange={(e) => setCheckedOn(e.target.value)} className={field} required />
+          <input
+            type="date"
+            value={checkedOn}
+            max={orgToday}
+            onChange={(e) => setCheckedOn(e.target.value)}
+            className={field}
+            required
+          />
         </label>
         <label className="space-y-1 text-xs text-muted-foreground">
           {t("wsCheckResult")}
@@ -91,10 +104,14 @@ export function RetireEquipmentButton({
       onClick={() => {
         if (!retired && !window.confirm(t("wsRetireConfirm"))) return;
         start(async () => {
-          const r = await setEquipmentStatus(equipmentId, retired ? "active" : "retired");
-          if (r.ok) router.refresh();
-          // Отказ — словами, а не тишиной (L, 27.09).
-          else window.alert(tError(r.error));
+          try {
+            const r = await setEquipmentStatus(equipmentId, retired ? "active" : "retired");
+            if (r.ok) router.refresh();
+            // Отказ — словами, а не тишиной (L, 27.09).
+            else window.alert(tError(r.error));
+          } catch (err) {
+            window.alert(tError(errorCode(err)));
+          }
         });
       }}
       className="min-h-9 w-full rounded-xl border border-border px-3 text-sm text-muted-foreground disabled:opacity-50"

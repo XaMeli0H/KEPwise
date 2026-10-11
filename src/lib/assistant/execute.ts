@@ -2,6 +2,7 @@
 // запись — только сборка предложения: пишет пользователь кнопкой на карточке
 // через существующий server action. Здесь insert/update НЕТ.
 import { createClient } from "@/lib/supabase/server";
+import { cents, partLineCost } from "@/lib/maintenance/calc";
 import { readAll } from "@/lib/supabase/paged";
 import { getInspectionOverview } from "@/lib/inspection/query";
 import { DEFAULT_TIMEZONE, dateIn, todayIn } from "@/lib/i18n/datetime";
@@ -30,10 +31,10 @@ import { expiringWithin, listShortName } from "@/lib/marktzugang/trackers";
 import { COMPLIANCE_REFERENCE } from "./compliance-reference";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { t, type Locale } from "@/lib/i18n/messages";
-import type { FuelProduct, ModuleAccess } from "@/types/database";
+import { MODULE_KEYS, type FuelProduct, type ModuleAccess } from "@/types/database";
 import type { AssistantProposal } from "./chat-types";
 import { DATASETS, datasetsFor } from "./datasets";
-import { checkQuery, redactSqlLiterals } from "./sql-guard";
+import { checkQuery, FORBIDDEN_CHARACTER_HINT, redactSqlLiterals } from "./sql-guard";
 
 const MAX_ROWS = 40; // защита контекста: длинные списки режем
 
@@ -107,16 +108,16 @@ async function resolveEmployee(orgId: string, name: string) {
   return { ambiguous: hits.map((h) => h.full_name) };
 }
 
-/** Открытые ремонты авто (open|in_progress), свежие сверху. */
-async function openRepairsOf(orgId: string, vehicleId: string) {
+/** Незавершённые ремонты авто (new|in_progress), свежие сверху. */
+async function openRepairsOf(vehicleId: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("repairs")
-    .select("id, description, status, occurred_on")
-    .eq("organization_id", orgId)
+    .select("id, description, status, occurred_on, odometer")
     .eq("vehicle_id", vehicleId)
-    .in("status", ["open", "in_progress"])
-    .order("occurred_on", { ascending: false });
+    .in("status", ["new", "in_progress"])
+    .order("occurred_on", { ascending: false })
+    .order("id");
   return data ?? [];
 }
 
@@ -386,6 +387,10 @@ export async function executeReadTool(
           if (e.kind === "module_forbidden") {
             return { ok: true, json: { error: "module_forbidden", module: e.module } };
           }
+          if (e.kind === "forbidden_character") {
+            // Причина и способ переписать — текстом: по одному слову модель запрос не исправит.
+            return { ok: true, json: { error: e.kind, message: FORBIDDEN_CHARACTER_HINT } };
+          }
           return { ok: true, json: { error: e.kind, detail: "detail" in e ? e : undefined } };
         }
 
@@ -399,13 +404,25 @@ export async function executeReadTool(
 
         if (error) {
           // Второй слой проверки живёт в базе и говорит на своём языке: имя
-          // закрытого модуля приходит внутри текста ошибки.
-          const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
-          await logQuery(orgId, ctx.userId, sql, null, ms, error.message);
+          // закрытого модуля приходит текстом ошибки — ровно `module_forbidden:<модуль>`.
+          // Модулем считается только настоящий ключ права — см. `forbiddenModule`.
+          const forbidden = forbiddenModule(error.message);
+          // В журнал (читают автор и админы) — тот же текст, что видит модель: без значений строк.
+          // Полный — только в серверный лог.
+          // Сырой текст ошибки данных содержит ЗНАЧЕНИЕ строки — в лог идут только SQLSTATE, чистый текст
+          // и начало запроса с обезличенными литералами (имена и почты модель вписывает как строки).
+          const message = sqlErrorForModel(error, sql);
+          console.error("[assistant run_query]", {
+            org: orgId,
+            sqlstate: error.code ?? "",
+            message,
+            query: redactSqlLiterals(sql).slice(0, 200),
+          });
+          await logQuery(orgId, ctx.userId, sql, null, ms, message);
           if (forbidden) {
-            return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
+            return { ok: true, json: { error: "module_forbidden", module: forbidden } };
           }
-          return { ok: true, json: { error: "sql_error", message: error.message } };
+          return { ok: true, json: { error: "sql_error", message } };
         }
 
         const rows = Array.isArray(data) ? data : [];
@@ -726,8 +743,26 @@ export async function executeReadTool(
         }[];
         const tzFuel = ctx?.viewer?.organization?.timezone || DEFAULT_TIMEZONE;
         const [{ data: repairs }, { data: parts }, fuel, { data: odo }] = await Promise.all([
-          supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
-          supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
+          // Расходы на ремонт машины — ОДНО определение на список ремонтов, досье и ассистента:
+          // все НЕ отменённые ремонты (завершённые + открытые). Ремонтов и позиций бывает больше 1000.
+          readAll((from, to) =>
+            supabase
+              .from("repairs")
+              .select("id, vehicle_id, labor_cost, status")
+              .eq("organization_id", orgId)
+              .neq("status", "cancelled")
+              .order("id")
+              .range(from, to),
+          ),
+          readAll((from, to) =>
+            supabase
+              .from("repair_parts")
+              .select("repair_id, quantity, unit_price, price_known")
+              .eq("organization_id", orgId)
+              .is("removed_at", null)
+              .order("id")
+              .range(from, to),
+          ),
           // Топливо — по заправкам из выписок (спек 2026-10-11, решение 12), тем же расчётом,
           // что досье машины: вся история машин локации, только их заправки.
           monthlyFuelFor(supabase, orgId, vehicles, tzFuel, null),
@@ -746,19 +781,35 @@ export async function executeReadTool(
         // Топливо не прочиталось — это не «топлива нет»: нули выглядели бы как самая
         // экономная машина. Лучше ошибка инструмента, чем уверенный неверный ответ.
         if (!fuel.ok) return { ok: false, error: fuel.error };
+        // Цена неизвестна (price_known = false) — не ноль, а отсутствие числа: в сумму такие позиции не входят,
+        // их число отдаём отдельно. В сумме все неотменённые ремонты — как в статистике списка
+        // (`getVehicleRepairStats`) и в досье (`repairSums`); доля открытых — отдельным полем, потому что
+        // их суммы ещё меняются. Копейки — по строке запчасти, как на экране и в досье.
+        const repairRows = repairs ?? [];
+        const stageOf = new Map(repairRows.map((r) => [r.id, r.status as string]));
         const partsByRepair = new Map<string, number>();
+        const unknownByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
-          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
+          if (!stageOf.has(p.repair_id)) continue; // отменённый или чужой ремонт
+          if (p.price_known === false) {
+            unknownByRepair.set(p.repair_id, (unknownByRepair.get(p.repair_id) ?? 0) + 1);
+            continue;
+          }
+          // То же правило, что у экранов, досье и выгрузки (`@/lib/maintenance/calc`): строка — до центов.
+          const line = partLineCost({ quantity: Number(p.quantity) || 0, unit_price: Number(p.unit_price) || 0 });
+          partsByRepair.set(p.repair_id, cents((partsByRepair.get(p.repair_id) ?? 0) + line));
         }
+        const costOf = (list: { id: string; labor_cost: unknown }[]) =>
+          cents(list.reduce((sum, r) => sum + cents(Number(r.labor_cost) || 0) + (partsByRepair.get(r.id) ?? 0), 0));
         return {
           ok: true,
           json: vehicles
             .map((v) => {
-              const vr = (repairs ?? []).filter((r) => r.vehicle_id === v.id);
-              const repairsCost = vr.reduce(
-                (s, r) => s + (r.labor_cost ?? 0) + (partsByRepair.get(r.id) ?? 0),
-                0,
-              );
+              // Запрос уже без отменённых; фильтр здесь — чтобы определение не зависело от запроса.
+              const vr = repairRows.filter((r) => r.vehicle_id === v.id && r.status !== "cancelled");
+              const open = vr.filter((r) => r.status === "new" || r.status === "in_progress");
+              const repairsCost = costOf(vr);
+              const unknownPriceParts = vr.reduce((sum, r) => sum + (unknownByRepair.get(r.id) ?? 0), 0);
               const vFuel = fuel.byVehicle.get(v.id) ?? [];
               // Литры — только основного топлива машины: AdBlue в той же сумме исказил бы
               // картину. Сумма — по всем продуктам: это деньги на машину.
@@ -796,7 +847,10 @@ export async function executeReadTool(
                 odometer: v.current_odometer,
                 kmTracked,
                 repairsCount: vr.length,
+                openRepairs: open.length,
                 repairsCost,
+                openRepairsCost: costOf(open),
+                unknownPriceParts,
                 fuelLiters,
                 fuelNetAmount,
                 costPerKm:
@@ -904,8 +958,312 @@ export async function executeReadTool(
         return { ok: false, error: `unknown_tool ${name}` };
     }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "failed" };
+    // Сырое сообщение исключения (из ридеров таблиц) может нести текст базы со значением — модели отдаём фиксированное.
+    console.error("[assistant read tool]", name, e instanceof Error ? e.name : typeof e, (e as { code?: string } | null)?.code ?? "");
+    return { ok: false, error: "tool_failed" };
   }
+}
+
+
+/** Разобранное число из ввода модели: ключа нет / разобрано / ключ есть, но смысл неоднозначен. */
+export type ParsedNumber = { kind: "absent" } | { kind: "ok"; value: number } | { kind: "bad" };
+
+/**
+ * Число из ввода модели. Число — как есть. Строка — в привычных человеческих видах:
+ * «12500», «12 500», «1 200,50», «1200.50», «1.200,50», «1,200.50»; хвост «€»/«EUR»/«km» отбрасывается.
+ * Неоднозначное («1.200», «12,500» — тысячи или дробь?), с минусом и мусор — «bad»: молча терять
+ * продиктованную сумму нельзя, поэтому «ключ есть, но не разобран» отличается от «ключа нет».
+ */
+export function parseHumanNumber(v: unknown): ParsedNumber {
+  if (v === undefined || v === null) return { kind: "absent" };
+  if (typeof v === "number") return Number.isFinite(v) ? { kind: "ok", value: v } : { kind: "bad" };
+  if (typeof v !== "string") return { kind: "bad" };
+  const raw = v.trim().replace(/\s*(€|eur|euro|евро|km|км)\.?$/i, "").trim();
+  if (raw === "") return v.trim() === "" ? { kind: "absent" } : { kind: "bad" };
+  const SP = "[ \\u00a0\\u202f]";
+  let norm: string | null = null;
+  if (/^\d+$/.test(raw)) norm = raw;
+  else if (/^\d+[.,]\d{1,2}$/.test(raw)) norm = raw.replace(",", ".");
+  else if (new RegExp(`^\\d{1,3}(${SP}\\d{3})+([.,]\\d{1,2})?$`).test(raw)) {
+    norm = raw.replace(new RegExp(SP, "g"), "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(raw)) norm = raw.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(raw)) norm = raw.replace(/,/g, "");
+  if (norm === null) return { kind: "bad" };
+  const n = Number(norm);
+  return Number.isFinite(n) ? { kind: "ok", value: n } : { kind: "bad" };
+}
+
+/** Ответ модели на «ключ есть, но разобрать нельзя»: текст, по которому она может исправиться. */
+function invalidField(field: string, hint: string): { ok: false; error: string } {
+  return { ok: false, error: `invalid_payload: ${field} — ${hint}` };
+}
+
+type FieldRead<T> = { ok: true; value: T | null } | { ok: false; error: string };
+
+/** Сумма в евро: неотрицательная, до центов. */
+function readMoney(input: Record<string, unknown>, field: string): FieldRead<number> {
+  const p = parseHumanNumber(input[field]);
+  if (p.kind === "absent") return { ok: true, value: null };
+  if (p.kind === "bad" || p.value < 0) {
+    return invalidField(field, "ожидается неотрицательное число, например 1200.50 или 1 200,50; неоднозначные записи вроде «1.200» не принимаются");
+  }
+  return { ok: true, value: Math.round(p.value * 100) / 100 };
+}
+
+/** Пробег: целое неотрицательное число километров. */
+function readKm(input: Record<string, unknown>, field: string): FieldRead<number> {
+  const p = parseHumanNumber(input[field]);
+  if (p.kind === "absent") return { ok: true, value: null };
+  if (p.kind === "bad" || p.value < 0 || !Number.isInteger(p.value)) {
+    return invalidField(field, "ожидается целое число километров, например 84210 или 84 210");
+  }
+  return { ok: true, value: p.value };
+}
+
+/**
+ * Дата YYYY-MM-DD: ключа нет — null; есть, но формат другой, день несуществующий (2026-02-31) или позже
+ * «сегодня» организации (если оно передано и `notAfter`) — ошибка сразу, а не отказ после подтверждения.
+ */
+function readDate(
+  input: Record<string, unknown>,
+  field: string,
+  opts: { today?: string; notAfter?: boolean } = {},
+): FieldRead<string> {
+  const v = input[field];
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { ok: true, value: null };
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
+    return invalidField(field, "ожидается дата в формате YYYY-MM-DD");
+  }
+  const d = v.trim();
+  const parsed = new Date(`${d}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== d) {
+    return invalidField(field, `${d} — такого дня в календаре нет`);
+  }
+  if (opts.notAfter && opts.today && d > opts.today) {
+    return invalidField(field, `${d} в будущем; сегодня у организации ${opts.today}, дата работы не может быть позже`);
+  }
+  return { ok: true, value: d };
+}
+
+/** Флаг: true/false, "true"/"false", «да»/«нет», yes/no, 1/0. Другое — ошибка, а не молчаливое «нет». */
+function readBool(input: Record<string, unknown>, field: string): FieldRead<boolean> {
+  const v = input[field];
+  if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) return { ok: true, value: null };
+  if (typeof v === "boolean") return { ok: true, value: v };
+  if (v === 1 || v === 0) return { ok: true, value: v === 1 };
+  if (typeof v === "string") {
+    const w = v.trim().toLowerCase();
+    if (["true", "да", "yes", "1", "ja"].includes(w)) return { ok: true, value: true };
+    if (["false", "нет", "no", "0", "nein"].includes(w)) return { ok: true, value: false };
+  }
+  return invalidField(field, "ожидается true или false (допустимо «да»/«нет»)");
+}
+
+/**
+ * Отказы шлюза ai.run_query (249) — постоянные строки без значений строк; идут дословно.
+ * `ai_data_error` и `ai_query_failed` сюда НЕ входят: это обёртки ошибок выполнения, см. ниже.
+ */
+const GATE_MESSAGES = new Set([
+  "not_a_member",
+  "not_select",
+  "multiple_statements",
+  "too_long",
+  "forbidden_keyword",
+  "unknown_relation",
+  "query_changed_settings",
+  "ai_org_not_set",
+]);
+
+/**
+ * Подсказка к отказу базы `forbidden_keyword`: шлюз 249 отвечает этим словом и на запретное слово,
+ * и на любую двойную кавычку или знак $ в тексте запроса. Свою проверку символов (`checkQuery`)
+ * запрос проходит раньше, так что сюда он попадает редко — но голое слово модели ничего не говорит.
+ * Текст постоянный и начинается с кода отказа: в журнале `ai_query_log` его по-прежнему видно.
+ */
+const FORBIDDEN_KEYWORD_HINT =
+  "forbidden_keyword: база отклонила запрос — в тексте запрещённое слово или символ. Только чтение " +
+  "(select / with) по витринам ai.*; не используй двойные кавычки и знак $ — псевдонимы латиницей в " +
+  "snake_case без кавычек, строки в одинарных кавычках.";
+
+/** Ключи прав: модули приложения и спец-ключи `ModuleAccess`. Закрытый список. */
+const GATE_MODULES = new Set<string>([...MODULE_KEYS, "admin", "ai", "ai_usage"]);
+
+/**
+ * Модуль из отказа базы `module_forbidden:<модуль>` — или null. Хелпер базы печатает свой АРГУМЕНТ,
+ * а аргумент может подставить сам запрос: значение чужой строки, перекодированное в строчные буквы,
+ * вышло бы наружу как «модуль». Поэтому шаблона `[a-z_]+` мало — принимается только настоящий
+ * ключ права; всё остальное с этим префиксом идёт общим текстом, как любая незнакомая ошибка.
+ */
+function forbiddenModule(message: string): string | null {
+  const m = /^module_forbidden:([a-z_]+)$/.exec(message);
+  return m && GATE_MODULES.has(m[1]) ? m[1] : null;
+}
+
+/** Постоянный текст, которым база заменяет ошибку ВЫПОЛНЕНИЯ запроса, сохраняя её SQLSTATE. */
+const RUNTIME_WRAPPERS = new Set(["ai_data_error", "ai_query_failed"]);
+
+/**
+ * Коды класса 42, у которых сообщение МОЖЕТ пойти дословно — если пройдёт сверку с текстом запроса
+ * (`class42IsFromQuery`). Сам код ничего не гарантирует: те же коды поднимает и выполнение
+ * (`значение::regtype` → 42601, `значение::regproc` → 42883, `значение::regclass` → 42P01).
+ */
+const QUERY_CHECKED_CODES = new Set([
+  "42P01", // undefined table
+  "42704", // undefined object
+  "42601", // syntax error
+  "42703", // undefined column
+  "42883", // undefined function / operator
+  "42804", // datatype mismatch
+  "42846", // cannot coerce
+  "42P02", // undefined parameter
+  "42P10", // invalid column reference
+  "42803", // grouping error
+  "42P20", // windowing error
+  "42702", // ambiguous column
+  "42712", // duplicate alias
+  "42725", // ambiguous function
+]);
+
+/**
+ * Сообщения класса 42 БЕЗ кавычек, которые пишет планировщик: постоянный английский текст и
+ * переменные части (группы). Каждое слово переменной части сверяется с запросом или со словарём
+ * имён типов — см. `class42IsFromQuery`. Сообщение не из списка наружу не идёт.
+ */
+const UNQUOTED_PLANNING_FAMILIES: RegExp[] = [
+  /^syntax error at end of input$/,
+  /^operator does not exist: (.+)$/,
+  /^function (.+) does not exist$/,
+  /^argument of (.+) must be type (.+), not type (.+)$/,
+  /^cannot cast type (.+) to (.+)$/,
+  /^(.+) types (.+) and (.+) cannot be matched$/,
+  /^each (.+) query must have the same number of columns$/,
+  /^aggregate functions are not allowed in (.+)$/,
+  /^window functions are not allowed in (.+)$/,
+  /^aggregate function calls cannot be nested$/,
+  /^subquery must return only one column$/,
+];
+
+/** Слова, из которых база складывает имена встроенных типов в сообщениях планировщика. */
+const TYPE_WORDS = new Set(
+  (
+    "unknown record void integer bigint smallint numeric real double precision boolean text character varying " +
+    "name bytea date time timestamp with without zone interval uuid json jsonb inet oid anyelement anyarray"
+  ).split(" "),
+);
+
+/** Длиннее — семействами не разбираем (см. `class42IsFromQuery`). */
+const MAX_FAMILY_MESSAGE = 300;
+
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+/**
+ * Кусок стоит в тексте запроса (оба — в нижнем регистре). Если край куска — буква или цифра,
+ * рядом в запросе не должно быть буквы или цифры: «mark» внутри «remarks» не считается.
+ */
+function occursInQuery(haystack: string, needle: string): boolean {
+  if (!needle) return false;
+  const guardStart = WORD_CHAR.test(needle[0]);
+  const guardEnd = WORD_CHAR.test(needle[needle.length - 1]);
+  for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
+    const before = haystack[at - 1] ?? "";
+    const after = haystack[at + needle.length] ?? "";
+    if ((!guardStart || !WORD_CHAR.test(before)) && (!guardEnd || !WORD_CHAR.test(after))) return true;
+  }
+  return false;
+}
+
+/**
+ * Можно ли вернуть сообщение класса 42 дословно. Правило одно для всех кодов: всё переменное в
+ * сообщении уже стоит в тексте запроса, то есть автору возвращается только им же набранное.
+ *  - Есть кавычки — проверяется ВСЁ от первой кавычки до последней, одним куском. Не по парам:
+ *    значение с кавычкой внутри (`a" СЕКРЕТ "b`) иначе пронесло бы середину. Цена — сообщения с
+ *    двумя именами (`column "x" of relation "y"`) закрыты.
+ *  - Кавычек нет — только семейства из `UNQUOTED_PLANNING_FAMILIES`, и каждое слово переменной
+ *    части есть в запросе или в словаре имён типов (`значение::regoper` даёт
+ *    `operator does not exist: <значение>` без кавычек).
+ * Регистр не учитываем: идентификатор без кавычек база приводит к нижнему.
+ */
+function class42IsFromQuery(message: string, sql: string): boolean {
+  if (!sql) return false;
+  const haystack = sql.toLowerCase();
+  const first = message.indexOf('"');
+  if (first !== -1) {
+    const last = message.lastIndexOf('"');
+    return last > first && occursInQuery(haystack, message.slice(first + 1, last).toLowerCase());
+  }
+  // Семейства с несколькими `(.+)` на несовпавшей строке перебираются за кубическое время:
+  // 4 200 знаков — 0,2 с, 8 400 — 1,8 с, дальше минуты. Сообщение планировщика о типах и функциях
+  // длиннее пары строк не бывает; длинное — не подсказка, а чужой текст. Отказ → общий текст.
+  if (message.length > MAX_FAMILY_MESSAGE) return false;
+  for (const family of UNQUOTED_PLANNING_FAMILIES) {
+    const m = family.exec(message);
+    if (!m) continue;
+    return m
+      .slice(1)
+      .flatMap((part) => part.toLowerCase().split(/[\s,()[\]]+/))
+      .filter(Boolean)
+      .every((chunk) => TYPE_WORDS.has(chunk) || occursInQuery(haystack, chunk));
+  }
+  return false;
+}
+
+/**
+ * Текст ошибки запроса — для модели, журнала `ai_query_log` и серверного лога. ЗАКРЫТ ПО УМОЛЧАНИЮ.
+ *
+ * Зачем: ошибка базы может цитировать ЗНАЧЕНИЕ строки (`invalid input syntax for type integer: "…"`,
+ * `relation "…" does not exist` от `значение::regclass`), а витрины не все security_barrier — значение
+ * может быть из строки ЧУЖОЙ организации. Это канал утечки между фирмами.
+ *
+ * Две фазы:
+ *  - ПЛАНИРОВАНИЕ (нет колонки, синтаксис, несовпадение типов) цитирует текст самого автора и
+ *    имена из каталога — по нему модель переписывает запрос;
+ *  - ВЫПОЛНЕНИЕ видит строки. База (249) заменяет такие ошибки постоянным текстом `ai_data_error` /
+ *    `ai_query_failed` с ИСХОДНЫМ SQLSTATE. Эти слова наружу не выходят никогда: текст выбирается по
+ *    коду (22… → подсказка по подклассу, 57014 → таймаут, любой другой, включая класс 42, → общий).
+ *
+ * Порядок проверок — часть защиты:
+ *  1. обёртки выполнения — только по SQLSTATE (раньше `ai_data_error` стоял в списке шлюза и уходил
+ *     голым словом: код и подсказки «nullif», «проверь приведение» терялись);
+ *  2. отказы шлюза и `module_forbidden:<модуль>` — дословно (их код 42501, поэтому до ветки класса 42);
+ *     модуль — только настоящий ключ права (`forbiddenModule`), иначе это канал для значения строки;
+ *  3. класс 22 и 57014 — постоянные тексты, даже если база прислала сырое сообщение;
+ *  4. класс 42 НЕ считается безопасным по коду: фазу по SQLSTATE не различить. Приведение ЗНАЧЕНИЯ
+ *     строки во время выполнения поднимает те же коды, что и планировщик: `::regclass` → 42P01,
+ *     `::regtype` → 42601 `invalid type name "<значение>"` и 42704, `::regproc` / `::regoper` → 42883.
+ *     Правило — сверка с текстом запроса (`class42IsFromQuery`): дословно идёт только то сообщение,
+ *     в котором всё переменное уже набрано автором; чего в запросе нет — пришло из данных.
+ *     После 249 ошибки выполнения приходят обёрнутыми (п. 1) и до этой ветки не доходят; сверка —
+ *     страховка на время до применения миграции в облаке и на случай, если обёртка что-то пропустит;
+ *  5. всё прочее (23… с DETAIL, 42501, прочие 42…, P0…, неизвестный код, нет кода) — общий текст.
+ *
+ * `sql` — текст запроса, как его прислал автор; без него весь класс 42 закрыт.
+ */
+export function sqlErrorForModel(error: { message: string; code?: string | null }, sql = ""): string {
+  const code = error.code ?? "";
+  const state = code ? ` (SQLSTATE ${code})` : "";
+  const generic = `Запрос не выполнен${state}. Упрости запрос или проверь типы.`;
+  const wrapped = RUNTIME_WRAPPERS.has(error.message);
+
+  // 2. Отказы шлюза — постоянные строки. У `forbidden_keyword` к слову добавлена постоянная же
+  //    подсказка; сравнение — точное, сообщение с хвостом идёт дальше общим порядком.
+  if (!wrapped && error.message === "forbidden_keyword") return FORBIDDEN_KEYWORD_HINT;
+  if (!wrapped && (forbiddenModule(error.message) !== null || GATE_MESSAGES.has(error.message))) {
+    return error.message;
+  }
+  // 1, 3. Класс 22 (data exception): тексты по подклассам, без значений.
+  if (code === "22012") return `Деление на ноль в запросе${state}. Защити делитель: nullif(x, 0).`;
+  if (code === "22003" || code === "22008") {
+    return `Переполнение числа или даты в запросе${state}. Проверь диапазоны значений и приведение типов.`;
+  }
+  if (code.startsWith("22")) return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
+  // 1, 3. Таймаут.
+  if (code === "57014") return `Запрос выполнялся слишком долго${state}. Сузь выборку: фильтр, период, limit.`;
+  // 1. Обёртка выполнения с любым другим кодом (в том числе класса 42) — общий текст.
+  if (wrapped) return generic;
+  // 4. Класс 42: дословно только то, что сверено с текстом запроса.
+  if (QUERY_CHECKED_CODES.has(code) && class42IsFromQuery(error.message, sql)) return error.message;
+  // 5. Закрыто.
+  return generic;
 }
 
 type ProposalResult =
@@ -918,6 +1276,8 @@ export async function buildProposal(
   input: Record<string, unknown>,
   orgId: string,
   locale: Locale,
+  /** «Сегодня» организации (YYYY-MM-DD): без него дату работы «не из будущего» проверит только действие. */
+  today?: string,
 ): Promise<ProposalResult> {
   const L = (k: string) => t(locale, k);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -932,6 +1292,7 @@ export async function buildProposal(
     "propose_record_odometer",
     "propose_create_vehicle_task",
     "propose_add_repair",
+    "propose_record_done_work",
     "propose_report_breakdown",
     "propose_start_repair",
     "propose_complete_repair",
@@ -1020,37 +1381,96 @@ export async function buildProposal(
       };
     }
     case "propose_add_repair": {
-      const occurredOn = day(input.occurredOn);
+      const od = readKm(input, "odometer");
+      if (!od.ok) return od;
       const description = str(input.description);
-      const laborCost = num(input.laborCost);
-      if (!occurredOn || !description || laborCost == null || laborCost < 0) {
-        return { ok: false, error: "invalid_payload" };
+      if (od.value == null) return invalidField("odometer", "обязателен: целое число километров");
+      if (!description) return invalidField("description", "обязательно: что случилось");
+      const cause = input.cause === "accident" ? "accident" : "breakdown";
+      // Пробег ниже текущего пробега машины база отвергает (`repair_odometer_below_current`, 248,
+      // repair_create) — уже после того, как человек нажал кнопку на карточке. Машина загружена,
+      // поэтому говорим сразу и с числами: модель переспросит пробег.
+      const currentOdometer = Number(vehicle!.current_odometer ?? 0);
+      if (od.value < currentOdometer) {
+        return invalidField(
+          "odometer",
+          `пробег ${od.value} км ниже текущего пробега машины (${currentOdometer} км); ` +
+            "новый ремонт заводится с пробегом не ниже текущего — уточни пробег у человека",
+        );
       }
-      const severity = input.severity === "major" ? "major" : "minor";
+      // Второй открытый ремонт завести можно, но человек должен это видеть — как в форме (repairOpenExists).
+      const alreadyOpen = (await openRepairsOf(vehicle!.id)).length > 0;
       return {
         ok: true,
         proposal: {
           action: "add_repair",
           fields: [
             ...vehicleField,
-            { label: L("assistDate"), value: occurredOn },
             { label: L("assistWork"), value: description },
+            { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
+            { label: L("assistOdometer"), value: `${od.value} km` },
+            { label: L("assistEffect"), value: L("assistWillBreak") },
+            ...(alreadyOpen ? [{ label: L("assistAttention"), value: L("repairOpenExists") }] : []),
+          ],
+          payload: { vehicleId: vehicle!.id, odometer: od.value, description, cause },
+        },
+      };
+    }
+    case "propose_record_done_work": {
+      const occurred = readDate(input, "occurredOn", { today, notAfter: true });
+      if (!occurred.ok) return occurred;
+      const warrantyFlag = readBool(input, "underWarranty");
+      if (!warrantyFlag.ok) return warrantyFlag;
+      const resetFlag = readBool(input, "resetCounter");
+      if (!resetFlag.ok) return resetFlag;
+      const underWarranty = warrantyFlag.value;
+      const resetCounter = resetFlag.value;
+      const od = readKm(input, "odometer");
+      if (!od.ok) return od;
+      const cost = readMoney(input, "laborCost");
+      if (!cost.ok) return cost;
+      const until = readDate(input, "workWarrantyUntil");
+      if (!until.ok) return until;
+      const description = str(input.description);
+      if (!occurred.value) return invalidField("occurredOn", "обязательна: дата работы YYYY-MM-DD");
+      if (od.value == null) return invalidField("odometer", "обязателен: пробег на момент работы, целое число километров");
+      if (!description) return invalidField("description", "обязательно: что сделано");
+      if (cost.value == null) return invalidField("laborCost", "обязательна: стоимость работы в евро, 0 если не оплачивалась");
+      const occurredOn = occurred.value;
+      const odometer = od.value;
+      const laborCost = cost.value;
+      const workWarrantyUntil = until.value;
+      const serviceName = str(input.serviceName);
+      const invoiceNumber = str(input.invoiceNumber);
+      return {
+        ok: true,
+        proposal: {
+          action: "record_done_work",
+          fields: [
+            ...vehicleField,
+            { label: L("assistWork"), value: description },
+            { label: L("assistDate"), value: occurredOn },
+            { label: L("assistOdometer"), value: `${odometer} km` },
             { label: L("assistCost"), value: `${laborCost} €` },
-            ...(str(input.serviceName)
-              ? [{ label: L("assistService"), value: String(input.serviceName) }]
-              : []),
+            ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
+            ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
+            ...(underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
+            ...(resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            { label: L("assistEffect"), value: L("assistNoStatusChange") },
           ],
           payload: {
             vehicleId: vehicle!.id,
             occurredOn,
-            severity,
+            odometer,
             description,
-            isExternal: Boolean(input.isExternal),
-            serviceName: str(input.serviceName) ?? undefined,
-            underWarranty: false,
-            status: "done",
             laborCost,
-            odometer: num(input.odometer),
+            ...(serviceName ? { isExternal: true, serviceName } : {}),
+            ...(invoiceNumber ? { invoiceNumber } : {}),
+            ...(underWarranty === true ? { underWarranty: true } : {}),
+            ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
+            ...(resetCounter === true ? { resetCounter: true } : {}),
+            parts: [],
           },
         },
       };
@@ -1159,34 +1579,30 @@ export async function buildProposal(
       };
     }
     case "propose_report_breakdown": {
-      const targetStatus = str(input.targetStatus);
-      if (targetStatus !== "in_maintenance" && targetStatus !== "out_of_service") {
-        return { ok: false, error: "invalid_payload" };
-      }
-      const reason = ["breakdown", "accident", "scheduled"].includes(String(input.reason))
-        ? (String(input.reason) as "breakdown" | "accident" | "scheduled")
-        : "breakdown";
-      const STATUS_KEY = { in_maintenance: "inMaintenance", out_of_service: "outOfService" } as const;
-      const REASON_KEY = {
-        breakdown: "reasonBreakdown",
-        accident: "reasonAccident",
-        scheduled: "reasonScheduled",
-      } as const;
+      // Тонкий псевдоним propose_add_repair: один createRepair, без второго шага.
+      const cause = input.reason === "accident" ? "accident" : "breakdown";
+      const comment = str(input.comment);
+      const description = comment ?? L(cause === "accident" ? "reasonAccident" : "reasonBreakdown");
       return {
         ok: true,
         proposal: {
           action: "report_breakdown",
           fields: [
             ...vehicleField,
-            { label: L("status"), value: L(STATUS_KEY[targetStatus]) },
-            { label: L("assistType"), value: L(REASON_KEY[reason]) },
-            ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
+            { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
+            ...(comment ? [{ label: L("assistWork"), value: comment }] : []),
+            {
+              label: L("assistOdometer"),
+              value: `${Number(vehicle!.current_odometer ?? 0)} km · ${L("assistOdometerFromCard")}`,
+            },
+            { label: L("assistEffect"), value: L("assistWillBreak") },
           ],
           payload: {
             vehicleId: vehicle!.id,
-            targetStatus,
-            reason,
-            comment: str(input.comment) ?? "",
+            // Пробег ремонта = текущий пробег машины: человек сообщает о поломке, а не вносит замер.
+            odometer: Number(vehicle!.current_odometer ?? 0),
+            description,
+            cause,
           },
         },
       };
@@ -1225,28 +1641,95 @@ export async function buildProposal(
     }
     case "propose_start_repair":
     case "propose_complete_repair": {
-      const repairs = await openRepairsOf(orgId, vehicle!.id);
-      const wanted = name === "propose_start_repair" ? ["open"] : ["open", "in_progress"];
-      const hit = repairs.find((r) => wanted.includes(r.status));
-      if (!hit) return { ok: false, error: "no_open_repair" };
-      const laborCost = num(input.laborCost);
       const completing = name === "propose_complete_repair";
+      // Ввод проверяем ДО поиска ремонта: продиктованное значение, которое не разобрали, не теряем молча.
+      const cost = completing ? readMoney(input, "laborCost") : ({ ok: true, value: null } as FieldRead<number>);
+      if (!cost.ok) return cost;
+      const fin = completing ? readKm(input, "finishedOdometer") : ({ ok: true, value: null } as FieldRead<number>);
+      if (!fin.ok) return fin;
+      const occ = completing ? readDate(input, "occurredOn", { today, notAfter: true }) : ({ ok: true, value: null } as FieldRead<string>);
+      if (!occ.ok) return occ;
+      const until = completing ? readDate(input, "workWarrantyUntil") : ({ ok: true, value: null } as FieldRead<string>);
+      if (!until.ok) return until;
+      const wFlag = completing ? readBool(input, "underWarranty") : ({ ok: true, value: null } as FieldRead<boolean>);
+      if (!wFlag.ok) return wFlag;
+      const rFlag = completing ? readBool(input, "resetCounter") : ({ ok: true, value: null } as FieldRead<boolean>);
+      if (!rFlag.ok) return rFlag;
+      const underWarranty = wFlag.value;
+      const resetCounter = rFlag.value;
+      const laborCost = cost.value;
+      const finishedOdometer = fin.value;
+      const occurredOn = occ.value;
+      const workWarrantyUntil = until.value;
+      const wanted = completing ? "in_progress" : "new";
+      const needle = str(input.description)?.toLowerCase();
+      const hits = (await openRepairsOf(vehicle!.id)).filter(
+        (r) => r.status === wanted && (!needle || r.description.toLowerCase().includes(needle)),
+      );
+      if (hits.length === 0) return { ok: false, error: completing ? "no_in_progress_repair" : "no_new_repair" };
+      if (hits.length > 1) {
+        return { ok: false, error: `repair_ambiguous: ${hits.map((h) => h.description).join(" | ")}` };
+      }
+      const hit = hits[0];
+      // Итоговый пробег ниже пробега самого ремонта база отвергает общим `repair_invalid_payload`
+      // (248, repair_set_stage) — уже после того, как человек нажал кнопку на карточке. Говорим
+      // сразу и с числами: модель переспросит пробег, а не покажет карточку, которая не запишется.
+      const repairOdometer = hit.odometer == null ? null : Number(hit.odometer);
+      if (finishedOdometer != null && repairOdometer != null && finishedOdometer < repairOdometer) {
+        return invalidField(
+          "finishedOdometer",
+          `итоговый пробег ${finishedOdometer} км ниже пробега ремонта при заведении (${repairOdometer} км); ` +
+            "он не может быть меньше — уточни пробег у человека",
+        );
+      }
+      if (!completing) {
+        return {
+          ok: true,
+          proposal: {
+            action: "start_repair",
+            fields: [
+              ...vehicleField,
+              { label: L("assistWork"), value: hit.description },
+              { label: L("status"), value: L("repairStageInProgress") },
+              { label: L("assistEffect"), value: L("assistWillInRepair") },
+            ],
+            payload: { id: hit.id, stage: "in_progress" },
+          },
+        };
+      }
+      const serviceName = str(input.serviceName);
+      const invoiceNumber = str(input.invoiceNumber);
+      const completion = {
+        ...(laborCost != null ? { laborCost } : {}),
+        ...(occurredOn ? { occurredOn } : {}),
+        ...(finishedOdometer != null ? { finishedOdometer } : {}),
+        ...(serviceName ? { isExternal: true, serviceName } : {}),
+        ...(invoiceNumber ? { invoiceNumber } : {}),
+        ...(underWarranty === true ? { underWarranty: true } : {}),
+        ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
+        ...(resetCounter === true ? { resetCounter: true } : {}),
+      };
       return {
         ok: true,
         proposal: {
-          action: completing ? "complete_repair" : "start_repair",
+          action: "complete_repair",
           fields: [
             ...vehicleField,
             { label: L("assistWork"), value: hit.description },
-            {
-              label: L("status"),
-              value: completing ? L("repairDone") : L("repairInProgress"),
-            },
-            ...(completing && laborCost != null
-              ? [{ label: L("assistCost"), value: `${laborCost} €` }]
+            { label: L("status"), value: L("repairStageDone") },
+            ...(laborCost != null ? [{ label: L("assistCost"), value: `${laborCost} €` }] : []),
+            ...(occurredOn ? [{ label: L("assistDate"), value: occurredOn }] : []),
+            ...(finishedOdometer != null
+              ? [{ label: L("assistOdometer"), value: `${finishedOdometer} km` }]
               : []),
+            ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
+            ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
+            ...(underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
+            ...(resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            { label: L("assistEffect"), value: L("assistWillReturn") },
           ],
-          payload: completing ? { id: hit.id, laborCost } : { id: hit.id },
+          payload: { id: hit.id, stage: "done", completion },
         },
       };
     }

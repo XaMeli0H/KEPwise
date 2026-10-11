@@ -84,7 +84,9 @@ export const DATASETS: Dataset[] = [
     columns:
       "plate_number text, odometer int, recorded_on date, " +
       "source text (manual — назвал человек, в том числе на обходе машины; telematics; " +
-      "handover — акт передачи; monthly_round — закрытый с 21.09 экран месячного обхода, " +
+      "handover — акт передачи; repair — записал ремонт мастерской (пробег при приёмке или итоговый " +
+      "при завершении; исправляется в ремонте — шаг назад или отмена); transfer — передача машины в " +
+      "связанную фирму; monthly_round — закрытый с 21.09 экран месячного обхода, " +
       "встречается только у старых записей)",
   },
   // ── Топливо ───────────────────────────────────────────────────────────
@@ -156,29 +158,49 @@ export const DATASETS: Dataset[] = [
   {
     name: "ai.repairs",
     module: "maintenance",
-    purpose: "Ремонты машин: что делали, статус и полная стоимость (работа плюс детали).",
+    purpose: "Ремонты машин всей фирмы (все локации): этап, что делали и полная стоимость (работа плюс детали).",
     columns:
-      "plate_number text, occurred_on date, severity text (minor|major), description text, " +
-      "is_external bool, is_service bool, service_name text, under_warranty bool, " +
-      "status text (open|in_progress|done), odometer int, labor_cost numeric, parts_cost numeric, " +
-      "total_cost numeric (работа + детали), work_warranty_until date",
+      "plate_number text, make text, model text, location text (локация машины), " +
+      "vehicle_archived bool (машина в архиве или передана в связанную фирму), " +
+      "kind text (repair — ремонт по этапам; recorded — записанная уже выполненная работа), " +
+      "cause text (breakdown — поломка; accident — ДТП), " +
+      "stage text (new — новый, машина сломана; in_progress — в работе; done — завершён; " +
+      "cancelled — отменён: в суммы и в счёт ремонтов НЕ включай), " +
+      "description text, occurred_on date (дата работы — как введена), started_on date (взят в работу), " +
+      "finished_on date (завершён), cancelled_on date (отменён; started_on, finished_on и cancelled_on — " +
+      "по часам организации запроса), cancel_reason text, " +
+      "odometer int (пробег при заведении), finished_odometer int (пробег на завершении), " +
+      "is_external bool (делал сторонний сервис), service_name text, under_warranty bool, work_warranty_until date, " +
+      "labor_cost numeric, parts_cost numeric (детали: количество × цена, только не убранные из ремонта), " +
+      "parts_without_price int (сколько деталей без известной цены — в parts_cost они нулём, сумма занижена), " +
+      "total_cost numeric (работа + детали). Расходы на ремонт машины = сумма total_cost по всем ремонтам, " +
+      "кроме cancelled: завершённые и открытые (new, in_progress) вместе — так же считают список ремонтов и " +
+      "досье машины; долю открытых называй отдельно, сумму parts_without_price — тоже",
   },
   {
     name: "ai.stock",
     module: "maintenance",
-    purpose: "Склад запчастей: остаток, минимум, последняя цена и стоимость остатка.",
+    purpose: "Склад запчастей — один на фирму: остаток, минимум, последняя цена и стоимость остатка.",
     columns:
       "name text, category text (tires|brakes|fluids|filters|consumables|other), unit text (pcs|set|liter), " +
-      "part_number text, min_quantity numeric, stock numeric, below_minimum bool, last_price numeric, stock_value numeric",
+      "part_number text, min_quantity numeric (0 — минимум не задан), stock numeric (приходы минус расходы), " +
+      "below_minimum bool (остаток ниже заданного минимума), " +
+      "negative_stock bool (остаток в минусе: расход записан, а прихода ещё нет), " +
+      "last_price numeric (цена последнего прихода; null — цены нет), " +
+      "stock_value numeric (остаток × последняя цена; 0 при минусе или без цены)",
   },
   {
     name: "ai.equipment",
     module: "maintenance",
-    purpose: "Оборудование мастерской: покупка, гарантия и сроки UVV-проверок.",
+    purpose: "Оборудование мастерской — одно на фирму: покупка, гарантия и сроки UVV-проверок.",
     columns:
       "name text, description text, purchased_on date, purchase_cost numeric, supplier text, " +
       "serial_number text, status text (active|retired), warranty_until date, uvv_interval_months int, " +
-      "last_check date, next_uvv date, days_to_uvv int (минус — просрочена)",
+      "last_check date (последняя проверка с любым итогом), last_check_result text (passed — пройдена; issues — с замечаниями), " +
+      "last_passed_check date (последняя ПРОЙДЕННАЯ проверка), " +
+      "defect_open bool (последняя проверка с замечаниями и пройденной после неё нет), " +
+      "next_uvv date (срок следующей — от последней пройденной; пройденной нет — от первой записи или дня заведения), " +
+      "days_to_uvv int (от сегодняшнего дня по часам организации запроса; минус — просрочена)",
   },
   // ── Жалобы ────────────────────────────────────────────────────────────
   {

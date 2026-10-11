@@ -1,6 +1,6 @@
 // Фильтр склада по модели парка. Именно по модели, а не по борту:
 // совместимость запчасти задана моделью, поэтому 30 одинаковых машин дали бы
-// 30 одинаковых строк. Список моделей приходит из реального автопарка.
+// 30 одинаковых строк. Список моделей — из самих позиций склада.
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -11,9 +11,12 @@ import type { CompatibleModel } from "@/types/database";
 export function ModelFilter({
   models,
   value,
+  archived = false,
 }: {
   models: CompatibleModel[];
   value: string;
+  /** Открыт архив — параметр сохраняется при смене модели. */
+  archived?: boolean;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -22,10 +25,11 @@ export function ModelFilter({
       value={value}
       onChange={(e) => {
         const v = e.target.value;
-        router.replace(
-          v ? `/workshop/stock?model=${encodeURIComponent(v)}` : "/workshop/stock",
-          { scroll: false },
-        );
+        const qs = new URLSearchParams();
+        if (v) qs.set("model", v);
+        if (archived) qs.set("archived", "1");
+        const q = qs.toString();
+        router.replace(q ? `/workshop/stock?${q}` : "/workshop/stock", { scroll: false });
       }}
       aria-label={t("wsCompatibleModels")}
       className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm"

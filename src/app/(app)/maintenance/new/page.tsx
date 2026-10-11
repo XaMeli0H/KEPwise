@@ -1,36 +1,12 @@
 import { redirect } from "next/navigation";
-import { homePath } from "@/lib/auth/home";
-import { getSessionContext, canEditModule } from "@/lib/auth/session";
-import { resolveLocale, t } from "@/lib/i18n/messages";
-import { todayIn } from "@/lib/i18n/datetime";
-import { getMaintenanceVehicles } from "@/lib/maintenance/query";
-import { RepairForm } from "@/components/maintenance/repair-form";
-import { getServicePlanItems } from "@/lib/workshop/plan-query";
 
-export default async function NewRepairPage({
+// «Новый ремонт» теперь открывается формой в списке ремонтов Веркштата.
+export default async function NewRepairRedirect({
   searchParams,
 }: {
-  searchParams: Promise<{ vehicle?: string }>;
-}) {
-  const session = await getSessionContext();
-  if (!session?.organization) redirect("/login");
-  if (!canEditModule(session, "maintenance")) redirect(homePath(session));
-  const locale = resolveLocale(session.profile?.locale);
-  const [vehicles, planItems] = await Promise.all([
-    getMaintenanceVehicles(session.organization.id),
-    getServicePlanItems(session.company?.id ?? session.organization.id),
-  ]);
-  const defaultVehicleId = (await searchParams).vehicle;
-
-  return (
-    <div className="space-y-4">
-      <h1 className="page-title">{t(locale, "repairAdd")}</h1>
-      <RepairForm
-        vehicles={vehicles}
-        defaultVehicleId={defaultVehicleId}
-        servicePlanItems={planItems}
-        today={todayIn(session.organization.timezone)}
-      />
-    </div>
-  );
+  searchParams: Promise<{ vehicle?: string | string[] }>;
+}): Promise<never> {
+  const { vehicle } = await searchParams;
+  const id = Array.isArray(vehicle) ? vehicle[0] : vehicle;
+  redirect(id ? `/workshop/repairs?new=1&vehicle=${encodeURIComponent(id)}` : "/workshop/repairs?new=1");
 }

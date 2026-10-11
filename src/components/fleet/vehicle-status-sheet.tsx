@@ -28,11 +28,17 @@ export function VehicleStatusSheet({
   vehicleId,
   current,
   basePath,
+  statusHeld = false,
+  statusUnknown = false,
 }: {
   vehicleId: string;
   current: VehicleStatus;
   /** Куда вернуться после закрытия — карточка без `?status=1`. */
   basePath: string;
+  /** Открытый ремонт держит статус (триггер 248): выбор и «Сохранить» выключены, причина названа. */
+  statusHeld?: boolean;
+  /** Ремонты не загрузились: статус считаем удержанным и говорим об этом, а не молча даём менять. */
+  statusUnknown?: boolean;
 }) {
   const { t, tError } = useI18n();
   const [status, setStatus] = useState<VehicleStatus>(current);
@@ -85,6 +91,7 @@ export function VehicleStatusSheet({
             name="status"
             value={status}
             onChange={(e) => setStatus(e.target.value as VehicleStatus)}
+            disabled={statusHeld}
           >
             {VEHICLE_STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -93,6 +100,7 @@ export function VehicleStatusSheet({
             ))}
           </Select>
         </div>
+        {statusHeld && <p role="status" className="mt-2 text-sm text-muted-foreground">{t(statusUnknown ? "repairOpenLoadFailed" : "repairStatusHeld")}</p>}
         <div className="mt-3">
           <Label htmlFor="vehicle_status_comment">{t("comment")}</Label>
           <Input
@@ -101,6 +109,7 @@ export function VehicleStatusSheet({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             maxLength={200}
+            disabled={statusHeld}
           />
         </div>
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
@@ -108,7 +117,7 @@ export function VehicleStatusSheet({
           <Button type="button" variant="secondary" className="flex-1" onClick={close} disabled={pending}>
             {t("cancel")}
           </Button>
-          <Button type="button" className="flex-1" onClick={submit} loading={pending}>
+          <Button type="button" className="flex-1" onClick={submit} loading={pending} disabled={statusHeld}>
             {t("save")}
           </Button>
         </div>
