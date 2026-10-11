@@ -74,10 +74,15 @@ export type CompletionInput = DonePatch & { finishedOdometer?: number };
 
 /**
  * Пункт регламента (или счётчик), который шаг не откатил. `why`: `moved_by_other`,
- * `point_missing`, `counter_changed`. Для `counter_changed` база шлёт `item_id = null` —
- * здесь это пустая строка (тип остаётся `string`, чтобы экраны не меняли).
+ * `point_missing`, `counter_changed`. `kind = "counter"` — прежний счётчик «последнее ТО»
+ * («Общее ТО»): база шлёт `item_id = null`, здесь `itemId = null`, `title` пуст.
  */
-export type NotRevertedPoint = { itemId: string; title: string; why: string };
+export type NotRevertedPoint = {
+  itemId: string | null;
+  kind: "plan_item" | "counter";
+  title: string;
+  why: string;
+};
 
 export type NotRevertedResult = { notReverted: NotRevertedPoint[] };
 
@@ -167,7 +172,12 @@ async function call(supabase: Supabase, fn: string, args: Record<string, unknown
 /** `{"not_reverted": [...]}` из ответа repair_update / set_stage / cancel / delete. */
 function notReverted(data: unknown): NotRevertedPoint[] {
   const list = (data as { not_reverted?: { item_id: string | null; title: string; why: string }[] } | null)?.not_reverted;
-  return (list ?? []).map((n) => ({ itemId: n.item_id ?? "", title: n.title ?? "", why: n.why }));
+  return (list ?? []).map((n) => ({
+    itemId: n.item_id ?? null,
+    kind: n.item_id ? ("plan_item" as const) : ("counter" as const),
+    title: n.title ?? "",
+    why: n.why,
+  }));
 }
 
 /** Id из ответа функции: пусто — это сбой, а не строка «null». */

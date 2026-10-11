@@ -6,24 +6,27 @@
 // «Could not find the function … in the schema cache». Так TS-слой ремонтов мог разойтись
 // с миграцией 248 (она писалась позже, чем действия).
 //
-// Правило: каждый `rpc("имя", { … })` и `call(supabase, "имя", { … })` в слое данных ремонтов
-// называет функцию, которая есть в SQL, и передаёт только объявленные в ней параметры;
-// параметр без умолчания обязателен. Функции 248 разбираются из файла миграции, остальные
-// (хелперы прав 143) — из самой поздней миграции, где они объявлены.
+// Правило: каждый `rpc("имя", { … })` и `call(supabase, "имя", { … })` в любом не-тестовом
+// файле src/ для функций мастерской/ремонтов называет функцию, которая есть в SQL, и передаёт
+// только объявленные в ней параметры; параметр без умолчания обязателен. Объявление берётся
+// из САМОЙ ПОЗДНЕЙ миграции (по порядку имён файлов), право authenticated — по последним
+// grant/revoke, поэтому миграция 249+ с другим списком параметров тоже проверяется.
+// Второй аргумент обязан быть литералом объекта: переменную сторож не прочтёт.
 //
 // Не ловит: ключи внутри jsonb-payload и типы значений — это проверяет smoke-скрипт SQL.
 
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const MIGRATIONS = "supabase/migrations";
-const MIGRATION_248 = join(MIGRATIONS, "20261011102000_248_repair_functions.sql");
-const SOURCES = [
-  "src/lib/actions/repairs.ts",
-  "src/lib/maintenance/query.ts",
-  "src/lib/workshop/query.ts",
-  "src/lib/workshop/require-server.ts",
+const SRC = "src";
+/** Функции мастерской/ремонтов и хелперы прав, чьи вызовы сторож проверяет в любом файле src/. */
+const WATCHED = /^(repair_|workshop_repair_|vehicle_open_repairs$|vehicle_repair_history$|module_company_ids$|edit_company_ids$)/;
+const EXPECTED_CLIENT_FUNCTIONS = [
+  "repair_add_one_off_part", "repair_add_stock_part", "repair_cancel", "repair_create", "repair_delete",
+  "repair_record_done", "repair_remove_part", "repair_restore", "repair_set_part_price", "repair_set_stage",
+  "repair_update", "vehicle_open_repairs", "vehicle_repair_history", "workshop_repair_vehicles",
 ];
 
 type Param = { name: string; required: boolean };
@@ -67,29 +70,23 @@ function functionsIn(sql: string, file: string): Map<string, Fn> {
   return found;
 }
 
-/** Имена, выданные роли authenticated: `grant execute on function public.name(` … */
-function grantedIn(sql: string): Set<string> {
-  const out = new Set<string>();
+// Все миграции по порядку: у функции — последнее объявление и итог grant/revoke для authenticated.
+const declarations = new Map<string, Fn>();
+const grantState = new Map<string, boolean>();
+for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith(".sql")).sort()) {
+  const path = join(MIGRATIONS, f);
+  const sql = readFileSync(path, "utf8");
+  for (const [name, fn] of functionsIn(sql, path)) declarations.set(name, fn);
+  const events: { at: number; name: string; to: boolean }[] = [];
   for (const m of sql.matchAll(/grant\s+execute\s+on\s+function\s+public\.([a-z_0-9]+)\s*\([^)]*\)\s*to\s+authenticated/gi)) {
-    out.add(m[1]);
+    events.push({ at: m.index!, name: m[1], to: true });
   }
-  return out;
-}
-
-const sql248 = readFileSync(MIGRATION_248, "utf8");
-const fns248 = functionsIn(sql248, MIGRATION_248);
-const granted248 = grantedIn(sql248);
-
-/** Самое позднее объявление функции среди всех миграций (имена файлов упорядочены по времени). */
-function latestDeclaration(name: string): Fn | undefined {
-  let latest: Fn | undefined;
-  for (const f of readdirSync(MIGRATIONS).filter((x) => x.endsWith(".sql")).sort()) {
-    const path = join(MIGRATIONS, f);
-    const fn = functionsIn(readFileSync(path, "utf8"), path).get(name);
-    if (fn) latest = fn;
+  for (const m of sql.matchAll(/revoke\s+[a-z\s]+?on\s+function\s+public\.([a-z_0-9]+)\s*\([^)]*\)\s*from\s+[^;]*\bauthenticated/gi)) {
+    events.push({ at: m.index!, name: m[1], to: false });
   }
-  return latest;
+  for (const e of events.sort((a, b) => a.at - b.at)) grantState.set(e.name, e.to);
 }
+const isGranted = (name: string): boolean => grantState.get(name) === true;
 
 /** Литерал объекта с позиции открывающей скобки → ключи первого уровня. */
 function objectKeys(src: string, open: number): string[] {
@@ -115,72 +112,92 @@ function objectKeys(src: string, open: number): string[] {
   throw new Error("object literal is not closed");
 }
 
-type Call = { source: string; fn: string; keys: string[] };
-
-/** Вызовы `.rpc("fn", {` и `call(supabase, "fn", {`; имя-переменная раскрывается по union-типу в том же файле. */
-function callsIn(path: string): Call[] {
-  const src = readFileSync(path, "utf8");
-  const calls: Call[] = [];
-  const re = /(?:\.rpc|\bcall)\(\s*(?:supabase\s*,\s*)?("[a-z_0-9]+"|[A-Za-z_][A-Za-z_0-9]*)\s*,\s*(\{)/g;
-  for (const m of src.matchAll(re)) {
-    const keys = objectKeys(src, m.index! + m[0].length - 1);
-    if (m[1].startsWith('"')) {
-      calls.push({ source: path, fn: m[1].slice(1, -1), keys });
-      continue;
-    }
-    const union = src.match(new RegExp(`\\b${m[1]}\\s*:\\s*((?:"[a-z_0-9]+"\\s*\\|?\\s*)+)`));
-    const names = union ? [...union[1].matchAll(/"([a-z_0-9]+)"/g)].map((x) => x[1]) : [];
-    if (!names.length) {
-      throw new Error(`${path}: rpc(${m[1]}, {…}) — имя функции не литерал и не union; сторож не может его проверить`);
-    }
-    for (const fn of names) calls.push({ source: path, fn, keys });
+/** Не-тестовые .ts/.tsx под src/. */
+function sourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
+    else if (/\.tsx?$/.test(name) && !/\.test\./.test(name)) out.push(path);
   }
-  return calls;
+  return out;
 }
 
-describe("разбор миграции 248", () => {
-  it("находит все 14 клиентских функций и их параметры", () => {
-    expect([...granted248].sort()).toEqual(
-      [
-        "repair_add_one_off_part", "repair_add_stock_part", "repair_cancel", "repair_create", "repair_delete",
-        "repair_record_done", "repair_remove_part", "repair_restore", "repair_set_part_price", "repair_set_stage",
-        "repair_update", "vehicle_open_repairs", "vehicle_repair_history", "workshop_repair_vehicles",
-      ].sort(),
-    );
-    for (const name of granted248) expect(fns248.has(name), name).toBe(true);
-    expect(fns248.get("repair_create")!.params.map((p) => p.name)).toEqual(["p_vehicle", "p_odometer", "p_description", "p_cause"]);
-    expect(fns248.get("repair_add_one_off_part")!.params).toHaveLength(6);
-    expect(fns248.get("repair_sync_vehicle_status")!.params.find((p) => p.name === "p_before")!.required).toBe(false);
+type Call = { source: string; fn: string; keys: string[] | null };
+
+/**
+ * Вызовы `.rpc("fn"` и `call(supabase, "fn"` для наблюдаемых функций. keys = null — второго
+ * аргумента нет; ошибка в `bad` — второй аргумент не литерал объекта. Имя-переменная с
+ * объектом (`rpc(fn, {`) раскрывается по union-типу в том же файле.
+ */
+function callsIn(path: string): { calls: Call[]; bad: string[] } {
+  const src = readFileSync(path, "utf8");
+  const calls: Call[] = [];
+  const bad: string[] = [];
+  const re = /(?:\.rpc|\bcall)\(\s*(?:supabase\s*,\s*)?("[a-z_0-9]+"|[A-Za-z_][A-Za-z_0-9]*)\s*(\)|,\s*(\{)?)/g;
+  for (const m of src.matchAll(re)) {
+    const isLiteral = m[1].startsWith('"');
+    const hasObject = Boolean(m[3]);
+    if (isLiteral) {
+      const fn = m[1].slice(1, -1);
+      if (!WATCHED.test(fn)) continue;
+      if (m[2] === ")") calls.push({ source: path, fn, keys: null });
+      else if (hasObject) calls.push({ source: path, fn, keys: objectKeys(src, m.index! + m[0].length - 1) });
+      else bad.push(`${path}: rpc("${fn}", …) — второй аргумент не литерал объекта; впиши объект прямо в вызов, иначе сторож не проверит имена параметров`);
+      continue;
+    }
+    if (!hasObject) continue; // rpc(fn, args) в общем помощнике — имя не известно, смотрят вызовы helper'а
+    const union = src.match(new RegExp(`\\b${m[1]}\\s*:\\s*((?:"[a-z_0-9]+"\\s*\\|?\\s*)+)`));
+    const names = union ? [...union[1].matchAll(/"([a-z_0-9]+)"/g)].map((x) => x[1]) : [];
+    const keys = objectKeys(src, m.index! + m[0].length - 1);
+    for (const fn of names.filter((n) => WATCHED.test(n))) calls.push({ source: path, fn, keys });
+  }
+  return { calls, bad };
+}
+
+const scanned = sourceFiles(SRC).map((p) => ({ path: p, ...callsIn(p) }));
+const allCalls = scanned.flatMap((s) => s.calls);
+
+describe("разбор миграций", () => {
+  it("14 клиентских функций мастерской объявлены и выданы authenticated (последним grant)", () => {
+    for (const name of EXPECTED_CLIENT_FUNCTIONS) {
+      expect(declarations.has(name), `${name}: нет объявления ни в одной миграции`).toBe(true);
+      expect(isGranted(name), `${name}: итоговый grant execute to authenticated отсутствует`).toBe(true);
+    }
+    expect(declarations.get("repair_create")!.params.map((p) => p.name)).toEqual(["p_vehicle", "p_odometer", "p_description", "p_cause"]);
+    expect(declarations.get("repair_add_one_off_part")!.params).toHaveLength(6);
+    expect(declarations.get("repair_sync_vehicle_status")!.params.find((p) => p.name === "p_before")!.required).toBe(false);
+  });
+
+  it("сторож видит вызовы (не пуст)", () => {
+    expect(allCalls.length).toBeGreaterThanOrEqual(14);
   });
 });
 
 describe("rpc-вызовы слоя данных совпадают с SQL по именам", () => {
-  for (const source of SOURCES) {
-    const calls = callsIn(source);
+  it("второй аргумент — всегда литерал объекта", () => {
+    expect(scanned.flatMap((s) => s.bad)).toEqual([]);
+  });
 
-    it(`${source}: вызовы найдены`, () => {
-      expect(calls.length, `в ${source} не найдено ни одного rpc с литералом аргументов — разбор сломан или вызовы ушли`).toBeGreaterThan(0);
+  for (const c of allCalls) {
+    it(`${c.source}: ${c.fn}(${(c.keys ?? []).join(", ")})`, () => {
+      const declared = declarations.get(c.fn);
+      expect(declared, `Функции public.${c.fn} нет ни в одной миграции. PostgREST ответит «Could not find the function».`).toBeDefined();
+      const needsGrant = EXPECTED_CLIENT_FUNCTIONS.includes(c.fn);
+      expect(!needsGrant || isGranted(c.fn),
+        `public.${c.fn} не выдана роли authenticated (по последним grant/revoke) — клиент получит permission denied`).toBe(true);
+      const names = declared!.params.map((p) => p.name);
+      const keys = c.keys ?? [];
+      const unknown = keys.filter((k) => !names.includes(k));
+      expect(unknown, `Неизвестные параметры ${unknown.join(", ")} у ${c.fn}. SQL (${declared!.file}) объявляет: ${names.join(", ") || "—"}. PostgREST связывает по именам.`).toEqual([]);
+      const missing = declared!.params.filter((p) => p.required && !keys.includes(p.name)).map((p) => p.name);
+      expect(missing, `Не переданы обязательные параметры ${missing.join(", ")} у ${c.fn} (в SQL нет default).`).toEqual([]);
     });
-
-    for (const c of calls) {
-      it(`${source}: ${c.fn}(${c.keys.join(", ")})`, () => {
-        const declared = fns248.get(c.fn) ?? latestDeclaration(c.fn);
-        expect(declared, `Функции public.${c.fn} нет ни в 248, ни в других миграциях. PostgREST ответит «Could not find the function».`).toBeDefined();
-        if (fns248.has(c.fn)) {
-          expect(granted248.has(c.fn), `public.${c.fn} не выдана роли authenticated в 248 — клиент получит permission denied`).toBe(true);
-        }
-        const names = declared!.params.map((p) => p.name);
-        const unknown = c.keys.filter((k) => !names.includes(k));
-        expect(unknown, `Неизвестные параметры ${unknown.join(", ")} у ${c.fn}. SQL (${declared!.file}) объявляет: ${names.join(", ") || "—"}. PostgREST связывает по именам.`).toEqual([]);
-        const missing = declared!.params.filter((p) => p.required && !c.keys.includes(p.name)).map((p) => p.name);
-        expect(missing, `Не переданы обязательные параметры ${missing.join(", ")} у ${c.fn} (в SQL нет default).`).toEqual([]);
-      });
-    }
   }
 
-  it("каждую из 14 клиентских функций 248 TS-слой где-то вызывает", () => {
-    const used = new Set(SOURCES.flatMap((s) => callsIn(s).map((c) => c.fn)));
-    const unused = [...granted248].filter((n) => !used.has(n));
+  it("каждую из 14 клиентских функций TS-слой где-то вызывает", () => {
+    const used = new Set(allCalls.map((c) => c.fn));
+    const unused = EXPECTED_CLIENT_FUNCTIONS.filter((n) => !used.has(n));
     expect(unused, `Выданы клиенту, но TS их не зовёт: ${unused.join(", ")}`).toEqual([]);
   });
 });

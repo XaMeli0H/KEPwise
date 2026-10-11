@@ -340,7 +340,7 @@ describe("setRepairStage", () => {
         finishedOdometer: 120500,
       },
     });
-    expect(r).toEqual({ notReverted: [{ itemId: ITEM, title: "Ölwechsel", why: "moved_by_other" }] });
+    expect(r).toEqual({ notReverted: [{ itemId: ITEM, kind: "plan_item", title: "Ölwechsel", why: "moved_by_other" }] });
     expect(rpcs[0]).toEqual({
       fn: "repair_set_stage",
       args: {
@@ -378,8 +378,8 @@ describe("ответ {not_reverted} у правки, отмены и удале�
     ],
   };
   const expected = [
-    { itemId: ITEM, title: "Bremsen", why: "moved_by_other" },
-    { itemId: "", title: "", why: "counter_changed" },
+    { itemId: ITEM, kind: "plan_item", title: "Bremsen", why: "moved_by_other" },
+    { itemId: null, kind: "counter", title: "", why: "counter_changed" },
   ];
 
   it("updateRepair, cancelRepair, deleteRepair отдают неоткатившиеся пункты", async () => {
