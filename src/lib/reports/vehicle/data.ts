@@ -53,7 +53,7 @@ export type RepairRow = {
 };
 export type RepairPartRow = { repair_id: string; name: string; cost: number };
 /** Топливо машины за месяц и продукт (из заправок; старый месячный итог основного топлива — только там, где его заправок нет). */
-export type FuelRow = { period_month: string; product: FuelProduct; /** Показание на конец месяца — только у старых итогов (source "entries"). */ odometer: number | null; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries" };
+export type FuelRow = { period_month: string; product: FuelProduct; /** Показание на конец месяца — только у старых итогов (source "entries"). */ odometer: number | null; liters: number; km: number | null; per100: number | null; source: "transactions" | "entries"; /** Км и расход месяца — пропорцией между показаниями: печатаются со знаком «~» (см. `MonthlyFuel.estimated`). */ estimated?: boolean };
 export type DocumentRow = { doc_type: string; number: string | null; issued_on: string | null; expires_on: string | null; file_path: string | null };
 export type PolicyRow = {
   id: string; organization_id: string; scope: "company" | "fleet" | "vehicle"; vehicle_id: string | null; kind: string;

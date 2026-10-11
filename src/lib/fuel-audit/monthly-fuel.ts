@@ -16,6 +16,13 @@ export type MonthlyFuel = {
   km: number | null;
   per100: number | null;
   source: "transactions" | "entries";
+  /**
+   * Километры и расход месяца получены пропорцией: показания пробега не легли на границы
+   * месяца, и интервал между ними поделён по дням (`consumptionForPeriod`). Литры строки при
+   * этом — заправки самого месяца, поэтому «литры · км · расход» такой строки НЕ делятся ровно:
+   * экран обязан пометить км и расход знаком «≈». Не задано — то же, что false.
+   */
+  estimated?: boolean;
 };
 
 export type MonthlyTx = {
@@ -80,6 +87,7 @@ export function monthlyFuelByVehicle(
     for (const [product, acc] of products) {
       let km: number | null = null;
       let per100: number | null = null;
+      let estimated = false;
       if (mainProduct && product === mainProduct) {
         const per = consumptionForPeriod(
           intervals, product,
@@ -88,9 +96,10 @@ export function monthlyFuelByVehicle(
         if (per && per.km > 0) {
           km = per.km;
           per100 = per.consumption;
+          estimated = per.estimated;
         }
       }
-      out.push({ month, product, liters: acc.liters, netAmount: acc.net, km, per100, source: "transactions" });
+      out.push({ month, product, liters: acc.liters, netAmount: acc.net, km, per100, source: "transactions", estimated });
     }
   }
 
@@ -101,26 +110,33 @@ export function monthlyFuelByVehicle(
     // терять литры основного топлива из старого журнала (спек § 5).
     if (byMonth.get(month)?.has(legacyProduct) || l.liters === null) continue;
     const km = l.km !== null && l.km > 0 ? l.km : null;
-    out.push({ month, product: legacyProduct, liters: l.liters, netAmount: null, km, per100: litersPer100(l.liters, km), source: "entries" });
+    out.push({ month, product: legacyProduct, liters: l.liters, netAmount: null, km, per100: litersPer100(l.liters, km), source: "entries", estimated: false });
   }
 
   const rank = (r: MonthlyFuel) => (r.product === mainProduct ? 0 : 1);
   return out.sort((a, b) => a.month.localeCompare(b.month) || rank(a) - rank(b) || a.product.localeCompare(b.product));
 }
 
+/** Месяц сразу после `a` — это `b` («2026-12-01» → «2027-01-01»). */
+function isNextMonth(a: string, b: string): boolean {
+  return nextMonth(a.slice(0, 7)) === b.slice(0, 7);
+}
+
 /**
  * Старые итоги месяца хранили показание на конец месяца, а не километры: путь месяца —
- * разность с предыдущим показанием. Без предыдущего (или без показания) километров нет.
+ * разность с показанием ПРЕДЫДУЩЕГО КАЛЕНДАРНОГО месяца. Нет записи за предыдущий месяц или
+ * в ней нет показания — километров нет: разность через пропуск — путь нескольких месяцев, и
+ * литры одного месяца, поделённые на него, дали бы расход в разы меньше настоящего.
  */
 export function legacyMonthsFromEntries(
   entries: readonly { period_month: string; odometer: number | null; liters: number }[],
 ): LegacyMonth[] {
   const sorted = [...entries].sort((a, b) => a.period_month.localeCompare(b.period_month));
-  let prev: number | null = null;
+  let prev: { period_month: string; odometer: number | null } | null = null;
   return sorted.map((e) => {
-    const km = prev !== null && e.odometer !== null && e.odometer > prev ? e.odometer - prev : null;
-    if (e.odometer !== null) prev = e.odometer;
+    const before = prev !== null && isNextMonth(prev.period_month, e.period_month) ? prev.odometer : null;
+    const km = before !== null && e.odometer !== null && e.odometer > before ? e.odometer - before : null;
+    prev = e;
     return { period_month: e.period_month, liters: e.liters, km };
   });
 }
-

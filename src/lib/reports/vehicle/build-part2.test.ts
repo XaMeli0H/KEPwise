@@ -488,6 +488,21 @@ describe("фиксы раунда 1 (задача 10)", () => {
     expect(notes(buildFuel(clean, { ...base, period: { from: "2026-08-01", to: null } }, ctxFixture()))).toEqual([]);
   });
 
+  it("топливо: оценочный месяц — «~» перед км и расходом и пояснение, почему тройка не делится", () => {
+    const row = { period_month: "2026-09-01", liters: 120, km: 700, per100: 6, source: "transactions" as const, product: "diesel" as const, odometer: null };
+    const est = dossierFixture({ fuel: [{ ...row, estimated: true }, { ...row, period_month: "2026-10-01", estimated: false }] });
+    const sec = buildFuel(est, base, ctxFixture());
+    const [first, second] = rowsOf(sec).map((r) => r.map(String));
+    expect(first[2].startsWith("~ ")).toBe(true);
+    expect(first[3].startsWith("~ ")).toBe(true);
+    expect(first[1].startsWith("~")).toBe(false);
+    expect(second[2].startsWith("~")).toBe(false);
+    expect(second[3].startsWith("~")).toBe(false);
+    expect(notes(sec)).toEqual(["rptFuelEstimatedNote"]);
+    const ev = { ...est, vehicle: { ...est.vehicle, fuel_type: "electric" as const }, fuel: est.fuel.map((r) => ({ ...r, product: "electric" as const })) };
+    expect(notes(buildFuel(ev, base, ctxFixture()))).toEqual(["rptFuelEstimatedNoteKwh"]);
+  });
+
   it("страховки: расторгнутый полис в прошлом периоде — статус «на сегодня»", () => {
     const data = dossierFixture({ policies: [policy({ id: "p1", status: "cancelled", starts_on: "2024-01-01" })] });
     expect(sp(buildInsurance(data, { ...base, period: { from: null, to: "2025-06-01" } }, ctxFixture()))).toContain("insStatusCancelled (rptAsOfToday)");

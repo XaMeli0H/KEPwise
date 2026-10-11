@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    rptFuelEstimatedNoteKwh: "~ — Kilometer und Verbrauch werden zwischen zwei Kilometerständen berechnet und nach Tagen auf die Monate verteilt; die kWh sind die Ladungen des Monats. Deshalb gehen kWh, Kilometer und Verbrauch einer Zeile nicht genau auf",
+    rptFuelEstimatedNote: "~ — Kilometer und Verbrauch werden zwischen zwei Kilometerständen berechnet und nach Tagen auf die Monate verteilt; die Liter sind die Tankungen des Monats. Deshalb gehen Liter, Kilometer und Verbrauch einer Zeile nicht genau auf",
     fuelTxOpenMonth: "Monat öffnen",
     fuelTxMonthClosed: "Der Monat dieser Betankung ist abgeschlossen. Um das Fahrzeug zu ändern oder die Betankung zu stornieren, öffne zuerst den Monat wieder.",
     actAddFuelMonthOdometer: "Kilometerstand im Kraftstoff-Audit eingetragen",
@@ -6413,6 +6415,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    rptFuelEstimatedNoteKwh: "~ — километры и расход считаются между показаниями пробега и распределяются по дням между месяцами; кВт·ч — зарядки самого месяца. Поэтому кВт·ч, километры и расход в строке могут не сходиться точно",
+    rptFuelEstimatedNote: "~ — километры и расход считаются между показаниями пробега и распределяются по дням между месяцами; литры — заправки самого месяца. Поэтому литры, километры и расход в строке могут не сходиться точно",
     fuelTxOpenMonth: "Открыть месяц",
     fuelTxMonthClosed: "Месяц этой заправки закрыт. Чтобы сменить машину или аннулировать заправку, сначала открой месяц снова.",
     actAddFuelMonthOdometer: "Внесли пробег в аудите топлива",
@@ -12820,6 +12824,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    rptFuelEstimatedNoteKwh: "~ — kilometrii și consumul se calculează între două citiri ale kilometrajului și se împart pe zile între luni; kWh sunt încărcările lunii. De aceea kWh, kilometrii și consumul dintr-un rând nu se potrivesc exact",
+    rptFuelEstimatedNote: "~ — kilometrii și consumul se calculează între două citiri ale kilometrajului și se împart pe zile între luni; litrii sunt alimentările lunii. De aceea litrii, kilometrii și consumul dintr-un rând nu se potrivesc exact",
     fuelTxOpenMonth: "Deschide luna",
     fuelTxMonthClosed: "Luna acestei alimentări este închisă. Ca să schimbi vehiculul sau să anulezi alimentarea, redeschide mai întâi luna.",
     actAddFuelMonthOdometer: "A introdus kilometrajul în auditul de combustibil",
@@ -19227,6 +19233,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    rptFuelEstimatedNoteKwh: "~ — kilometres and consumption are calculated between odometer readings and spread across months by days; kWh are the month's charges. That is why kWh, kilometres and consumption in a row do not divide exactly",
+    rptFuelEstimatedNote: "~ — kilometres and consumption are calculated between odometer readings and spread across months by days; litres are the month's fuel-ups. That is why litres, kilometres and consumption in a row do not divide exactly",
     fuelTxOpenMonth: "Open the month",
     fuelTxMonthClosed: "The month of this fill-up is closed. To change the vehicle or void the fill-up, reopen the month first.",
     actAddFuelMonthOdometer: "Entered an odometer reading in the fuel audit",
@@ -25634,6 +25642,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    rptFuelEstimatedNoteKwh: "~ — kilometre ve tüketim iki kilometre okuması arasında hesaplanır ve günlere göre aylara dağıtılır; kWh değerleri o ayın şarjlarıdır. Bu yüzden bir satırdaki kWh, kilometre ve tüketim tam olarak örtüşmez",
+    rptFuelEstimatedNote: "~ — kilometre ve tüketim iki kilometre okuması arasında hesaplanır ve günlere göre aylara dağıtılır; litreler o ayın yakıt alımlarıdır. Bu yüzden bir satırdaki litre, kilometre ve tüketim tam olarak örtüşmez",
     fuelTxOpenMonth: "Ayı aç",
     fuelTxMonthClosed: "Bu dolumun ayı kapalı. Aracı değiştirmek veya dolumu iptal etmek için önce ayı yeniden aç.",
     actAddFuelMonthOdometer: "Yakıt denetiminde kilometre girdi",
@@ -32041,6 +32051,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    rptFuelEstimatedNoteKwh: "~ — kilometry i zużycie liczone są między odczytami przebiegu i rozkładane na miesiące według dni; kWh to ładowania danego miesiąca. Dlatego kWh, kilometry i zużycie w wierszu nie dzielą się dokładnie",
+    rptFuelEstimatedNote: "~ — kilometry i zużycie liczone są między odczytami przebiegu i rozkładane na miesiące według dni; litry to tankowania danego miesiąca. Dlatego litry, kilometry i zużycie w wierszu nie dzielą się dokładnie",
     fuelTxOpenMonth: "Otwórz miesiąc",
     fuelTxMonthClosed: "Miesiąc tego tankowania jest zamknięty. Żeby zmienić pojazd albo anulować tankowanie, najpierw otwórz miesiąc ponownie.",
     actAddFuelMonthOdometer: "Wpisano przebieg w audycie paliwa",

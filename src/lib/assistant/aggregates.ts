@@ -7,6 +7,8 @@ export interface FuelMonthIn {
   liters: number;
   km: number | null;
   lPer100: number | null;
+  /** Км и расход месяца — пропорцией между показаниями пробега (`MonthlyFuel.estimated`). */
+  estimated?: boolean;
 }
 
 export interface MonthMetric extends FuelMonthIn {

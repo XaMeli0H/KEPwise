@@ -10,12 +10,12 @@ const POINTS = [pt("2026-08-31T22:00:00Z", 10000), pt("2026-09-30T22:00:00Z", 11
 describe("monthlyFuelByVehicle", () => {
   it("две заправки дизеля и точки на границах месяца — литры, км, расход", () => {
     const r = monthlyFuelByVehicle([tx("2026-09-05T10:00", 40, "diesel", 60), tx("2026-09-20T10:00", 60, "diesel", 90)], POINTS, [], "diesel");
-    expect(r).toEqual([{ month: "2026-09", product: "diesel", liters: 100, netAmount: 150, km: 1000, per100: 10, source: "transactions" }]);
+    expect(r).toEqual([{ month: "2026-09", product: "diesel", liters: 100, netAmount: 150, km: 1000, per100: 10, source: "transactions", estimated: false }]);
   });
 
   it("месяц без заправок, но со старой записью — источник entries, основной продукт машины", () => {
     const r = monthlyFuelByVehicle([], [], [{ period_month: "2026-08-01", liters: 80, km: 900 }], "petrol");
-    expect(r).toEqual([{ month: "2026-08", product: "petrol", liters: 80, netAmount: null, km: 900, per100: (80 * 100) / 900, source: "entries" }]);
+    expect(r).toEqual([{ month: "2026-08", product: "petrol", liters: 80, netAmount: null, km: 900, per100: (80 * 100) / 900, source: "entries", estimated: false }]);
   });
 
   it("месяц и с заправками, и со старой записью — только заправки", () => {
@@ -51,6 +51,16 @@ describe("monthlyFuelByVehicle", () => {
     const pts = [pt("2026-09-14T22:00:00Z", 20000), pt("2026-10-14T22:00:00Z", 23000)];
     const r = monthlyFuelByVehicle([tx("2026-09-20T10:00", 150)], pts, [], "diesel");
     expect(r[0].km).toBeCloseTo(1600, 0);
+    // Литры строки — заправки месяца (150), а расход — доля интервала: тройка не делится ровно.
+    expect(r[0].estimated).toBe(true);
+    expect(r[0].liters).toBe(150);
+  });
+
+  it("estimated — только когда км месяца получены пропорцией; без км и у чужого продукта — false", () => {
+    const exact = monthlyFuelByVehicle([tx("2026-09-05T10:00", 100), tx("2026-09-06T10:00", 5, "adblue")], POINTS, [], "diesel");
+    expect(exact.map((x) => x.estimated)).toEqual([false, false]);
+    const noKm = monthlyFuelByVehicle([tx("2026-09-05T10:00", 100)], [POINTS[0]], [], "diesel");
+    expect(noKm[0].estimated).toBe(false);
   });
 
   it("меньше двух точек одометра — км и расход null", () => {
@@ -92,6 +102,34 @@ describe("legacyMonthsFromEntries", () => {
       { period_month: "2026-09-01", odometer: 11000, liters: 1 },
     ]);
     expect(r.map((x) => x.km)).toEqual([null, null, null]);
+  });
+});
+
+describe("legacyMonthsFromEntries — пропуски", () => {
+  it("после пропуска в несколько месяцев км нет: литры одного месяца не делятся на путь нескольких", () => {
+    const r = legacyMonthsFromEntries([
+      { period_month: "2026-01-01", odometer: 10000, liters: 100 },
+      { period_month: "2026-02-01", odometer: 11000, liters: 100 },
+      { period_month: "2026-06-01", odometer: 31000, liters: 100 },
+      { period_month: "2026-07-01", odometer: 32000, liters: 100 },
+    ]);
+    expect(r.map((x) => x.km)).toEqual([null, 1000, null, 1000]);
+  });
+  it("месяц без показания между двумя с показанием: следующий — без км", () => {
+    const r = legacyMonthsFromEntries([
+      { period_month: "2026-01-01", odometer: 10000, liters: 100 },
+      { period_month: "2026-02-01", odometer: null, liters: 100 },
+      { period_month: "2026-03-01", odometer: 12000, liters: 100 },
+      { period_month: "2026-04-01", odometer: 13000, liters: 100 },
+    ]);
+    expect(r.map((x) => x.km)).toEqual([null, null, null, 1000]);
+  });
+  it("соседние месяцы через границу года считаются", () => {
+    const r = legacyMonthsFromEntries([
+      { period_month: "2025-12-01", odometer: 10000, liters: 100 },
+      { period_month: "2026-01-01", odometer: 10800, liters: 100 },
+    ]);
+    expect(r[1].km).toBe(800);
   });
 });
 

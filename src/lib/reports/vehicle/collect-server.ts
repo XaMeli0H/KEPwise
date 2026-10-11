@@ -223,7 +223,7 @@ export async function collectVehicleDossier(
     company.timezone as string,
   );
   const fuelMonths: FuelRow[] = monthly.map((m) => ({
-    period_month: `${m.month}-01`, product: m.product, liters: m.liters, km: m.km, per100: m.per100, source: m.source,
+    period_month: `${m.month}-01`, product: m.product, liters: m.liters, km: m.km, per100: m.per100, source: m.source, estimated: m.estimated === true,
     odometer: m.source === "entries" ? (legacyOdometer.get(m.month) ?? null) : null,
   }));
 

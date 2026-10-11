@@ -579,6 +579,9 @@ export async function executeReadTool(
                 lPer100: r.per100 == null ? null : round(r.per100, 3),
                 // transactions — заправки из выписок; entries — прежний ручной месячный учёт.
                 source: r.source,
+                // Км и расход — пропорцией между показаниями: литры (заправки месяца), км и
+                // расход такого месяца друг на друга ровно не делятся.
+                estimated: r.estimated === true,
               }));
             const trend = fuelTrend(v.fleet_number, rows);
             // Единица машины — рядом с её рядом чисел: литры и кВт·ч не одно и то же.
