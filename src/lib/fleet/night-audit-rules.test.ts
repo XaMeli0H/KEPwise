@@ -6,12 +6,10 @@ import { odometerRefusal } from "./odometer-rules";
 import { damageDateStr } from "./damage-date";
 import { MAX_ODOMETER } from "./odometer-point";
 import { visibleVehicleTasks, DONE_VISIBLE_MAX } from "@/lib/vehicle-tasks/visible";
-import { partDisplayName } from "@/lib/maintenance/parts-label";
 import { inspectionDateRefusal } from "@/lib/inspection/date-rules";
 import { incidentFileOrg } from "@/lib/incidents/file-paths";
 import { isFutureMoment } from "@/lib/incidents/form-input";
 import { uvvState } from "@/lib/workshop/logic";
-import { t } from "@/lib/i18n/messages";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -70,13 +68,6 @@ describe("M7: время акта повреждений — в поясе фи�
   });
   it("после полуночи по Берлину — уже следующий день", () => {
     expect(damageDateStr("2026-07-10T22:30:00Z", "de", "Europe/Berlin")).toContain("11.07.");
-  });
-});
-
-describe("L7: сводная строка запчастей", () => {
-  it("старое русское имя переводится при показе, прочие — как есть", () => {
-    expect(partDisplayName("Запчасти", "de")).toBe(t("de", "repairParts"));
-    expect(partDisplayName("Bremsbeläge", "de")).toBe("Bremsbeläge");
   });
 });
 

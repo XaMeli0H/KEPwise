@@ -17,6 +17,7 @@ export type AssistantProposal = {
     | "record_odometer"
     | "create_vehicle_task"
     | "add_repair"
+    | "record_done_work"
     | "add_complaint"
     | "add_leave"
     | "add_vehicle"

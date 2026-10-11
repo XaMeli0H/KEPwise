@@ -1,0 +1,126 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/context";
+import { messages } from "@/lib/i18n/messages";
+import { ActionError } from "@/lib/actions/action-error";
+import type { AssistantProposal } from "@/lib/assistant/chat-types";
+
+const repairs = vi.hoisted(() => ({
+  createRepair: vi.fn(),
+  recordDoneWork: vi.fn(),
+  setRepairStage: vi.fn(),
+}));
+vi.mock("@/lib/actions/repairs", () => repairs);
+// Остальные действия карточки к этому тесту не относятся.
+vi.mock("@/lib/actions/inspection", () => ({ addInspection: vi.fn() }));
+vi.mock("@/lib/actions/fuel", () => ({ addFuelEntry: vi.fn() }));
+vi.mock("@/lib/actions/fleet", () => ({ recordOdometer: vi.fn(), createVehicle: vi.fn() }));
+vi.mock("@/lib/actions/vehicle-tasks", () => ({
+  createVehicleTask: vi.fn(),
+  completeVehicleTask: vi.fn(),
+  reopenVehicleTask: vi.fn(),
+}));
+vi.mock("@/lib/actions/complaints", () => ({ addComplaint: vi.fn(), updateComplaint: vi.fn() }));
+vi.mock("@/lib/actions/scheduling", () => ({ addLeave: vi.fn(), setLeaveStatus: vi.fn(), createTour: vi.fn() }));
+vi.mock("@/lib/actions/employees", () => ({ createEmployee: vi.fn() }));
+vi.mock("@/lib/actions/personnel", () => ({
+  addSickLeave: vi.fn(),
+  endSickLeave: vi.fn(),
+  addEmployeeDocument: vi.fn(),
+}));
+vi.mock("@/lib/actions/vehicle-documents", () => ({ addVehicleDocument: vi.fn() }));
+
+import { ProposalCard, notRevertedOf } from "./proposal-card";
+
+afterEach(cleanup);
+beforeEach(() => {
+  vi.clearAllMocks();
+  repairs.createRepair.mockResolvedValue({ id: "r-new" });
+  repairs.recordDoneWork.mockResolvedValue({ id: "r-done" });
+  repairs.setRepairStage.mockResolvedValue({ notReverted: [] });
+});
+
+function card(action: AssistantProposal["action"], payload: Record<string, unknown>) {
+  const onDone = vi.fn();
+  render(
+    <I18nProvider locale="ru" messages={messages.ru}>
+      <ProposalCard proposal={{ id: "p1", action, fields: [{ label: "A", value: "B" }], payload }} onDone={onDone} />
+    </I18nProvider>,
+  );
+  return onDone;
+}
+const save = async () => {
+  fireEvent.click(screen.getAllByRole("button")[0]);
+};
+
+describe("карточка ремонта: что вызывается по клику", () => {
+  it("add_repair → createRepair с payload как есть", async () => {
+    const payload = { vehicleId: "v", odometer: 5, description: "d", cause: "breakdown" };
+    const onDone = card("add_repair", payload);
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(repairs.createRepair).toHaveBeenCalledTimes(1);
+    expect(repairs.createRepair).toHaveBeenCalledWith(payload);
+  });
+
+  it("report_breakdown → ровно один createRepair, второго шага нет", async () => {
+    const payload = { vehicleId: "v", odometer: 5, description: "Поломка", cause: "breakdown" };
+    const onDone = card("report_breakdown", payload);
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(repairs.createRepair).toHaveBeenCalledTimes(1);
+    expect(repairs.createRepair).toHaveBeenCalledWith(payload);
+    expect(repairs.setRepairStage).not.toHaveBeenCalled();
+  });
+
+  it("record_done_work → recordDoneWork", async () => {
+    const payload = { vehicleId: "v", occurredOn: "2026-09-30", odometer: 1, description: "d", laborCost: 0, parts: [] };
+    const onDone = card("record_done_work", payload);
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(repairs.recordDoneWork).toHaveBeenCalledWith(payload);
+  });
+
+  it("start_repair → setRepairStage in_progress", async () => {
+    const onDone = card("start_repair", { id: "r1", stage: "in_progress" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(repairs.setRepairStage).toHaveBeenCalledWith({ id: "r1", stage: "in_progress" });
+  });
+
+  it("complete_repair → setRepairStage done с completion", async () => {
+    const completion = { laborCost: 10, finishedOdometer: 99 };
+    const onDone = card("complete_repair", { id: "r1", stage: "done", completion });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(repairs.setRepairStage).toHaveBeenCalledWith({ id: "r1", stage: "done", completion });
+  });
+});
+
+describe("ошибки и notReverted", () => {
+  it("ActionError с кодом показывается переведённым текстом, а не «Ошибка»", async () => {
+    repairs.createRepair.mockRejectedValue(new ActionError("repair_odometer_below_current"));
+    const onDone = card("add_repair", { vehicleId: "v", odometer: 1, description: "d", cause: "breakdown" });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("failed"));
+    const text = document.querySelector("p.text-danger")?.textContent;
+    expect(text).toBe(messages.ru.repairErrOdometerBelow);
+  });
+
+  it("notReverted из ответа действия показывается списком", async () => {
+    repairs.setRepairStage.mockResolvedValue({
+      notReverted: [{ itemId: "i1", kind: "plan_item", title: "Ölwechsel", why: "moved_by_other" }],
+    });
+    const onDone = card("complete_repair", { id: "r1", stage: "done", completion: {} });
+    await save();
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("saved"));
+    expect(await screen.findByRole("status")).toHaveTextContent("Ölwechsel");
+  });
+
+  it("notRevertedOf: чужие формы ответа дают пустой список", () => {
+    expect(notRevertedOf(undefined)).toEqual([]);
+    expect(notRevertedOf({ id: "x" })).toEqual([]);
+    expect(notRevertedOf({ notReverted: "нет" })).toEqual([]);
+    expect(notRevertedOf({ notReverted: [{ why: "x", title: "t" }] })).toHaveLength(1);
+  });
+});

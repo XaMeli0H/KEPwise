@@ -14,7 +14,6 @@ import { odometerRefusal } from "@/lib/fleet/odometer-rules";
 import { keepDriverOnArchive, restoreDriverDecision } from "@/lib/fleet/archive-rules";
 import { recordVehicleCatalog } from "@/lib/import/catalog";
 import { explainDbError } from "./explain-error";
-import { createRepair, setRepairStage } from "./repairs";
 import { getVehicleOpenRepairs } from "@/lib/maintenance/query";
 import { errorResult, trackAction } from "@/lib/activity/track-server";
 import { normalizeMakeModel } from "@/lib/fleet/make-normalize";
@@ -425,7 +424,7 @@ export async function recordOdometer(
 }
 
 // Ручная смена статуса из меню «⋯» карточки (решение владельца 14.09.2026).
-// Поломка и ремонт идут своими путями (reportBreakdown, saveRepair) и создают
+// Поломка и ремонт идут своими путями (мастерская: createRepair, recordDoneWork) и создают
 // запись ремонта; здесь только статус и событие в истории — без ремонта.
 export async function setVehicleStatus(input: { vehicleId: string; status: VehicleStatus; comment?: string }) {
   const session = await requireFleetAccess();
@@ -449,9 +448,15 @@ export async function setVehicleStatus(input: { vehicleId: string; status: Vehic
   // Пока у машины есть открытый ремонт, статус держит триггер базы (248, спек § 3.7) и молча
   // приводит любой UPDATE к ремонтному. Отказываем ДО записи: иначе в историю ушёл бы переход,
   // которого не было, а человек увидел бы «готово».
-  if ((await getVehicleOpenRepairs(input.vehicleId)).length) {
-    throw new ActionError("vehicle_status_held_by_repair");
+  // Сбой чтения — тоже отказ, но с кодом из словаря: сырой Error в проде показал бы «Ошибка» без причины.
+  let held: boolean;
+  try {
+    held = (await getVehicleOpenRepairs(input.vehicleId)).length > 0;
+  } catch (e) {
+    console.error("[setVehicleStatus] open repairs:", e instanceof Error ? e.message : e);
+    throw new ActionError("errSaveFailed");
   }
+  if (held) throw new ActionError("vehicle_status_held_by_repair");
 
   const { data: written, error } = await supabase
     .from("vehicles")
@@ -709,57 +714,6 @@ export async function archiveVehicle(vehicleId: string) {
   revalidatePath("/fleet");
   revalidatePath(`/fleet/${vehicleId}`);
   return replacementId as string | null;
-}
-
-// Авто сломалось: заводим ремонт — статус машины («Сломана» / «В ремонте»), событие
-// статуса и точку пробега ведёт функция базы `repair_create` (247/248), а не этот
-// файл; ручной UPDATE статуса удерживался бы триггером открытого ремонта всё равно.
-// Машина остаётся в парке (НЕ архивируется). Пересадка водителя на замену здесь НЕ
-// делается — это отдельный обязательный шаг через экран передачи (replaceDriverVehicle,
-// reason='archive_replacement'), который UI (BreakdownDialog) открывает сразу после.
-export async function reportBreakdown(input: {
-  vehicleId: string;
-  targetStatus: "out_of_service" | "in_maintenance";
-  reason?: "breakdown" | "accident" | "scheduled";
-  comment?: string;
-  startNow?: boolean; // сразу «В работе», минуя «Новый» (нужно право «Мастерская»)
-}) {
-  const session = await requireFleetAccess();
-  const supabase = await createClient();
-  const orgId = session.organization!.id;
-
-  const { data: vehicle } = await supabase
-    .from("vehicles")
-    .select("assigned_employee_id, fleet_number, current_odometer")
-    .eq("id", input.vehicleId)
-    .eq("organization_id", orgId)
-    .single();
-  if (!vehicle) throw new ActionError("notFound");
-
-  const reason = input.reason ?? "breakdown";
-  const { id } = await createRepair({
-    vehicleId: input.vehicleId,
-    // Пробег ремонта = текущий пробег машины: диспетчер сообщает о поломке, а не вносит замер.
-    odometer: Number(vehicle.current_odometer ?? 0),
-    // Описание по умолчанию — словами языка того, кто сообщил (L7): склейка
-    // «Поломка / Breakdown» читалась одинаково чужой на всех шести локалях.
-    description:
-      input.comment?.trim() ||
-      t(
-        resolveLocale(session.profile?.locale),
-        reason === "accident" ? "reasonAccident" : reason === "scheduled" ? "reasonScheduled" : "reasonBreakdown",
-      ),
-    cause: reason === "accident" ? "accident" : "breakdown",
-  });
-  // «Сразу в работу» — шаг этапа, право мастерской; без него ремонт остаётся «Новым»
-  // (машина «Сломана»), а мастерская возьмёт его в работу сама.
-  if (input.startNow && canEditModule(session, "maintenance")) {
-    await setRepairStage({ id, stage: "in_progress" });
-  }
-
-  revalidatePath("/fleet");
-  revalidatePath(`/fleet/${input.vehicleId}`);
-  revalidatePath("/workshop", "layout");
 }
 
 export async function markNotificationRead(notificationId: string) {

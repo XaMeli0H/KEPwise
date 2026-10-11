@@ -102,16 +102,16 @@ async function resolveEmployee(orgId: string, name: string) {
   return { ambiguous: hits.map((h) => h.full_name) };
 }
 
-/** Открытые ремонты авто (open|in_progress), свежие сверху. */
-async function openRepairsOf(orgId: string, vehicleId: string) {
+/** Незавершённые ремонты авто (new|in_progress), свежие сверху. */
+async function openRepairsOf(vehicleId: string) {
   const supabase = await createClient();
   const { data } = await supabase
     .from("repairs")
     .select("id, description, status, occurred_on")
-    .eq("organization_id", orgId)
     .eq("vehicle_id", vehicleId)
-    .in("status", ["open", "in_progress"])
-    .order("occurred_on", { ascending: false });
+    .in("status", ["new", "in_progress"])
+    .order("occurred_on", { ascending: false })
+    .order("id");
   return data ?? [];
 }
 
@@ -553,8 +553,25 @@ export async function executeReadTool(
             .select("id, fleet_number, plate_number, current_odometer, year")
             .eq("organization_id", orgId)
             .eq("is_archived", false),
-          supabase.from("repairs").select("id, vehicle_id, labor_cost").eq("organization_id", orgId),
-          supabase.from("repair_parts").select("repair_id, cost").eq("organization_id", orgId),
+          // Отменённые ремонты в затраты не входят; ремонтов и позиций бывает больше 1000.
+          readAll((from, to) =>
+            supabase
+              .from("repairs")
+              .select("id, vehicle_id, labor_cost")
+              .eq("organization_id", orgId)
+              .neq("status", "cancelled")
+              .order("id")
+              .range(from, to),
+          ),
+          readAll((from, to) =>
+            supabase
+              .from("repair_parts")
+              .select("repair_id, quantity, unit_price")
+              .eq("organization_id", orgId)
+              .is("removed_at", null)
+              .order("id")
+              .range(from, to),
+          ),
           // Только литры: пробег этой витрине больше не нужен — его даёт журнал.
           supabase.from("fuel_entries").select("vehicle_id, liters").eq("organization_id", orgId),
           readAll((from, to) =>
@@ -571,7 +588,7 @@ export async function executeReadTool(
         ]);
         const partsByRepair = new Map<string, number>();
         for (const p of parts ?? []) {
-          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (p.cost ?? 0));
+          partsByRepair.set(p.repair_id, (partsByRepair.get(p.repair_id) ?? 0) + (Number(p.quantity) || 0) * (Number(p.unit_price) || 0));
         }
         return {
           ok: true,
@@ -738,6 +755,7 @@ export async function buildProposal(
     "propose_record_odometer",
     "propose_create_vehicle_task",
     "propose_add_repair",
+    "propose_record_done_work",
     "propose_report_breakdown",
     "propose_start_repair",
     "propose_complete_repair",
@@ -853,37 +871,73 @@ export async function buildProposal(
       };
     }
     case "propose_add_repair": {
-      const occurredOn = day(input.occurredOn);
+      const odometer = num(input.odometer);
       const description = str(input.description);
-      const laborCost = num(input.laborCost);
-      if (!occurredOn || !description || laborCost == null || laborCost < 0) {
-        return { ok: false, error: "invalid_payload" };
-      }
-      const severity = input.severity === "major" ? "major" : "minor";
+      if (odometer == null || odometer < 0 || !description) return { ok: false, error: "invalid_payload" };
+      const cause = input.cause === "accident" ? "accident" : "breakdown";
       return {
         ok: true,
         proposal: {
           action: "add_repair",
           fields: [
             ...vehicleField,
-            { label: L("assistDate"), value: occurredOn },
             { label: L("assistWork"), value: description },
+            { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
+            { label: L("assistOdometer"), value: `${odometer} km` },
+            { label: L("assistEffect"), value: L("assistWillBreak") },
+          ],
+          payload: { vehicleId: vehicle!.id, odometer, description, cause },
+        },
+      };
+    }
+    case "propose_record_done_work": {
+      const occurredOn = day(input.occurredOn);
+      const odometer = num(input.odometer);
+      const description = str(input.description);
+      const laborCost = num(input.laborCost);
+      const workWarrantyUntil = day(input.workWarrantyUntil);
+      if (
+        !occurredOn ||
+        odometer == null ||
+        odometer < 0 ||
+        !description ||
+        laborCost == null ||
+        laborCost < 0 ||
+        (input.workWarrantyUntil != null && !workWarrantyUntil)
+      ) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      const serviceName = str(input.serviceName);
+      const invoiceNumber = str(input.invoiceNumber);
+      return {
+        ok: true,
+        proposal: {
+          action: "record_done_work",
+          fields: [
+            ...vehicleField,
+            { label: L("assistWork"), value: description },
+            { label: L("assistDate"), value: occurredOn },
+            { label: L("assistOdometer"), value: `${odometer} km` },
             { label: L("assistCost"), value: `${laborCost} €` },
-            ...(str(input.serviceName)
-              ? [{ label: L("assistService"), value: String(input.serviceName) }]
-              : []),
+            ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
+            ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
+            ...(input.underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
+            ...(input.resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            { label: L("assistEffect"), value: L("assistNoStatusChange") },
           ],
           payload: {
             vehicleId: vehicle!.id,
             occurredOn,
-            severity,
+            odometer,
             description,
-            isExternal: Boolean(input.isExternal),
-            serviceName: str(input.serviceName) ?? undefined,
-            underWarranty: false,
-            status: "done",
             laborCost,
-            odometer: num(input.odometer),
+            ...(serviceName ? { isExternal: true, serviceName } : {}),
+            ...(invoiceNumber ? { invoiceNumber } : {}),
+            ...(input.underWarranty === true ? { underWarranty: true } : {}),
+            ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
+            ...(input.resetCounter === true ? { resetCounter: true } : {}),
+            parts: [],
           },
         },
       };
@@ -992,34 +1046,26 @@ export async function buildProposal(
       };
     }
     case "propose_report_breakdown": {
-      const targetStatus = str(input.targetStatus);
-      if (targetStatus !== "in_maintenance" && targetStatus !== "out_of_service") {
-        return { ok: false, error: "invalid_payload" };
-      }
-      const reason = ["breakdown", "accident", "scheduled"].includes(String(input.reason))
-        ? (String(input.reason) as "breakdown" | "accident" | "scheduled")
-        : "breakdown";
-      const STATUS_KEY = { in_maintenance: "inMaintenance", out_of_service: "outOfService" } as const;
-      const REASON_KEY = {
-        breakdown: "reasonBreakdown",
-        accident: "reasonAccident",
-        scheduled: "reasonScheduled",
-      } as const;
+      // Тонкий псевдоним propose_add_repair: один createRepair, без второго шага.
+      const cause = input.reason === "accident" ? "accident" : "breakdown";
+      const comment = str(input.comment);
+      const description = comment ?? L(cause === "accident" ? "reasonAccident" : "reasonBreakdown");
       return {
         ok: true,
         proposal: {
           action: "report_breakdown",
           fields: [
             ...vehicleField,
-            { label: L("status"), value: L(STATUS_KEY[targetStatus]) },
-            { label: L("assistType"), value: L(REASON_KEY[reason]) },
-            ...(str(input.comment) ? [{ label: L("notes"), value: String(input.comment) }] : []),
+            { label: L("assistType"), value: L(cause === "accident" ? "reasonAccident" : "reasonBreakdown") },
+            ...(comment ? [{ label: L("assistWork"), value: comment }] : []),
+            { label: L("assistEffect"), value: L("assistWillBreak") },
           ],
           payload: {
             vehicleId: vehicle!.id,
-            targetStatus,
-            reason,
-            comment: str(input.comment) ?? "",
+            // Пробег ремонта = текущий пробег машины: человек сообщает о поломке, а не вносит замер.
+            odometer: Number(vehicle!.current_odometer ?? 0),
+            description,
+            cause,
           },
         },
       };
@@ -1058,28 +1104,77 @@ export async function buildProposal(
     }
     case "propose_start_repair":
     case "propose_complete_repair": {
-      const repairs = await openRepairsOf(orgId, vehicle!.id);
-      const wanted = name === "propose_start_repair" ? ["open"] : ["open", "in_progress"];
-      const hit = repairs.find((r) => wanted.includes(r.status));
-      if (!hit) return { ok: false, error: "no_open_repair" };
-      const laborCost = num(input.laborCost);
       const completing = name === "propose_complete_repair";
+      const wanted = completing ? "in_progress" : "new";
+      const needle = str(input.description)?.toLowerCase();
+      const hits = (await openRepairsOf(vehicle!.id)).filter(
+        (r) => r.status === wanted && (!needle || r.description.toLowerCase().includes(needle)),
+      );
+      if (hits.length === 0) return { ok: false, error: completing ? "no_in_progress_repair" : "no_new_repair" };
+      if (hits.length > 1) {
+        return { ok: false, error: `repair_ambiguous: ${hits.map((h) => h.description).join(" | ")}` };
+      }
+      const hit = hits[0];
+      if (!completing) {
+        return {
+          ok: true,
+          proposal: {
+            action: "start_repair",
+            fields: [
+              ...vehicleField,
+              { label: L("assistWork"), value: hit.description },
+              { label: L("status"), value: L("repairStageInProgress") },
+              { label: L("assistEffect"), value: L("assistWillInRepair") },
+            ],
+            payload: { id: hit.id, stage: "in_progress" },
+          },
+        };
+      }
+      const laborCost = num(input.laborCost);
+      const finishedOdometer = num(input.finishedOdometer);
+      const occurredOn = day(input.occurredOn);
+      const workWarrantyUntil = day(input.workWarrantyUntil);
+      if (
+        (laborCost != null && laborCost < 0) ||
+        (finishedOdometer != null && finishedOdometer < 0) ||
+        (input.occurredOn != null && !occurredOn) ||
+        (input.workWarrantyUntil != null && !workWarrantyUntil)
+      ) {
+        return { ok: false, error: "invalid_payload" };
+      }
+      const serviceName = str(input.serviceName);
+      const invoiceNumber = str(input.invoiceNumber);
+      const completion = {
+        ...(laborCost != null ? { laborCost } : {}),
+        ...(occurredOn ? { occurredOn } : {}),
+        ...(finishedOdometer != null ? { finishedOdometer } : {}),
+        ...(serviceName ? { isExternal: true, serviceName } : {}),
+        ...(invoiceNumber ? { invoiceNumber } : {}),
+        ...(input.underWarranty === true ? { underWarranty: true } : {}),
+        ...(workWarrantyUntil ? { workWarrantyUntil } : {}),
+        ...(input.resetCounter === true ? { resetCounter: true } : {}),
+      };
       return {
         ok: true,
         proposal: {
-          action: completing ? "complete_repair" : "start_repair",
+          action: "complete_repair",
           fields: [
             ...vehicleField,
             { label: L("assistWork"), value: hit.description },
-            {
-              label: L("status"),
-              value: completing ? L("repairDone") : L("repairInProgress"),
-            },
-            ...(completing && laborCost != null
-              ? [{ label: L("assistCost"), value: `${laborCost} €` }]
+            { label: L("status"), value: L("repairStageDone") },
+            ...(laborCost != null ? [{ label: L("assistCost"), value: `${laborCost} €` }] : []),
+            ...(occurredOn ? [{ label: L("assistDate"), value: occurredOn }] : []),
+            ...(finishedOdometer != null
+              ? [{ label: L("assistOdometer"), value: `${finishedOdometer} km` }]
               : []),
+            ...(serviceName ? [{ label: L("assistService"), value: serviceName }] : []),
+            ...(invoiceNumber ? [{ label: L("repairInvoice"), value: invoiceNumber }] : []),
+            ...(input.underWarranty === true ? [{ label: L("repairUnderWarrantyHint"), value: L("yes") }] : []),
+            ...(workWarrantyUntil ? [{ label: L("repairWorkWarrantyUntil"), value: workWarrantyUntil }] : []),
+            ...(input.resetCounter === true ? [{ label: L("repairResetCounter"), value: L("yes") }] : []),
+            { label: L("assistEffect"), value: L("assistWillReturn") },
           ],
-          payload: completing ? { id: hit.id, laborCost } : { id: hit.id },
+          payload: { id: hit.id, stage: "done", completion },
         },
       };
     }

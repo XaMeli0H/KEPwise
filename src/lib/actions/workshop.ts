@@ -11,6 +11,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireWorkshopEdit, workshopCompanyId } from "@/lib/workshop/require-server";
 import { planKey } from "@/lib/workshop/service-plan";
+import { isIsoDate, isUuid } from "@/lib/fuel-audit/validate";
+import { todayIn } from "@/lib/i18n/datetime";
 import { ActionError } from "./action-error";
 import { explainDbError } from "./explain-error";
 import type {
@@ -26,6 +28,19 @@ import type {
 function dbError(error: { message: string; code?: string }): string {
   console.error("[workshop]", error.message);
   return explainDbError(error);
+}
+
+/** Битый id не уходит в базу: она ответила бы 22P02, а человеку нужно «записи нет». */
+function rowId(value: unknown): string {
+  if (!isUuid(value)) throw new ActionError("not_found");
+  return value;
+}
+
+/** Дата движения или проверки: существующий день, не позже сегодняшнего (по часовому поясу фирмы). */
+function pastDate(value: unknown, timezone: string): string {
+  if (!isIsoDate(value)) throw new ActionError("errDateInvalid");
+  if (value > todayIn(timezone)) throw new ActionError("date_in_future");
+  return value;
 }
 
 /** Модель в форме позиции: марка, модель и необязательные годы выпуска. */
@@ -117,6 +132,7 @@ export async function updateStockItem(
   input: StockItemInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  rowId(id);
   const name = input.name.trim();
   if (!name) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
@@ -144,6 +160,7 @@ export async function updateStockItem(
 /** Архив вместо удаления — журнал движений сохраняется (append-only история). */
 export async function archiveStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  rowId(id);
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_items")
@@ -160,6 +177,7 @@ export async function archiveStockItem(id: string): Promise<{ ok: boolean; error
 
 export async function restoreStockItem(id: string): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  rowId(id);
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_items")
@@ -191,22 +209,24 @@ export async function addMovement(
   input: MovementInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  const itemId = rowId(input.itemId);
+  const occurredOn = pastDate(input.occurredOn, session.organization.timezone);
   if (!(input.quantity > 0)) return { ok: false, error: "errAmountInvalid" };
   const reason = input.reason?.trim() ?? "";
   // Расход без записи о работе обязан объяснить, куда ушла запчасть (CHECK 246 держит то же).
   if (input.kind === "out" && !reason) return { ok: false, error: "wsErrReasonRequired" };
   const supabase = await createClient();
   const companyId = workshopCompanyId(session);
-  await assertCompany(supabase, "workshop_items", input.itemId, companyId);
+  await assertCompany(supabase, "workshop_items", itemId, companyId);
   const { error } = await supabase.from("workshop_movements").insert({
     company_id: companyId,
-    item_id: input.itemId,
+    item_id: itemId,
     kind: input.kind,
     quantity: input.quantity,
     // Цена закупки — атрибут прихода; для расхода игнорируем молча.
     unit_price: input.kind === "in" ? (input.unitPrice ?? null) : null,
     reason: input.kind === "out" ? reason : "",
-    occurred_on: input.occurredOn,
+    occurred_on: occurredOn,
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,
   });
@@ -262,6 +282,7 @@ export async function updateEquipment(
   input: EquipmentInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  rowId(id);
   if (!input.name.trim()) return { ok: false, error: "errFieldMissing" };
   const supabase = await createClient();
   const { data: changed, error } = await supabase
@@ -282,6 +303,7 @@ export async function setEquipmentStatus(
   status: "active" | "retired",
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  rowId(id);
   const supabase = await createClient();
   const { data: changed, error } = await supabase
     .from("workshop_equipment")
@@ -309,13 +331,15 @@ export async function addEquipmentCheck(
   input: EquipmentCheckInput,
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await requireWorkshopEdit();
+  const equipmentId = rowId(input.equipmentId);
+  const checkedOn = pastDate(input.checkedOn, session.organization.timezone);
   const supabase = await createClient();
   const companyId = workshopCompanyId(session);
-  await assertCompany(supabase, "workshop_equipment", input.equipmentId, companyId);
+  await assertCompany(supabase, "workshop_equipment", equipmentId, companyId);
   const { error } = await supabase.from("workshop_equipment_checks").insert({
     company_id: companyId,
-    equipment_id: input.equipmentId,
-    checked_on: input.checkedOn,
+    equipment_id: equipmentId,
+    checked_on: checkedOn,
     result: input.result,
     note: input.note?.trim() ?? "",
     recorded_by: session.userId,

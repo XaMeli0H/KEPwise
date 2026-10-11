@@ -12,25 +12,8 @@ import { POSITIONS_CRON_JOB } from "@/lib/telematics/positions-cron";
 const read = (f: string) => readFileSync(f, "utf8");
 
 describe("F-R1: «Авто сломалось» без права автопарка", () => {
-  const src = read("src/lib/actions/maintenance.ts");
-
-  it("статус машины меняет только помощник: право автопарка и сверка числа строк", () => {
-    const helper = src.slice(src.indexOf("async function setVehicleStatusFromRepair"));
-    expect(helper).toContain('if (!canEditModule(session, "fleet")) return false;');
-    expect(helper.slice(0, 1200)).toContain('.select("id")');
-    expect(helper.slice(0, 1200)).toContain('throw new ActionError("errNoRightsHere")');
-    // Прямых UPDATE машины мимо помощника в файле нет.
-    const directUpdates = src.match(/from\("vehicles"\)\s*\.update\(/g) ?? [];
-    expect(directUpdates.length).toBe(1);
-  });
-
-  it("поломка без права автопарка отказывает ДО записи ремонта", () => {
-    const save = src.slice(src.indexOf("export async function saveRepair"));
-    const gate = save.indexOf('throw new ActionError("breakdownNeedsFleet")');
-    const firstWrite = save.indexOf('.from("repairs")');
-    expect(gate).toBeGreaterThan(0);
-    expect(gate).toBeLessThan(firstWrite);
-  });
+  // Статус машины при поломке теперь ведёт база (repair_create, 247/248), а не server action:
+  // прежние проверки хелпера setVehicleStatusFromRepair ушли вместе с actions/maintenance.ts.
 
   it("карточка машины: формы поломки нет, ремонт — из «⋯» (Веркштат, 11.10)", () => {
     const page = read("src/app/(app)/fleet/[id]/page.tsx");

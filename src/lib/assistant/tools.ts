@@ -243,20 +243,47 @@ export const TOOLS: AssistantTool[] = [
     name: "propose_add_repair",
     module: "maintenance",
     mode: "write",
-    description: "Предложить запись ремонта: авто, дата, что делали, стоимость работ.",
+    description:
+      "Предложить завести НОВЫЙ ремонт (поломка или ДТП, машина встаёт на ремонт): авто, пробег сейчас, что случилось, причина. ВАЖНО: машина сразу получает статус «Сломана» (выбывает из работы), пока ремонт не завершат в Мастерской. Если работа УЖЕ сделана (счёт внешнего сервиса, долили масло, поменяли лампочку) и машина не вставала — это другой инструмент, propose_record_done_work.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        occurredOn: { type: "string", description: "YYYY-MM-DD" },
-        description: { type: "string", description: "Что делали" },
-        laborCost: { type: "number", description: "Стоимость работ, EUR" },
-        severity: { type: "string", enum: ["minor", "major"], description: "Серьёзность; сомневаешься — minor" },
-        isExternal: { type: "boolean", description: "Внешний сервис?" },
-        serviceName: { type: "string", description: "Название сервиса, если внешний" },
-        odometer: { type: "number" },
+        odometer: { type: "number", description: "Текущий пробег, км" },
+        description: { type: "string", description: "Что случилось / что надо сделать" },
+        cause: {
+          type: "string",
+          enum: ["breakdown", "accident"],
+          description: "Причина: breakdown (поломка) или accident (ДТП); не сказано — breakdown",
+        },
       },
-      required: ["vehicle", "occurredOn", "description", "laborCost"],
+      required: ["vehicle", "odometer", "description"],
+    },
+  },
+  {
+    name: "propose_record_done_work",
+    module: "maintenance",
+    mode: "write",
+    description:
+      "Предложить записать УЖЕ ВЫПОЛНЕННУЮ работу (счёт внешнего сервиса, долили масло, поменяли лампочку): дата, пробег на момент работы, что сделано, стоимость работы. Дата и пробег могут быть в прошлом. Статус машины НЕ меняется, в «Сломана» она не уходит. Запчасти со склада и отметки пунктов регламента через ассистента не вносятся — для них отправь человека в карточку этого ремонта в Мастерской. Если машина сломалась и встаёт на ремонт — это propose_add_repair.",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (сегодня или в прошлом)" },
+        odometer: { type: "number", description: "Пробег на момент работы, км" },
+        description: { type: "string", description: "Что сделано" },
+        laborCost: { type: "number", description: "Стоимость работы, EUR (0 — если работа не оплачивалась)" },
+        serviceName: { type: "string", description: "Название внешнего сервиса (необязательно)" },
+        invoiceNumber: { type: "string", description: "Номер счёта (необязательно)" },
+        underWarranty: { type: "boolean", description: "По гарантии: работа не оплачивалась" },
+        workWarrantyUntil: { type: "string", description: "Гарантия на работу до, YYYY-MM-DD (необязательно)" },
+        resetCounter: {
+          type: "boolean",
+          description: "Сбросить счётчик «Общее ТО» (последнее ТО) этим пробегом — только если человек сказал, что это было ТО",
+        },
+      },
+      required: ["vehicle", "occurredOn", "odometer", "description", "laborCost"],
     },
   },
   {
@@ -301,24 +328,19 @@ export const TOOLS: AssistantTool[] = [
     module: "fleet",
     mode: "write",
     description:
-      "Предложить оформление поломки авто: статус → ремонт/простой, событие в историю, запись ремонта. Вызывать, когда пользователь говорит «машина сломалась», «попала в ДТП». Пересадку водителя на замену этот инструмент не делает — она оформляется отдельно через передачу автомобиля (осмотр + подписи), голосом недоступна.",
+      "Предложить оформление поломки авто — то же, что propose_add_repair, но пробег и описание не обязательны: заводится новый ремонт, машина получает статус «Сломана». Вызывать, когда пользователь говорит «машина сломалась», «попала в ДТП». Пробег берётся текущий из карточки машины. Пересадку водителя на замену этот инструмент не делает — она оформляется отдельно через передачу автомобиля (осмотр + подписи), голосом недоступна.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        targetStatus: {
-          type: "string",
-          enum: ["in_maintenance", "out_of_service"],
-          description: "Куда перевести: in_maintenance (в ремонт) или out_of_service (простой); сомневаешься — in_maintenance",
-        },
         reason: {
           type: "string",
-          enum: ["breakdown", "accident", "scheduled"],
+          enum: ["breakdown", "accident"],
           description: "Причина; не сказано — breakdown",
         },
         comment: { type: "string", description: "Что случилось (необязательно)" },
       },
-      required: ["vehicle", "targetStatus"],
+      required: ["vehicle"],
     },
   },
   {
@@ -354,20 +376,38 @@ export const TOOLS: AssistantTool[] = [
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить старт работ по открытому ремонту авто: ремонт → «В процессе», авто → «На ремонте».",
-    input_schema: { type: "object", properties: { ...vehicleRef }, required: ["vehicle"] },
+      "Предложить взять в работу НОВЫЙ ремонт авто: этап «Новый» → «В работе», машина → «В ремонте». Если у машины несколько новых ремонтов — укажи description (часть названия).",
+    input_schema: {
+      type: "object",
+      properties: {
+        ...vehicleRef,
+        description: { type: "string", description: "Часть описания ремонта, если их несколько" },
+      },
+      required: ["vehicle"],
+    },
   },
   {
     name: "propose_complete_repair",
     module: "maintenance",
     mode: "write",
     description:
-      "Предложить завершение текущего ремонта авто: ремонт закрывается, авто возвращается в строй (если нет других открытых ремонтов). Вызывать на «машина починена / вернулась из ремонта / ремонт готов».",
+      "Предложить завершить ремонт авто, который сейчас «В работе»: машина возвращается на базу (если нет других открытых ремонтов). Вызывать на «машина починена / вернулась из ремонта / ремонт готов». Запчасти и пункты регламента через ассистента не вносятся — для них отправь человека в карточку ремонта в Мастерской. Если у машины несколько ремонтов в работе — укажи description.",
     input_schema: {
       type: "object",
       properties: {
         ...vehicleRef,
-        laborCost: { type: "number", description: "Стоимость работ, EUR (если названа)" },
+        description: { type: "string", description: "Часть описания ремонта, если их несколько" },
+        laborCost: { type: "number", description: "Стоимость работы, EUR (если названа)" },
+        occurredOn: { type: "string", description: "Дата работы YYYY-MM-DD (не в будущем); не названа — сегодня" },
+        finishedOdometer: {
+          type: "number",
+          description: "Итоговый пробег, км (не ниже пробега ремонта; больший обновит пробег машины)",
+        },
+        serviceName: { type: "string", description: "Название внешнего сервиса (необязательно)" },
+        invoiceNumber: { type: "string", description: "Номер счёта (необязательно)" },
+        underWarranty: { type: "boolean", description: "По гарантии: работа не оплачивалась" },
+        workWarrantyUntil: { type: "string", description: "Гарантия на работу до, YYYY-MM-DD (необязательно)" },
+        resetCounter: { type: "boolean", description: "Сбросить счётчик «Общее ТО» — только если человек сказал, что это было ТО" },
       },
       required: ["vehicle"],
     },
