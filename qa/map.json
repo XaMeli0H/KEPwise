@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T19:50:26.860Z",
+  "generatedAt": "2026-10-11T22:13:03.092Z",
   "routes": [
     {
       "route": "/cards",
@@ -1000,9 +1000,7 @@
       "route": "/settings",
       "file": "src/app/(app)/settings/page.tsx",
       "params": [],
-      "modules": [
-        "org"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1012,6 +1010,22 @@
       "modules": [
         "billing"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/company",
+      "file": "src/app/(app)/settings/company/page.tsx",
+      "params": [],
+      "modules": [
+        "org"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/connections",
+      "file": "src/app/(app)/settings/connections/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1042,6 +1056,13 @@
       "redirects": true
     },
     {
+      "route": "/settings/profile",
+      "file": "src/app/(app)/settings/profile/page.tsx",
+      "params": [],
+      "modules": [],
+      "redirects": true
+    },
+    {
       "route": "/settings/responsibilities",
       "file": "src/app/(app)/settings/responsibilities/page.tsx",
       "params": [],
@@ -1049,6 +1070,22 @@
         "responsibilities",
         "team"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/rules",
+      "file": "src/app/(app)/settings/rules/page.tsx",
+      "params": [],
+      "modules": [
+        "org"
+      ],
+      "redirects": true
+    },
+    {
+      "route": "/settings/support",
+      "file": "src/app/(app)/settings/support/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -9241,6 +9278,10 @@
     },
     {
       "file": "src/lib/scheduling/year-plan.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/settings/sections.ts",
       "tested": true
     },
     {

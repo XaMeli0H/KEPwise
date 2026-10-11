@@ -487,6 +487,8 @@ html:has(.app-root) .chat-text {
   .app-header,
   .app-nav,
   .split-list,
+  .settings-nav,
+  .whats-new-dialog,
   .desk-back,
   .card-toc,
   .chat-launcher,
@@ -742,7 +744,7 @@ html:has(.app-root) .chat-text {
    .page-in из layout (анимация «проявления» страницы) обязан пробросить
    высоту дальше: иначе flex-1 у экрана карты не от чего считать. */
 .kg-full > .page-in { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-/* Плашки оболочки («Что нового», праздники, подписка, запрос поддержки) стоят
+/* Плашки оболочки (праздники, подписка, запрос поддержки; «Что нового» с 11.10 — окно вне оболочки) стоят
    в ленте ПЕРЕД страницей. На карте высота ровно экран: длинная плашка съедала
    её целиком, и карта не рисовалась, пока плашку не закроют (27.09). На карте
    плашек нет — на любой другой странице они на месте. */
@@ -780,6 +782,27 @@ html:has(.app-root) .chat-text {
   border-bottom: 9px solid var(--kg);
   transform-origin: 6px 22px;
 }
+/* Метка с фото закреплённого водителя (254): круг 40 px в кольце состояния, номер —
+   плашкой снизу. Нет водителя или фото — метка остаётся прежней, с номером. */
+.kg-marker.kg-marker-photo {
+  width: 40px; min-width: 40px; height: 40px; padding: 0;
+  background: #0d1220;
+}
+.kg-marker-photo > img {
+  display: block; width: 100%; height: 100%;
+  border-radius: 999px; object-fit: cover;
+  pointer-events: none;
+}
+.kg-marker-photo > b {
+  position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%);
+  padding: 0 5px; border-radius: 999px;
+  background: #0d1220; border: 1.5px solid var(--kg);
+  font: 600 10px/14px "Geist Mono", ui-monospace, Menlo, monospace;
+  white-space: nowrap;
+}
+/* «Нет свежих данных» — фото сереет, как серел номер. */
+.kg-marker-photo[data-state="quiet"] > img { filter: grayscale(1) opacity(0.75); }
+.kg-marker-photo > .kg-marker-arrow { margin-top: -27px; transform-origin: 6px 27px; }
 /* Центр черновика зоны (этап 5): зелёная точка с кольцом, чтобы отличалась от машин. */
 .kg-zone-pin {
   display: block; width: 14px; height: 14px; border-radius: 999px;
