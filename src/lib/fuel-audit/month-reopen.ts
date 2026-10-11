@@ -17,7 +17,7 @@ import {
 import type { FuelAuditMonthEvent } from "@/types/database";
 
 export type ReopenCode = "new_invoice" | "new_statement" | "file_rolled_back" | "invoice_total_changed"
-  | "new_hard_findings" | "odometer_missing";
+  | "new_hard_findings" | "odometer_missing" | "leftovers";
 
 /** Что сделал человек с документом: период и номер — для причины в журнале месяца. */
 export type ReopenHint = {
@@ -45,7 +45,8 @@ function touchesMonth(hint: ReopenHint, month: MonthKey): boolean {
 /**
  * Причина системного «открыт снова» — или `null`, если писать нечего: месяц не закрыт, хвостов
  * нет либо событие `reopened` после последнего `closed` уже есть (второе подряд не пишем —
- * то же правило держит `fuel_month_reopen` под блокировкой).
+ * то же правило держит `fuel_month_reopen` под блокировкой). Иначе причина есть ВСЕГДА:
+ * счёт → находки (привязка и жёсткие) → пробег → общий `leftovers`.
  */
 export function reopenReason(
   view: ReopenView,
@@ -69,11 +70,17 @@ export function reopenReason(
   // Системная причина «новые находки» — только привязка (шаг 2) и ЖЁСТКИЕ открытые находки.
   // Мягкая в «осталось N» закрытого месяца попадает одним путём: решение по ней вернул
   // человек, и месяц открывает его собственное событие `verdict_returned` (setFindingStatus).
-  // Приписать такой месяц системе значило бы ложную причину в журнале на 10 лет.
+  // Назвать её «критичной» значило бы ложную причину в журнале на 10 лет.
   const hard = s.step2 + openHardFindings(view.input);
   if (hard > 0) return { code: "new_hard_findings", details: { count: hard } };
   if (s.step3 > 0) return { code: "odometer_missing", details: {} };
-  return null;
+  // Последний запасной выход — ПРАВИЛО ЗАКРЫТО НАГЛУХО: статус «открыт снова» при последнем
+  // `closed` в журнале без события не остаётся никогда. Сюда доходят одни мягкие хвосты
+  // (запись человека `verdict_returned` не прошла либо появится иной путь мягкой в счёт).
+  // Без события журнал говорил бы «закрыт» бессрочно, и напоминание, заморозка, `skipClosed`
+  // и ворота действий считали бы месяц закрытым при экране «открыт снова». Код общий,
+  // текст — «появились новые данные».
+  return { code: "leftovers", details: { count: s.left } };
 }
 
 /** Открытые жёсткие находки шага 4 (без привязки A9 — она в шаге 2). */

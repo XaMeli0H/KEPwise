@@ -32,6 +32,29 @@ describe("reopenReasonText", () => {
   it("без события — общий текст", () => {
     expect(reopenReasonText("ru", null)).toBe(t("ru", "fuelReopenGeneric"));
   });
+  it("у каждого системного кода свой текст, и он переведён", () => {
+    const keys: Record<string, string> = {
+      new_statement: "fuelReopenNewStatement", file_rolled_back: "fuelReopenFileRolledBack",
+      invoice_total_changed: "fuelReopenInvoiceChanged", odometer_missing: "fuelReopenOdometer",
+    };
+    for (const [code, key] of Object.entries(keys)) {
+      expect(reopenReasonText("ru", ev({ reason_code: code })), code).toBe(t("ru", key));
+      expect(t("ru", key), key).not.toBe(key);
+    }
+  });
+  it("новый счёт без номера — текст без номера", () => {
+    expect(reopenReasonText("ru", ev({ reason_code: "new_invoice" }))).toBe(t("ru", "fuelReopenNewInvoicePlain"));
+  });
+  it("общий системный код leftovers и неизвестный код — «появились новые данные»", () => {
+    expect(reopenReasonText("ru", ev({ reason_code: "leftovers", details: { count: 1 } }))).toBe(t("ru", "fuelReopenGeneric"));
+    expect(reopenReasonText("ru", ev({ reason_code: "что-то новое" }))).toBe(t("ru", "fuelReopenGeneric"));
+  });
+  it("возврат решения: с причиной человека и без неё; ручное открытие без причины — общий текст", () => {
+    expect(reopenReasonText("ru", ev({ reason_code: "verdict_returned", reason: "не та машина" })))
+      .toBe(`${t("ru", "fuelReopenVerdictReturned")}: не та машина`);
+    expect(reopenReasonText("ru", ev({ reason_code: "verdict_returned" }))).toBe(t("ru", "fuelReopenVerdictReturned"));
+    expect(reopenReasonText("ru", ev({ reason_code: "manual" }))).toBe(t("ru", "fuelReopenGeneric"));
+  });
   it("число жёстких находок попадает в текст", () => {
     expect(reopenReasonText("de", ev({ reason_code: "new_hard_findings", details: { count: 3 } }))).toContain("3");
   });

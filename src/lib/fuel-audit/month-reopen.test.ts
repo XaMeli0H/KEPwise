@@ -134,12 +134,37 @@ describe("reopenReason — что открывает закрытый месяц
     const v = view("2026-09", { findings: [finding()] });
     expect(reopenReason(v, septemberInvoice)).toEqual({ code: "new_hard_findings", details: { count: 1 } });
   });
-  it("остались только мягкие, возвращённые человеком, — системного события нет (месяц открывает его verdict_returned)", () => {
+  it("остались только мягкие (вернул человек, а его запись в журнал не прошла) — общий код leftovers, не «критичные»", () => {
     const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
     const v = view("2026-09", { findings: [returned] });
-    expect(v.summary.step4).toBe(1);
+    expect(v.summary.left).toBe(1);
     expect(v.status).toBe("reopened");
+    expect(reopenReason(v, null)).toEqual({ code: "leftovers", details: { count: 1 } });
+  });
+  it("жёсткая и мягкая вместе — new_hard_findings с числом одних жёстких", () => {
+    const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
+    const v = view("2026-09", { findings: [returned, finding()] });
+    expect(v.summary.left).toBe(2);
+    expect(reopenReason(v, null)).toEqual({ code: "new_hard_findings", details: { count: 1 } });
+  });
+  it("только поздние мягкие (left = 0) — статус «закрыт», писать нечего", () => {
+    const v = view("2026-09", { findings: [finding({ severity: "soft" })] });
+    expect([v.summary.left, v.summary.lateSoft, v.status]).toEqual([0, 1, "closed"]);
     expect(reopenReason(v, null)).toBeNull();
+  });
+  it("правило закрыто наглухо: статус «открыт снова» при последнем closed всегда даёт причину", () => {
+    const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
+    const cases = [
+      view("2026-09", { findings: [returned] }),
+      view("2026-09", { findings: [finding()] }),
+      view("2026-09", { findings: [finding({ rule: "A9" })] }),
+      view("2026-09", { vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] }),
+      view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] }),
+    ];
+    for (const v of cases) {
+      expect(v.status).toBe("reopened");
+      expect(reopenReason(v, null)).not.toBeNull();
+    }
   });
   it("мягкая в счёт не идёт: число в причине — только привязка и жёсткие", () => {
     const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });

@@ -81,6 +81,9 @@ export function reopenReasonText(locale: Locale, ev: FuelAuditMonthEvent | null)
       return tFormat(locale, "fuelReopenHardFindings", { count: String(Number(d.count) || 0) });
     case "odometer_missing":
       return t(locale, "fuelReopenOdometer");
+    // Общий системный код: остались хвосты без более точной причины (одни мягкие находки).
+    case "leftovers":
+      return t(locale, "fuelReopenGeneric");
     case "verdict_returned":
       return ev.reason ? `${t(locale, "fuelReopenVerdictReturned")}: ${ev.reason}` : t(locale, "fuelReopenVerdictReturned");
     case "manual":
