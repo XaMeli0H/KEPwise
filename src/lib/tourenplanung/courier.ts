@@ -210,29 +210,50 @@ function placedState(
 
 // Локаль задана явно: список сортируется и на сервере, и в браузере, и по локали
 // машины «Özdemir» и «Ozturk» встали бы в разном порядке (расхождение при гидрации).
-const byName = (a: CourierDay, b: CourierDay) => a.name.localeCompare(b.name, "de");
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "de");
+
+/** Список «Дня», в котором стоит день курьера. */
+export type CourierBucket = "unassigned" | "assigned" | "absent" | "exFlex";
+/** Что с днём курьера можно сделать: открыть форму, только снять запись или ничего. */
+export type CourierRowAction = "form" | "remove" | "none";
+/** Достаточно состояния, отметки FLEX и того, есть ли запись: годится и полный день, и урезанный для экрана. */
+type BucketInput = Pick<CourierDay, "is_flex" | "state"> & { entry: object | null };
 
 /**
- * «День»: курьеры на дату в четырёх списках. Не-FLEX без записи на эту дату в
- * списке нет. `exFlex` — те, кто в плане дня уже не участвует, а живая запись
- * осталась: не FLEX (кроме отсутствующих — те стоят в `absent`, запись видна в
- * раскрытой строке и снимается там) и `outside` — ушёл или ещё не вышел. Без
- * записи `outside` не попадает никуда; с записью стоит здесь, иначе её нечем
- * снять: форма у такого дня не открывается, а строка осталась бы в базе.
+ * В каком списке «Дня» стоит день курьера; null — ни в каком (не-FLEX без записи,
+ * ушедший или ещё не вышедший без записи). Одно правило на «День» (`dayList`) и на
+ * клетку месячного листа (`courierRowAction`):
+ *   • `exFlex` — в плане дня человек уже не участвует, а живая запись осталась: не FLEX
+ *     (кроме отсутствующих — те стоят в `absent`, запись видна в раскрытой строке и
+ *     снимается там) и `outside` — ушёл или ещё не вышел. С записью он стоит здесь,
+ *     иначе её нечем снять: форма у такого дня не открывается, а строка осталась бы в базе.
  */
-export function dayList(days: CourierDay[], date: string) {
-  const out = { unassigned: [] as CourierDay[], assigned: [] as CourierDay[], absent: [] as CourierDay[], exFlex: [] as CourierDay[] };
+export function courierBucket(d: BucketInput): CourierBucket | null {
+  if (d.state.kind === "outside") return d.entry ? "exFlex" : null;
+  if (!d.is_flex && !d.entry) return null;
+  if (d.state.kind === "absent") return "absent";
+  if (!d.is_flex) return "exFlex";
+  return d.state.kind === "unassigned" ? "unassigned" : "assigned";
+}
+
+/**
+ * «Не распределены» и «Распределены» открывают форму (у дня тура в ней только
+ * заметка — это решает сама форма). «Отсутствуют» и «Больше не FLEX» формы не
+ * имеют: есть запись — её можно снять, нет — делать с днём нечего.
+ */
+export function courierRowAction(d: BucketInput): CourierRowAction {
+  const bucket = courierBucket(d);
+  if (bucket === "unassigned" || bucket === "assigned") return "form";
+  return bucket !== null && d.entry ? "remove" : "none";
+}
+
+/** «День»: курьеры на дату в четырёх списках (`courierBucket`), каждый — по имени. */
+export function dayList<T extends BucketInput & { date: string; name: string }>(days: T[], date: string): Record<CourierBucket, T[]> {
+  const out: Record<CourierBucket, T[]> = { unassigned: [], assigned: [], absent: [], exFlex: [] };
   for (const d of days) {
     if (d.date !== date) continue;
-    if (d.state.kind === "outside") {
-      if (d.entry) out.exFlex.push(d);
-      continue;
-    }
-    if (!d.is_flex && !d.entry) continue;
-    if (d.state.kind === "absent") out.absent.push(d);
-    else if (!d.is_flex) out.exFlex.push(d);
-    else if (d.state.kind === "unassigned") out.unassigned.push(d);
-    else out.assigned.push(d);
+    const bucket = courierBucket(d);
+    if (bucket) out[bucket].push(d);
   }
   for (const list of Object.values(out)) list.sort(byName);
   return out;

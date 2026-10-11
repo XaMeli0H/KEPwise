@@ -820,11 +820,22 @@ describe("проводка страницы", () => {
     expect(page).toMatch(/board\.no_owner_tours > 0 && view !== "sheet" && view !== "day"/);
   });
 
-  it("локации фирмы, подсказки и остаток отпуска — только тому, кто правит день", () => {
-    expect(page).toContain('const dayEdit = view === "day" && canEdit && !platform;');
-    expect(page).toMatch(/dayEdit \? firmLocations\(/);
-    expect(page).toMatch(/dayEdit \? placeSuggestions\(/);
-    expect(page).toMatch(/dayPeriod && dayEdit\s*\? dayPeriod/);
+  it("локации фирмы, подсказки и остаток отпуска — только тому, кто правит; условие одно на «День» и на месячный лист", () => {
+    expect(page).toContain('const formEdit = (view === "day" || monthMode) && canEdit && !platform;');
+    expect(page).toMatch(/formEdit \? firmLocations\(/);
+    expect(page).toMatch(/formEdit \? placeSuggestions\(/);
+    expect(page).toMatch(/formPeriod && formEdit\s*\? formPeriod/);
+    // Условие не размножено: право и платформенный аккаунт сверяются в одном месте.
+    expect(page.match(/canEdit && !platform/g)).toHaveLength(1);
+    expect(page.match(/session\.isPlatformAdmin/g)).toHaveLength(1);
+  });
+
+  it("месячный лист получает ту же форму, что «День»: одни строки с одной вычисткой, одна волна загрузки", () => {
+    // Строки формы считаются один раз — второго пути мимо вычистки платформенного аккаунта нет.
+    expect(page.match(/courierDayRows\(/g)).toHaveLength(1);
+    expect(page).toMatch(/rows: courierForm\.rows,\s*tours: courierForm\.tours,\s*locations: firmPlaces,\s*suggestions: placeNames,\s*vacationLeft,/);
+    expect(page.match(/await Promise\.all\(/g)).toHaveLength(1);
+    expect(page.match(/loadCourierPeriod\(supabase, org, monthDays/g)).toHaveLength(1);
   });
 
   it("дыры дня — клетки этого дня, в нерабочий день их нет; туры формы — только активные", () => {

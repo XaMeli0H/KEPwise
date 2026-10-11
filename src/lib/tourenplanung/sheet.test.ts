@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBoard, type BoardEmployee } from "./board";
+import { buildBoard, type BoardEmployee, type BoardLeave } from "./board";
 import { courierDays } from "./courier";
 import { flexPoolLabel, buildSheet, workdayCourierDays } from "./sheet";
 import { weekDays } from "./week";
@@ -117,14 +117,78 @@ describe("пул «Flex» — рабочие дни, неделя пн–сб, �
     expect(buildSheet(board, courier).pools.flex[0]).toMatchObject({ free_days: [5], open_days: [0, 1, 2, 3, 4] });
   });
 
-  it("курьер в отпуске всю неделю — пул пуст, подпись «voll»", () => {
-    const employees = [flexEmp("kurier")];
-    const absences = [{ employee_id: "kurier", starts_on: DAYS[0], ends_on: DAYS[4], reason: "vacation" as const }];
-    const board = buildBoard({ days: DAYS, today: "2026-10-12", tours: [], employees, vehicles: [], absences, entries: [] });
-    const courier = courierDays({ board, employees, absences, entries: [], workdays: new Set(DAYS), orgId: ORG, tz: "Europe/Berlin" });
-    const f = buildSheet(board, courier).pools.flex.find((x) => x.name === "kurier")!;
+});
+
+// Владелец читает пул «Flex» как «кто на этой неделе свободен»: больной всю неделю курьер,
+// напечатанный там с «voll», выглядел свободным. Кто недоступен ВСЕ показанные дни, стоит
+// только в «Abwesend».
+describe("пул «Flex» — недоступный всю неделю в нём не стоит", () => {
+  const sick = (id: string, from: string, to: string): BoardLeave => ({ employee_id: id, starts_on: from, ends_on: to, reason: "sick" });
+  function week(opts: { employees?: BoardEmployee[]; absences?: BoardLeave[]; tours?: { id: string; stamm: string }[]; entries?: CourierDayEntry[] }) {
+    const employees = opts.employees ?? [flexEmp("kurier")];
+    const absences = opts.absences ?? [];
+    const tours = (opts.tours ?? []).map((t) => ({ id: t.id, tour_number: t.id, zone: null, is_active: true, assigned_employee_id: t.stamm }));
+    const board = buildBoard({ days: DAYS, today: "2026-10-12", tours, employees, vehicles: [], absences, entries: [] });
+    const courier = courierDays({ board, employees, absences, entries: opts.entries ?? [], workdays: new Set(DAYS), orgId: ORG, tz: "Europe/Berlin" });
+    return { board, courier };
+  }
+
+  it("(a) без дней курьеров: FLEX болеет пн–пт — есть в «Abwesend», в «Flex» его нет", () => {
+    const { board } = week({ absences: [sick("kurier", DAYS[0], DAYS[4])] });
+    const pools = buildSheet(board).pools;
+    expect(pools.absent).toEqual([{ name: "kurier", reason: "sick", days: [0, 1, 2, 3, 4] }]);
+    expect(pools.flex).toEqual([]);
+  });
+
+  it("(b) с днями курьеров: то же — только «Abwesend»", () => {
+    const { board, courier } = week({ absences: [sick("kurier", DAYS[0], DAYS[4])] });
+    const pools = buildSheet(board, courier).pools;
+    expect(pools.absent.map((a) => a.name)).toEqual(["kurier"]);
+    expect(pools.flex).toEqual([]);
+  });
+
+  it("(b) отпуск всю неделю и FLEX без галочки «водитель» — то же правило", () => {
+    const helper: BoardEmployee = { ...flexEmp("helfer"), is_driver: false };
+    const absences = [{ employee_id: "kurier", starts_on: DAYS[0], ends_on: DAYS[4], reason: "vacation" as const }, sick("helfer", DAYS[0], DAYS[4])];
+    const { board, courier } = week({ employees: [flexEmp("kurier"), helper, flexEmp("frei")], absences });
+    expect(buildSheet(board, courier).pools.flex.map((f) => f.name)).toEqual(["frei"]);
+  });
+
+  it("(c) болеет пн–ср, чт и пт пусто — в пуле с «offen Do–Fr», дни болезни не перечислены", () => {
+    const absences = [sick("kurier", DAYS[0], DAYS[2])];
+    const { board, courier } = week({ absences });
+    const f = buildSheet(board, courier).pools.flex[0];
+    expect(f).toEqual({ name: "kurier", free_days: [], open_days: [3, 4] });
+    expect(flexPoolLabel(f, dl)).toBe("offen Do–Fr");
+    // Без дней курьеров — прежняя подпись доски по оставшимся дням.
+    expect(buildSheet(board).pools.flex).toEqual([{ name: "kurier", free_days: [3, 4], open_days: [] }]);
+  });
+
+  it("(c) болеет пн–ср, а чт и пт назначен — остаётся в пуле, подпись «voll»", () => {
+    const { board, courier } = week({
+      absences: [sick("kurier", DAYS[0], DAYS[2])],
+      entries: [entry(DAYS[3], "kurier", "own_depot", { place_org_id: ORG, label: "Depot" }), entry(DAYS[4], "kurier", "own_depot", { place_org_id: ORG, label: "Depot" })],
+    });
+    const f = buildSheet(board, courier).pools.flex[0];
     expect(f).toEqual({ name: "kurier", free_days: [], open_days: [] });
     expect(flexPoolLabel(f, dl)).toBe("voll");
+  });
+
+  it("(d) FLEX каждый день на туре — в пуле, подпись «voll» (обоими путями)", () => {
+    const { board, courier } = week({ tours: [{ id: "07", stamm: "kurier" }] });
+    for (const pools of [buildSheet(board).pools, buildSheet(board, courier).pools]) {
+      expect(pools.flex).toEqual([{ name: "kurier", free_days: [], open_days: [] }]);
+      expect(flexPoolLabel(pools.flex[0], dl)).toBe("voll");
+    }
+  });
+
+  it("ушёл до начала недели или ещё не вышел — в пуле его нет; ушёл в среду — остаётся с пн–ср", () => {
+    const gone: BoardEmployee = { ...flexEmp("gone"), employed_until: "2026-10-09" };
+    const later: BoardEmployee = { ...flexEmp("later"), employed_since: "2026-10-19" };
+    const midweek: BoardEmployee = { ...flexEmp("midweek"), employed_until: DAYS[2] };
+    const { board, courier } = week({ employees: [gone, later, midweek] });
+    expect(buildSheet(board, courier).pools.flex).toEqual([{ name: "midweek", free_days: [], open_days: [0, 1, 2] }]);
+    expect(buildSheet(board).pools.flex.map((f) => f.name)).toEqual(["midweek"]);
   });
 });
 

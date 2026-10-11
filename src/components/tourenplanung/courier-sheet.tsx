@@ -1,6 +1,6 @@
 "use client";
 
-// Форма дня курьера FLEX — нижний лист «Дня» (спек 2026-10-11-flex-courier-day-plan, § 4).
+// Форма дня курьера FLEX — нижний лист «Дня» и месячного листа (спек 2026-10-11-flex-courier-day-plan, § 4).
 // Одна форма на все назначения: помогает на туре, своё депо, другое место,
 // свободный день (Urlaub / unbezahlt / Frei) и заметка. Устроена как лист замены
 // на доске (`PlanSheet`): портал в body, фон не прокручивается, ошибка действия
@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { removeCourierDays, setCourierDays, setCourierLeave, type CourierRestore } from "@/lib/actions/courier-plan";
+import { removeCourierDays, setCourierDays, setCourierLeave, undoCourierLeave, type CourierRestore } from "@/lib/actions/courier-plan";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
 import { intlLocale } from "@/lib/i18n/datetime";
@@ -19,6 +19,7 @@ import { consecutiveRuns, type CourierState } from "@/lib/tourenplanung/courier"
 import type { CourierDayRow, CourierEntryLite } from "@/lib/tourenplanung/courier-rows";
 import { courierStateWords } from "@/lib/tourenplanung/courier-words";
 import { capFirst, dayNum, dayShort } from "@/lib/tourenplanung/format";
+import { mondayOf } from "@/lib/tourenplanung/week";
 
 export interface CourierTour {
   id: string;
@@ -63,7 +64,86 @@ export function useCourierLabels(locale: string) {
       case "note": return t("cdNote");
     }
   };
-  return { absence, state, entry };
+  /**
+   * Что стоит у дня, где форма не открывается (отсутствует, ушёл, больше не FLEX), — строки
+   * под именем, без заметки. Одни и те же в блоках «Дня» и в листе «убрать» месячного листа:
+   *   • ушёл или ещё не вышел — «уволен» (как на доске) и, если запись была назначением,
+   *     «Был назначен: …»: состояние такого дня о записи молчит;
+   *   • отсутствует — причина со сроком и «Был назначен: …», если запись перекрыта;
+   *   • больше не FLEX — «Ещё стоит: …», если запись перекрыта туром, иначе само назначение.
+   */
+  const standing = (r: CourierDayRow): string[] => {
+    const placed = r.entry && r.entry.kind !== "note" ? r.entry : null;
+    if (r.state.kind === "outside") return [t("tpGone"), ...(placed ? [tf("cdWasSet", { what: entry(placed) })] : [])];
+    if (r.state.kind === "absent") return [state(r.state), ...(r.shadowed && r.entry ? [tf("cdWasSet", { what: entry(r.entry) })] : [])];
+    return [r.shadowed && r.entry ? tf("cdStillSet", { what: entry(r.entry) }) : state(r.state)].filter(Boolean);
+  };
+  return { absence, state, entry, standing };
+}
+
+/**
+ * Нижний лист: портал в body, глухой фон, заголовок с крестиком, место для ошибки действия.
+ * Пока действие идёт, лист не закрывается ни фоном, ни крестиком: иначе отказ пришёл бы в
+ * уже снятый компонент, и человек не узнал бы, что не сохранилось.
+ */
+function SheetShell({ title, pending, error, onClose, children }: {
+  title: string; pending: boolean; error: string | null; onClose: () => void; children: React.ReactNode;
+}) {
+  const { t } = useI18n();
+  // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+  const close = () => {
+    if (!pending) onClose();
+  };
+  // Портал в body: оболочка анимирует вкладки transform'ом и создаёт свой
+  // stacking context, из-за чего панель уходила под плавающую кнопку ассистента.
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true" aria-label={title}>
+      {/* Не bg-card: в стеклянном стиле карточки полупрозрачные, а панель поверх списка должна быть глухой. */}
+      <div
+        className="max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
+        style={{ background: "var(--card)" }}
+        onClick={(ev) => ev.stopPropagation()}
+      >
+        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-base font-semibold">{title}</p>
+          <button type="button" data-track="courier-form:close" onClick={close} disabled={pending} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50">✕</button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * Почему править нельзя. Платформенному аккаунту причина своя: право модуля тут ни при чём,
+ * заметок он не видит. Подписка закрыла запись — баннер уже в оболочке, про право модуля молчим.
+ */
+function ReadOnlyReason({ providerBlocked, subscriptionReadOnly, moduleLabel }: { providerBlocked: boolean; subscriptionReadOnly: boolean; moduleLabel: string }) {
+  const { t, tf } = useI18n();
+  if (providerBlocked) return <p className="mt-3 text-xs text-muted-foreground">{t("cdProviderReadOnly")}</p>;
+  if (subscriptionReadOnly) return null;
+  return <p className="mt-3 text-xs text-muted-foreground">{tf("cdReadOnly", { module: moduleLabel })}</p>;
+}
+
+/** «открыть день ›» — из месячного листа это единственный путь в план дня. */
+function DayLink({ href }: { href: string | undefined }) {
+  const { t } = useI18n();
+  if (!href) return null;
+  return (
+    <p className="mt-3">
+      <Link href={href} className="text-xs text-muted-foreground underline-offset-2 hover:underline">{t("cmOpenDay")}</Link>
+    </p>
+  );
 }
 
 /**
@@ -94,12 +174,13 @@ function Radio({ checked, disabled = false, onPick, compact = false, track, chil
 const FIELD = "min-h-10 w-full rounded-xl border border-border bg-background px-3 text-sm";
 
 export function CourierSheet({
-  row, week, weekDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, onClose, onNotice,
+  row, week, weekDates, today, tours, locations, suggestions, vacationLeft, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, dayHref, onClose, onNotice,
 }: {
   /** День, с которого открыли форму. */
   row: CourierDayRow;
-  /** Дни этого курьера за календарную неделю — по ним закрываются чипы. */
+  /** Дни этого курьера (не меньше, чем `weekDates`) — по ним закрываются чипы. */
   week: CourierDayRow[];
+  /** Дни, которые можно выбрать: календарная неделя дня; в месячном листе — только дни показанного месяца. */
   weekDates: string[];
   today: string;
   tours: CourierTour[];
@@ -113,6 +194,8 @@ export function CourierSheet({
   moduleLabel: string;
   /** Платформенный аккаунт: ни текста заметки, ни её поля; форма у него только для чтения. */
   providerBlocked: boolean;
+  /** Адрес «Дня» этой даты: задан — в листе есть ссылка «открыть день ›» (месячный лист). */
+  dayHref?: string;
   onClose: () => void;
   onNotice: (n: LeaveNotice) => void;
 }) {
@@ -141,15 +224,6 @@ export function CourierSheet({
   // Вид свободного дня выбирают явно: Urlaub пишет в «Отпуска», по умолчанию его ставить нельзя.
   const [free, setFree] = useState<FreeKind | null>(e?.kind === "frei" ? "frei" : null);
   const [note, setNote] = useState(providerBlocked ? "" : row.note);
-
-  // Пока панель открыта, фон не прокручивается: два скролла на одном экране путали.
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
 
   const stateOn = new Map(week.map((d) => [d.date, d]));
   const kindOn = (d: string) => stateOn.get(d)?.state.kind ?? "outside";
@@ -240,41 +314,15 @@ export function CourierSheet({
   const title = `${row.name} · ${dayShort(row.date, locale)} ${dayNum(row.date, locale)}`;
   const stateText = labels.state(row.state);
   const shownNote = providerBlocked ? "" : row.note;
-  // Пока действие идёт, лист не закрывается ни фоном, ни крестиком: иначе отказ
-  // пришёл бы в уже снятый компонент, и человек не узнал бы, что не сохранилось.
-  const close = () => {
-    if (!pending) onClose();
-  };
 
-  // Портал в body: оболочка анимирует вкладки transform'ом и создаёт свой
-  // stacking context, из-за чего панель уходила под плавающую кнопку ассистента.
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex h-[100dvh] items-end justify-center bg-black/60" onClick={close} role="dialog" aria-modal="true" aria-label={title}>
-      {/* Не bg-card: в стеклянном стиле карточки полупрозрачные, а панель поверх списка должна быть глухой. */}
-      <div
-        className="max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(0,0,0,.6)]"
-        style={{ background: "var(--card)" }}
-        onClick={(ev) => ev.stopPropagation()}
-      >
-        <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-border" />
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-base font-semibold">{title}</p>
-          <button type="button" data-track="courier-form:close" onClick={close} disabled={pending} aria-label={t("cancel")} className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50">✕</button>
-        </div>
-        {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-
+  return (
+    <SheetShell title={title} pending={pending} error={error} onClose={onClose}>
         {!canEdit ? (
           <>
             {/* Только чтение: что стоит в дне и заметка — без выбора и кнопок. */}
             {stateText && <p className="mt-2 text-sm">{stateText}</p>}
             {shownNote && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{shownNote}</p>}
-            {/* Платформенному аккаунту причина своя: право модуля тут ни при чём, заметок он не видит.
-                Подписка закрыла запись — баннер уже в оболочке, про право модуля молчим. */}
-            {providerBlocked ? (
-              <p className="mt-3 text-xs text-muted-foreground">{t("cdProviderReadOnly")}</p>
-            ) : (
-              !subscriptionReadOnly && <p className="mt-3 text-xs text-muted-foreground">{tf("cdReadOnly", { module: moduleLabel })}</p>
-            )}
+            <ReadOnlyReason providerBlocked={providerBlocked} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} />
           </>
         ) : (
           <>
@@ -304,7 +352,8 @@ export function CourierSheet({
                 <p>
                   {stateText} <span className="text-[11px] text-muted-foreground">· {t("cdFromTours")}</span>
                 </p>
-                <Link href={toursHref(weekDates[0], row.date)} className="mt-1 inline-flex text-xs text-accent">{t("cdOpenInTours")} ›</Link>
+                {/* Неделя — по самому дню: в месячном листе `weekDates` начинается не обязательно с понедельника. */}
+                <Link href={toursHref(mondayOf(row.date), row.date)} className="mt-1 inline-flex text-xs text-accent">{t("cdOpenInTours")} ›</Link>
               </div>
             ) : (
               <>
@@ -429,8 +478,114 @@ export function CourierSheet({
             </div>
           </>
         )}
+        <DayLink href={dayHref} />
+    </SheetShell>
+  );
+}
+
+/**
+ * Лист дня, у которого формы нет (курьер отсутствует, ушёл или больше не FLEX), а запись
+ * осталась, — для клетки месячного листа. То же, что строка такого дня в «Дне»: что стоит
+ * (`standing`), заметка и «убрать». Без права — те же строки и причина вместо кнопки.
+ */
+export function CourierRemoveSheet({
+  row, locale, canEdit, subscriptionReadOnly, moduleLabel, providerBlocked, dayHref, onClose,
+}: {
+  row: CourierDayRow;
+  locale: string;
+  canEdit: boolean;
+  subscriptionReadOnly: boolean;
+  moduleLabel: string;
+  providerBlocked: boolean;
+  dayHref?: string;
+  onClose: () => void;
+}) {
+  const { t, tError } = useI18n();
+  const labels = useCourierLabels(locale);
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const note = providerBlocked ? "" : row.note.trim();
+  const remove = () => {
+    setError(null);
+    start(async () => {
+      try {
+        await removeCourierDays({ employeeId: row.employee_id, dates: [row.date] });
+        onClose();
+        router.refresh();
+      } catch (e) {
+        setError(tError(errorCode(e)));
+      }
+    });
+  };
+  return (
+    <SheetShell title={`${row.name} · ${dayShort(row.date, locale)} ${dayNum(row.date, locale)}`} pending={pending} error={error} onClose={onClose}>
+      <div className="mt-2 space-y-1 text-sm">
+        {labels.standing(row).map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        {note && <p className="whitespace-pre-line text-muted-foreground">{note}</p>}
       </div>
-    </div>,
-    document.body,
+      {/* Отпуск и больничный убирают в «Отпусках», здесь — только запись дня. */}
+      {row.state.kind === "absent" && <Link href="/scheduling" className="mt-2 inline-flex text-xs text-accent">{t("scheduling")} ›</Link>}
+      {canEdit ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            data-track="courier-form:remove"
+            disabled={pending}
+            onClick={remove}
+            className="min-h-10 rounded-full border border-danger/40 px-4 text-sm text-danger disabled:opacity-50"
+          >
+            {t("tpRemove")}
+          </button>
+        </div>
+      ) : (
+        <ReadOnlyReason providerBlocked={providerBlocked} subscriptionReadOnly={subscriptionReadOnly} moduleLabel={moduleLabel} />
+      )}
+      <DayLink href={dayHref} />
+    </SheetShell>
+  );
+}
+
+/** Плашка после отпуска из формы: «Отменить» удаляет отпуск и возвращает снятое назначение с заметкой (§ 4.3). */
+export function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () => void }) {
+  const { t, tError } = useI18n();
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div role="status" className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${error ? "bg-danger/15 text-danger" : "bg-success/15 text-success"}`}>
+      <span className="min-w-0">{error ?? notice.text}</span>
+      <span className="flex shrink-0 items-center gap-1">
+        {!error && (
+          <button
+            type="button"
+            data-track="courier-day:leave-undo"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                try {
+                  // Ровно то, что вернуло действие: какие отпуска удалить и какие записи дня вернуть.
+                  await undoCourierLeave({ employeeId: notice.employeeId, leaveIds: notice.leaveIds, restore: notice.restore });
+                  onClose();
+                  router.refresh();
+                } catch (e) {
+                  setError(tError(errorCode(e)));
+                  // Отмена могла пройти наполовину (отпуск удалён, назначение не вернулось) — показать, что в базе.
+                  router.refresh();
+                }
+              })
+            }
+            className="rounded-full border border-current px-2.5 py-1 font-medium disabled:opacity-50"
+          >
+            {t("tpPairUndo")}
+          </button>
+        )}
+        {/* «Закрыть», а не «Отмена»: рядом стоит «Отменить» с обратным смыслом. Пока отмена идёт, плашку
+            не убрать — иначе отказ некому показать. */}
+        <button type="button" data-track="courier-day:notice-close" onClick={onClose} disabled={pending} aria-label={t("dlClose")} className="flex size-7 items-center justify-center rounded-full disabled:opacity-50">✕</button>
+      </span>
+    </div>
   );
 }

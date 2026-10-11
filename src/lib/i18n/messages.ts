@@ -6,6 +6,7 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    cmOpenDay: "Tag öffnen ›",
     empExportPartCourierDays: "Kuriertage",
     empExportNotIncluded: "In der Datei fehlen mangels Berechtigung: {list}.",
     cdTourArchived: "Tour {n} ist archiviert – wähle eine andere oder nimm die Einteilung heraus.",
@@ -6383,6 +6384,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    cmOpenDay: "открыть день ›",
     empExportPartCourierDays: "дни курьера",
     empExportNotIncluded: "В файл не вошли (нет права): {list}.",
     cdTourArchived: "Тур {n} в архиве — выбери другой или убери назначение.",
@@ -12760,6 +12762,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    cmOpenDay: "deschide ziua ›",
     empExportPartCourierDays: "zilele curierului",
     empExportNotIncluded: "Din fișier lipsesc (fără drept): {list}.",
     cdTourArchived: "Tura {n} este arhivată – alege alta sau scoate repartizarea.",
@@ -19137,6 +19140,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    cmOpenDay: "open day ›",
     empExportPartCourierDays: "courier days",
     empExportNotIncluded: "Not included in the file (no permission): {list}.",
     cdTourArchived: "Tour {n} is archived – pick another one or remove the assignment.",
@@ -25514,6 +25518,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    cmOpenDay: "günü aç ›",
     empExportPartCourierDays: "kurye günleri",
     empExportNotIncluded: "Dosyada yok (yetki yok): {list}.",
     cdTourArchived: "{n} turu arşivde – başka bir tur seç ya da atamayı kaldır.",
@@ -31891,6 +31896,7 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    cmOpenDay: "otwórz dzień ›",
     empExportPartCourierDays: "dni kuriera",
     empExportNotIncluded: "W pliku brakuje (brak uprawnień): {list}.",
     cdTourArchived: "Trasa {n} jest w archiwum – wybierz inną albo usuń przydział.",

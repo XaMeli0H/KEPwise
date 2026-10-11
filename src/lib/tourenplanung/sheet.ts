@@ -32,7 +32,8 @@ export interface SheetPools {
    * free_days — дни «frei» (индексы); open_days — дни курьера без тура и без записи
    * («offen»). Без дней курьеров open_days пуст и free_days — «нет тура на доске».
    * С днями курьеров в пуле все FLEX из них, и без галочки «водитель» (в `board.people`
-   * таких нет), по имени.
+   * таких нет), по имени. Кто недоступен все показанные дни (отсутствует, ушёл, ещё не
+   * вышел), в пул не попадает вовсе: пул читают как «кто свободен на неделе».
    */
   flex: { name: string; free_days: number[]; open_days: number[] }[];
   /** days — дни практики (индексы), если она кончается или начинается посреди недели; иначе пусто. */
@@ -98,7 +99,10 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
       absent.push({ name: p.employee.full_name, reason, days: absentDays });
     }
     // С днями курьеров пул собирается ниже — по курьерам, а не по людям доски.
-    if (p.group === "flex" && !courier) {
+    // Недоступный все дни недели в пул не идёт: больной стоит в «Abwesend», а здесь с
+    // подписью «voll» он читался как свободный курьер.
+    const away = p.cells.length > 0 && p.cells.every((c) => c.kind === "absent" || c.kind === "gone" || c.kind === "not_started");
+    if (p.group === "flex" && !courier && !away) {
       flex.push({ name: p.employee.full_name, free_days: p.cells.map((c, i) => (c.kind === "free" ? i : -1)).filter((i) => i >= 0), open_days: [] });
     }
     if (p.group === "intern") {
@@ -118,7 +122,15 @@ export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
     for (const d of courier) if (d.is_flex && !names.has(d.employee_id)) names.set(d.employee_id, d.name);
     const daysWhere = (id: string, kind: CourierDay["state"]["kind"]) =>
       board.days.map((day, i) => (courierState.get(`${id}|${day}`) === kind ? i : -1)).filter((i) => i >= 0);
-    for (const [id, name] of names) flex.push({ name, free_days: daysWhere(id, "frei"), open_days: daysWhere(id, "unassigned") });
+    for (const [id, name] of names) {
+      // То же правило, что без дней курьеров: все показанные рабочие дни — отсутствие или «вне
+      // фирмы» — человека в пуле нет. Часть дней — остаётся со своими frei / offen (или «voll»).
+      // Платформенному аккаунту больничные не отдаются: больной для него «offen» — это
+      // объявленное ограничение (баннер `sickProviderBlocked`).
+      const shown = board.days.map((day) => courierState.get(`${id}|${day}`)).filter((k) => k !== undefined);
+      if (shown.length > 0 && shown.every((k) => k === "absent" || k === "outside")) continue;
+      flex.push({ name, free_days: daysWhere(id, "frei"), open_days: daysWhere(id, "unassigned") });
+    }
     // Локаль задана явно — тот же порядок, что в «Дне» (`dayList`), на любой машине.
     flex.sort((a, b) => a.name.localeCompare(b.name, "de"));
   }

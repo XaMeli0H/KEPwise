@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildBoard, type BoardEmployee, type BoardLeave, type BoardTour } from "./board";
-import { consecutiveRuns, courierDays, dayList, tourDriversByDate, workdaySet, type CourierDay } from "./courier";
+import { consecutiveRuns, courierDays, courierRowAction, dayList, tourDriversByDate, workdaySet, type CourierDay } from "./courier";
 import { weekDays } from "./week";
 import type { CourierDayEntry, TourPlanEntry } from "@/types/database";
 
@@ -428,6 +428,65 @@ describe("dayList", () => {
     } finally {
       compare.mockRestore();
     }
+  });
+});
+
+// Что можно сделать с днём курьера — одно правило на «День» и на клетку месячного листа.
+describe("courierRowAction", () => {
+  it("работает в фирме и не отсутствует — форма; ведёт тур — тоже форма (в ней только заметка)", () => {
+    const { out } = run({
+      employees: [flex("f1"), flex("f2"), emp("d1")],
+      tours: [tour("t1", "07", "f2")],
+      entries: [entry({ plan_date: TUE, employee_id: "f1", kind: "frei" })],
+    });
+    expect(courierRowAction(at(out, "f1", MON))).toBe("form");
+    expect(courierRowAction(at(out, "f1", TUE))).toBe("form");
+    expect(courierRowAction(at(out, "f2", MON))).toBe("form");
+  });
+
+  it("отсутствует: без записи — ничего, с записью — «убрать»", () => {
+    const { out } = run({
+      employees: [flex("f1"), flex("f2")],
+      absences: [leave("f1", MON, TUE, "vacation"), leave("f2", MON, TUE)],
+      entries: [entry({ plan_date: MON, employee_id: "f2", kind: "own_depot", place_org_id: ORG, label: "Berlin" })],
+    });
+    expect(courierRowAction(at(out, "f1", MON))).toBe("none");
+    expect(courierRowAction(at(out, "f2", MON))).toBe("remove");
+  });
+
+  it("ушёл или ещё не вышел: без записи — ничего, с записью — «убрать»", () => {
+    const { out } = run({
+      employees: [flex("f1", { employed_until: MON }), flex("f2", { employed_since: FRI })],
+      entries: [entry({ plan_date: TUE, employee_id: "f1", kind: "note", note: "krank bis Fr" })],
+    });
+    expect(courierRowAction(at(out, "f1", TUE))).toBe("remove");
+    expect(courierRowAction(at(out, "f1", WED))).toBe("none");
+    expect(courierRowAction(at(out, "f2", TUE))).toBe("none");
+  });
+
+  it("больше не FLEX: день с записью — «убрать», день без записи — ничего", () => {
+    const { out } = run({ employees: [emp("e1")], entries: [entry({ plan_date: TUE, employee_id: "e1", kind: "frei" })] });
+    expect(courierRowAction(at(out, "e1", TUE))).toBe("remove");
+    expect(courierRowAction(at(out, "e1", WED))).toBe("none");
+  });
+
+  it("сходится со списками «Дня»: форма — у «Не распределены» и «Распределены», «убрать» — у остальных двух", () => {
+    const { out } = run({
+      employees: [flex("zed"), flex("sick-flex"), flex("helper"), emp("ex"), emp("d1"), flex("gone", { employed_until: "2026-10-01" })],
+      tours: [tour("t1", "07", "d1")],
+      absences: [leave("sick-flex", MON, MON)],
+      entries: [
+        entry({ plan_date: MON, employee_id: "helper", kind: "tour_help", tour_id: "t1", label: "07" }),
+        entry({ plan_date: MON, employee_id: "ex", kind: "frei" }),
+        entry({ plan_date: MON, employee_id: "gone", kind: "frei" }),
+        entry({ plan_date: MON, employee_id: "sick-flex", kind: "frei" }),
+      ],
+    });
+    const list = dayList(out, MON);
+    for (const d of [...list.unassigned, ...list.assigned]) expect(courierRowAction(d)).toBe("form");
+    for (const d of [...list.absent, ...list.exFlex]) expect(courierRowAction(d)).toBe("remove");
+    const listed = new Set([...list.unassigned, ...list.assigned, ...list.absent, ...list.exFlex]);
+    for (const d of out.filter((x) => x.date === MON && !listed.has(x))) expect(courierRowAction(d)).toBe("none");
   });
 });
 

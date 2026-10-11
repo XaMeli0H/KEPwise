@@ -3,16 +3,18 @@
 // Таблица «курьеры × календарные дни месяца»: что видит фирма перед тем, как
 // отправить отчёт заказчику. Данные считает `buildCourierMonth`, здесь только
 // разметка: ни запросов, ни состояния — серверный компонент, `<details>` без JS.
-// Клетка — ссылка на «День» этой даты (любой, в том числе серой). Спек
-// 2026-10-11-flex-courier-day-plan, § 6.3.
+// Клетка, с днём которой есть что делать, — кнопка: она открывает форму назначения
+// поверх листа (клиентская обёртка `CourierMonthHost`), в «День» не уводит. Что с днём
+// можно сделать, решает то же правило, что на «Дне» (`courierRowAction`); клетка без
+// действия — простой текст, а не выключенная кнопка. Спек 2026-10-11-flex-courier-day-plan, § 6.3.
 import Link from "next/link";
 import { DownloadLink } from "@/components/download/download-link";
 import { intlLocale } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
+import { courierRowAction } from "@/lib/tourenplanung/courier";
 import type { CourierMonth, MonthCell } from "@/lib/tourenplanung/courier-month";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
-
-const dayHref = (date: string) => `/tourenplanung?view=day&date=${date}`;
+import { CourierMonthHost, MonthCellButton, monthCellKey, type CourierMonthForm } from "./courier-month-host";
 
 /** «12.10.2026»: начало учёта может лежать в другом году, чем показанный месяц. */
 const fullDate = (iso: string, locale: string) =>
@@ -43,7 +45,7 @@ const codeTone = (kind: MonthCell["kind"]) =>
   kind === "U" || kind === "UU" || kind === "K" || kind === "A" || kind === "FR" ? "text-muted-foreground" : "";
 
 export function CourierMonthSheet({
-  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees, canOpenDepots,
+  month, sheet, locale, today, hasState, providerBlocked, hasCouriers, canOpenEmployees, canOpenDepots, form,
 }: {
   /** YYYY-MM — для адреса выгрузки. */
   month: string;
@@ -59,6 +61,8 @@ export function CourierMonthSheet({
   canOpenEmployees: boolean;
   /** Может открыть «Локации» (`/settings/depots`) — там задают землю; иначе строка про землю без ссылки. */
   canOpenDepots: boolean;
+  /** Что нужно форме назначения, которую открывает клетка (то же, что получает «День»). */
+  form: CourierMonthForm;
 }) {
   if (!hasCouriers) {
     return (
@@ -74,6 +78,9 @@ export function CourierMonthSheet({
   }
 
   const workday = new Map(sheet.days.map((d) => [d.date, d.workday]));
+  // Что можно сделать с днём — по строкам формы: у платформенного аккаунта они уже вычищены,
+  // и клетка, державшаяся на одной заметке, кнопкой не станет.
+  const actionOf = new Map(form.rows.map((r) => [monthCellKey(r.employee_id, r.date), courierRowAction(r)]));
   const notes = sheet.details.filter((d) => d.note !== "");
   const file = (format: "pdf" | "xlsx") => `/api/tourenplanung/courier-month?month=${month}&format=${format}`;
 
@@ -94,7 +101,7 @@ export function CourierMonthSheet({
   ];
 
   return (
-    <div className="space-y-2">
+    <CourierMonthHost month={month} today={today} locale={locale} providerBlocked={providerBlocked} form={form}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           {sheet.trackingFrom !== null
@@ -141,21 +148,27 @@ export function CourierMonthSheet({
                 <th scope="row" style={STICKY_BG} className="sticky left-0 z-10 max-w-32 truncate whitespace-nowrap border-t border-border px-2 py-1.5 text-left text-xs font-medium">
                   {r.name}
                 </th>
-                {r.cells.map((c) => (
-                  <td key={c.date} className={`border-t border-border p-0 text-center ${cellTone(c, workday.get(c.date) ?? true)}`}>
-                    <Link
-                      replace
-                      // ~300 ссылок на экране: предзагрузка каждой дала бы сотни запросов «Дня», а человек откроет одну.
-                      prefetch={false}
-                      href={dayHref(c.date)}
-                      aria-label={cellLabel(r.name, c, locale)}
-                      className={`relative block min-h-8 px-0.5 py-1.5 font-medium tabular-nums ${codeTone(c.kind)} ${c.date === today ? "ring-1 ring-inset ring-accent" : ""}`}
-                    >
+                {r.cells.map((c) => {
+                  const key = monthCellKey(r.employee_id, c.date);
+                  const inner = `relative block min-h-8 w-full px-0.5 py-1.5 text-center font-medium tabular-nums ${codeTone(c.kind)} ${c.date === today ? "ring-1 ring-inset ring-accent" : ""}`;
+                  const content = (
+                    <>
                       {c.code}
                       {c.note && <span data-note-dot aria-hidden className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-accent" />}
-                    </Link>
-                  </td>
-                ))}
+                    </>
+                  );
+                  return (
+                    <td key={c.date} className={`border-t border-border p-0 text-center ${cellTone(c, workday.get(c.date) ?? true)}`}>
+                      {(actionOf.get(key) ?? "none") === "none" ? (
+                        // Делать с днём нечего (отсутствует или вне фирмы без записи, не FLEX без записи):
+                        // простая клетка, чтобы чтение с экрана не объявляло мёртвый элемент управления.
+                        <span className={inner}>{content}</span>
+                      ) : (
+                        <MonthCellButton cellKey={key} label={cellLabel(r.name, c, locale)} className={inner}>{content}</MonthCellButton>
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -191,6 +204,6 @@ export function CourierMonthSheet({
           </ul>
         </details>
       )}
-    </div>
+    </CourierMonthHost>
   );
 }

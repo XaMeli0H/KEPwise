@@ -12,14 +12,14 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { removeCourierDays, undoCourierLeave } from "@/lib/actions/courier-plan";
+import { removeCourierDays } from "@/lib/actions/courier-plan";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { useI18n } from "@/lib/i18n/context";
-import { dayList, type CourierDay } from "@/lib/tourenplanung/courier";
+import { dayList } from "@/lib/tourenplanung/courier";
 import type { CourierDayRow } from "@/lib/tourenplanung/courier-rows";
 import { dayNum, dayShort } from "@/lib/tourenplanung/format";
 import { addDays } from "@/lib/tourenplanung/week";
-import { CourierSheet, toursHref, useCourierLabels, type CourierTour, type LeaveNotice } from "./courier-sheet";
+import { CourierSheet, LeaveNoticeBar, toursHref, useCourierLabels, type CourierTour, type LeaveNotice } from "./courier-sheet";
 
 export interface CourierDayProps {
   /** Дни курьеров за всю календарную неделю выбранного дня. */
@@ -104,8 +104,8 @@ export function CourierDayView({
     );
   }
 
-  // `dayList` смотрит у записи только на то, есть ли она, — урезанной записи экрана ему достаточно.
-  const lists: Record<"unassigned" | "assigned" | "absent" | "exFlex", CourierDayRow[]> = dayList(days as CourierDay[], date);
+  // Кто в каком списке и что с его строкой можно сделать — общее правило с месячным листом (`courierBucket`).
+  const lists = dayList(days, date);
   const total = lists.unassigned.length + lists.assigned.length + lists.absent.length + lists.exFlex.length;
   const opened = target ? ([...lists.unassigned, ...lists.assigned].find((r) => r.employee_id === target) ?? null) : null;
   /** Первая строка заметки; платформенному аккаунту — ничего, даже если текст дошёл. */
@@ -233,22 +233,15 @@ export function CourierDayView({
           <div className="mt-1 divide-y divide-border">
             {lists.exFlex.map((r) => {
               const note = noteOf(r);
-              // Ушедший (или ещё не вышедший) подписан как на доске — «уволен»: FLEX с него могли и не снимать.
-              const gone = r.state.kind === "outside";
-              const what = gone
-                ? t("tpGone")
-                : r.shadowed && r.entry
-                  ? tf("cdStillSet", { what: labels.entry(r.entry) })
-                  : labels.state(r.state);
               return (
                 <div key={r.employee_id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{r.name}</span>
-                    {what && <small className="block truncate text-[11px] text-muted-foreground">{what}</small>}
-                    {/* Что именно снимет «убрать»: у ушедшего состояние дня об этом молчит. */}
-                    {gone && r.entry && r.entry.kind !== "note" && (
-                      <small className="block truncate text-[11px] text-muted-foreground">{tf("cdWasSet", { what: labels.entry(r.entry) })}</small>
-                    )}
+                    {/* Ушедший подписан как на доске — «уволен» (FLEX с него могли и не снимать) — и тем,
+                        что снимет «убрать»; у бывшего FLEX — само назначение (`labels.standing`). */}
+                    {labels.standing(r).map((line) => (
+                      <small key={line} className="block truncate text-[11px] text-muted-foreground">{line}</small>
+                    ))}
                     {note && <small className="block truncate text-[11px] text-muted-foreground">{note}</small>}
                   </span>
                   {removeBtn(r)}
@@ -270,12 +263,14 @@ export function CourierDayView({
             <div className="mt-1 divide-y divide-border">
               {lists.absent.map((r) => {
                 const note = noteOf(r);
+                // Причина со сроком и, если запись перекрыта отсутствием, «Был назначен: …».
+                const [reason, wasSet] = labels.standing(r);
                 return (
                   <div key={r.employee_id} className="py-2 text-sm">
                     <div className="flex items-start justify-between gap-2">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{r.name}</span>
-                        <small className="block text-[11px] text-muted-foreground">{labels.state(r.state)}</small>
+                        <small className="block text-[11px] text-muted-foreground">{reason}</small>
                       </span>
                       <Link href="/scheduling" className="shrink-0 text-xs text-accent">{t("scheduling")} ›</Link>
                     </div>
@@ -283,7 +278,7 @@ export function CourierDayView({
                     {r.entry && (r.shadowed || note) && (
                       <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                         <span className="min-w-0">
-                          {r.shadowed && <span className="block">{tf("cdWasSet", { what: labels.entry(r.entry) })}</span>}
+                          {wasSet && <span className="block">{wasSet}</span>}
                           {note && <span className="block truncate">{note}</span>}
                         </span>
                         {removeBtn(r)}
@@ -316,48 +311,6 @@ export function CourierDayView({
           onNotice={setNotice}
         />
       )}
-    </div>
-  );
-}
-
-/** Плашка после отпуска из формы: «Отменить» удаляет отпуск и возвращает снятое назначение с заметкой (§ 4.3). */
-function LeaveNoticeBar({ notice, onClose }: { notice: LeaveNotice; onClose: () => void }) {
-  const { t, tError } = useI18n();
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div role="status" className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs ${error ? "bg-danger/15 text-danger" : "bg-success/15 text-success"}`}>
-      <span className="min-w-0">{error ?? notice.text}</span>
-      <span className="flex shrink-0 items-center gap-1">
-        {!error && (
-          <button
-            type="button"
-            data-track="courier-day:leave-undo"
-            disabled={pending}
-            onClick={() =>
-              start(async () => {
-                try {
-                  // Ровно то, что вернуло действие: какие отпуска удалить и какие записи дня вернуть.
-                  await undoCourierLeave({ employeeId: notice.employeeId, leaveIds: notice.leaveIds, restore: notice.restore });
-                  onClose();
-                  router.refresh();
-                } catch (e) {
-                  setError(tError(errorCode(e)));
-                  // Отмена могла пройти наполовину (отпуск удалён, назначение не вернулось) — показать, что в базе.
-                  router.refresh();
-                }
-              })
-            }
-            className="rounded-full border border-current px-2.5 py-1 font-medium disabled:opacity-50"
-          >
-            {t("tpPairUndo")}
-          </button>
-        )}
-        {/* «Закрыть», а не «Отмена»: рядом стоит «Отменить» с обратным смыслом. Пока отмена идёт, плашку
-            не убрать — иначе отказ некому показать. */}
-        <button type="button" data-track="courier-day:notice-close" onClick={onClose} disabled={pending} aria-label={t("dlClose")} className="flex size-7 items-center justify-center rounded-full disabled:opacity-50">✕</button>
-      </span>
     </div>
   );
 }

@@ -1,17 +1,38 @@
 // Месячный лист курьеров на экране (спек 2026-10-11-flex-courier-day-plan, § 6.3).
-import { cleanup, render, screen, within } from "@testing-library/react";
+// Таблицу рисует сервер; клетка открывает форму назначения поверх листа (без перехода
+// в «День») — это держит клиентская обёртка `CourierMonthHost`.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clickName } from "@/lib/activity/names";
+import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import { interpolate } from "@/lib/i18n/interpolate";
 import { buildCourierMonth, type CourierMonth } from "@/lib/tourenplanung/courier-month";
 import { withoutNotes } from "@/lib/tourenplanung/courier-month";
+import { courierDayRows } from "@/lib/tourenplanung/courier-rows";
 import type { CourierDay, CourierState } from "@/lib/tourenplanung/courier";
+import { capFirst } from "@/lib/tourenplanung/format";
+import type { CourierDayEntry } from "@/types/database";
+import type { CourierMonthForm } from "./courier-month-host";
 
 vi.mock("@/lib/download/client", () => ({ downloadFile: vi.fn() }));
+const router = { refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), back: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const setCourierDays = vi.fn<(input: unknown) => Promise<void>>(async () => undefined);
+const removeCourierDays = vi.fn<(input: unknown) => Promise<void>>(async () => undefined);
+const LEAVE_RESULT = { leaveIds: ["leave-1"], restore: [] };
+const setCourierLeave = vi.fn<(input: unknown) => Promise<typeof LEAVE_RESULT>>(async () => LEAVE_RESULT);
+const undoCourierLeave = vi.fn<(input: unknown) => Promise<void>>(async () => undefined);
+vi.mock("@/lib/actions/courier-plan", () => ({
+  setCourierDays: (input: unknown) => setCourierDays(input),
+  removeCourierDays: (input: unknown) => removeCourierDays(input),
+  setCourierLeave: (input: unknown) => setCourierLeave(input),
+  undoCourierLeave: (input: unknown) => undoCourierLeave(input),
+}));
 
 const { CourierMonthSheet } = await import("./courier-month-sheet");
 const ru = messagesFor("ru");
+const ORG = "org";
 
 // Октябрь 2026: 1-е — четверг, 3–4 — выходные.
 const DATES = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
@@ -21,33 +42,89 @@ const WORKDAYS = new Set(DATES.filter((d) => ![3, 4, 10, 11, 17, 18, 24, 25, 31]
 const day = (name: string, date: string, state: CourierState, over: Partial<CourierDay> = {}): CourierDay => ({
   employee_id: name.toLowerCase(), name, date, is_flex: true, state, entry: null, shadowed: false, note: "", ...over,
 });
+const entry = (kind: CourierDayEntry["kind"], over: Partial<CourierDayEntry> = {}): CourierDayEntry => ({
+  id: "e", organization_id: ORG, origin_org_id: ORG, plan_date: "", employee_id: "", kind, tour_id: null, place_org_id: null,
+  label: "", note: "", created_by: null, created_at: "2026-10-01T10:00:00Z", removed_by: null, removed_at: null, ...over,
+});
+/** Курьер на каждый день месяца: «не распределён», кроме дней из `on`. */
+const monthOf = (name: string, on: Record<string, Partial<CourierDay> & { state: CourierState }> = {}): CourierDay[] =>
+  DATES.map((d) => day(name, d, on[d]?.state ?? { kind: "unassigned" }, on[d]));
 
+// Дни, из которых собран лист: по ним же страница строит строки формы (`courierDayRows`).
+const DAYS_OF = new WeakMap<CourierMonth, CourierDay[]>();
 function month(days: CourierDay[], over: { trackingFrom?: string | null } = {}): CourierMonth {
-  return buildCourierMonth(days, {
+  const sheet = buildCourierMonth(days, {
     dates: DATES, workdays: WORKDAYS, today: TODAY,
     trackingFrom: over.trackingFrom === undefined ? "2026-10-01" : over.trackingFrom,
     external: false, where: (s) => s.kind,
   });
+  DAYS_OF.set(sheet, days);
+  return sheet;
+}
+/** Лист платформенного аккаунта — как его строит страница: без заметок и вписанных мест. */
+function platformMonth(days: CourierDay[]): CourierMonth {
+  const sheet = withoutNotes(month(days), ru.cdPlaceHidden);
+  DAYS_OF.set(sheet, days);
+  return sheet;
 }
 
-function show(sheet: CourierMonth, over: Partial<Parameters<typeof CourierMonthSheet>[0]> = {}) {
+const TOURS: CourierMonthForm["tours"] = [
+  { id: "t7", tour_number: "07", zone: "Nord", driversByDate: Object.fromEntries(DATES.map((d) => [d, ["Kaya"]])) },
+];
+
+type Props = Parameters<typeof CourierMonthSheet>[0];
+function show(sheet: CourierMonth, over: Partial<Omit<Props, "form">> & { form?: Partial<CourierMonthForm> } = {}) {
+  const { form, ...rest } = over;
+  const providerBlocked = rest.providerBlocked ?? false;
   return render(
-    <CourierMonthSheet
-      month="2026-10"
-      sheet={sheet}
-      locale="ru"
-      today={TODAY}
-      hasState
-      providerBlocked={false}
-      hasCouriers
-      canOpenEmployees
-      canOpenDepots
-      {...over}
-    />,
+    <I18nProvider locale="ru" messages={ru}>
+      <CourierMonthSheet
+        month="2026-10"
+        sheet={sheet}
+        locale="ru"
+        today={TODAY}
+        hasState
+        providerBlocked={false}
+        hasCouriers
+        canOpenEmployees
+        canOpenDepots
+        {...rest}
+        form={{
+          // Та же вычистка, что на «Дне»: платформенному аккаунту — без заметок и вписанных мест.
+          rows: courierDayRows(DAYS_OF.get(sheet) ?? [], ORG, providerBlocked, ru.cdPlaceHidden),
+          tours: TOURS,
+          locations: [{ id: "loc2", name: "Depot Nord" }],
+          suggestions: [],
+          vacationLeft: {},
+          canEdit: true,
+          subscriptionReadOnly: false,
+          moduleLabel: ru.scheduling,
+          ...form,
+        }}
+      />
+    </I18nProvider>,
   );
 }
 
-afterEach(cleanup);
+/** Клетка курьера за день: кнопка (если с днём есть что делать) или ничего. */
+const cell = (name: string, date: string) =>
+  within(screen.getByRole("row", { name: new RegExp(name) })).queryAllByRole("button").find((b) => b.getAttribute("aria-label")?.startsWith(`${name} · ${date.slice(8)}.10`)) ?? null;
+const tap = (name: string, date: string) => {
+  const button = cell(name, date);
+  if (!button) throw new Error(`клетка ${name} ${date} — не кнопка`);
+  fireEvent.click(button);
+  return screen.getByRole("dialog");
+};
+const tdOf = (name: string, date: string) => {
+  const index = DATES.indexOf(date);
+  return within(screen.getByRole("row", { name: new RegExp(name) })).getAllByRole("cell")[index];
+};
+const chips = (dialog: HTMLElement) => within(within(dialog).getByRole("group", { name: ru.tpDaysHint })).getAllByRole("button");
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 describe("пусто и баннеры", () => {
   it("без курьеров — cdNoCouriers, таблицы нет; без права на «Сотрудников» — просьба к тому, кто ведёт кадры", () => {
@@ -106,20 +183,16 @@ describe("пусто и баннеры", () => {
 });
 
 describe("таблица", () => {
-  it("клетка unfilled — ссылка на «День» этой даты и подсвечена", () => {
+  it("клетка unfilled подсвечена и читается знаком «—»", () => {
     show(month([day("Anna", "2026-10-05", { kind: "unassigned" })]));
-    const row = screen.getByRole("row", { name: /Anna/ });
-    const link = within(row).getAllByRole("link").find((a) => a.getAttribute("href") === "/tourenplanung?view=day&date=2026-10-05");
-    expect(link).toBeDefined();
-    expect(link).toHaveTextContent("—");
-    expect(link!.closest("td")).toHaveClass("bg-warning/20");
+    const button = cell("Anna", "2026-10-05")!;
+    expect(button).toHaveTextContent("—");
+    expect(button.closest("td")).toHaveClass("bg-warning/20");
   });
 
-  it("пустая клетка и нерабочий день серые, но тоже ведут в «День»", () => {
-    show(month([day("Anna", "2026-10-05", { kind: "own_depot" })]));
-    const row = screen.getByRole("row", { name: /Anna/ });
-    const sunday = within(row).getAllByRole("link").find((a) => a.getAttribute("href") === "/tourenplanung?view=day&date=2026-10-04");
-    expect(sunday!.closest("td")).toHaveClass("bg-muted/40");
+  it("пустая клетка и нерабочий день серые", () => {
+    show(month(monthOf("Anna", { "2026-10-05": { state: { kind: "own_depot" } } })));
+    expect(tdOf("Anna", "2026-10-04")).toHaveClass("bg-muted/40");
   });
 
   it("коды: тур, помощь, несколько туров, свое депо; в колонке 31 день", () => {
@@ -130,9 +203,7 @@ describe("таблица", () => {
       day("Anna", "2026-10-08", { kind: "own_depot" }),
     ]);
     show(sheet);
-    const row = screen.getByRole("row", { name: /Anna/ });
-    const text = (date: string) =>
-      within(row).getAllByRole("link").find((a) => a.getAttribute("href")?.endsWith(`date=${date}`))!.textContent;
+    const text = (date: string) => tdOf("Anna", date).textContent;
     expect(text("2026-10-05")).toContain("07");
     expect(text("2026-10-06")).toContain("12+");
     expect(text("2026-10-07")).toContain("07*");
@@ -146,11 +217,11 @@ describe("таблица", () => {
       screen.getAllByRole("columnheader")[0],
       screen.getByRole("rowheader", { name: "Anna" }),
     ];
-    for (const cell of sticky) {
-      expect(cell).toHaveClass("sticky");
+    for (const head of sticky) {
+      expect(head).toHaveClass("sticky");
       // В «стекле» .bg-card — color-mix с прозрачностью: клетки и числа дней просвечивали при прокрутке.
-      expect(cell.getAttribute("style")).toContain("var(--card)");
-      expect(cell).not.toHaveClass("bg-card");
+      expect(head.getAttribute("style")).toContain("var(--card)");
+      expect(head).not.toHaveClass("bg-card");
     }
   });
 
@@ -160,45 +231,251 @@ describe("таблица", () => {
       day("Anna", "2026-10-13", { kind: "own_depot" }),
     ]);
     show(sheet);
-    const row = screen.getByRole("row", { name: /Anna/ });
-    const link = (date: string) => within(row).getAllByRole("link").find((a) => a.getAttribute("href")?.endsWith(`date=${date}`))!;
-    expect(link("2026-10-12")).toHaveClass("ring-accent");
-    expect(link("2026-10-13")).not.toHaveClass("ring-accent");
-    expect(link("2026-10-12").querySelector("[data-note-dot]")).not.toBeNull();
-    expect(link("2026-10-13").querySelector("[data-note-dot]")).toBeNull();
+    const inner = (date: string) => tdOf("Anna", date).firstElementChild as HTMLElement;
+    expect(inner("2026-10-12")).toHaveClass("ring-accent");
+    expect(inner("2026-10-13")).not.toHaveClass("ring-accent");
+    expect(inner("2026-10-12").querySelector("[data-note-dot]")).not.toBeNull();
+    expect(inner("2026-10-13").querySelector("[data-note-dot]")).toBeNull();
+  });
+});
+
+// Владелец (11.10): нажатие на клетку выбрасывало в «День», и вернуться стоило многих кнопок.
+// Клетка открывает ту же форму, что «День», прямо поверх листа.
+describe("клетка открывает форму поверх листа", () => {
+  it("не распределён — диалог с именем курьера и датой; ссылок на «День» в таблице нет", () => {
+    const { container } = show(month(monthOf("Anna")));
+    expect(container.querySelector('table a[href*="view=day"]')).toBeNull();
+    expect(container.querySelector("table a")).toBeNull();
+    const dialog = tap("Anna", "2026-10-06");
+    expect(dialog).toHaveAttribute("aria-label", expect.stringMatching(/^Anna · .*06\.10/));
+    expect(within(dialog).getByRole("radio", { name: ru.cdOwnDepot })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: ru.save })).toBeInTheDocument();
+    // «убрать» нечего: записи у дня нет.
+    expect(within(dialog).queryByRole("button", { name: ru.tpRemove })).toBeNull();
+  });
+
+  it("день с записью — форма открывается с тем, что стоит: место, заметка, «убрать»", async () => {
+    const placed = entry("other_place", { label: "Depot Köln", note: "bis 14 Uhr" });
+    show(month(monthOf("Anna", {
+      "2026-10-06": { state: { kind: "other_place", label: "Depot Köln", custom: true }, entry: placed, note: "bis 14 Uhr" },
+    })));
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).getByRole("radio", { name: ru.cdOtherPlace })).toHaveAttribute("aria-checked", "true");
+    expect(within(dialog).getByPlaceholderText(ru.cdPlaceName)).toHaveValue("Depot Köln");
+    expect(within(dialog).getByLabelText(ru.cdNote)).toHaveValue("bis 14 Uhr");
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.tpRemove }));
+    await waitFor(() => expect(removeCourierDays).toHaveBeenCalledWith({ employeeId: "anna", dates: ["2026-10-06"] }));
+  });
+
+  it("ведёт тур — в форме только заметка и ссылка «Открыть в „Турах“» на неделю этого дня", () => {
+    show(month(monthOf("Anna", { "2026-10-06": { state: { kind: "drives", tours: [{ tour_id: "t7", tour_number: "07" }] } } })));
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByLabelText(ru.cdNote)).toBeInTheDocument();
+    const link = within(dialog).getByRole("link", { name: new RegExp(ru.cdOpenInTours) });
+    expect(link.getAttribute("href")).toContain("week=2026-10-05");
+    expect(link.getAttribute("href")).toContain("date=2026-10-06");
+  });
+
+  it("в форме есть «открыть день ›» — единственный путь из листа в план дня", () => {
+    show(month(monthOf("Anna")));
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).getByRole("link", { name: ru.cmOpenDay })).toHaveAttribute("href", "/tourenplanung?view=day&date=2026-10-06");
+  });
+
+  it("отсутствует, записи нет — клетка не кнопка: мёртвого элемента управления нет", () => {
+    show(month(monthOf("Anna", { "2026-10-06": { state: { kind: "absent", absence: { reason: "vacation", starts_on: "2026-10-06", ends_on: "2026-10-06" } } } })));
+    expect(cell("Anna", "2026-10-06")).toBeNull();
+    expect(tdOf("Anna", "2026-10-06")).toHaveTextContent("U");
+    expect(tdOf("Anna", "2026-10-06").querySelector("button, a")).toBeNull();
+    // Соседний обычный день — кнопка.
+    expect(cell("Anna", "2026-10-07")).not.toBeNull();
+  });
+
+  it("отсутствует, а запись дня осталась — лист с «Был назначен: …» и «убрать», формы нет", async () => {
+    const placed = entry("other_place", { label: "Depot Köln" });
+    show(month(monthOf("Anna", {
+      "2026-10-06": { state: { kind: "absent", absence: { reason: "vacation", starts_on: "2026-10-06", ends_on: "2026-10-08" } }, entry: placed, shadowed: true },
+    })));
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
+    expect(within(dialog).getByText(new RegExp(ru.tpAbsVacation))).toBeInTheDocument();
+    expect(within(dialog).getByText(interpolate(ru.cdWasSet, { what: "Depot Köln" }))).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.tpRemove }));
+    await waitFor(() => expect(removeCourierDays).toHaveBeenCalledWith({ employeeId: "anna", dates: ["2026-10-06"] }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("уже ушёл: с записью — «уволен» и «убрать»; без записи клетка не кнопка", () => {
+    show(month(monthOf("Anna", {
+      "2026-10-06": { state: { kind: "outside" }, entry: entry("note", { note: "krank bis Fr" }), note: "krank bis Fr" },
+      "2026-10-07": { state: { kind: "outside" } },
+    })));
+    expect(cell("Anna", "2026-10-07")).toBeNull();
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).getByText(ru.tpGone)).toBeInTheDocument();
+    expect(within(dialog).getByText("krank bis Fr")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: ru.tpRemove })).toBeInTheDocument();
+  });
+
+  it("больше не FLEX: день с записью снимается, день без записи — не кнопка", () => {
+    const braun = DATES.map((d) => day("Braun", d, { kind: "unassigned" }, { is_flex: false }));
+    braun[5] = day("Braun", "2026-10-06", { kind: "frei" }, { is_flex: false, entry: entry("frei") });
+    show(month(braun));
+    expect(cell("Braun", "2026-10-07")).toBeNull();
+    const dialog = tap("Braun", "2026-10-06");
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: ru.tpRemove })).toBeInTheDocument();
+  });
+
+  it("чипы дней — неделя нажатого дня, но только дни показанного месяца", () => {
+    // 1 октября 2026 — четверг: пн–ср той же недели лежат в сентябре, их строк на экране нет.
+    show(month(monthOf("Anna")));
+    let dialog = tap("Anna", "2026-10-01");
+    expect(chips(dialog).map((b) => b.textContent)).toEqual([
+      expect.stringContaining("01.10"), expect.stringContaining("02.10"), expect.stringContaining("03.10"), expect.stringContaining("04.10"),
+    ]);
+    expect(chips(dialog)[0]).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.cancel }));
+
+    // Середина месяца — все семь дней недели.
+    dialog = tap("Anna", "2026-10-14");
+    expect(chips(dialog)).toHaveLength(7);
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.cancel }));
+
+    // Конец месяца: 31-е — суббота, воскресенье уже ноябрь.
+    dialog = tap("Anna", "2026-10-31");
+    expect(chips(dialog)).toHaveLength(6);
+    expect(chips(dialog).at(-1)).toHaveTextContent("31.10");
+  });
+
+  it("правила чипов прежние: день отсутствия и день тура для назначения закрыты", () => {
+    show(month(monthOf("Anna", {
+      "2026-10-13": { state: { kind: "absent", absence: { reason: "sick", starts_on: "2026-10-13", ends_on: "2026-10-13" } } },
+      "2026-10-15": { state: { kind: "drives", tours: [{ tour_id: "t7", tour_number: "07" }] } },
+    })));
+    const dialog = tap("Anna", "2026-10-14");
+    const byDate = (d: string) => chips(dialog).find((b) => b.textContent?.includes(d))!;
+    expect(byDate("13.10")).toBeDisabled();
+    expect(byDate("15.10")).toBeDisabled();
+    expect(byDate("16.10")).not.toBeDisabled();
+  });
+
+  it("сохранение: лист закрыт, экран перечитан, адрес не тронут — человек остаётся в месяце", async () => {
+    show(month(monthOf("Anna")));
+    const dialog = tap("Anna", "2026-10-06");
+    fireEvent.click(within(dialog).getByRole("radio", { name: ru.cdOwnDepot }));
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(setCourierDays).toHaveBeenCalledWith({ employeeId: "anna", dates: ["2026-10-06"], kind: "own_depot", note: "" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    // Таблица на месте — можно нажимать следующую клетку.
+    expect(tap("Anna", "2026-10-07")).toBeInTheDocument();
+  });
+
+  it("отпуск из формы — плашка «✓ … · Отменить» над таблицей, отмена идёт тем же действием", async () => {
+    show(month(monthOf("Anna")), { today: "2026-10-01" });
+    const dialog = tap("Anna", "2026-10-06");
+    fireEvent.click(within(dialog).getByRole("radio", { name: ru.cdFreeDay }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: capFirst(ru.tpAbsVacation, "ru") }));
+    fireEvent.click(within(dialog).getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(setCourierLeave).toHaveBeenCalledWith({ employeeId: "anna", dates: ["2026-10-06"], leaveType: "vacation", note: "" }));
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent(interpolate(ru.cdLeaveDone, { name: "Anna", type: ru.tpAbsVacation, days: "06.10" }));
+    // Плашка стоит выше таблицы.
+    expect(notice.compareDocumentPosition(screen.getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(notice).getByRole("button", { name: ru.tpPairUndo }));
+    await waitFor(() => expect(undoCourierLeave).toHaveBeenCalledWith({ employeeId: "anna", ...LEAVE_RESULT }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
+  it("без права «изменять» — форма только для чтения с причиной: ни «Сохранить», ни «убрать»", () => {
+    show(
+      month(monthOf("Anna", { "2026-10-06": { state: { kind: "own_depot" }, entry: entry("own_depot", { place_org_id: ORG, label: "Depot" }), note: "bis 14 Uhr" } })),
+      { form: { canEdit: false } },
+    );
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: ru.tpRemove })).toBeNull();
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).getByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeInTheDocument();
+    expect(within(dialog).getByText(ru.cdOwnDepot)).toBeInTheDocument();
+    expect(within(dialog).getByText("bis 14 Uhr")).toBeInTheDocument();
+  });
+
+  it("без права и у дня, где форма не открывается: запись видна, «убрать» нет, причина названа", () => {
+    show(
+      month(monthOf("Anna", {
+        "2026-10-06": { state: { kind: "absent", absence: { reason: "vacation", starts_on: "2026-10-06", ends_on: "2026-10-06" } }, entry: entry("frei"), shadowed: true },
+      })),
+      { form: { canEdit: false } },
+    );
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).getByText(interpolate(ru.cdWasSet, { what: ru.cdFrei }))).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: ru.tpRemove })).toBeNull();
+    expect(within(dialog).getByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeInTheDocument();
+  });
+
+  it("запись закрыта подпиской — про право модуля форма молчит (баннер в оболочке)", () => {
+    show(month(monthOf("Anna")), { form: { canEdit: false, subscriptionReadOnly: true } });
+    const dialog = tap("Anna", "2026-10-06");
+    expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
+    expect(within(dialog).queryByText(interpolate(ru.cdReadOnly, { module: ru.scheduling }))).toBeNull();
   });
 });
 
 describe("платформенный аккаунт: заметок нет", () => {
-  // Лист платформы строит страница: withoutNotes после buildCourierMonth (больничный день там — обычный, с заметкой).
-  const platformSheet = () =>
-    withoutNotes(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]), ru.cdPlaceHidden);
+  const days = () =>
+    monthOf("Anna", {
+      "2026-10-12": { state: { kind: "own_depot" }, entry: entry("own_depot", { place_org_id: ORG, label: "Depot", note: "krank bis Fr" }), note: "krank bis Fr" },
+    });
 
   it("ни точки заметки, ни блока «Заметки»", () => {
-    const { container } = show(platformSheet(), { providerBlocked: true });
+    const { container } = show(platformMonth(days()), { providerBlocked: true });
     expect(container.querySelector("[data-note-dot]")).toBeNull();
     expect(container.querySelector("details")).toBeNull();
     expect(screen.queryByText(/Заметки/)).toBeNull();
     expect(container).not.toHaveTextContent("krank bis Fr");
   });
 
+  it("форма из клетки — только для чтения, без текста и поля заметки, со своей причиной", () => {
+    // В режиме поддержки право записи у аккаунта есть — форма всё равно закрыта.
+    show(platformMonth(days()), { providerBlocked: true, form: { canEdit: true } });
+    const dialog = tap("Anna", "2026-10-12");
+    expect(document.body).not.toHaveTextContent("krank bis Fr");
+    expect(within(dialog).queryByLabelText(ru.cdNote)).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: ru.save })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: ru.tpRemove })).toBeNull();
+    expect(within(dialog).getByText(ru.cdProviderReadOnly)).toBeInTheDocument();
+    expect(within(dialog).getByText(ru.cdOwnDepot)).toBeInTheDocument();
+  });
+
   it("у обычного аккаунта та же заметка видна (контроль теста)", () => {
-    const { container } = show(month([day("Anna", "2026-10-12", { kind: "own_depot" }, { note: "krank bis Fr" })]));
+    const { container } = show(month(days()));
     expect(container.querySelector("[data-note-dot]")).not.toBeNull();
     expect(container.querySelector("details")).not.toBeNull();
   });
 });
 
 describe("платформенный аккаунт: место, вписанное руками", () => {
-  const typed = () =>
-    month([
-      day("Anna", "2026-10-05", { kind: "other_place", label: "Arzt / krank zu Hause", custom: true }),
-      day("Boris", "2026-10-06", { kind: "other_place", label: "Zahnarzt", custom: true }),
-      day("Boris", "2026-10-07", { kind: "other_place", label: "Depot Nord", custom: false }),
-    ]);
+  const typed = () => [
+    ...monthOf("Anna", {
+      "2026-10-05": {
+        state: { kind: "other_place", label: "Arzt / krank zu Hause", custom: true },
+        entry: entry("other_place", { label: "Arzt / krank zu Hause" }),
+      },
+    }),
+    day("Boris", "2026-10-06", { kind: "other_place", label: "Zahnarzt", custom: true }),
+    day("Boris", "2026-10-07", { kind: "other_place", label: "Depot Nord", custom: false }),
+  ];
 
   it("на экране — «другое место» одной строкой легенды; ни названия, ни сокращения из него", () => {
-    const { container } = show(withoutNotes(typed(), ru.cdPlaceHidden), { providerBlocked: true });
+    const { container } = show(platformMonth(typed()), { providerBlocked: true });
     expect(container).not.toHaveTextContent(/Arzt|krank|Zahnarzt|ARZ|ZAH/);
     expect(container.innerHTML).not.toMatch(/Arzt|krank|Zahnarzt|ARZ|ZAH/);
     const items = within(screen.getByTestId("cm-legend")).getAllByRole("listitem").map((li) => li.textContent ?? "");
@@ -207,28 +484,35 @@ describe("платформенный аккаунт: место, вписанн�
     expect(items.some((x) => x.includes("Depot Nord"))).toBe(true);
   });
 
+  it("и в форме, открытой из клетки, названия нет — стоит «другое место»", () => {
+    show(platformMonth(typed()), { providerBlocked: true });
+    const dialog = tap("Anna", "2026-10-05");
+    expect(within(dialog).getByText(ru.cdPlaceHidden)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/Arzt|krank zu Hause/);
+  });
+
   it("у фирмы те же названия видны (контроль теста)", () => {
-    const { container } = show(typed());
+    const { container } = show(month(typed()));
     expect(container).toHaveTextContent("Arzt / krank zu Hause");
     expect(container).toHaveTextContent("Zahnarzt");
   });
 });
 
 describe("журнал активности", () => {
-  it("клетка — ссылка: в журнал уходит только путь, без имени курьера из aria-label и без кода", () => {
-    show(month([day("Anna", "2026-10-05", { kind: "other_place", label: "Arzt", custom: true })]));
-    const link = screen.getByRole("link", { name: /Anna · 05\.10/ });
-    expect(clickName(link)).toBe("link:/tourenplanung");
+  it("клетка — кнопка с постоянным именем события: ни имени курьера из aria-label, ни кода", () => {
+    show(month(monthOf("Anna", { "2026-10-05": { state: { kind: "other_place", label: "Arzt", custom: true } } })));
+    const button = cell("Anna", "2026-10-05")!;
+    expect(clickName(button)).toBe("courier-month:cell");
     // Подпись для чтения с экрана при этом на месте.
-    expect(link.getAttribute("aria-label")).toContain("Anna");
+    expect(button.getAttribute("aria-label")).toContain("Anna");
   });
 });
 
 describe("подписи клеток для экранного чтения", () => {
   it("незаполненная читается словами, пустая — без кода", () => {
-    show(month([day("Anna", "2026-10-05", { kind: "unassigned" })]));
-    expect(screen.getByRole("link", { name: `Anna · 05.10: ${ru.cmLegendUnfilled}` })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Anna · 04.10" })).toBeInTheDocument();
+    show(month(monthOf("Anna")));
+    expect(screen.getByRole("button", { name: `Anna · 05.10: ${ru.cmLegendUnfilled}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anna · 04.10" })).toBeInTheDocument();
   });
 });
 
