@@ -534,9 +534,18 @@ describe("recordDoneWork и updateRepair", () => {
     });
   });
 
-  it("recordDoneWork не двигает статус машины — находки не пересчитываются", async () => {
+  // Стык с аудитом топлива (v0.68.0): статус машины записанная работа не двигает, но её пробег
+  // может лечь точкой в журнал, а расход считается по журналу — как после обхода с показанием.
+  it("recordDoneWork пишет пробег — находки топлива пересчитываются", async () => {
     await repairs.recordDoneWork({ vehicleId: VEHICLE, occurredOn: "2026-10-01", odometer: 1, description: "x", laborCost: 0, parts: [] });
+    expect(recompute).toHaveBeenCalledTimes(1);
+  });
+
+  it("updateRepair: пересчёт только когда правят пробег", async () => {
+    await repairs.updateRepair({ id: VEHICLE, description: "y" });
     expect(recompute).not.toHaveBeenCalled();
+    await repairs.updateRepair({ id: VEHICLE, odometer: 60500 });
+    expect(recompute).toHaveBeenCalledTimes(1);
   });
 
   it("дата не по формату — до базы", async () => {

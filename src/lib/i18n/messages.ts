@@ -6,6 +6,8 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    odoRepairFixInRepair: "Diesen Stand hat eine Reparatur geschrieben – korrigiert wird er in der Reparatur: einen Schritt zurück (bei erfasster Arbeit: stornieren) und neu eintragen.",
+    odoSourceRepair: "Reparatur",
     repairReopenedHint: "Diese Reparatur war schon abgeschlossen: Datum, Kosten, Rechnung, Gewährleistung und die abgehakten Wartungsplan-Punkte sind übernommen. Den End-Kilometerstand und „Allgemeine Wartung“ bitte neu eintragen – der Schritt zurück hat sie zurückgesetzt.",
     wsErrAlreadyReversed: "Dieser Zugang ist schon storniert.",
     wsErrReversalInvalid: "Stornieren lässt sich nur ein Zugang ohne Reparatur. Lade die Seite neu und versuch es noch einmal.",
@@ -6757,6 +6759,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "FIN",
   },
   ru: {
+    odoRepairFixInRepair: "Это показание записал ремонт — исправляется оно в самом ремонте: шаг назад (у записанной работы — отмена) и внести заново.",
+    odoSourceRepair: "ремонт",
     repairReopenedHint: "Этот ремонт уже завершали: дата работы, стоимость, счёт, гарантия и отмеченные пункты регламента подставлены. Итоговый пробег и «Общее ТО» внеси заново — шаг назад их сбросил.",
     wsErrAlreadyReversed: "Этот приход уже отменён.",
     wsErrReversalInvalid: "Отменить можно только приход без ремонта. Обнови страницу и попробуй ещё раз.",
@@ -13508,6 +13512,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   ro: {
+    odoRepairFixInRepair: "Această valoare a fost scrisă de o reparație – se corectează în reparație: un pas înapoi (la lucrarea înregistrată: anulare) și se introduce din nou.",
+    odoSourceRepair: "reparație",
     repairReopenedHint: "Această reparație a mai fost finalizată: data, costul, factura, garanția și punctele bifate din planul de întreținere sunt preluate. Kilometrajul final și „Întreținere generală” trebuie introduse din nou – pasul înapoi le-a resetat.",
     wsErrAlreadyReversed: "Această intrare este deja anulată.",
     wsErrReversalInvalid: "Se poate anula doar o intrare fără reparație. Reîncarcă pagina și încearcă din nou.",
@@ -20259,6 +20265,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   en: {
+    odoRepairFixInRepair: "This reading was written by a repair – fix it in the repair: step back (for recorded work: cancel) and enter it again.",
+    odoSourceRepair: "repair",
     repairReopenedHint: "This repair was completed before: work date, cost, invoice, warranty and the ticked service plan items are filled in. Enter the final odometer and \"General service\" again – the step back reset them.",
     wsErrAlreadyReversed: "This receipt has already been cancelled.",
     wsErrReversalInvalid: "Only a receipt without a repair can be cancelled. Reload the page and try again.",
@@ -27010,6 +27018,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   tr: {
+    odoRepairFixInRepair: "Bu değeri bir onarım yazdı – onarımda düzeltilir: bir adım geri (kayıtlı işte: iptal) ve yeniden gir.",
+    odoSourceRepair: "onarım",
     repairReopenedHint: "Bu onarım daha önce tamamlanmıştı: iş tarihi, maliyet, fatura, garanti ve işaretli bakım planı kalemleri dolduruldu. Son kilometreyi ve „Genel bakım”ı yeniden gir – geri adım bunları sıfırladı.",
     wsErrAlreadyReversed: "Bu giriş zaten iptal edildi.",
     wsErrReversalInvalid: "Yalnızca onarımsız bir giriş iptal edilebilir. Sayfayı yenile ve tekrar dene.",
@@ -33761,6 +33771,8 @@ export const messages: Record<Locale, Record<string, string>> = {
     vin: "VIN",
   },
   pl: {
+    odoRepairFixInRepair: "Ten odczyt zapisała naprawa – poprawia się go w naprawie: krok wstecz (przy zapisanej pracy: anulowanie) i wpis od nowa.",
+    odoSourceRepair: "naprawa",
     repairReopenedHint: "Ta naprawa była już zakończona: data pracy, koszt, faktura, gwarancja i zaznaczone punkty planu serwisowego są uzupełnione. Przebieg końcowy i „Przegląd ogólny” wpisz ponownie – krok wstecz je wyzerował.",
     wsErrAlreadyReversed: "To przyjęcie jest już anulowane.",
     wsErrReversalInvalid: "Anulować można tylko przyjęcie bez naprawy. Odśwież stronę i spróbuj ponownie.",

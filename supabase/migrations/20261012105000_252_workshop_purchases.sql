@@ -251,6 +251,7 @@ commit;
 --                                                                                   as guard_closed,
 --   (select prosrc like '%reverses_id%' from pg_proc
 --     where pronamespace = 'public'::regnamespace and proname = 'repair_part_put_stock') as price_skips_reversed,
+--   pg_get_viewdef('ai.stock'::regclass) like '%reverses_id%'                         as ai_stock_skips_reversed,
 --   not has_function_privilege('authenticated', 'public.repair_part_put_stock(uuid, uuid, numeric)', 'EXECUTE')
 --                                                                                   as put_stock_closed,
 --   has_table_privilege('ai_reader', 'ai.stock', 'select')

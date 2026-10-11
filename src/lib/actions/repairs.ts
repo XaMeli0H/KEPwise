@@ -211,6 +211,9 @@ function refresh() {
 /**
  * Статус машины изменился: правило «заправка, когда машина не на ходу» (A7) читает
  * статусы, поэтому находки пересчитываются — как после `setVehicleStatus`.
+ * То же после действия, которое пишет или аннулирует точку пробега (записанная работа,
+ * правка пробега нового ремонта): расход считается по журналу пробега, и каждое такое
+ * действие в остальном приложении зовёт этот пересчёт.
  * Проход один на фирму, годится любая её локация (230).
  */
 async function statusChanged(session: OrgSessionContext): Promise<void> {
@@ -284,12 +287,17 @@ export async function recordDoneWork(input: RecordDoneInput): Promise<{ id: stri
   const supabase = await createClient();
   const data = await call(supabase, "repair_record_done", { p_vehicle: vehicleId, p_payload: payload });
   await trackAction(session, "recordDoneWork", "ok");
+  // Пробег выше текущего лёг точкой в журнал — находки расхода считаются по нему.
+  if (payload.odometer != null) await statusChanged(session);
   revalidatePath(`/fleet/${vehicleId}`);
   refresh();
   return { id: newId(data) };
 }
 
-/** Правка полей: нового ремонта (суть, пробег, причина) и завершённого (стоимость, сервис, галочки…). */
+/**
+ * Правка полей: нового ремонта (суть, пробег, причина) и записанной работы (стоимость, сервис,
+ * галочки…). Завершённый ремонт закрыт (253) — база ответит `repair_done_closed`.
+ */
 export async function updateRepair(input: { id: string } & RepairPatch): Promise<NotRevertedResult> {
   const session = await requireWorkshopEdit();
   const repairId = id(input.id);
@@ -303,6 +311,8 @@ export async function updateRepair(input: { id: string } & RepairPatch): Promise
   const supabase = await createClient();
   const data = await call(supabase, "repair_update", { p_repair: repairId, p_payload: payload });
   await trackAction(session, "updateRepair", "ok");
+  // Правка пробега нового ремонта аннулирует прежнюю точку и может записать новую.
+  if (input.odometer !== undefined) await statusChanged(session);
   refresh();
   return { notReverted: notReverted(data) };
 }

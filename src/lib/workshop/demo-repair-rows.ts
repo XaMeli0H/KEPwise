@@ -197,7 +197,7 @@ export function buildDemoRepairRows(i: DemoRepairInput): DemoRepairRows {
     // Засев топлива ставит событие «в мастерской» на d(2) в 07:30 по Берлину (= самая ранняя
     // дата ремонта машины): ремонт заведён и начат в тот же день, но позже события.
     recordedAt: at(d(2), "08:15"), startedAt: at(d(2), "09:00"),
-    odometer: i.open.odometer, labor: 0, service: "Werkstatt Berlin-Nord", statusBefore: "at_base",
+    odometer: i.open.odometer, labor: 0, service: "Werkstatt Berlin-Nord", statusBefore: "active",
   });
   event(openId, i.open, null, "new", at(d(2), "08:15"));
   event(openId, i.open, "new", "in_progress", at(d(2), "09:00"));
