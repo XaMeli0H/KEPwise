@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T17:03:09.165Z",
+  "generatedAt": "2026-10-11T20:31:32.927Z",
   "routes": [
     {
       "route": "/cards",
@@ -8718,6 +8718,10 @@
     {
       "file": "src/lib/report/photo-data-urls.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/report/repair-act-html.ts",
+      "tested": true
     },
     {
       "file": "src/lib/report/report-date.ts",

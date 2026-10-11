@@ -76,6 +76,14 @@ describe("repairHistoryEvents (ремонты в ленте машины, Вер
     expect(ev.map((e) => e.href)).toEqual(["/workshop/repairs/r1", "/workshop/repairs/r2"]);
   });
 
+  it("акт ремонта — только у завершённого и только с правом на мастерскую", () => {
+    expect(repairHistoryEvents(rows, "ru", true).map((e) => e.reportUrl)).toEqual([
+      undefined,
+      "/workshop/repairs/r2/report",
+    ]);
+    expect(repairHistoryEvents(rows, "ru", false).every((e) => e.reportUrl === undefined)).toBe(true);
+  });
+
   it("записанная работа помечена, у обычного ремонта метки нет", () => {
     const [repair, recorded] = repairHistoryEvents(rows, "ru", false);
     expect(repair.detail).not.toContain(t("ru", "repairKindRecorded"));

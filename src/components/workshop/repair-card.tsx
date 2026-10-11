@@ -50,6 +50,15 @@ export function RepairCard({
     priceKnown: p.price_known,
     removedAt: p.removed_at,
   }));
+  // Дата под точкой трека — последний вход ремонта в этап (после шага назад и повторного
+  // завершения это новая дата; правка «edited» этапом не считается).
+  const entered = new Map<string, string>();
+  for (const e of events) {
+    if (isEdit(e)) continue;
+    const prev = entered.get(e.to_stage);
+    if (!prev || e.created_at > prev) entered.set(e.to_stage, e.created_at);
+  }
+  const stageDates = Object.fromEntries([...entered].map(([s, at]) => [s, formatDate(at, tz, locale)]));
   const stageLabel = (s: string) => (s in REPAIR_STAGE_KEY ? t(locale, REPAIR_STAGE_KEY[s as keyof typeof REPAIR_STAGE_KEY]) : s);
 
   return (
@@ -126,7 +135,20 @@ export function RepairCard({
         canEditNew={canEditNew}
         basics={{ description: repair.description, odometer: repair.odometer, cause: repair.cause }}
         complete={complete}
+        stageDates={stageDates}
       />
+
+      {/* Завершённый ремонт — документ: печатный акт, как у передачи авто. */}
+      {stage === "done" && (
+        <a
+          href={`/workshop/repairs/${repair.id}/report`}
+          target="_blank"
+          rel="noopener"
+          className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium"
+        >
+          {t(locale, "repairActOpen")} ›
+        </a>
+      )}
 
       <RepairParts
         repairId={repair.id}

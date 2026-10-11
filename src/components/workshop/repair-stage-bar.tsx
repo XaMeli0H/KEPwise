@@ -40,6 +40,7 @@ export function RepairStageBar({
   canEditNew,
   basics,
   complete,
+  stageDates,
 }: {
   repairId: string;
   status: RepairStage;
@@ -49,6 +50,8 @@ export function RepairStageBar({
   canEditNew: boolean;
   basics: { description: string; odometer: number | null; cause: RepairCause };
   complete: CompleteFormProps;
+  /** Когда ремонт вошёл в этап (уже отформатировано): подпись под точкой трека. */
+  stageDates?: Partial<Record<RepairStage, string>>;
 }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
@@ -135,7 +138,9 @@ export function RepairStageBar({
           {stageName("cancelled")}
         </p>
       ) : (
-        <ol aria-label={t("repairStagesAria")} className="flex gap-1.5">
+        // Трек: три точки на линии. Пройденный этап — зелёная галочка, текущий — крупная синяя
+        // точка, будущий — пустая; под подписью дата перехода из журнала этапов.
+        <ol aria-label={t("repairStagesAria")} className="flex items-start px-1">
           {STEPS.map((s, i) => {
             const idx = STEPS.indexOf(status);
             const state = i < idx ? "past" : i === idx ? "current" : "future";
@@ -143,15 +148,42 @@ export function RepairStageBar({
               <li
                 key={s}
                 aria-current={state === "current" ? "step" : undefined}
-                className={`flex min-h-10 flex-1 items-center justify-center rounded-full px-2 text-center text-xs font-semibold ${
-                  state === "current"
-                    ? "bg-accent text-accent-foreground"
-                    : state === "past"
-                      ? "bg-success/15 text-success"
-                      : "bg-muted text-muted-foreground"
-                }`}
+                className="relative flex min-w-0 flex-1 flex-col items-center text-center"
               >
-                {stageName(s)}
+                {i > 0 && (
+                  <span
+                    aria-hidden
+                    className={`absolute right-1/2 top-[9px] h-0.5 w-full -translate-y-1/2 ${
+                      state === "future" ? "bg-border" : "bg-success"
+                    }`}
+                  />
+                )}
+                <span
+                  aria-hidden
+                  className={`relative z-10 flex size-[18px] items-center justify-center rounded-full text-[11px] font-bold leading-none ${
+                    state === "current"
+                      ? "bg-accent text-accent-foreground ring-4 ring-accent/25"
+                      : state === "past"
+                        ? "bg-success text-white"
+                        : "border-2 border-border bg-[var(--background)]"
+                  }`}
+                >
+                  {state === "past" ? "✓" : ""}
+                </span>
+                <span
+                  className={`mt-1.5 max-w-full truncate px-1 text-xs ${
+                    state === "current"
+                      ? "font-semibold text-foreground"
+                      : state === "past"
+                        ? "font-medium text-success"
+                        : "text-muted-foreground"
+                  }`}
+                >
+                  {stageName(s)}
+                </span>
+                {state !== "future" && stageDates?.[s] && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{stageDates[s]}</span>
+                )}
               </li>
             );
           })}

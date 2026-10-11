@@ -130,6 +130,8 @@ export function repairHistoryEvents(
       .filter(Boolean)
       .join(" · "),
     href: workshopView ? `/workshop/repairs/${r.id}` : undefined,
+    // Завершённый ремонт — документ, как акт передачи: печатный акт в новой вкладке.
+    reportUrl: workshopView && r.status === "done" ? `/workshop/repairs/${r.id}/report` : undefined,
   }));
 }
 
