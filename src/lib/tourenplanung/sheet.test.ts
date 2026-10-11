@@ -16,7 +16,7 @@ const flexEmp = (id: string): BoardEmployee => ({
 });
 let seq = 0;
 const entry = (plan_date: string, employee_id: string, kind: CourierDayEntry["kind"], over: Partial<CourierDayEntry> = {}): CourierDayEntry => ({
-  id: `c${++seq}`, organization_id: ORG, plan_date, employee_id, kind, tour_id: null, place_org_id: null,
+  id: `c${++seq}`, organization_id: ORG, origin_org_id: ORG, plan_date, employee_id, kind, tour_id: null, place_org_id: null,
   label: "", note: "", created_by: null, created_at: "2026-10-11T10:00:00Z", removed_by: null, removed_at: null, ...over,
 });
 

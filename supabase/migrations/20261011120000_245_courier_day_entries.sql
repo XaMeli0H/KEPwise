@@ -24,7 +24,19 @@
 --     новые в одной транзакции. Security invoker — права держит RLS таблицы;
 --   • при переводе сотрудника в другую локацию записи едут с ним, как отпуска
 --     и учёт рабочего времени (§ 5.3): move_employee_to_location — версия 232
---     целиком плюс четыре вставки, все помечены «245» (перечень — у функции);
+--     целиком плюс три вставки, все помечены «245» (перечень — у функции);
+--   • «учёт ведётся с …» локации не должен сдвигаться из-за переезда: строки
+--     переведённого курьера приезжают со всей его историей, и первый день его
+--     старой локации стал бы началом учёта новой — весь её прошлый месяц
+--     загорелся бы «не заполнено». Поэтому у строки есть origin_org_id — локация,
+--     В КОТОРОЙ запись сделана. Ставит его триггер вставки (всегда, и сервисному
+--     ключу), дальше он не меняется: переезд его не трогает, триггер «только
+--     отмена» держит его наравне с остальными колонками, а удаление локации
+--     обнуляет (FK on delete set null, как у place_org_id). Начало учёта
+--     локации — самая ранняя строка, у которой origin_org_id равен ей самой
+--     (живая или снятая); приехавшие с человеком строки в счёт не идут. Индекс
+--     под это не нужен: строк одной локации мало, и organization_id уже
+--     проиндексирован;
 --   • право проверяется ДО чтения чужих таблиц: триггер вставки — security
 --     definer и читает employees / tours / organizations мимо RLS, поэтому
 --     первым делом спрашивает право «изменять», а все дальнейшие отказы звучат
@@ -53,6 +65,9 @@
 --    has_table_privilege('authenticated', 'public.courier_day_entries', 'UPDATE') as upd_open,          -- true
 --    has_table_privilege('authenticated', 'public.courier_day_entries', 'DELETE') as del_open,          -- false
 --    has_table_privilege('anon', 'public.courier_day_entries', 'SELECT') as anon_read,                  -- false
+--    exists (select 1 from information_schema.columns
+--      where table_schema = 'public' and table_name = 'courier_day_entries'
+--        and column_name = 'origin_org_id') as origin_col,                                              -- true
 --    (select count(*) from pg_trigger where tgrelid = 'public.courier_day_entries'::regclass
 --       and tgname in ('courier_day_entries_only_remove', 'courier_day_entries_before_insert',
 --                      'zzz_org_change_guard')) as triggers,                                            -- 3
@@ -69,6 +84,9 @@ create table if not exists public.courier_day_entries (
   id uuid primary key default gen_random_uuid(),
   -- Локация, где курьер числится (при переезде едет с ним — см. конец файла).
   organization_id uuid not null references public.organizations (id) on delete cascade,
+  -- Локация, в которой запись сделана: ставит триггер вставки, переезд не меняет.
+  -- По ней считается начало учёта локации (см. шапку).
+  origin_org_id uuid references public.organizations (id) on delete set null,
   plan_date date not null,
   employee_id uuid not null references public.employees (id) on delete cascade,
   kind text not null
@@ -99,6 +117,8 @@ create table if not exists public.courier_day_entries (
 
 comment on table public.courier_day_entries is
   'Tourenplanung: день курьера FLEX — помогает на туре, своё депо, другое место, Frei или только заметка. Одна живая строка на курьера в день. Append-only, отмена через removed_at.';
+comment on column public.courier_day_entries.origin_org_id is
+  'Локация, в которой запись сделана (ставит триггер вставки, при переезде сотрудника не меняется). Начало учёта локации считается только по своим строкам.';
 comment on column public.courier_day_entries.label is
   'Снимок подписи на момент записи: номер тура, имя локации или вписанное название. Запасной — когда живое значение не читается.';
 
@@ -116,8 +136,8 @@ create unique index if not exists courier_day_entries_live_uidx
 -- Update — только отмена, как у tour_plan_entries (135): removed_at ставится
 -- один раз, removed_by и само время отмены — из сессии (прямой запрос не
 -- отменит задним числом). Два исключения оттуда же:
---   • FK tour_id / place_org_id / created_by / removed_by стоят on delete set
---     null: удаление тура, локации или аккаунта обнуляет колонку изнутри
+--   • FK tour_id / place_org_id / origin_org_id / created_by / removed_by стоят
+--     on delete set null: удаление тура, локации или аккаунта обнуляет колонку изнутри
 --     FK-действия. Это не правка человеком — иначе аккаунт нельзя удалить
 --     вовсе. Каскад узнаём по pg_trigger_depth() > 1 (FK-действие — само
 --     триггер, наш срабатывает внутри него); прямой update той же колонки идёт
@@ -133,12 +153,13 @@ language plpgsql
 set search_path = public
 as $$
 declare
-  c_refs constant text[] := array['tour_id', 'place_org_id', 'created_by', 'removed_by'];
+  c_refs constant text[] := array['tour_id', 'place_org_id', 'origin_org_id', 'created_by', 'removed_by'];
   c_removal constant text[] := array['removed_at', 'removed_by'];
 begin
   if pg_trigger_depth() > 1
      and (new.tour_id is null or new.tour_id is not distinct from old.tour_id)
      and (new.place_org_id is null or new.place_org_id is not distinct from old.place_org_id)
+     and (new.origin_org_id is null or new.origin_org_id is not distinct from old.origin_org_id)
      and (new.created_by is null or new.created_by is not distinct from old.created_by)
      and (new.removed_by is null or new.removed_by is not distinct from old.removed_by)
      and (to_jsonb(new) - c_refs) = (to_jsonb(old) - c_refs) then
@@ -223,6 +244,9 @@ begin
     new.removed_at := null;
     new.removed_by := null;
   end if;
+  -- Где запись сделана — всегда локация строки, и у сервисного ключа тоже:
+  -- по этой колонке считается начало учёта, из запроса её не берём.
+  new.origin_org_id := new.organization_id;
 
   perform 1 from public.employees e
    where e.id = new.employee_id and e.organization_id = new.organization_id
@@ -404,15 +428,17 @@ revoke all on function public.set_courier_days(uuid, uuid, date[], text, uuid, u
 grant execute on function public.set_courier_days(uuid, uuid, date[], text, uuid, uuid, text, text) to authenticated;
 
 -- Перевод сотрудника в другую локацию (спек § 5.3). Версия 232 целиком;
--- отличий от её тела ровно четыре, других нет, каждое помечено «245»:
+-- отличий от её тела ровно три (три вставки, ни одной изменённой или убранной
+-- строки), каждое помечено «245»:
 --   1. в начале — блокировка курьера тем же ключом, что у set_courier_days:
 --      замена дней и переезд идут по очереди, а не вперемешку;
 --   2. дни курьера едут с ним — сразу за учётом рабочего времени, под тем же
 --      флагом kepwise.move (update таблицы — только отмена, смену
---      organization_id её триггер пропускает лишь под флагом);
---   3. условие organization_id <> p_target в этой строке — не трогать то, что
---      уже на месте;
---   4. после переноса его туров — отмена чужой «помощи на туре» в старой
+--      organization_id её триггер пропускает лишь под флагом). Условие
+--      organization_id <> p_target в этом update — не трогать то, что уже на
+--      месте. origin_org_id строк при этом НЕ меняется: начало учёта новой
+--      локации приехавшие строки не сдвигают;
+--   3. после переноса его туров — отмена чужой «помощи на туре» в старой
 --      локации на сегодня и вперёд: тур уехал с ним, и живая строка другого
 --      курьера указывала бы на тур чужой локации. Прошедшие дни остаются
 --      историей — номер тура хранит снимок label. Так же функция отменяет его

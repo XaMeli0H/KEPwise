@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgSessionContext } from "@/lib/auth/session";
 import { firmLocations, hasCouriers, loadCourierPeriod, placeSuggestions } from "./courier-load";
+import { buildCourierMonth } from "./courier-month";
 
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
@@ -59,7 +60,7 @@ const emp = (id: string, over: Row = {}): Row => ({
   employed_since: "2024-01-01", internship_started_on: null, employed_until: null, archived_at: null, ...over,
 });
 const entry = (id: string, over: Row): Row => ({
-  id, organization_id: ORG.id, tour_id: null, place_org_id: null, label: "", note: "",
+  id, organization_id: ORG.id, origin_org_id: ORG.id, tour_id: null, place_org_id: null, label: "", note: "",
   created_by: "u1", created_at: "2026-10-01T10:00:00Z", removed_by: null, removed_at: null, ...over,
 });
 
@@ -113,6 +114,90 @@ describe("loadCourierPeriod", () => {
     const p = await loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null });
     expect(p.days.every((d) => d.state.kind === "unassigned")).toBe(true);
     expect(p.trackingFrom).toBeNull();
+  });
+
+  it("начало учёта — только по записям, сделанным в этой локации: приехавшие с переведённым курьером не в счёт", async () => {
+    const moved = (id: string, plan_date: string, over: Row = {}) =>
+      entry(id, { plan_date, employee_id: "anna", kind: "frei", origin_org_id: "old-depot", ...over });
+    const { client } = fakeDb({
+      employees: [emp("anna", { is_flex: true })],
+      courier_day_entries: [
+        // История из прежней локации: organization_id уже здешний (переезд), origin — прежний.
+        moved("m1", "2026-08-03"),
+        moved("m2", "2026-08-04", { removed_at: "2026-08-04T08:00:00Z" }),
+        // Локация, где запись сделана, удалена — origin обнулён: тоже не своя.
+        moved("m3", "2026-07-01", { origin_org_id: null }),
+        entry("own", { plan_date: "2026-10-13", employee_id: "anna", kind: "frei" }),
+      ],
+    });
+    const p = await loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null });
+    expect(p.trackingFrom).toBe("2026-10-13");
+  });
+
+  it("в локации только приехавшие записи — учёт ещё не начат, хотя сами дни в листе есть", async () => {
+    const { client } = fakeDb({
+      employees: [emp("anna", { is_flex: true })],
+      courier_day_entries: [entry("m1", { plan_date: "2026-10-13", employee_id: "anna", kind: "frei", origin_org_id: "old-depot" })],
+    });
+    const p = await loadCourierPeriod(client, ORG, WEEK, TODAY, { week: "mon_sat", state: null });
+    expect(p.trackingFrom).toBeNull();
+    expect(p.days.find((d) => d.date === "2026-10-13")?.state.kind).toBe("frei");
+  });
+
+  describe("живое имя локации (спек § 5.2)", () => {
+    const HEAD = "head-1";
+    const DEPOT = { id: ORG.id, timezone: ORG.timezone, parent_id: HEAD };
+    const orgs = [
+      { id: HEAD, parent_id: null, name: "Firma GmbH", location_name: null },
+      { id: ORG.id, parent_id: HEAD, name: "Depot Süd", location_name: null },
+      { id: "loc-2", parent_id: HEAD, name: "Depot Nordstadt", location_name: null },
+      { id: "alien", parent_id: "other-head", name: "Чужое депо", location_name: null },
+    ];
+    const place = (id: string, plan_date: string, place_org_id: string, label: string) =>
+      entry(id, { plan_date, employee_id: "anna", kind: "other_place", place_org_id, label });
+    const monthOf = (p: Awaited<ReturnType<typeof loadCourierPeriod>>) =>
+      buildCourierMonth(p.days, { dates: WEEK, workdays: p.workdays, today: TODAY, trackingFrom: p.trackingFrom, external: true, where: (s) => s.kind });
+
+    it("переименованная локация — одна подпись и один код в месяце", async () => {
+      const { client } = fakeDb({
+        employees: [emp("anna", { is_flex: true })],
+        organizations: orgs,
+        courier_day_entries: [place("e1", "2026-10-12", "loc-2", "Depot Nord"), place("e2", "2026-10-13", "loc-2", "Depot Nordstadt")],
+      });
+      const p = await loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null });
+      const labels = p.days.filter((d) => d.state.kind === "other_place").map((d) => (d.state.kind === "other_place" ? d.state.label : ""));
+      expect(labels).toEqual(["Depot Nordstadt", "Depot Nordstadt"]);
+      expect(monthOf(p).legend).toEqual([{ code: "NOR", label: "Depot Nordstadt" }]);
+    });
+
+    it("головная без названия локации подписана названием компании — как в подписи при записи", async () => {
+      const { client } = fakeDb({
+        employees: [emp("anna", { is_flex: true })],
+        organizations: orgs,
+        courier_day_entries: [place("e1", "2026-10-12", HEAD, "Alte Firma")],
+      });
+      const p = await loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null });
+      expect(p.days.find((d) => d.date === "2026-10-12")?.state).toEqual({ kind: "other_place", label: "Firma GmbH", custom: false });
+    });
+
+    it("локация, которую читатель не видит, — снимок; чужая фирма в справочник не попадает", async () => {
+      const { client, calls } = fakeDb({
+        employees: [emp("anna", { is_flex: true })],
+        // RLS отдала читателю только его депо: соседнего «loc-2» среди строк нет.
+        organizations: orgs.filter((o) => o.id !== "loc-2"),
+        courier_day_entries: [place("e1", "2026-10-12", "loc-2", "Depot Nord"), place("e2", "2026-10-13", "alien", "Fremd")],
+      });
+      const p = await loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null });
+      expect(p.days.find((d) => d.date === "2026-10-12")?.state).toEqual({ kind: "other_place", label: "Depot Nord", custom: false });
+      // «alien» лежит в таблице двойника, но выборка ограничена своей компанией.
+      expect(p.days.find((d) => d.date === "2026-10-13")?.state).toEqual({ kind: "other_place", label: "Fremd", custom: false });
+      expect(calls.filter((c) => c.table === "organizations")).toHaveLength(1);
+    });
+
+    it("сбой чтения локаций — отказ, как у остальных чтений волны", async () => {
+      const { client } = fakeDb({ employees: [emp("anna", { is_flex: true })] }, { organizations: "boom" });
+      await expect(loadCourierPeriod(client, DEPOT, WEEK, TODAY, { week: "mon_sat", state: null })).rejects.toThrow(/locations.*boom/);
+    });
   });
 
   it("больничный виден по умолчанию и скрыт при hideSick; отпуск остаётся", async () => {
@@ -261,6 +346,11 @@ describe("исходник — замки, которые не видны пов
     const body = src.slice(src.indexOf("export async function firmLocations"));
     expect(body).toMatch(/createAdminClient\(\)/);
     expect(src).toMatch(/только после гарда/);
+  });
+  it("начало учёта читается по origin_org_id; записям периода эта колонка не нужна", () => {
+    expect(src).toMatch(/\.select\("plan_date"\)\s*\.eq\("organization_id", org\.id\)\s*\.eq\("origin_org_id", org\.id\)/);
+    expect(src.match(/origin_org_id/g)?.length).toBeGreaterThanOrEqual(2);
+    for (const m of src.matchAll(/\.select\(\s*"([^"]*)"/g)) expect(m[1]).not.toMatch(/origin_org_id/);
   });
   it("в клиентский payload не уезжают id аккаунтов коллег", () => {
     for (const m of src.matchAll(/\.select\(\s*"([^"]*)"/g)) expect(m[1]).not.toMatch(/created_by|removed_by/);

@@ -25,20 +25,38 @@ export interface CourierPeriod {
   input: BoardInput;
   earlier: TourPlanEntry[];
   workdays: Set<string>;
-  /** День первой записи дня курьера в локации (живой или снятой); null — записей не было. */
+  /**
+   * Начало учёта: день самой ранней записи, СДЕЛАННОЙ в этой локации (живой или снятой);
+   * null — таких не было. Записи, приехавшие с переведённым курьером, не в счёт (245,
+   * `origin_org_id`): иначе история его прежней локации сдвигала бы начало учёта новой.
+   */
   trackingFrom: string | null;
+}
+
+/** Подпись под ограничение колонки `label` (60 знаков) — так же режет её действие при записи. */
+const LABEL_MAX = 60;
+
+/**
+ * Имя локации тем же правилом, каким подпись ставится при записи (`courier-plan.ts`):
+ * у депо — `name`, у головной — её `location_name`, а без него — название компании.
+ */
+function liveName(o: { name: string; parent_id: string | null; location_name: string | null }): string {
+  const name = o.parent_id === null ? (o.location_name ?? "").trim() || o.name : o.name;
+  return Array.from(name.trim()).slice(0, LABEL_MAX).join("").trim();
 }
 
 export async function loadCourierPeriod(
   supabase: Db,
-  org: { id: string; timezone: string },
+  /** `parent_id` — чтобы найти локации своей компании; без него справочник имён — только сама локация и её депо. */
+  org: { id: string; timezone: string; parent_id?: string | null },
   dates: string[],
   today: string,
   opts: { week: VacationWeek; state: FederalState | null; hideSick?: boolean },
 ): Promise<CourierPeriod> {
   const first = dates[0];
   const last = dates[dates.length - 1];
-  const [period, entries, tracking] = await Promise.all([
+  const companyId = org.parent_id ?? org.id;
+  const [period, entries, tracking, places] = await Promise.all([
     // strict: сбой чтения (больничные!) — отказ, а не лист, где больной день стал обычным с заметкой.
     loadPeriod(supabase, org.id, dates, today, { tz: org.timezone, strict: true }),
     readAll((a, b) =>
@@ -54,16 +72,26 @@ export async function loadCourierPeriod(
         .order("id")
         .range(a, b),
     ),
-    // Первая запись локации, живая или снятая: до неё в листе «нет данных», а не «не назначен».
+    // Первая запись, сделанная в этой локации, живая или снятая: до неё в листе «нет данных»,
+    // а не «не назначен». Приехавшие с переведённым человеком (origin другой) не считаются.
     supabase
       .from("courier_day_entries")
       .select("plan_date")
       .eq("organization_id", org.id)
+      .eq("origin_org_id", org.id)
       .order("plan_date")
       .limit(1),
+    // Живые имена локаций своей компании — клиентом вызывающего: RLS отдаёт только те, что ему
+    // видны, остальные подписываются снимком. Фильтр по компании обязателен: сервисный читатель
+    // выгрузки и платформенный аккаунт RLS не ограничены, без него пришли бы локации всех фирм.
+    supabase
+      .from("organizations")
+      .select("id, name, location_name, parent_id")
+      .or(`id.eq.${companyId},parent_id.eq.${companyId}`),
   ]);
   if (entries.error) throw new Error(`courier entries: ${entries.error.message}`);
   if (tracking.error) throw new Error(`courier tracking: ${tracking.error.message}`);
+  if (places.error) throw new Error(`courier locations: ${places.error.message}`);
 
   // Второй замок для платформенного аккаунта: причина «болезнь» не доходит до расчёта вовсе.
   const input: BoardInput = opts.hideSick
@@ -74,9 +102,17 @@ export async function loadCourierPeriod(
   const holidays = holidaysBetween(Number(first.slice(0, 4)), Number(last.slice(0, 4)), opts.state);
   const workdays = workdaySet(dates, opts.week, holidays);
 
-  const live = ((entries.data ?? []) as Omit<CourierDayEntry, "created_by" | "removed_by">[]).map(
-    (e): CourierDayEntry => ({ ...e, created_by: null, removed_by: null }),
+  // Авторы и локация записи выборкой не читаются (экрану не нужны) — в типе стоят пустыми.
+  const live = ((entries.data ?? []) as Omit<CourierDayEntry, "created_by" | "removed_by" | "origin_org_id">[]).map(
+    (e): CourierDayEntry => ({ ...e, origin_org_id: null, created_by: null, removed_by: null }),
   );
+  type PlaceRow = { id: string; name: string; location_name: string | null; parent_id: string | null };
+  const placeNames = new Map<string, string>();
+  for (const o of (places.data ?? []) as PlaceRow[]) {
+    const name = liveName(o);
+    // Пустое имя подписью не станет — пусть останется снимок.
+    if (name) placeNames.set(o.id, name);
+  }
   const days = courierDays({
     board,
     employees: input.employees,
@@ -85,6 +121,7 @@ export async function loadCourierPeriod(
     workdays,
     orgId: org.id,
     tz: org.timezone,
+    placeNames,
   });
 
   const trackingFrom = ((tracking.data ?? []) as { plan_date: string }[])[0]?.plan_date ?? null;

@@ -48,6 +48,12 @@ export interface CourierInput {
   workdays: ReadonlySet<string>;
   orgId: string;
   tz: string | null;
+  /**
+   * Живые имена локаций фирмы: id → имя. Локация из справочника подписывается им, а
+   * не снимком `label` на день записи — переименованная не раздваивается в листе
+   * (спек § 5.2). Нет в справочнике (читателю её не видно, удалена) — снимок.
+   */
+  placeNames?: ReadonlyMap<string, string>;
 }
 
 /** Рабочие дни фирмы среди дат: не воскресенье, не суббота при пятидневке, не праздник. */
@@ -158,7 +164,7 @@ export function courierDays(input: CourierInput): CourierDay[] {
         continue;
       }
       if (placed) {
-        out.push(day(placedState(placed, orgId, tourNumber, driverlessDay)));
+        out.push(day(placedState(placed, orgId, tourNumber, driverlessDay, input.placeNames)));
         continue;
       }
       out.push(day({ kind: "unassigned" }));
@@ -172,7 +178,10 @@ function placedState(
   orgId: string,
   tourNumber: ReadonlyMap<string, string>,
   driverlessDay: ReadonlySet<string>,
+  placeNames: ReadonlyMap<string, string> | undefined,
 ): CourierState {
+  // Живое имя локации, если она читается; иначе снимок записи.
+  const placeLabel = (e.place_org_id ? placeNames?.get(e.place_org_id) : undefined) ?? e.label;
   switch (e.kind) {
     case "tour_help": {
       // Живой номер с доски, если тур там есть (перенумерованный не раздваивается), иначе снимок.
@@ -188,10 +197,10 @@ function placedState(
     // Человека перевели в другую локацию: его «своё депо» там — уже чужое место.
     // Подпись «своего депо» всегда ставит сервер — вписанной руками она не бывает.
     case "own_depot":
-      return e.place_org_id === orgId ? { kind: "own_depot" } : { kind: "other_place", label: e.label, custom: false };
+      return e.place_org_id === orgId ? { kind: "own_depot" } : { kind: "other_place", label: placeLabel, custom: false };
     // Без ссылки на локацию подпись — свободный текст диспетчера: тот же канал, что заметка.
     case "other_place":
-      return { kind: "other_place", label: e.label, custom: e.place_org_id === null };
+      return { kind: "other_place", label: placeLabel, custom: e.place_org_id === null };
     case "frei":
       return { kind: "frei" };
     default:

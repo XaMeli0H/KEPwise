@@ -44,6 +44,7 @@ const planEntry = (over: Partial<TourPlanEntry> & { plan_date: string; employee_
 const entry = (over: Partial<CourierDayEntry> & { plan_date: string; employee_id: string; kind: CourierDayEntry["kind"] }): CourierDayEntry => ({
   id: `c${++seq}`,
   organization_id: ORG,
+  origin_org_id: ORG,
   tour_id: null,
   place_org_id: null,
   label: "",
@@ -65,6 +66,7 @@ interface Scenario {
   plan?: TourPlanEntry[];
   entries?: CourierDayEntry[];
   days?: string[];
+  placeNames?: ReadonlyMap<string, string>;
 }
 
 function run(s: Scenario) {
@@ -73,7 +75,7 @@ function run(s: Scenario) {
     days, today: MON, tours: s.tours ?? [], employees: s.employees, vehicles: [], absences: s.absences ?? [], entries: s.plan ?? [],
   });
   const workdays = workdaySet(days, "mon_sat", new Map());
-  const out = courierDays({ board, employees: s.employees, absences: s.absences ?? [], entries: s.entries ?? [], workdays, orgId: ORG, tz: null });
+  const out = courierDays({ board, employees: s.employees, absences: s.absences ?? [], entries: s.entries ?? [], workdays, orgId: ORG, tz: null, placeNames: s.placeNames });
   return { board, out, workdays };
 }
 const at = (out: CourierDay[], id: string, date: string): CourierDay => {
@@ -262,6 +264,36 @@ describe("courierDays — кто и в каком состоянии", () => {
     });
     expect(at(out, "f1", MON).state).toEqual({ kind: "other_place", label: "Arzt / krank zu Hause", custom: true });
     expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Depot Nord", custom: false });
+  });
+
+  it("локацию переименовали: у всех её дней живое имя, а не снимок на день записи", () => {
+    const { out } = run({
+      employees: [flex("f1")],
+      placeNames: new Map([["loc-2", "Depot Nordstadt"], ["old-depot", "Köln-Porz"]]),
+      entries: [
+        // До переименования и после — снимки разные, локация одна.
+        entry({ plan_date: MON, employee_id: "f1", kind: "other_place", place_org_id: "loc-2", label: "Depot Nord" }),
+        entry({ plan_date: TUE, employee_id: "f1", kind: "other_place", place_org_id: "loc-2", label: "Depot Nordstadt" }),
+        // «Своё депо» прежней локации после перевода — тоже по живому имени.
+        entry({ plan_date: WED, employee_id: "f1", kind: "own_depot", place_org_id: "old-depot", label: "Köln" }),
+      ],
+    });
+    expect(at(out, "f1", MON).state).toEqual({ kind: "other_place", label: "Depot Nordstadt", custom: false });
+    expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Depot Nordstadt", custom: false });
+    expect(at(out, "f1", WED).state).toEqual({ kind: "other_place", label: "Köln-Porz", custom: false });
+  });
+
+  it("локация не читается (нет в справочнике имён) — снимок; вписанное руками место справочник не трогает", () => {
+    const { out } = run({
+      employees: [flex("f1")],
+      placeNames: new Map([["loc-2", "Depot Nordstadt"]]),
+      entries: [
+        entry({ plan_date: MON, employee_id: "f1", kind: "other_place", place_org_id: "hidden", label: "Depot West" }),
+        entry({ plan_date: TUE, employee_id: "f1", kind: "other_place", place_org_id: null, label: "Depot Nord" }),
+      ],
+    });
+    expect(at(out, "f1", MON).state).toEqual({ kind: "other_place", label: "Depot West", custom: false });
+    expect(at(out, "f1", TUE).state).toEqual({ kind: "other_place", label: "Depot Nord", custom: true });
   });
 
   it("запись note — состояние unassigned, note заполнен", () => {

@@ -10,6 +10,7 @@ const DATE = "2026-10-15";
 const entry = (kind: CourierDayKind, over: Partial<CourierDayEntry> = {}): CourierDayEntry => ({
   id: "e1",
   organization_id: ORG,
+  origin_org_id: ORG,
   plan_date: DATE,
   employee_id: "f1",
   kind,

@@ -379,6 +379,8 @@ export type CourierDayKind = "tour_help" | "own_depot" | "other_place" | "frei" 
 export interface CourierDayEntry {
   id: string;
   organization_id: string;
+  /** Локация, в которой запись сделана: ставит триггер вставки, переезд сотрудника не меняет; null — её удалили. */
+  origin_org_id: string | null;
   plan_date: string;
   employee_id: string;
   kind: CourierDayKind;

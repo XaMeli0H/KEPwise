@@ -40,7 +40,7 @@ export async function GET(req: Request) {
   // Дни курьеров нужны пулу «Flex»: без них лист писал бы «frei» тому, кто эти дни в другом депо.
   const period = await loadCourierPeriod(
     start.db,
-    { id: start.orgId, timezone: org.timezone },
+    { id: start.orgId, timezone: org.timezone, parent_id: org.parent_id },
     days,
     today,
     { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: session.isPlatformAdmin },

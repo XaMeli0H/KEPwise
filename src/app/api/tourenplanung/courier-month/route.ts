@@ -49,7 +49,7 @@ export async function GET(req: Request) {
   // hideSick — второй замок для платформенного аккаунта (038, ст. 9 DSGVO).
   const period = await loadCourierPeriod(
     start.db,
-    { id: start.orgId, timezone: org.timezone },
+    { id: start.orgId, timezone: org.timezone, parent_id: org.parent_id },
     dates,
     today,
     { week: vacationWeek, state: resolveFederalState(org, session.company), hideSick: platform },
