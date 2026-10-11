@@ -36,12 +36,16 @@
 -- вернуть из отмены ремонт на ней нельзя, этапы существующего меняются.
 --
 -- Решения сверх спека (нужны, чтобы спек исполнялся):
---   1. repairs.odometer_before — пробег машины до точки, записанной ремонтом. Страж 157 не
---      опускает пробег, когда живых точек не осталось (машина из импорта: пробег на
---      карточке есть, журнала нет), — а именно тогда и случается «не та машина, пробег
---      250 000». Без этой колонки удаление ремонта аннулировало бы точку, а машина осталась
---      бы с чужим пробегом. Возврат — только если после аннулирования живых точек нет и
---      пробег машины всё ещё равен аннулированному.
+--   1. repairs.odometer_before / finished_odometer_before — «пол» пробега: значение, которое
+--      на момент записи точки ремонта не держала ни одна живая точка журнала (импорт,
+--      карточка). Страж 157 при аннулировании точки опускает пробег до максимума живых
+--      точек — даже ниже значения из импорта (состояние «пробег выше журнала» 221 бережёт
+--      намеренно), а если точка была единственной — не трогает вовсе. И то и другое при
+--      «не та машина, пробег 250 000» оставляло бы машину с чужим числом. Поэтому после
+--      аннулирования точки ремонта пробег = max(живые точки, пол), если его держала именно
+--      она, и не меняется, если не она.
+--   1а. Завершение пишет итоговый пробег в журнал (D1): finished_odometer выше текущего —
+--      отдельная точка (repairs.finished_odometer_entry_id); шаг назад её аннулирует.
 --   2. Точку пробега ремонта опознаём только по repairs.odometer_entry_id: источник
 --      'repair' клиент с fleet/fuel: edit может вписать и сам.
 --   3. Ремонт, по которому хоть раз прошло движение склада, не удаляется физически
@@ -53,9 +57,13 @@
 --      repair_set_stage: {"not_reverted": [...]}. Снятая галочка, отмена и удаление
 --      записанной работы откатывают пункты так же, как шаг назад, и «пункт не откатился»
 --      не должен пропадать молча.
---   6. Плохой ввод (пустая суть, неизвестная причина, нечисловое поле, незнакомый ключ
---      payload) — 'repair_invalid_payload'. Server actions проверяют это раньше; код — на
---      случай прямого вызова.
+--   6. Плохой ввод (пустая или слишком длинная суть / причина, неизвестная причина поломки,
+--      число вне numeric(10,2) или отрицательное, битый uuid или дата, дата работы в
+--      будущем, итоговый пробег ниже пробега ремонта, незнакомый ключ payload) —
+--      'repair_invalid_payload'. Server actions проверяют это раньше; код — на случай
+--      прямого вызова. Значения проверяются явно, общего перехвата ошибок нет.
+--   7. Правка завершённого ремонта (repair_update) пишет в журнал этапов строку
+--      done → done с reason = 'edited'.
 --
 -- Отвергнуто: писать статус машины из server action (право «Автопарка» у мастера из
 -- другого депо отсутствует — UPDATE давал ноль строк без ошибки, F-R1 27.09). Отвергнуто:
@@ -85,9 +93,218 @@ alter table public.repairs
     constraint repairs_odometer_before_check check (odometer_before is null or odometer_before >= 0);
 
 comment on column public.repairs.odometer_before is
-  'vehicles.current_odometer до точки пробега, записанной этим ремонтом (248). Нужен, чтобы вернуть пробег, когда точку аннулируют, а других живых точек у машины нет (157 в этом случае пробег не опускает).';
+  'Пробег машины, который НЕ держала ни одна живая точка журнала, на момент записи точки ремонта (248): значение из импорта или с карточки. null — пробег тогда держал журнал. К нему (или к максимуму живых точек, что больше) пробег возвращается, когда точку ремонта аннулируют: страж 157 сам опустил бы его до максимума живых точек или не тронул бы вовсе.';
+
+-- Точка пробега на завершении (решение контролёра D1): итоговый пробег выше текущего
+-- пишется в журнал отдельной точкой; шаг назад из «Завершён» её аннулирует.
+alter table public.repairs
+  add column if not exists finished_odometer_entry_id uuid
+    references public.vehicle_odometer_entries (id) on delete set null,
+  add column if not exists finished_odometer_before integer
+    constraint repairs_finished_odometer_before_check
+    check (finished_odometer_before is null or finished_odometer_before >= 0);
+
+comment on column public.repairs.finished_odometer_entry_id is
+  'Точка пробега, записанная завершением ремонта (248): только когда итоговый пробег выше текущего пробега машины. Шаг назад из «Завершён» её аннулирует.';
+comment on column public.repairs.finished_odometer_before is
+  'То же, что odometer_before, но для точки завершения (finished_odometer_entry_id).';
+
+create index if not exists repairs_finished_odometer_entry_idx
+  on public.repairs (finished_odometer_entry_id) where finished_odometer_entry_id is not null;
 
 -- ═══ 2. Служебные функции (клиенту не выданы) ════════════════════════════════
+-- ПОРЯДОК ЗАМКОВ — один во всех функциях: машина → ремонт → запчасть → точки регламента.
+-- Строку машины берут под замок первой (repair_lock / repair_create / repair_record_done),
+-- до чтения её статуса и пробега и до точек регламента: два шага по разным ремонтам одной
+-- машины идут строго по очереди и не встречаются на полпути.
+
+-- ── 2.0. Разбор ввода ────────────────────────────────────────────────────────
+-- Плохой ввод — код 'repair_invalid_payload', а не сырая ошибка базы. Каждое значение
+-- проверяется явно (тип JSON, диапазон numeric(10,2), длина текста, вид даты и uuid);
+-- общего «поймать всё» нет — настоящая ошибка базы должна остаться видна.
+create or replace function public.repair_in_amount(p_value numeric)
+returns numeric
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+begin
+  if p_value is null then
+    return null;
+  end if;
+  -- numeric(10,2): до 99 999 999,99. NaN больше любого числа — тоже сюда.
+  if p_value < 0 or round(p_value, 2) >= 100000000 then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return round(p_value, 2);
+end;
+$$;
+
+create or replace function public.repair_in_text(p_value text, p_max integer)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+declare
+  v text := btrim(coalesce(p_value, ''));
+begin
+  if length(v) > p_max then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return v;
+end;
+$$;
+
+-- Ключи payload: объект и только знакомые ключи.
+create or replace function public.repair_json_keys(p jsonb, p_allowed text[])
+returns void
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+declare
+  v_key text;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  for v_key in select jsonb_object_keys(p) loop
+    if not (v_key = any (p_allowed)) then
+      raise exception 'repair_invalid_payload' using errcode = 'P0001';
+    end if;
+  end loop;
+end;
+$$;
+
+-- Число из payload: ключа нет или null — null.
+create or replace function public.repair_json_number(p jsonb, p_key text)
+returns numeric
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+begin
+  if not (p ? p_key) or jsonb_typeof(p -> p_key) = 'null' then
+    return null;
+  end if;
+  if jsonb_typeof(p -> p_key) <> 'number' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return (p ->> p_key)::numeric;
+end;
+$$;
+
+-- Пробег из payload: целое от 0 до предела integer.
+create or replace function public.repair_json_odometer(p jsonb, p_key text)
+returns integer
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+declare
+  v numeric := public.repair_json_number(p, p_key);
+begin
+  if v is null then
+    return null;
+  end if;
+  if v < 0 or v > 2147483647 or v <> trunc(v) then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return v::integer;
+end;
+$$;
+
+create or replace function public.repair_json_bool(p jsonb, p_key text)
+returns boolean
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+begin
+  if not (p ? p_key) or jsonb_typeof(p -> p_key) = 'null' then
+    return null;
+  end if;
+  if jsonb_typeof(p -> p_key) <> 'boolean' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return (p ->> p_key)::boolean;
+end;
+$$;
+
+-- Текст из payload: ключа нет — null («не трогать»), null — пустая строка.
+create or replace function public.repair_json_text(p jsonb, p_key text, p_max integer)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+begin
+  if not (p ? p_key) then
+    return null;
+  end if;
+  if jsonb_typeof(p -> p_key) not in ('string', 'null') then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return public.repair_in_text(p ->> p_key, p_max);
+end;
+$$;
+
+-- Дата из payload: 'ГГГГ-ММ-ДД'; ключа нет, null или пустая строка — null.
+create or replace function public.repair_json_date(p jsonb, p_key text)
+returns date
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+declare
+  v text;
+begin
+  if not (p ? p_key) or jsonb_typeof(p -> p_key) = 'null' then
+    return null;
+  end if;
+  if jsonb_typeof(p -> p_key) <> 'string' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  v := p ->> p_key;
+  if v = '' then
+    return null;
+  end if;
+  if v !~ '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  -- Вид проверен выше; остаётся только «31 февраля» — ровно эта ошибка и ловится.
+  begin
+    return v::date;
+  exception when datetime_field_overflow then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end;
+end;
+$$;
+
+create or replace function public.repair_in_uuid(p_value text)
+returns uuid
+language plpgsql
+immutable
+security definer
+set search_path = public
+as $$
+begin
+  if p_value is null
+     or p_value !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    raise exception 'repair_invalid_payload' using errcode = 'P0001';
+  end if;
+  return p_value::uuid;
+end;
+$$;
 
 -- Сегодня в поясе организации (не UTC: в 00:30 по Берлину это уже сегодня).
 create or replace function public.repair_today(p_org uuid)
@@ -185,8 +402,34 @@ begin
 end;
 $$;
 
--- Ремонт под запись: пользователь есть, строка под замком, право мастерской по фирме,
--- машина ремонта — той же фирмы.
+-- Замки ремонта в общем порядке: сначала машина, потом сам ремонт. Права не проверяет;
+-- ремонта нет — возвращает пустую строку (id is null).
+create or replace function public.repair_lock(p_repair uuid)
+returns public.repairs
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r public.repairs;
+  v_vehicle uuid;
+begin
+  if public.verified_uid() is null then
+    raise exception 'repair_no_access' using errcode = 'P0001';
+  end if;
+  select x.vehicle_id into v_vehicle from public.repairs x where x.id = p_repair;
+  if v_vehicle is null then
+    return r;
+  end if;
+  perform 1 from public.vehicles v where v.id = v_vehicle for update;
+  -- Пока ждали машину, ремонт могли удалить — тогда строка придёт пустой.
+  select * into r from public.repairs where id = p_repair for update;
+  return r;
+end;
+$$;
+
+-- Ремонт под запись: пользователь есть, машина и строка под замком, право мастерской по
+-- фирме, машина ремонта — той же фирмы.
 create or replace function public.repair_for_write(p_repair uuid)
 returns public.repairs
 language plpgsql
@@ -196,10 +439,7 @@ as $$
 declare
   r public.repairs;
 begin
-  if public.verified_uid() is null then
-    raise exception 'repair_no_access' using errcode = 'P0001';
-  end if;
-  select * into r from public.repairs where id = p_repair for update;
+  r := public.repair_lock(p_repair);
   if r.id is null
      or not (r.company_id in (select public.edit_company_ids('maintenance'))) then
     raise exception 'repair_no_access' using errcode = 'P0001';
@@ -232,7 +472,34 @@ $$;
 
 -- Точка пробега ремонта. Пробег 0 — точки нет (журнал нулей не принимает): диспетчер
 -- сообщает о поломке машины, у которой пробег ещё не заведён.
-create or replace function public.repair_odometer_write(p_repair uuid, p_odometer integer)
+--
+-- «Пол» пробега — значение, которое не держит ни одна живая точка журнала (импорт,
+-- карточка; 221 такое состояние бережёт намеренно). Запоминается рядом с точкой ремонта:
+-- нынешний пробег, если он выше максимума живых точек, либо пол, уже запомненный другой
+-- живой точкой ремонта этой машины (иначе второй ремонт подряд его потерял бы).
+create or replace function public.repair_odometer_floor(p_vehicle uuid, p_current integer)
+returns integer
+language sql
+security definer
+set search_path = public
+as $$
+  select nullif(greatest(
+    case when p_current > coalesce((select max(o.odometer) from public.vehicle_odometer_entries o
+                                     where o.vehicle_id = p_vehicle and o.voided_at is null), 0)
+         then p_current else 0 end,
+    coalesce((select max(r.odometer_before)
+                from public.repairs r
+                join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
+               where r.vehicle_id = p_vehicle and e.voided_at is null), 0),
+    coalesce((select max(r.finished_odometer_before)
+                from public.repairs r
+                join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
+               where r.vehicle_id = p_vehicle and e.voided_at is null), 0)), 0);
+$$;
+
+-- p_final = false — точка создания (odometer_entry_id), true — точка завершения
+-- (finished_odometer_entry_id). Машина к этому моменту уже под замком.
+create or replace function public.repair_odometer_write(p_repair uuid, p_odometer integer, p_final boolean)
 returns void
 language plpgsql
 security definer
@@ -242,24 +509,34 @@ declare
   v_vehicle uuid;
   v_org uuid;
   v_current integer;
+  v_floor integer;
   v_entry uuid;
 begin
   select r.vehicle_id into v_vehicle from public.repairs r where r.id = p_repair;
   select v.organization_id, v.current_odometer into v_org, v_current
     from public.vehicles v where v.id = v_vehicle for update;
   if p_odometer is null or p_odometer <= 0 then
-    update public.repairs set odometer_entry_id = null, odometer_before = null where id = p_repair;
     return;
   end if;
+  v_floor := public.repair_odometer_floor(v_vehicle, v_current);
   insert into public.vehicle_odometer_entries (organization_id, vehicle_id, odometer, recorded_by, source)
   values (v_org, v_vehicle, p_odometer, public.verified_uid(), 'repair')
   returning id into v_entry;
-  update public.repairs set odometer_entry_id = v_entry, odometer_before = v_current where id = p_repair;
+  if p_final then
+    update public.repairs
+       set finished_odometer_entry_id = v_entry, finished_odometer_before = v_floor where id = p_repair;
+  else
+    update public.repairs set odometer_entry_id = v_entry, odometer_before = v_floor where id = p_repair;
+  end if;
 end;
 $$;
 
 -- Аннулирование точки пробега ремонта. Точка — только та, на которую ссылается ремонт.
-create or replace function public.repair_odometer_void(p_repair uuid, p_reason text)
+-- Пробег машины после этого: если его держала именно эта точка — максимум из живых точек
+-- и запомненного «пола» (страж 157 опустил бы его до максимума живых точек, даже ниже
+-- значения из импорта, а при единственной точке не тронул бы вовсе); если не она — пробег
+-- остаётся каким был.
+create or replace function public.repair_odometer_void(p_repair uuid, p_reason text, p_final boolean)
 returns void
 language plpgsql
 security definer
@@ -268,14 +545,21 @@ as $$
 declare
   v_vehicle uuid;
   v_entry uuid;
-  v_before integer;
+  v_floor integer;
+  v_current integer;
+  v_live integer;
+  v_target integer;
   e public.vehicle_odometer_entries;
 begin
-  select r.vehicle_id, r.odometer_entry_id, r.odometer_before into v_vehicle, v_entry, v_before
+  select r.vehicle_id,
+         case when p_final then r.finished_odometer_entry_id else r.odometer_entry_id end,
+         case when p_final then r.finished_odometer_before else r.odometer_before end
+    into v_vehicle, v_entry, v_floor
     from public.repairs r where r.id = p_repair;
   if v_entry is null then
     return;
   end if;
+  select v.current_odometer into v_current from public.vehicles v where v.id = v_vehicle for update;
   select * into e from public.vehicle_odometer_entries where id = v_entry for update;
   if e.id is null or e.voided_at is not null then
     return;
@@ -283,15 +567,15 @@ begin
   update public.vehicle_odometer_entries
      set voided_at = now(), voided_by = public.verified_uid(), void_reason = p_reason
    where id = e.id;
-  -- Живые точки остались — пробег уже пересчитал страж 157. Не осталось — он пробег не
-  -- трогает; возвращаем значение «до ремонта», если пробег с тех пор никто не менял.
-  if v_before is not null and not exists (
-       select 1 from public.vehicle_odometer_entries o
-        where o.vehicle_id = v_vehicle and o.voided_at is null) then
-    update public.vehicles
-       set current_odometer = v_before
-     where id = v_vehicle and current_odometer = e.odometer and current_odometer > v_before;
-  end if;
+  select max(o.odometer) into v_live
+    from public.vehicle_odometer_entries o
+   where o.vehicle_id = v_vehicle and o.voided_at is null;
+  v_target := case when v_current = e.odometer
+                   then greatest(coalesce(v_live, 0), coalesce(v_floor, 0))
+                   else v_current end;
+  update public.vehicles
+     set current_odometer = v_target
+   where id = v_vehicle and current_odometer is distinct from v_target;
 end;
 $$;
 
@@ -306,7 +590,7 @@ as $$
 declare
   r public.repairs;
   i public.workshop_items;
-  v_qty numeric := round(p_quantity, 2);
+  v_qty numeric := public.repair_in_amount(p_quantity);
   v_price numeric;
   v_part uuid;
 begin
@@ -350,18 +634,20 @@ set search_path = public
 as $$
 declare
   r public.repairs;
-  v_qty numeric := round(p_quantity, 2);
-  v_name text := btrim(coalesce(p_name, ''));
+  v_qty numeric := public.repair_in_amount(p_quantity);
+  v_price numeric := public.repair_in_amount(p_unit_price);
+  v_name text := public.repair_in_text(p_name, 200);
+  v_supplier text := public.repair_in_text(p_supplier, 200);
   v_part uuid;
 begin
   select * into r from public.repairs where id = p_repair;
-  if v_qty is null or v_qty <= 0 or v_name = '' or p_unit_price < 0 then
+  if v_qty is null or v_qty <= 0 or v_name = '' then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
   insert into public.repair_parts
     (organization_id, repair_id, source, name, supplier, quantity, unit, unit_price, price_known, created_by)
-  values (r.organization_id, r.id, 'one_off', v_name, btrim(coalesce(p_supplier, '')), v_qty,
-          coalesce(p_unit, 'pcs'), coalesce(round(p_unit_price, 2), 0), p_unit_price is not null,
+  values (r.organization_id, r.id, 'one_off', v_name, v_supplier, v_qty,
+          coalesce(p_unit, 'pcs'), coalesce(v_price, 0), v_price is not null,
           public.verified_uid())
   returning id into v_part;
   return v_part;
@@ -410,48 +696,49 @@ begin
   if jsonb_typeof(p -> p_key) = 'null' then
     return '{}'::uuid[];
   end if;
-  if jsonb_typeof(p -> p_key) <> 'array' then
+  if jsonb_typeof(p -> p_key) <> 'array'
+     or exists (select 1 from jsonb_array_elements(p -> p_key) x where jsonb_typeof(x) <> 'string') then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
-  begin
-    select coalesce(array_agg(distinct x::uuid), '{}'::uuid[]) into v
-      from jsonb_array_elements_text(p -> p_key) x;
-  exception when data_exception then
-    raise exception 'repair_invalid_payload' using errcode = 'P0001';
-  end;
+  select coalesce(array_agg(distinct public.repair_in_uuid(x)), '{}'::uuid[]) into v
+    from jsonb_array_elements_text(p -> p_key) x;
   return v;
 end;
 $$;
 
--- Поля завершённого ремонта из payload: пишется только то, что в payload есть.
+-- Поля завершённого ремонта из payload: пишется только то, что в payload есть. Дата работы
+-- в будущем (по поясу организации машины) не принимается.
 create or replace function public.repair_done_fields_apply(p_repair uuid, p jsonb)
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_org uuid;
+  v_on date := public.repair_json_date(p, 'occurred_on');
+  v_labor numeric := public.repair_in_amount(public.repair_json_number(p, 'labor_cost'));
+  v_external boolean := public.repair_json_bool(p, 'is_external');
+  v_service text := public.repair_json_text(p, 'service_name', 200);
+  v_invoice text := public.repair_json_text(p, 'invoice_number', 100);
+  v_warranty boolean := public.repair_json_bool(p, 'under_warranty');
+  v_until date := public.repair_json_date(p, 'work_warranty_until');
+  v_comment text := public.repair_json_text(p, 'comment', 2000);
 begin
-  begin
-    update public.repairs set
-      occurred_on = case when p ? 'occurred_on' and jsonb_typeof(p -> 'occurred_on') <> 'null'
-                         then (p ->> 'occurred_on')::date else occurred_on end,
-      labor_cost = case when p ? 'labor_cost'
-                        then coalesce(round((p ->> 'labor_cost')::numeric, 2), 0) else labor_cost end,
-      is_external = case when p ? 'is_external'
-                         then coalesce((p ->> 'is_external')::boolean, false) else is_external end,
-      service_name = case when p ? 'service_name'
-                          then btrim(coalesce(p ->> 'service_name', '')) else service_name end,
-      invoice_number = case when p ? 'invoice_number'
-                            then btrim(coalesce(p ->> 'invoice_number', '')) else invoice_number end,
-      under_warranty = case when p ? 'under_warranty'
-                            then coalesce((p ->> 'under_warranty')::boolean, false) else under_warranty end,
-      work_warranty_until = case when p ? 'work_warranty_until'
-                                 then nullif(p ->> 'work_warranty_until', '')::date else work_warranty_until end,
-      comment = case when p ? 'comment' then btrim(coalesce(p ->> 'comment', '')) else comment end
-    where id = p_repair;
-  exception when data_exception or check_violation then
+  select r.organization_id into v_org from public.repairs r where r.id = p_repair;
+  if v_on > public.repair_today(v_org) then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
-  end;
+  end if;
+  update public.repairs set
+    occurred_on = coalesce(v_on, occurred_on),
+    labor_cost = case when p ? 'labor_cost' then coalesce(v_labor, 0) else labor_cost end,
+    is_external = case when p ? 'is_external' then coalesce(v_external, false) else is_external end,
+    service_name = coalesce(v_service, service_name),
+    invoice_number = coalesce(v_invoice, invoice_number),
+    under_warranty = case when p ? 'under_warranty' then coalesce(v_warranty, false) else under_warranty end,
+    work_warranty_until = case when p ? 'work_warranty_until' then v_until else work_warranty_until end,
+    comment = coalesce(v_comment, comment)
+  where id = p_repair;
 end;
 $$;
 
@@ -681,7 +968,7 @@ declare
   v_uid uuid := public.verified_uid();
   v public.vehicles;
   v_company uuid;
-  v_description text := btrim(coalesce(p_description, ''));
+  v_description text;
   v_id uuid;
 begin
   if v_uid is null then
@@ -697,6 +984,7 @@ begin
   if v.is_archived then
     raise exception 'repair_vehicle_archived' using errcode = 'P0001';
   end if;
+  v_description := public.repair_in_text(p_description, 2000);
   if v_description = '' or p_cause is null or p_cause not in ('breakdown', 'accident')
      or p_odometer is null or p_odometer < 0 then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
@@ -711,7 +999,7 @@ begin
   values (v.organization_id, v.id, public.repair_today(v.organization_id), v_description, p_odometer, v_uid,
           'new', 'repair', p_cause, public.repair_status_before(v.id, null))
   returning id into v_id;
-  perform public.repair_odometer_write(v_id, p_odometer);
+  perform public.repair_odometer_write(v_id, p_odometer, false);
   insert into public.repair_stage_events (company_id, vehicle_id, repair_id, from_stage, to_stage, actor_id)
   values (v_company, v.id, v_id, null, 'new', v_uid);
   perform public.repair_sync_vehicle_status(v.id, p_cause, null);
@@ -739,6 +1027,8 @@ declare
   v_description text;
   v_odometer integer;
   v_on date;
+  v_reset boolean;
+  v_unit text;
   v_part jsonb;
   v_id uuid;
 begin
@@ -753,18 +1043,17 @@ begin
   if v.is_archived then
     raise exception 'repair_vehicle_archived' using errcode = 'P0001';
   end if;
-  if jsonb_typeof(p) <> 'object'
-     or (p ? 'parts' and jsonb_typeof(p -> 'parts') not in ('array', 'null')) then
+  perform public.repair_json_keys(p, array['occurred_on', 'odometer', 'description', 'labor_cost', 'is_external',
+    'service_name', 'invoice_number', 'under_warranty', 'work_warranty_until', 'reset_counter',
+    'reset_item_ids', 'parts', 'comment']);
+  if p ? 'parts' and jsonb_typeof(p -> 'parts') not in ('array', 'null') then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
-  begin
-    v_description := btrim(coalesce(p ->> 'description', ''));
-    v_odometer := (p ->> 'odometer')::integer;
-    v_on := coalesce((p ->> 'occurred_on')::date, public.repair_today(v.organization_id));
-  exception when data_exception then
-    raise exception 'repair_invalid_payload' using errcode = 'P0001';
-  end;
-  if v_description = '' or v_odometer is null or v_odometer < 0 then
+  v_description := coalesce(public.repair_json_text(p, 'description', 2000), '');
+  v_odometer := public.repair_json_odometer(p, 'odometer');
+  v_on := coalesce(public.repair_json_date(p, 'occurred_on'), public.repair_today(v.organization_id));
+  v_reset := coalesce(public.repair_json_bool(p, 'reset_counter'), false);
+  if v_description = '' or v_odometer is null or v_on > public.repair_today(v.organization_id) then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
 
@@ -776,36 +1065,39 @@ begin
   returning id into v_id;
   perform public.repair_done_fields_apply(v_id, p - 'occurred_on');
   if v_odometer >= v.current_odometer then
-    perform public.repair_odometer_write(v_id, v_odometer);
+    perform public.repair_odometer_write(v_id, v_odometer, false);
   end if;
 
   if jsonb_typeof(p -> 'parts') = 'array' then
     for v_part in select * from jsonb_array_elements(p -> 'parts') loop
-      begin
-        if v_part ->> 'source' = 'stock' then
-          perform public.repair_part_put_stock(v_id, (v_part ->> 'item_id')::uuid, (v_part ->> 'quantity')::numeric);
-        elsif v_part ->> 'source' = 'one_off' then
-          perform public.repair_part_put_one_off(
-            v_id, v_part ->> 'name', (v_part ->> 'quantity')::numeric,
-            coalesce(v_part ->> 'unit', 'pcs')::public.workshop_item_unit,
-            coalesce((v_part ->> 'unit_price')::numeric, 0), v_part ->> 'supplier');
-        else
+      perform public.repair_json_keys(
+        v_part, array['source', 'item_id', 'name', 'quantity', 'unit', 'unit_price', 'supplier']);
+      if v_part ->> 'source' = 'stock' then
+        perform public.repair_part_put_stock(
+          v_id, public.repair_in_uuid(v_part ->> 'item_id'), public.repair_json_number(v_part, 'quantity'));
+      elsif v_part ->> 'source' = 'one_off' then
+        v_unit := coalesce(public.repair_json_text(v_part, 'unit', 20), '');
+        if v_unit = '' then
+          v_unit := 'pcs';
+        end if;
+        if not (v_unit = any (enum_range(null::public.workshop_item_unit)::text[])) then
           raise exception 'repair_invalid_payload' using errcode = 'P0001';
         end if;
-      exception when data_exception then
+        -- Цена не названа — «цена неизвестна» (как в repair_add_one_off_part), а не «0 €».
+        perform public.repair_part_put_one_off(
+          v_id, public.repair_json_text(v_part, 'name', 200), public.repair_json_number(v_part, 'quantity'),
+          v_unit::public.workshop_item_unit, public.repair_json_number(v_part, 'unit_price'),
+          public.repair_json_text(v_part, 'supplier', 200));
+      else
         raise exception 'repair_invalid_payload' using errcode = 'P0001';
-      end;
+      end if;
     end loop;
   end if;
 
   perform public.repair_resets_apply(v_id, public.repair_payload_ids(p, 'reset_item_ids'));
-  begin
-    if coalesce((p ->> 'reset_counter')::boolean, false) then
-      perform public.repair_counter_apply(v_id);
-    end if;
-  exception when data_exception then
-    raise exception 'repair_invalid_payload' using errcode = 'P0001';
-  end;
+  if v_reset then
+    perform public.repair_counter_apply(v_id);
+  end if;
   insert into public.repair_stage_events (company_id, vehicle_id, repair_id, from_stage, to_stage, actor_id)
   values (v_company, v.id, v_id, null, 'done', v_uid);
   return v_id;
@@ -833,6 +1125,7 @@ declare
     'invoice_number', 'under_warranty', 'work_warranty_until', 'reset_counter', 'reset_item_ids', 'comment'];
   v_key text;
   v_description text;
+  v_cause text;
   v_odometer integer;
   v_current integer;
   v_ids uuid[];
@@ -858,7 +1151,7 @@ begin
   end loop;
 
   if p ? 'description' then
-    v_description := btrim(coalesce(p ->> 'description', ''));
+    v_description := coalesce(public.repair_json_text(p, 'description', 2000), '');
     if v_description = '' then
       raise exception 'repair_invalid_payload' using errcode = 'P0001';
     end if;
@@ -867,33 +1160,35 @@ begin
 
   if r.status = 'new' then
     if p ? 'cause' then
-      if p ->> 'cause' is null or p ->> 'cause' not in ('breakdown', 'accident') then
+      v_cause := public.repair_json_text(p, 'cause', 20);
+      if v_cause not in ('breakdown', 'accident') then
         raise exception 'repair_invalid_payload' using errcode = 'P0001';
       end if;
-      update public.repairs set cause = p ->> 'cause' where id = r.id;
+      update public.repairs set cause = v_cause where id = r.id;
     end if;
     if p ? 'odometer' then
-      begin
-        v_odometer := (p ->> 'odometer')::integer;
-      exception when data_exception then
-        raise exception 'repair_invalid_payload' using errcode = 'P0001';
-      end;
-      if v_odometer is null or v_odometer < 0 then
+      v_odometer := public.repair_json_odometer(p, 'odometer');
+      if v_odometer is null then
         raise exception 'repair_invalid_payload' using errcode = 'P0001';
       end if;
       if v_odometer is distinct from r.odometer then
-        perform public.repair_odometer_void(r.id, 'repair corrected');
-        select v.current_odometer into v_current from public.vehicles v where v.id = r.vehicle_id for update;
+        -- Аннулирование возвращает пробег машины к значению «без этого ремонта» (журнал
+        -- или «пол»), и «не ниже текущего» сверяется уже с ним.
+        perform public.repair_odometer_void(r.id, 'repair corrected', false);
+        select v.current_odometer into v_current from public.vehicles v where v.id = r.vehicle_id;
         if v_odometer < v_current then
           raise exception 'repair_odometer_below_current' using errcode = 'P0001';
         end if;
-        update public.repairs set odometer = v_odometer where id = r.id;
-        perform public.repair_odometer_write(r.id, v_odometer);
+        update public.repairs
+           set odometer = v_odometer, odometer_entry_id = null, odometer_before = null
+         where id = r.id;
+        perform public.repair_odometer_write(r.id, v_odometer, false);
       end if;
     end if;
   else
-    perform public.repair_done_fields_apply(r.id, p);
+    v_reset := public.repair_json_bool(p, 'reset_counter');
     v_ids := public.repair_payload_ids(p, 'reset_item_ids');
+    perform public.repair_done_fields_apply(r.id, p);
     if v_ids is not null then
       select coalesce(array_agg(s.item_id), '{}'::uuid[]) into v_drop
         from public.repair_service_resets s
@@ -906,16 +1201,15 @@ begin
     perform public.repair_resets_refresh(r.id);
     perform public.repair_resets_apply(r.id, v_ids);
     if p ? 'reset_counter' then
-      begin
-        v_reset := coalesce((p ->> 'reset_counter')::boolean, false);
-      exception when data_exception then
-        raise exception 'repair_invalid_payload' using errcode = 'P0001';
-      end;
-      if v_reset then
+      if coalesce(v_reset, false) then
         perform public.repair_counter_apply(r.id);
       else
         v_not := v_not || public.repair_counter_revert(r.id);
       end if;
+    end if;
+    -- Правка завершённого ремонта оставляет след в журнале этапов.
+    if p <> '{}'::jsonb then
+      perform public.repair_log_stage(r, 'done', 'edited');
     end if;
   end if;
   return jsonb_build_object('not_reverted', v_not);
@@ -938,11 +1232,20 @@ declare
   r public.repairs;
   p jsonb := coalesce(p_payload, '{}'::jsonb);
   v_finished integer;
+  v_reset boolean;
   v_not jsonb := '[]'::jsonb;
 begin
   r := public.repair_for_write(p_repair);
   if r.kind = 'recorded' then
     raise exception 'repair_recorded_no_step_back' using errcode = 'P0001';
+  end if;
+  -- Незнакомый ключ — отказ, как в repair_update; вне завершения payload обязан быть пуст.
+  if r.status = 'in_progress' and p_stage = 'done' then
+    perform public.repair_json_keys(p, array['occurred_on', 'labor_cost', 'is_external', 'service_name',
+      'invoice_number', 'under_warranty', 'work_warranty_until', 'reset_counter', 'reset_item_ids',
+      'comment', 'finished_odometer']);
+  else
+    perform public.repair_json_keys(p, array[]::text[]);
   end if;
 
   if r.status = 'new' and p_stage = 'in_progress' then
@@ -956,38 +1259,35 @@ begin
     perform public.repair_sync_vehicle_status(r.vehicle_id, 'repair_stage_back', null);
 
   elsif r.status = 'in_progress' and p_stage = 'done' then
-    if jsonb_typeof(p) <> 'object' then
-      raise exception 'repair_invalid_payload' using errcode = 'P0001';
-    end if;
-    begin
-      v_finished := coalesce((p ->> 'finished_odometer')::integer, r.odometer, 0);
-    exception when data_exception then
-      raise exception 'repair_invalid_payload' using errcode = 'P0001';
-    end;
+    v_finished := coalesce(public.repair_json_odometer(p, 'finished_odometer'), r.odometer, 0);
+    v_reset := coalesce(public.repair_json_bool(p, 'reset_counter'), false);
+    -- Итоговый пробег ниже пробега самого ремонта — ошибка ввода.
     if v_finished < coalesce(r.odometer, 0) then
-      raise exception 'repair_odometer_below_current' using errcode = 'P0001';
+      raise exception 'repair_invalid_payload' using errcode = 'P0001';
     end if;
     update public.repairs
        set status = 'done', finished_at = now(), finished_odometer = v_finished,
            occurred_on = public.repair_today(r.organization_id)
      where id = r.id;
     perform public.repair_done_fields_apply(r.id, p);
+    -- Итоговый пробег выше текущего — в журнал пробега (D1); машина уже под замком.
+    if v_finished > (select v.current_odometer from public.vehicles v where v.id = r.vehicle_id) then
+      perform public.repair_odometer_write(r.id, v_finished, true);
+    end if;
     perform public.repair_resets_apply(r.id, public.repair_payload_ids(p, 'reset_item_ids'));
-    begin
-      if coalesce((p ->> 'reset_counter')::boolean, false) then
-        perform public.repair_counter_apply(r.id);
-      end if;
-    exception when data_exception then
-      raise exception 'repair_invalid_payload' using errcode = 'P0001';
-    end;
+    if v_reset then
+      perform public.repair_counter_apply(r.id);
+    end if;
     perform public.repair_log_stage(r, 'done', '');
     perform public.repair_sync_vehicle_status(
       r.vehicle_id, 'repaired', coalesce(r.vehicle_status_before, 'at_base'));
 
   elsif r.status = 'done' and p_stage = 'in_progress' then
     v_not := public.repair_resets_revert(r.id, null) || public.repair_counter_revert(r.id);
+    perform public.repair_odometer_void(r.id, 'repair reopened', true);
     update public.repairs
        set status = 'in_progress', finished_at = null, finished_odometer = null,
+           finished_odometer_entry_id = null, finished_odometer_before = null,
            vehicle_status_before = public.repair_status_before(r.vehicle_id, r.id)
      where id = r.id;
     perform public.repair_log_stage(r, 'in_progress', '');
@@ -1012,11 +1312,12 @@ set search_path = public
 as $$
 declare
   r public.repairs;
-  v_reason text := btrim(coalesce(p_reason, ''));
+  v_reason text;
   v_part uuid;
   v_not jsonb := '[]'::jsonb;
 begin
   r := public.repair_for_write(p_repair);
+  v_reason := public.repair_in_text(p_reason, 500);
   if not ((r.kind = 'repair' and r.status in ('new', 'in_progress'))
           or (r.kind = 'recorded' and r.status = 'done')) then
     raise exception 'repair_wrong_stage' using errcode = 'P0001';
@@ -1034,7 +1335,9 @@ begin
   if r.status = 'done' then
     v_not := public.repair_resets_revert(r.id, null) || public.repair_counter_revert(r.id);
   end if;
-  perform public.repair_odometer_void(r.id, 'repair cancelled');
+  -- Сначала точка завершения (она позже и выше), потом точка создания.
+  perform public.repair_odometer_void(r.id, 'repair cancelled', true);
+  perform public.repair_odometer_void(r.id, 'repair cancelled', false);
   update public.repairs
      set status = 'cancelled', cancelled_at = now(), cancel_reason = v_reason
    where id = r.id;
@@ -1074,7 +1377,7 @@ begin
          vehicle_status_before = public.repair_status_before(r.vehicle_id, r.id)
    where id = r.id;
   if coalesce(r.odometer, 0) >= v.current_odometer then
-    perform public.repair_odometer_write(r.id, r.odometer);
+    perform public.repair_odometer_write(r.id, r.odometer, false);
   end if;
   perform public.repair_log_stage(r, 'new', '');
   perform public.repair_sync_vehicle_status(r.vehicle_id, r.cause, null);
@@ -1097,10 +1400,7 @@ declare
   v_maintenance boolean;
   v_not jsonb := '[]'::jsonb;
 begin
-  if v_uid is null then
-    raise exception 'repair_no_access' using errcode = 'P0001';
-  end if;
-  select * into r from public.repairs where id = p_repair for update;
+  r := public.repair_lock(p_repair);
   select v.organization_id into v_org from public.vehicles v where v.id = r.vehicle_id;
   v_maintenance := r.id is not null
     and r.company_id in (select public.edit_company_ids('maintenance'));
@@ -1129,7 +1429,8 @@ begin
   if r.status = 'done' then
     v_not := public.repair_resets_revert(r.id, null) || public.repair_counter_revert(r.id);
   end if;
-  perform public.repair_odometer_void(r.id, 'repair deleted');
+  perform public.repair_odometer_void(r.id, 'repair deleted', true);
+  perform public.repair_odometer_void(r.id, 'repair deleted', false);
   perform public.repair_log_stage(r, 'deleted', '');
   delete from public.repairs where id = r.id;
   if r.kind = 'repair' then
@@ -1236,10 +1537,12 @@ begin
   if r.status = 'cancelled' then
     raise exception 'repair_wrong_stage' using errcode = 'P0001';
   end if;
-  if p_unit_price is null or p_unit_price < 0 then
+  if p_unit_price is null then
     raise exception 'repair_invalid_payload' using errcode = 'P0001';
   end if;
-  update public.repair_parts set unit_price = round(p_unit_price, 2), price_known = true where id = p.id;
+  update public.repair_parts
+     set unit_price = public.repair_in_amount(p_unit_price), price_known = true
+   where id = p.id;
 end;
 $$;
 
@@ -1382,8 +1685,19 @@ revoke all on function public.repair_status_before(uuid, uuid) from public, anon
 revoke all on function public.repair_sync_vehicle_status(uuid, text, public.vehicle_status) from public, anon, authenticated;
 revoke all on function public.repair_for_write(uuid) from public, anon, authenticated;
 revoke all on function public.repair_log_stage(public.repairs, text, text) from public, anon, authenticated;
-revoke all on function public.repair_odometer_write(uuid, integer) from public, anon, authenticated;
-revoke all on function public.repair_odometer_void(uuid, text) from public, anon, authenticated;
+revoke all on function public.repair_odometer_write(uuid, integer, boolean) from public, anon, authenticated;
+revoke all on function public.repair_odometer_void(uuid, text, boolean) from public, anon, authenticated;
+revoke all on function public.repair_odometer_floor(uuid, integer) from public, anon, authenticated;
+revoke all on function public.repair_lock(uuid) from public, anon, authenticated;
+revoke all on function public.repair_in_amount(numeric) from public, anon, authenticated;
+revoke all on function public.repair_in_text(text, integer) from public, anon, authenticated;
+revoke all on function public.repair_in_uuid(text) from public, anon, authenticated;
+revoke all on function public.repair_json_keys(jsonb, text[]) from public, anon, authenticated;
+revoke all on function public.repair_json_number(jsonb, text) from public, anon, authenticated;
+revoke all on function public.repair_json_odometer(jsonb, text) from public, anon, authenticated;
+revoke all on function public.repair_json_bool(jsonb, text) from public, anon, authenticated;
+revoke all on function public.repair_json_text(jsonb, text, integer) from public, anon, authenticated;
+revoke all on function public.repair_json_date(jsonb, text) from public, anon, authenticated;
 revoke all on function public.repair_part_put_stock(uuid, uuid, numeric) from public, anon, authenticated;
 revoke all on function public.repair_part_put_one_off(uuid, text, numeric, public.workshop_item_unit, numeric, text) from public, anon, authenticated;
 revoke all on function public.repair_part_take_back(uuid) from public, anon, authenticated;

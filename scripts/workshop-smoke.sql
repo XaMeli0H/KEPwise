@@ -36,6 +36,9 @@
 -- recorded_cancel_returns_and_reverts, update_new_odometer_revoids,
 -- depot_master_runs_foreign_repair, foreign_company_denied, archived_vehicle,
 -- repair_vehicles_lists_whole_fleet, schema_248.
+-- Ревью 248: void_restores_pre_repair_odometer, done_writes_final_odometer,
+-- finished_below_start_rejected, fleet_other_org_refused, cancel_restore_cancel,
+-- one_off_price_unknown, clean_input_codes.
 -- Сцена 248: машины V2…V10 (Nord, V6 — Süd; V10 — архивная без ремонтов), позиции «Motoröl» (приход 3 л по 9,90) и
 -- «Lampe H7» (приход без цены), пункт «Bremsen».
 
@@ -722,6 +725,10 @@ select smoke.put('V2',  'a2480000-0000-4000-8000-000000000002'),
        smoke.put('V8',  'a2480000-0000-4000-8000-000000000008'),
        smoke.put('V9',  'a2480000-0000-4000-8000-000000000009'),
        smoke.put('V10', 'a2480000-0000-4000-8000-00000000000a'),
+       smoke.put('V11', 'a2480000-0000-4000-8000-00000000000b'),
+       smoke.put('V12', 'a2480000-0000-4000-8000-00000000000c'),
+       smoke.put('V13', 'a2480000-0000-4000-8000-00000000000d'),
+       smoke.put('G',   'a2480000-0000-4000-8000-0000000000f1'),
        smoke.put('I3',  'a2480000-0000-4000-8000-000000000013'),
        smoke.put('I4',  'a2480000-0000-4000-8000-000000000014'),
        smoke.put('SP2', 'a2480000-0000-4000-8000-000000000022'),
@@ -742,6 +749,21 @@ begin
          (smoke.id('V7'), smoke.id('HN'), 'WS-248G', 'WS-SM 7', 'FORD', 'Transit', 2019, 'at_base',   60000, 50000),
          (smoke.id('V8'), smoke.id('HN'), 'WS-248H', 'WS-SM 8', 'FORD', 'Transit', 2019, 'out_of_service', 0, 0),
          (smoke.id('V9'), smoke.id('HN'), 'WS-248I', 'WS-SM 9', 'FORD', 'Transit', 2019, 'at_base', 5000, 0);
+  -- Ревью 248. V11 — импорт на 120 000 с точкой задним числом 100 000 (пробег выше журнала);
+  -- V12 — для точки завершения; V13 — для отмены и возврата. G — Gabi Garage: «Автопарк:
+  -- изменять» только в Süd (сосед по фирме, не организация машин Nord).
+  insert into public.vehicles (id, organization_id, fleet_number, plate_number, make, model, year, status, current_odometer, last_service_odometer)
+  values (smoke.id('V11'), smoke.id('HN'), 'WS-248K', 'WS-SM 11', 'FORD', 'Transit', 2019, 'at_base', 120000, 0),
+         (smoke.id('V12'), smoke.id('HN'), 'WS-248L', 'WS-SM 12', 'MERCEDES-BENZ', 'Sprinter', 2021, 'at_base', 20000, 10000),
+         (smoke.id('V13'), smoke.id('HN'), 'WS-248M', 'WS-SM 13', 'FORD', 'Transit', 2019, 'at_base', 30000, 0);
+  insert into public.vehicle_odometer_entries (organization_id, vehicle_id, odometer, recorded_by, source)
+  values (smoke.id('HN'), smoke.id('V11'), 100000, smoke.id('F'), 'monthly_round'),
+         (smoke.id('HN'), smoke.id('V12'),  20000, smoke.id('F'), 'manual'),
+         (smoke.id('HN'), smoke.id('V13'),  30000, smoke.id('F'), 'manual');
+  insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+  values (smoke.id('G'), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'smoke-g@workshop.test', '{"full_name":"Gabi Garage"}', now(), now());
+  insert into public.organization_members (organization_id, user_id, is_owner, module_access)
+  values (smoke.id('HS'), smoke.id('G'), false, '{"fleet":"edit"}');
   -- V10 — архивная машина без единого ремонта.
   insert into public.vehicles (id, organization_id, fleet_number, plate_number, status, is_archived, archived_at)
   values (smoke.id('V10'), smoke.id('HN'), 'WS-248J', 'WS-SM 10', 'out_of_service', true, now());
@@ -857,7 +879,7 @@ begin
     and smoke.vstatus('V2') = 'in_maintenance');
 
   perform smoke.as_user('M');
-  perform smoke.expect('stage_forward_and_back: итоговый пробег ниже пробега ремонта', 'repair_odometer_below_current',
+  perform smoke.expect('finished_below_start_rejected: итоговый пробег ниже пробега ремонта', 'repair_invalid_payload',
     $q$select public.repair_set_stage(smoke.id('RA'), 'done', '{"finished_odometer": 100400}')$q$);
   v := public.repair_set_stage(smoke.id('RA'), 'done',
          jsonb_build_object('occurred_on', current_date - 1, 'labor_cost', 120.5, 'is_external', true,
@@ -1023,6 +1045,12 @@ begin
   -- Вернули обе галочки и «Общее ТО» — для следующей секции.
   perform public.repair_update(smoke.id('RA'),
     jsonb_build_object('reset_counter', true, 'reset_item_ids', jsonb_build_array(smoke.id('SP1'), smoke.id('SP2'))));
+  perform smoke.ok('done_resets_points_and_counter: каждая правка завершённого оставила строку журнала done → done «edited» (отказы — нет)',
+    smoke.q($q$select count(*)::text from public.repair_stage_events
+                where repair_id = smoke.id('RA') and from_stage = 'done' and to_stage = 'done'
+                  and reason = 'edited' and actor_id = smoke.id('M')$q$) = '3');
+  perform smoke.expect('done_resets_points_and_counter: дата работы в будущем', 'repair_invalid_payload',
+    format($q$select public.repair_update(smoke.id('RA'), '{"occurred_on": "%s"}')$q$, current_date + 2));
 end $$;
 
 -- ═══ 248. recorded_done_backdated ═══════════════════════════════════════════
@@ -1324,6 +1352,208 @@ begin
   perform smoke.as_user('F');
   perform smoke.expect('update_new_odometer_revoids: F («Мастерской» нет) не правит', 'repair_no_access',
     $q$select public.repair_update(smoke.id('RU'), '{"description": "x"}')$q$);
+end $$;
+
+-- ═══ 248. void_restores_pre_repair_odometer ═════════════════════════════════
+-- V11: импорт на 120 000 и точка задним числом 100 000 — пробег выше журнала (221 такое
+-- состояние бережёт). Ремонт вбит как 250 000 и убран тремя путями: машина обязана
+-- вернуться к 120 000, а не упасть до 100 000.
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('RX1', $q$select public.repair_create(smoke.id('V11'), 250000, 'WS Smoke falsch 1', 'breakdown')$q$);
+  perform smoke.ok('void_restores_pre_repair_odometer: ремонт поднял пробег до 250 000, «пол» 120 000 запомнен',
+    smoke.odo('V11') = 250000
+    and smoke.q($q$select odometer_before::text from public.repairs where id = smoke.id('RX1')$q$) = '120000');
+  v := public.repair_delete(smoke.id('RX1'));
+  perform smoke.ok('void_restores_pre_repair_odometer: удаление → ровно 120 000', smoke.odo('V11') = 120000);
+
+  perform smoke.run('RX2', $q$select public.repair_create(smoke.id('V11'), 250000, 'WS Smoke falsch 2', 'breakdown')$q$);
+  v := public.repair_cancel(smoke.id('RX2'), 'Falsches Fahrzeug');
+  perform smoke.ok('void_restores_pre_repair_odometer: отмена → ровно 120 000', smoke.odo('V11') = 120000);
+
+  perform smoke.run('RX3', $q$select public.repair_create(smoke.id('V11'), 250000, 'WS Smoke falsch 3', 'breakdown')$q$);
+  perform smoke.expect('void_restores_pre_repair_odometer: правка пробега на 110 000 — ниже пробега машины без этого ремонта (120 000)',
+    'repair_odometer_below_current',
+    $q$select public.repair_update(smoke.id('RX3'), '{"odometer": 110000}')$q$);
+  perform smoke.ok('void_restores_pre_repair_odometer: отказ ничего не сдвинул — 250 000', smoke.odo('V11') = 250000);
+  v := public.repair_update(smoke.id('RX3'), '{"odometer": 125000}');
+  perform smoke.ok('void_restores_pre_repair_odometer: правка пробега на 125 000 → ровно 125 000, «пол» прежний',
+    smoke.odo('V11') = 125000
+    and smoke.q($q$select odometer_before::text from public.repairs where id = smoke.id('RX3')$q$) = '120000');
+  v := public.repair_delete(smoke.id('RX3'));
+  perform smoke.ok('void_restores_pre_repair_odometer: и после неё удаление → ровно 120 000', smoke.odo('V11') = 120000);
+
+  -- Диспетчер сообщил о поломке с пробегом «как на карточке» (120 000 = текущему).
+  perform smoke.run('RX4', $q$select public.repair_create(smoke.id('V11'), 120000, 'WS Smoke gleich', 'breakdown')$q$);
+  v := public.repair_delete(smoke.id('RX4'));
+  perform smoke.ok('void_restores_pre_repair_odometer: точка, равная текущему пробегу, аннулирована — пробег не упал до 100 000',
+    smoke.odo('V11') = 120000
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V11') and voided_at is null$q$) = '1');
+end $$;
+
+-- ═══ 248. done_writes_final_odometer / finished_below_start_rejected ════════
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('M');
+  perform smoke.run('RY', $q$select public.repair_create(smoke.id('V12'), 20000, 'WS Smoke Getriebe', 'breakdown')$q$);
+  perform smoke.expect('done_writes_final_odometer: вне завершения payload обязан быть пуст', 'repair_invalid_payload',
+    $q$select public.repair_set_stage(smoke.id('RY'), 'in_progress', '{"labor_cost": 1}')$q$);
+  perform public.repair_set_stage(smoke.id('RY'), 'in_progress', '{}');
+  perform smoke.expect('finished_below_start_rejected: 19 999 при пробеге ремонта 20 000', 'repair_invalid_payload',
+    $q$select public.repair_set_stage(smoke.id('RY'), 'done', '{"finished_odometer": 19999}')$q$);
+  perform smoke.expect('done_writes_final_odometer: незнакомый ключ на завершении', 'repair_invalid_payload',
+    $q$select public.repair_set_stage(smoke.id('RY'), 'done', '{"labour": 1}')$q$);
+  perform smoke.expect('done_writes_final_odometer: дата работы в будущем', 'repair_invalid_payload',
+    format($q$select public.repair_set_stage(smoke.id('RY'), 'done', '{"occurred_on": "%s"}')$q$, current_date + 2));
+  perform smoke.expect('done_writes_final_odometer: стоимость работы отрицательная', 'repair_invalid_payload',
+    $q$select public.repair_set_stage(smoke.id('RY'), 'done', '{"labor_cost": -1}')$q$);
+  perform smoke.expect('done_writes_final_odometer: итоговый пробег дробный', 'repair_invalid_payload',
+    $q$select public.repair_set_stage(smoke.id('RY'), 'done', '{"finished_odometer": 20300.5}')$q$);
+  perform smoke.ok('done_writes_final_odometer: отказы ничего не оставили — ремонт в работе, пробег 20 000',
+    smoke.q($q$select status::text from public.repairs where id = smoke.id('RY')$q$) = 'in_progress'
+    and smoke.odo('V12') = 20000);
+
+  v := public.repair_set_stage(smoke.id('RY'), 'done',
+         jsonb_build_object('finished_odometer', 20300, 'reset_counter', true,
+                            'reset_item_ids', jsonb_build_array(smoke.id('SP2'))));
+  perform smoke.ok('done_writes_final_odometer: итоговый пробег выше текущего — точка в журнале, пробег машины 20 300',
+    smoke.odo('V12') = 20300
+    and smoke.q($q$select (e.source = 'repair' and e.odometer = 20300 and e.voided_at is null
+                          and e.id <> r.odometer_entry_id and e.recorded_by = smoke.id('M'))::text
+                     from public.repairs r join public.vehicle_odometer_entries e on e.id = r.finished_odometer_entry_id
+                    where r.id = smoke.id('RY')$q$) = 'true');
+  perform smoke.ok('done_writes_final_odometer: первый сброс «Bremsen» — точки не было; счётчик ТО = 20 300',
+    smoke.q($q$select (point_before ->> 'existed')::text from public.repair_service_resets
+                where repair_id = smoke.id('RY') and item_id = smoke.id('SP2') and reverted_at is null$q$) = 'false'
+    and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('V12')$q$) = '20300');
+
+  -- Счётчик ТО тем временем поменяли руками (форма машины): откат «Общего ТО» его не тронет.
+  perform smoke.q($q$update public.vehicles set last_service_odometer = 20111 where id = smoke.id('V12') returning id$q$);
+  v := public.repair_set_stage(smoke.id('RY'), 'in_progress', '{}');
+  perform smoke.ok('done_writes_final_odometer: шаг назад назвал неоткатившееся «Общее ТО» (counter_changed), счётчик остался 20 111',
+    v = jsonb_build_object('not_reverted', jsonb_build_array(
+          jsonb_build_object('item_id', null, 'title', '', 'why', 'counter_changed')))
+    and smoke.q($q$select last_service_odometer::text from public.vehicles where id = smoke.id('V12')$q$) = '20111');
+  perform smoke.ok('done_writes_final_odometer: шаг назад аннулировал точку завершения, пробег вернулся к 20 000, точка создания жива',
+    smoke.odo('V12') = 20000
+    and smoke.q($q$select (finished_odometer_entry_id is null and finished_odometer is null)::text
+                     from public.repairs where id = smoke.id('RY')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V12') and odometer = 20300 and voided_at is not null
+                      and void_reason = 'repair reopened'$q$) = '1'
+    and smoke.q($q$select (e.voided_at is null)::text from public.repairs r
+                     join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
+                    where r.id = smoke.id('RY')$q$) = 'true'
+    and smoke.q($q$select count(*)::text from public.vehicle_service_points
+                    where vehicle_id = smoke.id('V12') and item_id = smoke.id('SP2')$q$) = '0');
+
+  -- Пока ремонт снова в работе, точку «Bremsen» поставили руками: повторное завершение
+  -- обязано снять СВЕЖИЙ снимок, а не вспомнить прежний.
+  perform smoke.q($q$insert into public.vehicle_service_points (company_id, vehicle_id, item_id, last_done_odometer, last_done_on)
+                    values (smoke.id('H'), smoke.id('V12'), smoke.id('SP2'), 15000, current_date - 90) returning item_id$q$);
+  v := public.repair_set_stage(smoke.id('RY'), 'done',
+         jsonb_build_object('reset_item_ids', jsonb_build_array(smoke.id('SP2'))));
+  perform smoke.ok('done_writes_final_odometer: повторное завершение — свежий снимок (точка была, 15 000); прежний сброс остался историей',
+    smoke.q($q$select (point_before ->> 'existed') || '/' || (point_before ->> 'last_done_odometer')
+                 from public.repair_service_resets
+                where repair_id = smoke.id('RY') and item_id = smoke.id('SP2') and reverted_at is null$q$) = 'true/15000'
+    and smoke.q($q$select count(*)::text from public.repair_service_resets
+                    where repair_id = smoke.id('RY') and reverted_at is not null$q$) = '1'
+    and smoke.q($q$select (last_done_odometer = 20000 and set_by_repair_id = smoke.id('RY'))::text
+                     from public.vehicle_service_points
+                    where vehicle_id = smoke.id('V12') and item_id = smoke.id('SP2')$q$) = 'true');
+  perform smoke.ok('done_writes_final_odometer: итоговый пробег не выше текущего — точки завершения нет',
+    smoke.odo('V12') = 20000
+    and smoke.q($q$select (finished_odometer = 20000 and finished_odometer_entry_id is null)::text
+                     from public.repairs where id = smoke.id('RY')$q$) = 'true');
+end $$;
+
+-- ═══ 248. cancel_restore_cancel / one_off_price_unknown / clean_input_codes ═
+do $$
+declare v jsonb;
+begin
+  perform smoke.as_user('G');
+  perform smoke.expect('fleet_other_org_refused: «Автопарк» соседнего депо (Süd) ремонт машины Nord не заводит', 'repair_no_access',
+    $q$select public.repair_create(smoke.id('V9'), 5000, 'x', 'breakdown')$q$);
+  perform smoke.ok('fleet_other_org_refused: и открытых ремонтов машины Nord не получает',
+    (select count(*) from public.vehicle_open_repairs(smoke.id('V2'))) = 0);
+
+  perform smoke.as_user('M');
+  perform smoke.run('RZ', $q$select public.repair_create(smoke.id('V13'), 30500, 'WS Smoke hin und her', 'breakdown')$q$);
+  perform smoke.expect('clean_input_codes: причина отмены длиннее 500 знаков', 'repair_invalid_payload',
+    format($q$select public.repair_cancel(smoke.id('RZ'), '%s')$q$, repeat('x', 501)));
+  v := public.repair_cancel(smoke.id('RZ'), 'Erster Irrtum');
+  perform smoke.ok('cancel_restore_cancel: первая отмена — точка аннулирована, пробег 30 000', smoke.odo('V13') = 30000);
+  perform public.repair_restore(smoke.id('RZ'));
+  perform smoke.ok('cancel_restore_cancel: возврат — новая живая точка, пробег 30 500',
+    smoke.odo('V13') = 30500
+    and smoke.q($q$select (e.voided_at is null and e.odometer = 30500)::text from public.repairs r
+                     join public.vehicle_odometer_entries e on e.id = r.odometer_entry_id
+                    where r.id = smoke.id('RZ')$q$) = 'true');
+  v := public.repair_cancel(smoke.id('RZ'), 'Zweiter Irrtum');
+  perform smoke.ok('cancel_restore_cancel: вторая отмена — аннулирована и вторая точка, пробег снова 30 000, живых точек ремонта нет',
+    smoke.odo('V13') = 30000
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V13') and source = 'repair' and voided_at is not null$q$) = '2'
+    and smoke.q($q$select count(*)::text from public.vehicle_odometer_entries
+                    where vehicle_id = smoke.id('V13') and source = 'repair' and voided_at is null$q$) = '0');
+
+  -- one_off_price_unknown: разовая покупка без цены в записанной работе — «цена неизвестна».
+  perform smoke.run('RW', $q$select public.repair_record_done(smoke.id('V13'),
+    '{"odometer": 29000, "description": "WS Smoke Kleinteil", "parts": [{"source": "one_off", "name": "WS Smoke Clip", "quantity": 3, "unit": "set"}]}')$q$);
+  perform smoke.put('PW', smoke.q($q$select id::text from public.repair_parts where repair_id = smoke.id('RW')$q$)::uuid);
+  perform smoke.ok('one_off_price_unknown: цена не названа — 0 и «цена неизвестна», единица из payload',
+    smoke.q($q$select (unit_price = 0 and not price_known and unit = 'set' and quantity = 3)::text
+                 from public.repair_parts where id = smoke.id('PW')$q$) = 'true');
+  perform public.repair_set_part_price(smoke.id('PW'), 7);
+  perform smoke.ok('one_off_price_unknown: цену внесли один раз',
+    smoke.q($q$select (unit_price = 7 and price_known)::text from public.repair_parts where id = smoke.id('PW')$q$) = 'true');
+  perform smoke.expect('one_off_price_unknown: второй раз — нет', 'repair_price_already_known',
+    $q$select public.repair_set_part_price(smoke.id('PW'), 8)$q$);
+
+  -- clean_input_codes: плохой ввод — код, а не сырая ошибка базы.
+  perform smoke.expect('clean_input_codes: стоимость работы отрицательная', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "labor_cost": -1}')$q$);
+  perform smoke.expect('clean_input_codes: стоимость работы за пределом numeric(10,2)', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "labor_cost": 100000000}')$q$);
+  perform smoke.expect('clean_input_codes: стоимость работы строкой', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "labor_cost": "viel"}')$q$);
+  perform smoke.expect('clean_input_codes: количество запчасти за пределом', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "parts": [{"source": "one_off", "name": "y", "quantity": 100000000}]}')$q$);
+  perform smoke.expect('clean_input_codes: неизвестная единица запчасти', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "parts": [{"source": "one_off", "name": "y", "quantity": 1, "unit": "kg"}]}')$q$);
+  perform smoke.expect('clean_input_codes: битый uuid позиции склада', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "parts": [{"source": "stock", "item_id": "nope", "quantity": 1}]}')$q$);
+  perform smoke.expect('clean_input_codes: битый uuid пункта регламента', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "reset_item_ids": ["nope"]}')$q$);
+  perform smoke.expect('clean_input_codes: дата не датой', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "occurred_on": "gestern"}')$q$);
+  perform smoke.expect('clean_input_codes: 31 февраля', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "occurred_on": "2026-02-31"}')$q$);
+  perform smoke.expect('clean_input_codes: дата работы в будущем', 'repair_invalid_payload',
+    format($q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "occurred_on": "%s"}')$q$, current_date + 2));
+  perform smoke.expect('clean_input_codes: суть длиннее 2000 знаков', 'repair_invalid_payload',
+    format($q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "%s"}')$q$, repeat('x', 2001)));
+  perform smoke.expect('clean_input_codes: пробег дробный', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1.5, "description": "x"}')$q$);
+  perform smoke.expect('clean_input_codes: незнакомый ключ записанной работы', 'repair_invalid_payload',
+    $q$select public.repair_record_done(smoke.id('V13'), '{"odometer": 1, "description": "x", "severity": "major"}')$q$);
+  perform smoke.expect('clean_input_codes: суть нового ремонта длиннее 2000 знаков', 'repair_invalid_payload',
+    format($q$select public.repair_create(smoke.id('V13'), 30000, '%s', 'breakdown')$q$, repeat('x', 2001)));
+  perform smoke.expect('clean_input_codes: количество со склада за пределом', 'repair_invalid_payload',
+    $q$select public.repair_add_stock_part(smoke.id('RY'), smoke.id('I3'), 100000000)$q$);
+  perform smoke.expect('clean_input_codes: цена разовой покупки отрицательная', 'repair_invalid_payload',
+    $q$select public.repair_add_one_off_part(smoke.id('RY'), 'y', 1, 'pcs', -1, '')$q$);
+  perform smoke.run('PY', $q$select public.repair_add_stock_part(smoke.id('RY'), smoke.id('I4'), 1)$q$);
+  perform smoke.expect('clean_input_codes: цена запчасти за пределом', 'repair_invalid_payload',
+    $q$select public.repair_set_part_price(smoke.id('PY'), 100000000)$q$);
+  perform smoke.ok('clean_input_codes: отказы ничего не оставили — у V13 два ремонта, цена PY по-прежнему неизвестна',
+    smoke.q($q$select count(*)::text from public.repairs where vehicle_id = smoke.id('V13')$q$) = '2'
+    and smoke.q($q$select (not price_known)::text from public.repair_parts where id = smoke.id('PY')$q$) = 'true');
 end $$;
 
 -- ═══ 248. depot_master_runs_foreign_repair ══════════════════════════════════
