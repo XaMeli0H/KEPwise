@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-10T22:25:40.306Z",
+  "generatedAt": "2026-10-11T13:11:07.541Z",
   "routes": [
     {
       "route": "/cards",
@@ -784,39 +784,28 @@
       "route": "/maintenance",
       "file": "src/app/(app)/maintenance/page.tsx",
       "params": [],
-      "modules": [
-        "fleet",
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/maintenance/[id]",
       "file": "src/app/(app)/maintenance/[id]/page.tsx",
-      "params": [
-        "delete"
-      ],
-      "modules": [
-        "maintenance"
-      ],
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/maintenance/[id]/edit",
       "file": "src/app/(app)/maintenance/[id]/edit/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
       "route": "/maintenance/new",
       "file": "src/app/(app)/maintenance/new/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1138,12 +1127,28 @@
       "redirects": true
     },
     {
-      "route": "/workshop/service-plan",
-      "file": "src/app/(app)/workshop/service-plan/page.tsx",
-      "params": [],
+      "route": "/workshop/repairs",
+      "file": "src/app/(app)/workshop/repairs/page.tsx",
+      "params": [
+        "tab",
+        "stage",
+        "vehicle",
+        "org",
+        "warranty",
+        "year",
+        "new",
+        "recorded"
+      ],
       "modules": [
         "maintenance"
       ],
+      "redirects": true
+    },
+    {
+      "route": "/workshop/service-plan",
+      "file": "src/app/(app)/workshop/service-plan/page.tsx",
+      "params": [],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1170,9 +1175,7 @@
       "route": "/workshop/warranty",
       "file": "src/app/(app)/workshop/warranty/page.tsx",
       "params": [],
-      "modules": [
-        "maintenance"
-      ],
+      "modules": [],
       "redirects": true
     },
     {
@@ -1311,7 +1314,7 @@
       "ops": [
         "insert"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1323,7 +1326,7 @@
       "ops": [
         "insert"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1478,7 +1481,7 @@
       "ops": [
         "insert"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1491,6 +1494,14 @@
         "insert"
       ],
       "guard": "requireAdmin",
+      "helper": false
+    },
+    {
+      "name": "addOneOffPart",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1547,7 +1558,15 @@
       "ops": [
         "insert"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
+      "name": "addStockPart",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1695,7 +1714,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -1824,6 +1843,14 @@
         "delete"
       ],
       "guard": "requireMaEdit",
+      "helper": false
+    },
+    {
+      "name": "cancelRepair",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -2205,6 +2232,14 @@
       "helper": false
     },
     {
+      "name": "createRepair",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireRepairEntry",
+      "helper": false
+    },
+    {
       "name": "createTour",
       "file": "scheduling.ts",
       "tables": [
@@ -2577,6 +2612,14 @@
         "delete"
       ],
       "guard": "requireMaintenanceAccess",
+      "helper": false
+    },
+    {
+      "name": "deleteRepair",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireRepairEntry",
       "helper": false
     },
     {
@@ -3614,6 +3657,14 @@
       "helper": false
     },
     {
+      "name": "recordDoneWork",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
       "name": "recordEntry",
       "file": "inventory-counts.ts",
       "tables": [],
@@ -3782,6 +3833,14 @@
       "helper": false
     },
     {
+      "name": "removeRepairPart",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
       "name": "removeThisDevicePush",
       "file": "push.ts",
       "tables": [],
@@ -3907,14 +3966,9 @@
       "name": "reportBreakdown",
       "file": "fleet.ts",
       "tables": [
-        "vehicles",
-        "vehicle_status_events",
-        "repairs"
+        "vehicles"
       ],
-      "ops": [
-        "insert",
-        "update"
-      ],
+      "ops": [],
       "guard": "requireFleetAccess",
       "helper": false
     },
@@ -4031,6 +4085,14 @@
       "helper": false
     },
     {
+      "name": "restoreRepair",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
       "name": "restoreStockItem",
       "file": "workshop.ts",
       "tables": [
@@ -4039,7 +4101,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -4599,7 +4661,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -4914,6 +4976,14 @@
       "helper": false
     },
     {
+      "name": "setPartPrice",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
       "name": "setPlanEntries",
       "file": "tourenplanung.ts",
       "tables": [
@@ -4938,6 +5008,14 @@
         "insert"
       ],
       "guard": "requirePlatform",
+      "helper": false
+    },
+    {
+      "name": "setRepairStage",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -5627,7 +5705,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -5761,6 +5839,14 @@
       "helper": false
     },
     {
+      "name": "updateRepair",
+      "file": "repairs.ts",
+      "tables": [],
+      "ops": [],
+      "guard": "requireWorkshopEdit",
+      "helper": false
+    },
+    {
       "name": "updateStockItem",
       "file": "workshop.ts",
       "tables": [
@@ -5769,7 +5855,7 @@
       "ops": [
         "update"
       ],
-      "guard": "requireMaintenanceAccess",
+      "guard": "requireWorkshopEdit",
       "helper": false
     },
     {
@@ -6547,6 +6633,16 @@
     {
       "name": "repair_parts",
       "migration": "20260618140000_016_maintenance.sql",
+      "rls": true
+    },
+    {
+      "name": "repair_service_resets",
+      "migration": "20261011101000_247_repair_stages_schema.sql",
+      "rls": true
+    },
+    {
+      "name": "repair_stage_events",
+      "migration": "20261011101000_247_repair_stages_schema.sql",
       "rls": true
     },
     {
@@ -9343,7 +9439,19 @@
     },
     {
       "file": "src/lib/workshop/query.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/repair-stage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/require-server.ts",
       "tested": false
+    },
+    {
+      "file": "src/lib/workshop/reset-plan.ts",
+      "tested": true
     },
     {
       "file": "src/lib/workshop/service-plan.ts",
@@ -9706,7 +9814,7 @@
       "src/lib/vehicle-tasks/visible.ts",
       "src/lib/workshop/labels.ts",
       "src/lib/workshop/plan-query.ts",
-      "src/lib/workshop/query.ts",
+      "src/lib/workshop/require-server.ts",
       "src/lib/workshop/service-point-server.ts",
       "src/lib/worktime/load-server.ts",
       "src/lib/worktime/types.ts"

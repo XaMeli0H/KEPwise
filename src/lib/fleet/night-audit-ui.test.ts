@@ -57,13 +57,14 @@ describe("архив автопарка (M4)", () => {
 });
 
 describe("мастерская", () => {
-  it("M5: «Ремонты» ведут на /maintenance, который мастер без автопарка может открыть", () => {
+  it("M5: «Ремонты» ведут на /workshop/repairs, который мастер без автопарка может открыть", () => {
     const hub = read("src/app/(app)/workshop/page.tsx");
     expect(hub).not.toMatch(/href="\/fleet"/);
     const board = read("src/components/workshop/service-plan-board.tsx");
     expect(board).not.toMatch(/href="\/fleet"/);
-    const maint = read("src/app/(app)/maintenance/page.tsx");
-    expect(maint).toMatch(/hasModuleAccess\(session, "maintenance"\)/);
+    expect(hub).toMatch(/href="\/workshop\/repairs"/);
+    const repairs = read("src/app/(app)/workshop/repairs/page.tsx");
+    expect(repairs).toMatch(/hasModuleAccess\(session, "maintenance"\)/);
   });
 
   it("M4: карточка оборудования не пишет «пройден» по проверке с замечаниями", () => {

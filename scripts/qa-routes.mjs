@@ -74,6 +74,7 @@ function expand(route, ids) {
     registry: ids.card,
     stock: ids.stock,
     maintenance: ids.repair,
+    repairs: ids.repair,
     complaints: ids.complaint,
     fuel: ids.vehicle,
     kepgeo: ids.kepgeoVehicle,
@@ -173,7 +174,7 @@ const PASSES = [
     // а страницы модулей по-прежнему уводят — право не расширяет доступ к экранам.
     org: "GLS Pilot", email: "petru@kepwise.local", label: "только отчёты",
     renders: ["/reports", "/reports/vehicle"],
-    redirects: ["/fleet", "/fuel", "/maintenance", "/complaints", "/scheduling"],
+    redirects: ["/fleet", "/fuel", "/maintenance", "/workshop/repairs", "/complaints", "/scheduling"],
     before: (org) => {
       saved.petruReports = psql(`select module_access from organization_members where organization_id = '${org}' and user_id = ${PETRU}`);
       psql(`update organization_members set module_access = '{"reports":"view"}' where organization_id = '${org}' and user_id = ${PETRU}`);
