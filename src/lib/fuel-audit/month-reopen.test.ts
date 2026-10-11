@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
 import {
-  closedMonthsOf, closedMonthsToSkip, halvesOfMonths, monthsOfHalves, reopenReason,
+  closedMonthsOf, closedMonthsToSkip, frozenMonths, halvesOfMonths, monthsOfHalves, reopenCalls, reopenReason,
   type ReopenHint, type ReopenView,
 } from "./month-reopen";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -167,4 +167,57 @@ describe("reopenReason — что открывает закрытый месяц
     expect(v.status).toBe("in_work");
     expect(reopenReason(v, septemberInvoice)).toBeNull();
   });
+});
+
+describe("frozenMonths — закрытый месяц после смены порогов (решение 11)", () => {
+  const SETTINGS_AT = "2026-10-08T12:00:00Z";
+  it("закрыт до смены порогов — заморожен", () => {
+    expect([...frozenMonths([ev("2026-09", "closed", CLOSED_AT)], SETTINGS_AT)]).toEqual(["2026-09"]);
+  });
+  it("закрыт после смены порогов — проверен уже по новым, не заморожен", () => {
+    expect(frozenMonths([ev("2026-09", "closed", "2026-10-09T10:00:00Z")], SETTINGS_AT).size).toBe(0);
+  });
+  it("закрыт повторно после смены порогов — решает последнее закрытие", () => {
+    const events = [
+      ev("2026-09", "closed", CLOSED_AT), ev("2026-09", "reopened", "2026-10-06T10:00:00Z"),
+      ev("2026-09", "closed", "2026-10-09T10:00:00Z"),
+    ];
+    expect(frozenMonths(events, SETTINGS_AT).size).toBe(0);
+  });
+  it("открыт снова после закрытия — не заморожен", () => {
+    const events = [ev("2026-09", "closed", CLOSED_AT), ev("2026-09", "reopened", "2026-10-06T10:00:00Z")];
+    expect(frozenMonths(events, SETTINGS_AT).size).toBe(0);
+    expect(frozenMonths(events, "2026-10-07T00:00:00Z").size).toBe(0);
+  });
+  it("строки настроек нет или время испорчено — никто не заморожен", () => {
+    expect(frozenMonths([ev("2026-09", "closed", CLOSED_AT)], null).size).toBe(0);
+    expect(frozenMonths([ev("2026-09", "closed", CLOSED_AT)], "когда-то").size).toBe(0);
+  });
+  it("каждый месяц судится по своему закрытию; запись времени с другим поясом сравнивается моментом", () => {
+    const events = [
+      ev("2026-08", "closed", "2026-09-05T10:00:00+00:00"),
+      ev("2026-09", "closed", "2026-10-08T13:30:00+02:00"), // 11:30Z — до смены порогов
+      ev("2026-07", "closed", "2026-10-08T14:30:00+02:00"), // 12:30Z — после
+    ];
+    expect([...frozenMonths(events, SETTINGS_AT)].sort()).toEqual(["2026-08", "2026-09"]);
+  });
+});
+
+describe("reopenCalls — каким месяцам писать «открыт снова»", () => {
+  it("по вызову на месяц с причиной; чистые и уже открытые пропускаются", () => {
+    const views = [
+      view("2026-07"),
+      view("2026-08", { findings: [finding(), finding()] }),
+      view("2026-09", { halves: [half(1, { matches: false, netDiff: 4 }), half(2)] }),
+      view("2026-06", {
+        events: [ev("2026-06", "closed", CLOSED_AT), ev("2026-06", "reopened", "2026-10-06T10:00:00Z")],
+        findings: [finding()],
+      }),
+    ];
+    expect(reopenCalls(views, septemberInvoice)).toEqual([
+      { month: "2026-08", p_month: "2026-08-01", p_code: "new_hard_findings", p_details: { count: 2 } },
+      { month: "2026-09", p_month: "2026-09-01", p_code: "new_invoice", p_details: { doc_no: "RE-4711" } },
+    ]);
+  });
+  it("нет месяцев — нет вызовов", () => expect(reopenCalls([], null)).toEqual([]));
 });

@@ -64,6 +64,19 @@ export function reopenReason(
   return null;
 }
 
+/** Вызов `fuel_month_reopen` для месяца: `p_month` — первое число (260). */
+export type ReopenCall = { month: MonthKey; p_month: string; p_code: ReopenCode; p_details: Record<string, string | number> };
+
+/** Каким из прочитанных месяцев писать «открыт снова» и с какой причиной — в порядке прихода. */
+export function reopenCalls(views: readonly ReopenView[], hint: ReopenHint | null): ReopenCall[] {
+  const out: ReopenCall[] = [];
+  for (const view of views) {
+    const reason = reopenReason(view, hint);
+    if (reason) out.push({ month: view.month, p_month: `${view.month}-01`, p_code: reason.code, p_details: reason.details });
+  }
+  return out;
+}
+
 /** Месяцы половин («2026-09-H1» → «2026-09») без повторов, по возрастанию. */
 export function monthsOfHalves(halves: readonly string[]): MonthKey[] {
   const out = new Set<MonthKey>();
@@ -89,11 +102,33 @@ export function halvesOfMonths(start: MonthKey, current: MonthKey): string[] {
  * Месяцы, закрытые СЕЙЧАС: у месяца решает последнее из `closed` / `reopened` — то же правило,
  * что в `activeMarks` и в `fuel_month_reopen`. Остальные события журнала не мешают.
  */
-export function closedMonthsOf(events: readonly Pick<FuelAuditMonthEvent, "month" | "kind" | "created_at">[]): Set<MonthKey> {
-  const last = new Map<MonthKey, "closed" | "reopened">();
+export function closedMonthsOf(events: readonly JournalEvent[]): Set<MonthKey> {
+  return new Set(lastCloseOrReopen(events).filter(([, e]) => e.kind === "closed").map(([month]) => month));
+}
+
+/** Строка журнала глазами проверки: месяц, вид события и время. */
+export type JournalEvent = Pick<FuelAuditMonthEvent, "month" | "kind" | "created_at">;
+
+/** Последнее из `closed` / `reopened` у каждого месяца. */
+function lastCloseOrReopen(events: readonly JournalEvent[]): [MonthKey, JournalEvent][] {
+  const last = new Map<MonthKey, JournalEvent>();
   // По времени; при равном времени — порядок прихода (сортировка устойчивая).
   for (const e of [...events].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
-    if (e.kind === "closed" || e.kind === "reopened") last.set(e.month.slice(0, 7), e.kind);
+    if (e.kind === "closed" || e.kind === "reopened") last.set(e.month.slice(0, 7), e);
   }
-  return new Set([...last].filter(([, kind]) => kind === "closed").map(([month]) => month));
+  return [...last];
+}
+
+/**
+ * Замороженные месяцы (решение 11): закрыты сейчас, и пороги аудита менялись ПОСЛЕ закрытия.
+ * Их находки проверены по прежним порогам, и рядовой пересчёт переписал бы их по новым —
+ * смена порогов открыла бы месяц окольным путём. Месяц, закрытый уже после смены порогов,
+ * проверен по ним и не заморожен. Строки настроек нет (пороги не трогали) — пусто.
+ */
+export function frozenMonths(events: readonly JournalEvent[], settingsUpdatedAt: string | null): Set<MonthKey> {
+  const changedAt = settingsUpdatedAt ? Date.parse(settingsUpdatedAt) : NaN;
+  if (!Number.isFinite(changedAt)) return new Set();
+  return new Set(lastCloseOrReopen(events)
+    .filter(([, e]) => e.kind === "closed" && Date.parse(e.created_at) < changedAt)
+    .map(([month]) => month));
 }

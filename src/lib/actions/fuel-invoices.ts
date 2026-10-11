@@ -485,17 +485,15 @@ export async function importInvoice(
   }
   // Находки — после привязки и по половинам, которых коснулся счёт: документ мог
   // задеть и соседнюю половину, если его период шире календарной.
+  // Период счёта для пересчёта и для причины — один: объединение периода документа и половины,
+  // в которую счёт записан.
+  const spanFrom = plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom;
+  const spanTo = plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo;
   await recomputeFindingsQuietly(fuelOrg, tz, "fuel-invoices: import", {
     // С соседними половинами: интервал одометра через 15-е делит литры на обе (27.09).
-    halves: withNeighbourHalves(halvesBetween(
-      plan.docPeriodFrom && plan.docPeriodFrom < plan.periodFrom ? plan.docPeriodFrom : plan.periodFrom,
-      plan.docPeriodTo && plan.docPeriodTo > plan.periodTo ? plan.docPeriodTo : plan.periodTo,
-    )),
+    halves: withNeighbourHalves(halvesBetween(spanFrom, spanTo)),
     // Закрытому месяцу счёта — причина «новый счёт» с номером; соседним половинам она не ставится (§ 3.7).
-    reopenHint: {
-      code: "new_invoice", docFrom: plan.docPeriodFrom || plan.periodFrom, docTo: plan.docPeriodTo || plan.periodTo,
-      docNo: plan.invoiceNo || undefined,
-    },
+    reopenHint: { code: "new_invoice", docFrom: spanFrom, docTo: spanTo, docNo: plan.invoiceNo || undefined },
   });
 
   await trackAction(session, "importFuelInvoice", "ok");
@@ -568,9 +566,12 @@ export async function rollbackInvoice(statementId: string): Promise<{ ok: true; 
   const to = String(st.period_to ?? "");
   const docFrom = String(st.doc_period_from ?? from);
   const docTo = String(st.doc_period_to ?? to);
+  const spanFrom = docFrom < from ? docFrom : from;
+  const spanTo = docTo > to ? docTo : to;
   await recomputeFindingsQuietly(fuelOrg, session.organization.timezone, "fuel-invoices: rollback", {
-    halves: withNeighbourHalves(halvesBetween(docFrom < from ? docFrom : from, docTo > to ? docTo : to)),
-    reopenHint: { code: "file_rolled_back", docFrom, docTo, docNo: (st.invoice_no as string | null) ?? undefined },
+    halves: withNeighbourHalves(halvesBetween(spanFrom, spanTo)),
+    // Причина — тому же периоду, что и пересчёт: и половине записи, и периоду документа.
+    reopenHint: { code: "file_rolled_back", docFrom: spanFrom, docTo: spanTo, docNo: (st.invoice_no as string | null) || undefined },
   });
   await trackAction(session, "deleteFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");

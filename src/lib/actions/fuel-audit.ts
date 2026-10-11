@@ -329,20 +329,28 @@ export async function saveAuditSettings(input: AuditSettingsInput): Promise<Resu
 export type RecomputeAuditResult = Result & { written?: number; gone?: number; failed?: number };
 
 /**
- * Кнопка «Пересчитать аудит» (решение 26): экран сам ничего не считает и не пишет, поэтому
- * явный пересчёт — единственный способ догнать находки после сбоя фонового пересчёта.
+ * Полный пересчёт аудита (решение 26): экран сам ничего не считает и не пишет, поэтому явный
+ * пересчёт догоняет находки после сбоя фонового прохода. Кнопки в разделе больше нет
+ * (решение 16) — действие остаётся для платформенного кабинета.
  *
- * В отличие от фоновых вызовов, здесь пересчёт НЕ тихий: человек нажал кнопку и ждёт ответа,
- * поэтому числа возвращаются ему (сколько записано, сколько ушло, сколько не записалось).
+ * По умолчанию закрытые месяцы пропускаются (§ 3.7): догоняются только незакрытые, от начала
+ * аудита. Закрытый месяц догоняет только режим `includeClosed` — проход по всему, где есть
+ * данные, по НЫНЕШНИМ порогам: если у закрытого месяца появятся хвосты, он откроется снова.
+ *
+ * В отличие от фоновых вызовов, здесь пересчёт НЕ тихий: вызывающий ждёт ответа, поэтому
+ * числа возвращаются ему (сколько записано, сколько ушло, сколько не записалось).
  */
-export async function recomputeAuditNow(): Promise<RecomputeAuditResult> {
+export async function recomputeAuditNow(opts?: { includeClosed?: boolean }): Promise<RecomputeAuditResult> {
   const session = await requireFuelEdit();
   // Пересчёт один на фирму: находки лежат под головной организацией.
   const orgId = fuelOrgId(session);
   try {
-    // Без `halves` — все месяцы от начала аудита: кнопку жмут именно тогда, когда неизвестно,
-    // что именно отстало. Закрытые месяцы полный пересчёт пропускает (§ 3.7).
-    const { written, gone, failed } = await recomputeFindings(orgId, session.organization.timezone, { skipClosed: true });
+    // Без `halves`: неизвестно, что именно отстало. Аргумент приходит от клиента — режимом
+    // «включая закрытые» считается только явное `true`.
+    const { written, gone, failed } = await recomputeFindings(
+      orgId, session.organization.timezone,
+      opts?.includeClosed === true ? { includeFrozen: true } : { skipClosed: true },
+    );
     await trackAction(session, "recomputeFuelAudit", failed > 0 ? errorResult("partial") : "ok");
     revalidatePath("/fuel", "layout");
     return { ok: failed === 0, error: failed > 0 ? "error" : undefined, written, gone, failed };

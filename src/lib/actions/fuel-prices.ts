@@ -93,15 +93,21 @@ async function recompute(session: SessionContext, halves: string[]): Promise<boo
 }
 
 /**
- * Итог счёта поправили или убрали руками: закрытый месяц этой половины с новым расхождением
- * открывается снова (§ 3.7). Находки от итога счёта не зависят, поэтому пересчёта нет — только
+ * Итог счёта поправили (`invoice_total_changed`) или убрали (`file_rolled_back` — счёт пропал)
+ * руками: закрытый месяц этой половины с новым расхождением открывается снова (§ 3.7). Находки от итога счёта не зависят, поэтому пересчёта нет — только
  * проверка месяца. Звать ПОСЛЕ подтверждённой записи; отказ итог не отменяет — он в логе, а
  * месяц и без события показывается «открыт снова».
  */
-async function reopenAfterInvoiceEdit(session: SessionContext, periodFrom: string, periodTo: string, invoiceNo: string | null): Promise<void> {
+async function reopenAfterInvoiceEdit(
+  session: SessionContext,
+  code: "invoice_total_changed" | "file_rolled_back",
+  periodFrom: string,
+  periodTo: string,
+  invoiceNo: string | null,
+): Promise<void> {
   try {
     await reopenClosedMonths(fuelOrgId(session), session.organization!.timezone, halvesBetween(periodFrom, periodTo), {
-      code: "invoice_total_changed", docFrom: periodFrom, docTo: periodTo, docNo: invoiceNo ?? undefined,
+      code, docFrom: periodFrom, docTo: periodTo, docNo: invoiceNo || undefined,
     });
   } catch (e) {
     console.error("[fuel-prices] month reopen:", e);
@@ -303,7 +309,7 @@ export async function saveInvoice(input: InvoiceInput): Promise<Result> {
   if (!data?.length) return { ok: false, error: "error" };
   await auditMoney(session, "fuel_invoice", data[0].id as string, old ? "invoice_updated" : "invoice_created",
     { before: old, after: { provider, ...after } });
-  await reopenAfterInvoiceEdit(session, input.periodFrom, input.periodTo, after.invoice_no);
+  await reopenAfterInvoiceEdit(session, "invoice_total_changed", input.periodFrom, input.periodTo, after.invoice_no);
   await trackAction(session, "saveFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
@@ -367,7 +373,7 @@ export async function clearInvoice(input: {
   if (!data?.length) return { ok: false, error: "errNoRightsHere" };
 
   await auditMoney(session, "fuel_invoice", data[0].id as string, "invoice_cleared", { before: old, after: null });
-  await reopenAfterInvoiceEdit(session, input.periodFrom, input.periodTo, (old as { invoice_no?: string | null }).invoice_no ?? null);
+  await reopenAfterInvoiceEdit(session, "file_rolled_back", input.periodFrom, input.periodTo, (old as { invoice_no?: string | null }).invoice_no ?? null);
   await trackAction(session, "clearFuelInvoice", "ok");
   revalidatePath("/fuel", "layout");
   return { ok: true };
