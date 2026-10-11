@@ -152,8 +152,8 @@ async function main() {
   // ── Наполнение ──
   const TABLES = [
     "employees", "vehicles", "tours", "vehicle_documents", "employee_documents", "vehicle_odometer_entries",
-    "fuel_entries", "vehicle_inspections", "repairs", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
-    "vehicle_handovers", "workshop_items", "workshop_movements", "workshop_equipment", "fuel_cards",
+    "fuel_entries", "vehicle_inspections", "vehicle_tasks", "complaints", "vehicle_damage_inspections",
+    "vehicle_handovers", "fuel_cards",
     "insurance_policies", "leaves", "sick_leaves", "tour_plan_entries", "staff_briefings",
     "staff_briefing_participants", "accidents", "fines", "ma_documents", "company_chat_messages", "org_responsibilities",
     // Топливо по Hoyer (seed-fuel.ts) и отметки «Использования машин» (217).
@@ -166,6 +166,14 @@ async function main() {
   ];
   const counts: Record<string, number> = {};
   for (const t of TABLES) counts[t] = await count(t, companyId);
+  // Мастерская (246): склад и оборудование лежат на фирме (company_id), organization_id там нет.
+  // Ремонтов в демо нет намеренно: их рождают только функции базы под пользователем (248),
+  // а ночной сброс ходит служебным ключом — см. шапку src/lib/demo/seed.ts.
+  for (const t of ["workshop_items", "workshop_movements", "workshop_equipment"]) {
+    const { count: n, error } = await admin.from(t).select("*", { count: "exact", head: true }).eq("company_id", companyId);
+    if (error) throw new Error(`${t}: ${error.message}`);
+    counts[t] = n ?? 0;
+  }
   for (const t of ["employees", "vehicles", "tours", "vehicle_inspections", "staff_briefings", "org_responsibilities", "fuel_cards", "fuel_entries", "vehicle_day_marks"]) {
     counts[`${t} (Potsdam)`] = await count(t, depotId);
   }

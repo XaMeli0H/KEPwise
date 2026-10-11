@@ -17,7 +17,8 @@
 //     же ответственный за каждую область, чтобы напоминания приходили именно ему.
 //
 // Что покрыто: люди и анкеты, туры и Tourenplanung, машины с журналом пробега и
-// закреплений за 13 месяцев, обходы, ремонты, задачи, рекламации, акты, мастерская,
+// закреплений за 13 месяцев, обходы, задачи, рекламации, акты, мастерская (склад и
+// оборудование; ремонтов в демо нет: их рождают только функции базы под пользователем),
 // топливные карты, ДТП и штрафы, страховки, отпуска, инструктажи, Marktzugang, чат —
 // и топливо по Hoyer (seed-fuel.ts): станции, договорные цены, год выписок Umsatzliste,
 // счёт PDF за последнюю закрытую половину, сведённый в ноль, аудит без открытых находок;
@@ -782,79 +783,14 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   });
   await insert(admin, "vehicle_inspections", inspRows, "inspections");
 
-  // ── Ремонты и ТО: год истории, ТО совпадает с last_service_odometer ──
-  const repairRows: Row[] = [];
-  const REPAIRS = [
-    "Bremsbeläge vorn erneuert",
-    "Reifen gewechselt (Sommer)",
-    "Seitenspiegel rechts ersetzt",
-    "Scheibenwischer erneuert",
-    "Batterie getauscht",
-    "Reifen gewechselt (Winter)",
-    "Klimaservice + Desinfektion",
-  ];
-  const SERVICES = ["Werkstatt Berlin-Nord", "Bosch Service Spandau", "ATU Berlin-Spandau"];
-  vans.forEach((v, i) => {
-    const serviceBack = Math.round((15_000 - kmLeftOf(v)) / (v.monthlyKm / 30));
-    const brand = `${v.make.split("-")[0]} Service ${v.org === depotId ? "Potsdam" : "Berlin"}`;
-    for (const back of [serviceBack, serviceBack + Math.round(15_000 / (v.monthlyKm / 30))]) {
-      if (back > v.sinceBack || back > 400) continue;
-      repairRows.push({
-        organization_id: v.org,
-        vehicle_id: v.id,
-        occurred_on: D(-back),
-        severity: "minor",
-        description: "Inspektion nach Plan",
-        is_external: true,
-        service_name: brand,
-        under_warranty: false,
-        is_service: true,
-        status: "done",
-        labor_cost: 320 + (i % 5) * 35,
-        invoice_number: `RE-${D(-back).replace(/-/g, "").slice(2)}-${i + 1}`,
-        odometer: odoAt(v, D(-back)),
-        recorded_by: ownerUserId,
-      });
-    }
-    for (let k = 0; k < 2; k++) {
-      const back = 12 + ((i * 29 + k * 131) % 330);
-      if (back > v.sinceBack) continue;
-      repairRows.push({
-        organization_id: v.org,
-        vehicle_id: v.id,
-        occurred_on: D(-back),
-        severity: "minor",
-        description: REPAIRS[(i + k * 3) % REPAIRS.length],
-        is_external: true,
-        service_name: SERVICES[(i + k) % SERVICES.length],
-        under_warranty: false,
-        is_service: false,
-        status: "done",
-        labor_cost: 95 + ((i * 41 + k * 67) % 260),
-        invoice_number: `RE-${D(-back).replace(/-/g, "").slice(2)}-${i + 11 + k}`,
-        odometer: odoAt(v, D(-back)),
-        recorded_by: ownerUserId,
-      });
-    }
-  });
-  // Ducato в мастерской прямо сейчас — единственный открытый ремонт.
-  repairRows.push({
-    organization_id: companyId,
-    vehicle_id: van("B-DT 2004").id,
-    occurred_on: D(-2),
-    severity: "minor",
-    description: "Kupplung prüfen, Geräusch beim Anfahren",
-    is_external: true,
-    service_name: "Werkstatt Berlin-Nord",
-    under_warranty: false,
-    is_service: false,
-    status: "in_progress",
-    labor_cost: 0,
-    invoice_number: "",
-    odometer: van("B-DT 2004").odometer,
-    recorded_by: ownerUserId,
-  });
-  await insert(admin, "repairs", repairRows, "repairs");
+  // ── Ремонты: в публичное демо НЕ засеваются (248) ──
+  // Ремонт рождают только функции базы (repair_create, repair_record_done, …) под
+  // живым пользователем: они узнают автора по verified_uid(), а ночной сброс ходит
+  // служебным ключом без JWT и пароля посетителя не знает (создаёт его случайным).
+  // Прямая вставка в repairs минует сами функции (журнал этапов, точку пробега,
+  // статус машины) — получились бы строки, которых приложение никогда не пишет.
+  // Поэтому склад и оборудование мастерской ниже есть, а ремонтов в демо нет;
+  // машина Ducato остаётся «В ремонте» по статусу из засева.
 
   // ── Задачи по машинам: одна открытая (третье жёлтое), остальные сделаны ──
   const TASKS: Array<{ plate: string; title: string; type: string; due: number; open?: boolean }> = [
@@ -1054,7 +990,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "workshop_items",
       CATALOG.map((c) => ({
         id: c.id,
-        organization_id: companyId,
+        company_id: companyId, // 246: склад лежит на фирме (головная организация)
         name: c.name,
         category: c.category,
         unit: c.unit,
@@ -1065,7 +1001,8 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "workshop items",
     );
     // Закупка раз в квартал, расход по месяцу — остаток в конце ровно `stock`.
-    const companyVans = vans.filter((v) => v.org === companyId);
+    // Расход без записи о работе обязан назвать причину (246, reason); ремонтов в демо
+    // нет, поэтому весь расход — «ежемесячное потребление мастерской».
     const moves: Row[] = [];
     CATALOG.forEach((c, i) => {
       const perMonth = Math.max(1, Math.round(c.min / 3));
@@ -1080,18 +1017,18 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
         ...ins.map((x) => ({ ...x, kind: "in" as const })),
         ...outs.map((x) => ({ ...x, kind: "out" as const })),
       ].sort((a, b) => b.back - a.back || (a.kind === "in" ? -1 : 1));
-      events.forEach((e, k) => {
+      events.forEach((e) => {
         balance += e.kind === "in" ? e.qty : -e.qty;
         if (balance < 0) throw new SeedError(`workshop balance < 0 for ${c.name}`);
         moves.push({
-          organization_id: companyId,
+          company_id: companyId,
           item_id: c.id,
           kind: e.kind,
           quantity: e.qty,
           unit_price: e.kind === "in" ? c.price : null,
-          vehicle_id: e.kind === "out" ? companyVans[(i + k) % companyVans.length].id : null,
           occurred_on: D(-e.back),
           note: "",
+          reason: e.kind === "out" ? "Monatlicher Werkstattverbrauch" : "",
           recorded_by: ownerUserId,
         });
       });
@@ -1110,7 +1047,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "workshop_equipment",
       EQUIPMENT.map((e) => ({
         id: e.id,
-        organization_id: companyId,
+        company_id: companyId,
         name: e.name,
         description: e.description,
         purchased_on: D(-e.back),
@@ -1127,7 +1064,7 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
       "workshop_equipment_checks",
       EQUIPMENT.flatMap((e) =>
         e.checks.map((back) => ({
-          organization_id: companyId,
+          company_id: companyId,
           equipment_id: e.id,
           checked_on: D(-back),
           result: "passed",
