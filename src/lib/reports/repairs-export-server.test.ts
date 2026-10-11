@@ -34,7 +34,7 @@ describe("readRepairsForOrgs", () => {
       vehicles: [{ id: "v1", plate_number: "B-1", make: "Ford", model: "T", year: 2020, organization_id: "o1" }],
       organizations: [{ id: "o1", name: "Depot", location_name: null }],
       repair_parts: [
-        { repair_id: "r1", quantity: "2", unit_price: "10.5", removed_at: null },
+        { repair_id: "r1", quantity: "2", unit_price: "10.5", removed_at: null, price_known: true },
         { repair_id: "r1", quantity: "1", unit_price: "99", removed_at: "2026-01-01" },
       ],
     });

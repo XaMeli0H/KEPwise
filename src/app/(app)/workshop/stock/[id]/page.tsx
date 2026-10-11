@@ -6,15 +6,15 @@ import { canWrite, getSessionContext, hasOrgContext } from "@/lib/auth/session";
 import { homePath } from "@/lib/auth/home";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { formatDate, formatNumber, todayIn } from "@/lib/i18n/datetime";
+import { isUuid } from "@/lib/fuel-audit/validate";
 import { getStockItem } from "@/lib/workshop/query";
+import { formatQty } from "@/lib/workshop/repair-ui";
 import { isLowStock, isStockMismatch } from "@/lib/workshop/logic";
 import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-server";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { MovementForm } from "@/components/workshop/movement-form";
 import { ArchiveItemButton } from "@/components/workshop/archive-item-button";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** « (2019–2022)», « (ab 2019)» — без года ограничение не показываем. */
 function yearsSuffix(from?: number, to?: number): string {
@@ -32,7 +32,7 @@ export default async function WorkshopStockItemPage({
   if (!hasOrgContext(session)) redirect("/login");
   const { id } = await params;
   // Не uuid — базе не отдаём: 22P02 выглядел бы как сбой, а это «такой позиции нет».
-  if (!UUID_RE.test(id)) notFound();
+  if (!isUuid(id)) notFound();
   // Право и позиция — одной волной; без права RLS вернёт null, решение ниже уведёт со страницы.
   const [rights, data] = await Promise.all([
     workshopPageRights(session),
@@ -68,7 +68,8 @@ export default async function WorkshopStockItemPage({
           <div>
             <p className="text-xs text-muted-foreground">{t(locale, "wsBalance")}</p>
             <p className={`text-3xl font-bold tabular-nums ${low ? "text-danger" : ""}`}>
-              {formatNumber(balance, locale, item.unit === "liter" ? 1 : 0)}{" "}
+              {/* До сотых: ремонт списывает 0,01 л, и остаток 0,7 л не должен печататься как «1». */}
+              {formatQty(balance, locale)}{" "}
               <span className="text-base font-normal text-muted-foreground">
                 {t(locale, WS_UNIT_KEY[item.unit])}
               </span>
@@ -77,7 +78,7 @@ export default async function WorkshopStockItemPage({
           {Number(item.min_quantity) > 0 && (
             <p className={`text-sm ${low ? "font-medium text-danger" : "text-muted-foreground"}`}>
               {low ? t(locale, "wsLowStock") : t(locale, "wsMinQuantity")}:{" "}
-              {formatNumber(Number(item.min_quantity), locale, 0)}
+              {formatQty(Number(item.min_quantity), locale)}
             </p>
           )}
         </div>
@@ -104,7 +105,7 @@ export default async function WorkshopStockItemPage({
           <p className="mb-2 text-sm font-medium">
             {t(locale, "wsMoveIn")} / {t(locale, "wsWriteOffTitle")}
           </p>
-          <MovementForm itemId={item.id} orgToday={todayIn(session.organization.timezone)} />
+          <MovementForm itemId={item.id} unit={item.unit} orgToday={todayIn(session.organization.timezone)} />
           <p className="mt-2 text-xs text-muted-foreground">{t(locale, "wsMistakeHint")}</p>
         </div>
       )}
@@ -123,7 +124,7 @@ export default async function WorkshopStockItemPage({
                 }`}
               >
                 {m.kind === "in" ? "+" : "−"}
-                {formatNumber(m.quantity, locale, item.unit === "liter" ? 1 : 0)}
+                {formatQty(m.quantity, locale)}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-muted-foreground">

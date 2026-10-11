@@ -6,14 +6,9 @@
 import { useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
 
 const STAGES = ["new", "in_progress", "done", "cancelled"] as const;
-const STAGE_KEY: Record<(typeof STAGES)[number], string> = {
-  new: "repairStageNew",
-  in_progress: "repairStageInProgress",
-  done: "repairStageDone",
-  cancelled: "repairStageCancelled",
-};
 
 export function RepairsFilters({
   vehicles,

@@ -289,6 +289,9 @@ export default async function VehicleDetailPage({
     model: v.model,
     year: v.year ?? null,
     currentOdometer: v.current_odometer,
+    // Открытые ремонты не прочитались — форма судит по статусу машины и всё равно предупреждает
+    // («уже в ремонте или сломана»); без статуса это запасное предупреждение не срабатывало.
+    status: v.status,
   };
   const recordedStockOptions: StockPartOption[] = (recordedStock?.items ?? []).map((i) => ({
     id: i.id,

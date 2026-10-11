@@ -8,6 +8,7 @@ import { homePath } from "@/lib/auth/home";
 import { canWrite, getSessionContext, hasOrgContext, moduleEditRightIgnoringScope } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { isUuid } from "@/lib/fuel-audit/validate";
 import { todayIn } from "@/lib/i18n/datetime";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { getRepair } from "@/lib/maintenance/query";
@@ -20,14 +21,12 @@ import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { RepairCard } from "@/components/workshop/repair-card";
 import type { ServicePlanItem, VehicleServicePoint } from "@/types/database";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export default async function RepairPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getSessionContext();
   if (!hasOrgContext(session)) redirect("/login");
   const { id } = await params;
   // Не uuid — базе не отдаём: 22P02 выглядел бы как сбой, а это «такого ремонта нет».
-  if (!UUID_RE.test(id)) notFound();
+  if (!isUuid(id)) notFound();
 
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;

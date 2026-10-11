@@ -6,6 +6,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { messagesFor } from "@/lib/i18n/messages";
 import { repairActions } from "@/lib/workshop/repair-stage";
 import type { StockPartOption } from "@/lib/workshop/repair-ui";
+import { takeNotReverted } from "@/lib/workshop/not-reverted-flash";
 
 const removeRepairPart = vi.fn(async (_id: string) => undefined);
 const setPartPrice = vi.fn(async (_i: unknown) => undefined);
@@ -14,9 +15,10 @@ const recordDoneWork = vi.fn(async (_i: unknown) => ({ id: "new1" }));
 const addStockPart = vi.fn(async (_i: unknown) => ({ id: "p" }));
 const deleteRepair = vi.fn();
 const push = vi.fn();
+const replace = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => {}, push: (u: string) => push(u), replace: () => {} }),
+  useRouter: () => ({ refresh: () => {}, push: (u: string) => push(u), replace: (u: string) => replace(u) }),
 }));
 vi.mock("@/lib/actions/repairs", () => ({
   removeRepairPart: (i: string) => removeRepairPart(i),
@@ -36,6 +38,7 @@ const { RecordDoneForm } = await import("./record-done-form");
 const { RepairCancelDialog } = await import("./repair-cancel-dialog");
 const { AddStockPartSheet } = await import("./add-stock-part-sheet");
 const { RepairStageBar } = await import("./repair-stage-bar");
+const { RepairDeletedBanner } = await import("./repair-deleted-banner");
 const ru = messagesFor("ru");
 
 const wrap = (node: React.ReactNode) => (
@@ -45,7 +48,8 @@ const wrap = (node: React.ReactNode) => (
 );
 
 beforeEach(() => {
-  for (const f of [removeRepairPart, setPartPrice, cancelRepair, recordDoneWork, addStockPart, deleteRepair, push]) f.mockClear();
+  for (const f of [removeRepairPart, setPartPrice, cancelRepair, recordDoneWork, addStockPart, deleteRepair, push, replace]) f.mockClear();
+  takeNotReverted();
 });
 afterEach(cleanup);
 
@@ -65,7 +69,7 @@ const known = { ...unknown, id: "22222222-2222-4222-8222-222222222222", name: "�
 describe("RepairParts", () => {
   const view = () =>
     render(
-      wrap(<RepairParts repairId="r1" stage="in_progress" parts={[unknown, known]} labor={0} canChange stock={[]} vehicle={null} />),
+      wrap(<RepairParts repairId="r1" stage="in_progress" parts={[unknown, known]} labor={0} canChange canRemove stock={[]} vehicle={null} />),
     );
 
   it("неизвестная цена: «цена неизвестна» вместо 0,00 €, в итогах пометка; количество без хвостовых нулей", () => {
@@ -92,6 +96,59 @@ describe("RepairParts", () => {
     fireEvent.change(screen.getByLabelText(ru.wsUnitPrice), { target: { value: "12.5" } });
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(setPartPrice).toHaveBeenCalledWith({ id: unknown.id, unitPrice: 12.5 }));
+  });
+
+  it("«Новый» ремонт с запчастями не тупик: добавить нельзя, а «Убрать» и «Внести цену» есть", async () => {
+    const a = repairActions(
+      { status: "new", kind: "repair", liveParts: 2, stockPartsEver: 1, isMine: false, vehicleArchived: false },
+      { maintenanceEdit: true },
+    );
+    render(
+      wrap(
+        <RepairParts
+          repairId="r1"
+          stage="new"
+          parts={[unknown, known]}
+          labor={0}
+          canChange={a.addParts}
+          canRemove={a.removeParts}
+          stock={[]}
+          vehicle={null}
+        />,
+      ),
+    );
+    expect(screen.queryByRole("button", { name: ru.repairPartAddStock })).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.repairPartAddOneOff })).toBeNull();
+    expect(screen.getByRole("button", { name: ru.repairPartSetPrice })).toBeInTheDocument();
+    expect(screen.getByText(ru.repairPartsMistake)).toBeInTheDocument();
+    const row = screen.getByText("Масло").closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: ru.repairPartRemove }));
+    await waitFor(() => expect(removeRepairPart).toHaveBeenCalledWith(known.id));
+  });
+
+  it("отменённый ремонт: ни «Убрать», ни «Внести цену»", () => {
+    const a = repairActions(
+      { status: "cancelled", kind: "repair", liveParts: 0, stockPartsEver: 1, isMine: false, vehicleArchived: false },
+      { maintenanceEdit: true },
+    );
+    render(
+      wrap(
+        <RepairParts repairId="r1" stage="cancelled" parts={[unknown, known]} labor={0} canChange={a.addParts} canRemove={a.removeParts} stock={[]} vehicle={null} />,
+      ),
+    );
+    expect(screen.queryByRole("button", { name: ru.repairPartRemove })).toBeNull();
+    expect(screen.queryByRole("button", { name: ru.repairPartSetPrice })).toBeNull();
+  });
+
+  it("итог — сумма напечатанных строк: 2 × (0,5 × 0,99) = 1,00 €, как в списке и статистике", () => {
+    const half = { ...known, quantity: 0.5, unitPrice: 0.99 };
+    render(
+      wrap(
+        <RepairParts repairId="r1" stage="done" parts={[half, { ...half, id: "55555555-5555-4555-8555-555555555555" }]} labor={0} canChange canRemove stock={[]} vehicle={null} />,
+      ),
+    );
+    const totalRow = screen.getByText(ru.repairTotalLabel).parentElement as HTMLElement;
+    expect(totalRow.textContent).toContain("1,00");
   });
 });
 
@@ -239,57 +296,69 @@ describe("RepairStageBar — отменённая записанная рабо�
   });
 });
 
-describe("notReverted после удаления", () => {
-  it("список виден, строка счётчика — «Общее ТО», выход — по явной кнопке", async () => {
+describe("удаление из карточки ремонта", () => {
+  const recordedDone = () => {
+    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false }, { maintenanceEdit: true });
+    return wrap(
+      <RepairStageBar
+        repairId="r1"
+        status="done"
+        kind="recorded"
+        actions={actions}
+        canEditNew={false}
+        basics={{ description: "x", odometer: 1, cause: "breakdown" }}
+        complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" }}
+      />,
+    );
+  };
+  const confirmDelete = async () => {
+    fireEvent.click(screen.getByRole("button", { name: ru.delete }));
+    const confirmBtns = await screen.findAllByRole("button", { name: ru.delete });
+    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
+  };
+
+  it("что не откатилось — уходит к списку: карточки удалённого ремонта больше нет", async () => {
     deleteRepair.mockResolvedValueOnce({
       notReverted: [
         { itemId: null, kind: "counter", title: "", why: "counter_changed" },
         { itemId: "i1", kind: "plan_item", title: "Ремень", why: "moved_by_other" },
       ],
     });
-    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false }, { maintenanceEdit: true });
-    render(
-      wrap(
-        <RepairStageBar
-          repairId="r1"
-          status="done"
-          kind="recorded"
-          actions={actions}
-          canEditNew={false}
-          basics={{ description: "x", odometer: 1, cause: "breakdown" }}
-          complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" }}
-        />,
-      ),
-    );
-    fireEvent.click(screen.getByRole("button", { name: ru.delete }));
-    const confirmBtns = await screen.findAllByRole("button", { name: ru.delete });
-    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
-    expect(await screen.findByText(/Ремень/)).toBeInTheDocument();
-    expect(screen.getByText(/Общее ТО — /)).toBeInTheDocument();
+    render(recordedDone());
+    await confirmDelete();
+    // Уходим сразу и без записи в историю: «назад» не ведёт на удалённый ремонт.
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workshop/repairs"));
     expect(push).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: ru.repairBackToList }));
-    expect(push).toHaveBeenCalledWith("/workshop/repairs");
+    // В карточке список не рисуется — его показывает баннер списка ремонтов.
+    expect(screen.queryByText(/Ремень/)).toBeNull();
+    cleanup();
+    render(wrap(<RepairDeletedBanner />));
+    expect(await screen.findByText(ru.repairDeletedTitle)).toBeInTheDocument();
+    expect(screen.getByText(/Ремень/)).toBeInTheDocument();
+    expect(screen.getByText(/Общее ТО — /)).toBeInTheDocument();
+    // Прочитано один раз: «Понятно» убирает баннер, новый показ его не возвращает.
+    fireEvent.click(screen.getByRole("button", { name: ru.repairNotRevertedOk }));
+    expect(screen.queryByText(ru.repairDeletedTitle)).toBeNull();
+    cleanup();
+    render(wrap(<RepairDeletedBanner />));
+    expect(screen.queryByText(ru.repairDeletedTitle)).toBeNull();
   });
 
-  it("пустой notReverted — сразу к списку", async () => {
+  it("всё откатилось — просто переход к списку, баннера нет", async () => {
     deleteRepair.mockResolvedValueOnce({ notReverted: [] });
-    const actions = repairActions({ status: "done", kind: "recorded", liveParts: 0, stockPartsEver: 0, isMine: false, vehicleArchived: false }, { maintenanceEdit: true });
-    render(
-      wrap(
-        <RepairStageBar
-          repairId="r1"
-          status="done"
-          kind="recorded"
-          actions={actions}
-          canEditNew={false}
-          basics={{ description: "x", odometer: 1, cause: "breakdown" }}
-          complete={{ odometer: 1, orgToday: "2026-10-11", choices: [], planState: "no_plan" }}
-        />,
-      ),
-    );
-    fireEvent.click(screen.getByRole("button", { name: ru.delete }));
-    const confirmBtns = await screen.findAllByRole("button", { name: ru.delete });
-    fireEvent.click(confirmBtns[confirmBtns.length - 1]);
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/workshop/repairs"));
+    render(recordedDone());
+    await confirmDelete();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/workshop/repairs"));
+    cleanup();
+    const { container } = render(wrap(<RepairDeletedBanner />));
+    expect(container.textContent).toBe("");
+  });
+
+  it("отказ базы — остаёмся в карточке с причиной, никуда не уходим", async () => {
+    deleteRepair.mockRejectedValueOnce(new Error("repair_not_empty"));
+    render(recordedDone());
+    await confirmDelete();
+    expect(await screen.findByText(ru.repairErrNotEmpty)).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

@@ -6,12 +6,14 @@
 //  * запчасть без известной цены в сумму не входит — её считаем отдельно, и документ
 //    говорит об этом прямо («Summe ohne {n} Positionen mit unbekanntem Preis»);
 //  * копейки — по строке запчасти, как в repairTotal экрана.
+import { cents, partLineCost } from "@/lib/maintenance/calc";
 import type { RepairPartRow, RepairRow } from "./data";
 
-export const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Тот же помощник, что у экранов ремонта: одно правило округления. */
+export const round2 = cents;
 
 /** Сумма строки запчасти: количество × цена за единицу. */
-export const partLineTotal = (p: Pick<RepairPartRow, "quantity" | "unit_price">) => round2(p.quantity * p.unit_price);
+export const partLineTotal = (p: Pick<RepairPartRow, "quantity" | "unit_price">) => partLineCost(p);
 
 export type RepairSums = {
   /** Ремонты в сумме (без отменённых). */

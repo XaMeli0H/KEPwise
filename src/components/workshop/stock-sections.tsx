@@ -8,7 +8,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
-import { formatNumber } from "@/lib/i18n/datetime";
+import { formatQty } from "@/lib/workshop/repair-ui";
 import { isStockMismatch, needsRestock } from "@/lib/workshop/logic";
 import { WS_CATEGORY_ICON, WS_CATEGORY_KEY, WS_UNIT_KEY } from "@/lib/workshop/labels";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -63,7 +63,6 @@ export function StockSections({
             {rows.map((item, i) => {
               const low = needsRestock(item.balance, item.min_quantity);
               const mismatch = isStockMismatch(item.balance);
-              const digits = item.unit === "liter" ? 1 : 0;
               const models =
                 item.compatible_models.length === 0
                   ? t("wsAllModels")
@@ -88,11 +87,11 @@ export function StockSections({
                   </span>
                   <span className="shrink-0 text-right">
                     <span className={`block text-sm font-semibold tabular-nums ${low ? "text-danger" : ""}`}>
-                      {formatNumber(item.balance, locale, digits)}
+                      {formatQty(item.balance, locale)}
                       {low && item.min_quantity > 0 && (
                         <span className="font-normal text-muted-foreground">
                           {" / "}
-                          {formatNumber(item.min_quantity, locale, digits)}
+                          {formatQty(item.min_quantity, locale)}
                         </span>
                       )}
                     </span>

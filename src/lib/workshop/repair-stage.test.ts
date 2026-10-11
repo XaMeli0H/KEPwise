@@ -84,8 +84,20 @@ describe("repairActions", () => {
       restore: true,
       delete: false,
       addParts: false,
+      removeParts: false,
       editDone: false,
     });
+  });
+  it("a «new» repair that came back from work keeps its parts: they can be removed (not added), so it is not a dead end", () => {
+    const a = repairActions(mk("new", { liveParts: 2, stockPartsEver: 1 }), rights);
+    // Удалить нельзя (не пуст, было списание), добавить нельзя (этап), но убрать — можно: 248 repair_remove_part.
+    expect(a).toMatchObject({ delete: false, addParts: false, removeParts: true, cancel: true });
+    expect(repairActions(mk("in_progress"), rights).removeParts).toBe(true);
+    expect(repairActions(mk("done"), rights).removeParts).toBe(true);
+    expect(repairActions(mk("done", { kind: "recorded" }), rights).removeParts).toBe(true);
+    expect(repairActions(mk("cancelled", { kind: "recorded" }), rights).removeParts).toBe(false);
+    // Автор без права мастерской запчасти не трогает.
+    expect(repairActions(mk("new", { liveParts: 1, isMine: true }), none).removeParts).toBe(false);
   });
   it("a cancelled recorded work is not a dead end: the master deletes it (248: stage check is for kind = repair only)", () => {
     const a = repairActions(mk("cancelled", { kind: "recorded" }), rights);

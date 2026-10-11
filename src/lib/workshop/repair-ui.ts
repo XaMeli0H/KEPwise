@@ -5,10 +5,8 @@ import { intlLocale } from "@/lib/i18n/datetime";
 import { itemFitsVehicle } from "./logic";
 import { planKey, type DueInfo, type VehicleLite } from "./service-plan";
 
-/** Сумма до центов: хвосты float (0.1 + 0.2) на экран не попадают; `repairTotal` не округляет. */
-export function cents(n: number): number {
-  return Math.round(n * 100) / 100;
-}
+/** Сумма до центов — один помощник на всё приложение (`@/lib/maintenance/calc`). */
+export { cents } from "@/lib/maintenance/calc";
 
 /** Позиция склада в шторке «Добавить со склада» (сериализуемая, без лишнего). */
 export type StockPartOption = {

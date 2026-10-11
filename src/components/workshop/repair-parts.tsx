@@ -11,7 +11,8 @@ import { formatNumber } from "@/lib/i18n/datetime";
 import { removeRepairPart, setPartPrice } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
-import { cents, formatQty, type StockPartOption } from "@/lib/workshop/repair-ui";
+import { cents, partLineCost, repairTotal } from "@/lib/maintenance/calc";
+import { formatQty, type StockPartOption } from "@/lib/workshop/repair-ui";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import type { RepairPartSource, WorkshopItemUnit } from "@/types/database";
 import { AddOneOffPartForm } from "./add-one-off-part-form";
@@ -36,6 +37,7 @@ export function RepairParts({
   parts,
   labor,
   canChange,
+  canRemove,
   stock,
   vehicle,
 }: {
@@ -43,8 +45,13 @@ export function RepairParts({
   stage: "new" | "in_progress" | "done" | "cancelled";
   parts: PartView[];
   labor: number;
-  /** repairActions.addParts: добавлять и убирать запчасти. */
+  /** repairActions.addParts: добавлять запчасти (в работе и завершён). */
   canChange: boolean;
+  /**
+   * repairActions.removeParts: «Убрать» и «Внести цену» — шире, чем добавление: у нового
+   * ремонта, вернувшегося из работы, запчасти остаются, и без «Убрать» его не удалить.
+   */
+  canRemove: boolean;
   /** Позиции склада для шторки; пусто, когда добавлять нельзя. */
   stock: StockPartOption[];
   vehicle: VehicleLite | null;
@@ -62,8 +69,13 @@ export function RepairParts({
   const live = parts.filter((p) => !p.removedAt);
   const removed = parts.filter((p) => p.removedAt);
   // Сумма печатных строк: итог равен сумме того, что напечатано (каждая строка — до центов).
-  const lineTotal = (p: PartView) => cents(p.quantity * p.unitPrice);
-  const partsCost = cents(live.reduce((s, p) => s + lineTotal(p), 0));
+  // То же правило у списка, статистики, досье и выгрузки — `repairTotal`.
+  const lineTotal = (p: PartView) => partLineCost({ quantity: p.quantity, unit_price: p.unitPrice });
+  const total = repairTotal(
+    labor,
+    live.map((p) => ({ quantity: p.quantity, unit_price: p.unitPrice, removed_at: null })),
+  );
+  const partsCost = cents(total - cents(labor));
   const unknownCount = live.filter((p) => !p.priceKnown).length;
   const money = (n: number) => `${formatNumber(cents(n), locale, 2)} €`;
   const qty = (p: PartView) => formatQty(p.quantity, locale);
@@ -108,7 +120,7 @@ export function RepairParts({
           )}
         </div>
       </div>
-      {!isRemoved && canChange && (
+      {!isRemoved && canRemove && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {!p.priceKnown && priceFor !== p.id && (
             <button
@@ -191,6 +203,9 @@ export function RepairParts({
         </ul>
       )}
 
+      {canRemove && !canChange && live.length > 0 && (
+        <p className="text-xs text-muted-foreground">{t("repairPartsMistake")}</p>
+      )}
       {canChange && (
         <>
           <p className="text-xs text-muted-foreground">{t("repairPartsMistake")}</p>
@@ -229,7 +244,7 @@ export function RepairParts({
         </div>
         <div className="flex justify-between font-semibold">
           <dt>{t("repairTotalLabel")}</dt>
-          <dd className="tabular-nums">{money(labor + partsCost)}</dd>
+          <dd className="tabular-nums">{money(total)}</dd>
         </div>
         {unknownCount > 0 && (
           <p className="text-xs text-warning">{tf("repairTotalsUnknown", { n: unknownCount })}</p>

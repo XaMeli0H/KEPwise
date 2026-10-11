@@ -154,16 +154,14 @@ export function RecordDoneForm({
       if (!(q > 0)) errs[`o${r.key}`] = t("wsErrQuantity");
       else if (!qtyValid(r.unit, q)) errs[`o${r.key}`] = t("repairQtyWhole");
       else {
-        // `unit` читает база (248), в тип действия он пока не вписан — собираем отдельной переменной.
-        const part = {
-          source: "one_off" as const,
+        parts.push({
+          source: "one_off",
           name: r.name.trim(),
           quantity: q,
           unit: r.unit,
           unitPrice: r.unitPrice === "" ? null : Number(r.unitPrice),
           supplier: r.supplier.trim(),
-        };
-        parts.push(part);
+        });
       }
     }
     setRowErr(errs);
@@ -197,7 +195,7 @@ export function RecordDoneForm({
   };
 
   const unitLabel = (i: StockPartOption) => t(WS_UNIT_KEY[i.unit]);
-  const num = (n: number, _i: StockPartOption) => formatQty(n, locale);
+  const num = (n: number) => formatQty(n, locale);
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl bg-card p-4 shadow-sm">
@@ -253,7 +251,7 @@ export function RecordDoneForm({
                     <optgroup label={t("repairStockFitting")}>
                       {fitting.map((i) => (
                         <option key={i.id} value={i.id}>
-                          {i.name} · {num(i.balance, i)} {unitLabel(i)}
+                          {i.name} · {num(i.balance)} {unitLabel(i)}
                         </option>
                       ))}
                     </optgroup>
@@ -261,7 +259,7 @@ export function RecordDoneForm({
                       <optgroup label={t("repairStockOther")}>
                         {otherOptions.map((i) => (
                           <option key={i.id} value={i.id}>
-                            {i.name} · {num(i.balance, i)} {unitLabel(i)}
+                            {i.name} · {num(i.balance)} {unitLabel(i)}
                           </option>
                         ))}
                       </optgroup>
@@ -297,7 +295,7 @@ export function RecordDoneForm({
               )}
               {item && goesNegative(item.balance, need) && (
                 <p role="alert" className="text-sm text-warning">
-                  {tf("repairStockNegative", { have: num(item.balance, item), need: num(need, item), unit: unitLabel(item) })}
+                  {tf("repairStockNegative", { have: num(item.balance), need: num(need), unit: unitLabel(item) })}
                 </p>
               )}
             </div>

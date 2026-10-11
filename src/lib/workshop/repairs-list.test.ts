@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capDone, repairsHref, repairsListView } from "./repairs-list";
+import { capDone, closeFormHref, repairsHref, repairsListView } from "./repairs-list";
 
 const rows = (n: number) => [
   { status: "new" as const },
@@ -92,5 +92,18 @@ describe("repairsHref", () => {
       "/workshop/repairs?stage=done&warranty=1&all=1",
     );
     expect(repairsHref({})).toBe("/workshop/repairs");
+  });
+});
+
+describe("closeFormHref — «Отмена» в форме списка", () => {
+  it("убирает только параметр формы, фильтры остаются", () => {
+    expect(closeFormHref("/workshop/repairs", "stage=done&vehicle=v1&year=2025&all=1&new=1")).toBe(
+      "/workshop/repairs?stage=done&vehicle=v1&year=2025&all=1",
+    );
+    expect(closeFormHref("/workshop/repairs", "recorded=1&org=o1&warranty=1")).toBe("/workshop/repairs?org=o1&warranty=1");
+  });
+  it("без фильтров — чистый адрес списка", () => {
+    expect(closeFormHref("/workshop/repairs", "new=1")).toBe("/workshop/repairs");
+    expect(closeFormHref("/workshop/repairs", "")).toBe("/workshop/repairs");
   });
 });

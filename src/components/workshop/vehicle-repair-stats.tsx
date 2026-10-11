@@ -4,8 +4,6 @@ import { formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import type { VehicleRepairStats } from "@/lib/maintenance/query";
 
-const cents = (n: number) => Math.round(n * 100) / 100;
-
 /**
  * Расходы на ремонты выбранной машины за год: итог, разрез по месяцам и переключатель
  * года (переехало из карточки машины). Ремонт относится к периоду по дате работы.
@@ -33,12 +31,18 @@ export function VehicleRepairStatsCard({
           <p className="text-xs text-muted-foreground">{tFormat(locale, "repairStatsCount", { n: stats.count })}</p>
           <p className="text-xs text-muted-foreground">{t(locale, "repairStatsAllNote")}</p>
         </div>
-        <p className="shrink-0 text-lg font-semibold tabular-nums">{formatNumber(cents(stats.total), locale, 2)} €</p>
+        <div className="shrink-0 text-right">
+          <p className="text-lg font-semibold tabular-nums">{formatNumber(stats.total, locale, 2)} €</p>
+          {/* Итог года занижен: у части запчастей цена не внесена. */}
+          {stats.unknownPrice > 0 && (
+            <p className="max-w-40 text-xs text-warning">{tFormat(locale, "repairTotalsUnknown", { n: stats.unknownPrice })}</p>
+          )}
+        </div>
       </div>
       <BarChart
         points={stats.months.map((m, i) => ({
           label: monthFmt.format(new Date(Date.UTC(2000, i, 1))),
-          value: cents(m.total),
+          value: m.total,
         }))}
         format={(n) => formatNumber(n, locale, 0)}
       />

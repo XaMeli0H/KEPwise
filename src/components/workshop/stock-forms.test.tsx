@@ -21,6 +21,7 @@ vi.mock("@/lib/actions/workshop", () => ({
 
 const { StockItemForm } = await import("./stock-item-form");
 const { MovementForm } = await import("./movement-form");
+const { StockQuickSheet } = await import("./stock-quick-sheet");
 const ru = messagesFor("ru");
 
 const transit: CompatibleModel = { make: "Ford", model: "Transit", make_key: "ford", model_key: "transit" };
@@ -84,7 +85,7 @@ describe("MovementForm — списание без ремонта", () => {
   const openWriteOff = () => fireEvent.click(screen.getByRole("button", { name: ru.wsWriteOffTitle }));
 
   it("у списания нет поля «машина», причина обязательна", async () => {
-    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
     openWriteOff();
     expect(screen.queryByText(ru.wsMoveVehicle)).toBeNull();
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
@@ -94,7 +95,7 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("с причиной уходит расход без машины", async () => {
-    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
     openWriteOff();
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "2" } });
     fireEvent.change(screen.getByLabelText(ru.wsWriteOffReason), { target: { value: "разлили" } });
@@ -106,7 +107,7 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("количество 0 — сообщение, а не тихий возврат", async () => {
-    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "0" } });
     fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
     expect(await screen.findByText(ru.wsErrQuantity)).toBeInTheDocument();
@@ -117,7 +118,7 @@ describe("MovementForm — списание без ремонта", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-12T00:30:00"));
     try {
-      render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+      render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
       const date = screen.getByLabelText(ru.repairDate) as HTMLInputElement;
       expect(date.value).toBe("2026-10-11");
       expect(date.max).toBe("2026-10-11");
@@ -127,7 +128,7 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("дата позже сегодняшней отвергается с причиной", async () => {
-    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText(ru.repairDate), { target: { value: "2026-10-12" } });
     fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
@@ -136,10 +137,72 @@ describe("MovementForm — списание без ремонта", () => {
   });
 
   it("приход причину не требует", async () => {
-    render(wrap(<MovementForm itemId="i1" orgToday="2026-10-11" />));
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
     fireEvent.change(screen.getByLabelText(ru.wsMoveQuantity), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: ru.save }));
     await waitFor(() => expect(addMovement).toHaveBeenCalled());
     expect(addMovement.mock.calls[0][0]).toMatchObject({ kind: "in", quantity: 5 });
+  });
+});
+
+describe("количество на складе — как в ремонте: литры до сотых, штуки целые", () => {
+  it("литры: шаг 0,01, остаток 0,3 л списывается ровно", async () => {
+    render(wrap(<MovementForm itemId="i1" unit="liter" orgToday="2026-10-11" />));
+    fireEvent.click(screen.getByRole("button", { name: ru.wsWriteOffTitle }));
+    const qty = screen.getByLabelText(ru.wsMoveQuantity) as HTMLInputElement;
+    expect(qty.step).toBe("0.01");
+    fireEvent.change(qty, { target: { value: "0.3" } });
+    fireEvent.change(screen.getByLabelText(ru.wsWriteOffReason), { target: { value: "пересчёт" } });
+    fireEvent.click(screen.getByRole("button", { name: ru.save }));
+    await waitFor(() => expect(addMovement).toHaveBeenCalled());
+    expect(addMovement.mock.calls[0][0]).toMatchObject({ kind: "out", quantity: 0.3 });
+  });
+
+  it("штуки: шаг 1, полштуки отвергаются с причиной", async () => {
+    render(wrap(<MovementForm itemId="i1" unit="pcs" orgToday="2026-10-11" />));
+    const qty = screen.getByLabelText(ru.wsMoveQuantity) as HTMLInputElement;
+    expect(qty.step).toBe("1");
+    fireEvent.change(qty, { target: { value: "0.5" } });
+    fireEvent.submit(screen.getByRole("button", { name: ru.save }).closest("form")!);
+    expect(await screen.findByText(ru.repairQtyWhole)).toBeInTheDocument();
+    expect(addMovement).not.toHaveBeenCalled();
+  });
+
+  const row = (unit: "liter" | "pcs", balance: number) =>
+    ({
+      id: "i1",
+      name: "Масло 5W-30",
+      category: "fluids",
+      unit,
+      part_number: "",
+      min_quantity: 0,
+      note: "",
+      compatible_models: [],
+      archived_at: null,
+      balance,
+      lastUnitPrice: null,
+    }) as never;
+
+  it("шторка: остаток −0,3 л печатается до сотых и исправляется приходом 0,3", async () => {
+    render(wrap(<StockQuickSheet item={row("liter", -0.3)} orgToday="2026-10-11" onClose={() => {}} />));
+    expect(document.body.textContent).toContain("-0,3");
+    fireEvent.click(screen.getAllByRole("button", { name: ru.wsAddStock })[0]);
+    const qty = screen.getByLabelText(ru.wsMoveQuantity) as HTMLInputElement;
+    expect(qty.step).toBe("0.01");
+    fireEvent.change(qty, { target: { value: "0.3" } });
+    fireEvent.submit(qty.closest("form")!);
+    await waitFor(() => expect(addMovement).toHaveBeenCalled());
+    expect(addMovement.mock.calls[0][0]).toMatchObject({ kind: "in", quantity: 0.3 });
+  });
+
+  it("шторка: полкомплекта не уходит", async () => {
+    render(wrap(<StockQuickSheet item={row("pcs", 4)} orgToday="2026-10-11" onClose={() => {}} />));
+    const qty = screen.getByLabelText(ru.wsMoveQuantity) as HTMLInputElement;
+    expect(qty.step).toBe("1");
+    fireEvent.change(qty, { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText(ru.wsWriteOffReason), { target: { value: "потеряли" } });
+    fireEvent.submit(qty.closest("form")!);
+    expect(await screen.findByText(ru.repairQtyWhole)).toBeInTheDocument();
+    expect(addMovement).not.toHaveBeenCalled();
   });
 });

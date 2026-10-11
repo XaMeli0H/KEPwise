@@ -11,6 +11,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { formatNumber } from "@/lib/i18n/datetime";
 import { setRepairStage, updateRepair, type NotRevertedPoint } from "@/lib/actions/repairs";
 import { Spinner } from "@/components/ui/spinner";
+import type { RepairKind } from "@/lib/workshop/repair-stage";
 import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
 import { DoneFields, ResetChecklist, fieldCls, labelCls, type DoneFieldsValue } from "./repair-done-fields";
 
@@ -22,6 +23,7 @@ export type CompleteInitial = Partial<DoneFieldsValue> & {
 export function RepairCompleteForm({
   repairId,
   mode,
+  kind = "repair",
   odometer,
   minOdometer,
   orgToday,
@@ -33,6 +35,8 @@ export function RepairCompleteForm({
 }: {
   repairId: string;
   mode: "complete" | "edit";
+  /** Вид записи: в режиме «edit» от него зависит, как исправить пробег (шаг назад или новая запись). */
+  kind?: RepairKind;
   /** Итоговый пробег по умолчанию (из ремонта). Только в режиме «complete». */
   odometer: number;
   /** Пробег начала ремонта: итоговый не может быть ниже. */
@@ -125,6 +129,12 @@ export function RepairCompleteForm({
         {mode === "edit" ? t("repairEditDoneTitle") : t("repairCompleteTitle")}
       </h2>
       {mode === "edit" && <p className="text-xs text-muted-foreground">{t("repairEditDoneHint")}</p>}
+      {/* Пробега в этой форме нет (repair_update его у завершённого не правит) — говорим, как исправить. */}
+      {mode === "edit" && (
+        <p className="text-xs text-muted-foreground">
+          {t(kind === "recorded" ? "repairEditRecordedOdoHint" : "repairEditDoneOdoHint")}
+        </p>
+      )}
       <DoneFields value={fields} onChange={setFields} maxDate={orgToday} />
       {mode === "complete" && (
         <label className={labelCls}>

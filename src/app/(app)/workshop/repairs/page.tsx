@@ -8,6 +8,7 @@ import { homePath } from "@/lib/auth/home";
 import { canWrite, getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
+import { isUuid } from "@/lib/fuel-audit/validate";
 import { compareFleetNumbers } from "@/lib/fleet/sort";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
@@ -24,6 +25,7 @@ import { capDone, repairsHref, repairsListView } from "@/lib/workshop/repairs-li
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { AppIcon } from "@/components/ui/app-icon";
+import { RepairDeletedBanner } from "@/components/workshop/repair-deleted-banner";
 import { RepairFormsSlot } from "@/components/workshop/repair-forms-slot";
 import { RepairsBoard } from "@/components/workshop/repairs-board";
 import { RepairsFilters } from "@/components/workshop/repairs-filters";
@@ -44,8 +46,6 @@ type SP = {
 };
 
 type PlanVehicle = VehicleLite & { fleet_number: string };
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function WorkshopRepairsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await getSessionContext();
@@ -92,6 +92,8 @@ export default async function WorkshopRepairsPage({ searchParams }: { searchPara
           {t(locale, "billingReadOnlyBanner")}
         </p>
       )}
+      {/* Ремонт удалили из его карточки, а часть пунктов регламента не откатилась — список причин здесь. */}
+      {!planTab && <RepairDeletedBanner />}
       {planTab ? (
         <PlanTab session={org} companyId={rights.companyId} canEdit={rights.edit} readOnly={readOnly} />
       ) : (
@@ -120,8 +122,8 @@ async function RepairsTab({
       ? sp.stage
       : undefined;
   // Идентификаторы из адреса — только настоящие uuid: мусор базе не отдаём.
-  const vehicleParam = sp.vehicle === undefined ? undefined : UUID_RE.test(sp.vehicle) ? sp.vehicle : undefined;
-  const orgParam = sp.org === undefined ? undefined : UUID_RE.test(sp.org) ? sp.org : undefined;
+  const vehicleParam = sp.vehicle === undefined || !isUuid(sp.vehicle) ? undefined : sp.vehicle;
+  const orgParam = sp.org === undefined || !isUuid(sp.org) ? undefined : sp.org;
   const warranty = sp.warranty === "1";
   const showAll = sp.all === "1";
 
@@ -179,6 +181,7 @@ async function RepairsTab({
 
   // Адрес списка с другим годом: остальные фильтры остаются.
   const yearHref = (y: number) => repairsHref({ ...sameParams, year: String(y) });
+  // Формы открываются поверх тех же фильтров: «Отмена» вернёт к этому же списку (closeFormHref).
   // Что на месте списка: пусто у фирмы, пусто у машины из ссылки карточки или фильтры со списком.
   // Отменённые считаются отдельно — список без фильтра этапа их не показывает.
   const { view, cancelledLink, onlyCancelled } = repairsListView({
@@ -195,7 +198,7 @@ async function RepairsTab({
   const buttons = canEdit && (
     <div className="flex flex-col gap-2 sm:flex-row">
       <Link
-        href={`/workshop/repairs?new=1${vehicleId ? `&vehicle=${vehicleId}` : ""}`}
+        href={repairsHref({ ...sameParams, new: "1" })}
         prefetch={false}
         className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-3 text-sm font-medium text-accent-foreground transition-transform duration-100 active:scale-[0.98]"
       >
@@ -203,7 +206,7 @@ async function RepairsTab({
         {t(locale, "repairAdd")}
       </Link>
       <Link
-        href={`/workshop/repairs?recorded=1${vehicleId ? `&vehicle=${vehicleId}` : ""}`}
+        href={repairsHref({ ...sameParams, recorded: "1" })}
         prefetch={false}
         className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium transition-transform duration-100 active:scale-[0.98]"
       >
@@ -224,16 +227,7 @@ async function RepairsTab({
       {vehicleWithoutRepairs ? (
         <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
           <p className="text-sm text-muted-foreground">{t(locale, "repairVehicleNone")}</p>
-          {canEdit && (
-            <Link
-              href={`/workshop/repairs?new=1&vehicle=${vehicleId}`}
-              prefetch={false}
-              className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent"
-            >
-              <AppIcon name="plus" className="size-4" />
-              {t(locale, "repairAdd")}
-            </Link>
-          )}
+          {/* «Добавить ремонт» уже стоит кнопкой выше (с этой же машиной) — второй раз не рисуем. */}
           <Link
             href="/workshop/repairs"
             replace

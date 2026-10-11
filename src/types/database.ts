@@ -636,10 +636,9 @@ export interface FuelEntry {
   updated_at: string;
 }
 
-/** Этап ремонта (247, enum repair_stage). */
-export type RepairStage = "new" | "in_progress" | "done" | "cancelled";
-/** repair — настоящий ремонт; recorded — «записать выполненную работу» (сразу завершён). */
-export type RepairKind = "repair" | "recorded";
+// Этап и вид ремонта объявлены один раз — в чистой логике этапов; здесь только ссылка.
+import type { RepairKind, RepairStage } from "@/lib/workshop/repair-stage";
+export type { RepairKind, RepairStage };
 export type RepairCause = "breakdown" | "accident";
 export type RepairPartSource = "stock" | "one_off";
 

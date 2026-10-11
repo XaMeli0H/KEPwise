@@ -11,7 +11,8 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { deleteRepair, restoreRepair, setRepairStage, type NotRevertedPoint } from "@/lib/actions/repairs";
-import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
+import { REPAIR_STAGE_KEY as STAGE_KEY, notRevertedKey } from "@/lib/workshop/labels";
+import { stashNotReverted } from "@/lib/workshop/not-reverted-flash";
 import { nextStage, prevStage, type RepairActions, type RepairKind, type RepairStage } from "@/lib/workshop/repair-stage";
 import type { ResetChoiceRow } from "@/lib/workshop/repair-ui";
 import type { RepairCause } from "@/types/database";
@@ -20,12 +21,6 @@ import { RepairCompleteForm, type CompleteInitial } from "./repair-complete-form
 import { RepairEditNewForm } from "./repair-edit-new-form";
 
 const STEPS: RepairStage[] = ["new", "in_progress", "done"];
-
-const WHY_KEY: Record<string, string> = {
-  moved_by_other: "repairNotRevertedMoved",
-  point_missing: "repairNotRevertedMissing",
-  counter_changed: "repairNotRevertedCounter",
-};
 
 export type CompleteFormProps = {
   /** Итоговый пробег по умолчанию. */
@@ -62,8 +57,6 @@ export function RepairStageBar({
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<"complete" | "edit" | "editNew" | "cancel" | null>(null);
   const [notReverted, setNotReverted] = useState<NotRevertedPoint[]>([]);
-  // Ремонт удалён, но часть пунктов регламента не откатилась: остаёмся прочитать список.
-  const [deleted, setDeleted] = useState(false);
 
   const next = nextStage(status);
   const prev = prevStage(status, kind);
@@ -113,12 +106,12 @@ export function RepairStageBar({
     start(async () => {
       try {
         const r = await deleteRepair(repairId);
-        if (r.notReverted.length > 0) {
-          setNotReverted(r.notReverted);
-          setDeleted(true);
-        } else {
-          router.push("/workshop/repairs");
-        }
+        // Карточки удалённого ремонта больше нет (после действия она отвечает 404), поэтому
+        // уходим к списку сразу, а «что не откатилось» показывает баннер списка: кладём
+        // список до перехода (пустой — стирает прежний, баннера не будет). `replace`: «назад»
+        // не должно вести на удалённый ремонт.
+        stashNotReverted(r.notReverted);
+        router.replace("/workshop/repairs");
       } catch (e) {
         setError(tError(errorCode(e)));
       }
@@ -133,8 +126,7 @@ export function RepairStageBar({
     "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-medium text-danger transition-transform duration-100 active:scale-[0.98] disabled:opacity-50";
 
   const hasButtons =
-    !deleted &&
-    (actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew);
+    actions.advance || actions.stepBack || actions.cancel || actions.restore || actions.delete || actions.editDone || canEditNew;
 
   return (
     <div className="space-y-3">
@@ -172,25 +164,15 @@ export function RepairStageBar({
           <ul className="list-disc space-y-0.5 pl-5">
             {notReverted.map((n, i) => (
               <li key={`${n.itemId || "counter"}-${i}`}>
-                {tf(WHY_KEY[n.why] ?? "repairNotRevertedOther", {
+                {tf(notRevertedKey(n.why), {
                   title: n.kind === "counter" || !n.title ? t("repairResetCounter") : n.title,
                 })}
               </li>
             ))}
           </ul>
-          {deleted ? (
-            <button
-              type="button"
-              onClick={() => router.push("/workshop/repairs")}
-              className="min-h-11 text-sm font-medium text-accent"
-            >
-              {t("repairBackToList")}
-            </button>
-          ) : (
-            <button type="button" onClick={() => setNotReverted([])} className="min-h-11 text-sm font-medium text-accent">
-              {t("repairNotRevertedOk")}
-            </button>
-          )}
+          <button type="button" onClick={() => setNotReverted([])} className="min-h-11 text-sm font-medium text-accent">
+            {t("repairNotRevertedOk")}
+          </button>
         </div>
       )}
 
@@ -206,6 +188,7 @@ export function RepairStageBar({
         <RepairCompleteForm
           repairId={repairId}
           mode="edit"
+          kind={kind}
           {...complete}
           onClose={() => setPanel(null)}
           onNotReverted={setNotReverted}

@@ -53,6 +53,19 @@ export function repairsListView(o: {
   };
 }
 
+/**
+ * Адрес после «Отмена» в форме списка (?new=1 / ?recorded=1): тот же адрес без параметра формы.
+ * Фильтры этапа, машины, локации, года и «показать все» остаются — человек возвращается туда,
+ * откуда открыл форму, а не в список без фильтров.
+ */
+export function closeFormHref(pathname: string, search: string): string {
+  const q = new URLSearchParams(search);
+  q.delete("new");
+  q.delete("recorded");
+  const qs = q.toString();
+  return qs ? `${pathname}?${qs}` : pathname;
+}
+
 /** Адрес списка с заданными параметрами; пустые не пишем. */
 export function repairsHref(params: Record<string, string | undefined | false>): string {
   const q = new URLSearchParams();

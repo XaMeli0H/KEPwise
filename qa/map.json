@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-11T15:13:58.550Z",
+  "generatedAt": "2026-10-11T17:03:09.165Z",
   "routes": [
     {
       "route": "/cards",
@@ -4977,7 +4977,6 @@
       "name": "setServicePoint",
       "file": "service-plan.ts",
       "tables": [
-        "vehicles",
         "vehicle_service_points"
       ],
       "ops": [],
@@ -9010,7 +9009,7 @@
     },
     {
       "file": "src/lib/reports/vehicle/repair-sums.ts",
-      "tested": false
+      "tested": true
     },
     {
       "file": "src/lib/reports/vehicle/rights-server.ts",
@@ -9345,6 +9344,10 @@
       "tested": true
     },
     {
+      "file": "src/lib/workshop/not-reverted-flash.ts",
+      "tested": true
+    },
+    {
       "file": "src/lib/workshop/plan-query.ts",
       "tested": false
     },
@@ -9354,6 +9357,10 @@
     },
     {
       "file": "src/lib/workshop/repair-stage.ts",
+      "tested": true
+    },
+    {
+      "file": "src/lib/workshop/repair-stats.ts",
       "tested": true
     },
     {
@@ -9703,7 +9710,6 @@
       "src/lib/reports/vehicle/fixtures.ts",
       "src/lib/reports/vehicle/fuel.ts",
       "src/lib/reports/vehicle/mark-numbers.ts",
-      "src/lib/reports/vehicle/repair-sums.ts",
       "src/lib/reports/vehicle/rights-server.ts",
       "src/lib/reports/vehicle/sketch-marks.ts",
       "src/lib/responsibilities/query.ts",

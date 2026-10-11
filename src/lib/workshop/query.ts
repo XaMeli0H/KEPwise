@@ -67,12 +67,17 @@ export async function getStockOverview(companyId: string): Promise<{
 }> {
   const supabase = await createClient();
   const [itemsRes, movementsRes, fleet] = await Promise.all([
-    supabase
-      .from("workshop_items")
-      .select("*")
-      .eq("company_id", companyId)
-      .order("name")
-      .order("id"),
+    // Позиции — тоже страницами: каталог склада растёт, а PostgREST отдаёт не больше 1000 строк
+    // со статусом 200 (позиции за тысячной молча пропадали бы из склада и из выбора запчасти).
+    readAll((from, to) =>
+      supabase
+        .from("workshop_items")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("name")
+        .order("id")
+        .range(from, to),
+    ),
     // Журнал движений — растущая таблица: без страниц остаток после тысячной
     // строки считался бы неверно, выглядя целым (M7, 27.09).
     readAll((from, to) =>

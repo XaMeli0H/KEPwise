@@ -11,9 +11,9 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
-import { formatNumber } from "@/lib/i18n/datetime";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { formatQty, qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { StockItemRow } from "@/lib/workshop/query";
 import type { WorkshopMovementKind } from "@/types/database";
 
@@ -36,7 +36,6 @@ export function StockQuickSheet({
   const [unitPrice, setUnitPrice] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const digits = item.unit === "liter" ? 1 : 0;
   const field = "min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base";
 
   const submit = (e: React.FormEvent) => {
@@ -44,6 +43,11 @@ export function StockQuickSheet({
     const q = Number(quantity);
     if (!(q > 0)) {
       setError(t("wsErrQuantity"));
+      return;
+    }
+    // Литры — до сотых (как списание в ремонт), штуки и комплекты — целые.
+    if (!qtyValid(item.unit, q)) {
+      setError(t("repairQtyWhole"));
       return;
     }
     if (kind === "out" && !reason.trim()) {
@@ -94,7 +98,7 @@ export function StockQuickSheet({
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <p className="min-w-0 flex-1 truncate text-base font-semibold">{item.name}</p>
           <p className="shrink-0 text-sm text-muted-foreground">
-            {formatNumber(item.balance, locale, digits)} {t(WS_UNIT_KEY[item.unit])}
+            {formatQty(item.balance, locale)} {t(WS_UNIT_KEY[item.unit])}
           </p>
         </div>
 
@@ -114,8 +118,8 @@ export function StockQuickSheet({
               <input
                 type="number"
                 min="0"
-                step={item.unit === "liter" ? "0.5" : "1"}
-                inputMode="decimal"
+                step={qtyStep(item.unit)}
+                inputMode={item.unit === "liter" ? "decimal" : "numeric"}
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value)}
                 className={field}

@@ -2,15 +2,10 @@ import Link from "next/link";
 import { formatDate, formatNumber } from "@/lib/i18n/datetime";
 import { t, tFormat, type Locale } from "@/lib/i18n/messages";
 import { isUnderWarranty } from "@/lib/maintenance/calc";
+import { REPAIR_STAGE_KEY as STAGE_KEY } from "@/lib/workshop/labels";
 import type { RepairListItem } from "@/lib/maintenance/query";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 
-const STAGE_KEY: Record<RepairStage, string> = {
-  new: "repairStageNew",
-  in_progress: "repairStageInProgress",
-  done: "repairStageDone",
-  cancelled: "repairStageCancelled",
-};
 const STAGE_ORDER: RepairStage[] = ["new", "in_progress", "done", "cancelled"];
 
 function stageClass(s: RepairStage): string {
@@ -19,9 +14,6 @@ function stageClass(s: RepairStage): string {
   if (s === "cancelled") return "text-danger";
   return "text-muted-foreground";
 }
-
-/** Сумма до центов: хвосты float (0.1 + 0.2) на экран не попадают. */
-const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Список ремонтов фирмы по этапам: «Новые» и «В работе» сверху, «Завершённые» ниже,
@@ -96,9 +88,15 @@ export function RepairsBoard({
                           </p>
                         ))}
                     </div>
-                    <p className="shrink-0 pl-2 text-right text-sm font-semibold tabular-nums">
-                      {formatNumber(cents(r.total), locale, 2)} €
-                    </p>
+                    <div className="shrink-0 pl-2 text-right">
+                      <p className="text-sm font-semibold tabular-nums">{formatNumber(r.total, locale, 2)} €</p>
+                      {/* Итог занижен: цена части запчастей неизвестна (как в карточке ремонта). */}
+                      {r.status !== "cancelled" && r.unknownPriceParts > 0 && (
+                        <p className="max-w-36 text-xs text-warning">
+                          {tFormat(locale, "repairTotalsUnknown", { n: r.unknownPriceParts })}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </Link>
               </li>

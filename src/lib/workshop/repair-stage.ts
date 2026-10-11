@@ -4,7 +4,9 @@
 // предлагал кнопку, которая закончится отказом.
 import type { VehicleStatus } from "@/types/database";
 
+/** Этап ремонта (247, enum repair_stage). Объявлен здесь один раз; `@/types/database` переэкспортирует. */
 export type RepairStage = "new" | "in_progress" | "done" | "cancelled";
+/** repair — настоящий ремонт; recorded — «записать выполненную работу» (сразу завершён). */
 export type RepairKind = "repair" | "recorded";
 
 export function nextStage(stage: RepairStage): RepairStage | null {
@@ -27,6 +29,8 @@ export interface RepairActions {
   restore: boolean;
   delete: boolean;
   addParts: boolean;
+  /** «Убрать» и «Внести цену» у запчасти: на любом этапе, кроме отменённого (repair_remove_part). */
+  removeParts: boolean;
   editDone: boolean;
 }
 
@@ -66,6 +70,9 @@ export function repairActions(
     // заготовку (спек 4.5). Записанную работу удаляет только мастер.
     delete: neverStocked && ((emptyNew && (m || r.isMine)) || (m && (recordedDone || recordedCancelled))),
     addParts: m && (r.status === "in_progress" || r.status === "done"),
+    // Шире, чем addParts: у нового ремонта, вернувшегося из работы, запчасти остаются, и пока
+    // их не уберёшь, его не удалить (repair_not_empty) — без этой кнопки это тупик.
+    removeParts: m && r.status !== "cancelled",
     editDone: m && r.status === "done",
   };
 }

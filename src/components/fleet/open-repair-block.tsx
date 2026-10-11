@@ -15,14 +15,8 @@ import { useGuardedSubmit } from "@/lib/hooks/use-guarded-submit";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { formatDate } from "@/lib/i18n/datetime";
 import { useI18n } from "@/lib/i18n/context";
-import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
+import { REPAIR_STAGE_KEY, notRevertedKey } from "@/lib/workshop/labels";
 import type { VehicleOpenRepair } from "@/lib/maintenance/query";
-
-const WHY_KEY: Record<string, string> = {
-  moved_by_other: "repairNotRevertedMoved",
-  point_missing: "repairNotRevertedMissing",
-  counter_changed: "repairNotRevertedCounter",
-};
 
 export function OpenRepairBlock({
   repairs,
@@ -127,7 +121,7 @@ export function OpenRepairBlock({
           <ul className="list-disc space-y-0.5 pl-5">
             {notReverted.map((n, i) => (
               <li key={`${n.itemId || "counter"}-${i}`}>
-                {tf(WHY_KEY[n.why] ?? "repairNotRevertedOther", {
+                {tf(notRevertedKey(n.why), {
                   title: n.why === "counter_changed" || !n.title ? t("repairResetCounter") : n.title,
                 })}
               </li>

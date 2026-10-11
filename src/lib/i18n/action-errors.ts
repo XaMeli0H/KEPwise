@@ -125,6 +125,8 @@ export const KNOWN_ACTION_ERRORS = new Set([
   "repairErrRecordedNoStepBack",
   // Свободный расход со склада без причины.
   "wsErrReasonRequired",
+  // Штуки и комплекты — только целым числом (сервер проверяет то же, что форма).
+  "repairQtyWhole",
   "repairErrHasStockHistory",
   "repairErrInternal",
   "repairErrStatusHeld",

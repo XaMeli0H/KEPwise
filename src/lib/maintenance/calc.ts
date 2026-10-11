@@ -1,14 +1,36 @@
 // Pure maintenance math. No I/O.
 
-/** Total repair cost = labour + Σ quantity × unit price of live (not removed) parts. */
+/**
+ * Сумма до центов. ОДИН помощник на экраны ремонта, досье, выгрузку и ассистента:
+ * хвосты float (0.1 + 0.2) на экран не попадают.
+ */
+export function cents(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Сумма строки запчасти: количество × цена, до центов. */
+export function partLineCost(p: { quantity: number; unit_price: number }): number {
+  return cents((p.quantity || 0) * (p.unit_price || 0));
+}
+
+/**
+ * Total repair cost = labour + Σ line costs of live (not removed) parts.
+ *
+ * Одно правило округления на всё приложение: каждая строка запчасти округляется до центов,
+ * затем строки складываются — итог равен сумме того, что напечатано в карточке. Раньше
+ * список и статистика складывали сырые произведения и округляли один раз: две строки
+ * 0,5 × 0,99 давали 0,99 в списке и 1,00 в карточке.
+ */
 export function repairTotal(
   laborCost: number,
   parts: { quantity: number; unit_price: number; removed_at: string | null }[],
 ): number {
-  return parts.reduce(
-    (sum, p) => (p.removed_at ? sum : sum + (p.quantity || 0) * (p.unit_price || 0)),
-    laborCost || 0,
-  );
+  return cents(parts.reduce((sum, p) => (p.removed_at ? sum : sum + partLineCost(p)), cents(laborCost || 0)));
+}
+
+/** Сумма итогов нескольких ремонтов (месяц, год, машина) — тем же правилом, без хвостов. */
+export function sumTotals(totals: number[]): number {
+  return cents(totals.reduce((s, n) => s + n, 0));
 }
 
 /** True if the vehicle's warranty is still valid on `today` (both ISO YYYY-MM-DD). */

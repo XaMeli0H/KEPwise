@@ -8,7 +8,8 @@
 //    сделана, запчасти вернулись на склад;
 //  * «выполненная работа» (`recorded`) помечена видом — это обычный завершённый ремонт для
 //    затрат, но машину с дороги она не снимала;
-//  * «незакрытый» ремонт — новый или в работе (для PDF года).
+//  * «незакрытый» ремонт — новый или в работе (для PDF года);
+//  * запчасть без известной цены в суммы не входит — их число стоит отдельной колонкой.
 import { dateIn } from "@/lib/i18n/datetime";
 import { REPAIR_STAGE_KEY } from "@/lib/workshop/labels";
 import { t, type Locale } from "@/lib/i18n/messages";
@@ -41,6 +42,7 @@ export function repairExportHeaders(locale: Locale): string[] {
     t(locale, "repairLabor"),
     t(locale, "repairParts"),
     t(locale, "repairTotalLabel"),
+    t(locale, "exportRepairUnknownPrice"),
     t(locale, "repairInvoice"),
   ];
 }
@@ -77,6 +79,8 @@ export function repairExportRows(
       cancelled ? 0 : money(r.labor_cost),
       cancelled ? 0 : money(r.partsCost),
       cancelled ? 0 : money(r.total),
+      // Запчасти без известной цены в суммы не вошли: больше нуля — итог строки занижен (как в досье).
+      cancelled ? 0 : (r.unknownPriceParts ?? 0),
       r.invoice_number,
     ];
   });

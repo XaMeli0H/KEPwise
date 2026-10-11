@@ -21,6 +21,7 @@ import { createEmployee } from "@/lib/actions/employees";
 import { addSickLeave, endSickLeave, addEmployeeDocument } from "@/lib/actions/personnel";
 import { addVehicleDocument } from "@/lib/actions/vehicle-documents";
 import type { AssistantProposal } from "@/lib/assistant/chat-types";
+import { notRevertedKey } from "@/lib/workshop/labels";
 
 // Payload собран и проверен сервером в execute.ts под сигнатуру каждого action.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -56,11 +57,6 @@ const ACTIONS: Record<AssistantProposal["action"], (p: any) => Promise<unknown>>
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 // Пункты регламента, которые шаг не откатил: человек должен увидеть, а не поверить «Записано».
-const WHY_KEY: Record<string, string> = {
-  moved_by_other: "repairNotRevertedMoved",
-  point_missing: "repairNotRevertedMissing",
-  counter_changed: "repairNotRevertedCounter",
-};
 
 type NotRevertedLine = { why: string; title: string };
 
@@ -159,7 +155,7 @@ export function ProposalCard({
           <ul className="list-disc space-y-0.5 pl-4">
             {notReverted.map((n, i) => (
               <li key={i}>
-                {tf(WHY_KEY[n.why] ?? "repairNotRevertedOther", {
+                {tf(notRevertedKey(n.why), {
                   title: n.why === "counter_changed" || !n.title ? t("repairResetCounter") : n.title,
                 })}
               </li>

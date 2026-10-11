@@ -7,7 +7,8 @@
 // по тем же организациям. Запроса без фильтра по организациям здесь нет.
 // Любая ошибка чтения — исключение: частичная выгрузка выглядела бы целой.
 import { readAll } from "@/lib/supabase/paged";
-import { repairTotal } from "@/lib/maintenance/calc";
+import { cents, repairTotal } from "@/lib/maintenance/calc";
+import { unknownPriceCount } from "@/lib/workshop/repair-stats";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { RepairListItem } from "@/lib/maintenance/query";
 
@@ -15,7 +16,7 @@ type AdminDb = ReturnType<typeof createAdminClient>;
 
 const ID_CHUNK = 150;
 
-type PartRow = { repair_id: string; quantity: number | string; unit_price: number | string; removed_at: string | null };
+type PartRow = { repair_id: string; quantity: number | string; unit_price: number | string; removed_at: string | null; price_known: boolean };
 
 function chunks<T>(list: T[], size = ID_CHUNK): T[][] {
   const out: T[][] = [];
@@ -61,7 +62,7 @@ export async function readRepairsForOrgs(db: AdminDb, orgIds: string[]): Promise
       readAll<PartRow>((from, to) =>
         db
           .from("repair_parts")
-          .select("repair_id, quantity, unit_price, removed_at")
+          .select("repair_id, quantity, unit_price, removed_at, price_known")
           .in("organization_id", orgIds)
           .in("repair_id", ids)
           .order("id")
@@ -69,10 +70,10 @@ export async function readRepairsForOrgs(db: AdminDb, orgIds: string[]): Promise
       ).then((r) => must("parts", r)),
     ),
   );
-  const byRepair = new Map<string, { quantity: number; unit_price: number; removed_at: string | null }[]>();
+  const byRepair = new Map<string, { quantity: number; unit_price: number; removed_at: string | null; price_known: boolean }[]>();
   for (const p of partPages.flat()) {
     const cur = byRepair.get(p.repair_id) ?? [];
-    cur.push({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), removed_at: p.removed_at });
+    cur.push({ quantity: Number(p.quantity), unit_price: Number(p.unit_price), removed_at: p.removed_at, price_known: p.price_known });
     byRepair.set(p.repair_id, cur);
   }
   return list.map((r) => {
@@ -88,9 +89,10 @@ export async function readRepairsForOrgs(db: AdminDb, orgIds: string[]): Promise
       model: v?.model ?? "",
       year: v?.year ?? null,
       locationLabel: orgLabel.get(r.organization_id as string) ?? "",
-      partsCost: total - labor,
+      partsCost: cents(total - labor),
       liveParts: own.filter((p) => !p.removed_at).length,
       total,
+      unknownPriceParts: unknownPriceCount(own),
       authorName: "",
     };
   });

@@ -10,7 +10,7 @@ const base = {
   finished_odometer: 1010, cancelled_at: null, cancel_reason: "", vehicle_status_before: null,
   odometer_entry_id: null, counter_before: null, recorded_by: "u", recorded_at: "2026-10-01T08:00:00Z",
   updated_at: "", plateNumber: "B-1", make: "", model: "", year: null, locationLabel: "Depot Nord",
-  partsCost: 50.5, liveParts: 1, total: 150.5, authorName: "",
+  partsCost: 50.5, liveParts: 1, total: 150.5, unknownPriceParts: 0, authorName: "",
 } as unknown as RepairListItem;
 
 describe("выгрузка ремонтов фирмы", () => {
@@ -24,7 +24,7 @@ describe("выгрузка ремонтов фирмы", () => {
     expect(row).toContain("Depot Nord");
     expect(row).toContain("2026-10-02");
     expect(row).toContain(1010);
-    expect(row.slice(-4, -1)).toEqual([100, 50.5, 150.5]);
+    expect(row.slice(-5, -1)).toEqual([100, 50.5, 150.5, 0]);
     // Перевод строки в описании не ломает таблицу.
     expect(row.join("|")).not.toMatch(/\n/);
   });
@@ -38,7 +38,15 @@ describe("выгрузка ремонтов фирмы", () => {
     expect(row).toContain("Storniert");
     expect(row).toContain("Doppelt erfasst");
     expect(row).toContain("2026-10-03");
-    expect(row.slice(-4, -1)).toEqual([0, 0, 0]);
+    expect(row.slice(-5, -1)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("запчасти без цены — отдельной колонкой рядом с итогом: сумма строки занижена", () => {
+    const headers = repairExportHeaders("ru");
+    const at = headers.indexOf("Запчастей без цены");
+    expect(at).toBe(headers.indexOf("Итого") + 1);
+    const row = repairExportRows([{ ...base, unknownPriceParts: 2 } as RepairListItem], "ru", null)[0];
+    expect(row[at]).toBe(2);
   });
 
   it("записанная работа помечена видом, причины у неё нет", () => {

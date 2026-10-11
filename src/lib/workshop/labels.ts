@@ -29,6 +29,21 @@ export const WS_CATEGORY_ICON: Record<WorkshopItemCategory, AppIconName> = {
   other: "more",
 };
 
+/**
+ * Почему пункт регламента (или счётчик «Общее ТО») не откатился — ключи словаря по коду базы.
+ * Одна карта на карточку ремонта, карточку машины, список ремонтов и ассистента.
+ */
+const REPAIR_NOT_REVERTED_KEY: Record<string, string> = {
+  moved_by_other: "repairNotRevertedMoved",
+  point_missing: "repairNotRevertedMissing",
+  counter_changed: "repairNotRevertedCounter",
+};
+
+/** Ключ словаря для причины; незнакомый код — общий текст, а не пустая строка. */
+export function notRevertedKey(why: string): string {
+  return REPAIR_NOT_REVERTED_KEY[why] ?? "repairNotRevertedOther";
+}
+
 /** Подписи этапов ремонта (общие для серверных и клиентских экранов ремонта). */
 export const REPAIR_STAGE_KEY = {
   new: "repairStageNew",

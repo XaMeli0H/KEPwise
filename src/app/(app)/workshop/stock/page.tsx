@@ -12,6 +12,7 @@ import { workshopCompanyId, workshopPageRights } from "@/lib/workshop/require-se
 import { isStockMismatch, itemMatchesModelKey, modelKey, needsRestock, stockValue } from "@/lib/workshop/logic";
 import { StockSections } from "@/components/workshop/stock-sections";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { formatQty } from "@/lib/workshop/repair-ui";
 import { StockItemForm } from "@/components/workshop/stock-item-form";
 import { FocusScreen } from "@/components/ui/focus-screen";
 import { ModelFilter } from "@/components/workshop/model-filter";
@@ -109,7 +110,7 @@ export default async function WorkshopStockPage({
                 </Link>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {tFormat(locale, "wsMissing", {
-                    count: `${formatNumber(Math.max(0, i.min_quantity - i.balance), locale, i.unit === "liter" ? 1 : 0)} ${t(locale, WS_UNIT_KEY[i.unit])}`,
+                    count: `${formatQty(Math.max(0, i.min_quantity - i.balance), locale)} ${t(locale, WS_UNIT_KEY[i.unit])}`,
                   })}
                   {i.lastUnitPrice != null && ` · ~${formatNumber(i.lastUnitPrice, locale, 2)} €`}
                 </span>

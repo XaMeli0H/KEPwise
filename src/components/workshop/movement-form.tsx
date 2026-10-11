@@ -9,10 +9,15 @@ import { useI18n } from "@/lib/i18n/context";
 import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
-import type { WorkshopMovementKind } from "@/types/database";
+import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
+import type { WorkshopItemUnit, WorkshopMovementKind } from "@/types/database";
 
-/** `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты. */
-export function MovementForm({ itemId, orgToday }: { itemId: string; orgToday: string }) {
+/**
+ * `orgToday` — «сегодня» в поясе организации (считает сервер): по нему же сервер отвергает будущие даты.
+ * `unit` — единица позиции: литры идут до сотых (ремонт списывает 0,01 л — остаток 0,7 л или
+ * −0,3 л должен исправляться этой же формой), штуки и комплекты — целые.
+ */
+export function MovementForm({ itemId, unit, orgToday }: { itemId: string; unit: WorkshopItemUnit; orgToday: string }) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
@@ -34,6 +39,10 @@ export function MovementForm({ itemId, orgToday }: { itemId: string; orgToday: s
     }
     if (!(q > 0)) {
       setError(t("wsErrQuantity"));
+      return;
+    }
+    if (!qtyValid(unit, q)) {
+      setError(t("repairQtyWhole"));
       return;
     }
     if (kind === "out" && !reason.trim()) {
@@ -89,8 +98,8 @@ export function MovementForm({ itemId, orgToday }: { itemId: string; orgToday: s
           <input
             type="number"
             min="0"
-            step="0.5"
-            inputMode="decimal"
+            step={qtyStep(unit)}
+            inputMode={unit === "liter" ? "decimal" : "numeric"}
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
             className={field}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repairTotal, isUnderWarranty, hasServiceBase } from "./calc";
+import { cents, partLineCost, repairTotal, sumTotals, isUnderWarranty, hasServiceBase } from "./calc";
 
 describe("repairTotal", () => {
   const part = (quantity: number, unit_price: number, removed_at: string | null = null) => ({
@@ -15,6 +15,17 @@ describe("repairTotal", () => {
   });
   it("handles zero labour and fractional quantity", () => {
     expect(repairTotal(0, [part(1.5, 40)])).toBe(60);
+  });
+  it("округляет каждую строку до центов и складывает строки: 2 × (0,5 × 0,99) = 1,00, не 0,99", () => {
+    expect(partLineCost(part(0.5, 0.99))).toBe(0.5);
+    expect(repairTotal(0, [part(0.5, 0.99), part(0.5, 0.99)])).toBe(1);
+    // Сырое сложение дало бы 0,99 — так раньше считали список и статистика.
+    expect(cents(0.5 * 0.99 + 0.5 * 0.99)).toBe(0.99);
+  });
+  it("итог без хвостов float и сумма итогов — тем же правилом", () => {
+    expect(repairTotal(0.1, [part(1, 0.2)])).toBe(0.3);
+    expect(sumTotals([0.1, 0.2])).toBe(0.3);
+    expect(sumTotals([])).toBe(0);
   });
   it("ignores removed parts", () => {
     expect(repairTotal(10, [part(1, 50), part(3, 100, "2026-10-11T10:00:00Z")])).toBe(60);

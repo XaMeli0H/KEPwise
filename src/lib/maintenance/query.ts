@@ -17,8 +17,8 @@ import type {
   VehicleStatus,
 } from "@/types/database";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
-import { repairStatsByYear, repairsOfYear, type VehicleRepairStats } from "@/lib/workshop/repair-stats";
-import { repairTotal } from "./calc";
+import { repairStatsByYear, repairsOfYear, unknownPriceCount, type VehicleRepairStats } from "@/lib/workshop/repair-stats";
+import { cents, partLineCost, repairTotal } from "./calc";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -114,6 +114,8 @@ export type RepairListItem = Repair & {
   liveParts: number;
   /** Работа + живые запчасти. */
   total: number;
+  /** Живые запчасти без известной цены: в `total` они не входят — рядом с суммой стоит пометка. */
+  unknownPriceParts: number;
   authorName: string;
 };
 
@@ -129,7 +131,9 @@ export type RepairFilters = {
   warrantyValidOn?: string;
 };
 
-type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null };
+type PartCostRow = { repair_id: string; quantity: number; unit_price: number; removed_at: string | null; price_known: boolean };
+
+const PART_COST_COLUMNS = "repair_id, quantity, unit_price, removed_at, price_known";
 
 /**
  * Все ремонты фирмы по фильтрам, новые сверху. Отменённые приходят только по `stage: "cancelled"`.
@@ -188,9 +192,10 @@ export async function getCompanyRepairs(
       model: v?.model ?? "",
       year: v?.year ?? null,
       locationLabel: v?.locationLabel ?? "",
-      partsCost: total - labor,
+      partsCost: cents(total - labor),
       liveParts: own.filter((p) => !p.removed_at).length,
       total,
+      unknownPriceParts: unknownPriceCount(own),
       authorName: authors.get(r.recorded_by) ?? "",
     };
   });
@@ -227,7 +232,7 @@ async function readAllParts(supabase: Supabase, companyId: string): Promise<Part
   const { data } = must("parts", await readAll((from, to) =>
     supabase
       .from("repair_parts")
-      .select("repair_id, quantity, unit_price, removed_at")
+      .select(PART_COST_COLUMNS)
       .eq("company_id", companyId)
       .order("id")
       .range(from, to),
@@ -241,7 +246,7 @@ async function readPartsFor(supabase: Supabase, companyId: string, repairIds: st
       readAll((from, to) =>
         supabase
           .from("repair_parts")
-          .select("repair_id, quantity, unit_price, removed_at")
+          .select(PART_COST_COLUMNS)
           .eq("company_id", companyId)
           .in("repair_id", ids)
           .order("id")
@@ -342,7 +347,7 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     ...p,
     quantity: Number(p.quantity),
     unit_price: Number(p.unit_price),
-    lineTotal: Number(p.quantity) * Number(p.unit_price),
+    lineTotal: partLineCost({ quantity: Number(p.quantity), unit_price: Number(p.unit_price) }),
   }));
   const labor = Number((repair as Repair).labor_cost);
   const total = repairTotal(labor, partRows);
@@ -356,7 +361,7 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     events: eventList.map((e) => ({ ...e, actorName: authors.get(e.actor_id) ?? "" })),
     resets: resetList.map((r) => ({ ...r, itemTitle: itemTitles.get(r.item_id) ?? "" })),
     vehicle: vehicles.find((v) => v.vehicleId === (repair as Repair).vehicle_id) ?? null,
-    partsCost: total - labor,
+    partsCost: cents(total - labor),
     total,
   };
 }

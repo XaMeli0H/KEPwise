@@ -37,7 +37,7 @@ export function AddStockPartSheet({
 
   const picked = items.find((i) => i.id === pickedId) ?? null;
   const { fitting, other } = partCandidates(items, vehicle, query);
-  const num = (n: number, _u: StockPartOption["unit"]) => formatQty(n, locale);
+  const num = (n: number) => formatQty(n, locale);
   const q = Number(quantity);
   const negative = picked ? q > 0 && goesNegative(picked.balance, q) : false;
 
@@ -89,7 +89,7 @@ export function AddStockPartSheet({
           {i.partNumber && <span className="block truncate text-xs text-muted-foreground">{i.partNumber}</span>}
         </span>
         <span className={`shrink-0 text-xs ${i.balance <= 0 ? "text-danger" : "text-muted-foreground"}`}>
-          {tf("repairStockOnHand", { n: num(i.balance, i.unit), unit: t(WS_UNIT_KEY[i.unit]) })}
+          {tf("repairStockOnHand", { n: num(i.balance), unit: t(WS_UNIT_KEY[i.unit]) })}
         </span>
       </button>
     </li>
@@ -183,8 +183,8 @@ export function AddStockPartSheet({
             {negative && (
               <p role="alert" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
                 {tf("repairStockNegative", {
-                  have: num(picked.balance, picked.unit),
-                  need: num(q, picked.unit),
+                  have: num(picked.balance),
+                  need: num(q),
                   unit: t(WS_UNIT_KEY[picked.unit]),
                 })}
               </p>
