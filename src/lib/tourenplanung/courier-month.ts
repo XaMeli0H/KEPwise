@@ -41,7 +41,9 @@ export function placeCodes(labels: string[]): Map<string, string> {
     const rest = label.trim().replace(LEADING_WORD, "");
     // От названия остались одни слова-пустышки («Depot») — берём его как есть, цифра разведёт с DEP.
     const chars = Array.from(rest || label.trim()).filter((c) => /[\p{L}\p{N}]/u.test(c));
-    const base = Array.from((chars.join("") || "ORT").toUpperCase()).slice(0, 3).join("");
+    let base = Array.from((chars.join("") || "ORT").toUpperCase()).slice(0, 3).join("");
+    // Одни цифры в файле не отличить от номера тура: «Depot 12» → «O12» (Ort).
+    if (/^\p{N}+$/u.test(base)) base = Array.from(`O${base}`).slice(0, 3).join("");
     let code = base;
     for (let n = 2; taken.has(code); n++) code = `${Array.from(base).slice(0, 2).join("")}${n}`;
     taken.add(code);
@@ -124,14 +126,15 @@ export function buildCourierMonth(days: CourierDay[], opts: {
       if (kind === "unfilled") unfilledInRow++;
       // Заметку к больничному наружу не отдаём: «krank bis Fr» в файле — это диагноз.
       const note = d.state.kind === "absent" && external ? "" : d.note.trim();
-      if (kind !== "blank") details.push({ date, name, where: where(d.state), note });
+      // Заметка без места (воскресенье, до учёта) тоже должна быть достижима: строка есть, пока есть текст.
+      if (kind !== "blank" || note !== "") details.push({ date, name, where: where(d.state), note });
       return { date, kind, code, note: note !== "" };
     });
     rows.push({ employee_id, name, cells, unfilled: unfilledInRow });
   }
 
-  rows.sort((a, b) => a.name.localeCompare(b.name));
-  details.sort((a, b) => compare(a.date, b.date) || a.name.localeCompare(b.name));
+  rows.sort((a, b) => a.name.localeCompare(b.name, "de"));
+  details.sort((a, b) => compare(a.date, b.date) || a.name.localeCompare(b.name, "de"));
 
   return {
     days: dates.map((date) => ({ date, workday: workdays.has(date) })),

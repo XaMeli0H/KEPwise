@@ -72,6 +72,14 @@ describe("placeCodes", () => {
     expect(m.get("STANDORT Bonn")).toBe("BON");
   });
 
+  it("код из одних цифр получает букву O, чтобы не сойтись с номером тура", () => {
+    expect(placeCodes(["Depot 12"]).get("Depot 12")).toBe("O12");
+    const m = placeCodes(["Depot 12", "Depot 123"]);
+    expect(m.get("Depot 12")).toBe("O12");
+    expect(m.get("Depot 123")).toBe("O13"); // O12 занят
+    for (const c of m.values()) expect(c).not.toMatch(/^\d+$/);
+  });
+
   it("место, совпавшее с кодом отсутствия, получает цифру", () => {
     expect(placeCodes(["Fr"]).get("Fr")).toBe("FR2");
   });
@@ -195,6 +203,14 @@ describe("заметки и details", () => {
     expect(m.rows.find((r) => r.name === "Ivanov")!.cells.find((c) => c.date === "2026-10-06")!.note).toBe(true);
     expect(m.details.map((d) => `${d.date} ${d.name}`)).toEqual(["2026-10-05 Adam", "2026-10-06 Adam", "2026-10-06 Ivanov"]);
     expect(m.details[2]).toEqual({ date: "2026-10-06", name: "Ivanov", where: "own_depot", note: "ключ у вахтёра" });
+  });
+
+  it("заметка без места в воскресенье — точка у клетки и строка в details", () => {
+    const m = build([day({ kind: "unassigned" }, { date: "2026-10-10", note: "позвонить диспетчеру" })]);
+    const cell = m.rows[0].cells.find((c) => c.date === "2026-10-10")!;
+    expect(cell.kind).toBe("blank");
+    expect(cell.note).toBe(true);
+    expect(m.details).toEqual([{ date: "2026-10-10", name: "Ivanov", where: "unassigned", note: "позвонить диспетчеру" }]);
   });
 
   it("пустые дни (blank) в details не идут", () => {
