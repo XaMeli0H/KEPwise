@@ -160,13 +160,17 @@ export default async function TourenplanungPage({
   // сохранение из формы без поля заметки стёрло бы заметку дня, поэтому ему только чтение.
   // Локации фирмы, подсказки мест и остаток отпуска нужны только правящему — читающему их не грузим.
   const dayEdit = view === "day" && canEdit && !platform;
+  // Недельный лист: пулу «Flex» нужны дни курьеров тех же дней — та же единственная загрузка вместо `loadWeek`.
+  const weekSheet = view === "sheet" && !monthMode;
   const dayPeriod = view === "day" ? loadCourierPeriod(supabase, org, calendarWeek(week), today, courierOpts) : null;
   const [loaded, couriersExist, firmPlaces, placeNames, vacationLeft] = await Promise.all([
     dayPeriod
       ? dayPeriod.then((period) => ({ period, input: { ...period.input, days }, earlier: period.earlier }))
       : monthMode
         ? loadCourierPeriod(supabase, org, monthDates, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
-        : loadWeek(supabase, org.id, days, today, org.timezone).then((w) => ({ period: null, ...w })),
+        : weekSheet
+          ? loadCourierPeriod(supabase, org, days, today, courierOpts).then((period) => ({ period, input: period.input, earlier: period.earlier }))
+          : loadWeek(supabase, org.id, days, today, org.timezone).then((w) => ({ period: null, ...w })),
     hasCouriers(supabase, org.id),
     dayEdit ? firmLocations({ ...session, organization: org }) : [],
     dayEdit ? placeSuggestions(supabase, org.id, today) : [],
@@ -190,9 +194,9 @@ export default async function TourenplanungPage({
       : ({} as Record<string, number | null>),
   ]);
   const { period, input, earlier } = loaded;
-  // Месяц: доска уже построена загрузкой за весь период — второй раз её не считаем.
-  const board = monthMode && period ? period.board : buildBoard(input);
-  const sheet = view === "sheet" && !monthMode ? buildSheet(board) : null;
+  // Месяц и недельный лист: доска уже построена загрузкой за те же дни — второй раз её не считаем.
+  const board = (monthMode || weekSheet) && period ? period.board : buildBoard(input);
+  const sheet = weekSheet && period ? buildSheet(board, period.days) : null;
   const builtMonth =
     monthMode && period && month
       ? buildCourierMonth(period.days, {

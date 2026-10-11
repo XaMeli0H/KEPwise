@@ -19,4 +19,19 @@ describe("pdfPoolRows — пулы листа в PDF (/qa 02.10)", () => {
     expect(rows[0]).toEqual(["Urlaub / Krank", "Ion (Urlaub Mo–Di)"]);
     expect(rows[1]).toEqual(["Flex", "—"]);
   });
+  it("Flex: «frei Do; offen Fr», «voll» без свободных и открытых дней", () => {
+    const rows = pdfPoolRows(
+      {
+        absent: [],
+        flex: [
+          { name: "Ion", free_days: [3], open_days: [4] },
+          { name: "Vlad", free_days: [], open_days: [] },
+        ],
+        interns: [],
+      } as never,
+      dl,
+    );
+    expect(rows[1]).toEqual(["Flex", "Ion (frei Do; offen Fr)"]);
+    expect(rows[2]).toEqual(["Flex", "Vlad (voll)"]);
+  });
 });

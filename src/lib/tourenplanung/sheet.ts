@@ -2,6 +2,7 @@
 // Tournummer · Auto · Stammfahrer · Ersatzfahrer · Start ab, справа пулы.
 // Строится из доски, руками ничего не переписывают.
 import type { Board, Absence } from "./board";
+import type { CourierDay } from "./courier";
 
 export interface SheetRow {
   tour_number: string;
@@ -27,7 +28,11 @@ export interface SheetRow {
 
 export interface SheetPools {
   absent: { name: string; reason: Absence["reason"]; days: number[] }[];
-  flex: { name: string; free_days: number[] }[];
+  /**
+   * free_days — дни «frei» (индексы); open_days — дни курьера без тура и без записи
+   * («offen»). Без дней курьеров open_days пуст и free_days — «нет тура на доске».
+   */
+  flex: { name: string; free_days: number[]; open_days: number[] }[];
   /** days — дни практики (индексы), если она кончается или начинается посреди недели; иначе пусто. */
   interns: { name: string; with: string | null; days: number[] }[];
 }
@@ -37,7 +42,12 @@ export interface Sheet {
   pools: SheetPools;
 }
 
-export function buildSheet(board: Board): Sheet {
+/**
+ * `courier` — дни курьеров тех же дат (спек § 6.6): тогда «frei» остаётся только у дней
+ * с видом Frei, дни без тура и без записи — «offen», назначенные (тур, депо, другое
+ * место, отпуск…) в пул не попадают. Без него пул считается по доске, как раньше.
+ */
+export function buildSheet(board: Board, courier?: CourierDay[]): Sheet {
   const rows: SheetRow[] = board.tours.map((r) => {
     const byPerson = new Map<string, SheetRow["ersatz"][number]>();
     const absentDays: number[] = [];
@@ -74,6 +84,9 @@ export function buildSheet(board: Board): Sheet {
   const absent: SheetPools["absent"] = [];
   const flex: SheetPools["flex"] = [];
   const interns: SheetPools["interns"] = [];
+  // Состояние курьера по «сотрудник|дата»; даты вне дней листа сюда не попадут — индекс берётся с доски.
+  const courierState = new Map<string, CourierDay["state"]["kind"]>();
+  for (const d of courier ?? []) courierState.set(`${d.employee_id}|${d.date}`, d.state.kind);
   for (const p of board.people) {
     const absentDays = p.cells.map((c, i) => (c.kind === "absent" ? i : -1)).filter((i) => i >= 0);
     if (absentDays.length) {
@@ -81,7 +94,17 @@ export function buildSheet(board: Board): Sheet {
       absent.push({ name: p.employee.full_name, reason, days: absentDays });
     }
     if (p.group === "flex") {
-      flex.push({ name: p.employee.full_name, free_days: p.cells.map((c, i) => (c.kind === "free" ? i : -1)).filter((i) => i >= 0) });
+      const daysWhere = (is: (i: number) => boolean) => board.days.map((_, i) => (is(i) ? i : -1)).filter((i) => i >= 0);
+      const stateAt = (i: number) => courierState.get(`${p.employee.id}|${board.days[i]}`);
+      flex.push(
+        courier
+          ? {
+              name: p.employee.full_name,
+              free_days: daysWhere((i) => stateAt(i) === "frei"),
+              open_days: daysWhere((i) => stateAt(i) === "unassigned"),
+            }
+          : { name: p.employee.full_name, free_days: p.cells.map((c, i) => (c.kind === "free" ? i : -1)).filter((i) => i >= 0), open_days: [] },
+      );
     }
     if (p.group === "intern") {
       // Только живой водитель: запись с отсутствующим/ушедшим — «ohne Fahrer».
@@ -108,4 +131,15 @@ export function stammLabel(r: SheetRow, dl: (idx: number[]) => string): { text: 
   if (r.absent_days.length) parts.push(dl(r.absent_days));
   if (r.gone_days.length) parts.push(`✗ ${dl(r.gone_days)}`);
   return { text: parts.length ? `${r.stamm_name} (${parts.join("; ")})` : r.stamm_name, struck: false };
+}
+
+/**
+ * Подпись человека из пула «Flex»: «frei Mo–Di; offen Mi», ни того ни другого — «voll».
+ * Одна на экран, Excel и PDF — три копии разошлись бы на первой правке.
+ */
+export function flexPoolLabel(f: { free_days: number[]; open_days: number[] }, dl: (idx: number[]) => string): string {
+  const parts: string[] = [];
+  if (f.free_days.length) parts.push(`frei ${dl(f.free_days)}`);
+  if (f.open_days.length) parts.push(`offen ${dl(f.open_days)}`);
+  return parts.length ? parts.join("; ") : "voll";
 }
