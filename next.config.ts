@@ -50,6 +50,11 @@ const nextConfig: NextConfig = {
     // Writes still bust it via revalidatePath() in the server actions, so data
     // stays fresh after add/edit/delete.
     staleTimes: { dynamic: 30, static: 180 },
+    // Кэш Turbopack для `next build` выключен: на Vercel он дважды отдал в прод СТАРЫЙ CSS
+    // при зелёном деплое (07.10 — стрелка «назад»; 12.10, v0.70.0 — фото водителя на карте
+    // KEPgeo растянулось на пол-экрана, без стилей остались колонка настроек и окно
+    // «Что нового»). Сборка дольше на минуты, зато стили всегда от этого коммита.
+    turbopackFileSystemCacheForBuild: false,
     // 2mb — потолок тела ЛЮБОГО server action, и файл в нём не пройдёт: фото с
     // телефона весит 2–6 МБ, скан PDF — до 15 МБ. Поэтому файлы браузер кладёт
     // в Storage сам, а действие получает только путь и сверяет его: общий
