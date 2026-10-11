@@ -717,28 +717,9 @@ export async function seedDemoCompany(admin: Admin, opts: SeedDemoOptions): Prom
   }
   await insert(admin, "vehicle_odometer_entries", odoRows, "odometer");
 
-  // ── Топливо: 12 закрытых месяцев, всё в норме (без «перерасхода» в ленте) ──
-  const fuelRows: Row[] = [];
-  vans.forEach((v, vi) => {
-    for (let m = -12; m <= -1; m++) {
-      const end = monthEnd(m);
-      const prevEnd = monthEnd(m - 1);
-      if (daysBetween(prevEnd, today) > v.sinceBack) continue;
-      const km = odoAt(v, end) - odoAt(v, prevEnd);
-      // 90–98 % нормы: зелёная динамика, у одной машины ровно у верхней границы.
-      const factor = 0.9 + (((vi * 7 + m * 3) % 9) + 9) % 9 * 0.01;
-      fuelRows.push({
-        organization_id: v.org,
-        vehicle_id: v.id,
-        period_month: `${end.slice(0, 7)}-01`,
-        odometer: odoAt(v, end),
-        liters: Math.round(km * v.norm * factor) / 100,
-        recorded_by: ownerUserId,
-        comment: "",
-      });
-    }
-  });
-  await insert(admin, "fuel_entries", fuelRows, "fuel entries");
+  // ── Топливо: ручных месячных строк (`fuel_entries`) больше нет — аудит ведётся по месяцам
+  // выписки Hoyer (спек аудита по месяцам, § 6 «Демо»). Литры месяца seed-fuel.ts берёт из
+  // пробега между месячными точками журнала одометра выше и нормы машины.
 
   // ── Обходы: раз в два месяца год назад; огнетушитель с наклейки ──
   const lastDayOfMonth = (iso: string) => addDaysIso(addMonthsClamped(`${iso.slice(0, 7)}-01`, 1), -1);

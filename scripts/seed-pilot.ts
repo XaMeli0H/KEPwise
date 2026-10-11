@@ -12,6 +12,7 @@ import { resolve } from "path";
 import { sealFilePaths, sealPayload, type SealCount, type SealEntry, type SealLine, type SealSignature } from "../src/lib/inventory/seal";
 import { publicHolidays } from "../src/lib/scheduling/holidays";
 import type { FederalState } from "../src/types/database";
+import { seedFuelMonths } from "./seed-fuel-months";
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env.local");
@@ -4465,6 +4466,11 @@ async function main() {
   // «Связанные фирмы» (236–238): вторая фирма с активной связкой, пара «предложено»,
   // человек в обеих, переданные машина и вещь. Demo Nord и Depot Süd не трогает.
   await seedLinkedCompanies(orgId);
+
+  // Аудит топлива по месяцам (260): все состояния месяца, находки пересчётом, журнал месяца.
+  // После всех блоков выше — пересчёт читает машины, закрепления и туры целиком. «GLS Pilot
+  // Ost» (настройка «счета не сверяем») создаёт seedLinkedCompanies, поэтому вызов стоит после него.
+  await seedFuelMonths(supabase, orgId, userIdByEmail);
 
   console.log("\nPilot seed complete.");
   console.log("Login: admin@kepwise.local / kepwise-demo");

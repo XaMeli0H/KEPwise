@@ -14,6 +14,7 @@ import {
   hash01,
   lastClosedHalf,
   lastDayOfMonth,
+  monthlyKm,
   pickEvenly,
   pickStation,
   refuelCount,
@@ -120,5 +121,38 @@ describe("станции", () => {
       expect(pickStation(list, 0)).toBe(list[0]);
       expect(pickStation(list, 0.999)).toBe(list[list.length - 1]);
     }
+  });
+});
+
+describe("monthlyKm", () => {
+  const pt = (day: string, odometer: number) => ({ odometer, recorded_at: `${day}T15:00:00.000Z` });
+  const TZ = "Europe/Berlin";
+
+  it("пробег — разность месячных точек соседних месяцев", () => {
+    const km = monthlyKm([pt("2026-07-31", 10_000), pt("2026-08-31", 11_800), pt("2026-09-30", 13_500)], TZ, "2026-10-11");
+    expect(km).toEqual([{ month: "2026-08", km: 1_800 }, { month: "2026-09", km: 1_700 }]);
+  });
+
+  it("месяц «сегодня» не считается — он идёт; нет точки на оба конца — нет месяца", () => {
+    const km = monthlyKm([pt("2026-08-31", 11_800), pt("2026-09-30", 13_500), pt("2026-10-31", 15_000)], TZ, "2026-10-11");
+    expect(km).toEqual([{ month: "2026-09", km: 1_700 }]);
+  });
+
+  it("не месячные точки (ручное показание, не последний день) игнорируются", () => {
+    const manual = { odometer: 99_999, recorded_at: "2026-09-30T10:12:44.000Z" };
+    const midMonth = pt("2026-09-15", 12_000);
+    const km = monthlyKm([pt("2026-08-31", 11_800), midMonth, manual, pt("2026-09-30", 13_500)], TZ, "2026-10-11");
+    expect(km).toEqual([{ month: "2026-09", km: 1_700 }]);
+  });
+
+  it("глубже года назад не берём; не растущий одометр пропускаем", () => {
+    const old = monthlyKm([pt("2025-08-31", 1_000), pt("2025-09-30", 2_000)], TZ, "2026-10-11");
+    expect(old).toEqual([]);
+    expect(monthlyKm([pt("2026-08-31", 5_000), pt("2026-09-30", 5_000)], TZ, "2026-10-11")).toEqual([]);
+  });
+
+  it("через границу года", () => {
+    const km = monthlyKm([pt("2025-12-31", 20_000), pt("2026-01-31", 21_500)], TZ, "2026-03-05");
+    expect(km).toEqual([{ month: "2026-01", km: 1_500 }]);
   });
 });
