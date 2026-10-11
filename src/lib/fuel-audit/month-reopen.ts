@@ -9,8 +9,11 @@
 //
 // Новые мягкие находки месяц не открывают: `monthSummary` уводит их в `lateSoft`, мимо
 // «осталось N». Смена порогов не открывает, потому что такой пересчёт закрытые месяцы
-// пропускает (`closedMonthsToSkip`).
-import { activeMarks, monthHalves, monthRange, type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary } from "./month";
+// пропускает (`skipClosed` → `closedMonthsOf`), а рядовой проход — замороженные (`frozenMonths`).
+import {
+  activeMarks, blockingHalves, monthHalves, monthRange, normalizeStatus,
+  type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
+} from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
 
 export type ReopenCode = "new_invoice" | "new_statement" | "file_rolled_back" | "invoice_total_changed"
@@ -57,11 +60,26 @@ export function reopenReason(
       const docNo = hint.docNo?.trim();
       return { code: hint.code, details: docNo ? { doc_no: docNo } : {} };
     }
-    return { code: "invoice_total_changed", details: {} };
+    // Подсказки нет (рядовой проход, правка итога в соседнем месяце): причину говорит сама
+    // половина. Счёта нет вовсе — его убрали (откат файла, стёртый итог); счёт есть, но не
+    // сходится — изменился итог либо заправки под ним.
+    const missing = blockingHalves(view.input).some((h) => !h.hasInvoice);
+    return { code: missing ? "file_rolled_back" : "invoice_total_changed", details: {} };
   }
-  if (s.step2 + s.step4 > 0) return { code: "new_hard_findings", details: { count: s.step2 + s.step4 } };
+  // Системная причина «новые находки» — только привязка (шаг 2) и ЖЁСТКИЕ открытые находки.
+  // Мягкая в «осталось N» закрытого месяца попадает одним путём: решение по ней вернул
+  // человек, и месяц открывает его собственное событие `verdict_returned` (setFindingStatus).
+  // Приписать такой месяц системе значило бы ложную причину в журнале на 10 лет.
+  const hard = s.step2 + openHardFindings(view.input);
+  if (hard > 0) return { code: "new_hard_findings", details: { count: hard } };
   if (s.step3 > 0) return { code: "odometer_missing", details: {} };
   return null;
+}
+
+/** Открытые жёсткие находки шага 4 (без привязки A9 — она в шаге 2). */
+function openHardFindings(input: MonthInput): number {
+  return input.findings.filter((f) =>
+    !f.resolved_gone && f.rule !== "A9" && f.severity === "hard" && normalizeStatus(f.status) === "open").length;
 }
 
 /** Вызов `fuel_month_reopen` для месяца: `p_month` — первое число (260). */
@@ -96,9 +114,21 @@ export function halvesForPass(halves: readonly string[], frozen: ReadonlySet<Mon
   });
 }
 
-/** Половины без закрытых месяцев: смена порогов и полный пересчёт закрытое не трогают (§ 3.7). */
-export function closedMonthsToSkip(halves: readonly string[], closed: ReadonlySet<MonthKey>): string[] {
-  return halves.filter((h) => !closed.has(h.slice(0, 7)));
+/**
+ * Проход по запрошенным половинам: что СЧИТАТЬ (`compute` — без исключённых месяцев, см.
+ * `halvesForPass`) и что ПРОВЕРИТЬ на «открыть снова» (`check`). Проверка шире счёта: находки
+ * замороженного месяца проход не трогает, но пропавшее показание пробега или изменившийся счёт
+ * — хвост и у него, и молчать о нём журнал не должен. Проверка находок не пересчитывает: она
+ * читает месяц и пишет правдивую причину. При `skipClosed` (смена порогов, полный пересчёт)
+ * проверки нет вовсе: такой проход закрытое не открывает (решение 11).
+ */
+export function passHalves(
+  requested: readonly string[],
+  excluded: ReadonlySet<MonthKey>,
+  hint: ReopenHint | null,
+  skipClosed: boolean,
+): { compute: string[]; check: string[] } {
+  return { compute: halvesForPass(requested, excluded, skipClosed ? null : hint), check: skipClosed ? [] : [...requested] };
 }
 
 /**

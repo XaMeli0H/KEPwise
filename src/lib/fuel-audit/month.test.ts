@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activeMarks, eventActorName, findingMonth, isSetupNoTank, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
+  activeMarks, eventActorName, findingMonth, isSetupNoTank, lateSoftCutoff, monthHalves, monthOf, monthRange, monthStatus, monthSummary,
   normalizeStatus, objectionDeadline, type HalfState, type MonthInput,
 } from "./month";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -281,6 +281,24 @@ describe("monthSummary", () => {
     }));
     expect(s.lateSoft).toBe(0);
     expect(s.step4).toBe(1);
+  });
+  it("месяц открыли снова: мягкая, появившаяся после закрытия, снова идёт в счёт (step4)", () => {
+    const soft = finding({ severity: "soft", first_seen_at: "2026-10-05T00:00:00Z" });
+    const closedOnly = monthSummary(input({ events: [ev("closed", "2026-10-01T10:00:00Z")], findings: [soft] }));
+    expect([closedOnly.step4, closedOnly.lateSoft]).toEqual([0, 1]);
+    const reopened = monthSummary(input({
+      events: [ev("closed", "2026-10-01T10:00:00Z"), ev("reopened", "2026-10-08T10:00:00Z")],
+      findings: [soft],
+    }));
+    expect([reopened.step4, reopened.lateSoft]).toEqual([1, 0]);
+  });
+  it("lateSoftCutoff: момент закрытия только пока месяц закрыт сейчас", () => {
+    expect(lateSoftCutoff(activeMarks([]))).toBeNull();
+    expect(lateSoftCutoff(activeMarks([ev("closed", "2026-10-01T10:00:00Z")]))).toBe("2026-10-01T10:00:00Z");
+    expect(lateSoftCutoff(activeMarks([ev("closed", "2026-10-01T10:00:00Z"), ev("reopened", "2026-10-08T10:00:00Z")]))).toBeNull();
+    expect(lateSoftCutoff(activeMarks([
+      ev("closed", "2026-10-01T10:00:00Z"), ev("reopened", "2026-10-08T10:00:00Z"), ev("closed", "2026-10-09T10:00:00Z"),
+    ]))).toBe("2026-10-09T10:00:00Z");
   });
   it("месяц не закрывали: мягкая находка — обычный step4", () => {
     const s = monthSummary(input({ findings: [finding({ severity: "soft", first_seen_at: "2026-10-05T00:00:00Z" })] }));

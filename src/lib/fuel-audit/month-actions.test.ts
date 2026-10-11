@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   EXCLUDE_MAX, REASON_MAX, cleanReason, closeDetails, closeRefusal, halfSnapshot, isVerdict, isVerdictReturn,
-  bindingGate, fillGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
+  bindingGate, fillCardLocked, fillGate, markGate, monthClosedNow, monthDate, monthGate, monthHalfKeys, monthWorkable, odometerGate, odometerRecomputeRange,
   odometerVoidRanges,
   parseMonthKey, sameAcceptance, verdictRefusal, verdictReturnReopens,
   type ActionMonthView,
@@ -88,6 +88,27 @@ describe("можно ли закрыть месяц", () => {
     expect(closeRefusal(tails)).toBe("fuelMonthNotReady");
     // «Открыт снова» по хвостам без события: в журнале последнее — всё ещё closed.
     expect(monthClosedNow(tails)).toBe(true);
+  });
+
+  it("закрыт → поздняя мягкая → открыт снова: закрыть нельзя, пока по ней не решено", () => {
+    const soft = {
+      id: "f1", rule: "P1", severity: "soft" as const, status: "open" as const, resolved_gone: false,
+      status_by: null, status_at: null, first_seen_at: "2026-10-06T00:00:00.000Z",
+    };
+    const closedAt = "2026-10-05T10:00:00.000Z";
+    const closed = view({ events: [ev("closed", { created_at: closedAt })], findings: [soft] });
+    expect(closed.status).toBe("closed");
+    const reopened = view({
+      events: [ev("closed", { created_at: closedAt }), ev("reopened", { created_at: "2026-10-07T10:00:00.000Z" })],
+      findings: [soft],
+    });
+    expect(reopened.summary.left).toBe(1);
+    expect(closeRefusal(reopened)).toBe("fuelMonthNotReady");
+    const decided = view({
+      events: [ev("closed", { created_at: closedAt }), ev("reopened", { created_at: "2026-10-07T10:00:00.000Z" })],
+      findings: [{ ...soft, status: "ok" as const, status_by: "u1", status_at: "2026-10-08T00:00:00.000Z" }],
+    });
+    expect(closeRefusal(decided)).toBeNull();
   });
 
   it("открытый снова месяц без хвостов закрывается заново", () => {
@@ -383,5 +404,24 @@ describe("матрица ворот: действие × состояние ме
       open: "ok", running: "ok", beforeStart: "ok", beforeStartClosed: "ok",
       closed: "open_first", closedWithTails: "sync_reopen", reopened: "ok",
     });
+  });
+});
+
+describe("карточка заправки: прятать ли кнопки (то же правило, что у сервера)", () => {
+  it("закрыт и хвостов нет — кнопок нет: «сначала открой месяц»", () => {
+    expect(fillCardLocked(view({ events: [ev("closed")] }))).toBe(true);
+  });
+  it("закрыт по журналу, но с хвостами — кнопки есть: сервер сам допишет «открыт снова»", () => {
+    const tails = view({ events: [ev("closed")], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
+    expect(tails.status).toBe("reopened");
+    expect(fillCardLocked(tails)).toBe(false);
+  });
+  it("месяц до начала аудита со старой отметкой «закрыт» — кнопки есть", () => {
+    expect(fillCardLocked(view({ events: [ev("closed")], auditStart: "2026-10" }))).toBe(false);
+  });
+  it("открытый, открытый снова и непрочитанный месяц — кнопки есть (отказ, если нужен, даст сервер)", () => {
+    expect(fillCardLocked(view())).toBe(false);
+    expect(fillCardLocked(view({ events: [ev("closed"), ev("reopened")] }))).toBe(false);
+    expect(fillCardLocked(null)).toBe(false);
   });
 });

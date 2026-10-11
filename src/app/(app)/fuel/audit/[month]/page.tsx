@@ -23,7 +23,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { formatDate, formatDateTime, todayIn } from "@/lib/i18n/datetime";
 import { fuelOrgId } from "@/lib/fuel-audit/fuel-org";
-import { activeMarks, eventActorName, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
+import { activeMarks, eventActorName, lateSoftCutoff, monthHalves, monthSummary, type HalfState } from "@/lib/fuel-audit/month";
 import { halfInvoiceTotal, halfInvoices, halfRows } from "@/lib/fuel-audit/month-assemble";
 import { canVoidSource } from "@/lib/fuel-audit/odometer-journal";
 import { markGate, monthWorkable, odometerGate, parseMonthKey } from "@/lib/fuel-audit/month-actions";
@@ -241,7 +241,7 @@ export default async function FuelAuditMonthPage({
   // ── Находки месяца: ровно те, что считает загрузчик ──────────────────────────
   const ofMonth = new Set(input.findings.map((f) => f.id));
   const findings = monthFindings.filter((f) => ofMonth.has(f.id));
-  const groups = splitForMonth(findings, marks.lastClose?.created_at ?? null);
+  const groups = splitForMonth(findings, lateSoftCutoff(marks));
 
   const monthVehicleIds = input.vehicles.map((v) => v.id);
   const vehicleIds = [...new Set([

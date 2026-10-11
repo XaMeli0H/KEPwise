@@ -65,7 +65,7 @@ export function findingMonth(
   return f.period_from ? f.period_from.slice(0, 7) : null;
 }
 
-type MonthMarks = {
+export type MonthMarks = {
   excludedVehicles: Map<string, FuelAuditMonthEvent>;
   acceptedHalves: Map<1 | 2, FuelAuditMonthEvent>;
   lastClose: FuelAuditMonthEvent | null;
@@ -150,12 +150,21 @@ function acceptanceHolds(ev: FuelAuditMonthEvent | undefined, h: HalfState): boo
 }
 
 /**
+ * Половины, которые держат шаг 1: счёта нет либо он не сходится, и действующего принятия нет.
+ * Фирма счета не сверяет — пусто. Одно правило для счётчика и для причины «открыт снова».
+ */
+export function blockingHalves(input: Pick<MonthInput, "reconcile" | "halves" | "events">, marks = activeMarks(input.events)): HalfState[] {
+  if (!input.reconcile) return [];
+  return input.halves.filter((h) => (!h.hasInvoice || !h.matches) && !acceptanceHolds(marks.acceptedHalves.get(h.half), h));
+}
+
+/**
  * «После закрытия появилось» (§ 3.5, шаг 4; решение владельца 11): мягкая находка, которую
  * система открыла уже после последнего закрытия месяца (`status_by` пуст, а `first_seen_at`
  * или `status_at` позже закрытия). В «осталось N» она не идёт и месяц не открывает. Жёсткая
  * сюда не попадает никогда, как и находка, решение по которой вернул человек.
  * Одно правило на счётчик и на экран (`splitForMonth`): статус и «ушла ли находка» вызывающий
- * проверяет сам. `lastCloseAt` — момент последнего `closed` или null (месяц не закрывали).
+ * проверяет сам. `lastCloseAt` — `lateSoftCutoff`: момент закрытия, пока месяц закрыт СЕЙЧАС.
  */
 export function isLateSoft(
   f: { severity: string; status_by: string | null; status_at: string | null; first_seen_at: string },
@@ -166,26 +175,28 @@ export function isLateSoft(
   return Date.parse(f.first_seen_at) > closed || (f.status_at != null && Date.parse(f.status_at) > closed);
 }
 
+/**
+ * От какого момента мягкая находка считается «появившейся после закрытия»: время последнего
+ * `closed`, но только пока месяц закрыт СЕЙЧАС (последнее из closed / reopened — `closed`).
+ * Открытый снова месяц льгот не даёт: его мягкие находки идут в «осталось N» — иначе человек
+ * закрыл бы его с «осталось 0», а после закрытия та же находка вернулась бы в счёт и месяц
+ * тут же показал бы «открыт снова · осталось 1». Один источник для счётчика и экрана.
+ */
+export function lateSoftCutoff(marks: Pick<MonthMarks, "lastClose" | "lastCloseOrReopen">): string | null {
+  return marks.lastCloseOrReopen?.kind === "closed" ? marks.lastClose?.created_at ?? null : null;
+}
+
 export function monthSummary(input: MonthInput): MonthSummary {
   const marks = activeMarks(input.events);
   const lastDay = lastDayOf(input.month);
 
   // Шаг 1 — счета.
-  let step1 = 0;
-  let waitingInvoice = false;
-  if (input.reconcile) {
-    for (const h of input.halves) {
-      const held = acceptanceHolds(marks.acceptedHalves.get(h.half), h);
-      if (!h.hasInvoice) {
-        if (!held) { step1++; waitingInvoice = true; }
-      } else if (!h.matches && !held) {
-        step1++;
-      }
-    }
-  }
+  const blocking = blockingHalves(input, marks);
+  const step1 = blocking.length;
+  const waitingInvoice = blocking.some((h) => !h.hasInvoice);
 
   // Шаг 2 — привязка (A9). Шаг 4 — остальные hard/soft.
-  const lastCloseAt = marks.lastClose?.created_at ?? null;
+  const lastCloseAt = lateSoftCutoff(marks);
   let step2 = 0, step4 = 0, lateSoft = 0;
   for (const f of input.findings) {
     if (f.resolved_gone || normalizeStatus(f.status) !== "open") continue;

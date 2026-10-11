@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import {
   a1LookbackDays, contextWindow, currentAndPreviousHalves, dedupeFindings, driverDaysForVehicle,
-  driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, keysToMarkGone, kHalvesOf,
+  driverOfVehicleOnDay, findingRow, halvesBetween, halvesForDates, idsBackFromGone, keysToMarkGone, kHalvesOf,
   lastYearPeriodForHalf, locationHolidays, locationWeek, periodForHalf, planWindowFor, splitHalfTransactions,
   tourDayIndex, vehicleHolidayMaps, type AssignmentSpan, type CompanyLocation,
 } from "./findings-server";
@@ -515,5 +515,23 @@ describe("данные локации машины в пересчёте ком�
     expect(locationWeek(plain, head)).toBe("mon_sat");
     expect(locationWeek(berlin, { vacation_week: null })).toBe("mon_fri");
     expect(locationWeek({ vacation_week: "mon_sat" }, null)).toBe("mon_sat");
+  });
+});
+
+describe("idsBackFromGone — ушедшая открытая находка вернулась", () => {
+  const stored = (over: Record<string, unknown> = {}) => ({ id: "f1", status: "open", resolved_gone: true, ...over });
+  const row = (over: Record<string, unknown> = {}) => ({ dedupe_key: "N:veh:veh-1:2026-09-H2", severity: "soft", ...over });
+  const map = (s: ReturnType<typeof stored>) => new Map([["N:veh:veh-1:2026-09-H2", s]]);
+
+  it("мягкая, открытая, была ушедшей и выдана снова — ей ставят новый status_at", () => {
+    expect(idsBackFromGone([row()], map(stored()))).toEqual(["f1"]);
+  });
+  it("не уходила, решена или жёсткая — не трогаем", () => {
+    expect(idsBackFromGone([row()], map(stored({ resolved_gone: false })))).toEqual([]);
+    expect(idsBackFromGone([row()], map(stored({ status: "ok" })))).toEqual([]);
+    expect(idsBackFromGone([row({ severity: "hard" })], map(stored()))).toEqual([]);
+  });
+  it("новая находка (в базе её не было) — не трогаем", () => {
+    expect(idsBackFromGone([row({ dedupe_key: "другая" })], map(stored()))).toEqual([]);
   });
 });

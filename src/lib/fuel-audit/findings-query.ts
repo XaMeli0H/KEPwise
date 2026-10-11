@@ -485,8 +485,8 @@ export type MonthFindingGroups = {
 /**
  * Находки месяца по группам экрана (спек § 3.5, § 4.3). «Мягкая после закрытия» — та же
  * функция `isLateSoft`, что считает «осталось N»: экран и счётчик обязаны делить одинаково,
- * иначе «осталось 0» стояло бы над списком открытых. `lastCloseAt` — момент последнего
- * `closed` или null.
+ * иначе «осталось 0» стояло бы над списком открытых. `lastCloseAt` — `lateSoftCutoff(marks)`:
+ * момент закрытия, пока месяц закрыт сейчас; в открытом снова месяце — null.
  */
 export function splitForMonth(rows: readonly FindingRow[], lastCloseAt: string | null): MonthFindingGroups {
   const g: MonthFindingGroups = { binding: [], bindingDecided: [], open: [], decided: [], late: [], setup: [], gone: [] };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { monthStatus, monthSummary, type HalfState, type MonthInput } from "./month";
 import {
-  closedMonthsOf, closedMonthsToSkip, frozenMonths, halvesForPass, halvesOfMonths, monthsOfHalves, reopenCalls, reopenReason,
+  closedMonthsOf, frozenMonths, halvesForPass, halvesOfMonths, monthsOfHalves, passHalves, reopenCalls, reopenReason,
   type ReopenHint, type ReopenView,
 } from "./month-reopen";
 import type { FuelAuditMonthEvent } from "@/types/database";
@@ -39,12 +39,6 @@ describe("половины и месяцы", () => {
   });
   it("monthsOfHalves — испорченный ключ пропускается, порядок по возрастанию", () => {
     expect(monthsOfHalves(["2026-09-H1", "мусор", "2026-13-H1", "2026-09-H3", "2025-12-H2"])).toEqual(["2025-12", "2026-09"]);
-  });
-  it("closedMonthsToSkip — половины закрытых месяцев уходят из прохода", () => {
-    expect(closedMonthsToSkip(["2026-08-H2", "2026-09-H1"], new Set(["2026-08"]))).toEqual(["2026-09-H1"]);
-  });
-  it("closedMonthsToSkip — закрытых нет: список прежний", () => {
-    expect(closedMonthsToSkip(["2026-08-H2", "2026-09-H1"], new Set())).toEqual(["2026-08-H2", "2026-09-H1"]);
   });
   it("halvesOfMonths — обе половины каждого месяца от начала до текущего", () => {
     expect(halvesOfMonths("2026-09", "2026-10")).toEqual(["2026-09-H1", "2026-09-H2", "2026-10-H1", "2026-10-H2"]);
@@ -90,9 +84,23 @@ describe("reopenReason — что открывает закрытый месяц
     const v = view("2026-08", { halves: [half(1), half(2, { matches: false, netDiff: -3 })] });
     expect(reopenReason(v, septemberInvoice)).toEqual({ code: "invoice_total_changed", details: {} });
   });
-  it("шаг 1 без подсказки — итог счёта изменился", () => {
-    const v = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
-    expect(reopenReason(v, null)).toEqual({ code: "invoice_total_changed", details: {} });
+  it("шаг 1 без подсказки: счёта нет — файл откатили; счёт есть, но не сходится — итог изменился", () => {
+    const gone = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
+    expect(reopenReason(gone, null)).toEqual({ code: "file_rolled_back", details: {} });
+    const differs = view("2026-09", { halves: [half(1, { matches: false, netDiff: 7 }), half(2)] });
+    expect(reopenReason(differs, null)).toEqual({ code: "invoice_total_changed", details: {} });
+    // Чужая подсказка (документ другого месяца) — то же, что её отсутствие.
+    const other: ReopenHint = { code: "new_invoice", docFrom: "2026-10-01", docTo: "2026-10-15" };
+    expect(reopenReason(gone, other)?.code).toBe("file_rolled_back");
+  });
+  it("половина без счёта, закрытая действующим «счёта не будет», причиной не становится", () => {
+    const accepted = { ...ev("2026-09", "half_accepted", "2026-10-04T10:00:00Z"), half: 1 as const, details: { no_invoice: true } };
+    const v = view("2026-09", {
+      events: [accepted, ev("2026-09", "closed", CLOSED_AT)],
+      halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2, { matches: false, netDiff: 3 })],
+    });
+    expect(v.summary.step1).toBe(1);
+    expect(reopenReason(v, null)?.code).toBe("invoice_total_changed");
   });
   it("откат файла и выписка — свои коды; без номера документа details пусты", () => {
     const v = view("2026-09", { halves: [half(1, { hasInvoice: false, matches: false, netDiff: null }), half(2)] });
@@ -125,6 +133,23 @@ describe("reopenReason — что открывает закрытый месяц
   it("находки блокируют, шаг 1 чист — подсказка документа причиной не становится", () => {
     const v = view("2026-09", { findings: [finding()] });
     expect(reopenReason(v, septemberInvoice)).toEqual({ code: "new_hard_findings", details: { count: 1 } });
+  });
+  it("остались только мягкие, возвращённые человеком, — системного события нет (месяц открывает его verdict_returned)", () => {
+    const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
+    const v = view("2026-09", { findings: [returned] });
+    expect(v.summary.step4).toBe(1);
+    expect(v.status).toBe("reopened");
+    expect(reopenReason(v, null)).toBeNull();
+  });
+  it("мягкая в счёт не идёт: число в причине — только привязка и жёсткие", () => {
+    const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
+    const v = view("2026-09", { findings: [returned, finding(), finding({ rule: "A9" })] });
+    expect(reopenReason(v, null)).toEqual({ code: "new_hard_findings", details: { count: 2 } });
+  });
+  it("мягкая возвращена человеком и пропало показание — причина в пробеге", () => {
+    const returned = finding({ severity: "soft", status_by: "u1", status_at: "2026-10-06T09:00:00Z" });
+    const v = view("2026-09", { findings: [returned], vehicles: [{ id: "v1", lastOdometerAt: null, hasTwoPoints: true }] });
+    expect(reopenReason(v, null)?.code).toBe("odometer_missing");
   });
   it("пропало показание пробега", () => {
     const v = view("2026-09", { vehicles: [{ id: "v1", lastOdometerAt: "2026-09-10T08:00", hasTwoPoints: true }] });
@@ -222,6 +247,24 @@ describe("halvesForPass — что проход считает при замор
   });
   it("замороженных нет — список прежний", () => {
     expect(halvesForPass(halves, new Set(), null)).toEqual(halves);
+  });
+});
+
+describe("passHalves — что проход считает и что проверяет на «открыть снова»", () => {
+  const halves = ["2026-08-H2", "2026-09-H1", "2026-09-H2", "2026-10-H1"];
+  const frozen = new Set(["2026-08", "2026-09"]);
+  it("замороженные месяцы не считаются, но проверяются", () => {
+    expect(passHalves(halves, frozen, null, false)).toEqual({ compute: ["2026-10-H1"], check: halves });
+  });
+  it("всё заморожено — считать нечего, проверка остаётся", () => {
+    expect(passHalves(["2026-09-H1"], frozen, null, false)).toEqual({ compute: [], check: ["2026-09-H1"] });
+  });
+  it("документ размораживает свой месяц; проверяются все запрошенные", () => {
+    expect(passHalves(halves, frozen, septemberInvoice, false))
+      .toEqual({ compute: ["2026-09-H1", "2026-09-H2", "2026-10-H1"], check: halves });
+  });
+  it("skipClosed: закрытые месяцы не считаются и не проверяются — смена порогов их не открывает", () => {
+    expect(passHalves(halves, frozen, null, true)).toEqual({ compute: ["2026-10-H1"], check: [] });
   });
 });
 
