@@ -6,6 +6,9 @@ import type { Locale } from "./locales";
 
 export const messages: Record<Locale, Record<string, string>> = {
   de: {
+    repairStatsAllNote: "Alle Reparaturen des Fahrzeugs in diesem Jahr — unabhängig von den Filtern.",
+    repairShowAll: "Alle anzeigen ({n})",
+    repairVehicleNone: "Für dieses Fahrzeug gibt es noch keine Reparaturen.",
     wsErrQuantity: "Die Menge muss größer als 0 sein.",
     wsMistakeHint: "Vertippt? Buche die Gegenbewegung ein und schreib den Grund dazu.",
     repairListAria: "Reparaturen und Wartungsplan",
@@ -6368,6 +6371,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Keine Reparaturen",
   },
   ru: {
+    repairStatsAllNote: "Все ремонты машины за этот год — независимо от фильтров.",
+    repairShowAll: "Показать все ({n})",
+    repairVehicleNone: "У этой машины ещё нет ремонтов.",
     wsErrQuantity: "Количество должно быть больше 0.",
     wsMistakeHint: "Ошибся — внеси обратное движение и укажи причину.",
     repairListAria: "Ремонты и регламент",
@@ -12730,6 +12736,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Нет ремонтов",
   },
   ro: {
+    repairStatsAllNote: "Toate reparațiile vehiculului din acest an — indiferent de filtre.",
+    repairShowAll: "Arată toate ({n})",
+    repairVehicleNone: "Pentru acest vehicul nu există încă reparații.",
     wsErrQuantity: "Cantitatea trebuie să fie mai mare de 0.",
     wsMistakeHint: "Ai greșit? Înregistrează mișcarea inversă și scrie motivul.",
     repairListAria: "Reparații și plan de mentenanță",
@@ -19092,6 +19101,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Fără reparații",
   },
   en: {
+    repairStatsAllNote: "All repairs of the vehicle this year — regardless of the filters.",
+    repairShowAll: "Show all ({n})",
+    repairVehicleNone: "This vehicle has no repairs yet.",
     wsErrQuantity: "The quantity must be greater than 0.",
     wsMistakeHint: "Made a mistake? Enter the opposite movement and give the reason.",
     repairListAria: "Repairs and service plan",
@@ -25454,6 +25466,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "No repairs",
   },
   tr: {
+    repairStatsAllNote: "Aracın bu yıldaki tüm onarımları — filtrelerden bağımsız.",
+    repairShowAll: "Tümünü göster ({n})",
+    repairVehicleNone: "Bu araç için henüz onarım yok.",
     wsErrQuantity: "Miktar 0'dan büyük olmalı.",
     wsMistakeHint: "Hata mı yaptın? Ters hareketi gir ve nedenini yaz.",
     repairListAria: "Onarımlar ve bakım planı",
@@ -31816,6 +31831,9 @@ export const messages: Record<Locale, Record<string, string>> = {
     repairNone: "Onarım yok",
   },
   pl: {
+    repairStatsAllNote: "Wszystkie naprawy pojazdu w tym roku — niezależnie od filtrów.",
+    repairShowAll: "Pokaż wszystkie ({n})",
+    repairVehicleNone: "Ten pojazd nie ma jeszcze napraw.",
     wsErrQuantity: "Ilość musi być większa od 0.",
     wsMistakeHint: "Pomyłka? Wprowadź ruch odwrotny i podaj powód.",
     repairListAria: "Naprawy i plan serwisowy",

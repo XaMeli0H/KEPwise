@@ -31,6 +31,7 @@ export function VehicleRepairStatsCard({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">{tFormat(locale, "repairStatsTitle", { year: stats.year })}</h2>
           <p className="text-xs text-muted-foreground">{tFormat(locale, "repairStatsCount", { n: stats.count })}</p>
+          <p className="text-xs text-muted-foreground">{t(locale, "repairStatsAllNote")}</p>
         </div>
         <p className="shrink-0 text-lg font-semibold tabular-nums">{formatNumber(cents(stats.total), locale, 2)} €</p>
       </div>

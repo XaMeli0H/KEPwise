@@ -64,7 +64,7 @@ describe("мастерская", () => {
     expect(board).not.toMatch(/href="\/fleet"/);
     expect(hub).toMatch(/href="\/workshop\/repairs"/);
     const repairs = read("src/app/(app)/workshop/repairs/page.tsx");
-    expect(repairs).toMatch(/hasModuleAccess\(session, "maintenance"\)/);
+    expect(repairs).toMatch(/workshopPageRights\(/);
   });
 
   it("M4: карточка оборудования не пишет «пройден» по проверке с замечаниями", () => {

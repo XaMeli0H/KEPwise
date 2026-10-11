@@ -5,18 +5,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { homePath } from "@/lib/auth/home";
-import {
-  canEditModule,
-  canWrite,
-  getSessionContext,
-  hasModuleAccess,
-  isAdmin,
-  moduleEditRightIgnoringScope,
-  type OrgSessionContext,
-} from "@/lib/auth/session";
+import { canWrite, getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { readAll } from "@/lib/supabase/paged";
-import { resolveLocale, t } from "@/lib/i18n/messages";
+import { resolveLocale, t, tFormat } from "@/lib/i18n/messages";
 import { todayIn } from "@/lib/i18n/datetime";
 import {
   getCompanyRepairs,
@@ -24,7 +16,8 @@ import {
   getVehicleRepairStats,
   type RepairFilters,
 } from "@/lib/maintenance/query";
-import { workshopCompanyId } from "@/lib/workshop/require-server";
+import { workshopPageRights } from "@/lib/workshop/require-server";
+import { capDone, repairsHref } from "@/lib/workshop/repairs-list";
 import type { RepairStage } from "@/lib/workshop/repair-stage";
 import type { VehicleLite } from "@/lib/workshop/service-plan";
 import { AppIcon } from "@/components/ui/app-icon";
@@ -42,6 +35,7 @@ type SP = {
   org?: string;
   warranty?: string;
   year?: string;
+  all?: string;
   new?: string;
   recorded?: string;
 };
@@ -53,12 +47,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export default async function WorkshopRepairsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
-  // TODO(workshop-page-guard): право по активной организации; нужно «maintenance в любой организации фирмы».
-  if (!hasModuleAccess(session, "maintenance") && !isAdmin(session)) redirect(homePath(session));
 
   const org = session as OrgSessionContext;
   const locale = resolveLocale(session.profile?.locale);
-  const sp = await searchParams;
+  const [sp, rights] = await Promise.all([searchParams, workshopPageRights(org)]);
+  if (!rights.view) redirect(homePath(session));
   const planTab = sp.tab === "plan";
   const readOnly = !canWrite(session);
 
@@ -97,61 +90,81 @@ export default async function WorkshopRepairsPage({ searchParams }: { searchPara
         </p>
       )}
       {planTab ? (
-        <PlanTab session={org} readOnly={readOnly} />
+        <PlanTab session={org} companyId={rights.companyId} canEdit={rights.edit} readOnly={readOnly} />
       ) : (
-        <RepairsTab session={org} sp={sp} />
+        <RepairsTab session={org} sp={sp} companyId={rights.companyId} canEdit={rights.edit} />
       )}
     </div>
   );
 }
 
-async function RepairsTab({ session, sp }: { session: OrgSessionContext; sp: SP }) {
+async function RepairsTab({
+  session,
+  sp,
+  companyId,
+  canEdit,
+}: {
+  session: OrgSessionContext;
+  sp: SP;
+  companyId: string;
+  canEdit: boolean;
+}) {
   const locale = resolveLocale(session.profile?.locale);
   const tz = session.organization.timezone;
-  const companyId = workshopCompanyId(session);
-  // Право без учёта «Все локации»: мастерская общая на фирму (как «Инвентарь»).
-  const canEdit = moduleEditRightIgnoringScope(session, "maintenance") && canWrite(session);
 
   const stage: RepairStage | undefined =
     sp.stage === "new" || sp.stage === "in_progress" || sp.stage === "done" || sp.stage === "cancelled"
       ? sp.stage
       : undefined;
   // Идентификаторы из адреса — только настоящие uuid: мусор базе не отдаём.
-  const vehicleId = sp.vehicle === undefined ? undefined : UUID_RE.test(sp.vehicle) ? sp.vehicle : undefined;
-  const orgId = sp.org === undefined ? undefined : UUID_RE.test(sp.org) ? sp.org : undefined;
+  const vehicleParam = sp.vehicle === undefined ? undefined : UUID_RE.test(sp.vehicle) ? sp.vehicle : undefined;
+  const orgParam = sp.org === undefined ? undefined : UUID_RE.test(sp.org) ? sp.org : undefined;
   const warranty = sp.warranty === "1";
-  const filters: RepairFilters = { stage, vehicleId, orgId, warranty: warranty || undefined };
-  const anyFilter = Boolean(stage || vehicleId || orgId || warranty);
+  const showAll = sp.all === "1";
 
   const thisYear = Number(todayIn(tz).slice(0, 4));
   const yearParam = sp.year === undefined ? NaN : Number(sp.year);
   const year = Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= thisYear + 1 ? yearParam : thisYear;
 
   // Одной волной: список, машины фирмы и (если выбрана машина) её статистика за год.
-  const [repairs, vehicles, stats] = await Promise.all([
+  // Список и статистика берут id из адреса как есть; устаревший id даёт пустой результат,
+  // а в фильтре ниже показывается «все» (значение сверяется со списком машин и локаций).
+  const filters: RepairFilters = {
+    stage,
+    vehicleId: vehicleParam,
+    orgId: orgParam,
+    warranty: warranty || undefined,
+  };
+  const [firstRepairs, vehicles, stats0] = await Promise.all([
     getCompanyRepairs(companyId, filters),
     getRepairVehicles(companyId),
-    vehicleId ? getVehicleRepairStats(companyId, vehicleId, year) : Promise.resolve(null),
+    vehicleParam ? getVehicleRepairStats(companyId, vehicleParam, year) : Promise.resolve(null),
   ]);
 
   const locations = [...new Map(vehicles.map((v) => [v.organizationId, v.locationLabel])).entries()].map(
     ([id, label]) => ({ id, label }),
   );
+  // Разобранное значение: чего нет среди вариантов — «все», а не пустой контрол.
+  const vehicleId = vehicles.some((v) => v.vehicleId === vehicleParam) ? vehicleParam : undefined;
+  const orgId = locations.some((l) => l.id === orgParam) ? orgParam : undefined;
+  const anyFilter = Boolean(stage || vehicleId || orgId || warranty);
+  // Устаревший id в адресе не фильтрует: контрол показывает «все», и список тоже полный.
+  const stale = (vehicleParam && !vehicleId) || (orgParam && !orgId);
+  const allRepairs = stale
+    ? await getCompanyRepairs(companyId, { stage, vehicleId, orgId, warranty: warranty || undefined })
+    : firstRepairs;
+  const stats = vehicleId ? stats0 : null;
+  const { shown: repairs, hidden } = capDone(allRepairs, { all: showAll, vehicleFiltered: Boolean(vehicleId) });
+  const sameParams = { stage, vehicle: vehicleId, org: orgId, warranty: warranty && "1" };
   const vehicleOptions = vehicles.map((v) => ({
     id: v.vehicleId,
     label: [v.plateNumber, [v.make, v.model].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
   }));
 
   // Адрес списка с другим годом: остальные фильтры остаются.
-  const yearHref = (y: number) => {
-    const q = new URLSearchParams();
-    if (stage) q.set("stage", stage);
-    if (vehicleId) q.set("vehicle", vehicleId);
-    if (orgId) q.set("org", orgId);
-    if (warranty) q.set("warranty", "1");
-    q.set("year", String(y));
-    return `/workshop/repairs?${q.toString()}`;
-  };
+  const yearHref = (y: number) => repairsHref({ ...sameParams, year: String(y) });
+  // Машина из ссылки карточки: ремонтов у неё может ещё не быть — это не «фильтр ничего не нашёл».
+  const vehicleWithoutRepairs = Boolean(vehicleId) && repairs.length === 0 && !stage && !orgId && !warranty;
 
   const buttons = canEdit && (
     <div className="flex flex-col gap-2 sm:flex-row">
@@ -182,15 +195,44 @@ async function RepairsTab({ session, sp }: { session: OrgSessionContext; sp: SP 
         vehicles={vehicles}
       />
       {buttons}
-      {repairs.length === 0 && !anyFilter ? (
+      {vehicleWithoutRepairs ? (
+        <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
+          <p className="text-sm text-muted-foreground">{t(locale, "repairVehicleNone")}</p>
+          {canEdit && (
+            <Link
+              href={`/workshop/repairs?new=1&vehicle=${vehicleId}`}
+              prefetch={false}
+              className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-accent"
+            >
+              <AppIcon name="plus" className="size-4" />
+              {t(locale, "repairAdd")}
+            </Link>
+          )}
+          <Link
+            href="/workshop/repairs"
+            replace
+            prefetch={false}
+            className="mt-1 flex min-h-11 items-center justify-center text-sm text-muted-foreground"
+          >
+            {t(locale, "repairFilterReset")}
+          </Link>
+        </div>
+      ) : repairs.length === 0 && !anyFilter ? (
         <div className="rounded-2xl bg-card p-4 text-center shadow-sm">
           <p className="text-sm font-medium">{t(locale, "repairListEmpty")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t(locale, "repairListEmptyHint")}</p>
         </div>
       ) : (
         <>
-          <RepairsFilters vehicles={vehicleOptions} locations={locations} />
-          {stats && (
+          <RepairsFilters
+            vehicles={vehicleOptions}
+            locations={locations}
+            stage={stage ?? ""}
+            vehicle={vehicleId ?? ""}
+            org={orgId ?? ""}
+            warranty={warranty}
+          />
+          {stats && !vehicleWithoutRepairs && (
             <VehicleRepairStatsCard stats={stats} locale={locale} yearHref={yearHref} />
           )}
           {repairs.length === 0 ? (
@@ -208,19 +250,44 @@ async function RepairsTab({ session, sp }: { session: OrgSessionContext; sp: SP 
           ) : (
             <RepairsBoard repairs={repairs} locale={locale} tz={tz} showLocation={locations.length > 1} />
           )}
+          {hidden > 0 && (
+            <Link
+              href={repairsHref({ ...sameParams, all: "1" })}
+              replace
+              prefetch={false}
+              className="flex min-h-11 items-center justify-center text-sm font-medium text-accent"
+            >
+              {tFormat(locale, "repairShowAll", { n: allRepairs.length })}
+            </Link>
+          )}
         </>
       )}
     </>
   );
 }
 
-async function PlanTab({ session, readOnly }: { session: OrgSessionContext; readOnly: boolean }) {
+/** Чтение, которое не прячет сбой за пустым списком: ошибка поднимается к границе ошибок. */
+function must<T>(what: string, r: { data: T | null; error: { message: string } | null }): T {
+  if (r.error) throw new Error(`workshop plan ${what}: ${r.error.message}`);
+  return r.data ?? ([] as T);
+}
+
+async function PlanTab({
+  session,
+  companyId,
+  canEdit,
+  readOnly,
+}: {
+  session: OrgSessionContext;
+  companyId: string;
+  canEdit: boolean;
+  readOnly: boolean;
+}) {
   const supabase = await createClient();
-  const companyId = workshopCompanyId(session);
   const orgIds = session.depots.map((d) => d.id);
 
   // Волной, не ступенями: три независимых запроса (правило AGENTS.md).
-  const [{ data: items }, { data: vehicles }, { data: points }] = await Promise.all([
+  const [itemsRes, vehiclesRes, pointsRes] = await Promise.all([
     readAll<ServicePlanItem>((from, to) =>
       supabase.from("service_plan_items").select("*").eq("company_id", companyId).order("make").range(from, to),
     ),
@@ -238,17 +305,21 @@ async function PlanTab({ session, readOnly }: { session: OrgSessionContext; read
     ),
   ]);
 
+  const items = must("items", itemsRes);
+  const vehicles = must("vehicles", vehiclesRes);
+  const points = must("points", pointsRes);
+
   return (
     <fieldset disabled={readOnly} className="contents">
       <ServicePlanBoard
-        items={items ?? []}
-        vehicles={vehicles ?? []}
-        points={points ?? []}
+        items={items}
+        vehicles={vehicles}
+        points={points}
         today={todayIn(session.organization.timezone)}
         locale={resolveLocale(session.profile?.locale)}
         // Уровень «просмотр» видит регламент, но не получает рабочих полей (B3):
         // иначе ввод пробега уходил в отказ, которого человек не видел.
-        canEdit={canEditModule(session, "maintenance")}
+        canEdit={canEdit}
       />
     </fieldset>
   );

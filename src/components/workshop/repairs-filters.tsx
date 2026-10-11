@@ -18,7 +18,16 @@ const STAGE_KEY: Record<(typeof STAGES)[number], string> = {
 export function RepairsFilters({
   vehicles,
   locations,
+  stage,
+  vehicle,
+  org,
+  warranty,
 }: {
+  /** Значения, как их разобрала страница: битый или устаревший адрес даёт пустую строку («все»). */
+  stage: string;
+  vehicle: string;
+  org: string;
+  warranty: boolean;
   vehicles: { id: string; label: string }[];
   /** Пусто, если у фирмы одна локация: фильтра по ней тогда нет. */
   locations: { id: string; label: string }[];
@@ -45,7 +54,6 @@ export function RepairsFilters({
 
   const select =
     "h-8 shrink-0 rounded-full border border-border bg-card px-3 text-xs font-medium text-muted-foreground";
-  const warranty = params.get("warranty") === "1";
   const chip = `inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full border px-3 text-xs font-medium ${
     warranty ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground"
   }`;
@@ -57,7 +65,7 @@ export function RepairsFilters({
     >
       <select
         aria-label={t("repairStatus")}
-        value={params.get("stage") ?? ""}
+        value={stage}
         onChange={(e) => go({ stage: e.target.value || null })}
         className={select}
       >
@@ -70,7 +78,7 @@ export function RepairsFilters({
       </select>
       <select
         aria-label={t("repairVehicle")}
-        value={params.get("vehicle") ?? ""}
+        value={vehicle}
         onChange={(e) => go({ vehicle: e.target.value || null })}
         className={select}
       >
@@ -84,7 +92,7 @@ export function RepairsFilters({
       {locations.length > 1 && (
         <select
           aria-label={t("repairFilterAllLocations")}
-          value={params.get("org") ?? ""}
+          value={org}
           onChange={(e) => go({ org: e.target.value || null })}
           className={select}
         >

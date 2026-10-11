@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { getSessionContext, hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { homePath } from "@/lib/auth/home";
+import { getSessionContext, type OrgSessionContext } from "@/lib/auth/session";
+import { workshopPageRights } from "@/lib/workshop/require-server";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { HubLink } from "@/components/ui/hub-link";
 
@@ -9,9 +11,9 @@ export default async function WorkshopPage() {
   const session = await getSessionContext();
   if (!session?.organization) redirect("/login");
   // Как у «Карт»: без права на модуль хаб не показываем — иначе прямой адрес
-  // открывал бы ссылки, которые молча отскакивают.
-  // TODO(workshop-page-guard): право по активной организации; нужно «maintenance в любой организации фирмы».
-  if (!isAdmin(session) && !hasModuleAccess(session, "maintenance")) redirect("/tools");
+  // открывал бы ссылки, которые молча отскакивают. Право — «в любой организации фирмы».
+  const rights = await workshopPageRights(session as OrgSessionContext);
+  if (!rights.view) redirect(homePath(session));
   const locale = resolveLocale(session.profile?.locale);
 
   return (

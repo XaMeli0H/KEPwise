@@ -551,9 +551,9 @@ function ItemForm({
           <button type="button" onClick={onCancel} className="flex-1 rounded-xl border border-border px-3 py-2 text-sm">
             {t("cancel")}
           </button>
-          {/* /maintenance сам ведёт в автопарк тех, у кого он есть (M5, 27.09). */}
+          {/* Ремонты и регламент теперь на одной странице Веркштата. */}
           <Link
-            href="/maintenance"
+            href="/workshop/repairs"
             className="flex-1 rounded-full bg-accent px-3 py-2 text-center text-sm font-medium text-accent-foreground"
           >
             {t("fleet")}
