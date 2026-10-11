@@ -12,10 +12,16 @@ import { tzOffsetMinutes } from "@/lib/i18n/datetime";
 import {
   activeMarks, findingMonth, monthHalves, monthOf, type HalfState, type MonthInput, type MonthKey,
 } from "./month";
+import { addDays } from "./period";
 import { halfMatches, reconcile, summarize, type TotalsInput } from "./totals";
 import type { FuelAuditFinding, FuelAuditMonthEvent, FuelInvoice } from "@/types/database";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** «2026-09» — месяц; всё остальное (в том числе «2026-13» и дата целиком) — нет. */
+export function isMonthKey(value: unknown): value is MonthKey {
+  return typeof value === "string" && MONTH_RE.test(value);
+}
 
 /** Заправка окна. Аннулированные тоже приходят: по ним находка узнаёт свой месяц. */
 export type MonthTxRow = TotalsInput & { id: string; occurred_local: string; vehicle_id: string | null };
@@ -37,10 +43,11 @@ export type MonthInvoicePartRow = { invoice_id: string; statement_id: string };
 export type MonthInvoiceDocRow = { id: string; invoice_date: string | null };
 
 /**
- * Неаннулированная точка пробега. `organization_id` — локация, в журнале которой точка лежит
- * (у машины депо — депо, после переезда — прежняя локация); на раскладку не влияет.
+ * Хвост журнала пробега машины по всем локациям компании, без аннулированных (функция базы
+ * `fuel_month_odometer_tail`, 260): моменты последнего и первого показания и число показаний,
+ * не больше двух. Машина без показаний строки не имеет.
  */
-export type MonthOdoRow = { vehicle_id: string; organization_id: string; recorded_at: string };
+export type MonthOdoRow = { vehicle_id: string; last_at: string; first_at: string; points: number };
 
 export type RawMonthData = {
   months: readonly MonthKey[];
@@ -56,10 +63,7 @@ export type RawMonthData = {
   invoiceParts: readonly MonthInvoicePartRow[];
   invoiceDocs: readonly MonthInvoiceDocRow[];
   events: readonly FuelAuditMonthEvent[];
-  /**
-   * Точки пробега машин с заправками, уже без аннулированных. Не обязательно все: достаточно
-   * двух самых поздних на машину — нужны момент последней и «есть ли вторая».
-   */
+  /** Хвост журнала пробега машин с заправками: строка на машину, у которой показания есть. */
   odometer: readonly MonthOdoRow[];
 };
 
@@ -77,20 +81,15 @@ export function instantToLocal(iso: string, tz: string): string | null {
 
 const cents = (n: number) => Math.round(Number(n) * 100);
 
-/** Последняя точка и «есть ли две» по каждой машине. */
-function odometerByVehicle(points: readonly MonthOdoRow[], tz: string): Map<string, { lastAt: string | null; count: number }> {
-  const acc = new Map<string, { lastMs: number; lastIso: string; count: number }>();
-  for (const p of points) {
-    const ms = Date.parse(p.recorded_at);
-    if (Number.isNaN(ms)) continue;
-    const cur = acc.get(p.vehicle_id);
-    if (!cur) acc.set(p.vehicle_id, { lastMs: ms, lastIso: p.recorded_at, count: 1 });
-    else {
-      cur.count += 1;
-      if (ms > cur.lastMs) { cur.lastMs = ms; cur.lastIso = p.recorded_at; }
-    }
-  }
-  return new Map([...acc].map(([id, v]) => [id, { lastAt: instantToLocal(v.lastIso, tz), count: v.count }]));
+/** Хвост по машине в местном времени фирмы: с порогами месяца он сравнивается строкой. */
+function odometerByVehicle(
+  rows: readonly MonthOdoRow[],
+  tz: string,
+): Map<string, { lastAt: string | null; firstAt: string | null; points: number }> {
+  return new Map(rows.map((r) => [
+    r.vehicle_id,
+    { lastAt: instantToLocal(r.last_at, tz), firstAt: instantToLocal(r.first_at, tz), points: Number(r.points) || 0 },
+  ]));
 }
 
 /**
@@ -127,11 +126,14 @@ function invoiceDates(data: Pick<RawMonthData, "invoices" | "invoiceParts" | "in
  *   • счёт — по точному совпадению периода с половиной; итоги нескольких провайдеров за
  *     одну половину складываются, как складываются и строки;
  *   • событие журнала — по своему месяцу;
- *   • машины месяца — с привязанной неаннулированной заправкой в этом месяце. Последнее
- *     показание у них одно на все месяцы: годится любое более позднее (§ 3.5, шаг 3).
+ *   • машины месяца — с привязанной (`resolved` или `override`) неаннулированной заправкой
+ *     в этом месяце: ровно те строки, которые правило A9 непривязанными НЕ считает. Последнее
+ *     показание у них одно на все месяцы: годится любое более позднее (§ 3.5, шаг 3). А вот
+ *     «расход посчитать можно» — своё у каждого месяца: первое показание должно быть сделано
+ *     до его конца.
  */
 export function buildMonthInputs(data: RawMonthData): MonthInput[] {
-  const months = [...new Set(data.months)].filter((m) => MONTH_RE.test(m));
+  const months = [...new Set(data.months)].filter(isMonthKey);
   const txLocal = new Map(data.txs.map((t) => [t.id, t.occurred_local]));
   const live = data.txs.filter((t) => !t.voided_at);
   const odometer = odometerByVehicle(data.odometer, data.tz);
@@ -181,7 +183,12 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
     };
     const [first, second] = monthHalves(month);
 
-    const vehicleIds = [...new Set(rows.map((t) => t.vehicle_id).filter((id): id is string => !!id))].sort();
+    const vehicleIds = [...new Set(
+      rows.filter((t) => t.resolution === "resolved" || t.resolution === "override")
+        .map((t) => t.vehicle_id).filter((id): id is string => !!id),
+    )].sort();
+    // Начало следующего месяца местным временем: показание раньше него — «до конца месяца».
+    const monthEnd = `${addDays(second.to, 1)}T00:00`;
     return {
       month,
       today: data.today,
@@ -194,7 +201,11 @@ export function buildMonthInputs(data: RawMonthData): MonthInput[] {
       findings: findingsByMonth.get(month) ?? [],
       vehicles: vehicleIds.map((id) => {
         const o = odometer.get(id);
-        return { id, lastOdometerAt: o?.lastAt ?? null, hasTwoPoints: (o?.count ?? 0) >= 2 };
+        return {
+          id,
+          lastOdometerAt: o?.lastAt ?? null,
+          hasTwoPoints: !!o && o.points >= 2 && o.firstAt !== null && o.firstAt < monthEnd,
+        };
       }),
     };
   });

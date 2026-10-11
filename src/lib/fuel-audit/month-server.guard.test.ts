@@ -33,6 +33,7 @@ describe("загрузчик месяцев: служебный клиент, б
       "export async function loadMonthViews(",
       "export async function firstFuelMonth(",
       "export async function auditStartMonth(",
+      "export async function actorNames(",
     ]) {
       const body = between(fn, "\n}\n");
       expect(body, fn).toContain("await fuelHeadOf(anyOrgId)");
@@ -43,7 +44,7 @@ describe("загрузчик месяцев: служебный клиент, б
 
   it("каждый запрос ограничен головой или локациями компании", () => {
     const chains = [...src.matchAll(/db\.from\("([a-z_]+)"\)([\s\S]*?)(?=;|db\.from\()/g)];
-    expect(chains.length).toBeGreaterThanOrEqual(9);
+    expect(chains.length).toBeGreaterThanOrEqual(10);
     const HEAD_ONLY = [
       "fuel_transactions", "fuel_invoices", "fuel_invoice_parts", "fuel_statements",
       "fuel_audit_findings", "fuel_audit_month_events", "fuel_audit_settings",
@@ -54,24 +55,31 @@ describe("загрузчик месяцев: служебный клиент, б
       else if (HEAD_ONLY.includes(table)) expect(chain, table).toContain('.eq("organization_id", head)');
       else expect(chain, table).toContain('.in("organization_id", companyIds)');
     }
-    // Пробег — по всем локациям компании: у машины депо точки лежат в журнале депо.
-    expect(src).toMatch(/db\.from\("vehicle_odometer_entries"\)[\s\S]{0,200}\.in\("organization_id", companyIds\)/);
   });
 
-  it("аннулированные показания пробега не считаются, чтение ограничено", () => {
-    const odo = between('db.from("vehicle_odometer_entries")', ";");
-    expect(odo).toContain('.is("voided_at", null)');
-    expect(odo).toContain(".limit(ODO_POINTS)");
-    expect(odo).toContain('.order("recorded_at", { ascending: false })');
+  it("пробег — одним вызовом функции базы по локациям компании, а не запросом на машину", () => {
+    // Аннулированные показания отсекает сама функция (сторож — fuel-company-wide-db.test.ts).
+    expect(src).not.toContain('from("vehicle_odometer_entries")');
+    expect(src.match(/\.rpc\(/g)?.length).toBe(1);
+    expect(src).toContain('db.rpc("fuel_month_odometer_tail", { p_org_ids: companyIds, p_vehicle_ids: vehicleIds })');
+    expect(src).toContain('failed("odometer", tail.error)');
   });
 
-  it("имена людей — только full_name", () => {
-    const fn = between("export async function actorNames(", "\n}\n");
-    expect(fn).toContain('.from("profiles").select("id, full_name")');
-    expect(fn.match(/\.select\(/g)?.length).toBe(1);
+  it("имена людей — только full_name и только тех, кто состоит в компании", () => {
+    const fn = between("async function memberNames(", "\n}\n");
+    expect(fn).toContain('db.from("profiles").select("id, full_name")');
+    expect(fn.indexOf('db.from("organization_members")')).toBeGreaterThan(0);
+    expect(fn.indexOf('db.from("organization_members")')).toBeLessThan(fn.indexOf('db.from("profiles")'));
+    // Имена читаются только по id, прошедшим членство, а не по пришедшему списку.
+    expect(fn).toMatch(/chunk\(\[\.\.\.own\], IDS_PER_QUERY\)[\s\S]{0,120}db\.from\("profiles"\)/);
+    // profiles нигде больше не читается.
+    expect(src.match(/from\("profiles"\)/g)?.length).toBe(1);
+    expect(between("export async function actorNames(", "\n}\n")).toContain("memberNames(db, companyIds, ids)");
   });
 
   it("чтение ничего не пишет", () => {
-    expect(src).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
+    expect(src).not.toMatch(/\.(insert|update|upsert|delete)\(/);
+    // Единственная функция базы — читающая (stable); её имя проверено выше.
+    expect([...src.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1])).toEqual(["fuel_month_odometer_tail"]);
   });
 });

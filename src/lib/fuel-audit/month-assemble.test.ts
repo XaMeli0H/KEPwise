@@ -28,8 +28,8 @@ function finding(extra: Partial<MonthFindingRow> = {}): MonthFindingRow {
 function invoice(from: string, to: string, net: number, extra: Partial<MonthInvoiceRow> = {}): MonthInvoiceRow {
   return { id: `i${++seq}`, period_from: from, period_to: to, net_total: net, gross_total: null, source: "invoice_pdf", statement_id: null, ...extra };
 }
-function odo(vehicleId: string, recordedAt: string, organizationId = HEAD): MonthOdoRow {
-  return { vehicle_id: vehicleId, organization_id: organizationId, recorded_at: recordedAt };
+function odo(vehicleId: string, lastAt: string, firstAt = lastAt, points = firstAt === lastAt ? 1 : 2): MonthOdoRow {
+  return { vehicle_id: vehicleId, last_at: lastAt, first_at: firstAt, points };
 }
 function ev(kind: FuelAuditMonthEvent["kind"], at: string, extra: Partial<FuelAuditMonthEvent> = {}): FuelAuditMonthEvent {
   return {
@@ -88,14 +88,13 @@ describe("buildMonthInputs — раскладка строк по месяцам
   });
 
   it("машина депо (другая организация, не головная) с заправкой в месяце есть в списке", () => {
+    // Заправки лежат в голове, машина и её журнал пробега — в депо: сборка по организации
+    // ничего не отсеивает, границу компании держит загрузчик.
     const m = one(raw({
       txs: [tx("2026-09-10T08:00", { vehicle_id: "v-depot" }), tx("2026-09-11T08:00", { vehicle_id: "v-head" })],
-      odometer: [
-        odo("v-depot", "2026-09-28T09:00:00Z", DEPOT),
-        odo("v-depot", "2026-08-28T09:00:00Z", DEPOT),
-        odo("v-head", "2026-09-29T09:00:00Z", HEAD),
-      ],
+      odometer: [odo("v-depot", "2026-09-28T09:00:00Z", "2026-08-28T09:00:00Z"), odo("v-head", "2026-09-29T09:00:00Z")],
     }));
+    expect(HEAD).not.toBe(DEPOT);
     expect(m.vehicles).toEqual([
       { id: "v-depot", lastOdometerAt: "2026-09-28T11:00", hasTwoPoints: true },
       { id: "v-head", lastOdometerAt: "2026-09-29T11:00", hasTwoPoints: false },
@@ -109,12 +108,46 @@ describe("buildMonthInputs — раскладка строк по месяцам
     expect(m.vehicles[0].lastOdometerAt).toBe("2026-10-01T00:30");
   });
 
-  it("последнее показание — самое позднее из точек, в каком бы порядке они ни пришли", () => {
+  it("машина с привязкой, но без решённой привязки (no_holder) — не машина месяца, как у правила A9", () => {
     const m = one(raw({
-      txs: [tx("2026-09-10T08:00")],
-      odometer: [odo("v1", "2026-08-01T09:00:00Z"), odo("v1", "2026-10-11T09:00:00Z"), odo("v1", "2026-09-01T09:00:00Z")],
+      txs: [tx("2026-09-10T08:00", { vehicle_id: "v-stale", resolution: "no_holder" }), tx("2026-09-11T08:00", { vehicle_id: "v-manual", resolution: "override" })],
     }));
+    expect(m.vehicles.map((v) => v.id)).toEqual(["v-manual"]);
+  });
+
+  it("расход месяца посчитать можно: два показания, первое — в месяце", () => {
+    const m = one(raw({ txs: [tx("2026-09-10T08:00")], odometer: [odo("v1", "2026-10-11T09:00:00Z", "2026-09-05T09:00:00Z")] }));
     expect(m.vehicles[0]).toEqual({ id: "v1", lastOdometerAt: "2026-10-11T11:00", hasTwoPoints: true });
+    expect(monthSummary(m).noConsumption).toBe(0);
+  });
+
+  it("два показания, оба после конца месяца — расхода месяца нет", () => {
+    const m = one(raw({ txs: [tx("2026-09-10T08:00")], odometer: [odo("v1", "2026-10-11T09:00:00Z", "2026-10-02T09:00:00Z")] }));
+    expect(m.vehicles[0]).toEqual({ id: "v1", lastOdometerAt: "2026-10-11T11:00", hasTwoPoints: false });
+    // Пробег при этом свежий: шаг 3 пуст, а расход не посчитан.
+    expect(monthSummary(m)).toMatchObject({ step3: 0, noConsumption: 1 });
+  });
+
+  it("граница — местная полночь: первое показание 30.09 22:30 UTC в Берлине уже октябрь", () => {
+    const sep = one(raw({ txs: [tx("2026-09-10T08:00")], odometer: [odo("v1", "2026-10-11T09:00:00Z", "2026-09-30T22:30:00Z")] }));
+    expect(sep.vehicles[0].hasTwoPoints).toBe(false);
+    const edge = one(raw({ txs: [tx("2026-09-10T08:00")], odometer: [odo("v1", "2026-10-11T09:00:00Z", "2026-09-30T21:59:00Z")] }));
+    expect(edge.vehicles[0].hasTwoPoints).toBe(true);
+  });
+
+  it("одно показание — расхода нет, даже если оно в месяце", () => {
+    const m = one(raw({ txs: [tx("2026-09-10T08:00")], odometer: [odo("v1", "2026-09-20T09:00:00Z")] }));
+    expect(m.vehicles[0].hasTwoPoints).toBe(false);
+  });
+
+  it("один и тот же хвост даёт разный ответ разным месяцам", () => {
+    const [sep, oct] = buildMonthInputs(raw({
+      months: ["2026-09", "2026-10"],
+      txs: [tx("2026-09-10T08:00"), tx("2026-10-05T08:00")],
+      odometer: [odo("v1", "2026-10-11T09:00:00Z", "2026-10-02T09:00:00Z")],
+    }));
+    expect(sep.vehicles[0].hasTwoPoints).toBe(false);
+    expect(oct.vehicles[0].hasTwoPoints).toBe(true);
   });
 
   it("машина без единого показания: пробега нет, расход не посчитать", () => {

@@ -52,6 +52,12 @@
 --      платформы стирает журнал кодом (`src/lib/actions/platform.ts`), служебным ключом.
 --   9. Решениям, вынесенным до миграции, снимок заполняется нынешними `details` — это снимок
 --      «на момент миграции», а не на момент решения.
+--  10. `fuel_month_odometer_tail` — хвост журнала пробега для загрузчика месяцев
+--      (`src/lib/fuel-audit/month-server.ts`): по каждой машине из списка — момент последнего
+--      и первого неаннулированного показания и «есть ли два». Одним вызовом вместо запроса на
+--      машину; каждую машину обслуживает индекс (organization_id, vehicle_id, recorded_at)
+--      из 157. Только служебный ключ: загрузчик зовёт её после гарда права на топливо, а
+--      границу (локации компании) передаёт сам, из `organizations` по голове.
 --
 -- На заметку следующим миграциям и коду:
 --   а) Шаг 2 (перевод `checked`, `explained` → `ok`) меняет статус, а страж при смене статуса
@@ -478,6 +484,47 @@ $fn$;
 revoke all on function public.delete_fuel_statement(uuid) from public, anon;
 grant execute on function public.delete_fuel_statement(uuid) to authenticated;
 
+-- ── 6. Хвост журнала пробега для загрузчика месяцев ──────────────────────────
+-- Шаг «Пробег» (§ 3.5): у машины с заправками в месяце должно быть показание не раньше чем
+-- за 7 дней до конца месяца, а расход считается от двух показаний. Загрузчику нужны три
+-- числа на машину, а не журнал: момент последнего показания, момент первого и «есть ли
+-- второе» (`points` — не больше 2). Машина без показаний строки не даёт.
+-- Образец — fleet_month_end_odometers (222): lateral с limit 1 по индексу 157 на каждую
+-- пару (локация, машина); журнал машины, переехавшей между депо, лежит в обеих локациях,
+-- поэтому по локациям берём крайнее из крайних.
+create or replace function public.fuel_month_odometer_tail(p_org_ids uuid[], p_vehicle_ids uuid[])
+returns table (vehicle_id uuid, last_at timestamptz, first_at timestamptz, points integer)
+language sql
+stable
+security invoker
+set search_path = public
+as $fn$
+  select v.id, max(t.last_at), min(t.first_at), least(sum(t.points), 2)::integer
+    from (select distinct u.id from unnest(p_vehicle_ids) as u(id)) v
+   cross join (select distinct g.id from unnest(p_org_ids) as g(id)) o
+   cross join lateral (
+     select
+       (select e.recorded_at from public.vehicle_odometer_entries e
+         where e.organization_id = o.id and e.vehicle_id = v.id and e.voided_at is null
+         order by e.recorded_at desc limit 1) as last_at,
+       (select e.recorded_at from public.vehicle_odometer_entries e
+         where e.organization_id = o.id and e.vehicle_id = v.id and e.voided_at is null
+         order by e.recorded_at asc limit 1) as first_at,
+       (select count(*) from (
+          select 1 from public.vehicle_odometer_entries e
+           where e.organization_id = o.id and e.vehicle_id = v.id and e.voided_at is null
+           limit 2) two) as points
+   ) t
+   where t.last_at is not null
+   group by v.id;
+$fn$;
+
+comment on function public.fuel_month_odometer_tail(uuid[], uuid[]) is
+  'Хвост журнала пробега для аудита топлива по месяцам (260): по машине — последнее и первое неаннулированное показание в переданных локациях и число показаний, не больше 2. Только служебный ключ.';
+
+revoke all on function public.fuel_month_odometer_tail(uuid[], uuid[]) from public, anon, authenticated;
+grant execute on function public.fuel_month_odometer_tail(uuid[], uuid[]) to service_role;
+
 commit;
 
 -- Проверка (после применения) — одна строка, ожидания в комментариях:
@@ -502,6 +549,8 @@ commit;
 --   (select pg_get_function_identity_arguments('public.fuel_month_reopen'::regproc)) as reopen_args, -- p_org uuid, p_month date, p_code text, p_details jsonb
 --   has_function_privilege('authenticated', 'public.fuel_month_reopen(uuid,date,text,jsonb)', 'EXECUTE') as reopen_for_user, -- false
 --   has_function_privilege('service_role', 'public.fuel_month_reopen(uuid,date,text,jsonb)', 'EXECUTE') as reopen_for_service, -- true
+--   to_regprocedure('public.fuel_month_odometer_tail(uuid[],uuid[])') is not null as odometer_tail,   -- true
+--   has_function_privilege('authenticated', 'public.fuel_month_odometer_tail(uuid[],uuid[])', 'EXECUTE') as odometer_tail_for_user, -- false
 --   (select pg_get_constraintdef(oid) from pg_constraint
 --     where conrelid = 'public.fuel_audit_findings'::regclass and conname = 'fuel_audit_findings_status_check') as status_check, -- шесть значений: open, ok, wrong_vehicle, violation, checked, explained
 --   (select count(*) from pg_constraint where conrelid = 'public.fuel_audit_findings'::regclass

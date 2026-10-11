@@ -174,6 +174,14 @@ describe("аудит топлива по месяцам: журнал, сним�
     expect(sql).toMatch(/grant execute on function public\.fuel_month_reopen\(uuid, date, text, jsonb\) to service_role/i);
   });
 
+  it("хвост журнала пробега для загрузчика месяцев — только служебному ключу, без аннулированных", () => {
+    const body = lastDefinition("fuel_month_odometer_tail") ?? "";
+    expect(body).toMatch(/security invoker/i);
+    expect(body.match(/e\.voided_at is null/g)?.length).toBe(3);
+    expect(sql).toMatch(/revoke all on function public\.fuel_month_odometer_tail\(uuid\[\], uuid\[\]\) from public, anon, authenticated/i);
+    expect(sql).toMatch(/grant execute on function public\.fuel_month_odometer_tail\(uuid\[\], uuid\[\]\) to service_role/i);
+  });
+
   it("статус находки: шесть значений — старые читаются, пока код не переехал (§ 3.6, шаг 1)", () => {
     const check = /constraint fuel_audit_findings_status_check\s+check \(status in \(([^)]*)\)\)/i.exec(sql)?.[1] ?? "";
     const values = [...check.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();

@@ -13,9 +13,10 @@
 //   • файл ничего не пишет (чтение не пересчитывает и не открывает месяц — § 3.7);
 //   • о людях наружу уходит только `full_name`.
 //
-// Запросов на вызов — две волны при любом числе месяцев: первая читает всё по общему окну,
-// вторая — пробег машин, у которых в окне есть заправки, и имена закрывших. Раскладка по
-// месяцам — в памяти (`month-assemble.ts`).
+// Запросов на вызов — две волны при любом числе месяцев и машин: первая читает всё по общему
+// окну, вторая — хвост журнала пробега машин с заправками (один вызов функции базы
+// `fuel_month_odometer_tail`, 260) и имена закрывших. Раскладка по месяцам — в памяти
+// (`month-assemble.ts`).
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readAll } from "@/lib/supabase/paged";
@@ -28,7 +29,7 @@ import {
   type MonthInput, type MonthKey, type MonthStatusKind, type MonthSummary,
 } from "./month";
 import {
-  buildMonthInputs,
+  buildMonthInputs, isMonthKey,
   type MonthFindingRow, type MonthInvoiceDocRow, type MonthInvoicePartRow, type MonthInvoiceRow,
   type MonthOdoRow, type MonthTxRow,
 } from "./month-assemble";
@@ -51,11 +52,8 @@ export type MonthView = {
 /** Служебный клиент: RLS обойдён, границей остаётся `organization_id` в каждом запросе. */
 type AdminDb = ReturnType<typeof createAdminClient>;
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Значений в одном `in(...)`: длинный список не влезает в адрес запроса. */
 const IDS_PER_QUERY = 100;
-/** Точек пробега на машину: момент последней и «есть ли вторая» (расход считается от двух). */
-const ODO_POINTS = 2;
 
 const TX_COLUMNS =
   "id, occurred_local, vehicle_id, resolution, liters, product, pump_amount_gross, net_amount, price_id, station_id, voided_at, doc_statement_id, doc_net_amount, doc_gross_amount";
@@ -70,11 +68,64 @@ function failed(what: string, error: { message: string } | null): void {
   if (error) throw new Error(`fuel-audit month ${what}: ${error.message}`);
 }
 
-/** Колонка date («2026-09-01») → «2026-09»; пусто или не месяц → null. */
-function startMonthOf(value: unknown): MonthKey | null {
-  if (typeof value !== "string") return null;
-  const month = value.trim().slice(0, 7);
-  return MONTH_RE.test(month) ? month : null;
+/**
+ * Месяц начала аудита (§ 3.2): настройка фирмы (колонка date, «2026-09-01»), иначе месяц
+ * первой заправки; нет ни того, ни другого — null.
+ */
+function startMonthFrom(
+  settings: { audit_start_month?: unknown } | null,
+  firstTx: { occurred_local?: unknown } | null,
+): MonthKey | null {
+  const raw = settings?.audit_start_month;
+  const set = typeof raw === "string" ? raw.trim().slice(0, 7) : null;
+  if (isMonthKey(set)) return set;
+  return typeof firstTx?.occurred_local === "string" ? monthOf(firstTx.occurred_local) : null;
+}
+
+/**
+ * Голова и её депо — граница всех чтений по локациям (как `loadCompany` в пересчёте). Список
+ * строится из `organizations` по голове, а не из ввода человека.
+ */
+async function companyOf(db: AdminDb, head: string): Promise<{ companyIds: string[]; timezone: string | null }> {
+  const { data, error } = await db.from("organizations").select("id, parent_id, timezone")
+    .or(`id.eq.${head},parent_id.eq.${head}`).limit(100);
+  failed("company", error);
+  const orgs = ((data ?? []) as { id: string; parent_id: string | null; timezone: string | null }[])
+    // Строка под чужим parent_id сюда не попадёт.
+    .filter((o) => o.id === head || o.parent_id === head);
+  return {
+    companyIds: orgs.length > 0 ? orgs.map((o) => o.id) : [head],
+    timezone: orgs.find((o) => o.id === head)?.timezone ?? null,
+  };
+}
+
+/**
+ * Имена тех из `ids`, кто состоит (или состоял — строка членства остаётся и у отключённого)
+ * в локациях компании. Чужой id имени не получает: служебный ключ читает `profiles` мимо RLS,
+ * и без этой границы функция называла бы любого человека платформы.
+ */
+async function memberNames(db: AdminDb, companyIds: readonly string[], ids: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out = new Map<string, string>();
+  if (unique.length === 0) return out;
+  const members = await Promise.all(chunk(unique, IDS_PER_QUERY).map((part) =>
+    db.from("organization_members").select("user_id").in("organization_id", companyIds).in("user_id", part).limit(1000)));
+  const own = new Set<string>();
+  for (const { data, error } of members) {
+    failed("actor membership", error);
+    for (const m of data ?? []) own.add(m.user_id as string);
+  }
+  if (own.size === 0) return out;
+  const pages = await Promise.all(chunk([...own], IDS_PER_QUERY).map((part) =>
+    db.from("profiles").select("id, full_name").in("id", part)));
+  for (const { data, error } of pages) {
+    failed("actor names", error);
+    for (const p of data ?? []) {
+      const name = typeof p.full_name === "string" ? p.full_name.trim() : "";
+      if (name) out.set(p.id as string, name);
+    }
+  }
+  return out;
 }
 
 /** Строка настроек головы: только две колонки месяца. Строки может не быть (решение 20). */
@@ -108,7 +159,7 @@ export async function firstFuelMonth(anyOrgId: string): Promise<MonthKey | null>
   const head = await fuelHeadOf(anyOrgId);
   const { data, error } = await firstTxQuery(createAdminClient(), head);
   failed("first transaction", error);
-  return data?.occurred_local ? monthOf(data.occurred_local as string) : null;
+  return startMonthFrom(null, data);
 }
 
 /**
@@ -121,31 +172,22 @@ export async function auditStartMonth(anyOrgId: string): Promise<MonthKey | null
   const [settings, first] = await Promise.all([settingsQuery(db, head), firstTxQuery(db, head)]);
   failed("settings", settings.error);
   failed("first transaction", first.error);
-  return startMonthOf(settings.data?.audit_start_month)
-    ?? (first.data?.occurred_local ? monthOf(first.data.occurred_local as string) : null);
+  return startMonthFrom(settings.data, first.data);
 }
 
 /**
  * Имена людей по id аккаунта — для «кто закрыл» и «кто решил». Только `full_name`: почта,
- * телефон и язык человека из профиля наружу не уходят. Кого нет или у кого имя пусто — того
- * нет и в ответе. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА ПРАВА НА ТОПЛИВО и только с id из данных топлива
- * своей компании (журнал месяца, решения по находкам).
+ * телефон и язык человека из профиля наружу не уходят. Имя получает только тот, кто состоит
+ * в организациях этой компании (голова и её локации); чужой id, удалённый из команды человек
+ * и пустое имя в ответ не попадают — вызывающий показывает нейтральную подпись.
+ * `anyOrgId` — любая локация компании. ВЫЗЫВАТЬ ТОЛЬКО ПОСЛЕ ГАРДА ПРАВА НА ТОПЛИВО.
  */
-export async function actorNames(ids: readonly string[]): Promise<Map<string, string>> {
-  const unique = [...new Set(ids.filter(Boolean))];
-  const out = new Map<string, string>();
-  if (unique.length === 0) return out;
+export async function actorNames(anyOrgId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const head = await fuelHeadOf(anyOrgId);
   const db = createAdminClient();
-  const pages = await Promise.all(chunk(unique, IDS_PER_QUERY).map((part) =>
-    db.from("profiles").select("id, full_name").in("id", part)));
-  for (const { data, error } of pages) {
-    failed("actor names", error);
-    for (const p of data ?? []) {
-      const name = typeof p.full_name === "string" ? p.full_name.trim() : "";
-      if (name) out.set(p.id as string, name);
-    }
-  }
-  return out;
+  const { companyIds } = await companyOf(db, head);
+  return memberNames(db, companyIds, ids);
 }
 
 /**
@@ -160,7 +202,7 @@ export async function actorNames(ids: readonly string[]): Promise<Map<string, st
  * одного: читается общее окно, раскладка в памяти.
  */
 export async function loadMonthViews(anyOrgId: string, tz: string, months: readonly MonthKey[]): Promise<MonthView[]> {
-  const wanted = [...new Set(months)].filter((m) => MONTH_RE.test(m));
+  const wanted = [...new Set(months)].filter(isMonthKey);
   if (wanted.length === 0) return [];
   const head = await fuelHeadOf(anyOrgId);
   const db = createAdminClient();
@@ -170,9 +212,8 @@ export async function loadMonthViews(anyOrgId: string, tz: string, months: reado
   const to = monthHalves(sorted[sorted.length - 1])[1].to;
 
   // Первая волна: всё, что лежит в голове, и список локаций компании.
-  const [orgs, txs, invoices, invoiceParts, invoiceDocs, findings, events, settings, firstTx] = await Promise.all([
-    // Только сама голова и её депо — граница чтений пробега ниже (как `loadCompany` в пересчёте).
-    db.from("organizations").select("id, parent_id, timezone").or(`id.eq.${head},parent_id.eq.${head}`).limit(100),
+  const [company, txs, invoices, invoiceParts, invoiceDocs, findings, events, settings, firstTx] = await Promise.all([
+    companyOf(db, head),
     // Вместе с аннулированными: в счёт и сверку они не идут (отсеивает сборка), но находка
     // по аннулированной заправке узнаёт свой месяц только по её времени.
     readAll<MonthTxRow>((a, b) =>
@@ -205,7 +246,6 @@ export async function loadMonthViews(anyOrgId: string, tz: string, months: reado
     settingsQuery(db, head),
     firstTxQuery(db, head),
   ]);
-  failed("company", orgs.error);
   failed("transactions", txs.error);
   failed("invoices", invoices.error);
   failed("invoice parts", invoiceParts.error);
@@ -215,40 +255,34 @@ export async function loadMonthViews(anyOrgId: string, tz: string, months: reado
   failed("settings", settings.error);
   failed("first transaction", firstTx.error);
 
-  const company = ((orgs.data ?? []) as { id: string; parent_id: string | null; timezone: string | null }[])
-    // Строка под чужим parent_id сюда не попадёт.
-    .filter((o) => o.id === head || o.parent_id === head);
-  const companyIds = company.length > 0 ? company.map((o) => o.id) : [head];
-  const zone = company.find((o) => o.id === head)?.timezone || tz;
+  const { companyIds } = company;
+  const zone = company.timezone || tz;
 
   const rows = txs.data.map(normalizeTx);
-  // Машины с привязанной живой заправкой в окне — только им нужен пробег.
+  // Машины с живой заправкой в окне — только им нужен пробег (какие из них «машины
+  // месяца», решает сборка).
   const vehicleIds = [...new Set(rows.filter((t) => !t.voided_at && t.vehicle_id).map((t) => t.vehicle_id as string))];
   const closers = events.data.filter((e) => e.kind === "closed" && e.actor_id).map((e) => e.actor_id as string);
 
-  // Вторая волна: по каждой машине — две последние неаннулированные точки (момент последней
-  // и «есть ли вторая»). По всем локациям компании: точки машины депо лежат в журнале депо,
-  // переехавшей машины — в журнале прежней локации. Годится любое показание позже конца
-  // месяца, поэтому точки одни на все запрошенные месяцы.
-  const [points, names] = await Promise.all([
-    Promise.all(vehicleIds.map((id) =>
-      db.from("vehicle_odometer_entries").select("vehicle_id, organization_id, recorded_at")
-        .in("organization_id", companyIds).eq("vehicle_id", id).is("voided_at", null)
-        .order("recorded_at", { ascending: false }).order("id").limit(ODO_POINTS))),
-    actorNames(closers),
+  // Вторая волна. Пробег — ОДНИМ вызовом на все машины: функция отдаёт по машине момент
+  // последнего и первого неаннулированного показания и «есть ли два», каждую машину
+  // обслуживает индекс (157). По всем локациям компании: точки машины депо лежат в журнале
+  // депо, переехавшей — в журнале прежней локации. Годится любое показание позже конца
+  // месяца, поэтому хвост один на все запрошенные месяцы.
+  const [tail, names] = await Promise.all([
+    vehicleIds.length === 0
+      ? Promise.resolve({ data: [] as MonthOdoRow[], error: null })
+      : db.rpc("fuel_month_odometer_tail", { p_org_ids: companyIds, p_vehicle_ids: vehicleIds }),
+    memberNames(db, companyIds, closers),
   ]);
-  const odometer: MonthOdoRow[] = [];
-  for (const page of points) {
-    failed("odometer", page.error);
-    odometer.push(...((page.data ?? []) as MonthOdoRow[]));
-  }
+  failed("odometer", tail.error);
+  const odometer = (tail.data ?? []) as MonthOdoRow[];
 
   const inputs = buildMonthInputs({
     months: wanted,
     today: todayIn(zone),
     tz: zone,
-    auditStart: startMonthOf(settings.data?.audit_start_month)
-      ?? (firstTx.data?.occurred_local ? monthOf(firstTx.data.occurred_local as string) : null),
+    auditStart: startMonthFrom(settings.data, firstTx.data),
     // Строки настроек нет или колонка пуста — счета сверяем (умолчание схемы, § 3.2).
     reconcile: settings.data?.reconcile_invoices !== false,
     txs: rows,
