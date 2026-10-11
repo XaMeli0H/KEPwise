@@ -1,0 +1,261 @@
+import { describe, expect, it } from "vitest";
+import { buildCourierMonth, placeCodes } from "./courier-month";
+import type { CourierDay, CourierState } from "./courier";
+import type { Absence } from "./board";
+
+const DATES = ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10"]; // пн–сб
+const ALL = new Set(DATES.slice(0, 5)); // суббота (10-го) — не рабочий день
+const T = (n: string, id = n) => ({ tour_id: id, tour_number: n });
+const absence = (reason: Absence["reason"]): Absence => ({ reason, starts_on: "2026-10-05", ends_on: null });
+
+function day(state: CourierState, over: Partial<CourierDay> = {}): CourierDay {
+  return {
+    employee_id: "e1",
+    name: "Ivanov",
+    date: "2026-10-05",
+    is_flex: true,
+    state,
+    entry: null,
+    shadowed: false,
+    note: "",
+    ...over,
+  };
+}
+
+const where = (s: CourierState) => s.kind;
+
+function build(days: CourierDay[], over: Partial<Parameters<typeof buildCourierMonth>[1]> = {}) {
+  return buildCourierMonth(days, {
+    dates: DATES,
+    workdays: ALL,
+    today: "2026-10-31",
+    trackingFrom: "2026-10-01",
+    external: false,
+    where,
+    ...over,
+  });
+}
+
+/** Код клетки одного дня. */
+function code(state: CourierState, over: Partial<CourierDay> = {}, opts: Partial<Parameters<typeof buildCourierMonth>[1]> = {}) {
+  const m = build([day(state, over)], opts);
+  const cell = m.rows[0].cells.find((c) => c.date === (over.date ?? "2026-10-05"))!;
+  return cell.code;
+}
+
+describe("placeCodes", () => {
+  it("убирает слово Depot, различает совпадения цифрой", () => {
+    const m = placeCodes(["Depot Köln", "Köln Süd", "Kölner Hof"]);
+    expect(m.get("Depot Köln")).toBe("KÖL");
+    expect(m.get("Köln Süd")).toBe("KÖ2");
+    expect(m.get("Kölner Hof")).toBe("KÖ3");
+  });
+
+  it("порядок входа не влияет на результат", () => {
+    const a = placeCodes(["Kölner Hof", "Depot Köln", "Köln Süd"]);
+    expect(a.get("Depot Köln")).toBe("KÖL");
+    expect(a.get("Köln Süd")).toBe("KÖ2");
+    expect(a.get("Kölner Hof")).toBe("KÖ3");
+  });
+
+  it("«Depot» без названия не даёт DEP", () => {
+    expect(placeCodes(["Depot"]).get("Depot")).not.toBe("DEP");
+  });
+
+  it("чужое место, похожее на DEP, не занимает код своего депо", () => {
+    expect(placeCodes(["Deppe"]).get("Deppe")).not.toBe("DEP");
+  });
+
+  it("Депо и Standort тоже отбрасываются, регистр не важен", () => {
+    const m = placeCodes(["депо Москва", "STANDORT Bonn"]);
+    expect(m.get("депо Москва")).toBe("МОС");
+    expect(m.get("STANDORT Bonn")).toBe("BON");
+  });
+
+  it("место, совпавшее с кодом отсутствия, получает цифру", () => {
+    expect(placeCodes(["Fr"]).get("Fr")).toBe("FR2");
+  });
+});
+
+describe("коды клеток", () => {
+  it('drives "6405"; два тура "6405*"', () => {
+    expect(code({ kind: "drives", tours: [T("6405")] })).toBe("6405");
+    expect(code({ kind: "drives", tours: [T("6405"), T("6406")] })).toBe("6405*");
+    expect(build([day({ kind: "drives", tours: [T("6405")] })]).rows[0].cells[0].kind).toBe("drives");
+  });
+
+  it('помощь "6405+"; rides_with "6405+"', () => {
+    const help = build([day({ kind: "tour_help", tour_id: "t", tour_number: "6405", no_driver: false })]).rows[0].cells[0];
+    expect(help.code).toBe("6405+");
+    expect(help.kind).toBe("help");
+    const ride = build([day({ kind: "rides_with", driver_name: "Popescu", tours: [T("6405")] })]).rows[0].cells[0];
+    expect(ride.code).toBe("6405+");
+    expect(ride.kind).toBe("help");
+  });
+
+  it("DEP, U, UU, FR", () => {
+    expect(code({ kind: "own_depot" })).toBe("DEP");
+    expect(code({ kind: "absent", absence: absence("vacation") })).toBe("U");
+    expect(code({ kind: "absent", absence: absence("unpaid") })).toBe("UU");
+    expect(code({ kind: "frei" })).toBe("FR");
+    expect(build([day({ kind: "own_depot" })]).rows[0].cells[0].kind).toBe("own");
+  });
+
+  it("другое место — код из placeCodes", () => {
+    const cell = build([day({ kind: "other_place", label: "Depot Köln" })]).rows[0].cells[0];
+    expect(cell.code).toBe("KÖL");
+    expect(cell.kind).toBe("place");
+  });
+
+  it("outside — пустая серая клетка", () => {
+    const cell = build([day({ kind: "outside" })]).rows[0].cells[0];
+    expect(cell.kind).toBe("blank");
+    expect(cell.code).toBe("");
+  });
+
+  it("больничный: external false → K, external true → A", () => {
+    const sick: CourierState = { kind: "absent", absence: absence("sick") };
+    expect(code(sick, {}, { external: false })).toBe("K");
+    expect(code(sick, {}, { external: true })).toBe("A");
+    expect(build([day(sick)], { external: true }).rows[0].cells[0].kind).toBe("A");
+    expect(code({ kind: "absent", absence: absence("other") })).toBe("A");
+  });
+});
+
+describe("не заполнено", () => {
+  const un: CourierState = { kind: "unassigned" };
+
+  it("unfilled считается только у FLEX", () => {
+    expect(build([day(un, { is_flex: true })]).rows[0].cells[0].kind).toBe("unfilled");
+    expect(build([day(un, { is_flex: true })]).rows[0].cells[0].code).toBe("—");
+    expect(build([day(un, { is_flex: false })]).rows[0].cells[0].kind).toBe("blank");
+  });
+
+  it("unfilled считается только в рабочий день", () => {
+    // суббота (10-го) при пятидневке — вне workdays
+    const m = build([day(un, { date: "2026-10-10" })]);
+    expect(m.rows[0].cells.find((c) => c.date === "2026-10-10")!.kind).toBe("blank");
+  });
+
+  it("unfilled считается только до сегодня включительно", () => {
+    const m = build([day(un, { date: "2026-10-07" }), day(un, { date: "2026-10-08" })], { today: "2026-10-07" });
+    const by = (d: string) => m.rows[0].cells.find((c) => c.date === d)!.kind;
+    expect(by("2026-10-07")).toBe("unfilled");
+    expect(by("2026-10-08")).toBe("blank");
+  });
+
+  it("unfilled считается только с trackingFrom", () => {
+    const m = build([day(un, { date: "2026-10-06" }), day(un, { date: "2026-10-07" })], { trackingFrom: "2026-10-07" });
+    const by = (d: string) => m.rows[0].cells.find((c) => c.date === d)!.kind;
+    expect(by("2026-10-06")).toBe("blank");
+    expect(by("2026-10-07")).toBe("unfilled");
+  });
+
+  it("trackingFrom null — ни одной unfilled", () => {
+    const m = build([day(un), day(un, { date: "2026-10-06" })], { trackingFrom: null });
+    expect(m.unfilled).toBe(0);
+    expect(m.rows[0].unfilled).toBe(0);
+    expect(m.rows[0].cells.every((c) => c.kind === "blank")).toBe(true);
+  });
+
+  it("счётчики: по строке и по месяцу", () => {
+    const m = build([
+      day(un, { date: "2026-10-05" }),
+      day(un, { date: "2026-10-06" }),
+      day(un, { employee_id: "e2", name: "Popescu", date: "2026-10-05" }),
+    ]);
+    expect(m.rows.map((r) => r.unfilled)).toEqual([2, 1]);
+    expect(m.unfilled).toBe(3);
+  });
+});
+
+describe("суббота при пятидневке", () => {
+  it("с записью own_depot — DEP, без записи — blank", () => {
+    const m = build([
+      day({ kind: "own_depot" }, { date: "2026-10-10" }),
+      day({ kind: "unassigned" }, { employee_id: "e2", name: "Popescu", date: "2026-10-10" }),
+    ]);
+    const sat = (name: string) => m.rows.find((r) => r.name === name)!.cells.find((c) => c.date === "2026-10-10")!;
+    expect(sat("Ivanov").code).toBe("DEP");
+    expect(sat("Popescu").kind).toBe("blank");
+    expect(m.days.find((d) => d.date === "2026-10-10")!.workday).toBe(false);
+    expect(m.days.find((d) => d.date === "2026-10-05")!.workday).toBe(true);
+  });
+});
+
+describe("заметки и details", () => {
+  const sick: CourierState = { kind: "absent", absence: absence("sick") };
+
+  it("note у клетки и строка в details, по дате и имени", () => {
+    const m = build([
+      day({ kind: "own_depot" }, { date: "2026-10-06", note: "ключ у вахтёра" }),
+      day({ kind: "frei" }, { employee_id: "e2", name: "Adam", date: "2026-10-06" }),
+      day({ kind: "own_depot" }, { employee_id: "e2", name: "Adam", date: "2026-10-05" }),
+    ]);
+    expect(m.rows.find((r) => r.name === "Ivanov")!.cells.find((c) => c.date === "2026-10-06")!.note).toBe(true);
+    expect(m.details.map((d) => `${d.date} ${d.name}`)).toEqual(["2026-10-05 Adam", "2026-10-06 Adam", "2026-10-06 Ivanov"]);
+    expect(m.details[2]).toEqual({ date: "2026-10-06", name: "Ivanov", where: "own_depot", note: "ключ у вахтёра" });
+  });
+
+  it("пустые дни (blank) в details не идут", () => {
+    const m = build([day({ kind: "outside" }), day({ kind: "own_depot" }, { date: "2026-10-06" })]);
+    expect(m.details.map((d) => d.date)).toEqual(["2026-10-06"]);
+  });
+
+  it("заметка из пробелов — не заметка", () => {
+    const m = build([day({ kind: "own_depot" }, { note: "   " })]);
+    expect(m.rows[0].cells[0].note).toBe(false);
+  });
+
+  it("внутри: заметка дня отсутствия видна", () => {
+    const m = build([day(sick, { note: "krank bis Fr" })]);
+    expect(m.rows[0].cells[0].note).toBe(true);
+    expect(m.details[0].note).toBe("krank bis Fr");
+  });
+
+  it("external: заметка дня отсутствия не попадает в details и не ставит точку", () => {
+    const m = build([day(sick, { note: "krank bis Fr" }), day({ kind: "own_depot" }, { date: "2026-10-06", note: "ключ" })], { external: true });
+    const absent = m.rows[0].cells[0];
+    expect(absent.note).toBe(false);
+    const row = m.details.find((d) => d.date === "2026-10-05")!;
+    expect(row.note).toBe("");
+    expect(row.where).toBe("absent"); // сам день в листе «Tage» остаётся
+    expect(m.details.some((d) => d.note.includes("krank"))).toBe(false);
+    // обычный день своё примечание сохраняет
+    expect(m.rows[0].cells[1].note).toBe(true);
+  });
+});
+
+describe("легенда и строки", () => {
+  it("legend содержит только места, встретившиеся в месяце", () => {
+    const m = build([
+      day({ kind: "other_place", label: "Depot Köln" }),
+      day({ kind: "other_place", label: "Köln Süd" }, { date: "2026-10-06" }),
+      day({ kind: "other_place", label: "Depot Köln" }, { date: "2026-10-07" }),
+      day({ kind: "own_depot" }, { date: "2026-10-08" }),
+    ]);
+    expect(m.legend).toEqual([
+      { code: "KÖL", label: "Depot Köln" },
+      { code: "KÖ2", label: "Köln Süd" },
+    ]);
+  });
+
+  it("без чужих мест легенда пуста", () => {
+    expect(build([day({ kind: "own_depot" })]).legend).toEqual([]);
+  });
+
+  it("строки — по имени, клетки — в порядке дат, пропущенный день пуст", () => {
+    const m = build([
+      day({ kind: "own_depot" }, { employee_id: "e2", name: "Popescu", date: "2026-10-06" }),
+      day({ kind: "own_depot" }, { employee_id: "e1", name: "Ivanov", date: "2026-10-07" }),
+    ]);
+    expect(m.rows.map((r) => r.name)).toEqual(["Ivanov", "Popescu"]);
+    expect(m.rows[0].cells.map((c) => c.date)).toEqual(DATES);
+    expect(m.rows[0].cells[0].kind).toBe("blank");
+  });
+
+  it("trackingFrom пробрасывается как есть", () => {
+    expect(build([], { trackingFrom: "2026-10-12" }).trackingFrom).toBe("2026-10-12");
+    expect(build([]).rows).toEqual([]);
+  });
+});
