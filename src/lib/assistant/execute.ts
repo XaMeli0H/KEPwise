@@ -237,7 +237,13 @@ export async function executeReadTool(
           const forbidden = /module_forbidden:([a-z_]+)/.exec(error.message);
           // В журнал (читают автор и админы) — тот же текст, что видит модель: без значений строк.
           // Полный — только в серверный лог.
-          console.error("[assistant run_query]", error.code ?? "", error.message);
+          // Сырой текст ошибки данных содержит ЗНАЧЕНИЕ строки — в лог идут только SQLSTATE, чистый текст и начало запроса.
+          console.error("[assistant run_query]", {
+            org: orgId,
+            sqlstate: error.code ?? "",
+            message: sqlErrorForModel(error),
+            query: sql.slice(0, 200),
+          });
           await logQuery(orgId, ctx.userId, sql, null, ms, sqlErrorForModel(error));
           if (forbidden) {
             return { ok: true, json: { error: "module_forbidden", module: forbidden[1] } };
@@ -746,7 +752,9 @@ export async function executeReadTool(
         return { ok: false, error: `unknown_tool ${name}` };
     }
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "failed" };
+    // Сырое сообщение исключения (из ридеров таблиц) может нести текст базы со значением — модели отдаём фиксированное.
+    console.error("[assistant read tool]", name, e instanceof Error ? e.name : typeof e, (e as { code?: string } | null)?.code ?? "");
+    return { ok: false, error: "tool_failed" };
   }
 }
 
@@ -852,18 +860,35 @@ function readBool(input: Record<string, unknown>, field: string): FieldRead<bool
  * фиксированный текст с SQLSTATE; ошибки, цитирующие только имена (42703, 42P01, 42601), и коды
  * шлюза (module_forbidden:…) остаются как есть. Полный текст пишет в журнал вызывающий.
  */
+/** Фиксированные сообщения, которые поднимает ai_run_query (249): значений строк в них нет. */
+const GATE_MESSAGES = new Set([
+  "not_a_member",
+  "not_select",
+  "multiple_statements",
+  "too_long",
+  "forbidden_keyword",
+  "unknown_relation",
+  "query_changed_settings",
+  "ai_data_error",
+]);
+
 export function sqlErrorForModel(error: { message: string; code?: string | null }): string {
   const code = error.code ?? "";
-  const quotesValue = /:\s*"[^"]*"\s*$/.test(error.message) && /invalid input|out of range|invalid|overflow|division/i.test(error.message);
-  if (code.startsWith("22") || (!code && quotesValue)) {
-    const state = code.startsWith("22") ? ` (SQLSTATE ${code})` : "";
-    if (code === "22012") return `Деление на ноль в запросе${state}. Защити делитель: nullif(x, 0).`;
-    if (code === "22003" || code === "22008") {
-      return `Переполнение числа или даты в запросе${state}. Проверь диапазоны значений и приведение типов.`;
-    }
-    return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
+  const state = code ? ` (SQLSTATE ${code})` : "";
+  // 1. Фиксированные строки шлюза: ai_run_query / проверка в базе (249) и module_forbidden:<модуль>.
+  if (/^module_forbidden:[a-z_]+$/.test(error.message) || GATE_MESSAGES.has(error.message)) return error.message;
+  // 2. Класс 22 (data exception): цитирует значение строки. Тексты по подклассам, без значений.
+  if (code === "22012") return `Деление на ноль в запросе${state}. Защити делитель: nullif(x, 0).`;
+  if (code === "22003" || code === "22008") {
+    return `Переполнение числа или даты в запросе${state}. Проверь диапазоны значений и приведение типов.`;
   }
-  return error.message;
+  if (code.startsWith("22")) return `Ошибка преобразования данных в запросе${state}. Проверь приведение типов и сравнения.`;
+  // 3. Таймаут — фиксированный текст.
+  if (code === "57014") return `Запрос выполнялся слишком долго${state}. Сузь выборку: фильтр, период, limit.`;
+  // 4. Класс 42 (синтаксис, нет колонки/таблицы/функции) цитирует только идентификаторы — помогает переписать запрос.
+  if (code.startsWith("42") && code !== "42501") return error.message;
+  // 5. Всё остальное — класс 23 (DETAIL со значением), неизвестный код, нет кода, P0-сообщения — закрыто.
+  return `Запрос не выполнен${state}. Упрости запрос или проверь типы.`;
 }
 
 type ProposalResult =

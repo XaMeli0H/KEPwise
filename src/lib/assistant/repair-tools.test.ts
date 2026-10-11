@@ -540,8 +540,8 @@ describe("Round 2 E: журнал запросов и SQLSTATE-тексты", ()
     const row = inserted.find((i) => i.table === "ai_query_log")?.row;
     expect(String(row?.error)).toContain("22P02");
     expect(JSON.stringify(row)).not.toContain("ЧУЖОЕ");
-    // полный текст — только в серверном логе
-    expect(logged.join("\n")).toContain("ЧУЖОЕ");
+    // сырого значения нет и в серверном логе
+    expect(logged.join("\n")).not.toContain("ЧУЖОЕ");
   });
 
   it("22012 → деление на ноль, 22003/22008 → переполнение, остальные 22 → преобразование", () => {
@@ -549,5 +549,44 @@ describe("Round 2 E: журнал запросов и SQLSTATE-тексты", ()
     expect(sqlErrorForModel({ message: 'out of range: "9999999999"', code: "22003" })).toMatch(/Переполнение.*22003/);
     expect(sqlErrorForModel({ message: 'date/time field value out of range: "2026-13-45"', code: "22008" })).not.toContain("2026-13-45");
     expect(sqlErrorForModel({ message: 'invalid x: "v"', code: "22P02" })).toMatch(/преобразования.*22P02/);
+  });
+});
+
+describe("Round 3: sqlErrorForModel закрыт по умолчанию", () => {
+  it("нет кода и незнакомое сообщение — общий текст, сырого нет", () => {
+    const m = sqlErrorForModel({ message: "что-то про клиента Müller GmbH" });
+    expect(m).not.toContain("Müller");
+    expect(m).toMatch(/^Запрос не выполнен/);
+  });
+  it("нет кода + module_forbidden — без изменений", () => {
+    expect(sqlErrorForModel({ message: "module_forbidden:maintenance" })).toBe("module_forbidden:maintenance");
+  });
+  it("23505 с DETAIL со значением — общий текст со SQLSTATE", () => {
+    const m = sqlErrorForModel({
+      message: 'duplicate key value violates unique constraint "x"\nDETAIL: Key (email)=(a@b.de) already exists.',
+      code: "23505",
+    });
+    expect(m).not.toContain("a@b.de");
+    expect(m).toContain("23505");
+  });
+  it("57014 — таймаут; 42P01 — идентификатор остаётся; P0001 с неизвестным сообщением — закрыто", () => {
+    expect(sqlErrorForModel({ message: "canceling statement due to statement timeout", code: "57014" })).toMatch(
+      /слишком долго.*57014/,
+    );
+    expect(sqlErrorForModel({ message: 'relation "ai.nope" does not exist', code: "42P01" })).toContain("ai.nope");
+    expect(sqlErrorForModel({ message: "Müller", code: "P0001" })).not.toContain("Müller");
+  });
+  it("логгер run_query при ошибке данных не получает сырого значения", async () => {
+    rpcResult = { data: null, error: { message: 'invalid input syntax for type integer: "ЧУЖОЕ"', code: "22P02" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await executeReadTool("run_query", { sql: "select count(*) from ai.vehicles" }, ORG, {
+      access: { fleet: "view" },
+      adminBypass: true,
+      userId: "u",
+    });
+    const logged = JSON.stringify(spy.mock.calls);
+    spy.mockRestore();
+    expect(logged).not.toContain("ЧУЖОЕ");
+    expect(logged).toContain("22P02");
   });
 });
