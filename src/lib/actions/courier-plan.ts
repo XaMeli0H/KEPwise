@@ -5,7 +5,8 @@
 // с возвратом снятого назначения. Спек 2026-10-11-flex-courier-day-plan, § 4, § 5.2.
 //
 // Гард один — `requirePlanEdit` (право «изменять» модуля scheduling; подписку в
-// «только чтение» и общий вид закрывает он же). Второй слой — база: политики
+// «только чтение» и общий вид закрывает он же); сразу за ним — `refuseProvider`:
+// аккаунту платформы запись закрыта и в сеансе поддержки. Второй слой — база: политики
 // таблицы и функция `set_courier_days` проверяют то же право, триггер вставки —
 // что сотрудник, тур и место из своей фирмы.
 //
@@ -114,6 +115,21 @@ function ownPlaceLabel(session: OrgSessionContext): string {
   const org = session.organization;
   const own = org.parent_id === null ? (org.location_name ?? "") : org.name;
   return cutLabel(own.trim() || companyName(session));
+}
+
+/**
+ * Аккаунту платформы план курьеров закрыт на запись — на сервере, а не только на
+ * экране. В сеансе поддержки право записи у него есть, и `requirePlanEdit` его
+ * пропускает, но заметки дня от него скрыты (в них бывает «krank bis Fr», ст. 9
+ * DSGVO), и это делает запись вслепую опасной в обе стороны:
+ *   • форма без поля заметки сохранила бы день с `note: ""` — заметка фирмы стёрта;
+ *   • `setCourierLeave` возвращает снятые назначения вместе с текстом заметок —
+ *     ровно то, что от провайдера закрыто.
+ * Поэтому отказ у всех четырёх действий, сразу за гардом и до любого чтения.
+ * Доску туров (`tourenplanung.ts`) это не касается: заметок там нет.
+ */
+function refuseProvider(session: OrgSessionContext): void {
+  if (session.isPlatformAdmin) throw new ActionError("cdProviderReadOnly");
 }
 
 /**
@@ -306,6 +322,7 @@ export async function setCourierDays(input: {
   note?: string;
 }): Promise<void> {
   const session = await requirePlanEdit();
+  refuseProvider(session);
   const orgId = session.organization.id;
   const asked = cleanDates(input.dates);
   const supabase = await createClient();
@@ -356,6 +373,7 @@ export async function setCourierDays(input: {
  */
 export async function removeCourierDays(input: { employeeId: string; dates: string[] }): Promise<void> {
   const session = await requirePlanEdit();
+  refuseProvider(session);
   const orgId = session.organization.id;
   const dates = cleanDates(input.dates);
   const supabase = await createClient();
@@ -381,6 +399,7 @@ export async function setCourierLeave(input: {
   note?: string;
 }): Promise<{ leaveIds: string[]; restore: CourierRestore[] }> {
   const session = await requirePlanEdit();
+  refuseProvider(session);
   const orgId = session.organization.id;
   const dates = cleanDates(input.dates);
   const leaveType = input.leaveType;
@@ -471,6 +490,7 @@ export async function undoCourierLeave(input: {
   restore: CourierRestore[];
 }): Promise<void> {
   const session = await requirePlanEdit();
+  refuseProvider(session);
   const orgId = session.organization.id;
   const rawIds: unknown = input.leaveIds;
   if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > MAX_DAYS) throw new ActionError("error");

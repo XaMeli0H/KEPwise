@@ -244,6 +244,32 @@ describe("гард", () => {
     expect(revalidated).toEqual([]);
   });
 
+  it.each([
+    ["setCourierDays", () => setCourierDays({ employeeId: EMP, dates: [MON], kind: "frei" })],
+    ["removeCourierDays", () => removeCourierDays({ employeeId: EMP, dates: [MON] })],
+    ["setCourierLeave", () => setCourierLeave({ employeeId: EMP, dates: [MON], leaveType: "vacation" })],
+    ["undoCourierLeave", () => undoCourierLeave({ employeeId: EMP, leaveIds: ["l-mine"], restore: [] })],
+  ])("аккаунт платформы: %s отказывает и в сеансе поддержки, записи нет", async (_name, run) => {
+    // Всё, чем действие могло бы поживиться: запись дня с заметкой и свой отпуск.
+    state.courier_day_entries = [entry(MON, { note: "krank bis Fr" })];
+    state.leaves = [{ id: "l-mine", organization_id: ORG, employee_id: EMP, leave_type: "vacation", starts_on: MON, ends_on: MON, created_by: "u1" }];
+    const provider = (over: Row) => ({ ...dispatcher(), isPlatformAdmin: true, ...over }) as unknown as SessionContext;
+    const sessions = [
+      // Сеанс поддержки в чужой фирме: право записи есть, членства нет.
+      provider({ membership: null, observerMode: true, supportMode: true }),
+      // Провайдер — член этой же фирмы с правом планировки.
+      provider({ observerMode: false, supportMode: false }),
+    ];
+    for (const s of sessions) {
+      session = s;
+      expect(await digest(run())).toBe("cdProviderReadOnly");
+    }
+    expect(writes).toEqual([]);
+    expect(revalidated).toEqual([]);
+    expect(live()).toEqual([{ plan_date: MON, kind: "own_depot", label: "Köln", note: "krank bis Fr" }]);
+    expect(state.leaves).toHaveLength(1);
+  });
+
   it("общий вид «Все локации» — выбери локацию, записи нет", async () => {
     session = { ...dispatcher(), scope: { all: true, eligible: true, orgIds: [ORG], access: {} } } as unknown as SessionContext;
     expect(await digest(setCourierDays({ employeeId: EMP, dates: [MON], kind: "frei" }))).toBe("allLocPickToEdit");
