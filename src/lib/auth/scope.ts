@@ -109,6 +109,8 @@ const ALL_SCOPE_EXACT = new Set([
   "/reports",
   "/tools",
   "/settings",
+  // «Мой профиль» — личные настройки, от локации не зависят (11.10: настройки разложены по разделам).
+  "/settings/profile",
   "/chat",
   "/reminders",
   "/platform",

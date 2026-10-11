@@ -55,7 +55,7 @@ describe("emailsByUserIds — почты по id, а не первая стра�
   it("экраны команды, настроек и кабинета не листают всех пользователей платформы", () => {
     for (const f of [
       "src/app/(app)/settings/team/page.tsx",
-      "src/app/(app)/settings/page.tsx",
+      "src/components/settings/ai-usage-section.tsx",
       "src/app/(app)/platform/page.tsx",
       "src/lib/actions/team.ts",
     ]) {

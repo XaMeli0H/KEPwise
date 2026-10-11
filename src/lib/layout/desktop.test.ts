@@ -143,6 +143,12 @@ describe("upwardPath — «назад», когда истории нет (сс�
     expect(upwardPath("/inventory")).toBe("/tools");
     expect(upwardPath("/incidents")).toBe("/tools");
   });
+  it("«Команда и права» и «Ответственные» — не корни: «назад» есть и ведёт в «Настройки»", () => {
+    for (const p of ["/settings/team", "/settings/responsibilities"]) {
+      expect(canGoBackFrom(p, true)).toBe(true);
+      expect(upwardPath(p)).toBe("/settings");
+    }
+  });
   it("с корня раздела и из кабинета платформы подниматься некуда", () => {
     for (const root of ROOT_PATHS) expect(upwardPath(root)).toBeNull();
     expect(upwardPath("/tools")).toBeNull();

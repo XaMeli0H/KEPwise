@@ -27,7 +27,15 @@ const SECTIONS: { key: string; page: string; actions: string | null; href: strin
   { key: "billing", page: "src/app/(app)/settings/billing/page.tsx", actions: null, href: "/settings/billing" },
 ];
 
-const HUBS = ["src/app/(app)/settings/page.tsx", "src/app/(app)/tools/page.tsx"];
+// Хаб настроек с 11.10 — список разделов; ссылки на подстраницы стоят на страницах
+// разделов и в списке разделов (раздел из одной ссылки ведёт сразу на неё).
+const HUBS = [
+  "src/app/(app)/settings/company/page.tsx",
+  "src/app/(app)/settings/rules/page.tsx",
+  "src/app/(app)/settings/connections/page.tsx",
+  "src/lib/settings/sections.ts",
+  "src/app/(app)/tools/page.tsx",
+];
 
 const read = (path: string) => readFileSync(path, "utf8");
 const mentions = (src: string, fn: string, key: string) =>
@@ -70,7 +78,11 @@ describe("права разделов настроек: все слои про �
   }
 
   it("настройки компании: хаб отличает просмотр от изменения, действия проверяют право", () => {
-    expect(mentions(read("src/app/(app)/settings/page.tsx"), "canEditModule", "org")).toBe(true);
+    // Формы права «Настройки компании» стоят на двух страницах — обе отличают просмотр.
+    for (const page of ["src/app/(app)/settings/company/page.tsx", "src/app/(app)/settings/rules/page.tsx"]) {
+      expect(mentions(read(page), "canEditModule", "org"), page).toBe(true);
+      expect(read(page), page).toMatch(/fieldset disabled=\{!canEditOrg\}/);
+    }
     expect(mentions(read("src/lib/actions/organization.ts"), "canEditModule", "org")).toBe(true);
   });
 

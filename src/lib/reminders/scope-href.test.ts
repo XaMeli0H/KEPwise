@@ -16,7 +16,7 @@ describe("reminderScopeHref — ссылки «Уведомлений» в об�
   });
 
   it("общий режим: адрес, открытый в нём, — как есть", () => {
-    expect(reminderScopeHref("/settings#security", true, "S")).toBe("/settings#security");
+    expect(reminderScopeHref("/settings/profile#security", true, "S")).toBe("/settings/profile#security");
     expect(reminderScopeHref("/employees", true, "S")).toBe("/employees");
     expect(reminderScopeHref("/fleet?stage=service", true, "S")).toBe("/fleet?stage=service");
   });

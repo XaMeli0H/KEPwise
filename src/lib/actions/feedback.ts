@@ -53,7 +53,7 @@ export async function submitFeedback(
       .eq("id", session.company?.id ?? orgId);
   }
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   revalidatePath("/platform");
   return { ok: true };
 }

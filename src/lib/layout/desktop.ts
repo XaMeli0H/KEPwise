@@ -31,9 +31,9 @@ export const ROOT_PATHS: ReadonlySet<string> = new Set([
   "/tools",
   "/employees",
   "/marktzugang",
+  // «Команда и права» и «Ответственные» — не корни: в них входят и из «Настроек», и из
+  // «Инструментов», и «назад» возвращает туда, откуда пришли (без истории — в «Настройки»).
   "/settings",
-  "/settings/team",
-  "/settings/responsibilities",
   // Кабинет платформы — свой корень: «назад» с него никуда не ведёт (владелец 06.10).
   "/platform",
 ]);
