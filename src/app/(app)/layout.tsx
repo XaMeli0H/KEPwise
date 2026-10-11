@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { adminHost, isAdminHost, requestHost } from "@/lib/auth/admin-host";
-import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, hasAiAccess, isSecondFactorPending } from "@/lib/auth/session";
+import { getSessionContext, hasModuleAccess, isAdmin, canEditModule, companyModuleLevel, hasAiAccess, isSecondFactorPending } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { supportRequestOrgIds } from "@/lib/auth/support-request";
 import { AppShell } from "@/components/layout/app-shell";
@@ -132,7 +132,9 @@ export default async function AppLayout({
   const canFleet = isAdmin(session) || hasModuleAccess(session, "fleet");
   // Вкладка «Мастерская» показывалась всем, а четыре из пяти её пунктов молча
   // отскакивали назад у того, кто без права на модуль.
-  const canWorkshop = isAdmin(session) || hasModuleAccess(session, "maintenance");
+  // Мастерская общая на фирму: право в любой её локации открывает раздел (иначе мастер с
+  // правом в другом депо заходил по ссылке, но вкладки не видел).
+  const canWorkshop = isAdmin(session) || companyModuleLevel(session, "maintenance") !== null;
   // Решение владельца: у фирмы с KEPgeo вкладка карты встаёт вместо «Мастерской»,
   // а мастерская переезжает в «Инструменты» (спек 2026-09-25, решение 8).
   const canKepgeo = Boolean(kepgeoOn);

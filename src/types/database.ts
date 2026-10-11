@@ -2036,6 +2036,11 @@ export interface SessionContext {
    * тихо снимает куку. Необязательное — частичные сессии тестов без него.
    */
   staleScope?: boolean;
+  /**
+   * Права человека в каждой локации фирмы, где он состоит (не только в активной). По ним
+   * разделы, общие на фирму (мастерская), решают, показывать ли вход — `companyModuleLevel`.
+   */
+  companyAccess?: Record<string, { is_owner: boolean; module_access: Record<string, unknown> | null }>;
 }
 
 /** Права человека в одном депо — для отбора локаций по модулю в общем режиме. */

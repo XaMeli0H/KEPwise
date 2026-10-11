@@ -219,11 +219,6 @@ export const GLOSSARY_ANCHORS: GlossaryAnchor[] = [
     why: "Ревизия 08.10: запас ниже Mindestbestand на складе называют Unterbestand. Не путать с Fehlbestand — это недостача при Inventur.",
   },
   {
-    key: "workshopWarranty",
-    de: "Gewährleistung",
-    why: "Ревизия 08.10: плитка звалась «Wartung & Garantie», а ТО внутри нет. На работы мастерской — Gewährleistung (§ 634a BGB), Garantie — только на детали.",
-  },
-  {
     key: "remCatOnboarding",
     de: "Neueinstellung",
     why: "Ревизия 08.10: голое «Einstellung» стоит рядом с «Einstellungen» и читается как «настройки». Приём на работу — Neueinstellung.",

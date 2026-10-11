@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/i18n/datetime";
+import { olderThanAYear } from "@/lib/workshop/logic";
 import { dueDescriptor, type DueKey, type PlanState, type ResetChoiceRow } from "@/lib/workshop/repair-ui";
 
 export const fieldCls = "min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm";
@@ -49,6 +50,9 @@ export function DoneFields({
               className={fieldCls}
               required
             />
+            {maxDate && olderThanAYear(value.occurredOn, maxDate) && (
+              <span className="block text-xs text-warning">{t("wsDateOld")}</span>
+            )}
           </label>
         )}
         <label className={labelCls}>

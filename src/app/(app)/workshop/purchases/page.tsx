@@ -84,7 +84,9 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
   const deltas = priceDeltas(valid.map(flow));
 
   const currentYear = Number(today.slice(0, 4));
-  const years = [...new Set(purchases.map((r) => Number(r.occurredOn.slice(0, 4))))].sort((a, b) => b - a);
+  // Годы — по действующим закупкам: отменённая как ошибка («2016» вместо «2026») не должна
+  // навсегда оставлять свою фишку года.
+  const years = [...new Set(valid.map((r) => Number(r.occurredOn.slice(0, 4))))].sort((a, b) => b - a);
   // В январе текущий год пуст — открываем последний год с закупками, а не «закупок нет».
   const asked = Number(sp.year);
   const year = years.includes(asked) || asked === currentYear ? asked : years.includes(currentYear) ? currentYear : (years[0] ?? currentYear);
@@ -108,6 +110,11 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
   const lastSupplierOf = (itemId: string) => valid.find((r) => r.itemId === itemId && r.supplier)?.supplier ?? "";
   const unitLabel = (r: PurchaseRow) => t(locale, WS_UNIT_KEY[r.unit]);
   const money = (n: number) => `${formatNumber(n, locale, 2)} €`;
+  // Отмена прихода, который уже израсходован: остаток уйдёт в минус — говорим до нажатия.
+  const shortfallLabel = (r: PurchaseRow): string | null => {
+    const after = Math.round(((data.balances[r.itemId] ?? 0) - r.quantity) * 100) / 100;
+    return after < 0 ? `${formatQty(after, locale)} ${unitLabel(r)}` : null;
+  };
 
   return (
     <div className="space-y-3">
@@ -119,7 +126,6 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
         {canEdit && sp.add !== "1" && (
           <Link
             href={href({ year, add: true })}
-            replace
             prefetch={false}
             className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground"
           >
@@ -303,7 +309,11 @@ export default async function WorkshopPurchasesPage({ searchParams }: { searchPa
                     </div>
                     {canEdit && !r.reversed && (
                       <div className="mt-2 flex flex-wrap justify-end">
-                        <ReverseReceiptButton movementId={r.id} quantityLabel={qty} />
+                        <ReverseReceiptButton
+                          movementId={r.id}
+                          quantityLabel={qty}
+                          shortfall={shortfallLabel(r)}
+                        />
                       </div>
                     )}
                   </li>

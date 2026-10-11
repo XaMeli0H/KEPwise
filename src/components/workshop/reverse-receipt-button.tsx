@@ -10,7 +10,16 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { reverseReceipt } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 
-export function ReverseReceiptButton({ movementId, quantityLabel }: { movementId: string; quantityLabel: string }) {
+export function ReverseReceiptButton({
+  movementId,
+  quantityLabel,
+  shortfall = null,
+}: {
+  movementId: string;
+  quantityLabel: string;
+  /** Остаток после отмены, если он уйдёт в минус («−3 шт»): приход уже израсходован. */
+  shortfall?: string | null;
+}) {
   const { t, tf, tError } = useI18n();
   const router = useRouter();
   const [pending, start] = useGuardedSubmit();
@@ -55,6 +64,11 @@ export function ReverseReceiptButton({ movementId, quantityLabel }: { movementId
   return (
     <form onSubmit={submit} noValidate className="mt-2 w-full space-y-2 rounded-xl border border-danger/40 bg-danger/5 p-3">
       <p className="text-xs text-muted-foreground">{tf("wsMistakeExplain", { qty: quantityLabel })}</p>
+      {shortfall && (
+        <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 p-2 text-xs">
+          {tf("wsMistakeShortfall", { left: shortfall })}
+        </p>
+      )}
       <label className="block space-y-1 text-xs text-muted-foreground">
         {t("wsMistakeReason")}
         <input

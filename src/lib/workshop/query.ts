@@ -305,9 +305,11 @@ export type PurchaseRow = {
  * отмены. Что из этого закупка и что входит в суммы, решает чистая логика
  * (`src/lib/workshop/purchases.ts`) — здесь только чтение.
  */
-export async function getPurchases(companyId: string): Promise<{ rows: PurchaseRow[]; items: WorkshopItem[] }> {
+export async function getPurchases(
+  companyId: string,
+): Promise<{ rows: PurchaseRow[]; items: WorkshopItem[]; balances: Record<string, number> }> {
   const supabase = await createClient();
-  const [itemsRes, movesRes] = await Promise.all([
+  const [itemsRes, movesRes, allRes] = await Promise.all([
     readAll((from, to) =>
       supabase.from("workshop_items").select("*").eq("company_id", companyId).order("name").order("id").range(from, to),
     ),
@@ -324,7 +326,24 @@ export async function getPurchases(companyId: string): Promise<{ rows: PurchaseR
         .order("id")
         .range(from, to),
     ),
+    // Остаток каждой позиции — по ВСЕМ движениям (и в ремонты): по нему экран предупреждает,
+    // что отмена прихода уведёт остаток в минус.
+    readAll((from, to) =>
+      supabase
+        .from("workshop_movements")
+        .select("item_id, kind, quantity")
+        .eq("company_id", companyId)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
+  const byItemMoves = new Map<string, { kind: "in" | "out"; quantity: number }[]>();
+  for (const m of (must("purchase balances", allRes).data ?? []) as { item_id: string; kind: "in" | "out"; quantity: number }[]) {
+    const list = byItemMoves.get(m.item_id) ?? [];
+    list.push({ kind: m.kind, quantity: Number(m.quantity) });
+    byItemMoves.set(m.item_id, list);
+  }
+  const balances = Object.fromEntries([...byItemMoves].map(([id, list]) => [id, stockBalance(list)]));
   const items = (must("purchase items", itemsRes).data ?? []) as WorkshopItem[];
   const moves = (must("purchases", movesRes).data ?? []) as WorkshopMovement[];
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -336,6 +355,7 @@ export async function getPurchases(companyId: string): Promise<{ rows: PurchaseR
   ]);
   return {
     items,
+    balances,
     rows: receipts.map((m) => {
       const item = itemById.get(m.item_id);
       const storno = stornoByReceipt.get(m.id);

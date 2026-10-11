@@ -322,6 +322,13 @@ export const getSessionContext = cache(
       companies,
       scope,
       staleScope: isStaleScope(scopeCookie, scope),
+      // Права человека в КАЖДОЙ локации фирмы (не только в активной): разделы, общие на
+      // фирму (мастерская), решают по ним, показывать ли вход — см. `companyModuleLevel`.
+      companyAccess: Object.fromEntries(
+        memberships
+          .filter((m) => depots.some((d) => d.id === m.organization_id))
+          .map((m) => [m.organization_id, { is_owner: m.is_owner, module_access: m.module_access ?? null }]),
+      ) as Record<string, { is_owner: boolean; module_access: Record<string, unknown> | null }>,
     };
   },
 );
@@ -350,6 +357,28 @@ export function hasModuleAccess(session: SessionContext, module: string): boolea
   if (m.is_owner || m.module_access?.admin === "edit") return true;
   const level = m.module_access?.[module as keyof typeof m.module_access];
   return level === "view" || level === "edit";
+}
+
+/**
+ * Уровень права на модуль в ЛЮБОЙ локации фирмы — для разделов, общих на фирму (мастерская:
+ * право `maintenance` в любой её организации открывает всю мастерскую, как решают RLS-хелперы
+ * `module_company_ids` / `edit_company_ids`). Только для видимости входа (вкладка, плитка,
+ * набор инструментов ассистента): страницы и действия перепроверяют право сами.
+ */
+export function companyModuleLevel(session: SessionContext, module: string): "edit" | "view" | null {
+  if (session.isPlatformAdmin) return "edit";
+  let best: "edit" | "view" | null = null;
+  const all = [
+    ...(session.membership ? [{ is_owner: session.membership.is_owner, module_access: session.membership.module_access as Record<string, unknown> | null }] : []),
+    ...Object.values(session.companyAccess ?? {}),
+  ];
+  for (const a of all) {
+    if (a.is_owner || a.module_access?.admin === "edit") return "edit";
+    const level = a.module_access?.[module];
+    if (level === "edit") return "edit";
+    if (level === "view") best = "view";
+  }
+  return best;
 }
 
 // Доступ к ИИ (ассистент, фото-разбор, подсказки, Vision, ИИ-импорт).

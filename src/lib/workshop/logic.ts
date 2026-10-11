@@ -39,6 +39,17 @@ export function lastReceiptPrice(
   return m ? Number(m.unit_price) : null;
 }
 
+/**
+ * Дата больше года назад от «сегодня» — почти всегда опечатка в годе («2016» вместо «2026»):
+ * журнал не правится, поэтому форма предупреждает до сохранения. Не запрет — счёт за
+ * прошлогоднюю работу бывает настоящим.
+ */
+export function olderThanAYear(dateIso: string, todayIso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || !/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) return false;
+  const limit = `${Number(todayIso.slice(0, 4)) - 1}${todayIso.slice(4)}`;
+  return dateIso < limit;
+}
+
 /** Ниже минимума только при заданном (>0) минимуме. */
 export function isLowStock(balance: number, minQuantity: number): boolean {
   return minQuantity > 0 && balance < minQuantity;

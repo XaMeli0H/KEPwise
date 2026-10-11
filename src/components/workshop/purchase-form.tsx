@@ -13,6 +13,7 @@ import { addMovement } from "@/lib/actions/workshop";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { olderThanAYear } from "@/lib/workshop/logic";
 import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import type { WorkshopItemUnit } from "@/types/database";
 import { ReceiptExtras } from "./receipt-extras";
@@ -171,6 +172,7 @@ export function PurchaseForm({
       <label className={label}>
         {t("repairDate")}
         <input type="date" value={occurredOn} max={orgToday} onChange={(e) => setOccurredOn(e.target.value)} className={field} />
+        {olderThanAYear(occurredOn, orgToday) && <span className="block text-xs text-warning">{t("wsDateOld")}</span>}
       </label>
       <ReceiptExtras
         supplier={supplier}

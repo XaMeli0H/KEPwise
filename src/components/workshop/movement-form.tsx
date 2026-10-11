@@ -10,6 +10,7 @@ import { errorCode } from "@/lib/i18n/action-errors";
 import { addMovement } from "@/lib/actions/workshop";
 import { Spinner } from "@/components/ui/spinner";
 import { WS_UNIT_KEY } from "@/lib/workshop/labels";
+import { olderThanAYear } from "@/lib/workshop/logic";
 import { qtyStep, qtyValid } from "@/lib/workshop/repair-ui";
 import { ReceiptExtras } from "./receipt-extras";
 import type { WorkshopItemUnit, WorkshopMovementKind } from "@/types/database";
@@ -135,6 +136,7 @@ export function MovementForm({
             className={field}
             required
           />
+          {olderThanAYear(occurredOn, orgToday) && <span className="block text-xs text-warning">{t("wsDateOld")}</span>}
         </label>
       </div>
       {kind === "in" ? (

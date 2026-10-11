@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { cabinetHref, requestHost } from "@/lib/auth/admin-host";
-import { canEditModule, getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
+import { canEditModule, companyModuleLevel, getSessionContext, isAdmin, hasModuleAccess } from "@/lib/auth/session";
 import { resolveLocale, t } from "@/lib/i18n/messages";
 import { signOut } from "@/lib/actions/auth";
 import { CompanySwitchButton } from "@/components/layout/company-switcher";
@@ -30,7 +30,8 @@ export default async function ToolsPage() {
   // Marktzugang — своё право с 207 (налоговые справки компании не для бригадира).
   const canMarktzugang = admin || hasModuleAccess(session, "marktzugang");
   // У фирмы с KEPgeo вкладку «Мастерская» занимает карта — мастерская здесь.
-  const canWorkshop = admin || hasModuleAccess(session, "maintenance");
+  // Мастерская общая на фирму — право в любой её локации (как решают её страницы).
+  const canWorkshop = admin || companyModuleLevel(session, "maintenance") !== null;
   const workshopHere = canWorkshop && (await kepgeoEnabledFor(session.company?.id ?? session.organization.id));
   const canInsurance = admin || hasModuleAccess(session, "insurance");
   const canIncidents = admin || hasModuleAccess(session, "incidents");

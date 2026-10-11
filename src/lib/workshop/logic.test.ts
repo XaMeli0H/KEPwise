@@ -14,6 +14,7 @@ import {
   lastReceiptPrice,
   stockBalance,
   stockValue,
+  olderThanAYear,
 } from "./logic";
 
 /** Элемент совместимости как его пишет сервер: ключи по planKey, годы необязательны. */
@@ -253,5 +254,15 @@ describe("lastReceiptPrice и отменённый приход (252)", () => {
         { id: "ok", kind: "in", unit_price: 8.4, repair_part_id: null, reverses_id: null },
       ]),
     ).toBe(8.4);
+  });
+});
+
+describe("olderThanAYear: опечатка в годе", () => {
+  it("больше года назад — да; ровно год и свежее — нет; мусор — нет", () => {
+    expect(olderThanAYear("2016-10-11", "2026-10-12")).toBe(true);
+    expect(olderThanAYear("2025-10-11", "2026-10-12")).toBe(true);
+    expect(olderThanAYear("2025-10-12", "2026-10-12")).toBe(false);
+    expect(olderThanAYear("2026-09-01", "2026-10-12")).toBe(false);
+    expect(olderThanAYear("", "2026-10-12")).toBe(false);
   });
 });

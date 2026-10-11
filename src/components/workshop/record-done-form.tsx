@@ -250,13 +250,15 @@ export function RecordDoneForm({
                     <option value="" disabled>
                       {t("repairStockTitle")}
                     </option>
-                    <optgroup label={t("repairStockFitting")}>
-                      {fitting.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} · {num(i.balance)} {unitLabel(i)}
-                        </option>
-                      ))}
-                    </optgroup>
+                    {fitting.length > 0 && (
+                      <optgroup label={t("repairStockFitting")}>
+                        {fitting.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.name} · {num(i.balance)} {unitLabel(i)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                     {otherOptions.length > 0 && (
                       <optgroup label={t("repairStockOther")}>
                         {otherOptions.map((i) => (

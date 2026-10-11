@@ -159,7 +159,9 @@ export async function getCompanyRepairs(
     else q = q.neq("status", "cancelled");
     if (filters.vehicleId) q = q.eq("vehicle_id", filters.vehicleId);
     if (filters.orgId) q = q.eq("organization_id", filters.orgId);
-    if (filters.warrantyValidOn) q = q.gte("work_warranty_until", filters.warrantyValidOn);
+    // «На гарантии» — только завершённые: у ремонта, возвращённого шагом назад в работу, срок
+    // остаётся в строке (его подставит повторное завершение), но гарантия на работу не идёт.
+    if (filters.warrantyValidOn) q = q.gte("work_warranty_until", filters.warrantyValidOn).eq("status", "done");
     return q;
   }));
   const list = (repairs ?? []) as Repair[];
@@ -331,6 +333,7 @@ export async function getRepair(companyId: string, repairId: string): Promise<Re
     const { data: items, error: itemsError } = await supabase
       .from("service_plan_items")
       .select("id, title")
+      .eq("company_id", companyId)
       .in("id", itemIds)
       .limit(500);
     if (itemsError) throw new Error(`repairs plan items: ${itemsError.message}`);

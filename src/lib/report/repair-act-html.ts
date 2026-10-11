@@ -39,7 +39,7 @@ export function buildRepairActHtml(
   const head =
     `<h1>${esc(tr("repairAct"))}</h1>` +
     `<p class="sub">${esc([...new Set([opts.companyName, v?.locationLabel].filter(Boolean))].join(" · "))}</p>` +
-    kv(tr("repairVehicle"), [plate, model].filter(Boolean).join(" · ")) +
+    kv(tr("repairVehicle"), v ? [plate, model].filter(Boolean).join(" · ") : tr("repairUnknownVehicle")) +
     kv(
       tr("repairCause"),
       repair.kind === "recorded"

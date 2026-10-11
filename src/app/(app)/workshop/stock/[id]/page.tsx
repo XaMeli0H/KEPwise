@@ -132,7 +132,7 @@ export default async function WorkshopStockItemPage({
       <div className="rounded-2xl bg-card p-4 shadow-sm">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="text-sm font-medium">
-            {t(locale, "wsPurchases")} · {validPurchases.length}
+            {t(locale, "wsReceipts")} · {receipts.filter((m) => !reversedBy.has(m.id)).length}
           </p>
           <p className="text-xs tabular-nums text-muted-foreground">
             {lastPrice != null && `${t(locale, "wsLastPrice")}: ${formatNumber(lastPrice, locale, 2)} €`}
@@ -190,7 +190,15 @@ export default async function WorkshopStockItemPage({
                 </div>
                 {canEdit && !storno && (
                   <div className="mt-1 flex flex-wrap justify-end">
-                    <ReverseReceiptButton movementId={m.id} quantityLabel={qty} />
+                    <ReverseReceiptButton
+                      movementId={m.id}
+                      quantityLabel={qty}
+                      shortfall={
+                        balance - m.quantity < 0
+                          ? `${formatQty(Math.round((balance - m.quantity) * 100) / 100, locale)} ${t(locale, WS_UNIT_KEY[item.unit])}`
+                          : null
+                      }
+                    />
                   </div>
                 )}
               </li>

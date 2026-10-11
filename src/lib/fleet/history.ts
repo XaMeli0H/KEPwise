@@ -31,8 +31,10 @@ export type VehicleHistoryEvent = {
   detail: string;
   /** Кто выполнил действие (profiles.full_name) — рендерится с иконкой user. */
   author?: string;
-  /** Ссылка на печатный акт/отчёт (повреждения, передача) — открывается в новой вкладке. */
+  /** Ссылка на печатный акт/отчёт (повреждения, передача, ремонт) — открывается в новой вкладке. */
   reportUrl?: string;
+  /** Подпись значка акта для читалки экрана; нет — «акт передачи» (большинство актов в ленте). */
+  reportLabel?: string;
   /** Переход внутри приложения (ремонт → Веркштат): только тем, у кого есть право на раздел. */
   href?: string;
 };
@@ -132,6 +134,7 @@ export function repairHistoryEvents(
     href: workshopView ? `/workshop/repairs/${r.id}` : undefined,
     // Завершённый ремонт — документ, как акт передачи: печатный акт в новой вкладке.
     reportUrl: workshopView && r.status === "done" ? `/workshop/repairs/${r.id}/report` : undefined,
+    reportLabel: t(locale, "repairActOpen"),
   }));
 }
 

@@ -62,7 +62,7 @@ export function VehicleHistorySection({
                           href={e.reportUrl}
                           target="_blank"
                           rel="noopener"
-                          aria-label={reportLinkAriaLabel}
+                          aria-label={e.reportLabel ?? reportLinkAriaLabel}
                           className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
                         >
                           <AppIcon name="file" className="size-3" />

@@ -106,7 +106,8 @@ export function RepairCard({
         {/* Два независимых факта: работа не оплачивалась, и гарантия на работу до даты. */}
         {repair.under_warranty && <p className="text-xs text-accent">{t(locale, "repairWarranty")}</p>}
         {/* Истёкшую гарантию действующей не печатаем: дата есть, а права по ней уже нет. */}
-        {repair.work_warranty_until &&
+        {stage === "done" &&
+          repair.work_warranty_until &&
           (isUnderWarranty(repair.work_warranty_until, today) ? (
             <p className="text-xs text-accent">
               {tFormat(locale, "repairWarrantyUntil", { date: formatDate(repair.work_warranty_until, tz, locale) })}

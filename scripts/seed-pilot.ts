@@ -2050,6 +2050,15 @@ async function main() {
         supplier: "", is_adjustment: false, reverses_id: typoRow.id,
       });
       if (stornoError) throw stornoError;
+      // Закупка без цены: на экране «Закупки» она стоит «цена не указана» и в сумму не входит.
+      const cleanerId = idByPart.get("BR-500");
+      if (cleanerId) {
+        const { error: noPriceError } = await supabase.from("workshop_movements").insert({
+          company_id: orgId, item_id: cleanerId, kind: "in", quantity: 6, unit_price: null, occurred_on: daysAgo(9),
+          note: "Lieferschein ohne Preis", reason: "", recorded_by: recordedBy, supplier: "ATU", is_adjustment: false,
+        });
+        if (noPriceError) throw noPriceError;
+      }
     }
 
     // Оборудование: подъёмник (UVV скоро), компрессор (UVV просрочена),

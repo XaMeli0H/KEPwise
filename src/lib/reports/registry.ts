@@ -1,7 +1,7 @@
 // Все отчёты программы в одном месте (решение владельца 10, 15.09). Новый отчёт —
 // новая строка здесь; хаб и «Инструменты» читают только этот массив.
 import type { SessionContext } from "@/types/database";
-import { hasModuleAccess, isAdmin } from "@/lib/auth/session";
+import { companyModuleLevel, hasModuleAccess, isAdmin } from "@/lib/auth/session";
 import { canExportReports } from "@/lib/auth/report-access";
 import { isAllScope, pickHref } from "@/lib/auth/scope";
 
@@ -65,7 +65,11 @@ export function visibleReports(session: SessionContext): ReportEntry[] {
   // Досье (module === null) — только по праву «Отчёты» (canExportReports). isAdmin и
   // hasModuleAccess пропускают платформенного админа и в СВОЕЙ организации, где он
   // обычный член (IS3): досье ему без «Отчётов» не показываем, выгрузки модулей — по праву модуля.
-  return REPORTS.filter((r) => r.module !== null && (isAdmin(session) || hasModuleAccess(session, r.module)));
+  // Выгрузка ремонтов — по праву на мастерскую в любой локации фирмы: мастерская общая, и
+  // сам маршрут выгрузки решает так же.
+  const has = (module: string) =>
+    hasModuleAccess(session, module) || (module === "maintenance" && companyModuleLevel(session, module) !== null);
+  return REPORTS.filter((r) => r.module !== null && (isAdmin(session) || has(r.module)));
 }
 
 export function showReportsHub(session: SessionContext): boolean {

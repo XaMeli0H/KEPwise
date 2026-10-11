@@ -122,3 +122,12 @@ describe("итог месяца не зависит от обрезки спис
     expect(screen.getByText(/Показано 3 из 12/)).toBeInTheDocument();
   });
 });
+
+describe("давно открытый ремонт", () => {
+  it("openDays считает календарные дни до «сегодня» фирмы", async () => {
+    const { openDays, STALE_OPEN_DAYS } = await import("./repairs-board");
+    expect(openDays("2026-09-20T22:30:00Z", "2026-10-12")).toBe(22);
+    expect(openDays("2026-10-12T05:00:00Z", "2026-10-12")).toBe(0);
+    expect(STALE_OPEN_DAYS).toBe(14);
+  });
+});

@@ -71,7 +71,7 @@ export default async function VehicleHistoryPage({
                           href={e.reportUrl}
                           target="_blank"
                           rel="noopener"
-                          aria-label={t(locale, "historyReportLinkAria")}
+                          aria-label={e.reportLabel ?? t(locale, "historyReportLinkAria")}
                           className="inline-flex items-center gap-1 rounded-lg border border-border px-1.5 py-0.5 text-[11px] normal-case"
                         >
                           <AppIcon name="file" className="size-3" />

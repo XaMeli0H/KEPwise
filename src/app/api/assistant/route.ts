@@ -4,7 +4,7 @@
 import { notifyProviderLimit } from "@/lib/platform/provider-alert";
 import type Anthropic from "@anthropic-ai/sdk";
 import { aiModelId, aiOrgStatus, createOrgAiClient, isProviderLimitError } from "@/lib/ai/client";
-import { getSessionContext, canAdmin, hasAiAccess } from "@/lib/auth/session";
+import { getSessionContext, canAdmin, companyModuleLevel, hasAiAccess } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { getUsageStatus } from "@/lib/ai/usage-server";
 import { resolveLocale } from "@/lib/i18n/messages";
@@ -108,7 +108,12 @@ export async function POST(req: Request) {
   const locale = resolveLocale(session.profile?.locale);
   // Модель функции «чат»: настройка владельца платформы → env → дефолт.
   const MODEL = await getFeatureModel("chat");
-  const access = session.membership?.module_access ?? {};
+  // Мастерская общая на фирму: инструменты ремонтов — по праву в любой её локации.
+  const workshopLevel = companyModuleLevel(session, "maintenance");
+  const access = {
+    ...(session.membership?.module_access ?? {}),
+    ...(workshopLevel ? { maintenance: workshopLevel } : {}),
+  };
   const adminBypass = canAdmin(session);
   // run_query и list_reminders добавляются ПОСЛЕ фильтра: права у них не
   // модульные (каталог витрин / своя лента) — см. toolsForUser.
